@@ -11,10 +11,12 @@
 - **选中文字后按快捷键**：在设置窗口“选中文字时”一页下面加一个快捷键（比如 Ctrl+Alt+T），选中文字后按它就翻译，动作可以改成复制、网页搜索等。这个在浏览器、VS Code、微信里也能用：Win顺 读不到时，替你按一下 Ctrl+C 读出选中的字，读完马上把剪贴板原样放回去，Win顺 自己的剪贴板历史里不会多一条（Windows 的剪贴板历史 Win+V 会记下这段字）。快捷键被别的程序占用时，设置里会标红。在浏览器里用要 Win顺 0.42.0 或更新的版本。
 - **屏幕分区**：同一个手势在屏幕四个角上画可以做不同的事，比如只在右下角画圈才关机。角上的范围是屏幕宽、高各五分之一。
 - **触发角**：把鼠标推到屏幕角落停一下就执行；**摩擦边**：在屏幕边上来回蹭几下就执行。只算屏幕的外边缘，两块屏幕相接的地方不算。默认都没设置。
+- **贴着屏幕边滚滚轮**（2.4.0，#570）：把鼠标推到屏幕边上顶住，再滚滚轮，滚一格做一次，每条边的向上滚、向下滚各设一个动作，比如左边调音量、右边调亮度、上边切换标签页。顶住的时候那条边上亮起一小段，表示这里的滚轮现在归手势；离开边缘哪怕几个像素，滚轮就照常滚页面。按着 Ctrl、Alt、Shift、Win 或鼠标键时不算，全屏的程序和排除名单里的程序里也不算。在设置窗口“角落和屏幕边”一页下面设置，默认都没设置。
 - **按住手势键滚滚轮**：默认切换上一个、下一个标签页；滚过滚轮，松开按键不弹菜单。不同的手势键可以设不同的动作。
 - **每个程序单独设置**：某个手势只在某个程序里换成别的动作，或设成“什么都不做”在那里关掉它。
-- **动作**：后退、前进、刷新、回到顶部、到底部；新建、关闭、重新打开、切换标签页；关闭、最小化、最大化、置顶窗口，显示桌面、任务视图、切到上一个窗口；复制、剪切、粘贴、撤销、重做、全选，网页搜索、用 Win顺 搜、翻译；打开 Win顺 搜索框；静音、音量、播放暂停、上一首下一首；锁屏、关闭屏幕、睡眠、关机、重启、注销。也可以按任意组合键、打开程序文件夹或网址、输入一段文字。
+- **动作**：后退、前进、刷新、回到顶部、到底部；新建、关闭、重新打开、切换标签页；关闭、最小化、最大化、置顶窗口，显示桌面、任务视图、切到上一个窗口；复制、剪切、粘贴、撤销、重做、全选，网页搜索、用 Win顺 搜、翻译；打开 Win顺 搜索框；静音、音量、亮度、播放暂停、上一首下一首；锁屏、关闭屏幕、睡眠、关机、重启、注销。也可以按任意组合键、打开程序文件夹或网址、输入一段文字。
 - **提示文字**（#472）：画手势时轨迹旁写的是要做的动作，比如“Ctrl+Up”。在设置窗口里点动作，在弹出面板最下面的“提示文字”里写上自己的说法（比如“上移段落”），提示里就显示这句，列表里这一行也用它当标题；不填就还是动作的名字。触发角、摩擦边和快捷键的提示也一样。关机这类先倒数的动作，倒数卡片上照旧写实际要做的事。
+- **亮度加、亮度减**（2.4.0）：调鼠标所在那块屏幕的亮度，一次十分之一，旁边显示调到了百分之几。笔记本自己的屏幕直接调；外接显示器要显示器支持 DDC/CI 并在它的菜单里开着，调不了时会提示。
 - **关机、重启、注销、睡眠先倒数**：屏幕中间出现一张卡片倒数 5 秒，按 Esc 或点“取消”就不做；有没保存的程序时，Windows 照常会问。
 
 ## 用起来
@@ -29,6 +31,7 @@
 
 ## 最近的版本
 
+- **2.4.0**：贴着屏幕边滚滚轮（每条边向上、向下各一个动作，顶住时边上有提示）；新动作“亮度加”“亮度减”（#570）。
 - **2.3.8**：用 Win顺 0.65.0 的共用代码重新编译。
 - **2.3.7**：按着 Ctrl、Alt 或 Shift 画手势、动作是正好包含这些键的组合键时（比如按住 Ctrl 画、动作是 `Ctrl+↑`），画完马上执行，不用先松开按键（#472）；闲着时少占内存（#546）；用 Win顺 0.63.0 的共用代码重新编译。
 - **2.3.6**：修正设置窗口里选中的标签和按键标记在深色下文字看不清的问题；用 Win顺 0.62.0 的共用代码重新编译。
@@ -64,6 +67,7 @@ A resident C++ plugin from the plugin library (Settings → Plugins → Plugin l
 - **Shortcuts for selected text**: add a shortcut (e.g. Ctrl+Alt+T) at the bottom of the 选中文字时 page; select some text and press it to translate, or set it to copy, search the web and so on. It works in browsers, VS Code and WeChat too: where WinShun cannot read the selection, it presses Ctrl+C for you and puts the clipboard back at once, without a new entry in its own clipboard history (Windows' own, Win+V, keeps the words). A shortcut another program holds is marked in red. Browsers need WinShun 0.42.0 or later.
 - **Screen corners for gestures**: the same gesture can do something else when drawn in a corner of the screen (a fifth of its width and height), e.g. a circle in the bottom right shuts down.
 - **Hot corners and rubbed edges**: push the pointer into a corner and rest a moment, or rub it back and forth along an edge. Only the outer edges of the desktop count. Off by default.
+- **The wheel at a screen edge** (2.4.0, #570): push the pointer against a side of the screen and turn the wheel; each notch does the action set for that side and direction (the volume on the left, the brightness on the right, tabs at the top). A short bar lights up on that side while the pointer is against it; a few pixels away the wheel scrolls as always. Not with Ctrl, Alt, Shift, Win or a mouse button held, nor in full-screen or excluded programs. Set on the “Corners and edges” page; off by default. New actions: brightness up and down, for the screen the pointer is on (a laptop's own panel directly, another monitor over DDC/CI when it has it turned on).
 - **Gesture button + wheel**: previous / next tab by default; no menu on release after the wheel was used. Each gesture button can have its own.
 - **Per program**: a gesture can do something else in one program, or nothing there.
 - **Actions**: page, tab, window, text, WinShun, media and system actions (lock, screen off, sleep, shut down, restart, sign out), any keys, open a program, file, folder or address, or type some text.

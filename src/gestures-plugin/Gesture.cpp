@@ -69,6 +69,8 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::Mute, "mute", Category::System, L"静音", L"Mute"},
     {Builtin::VolumeUp, "volumeup", Category::System, L"音量加", L"Volume up"},
     {Builtin::VolumeDown, "volumedown", Category::System, L"音量减", L"Volume down"},
+    {Builtin::BrightnessUp, "brightnessup", Category::System, L"亮度加", L"Brightness up"},
+    {Builtin::BrightnessDown, "brightnessdown", Category::System, L"亮度减", L"Brightness down"},
     {Builtin::PlayPause, "playpause", Category::System, L"播放或暂停", L"Play or pause"},
     {Builtin::NextTrack, "nexttrack", Category::System, L"下一首", L"Next track"},
     {Builtin::PrevTrack, "prevtrack", Category::System, L"上一首", L"Previous track"},
@@ -948,12 +950,20 @@ std::string formatWheelTrigger(MouseButton trigger, bool up)
     return out;
 }
 
+std::optional<ParsedEdgeWheel> parseEdgeWheelTrigger(std::string_view on)
+{
+    const int i = indexOf(kEdgeWheels, on);
+    return i >= 0 ? std::optional(ParsedEdgeWheel {i / 2, i % 2 == 0}) : std::nullopt;
+}
+
 TriggerKind triggerKind(std::string_view on)
 {
     if (indexOf(kCorners, on) >= 0)
         return TriggerKind::Corner;
     if (indexOf(kEdges, on) >= 0)
         return TriggerKind::Edge;
+    if (indexOf(kEdgeWheels, on) >= 0)
+        return TriggerKind::EdgeWheel;
     if (parseWheelTrigger(on).has_value())
         return TriggerKind::Wheel;
     if (on.starts_with(kKeyPrefix)) // only as keyTrigger writes it
@@ -1033,6 +1043,12 @@ std::wstring triggerTitle(std::string_view on, bool chinese)
         return kCornerTitles[chinese][i];
     if (const int i = indexOf(kEdges, on); i >= 0)
         return kEdgeTitles[chinese][i];
+    if (const auto e = parseEdgeWheelTrigger(on)) {
+        const std::wstring edge = kEdgeTitles[chinese][e->edge];
+        if (chinese)
+            return L"贴着" + edge + (e->up ? L"向上滚" : L"向下滚");
+        return edge + (e->up ? L" + wheel up" : L" + wheel down");
+    }
     if (const auto w = parseWheelTrigger(on)) {
         if (w->trigger == MouseButton::Any) {
             if (w->up)
@@ -1557,6 +1573,60 @@ void RubWatch::reset()
     m_edge = -1;
     m_direction = 0;
     m_turns.clear();
+}
+
+int edgeTouched(int x, int y, const Screen& screen)
+{
+    const Rect& b = screen.bounds;
+    const bool on[4] = {
+        screen.hardTop && y - b.top < 2,
+        screen.hardBottom && b.bottom - 1 - y < 2,
+        screen.hardLeft && x - b.left < 2,
+        screen.hardRight && b.right - 1 - x < 2,
+    };
+    int edge = -1;
+    for (int i = 0; i < 4; ++i) {
+        if (!on[i])
+            continue;
+        if (edge >= 0)
+            return -1; // a corner
+        edge = i;
+    }
+    return edge;
+}
+
+Rect edgeMarkRect(int edge, int x, int y, const Screen& screen)
+{
+    const Rect& b = screen.bounds;
+    const int thick = std::max(2, static_cast<int>(std::lround(3 * screen.scale)));
+    const bool across = edge < 2; // top and bottom: it lies across
+    const int room = across ? b.right - b.left : b.bottom - b.top;
+    const int length = std::min(static_cast<int>(std::lround(96 * screen.scale)), room);
+    const int low = across ? b.left : b.top;
+    const int from = std::clamp((across ? x : y) - length / 2, low, low + room - length);
+    switch (edge) {
+    case 0: return {from, b.top, from + length, b.top + thick};
+    case 1: return {from, b.bottom - thick, from + length, b.bottom};
+    case 2: return {b.left, from, b.left + thick, from + length};
+    default: return {b.right - thick, from, b.right, from + length};
+    }
+}
+
+int WheelNotches::add(int delta, int where)
+{
+    if (where != m_where || (delta > 0) != (m_sum > 0))
+        m_sum = 0;
+    m_where = where;
+    m_sum += delta;
+    const int notches = m_sum / kNotch; // towards zero: the rest keeps its sign
+    m_sum -= notches * kNotch;
+    return notches;
+}
+
+void WheelNotches::reset()
+{
+    m_sum = 0;
+    m_where = -1;
 }
 
 KeyPresses pressesOf(const std::vector<std::uint16_t>& keys)

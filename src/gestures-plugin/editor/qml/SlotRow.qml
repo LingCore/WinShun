@@ -3,7 +3,8 @@ import QtQuick
 import WinShun
 
 // A trigger that has one action in all (a program's, with `app`): the wheel
-// turned with the right button held. Laid out as RuleRow: a tile with the
+// turned with a trigger button held, or with the pointer pushed against a
+// side of the screen. Laid out as RuleRow: a tile with the
 // icon, what it is, what it does as the control that opens the picker, and
 // a button that clears it while the pointer is on the row.
 Item {
@@ -56,7 +57,7 @@ Item {
 
         Glyph {
             anchors.centerIn: parent
-            glyph: row.trigger === "wheel:up" ? "ph:arrow-line-up" : "ph:arrow-line-down"
+            glyph: row.trigger.endsWith(":up") ? "ph:arrow-line-up" : "ph:arrow-line-down"
             size: 20
             color: Theme.text
         }
@@ -77,8 +78,9 @@ Item {
             color: Theme.text
             font.pixelSize: Theme.fontBody
         }
-        Text {
+        Text { // nothing to say: the title alone, in the middle of the row
             width: parent.width
+            visible: text.length > 0
             text: [row.info.name, row.caption, row.info.note].filter(s => s.length > 0).join(" · ")
             elide: Text.ElideRight
             color: Theme.subtext

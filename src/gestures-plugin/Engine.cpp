@@ -38,7 +38,8 @@ enum : UINT {
     kPressThrough, // w: MouseButton: the press held back, sent again (the rest goes through)
     kWheeledUp, // l: new WheelPayload
     kWheeledDown, // l: new WheelPayload
-    kTrigger, // w: point, l: 0-3 a corner (kCorners), 4-7 an edge (kEdges)
+    kTrigger, // w: point, l: 0-3 a corner (kCorners), 4-7 an edge (kEdges), 8-15 the wheel at an edge (kEdgeWheels)
+    kEdgeMark, // w: point, l: 1-4 the edge the pointer is pushed against (kEdges, one more), 0 none
     kPressed, // w: point: a button pressed anywhere while the bubble is up
     // Within the window thread, or from other threads.
     kSelected, // w: which gesture, l: new std::wstring, the words selected
@@ -56,6 +57,7 @@ constexpr UINT_PTR kShortcutTimer = 4;
 constexpr UINT_PTR kHeldKeysTimer = 5;
 constexpr ULONGLONG kShortcutLetGoMs = 1000; // a shortcut's modifiers held longer: it acts all the same
 constexpr ULONGLONG kHeldKeysLetGoMs = 5000; // a gesture's keys held longer: it is dropped (it would press the wrong keys)
+constexpr int kBrightnessStep = 10; // 亮度加 and 亮度减: of the 100 it goes over
 constexpr DWORD kKeysHoldMs = 40; // a shortcut's keys held down this long before they are let go (sendKeys, #472)
 
 Engine* g_engine = nullptr;
@@ -355,6 +357,17 @@ Engine::Engine(EngineOptions options)
     : m_options(std::move(options))
     , m_shared(std::make_shared<Shared>())
     , m_reader(m_options.selectedText)
+    , m_brightness([this](POINT at, std::optional<int> percent) {
+        // On the brightness thread: said by the window thread, where the notes are.
+        post([this, at, percent] {
+            const bool zh = shared()->look.chinese;
+            if (percent)
+                note(at, NoteIcon::Check, (zh ? L"亮度 " : L"Brightness ") + std::to_wstring(*percent) + L"%");
+            else
+                note(at, NoteIcon::Info, zh ? L"这块屏幕的亮度调不了（显示器要支持并打开 DDC/CI）"
+                                            : L"This screen's brightness cannot be set (the monitor needs DDC/CI, turned on)");
+        });
+    })
 {
 }
 
@@ -375,6 +388,11 @@ void Engine::configure(Settings settings, Look look)
     next->corners = anyFor(settings.rules, TriggerKind::Corner);
     next->edges = anyFor(settings.rules, TriggerKind::Edge);
     next->wheel = anyFor(settings.rules, TriggerKind::Wheel);
+    for (std::size_t i = 0; i < next->edgeWheelOn.size(); ++i) {
+        const Rule* rule = match(settings.rules, kEdgeWheels[i], Context {});
+        next->edgeWheelOn[i] = rule && rule->action.kind != Action::Kind::Nothing;
+        next->edgeWheel = next->edgeWheel || next->edgeWheelOn[i];
+    }
     next->settings = std::move(settings);
     next->look = look;
     {
@@ -536,6 +554,7 @@ void Engine::applySessionResult(const SessionResult& res, POINT at)
     if (res.resetScreenWatches) {
         m_cornerWatch.reset();
         m_rubWatch.reset();
+        touchEdge(-1, at);
     }
     if (res.cancelBefore)
         ::PostMessageW(m_window, kCancel, 0, 0);
@@ -640,6 +659,8 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
     if (message == WM_MOUSEWHEEL) {
         const std::shared_ptr<const Shared> s = shared();
         const int delta = static_cast<short>(HIWORD(info.mouseData));
+        if (s->edgeWheel && m_session.state() == GestureSession::State::Idle && edgeWheeled(*s, info.pt, delta))
+            return true;
         const Context ctx {.zone = m_downZone, .selection = false, .program = m_program, .button = m_session.activeButton(),
             .modifiers = m_modifiers};
         const SessionResult res = m_session.onWheel(delta, s->wheel, s->settings, ctx);
@@ -660,17 +681,53 @@ void Engine::onHoldTimer()
 void Engine::watchScreen(POINT pt)
 {
     const std::shared_ptr<const Shared> s = shared();
-    if (!s->corners && !s->edges)
+    if (!s->corners && !s->edges && !s->edgeWheel)
         return;
     if (m_paused || anyButtonDown()) {
         m_cornerWatch.reset();
         m_rubWatch.reset();
+        touchEdge(-1, pt);
         return;
     }
+    const std::optional<Screen> found = screenAt(pt);
+    if (!found)
+        return;
+    const Screen& screen = *found;
+    if (s->edgeWheel) {
+        // Pushed against a side where the wheel does something: marked while it is.
+        int edge = edgeTouched(pt.x, pt.y, screen);
+        if (edge >= 0 && !s->edgeWheelOn[static_cast<std::size_t>(edge) * 2] && !s->edgeWheelOn[static_cast<std::size_t>(edge) * 2 + 1])
+            edge = -1;
+        // Whether it may act there (a game in full screen, a program left alone) is asked as it comes to the side, not at every move along it.
+        if (edge >= 0 && edge != m_touched && !frontEligible(nullptr))
+            edge = -1;
+        touchEdge(edge, pt);
+    } else {
+        touchEdge(-1, pt);
+    }
+    const auto now = static_cast<std::int64_t>(::GetTickCount64());
+    if (s->corners && m_cornerWatch.move(pt.x, pt.y, screen, now)) {
+        if (m_dwellTimer)
+            ::KillTimer(nullptr, m_dwellTimer);
+        m_dwellTimer = ::SetTimer(nullptr, 0, CornerWatch::kDwellMs + 20, nullptr);
+    }
+    if (s->edges) {
+        const std::string_view edge = m_rubWatch.move(pt.x, pt.y, screen, now);
+        if (!edge.empty() && frontEligible(nullptr)) {
+            const auto index = std::ranges::find(kEdges, edge) - std::begin(kEdges);
+            ::PostMessageW(m_window, kTrigger, packPoint(pt), static_cast<LPARAM>(4 + index));
+        }
+    }
+}
+
+// The screen `pt` is on, and which of its sides near `pt` end the desktop
+// (no screen beyond them there); none when Windows does not tell.
+std::optional<Screen> Engine::screenAt(POINT pt)
+{
     if (const HMONITOR monitor = ::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST); monitor != m_monitor) {
         MONITORINFO mi {sizeof mi};
         if (!::GetMonitorInfoW(monitor, &mi))
-            return;
+            return std::nullopt;
         m_monitor = monitor;
         m_monitorRect = {mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom};
         m_monitorScale = scaleOf(monitor);
@@ -689,19 +746,42 @@ void Engine::watchScreen(POINT pt)
         screen.hardTop = nothingAt(pt.x, r.top - 1);
     if (r.bottom - 1 - pt.y < reach)
         screen.hardBottom = nothingAt(pt.x, r.bottom);
-    const auto now = static_cast<std::int64_t>(::GetTickCount64());
-    if (s->corners && m_cornerWatch.move(pt.x, pt.y, screen, now)) {
-        if (m_dwellTimer)
-            ::KillTimer(nullptr, m_dwellTimer);
-        m_dwellTimer = ::SetTimer(nullptr, 0, CornerWatch::kDwellMs + 20, nullptr);
+    return screen;
+}
+
+// The side the pointer is pushed against changed, or the pointer went along
+// it: the window thread moves the mark (or takes it away).
+void Engine::touchEdge(int edge, POINT pt)
+{
+    if (edge == m_touched) {
+        const int moved = edge < 2 ? std::abs(pt.x - m_touchedAt.x) : std::abs(pt.y - m_touchedAt.y);
+        if (edge < 0 || moved < static_cast<int>(std::lround(4 * m_monitorScale)))
+            return;
     }
-    if (s->edges) {
-        const std::string_view edge = m_rubWatch.move(pt.x, pt.y, screen, now);
-        if (!edge.empty() && frontEligible(nullptr)) {
-            const auto index = std::ranges::find(kEdges, edge) - std::begin(kEdges);
-            ::PostMessageW(m_window, kTrigger, packPoint(pt), static_cast<LPARAM>(4 + index));
-        }
+    m_touched = edge;
+    m_touchedAt = pt;
+    ::PostMessageW(m_window, kEdgeMark, packPoint(pt), static_cast<LPARAM>(edge + 1));
+}
+
+// The wheel turned with no button held: at a side of the screen where it
+// does something (GitHub #570), each notch does that and the wheel is kept
+// from the window under the pointer. With Ctrl, Alt, Shift or Win held it is
+// the program's (zooming, scrolling sideways).
+bool Engine::edgeWheeled(const Shared& s, POINT pt, int delta)
+{
+    if (delta == 0 || m_paused || anyButtonDown() || heldModifiers() != 0 || winDown())
+        return false;
+    const std::optional<Screen> screen = screenAt(pt);
+    const int edge = screen ? edgeTouched(pt.x, pt.y, *screen) : -1;
+    const bool up = delta > 0;
+    if (edge < 0 || !s.edgeWheelOn[static_cast<std::size_t>(edge) * 2 + (up ? 0 : 1)] || !frontEligible(nullptr)) {
+        m_edgeNotches.reset();
+        return false;
     }
+    const int notches = std::abs(m_edgeNotches.add(delta, edge));
+    for (int i = 0; i < notches; ++i)
+        ::PostMessageW(m_window, kTrigger, packPoint(pt), static_cast<LPARAM>(8 + edge * 2 + (up ? 0 : 1)));
+    return true;
 }
 
 void Engine::onDwellTimer()
@@ -741,6 +821,7 @@ void Engine::windowThread(std::promise<bool>* ready)
             ::DispatchMessageW(&msg);
     }
     m_cards.destroy();
+    m_edgeMark.destroy();
     if (m_memory)
         ::DeleteDC(m_memory);
     if (m_bitmap)
@@ -859,8 +940,13 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             triggered(kCorners[index], unpackPoint(wParam));
         else if (index < 8)
             triggered(kEdges[index - 4], unpackPoint(wParam));
+        else if (index < 16)
+            triggered(kEdgeWheels[index - 8], unpackPoint(wParam));
         return 0;
     }
+    case kEdgeMark:
+        markEdge(static_cast<int>(lParam) - 1, unpackPoint(wParam));
+        return 0;
     case kPressed:
         m_cards.pressedAt(unpackPoint(wParam));
         m_bubbleShown = m_cards.bubbleShown();
@@ -1556,9 +1642,28 @@ void Engine::triggered(std::string_view on, POINT at)
     if (!rule || rule->action.kind == Action::Kind::Nothing)
         return;
     const bool asks = rule->action.kind == Action::Kind::Builtin && asksFirst(rule->action.builtin);
-    if (!asks)
+    // The wheel at an edge says nothing each notch: the mark on the edge
+    // shows it is taken there, and what it does is seen (the volume, the tab).
+    if (!asks && triggerKind(on) != TriggerKind::EdgeWheel)
         note(at, triggerIcon(on), ruleTitle(*rule, s->look.chinese), triggerTitle(on, s->look.chinese) + L" · ");
     performWithWords(*rule, t);
+}
+
+// The mark on the side the pointer is pushed against (-1: none), where the
+// wheel does something; not shown with the trail and the notes turned off.
+void Engine::markEdge(int edge, POINT at)
+{
+    const std::shared_ptr<const Shared> s = shared();
+    MONITORINFO mi {sizeof mi};
+    const HMONITOR monitor = ::MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+    if (edge < 0 || edge > 3 || !s->settings.trail || !::GetMonitorInfoW(monitor, &mi)) {
+        m_edgeMark.hide();
+        return;
+    }
+    Screen screen;
+    screen.bounds = {mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom};
+    screen.scale = scaleOf(monitor);
+    m_edgeMark.show(edgeMarkRect(edge, at.x, at.y, screen), s->look.accent);
 }
 
 // The shortcuts of the rules that do something, as hotkeys of this window
@@ -1768,6 +1873,8 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
     case Builtin::Mute: sendKeys({VK_VOLUME_MUTE}); break;
     case Builtin::VolumeUp: sendKeys({VK_VOLUME_UP}); break;
     case Builtin::VolumeDown: sendKeys({VK_VOLUME_DOWN}); break;
+    case Builtin::BrightnessUp: m_brightness.step(target.at, kBrightnessStep); break;
+    case Builtin::BrightnessDown: m_brightness.step(target.at, -kBrightnessStep); break;
     case Builtin::PlayPause: sendKeys({VK_MEDIA_PLAY_PAUSE}); break;
     case Builtin::NextTrack: sendKeys({VK_MEDIA_NEXT_TRACK}); break;
     case Builtin::PrevTrack: sendKeys({VK_MEDIA_PREV_TRACK}); break;

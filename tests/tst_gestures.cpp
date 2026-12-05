@@ -556,6 +556,118 @@ private slots:
         QVERIFY(rub(soft, false, 0, upAndDown, 0, 60).empty());
     }
 
+    // GitHub #570: the wheel turned with the pointer pushed against a side of the screen.
+    void wheelAtAnEdge()
+    {
+        // The triggers: kEdges' order, up then down; told from the edge rubbed and the wheel with a button held.
+        QCOMPARE(edgeWheelTrigger(0, true), std::string_view("edgewheel:top:up"));
+        QCOMPARE(edgeWheelTrigger(2, false), std::string_view("edgewheel:left:down"));
+        QCOMPARE(edgeWheelTrigger(3, true), std::string_view("edgewheel:right:up"));
+        for (int edge = 0; edge < 4; ++edge) {
+            for (const bool up : {true, false}) {
+                const std::string_view on = edgeWheelTrigger(edge, up);
+                QCOMPARE(triggerKind(on), TriggerKind::EdgeWheel);
+                QVERIFY(parseEdgeWheelTrigger(on) == (ParsedEdgeWheel {edge, up}));
+                QVERIFY(!parseWheelTrigger(on).has_value());
+                QVERIFY(!parseGestureTrigger(on).has_value());
+            }
+        }
+        QVERIFY(!parseEdgeWheelTrigger("edge:left").has_value());
+        QVERIFY(!parseEdgeWheelTrigger("wheel:up").has_value());
+        QCOMPARE(triggerKind("edgewheel:left"), TriggerKind::Unknown);
+        QCOMPARE(triggerKind("edgewheel:middle:up"), TriggerKind::Unknown);
+        QCOMPARE(triggerTitle("edgewheel:left:up", true), std::wstring(L"贴着左边向上滚"));
+        QCOMPARE(triggerTitle("edgewheel:bottom:down", false), std::wstring(L"Bottom edge + wheel down"));
+
+        // Kept as JSON; one rule a trigger, whatever the program (apps, where and selection are not theirs).
+        const auto read = parseRules(R"({"version":2,"rules":[{"on":"edgewheel:left:up","do":"volumeup"},
+            {"on":"edgewheel:left:down","do":"volumedown","apps":["code"],"selection":true,"where":"br"},
+            {"on":"edgewheel:right:up","do":"brightnessup"},{"on":"edgewheel:right:down","do":"brightnessdown"},
+            {"on":"edgewheel:top:up","do":"prevtab","name":"上一个"},{"on":"edgewheel:nowhere:up","do":"copy"}]})");
+        QVERIFY(read.has_value());
+        QCOMPARE(read->size(), std::size_t(5));
+        QVERIFY((*read)[1].apps.empty() && !(*read)[1].selection && (*read)[1].where == Zone::Anywhere);
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+        QCOMPARE(match(*read, "edgewheel:left:up", Context {})->action.builtin, Builtin::VolumeUp);
+        Context game;
+        game.program = L"game.exe";
+        QCOMPARE(match(*read, "edgewheel:left:down", game)->action.builtin, Builtin::VolumeDown);
+        QCOMPARE(match(*read, "edgewheel:right:up", Context {})->action.builtin, Builtin::BrightnessUp);
+        QCOMPARE(match(*read, "edgewheel:right:down", Context {})->action.builtin, Builtin::BrightnessDown);
+        QCOMPARE(ruleTitle(*match(*read, "edgewheel:top:up", Context {}), true), std::wstring(L"上一个"));
+        QVERIFY(match(*read, "edgewheel:top:down", Context {}) == nullptr);
+        QVERIFY(match(*read, "edge:left", Context {}) == nullptr);
+        QVERIFY(match(*read, "wheel:up", Context {}) == nullptr);
+        QVERIFY(anyFor(*read, TriggerKind::EdgeWheel));
+        QVERIFY(!anyFor(*read, TriggerKind::Edge) && !anyFor(*read, TriggerKind::Wheel));
+        QVERIFY(!anyFor(defaultRules(), TriggerKind::EdgeWheel)); // none set as it comes
+        QCOMPARE(actionTitle(builtinAction(Builtin::BrightnessUp), true), std::wstring(L"亮度加"));
+        QCOMPARE(parseAction(L"brightnessdown").builtin, Builtin::BrightnessDown);
+
+        // Against a side: on its last two pixels, where a pointer pushed there stops.
+        Screen screen;
+        screen.bounds = {0, 0, 1920, 1080};
+        screen.hardLeft = screen.hardTop = screen.hardRight = screen.hardBottom = true;
+        QCOMPARE(edgeTouched(960, 0, screen), 0);
+        QCOMPARE(edgeTouched(960, 1, screen), 0);
+        QCOMPARE(edgeTouched(960, 2, screen), -1);
+        QCOMPARE(edgeTouched(960, 1079, screen), 1);
+        QCOMPARE(edgeTouched(0, 500, screen), 2);
+        QCOMPARE(edgeTouched(1, 500, screen), 2);
+        QCOMPARE(edgeTouched(2, 500, screen), -1); // a scroll bar's, a window frame's
+        QCOMPARE(edgeTouched(1919, 500, screen), 3);
+        QCOMPARE(edgeTouched(1917, 500, screen), -1);
+        QCOMPARE(edgeTouched(960, 540, screen), -1);
+        QCOMPARE(edgeTouched(0, 0, screen), -1); // a corner is the corner's
+        QCOMPARE(edgeTouched(1919, 1079, screen), -1);
+        screen.hardRight = false; // goes on to another screen: no edge there
+        QCOMPARE(edgeTouched(1919, 500, screen), -1);
+        QCOMPARE(edgeTouched(1919, 0, screen), 0); // and the top's own is no corner then
+        const Screen second {.bounds = {1920, -200, 4480, 1240}, .hardTop = true, .hardRight = true, .hardBottom = true};
+        QCOMPARE(edgeTouched(4479, 300, second), 3);
+        QCOMPARE(edgeTouched(3000, -200, second), 0);
+        QCOMPARE(edgeTouched(1920, 300, second), -1);
+
+        // The mark on the side touched: a bar on its last pixels, centred on the pointer along it, kept within the screen.
+        Screen full;
+        full.bounds = {0, 0, 1920, 1080};
+        const auto same = [](const Rect& a, const Rect& b) {
+            return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+        };
+        QVERIFY(same(edgeMarkRect(0, 960, 0, full), Rect {912, 0, 1008, 3}));
+        QVERIFY(same(edgeMarkRect(1, 960, 1079, full), Rect {912, 1077, 1008, 1080}));
+        QVERIFY(same(edgeMarkRect(2, 0, 500, full), Rect {0, 452, 3, 548}));
+        QVERIFY(same(edgeMarkRect(3, 1919, 500, full), Rect {1917, 452, 1920, 548}));
+        QVERIFY(same(edgeMarkRect(2, 0, 10, full), Rect {0, 0, 3, 96})); // near a corner: not past the screen's end
+        QVERIFY(same(edgeMarkRect(2, 0, 1075, full), Rect {0, 984, 3, 1080}));
+        Screen scaled; // a second screen to the right, at 150%: its own pixels
+        scaled.bounds = {1920, -200, 4480, 1400};
+        scaled.scale = 1.5;
+        QVERIFY(same(edgeMarkRect(3, 4479, 600, scaled), Rect {4475, 528, 4480, 672}));
+        QVERIFY(same(edgeMarkRect(0, 3000, -200, scaled), Rect {2928, -200, 3072, -195}));
+        Screen small; // shorter than the bar is long: all of the side
+        small.bounds = {0, 0, 80, 60};
+        QVERIFY(same(edgeMarkRect(2, 0, 30, small), Rect {0, 0, 3, 60}));
+
+        // Notches: a mouse's whole ones, a touchpad's parts added up; the other way or another side starts again.
+        WheelNotches n;
+        QCOMPARE(n.add(120, 2), 1);
+        QCOMPARE(n.add(-120, 2), -1);
+        QCOMPARE(n.add(360, 2), 3);
+        QCOMPARE(n.add(40, 2), 0);
+        QCOMPARE(n.add(40, 2), 0);
+        QCOMPARE(n.add(40, 2), 1);
+        QCOMPARE(n.add(100, 2), 0);
+        QCOMPARE(n.add(-100, 2), 0); // turned back: the 100 up are forgotten
+        QCOMPARE(n.add(-30, 2), -1);
+        QCOMPARE(n.add(-110, 2), -1); // 10 + 110
+        QCOMPARE(n.add(100, 3), 0);
+        QCOMPARE(n.add(100, 2), 0); // another side: again from nothing
+        n.reset();
+        QCOMPARE(n.add(60, 2), 0);
+        QCOMPARE(n.add(60, 2), 1);
+    }
+
     void defaultsRead()
     {
         for (const Slot& entry : legacySlots()) {

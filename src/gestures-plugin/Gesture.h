@@ -83,7 +83,8 @@ enum class Builtin {
     // Win顺
     Search,
     // 系统
-    Mute, VolumeUp, VolumeDown, PlayPause, NextTrack, PrevTrack, Lock, ScreenOff, Sleep, Shutdown, Restart, SignOut,
+    Mute, VolumeUp, VolumeDown, BrightnessUp, BrightnessDown, PlayPause, NextTrack, PrevTrack, Lock, ScreenOff, Sleep, Shutdown, Restart,
+    SignOut,
 };
 
 enum class Category { Page, Tabs, Window, Text, WinShun, System };
@@ -245,17 +246,32 @@ std::string formatWheelTrigger(MouseButton trigger, bool up);
 
 // What sets a rule off ("on"): a gesture drawn or chorded ("DR", "cw", "m:U",
 // "D+l", "r:+l", "shift:DR"), the pointer pushed into a corner ("corner:tl" …) or rubbed
-// along an edge ("edge:top" …), the wheel turned with a trigger button held
-// ("wheel:up" / "wheel:down" or "<btn>:wheel:up|down"), or a shortcut pressed
-// ("key:Ctrl+Alt+T").
-enum class TriggerKind { Gesture, Corner, Edge, Wheel, Key, Unknown };
+// along an edge ("edge:top" …), the wheel turned with the pointer pushed
+// against an edge ("edgewheel:left:up" …, GitHub #570), the wheel turned with
+// a trigger button held ("wheel:up" / "wheel:down" or "<btn>:wheel:up|down"),
+// or a shortcut pressed ("key:Ctrl+Alt+T").
+enum class TriggerKind { Gesture, Corner, Edge, EdgeWheel, Wheel, Key, Unknown };
 TriggerKind triggerKind(std::string_view on);
 inline constexpr std::string_view kCorners[] = {"corner:tl", "corner:tr", "corner:bl", "corner:br"};
 inline constexpr std::string_view kEdges[] = {"edge:top", "edge:bottom", "edge:left", "edge:right"};
+// The wheel at an edge: kEdges' order, up then down for each.
+inline constexpr std::string_view kEdgeWheels[] = {"edgewheel:top:up", "edgewheel:top:down", "edgewheel:bottom:up",
+    "edgewheel:bottom:down", "edgewheel:left:up", "edgewheel:left:down", "edgewheel:right:up", "edgewheel:right:down"};
+// The trigger of the wheel turned at `edge` (an index into kEdges).
+constexpr std::string_view edgeWheelTrigger(int edge, bool up)
+{
+    return kEdgeWheels[edge * 2 + (up ? 0 : 1)];
+}
+struct ParsedEdgeWheel {
+    int edge = 0; // an index into kEdges
+    bool up = true;
+    bool operator==(const ParsedEdgeWheel&) const = default;
+};
+std::optional<ParsedEdgeWheel> parseEdgeWheelTrigger(std::string_view on);
 inline constexpr std::string_view kWheelUp = "wheel:up";
 inline constexpr std::string_view kWheelDown = "wheel:down";
 inline constexpr std::string_view kKeyPrefix = "key:";
-// "↓→", "↓+左", "左上角", "上边", "按住手势键向上滚", "Ctrl+Alt+T" …: the trigger as the hint and the settings name it.
+// "↓→", "↓+左", "左上角", "上边", "贴着左边向上滚", "按住手势键向上滚", "Ctrl+Alt+T" …: the trigger as the hint and the settings name it.
 std::wstring triggerTitle(std::string_view on, bool chinese);
 // A shortcut as a trigger: "ctrl + alt+t" -> "key:Ctrl+Alt+T" (the modifiers
 // in Windows' order Win, Ctrl, Alt, Shift, as the shortcut recorder writes
@@ -515,6 +531,33 @@ private:
     int m_extreme = 0; // the farthest along the current leg
     std::vector<std::int64_t> m_turns; // when it turned, the last kWithinMs
     std::int64_t m_quietUntil = 0;
+};
+
+// The side of its screen the pointer is pushed against, for the wheel turned
+// there (GitHub #570): an index into kEdges, -1 for none. Against it: on its
+// last two pixels, where a pointer pushed at the side stops (as a corner's),
+// so the wheel over a scroll bar or a window's frame a little inside stays
+// theirs. Only a side that ends the desktop; in a corner (two sides) none:
+// that is the corner's.
+int edgeTouched(int x, int y, const Screen& screen);
+
+// Where the mark of an edge touched is drawn (EdgeMark): a short bar on the
+// screen's last pixels there, centred on the pointer along the edge and kept
+// within the screen. Screen pixels; `edge` an index into kEdges.
+Rect edgeMarkRect(int edge, int x, int y, const Screen& screen);
+
+// Whole notches of a wheel that may turn in parts (a touchpad, a wheel
+// without steps): add() gives those reached with this turn, positive up.
+// Turned the other way, or at another place (`where`), it starts again.
+class WheelNotches {
+public:
+    static constexpr int kNotch = 120; // WHEEL_DELTA
+    int add(int delta, int where);
+    void reset();
+
+private:
+    int m_sum = 0;
+    int m_where = -1;
 };
 
 } // namespace gestures

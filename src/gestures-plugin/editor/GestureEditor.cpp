@@ -382,6 +382,10 @@ void GestureEditor::useSample()
     add("corner:br", gestures::openAction(L"C:\\Windows\\System32\\notepad.exe"));
     add("edge:top", gestures::builtinAction(gestures::Builtin::Mute));
     add("edge:right", gestures::typeAction(L"Hello, world"));
+    add("edgewheel:left:up", gestures::builtinAction(gestures::Builtin::VolumeUp));
+    add("edgewheel:left:down", gestures::builtinAction(gestures::Builtin::VolumeDown));
+    add("edgewheel:right:up", gestures::builtinAction(gestures::Builtin::BrightnessUp));
+    add("edgewheel:right:down", gestures::builtinAction(gestures::Builtin::BrightnessDown));
     for (const auto& [keys, builtin] : {std::pair {L"Ctrl+Alt+T", gestures::Builtin::Translate}, std::pair {L"Ctrl+Alt+G", gestures::Builtin::WebSearch}}) {
         gestures::Rule rule;
         rule.on = gestures::keyTrigger(keys);

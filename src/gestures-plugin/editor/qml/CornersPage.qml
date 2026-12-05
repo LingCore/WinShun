@@ -154,4 +154,35 @@ Column {
             }
         }
     }
+
+    // The wheel with the pointer pushed against a side (GitHub #570): a row for each side and way.
+    SettingsSection {
+        width: parent.width
+        title: qsTr("贴着屏幕边滚滚轮")
+        glyph: "ph:mouse-scroll"
+        note: qsTr("把鼠标推到屏幕边上顶住，再滚滚轮：滚一格做一次，比如左边调音量、右边调亮度。顶住的时候那条边上会亮起一小段，表示这里的滚轮归手势；离开边缘，滚轮照常滚页面")
+
+        Repeater {
+            model: [
+                { on: "edgewheel:left:up", title: qsTr("左边 · 向上滚") },
+                { on: "edgewheel:left:down", title: qsTr("左边 · 向下滚") },
+                { on: "edgewheel:right:up", title: qsTr("右边 · 向上滚") },
+                { on: "edgewheel:right:down", title: qsTr("右边 · 向下滚") },
+                { on: "edgewheel:top:up", title: qsTr("上边 · 向上滚") },
+                { on: "edgewheel:top:down", title: qsTr("上边 · 向下滚") },
+                { on: "edgewheel:bottom:up", title: qsTr("下边 · 向上滚") },
+                { on: "edgewheel:bottom:down", title: qsTr("下边 · 向下滚") }
+            ]
+
+            delegate: SlotRow {
+                required property var modelData
+
+                editor: page.editor
+                picker: page.picker
+                trigger: modelData.on
+                title: modelData.title
+                dpr: page.dpr
+            }
+        }
+    }
 }
