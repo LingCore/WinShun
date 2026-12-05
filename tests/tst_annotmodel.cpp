@@ -3690,6 +3690,40 @@ void TestAnnotModel::qmlAnnotateObjectsLiveTextBorderDrag()
     QVERIFY(!m.editingText());
     QCOMPARE(m.document().items[0].points[0], QPointF(150, 160));
 
+    // GitHub #574, with the real text box: words typed, one click elsewhere.
+    // They are put down, and the box is open there, empty, with the keys.
+    QTest::mouseClick(win.get(), Qt::LeftButton, Qt::NoModifier, QPoint(300, 60));
+    QTRY_VERIFY(m.editingText());
+    QTRY_VERIFY(edit->hasActiveFocus());
+    for (const char key : {'a', 'b', 'c'})
+        QTest::keyClick(win.get(), key);
+    QTRY_COMPARE(m.editing().value(u"text"_s).toString(), u"abc"_s);
+    const int typed = m.editing().value(u"token"_s).toInt();
+    QTest::mouseClick(win.get(), Qt::LeftButton, Qt::NoModifier, QPoint(300, 250));
+    QCOMPARE(m.itemCount(), 2);
+    QCOMPARE(m.document().items[1].text, u"abc"_s);
+    QVERIFY(m.editingText());
+    QVERIFY(m.editing().value(u"token"_s).toInt() != typed);
+    QCOMPARE(m.editing().value(u"x"_s).toInt(), 300);
+    QCOMPARE(m.editing().value(u"y"_s).toInt(), 250);
+    QTRY_COMPARE(edit->property("text").toString(), QString());
+    QTRY_VERIFY(edit->hasActiveFocus());
+    // Typed on at once, and once more for a third.
+    for (const char key : {'d', 'e'})
+        QTest::keyClick(win.get(), key);
+    QTRY_COMPARE(m.editing().value(u"text"_s).toString(), u"de"_s);
+    QTest::mouseClick(win.get(), Qt::LeftButton, Qt::NoModifier, QPoint(60, 300));
+    QCOMPARE(m.itemCount(), 3);
+    QCOMPARE(m.document().items[2].text, u"de"_s);
+    QCOMPARE(m.document().items[2].points[0], QPointF(300, 250));
+    QTRY_VERIFY(edit->hasActiveFocus());
+    QCOMPARE(edit->property("text").toString(), QString());
+    // Nothing typed there: Esc leaves no box and no text.
+    QTest::keyClick(win.get(), Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!m.editingText());
+    QCOMPARE(m.itemCount(), 3);
+
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
 }
 
