@@ -139,6 +139,13 @@ struct CommandOptions {
 // (Foxit warns about a caller it does not know, #64).
 void runCustom(const QString& command, const QString& directory, const QString& query,
     std::function<void(bool)> done = {}, CommandOptions options = {});
+// A line typed after ">" (core/RunLine.h, GitHub #582), as the Run box runs
+// it, from the user's own folder: a program with windows, a document, a
+// folder, a shell location or an address is opened; a console program, a
+// batch file and whatever only a command prompt reads is run in one that
+// stays open. With the user's normal rights, or as administrator (UAC asks;
+// declined, nothing is reported).
+void runLine(const QString& line, bool administrator, std::function<void(bool)> done = {});
 // The elevated half of a command run as administrator through Win顺 itself
 // (silent, or a script that keeps its window): when this process was started
 // as "WinShun.exe --run-hidden <command line>" (or --run-shown), creates that

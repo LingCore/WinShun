@@ -15,6 +15,7 @@
 #include "Query.h"
 #include "SwitchBackend.h"
 #include "Switches.h"
+#include "RunLine.h"
 #include "SystemCatalog.h"
 #include "TextUtil.h"
 #include "WebShortcut.h"
@@ -195,6 +196,8 @@ QString appOrigin(const SearchResult& r)
         return ResultModel::tr("Win顺 设置 › 插件");
     if (r.isCommand() && keychord::isCommand(r.target)) // a shortcut to press: which one
         return ResultModel::tr("快捷键 · %1").arg(r.target.mid(keychord::kCommandPrefix.size()));
+    if (runline::isPath(r.path))
+        return r.recent ? ResultModel::tr("运行过的命令") : ResultModel::tr("运行命令");
     if (r.isCommand())
         return ResultModel::tr("自定义命令 · %1").arg(r.words.isEmpty() ? r.target : r.words);
     switch (r.app) {

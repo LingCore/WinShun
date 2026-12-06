@@ -7,6 +7,7 @@ qt_add_library(wscore STATIC
     AutostartRun.h
     ChangeWatcher.cpp ChangeWatcher.h
     CommandLaunch.cpp CommandLaunch.h
+    RunLine.cpp RunLine.h
     ClipStore.cpp ClipStore.h
     LinkPage.cpp LinkPage.h
     ContentIndex.cpp ContentIndex.h

@@ -93,6 +93,9 @@ class Launcher : public QObject {
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
+    // The sign of a line to run typed alone (">", core/RunLine.h): an empty
+    // list then says what to type, not that nothing was found.
+    Q_PROPERTY(bool runPrompt READ runPrompt NOTIFY statusChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged FINAL)
     // Scrolled to the end, there is more to list (loadMore()): names beyond
     // those listed, a content scan stopped at its limit, more files written
@@ -518,6 +521,7 @@ public:
     // changed so (Favorites::move).
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
+    bool runPrompt() const;
     bool busy() const;
     qreal progress() const;
     bool moreAvailable() const;
@@ -1843,6 +1847,11 @@ private:
     void openWebAddress(const QString& url) const; // in m_webBrowser, or the default one
     std::optional<SearchResult> webFallbackRow() const;
     std::optional<SearchResult> webAddressRow() const;
+    // A line to run typed in 全部 (core/RunLine.h, GitHub #582): the line, and
+    // the list it makes: its own row, then the lines run before that hold it
+    // (all of them for the sign alone), newest first.
+    std::optional<QString> runLine() const;
+    SearchResults runRows(const QString& line) const;
     WebSuggester m_suggester;
     SearchResults m_suggestRows; // the latest answer's, for the site typed; kept until the next answer
     QPointer<Favorites> m_favorites;

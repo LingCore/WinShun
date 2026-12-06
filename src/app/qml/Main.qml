@@ -330,6 +330,7 @@ Window {
 
     // Nothing found: under the search box, or in the list area at full height.
     readonly property string emptyTitle: launcher.queryError.length > 0 ? launcher.queryError
+        : launcher.runPrompt ? qsTr("输入要运行的命令，按 Enter 运行")
         : contentMode && launcher.whereMissing.length > 0
         ? qsTr("%1 不在索引里，没法在里面搜").arg(launcher.whereMissing)
         : contentMode && launcher.contentWhere.length > 0 && launcher.contentWords.length === 0
@@ -341,7 +342,8 @@ Window {
         ? qsTr("没有 %1包含“%2”").arg(launcher.contentFilesLabel).arg(shownQuery)
         : launcher.pluginKeyword.length > 0 ? qsTr("%1 没有找到“%2”").arg(launcher.pluginLabel).arg(shownQuery)
         : qsTr("没有找到“%1”").arg(shownQuery)
-    readonly property string emptyHint: contentMode && launcher.contentWhere.length > 0
+    readonly property string emptyHint: launcher.runPrompt ? qsTr("例如 ipconfig /all、regedit、shell:startup；运行过的命令会列在这里")
+        : contentMode && launcher.contentWhere.length > 0
         ? qsTr("按 Ctrl+Tab 换个文件夹，Tab 切换范围")
         : contentMode && launcher.folderChips.length > 1 ? qsTr("按 Ctrl+Tab 只搜某个文件夹，Tab 切换范围")
         : contentMode ? qsTr("按 Tab 回到文件名搜索")

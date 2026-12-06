@@ -50,6 +50,7 @@
 #include "Snapshot.h"
 #include "SwitchCommand.h"
 #include "RenameCheck.h"
+#include "RunLine.h"
 #include "SystemCatalog.h"
 #include "TextUtil.h"
 #include "Unc.h"
@@ -13454,6 +13455,87 @@ private slots:
             u"network-advancedsettings"_s); // nothing to go by: the first
         QCOMPARE(choosePageUri(u"SettingsPageX"_s, u"display"_s), u"display"_s);
         QVERIFY(choosePageUri(u"SettingsPageX"_s, QString()).isEmpty());
+    }
+
+    // GitHub #582: a line typed after ">" is run as the Run box or a command
+    // prompt would run it. Only with the sign: words typed for a file never
+    // become a program's row ("sort list": sort.exe is on every PC).
+    void runLines()
+    {
+        using namespace ws::runline;
+        const auto line = [](QStringView text) { return typed(text).value_or(u"<none>"_s); };
+        QCOMPARE(line(u">ipconfig /all"), u"ipconfig /all"_s);
+        QCOMPARE(line(u"  > ipconfig  "), u"ipconfig"_s);
+        QCOMPARE(line(u"＞regedit"), u"regedit"_s); // full width, and 》: what a Chinese input method types for the key
+        QCOMPARE(line(u"》regedit"), u"regedit"_s);
+        QCOMPARE(line(u">"), QString()); // the sign alone: a line, empty
+        QVERIFY(typed(u">").has_value());
+        QCOMPARE(line(u"shell:startup"), u"shell:startup"_s); // nothing else it could be
+        QVERIFY(!typed(u"shell:"));
+        QVERIFY(!typed(u"sort list"));
+        QVERIFY(!typed(u"ipconfig"));
+        QVERIFY(!typed(u"a > b"));
+        QVERIFY(!typed(u""));
+
+        const QString path = pathOf(u"ping 127.0.0.1"_s);
+        QVERIFY(isPath(path));
+        QCOMPARE(lineOf(path), u"ping 127.0.0.1"_s);
+        QVERIFY(!isPath(u"winshun-command:run:")); // no line
+        QVERIFY(!isPath(u"winshun-command:0f3a")); // a favorite's command
+        const SearchResult r = row(u"ping 127.0.0.1"_s);
+        QVERIFY(r.isCommand()); // a command's row wherever rows are told apart
+        QVERIFY(r.isPlace());
+        QCOMPARE(r.name, u"ping 127.0.0.1"_s);
+        QCOMPARE(r.target, u"ping 127.0.0.1"_s);
+
+        const commandlaunch::Tools tools = commandlaunch::systemTools();
+        QVERIFY(!tools.cmd.isEmpty());
+        const QString system = QFileInfo(tools.cmd).absolutePath();
+        // A console program: in a prompt that stays, the line as typed.
+        Plan p = plan(u"ipconfig /all"_s, tools);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.file, tools.cmd);
+        QCOMPARE(p.arguments, u"/s /k \"ipconfig /all\""_s);
+        // Quoted, with arguments: /s takes off the outer pair alone.
+        const QString quoted = u"\"%1\" /all"_s.arg(QDir::toNativeSeparators(system + u"/ipconfig.exe"_s));
+        p = plan(quoted, tools);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.arguments, u"/s /k \""_s + quoted + u'"');
+        // What is no file at all: cmd's to run, or to say it cannot.
+        p = plan(u"ws-no-such-program-582 a | b"_s, tools);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.arguments, u"/s /k \"ws-no-such-program-582 a | b\""_s);
+        // A program with windows, with its arguments: opened.
+        p = plan(u"regedit /m"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(QFileInfo(p.file).fileName().toLower(), u"regedit.exe"_s);
+        QCOMPARE(p.arguments, u"/m"_s);
+        // A console file, a shell location, an address, a folder by a variable.
+        p = plan(u"services.msc"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(QFileInfo(p.file).fileName().toLower(), u"services.msc"_s);
+        p = plan(u"shell:startup"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(p.file, u"shell:startup"_s);
+        p = plan(u"https://example.com/a b"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(p.file, u"https://example.com/a b"_s);
+        QVERIFY(p.arguments.isEmpty());
+        p = plan(u"%windir%"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(QDir(p.file), QDir(qEnvironmentVariable("windir")));
+        // A script of PowerShell's: its window stays too.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString script = QDir::toNativeSeparators(dir.filePath(u"a.ps1"_s));
+        QFile file(script);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        p = plan(script + u" -x 1"_s, tools);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.file, tools.powershell);
+        QCOMPARE(p.arguments, u"-NoExit -ExecutionPolicy Bypass -File \"%1\" -x 1"_s.arg(script));
+        QVERIFY(plan(u"   "_s, tools).file.isEmpty());
     }
 
     void placeCommands()

@@ -2,6 +2,7 @@
 
 #include "AutostartRun.h"
 #include "CommandLaunch.h"
+#include "RunLine.h"
 #include "Unc.h"
 
 #include "FileManagers.h"
@@ -951,6 +952,21 @@ void runCustom(const QString& command, const QString& directory, const QString& 
     ::AllowSetForegroundWindow(ASFW_ANY);
     runOnShellThread([command, directory, query, options, done = std::move(done)] {
         const bool ok = launchCustom(command, directory, query, options);
+        if (done)
+            done(ok);
+    });
+}
+
+void runLine(const QString& line, bool administrator, std::function<void(bool)> done)
+{
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    runOnShellThread([line, administrator, done = std::move(done)] {
+        const runline::Plan plan = runline::plan(line, commandlaunch::systemTools());
+        const std::wstring file = plan.file.toStdWString();
+        const std::wstring arguments = plan.arguments.toStdWString();
+        const std::wstring home = QDir::toNativeSeparators(QDir::homePath()).toStdWString();
+        const bool ok = !file.empty()
+            && (administrator ? executeAsAdministratorAllowCancel(file, arguments, home) : executeUnelevated(file, arguments, home));
         if (done)
             done(ok);
     });

@@ -19,6 +19,7 @@
 #include "SearchEngine.h"
 #include "Settings.h"
 #include "SettingsEditor.h"
+#include "RunLine.h"
 #include "SystemCatalog.h"
 #include "SystemTheme.h"
 #include "Updater.h"
@@ -2516,6 +2517,68 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
                 && enterHint() == QCoreApplication::translate("ws::Launcher", "打开"),
             u"a command without the choice takes its words as before: "_s + enterHint());
         launcher.setFavorites(nullptr);
+        typed(u"report"_s);
+    }
+    {
+        // A line to run (GitHub #582): ">" and the line make one row that Enter
+        // runs, nothing else is searched for; the lines run before come under
+        // it, all of them for the sign alone. Words without the sign are never
+        // a program's row, a shell location is one by itself.
+        const auto typed = [&](const QString& text) {
+            launcher.setQuery(text);
+            QElapsedTimer waiting;
+            waiting.start();
+            do {
+                settle(window);
+            } while (launcher.searching() && waiting.elapsed() < 3000);
+        };
+        const auto enterHint = [&] { return launcher.keyHints().value(u"enter"_s).toString(); };
+        const auto rows = [&] {
+            QStringList paths;
+            for (int row = 0; row < launcher.results()->count(); ++row)
+                paths.append(launcher.results()->pathAt(row));
+            return paths;
+        };
+        const auto origin = [&](int row) { return launcher.results()->data(launcher.results()->index(row), ResultModel::FolderRole).toString(); };
+        const QString ipconfig = runline::pathOf(u"ipconfig /all"_s);
+        const QString ping = runline::pathOf(u"ping 127.0.0.1"_s);
+        typed(u">ipconfig /all"_s);
+        check(rows() == QStringList {ipconfig}, u"a line after the sign is one row, nothing searched: "_s + rows().join(u" | "_s));
+        check(launcher.currentRow() == 0 && enterHint() == QCoreApplication::translate("ws::Launcher", "运行"),
+            u"Enter runs it, the footer says: "_s + enterHint());
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "运行命令"), u"the row says what it is: "_s + origin(0));
+        check(window->grabWindow().save(output.filePath(u"run-line.png"_s)), u"capture the line's row"_s);
+        typed(u">"_s);
+        check(rows().isEmpty() && launcher.runPrompt() && window->property("emptyHint").toString().contains(u"ipconfig")
+                && !window->property("emptyTitle").toString().contains(u'>'),
+            u"the sign alone, nothing run yet: what to type, not that nothing was found: "_s + window->property("emptyTitle").toString());
+        check(window->grabWindow().save(output.filePath(u"run-line-empty.png"_s)), u"capture the sign alone"_s);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        history.record(ipconfig, u">ipconfig"_s, now - 2000);
+        history.record(ping, u">ping"_s, now - 1000);
+        typed(u"> "_s);
+        typed(u">"_s);
+        check(rows() == QStringList {ping, ipconfig}, u"the sign alone lists the lines run before, newest first: "_s + rows().join(u" | "_s));
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "运行过的命令"), u"marked as run before: "_s + origin(0));
+        check(window->grabWindow().save(output.filePath(u"run-line-before.png"_s)), u"capture the lines run before"_s);
+        typed(u"＞pi"_s);
+        check(rows() == QStringList {runline::pathOf(u"pi"_s), ping}, u"typed on: its own row, then those that hold it: "_s + rows().join(u" | "_s));
+        typed(u"shell:startup"_s);
+        check(rows() == QStringList {runline::pathOf(u"shell:startup"_s)}, u"a shell location needs no sign: "_s + rows().join(u" | "_s));
+        typed(u"ping 127.0.0.1"_s);
+        check(std::ranges::none_of(rows(), [](const QString& p) { return runline::isPath(p); }),
+            u"words without the sign are never a line to run: "_s + rows().join(u" | "_s));
+        typed(QString());
+        check(std::ranges::none_of(rows(), [](const QString& p) { return runline::isPath(p); }),
+            u"nor are the lines run before among the recent items: "_s + rows().join(u" | "_s));
+        launcher.setScope(Launcher::Files);
+        typed(u">ipconfig /all"_s);
+        check(launcher.scope() == Launcher::All && rows().value(0) == ipconfig, u"typed in 文件, it is 全部's all the same"_s);
+        history.remove(ipconfig);
+        history.remove(ping);
+        typed(u"report"_s);
+        check(launcher.scope() == Launcher::Files, u"and the tab comes back with the line gone"_s);
+        launcher.setScope(Launcher::All);
         typed(u"report"_s);
     }
     launcher.toggleFileType(0);

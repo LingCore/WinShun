@@ -3948,6 +3948,14 @@
         <translation>Press Tab to switch scope, or search file contents</translation>
     </message>
     <message>
+        <source>输入要运行的命令，按 Enter 运行</source>
+        <translation>Type what to run, then press Enter</translation>
+    </message>
+    <message>
+        <source>例如 ipconfig /all、regedit、shell:startup；运行过的命令会列在这里</source>
+        <translation>Such as ipconfig /all, regedit or shell:startup. What you ran before is listed here</translation>
+    </message>
+    <message>
         <source>按 Tab 切换范围</source>
         <translation>Press Tab to switch scope</translation>
     </message>
@@ -17470,6 +17478,10 @@ Content index: %5</translation>
         <source>按下快捷键</source>
         <translation>Press shortcut</translation>
     </message>
+    <message>
+        <source>运行</source>
+        <translation>Run</translation>
+    </message>
 </context>
 <context>
     <name>ws::OcrModel</name>
@@ -18811,6 +18823,14 @@ Content index: %5</translation>
     <message>
         <source>%1 · 关键词 %2</source>
         <translation>%1 · keyword %2</translation>
+    </message>
+    <message>
+        <source>运行命令</source>
+        <translation>Run command</translation>
+    </message>
+    <message>
+        <source>运行过的命令</source>
+        <translation>Run before</translation>
     </message>
     <message>
         <source>自定义命令 · %1</source>

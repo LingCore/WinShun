@@ -27,6 +27,7 @@
 #include "ShareReach.h"
 #include "SwitchBackend.h"
 #include "Switches.h"
+#include "RunLine.h"
 #include "SystemCatalog.h"
 #include "ToastPolicy.h"
 #include "Unc.h"
@@ -2063,7 +2064,7 @@ std::optional<SearchResult> Launcher::webFallbackRow() const
     const QString words = m_query.trimmed();
     if (!m_webFallback || m_scope != All || m_panel || m_folderSearch || m_keyword || m_filePrefix || m_regexMode
         || words.isEmpty() || !m_queryError.isEmpty() || !m_typingPrefix.isEmpty() || !typedQuick().filters.isEmpty()
-        || typedKeyword(m_web, m_query) || words.contains(QDir::separator()) || words.contains(u'/'))
+        || typedKeyword(m_web, m_query) || words.contains(QDir::separator()) || words.contains(u'/') || runLine())
         return std::nullopt;
     const qsizetype first = defaultWebSearch(m_web);
     if (first < 0)
@@ -2086,7 +2087,8 @@ std::optional<SearchResult> Launcher::webFallbackRow() const
 std::optional<SearchResult> Launcher::webAddressRow() const
 {
     if (m_web.isEmpty() || m_scope != All || m_panel || m_folderSearch || m_keyword || m_filePrefix || m_regexMode
-        || !m_queryError.isEmpty() || !m_typingPrefix.isEmpty() || !typedQuick().filters.isEmpty() || typedKeyword(m_web, m_query))
+        || !m_queryError.isEmpty() || !m_typingPrefix.isEmpty() || !typedQuick().filters.isEmpty() || typedKeyword(m_web, m_query)
+        || runLine())
         return std::nullopt;
     const QString words = m_query.trimmed();
     const std::optional<QString> address = typedWebAddress(words);
@@ -2101,6 +2103,46 @@ std::optional<SearchResult> Launcher::webAddressRow() const
     r.exact = true;
     r.score = 1000; // as a typed keyword's row (SearchEngine's kTypedKeywordScore)
     return r;
+}
+
+std::optional<QString> Launcher::runLine() const
+{
+    if (m_scope != All || m_panel || m_folderSearch || m_filePrefix || m_regexMode || !m_typingPrefix.isEmpty() || typedInFolder())
+        return std::nullopt;
+    return runline::typed(m_query);
+}
+
+bool Launcher::runPrompt() const
+{
+    if (m_keyword)
+        return false;
+    const std::optional<QString> line = runLine();
+    return line && line->isEmpty();
+}
+
+SearchResults Launcher::runRows(const QString& line) const
+{
+    constexpr qsizetype kBefore = 8; // lines run before, under the one typed
+    constexpr qsizetype kBeforeAlone = 20; // with the sign alone
+    SearchResults rows;
+    if (!line.isEmpty()) {
+        rows.append(runline::row(line));
+        rows.last().exact = true;
+        rows.last().score = 1000; // as a typed keyword's row (SearchEngine's kTypedKeywordScore)
+    }
+    if (!m_recordHistory)
+        return rows;
+    const qsizetype limit = rows.size() + (line.isEmpty() ? kBeforeAlone : kBefore);
+    for (const QString& path : m_history->ranked({}, QDateTime::currentMSecsSinceEpoch())) {
+        if (rows.size() >= limit)
+            break;
+        const QString before = runline::lineOf(path);
+        if (before.isEmpty() || before == line || !before.contains(line, Qt::CaseInsensitive))
+            continue;
+        rows.append(runline::row(before));
+        rows.last().recent = true;
+    }
+    return rows;
 }
 
 void Launcher::setWebSuggestions(bool on)
@@ -3406,7 +3448,8 @@ void Launcher::search(bool more)
     // (the first is selected). So is a plugin command's list in place of
     // the names' (or back): "=" and "= " are the same text trimmed.
     std::optional<KeywordMode> keyword = m_filePrefix || m_scope == Apps ? std::nullopt : matchKeyword(m_query);
-    const QString error = keyword || typedKeyword(m_web, m_query) ? QString()
+    const std::optional<QString> line = keyword ? std::nullopt : runLine();
+    const QString error = keyword || line || typedKeyword(m_web, m_query) ? QString()
         : m_scope == Content ? contentPattern(splitContentQuery(text, m_regexMode).words, m_regexMode).error
         : parseQuery(nameText(), regexTerms()).error;
     if (m_queryError != error) {
@@ -3451,6 +3494,22 @@ void Launcher::search(bool more)
     }
     if (m_scope == Apps) {
         showApps();
+        return;
+    }
+    if (line) {
+        // A line to run: its row and the lines run before. Nothing is
+        // searched for it, and no plugin or site asked.
+        startPluginQuery(m_query, std::nullopt);
+        suggest();
+        m_withContent = false;
+        m_unconfirmed.clear();
+        m_quiet = false;
+        m_engine->cancel();
+        m_requestId = 0;
+        m_pending = false;
+        m_contentRunning = false;
+        showRows(runRows(*line), {});
+        refreshStatus();
         return;
     }
     // The plugins are asked first: a keyword makes the list theirs, and
@@ -5272,6 +5331,8 @@ void Launcher::refreshKeyHints()
                   : tr("执行");
         } else if (r->isCommand() && keychord::isCommand(r->target)) {
             enter = tr("按下快捷键"); // which one, the row says (快捷键 · Ctrl+Shift+N)
+        } else if (runline::isPath(r->path)) {
+            enter = tr("运行");
         } else {
             enter = ws::isOwnCommand(r->target) ? tr("打开设置") : tr("打开");
         }
@@ -7154,6 +7215,8 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
         }
         if (place.isCommand() && keychord::isCommand(place.target)) // a shortcut: as administrator means nothing
             emit keysRequested(place.target, place.name);
+        else if (runline::isPath(place.path))
+            shell::runLine(place.target, place.runAsAdmin || action == RunAsAdmin, reportFailure(place.name));
         else if (place.isCommand())
             shell::runCustom(place.target, place.workingDirectory, place.words, reportFailure(place.name),
                 {place.silent, place.runAsAdmin || action == RunAsAdmin});
@@ -8960,6 +9023,8 @@ bool Launcher::typedCommand(const QString& text) const
 {
     if (keywordOf(text, true))
         return true;
+    if (!m_panel && !m_folderSearch && !m_filePrefix && !m_regexMode && runline::typed(text))
+        return true; // a line to run is 全部's, whichever tab it is typed in
     // A site's search, from the space after its keyword on ("baidu ", then
     // "baidu 天气"). Not a page's: its keyword and more words are a name.
     const std::optional<TypedKeyword> typed = typedKeyword(m_web, text);
@@ -9004,7 +9069,7 @@ void Launcher::startPluginQuery(const QString& text, std::optional<KeywordMode> 
     m_pluginWait.stop();
     m_pluginSlow = false;
     m_pluginProgress.clear();
-    if (!m_queryError.isEmpty()) {
+    if (!m_queryError.isEmpty() || (!keyword && runLine())) {
         ++m_pluginQueryId;
         if (m_plugins)
             m_plugins->cancelAll();
