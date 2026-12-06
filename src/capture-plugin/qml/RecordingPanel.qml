@@ -449,5 +449,7 @@ Window {
     WindowEdge {
         id: windowEdge
         fill: Theme.background
+        // Square, the panel has no shadow and no edge of DWM's (Recorder.cpp: panelShadowReach).
+        nativeEdge: SystemTheme.nativeWindowBorder && SystemTheme.roundedCorners
     }
 }

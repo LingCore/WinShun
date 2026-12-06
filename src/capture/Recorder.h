@@ -180,6 +180,7 @@ private:
     QPointer<QQuickWindow> m_panel;
     std::unique_ptr<Border> m_border;
     QRect m_region;
+    int m_panelShadow = 0; // the panel's shadow's reach, logical px (panelShadowReach)
     QRect m_selectedRegion; // restored when leaving full-screen mode
     bool m_fullScreen = false;
     HMONITOR m_monitor = nullptr;

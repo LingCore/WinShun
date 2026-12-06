@@ -170,6 +170,7 @@ private:
     std::unique_ptr<Border> m_border;
     QPointer<QQuickWindow> m_panel;
     QPointer<QQuickWindow> m_previewWindow;
+    int m_panelShadow = 0; // the two windows' shadow's reach, logical px (panelShadowReach)
     bool m_hotkeys = false;
 
     Status m_status = Status::Waiting;

@@ -19,7 +19,9 @@ namespace ws::capture {
 // picture either way.
 // `shadow`: logical px, more than the DWM shadow reaches; 0 for a window
 // without one (a layered popup such as the long screenshot's border).
-inline void excludeFromCapture(HWND window, const QRect& region, bool capturing, int shadow = 64)
+inline constexpr int kShadowReach = 64; // a window with no shadow: 0 (PanelShadow.h)
+
+inline void excludeFromCapture(HWND window, const QRect& region, bool capturing, int shadow = kShadowReach)
 {
     if (!window)
         return;

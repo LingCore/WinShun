@@ -5,6 +5,7 @@
 #include "Geometry.h"
 #include "GifExport.h"
 #include "KeyStream.h"
+#include "PanelShadow.h"
 #include "RecordingFolder.h"
 #include "RecordingPointer.h"
 #include "RecordingWorker.h"
@@ -295,7 +296,7 @@ void Recorder::updatePanelExclusion()
     // it): after 完成 it takes frames until it reads the stop, the panel
     // saying 保存中 meanwhile.
     const bool taking = m_control && !m_exporting;
-    excludeFromCapture(reinterpret_cast<HWND>(m_panel->winId()), m_region, taking);
+    excludeFromCapture(reinterpret_cast<HWND>(m_panel->winId()), m_region, taking, m_panelShadow);
 }
 
 void Recorder::keepPanelVisible()
@@ -341,6 +342,7 @@ void Recorder::prepare(const QRect& region, HMONITOR monitor, double dpr)
     m_stage = Ready;
     createPanel();
     if (!m_panel) return;
+    m_panelShadow = panelShadowReach(m_panel);
     QScreen* target = nullptr;
     for (QScreen* screen : QGuiApplication::screens()) {
         const auto native = screen->nativeInterface<QNativeInterface::QWindowsScreen>();

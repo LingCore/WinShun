@@ -196,7 +196,9 @@ Window {
             }
         }
     }
-    WindowEdge { fill: Theme.background }
+    // Square, the two windows have no shadow and no edge of DWM's (LongCapture.cpp: panelShadowReach).
+    readonly property bool nativeEdge: SystemTheme.nativeWindowBorder && SystemTheme.roundedCorners
+    WindowEdge { fill: Theme.background; nativeEdge: panel.nativeEdge }
 
     Window {
         id: previewWindow
@@ -253,6 +255,6 @@ Window {
                 text: qsTr("等第一帧…"); color: Theme.subtext; font.pixelSize: Theme.fontCaption
             }
         }
-        WindowEdge { fill: Theme.background }
+        WindowEdge { fill: Theme.background; nativeEdge: panel.nativeEdge }
     }
 }

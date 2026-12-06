@@ -6,6 +6,7 @@
 #include "DiagnosticLog.h"
 #include "Geometry.h" // placeLongCapturePanel, placeBeside
 #include "Grabber.h"
+#include "PanelShadow.h"
 #include "ScrollAutoEngine.h"
 #include "ScrollDiagnostics.h"
 #include "ScrollGrabber.h"
@@ -427,8 +428,9 @@ QQuickWindow* LongCapture::panel()
 }
 
 // The panel, the preview and the border are left out of the frames while the
-// capture runs and they lie over its region; otherwise they show in a
-// screenshot. Running until ended(): after 完成 the engine still takes frames
+// capture runs and they (or the two windows' shadows, where they have one:
+// panelShadowReach) lie over its region; otherwise they show in a screenshot
+// and to remote control. Running until ended(): after 完成 the engine still takes frames
 // briefly, so a window hidden meanwhile keeps its setting until then.
 // After that the panel and the preview keep theirs, hidden: cleared on both
 // once both were hidden (the panel owns the preview), DWM left the preview's
@@ -445,7 +447,7 @@ void LongCapture::updateExclusion()
             if (!window)
                 continue;
             const HWND hwnd = reinterpret_cast<HWND>(window->winId());
-            excludeFromCapture(hwnd, region, true);
+            excludeFromCapture(hwnd, region, true, m_panelShadow);
             RECT r {};
             if (window->isVisible() && ::GetWindowRect(hwnd, &r))
                 rects.push_back(toRect(r));
@@ -527,6 +529,9 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
     QQuickWindow* window = panel();
     if (!window)
         return;
+    m_panelShadow = panelShadowReach(window);
+    if (m_previewWindow)
+        panelShadowReach(m_previewWindow);
     m_run = std::make_unique<Run>();
     m_run->region = region;
     m_run->dpr = dpr;

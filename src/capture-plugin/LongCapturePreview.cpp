@@ -8,6 +8,8 @@
 #include "CaptureSession.h"
 #include "LongCapture.h"
 #include "ScrollStitcher.h"
+#include "PanelShadow.h" // kShadowReach, win::nativeBorder
+#include "SystemTheme.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -69,6 +71,12 @@ int runLongCapture(const QStringList& args)
     // WGC cannot.
     if (args.contains(u"--black-in-frames"_s)) qputenv("WINSHUN_TEST_LEFT_OUT_BLACK", "1");
     if (args.contains(u"--bitblt"_s)) qputenv("WINSHUN_TEST_BITBLT_FRAMES", "1");
+    // --square: the 直角 setting, where the panel and the preview have no
+    // shadow, as on Windows 10: beside the region they are left in the
+    // pictures others take (GitHub #581), and the page comes out whole.
+    if (args.contains(u"--square"_s)) SystemTheme::setRoundedCorners(false);
+    // What a window of ours beside the region is told (CaptureExclusion.h: panelShadowReach), logical px.
+    const int shadowReach = win::nativeBorder(win::WindowShadow::Light) ? kShadowReach : 0;
     // --region x,y,w,h (physical px): the real capture over whatever lies
     // there, another program's window (GitHub #519: EmEditor), scrolled by
     // hand or with --auto; result.png and diagnostics.txt, nothing compared.
@@ -388,6 +396,27 @@ int runLongCapture(const QStringList& args)
     // Shown once the first frame is in (GitHub #519).
     for (int i = 0; i < 100 && !panel->isVisible(); ++i) pump(10);
     check(panel->isVisible(), "the panel must show once the first frame is in");
+    // Left out of the frames only where it, or the shadow it has, lies on the
+    // region; one that merely stands by it without a shadow shows to every
+    // program that takes the screen (GitHub #581).
+    const auto leftOutAsItStands = [&](QQuickWindow* window, const char* message) {
+        const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+        RECT r {};
+        DWORD affinity = WDA_NONE;
+        if (!window->isVisible() || !::GetWindowRect(hwnd, &r) || !::GetWindowDisplayAffinity(hwnd, &affinity))
+            return;
+        const int reach = ::MulDiv(shadowReach, int(::GetDpiForWindow(hwnd)), 96);
+        const bool onRegion = QRect(r.left, r.top, r.right - r.left, r.bottom - r.top).adjusted(-reach, -reach, reach, reach).intersects(region);
+        qInfo("long capture: %ls at %ld,%ld, shadow %d px, on the region %d, left out %d", qUtf16Printable(window->title()), r.left,
+            r.top, reach, int(onRegion), int(affinity != WDA_NONE));
+        check((affinity != WDA_NONE) == onRegion, message);
+        if (args.contains(u"--square"_s) && !fill && !args.contains(u"--preview-over"_s))
+            check(!onRegion && affinity == WDA_NONE, "square, a window beside the region must stay in the pictures others take");
+    };
+    pump(200); // the preview shows with the panel
+    leftOutAsItStands(panel, "the panel must be left out of the frames only on the region");
+    if (auto* beside = panel->findChild<QQuickWindow*>(u"longCapturePreview"_s))
+        leftOutAsItStands(beside, "the preview must be left out of the frames only on the region");
     if (fill) {
         // No room above or below: inside, at the region's top.
         RECT r {};
@@ -472,7 +501,7 @@ int runLongCapture(const QStringList& args)
         // Past the drag threshold slowly; the window moves from where the pointer is then.
         const int start = qRound(32 * dpr);
         // Right of the region and its shadow's reach (CaptureExclusion's, by the window's DPI), as far as the monitor allows.
-        const int reach = ::MulDiv(64, int(::GetDpiForWindow(hwnd)), 96);
+        const int reach = ::MulDiv(shadowReach, int(::GetDpiForWindow(hwnd)), 96);
         const int wanted = region.right() + reach + start + 16 - before.left();
         const int dx = std::min(wanted, int(monitor.rcWork.right) - before.right() - 1);
         POINT was {};
