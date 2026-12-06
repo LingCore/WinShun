@@ -4,6 +4,7 @@
 #include "OwnInput.h"
 
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QIcon>
@@ -23,6 +24,7 @@
 #include <wrl/client.h>
 
 #include <atomic>
+#include <cwchar>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -449,14 +451,32 @@ bool activate(HWND hwnd)
     return ::GetForegroundWindow() == hwnd;
 }
 
-// ZBID_DESKTOP: the band of the Z order every desktop program's windows are
-// in, topmost or not.
-constexpr DWORD kDesktopBand = 1;
 // A shortcut's keys are let go of within this; held longer, they are held
 // for something else, and no Esc goes into them.
 constexpr int kKeysUpWaitMs = 1500;
-// Task View gives up the foreground some 390 ms after Esc (measured).
-constexpr int kShellViewCloseMs = 1000;
+// Task View gives up the foreground 390 ms after Esc with a few windows open,
+// 830 to 1055 ms with many (measured 2026-12-03 and 12-06, the same PC): real
+// time (waitWhile). The 1000 counted in steps before ran 1560, which is what
+// made it enough; 1000 of real time left Task View in front, refused.
+constexpr int kShellViewCloseMs = 2000;
+
+// What bringToFront closed on its way, the last time (lastFrontWork). The
+// GUI thread's alone.
+FrontWork g_frontWork;
+
+// Sleeps in steps of 10 ms while `still()` holds, `capMs` of real time at
+// most: how long. Counted as 10 ms a step (as it was), a wait ran half as
+// long again where the system's timer ticks every 15.6 ms: 300 took 470,
+// and Task View's 1000 took 1560.
+template <class Still>
+int waitWhile(int capMs, Still&& still)
+{
+    QElapsedTimer waited;
+    waited.start();
+    while (waited.elapsed() < capMs && still())
+        ::Sleep(10);
+    return static_cast<int>(waited.elapsed());
+}
 
 // The window's band of the Z order (user32's GetWindowBand, Windows 8 on,
 // not documented); 0: not known.
@@ -503,16 +523,21 @@ HWND closeShellFlyout(HWND foreground)
     using foreground::FlyoutStep;
     HWND front = foreground;
     int presses = 0;
+    QElapsedTimer all;
+    all.start();
     while (isShellFlyout(front) && presses < foreground::kFlyoutEscPresses) {
         sendEscape();
         ++presses;
-        int waited = 0;
-        while (foreground::flyoutStep(::GetForegroundWindow() == front, waited, presses) == FlyoutStep::Wait) {
+        QElapsedTimer waited; // real time, not steps counted: see waitWhile
+        waited.start();
+        while (foreground::flyoutStep(::GetForegroundWindow() == front, waited.elapsed(), presses) == FlyoutStep::Wait)
             ::Sleep(10);
-            waited += 10;
-        }
         front = ::GetForegroundWindow();
     }
+    g_frontWork.flyoutEscs = presses;
+    g_frontWork.flyoutMs = static_cast<int>(all.elapsed());
+    if (isShellFlyout(front))
+        qWarning().noquote() << describe(front) << "still in front after" << presses << "Esc," << all.elapsed() << "ms";
     return front;
 }
 
@@ -528,23 +553,42 @@ bool isShellView(HWND window)
     if (!window || !::IsWindowVisible(window)) // Explorer's ForegroundStaging windows: band 16, never shown
         return false;
     const DWORD band = bandOf(window);
-    return band != 0 && band != kDesktopBand && programOf(window).compare(u"explorer.exe", Qt::CaseInsensitive) == 0;
+    if (band == 0 || band == foreground::kDesktopBand)
+        return false; // nearly every window: its program is not asked for
+    DWORD cloaked = 0;
+    wchar_t name[32] {};
+    ::GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    return foreground::isShellView({.explorer = programOf(window).compare(u"explorer.exe", Qt::CaseInsensitive) == 0,
+        .visible = true,
+        .cloaked = SUCCEEDED(::DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked != 0,
+        .taskbar = std::wcscmp(name, L"Shell_TrayWnd") == 0 || std::wcscmp(name, L"Shell_SecondaryTrayWnd") == 0,
+        .band = band});
 }
 
 HWND closeShellView(HWND foreground)
 {
     if (!isShellView(foreground))
         return foreground;
-    for (int waited = 0; waited < kKeysUpWaitMs && modifiersHeld(); waited += 10)
-        ::Sleep(10);
+    const QString view = u"%1, band %2"_s.arg(describe(foreground)).arg(bandOf(foreground));
+    int waited = waitWhile(kKeysUpWaitMs, [] { return modifiersHeld(); });
     // Closed meanwhile (a click on one of its windows), or a key held for
     // something else: as it is.
     if (::GetForegroundWindow() != foreground || modifiersHeld())
         return ::GetForegroundWindow();
     sendEscape(); // and sent by this process, the latest input: it may set the foreground then
-    for (int waited = 0; waited < kShellViewCloseMs && ::GetForegroundWindow() == foreground; waited += 10)
-        ::Sleep(10);
+    waited += waitWhile(kShellViewCloseMs, [foreground] { return ::GetForegroundWindow() == foreground; });
+    g_frontWork.view = view;
+    g_frontWork.viewMs = waited;
+    // One that Esc does not close is no view of Explorer's: said, with what
+    // it is, so that it can be told apart (isShellView).
+    if (::GetForegroundWindow() == foreground)
+        qWarning().noquote() << view << "still in front" << waited << "ms after it was to be closed with Esc";
     return ::GetForegroundWindow();
+}
+
+FrontWork lastFrontWork()
+{
+    return g_frontWork;
 }
 
 bool hiddenWindowInFront()
@@ -993,12 +1037,15 @@ Front bringToFront(QWindow* window, ShellFlyout flyout)
         ::ShowWindow(hwnd, SW_RESTORE);
     else if (!::IsWindowVisible(hwnd))
         ::ShowWindow(hwnd, SW_SHOW);
+    g_frontWork = {};
     if (::GetForegroundWindow() == hwnd)
         return Front::Already;
     if (flyout == ShellFlyout::Dismiss)
         closeShellFlyout(::GetForegroundWindow());
     // Task View and its kind are closed whatever is asked: nothing of ours
-    // ever comes over them, kept or not.
+    // ever comes over them, kept or not. What counts as such a view must be
+    // right (foreground::isShellView): one that is none gets an Esc and is
+    // waited on for nothing, the launcher late by as much.
     closeShellView(::GetForegroundWindow());
     // Directly: Windows allows it to the process that got the latest input
     // (a hotkey, a click on its window or its tray icon) or that one let

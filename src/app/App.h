@@ -984,6 +984,10 @@ private:
         // Typed in a folder: where the box went by that window (GitHub #203:
         // "at the top left of the screen"). Rectangles only.
         QJsonObject placed;
+        // Bringing the launcher to the front for them (toFront): how, how
+        // long, and what was closed on the way, the Start menu with Esc or a
+        // view of Explorer's (win::FrontWork). The longest of the hold.
+        QJsonObject front;
     };
     TypingHandoff m_handoff;
     std::unique_ptr<LauncherKeysWatch> m_keysWatch; // the launcher's window, a moment after the keys went

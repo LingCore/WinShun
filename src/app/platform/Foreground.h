@@ -41,6 +41,31 @@ constexpr FlyoutStep flyoutStep(bool inFront, qint64 sincePressMs, int presses)
     return presses < kFlyoutEscPresses ? FlyoutStep::PressAgain : FlyoutStep::Done;
 }
 
+// One of Explorer's own views over the desktop (win::isShellView): Task View
+// (Win+Tab), the Alt+Tab switcher, Snap Assist. Told by the band of the Z
+// order they are in, above the desktop's, where no desktop program's window
+// comes. Not the taskbar: the Start menu takes it into its own band while it
+// is open (Task View too: 6 over its 5), and Esc closing the Start menu can
+// leave the taskbar in front, still up there for a moment. Taken for a view,
+// it got an Esc of its own and was waited on for a second it never needed:
+// the launcher came 1.6 s after a key typed in the Start menu (Windows 11
+// 23H2, 2026-12-05). Nor a window that is cloaked: Explorer keeps several in
+// those bands that never show (the frames of Store apps, its thumbnail
+// helpers), and one of those in front covers nothing.
+inline constexpr unsigned kDesktopBand = 1; // ZBID_DESKTOP: every desktop program's windows, topmost or not
+struct ShellWindowFacts {
+    bool explorer = false; // explorer.exe's
+    bool visible = false; // IsWindowVisible
+    bool cloaked = false; // DWMWA_CLOAKED
+    bool taskbar = false; // Shell_TrayWnd, or another monitor's
+    unsigned band = 0; // GetWindowBand; 0: not known
+};
+constexpr bool isShellView(const ShellWindowFacts& window)
+{
+    return window.explorer && window.visible && !window.cloaked && !window.taskbar && window.band != 0
+        && window.band != kDesktopBand;
+}
+
 // About the window in front right now (see GameGuard). Nothing for Win顺's
 // own windows and the desktop.
 ForegroundFacts facts();

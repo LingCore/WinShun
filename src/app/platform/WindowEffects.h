@@ -192,6 +192,18 @@ enum class ShellFlyout { Dismiss, Preserve };
 // an explicit foreground activation may still dismiss a system popup itself.
 Front bringToFront(QWindow* window, ShellFlyout flyout = ShellFlyout::Dismiss);
 
+// What the last bringToFront had to close on its way and how long it waited
+// for that, for the journal: a launcher that comes late after a key typed in
+// the Start menu is told from the package (which of the two, how long, and
+// what the view was). The GUI thread's.
+struct FrontWork {
+    int flyoutEscs = 0; // Esc pressed into a shell flyout (the Start menu, search)
+    int flyoutMs = 0; // ... and waited for it to give up the foreground
+    QString view; // a view of Explorer's closed (closeShellView): its class, program and band; none: empty
+    int viewMs = 0; // waited for its keys to come up and for it to go
+};
+FrontWork lastFrontWork();
+
 // Makes native popup menus (tray, context menu) follow the dark theme.
 void setMenuTheme(bool dark);
 

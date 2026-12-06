@@ -18,7 +18,7 @@
 ### 1.3 游戏抑制、前台切换、防误关与录制
 
 - **`GameGuard` / `PointerWatch`**：全屏藏指针或被捕获（`hwndCapture`）抑制双击；`hiddenForTyping` 排除打字藏指针（前 100 ms 同窗非修饰键首次按下、未按鼠标且未动），查自 Raw Input 线程 `KeyPresses`（10 s / 256 条），隐藏与双击双判。
-- **`win::bringToFront` 与失焦**：先查 `AllowSetForegroundWindow`，不能则发 `kOwnInput` 空鼠标输入再激活，弃 `AttachThreadInput`；前台为系统弹出层时发 `kOwnInput` 的 `Esc` 等其退出，开始菜单搜索框有字时首个 `Esc` 只清字，前台仍是系统弹出层就再发（`foreground::flyoutStep`，300 ms 一次、最多 3 次，截图同用）；1.5 s 内失焦由 `App::logLauncherLostFront` 记录抢焦者与输入态。
+- **`win::bringToFront` 与失焦**：先查 `AllowSetForegroundWindow`，不能则发 `kOwnInput` 空鼠标输入再激活，弃 `AttachThreadInput`；前台为系统弹出层时发 `kOwnInput` 的 `Esc` 等其退出，开始菜单搜索框有字时首个 `Esc` 只清字，前台仍是系统弹出层就再发（`foreground::flyoutStep`，300 ms 一次、最多 3 次，截图同用）；任务视图一类（`win::isShellView`，不含任务栏和已隐藏窗口）在激活前先发 Esc 关掉；这些等待按真实时间计，关了什么、等了多久记入 `typing-handoff` 的 `front`（`win::lastFrontWork`）；1.5 s 内失焦由 `App::logLauncherLostFront` 记录抢焦者与输入态。
 - **`ShortcutAgain.h` 与预热**：揭罩 200 ms 内重复触发仅 `ShortcutAction::Raise`（`DialogBar::toggleFocus` 未接入）。剪贴板启动 1.5 s 预绘，唤醒 5 s / 6 s 预热启动器与剪贴板；`IdleTrim` 据电源事件与时钟差（≥ 10 s）暂缓回收（`held: resumed`），`up` 回调护无焦点窗。
 - **`ShortcutCapture` 与 `platform/WinV`**：`ShortcutCapture` 录热键时独立线程临时挂 `WH_KEYBOARD_LL`（吞 `Win`、放媒体键，失败退 Qt）。`WinV` 写 `DisabledHotkeys`（`V`）并在后台按原普通权限重启 `explorer.exe`（令牌复制或 `sihost.exe`），`TaskbarCreated` 后重注 `Win+V`，关闭/卸载移回自写 `V`。
 

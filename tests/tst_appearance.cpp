@@ -830,6 +830,22 @@ private slots:
         QCOMPARE(flyoutStep(true, foreground::kFlyoutEscWaitMs, foreground::kFlyoutEscPresses), FlyoutStep::Done);
     }
 
+    // Task View and its kind are told by their band; the taskbar, which the
+    // Start menu takes into its own band, and Explorer's cloaked helpers are
+    // none (the launcher waited 1.6 s on the taskbar after the Start menu).
+    void shellViewIsNotTheTaskbar()
+    {
+        using foreground::ShellWindowFacts;
+        using foreground::isShellView;
+        QVERIFY(isShellView(ShellWindowFacts {.explorer = true, .visible = true, .band = 5})); // Task View
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = true, .visible = true, .taskbar = true, .band = 6}));
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = true, .visible = true, .cloaked = true, .band = 3}));
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = true, .visible = true, .band = foreground::kDesktopBand}));
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = true, .visible = true, .band = 0})); // not known
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = true, .visible = false, .band = 16})); // ForegroundStaging
+        QVERIFY(!isShellView(ShellWindowFacts {.explorer = false, .visible = true, .band = 6})); // a flyout's host
+    }
+
     void shellHosts()
     {
         for (const auto name : {u"SearchHost.exe", u"StartMenuExperienceHost.exe", u"SearchApp.exe", u"searchui.EXE"}) {

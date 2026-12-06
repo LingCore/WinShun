@@ -4420,6 +4420,8 @@ void App::endHandoff()
     };
     if (!m_handoff.placed.isEmpty())
         details.insert(u"placed"_s, m_handoff.placed);
+    if (!m_handoff.front.isEmpty())
+        details.insert(u"front"_s, m_handoff.front);
     m_handoff = {};
     diagnostics::record(u"typing-handoff"_s, details);
 }
@@ -7160,8 +7162,23 @@ win::Front App::toFront(QWindow* window)
             ::SetActiveWindow(hwnd);
         qWarning() << "Could not bring the window to the front (WINSHUN_TEST_REFUSE_FRONT)";
     }
+    const double frontMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
     if (m_triggers && m_triggers->open())
-        m_triggers->front(front, static_cast<double>(timer.nsecsElapsed()) / 1e6);
+        m_triggers->front(front, frontMs);
+    // For keys typed in the Start menu or a folder, with what was closed for
+    // it: that is where their wait for the launcher goes when it is long.
+    if (window == m_window && !m_handoff.surface.isEmpty() && frontMs >= m_handoff.front.value(u"ms"_s).toDouble()) {
+        static constexpr const char* kHow[] {"already", "direct", "input", "refused"};
+        const win::FrontWork work = win::lastFrontWork();
+        m_handoff.front = {{u"how"_s, QString::fromLatin1(kHow[static_cast<int>(front)])},
+            {u"ms"_s, std::round(frontMs * 10) / 10},
+            {u"flyoutEscs"_s, work.flyoutEscs},
+            {u"flyoutMs"_s, work.flyoutMs}};
+        if (!work.view.isEmpty()) {
+            m_handoff.front.insert(u"view"_s, work.view);
+            m_handoff.front.insert(u"viewMs"_s, work.viewMs);
+        }
+    }
     if (front == win::Front::Refused)
         recordFrontRefused(window);
     if (window == m_window && front == win::Front::Refused) {
