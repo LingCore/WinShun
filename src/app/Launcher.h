@@ -96,6 +96,9 @@ class Launcher : public QObject {
     // The sign of a line to run typed alone (">", core/RunLine.h): an empty
     // list then says what to type, not that nothing was found.
     Q_PROPERTY(bool runPrompt READ runPrompt NOTIFY statusChanged FINAL)
+    // A line to run is typed, the sign alone too: the type strip, which
+    // narrows files, has nothing to narrow.
+    Q_PROPERTY(bool runTyped READ runTyped NOTIFY statusChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged FINAL)
     // Scrolled to the end, there is more to list (loadMore()): names beyond
     // those listed, a content scan stopped at its limit, more files written
@@ -522,6 +525,7 @@ public:
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
     bool runPrompt() const;
+    bool runTyped() const { return !m_keyword && runLine(); }
     bool busy() const;
     qreal progress() const;
     bool moreAvailable() const;

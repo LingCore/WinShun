@@ -2580,6 +2580,19 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
         check(launcher.scope() == Launcher::Files, u"and the tab comes back with the line gone"_s);
         launcher.setScope(Launcher::All);
         typed(u"report"_s);
+        // The poster's shot (tools/screenshots/release071.py): lines of every
+        // kind run before, the sign alone typed.
+        const QStringList shown {u"%appdata%"_s, u"services.msc"_s, u"ping 127.0.0.1"_s, u"shell:startup"_s, u"regedit"_s, u"ipconfig /all"_s};
+        for (qsizetype i = 0; i < shown.size(); ++i)
+            history.record(runline::pathOf(shown[i]), u">"_s, now + i);
+        typed(u">"_s);
+        check(rows().size() == shown.size(), u"the poster's lines are listed: "_s + rows().join(u" | "_s));
+        check(!strip->property("shown").toBool(), u"the type strip is away while a line is typed"_s);
+        check(window->grabWindow().save(output.filePath(u"run-line-poster.png"_s)), u"capture the poster's lines"_s);
+        for (const QString& line : shown)
+            history.remove(runline::pathOf(line));
+        typed(u"report"_s);
+        check(strip->property("shown").toBool() == launcher.mergeFileScope(), u"and back with words to find"_s);
     }
     launcher.toggleFileType(0);
     settle(window);

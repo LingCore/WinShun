@@ -1711,6 +1711,7 @@ Window {
                 shown: (window.launcher.mergeFileScope || window.launcher.scope === Launcher.Files || window.launcher.scope === Launcher.Folders
                         || window.launcher.scope === Launcher.Content || window.appsMode)
                        && !window.pureEmpty && !window.clipboardBelow && !window.folderMode && window.launcher.pluginKeyword.length === 0
+                       && !window.launcher.runTyped
             }
         }
 
