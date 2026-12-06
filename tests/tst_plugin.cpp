@@ -7315,6 +7315,41 @@ private slots:
         QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
     }
 
+    // GitHub #584: with User Account Control off, or signed in as the
+    // built-in Administrator, the desktop and every window run as
+    // administrator and the user has no token below it. Plugins cut down to
+    // medium there could not watch or type into any window (mouse gestures
+    // let every press through), so the runner gets Win顺's own token. Only
+    // then: an administrator's token with a limited twin (UAC's "run as
+    // administrator") still means Explorer's, or ours cut down.
+    void onlyTokenIsAdministrators()
+    {
+        QVERIFY(sandbox::onlyTokenIsAdministrators(true, TokenElevationTypeDefault));
+        QVERIFY(!sandbox::onlyTokenIsAdministrators(true, TokenElevationTypeFull));
+        QVERIFY(!sandbox::onlyTokenIsAdministrators(false, TokenElevationTypeLimited));
+        QVERIFY(!sandbox::onlyTokenIsAdministrators(false, TokenElevationTypeDefault)); // a standard user
+
+        // This process's token, and Explorer's kind of it: read as Windows tells them.
+        HANDLE own = nullptr;
+        QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &own));
+        TOKEN_ELEVATION_TYPE type {};
+        DWORD size = 0;
+        QVERIFY(::GetTokenInformation(own, TokenElevationType, &type, sizeof type, &size));
+        const bool only = sandbox::onlyTokenIsAdministrators(own);
+        ::CloseHandle(own);
+        QCOMPARE(only, elevated() && type == TokenElevationTypeDefault);
+        if (only) {
+            // Such a PC: the runner is started as we are, never cut down.
+            Fixture f;
+            Spec spec;
+            QVERIFY(!f.install(spec).isEmpty());
+            QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
+            QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+            QCOMPARE(f.host->tokenSource(), Runner::TokenSource::Administrator);
+            QCOMPARE(f.host->runnerFacts().value(u"elevated"_s).toBool(false), true);
+        }
+    }
+
     // GitHub #435: on Windows 10 any UI restriction of a job keeps a process
     // in it from every clipboard data another program put there, so a plugin
     // allowed to read the clipboard gets none there (measured: 19045 refuses,

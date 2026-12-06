@@ -146,6 +146,14 @@ bool tokenElevated(HANDLE token)
     return ::GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size) && elevation.TokenIsElevated;
 }
 
+bool onlyTokenIsAdministrators(HANDLE token)
+{
+    TOKEN_ELEVATION_TYPE type {};
+    DWORD size = 0;
+    return ::GetTokenInformation(token, TokenElevationType, &type, sizeof type, &size)
+        && onlyTokenIsAdministrators(tokenElevated(token), static_cast<int>(type));
+}
+
 std::string authenticationId(HANDLE token)
 {
     TOKEN_STATISTICS statistics {};

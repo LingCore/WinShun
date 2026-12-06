@@ -87,6 +87,18 @@ bool ownTokenElevated()
     return sandbox::tokenElevated(own.get());
 }
 
+// Our administrator's token is the only one the user has (User Account
+// Control off, the built-in Administrator): the desktop and every program
+// on it run with it.
+bool ownTokenIsTheUsersOnly()
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return false;
+    const Handle own(token);
+    return sandbox::onlyTokenIsAdministrators(own.get());
+}
+
 } // namespace
 
 Runner::Runner(QString runnerExe, QObject* parent)
@@ -170,7 +182,8 @@ bool Runner::start(QString* error)
     } else if (ownTokenElevated()) {
         DWORD tokenError = 0;
         Handle token = explorerToken(&tokenError);
-        if (token.valid() && usableForPlugins(token.get())) {
+        const bool explorerUsable = token.valid() && usableForPlugins(token.get());
+        if (explorerUsable) {
             // Secondary Logon: only a plain STARTUPINFO goes through (pitfalls).
             std::vector<wchar_t> environment = sandbox::environmentFor(token.get(), {});
             created = ::CreateProcessWithTokenW(token.get(), 0, exe.c_str(), commandLine.data(), flags, environment.data(),
@@ -178,6 +191,18 @@ bool Runner::start(QString* error)
             createError = ::GetLastError();
             m_tokenSource = TokenSource::Explorer;
             how = u"CreateProcessWithTokenW"_s;
+        }
+        if (!explorerUsable && ownTokenIsTheUsersOnly()) {
+            // No rights of this user's are lower than ours (GitHub #584):
+            // their windows are all an administrator's, which plugins cut
+            // down to medium could neither watch nor type into (mouse
+            // gestures let every press through there, the text expander
+            // never typed). Ours as it is, like any program they start.
+            created = ::CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, flags, nullptr, folder.c_str(),
+                &startup, &info);
+            createError = ::GetLastError();
+            m_tokenSource = TokenSource::Administrator;
+            how = u"CreateProcessW"_s;
         }
         if (!created) {
             // No usable Explorer token, or Secondary Logon would not (its

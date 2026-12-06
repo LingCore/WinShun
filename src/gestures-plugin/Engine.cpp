@@ -517,6 +517,10 @@ bool Engine::eligible(POINT pt, MouseButton button, HWND& under, std::wstring& p
     program = above ? std::wstring() : programOf(process);
     if (process)
         ::CloseHandle(process);
+    // Said once a program, off the hook thread: "no gesture starts" is then
+    // told apart in the log from a press that never came (GitHub #584).
+    if (above && std::exchange(m_aboveSaid, pid) != pid)
+        post([this, pid] { m_options.log("press left alone: pid " + std::to_string(pid) + " runs with higher rights than this plugin"); });
     if (above || (!s->settings.excluded.empty() && listed(s->settings.excluded, program)))
         return false;
     if (!s->settings.fullScreen && root == ::GetForegroundWindow() && fullScreen(root))

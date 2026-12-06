@@ -36,8 +36,11 @@ public:
     // token restricted to medium integrity (no usable Explorer: the user
     // may not see network places the plugins should); our own as it is
     // (not elevated: we are the user); our own elevated one (the second
-    // runner, for the plugins allowed to follow an elevated Win顺: `elevated`).
-    enum class TokenSource { None, Explorer, Restricted, Plain, Elevated };
+    // runner, for the plugins allowed to follow an elevated Win顺: `elevated`);
+    // our own administrator's as it is, where the user has no other (User
+    // Account Control off, the built-in Administrator: Explorer and every
+    // window run with it, so do the plugins).
+    enum class TokenSource { None, Explorer, Restricted, Plain, Elevated, Administrator };
 
     struct Spec {
         QString exe;

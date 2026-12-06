@@ -494,7 +494,7 @@ manifest 的 `permissions` 是数组：`["processes", "clipboard:read", {"files:
 
 | 权限 | 含义 | Windows 能否强制 | 怎么做到 |
 |---|---|---|---|
-| （总是）不是管理员 | 插件以你的普通权限运行；唯一的例外是下面的 `elevated` | **是** | 令牌去掉 Administrators 组和特权；`normal` 中完整性，`strict` 低完整性；内存上限、作业对象，Win顺 退出时一起结束 |
+| （总是）不是管理员 | 插件以你的普通权限运行；唯一的例外是下面的 `elevated` | **是** | 令牌去掉 Administrators 组和特权；`normal` 中完整性，`strict` 低完整性；内存上限、作业对象，Win顺 退出时一起结束。关了用户账户控制（UAC）或用内置 Administrator 账号登录的电脑上，桌面和所有程序本来就都是管理员，没有更低的“普通权限”：Win顺 以管理员身份运行时，插件就用同一个身份，和你打开的其他程序一样（否则鼠标手势、缩写展开在所有窗口里都用不了，#584）；`strict` 仍是低完整性 |
 | `elevated` | 跟随 Win顺 的管理员权限：Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口（比如以管理员身份运行的文件管理器）。Win顺 不是管理员时，它和别的插件一样用普通权限，**从不为插件弹 UAC**（这时插件卡片上有一行说明和“以管理员身份重新启动”，搜索框里搜“管理员”也有同一项；想每次启动都以管理员身份运行，在“搜索范围 › 磁盘 › 索引方式”里选“管理员直读”） | **是** | 只给自带 exe 的插件（`runtime.program` 是 exe；python、node、pwsh、powershell 的解释器或模块可能在你自己能改的文件夹里），不能和 `sandbox: "strict"` 一起用。从插件自己的文件夹运行；作业、内存上限照旧 |
 | `processes` | 起子进程，或让 Win顺 打开程序 / 非网页链接 | 只在 `strict` 下 | 起子进程：`strict` 没有它时作业 `ActiveProcessLimit = 1`，`CreateProcess` 报 1816；`normal` 照样能起（子进程也在作业里，随插件结束），**只是声明**。Win顺 替插件执行的 `open`（item 和 open 效果、`open_item`）也不按它拦：程序、脚本、任何链接都照常打开（用你的普通权限） |
 | `clipboard:read` / `clipboard:write` | 直接读写剪贴板 | 只在 `strict` 下 | `strict` 没有它时作业的 UI 限制让 `GetClipboardData` 返回空（读到空或抛异常）；`normal` 和别的程序一样能读写，**只是声明** |

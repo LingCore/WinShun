@@ -199,6 +199,7 @@ private:
     // tab's page to a hidden window of its own when the tab changes, so
     // m_under's top-level window can be another one by the next notch.
     HWND m_pressedRoot = nullptr;
+    DWORD m_aboveSaid = 0; // the last program logged as run with higher rights (hook thread)
     std::wstring m_program; // of the window pressed on, a file name in lower case
     Modifiers m_modifiers = 0; // Ctrl, Alt, Shift held when it was pressed
     Zone m_downZone = Zone::Anywhere;

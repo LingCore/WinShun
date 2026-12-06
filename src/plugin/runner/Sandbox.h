@@ -81,5 +81,15 @@ json::Value collectFacts(const FactsOptions& options);
 std::string authenticationId(HANDLE token);
 DWORD integrityRid(HANDLE token);
 bool tokenElevated(HANDLE token);
+// Whether an administrator's token is the only one its user has: User
+// Account Control is off, or the account is the built-in Administrator
+// (`elevated` with TOKEN_ELEVATION_TYPE TokenElevationTypeDefault; Windows
+// made no limited twin). Every program such a user starts runs as
+// administrator, the desktop too: for them these are the normal rights.
+constexpr bool onlyTokenIsAdministrators(bool elevated, int elevationType) noexcept
+{
+    return elevated && elevationType == 1 /* TokenElevationTypeDefault */;
+}
+bool onlyTokenIsAdministrators(HANDLE token);
 
 } // namespace ws::plugin::sandbox
