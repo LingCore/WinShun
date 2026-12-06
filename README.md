@@ -202,6 +202,12 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.70.1**
+
+- 🖼️ 修复搜索结果里**个别程序那一行没有图标**、重启后搜同一个词还是没有的问题；图标一时取不到的行先显示一个代表“程序 / 文件夹 / 文件”的小图标，取到后换回，不再留空。
+
+详见 [0.70.1 发布说明](docs/release-notes/v0.70.1.md)。
+
 **0.70.0**
 
 - 🔍 文件**预览窗口可以拖边改大小**，之后看哪个文件都是这个大小，换文件也不再闪空白（#186）；📋 剪贴板里的**网址显示网页标题**，一眼认出是哪篇文章（#573）。
@@ -221,13 +227,7 @@ winget install LingCore.WinShun
 - 🖱️ 鼠标手势 2.4.0：**鼠标顶住屏幕边滚滚轮**就做一件事，比如左边调音量、右边**调亮度**，笔记本屏幕和支持 DDC/CI 的显示器都能调（#570）；📂 资源管理器里**按 `Ctrl+Shift+T` 找回刚关掉的标签页**，和浏览器一样（#572）。
 - 📸 截图写完一段字，**在别处点一下就能接着写下一段**，点快了也不会把截图结束掉（#574）；**连按两次 `Alt+Tab` 不再打开搜索框**（#575）；电脑**没装显卡驱动**时提示一次，说明为什么会卡。
 
-详见 [0.68.0 发布说明](docs/release-notes/v0.68.0.md)。
-
-**0.67.0**
-
-- 🩺 Win顺 **空闲时占着处理器**，诊断日志会记下是哪几个线程在忙、在做什么、哪个窗口一直在重画，导出发给开发者就能定位；资源管理器标签页 1.2.1 开着“此电脑”时按 `Win+E` **不再卡住**（#567）。
-
-详见 [0.67.0 发布说明](docs/release-notes/v0.67.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.68.0 发布说明](docs/release-notes/v0.68.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -485,6 +485,12 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.70.1**
+
+- 🖼️ Fixes **a program's row showing no icon** in the results, the same after every restart; a row whose icon is late shows a small glyph for what it is (program, folder, file) until the icon is there, never a gap.
+
+See the [0.70.1 release notes](docs/release-notes/v0.70.1.md).
+
 **0.70.0**
 
 - 🔍 **The file preview window sizes by its edges**, and every file then shows at that size, with no empty window between files (#186); 📋 **clipboard links show the page's title**, so an article is known at a glance (#573).
@@ -504,13 +510,7 @@ See the [0.69.0 release notes](docs/release-notes/v0.69.0.md).
 - 🖱️ Mouse gestures 2.4.0: **turn the wheel with the pointer pushed against a screen edge** to run an action, say the volume on the left and **the brightness** on the right, for a laptop's screen and monitors with DDC/CI (#570); 📂 **`Ctrl+Shift+T` in File Explorer brings back the tab just closed**, as in a browser (#572).
 - 📸 After typing a text on a screenshot, **a click elsewhere starts the next one**, and a quick double click no longer ends the capture (#574); **`Alt+Tab` twice no longer opens the search box** (#575); a PC **without a graphics driver** is told once why WinShun may feel slow.
 
-See the [0.68.0 release notes](docs/release-notes/v0.68.0.md).
-
-**0.67.0**
-
-- 🩺 When WinShun **keeps the processor busy at rest**, the diagnostics log records which threads are busy, where in the program they are, and which window keeps redrawing, so an exported package pins it down; Explorer tabs 1.2.1 **no longer hangs** File Explorer on `Win+E` with a This PC tab open (#567).
-
-See the [0.67.0 release notes](docs/release-notes/v0.67.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.68.0 release notes](docs/release-notes/v0.68.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
