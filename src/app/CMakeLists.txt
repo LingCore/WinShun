@@ -216,6 +216,7 @@ set(qml_files
     qml/ResultTile.qml
     qml/FileViewSwitch.qml
     qml/FileThumbnail.qml
+    qml/IconStandIn.qml
     qml/ClipboardWindow.qml
     qml/ClipboardPage.qml
     qml/ClipTabs.qml

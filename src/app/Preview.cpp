@@ -16097,6 +16097,136 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     return ok;
 }
 
+// --icon-stand-in: a row whose icon Windows keeps waiting (its lookup held
+// here as a shell call that does not come back holds it) shows what it is, a
+// program's glyph, where its icon will be, not a hole; the other rows have
+// their icons meanwhile; the icon takes the glyph's place the moment it is
+// there. Programs of Windows' own stand for the user's apps.
+std::atomic<bool> g_iconHeld {false};
+QString g_iconHeldOf; // the path whose icon is held, set before any lookup
+
+bool checkIconStandIn(QQmlEngine* qmlEngine, const QDir& output)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << u"icon stand-in: "_s + reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    const QString windows = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s));
+    const auto program = [&](const QString& name, const QString& file) {
+        AppInfo app;
+        app.name = name;
+        app.id = app.target = windows + u'\\' + file;
+        app.portable = true; // opened by its path, its icon the file's
+        app.prepare();
+        return app;
+    };
+    const AppList list {program(u"记事本"_s, u"System32\\notepad.exe"_s), program(u"记事清理"_s, u"System32\\cleanmgr.exe"_s),
+        program(u"记事计算"_s, u"System32\\charmap.exe"_s)};
+    apps.setApps(std::make_shared<const AppList>(list));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    SearchEngine search(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, stateFile);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+
+    g_iconHeldOf = FileIconProvider::iconUrl(list[0].target, false).section(u'/', -1); // the address's last part
+    g_iconHeld = true;
+    FileIconProvider::setLoadHook([](const QString& id) {
+        while (g_iconHeld.load() && id.endsWith(g_iconHeldOf))
+            ::Sleep(5);
+    });
+    const auto letGo = qScopeGuard([] {
+        g_iconHeld = false;
+        FileIconProvider::setLoadHook(nullptr);
+    });
+
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    settle(window);
+
+    // Every row's icon slot with its Image and, where one was made, its stand-in.
+    struct Slot { QQuickItem* slot; QQuickItem* image; QQuickItem* standIn; };
+    const auto iconSlots = [&] {
+        std::vector<Slot> found;
+        std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+            if (item->objectName() == u"resultIcon" && item->isVisible()) {
+                Slot slot {item, nullptr, nullptr};
+                for (QQuickItem* child : item->childItems()) {
+                    if (QString::fromLatin1(child->metaObject()->className()).startsWith(u"QQuickImage") && !slot.image)
+                        slot.image = child;
+                    if (QQuickItem* glyph = visualNamed(child, u"iconStandIn"_s))
+                        slot.standIn = glyph;
+                }
+                found.push_back(slot);
+                return;
+            }
+            for (QQuickItem* child : item->childItems())
+                walk(child);
+        };
+        walk(window->contentItem());
+        std::ranges::sort(found, {}, [](const Slot& s) { return s.slot->mapToScene(QPointF()).y(); });
+        return found;
+    };
+    constexpr int kReady = 1, kLoading = 2; // Image.status
+
+    launcher.setQuery(u"记事"_s);
+    settle(window, 2);
+    check(launcher.results()->count() == 3, u"%1 rows for the three programs"_s.arg(launcher.results()->count()));
+    std::vector<Slot> rows = iconSlots();
+    check(rows.size() == 3 && rows[0].image && rows[1].image && rows[2].image, u"the rows' icons were not found"_s);
+    if (rows.size() != 3 || !rows[0].image)
+        return false;
+    check(rows[0].image->property("status").toInt() == kLoading, u"the first row's icon is not held"_s);
+    pump(900); // later than any icon that is only slow to start
+    settle(window, 1);
+    rows = iconSlots();
+    check(rows[0].standIn && rows[0].standIn->isVisible(), u"the row whose icon is held shows no stand-in"_s);
+    if (rows[0].standIn) {
+        const QPointF glyph = rows[0].standIn->mapToItem(rows[0].slot, QPointF(rows[0].standIn->width() / 2, rows[0].standIn->height() / 2));
+        say(u"stand-in %1 px in a %2 px slot, its middle at %3, %4"_s.arg(rows[0].standIn->width()).arg(rows[0].slot->width())
+                .arg(glyph.x()).arg(glyph.y()));
+        check(rows[0].standIn->width() == 24 && qAbs(glyph.x() - 16) <= 0.5 && qAbs(glyph.y() - 16) <= 0.5,
+            u"the stand-in is not 24 px in the middle of the slot"_s);
+    }
+    for (int row = 1; row < 3; ++row)
+        check(rows[row].image->property("status").toInt() == kReady && !rows[row].standIn,
+            u"row %1 does not simply have its icon"_s.arg(row + 1));
+    check(saveGrab(window, output.filePath(u"icon-stand-in-held.png"_s)), u"render the held icon"_s);
+
+    g_iconHeld = false;
+    pump(300);
+    settle(window, 1);
+    rows = iconSlots();
+    check(rows.size() == 3 && rows[0].image->property("status").toInt() == kReady && !rows[0].standIn,
+        u"the icon did not take the stand-in's place when it came"_s);
+    check(saveGrab(window, output.filePath(u"icon-stand-in-back.png"_s)), u"render the icon back"_s);
+    return ok;
+}
+
 // --home-apps: the row of apps in the box opened from the taskbar, with
 // programs of Windows' own standing for the user's apps. Those opened most;
 // the row's menu by a right click, its ⋯ and the Menu key; one app taken out
@@ -19373,6 +19503,8 @@ int runResults(const QStringList& args)
         return checkPureSearch(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--apps-grid"_s))
         return checkAppsGrid(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--icon-stand-in"_s))
+        return checkIconStandIn(&engine, out) ? 0 : 4; // the held lookup is named in the log, as it should be
     if (args.contains(u"--home-apps"_s))
         return checkHomeApps(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--result-row-spacing"_s))

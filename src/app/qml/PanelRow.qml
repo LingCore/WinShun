@@ -143,6 +143,10 @@ Item {
         asynchronous: true
         fillMode: Image.PreserveAspectFit
     }
+    IconStandIn {
+        picture: iconImage
+        iconName: row.isApp ? "app-window" : row.isDir ? "folder" : "file"
+    }
     Loader { // the style's own file icon (none in fluent: the system's above)
         x: iconImage.x
         y: iconImage.y

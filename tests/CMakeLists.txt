@@ -1273,6 +1273,16 @@ set_tests_properties(tst_clipimage PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# A picture made on a pool thread reaches its Image whenever the thread is done.
+qt_add_executable(tst_pooledimageresponse tst_pooledimageresponse.cpp ${PROJECT_SOURCE_DIR}/src/app/PooledImageResponse.h)
+target_include_directories(tst_pooledimageresponse PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_pooledimageresponse PRIVATE Qt6::Quick Qt6::Test)
+set_target_properties(tst_pooledimageresponse PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_pooledimageresponse COMMAND tst_pooledimageresponse -o -,txt)
+set_tests_properties(tst_pooledimageresponse PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Native worker lifecycle only: never writes the system clipboard or loads OCR models.
 qt_add_executable(tst_cliplifecycle tst_cliplifecycle.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ClipboardWatcher.cpp

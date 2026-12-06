@@ -356,6 +356,11 @@ Item {
             fillMode: Image.PreserveAspectFit
         }
 
+        IconStandIn {
+            picture: iconImage
+            iconName: row.isApp ? "app-window" : row.isDir ? "folder" : "file"
+        }
+
         Loader { // the style's own file icon (none in fluent: the system's above)
             anchors.fill: parent
             active: row.styledIcon && !thumbnailImage.ready
