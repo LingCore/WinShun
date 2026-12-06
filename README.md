@@ -140,6 +140,7 @@
 | `报告 \| 总结` | 有“报告”或有“总结” |
 | `项目\readme` | 在名字含“项目”的文件夹里找 readme |
 | `D:\My Files\` | 直接进到这个文件夹，列出里面的东西 |
+| `>ipconfig /all`、`>regedit` | 运行命令，和 `Win+R`、命令提示符一样；只打 `>` 列出运行过的 |
 | `size:>10mb`、`dm:7d` | 大于 10 MB、7 天内改过 |
 
 更多写法（正则、类型筛选等）见 [搜索语法](docs/使用说明.md#搜索语法)。
@@ -202,6 +203,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.71.0**
+
+- ⌨️ 搜索框里**打 `>` 再跟命令，回车就运行**，代替 `Win+R` 和命令提示符：`>ipconfig /all` 在命令提示符里运行并留着窗口，`>regedit`、`>services.msc`、`>%appdata%` 直接打开，`shell:startup` 不用加 `>`；只打 `>` 列出运行过的命令（#582）。
+- 🖱️ 关了 UAC 或用内置 Administrator 账户时，**鼠标手势画线、选中文字手势不触发**的问题修好了（#584）。
+
+详见 [0.71.0 发布说明](docs/release-notes/v0.71.0.md)。
+
 **0.70.1**
 
 - 🖼️ 修复搜索结果里**个别程序那一行没有图标**、重启后搜同一个词还是没有的问题；图标一时取不到的行先显示一个代表“程序 / 文件夹 / 文件”的小图标，取到后换回，不再留空。
@@ -220,14 +228,7 @@ winget install LingCore.WinShun
 - 🔔 有新版本时**搜索框底部也会出现“新版本”**，托盘图标关了、被收起来或提示弹出时人不在，也不会错过；没弹出来的提示不再算“已提醒”。
 - 🕘 搜索历史菜单**挂到时钟按钮正下方，可以一次清空**；压缩包搜索、按意思找两个插件**闲着时把内存还回去**（#577）；排序按钮的提示不再跟着底栏跑（#576）。
 
-详见 [0.69.0 发布说明](docs/release-notes/v0.69.0.md)。
-
-**0.68.0**
-
-- 🖱️ 鼠标手势 2.4.0：**鼠标顶住屏幕边滚滚轮**就做一件事，比如左边调音量、右边**调亮度**，笔记本屏幕和支持 DDC/CI 的显示器都能调（#570）；📂 资源管理器里**按 `Ctrl+Shift+T` 找回刚关掉的标签页**，和浏览器一样（#572）。
-- 📸 截图写完一段字，**在别处点一下就能接着写下一段**，点快了也不会把截图结束掉（#574）；**连按两次 `Alt+Tab` 不再打开搜索框**（#575）；电脑**没装显卡驱动**时提示一次，说明为什么会卡。
-
-详见 [0.68.0 发布说明](docs/release-notes/v0.68.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.69.0 发布说明](docs/release-notes/v0.69.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -423,6 +424,7 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 | `report \| summary` | Either word |
 | `project\readme` | readme inside folders named project |
 | `D:\My Files\` | Goes into that folder and lists it |
+| `>ipconfig /all`, `>regedit` | Runs a command, as `Win+R` or a command prompt would; `>` alone lists those run before |
 | `size:>10mb`, `dm:7d` | Over 10 MB, changed in the last 7 days |
 
 Regex, kinds and more: [Query syntax](docs/features.en.md#file-search).
@@ -485,6 +487,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.71.0**
+
+- ⌨️ **Type `>` and a command in the search box, and Enter runs it**, in place of `Win+R` and a command prompt: `>ipconfig /all` runs in a command prompt that stays open, `>regedit`, `>services.msc` and `>%appdata%` open as the Run box opens them, `shell:startup` needs no `>`; `>` alone lists the commands run before (#582).
+- 🖱️ With UAC off or on the built-in Administrator account, **drawn and selected-text mouse gestures never started**; fixed (#584).
+
+See the [0.71.0 release notes](docs/release-notes/v0.71.0.md).
+
 **0.70.1**
 
 - 🖼️ Fixes **a program's row showing no icon** in the results, the same after every restart; a row whose icon is late shows a small glyph for what it is (program, folder, file) until the icon is there, never a gap.
@@ -503,14 +512,7 @@ See the [0.70.0 release notes](docs/release-notes/v0.70.0.md).
 - 🔔 A newer version is **said in the search box's footer too** (an Update mark), so it is not missed with the tray icon off or folded away, or when you were away for the notification; a notice that could not be shown no longer counts as given.
 - 🕘 The search history menu **hangs under its clock button and can be cleared at once**; Archive search and Search by meaning **give idle memory back** (#577); the order chips' tip no longer rides with the footer (#576).
 
-See the [0.69.0 release notes](docs/release-notes/v0.69.0.md).
-
-**0.68.0**
-
-- 🖱️ Mouse gestures 2.4.0: **turn the wheel with the pointer pushed against a screen edge** to run an action, say the volume on the left and **the brightness** on the right, for a laptop's screen and monitors with DDC/CI (#570); 📂 **`Ctrl+Shift+T` in File Explorer brings back the tab just closed**, as in a browser (#572).
-- 📸 After typing a text on a screenshot, **a click elsewhere starts the next one**, and a quick double click no longer ends the capture (#574); **`Alt+Tab` twice no longer opens the search box** (#575); a PC **without a graphics driver** is told once why WinShun may feel slow.
-
-See the [0.68.0 release notes](docs/release-notes/v0.68.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.69.0 release notes](docs/release-notes/v0.69.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
