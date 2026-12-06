@@ -13536,6 +13536,19 @@ private slots:
         QCOMPARE(p.file, tools.powershell);
         QCOMPARE(p.arguments, u"-NoExit -ExecutionPolicy Bypass -File \"%1\" -x 1"_s.arg(script));
         QVERIFY(plan(u"   "_s, tools).file.isEmpty());
+        // A shortcut in a folder of PATH, by its name as the Run box takes it:
+        // opened as a shortcut is, never a line for cmd (which knows no .lnk).
+        QFile shortcut(dir.filePath(u"ws582aa.lnk"_s));
+        QVERIFY(shortcut.open(QIODevice::WriteOnly));
+        shortcut.close();
+        const QString before = qEnvironmentVariable("PATH");
+        const auto setPath = [](const QString& value) { ::SetEnvironmentVariableW(L"PATH", reinterpret_cast<const wchar_t*>(value.utf16())); };
+        const auto restore = qScopeGuard([&] { setPath(before); });
+        setPath(before + u';' + QDir::toNativeSeparators(dir.path()));
+        p = plan(u"ws582aa -x"_s, tools);
+        QVERIFY(!p.terminal);
+        QCOMPARE(QFileInfo(p.file).fileName(), u"ws582aa.lnk"_s);
+        QCOMPARE(p.arguments, u"-x"_s);
     }
 
     void placeCommands()

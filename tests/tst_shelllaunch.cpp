@@ -773,6 +773,33 @@ private slots:
         QCOMPARE(file.readAll().trimmed(), QByteArray("ws-run-line"));
     }
 
+    // GitHub #582: a shortcut in a folder of PATH starts by its name, as from
+    // the Run box. A real shortcut, to a batch file that leaves a mark.
+    void runLineStartsAShortcutOnThePath()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = QDir::toNativeSeparators(dir.path());
+        QFile script(dir.filePath(u"mark.cmd"_s));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("@echo ws-582-shortcut> \"%~dp0mark.txt\"\r\n");
+        script.close();
+        QVERIFY(QFile::link(script.fileName(), dir.filePath(u"ws582run.lnk"_s)));
+        const QString before = qEnvironmentVariable("PATH");
+        const auto setPath = [](const QString& value) { ::SetEnvironmentVariableW(L"PATH", reinterpret_cast<const wchar_t*>(value.utf16())); };
+        const auto restore = qScopeGuard([&] { setPath(before); });
+        setPath(before + u';' + folder);
+        std::atomic<int> started {-1};
+        ws::shell::runLine(u"ws582run"_s, false, [&](bool ok) { started = ok ? 1 : 0; });
+        QTRY_VERIFY_WITH_TIMEOUT(started.load() >= 0, 15'000);
+        QCOMPARE(started.load(), 1);
+        const QString mark = dir.filePath(u"mark.txt"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(mark).size() > 0, 15'000);
+        QFile file(mark);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().trimmed(), QByteArray("ws-582-shortcut"));
+    }
+
     // GitHub #568: a file manager that takes folders over without
     // administrator rights registers its COM class under HKCU alone, which
     // Windows keeps from elevated processes. Told by the registry, on a class

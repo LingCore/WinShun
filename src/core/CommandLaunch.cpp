@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <array>
+#include <string>
 
 namespace ws::commandlaunch {
 
@@ -99,47 +100,99 @@ Kind kindOf(const QString& path)
     }
 }
 
+namespace {
+
+// "tool" is tool.exe, code.cmd or a shortcut tool.lnk; "my.app" is that
+// file, or what the same extensions make of it (the dot may be the name's).
+QStringList candidates(const QString& name)
+{
+    QStringList names;
+    if (!QFileInfo(name).suffix().isEmpty())
+        names.append(name);
+    for (const QLatin1StringView extension : {".exe"_L1, ".com"_L1, ".cmd"_L1, ".bat"_L1, ".ps1"_L1, ".lnk"_L1})
+        names.append(name + extension);
+    return names;
+}
+
+QString firstFileIn(const QString& folder, const QStringList& names)
+{
+    const QDir dir(folder);
+    for (const QString& candidate : names) {
+        // Qt reads a .lnk as a link and answers for what it points at: a folder, or nothing it can tell.
+        if (const QFileInfo info(dir.filePath(candidate)); info.isFile() || info.isShortcut())
+            return QDir::toNativeSeparators(info.absoluteFilePath());
+    }
+    return {};
+}
+
+// One value of the registry, a REG_EXPAND_SZ expanded. PATH may be long.
+QString registryText(HKEY root, const wchar_t* key, const wchar_t* value)
+{
+    DWORD size = 0;
+    if (::RegGetValueW(root, key, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS || size == 0)
+        return {};
+    std::wstring text(size / sizeof(wchar_t) + 1, L'\0');
+    size = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+    if (::RegGetValueW(root, key, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, text.data(), &size) != ERROR_SUCCESS)
+        return {};
+    return QString::fromWCharArray(text.c_str());
+}
+
+} // namespace
+
+QString searchFolders(const QString& folders, const QString& name)
+{
+    if (name.isEmpty())
+        return {};
+    const QStringList names = candidates(name);
+    for (QStringView folder : QStringView(folders).split(u';', Qt::SkipEmptyParts)) {
+        folder = folder.trimmed();
+        if (folder.size() > 1 && folder.startsWith(u'"') && folder.endsWith(u'"'))
+            folder = folder.sliced(1, folder.size() - 2);
+        // A folder of PATH that is not a whole path means the folder a program happens to run in: not ours to read.
+        if (folder.isEmpty() || !QDir::isAbsolutePath(folder.toString()))
+            continue;
+        if (const QString found = firstFileIn(folder.toString(), names); !found.isEmpty())
+            return found;
+    }
+    return {};
+}
+
+QString registryPath()
+{
+    const QString system = registryText(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", L"Path");
+    const QString user = registryText(HKEY_CURRENT_USER, L"Environment", L"Path");
+    return system.isEmpty() || user.isEmpty() ? system + user : system + u';' + user;
+}
+
 QString resolveProgram(const QString& program, const QString& directory)
 {
     const QString name = expanded(program.trimmed());
     if (name.isEmpty())
         return {};
-    const bool hasSeparator = name.contains(u'\\') || name.contains(u'/') || name.contains(u':');
-    const bool hasExtension = !QFileInfo(name).suffix().isEmpty();
-    if (hasSeparator) {
+    if (name.contains(u'\\') || name.contains(u'/') || name.contains(u':')) {
         const QFileInfo info(name);
         if (info.isFile())
             return QDir::toNativeSeparators(info.absoluteFilePath());
-        if (!hasExtension) {
-            for (const QString& extension : {u".exe"_s, u".com"_s, u".cmd"_s, u".bat"_s, u".ps1"_s}) {
-                if (QFileInfo(name + extension).isFile())
-                    return QDir::toNativeSeparators(QFileInfo(name + extension).absoluteFilePath());
-            }
-        }
-        return {};
+        return firstFileIn(info.path(), candidates(info.fileName()));
     }
     // The folder it runs in comes first, as for CreateProcess's lookup.
     if (!directory.isEmpty()) {
-        const QDir dir(expanded(directory));
-        for (const QString& candidate : hasExtension ? QStringList {name} : QStringList {name + u".exe"_s, name + u".com"_s, name + u".cmd"_s, name + u".bat"_s, name + u".ps1"_s}) {
-            if (QFileInfo info(dir.filePath(candidate)); info.isFile())
-                return QDir::toNativeSeparators(info.absoluteFilePath());
-        }
+        if (const QString found = firstFileIn(expanded(directory), candidates(name)); !found.isEmpty())
+            return found;
     }
-    const std::array<const wchar_t*, 5> extensions = {L".exe", L".com", L".cmd", L".bat", L".ps1"};
+    // This process's folder, the system's folders and PATH, in SearchPath's own order.
     wchar_t found[MAX_PATH] = {};
-    if (hasExtension) {
-        if (::SearchPathW(nullptr, wide(name), nullptr, MAX_PATH, found, nullptr))
-            return QString::fromWCharArray(found);
-    } else {
-        for (const wchar_t* extension : extensions) {
-            if (::SearchPathW(nullptr, wide(name), extension, MAX_PATH, found, nullptr))
-                return QString::fromWCharArray(found);
-        }
+    for (const QString& candidate : candidates(name)) {
+        const DWORD n = ::SearchPathW(nullptr, wide(candidate), nullptr, MAX_PATH, found, nullptr);
+        if (n > 0 && n < MAX_PATH)
+            return QString::fromWCharArray(found, static_cast<qsizetype>(n));
     }
+    if (const QString added = searchFolders(registryPath(), name); !added.isEmpty())
+        return added;
     if (const QString registered = appPath(name); !registered.isEmpty())
         return registered;
-    return hasExtension ? QString() : appPath(name + u".exe"_s);
+    return appPath(name + u".exe"_s);
 }
 
 Tools systemTools()

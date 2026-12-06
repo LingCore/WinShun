@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -160,6 +161,56 @@ private slots:
         QCOMPARE(QFileInfo(resolveProgram(u"tool.bat"_s, folder)).fileName(), u"tool.bat"_s);
         QVERIFY(resolveProgram(u"tool"_s, QString()).isEmpty());
         QVERIFY(!resolveProgram(folder + u"\\tool"_s).isEmpty()); // a path: .bat tried
+    }
+
+    // GitHub #582: a shortcut in a folder of PATH starts by its name from the
+    // Run box ("AA" for AA.lnk), so it does here. A program's file wins over a
+    // shortcut of the same name; a name with a dot in it ("my.app") is tried
+    // as it is first, then as the Run box tries it.
+    void resolvesShortcutsOnThePath()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = QDir::toNativeSeparators(dir.path());
+        QVERIFY(writeAll(dir.filePath(u"ws582aa.lnk"_s), "L"));
+        QVERIFY(writeAll(dir.filePath(u"ws582both.lnk"_s), "L"));
+        QVERIFY(writeAll(dir.filePath(u"ws582both.bat"_s), "@echo off\r\n"));
+        QVERIFY(writeAll(dir.filePath(u"ws582.app.lnk"_s), "L"));
+        // In the folder it runs in.
+        QCOMPARE(QFileInfo(resolveProgram(u"ws582aa"_s, folder)).fileName(), u"ws582aa.lnk"_s);
+        QCOMPARE(QFileInfo(resolveProgram(u"ws582both"_s, folder)).fileName(), u"ws582both.bat"_s);
+        QCOMPARE(QFileInfo(resolveProgram(u"ws582.app"_s, folder)).fileName(), u"ws582.app.lnk"_s);
+        QCOMPARE(QFileInfo(resolveProgram(folder + u"\\ws582aa"_s)).fileName(), u"ws582aa.lnk"_s); // a path
+        // In a list of folders, as PATH is one.
+        const QString folders = u"C:\\ws-no-such-folder-582;"_s + folder;
+        QCOMPARE(QFileInfo(searchFolders(folders, u"ws582aa"_s)).fileName(), u"ws582aa.lnk"_s);
+        QCOMPARE(QFileInfo(searchFolders(folders, u"WS582AA.LNK"_s)).fileName().toLower(), u"ws582aa.lnk"_s);
+        QCOMPARE(QFileInfo(searchFolders(folders, u"ws582both"_s)).fileName(), u"ws582both.bat"_s);
+        QCOMPARE(QFileInfo(searchFolders(folders, u"ws582.app"_s)).fileName(), u"ws582.app.lnk"_s);
+        QVERIFY(searchFolders(folders, u"ws582none"_s).isEmpty());
+        QVERIFY(searchFolders(QString(), u"ws582aa"_s).isEmpty());
+        // On this process's PATH.
+        QVERIFY(resolveProgram(u"ws582aa"_s).isEmpty());
+        const QString before = qEnvironmentVariable("PATH");
+        const auto setPath = [](const QString& value) { ::SetEnvironmentVariableW(L"PATH", reinterpret_cast<const wchar_t*>(value.utf16())); };
+        const auto restore = qScopeGuard([&] { setPath(before); });
+        setPath(before + u';' + folder);
+        QCOMPARE(QFileInfo(resolveProgram(u"ws582aa"_s)).fileName(), u"ws582aa.lnk"_s);
+    }
+
+    // A folder added to PATH after this process started is in the registry
+    // and not in this process's own PATH; the Run box finds what is in it at
+    // once (Explorer reads the change), so the registry's PATH is read too.
+    void pathOfTheRegistry()
+    {
+        const QString path = registryPath();
+        const QString system = QDir::toNativeSeparators(QFileInfo(systemTools().cmd).absolutePath());
+        bool found = false;
+        for (const QString& folder : path.split(u';', Qt::SkipEmptyParts))
+            found = found || QDir(folder) == QDir(system);
+        QVERIFY2(found, qPrintable(path));
+        QVERIFY(!path.contains(u'%')); // variables expanded
+        QCOMPARE(QFileInfo(searchFolders(path, u"cmd"_s)).fileName().toLower(), u"cmd.exe"_s);
     }
 
     void plansQuoteEachKind()

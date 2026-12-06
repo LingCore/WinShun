@@ -31,10 +31,23 @@ int peSubsystem(const QString& path);
 
 // `program` as the file that would start, as the shell finds it: a path
 // as it is, otherwise searched for in the working folder and on PATH (also
-// with .exe, .com, .cmd, .bat or .ps1 added: "code" is code.cmd) and in the
-// registry's App Paths (also what ShellExecute reads). Environment variables
-// are expanded. Empty when there is none.
+// with .exe, .com, .cmd, .bat, .ps1 or .lnk added: "code" is code.cmd, and a
+// shortcut in a folder of PATH starts by its name from the Run box, GitHub
+// #582) and in the registry's App Paths (also what ShellExecute reads). PATH
+// is this process's and then the registry's (registryPath). Environment
+// variables are expanded. Empty when there is none.
 QString resolveProgram(const QString& program, const QString& directory = {});
+
+// `name` in a list of folders written as PATH is (";" between them), with
+// the same extensions tried: the first folder that has one, a program's file
+// before a shortcut of the same name. Empty when none has.
+QString searchFolders(const QString& folders, const QString& name);
+
+// PATH as the registry has it now, the system's folders and then the user's,
+// variables expanded. This process's own PATH is as old as this process: a
+// folder added since is not in it, while the Run box finds what is in that
+// folder at once (Explorer takes the change in).
+QString registryPath();
 
 // The programs that run the scripts: cmd.exe and powershell.exe in System32.
 struct Tools {
