@@ -434,6 +434,11 @@ int runSettings(const QStringList& args)
             const bool drawn = qAbs(copyAt.x() - 4) < 0.5 && qAbs(copyAt.y() - 4) < 0.5;
             say(u"captureToolbarEditor drag: copy to the front %1, long up a row %2, drawn there %3 (%4,%5); order %6"_s
                     .arg(front).arg(lifted).arg(drawn).arg(copyAt.x()).arg(copyAt.y()).arg(editor.captureToolbarOrder()));
+            // The hand moves off the toolbar before the picture, so 长截图's hover tip is not over its row.
+            mouse(QEvent::MouseMove, toolbarEditor->mapToScene(QPointF(toolbarEditor->width() / 2, toolbarEditor->height() + 60)).toPoint(),
+                Qt::NoButton);
+            settle(window);
+            pump(400);
             const bool saved = saveGrab(window, out.filePath(u"capture-toolbar-order.png"_s));
             // 恢复默认: shows while something is changed, and puts all of it back.
             auto* reset = qobject_cast<QQuickItem*>(visual(window->contentItem(), u"captureToolbarReset"_s));
