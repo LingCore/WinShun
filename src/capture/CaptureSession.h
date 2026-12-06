@@ -546,9 +546,12 @@ private:
     void placeSize(QSize size); // setSize's, the shape already seen to
     void setRatio(QSize ratio); // empty: none held
     bool resting() const { return m_phase == Phase::Hover || m_phase == Phase::Selected; } // no button held
-    void back(); // Esc, right click
+    // A step back: the right button; `leave`, Esc, which ends the capture
+    // where the step would only take a bare selection back to picking.
+    void back(bool leave = false);
     enum class MouseAct { None, Copy, Save, Pin, Ocr, Cancel, Back, OcrCopy, OcrSearch, OcrWeb, CopyPin, OcrTranslate };
     static MouseAct parseMouseAct(const QString& name, MouseAct fallback);
+    static QStringList toolbarRowsOf(const QString& order);
     bool buttonMayAct() const; // a mouse button's action from the settings may run now
     void mouseButton(Qt::MouseButton button, int screen, QPoint p); // right, middle, X1, X2
     void perform(MouseAct act);

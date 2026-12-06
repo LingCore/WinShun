@@ -67,7 +67,8 @@ QtObject {
                  ? [annot.longKeyText, qsTranslate("AnnotateToolbar", "长截图：选区里的内容一边滚动一边截")] : [],
              annot && annot.recordKeyText.length > 0
                  ? [annot.recordKeyText, qsTranslate("AnnotateToolbar", "区域录屏：把选区里的操作录成 MP4 或 GIF")] : [],
-             [qsTranslate("AnnotateToolbar", "Esc、右键"), qsTranslate("AnnotateToolbar", "退一步：写完文字、放弃标注、关闭截图")])
+             ["Esc", qsTr("写完文字、放下工具、放弃标注；都没有就关闭截图"),
+              qsTr("右键"), qsTr("和 Esc 一样退一步，只是选好的区域先退回重新框选")])
     readonly property var editorRows: [
         qsTranslate("AnnotateToolbar", "方向键"), qsTranslate("AnnotateToolbar", "挪动选中的对象，按住 Shift 一次 10 像素；没有选中时滚动图片"),
         qsTranslate("AnnotateToolbar", "Shift+点击、拖空白处"), qsTranslate("AnnotateToolbar", "多选；Ctrl+A 全选，Ctrl+D 复制一份"),

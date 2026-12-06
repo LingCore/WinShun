@@ -2585,9 +2585,12 @@ int runPickWindows(const QStringList& args)
     check(inToolbar() && session.windowsOnly() && told.size() == 3,
           u"Tab with a selection: to the toolbar (%1), nothing switched"_s.arg(focused ? focused->objectName() : QString()));
     grab(u"toolbar-focus");
-    key(Qt::Key_Escape);
+    // The right button steps back (Esc would end the capture here, nothing drawn: GitHub #580).
+    send(QEvent::MouseButtonPress, to, Qt::RightButton, Qt::RightButton);
+    send(QEvent::MouseButtonRelease, to, Qt::RightButton, Qt::NoButton);
     settle(window);
-    check(!session.hasSelection() && window->activeFocusItem() == keyItem, u"Esc: the selection gone, the keys the overlay's again"_s);
+    check(session.active() && !session.hasSelection() && window->activeFocusItem() == keyItem,
+        u"the right button: the selection gone, the keys the overlay's again"_s);
     key(Qt::Key_Tab);
     check(!session.windowsOnly() && told.size() == 4, u"then Tab switches again"_s);
 

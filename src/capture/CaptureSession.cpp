@@ -1458,7 +1458,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     }
     switch (key) {
     case Qt::Key_Escape:
-        back();
+        back(true);
         return true;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -1664,7 +1664,7 @@ void CaptureSession::recallSelection(bool previous)
     showNotice(count == 0 ? tr("还没有最近选区，完成一次截图后即可恢复") : tr("最近选区所在的显示器已断开"));
 }
 
-void CaptureSession::back()
+void CaptureSession::back(bool leave)
 {
     if (quickPicking()) { // 识别屏幕文字 / 截图并贴图: nothing to step back to
         finish(Action::Cancel);
@@ -1674,8 +1674,12 @@ void CaptureSession::back()
         setSizeEditing(false);
         return;
     }
-    // Esc, in steps (3.6): a text under way is kept and closed, a gesture
-    // under way is dropped; only then the selection and its annotations.
+    // In steps (3.6): a text under way is kept and closed, a gesture under
+    // way is dropped; only then the selection and its annotations. Esc takes
+    // these steps while there is something to lose; a selection with nothing
+    // drawn in it has nothing, and Esc ends the capture there as the
+    // toolbar's 取消 does (GitHub #580; PixPin, Snipaste and the system's own
+    // tool leave at one Esc). The right button still goes back to picking.
     if (m_annot.active() && (m_phase == Phase::Selected || m_phase == Phase::Annotating) && m_annot.escape()) {
         if (m_phase == Phase::Annotating)
             m_phase = Phase::Selected;
@@ -1711,6 +1715,9 @@ void CaptureSession::back()
             m_selection = {};
             m_phase = Phase::Hover;
             showNotice(tr("已放弃这次的标注 · Ctrl+Z 恢复"));
+        } else if (leave) {
+            finish(Action::Cancel);
+            return;
         } else {
             m_selection = {};
             m_phase = Phase::Hover;

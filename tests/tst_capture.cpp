@@ -916,8 +916,9 @@ private slots:
         QVERIFY(!rig.session.windowsOnly());
         rig.session.pointerRelease(0, {130, 130}, Qt::LeftButton);
         QCOMPARE(rig.session.selectionRect(), control);
-        QVERIFY(rig.session.key(Qt::Key_Escape, Qt::NoModifier));
+        rig.session.pointerPress(0, {130, 130}, Qt::RightButton); // a step back: picking again
         QVERIFY(!rig.session.hasSelection());
+        QVERIFY(rig.session.active());
         rig.session.setSizeEditing(true); // its fields take Tab
         QVERIFY(rig.session.sizeEditing());
         QVERIFY(!rig.session.keyPressed(Qt::Key_Tab, Qt::NoModifier));
@@ -934,8 +935,8 @@ private slots:
         QVERIFY(!rig.session.keyPressed(Qt::Key_Backtab, Qt::ShiftModifier));
         QVERIFY(rig.session.windowsOnly());
         QCOMPARE(switched.count(), 3);
-        // Esc drops it: picking again, still whole windows.
-        QVERIFY(rig.session.key(Qt::Key_Escape, Qt::NoModifier));
+        // The right button drops it: picking again, still whole windows.
+        rig.session.pointerPress(0, {131, 131}, Qt::RightButton);
         rig.session.pointerMove(0, {132, 132});
         QCOMPARE(rig.screen.hover(), window);
     }
@@ -1047,19 +1048,67 @@ private slots:
         QCOMPARE(moves[1][0].toPoint(), QPoint(0, 1));
     }
 
-    void escapeClearsThenCancels()
+    // The right button steps back: a selection with nothing drawn in it goes
+    // back to picking, and from there the capture ends.
+    void rightClickClearsThenCancels()
     {
         Rig rig;
         rig.begin();
         QSignalSpy finished(&rig.session, &CaptureSession::finished);
         rig.drag({100, 100}, {199, 199});
-        rig.session.key(Qt::Key_Escape, Qt::NoModifier);
+        rig.session.pointerPress(0, {150, 150}, Qt::RightButton);
         QVERIFY(!rig.session.hasSelection());
         QVERIFY(rig.screen.dimmed()); // back to hover: outside the prospective selection stays dim
         QCOMPARE(finished.count(), 0);
-        rig.session.pointerPress(0, {50, 50}, Qt::RightButton); // right click: the same
+        rig.session.pointerPress(0, {50, 50}, Qt::RightButton);
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Cancel);
+    }
+
+    // Esc ends the capture at once where there is nothing to lose (GitHub
+    // #580): a window clicked or an area dragged, no tool taken up, nothing
+    // drawn. One press, as the toolbar's 取消 is one click. With a tool on it
+    // first puts the tool down, and with annotations it first puts them away
+    // (escapePutsAnnotationsDownThenCancels).
+    void escapeLeavesABareSelection()
+    {
+        const QRect window(120, 120, 200, 200);
+        for (const bool clicked : {true, false}) {
+            Rig rig;
+            rig.tops = {window};
+            rig.begin();
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            if (clicked) {
+                rig.session.pointerMove(0, {200, 200});
+                rig.click({200, 200});
+                QCOMPARE(rig.session.selectionRect(), window);
+            } else {
+                rig.drag({100, 100}, {199, 199});
+            }
+            QVERIFY(rig.session.key(Qt::Key_Escape, Qt::NoModifier));
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Cancel);
+        }
+        // A tool taken up and nothing drawn: Esc puts the tool down, the next one leaves.
+        Rig rig;
+        rig.begin();
+        QSignalSpy finished(&rig.session, &CaptureSession::finished);
+        rig.drag({100, 100}, {399, 399});
+        rig.session.key(Qt::Key_E, Qt::NoModifier);
+        QVERIFY(rig.session.annotation()->tool() >= 0);
+        rig.session.key(Qt::Key_Escape, Qt::NoModifier);
+        QCOMPARE(rig.session.annotation()->tool(), -1);
+        QVERIFY(rig.session.hasSelection());
+        QCOMPARE(finished.count(), 0);
+        rig.session.key(Qt::Key_Escape, Qt::NoModifier);
+        QCOMPARE(finished.count(), 1);
+        // Before a selection it ends the capture, as it always did.
+        Rig hovering;
+        hovering.begin();
+        QSignalSpy left(&hovering.session, &CaptureSession::finished);
+        hovering.session.pointerMove(0, {300, 300});
+        hovering.session.key(Qt::Key_Escape, Qt::NoModifier);
+        QCOMPARE(left.count(), 1);
     }
 
     void escapeDuringDragGoesBack()
@@ -1168,7 +1217,7 @@ private slots:
             rig.session.key(Qt::Key_Right, Qt::NoModifier); // the selection moves away from the cursor
         QCOMPARE(rig.session.selectionRect().left(), 120);
         QVERIFY(!rig.screen.magnifierShown());
-        rig.session.key(Qt::Key_Escape, Qt::NoModifier); // back to picking, the cursor where it was
+        rig.session.pointerPress(0, {101, 150}, Qt::RightButton); // back to picking, the cursor where it was
         QVERIFY(rig.screen.magnifierShown());
         rig.drag({100, 100}, {199, 199});
         rig.session.pointerMove(0, {300, 300});
@@ -1970,7 +2019,7 @@ private slots:
         // The pointer is in it: a drag moves it into place.
         rig.drag({500, 400}, {510, 420});
         QCOMPARE(s.selectionRect(), QRect(360, 320, 300, 200));
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
+        s.pointerPress(0, {510, 420}, Qt::RightButton); // back to picking
         s.pointerMove(0, {5, 5});
         s.setSize(300, 200);
         QCOMPARE(s.selectionRect(), QRect(0, 0, 300, 200)); // by the corner: on the screen
@@ -2012,13 +2061,13 @@ private slots:
         QCOMPARE(s.selectionRect().size(), QSize(100, 100));
         // A window clicked, a region recalled and the next capture have their own shape.
         s.lockRatio(1, 1);
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
+        s.pointerPress(0, {500, 400}, Qt::RightButton); // back to picking
         rig.click({900, 700});
         QVERIFY(!s.ratioLocked());
         QCOMPARE(s.selectionRect(), QRect(0, 0, 1000, 800));
         s.lockRatio(1, 1);
         s.rememberSelection(QRect(10, 10, 300, 100));
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
+        s.pointerPress(0, {900, 700}, Qt::RightButton); // back to picking
         QVERIFY(s.key(Qt::Key_R, Qt::NoModifier));
         QVERIFY(!s.ratioLocked());
         QCOMPARE(s.selectionRect(), QRect(10, 10, 300, 100));
@@ -2055,7 +2104,8 @@ private slots:
         QCOMPARE(s.selectionRect(), QRect(180, 160, 640, 480));
         QCOMPARE(s.ratio(), QSize(640, 480));
         // Before a selection: a shape is held for the drag to come, and says so.
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
+        s.pointerPress(0, {500, 400}, Qt::RightButton); // back to picking
+        QVERIFY(!s.hasSelection() && s.active());
         s.lockRatio(0, 0);
         s.applySizePreset(1);
         QVERIFY(!s.hasSelection());
@@ -2570,9 +2620,9 @@ private slots:
         for (Qt::MouseButton b : {Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton, Qt::RightButton})
             rig.session.pointerPress(0, {150, 150}, b);
         QCOMPARE(finished.count(), 0);
-        QVERIFY(rig.session.hasSelection()); // right set to none: the selection stays; Esc still steps back
+        QVERIFY(rig.session.hasSelection()); // right set to none: the selection stays; Esc still leaves
         rig.session.key(Qt::Key_Escape, Qt::NoModifier);
-        QVERIFY(!rig.session.hasSelection());
+        QCOMPARE(finished.count(), 1);
     }
 
     // A tool that is merely on does not hold up the middle and side buttons:
@@ -2946,7 +2996,6 @@ private slots:
         rig.session.key(Qt::Key_R, Qt::NoModifier);
         QCOMPARE(rig.session.selectionRect(), QRect(240, 100, 80, 70));
         rig.session.key(Qt::Key_Escape, Qt::NoModifier);
-        rig.session.key(Qt::Key_Escape, Qt::NoModifier);
         rig.session.end();
         rig.begin();
         rig.session.act(int(CaptureSession::Action::Delay));
@@ -3076,7 +3125,7 @@ private slots:
         rig.session.pointerPress(0, {10, 10}, Qt::LeftButton, Qt::ShiftModifier);
         rig.session.pointerRelease(0, {10, 10}, Qt::LeftButton);
         rig.session.keyReleased(Qt::Key_Shift);
-        rig.session.key(Qt::Key_Escape, Qt::NoModifier); // the click picked the screen: back to picking
+        rig.session.pointerPress(0, {10, 10}, Qt::RightButton); // the click picked the screen: back to picking
         rig.session.key(Qt::Key_Shift, Qt::ShiftModifier);
         rig.session.wheelAngle(0, {10, 10}, 120, 0);
         rig.session.keyReleased(Qt::Key_Shift);
