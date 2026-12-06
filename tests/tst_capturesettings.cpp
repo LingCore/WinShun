@@ -5,6 +5,7 @@
 
 #include "CaptureSettings.h"
 #include "OcrBubbleWatch.h"
+#include "ToolbarLayout.h"
 #include "platform/IniStore.h"
 
 #include <QFile>
@@ -598,6 +599,60 @@ private slots:
         QCOMPARE(odd.mouseMiddle, u"none"_s);
     }
 
+    // The toolbar's buttons put in another order (#579): kept as "row|row",
+    // nothing kept for the toolbar's own order, and whatever a hand wrote
+    // comes out with every button once.
+    void toolbarOrder()
+    {
+        namespace toolbar = ws::capture::toolbar;
+        const toolbar::Rows own = toolbar::defaultRows();
+        QCOMPARE(own[0], (QStringList {u"rect"_s, u"ellipse"_s, u"arrow"_s, u"pen"_s, u"text"_s, u"number"_s, u"mosaic"_s,
+                             u"undo"_s, u"redo"_s, u"pin"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
+        QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"qr"_s,
+                             u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
+        QCOMPARE(toolbar::rowsFrom({}), own);
+        QCOMPARE(CaptureOptions::normalizedToolbarOrder({}), QString());
+        QCOMPARE(CaptureOptions::normalizedToolbarOrder(toolbar::joined(own)), QString()); // its own order: nothing to keep
+
+        // 复制 first, 长截图 brought up into the first row: the rest stay as they were.
+        toolbar::Rows moved = own;
+        moved[0].removeAll(u"copy"_s);
+        moved[0].prepend(u"copy"_s);
+        moved[1].removeAll(u"long"_s);
+        moved[0].append(u"long"_s);
+        const QString text = toolbar::joined(moved);
+        QCOMPARE(CaptureOptions::normalizedToolbarOrder(text), text);
+        QCOMPARE(toolbar::rowsFrom(text), moved);
+
+        // By hand: only what was named is placed, in that order; unknown ids
+        // and repeats go, a third row joins the second, and the buttons not
+        // named follow in the rows they have by themselves.
+        const toolbar::Rows typed = toolbar::rowsFrom(u" Copy , pen,bogus,copy | ocr | rect, ocr "_s);
+        QCOMPARE(typed[0].first(2), (QStringList {u"copy"_s, u"pen"_s}));
+        QCOMPARE(typed[1].first(2), (QStringList {u"ocr"_s, u"rect"_s}));
+        QStringList all = typed[0] + typed[1];
+        QCOMPARE(all.size(), qsizetype(toolbar::kButtons.size()));
+        QCOMPARE(all.removeDuplicates(), 0);
+        QVERIFY(typed[0].indexOf(u"ellipse"_s) > 1 && typed[1].contains(u"help"_s) && !typed[0].contains(u"rect"_s));
+        // Everything in one row is an order too; the other row is then empty.
+        const QString oneRow = (own[0] + own[1]).join(u',') + u'|';
+        QCOMPARE(CaptureOptions::normalizedToolbarOrder(oneRow), oneRow);
+        QVERIFY(toolbar::rowsFrom(oneRow)[1].isEmpty());
+
+        // Saved and read back; written by hand with no quotes, the commas make it a list to QSettings.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        CaptureOptions o = CaptureOptions::load(file);
+        o.toolbarOrder = text;
+        o.save(file);
+        QCOMPARE(CaptureOptions::load(file).toolbarOrder, text);
+        writeByHand(file, "ToolbarOrder", "copy,pen|ocr");
+        const toolbar::Rows read = toolbar::rowsFrom(CaptureOptions::load(file).toolbarOrder);
+        QCOMPARE(read[0].first(2), (QStringList {u"copy"_s, u"pen"_s}));
+        QCOMPARE(read[1].first(), u"ocr"_s);
+    }
+
     // The OCR choices of the mouse buttons and the toolbar's buttons left
     // off (#57), stage 7's options and smart redaction's.
     void toolbarStageSevenAndRedaction()
@@ -607,8 +662,7 @@ private slots:
         const QString file = dir.filePath(u"capture.ini"_s);
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.toolbarHidden.isEmpty()); // all shown
-        QCOMPARE(CaptureOptions::toolbarButtonIds(),
-            (QStringList {u"undo"_s, u"redo"_s, u"copy"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"long"_s, u"record"_s, u"qr"_s, u"delay"_s, u"cancel"_s, u"help"_s}));
+        QVERIFY(fresh.toolbarOrder.isEmpty()); // in the toolbar's own order
 
         CaptureOptions o = fresh;
         o.mouseDoubleLeft = u"ocrcopy"_s;
@@ -624,15 +678,17 @@ private slots:
         QCOMPARE(back.toolbarHidden, u"redo,pin,help"_s); // the toolbar's order
 
         // Unknown ids, repeats, case and blanks are cleaned on the way in.
-        QCOMPARE(CaptureOptions::normalizedToolbarHidden(u" Cancel, OCR ,nonsense,cancel,,undo "_s), u"undo,ocr,cancel"_s);
+        QCOMPARE(CaptureOptions::normalizedToolbarHidden(u" Cancel, OCR ,nonsense,cancel,,undo "_s), u"undo,cancel,ocr"_s);
         QCOMPARE(CaptureOptions::normalizedToolbarHidden(u"nothing"_s), QString());
+        // A tool can be left off as well (#579): its key still picks it.
+        QCOMPARE(CaptureOptions::normalizedToolbarHidden(u"spotlight,rect"_s), u"rect,spotlight"_s);
         {
             QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/ToolbarHidden"_s, u"copy,save,bogus,copy"_s);
             ini.setValue(u"Capture/MouseRight"_s, u"ocrweb"_s);
         }
         const CaptureOptions odd = CaptureOptions::load(file);
-        QCOMPARE(odd.toolbarHidden, u"copy,save"_s);
+        QCOMPARE(odd.toolbarHidden, u"save,copy"_s);
         QCOMPARE(odd.mouseRight, u"ocrweb"_s);
         // Written by hand with no quotes, "ocr,undo" is a list to QSettings: still read.
         writeByHand(file, "ToolbarHidden", "ocr,undo");

@@ -39,6 +39,8 @@ struct CaptureOptions {
     QString mouseBack = QStringLiteral("none");
     QString mouseForward = QStringLiteral("none");
     QString toolbarHidden;
+    // The toolbar's buttons by row, "pen,rect|ocr" (capture/ToolbarLayout.h); empty: its own order (#579).
+    QString toolbarOrder;
     QString annotateStyles;
     bool smartPrescan = true;
     bool smartIpMac = false;
@@ -102,8 +104,8 @@ struct CaptureOptions {
     static CaptureOptions load(const QString& file);
     void save(const QString& file) const; // written off the GUI thread (ini::write); load() reads it back
     void writeTo(QSettings& s) const;
-    static QStringList toolbarButtonIds();
     static QString normalizedToolbarHidden(const QString& text);
+    static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
 };
 
@@ -130,6 +132,9 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureMouseBack READ captureMouseBack WRITE setCaptureMouseBack NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseForward READ captureMouseForward WRITE setCaptureMouseForward NOTIFY changed FINAL)
     Q_PROPERTY(QString captureToolbarHidden READ captureToolbarHidden WRITE setCaptureToolbarHidden NOTIFY changed FINAL)
+    // The toolbar's rows as they are now, "rect,…|line,…" (never empty); set, kept only when not its own order (#579).
+    Q_PROPERTY(QString captureToolbarOrder READ captureToolbarOrder WRITE setCaptureToolbarOrder NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureToolbarChanged READ captureToolbarChanged NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartPrescan READ captureSmartPrescan WRITE setCaptureSmartPrescan NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartIpMac READ captureSmartIpMac WRITE setCaptureSmartIpMac NOTIFY changed FINAL)
     Q_PROPERTY(bool captureSmartAllText READ captureSmartAllText WRITE setCaptureSmartAllText NOTIFY changed FINAL)
@@ -213,6 +218,10 @@ public:
     void setCaptureMouseForward(const QString& v) { setMouse(m_options.mouseForward, v, false); }
     QString captureToolbarHidden() const { return m_options.toolbarHidden; }
     void setCaptureToolbarHidden(const QString& v) { change(m_options.toolbarHidden, CaptureOptions::normalizedToolbarHidden(v)); }
+    QString captureToolbarOrder() const;
+    void setCaptureToolbarOrder(const QString& v) { change(m_options.toolbarOrder, CaptureOptions::normalizedToolbarOrder(v)); }
+    bool captureToolbarChanged() const { return !m_options.toolbarOrder.isEmpty() || !m_options.toolbarHidden.isEmpty(); }
+    Q_INVOKABLE void resetCaptureToolbar(); // every button shown, in the toolbar's own order
     bool captureSmartPrescan() const { return m_options.smartPrescan; }
     void setCaptureSmartPrescan(bool v) { change(m_options.smartPrescan, v); }
     bool captureSmartIpMac() const { return m_options.smartIpMac; }

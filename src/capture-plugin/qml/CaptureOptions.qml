@@ -66,32 +66,8 @@ Column {
 
     FontMetrics { id: pickMetrics; font.pixelSize: Theme.fontBody }
 
-    // The toolbar's buttons left off (Settings::captureToolbarHidden) and the ids it knows, in its order.
+    // The toolbar's buttons left off (CaptureSettings.captureToolbarHidden).
     readonly property var hiddenButtons: editor.captureToolbarHidden.split(",")
-    readonly property var toolbarButtons: [
-        { id: "undo", text: qsTr("撤销") },
-        { id: "redo", text: qsTr("重做") },
-        { id: "long", text: qsTr("长截图") },
-        { id: "record", text: qsTr("录屏") },
-        { id: "delay", text: qsTr("延时") },
-        { id: "qr", text: qsTr("二维码") },
-        { id: "ocr", text: qsTr("识别文字") },
-        { id: "formula", text: qsTr("公式识别") },
-        { id: "translate", text: qsTr("翻译") },
-        { id: "pin", text: qsTr("贴图") },
-        { id: "save", text: qsTr("保存") },
-        { id: "cancel", text: qsTr("取消") },
-        { id: "copy", text: qsTr("复制") },
-        { id: "help", text: qsTr("全部按键") }
-    ]
-    // The same buttons in the toolbar's runs, a row of switches each.
-    readonly property var toolbarRows: [
-        { title: qsTr("编辑"), ids: ["undo", "redo"] },
-        { title: qsTr("截图方式"), ids: ["long", "record", "delay"] },
-        { title: qsTr("识别"), ids: ["qr", "ocr", "formula", "translate"] },
-        { title: qsTr("结束截图"), ids: ["pin", "save", "cancel", "copy"] },
-        { title: qsTr("帮助"), ids: ["help"] }
-    ]
     function setButtonShown(id, shown) {
         const left = hiddenButtons.filter(h => h.length > 0 && h !== id)
         if (!shown)
@@ -1168,26 +1144,35 @@ Column {
                     width: parent.width
                     title: qsTr("工具条上的按钮")
                     glyph: "" // ViewAll
-                    note: qsTr("勾选的按钮会显示，点一下切换。隐藏后快捷键仍可使用；标注工具始终显示。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。")
+                    note: qsTr("下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。")
 
-                    Repeater {
-                        model: card.toolbarRows
+                    SettingRow { // (#57, #579)
+                        title: qsTr("按钮的顺序和显示")
 
-                        delegate: SettingRow {
-                            id: toolbarRow
+                        FlatButton {
+                            dpr: card.dpr
+                            objectName: "captureToolbarReset"
+                            visible: card.editor.captureToolbarChanged
+                            flat: true
+                            text: qsTr("恢复默认")
+                            onClicked: card.editor.resetCaptureToolbar()
+                        }
+                    }
+                    Item {
+                        width: parent ? parent.width : 0
+                        implicitHeight: toolbarEditor.implicitHeight + 24
 
-                            required property var modelData
-                            required property int index
-
-                            title: modelData.title
-
-                            ScopeTabs {
-                                objectName: "captureToolbarTabs" + toolbarRow.index
-                                multiSelect: true
-                                labels: toolbarRow.modelData.ids.map(id => card.toolbarButtons.find(b => b.id === id).text)
-                                checkedIndices: toolbarRow.modelData.ids.map((id, i) => card.hiddenButtons.indexOf(id) < 0 ? i : -1).filter(i => i >= 0)
-                                onToggled: (index, on) => card.setButtonShown(toolbarRow.modelData.ids[index], on)
-                            }
+                        CaptureToolbarEditor {
+                            id: toolbarEditor
+                            objectName: "captureToolbarEditor"
+                            x: 18
+                            y: 12
+                            width: parent.width - 36
+                            dpr: card.dpr
+                            order: card.editor.captureToolbarOrder
+                            hidden: card.hiddenButtons
+                            onMoved: (order) => card.editor.captureToolbarOrder = order
+                            onToggled: (id, shown) => card.setButtonShown(id, shown)
                         }
                     }
                 }

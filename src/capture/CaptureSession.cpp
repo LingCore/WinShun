@@ -1,4 +1,5 @@
 #include "CaptureSession.h"
+#include "ToolbarLayout.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -566,6 +567,24 @@ void CaptureSession::setHiddenButtons(const QStringList& ids)
     m_hiddenButtons = ids;
     qInfo() << "Screen capture: toolbar buttons left off:" << ids;
     emit hiddenButtonsChanged();
+}
+
+QStringList CaptureSession::toolbarRowsOf(const QString& order)
+{
+    QStringList rows;
+    for (const QStringList& row : toolbar::rowsFrom(order))
+        rows.append(row.join(u','));
+    return rows;
+}
+
+void CaptureSession::setToolbarOrder(const QString& order)
+{
+    const QStringList rows = toolbarRowsOf(order);
+    if (m_toolbarRows == rows)
+        return;
+    m_toolbarRows = rows;
+    qInfo() << "Screen capture: toolbar rows:" << rows;
+    emit toolbarRowsChanged();
 }
 
 void CaptureSession::end()

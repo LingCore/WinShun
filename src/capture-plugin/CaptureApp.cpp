@@ -750,6 +750,7 @@ void CaptureApp::apply()
     m_capture->setPinOnCopy(o.pinOnCopy);
     m_capture->setMouseActions({o.mouseDoubleLeft, o.mouseRight, o.mouseMiddle, o.mouseBack, o.mouseForward});
     m_capture->setHiddenButtons(o.toolbarHidden.split(u',', Qt::SkipEmptyParts));
+    m_capture->setToolbarOrder(o.toolbarOrder);
     m_capture->setIncludeCursor(o.cursor);
     m_capture->setHdrFile(o.hdrFile);
     m_capture->setControlDetection(o.controlsUia);

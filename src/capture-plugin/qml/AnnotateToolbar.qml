@@ -8,6 +8,8 @@ import WinShun
 // undo, redo; pin, save; and at the right end cancel and copy, the check mark,
 // the primary one) lies next to the selection; the other row (line, highlighter;
 // OCR, QR; long, record, delay; the "?" that lists every key) on its far side.
+// That is the order it has by itself: the settings may put any button in
+// either row, anywhere in it, or leave it off (rowIds, hidden; GitHub #579).
 // The editing window (EditWindow) has one row with all of them, and no
 // session: its buttons then say what they want through action(), and the key
 // list has the editor's keys. CaptureOverlay places the whole box and the
@@ -23,16 +25,34 @@ Item {
     property Item keyTarget: null
     readonly property bool dragging: toolbarDrag.active
     property bool ocrAvailable: session ? session.ocrAvailable : false
-    // The action buttons the settings leave off (CaptureSession.hiddenButtons; the
+    // The buttons the settings leave off (CaptureSession.hiddenButtons; the
     // editing window shows them all): their keys work all the same.
     readonly property var hidden: session ? session.hiddenButtons : []
-    readonly property bool historyShown: shows("undo") || shows("redo")
-    // The groups after the tools: undo and redo; pin and save; cancel and copy;
-    // and in the second row OCR with QR, then long, record and delay.
-    readonly property bool recognizeShown: shows("ocr") || shows("formula") || shows("qr") || shows("translate")
-    readonly property bool modesShown: shows("long") || shows("record") || shows("delay")
-    readonly property bool outputShown: shows("save") || (pinnable && shows("pin"))
-    readonly property bool finishShown: shows("copy") || shows("cancel")
+    // Which buttons stand in which row, in what order: the settings' in a
+    // capture (CaptureSession.toolbarRows, GitHub #579), the editing window's
+    // own one row. After the grip and 选择, which stay first.
+    readonly property CaptureToolbarButtons buttons: CaptureToolbarButtons {}
+    readonly property var rowIds: session ? session.toolbarRows.map(row => row.split(",")) : [buttons.editorRow]
+    // A row as its Repeater takes it: the ids that show, and "|" where one
+    // group ends and the next begins (the tools; undo and redo; reading;
+    // ways of capturing; pin and save; the key list; cancel and copy).
+    // `after`: the group of what stands before the row's first (选择 is a tool), -1 for nothing.
+    function laidOut(ids, after) {
+        const out = []
+        let last = after
+        for (const id of ids) {
+            if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable))
+                continue
+            const group = buttons.group(id)
+            if (last >= 0 && group !== last)
+                out.push("|")
+            out.push(id)
+            last = group
+        }
+        return out
+    }
+    readonly property var firstRow: laidOut(rowIds[0] ?? [], 0)
+    readonly property var secondRow: twoRows ? laidOut(rowIds[1] ?? [], -1) : []
     // What the last button, the check mark, says in its tip (the editing
     // window: 完成 on a pin) and whether there is a 贴图 button (not when the picture is a pin already).
     property string copyText: qsTr("复制")
@@ -160,18 +180,17 @@ Item {
     // Two cards in the overlay, one in the editor. The first is the row next
     // to the selection (opensDown: the toolbar lies below it, so it is on top).
     readonly property bool twoRows: !editor
-    readonly property bool flipped: twoRows && !opensDown
+    // The second card, while it has a button: all of them may be in the first row, or left off.
+    readonly property bool secondShown: twoRows && secondRow.length > 0
+    readonly property bool flipped: secondShown && !opensDown
     // The cards as rects in this item, the first row first.
-    readonly property var rowRects: twoRows ? [Qt.rect(first.x, first.y, first.width, first.height),
-                                               Qt.rect(second.x, second.y, second.width, second.height)]
-                                            : [Qt.rect(first.x, first.y, first.width, first.height)]
+    readonly property var rowRects: secondShown ? [Qt.rect(first.x, first.y, first.width, first.height),
+                                                   Qt.rect(second.x, second.y, second.width, second.height)]
+                                                : [Qt.rect(first.x, first.y, first.width, first.height)]
 
-    implicitWidth: twoRows ? Math.max(first.width, second.width) : first.width
-    implicitHeight: twoRows ? first.height + rowGap + second.height : first.height
+    implicitWidth: secondShown ? Math.max(first.width, second.width) : first.width
+    implicitHeight: secondShown ? first.height + rowGap + second.height : first.height
     onVisibleChanged: if (!visible) keysOpen = false
-
-    // The line, highlighter and spotlight (Kind::Line, Kind::Marker, Kind::Spotlight) are in the second row.
-    function inSecondRow(kind) { return twoRows && (kind === 3 || kind === 5 || kind === 9) }
 
     Card {
         id: first
@@ -264,50 +283,135 @@ Item {
         SelectButton { objectName: "captureToolbarSelect" }
 
         Repeater {
-            model: bar.annot ? bar.annot.tools : []
-            delegate: ToolButton { visible: !bar.inSecondRow(modelData.kind) }
+            model: bar.firstRow
+            delegate: Slot {}
         }
+    }
 
-        Separator { visible: bar.historyShown }
+    Card {
+        id: second
+        objectName: "captureToolbarRow2"
+        visible: bar.secondShown
+        y: bar.flipped ? 0 : first.height + bar.rowGap
 
+        Repeater {
+            model: bar.secondRow
+            delegate: Slot {}
+        }
+    }
+
+    // ---- the buttons, each made where the rows above name it ----
+
+    readonly property var parts: ({
+        undo: undoPart, redo: redoPart, ocr: ocrPart, formula: formulaPart, translate: translatePart, qr: qrPart,
+        long: longPart, record: recordPart, delay: delayPart, pin: pinPart, save: savePart, help: helpPart,
+        cancel: cancelPart, copy: copyPart
+    })
+
+    Component {
+        id: undoPart
         ActionButton {
-            id: undoButton
-            visible: bar.shows("undo")
-            glyph: String.fromCharCode(0xE7A7) // Undo
+            glyph: bar.buttons.glyphs.undo
             name: qsTr("撤销")
             tipText: bar.annot && bar.annot.undoLabel.length > 0 ? qsTr("撤销 %1").arg(bar.annot.undoLabel) : qsTr("撤销")
             tipKeys: "Ctrl+Z"
             enabled: bar.annot !== null && bar.annot.canUndo
             onClicked: bar.annot.undo()
         }
+    }
+    Component {
+        id: redoPart
         ActionButton {
-            id: redoButton
-            visible: bar.shows("redo")
-            glyph: String.fromCharCode(0xE7A6) // Redo
+            glyph: bar.buttons.glyphs.redo
             name: qsTr("重做")
             tipText: bar.annot && bar.annot.redoLabel.length > 0 ? qsTr("重做 %1").arg(bar.annot.redoLabel) : qsTr("重做")
             tipKeys: "Ctrl+Y"
             enabled: bar.annot !== null && bar.annot.canRedo
             onClicked: bar.annot.redo()
         }
-
-        Separator { visible: bar.editor && (bar.shows("ocr") || bar.shows("formula")) }
-        OcrButton { visible: bar.editor && bar.shows("ocr") }
-        FormulaButton { visible: bar.editor && bar.shows("formula") }
-
-        Separator { visible: bar.outputShown }
-
+    }
+    Component { // without the models it still says why, in its tip and the OCR window
+        id: ocrPart
         ActionButton {
-            id: pinButton
-            visible: bar.pinnable && bar.shows("pin")
-            glyph: String.fromCharCode(0xE718) // Pin
+            glyph: bar.buttons.glyphs.ocr
+            name: qsTr("识别文字")
+            tipText: bar.ocrAvailable ? qsTr("识别文字：识别图里的文字，可复制或拿去搜索")
+                                      : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
+            onClicked: bar.act(CaptureSession.Ocr)
+        }
+    }
+    Component {
+        id: formulaPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.formula
+            name: qsTr("公式")
+            tipText: qsTr("公式识别：把图里的公式转成 LaTeX，可改、可复制为 Word 公式等")
+            tipKeys: bar.editor ? "" : "Shift+F"
+            onClicked: bar.act(CaptureSession.Formula)
+        }
+    }
+    Component { // GitHub #191: a pin where the selection is, its words translated in place
+        id: translatePart
+        ActionButton {
+            glyph: bar.buttons.glyphs.translate
+            name: qsTr("翻译")
+            tipText: qsTr("翻译：把图里的文字翻译好，贴在原来的位置；用“翻译”插件里设好的服务")
+            onClicked: bar.act(CaptureSession.OcrTranslate)
+        }
+    }
+    Component {
+        id: qrPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.qr
+            name: qsTr("二维码")
+            tipText: qsTr("二维码：识别选区里的二维码，可复制文字或打开链接")
+            tipKeys: "Q"
+            onClicked: bar.act(CaptureSession.Qr)
+        }
+    }
+    Component {
+        id: longPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.long
+            name: qsTr("长截图")
+            tipText: qsTr("长截图：滚动着截下选区里更长的内容")
+            tipKeys: bar.annot ? bar.annot.longKeyText : ""
+            onClicked: bar.act(CaptureSession.Long)
+        }
+    }
+    Component {
+        id: recordPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.record
+            name: qsTr("录屏")
+            tipText: qsTr("区域录屏：录制选区里的操作，保存为 MP4 或 GIF")
+            tipKeys: bar.annot ? bar.annot.recordKeyText : ""
+            onClicked: bar.act(CaptureSession.Record)
+        }
+    }
+    Component {
+        id: delayPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.delay
+            name: qsTr("延时")
+            tipText: qsTr("延时：关掉这次截图，倒计时后重新截（秒数在设置里选）")
+            tipKeys: "Ctrl+Shift+D"
+            onClicked: bar.act(CaptureSession.Delay)
+        }
+    }
+    Component {
+        id: pinPart
+        ActionButton {
+            glyph: bar.buttons.glyphs.pin
             name: qsTr("贴图")
             tipText: qsTr("贴图：留在屏幕上，可拖动、缩放")
             tipKeys: bar.annot ? bar.annot.pinKeyText : ""
             onClicked: bar.act(CaptureSession.Pin)
         }
+    }
+    Component {
+        id: savePart
         CaptureSaveButton {
-            visible: bar.shows("save")
             keyText: bar.annot ? bar.annot.saveKeyText : ""
             direct: bar.annot ? bar.annot.saveDirect : false
             sourceFileName: bar.sourceFileName
@@ -318,99 +422,53 @@ Item {
             onKeyForwarded: (event) => bar.keyForwarded(event)
             onKeyReleased: (event) => bar.keyReleased(event)
         }
-
-        Separator { visible: bar.editor }
-        HelpButton { visible: bar.editor }
-
-        Separator { visible: bar.finishShown }
-
+    }
+    Component {
+        id: helpPart
+        HelpButton { objectName: "captureToolbarHelp" }
+    }
+    Component {
+        id: cancelPart
         ActionButton {
-            id: cancelButton
-            visible: bar.shows("cancel")
-            glyph: String.fromCharCode(0xE711) // Cancel
+            glyph: bar.buttons.glyphs.cancel
             name: qsTr("取消")
             tipText: qsTr("取消")
             tipKeys: "Esc"
             onClicked: bar.act(CaptureSession.Cancel)
         }
-        ActionButton { // the way out that matters: accentFill, a white check
-            id: copyButton
-            visible: bar.shows("copy")
+    }
+    Component { // the way out that matters: accentFill, a white check
+        id: copyPart
+        ActionButton {
             primary: true
-            glyph: String.fromCharCode(0xE73E) // CheckMark
+            glyph: bar.buttons.glyphs.copy
             name: bar.copyText
             tipText: bar.copyText
             tipKeys: "Enter"
             onClicked: bar.act(CaptureSession.Copy)
         }
     }
+    Component {
+        id: separatorPart
+        Separator {}
+    }
 
-    Card {
-        id: second
-        objectName: "captureToolbarRow2"
-        visible: bar.twoRows
-        y: bar.flipped ? 0 : first.height + bar.rowGap
+    // One place in a row: the line between two groups, a tool, or an action's button.
+    component Slot: Loader {
+        id: slot
 
-        Repeater {
-            model: bar.annot ? bar.annot.tools : []
-            delegate: ToolButton { visible: bar.inSecondRow(modelData.kind) }
+        required property string modelData
+        readonly property int kind: bar.buttons.toolKinds[modelData] ?? -1
+
+        sourceComponent: modelData === "|" ? separatorPart : kind >= 0 ? toolPart : (bar.parts[modelData] ?? null)
+
+        Component {
+            id: toolPart
+            ToolButton {
+                index: slot.kind
+                modelData: bar.annot ? bar.annot.tools[slot.kind] : ({ kind: slot.kind, name: "", letter: "", digit: 0 })
+            }
         }
-
-        Separator { visible: bar.recognizeShown }
-
-        OcrButton { visible: bar.shows("ocr") }
-        FormulaButton { visible: bar.shows("formula") }
-        ActionButton { // GitHub #191: a pin where the selection is, its words translated in place
-            id: translateButton
-            visible: bar.shows("translate")
-            glyph: String.fromCharCode(0xE8C1) // Translate
-            name: qsTr("翻译")
-            tipText: qsTr("翻译：把图里的文字翻译好，贴在原来的位置；用“翻译”插件里设好的服务")
-            onClicked: bar.act(CaptureSession.OcrTranslate)
-        }
-        ActionButton {
-            id: qrButton
-            visible: bar.shows("qr")
-            glyph: String.fromCharCode(0xED14) // QRCode
-            name: qsTr("二维码")
-            tipText: qsTr("二维码：识别选区里的二维码，可复制文字或打开链接")
-            tipKeys: "Q"
-            onClicked: bar.act(CaptureSession.Qr)
-        }
-
-        Separator { visible: bar.modesShown }
-
-        ActionButton {
-            id: longButton
-            visible: bar.shows("long")
-            glyph: String.fromCharCode(0xEC8F)
-            name: qsTr("长截图")
-            tipText: qsTr("长截图：滚动着截下选区里更长的内容")
-            tipKeys: bar.annot ? bar.annot.longKeyText : ""
-            onClicked: bar.act(CaptureSession.Long)
-        }
-        ActionButton {
-            id: recordButton
-            visible: bar.shows("record")
-            glyph: String.fromCharCode(0xE714)
-            name: qsTr("录屏")
-            tipText: qsTr("区域录屏：录制选区里的操作，保存为 MP4 或 GIF")
-            tipKeys: bar.annot ? bar.annot.recordKeyText : ""
-            onClicked: bar.act(CaptureSession.Record)
-        }
-        ActionButton {
-            id: delayButton
-            visible: bar.shows("delay")
-            glyph: String.fromCharCode(0xE916) // Stopwatch
-            name: qsTr("延时")
-            tipText: qsTr("延时：关掉这次截图，倒计时后重新截（秒数在设置里选）")
-            tipKeys: "Ctrl+Shift+D"
-            onClicked: bar.act(CaptureSession.Delay)
-        }
-
-        Separator { visible: bar.shows("help") }
-
-        HelpButton { objectName: "captureToolbarHelp" }
     }
 
     HoverTip {
@@ -592,22 +650,6 @@ Item {
             y: bar.pad
             spacing: bar.spacing
         }
-    }
-
-    // OCR: without the models it still says why, in its tip and the OCR window.
-    component OcrButton: ActionButton {
-        glyph: String.fromCharCode(0xE8D2) // Font
-        name: qsTr("识别文字")
-        tipText: bar.ocrAvailable ? qsTr("识别文字：识别图里的文字，可复制或拿去搜索")
-                                  : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
-        onClicked: bar.act(CaptureSession.Ocr)
-    }
-    component FormulaButton: ActionButton {
-        glyph: "ph:function"
-        name: qsTr("公式")
-        tipText: qsTr("公式识别：把图里的公式转成 LaTeX，可改、可复制为 Word 公式等")
-        tipKeys: bar.editor ? "" : "Shift+F"
-        onClicked: bar.act(CaptureSession.Formula)
     }
 
     // "?": every key, in a list by the toolbar.

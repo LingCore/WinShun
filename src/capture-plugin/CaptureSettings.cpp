@@ -1,6 +1,7 @@
 #include "CaptureSettings.h"
 
 #include "RecordingFolder.h"
+#include "ToolbarLayout.h"
 #include "platform/HotkeyText.h"
 #include "platform/IniStore.h"
 #include "platform/Shell.h"
@@ -118,22 +119,14 @@ QString clashBefore(const std::vector<std::pair<QString, const char*>>& own, std
 
 } // namespace
 
-QStringList CaptureOptions::toolbarButtonIds()
-{
-    return {u"undo"_s, u"redo"_s, u"copy"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"long"_s, u"record"_s, u"qr"_s, u"delay"_s, u"cancel"_s, u"help"_s};
-}
-
 QString CaptureOptions::normalizedToolbarHidden(const QString& text)
 {
-    QStringList asked;
-    for (const QString& part : text.split(u',', Qt::SkipEmptyParts))
-        asked.append(part.trimmed().toLower());
-    QStringList kept;
-    for (const QString& id : toolbarButtonIds()) {
-        if (asked.contains(id))
-            kept.append(id);
-    }
-    return kept.join(u',');
+    return capture::toolbar::normalizedHidden(text);
+}
+
+QString CaptureOptions::normalizedToolbarOrder(const QString& text)
+{
+    return capture::toolbar::normalizedOrder(text);
 }
 
 // Words separated by commas (also the Chinese ones, semicolons, line breaks),
@@ -177,6 +170,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.mouseBack = mouse(u"Capture/MouseBack"_s, d.mouseBack, false);
     o.mouseForward = mouse(u"Capture/MouseForward"_s, d.mouseForward, false);
     o.toolbarHidden = normalizedToolbarHidden(listOrText(s, u"Capture/ToolbarHidden"_s, d.toolbarHidden));
+    o.toolbarOrder = normalizedToolbarOrder(listOrText(s, u"Capture/ToolbarOrder"_s, d.toolbarOrder));
     o.annotateStyles = readOrDefault(s, u"Capture/AnnotateStyles"_s, d.annotateStyles).trimmed();
     o.smartPrescan = readOrDefault(s, u"Capture/SmartPrescan"_s, d.smartPrescan);
     o.smartIpMac = readOrDefault(s, u"Capture/SmartIpMac"_s, d.smartIpMac);
@@ -279,6 +273,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/MouseBack"_s, mouseBack);
     s.setValue(u"Capture/MouseForward"_s, mouseForward);
     s.setValue(u"Capture/ToolbarHidden"_s, toolbarHidden);
+    s.setValue(u"Capture/ToolbarOrder"_s, toolbarOrder);
     s.setValue(u"Capture/AnnotateStyles"_s, annotateStyles);
     s.setValue(u"Capture/SmartPrescan"_s, smartPrescan);
     s.setValue(u"Capture/SmartIpMac"_s, smartIpMac);
@@ -355,6 +350,20 @@ void CaptureSettings::setMouse(QString& field, const QString& action, bool allow
     if (field == action || !(mouseActions().contains(action) || (allowBack && action == u"back")))
         return;
     field = action;
+    commit();
+}
+
+QString CaptureSettings::captureToolbarOrder() const
+{
+    return capture::toolbar::joined(capture::toolbar::rowsFrom(m_options.toolbarOrder));
+}
+
+void CaptureSettings::resetCaptureToolbar()
+{
+    if (!captureToolbarChanged())
+        return;
+    m_options.toolbarOrder.clear();
+    m_options.toolbarHidden.clear();
     commit();
 }
 

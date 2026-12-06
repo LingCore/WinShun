@@ -209,9 +209,11 @@ class CaptureSession : public QObject {
     Q_PROPERTY(AnnotationModel* annotation READ annotation CONSTANT FINAL)
     // H hides the toolbar (the selection may sit under it).
     Q_PROPERTY(bool toolbarHidden READ toolbarHidden NOTIFY toolbarHiddenChanged FINAL)
-    // The action buttons left off the toolbar (settings; ids as Settings::captureToolbarButtonIds):
-    // their keys still work.
+    // The buttons left off the toolbar (settings; ids as ToolbarLayout.h has
+    // them, the tools' too): their keys still work.
     Q_PROPERTY(QStringList hiddenButtons READ hiddenButtons NOTIFY hiddenButtonsChanged FINAL)
+    // The toolbar's two rows, each its buttons' ids in their order, "undo,redo,…" (settings, GitHub #579).
+    Q_PROPERTY(QStringList toolbarRows READ toolbarRows NOTIFY toolbarRowsChanged FINAL)
     // The hint about the tool keys has been shown (once per run).
     Q_PROPERTY(bool toolHintSeen READ toolHintSeen WRITE setToolHintSeen NOTIFY toolHintSeenChanged FINAL)
     Q_PROPERTY(int selectionHistoryCount READ selectionHistoryCount NOTIFY selectionHistoryChanged FINAL)
@@ -324,6 +326,8 @@ public:
     int recalledSelection() const { return m_recalledSelection; }
     QStringList hiddenButtons() const { return m_hiddenButtons; }
     void setHiddenButtons(const QStringList& ids);
+    QStringList toolbarRows() const { return m_toolbarRows; }
+    void setToolbarOrder(const QString& order); // as the settings keep it (toolbar::normalizedOrder)
     bool active() const { return m_active; }
     bool hasSelection() const { return m_selection.screen >= 0; }
     int selectionScreen() const { return m_selection.screen; } // a monitor's index, or kDesktop
@@ -491,6 +495,7 @@ signals:
     void activeChanged();
     void ocrAvailableChanged();
     void hiddenButtonsChanged();
+    void toolbarRowsChanged();
     void toolbarHiddenChanged();
     void toolHintSeenChanged();
     void selectionHistoryChanged();
@@ -576,6 +581,7 @@ private:
     bool m_active = false;
     bool m_ocrAvailable = false;
     QStringList m_hiddenButtons;
+    QStringList m_toolbarRows = toolbarRowsOf({});
     bool m_copyOnSelect = false;
     bool m_magnifier = true; // off: no magnifier, so no colour picking either
     bool m_pinOnCopy = false;

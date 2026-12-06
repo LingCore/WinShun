@@ -2,6 +2,7 @@
 // Preview.cpp had of the capture before it became a plugin (GitHub #138).
 
 #include "CapturePreview.h"
+#include "ToolbarLayout.h"
 #include "CaptureSettings.h"
 
 #include "AnnotationModel.h"
@@ -61,6 +62,15 @@
 #include <numbers>
 
 using namespace Qt::StringLiterals;
+
+QT_BEGIN_NAMESPACE
+// QtGui's own, exported for QTest (qtestmouse.h): mouse input through
+// QGuiApplication, as the system's comes, with a press position and its
+// grabs. A DragHandler inside a MouseArea needs it: a QMouseEvent sent to
+// the window has no press position, and the handler loses the drag to the area.
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* window, const QPointF& local, const QPointF& global, Qt::MouseButtons state,
+    Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+QT_END_NAMESPACE
 
 namespace ws::captureplugin::preview {
 
@@ -352,41 +362,97 @@ int runSettings(const QStringList& args)
         }
         return nullptr;
     };
-    if (QObject* tabs = visual(window->contentItem(), u"captureToolbarTabs0"_s)) {
-        const QString before = editor.captureToolbarHidden();
-        QMetaObject::invokeMethod(tabs, "toggled", Q_ARG(int, 1), Q_ARG(bool, false));
-        settle(window);
-        const bool hidden = editor.captureToolbarHidden().split(u',').contains(u"redo"_s)
-            && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).toolbarHidden.split(u',').contains(u"redo"_s)
-            && !tabs->property("checkedIndices").toList().contains(1);
-        QMetaObject::invokeMethod(tabs, "toggled", Q_ARG(int, 1), Q_ARG(bool, true));
-        settle(window);
-        const bool shown = editor.captureToolbarHidden() == before && tabs->property("checkedIndices").toList().contains(1);
-        say(u"captureToolbarTabs0 redo off/on: %1"_s.arg(hidden && shown ? u"ok"_s : u"WRONG"_s));
-        choices = choices && hidden && shown;
-    } else {
-        choices = false;
-    }
-    if (QObject* tabs = visual(window->contentItem(), u"captureToolbarTabs4"_s)) {
+    // The 工具条 tab (#57, #579): the toolbar's two rows, its buttons to be
+    // switched by a click and put elsewhere by a drag. Real presses on the
+    // window: 重做 clicked off and on, 复制 dragged to the front of its row,
+    // 长截图 dragged up into the first row, the rows pictured so, then
+    // 恢复默认. Each step is read back from the isolated file.
+    if (auto* toolbarEditor = qobject_cast<QQuickItem*>(visual(window->contentItem(), u"captureToolbarEditor"_s))) {
         QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
         const int previousGroup = options ? options->property("currentGroup").toInt() : 0;
         if (options)
             options->setProperty("currentGroup", 6);
-        const QString before = editor.captureToolbarHidden();
-        QMetaObject::invokeMethod(tabs, "toggled", Q_ARG(int, 0), Q_ARG(bool, false));
         settle(window);
-        const bool hidden = editor.captureToolbarHidden().split(u',').contains(u"help"_s)
-            && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).toolbarHidden.split(u',').contains(u"help"_s)
-            && tabs->property("checkedIndices").toList().isEmpty();
-        const bool saved = saveGrab(window, out.filePath(u"capture-toolbar-help-hidden.png"_s));
-        QMetaObject::invokeMethod(tabs, "toggled", Q_ARG(int, 0), Q_ARG(bool, true));
-        settle(window);
-        const bool shown = editor.captureToolbarHidden() == before && tabs->property("checkedIndices").toList().contains(0);
-        say(u"captureToolbarTabs4 help off/on: %1"_s.arg(hidden && shown ? u"ok"_s : u"WRONG"_s));
-        choices = choices && hidden && shown && saved;
+        const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)); };
+        const auto keyOf = [&](const QString& id) { return visual(toolbarEditor, u"captureToolbarEditorKey_"_s + id); };
+        const auto middle = [&](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint(); };
+        const auto rowsNow = [&] { return editor.captureToolbarOrder().split(u'|'); };
+        int timestamp = 0;
+        const auto mouse = [&](QEvent::Type type, QPoint at, Qt::MouseButtons held) {
+            timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16; // a press after a release is no double click
+            qt_handleMouseEvent(window, at, window->mapToGlobal(at), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                type, Qt::NoModifier, timestamp);
+            QCoreApplication::processEvents();
+        };
+        const auto click = [&](QQuickItem* item) {
+            const QPoint at = middle(item);
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::NoButton);
+        };
+        bool toolbar = keyOf(u"redo"_s) && keyOf(u"copy"_s) && keyOf(u"long"_s) && keyOf(u"rect"_s);
+        if (toolbar) {
+            const QString ownOrder = editor.captureToolbarOrder();
+            toolbar = toolbar && !editor.captureToolbarChanged() && stored().toolbarOrder.isEmpty();
+            // A click: off the toolbar, and on again.
+            click(keyOf(u"redo"_s));
+            settle(window);
+            const bool off = editor.captureToolbarHidden() == u"redo"_s && stored().toolbarHidden == u"redo"_s
+                && keyOf(u"redo"_s)->property("off").toBool() && editor.captureToolbarOrder() == ownOrder;
+            click(keyOf(u"redo"_s));
+            settle(window);
+            const bool on = editor.captureToolbarHidden().isEmpty() && !keyOf(u"redo"_s)->property("off").toBool();
+            // A tool too (they were always shown before #579).
+            click(keyOf(u"rect"_s));
+            settle(window);
+            const bool toolOff = stored().toolbarHidden == u"rect"_s;
+            say(u"captureToolbarEditor click: redo off %1, on %2, rect off %3"_s.arg(off).arg(on).arg(toolOff));
+            // A drag, in steps as a hand makes it: 复制 to the first place of its row.
+            const auto drag = [&](const QString& id, QPoint to) {
+                const QPoint from = middle(keyOf(id));
+                mouse(QEvent::MouseMove, from, Qt::NoButton);
+                mouse(QEvent::MouseButtonPress, from, Qt::LeftButton);
+                for (int step = 1; step <= 8; ++step) {
+                    mouse(QEvent::MouseMove, from + (to - from) * step / 8, Qt::LeftButton);
+                    pump(15);
+                }
+                mouse(QEvent::MouseButtonRelease, to, Qt::NoButton);
+                settle(window);
+                pump(250); // the keys glide to their places
+            };
+            const QPoint firstPlace = middle(keyOf(rowsNow().value(0).split(u',').value(0)));
+            drag(u"copy"_s, firstPlace - QPoint(4, 0));
+            const bool front = rowsNow().value(0).startsWith(u"copy,"_s) && stored().toolbarOrder == editor.captureToolbarOrder()
+                && editor.captureToolbarHidden() == u"rect"_s; // a drag is no click: nothing switched
+            // 长截图 from the second row up into the first, onto its last place.
+            const QPoint lastPlace = middle(keyOf(rowsNow().value(0).split(u',').last()));
+            drag(u"long"_s, lastPlace + QPoint(20, 0));
+            const bool lifted = rowsNow().value(0).endsWith(u",long"_s) && !rowsNow().value(1).contains(u"long"_s)
+                && stored().toolbarOrder == editor.captureToolbarOrder();
+            // Where it is drawn is where the settings have it: the first key of the first row at its left end.
+            const QPointF copyAt = keyOf(u"copy"_s)->mapToItem(toolbarEditor, QPointF(0, 0));
+            const bool drawn = qAbs(copyAt.x() - 4) < 0.5 && qAbs(copyAt.y() - 4) < 0.5;
+            say(u"captureToolbarEditor drag: copy to the front %1, long up a row %2, drawn there %3 (%4,%5); order %6"_s
+                    .arg(front).arg(lifted).arg(drawn).arg(copyAt.x()).arg(copyAt.y()).arg(editor.captureToolbarOrder()));
+            const bool saved = saveGrab(window, out.filePath(u"capture-toolbar-order.png"_s));
+            // 恢复默认: shows while something is changed, and puts all of it back.
+            auto* reset = qobject_cast<QQuickItem*>(visual(window->contentItem(), u"captureToolbarReset"_s));
+            const bool offered = reset && reset->isVisible() && editor.captureToolbarChanged();
+            if (reset)
+                click(reset);
+            settle(window);
+            pump(250);
+            const bool back = editor.captureToolbarOrder() == ownOrder && editor.captureToolbarHidden().isEmpty()
+                && stored().toolbarOrder.isEmpty() && stored().toolbarHidden.isEmpty() && reset && !reset->isVisible();
+            say(u"captureToolbarEditor reset: offered %1, back %2"_s.arg(offered).arg(back));
+            toolbar = toolbar && off && on && toolOff && front && lifted && drawn && saved && offered && back;
+        }
+        say(u"captureToolbarEditor: %1"_s.arg(toolbar ? u"ok"_s : u"WRONG"_s));
+        choices = choices && toolbar;
         if (options)
             options->setProperty("currentGroup", previousGroup);
     } else {
+        say(u"captureToolbarEditor: not found"_s);
         choices = false;
     }
     if (!choices)
@@ -1336,23 +1402,54 @@ int runToolbarDrag(const QStringList& args)
     // beyond it; the box is both and the gap; left edges together; the second no wider than the first.
     auto* row1 = window->findChild<QQuickItem*>(u"captureToolbarRow1"_s);
     auto* row2 = window->findChild<QQuickItem*>(u"captureToolbarRow2"_s);
-    auto* help = window->findChild<QQuickItem*>(u"captureToolbarHelp"_s);
-    check(help && help->isVisible(), "the screenshot toolbar help button is missing");
-    if (help) {
-        QQuickItem* helpRow = help->parentItem();
-        const qreal before = helpRow->width();
+    // The buttons are made by the rows' Repeaters (the settings' order, #579):
+    // found through the items, and made anew when the rows change.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> inItems = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name)
+            return item;
+        for (QQuickItem* child : item->childItems()) {
+            if (QQuickItem* found = inItems(child, name))
+                return found;
+        }
+        return nullptr;
+    };
+    const auto helpButton = [&] { return row2 ? inItems(row2, u"captureToolbarHelp"_s) : nullptr; };
+    check(helpButton() && helpButton()->isVisible(), "the screenshot toolbar help button is missing");
+    if (helpButton()) {
+        const qreal before = row2->width();
         bar->setProperty("keysOpen", true);
         settle(window);
         check(bar->property("keysOpen").toBool(), "the full key list did not open");
         grab(u"toolbar-keys"); // the rows the settings' 按键 tab lists too (CaptureKeyList)
         session.setHiddenButtons({u"help"_s});
         settle(window);
-        check(!help->isVisible() && !bar->property("keysOpen").toBool(), "hiding help left its button or list visible");
-        check(helpRow->width() < before, "hiding help kept its separator or space");
+        check(!helpButton() && !bar->property("keysOpen").toBool(), "hiding help left its button or list visible");
+        check(row2->width() < before - 30, "hiding help kept its separator or space");
         grab(u"toolbar-help-hidden");
         session.setHiddenButtons({});
         settle(window);
-        check(help->isVisible() && std::abs(helpRow->width() - before) < 1 / dpr, "restoring help did not restore the toolbar width");
+        check(helpButton() && std::abs(row2->width() - before) < 1 / dpr, "restoring help did not restore the toolbar width");
+        // The settings' order (#579): 复制 first and 帮助 after it in the first
+        // row, tools left off; then every button in the first row, the second
+        // gone with nothing left in it; then as it was.
+        const qreal ownWidth = row1->width();
+        session.setToolbarOrder(u"copy,help,long,undo"_s);
+        session.setHiddenButtons({u"rect"_s, u"ellipse"_s, u"arrow"_s, u"spotlight"_s});
+        settle(window);
+        QQuickItem* movedHelp = inItems(row1, u"captureToolbarHelp"_s);
+        check(movedHelp && !helpButton() && row2->isVisible(), "a button moved to the first row is not there");
+        check(row2->width() < before - 100, "buttons moved away or left off still take their room in the second row");
+        grab(u"toolbar-ordered");
+        const capture::toolbar::Rows own = capture::toolbar::defaultRows();
+        session.setToolbarOrder((own[0] + own[1]).join(u',') + capture::toolbar::kRowSeparator);
+        session.setHiddenButtons({});
+        settle(window);
+        check(!row2->isVisible() && bar->height() == row1->height(), "an empty second row still shows");
+        grab(u"toolbar-one-row");
+        session.setToolbarOrder({});
+        session.setHiddenButtons({});
+        settle(window);
+        check(row2->isVisible() && std::abs(row1->width() - ownWidth) < 1 / dpr, "the toolbar's own order did not come back");
     }
     const auto checkRows = [&](bool above) {
         if (!row1 || !row2 || !row2->isVisible()) { check(false, "the overlay toolbar is not two rows"); return; }

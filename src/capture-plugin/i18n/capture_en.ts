@@ -504,14 +504,6 @@
         <translation>Look at the screen as it was in earlier screenshots (whole screen, selection and annotations); press . to go back</translation>
     </message>
     <message>
-        <source>Esc、右键</source>
-        <translation>Esc, right click</translation>
-    </message>
-    <message>
-        <source>退一步：写完文字、放弃标注、关闭截图</source>
-        <translation>One step back: finish the text, put the annotations down, close the capture</translation>
-    </message>
-    <message>
         <source>挪动选中的对象，按住 Shift 一次 10 像素；没有选中时滚动图片</source>
         <translation>Move the selected object, 10 pixels at a time with Shift; with none selected they scroll the picture</translation>
     </message>
@@ -877,6 +869,18 @@
         <translation>Before you select: select at a preset size or ratio; after: type a size, lock the ratio, pick a preset</translation>
     </message>
     <message>
+        <source>写完文字、放下工具、放弃标注；都没有就关闭截图</source>
+        <translation>Finish the text, put the tool down, drop the annotations; with none of these, close the capture</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>Right-click</translation>
+    </message>
+    <message>
+        <source>和 Esc 一样退一步，只是选好的区域先退回重新框选</source>
+        <translation>Step back as Esc does, except that a chosen area first goes back to choosing one</translation>
+    </message>
+    <message>
         <source>写完文字；否则关闭编辑，贴图保持原样</source>
         <translation>Finish the text; otherwise stop editing and leave the pin as it was</translation>
     </message>
@@ -1012,14 +1016,6 @@
         <translation>No limit</translation>
     </message>
     <message>
-        <source>全部按键</source>
-        <translation>All keys</translation>
-    </message>
-    <message>
-        <source>帮助</source>
-        <translation>Help</translation>
-    </message>
-    <message>
         <source>快捷键</source>
         <translation>Shortcut</translation>
     </message>
@@ -1084,48 +1080,12 @@
         <translation>Read text and translate</translation>
     </message>
     <message>
-        <source>翻译</source>
-        <translation>Translate</translation>
-    </message>
-    <message>
         <source>取消截图</source>
         <translation>Cancel the capture</translation>
     </message>
     <message>
         <source>后退（重新框选）</source>
         <translation>Step back (select again)</translation>
-    </message>
-    <message>
-        <source>撤销</source>
-        <translation>Undo</translation>
-    </message>
-    <message>
-        <source>重做</source>
-        <translation>Redo</translation>
-    </message>
-    <message>
-        <source>长截图</source>
-        <translation>Long screenshot</translation>
-    </message>
-    <message>
-        <source>录屏</source>
-        <translation>Record screen</translation>
-    </message>
-    <message>
-        <source>延时</source>
-        <translation>Delay</translation>
-    </message>
-    <message>
-        <source>二维码</source>
-        <translation>QR code</translation>
-    </message>
-    <message>
-        <source>取消</source>
-        <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>复制</source>
-        <translation>Copy</translation>
     </message>
     <message>
         <source>清除</source>
@@ -1302,10 +1262,6 @@
     <message>
         <source>识别 WinUI 等程序里的控件</source>
         <translation>Find controls in WinUI and similar programs</translation>
-    </message>
-    <message>
-        <source>公式识别</source>
-        <translation>Read formula</translation>
     </message>
     <message>
         <source>截图并直接贴图</source>
@@ -1542,8 +1498,12 @@
         <translation>Toolbar buttons</translation>
     </message>
     <message>
-        <source>勾选的按钮会显示，点一下切换。隐藏后快捷键仍可使用；标注工具始终显示。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。</source>
-        <translation>Checked buttons are visible; click to toggle. Shortcuts still work when buttons are hidden. Annotation tools always stay visible. Text recognition has no shortcut; assign a mouse action if you hide its button.</translation>
+        <source>下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。</source>
+        <translation>This is the toolbar as it is in a capture; the upper row is the one next to the selection. Hold a button and drag it to another place or into the other row; click it to hide or show it. A hidden button&apos;s key still works. Read text has no key: once hidden, give it to a mouse button under Mouse.</translation>
+    </message>
+    <message>
+        <source>按钮的顺序和显示</source>
+        <translation>Order and visibility</translation>
     </message>
     <message>
         <source>全屏时不响应截图快捷键</source>
@@ -1572,22 +1532,6 @@
     <message>
         <source>贴图操作</source>
         <translation>Pin actions</translation>
-    </message>
-    <message>
-        <source>编辑</source>
-        <translation>Editing</translation>
-    </message>
-    <message>
-        <source>截图方式</source>
-        <translation>Capture modes</translation>
-    </message>
-    <message>
-        <source>识别</source>
-        <translation>Recognition</translation>
-    </message>
-    <message>
-        <source>结束截图</source>
-        <translation>Finish</translation>
     </message>
 </context>
 <context>
@@ -1712,6 +1656,80 @@
     <message>
         <source>删除这个预设</source>
         <translation>Remove this preset</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureToolbarButtons</name>
+    <message>
+        <source>撤销</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>重做</source>
+        <translation>Redo</translation>
+    </message>
+    <message>
+        <source>识别文字</source>
+        <translation>Read text</translation>
+    </message>
+    <message>
+        <source>公式识别</source>
+        <translation>Formula</translation>
+    </message>
+    <message>
+        <source>翻译</source>
+        <translation>Translate</translation>
+    </message>
+    <message>
+        <source>二维码</source>
+        <translation>QR code</translation>
+    </message>
+    <message>
+        <source>长截图</source>
+        <translation>Long screenshot</translation>
+    </message>
+    <message>
+        <source>录屏</source>
+        <translation>Record screen</translation>
+    </message>
+    <message>
+        <source>延时</source>
+        <translation>Delay</translation>
+    </message>
+    <message>
+        <source>贴图</source>
+        <translation>Pin</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>全部按键</source>
+        <translation>All keys</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureToolbarEditor</name>
+    <message>
+        <source>工具条上的按钮</source>
+        <translation>Toolbar buttons</translation>
+    </message>
+    <message>
+        <source>方向键选按钮，空格显示或隐藏，Ctrl 加方向键移动</source>
+        <translation>Arrow keys choose a button, Space shows or hides it, Ctrl with an arrow key moves it</translation>
+    </message>
+    <message>
+        <source>%1（已隐藏）</source>
+        <translation>%1 (hidden)</translation>
     </message>
 </context>
 <context>
@@ -2893,6 +2911,10 @@ The unfinished recording is kept at: %1</translation>
         <translation>The translation failed.</translation>
     </message>
     <message>
+        <source>增强文字识别尚未安装。</source>
+        <translation>Enhanced text recognition is not installed yet.</translation>
+    </message>
+    <message>
         <source>翻译失败：%1</source>
         <translation>The translation failed: %1</translation>
     </message>
@@ -3045,7 +3067,7 @@ click here to cancel</translation>
     </message>
     <message>
         <source>无法生成长截图。请检查可用内存和系统临时文件夹的剩余空间</source>
-        <translation>Could not create the scrolling screenshot. Check available memory and free space in your system's temporary folder.</translation>
+        <translation>Could not create the scrolling screenshot. Check available memory and free space in your system&apos;s temporary folder.</translation>
     </message>
     <message>
         <source>诊断信息已复制</source>
@@ -3688,6 +3710,10 @@ Original video kept at: %2</translation>
     <message>
         <source>图片里没有找到文字。</source>
         <translation>No text was found in the picture.</translation>
+    </message>
+    <message>
+        <source>识别失败：%1</source>
+        <translation>Reading failed: %1</translation>
     </message>
     <message>
         <source>已复制识别的文字</source>

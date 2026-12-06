@@ -271,7 +271,17 @@ int runCaptureSave(const QStringList& args)
         "Ctrl+S opens native Save As; Cancel keeps selection and annotations without recording or saving");
     const QString chosen = chosenFolder + u"/自选截图.png"_s;
     arm(false, chosen);
-    click(overlay->findChild<QQuickItem*>(u"captureSaveButton"_s));
+    // The toolbar's buttons are made by its rows' Repeaters (the settings' order, #579): found through the items.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> inItems = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name)
+            return item;
+        for (QQuickItem* child : item->childItems()) {
+            if (QQuickItem* found = inItems(child, name))
+                return found;
+        }
+        return nullptr;
+    };
+    click(inItems(overlay->contentItem(), u"captureSaveButton"_s));
     pickerArmed = false;
     check(pickerSeen && waitFor([&] { return !capture.busy() && savedPaths.size() == 1; }), "save button opens Save As and completes");
     check(!savedPaths.isEmpty() && QFileInfo(savedPaths.last()).absoluteFilePath() == QFileInfo(chosen).absoluteFilePath()
@@ -289,9 +299,9 @@ int runCaptureSave(const QStringList& args)
         && samePixels(QImage(chosen), replacement), "native overwrite confirmation saves new pixels to the chosen file");
     if (!begin()) { check(false, "capture reopens for the dropdown"); return 4; }
     select();
-    auto* arrow = overlay->findChild<QQuickItem*>(u"captureSaveMenuButton"_s);
-    QObject* menu = overlay->findChild<QObject*>(u"captureSaveMenu"_s);
-    auto* previous = overlay->findChild<QQuickItem*>(u"captureSavePreviousItem"_s);
+    auto* arrow = inItems(overlay->contentItem(), u"captureSaveMenuButton"_s);
+    QObject* menu = arrow ? arrow->findChild<QObject*>(u"captureSaveMenu"_s) : nullptr;
+    auto* previous = arrow ? arrow->findChild<QQuickItem*>(u"captureSavePreviousItem"_s) : nullptr;
     if (!arrow || !menu || !previous) { check(false, "split save menu exists"); return 4; }
     click(arrow);
     check(menu->property("visible").toBool(), "arrow opens the menu");
@@ -315,10 +325,16 @@ int runCaptureSave(const QStringList& args)
     QObject::disconnect(pointerWatch);
     check(pointerRequests == 1 && session->selectionRect() == beforeNudge, "WASD still requests a pointer move after closing the menu");
     click(arrow);
-    QQuickItem* copyButton = nullptr;
-    for (QQuickItem* item : overlay->findChildren<QQuickItem*>())
-        if (item->property("primary").toBool()) { copyButton = item; break; }
-    click(copyButton);
+    const std::function<QQuickItem*(QQuickItem*)> primaryIn = [&](QQuickItem* item) -> QQuickItem* {
+        if (item->property("primary").toBool())
+            return item;
+        for (QQuickItem* child : item->childItems()) {
+            if (QQuickItem* found = primaryIn(child))
+                return found;
+        }
+        return nullptr;
+    };
+    click(primaryIn(overlay->contentItem()));
     check(!menu->property("visible").toBool() && session->active() && copied == 0, "outside click dismisses the menu without activating Copy");
     const QImage quickExpected = screen->image().copy(session->selectionRect());
     arm(true); // A mistaken Save As is cancelled and fails the no-picker assertion.
@@ -359,7 +375,7 @@ int runCaptureSave(const QStringList& args)
     key(Qt::Key_Tab);
     check(keysFirst && inToolbar(overlay->activeFocusItem()), "a capture begins with the keys off the toolbar; Tab goes on to it");
     arm(true);
-    click(overlay->findChild<QQuickItem*>(u"captureSaveButton"_s));
+    click(inItems(overlay->contentItem(), u"captureSaveButton"_s));
     pickerArmed = false;
     check(pickerSeen && session->active(), "save button's Save As cancelled, the capture stays");
     closeCapture();
