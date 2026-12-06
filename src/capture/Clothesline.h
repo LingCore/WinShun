@@ -1,0 +1,176 @@
+#pragma once
+
+#include <QImage>
+#include <QList>
+#include <QPoint>
+#include <QRect>
+#include <QRectF>
+#include <QSize>
+#include <QSizeF>
+#include <QString>
+#include <QStringList>
+
+#include <algorithm>
+
+namespace ws::capture::line {
+
+// 晾衣绳: the screenshots just taken hang on a line that comes down from the
+// top of the screen while the pointer rests at the middle of its edge, and
+// goes back up when it leaves. A click copies one, a drag takes its file
+// into another program, a double click opens it for editing. The parts here
+// need no window: where the pictures hang (the geometry), when the line
+// comes down and goes back (EdgeWatch, AwayWatch), and what hangs (Store,
+// with its files). The window is the plugin's (LineHost, Clothesline.qml).
+
+// ---- the geometry, logical px ---------------------------------------------------
+
+inline constexpr int kThumbWidth = 152; // a picture on the line is no larger
+inline constexpr int kThumbHeight = 104;
+inline constexpr int kThumbFloorWidth = 56; // a tiny picture's card is no smaller: something to take hold of
+inline constexpr int kThumbFloorHeight = 40;
+inline constexpr int kInset = 4; // the card's frame round the picture
+inline constexpr int kPitch = 184; // from one card's middle to the next, when there is room
+inline constexpr int kSideMargin = 48; // the outermost cards' edges are no nearer the screen's
+inline constexpr int kRopeTop = 10; // the rope at the screen's edges, below the top
+inline constexpr int kClipWidth = 8;
+inline constexpr int kClipHeight = 20; // down to the picture's edge: over the card's frame, not the picture
+inline constexpr int kClipAbove = 8; // how much of the clip is above the rope
+inline constexpr int kCardBelowRope = 8; // the card's top under the rope: the clip grips both
+inline constexpr int kBelowCards = 44; // the shadow, and 已复制 under a card
+inline constexpr int kThumbFile = 3; // the kept thumbnail's pixels per logical px: sharp up to 300%
+
+// How far the rope hangs at its middle on a screen this wide.
+double sag(double width);
+// The rope's height at x: a parabola from edge to edge.
+double ropeY(double x, double width);
+// The window's height on a screen this wide: the lowest card, its shadow, 已复制.
+int panelHeight(double width);
+// The window's size on a monitor of this many pixels at this scale: as wide
+// as the monitor and panelHeight tall, less or more the few pixels that make
+// both a whole number of logical px. Qt draws a window in a buffer of its
+// logical size times the scale; a window a pixel off that is stretched
+// to fit and everything in it is soft (GitHub #510).
+QSize windowPixels(QSize monitor, double scale);
+// The cards' middles, left to right. Closer together than kPitch when they
+// would not fit; never past the margins.
+QList<double> centres(int count, double width);
+// A picture's size on the line in device pixels: fitted into the thumbnail
+// box at this scale, never enlarged.
+QSize thumbPixels(QSize picture, double dpr);
+// Its card: the picture at that size (a tiny one's is no smaller than the
+// floor) and the frame round it. Whole device pixels at this scale.
+QSizeF cardSize(QSize picture, double dpr);
+// Where the card with its middle at `centre` hangs, in the window.
+QRectF cardRect(double centre, double width, QSizeF card);
+// The thumbnail kept beside a picture's file: fitted into the box at kThumbFile.
+QImage thumbnail(const QImage& picture);
+
+// ---- when it comes down -----------------------------------------------------------
+
+// The pointer rests at the middle of the screen's top edge: the line comes
+// down. Not when it only passes (a tab or a title bar is being aimed at),
+// not with a button down (something is being dragged there), and not after
+// a click at the edge until the pointer has left it.
+class EdgeWatch {
+public:
+    struct Sample {
+        QPoint pos; // physical
+        bool button = false; // any mouse button down
+        qint64 ms = 0;
+        QRect band; // where resting counts on the monitor the pointer is on; null: nowhere now
+        int still = 6; // how far the pointer may wander while it rests, physical px
+    };
+    static constexpr qint64 kRestMs = 250;
+
+    // True once: the pointer has rested long enough.
+    bool feed(const Sample& sample);
+    void reset();
+    bool resting() const { return m_since >= 0; }
+
+private:
+    qint64 m_since = -1;
+    QPoint m_anchor;
+    bool m_clicked = false;
+};
+
+// The band for EdgeWatch on a monitor: the middle third of its top edge.
+// `open`: another monitor lies above, so the pointer does not stop at the
+// edge and the band is a few pixels deep instead of the edge itself.
+QRect restBand(const QRect& monitor, double scale, bool open);
+
+// The line is down: it goes back once the pointer has been away from it for
+// a moment, unless something holds it (a drag, a menu, a new picture being shown).
+class AwayWatch {
+public:
+    static constexpr qint64 kAwayMs = 500;
+
+    // Not before `untilMs`, wherever the pointer is.
+    void holdUntil(qint64 untilMs) { m_holdUntil = std::max(m_holdUntil, untilMs); }
+    // True once: time to go back up.
+    bool feed(bool inside, bool busy, qint64 ms);
+    void reset();
+
+private:
+    qint64 m_since = -1;
+    qint64 m_holdUntil = 0;
+};
+
+// ---- what hangs -------------------------------------------------------------------
+
+struct Item {
+    quint64 id = 0;
+    QString file; // the picture, a PNG with a name fit to hand to another program
+    QString thumb; // its thumbnail
+    QString project; // its annotations to edit again; empty: none
+    QSize size; // the picture's pixels
+    qint64 createdMs = 0;
+    bool kept = false; // 固定: a new picture does not push it off
+};
+
+// The pictures on the line and their files, in one folder of the plugin's
+// data. The list is kept in index.json there; a file the list does not name
+// is never touched, and only plain files directly in the folder are deleted.
+class Store {
+public:
+    static constexpr int kMaxKept = 12;
+
+    explicit Store(QString folder);
+
+    const QString& folder() const { return m_folder; }
+    // What index.json names, less what is no longer there.
+    void load();
+    // Left to right: the kept ones, then the rest, each oldest first.
+    QList<Item> items() const;
+    int count() const { return int(m_items.size()); }
+    const Item* find(quint64 id) const;
+
+    // A new picture's item with the names of its files, which the caller
+    // writes (off the GUI thread) before add(). Nothing is on the line yet.
+    Item reserve(QSize size, bool project, qint64 nowMs);
+    // On the line. Returns what it pushed off (their files are gone).
+    QList<Item> add(const Item& item);
+    // A reserved item that was not added after all: its files, if written.
+    void discard(const Item& item);
+    bool remove(quint64 id);
+    // False: not there, or too many are kept already.
+    bool setKept(quint64 id, bool kept);
+    // How many hang besides the kept ones. Returns what no longer fits.
+    QList<Item> setLimit(int limit);
+    int limit() const { return m_limit; }
+    // All of them, or all but the kept ones.
+    void clear(bool keptToo);
+
+private:
+    QList<Item> prune();
+    void removeFiles(const Item& item) const;
+    bool removeOwn(const QString& path) const;
+    void save() const;
+
+    QString m_folder;
+    QList<Item> m_items; // oldest first
+    QStringList m_reserved; // the pictures being written: their names are taken
+    quint64 m_next = 1;
+    int m_limit = 12;
+};
+
+} // namespace ws::capture::line

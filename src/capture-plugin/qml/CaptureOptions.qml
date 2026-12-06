@@ -704,6 +704,58 @@ Column {
                     }
                 }
 
+                SettingsSection { // 晾衣绳 (Clothesline.qml): the screenshots just taken, at the top of the screen
+                    page: 0
+                    tab: 2
+                    width: parent.width
+                    title: qsTr("截图晾衣绳")
+                    glyph: String.fromCharCode(0xEB9F) // Picture
+
+                    SettingRow {
+                        title: qsTr("把刚截的图挂在屏幕顶部")
+                        unlocks: [lineEdgeRow, linePeekRow, lineCountRow]
+                        description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
+
+                        ToggleSwitch {
+                            dpr: card.dpr
+                            objectName: "captureLineSwitch"
+                            checked: card.editor.captureLine
+                            onToggled: (on) => card.editor.captureLine = on
+                        }
+                    }
+                    ToggleRow {
+                        id: lineEdgeRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        key: "captureLineEdge"
+                        title: qsTr("鼠标停在屏幕顶边中间时放下")
+                        description: qsTr("鼠标在屏幕顶边中间三分之一处停一下，晾衣绳就滑下来，移开后自动收起。只是路过、按着鼠标键或有程序全屏时不会放下")
+                    }
+                    ToggleRow {
+                        id: linePeekRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        key: "captureLinePeek"
+                        title: qsTr("截图后放下来看一眼")
+                        description: qsTr("每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住")
+                    }
+                    SettingRow {
+                        id: lineCountRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        title: qsTr("最多挂几张")
+                        description: qsTr("挂满后最早的一张让位给新的，右键“固定在绳上”的不会被挤掉")
+
+                        ScopeTabs {
+                            objectName: "captureLineCountTabs"
+                            readonly property var counts: [6, 12, 20]
+                            labels: [qsTr("6 张"), qsTr("12 张"), qsTr("20 张")]
+                            current: Math.max(0, counts.indexOf(card.editor.captureLineCount))
+                            onActivated: (index) => card.editor.captureLineCount = counts[index]
+                        }
+                    }
+                }
+
                 SettingsSection {
                     page: 0
                     tab: 2

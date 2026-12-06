@@ -159,6 +159,11 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
     const int bubbleSeconds = readOrDefault(s, u"Capture/OcrBubbleSeconds"_s, d.ocrBubbleSeconds);
     o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
+    o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
+    o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
+    o.linePeek = readOrDefault(s, u"Capture/LinePeek"_s, d.linePeek);
+    const int lineCount = readOrDefault(s, u"Capture/LineCount"_s, d.lineCount);
+    o.lineCount = lineCount == 6 || lineCount == 12 || lineCount == 20 ? lineCount : d.lineCount;
     o.pinOnCopy = readOrDefault(s, u"Capture/PinOnCopy"_s, d.pinOnCopy);
     const auto mouse = [&](const QString& key, const QString& fallback, bool allowBack) {
         const QString v = readOrDefault(s, key, fallback).trimmed().toLower();
@@ -266,6 +271,10 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);
     s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
+    s.setValue(u"Capture/Line"_s, line);
+    s.setValue(u"Capture/LineEdge"_s, lineEdge);
+    s.setValue(u"Capture/LinePeek"_s, linePeek);
+    s.setValue(u"Capture/LineCount"_s, lineCount);
     s.setValue(u"Capture/PinOnCopy"_s, pinOnCopy);
     s.setValue(u"Capture/MouseDoubleLeft"_s, mouseDoubleLeft);
     s.setValue(u"Capture/MouseRight"_s, mouseRight);
@@ -377,6 +386,12 @@ void CaptureSettings::setCaptureOcrBubbleSeconds(int seconds)
 {
     if (seconds == 0 || seconds == 2 || seconds == 4)
         change(m_options.ocrBubbleSeconds, seconds);
+}
+
+void CaptureSettings::setCaptureLineCount(int count)
+{
+    if (count == 6 || count == 12 || count == 20)
+        change(m_options.lineCount, count);
 }
 
 void CaptureSettings::setCapturePinDoubleClick(const QString& action)

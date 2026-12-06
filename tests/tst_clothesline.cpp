@@ -1,0 +1,486 @@
+#include "Clothesline.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Qt::StringLiterals;
+using namespace ws::capture;
+
+namespace {
+
+constexpr qint64 kNoon = 1796558400000; // 2026-12-06 12:00:00 UTC
+
+// A picture's files as the plugin writes them: the picture, its thumbnail, its project.
+line::Item hang(line::Store& store, QSize size, qint64 ms, bool project = false)
+{
+    line::Item item = store.reserve(size, project, ms);
+    QImage picture(size, QImage::Format_ARGB32_Premultiplied);
+    picture.fill(Qt::darkCyan);
+    if (!picture.save(item.file, "PNG") || !line::thumbnail(picture).save(item.thumb, "PNG"))
+        return {};
+    if (project) {
+        QFile out(item.project);
+        if (!out.open(QIODevice::WriteOnly) || out.write("project") != 7)
+            return {};
+    }
+    store.add(item);
+    return item;
+}
+
+QList<quint64> ids(const QList<line::Item>& items)
+{
+    QList<quint64> result;
+    for (const line::Item& item : items)
+        result.append(item.id);
+    return result;
+}
+
+} // namespace
+
+class ClotheslineTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    // ---- the geometry ----
+
+    // The rope hangs from both edges, lowest in the middle, and no lower on
+    // a very wide screen than on a wide one.
+    void ropeHangsFromTheEdges()
+    {
+        QCOMPARE(line::ropeY(0, 1920), double(line::kRopeTop));
+        QCOMPARE(line::ropeY(1920, 1920), double(line::kRopeTop));
+        QCOMPARE(line::ropeY(960, 1920), line::kRopeTop + line::sag(1920));
+        QVERIFY(line::ropeY(480, 1920) < line::ropeY(960, 1920));
+        QCOMPARE(line::ropeY(480, 1920), line::ropeY(1440, 1920));
+        QCOMPARE(line::sag(5120), line::sag(3840));
+        QVERIFY(line::sag(1280) < line::sag(1920));
+        QCOMPARE(line::ropeY(100, 0), double(line::kRopeTop)); // no screen yet: no division by nothing
+    }
+
+    // Room for all: kPitch apart about the middle. Not enough: closer, the
+    // outermost cards whole on the screen.
+    void cardsStayOnTheScreen()
+    {
+        QVERIFY(line::centres(0, 1920).isEmpty());
+        QCOMPARE(line::centres(1, 1920), QList<double> {960});
+        const QList<double> three = line::centres(3, 1920);
+        QCOMPARE(three, (QList<double> {960 - line::kPitch, 960, 960 + line::kPitch}));
+
+        const double card = line::kThumbWidth + 2 * line::kInset;
+        for (const double width : {1280.0, 1366.0, 1707.0, 1920.0}) {
+            for (const int count : {12, 20, 32}) {
+                const QList<double> xs = line::centres(count, width);
+                QCOMPARE(xs.size(), count);
+                QVERIFY2(xs.first() - card / 2 >= line::kSideMargin - 0.001, qPrintable(u"%1 at %2"_s.arg(count).arg(width)));
+                QVERIFY(xs.last() + card / 2 <= width - line::kSideMargin + 0.001);
+                QVERIFY(std::ranges::is_sorted(xs));
+                QCOMPARE(xs.first() + xs.last(), width); // about the middle
+            }
+        }
+        // A screen narrower than one card: all in the middle, none off it by more than the card.
+        QCOMPARE(line::centres(4, 120), (QList<double> {60, 60, 60, 60}));
+    }
+
+    // The window holds the lowest card whatever the screen's width.
+    void panelHoldsTheLowestCard()
+    {
+        for (const double width : {800.0, 1920.0, 5120.0}) {
+            const double lowest = line::ropeY(width / 2, width) + 8 + line::kThumbHeight + 2 * line::kInset;
+            QVERIFY(line::panelHeight(width) >= lowest + line::kBelowCards);
+        }
+    }
+
+    // The window is a whole number of logical px each way at every scale
+    // Windows offers, never wider than the monitor.
+    void windowIsWholeLogicalPixels()
+    {
+        QCOMPARE(line::windowPixels(QSize(1920, 1080), 1.0), QSize(1920, line::panelHeight(1920)));
+        QCOMPARE(line::windowPixels(QSize(2560, 1440), 1.5).width(), 2559); // 1706 logical: 1707 would be 2560.5
+        for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5}) {
+            for (const QSize monitor : {QSize(1366, 768), QSize(1920, 1080), QSize(2560, 1440), QSize(3840, 2160), QSize(1080, 1920)}) {
+                const QSize pixels = line::windowPixels(monitor, scale);
+                const double width = pixels.width() / scale;
+                const double height = pixels.height() / scale;
+                const QByteArray what = u"%1 at %2"_s.arg(monitor.width()).arg(scale).toUtf8();
+                QVERIFY2(std::abs(width - std::round(width)) < 1e-9 && std::abs(height - std::round(height)) < 1e-9, what);
+                QVERIFY2(pixels.width() <= monitor.width() && pixels.width() > monitor.width() - 4 * scale, what);
+                QVERIFY2(height >= line::panelHeight(width) && height < line::panelHeight(width) + 4, what);
+            }
+        }
+        QVERIFY(line::windowPixels(QSize(), 1.5).isEmpty());
+    }
+
+    void thumbnailsFitTheBox_data()
+    {
+        QTest::addColumn<QSize>("picture");
+        QTest::addColumn<double>("dpr");
+        QTest::addColumn<QSize>("expected");
+        QTest::newRow("smaller: as it is") << QSize(120, 80) << 1.0 << QSize(120, 80);
+        QTest::newRow("wide") << QSize(1520, 400) << 1.0 << QSize(152, 40);
+        QTest::newRow("tall") << QSize(400, 2080) << 1.0 << QSize(20, 104);
+        QTest::newRow("screen at 150%") << QSize(2560, 1440) << 1.5 << QSize(228, 128);
+        QTest::newRow("exactly the box at 150%") << QSize(228, 156) << 1.5 << QSize(228, 156);
+        QTest::newRow("a long screenshot keeps a pixel") << QSize(800, 400000) << 1.0 << QSize(1, 104);
+        QTest::newRow("nothing") << QSize(0, 10) << 1.0 << QSize();
+    }
+    void thumbnailsFitTheBox()
+    {
+        QFETCH(QSize, picture);
+        QFETCH(double, dpr);
+        QFETCH(QSize, expected);
+        QCOMPARE(line::thumbPixels(picture, dpr), expected);
+    }
+
+    void keptThumbnailIsSharpAtThreeTimes()
+    {
+        QImage screen(3840, 2160, QImage::Format_ARGB32_Premultiplied);
+        screen.fill(Qt::white);
+        const QImage thumb = line::thumbnail(screen);
+        QCOMPARE(thumb.size(), QSize(line::kThumbWidth * 3, 257)); // 456 wide, 16:9
+        QImage small(60, 40, QImage::Format_ARGB32_Premultiplied);
+        small.fill(Qt::white);
+        QCOMPARE(line::thumbnail(small).size(), QSize(60, 40)); // never enlarged
+        QVERIFY(line::thumbnail(QImage()).isNull());
+    }
+
+    // The card is the picture and its frame, on whole device pixels; a tiny
+    // picture's card is still large enough to take hold of. It hangs from the rope.
+    void cardsHangFromTheRope()
+    {
+        QCOMPARE(line::cardSize(QSize(2560, 1440), 1.0), QSizeF(152 + 8, 86 + 8));
+        const QSizeF at150 = line::cardSize(QSize(2560, 1440), 1.5);
+        QCOMPARE(at150, QSizeF(228 / 1.5 + 8, 128 / 1.5 + 8)); // the frame: 6 px each side
+        QCOMPARE(at150.width() * 1.5, 240.0);
+        QCOMPARE(line::cardSize(QSize(8, 8), 1.0), QSizeF(line::kThumbFloorWidth + 8, line::kThumbFloorHeight + 8));
+        QVERIFY(line::cardSize(QSize(), 1.0).isEmpty());
+        for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.5}) {
+            const QSizeF card = line::cardSize(QSize(1000, 700), scale);
+            QVERIFY2(qFuzzyCompare(card.width() * scale, std::round(card.width() * scale)), qPrintable(QString::number(scale)));
+            QVERIFY(qFuzzyCompare(card.height() * scale, std::round(card.height() * scale)));
+        }
+        const QRectF rect = line::cardRect(960, 1920, QSizeF(160, 112));
+        QCOMPARE(rect, QRectF(880, line::ropeY(960, 1920) + line::kCardBelowRope, 160, 112));
+        QVERIFY(rect.bottom() + line::kBelowCards <= line::panelHeight(1920));
+    }
+
+    // ---- when it comes down ----
+
+    void restingAtTheEdgeBringsItDown()
+    {
+        const QRect monitor(0, 0, 2560, 1440);
+        const QRect band = line::restBand(monitor, 1.5, false);
+        QCOMPARE(band, QRect(853, 0, 853, 3));
+        line::EdgeWatch watch;
+        const QPoint at(1280, 0);
+        QVERIFY(!watch.feed({at, false, 1000, band}));
+        QVERIFY(watch.resting());
+        QVERIFY(!watch.feed({at, false, 1000 + line::EdgeWatch::kRestMs - 1, band}));
+        QVERIFY(watch.feed({at, false, 1000 + line::EdgeWatch::kRestMs, band}));
+        QVERIFY(!watch.resting()); // said once
+    }
+
+    // Along the edge towards a tab: the rest starts again each time it has
+    // gone further than a hand trembles.
+    void passingAlongTheEdgeDoesNot()
+    {
+        const QRect band = line::restBand(QRect(0, 0, 1920, 1080), 1.0, false);
+        line::EdgeWatch watch;
+        for (int i = 0; i < 40; ++i)
+            QVERIFY(!watch.feed({QPoint(700 + i * 10, 0), false, 1000 + i * 33, band}));
+        // It stops (the last step was at 1000 + 39 * 33): 300 ms from there.
+        const qint64 stopped = 1000 + 39 * 33;
+        QVERIFY(!watch.feed({QPoint(1090, 0), false, stopped + 100, band}));
+        QVERIFY(!watch.feed({QPoint(1093, 1), false, stopped + 200, band})); // a tremble
+        QVERIFY(!watch.feed({QPoint(1092, 0), false, stopped + line::EdgeWatch::kRestMs - 1, band}));
+        QVERIFY(watch.feed({QPoint(1092, 0), false, stopped + line::EdgeWatch::kRestMs, band}));
+    }
+
+    // A click at the edge (a tab chosen, a window dragged by its title bar):
+    // nothing until the pointer has left the edge and come back.
+    void aClickAtTheEdgeIsNotAResting()
+    {
+        const QRect band = line::restBand(QRect(0, 0, 1920, 1080), 1.0, false);
+        line::EdgeWatch watch;
+        const QPoint at(960, 0);
+        QVERIFY(!watch.feed({at, false, 0, band}));
+        QVERIFY(!watch.feed({at, true, 100, band}));
+        QVERIFY(!watch.feed({at, false, 200, band}));
+        QVERIFY(!watch.feed({at, false, 2000, band}));
+        QVERIFY(!watch.feed({QPoint(960, 300), false, 2100, band})); // away
+        QVERIFY(!watch.feed({at, false, 2200, band}));
+        QVERIFY(watch.feed({at, false, 2200 + line::EdgeWatch::kRestMs, band}));
+    }
+
+    void outsideTheMiddleThirdNothingHappens()
+    {
+        const QRect monitor(0, 0, 1920, 1080);
+        const QRect band = line::restBand(monitor, 1.0, false);
+        line::EdgeWatch watch;
+        for (const QPoint at : {QPoint(100, 0), QPoint(1800, 0), QPoint(960, 5)}) {
+            QVERIFY(!watch.feed({at, false, 0, band}));
+            QVERIFY(!watch.feed({at, false, 5000, band}));
+            QVERIFY(!watch.resting());
+        }
+        // No band (a game in full screen, a capture under way): nothing.
+        QVERIFY(!watch.feed({QPoint(960, 0), false, 6000, QRect()}));
+        QVERIFY(!watch.feed({QPoint(960, 0), false, 9000, QRect()}));
+    }
+
+    // A monitor above: the pointer does not stop at the edge, so a few
+    // pixels below it count too. A second monitor's own coordinates.
+    void bandsOfOtherMonitors()
+    {
+        QCOMPARE(line::restBand(QRect(0, 0, 1920, 1080), 1.0, true), QRect(640, 0, 640, 6));
+        QCOMPARE(line::restBand(QRect(-1920, -200, 1920, 1080), 1.0, false), QRect(-1280, -200, 640, 2));
+        QCOMPARE(line::restBand(QRect(0, 0, 3840, 2160), 2.5, false).height(), 5);
+        QVERIFY(line::restBand(QRect(), 1.0, false).isNull());
+    }
+
+    void goesBackWhenThePointerHasLeft()
+    {
+        line::AwayWatch watch;
+        QVERIFY(!watch.feed(true, false, 0));
+        QVERIFY(!watch.feed(false, false, 100)); // just left
+        QVERIFY(!watch.feed(false, false, 100 + line::AwayWatch::kAwayMs - 1));
+        QVERIFY(watch.feed(false, false, 100 + line::AwayWatch::kAwayMs));
+        // Back in time: it stays, and the wait starts over.
+        QVERIFY(!watch.feed(false, false, 1000));
+        QVERIFY(!watch.feed(true, false, 1300));
+        QVERIFY(!watch.feed(false, false, 1400));
+        QVERIFY(!watch.feed(false, false, 1400 + line::AwayWatch::kAwayMs - 1));
+        QVERIFY(watch.feed(false, false, 1400 + line::AwayWatch::kAwayMs));
+    }
+
+    // A menu open, a drag under way, a new picture being shown: it stays.
+    void staysWhileHeld()
+    {
+        line::AwayWatch watch;
+        for (qint64 ms = 0; ms < 5000; ms += 100)
+            QVERIFY(!watch.feed(false, true, ms));
+        QVERIFY(!watch.feed(false, false, 5000));
+        QVERIFY(watch.feed(false, false, 5000 + line::AwayWatch::kAwayMs));
+
+        watch.holdUntil(10000);
+        QVERIFY(!watch.feed(false, false, 9000));
+        QVERIFY(!watch.feed(false, false, 9999));
+        QVERIFY(!watch.feed(false, false, 10000));
+        QVERIFY(watch.feed(false, false, 10000 + line::AwayWatch::kAwayMs));
+    }
+
+    // ---- what hangs ----
+
+    void hangsAndComesBackAfterARestart()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString folder = temp.filePath(u"line"_s);
+        QVERIFY(QDir().mkpath(folder));
+        quint64 first = 0;
+        quint64 second = 0;
+        {
+            line::Store store(folder);
+            store.load();
+            QCOMPARE(store.count(), 0);
+            const line::Item a = hang(store, QSize(800, 600), kNoon, true);
+            const line::Item b = hang(store, QSize(300, 200), kNoon + 5000);
+            QVERIFY(a.id != 0 && b.id != 0 && a.id != b.id);
+            first = a.id;
+            second = b.id;
+            QCOMPARE(QFileInfo(a.file).fileName().left(8), u"WinShun_"_s);
+            QVERIFY(a.file.endsWith(u".png"_s));
+            QVERIFY(!a.project.isEmpty() && b.project.isEmpty());
+            QVERIFY(store.setKept(second, true));
+        }
+        line::Store again(folder);
+        again.load();
+        QCOMPARE(ids(again.items()), (QList<quint64> {second, first})); // the kept one first
+        const line::Item* a = again.find(first);
+        QVERIFY(a);
+        QCOMPARE(a->size, QSize(800, 600));
+        QCOMPARE(a->createdMs, kNoon);
+        QVERIFY(QFileInfo(a->file).isFile() && QFileInfo(a->thumb).isFile() && QFileInfo(a->project).isFile());
+        QVERIFY(again.find(second)->kept);
+        // A new one after the restart gets a number of its own.
+        const line::Item c = hang(again, QSize(10, 10), kNoon + 9000);
+        QVERIFY(c.id > second);
+    }
+
+    // Two pictures within one second: two files, the second not over the first.
+    void twoInOneSecondKeepBothFiles()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        const line::Item a = store.reserve(QSize(10, 10), false, kNoon);
+        const line::Item b = store.reserve(QSize(10, 10), false, kNoon + 300); // the first is not written yet
+        QVERIFY(a.file != b.file);
+        QVERIFY(b.file.endsWith(u"_1.png"_s));
+        store.discard(a);
+        store.discard(b);
+        // Given up: the name is free again.
+        QCOMPARE(store.reserve(QSize(10, 10), false, kNoon).file, a.file);
+    }
+
+    // More than the limit: the oldest that is not kept goes, with its files.
+    void theOldestMakesRoom()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        QVERIFY(store.setLimit(3).isEmpty());
+        QList<line::Item> hung;
+        for (int i = 0; i < 3; ++i)
+            hung.append(hang(store, QSize(40, 30), kNoon + i * 2000, i == 0));
+        QVERIFY(store.setKept(hung[0].id, true));
+        QCOMPARE(store.count(), 3);
+
+        // The fourth and fifth fit beside the kept one: the limit counts the rest.
+        hung.append(hang(store, QSize(40, 30), kNoon + 6000));
+        QCOMPARE(store.count(), 4);
+        hung.append(hang(store, QSize(40, 30), kNoon + 8000));
+        QCOMPARE(ids(store.items()), (QList<quint64> {hung[0].id, hung[2].id, hung[3].id, hung[4].id}));
+        QVERIFY(!QFileInfo::exists(hung[1].file));
+        QVERIFY(!QFileInfo::exists(hung[1].thumb));
+        QVERIFY(QFileInfo::exists(hung[0].file) && QFileInfo::exists(hung[0].project));
+
+        // Fewer allowed: what no longer fits is handed back and gone.
+        const QList<line::Item> gone = store.setLimit(1);
+        QCOMPARE(ids(gone), (QList<quint64> {hung[2].id, hung[3].id}));
+        QCOMPARE(ids(store.items()), (QList<quint64> {hung[0].id, hung[4].id}));
+        QVERIFY(!QFileInfo::exists(hung[3].file));
+    }
+
+    // Let go of, a kept picture stays until a new one needs its place.
+    void lettingGoDoesNotDropIt()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        store.setLimit(1);
+        const line::Item a = hang(store, QSize(40, 30), kNoon);
+        QVERIFY(store.setKept(a.id, true));
+        const line::Item b = hang(store, QSize(40, 30), kNoon + 2000);
+        QCOMPARE(store.count(), 2);
+        QVERIFY(store.setKept(a.id, false));
+        QCOMPARE(store.count(), 2); // still there
+        QVERIFY(QFileInfo::exists(a.file));
+        const line::Item c = hang(store, QSize(40, 30), kNoon + 4000);
+        QCOMPARE(ids(store.items()), (QList<quint64> {c.id}));
+        QVERIFY(!QFileInfo::exists(a.file) && !QFileInfo::exists(b.file));
+        QVERIFY(!store.setKept(999, true)); // not on the line
+    }
+
+    void noMoreKeptThanFit()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        store.setLimit(50);
+        QList<line::Item> hung;
+        for (int i = 0; i <= line::Store::kMaxKept; ++i)
+            hung.append(hang(store, QSize(8, 8), kNoon + i * 1000));
+        for (int i = 0; i < line::Store::kMaxKept; ++i)
+            QVERIFY(store.setKept(hung[i].id, true));
+        QVERIFY(!store.setKept(hung.last().id, true));
+        QVERIFY(!store.find(hung.last().id)->kept);
+    }
+
+    void takingDownRemovesTheFiles()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        const line::Item a = hang(store, QSize(40, 30), kNoon, true);
+        const line::Item b = hang(store, QSize(40, 30), kNoon + 2000);
+        const line::Item c = hang(store, QSize(40, 30), kNoon + 4000);
+        QVERIFY(store.setKept(b.id, true));
+        QVERIFY(store.remove(a.id));
+        QVERIFY(!store.remove(a.id));
+        QVERIFY(!QFileInfo::exists(a.file) && !QFileInfo::exists(a.thumb) && !QFileInfo::exists(a.project));
+        store.clear(false);
+        QCOMPARE(ids(store.items()), (QList<quint64> {b.id}));
+        QVERIFY(!QFileInfo::exists(c.file) && QFileInfo::exists(b.file));
+        store.clear(true);
+        QCOMPARE(store.count(), 0);
+        QVERIFY(!QFileInfo::exists(b.file));
+        // Only the index is left in the folder.
+        QCOMPARE(QDir(temp.path()).entryList(QDir::Files), QStringList {u"index.json"_s});
+    }
+
+    // An index that names a file elsewhere (damaged, or written by someone
+    // else): that file is neither shown nor ever deleted.
+    void aFileElsewhereIsNeverTouched()
+    {
+        QTemporaryDir temp;
+        const QString folder = temp.filePath(u"line"_s);
+        const QString elsewhere = temp.filePath(u"elsewhere"_s);
+        QVERIFY(QDir().mkpath(folder) && QDir().mkpath(elsewhere));
+        const QString precious = QDir(elsewhere).filePath(u"precious.png"_s);
+        QImage picture(20, 20, QImage::Format_ARGB32_Premultiplied);
+        picture.fill(Qt::red);
+        QVERIFY(picture.save(precious, "PNG"));
+        QVERIFY(picture.save(QDir(folder).filePath(u"thumb-1.png"_s), "PNG"));
+        QVERIFY(picture.save(QDir(folder).filePath(u"stray.png"_s), "PNG")); // not named by the index
+
+        const auto entry = [](int id, const QString& file, const QString& thumb) {
+            return QJsonObject {{u"id"_s, id}, {u"file"_s, file}, {u"thumb"_s, thumb}, {u"w"_s, 20}, {u"h"_s, 20}, {u"created"_s, kNoon}};
+        };
+        const QJsonArray items {entry(1, u"../elsewhere/precious.png"_s, u"thumb-1.png"_s),
+            entry(2, QDir::toNativeSeparators(precious), u"thumb-1.png"_s), entry(3, u"gone.png"_s, u"thumb-1.png"_s)};
+        QFile index(QDir(folder).filePath(u"index.json"_s));
+        QVERIFY(index.open(QIODevice::WriteOnly));
+        index.write(QJsonDocument(QJsonObject {{u"version"_s, 1}, {u"items"_s, items}}).toJson());
+        index.close();
+
+        line::Store store(folder);
+        store.load();
+        QCOMPARE(store.count(), 0);
+        store.clear(true);
+        QVERIFY(QFileInfo::exists(precious));
+        QVERIFY(QFileInfo::exists(QDir(folder).filePath(u"stray.png"_s)));
+        // discard() of an item that points outside leaves it alone too.
+        line::Item outside;
+        outside.id = 77;
+        outside.file = precious;
+        outside.thumb = QDir(elsewhere).filePath(u"precious.png"_s);
+        store.discard(outside);
+        QVERIFY(QFileInfo::exists(precious));
+    }
+
+    // A folder where a file was expected is not removed.
+    void aFolderIsNeverRemoved()
+    {
+        QTemporaryDir temp;
+        line::Store store(temp.path());
+        line::Item item = store.reserve(QSize(10, 10), false, kNoon);
+        QVERIFY(QDir().mkpath(item.file)); // a folder under the picture's name
+        QFile inside(QDir(item.file).filePath(u"kept.txt"_s));
+        QVERIFY(inside.open(QIODevice::WriteOnly));
+        inside.close();
+        store.discard(item);
+        QVERIFY(QFileInfo(item.file).isDir());
+        QVERIFY(QFileInfo::exists(inside.fileName()));
+    }
+
+    void anUnreadableIndexIsAnEmptyLine()
+    {
+        QTemporaryDir temp;
+        QFile index(temp.filePath(u"index.json"_s));
+        QVERIFY(index.open(QIODevice::WriteOnly));
+        index.write("{ not json");
+        index.close();
+        line::Store store(temp.path());
+        store.load();
+        QCOMPARE(store.count(), 0);
+        const line::Item a = hang(store, QSize(40, 30), kNoon);
+        QVERIFY(a.id != 0);
+        line::Store again(temp.path());
+        again.load();
+        QCOMPARE(again.count(), 1);
+    }
+};
+
+QTEST_GUILESS_MAIN(ClotheslineTest)
+#include "tst_clothesline.moc"

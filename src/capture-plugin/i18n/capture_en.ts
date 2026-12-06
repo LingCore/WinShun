@@ -1533,6 +1533,54 @@
         <source>贴图操作</source>
         <translation>Pin actions</translation>
     </message>
+    <message>
+        <source>截图晾衣绳</source>
+        <translation>Screenshot clothesline</translation>
+    </message>
+    <message>
+        <source>把刚截的图挂在屏幕顶部</source>
+        <translation>Hang new screenshots at the top of the screen</translation>
+    </message>
+    <message>
+        <source>复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它</source>
+        <translation>A screenshot you copy, save or pin hangs on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. “Screenshot clothesline” in the tray menu brings the line down too</translation>
+    </message>
+    <message>
+        <source>鼠标停在屏幕顶边中间时放下</source>
+        <translation>Bring it down when the pointer rests at the middle of the top edge</translation>
+    </message>
+    <message>
+        <source>鼠标在屏幕顶边中间三分之一处停一下，晾衣绳就滑下来，移开后自动收起。只是路过、按着鼠标键或有程序全屏时不会放下</source>
+        <translation>Rest the pointer for a moment within the middle third of the screen’s top edge and the line slides down; it goes back up when the pointer leaves. Not while only passing, with a mouse button held, or with a program in full screen</translation>
+    </message>
+    <message>
+        <source>截图后放下来看一眼</source>
+        <translation>Show it for a moment after each screenshot</translation>
+    </message>
+    <message>
+        <source>每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住</source>
+        <translation>After each screenshot the line comes down for about 2 seconds, the new picture at the right; move the pointer onto it and it stays</translation>
+    </message>
+    <message>
+        <source>最多挂几张</source>
+        <translation>Pictures on the line</translation>
+    </message>
+    <message>
+        <source>挂满后最早的一张让位给新的，右键“固定在绳上”的不会被挤掉</source>
+        <translation>When it is full the oldest makes room for the new one; a picture kept with “Keep on the line” is not pushed off</translation>
+    </message>
+    <message>
+        <source>6 张</source>
+        <translation>6</translation>
+    </message>
+    <message>
+        <source>12 张</source>
+        <translation>12</translation>
+    </message>
+    <message>
+        <source>20 张</source>
+        <translation>20</translation>
+    </message>
 </context>
 <context>
     <name>CaptureOverlay</name>
@@ -1730,6 +1778,37 @@
     <message>
         <source>%1（已隐藏）</source>
         <translation>%1 (hidden)</translation>
+    </message>
+</context>
+<context>
+    <name>Clothesline</name>
+    <message>
+        <source>截图晾衣绳</source>
+        <translation>Screenshot clothesline</translation>
+    </message>
+    <message>
+        <source>截图后会挂在这里</source>
+        <translation>Screenshots will hang here</translation>
+    </message>
+    <message>
+        <source>%1 的截图，%2 × %3</source>
+        <translation>Screenshot from %1, %2 × %3</translation>
+    </message>
+    <message>
+        <source>单击复制，拖出为文件，双击编辑</source>
+        <translation>Click to copy, drag out as a file, double-click to edit</translation>
+    </message>
+    <message>
+        <source>取下</source>
+        <translation>Take down</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+    <message>
+        <source>%1 × %2 · %3</source>
+        <translation>%1 × %2 · %3</translation>
     </message>
 </context>
 <context>
@@ -3919,6 +3998,10 @@ Original video kept at: %2</translation>
         <source>剪贴板正被别的程序占用，请再试一次。</source>
         <translation>Another program is using the clipboard. Try again.</translation>
     </message>
+    <message>
+        <source>截图晾衣绳</source>
+        <translation>Screenshot clothesline</translation>
+    </message>
 </context>
 <context>
     <name>ws::captureplugin::CaptureSettings</name>
@@ -3973,6 +4056,45 @@ Original video kept at: %2</translation>
     <message>
         <source>和“%1”的快捷键相同，请换一个。</source>
         <translation>Same as the “%1” shortcut. Please choose another.</translation>
+    </message>
+</context>
+<context>
+    <name>ws::captureplugin::LineHost</name>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>取消固定</source>
+        <translation>Let go</translation>
+    </message>
+    <message>
+        <source>固定在绳上</source>
+        <translation>Keep on the line</translation>
+    </message>
+    <message>
+        <source>贴到屏幕</source>
+        <translation>Pin to screen</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>识别文字</source>
+        <translation>Recognize text</translation>
+    </message>
+    <message>
+        <source>另存为…</source>
+        <translation>Save as…</translation>
+    </message>
+    <message>
+        <source>取下</source>
+        <translation>Take down</translation>
+    </message>
+    <message>
+        <source>全部取下（固定的留下）</source>
+        <translation>Take all down (kept ones stay)</translation>
     </message>
 </context>
 </TS>

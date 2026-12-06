@@ -46,6 +46,7 @@ namespace recording { class ClickStream; }
 
 namespace ws::captureplugin {
 
+class LineHost;
 class OcrBubbleWatch;
 class Protocol;
 class RawClicks;
@@ -91,6 +92,9 @@ private:
     capture::PinManager& pins();
     capture::CaptureEditor* editor();
     PresenterHost& presenter();
+    // 晾衣绳 (LineHost): a screenshot copied, saved or pinned hangs at the top of the screen.
+    void hangOnLine(const QImage& image, const QByteArray& project);
+    void applyLine();
     bool presenterOpen() const;
     void togglePresenter();
     capture::CaptureOcr& captureOcr();
@@ -192,6 +196,7 @@ private:
     std::unique_ptr<capture::PinManager> m_pins;
     std::unique_ptr<capture::CaptureEditor> m_editor;
     std::unique_ptr<PresenterHost> m_presenter;
+    std::unique_ptr<LineHost> m_line;
     std::unique_ptr<WindowFrame> m_editFrame;
     QPointer<QQuickWindow> m_editWindow;
     std::unique_ptr<capture::CaptureOcr> m_captureOcr;

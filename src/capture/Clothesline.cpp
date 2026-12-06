@@ -1,0 +1,413 @@
+#include "Clothesline.h"
+
+#include "Geometry.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace Qt::StringLiterals;
+
+namespace ws::capture::line {
+
+namespace {
+
+constexpr auto kIndex = "index.json";
+
+// A name of ours in the index: a bare file name, nothing that leads elsewhere.
+bool bareName(const QString& name)
+{
+    return !name.isEmpty() && name != u"."_s && name != u".."_s && !name.contains(u'/') && !name.contains(u'\\')
+        && !name.contains(u':');
+}
+
+} // namespace
+
+double sag(double width)
+{
+    return std::min(28.0, std::max(0.0, width) * 0.016);
+}
+
+double ropeY(double x, double width)
+{
+    if (width <= 0)
+        return kRopeTop;
+    const double f = std::clamp(x / width, 0.0, 1.0);
+    return kRopeTop + 4 * sag(width) * f * (1 - f);
+}
+
+int panelHeight(double width)
+{
+    return int(std::ceil(kRopeTop + sag(width) + kCardBelowRope + kThumbHeight + 2 * kInset + kBelowCards));
+}
+
+QSize windowPixels(QSize monitor, double scale)
+{
+    if (monitor.isEmpty() || scale <= 0)
+        return {};
+    const auto whole = [scale](int logical) {
+        const double pixels = logical * scale;
+        return std::abs(pixels - std::round(pixels)) < 1e-6;
+    };
+    int width = std::max(1, int(std::floor(monitor.width() / scale + 1e-6)));
+    while (width > 1 && !whole(width))
+        --width;
+    int height = panelHeight(width);
+    while (!whole(height))
+        ++height;
+    return {int(std::lround(width * scale)), int(std::lround(height * scale))};
+}
+
+QList<double> centres(int count, double width)
+{
+    QList<double> result;
+    if (count <= 0)
+        return result;
+    result.reserve(count);
+    const double card = kThumbWidth + 2 * kInset;
+    const double room = std::max(0.0, width - 2 * kSideMargin - card);
+    const double step = count > 1 ? std::min(double(kPitch), room / (count - 1)) : 0;
+    const double first = width / 2 - step * (count - 1) / 2;
+    for (int i = 0; i < count; ++i)
+        result.append(first + step * i);
+    return result;
+}
+
+QSize thumbPixels(QSize picture, double dpr)
+{
+    if (picture.width() <= 0 || picture.height() <= 0 || dpr <= 0)
+        return {};
+    const int boxWidth = std::max(1, int(std::lround(kThumbWidth * dpr)));
+    const int boxHeight = std::max(1, int(std::lround(kThumbHeight * dpr)));
+    if (picture.width() <= boxWidth && picture.height() <= boxHeight)
+        return picture;
+    const double scale = std::min(double(boxWidth) / picture.width(), double(boxHeight) / picture.height());
+    return {std::clamp(int(std::lround(picture.width() * scale)), 1, boxWidth),
+        std::clamp(int(std::lround(picture.height() * scale)), 1, boxHeight)};
+}
+
+QSizeF cardSize(QSize picture, double dpr)
+{
+    const QSize pixels = thumbPixels(picture, dpr);
+    if (pixels.isEmpty())
+        return {};
+    const double frame = 2 * std::round(kInset * dpr) / dpr;
+    return {std::max(pixels.width() / dpr, double(kThumbFloorWidth)) + frame,
+        std::max(pixels.height() / dpr, double(kThumbFloorHeight)) + frame};
+}
+
+QRectF cardRect(double centre, double width, QSizeF card)
+{
+    return {centre - card.width() / 2, ropeY(centre, width) + kCardBelowRope, card.width(), card.height()};
+}
+
+QImage thumbnail(const QImage& picture)
+{
+    if (picture.isNull())
+        return {};
+    const QSize size = thumbPixels(picture.size(), kThumbFile);
+    if (size == picture.size())
+        return picture;
+    return picture.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+// ---- EdgeWatch, AwayWatch -----------------------------------------------------------
+
+bool EdgeWatch::feed(const Sample& sample)
+{
+    if (sample.band.isNull() || !sample.band.contains(sample.pos)) {
+        reset();
+        return false;
+    }
+    if (sample.button) {
+        m_clicked = true;
+        m_since = -1;
+        return false;
+    }
+    if (m_clicked)
+        return false;
+    if (m_since < 0 || (sample.pos - m_anchor).manhattanLength() > sample.still) {
+        m_since = sample.ms;
+        m_anchor = sample.pos;
+        return false;
+    }
+    if (sample.ms - m_since < kRestMs)
+        return false;
+    m_since = -1;
+    return true;
+}
+
+void EdgeWatch::reset()
+{
+    m_since = -1;
+    m_clicked = false;
+}
+
+QRect restBand(const QRect& monitor, double scale, bool open)
+{
+    if (monitor.isEmpty())
+        return {};
+    const int width = monitor.width() / 3;
+    const int depth = open ? std::max(2, int(std::lround(6 * scale))) : std::max(1, int(std::lround(2 * scale)));
+    return {monitor.x() + (monitor.width() - width) / 2, monitor.y(), width, depth};
+}
+
+bool AwayWatch::feed(bool inside, bool busy, qint64 ms)
+{
+    if (inside || busy || ms < m_holdUntil) {
+        m_since = -1;
+        return false;
+    }
+    if (m_since < 0) {
+        m_since = ms;
+        return false;
+    }
+    if (ms - m_since < kAwayMs)
+        return false;
+    reset();
+    return true;
+}
+
+void AwayWatch::reset()
+{
+    m_since = -1;
+    m_holdUntil = 0;
+}
+
+// ---- Store ------------------------------------------------------------------------
+
+Store::Store(QString folder)
+    : m_folder(QDir::cleanPath(std::move(folder)))
+{
+}
+
+void Store::load()
+{
+    m_items.clear();
+    m_next = 1;
+    QFile file(QDir(m_folder).filePath(QLatin1StringView(kIndex)));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    const QDir dir(m_folder);
+    bool changed = false;
+    for (const QJsonValue& value : root.value(u"items"_s).toArray()) {
+        const QJsonObject o = value.toObject();
+        const QString name = o.value(u"file"_s).toString();
+        const QString thumb = o.value(u"thumb"_s).toString();
+        const QString project = o.value(u"project"_s).toString();
+        const auto id = quint64(o.value(u"id"_s).toInteger());
+        if (id == 0 || !bareName(name) || !bareName(thumb) || (!project.isEmpty() && !bareName(project))) {
+            changed = true;
+            continue;
+        }
+        Item item;
+        item.id = id;
+        item.file = dir.filePath(name);
+        item.thumb = dir.filePath(thumb);
+        item.project = project.isEmpty() ? QString() : dir.filePath(project);
+        item.size = QSize(o.value(u"w"_s).toInt(), o.value(u"h"_s).toInt());
+        item.createdMs = o.value(u"created"_s).toInteger();
+        item.kept = o.value(u"kept"_s).toBool();
+        const bool known = std::ranges::any_of(m_items, [&](const Item& other) { return other.id == id; });
+        if (known || !QFileInfo(item.file).isFile() || !QFileInfo(item.thumb).isFile() || item.size.isEmpty()) {
+            if (!known)
+                removeFiles(item); // half of it is of no use
+            changed = true;
+            continue;
+        }
+        if (!item.project.isEmpty() && !QFileInfo(item.project).isFile()) {
+            item.project.clear();
+            changed = true;
+        }
+        m_next = std::max(m_next, id + 1);
+        m_items.append(std::move(item));
+    }
+    m_next = std::max(m_next, quint64(root.value(u"next"_s).toInteger()));
+    std::ranges::stable_sort(m_items, {}, &Item::createdMs);
+    if (changed)
+        save();
+}
+
+QList<Item> Store::items() const
+{
+    QList<Item> result;
+    result.reserve(m_items.size());
+    for (const Item& item : m_items) {
+        if (item.kept)
+            result.append(item);
+    }
+    for (const Item& item : m_items) {
+        if (!item.kept)
+            result.append(item);
+    }
+    return result;
+}
+
+const Item* Store::find(quint64 id) const
+{
+    const auto it = std::ranges::find(m_items, id, &Item::id);
+    return it == m_items.end() ? nullptr : &*it;
+}
+
+Item Store::reserve(QSize size, bool project, qint64 nowMs)
+{
+    const QDir dir(m_folder);
+    Item item;
+    item.id = m_next++;
+    item.size = size;
+    item.createdMs = nowMs;
+    // Two in one second: the first one's file may not be written yet.
+    const QString name = screenshotFileName(QDateTime::fromMSecsSinceEpoch(nowMs), [&](const QString& candidate) {
+        const QString path = dir.filePath(candidate);
+        return QFileInfo::exists(path) || m_reserved.contains(path, Qt::CaseInsensitive);
+    });
+    item.file = dir.filePath(name);
+    item.thumb = dir.filePath(u"thumb-%1.png"_s.arg(item.id));
+    if (project)
+        item.project = dir.filePath(u"project-%1.wsedit"_s.arg(item.id));
+    m_reserved.append(item.file);
+    return item;
+}
+
+QList<Item> Store::add(const Item& item)
+{
+    m_reserved.removeAll(item.file);
+    if (item.id == 0 || find(item.id))
+        return {};
+    m_items.append(item);
+    QList<Item> gone = prune();
+    save();
+    return gone;
+}
+
+void Store::discard(const Item& item)
+{
+    m_reserved.removeAll(item.file);
+    if (!find(item.id))
+        removeFiles(item);
+}
+
+bool Store::remove(quint64 id)
+{
+    const auto it = std::ranges::find(m_items, id, &Item::id);
+    if (it == m_items.end())
+        return false;
+    removeFiles(*it);
+    m_items.erase(it);
+    save();
+    return true;
+}
+
+bool Store::setKept(quint64 id, bool kept)
+{
+    const auto it = std::ranges::find(m_items, id, &Item::id);
+    if (it == m_items.end())
+        return false;
+    if (it->kept == kept)
+        return true;
+    if (kept && std::ranges::count(m_items, true, &Item::kept) >= kMaxKept)
+        return false;
+    // Let go of, it stays until a new picture needs its place: not gone at the click.
+    it->kept = kept;
+    save();
+    return true;
+}
+
+QList<Item> Store::setLimit(int limit)
+{
+    m_limit = std::clamp(limit, 1, 50);
+    QList<Item> gone = prune();
+    if (!gone.isEmpty())
+        save();
+    return gone;
+}
+
+void Store::clear(bool keptToo)
+{
+    const qsizetype before = m_items.size();
+    for (auto it = m_items.begin(); it != m_items.end();) {
+        if (it->kept && !keptToo) {
+            ++it;
+            continue;
+        }
+        removeFiles(*it);
+        it = m_items.erase(it);
+    }
+    if (m_items.size() != before)
+        save();
+}
+
+// The oldest that are not kept go while more than the limit hang.
+QList<Item> Store::prune()
+{
+    QList<Item> gone;
+    qsizetype loose = std::ranges::count(m_items, false, &Item::kept);
+    for (auto it = m_items.begin(); it != m_items.end() && loose > m_limit;) {
+        if (it->kept) {
+            ++it;
+            continue;
+        }
+        removeFiles(*it);
+        gone.append(*it);
+        it = m_items.erase(it);
+        --loose;
+    }
+    return gone;
+}
+
+void Store::removeFiles(const Item& item) const
+{
+    removeOwn(item.file);
+    removeOwn(item.thumb);
+    if (!item.project.isEmpty())
+        removeOwn(item.project);
+}
+
+// Only a plain file directly in the line's folder: never a folder, never a
+// link, never anything a damaged index points at elsewhere.
+bool Store::removeOwn(const QString& path) const
+{
+    const QFileInfo info(path);
+    if (path.isEmpty() || !info.isAbsolute() || !bareName(info.fileName()))
+        return false;
+    if (QDir::cleanPath(info.absolutePath()).compare(m_folder, Qt::CaseInsensitive) != 0)
+        return false;
+    if (!info.exists() || !info.isFile() || info.isSymLink() || info.isJunction())
+        return false;
+    return QFile::remove(path);
+}
+
+void Store::save() const
+{
+    QDir().mkpath(m_folder);
+    QJsonArray items;
+    for (const Item& item : m_items) {
+        QJsonObject o {{u"id"_s, qint64(item.id)},
+            {u"file"_s, QFileInfo(item.file).fileName()},
+            {u"thumb"_s, QFileInfo(item.thumb).fileName()},
+            {u"w"_s, item.size.width()},
+            {u"h"_s, item.size.height()},
+            {u"created"_s, item.createdMs},
+            {u"kept"_s, item.kept}};
+        if (!item.project.isEmpty())
+            o.insert(u"project"_s, QFileInfo(item.project).fileName());
+        items.append(o);
+    }
+    QSaveFile file(QDir(m_folder).filePath(QLatin1StringView(kIndex)));
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QJsonDocument(QJsonObject {{u"version"_s, 1}, {u"next"_s, qint64(m_next)}, {u"items"_s, items}}).toJson(QJsonDocument::Compact));
+    file.commit();
+}
+
+} // namespace ws::capture::line

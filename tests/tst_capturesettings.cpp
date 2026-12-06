@@ -792,6 +792,38 @@ private slots:
     // OCR result card settings & dismissal rules (#531): show switch, auto-hide
     // duration (0 / 2 / 4 seconds, default 2), INI round-trip, and outside-click /
     // foreground-change decision helpers.
+    // 晾衣绳 ([Capture] Line, LineEdge, LinePeek, LineCount): on by default,
+    // 12 pictures; only 6, 12 and 20 are counts.
+    void lineOptions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        const CaptureOptions fresh = CaptureOptions::load(file);
+        QVERIFY(fresh.line && fresh.lineEdge && fresh.linePeek);
+        QCOMPARE(fresh.lineCount, 12);
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCaptureLineCount(20);
+        settings.setCaptureLineCount(7); // not a count: ignored
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureLineCount(), 20);
+        settings.setCaptureLineEdge(false);
+        settings.setCaptureLinePeek(false);
+        settings.setCaptureLine(false);
+        QCOMPARE(changed.count(), 4);
+        const CaptureOptions saved = CaptureOptions::load(file);
+        QVERIFY(!saved.line && !saved.lineEdge && !saved.linePeek);
+        QCOMPARE(saved.lineCount, 20);
+
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/LineCount"_s, 500);
+        }
+        QCOMPARE(CaptureOptions::load(file).lineCount, 12);
+    }
+
     void ocrBubbleOptions()
     {
         QTemporaryDir dir;

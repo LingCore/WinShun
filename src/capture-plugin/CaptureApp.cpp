@@ -4,6 +4,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
+#include "LineHost.h"
 #include "OcrBubbleWatch.h"
 #include "Protocol.h"
 
@@ -536,6 +537,7 @@ void CaptureApp::shutdown()
         m_protocol.tool(u"register_hotkeys"_s, {{u"keys"_s, QJsonArray()}});
     if (m_presenter)
         m_presenter->presenter().close();
+    m_line.reset();
     for (int id = CaptureKey; id <= LastRegisteredKey; ++id)
         ::UnregisterHotKey(m_window, id);
     m_printScreenWatch.reset(); // before the value goes back: that is not for taking again
@@ -556,10 +558,14 @@ void CaptureApp::apply()
     if (!m_capture) {
         capture::Capture::Callbacks callbacks;
         callbacks.copy = [this](const QImage& image, const QByteArray& project, const QString& origin,
-                             const capture::Capture::Callbacks::Read& read) { copyImage(image, project, true, true, origin, read); };
+                             const capture::Capture::Callbacks::Read& read) {
+            copyImage(image, project, true, true, origin, read);
+            hangOnLine(image, project);
+        };
         // Ctrl+S and F3: in the screenshot history too, the clipboard left alone.
         callbacks.record = [this](const QImage& image, const QByteArray& project, const capture::Capture::Callbacks::Read& read) {
             copyImage(image, project, false, true, {}, read);
+            hangOnLine(image, project);
         };
         callbacks.captured = [this](capture::Capture::CapturedShot shot) {
             m_lastPinnedClipboardSeq = 0; // a new capture supersedes any cached clipboard-unchanged shortcut
@@ -640,7 +646,9 @@ void CaptureApp::apply()
             if (m_hotPages->bytes() > 0)
                 std::thread([pages = m_hotPages->pages()] { pages.prefetch(); }).detach();
             m_recordPages = m_idleTrim->takeTrimmed();
-            if (closeOcrBubble())
+            const bool bubble = closeOcrBubble();
+            const bool line = m_line && m_line->hideNow();
+            if (bubble || line)
                 ::DwmFlush();
         };
         callbacks.shown = [this] {
@@ -782,6 +790,7 @@ void CaptureApp::apply()
     }
     if (m_bubbleWindow)
         m_bubbleWindow->setProperty("hideSeconds", o.ocrBubbleSeconds);
+    applyLine();
 
     // PrtScn: taken from the Snipping Tool while it is wanted, the value
     // found then kept in PrintScreenBefore and put back after. GitHub #322:
@@ -1843,6 +1852,74 @@ bool CaptureApp::presenterOpen() const
     return m_presenter && m_presenter->isOpen();
 }
 
+void CaptureApp::hangOnLine(const QImage& image, const QByteArray& project)
+{
+    if (m_line)
+        m_line->hang(image, project);
+}
+
+// 晾衣绳: made the first time it is on, and told the settings each time they change.
+void CaptureApp::applyLine()
+{
+    const CaptureOptions& o = m_settings.options();
+    if (!m_line) {
+        if (!o.line)
+            return;
+        LineHost::Callbacks callbacks;
+        callbacks.copy = [this](const QImage& image, const QByteArray& project) { copyImage(image, project, true, true); };
+        // In the editing window as a picture from the history is, under a
+        // number no history entry has: its annotations can be changed again.
+        callbacks.edit = [this](quint64 id, const QString& file, const QByteArray& project) {
+            const qint64 key = -qint64(id);
+            m_history[key] = HistoryPicture {file, project};
+            capture::CaptureEditor* editor = this->editor();
+            if (!editor || !editor->openHistory(key))
+                notify(tr("没能编辑这张图片"), tr("读不出这张图片。"));
+        };
+        callbacks.pin = [this](const QImage& image, const QByteArray& project, QPoint at) {
+            if (capture::PinWindow* pin = pins().pin(image, at, true, project)) {
+                capture::PinHistoryEntry entry;
+                entry.image = image;
+                entry.project = project;
+                entry.origin = at;
+                entry.anchor = at;
+                entry.fitted = false;
+                entry.screenshot = true;
+                recordPinHistory(std::move(entry), pin);
+            }
+        };
+        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
+        callbacks.saveAs = [this](const QImage& image) {
+            const QString path = capture::chooseScreenshotSavePath(nullptr);
+            if (path.isEmpty())
+                return;
+            capture::saveImage(m_pinSaver, this, image, path,
+                [this](const QString& saved, const QString& error) {
+                    notifySaved(saved, error);
+                    if (m_idleTrim)
+                        m_idleTrim->poke();
+                },
+                m_settings.options().saveFolder);
+        };
+        callbacks.popupMenu = [this](HWND owner, const std::vector<shell::MenuItem>& items, POINT at) {
+            ensureTheme();
+            QObject* theme = m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+            return traymenu::popup(owner, items, at, theme);
+        };
+        // Not over a capture, the presenter's ink or a program in full screen.
+        callbacks.blocked = [this] {
+            return (m_capture && m_capture->busy()) || presenterOpen() || fullScreenShortcutBlocked(foreground::facts(), true);
+        };
+        callbacks.settled = [this] {
+            if (m_idleTrim)
+                m_idleTrim->poke();
+        };
+        ensureUiFonts();
+        m_line = std::make_unique<LineHost>(m_qml, QDir(m_dataDir).filePath(u"line"_s), std::move(callbacks));
+    }
+    m_line->setOptions(o.line, o.lineEdge, o.linePeek, o.lineCount);
+}
+
 void CaptureApp::togglePresenter()
 {
     if (presenterOpen())
@@ -1868,10 +1945,23 @@ capture::CaptureEditor* CaptureApp::editor()
     };
     hooks.exists = [this](qint64 id) { return m_history.contains(id); };
     // Changed: a new entry and the clipboard, the original left as it is.
-    hooks.copy = [this](const QImage& image, const QByteArray& project) { copyImage(image, project, true, true); };
+    hooks.copy = [this](const QImage& image, const QByteArray& project) {
+        copyImage(image, project, true, true);
+        hangOnLine(image, project);
+    };
     // Not changed: the original again, which moves it to the top.
-    hooks.copyOriginal = [this](qint64 id) { m_protocol.tool(u"clipboard_copy_entry"_s, {{u"id"_s, id}}); };
-    hooks.record = [this](const QImage& image, const QByteArray& project) { copyImage(image, project, false, true); };
+    hooks.copyOriginal = [this](qint64 id) {
+        if (id < 0) { // a picture from the line (applyLine): the line copies it
+            if (m_line)
+                m_line->copy(quint64(-id));
+            return;
+        }
+        m_protocol.tool(u"clipboard_copy_entry"_s, {{u"id"_s, id}});
+    };
+    hooks.record = [this](const QImage& image, const QByteArray& project) {
+        copyImage(image, project, false, true);
+        hangOnLine(image, project);
+    };
     hooks.save = [this](const QImage& image, const QString& path) {
         capture::saveImage(m_pinSaver, this, image, path,
             [this](const QString& saved, const QString& error) {
@@ -2623,6 +2713,8 @@ QJsonArray CaptureApp::trayMenu() const
                                  menuItem(u"delay10"_s, tr("10 秒"), o.delay == 10)}}};
         items.append(delay);
         items.append(menuItem(u"pinLast"_s, withKey(tr("贴图"), o.lastPinHotkey)));
+        if (o.line)
+            items.append(menuItem(u"line"_s, tr("截图晾衣绳")));
         items.append(menuItem(u"present"_s, withKey(presenterOpen() ? tr("结束演示") : tr("演示 / 白板"), o.presentHotkey)));
         items.append(menuItem(u"restoreDraft"_s, tr("找回刚放弃的标注"), false, m_capture->hasDraft()));
         items.append(separator());
@@ -2676,6 +2768,11 @@ void CaptureApp::menuChosen(const QString& id)
         QTimer::singleShot(200ms, this, [this] { startOcr(true); });
     } else if (id == u"pinLast") {
         pinCurrentImage();
+    } else if (id == u"line") {
+        QTimer::singleShot(200ms, this, [this] { // once the menu is gone
+            if (m_line)
+                m_line->toggle();
+        });
     } else if (id == u"present") {
         QTimer::singleShot(200ms, this, &CaptureApp::togglePresenter); // once the menu is gone
     } else if (id == u"restoreDraft" && m_capture) {

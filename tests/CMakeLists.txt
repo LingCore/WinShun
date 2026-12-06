@@ -2346,6 +2346,16 @@ set_tests_properties(tst_pinhistory PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# 晾衣绳 (src/capture/Clothesline): where the pictures hang, when the line comes
+# down and goes back, and what hangs with its files (only its own are deleted).
+qt_add_executable(tst_clothesline tst_clothesline.cpp)
+target_link_libraries(tst_clothesline PRIVATE wscapture Qt6::Test)
+set_target_properties(tst_clothesline PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_clothesline COMMAND tst_clothesline -o -,txt)
+set_tests_properties(tst_clothesline PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Pin groups (#451): pure group store CRUD/cycling/JSON serialization plus real
 # PinManager visibility switching, moving, non-destructive deletion, and closeOthers.
 qt_add_executable(tst_pingroups tst_pingroups.cpp

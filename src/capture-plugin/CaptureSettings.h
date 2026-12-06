@@ -32,6 +32,11 @@ struct CaptureOptions {
     bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
     // How long the OCR result card stays before auto-hiding when untouched (0: no timer; 2 or 4 seconds; #531).
     int ocrBubbleSeconds = 2;
+    // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
+    bool line = true;
+    bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
+    bool linePeek = true; // it comes down for a moment with each new screenshot
+    int lineCount = 12; // how many hang besides the kept ones: 6, 12 or 20
     bool pinOnCopy = false;
     QString mouseDoubleLeft = QStringLiteral("copy");
     QString mouseRight = QStringLiteral("back");
@@ -125,6 +130,10 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
     Q_PROPERTY(bool captureOcrBubble READ captureOcrBubble WRITE setCaptureOcrBubble NOTIFY changed FINAL)
     Q_PROPERTY(int captureOcrBubbleSeconds READ captureOcrBubbleSeconds WRITE setCaptureOcrBubbleSeconds NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureLine READ captureLine WRITE setCaptureLine NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureLineEdge READ captureLineEdge WRITE setCaptureLineEdge NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureLinePeek READ captureLinePeek WRITE setCaptureLinePeek NOTIFY changed FINAL)
+    Q_PROPERTY(int captureLineCount READ captureLineCount WRITE setCaptureLineCount NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinOnCopy READ capturePinOnCopy WRITE setCapturePinOnCopy NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseDoubleLeft READ captureMouseDoubleLeft WRITE setCaptureMouseDoubleLeft NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseRight READ captureMouseRight WRITE setCaptureMouseRight NOTIFY changed FINAL)
@@ -204,6 +213,14 @@ public:
     void setCaptureOcrBubble(bool v) { change(m_options.ocrBubble, v); }
     int captureOcrBubbleSeconds() const { return m_options.ocrBubbleSeconds; }
     void setCaptureOcrBubbleSeconds(int seconds);
+    bool captureLine() const { return m_options.line; }
+    void setCaptureLine(bool v) { change(m_options.line, v); }
+    bool captureLineEdge() const { return m_options.lineEdge; }
+    void setCaptureLineEdge(bool v) { change(m_options.lineEdge, v); }
+    bool captureLinePeek() const { return m_options.linePeek; }
+    void setCaptureLinePeek(bool v) { change(m_options.linePeek, v); }
+    int captureLineCount() const { return m_options.lineCount; }
+    void setCaptureLineCount(int count);
     bool capturePinOnCopy() const { return m_options.pinOnCopy; }
     void setCapturePinOnCopy(bool v) { change(m_options.pinOnCopy, v); }
     QString captureMouseDoubleLeft() const { return m_options.mouseDoubleLeft; }
