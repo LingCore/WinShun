@@ -822,6 +822,17 @@ private slots:
             ini.setValue(u"Capture/LineCount"_s, 500);
         }
         QCOMPARE(CaptureOptions::load(file).lineCount, 12);
+
+        // A double click on a picture: the editing window unless chosen otherwise.
+        QCOMPARE(fresh.lineDoubleClick, u"edit"_s);
+        settings.setCaptureLineDoubleClick(u"pin"_s);
+        settings.setCaptureLineDoubleClick(u"delete"_s); // not a choice: ignored
+        QCOMPARE(CaptureOptions::load(file).lineDoubleClick, u"pin"_s);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/LineDoubleClick"_s, u"whatever"_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).lineDoubleClick, u"edit"_s);
     }
 
     void ocrBubbleOptions()

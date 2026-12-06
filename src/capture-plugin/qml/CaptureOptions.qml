@@ -704,7 +704,7 @@ Column {
                     }
                 }
 
-                SettingsSection { // 晾衣绳 (Clothesline.qml): the screenshots just taken, at the top of the screen
+                SettingsSection { // 晾衣绳 (LineWindow): the screenshots just taken, at the top of the screen
                     page: 0
                     tab: 2
                     width: parent.width
@@ -713,7 +713,7 @@ Column {
 
                     SettingRow {
                         title: qsTr("把刚截的图挂在屏幕顶部")
-                        unlocks: [lineEdgeRow, linePeekRow, lineCountRow]
+                        unlocks: [lineEdgeRow, linePeekRow, lineCountRow, lineClickRow]
                         description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
 
                         ToggleSwitch {
@@ -738,6 +738,21 @@ Column {
                         key: "captureLinePeek"
                         title: qsTr("截图后放下来看一眼")
                         description: qsTr("每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住")
+                    }
+                    SettingRow {
+                        id: lineClickRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        title: qsTr("双击绳上的图")
+                        description: qsTr("编辑：打开编辑窗口，原来的标注还能改；贴到屏幕：钉在屏幕上，可缩放、移动；识别文字：读出图里的字。单击始终是复制，三项在右键菜单里都有")
+
+                        ScopeTabs {
+                            objectName: "captureLineClickTabs"
+                            readonly property var values: ["edit", "pin", "ocr"]
+                            labels: [qsTr("编辑"), qsTr("贴到屏幕"), qsTr("识别文字")]
+                            current: Math.max(0, values.indexOf(card.editor.captureLineDoubleClick))
+                            onActivated: (index) => card.editor.captureLineDoubleClick = values[index]
+                        }
                     }
                     SettingRow {
                         id: lineCountRow

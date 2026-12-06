@@ -1,7 +1,7 @@
 // --preview-capture-tools <folder> --line [--pointer] --renderer d3d11: 晾衣绳
 // on the real screen, with made-up pictures in a folder of its own
 // (<folder>\line-data) and nothing of the user's read or written. The real
-// LineHost and Clothesline.qml: pictures are hung, the line is brought down
+// LineHost and LineWindow: pictures are hung, the line is brought down
 // as the tray menu does, and the screen is read back: the window is a whole
 // number of logical px, never takes the front, lets the mouse through, and
 // every card's picture is on the screen pixel for pixel (line-down.png). A
@@ -10,8 +10,17 @@
 // middle of the top edge brings the line down, passing along the edge does
 // not; on a card the window takes the mouse, beside it the mouse goes
 // through; a click copies (to a counter here, not the clipboard) and takes
-// no focus; the pointer's leaving takes the line back up.
+// no focus; a double click does what is chosen for it; the pointer's leaving
+// takes the line back up. --drop-target x,y --drop-log <file>: a card is
+// dragged, with the real mouse, onto another program's window there, which
+// writes the files it was given into the log.
+// Measured every time (performance.txt): the CPU while the line is up and
+// only the pointer is watched, the frames while it slides down and while a
+// new picture swings (their number, mean and longest interval), the frames
+// and CPU while it hangs still, and the memory before, with the line down,
+// and after its graphics are let go of.
 #include "CapturePreview.h"
+#include "Capture.h"
 #include "Clothesline.h"
 #include "LineHost.h"
 
@@ -19,18 +28,27 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QMutex>
+#include <QScreen>
+#include <QTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QQmlApplicationEngine>
-#include <QQuickWindow>
 
 #include <windows.h>
+#include <psapi.h>
 #include <shellscalingapi.h>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
+#include <memory>
+#include <thread>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -61,6 +79,68 @@ QImage screenPixels(const QRect& rect)
     return result;
 }
 
+double commitMb()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters {};
+    counters.cb = sizeof counters;
+    ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+    return double(counters.PrivateUsage) / 1048576.0;
+}
+
+// The process's CPU time so far, ms.
+double cpuMs()
+{
+    FILETIME created {}, exited {}, kernel {}, user {};
+    ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const auto ticks = [](const FILETIME& t) { return (quint64(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    return double(ticks(kernel) + ticks(user)) / 10000.0;
+}
+
+// When each frame of the window reached the screen.
+class Frames {
+public:
+    Frames() { m_clock.start(); }
+    void mark()
+    {
+        const QMutexLocker lock(&m_mutex);
+        m_at.push_back(m_clock.nsecsElapsed() / 1e6);
+    }
+    void clear()
+    {
+        const QMutexLocker lock(&m_mutex);
+        m_at.clear();
+    }
+    struct Run {
+        int frames = 0;
+        double mean = 0; // ms between frames
+        double longest = 0;
+    };
+    Run run()
+    {
+        const QMutexLocker lock(&m_mutex);
+        Run result;
+        result.frames = int(m_at.size());
+        for (std::size_t i = 1; i < m_at.size(); ++i)
+            result.longest = std::max(result.longest, m_at[i] - m_at[i - 1]);
+        if (m_at.size() > 1)
+            result.mean = (m_at.back() - m_at.front()) / double(m_at.size() - 1);
+        return result;
+    }
+
+private:
+    QMutex m_mutex;
+    QElapsedTimer m_clock;
+    std::vector<double> m_at;
+};
+
+void press(DWORD flags)
+{
+    INPUT input {};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = flags;
+    ::SendInput(1, &input, sizeof(INPUT));
+}
+
 // A picture with something to tell sharpness by: a ramp, fine lines one
 // pixel apart, a number.
 QImage sample(QSize size, int number)
@@ -89,18 +169,17 @@ int runLine(const QStringList& args)
 {
     const QDir out(args.value(args.indexOf(u"--preview-capture-tools"_s) + 1));
     const QString data = out.filePath(u"line-data"_s);
+    // Waiting in the event loop, asleep between events: the CPU measured is the line's own.
     const auto pump = [](int ms) {
-        QElapsedTimer clock;
-        clock.start();
-        do
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-        while (clock.elapsed() < ms);
+        QEventLoop loop;
+        QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+        loop.exec();
     };
     const auto waitFor = [&](const std::function<bool()>& ready, int most = 4000) {
         QElapsedTimer clock;
         clock.start();
         while (!ready() && clock.elapsed() < most)
-            pump(5);
+            pump(10);
         return ready();
     };
     bool ok = true;
@@ -132,13 +211,58 @@ int runLine(const QStringList& args)
     note(u"monitor %1x%2 at %3,%4, scale %5"_s.arg(screen.width()).arg(screen.height()).arg(screen.x()).arg(screen.y()).arg(scale));
 
     int copies = 0;
+    int edits = 0;
+    int pins = 0;
+    QStringList performance;
+    const auto measured = [&](const QString& line) {
+        note(line);
+        performance.append(line);
+    };
     {
         QQmlApplicationEngine engine;
         LineHost::Callbacks callbacks;
         callbacks.copy = [&](const QImage&, const QByteArray&) { ++copies; };
-        callbacks.blocked = [] { return false; };
-        LineHost host(engine, data, std::move(callbacks));
-        host.setOptions(true, true, false, 12);
+        callbacks.edit = [&](quint64, const QString&, const QByteArray&) { ++edits; };
+        callbacks.pin = [&](const QImage&, const QByteArray&, QPoint) { ++pins; };
+        bool keptUp = false; // while the pointer's watching is measured: watched, never brought down
+        callbacks.blocked = [&keptUp] { return keptUp; };
+        std::unique_ptr<capture::Capture> overlays; // gone after the line, before the engine
+        callbacks.look = [dark = args.contains(u"--dark"_s)] {
+            LineWindow::Look look;
+            look.card = dark ? QColor(0x2C, 0x2C, 0x2C) : QColor(0xF9, 0xF9, 0xF9);
+            look.edge = dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4);
+            look.text = dark ? QColor(Qt::white) : QColor(0x1A, 0x1A, 0x1A);
+            look.subtext = QColor(0x8A, 0x8A, 0x8A);
+            look.accent = QColor(0x0F, 0x6C, 0xBD);
+            look.danger = QColor(0xC4, 0x2B, 0x1C);
+            look.success = dark ? QColor(0x6C, 0xCB, 0x5F) : QColor(0x0F, 0x7B, 0x0F);
+            look.font = QGuiApplication::font().family();
+            return look;
+        };
+        LineHost host(data, std::move(callbacks));
+        // As in the plugin, where the capture's overlays are made and drawn out of sight
+        // three seconds after it starts (Capture::prewarm): Qt Quick, the Theme, the fonts
+        // and the graphics driver are in the process before the line is ever asked for.
+        // What the line itself takes is counted from there.
+        {
+            const double bare = commitMb();
+            bool warmed = false;
+            capture::Capture::Callbacks plain;
+            plain.copy = [](const QImage&, const QByteArray&, const QString&, const capture::Capture::Callbacks::Read&) {};
+            plain.graphicsReleased = [&warmed] { warmed = true; };
+            overlays = std::make_unique<capture::Capture>(&engine, std::move(plain));
+            overlays->prewarm(std::chrono::milliseconds(0));
+            check(waitFor([&] { return warmed; }, 15000), u"the capture's overlays prewarmed, as in the plugin"_s);
+            pump(500);
+            measured(u"before the line: commit %1 MB bare, %2 MB with the capture's overlays prewarmed"_s.arg(bare, 0, 'f', 1).arg(commitMb(), 0, 'f', 1));
+        }
+
+        // The top edge listened to only where this moves the pointer itself: the
+        // user's own, resting there, would bring the line down in the middle of a measurement.
+        const bool byPointer = args.contains(u"--pointer"_s);
+        if (byPointer)
+            ::SetCursorPos(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2);
+        host.setOptions(true, byPointer, false, 12);
 
         const QList<QSize> sizes {QSize(2560, 1440), QSize(800, 600), QSize(300, 900), QSize(1600, 300), QSize(40, 30)};
         QList<QImage> pictures;
@@ -150,14 +274,70 @@ int runLine(const QStringList& args)
         check(host.count() == sizes.size(), u"%1 pictures hang"_s.arg(sizes.size()));
         check(!host.revealed(), u"hung without a look (LinePeek off): the line stays up"_s);
 
+        // ---- up: only the pointer is watched ----
+        pump(2500); // the overlays' own settling is not the line's
+        const double commitBefore = commitMb();
+        {
+            // The process without the line's watching (the overlays kept ready have a little
+            // to do of their own), then with it: the difference is the line's.
+            const auto shareOver = [&](int ms) {
+                const double cpu = cpuMs();
+                QElapsedTimer wall;
+                wall.start();
+                pump(ms);
+                return (cpuMs() - cpu) * 100.0 / double(wall.elapsed());
+            };
+            host.setOptions(true, false, false, 12);
+            const double without = shareOver(6000);
+            keptUp = true;
+            host.setOptions(true, true, false, 12);
+            const LineHost::Watched before = host.watched();
+            const double with = shareOver(6000);
+            const LineHost::Watched after = host.watched();
+            measured(u"the pointer looked at %1 times in 6 s, %2 ms in all"_s.arg(after.looks - before.looks)
+                    .arg(double(after.ns - before.ns) / 1e6, 0, 'f', 2));
+            measured(u"up: %1% of one core over 6 s with the pointer watched, %2% without the line watching; commit %3 MB"_s
+                    .arg(with, 0, 'f', 2).arg(without, 0, 'f', 2).arg(commitBefore, 0, 'f', 1));
+            // The process's own count comes in steps of 15.6 ms (0.26% here) and holds the
+            // overlays' work too; what the looks themselves took is timed exactly.
+            check(double(after.ns - before.ns) / 1e6 < 30 && with < 3.0, u"up, it costs next to nothing (the looks under 0.5% of one core)"_s);
+            host.setOptions(true, byPointer, false, 12);
+            keptUp = false;
+        }
+
         // ---- down, as the tray menu brings it ----
         const HWND front = ::GetForegroundWindow();
+        Frames frames;
+        QElapsedTimer first;
+        first.start();
         host.toggle();
-        check(host.revealed() && host.window(), u"brought down"_s);
-        if (!host.window())
+        check(host.revealed() && host.handle(), u"brought down"_s);
+        if (!host.handle())
             return 4;
-        const auto handle = reinterpret_cast<HWND>(host.window()->winId());
+        const HWND handle = host.handle();
+        host.onFrame([&frames] { frames.mark(); });
+        const double refresh = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->refreshRate() : 60.0;
+        const double beat = LineWindow::frameMs(refresh); // ms a frame: the window's own beat
+        waitFor([&] { return frames.run().frames > 0; }, 2000);
+        measured(u"the first time down (the window made): first frame %1 ms after asked"_s.arg(first.elapsed()));
         pump(900); // slid down, the pictures loaded
+        // Again, now that the window is there: this is every later time.
+        host.toggle();
+        waitFor([&] { return !::IsWindowVisible(handle); }, 1500);
+        frames.clear();
+        first.restart();
+        host.toggle();
+        waitFor([&] { return frames.run().frames > 0; }, 2000);
+        const qint64 firstFrame = first.elapsed();
+        pump(450);
+        {
+            const Frames::Run slide = frames.run();
+            measured(u"sliding down at %1 Hz: first frame %2 ms after asked, %3 frames, %4 ms between on average, longest %5 ms"_s
+                    .arg(refresh, 0, 'f', 0).arg(firstFrame).arg(slide.frames).arg(slide.mean, 0, 'f', 1).arg(slide.longest, 0, 'f', 1));
+            check(firstFrame <= 120, u"it starts down at once"_s);
+            check(slide.frames >= int(200 / beat * 0.8) && slide.longest <= beat * 2.6, u"it slides down without a missed beat"_s);
+        }
+        pump(450);
         RECT frame {};
         ::GetWindowRect(handle, &frame);
         const QRect window(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top);
@@ -165,8 +345,6 @@ int runLine(const QStringList& args)
         check(window.size() == expected && window.top() == screen.top(),
             u"the window is %1x%2 at the monitor's top (%3x%4 at %5,%6)"_s.arg(expected.width()).arg(expected.height())
                 .arg(window.width()).arg(window.height()).arg(window.x()).arg(window.y()));
-        const QSize buffer = host.window()->size() * host.window()->devicePixelRatio();
-        check(buffer == window.size(), u"drawn at its own size, not stretched (buffer %1x%2)"_s.arg(buffer.width()).arg(buffer.height()));
         const LONG_PTR style = ::GetWindowLongPtrW(handle, GWL_EXSTYLE);
         check((style & WS_EX_NOACTIVATE) && (style & WS_EX_TOPMOST), u"topmost, never activated"_s);
         check(::GetForegroundWindow() == front, u"the program in front stays in front"_s);
@@ -202,7 +380,7 @@ int runLine(const QStringList& args)
             if (want.size() != pixels)
                 want = want.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
             want = want.convertToFormat(QImage::Format_RGB32);
-            // As Clothesline.qml centres it: on a whole pixel, an odd one left over below and to the right.
+            // As LineWindow centres it: on a whole pixel, an odd one left over below and to the right.
             const QPoint at(card.x() - window.x() + (card.width() - pixels.width()) / 2,
                 card.y() - window.y() + (card.height() - pixels.height()) / 2);
             // Sharp is what is asked: the picture's own pixels, at the whole pixel
@@ -226,9 +404,23 @@ int runLine(const QStringList& args)
             check(off * 1000 <= all, u"card %1 (%2x%3 shown %4x%5): its picture pixel for pixel on the screen (%6 of %7 differ)"_s
                     .arg(i + 1).arg(sizes[i].width()).arg(sizes[i].height()).arg(pixels.width()).arg(pixels.height()).arg(off).arg(all));
         }
-        check(::GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT || host.window()->flags() & Qt::WindowTransparentForInput
+        check(::GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT
                 || cardOnScreen(0).united(cardOnScreen(int(sizes.size()) - 1)).adjusted(-8, -40, 8, 8).contains(QPoint(now.x, now.y)),
             u"the mouse goes through it while the pointer is elsewhere"_s);
+
+        // ---- hanging still: nothing drawn, nothing computed ----
+        {
+            frames.clear();
+            const double cpu = cpuMs();
+            QElapsedTimer wall;
+            wall.start();
+            pump(3000);
+            const double share = (cpuMs() - cpu) * 100.0 / double(wall.elapsed());
+            const Frames::Run still = frames.run();
+            measured(u"down and still: %1 frames and %2% of one core over 3 s, commit %3 MB (%4 more than up)"_s.arg(still.frames)
+                    .arg(share, 0, 'f', 2).arg(commitMb(), 0, 'f', 1).arg(commitMb() - commitBefore, 0, 'f', 1));
+            check(still.frames <= 2 && share < 3.0, u"down and still, it draws nothing and costs little"_s);
+        }
 
         host.toggle();
         check(!host.revealed(), u"sent back up"_s);
@@ -280,25 +472,112 @@ int runLine(const QStringList& args)
                 QImage copied = screenPixels(window);
                 copied.save(out.filePath(u"line-copied.png"_s));
             }
+            // A double click does what is chosen: 贴到屏幕 here (counted), the line staying.
+            const auto doubleClick = [&] {
+                for (int i = 0; i < 2; ++i) {
+                    press(MOUSEEVENTF_LEFTDOWN);
+                    press(MOUSEEVENTF_LEFTUP);
+                    pump(70);
+                }
+            };
+            if (::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle) {
+                host.setDoubleClick(LineHost::DoubleClick::Pin);
+                doubleClick();
+                check(waitFor([&] { return pins == 1; }, 2000) && edits == 0, u"a double click pins when that is chosen"_s);
+                check(host.revealed(), u"and the line stays for the next one"_s);
+                host.setDoubleClick(LineHost::DoubleClick::Edit);
+            }
+
+            // A card dragged, with the real mouse, into another program's window.
+            const QString dropLog = args.value(args.indexOf(u"--drop-log"_s) + 1);
+            const QStringList dropAt = args.value(args.indexOf(u"--drop-target"_s) + 1).split(u',');
+            if (args.contains(u"--drop-target"_s) && dropAt.size() == 2 && !dropLog.isEmpty()) {
+                const QPoint from = cardOnScreen(1).center();
+                const QPoint to(dropAt[0].toInt(), dropAt[1].toInt());
+                move(from);
+                pump(250);
+                if (::GetAncestor(::WindowFromPoint(POINT {from.x(), from.y()}), GA_ROOT) == handle) {
+                    // From a thread of its own: the drag is a loop of Windows' inside ours until the button is let go.
+                    std::atomic<bool> done {false};
+                    std::atomic<bool> heldAtLine {false};
+                    std::thread([&, from, to] {
+                        press(MOUSEEVENTF_LEFTDOWN);
+                        ::Sleep(120);
+                        for (int i = 1; i <= 20; ++i) {
+                            ::SetCursorPos(from.x() + (to.x() - from.x()) * i / 20, from.y() + (to.y() - from.y()) * i / 20);
+                            press(MOUSEEVENTF_MOVE); // a move of nothing: the drag hears the place change
+                            ::Sleep(30);
+                            if (i == 10)
+                                heldAtLine = host.revealed();
+                        }
+                        ::Sleep(400);
+                        press(MOUSEEVENTF_LEFTUP);
+                        done = true;
+                    }).detach();
+                    waitFor([&] { return done.load(); }, 6000);
+                    if (!done)
+                        press(MOUSEEVENTF_LEFTUP);
+                    const bool dropped = waitFor([&] {
+                        QFile log(dropLog);
+                        return log.open(QIODevice::ReadOnly) && log.readAll().contains(".png");
+                    }, 3000);
+                    QFile log(dropLog);
+                    const QString got = log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()).trimmed() : QString();
+                    check(dropped && QFileInfo(got).fileName().startsWith(u"WinShun_"_s) && QFileInfo(got).isFile(),
+                        u"dragged into another program, it is given the picture's file (%1)"_s.arg(QFileInfo(got).fileName()));
+                    check(heldAtLine.load(), u"the line stays down while a card is dragged"_s);
+                    check(host.count() == sizes.size(), u"and the picture is still on the line"_s);
+                    check(!(::GetAsyncKeyState(VK_LBUTTON) & 0x8000), u"the mouse button is up again"_s);
+                } else {
+                    check(false, u"the card to drag is under the pointer"_s);
+                }
+            }
+
             move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() * 2 / 3));
             QElapsedTimer away;
             away.start();
             const bool left = waitFor([&] { return !host.revealed(); }, 2000);
             check(left, u"the pointer gone, it goes back up (%1 ms)"_s.arg(away.elapsed()));
             pump(400);
+            // Down again by the edge, and a double click as it comes: into the editing window (counted), the line put away.
+            move(edge);
+            if (waitFor([&] { return host.revealed(); }, 1500)) {
+                pump(500);
+                move(third.center());
+                pump(250);
+                if (::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle) {
+                    doubleClick();
+                    check(waitFor([&] { return edits == 1; }, 2000) && pins == 1, u"a double click edits unless chosen otherwise"_s);
+                    check(waitFor([&] { return !host.revealed(); }, 1000), u"and the line gets out of the editing window's way"_s);
+                }
+            }
+            pump(400);
             ::SetCursorPos(start.x, start.y);
         }
 
         // ---- a new picture: down for a moment ----
-        host.setOptions(true, true, true, 12);
+        host.setOptions(true, byPointer, true, 12);
         const QImage extra = sample(QSize(1200, 800), 6);
         host.hang(extra, {});
         QElapsedTimer hung;
         hung.start();
+        frames.clear();
         const bool shown = waitFor([&] { return host.revealed(); }, 3000);
         check(shown, u"a new picture brings it down (%1 ms after)"_s.arg(hung.elapsed()));
-        pump(260); // mid-swing
-        screenPixels(window).save(out.filePath(u"line-arrive.png"_s));
+        pump(960); // it has swung out; nothing else done meanwhile, the frames are its own
+        {
+            const Frames::Run swing = frames.run();
+            measured(u"a new picture dropping and swinging: %1 frames, %2 ms between on average, longest %3 ms"_s.arg(swing.frames)
+                    .arg(swing.mean, 0, 'f', 1).arg(swing.longest, 0, 'f', 1));
+            check(swing.frames >= int(700 / beat * 0.8) && swing.longest <= beat * 2.6, u"it swings without a missed beat"_s);
+        }
+        // One more, for its picture in mid-swing: the slanted edges.
+        host.hang(sample(QSize(900, 700), 7), {});
+        waitFor([&] { return host.count() == sizes.size() + 2; }, 3000);
+        pump(230);
+        const QImage swinging = screenPixels(window);
+        swinging.save(out.filePath(u"line-arrive.png"_s));
+        hung.restart();
         POINT where {};
         ::GetCursorPos(&where);
         if (!QRect(window.x(), window.y(), window.width(), window.height() + 40).contains(QPoint(where.x, where.y))) {
@@ -307,7 +586,29 @@ int runLine(const QStringList& args)
         } else
             note(u"the pointer is at the line: it stays, not waited for"_s);
         pump(400);
+        // ---- its graphics let go of, 20 s after it went up ----
+        if (waitFor([&] { return !::IsWindowVisible(handle); }, 4000)) {
+            const double hidden = commitMb();
+            pump(21500);
+            measured(u"up again: commit %1 MB; 20 s later: %2 MB (%3 more than before it first came down)"_s
+                    .arg(hidden, 0, 'f', 1).arg(commitMb(), 0, 'f', 1).arg(commitMb() - commitBefore, 0, 'f', 1));
+            const double rested = commitMb();
+            check(rested - commitBefore < 24, u"little of it stays in memory once it is up (the pictures written and read here, not the window)"_s);
+            // Once more: what each later use takes, and whether all of that comes back.
+            host.toggle();
+            pump(1500);
+            const double again = commitMb();
+            host.toggle();
+            waitFor([&] { return !::IsWindowVisible(handle); }, 4000);
+            pump(21500);
+            measured(u"down a second time: commit %1 MB (%2 more than at rest); 20 s after going up: %3 MB (%4 from the rest before)"_s
+                    .arg(again, 0, 'f', 1).arg(again - rested, 0, 'f', 1).arg(commitMb(), 0, 'f', 1).arg(commitMb() - rested, 0, 'f', 1));
+            check(commitMb() - rested < 8, u"what a use takes is given back"_s);
+        }
     }
+    QFile report(out.filePath(u"performance.txt"_s));
+    if (report.open(QIODevice::WriteOnly))
+        report.write(performance.join(u'\n').toUtf8() + '\n');
     emptyData();
     check(!QFileInfo::exists(data), u"its folder is empty and gone"_s);
     note(u"line checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));

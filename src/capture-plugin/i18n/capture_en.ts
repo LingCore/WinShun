@@ -1581,6 +1581,22 @@
         <source>20 张</source>
         <translation>20</translation>
     </message>
+    <message>
+        <source>双击绳上的图</source>
+        <translation>Double-click a picture on the line</translation>
+    </message>
+    <message>
+        <source>编辑：打开编辑窗口，原来的标注还能改；贴到屏幕：钉在屏幕上，可缩放、移动；识别文字：读出图里的字。单击始终是复制，三项在右键菜单里都有</source>
+        <translation>Edit: opens the editing window, its annotations still editable; Pin to screen: stays on the screen, to zoom and move; Recognize text: reads the words in it. A click always copies, and all three are in the right-click menu</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>贴到屏幕</source>
+        <translation>Pin to screen</translation>
+    </message>
 </context>
 <context>
     <name>CaptureOverlay</name>
@@ -1778,37 +1794,6 @@
     <message>
         <source>%1（已隐藏）</source>
         <translation>%1 (hidden)</translation>
-    </message>
-</context>
-<context>
-    <name>Clothesline</name>
-    <message>
-        <source>截图晾衣绳</source>
-        <translation>Screenshot clothesline</translation>
-    </message>
-    <message>
-        <source>截图后会挂在这里</source>
-        <translation>Screenshots will hang here</translation>
-    </message>
-    <message>
-        <source>%1 的截图，%2 × %3</source>
-        <translation>Screenshot from %1, %2 × %3</translation>
-    </message>
-    <message>
-        <source>单击复制，拖出为文件，双击编辑</source>
-        <translation>Click to copy, drag out as a file, double-click to edit</translation>
-    </message>
-    <message>
-        <source>取下</source>
-        <translation>Take down</translation>
-    </message>
-    <message>
-        <source>已复制</source>
-        <translation>Copied</translation>
-    </message>
-    <message>
-        <source>%1 × %2 · %3</source>
-        <translation>%1 × %2 · %3</translation>
     </message>
 </context>
 <context>
@@ -4095,6 +4080,21 @@ Original video kept at: %2</translation>
     <message>
         <source>全部取下（固定的留下）</source>
         <translation>Take all down (kept ones stay)</translation>
+    </message>
+</context>
+<context>
+    <name>ws::captureplugin::LineWindow</name>
+    <message>
+        <source>截图后会挂在这里</source>
+        <translation>Screenshots will hang here</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+    <message>
+        <source>%1 × %2 · %3</source>
+        <translation>%1 × %2 · %3</translation>
     </message>
 </context>
 </TS>

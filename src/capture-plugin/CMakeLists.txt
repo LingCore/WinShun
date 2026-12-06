@@ -35,7 +35,7 @@ endforeach()
 foreach(name IN ITEMS CaptureOverlay AnnotateToolbar AnnotateToolIcon AnnotateStylePanel AnnotateSmartHint AnnotateLayer AnnotateObjects
                       EditWindow OcrPanel OcrBubble LongCapturePanel RecordingPanel RecordingButton RecordingOptions CaptureOptions CaptureSettingsWindow CaptureSaveButton
                       SettingsSearch CaptureKeyHints CaptureKeyList CaptureSizeBox PresenterOverlay PresenterToolbar PinGroupPrompt
-                      FormulaPanel CaptureToolbarButtons CaptureToolbarEditor Clothesline)
+                      FormulaPanel CaptureToolbarButtons CaptureToolbarEditor)
     list(APPEND capture_qml "${CMAKE_CURRENT_SOURCE_DIR}/qml/${name}.qml")
 endforeach()
 set_source_files_properties("${app_dir}/qml/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -61,6 +61,7 @@ qt_add_library(WinShunCaptureApp SHARED
     CaptureApp.cpp CaptureApp.h
     OcrBubbleWatch.cpp OcrBubbleWatch.h
     LineHost.cpp LineHost.h
+    LineWindow.cpp LineWindow.h
     PinImage.cpp PinImage.h
     CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp CaptureSavePreview.cpp OverlayPixelsPreview.cpp OverlayMemoryPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
     RawClicks.cpp RawClicks.h

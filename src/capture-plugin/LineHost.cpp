@@ -1,8 +1,5 @@
 #include "LineHost.h"
 
-#include "IdleGraphics.h"
-#include "platform/WindowEffects.h"
-
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -10,23 +7,16 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QImageWriter>
-#include <QMutex>
-#include <QQmlComponent>
-#include <QQmlEngine>
-#include <QQuickImageProvider>
-#include <QSurfaceFormat>
-#include <QUrl>
+#include <QPointer>
 
 #include <shellscalingapi.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <optional>
 #include <thread>
 
 using namespace Qt::StringLiterals;
-using namespace std::chrono_literals;
 
 namespace ws::captureplugin {
 
@@ -41,8 +31,7 @@ constexpr int kNobodyMs = 400; // and nobody has touched the computer for a whil
 constexpr DWORD kNobodyAfterMs = 5000;
 constexpr qint64 kPeekMs = 2000; // a new picture is shown this long
 constexpr qint64 kAskedMs = 6000; // brought down on purpose, it waits this long for the pointer
-constexpr int kSlideMs = 220; // Clothesline.qml's way up, and a little
-constexpr int kLeaveMs = 160; // a card taken down fades this long
+constexpr int kLeaveMs = 160; // a card taken down fades, then goes
 constexpr int kReach = 28; // the pointer this near a card (logical px) is still at the line
 
 enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, Keep, TakeDown, TakeAll };
@@ -71,11 +60,13 @@ bool anyButton()
 struct Monitor {
     QRect rect; // physical
     double scale = 1.0;
+    double refresh = 60.0;
 };
 
-std::optional<Monitor> monitorFacts(HMONITOR monitor)
+// `refresh`: asked for only when the line is placed there; it is not free, and the pointer is looked at often.
+std::optional<Monitor> monitorFacts(HMONITOR monitor, bool refresh = false)
 {
-    MONITORINFO info {};
+    MONITORINFOEXW info {};
     info.cbSize = sizeof info;
     if (!monitor || !::GetMonitorInfoW(monitor, &info))
         return std::nullopt;
@@ -83,9 +74,12 @@ std::optional<Monitor> monitorFacts(HMONITOR monitor)
     UINT dpiY = 96;
     if (FAILED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0)
         dpiX = 96;
+    DEVMODEW mode {};
+    mode.dmSize = sizeof mode;
+    const bool known = refresh && ::EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1;
     return Monitor {QRect(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
                         info.rcMonitor.bottom - info.rcMonitor.top),
-        dpiX / 96.0};
+        dpiX / 96.0, known ? double(mode.dmDisplayFrequency) : 60.0};
 }
 
 QImage readPng(const QString& path)
@@ -114,170 +108,38 @@ shell::MenuItem menuItem(int id, const QString& text, char16_t glyph = 0)
 
 } // namespace
 
-// The cards' pictures (image://line/<id>/<width>x<height>): the kept
-// thumbnail, made the device pixels the card shows it at on its monitor. The
-// size is in the address, not in Image.sourceSize: Qt multiplies that by the
-// scale and rounds, and 85.33 logical px at 150% came back as 127 or 129
-// pixels for a card 128 high, drawn stretched. Asked for off the GUI thread.
-class LineThumbs : public QQuickImageProvider {
-public:
-    LineThumbs()
-        : QQuickImageProvider(QQuickImageProvider::Image, QQuickImageProvider::ForceAsynchronousImageLoading)
-    {
-    }
-
-    void set(QHash<QString, QString> files)
-    {
-        const QMutexLocker lock(&m_mutex);
-        m_files = std::move(files);
-    }
-
-    QImage requestImage(const QString& id, QSize* size, const QSize&) override
-    {
-        const QStringList parts = id.split(u'/');
-        const QStringList pixels = parts.value(1).split(u'x');
-        const QSize wanted(pixels.value(0).toInt(), pixels.value(1).toInt());
-        QString file;
-        {
-            const QMutexLocker lock(&m_mutex);
-            file = m_files.value(parts.value(0));
-        }
-        QImage image = file.isEmpty() ? QImage() : readPng(file);
-        if (!image.isNull() && !wanted.isEmpty() && wanted != image.size())
-            image = image.scaled(wanted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        if (size)
-            *size = image.size();
-        return image;
-    }
-
-private:
-    QMutex m_mutex;
-    QHash<QString, QString> m_files;
-};
-
-// ---- LineModel --------------------------------------------------------------------
-
-int LineModel::rowCount(const QModelIndex& parent) const
-{
-    return parent.isValid() ? 0 : int(m_rows.size());
-}
-
-QVariant LineModel::data(const QModelIndex& index, int role) const
-{
-    if (!index.isValid() || index.row() < 0 || std::size_t(index.row()) >= m_rows.size())
-        return {};
-    const Row& row = m_rows[std::size_t(index.row())];
-    switch (role) {
-    case IdRole:
-        return QVariant::fromValue(row.item.id);
-    case ThumbRole:
-        return u"image://line/%1"_s.arg(row.item.id);
-    case WidthRole:
-        return row.item.size.width();
-    case HeightRole:
-        return row.item.size.height();
-    case KeptRole:
-        return row.item.kept;
-    case FreshRole:
-        return row.fresh;
-    case LeavingRole:
-        return row.leaving;
-    case WhenRole:
-        return QDateTime::fromMSecsSinceEpoch(row.item.createdMs).toString(u"HH:mm"_s);
-    default:
-        return {};
-    }
-}
-
-QHash<int, QByteArray> LineModel::roleNames() const
-{
-    return {{IdRole, "itemId"}, {ThumbRole, "thumb"}, {WidthRole, "pictureWidth"}, {HeightRole, "pictureHeight"},
-        {KeptRole, "kept"}, {FreshRole, "fresh"}, {LeavingRole, "leaving"}, {WhenRole, "when"}};
-}
-
-void LineModel::sync(const QList<line::Item>& items, quint64 fresh)
-{
-    for (int i = int(m_rows.size()) - 1; i >= 0; --i) {
-        const quint64 id = m_rows[std::size_t(i)].item.id;
-        if (std::ranges::none_of(items, [id](const line::Item& item) { return item.id == id; })) {
-            beginRemoveRows({}, i, i);
-            m_rows.erase(m_rows.begin() + i);
-            endRemoveRows();
-        }
-    }
-    for (int i = 0; i < int(items.size()); ++i) {
-        const line::Item& item = items[i];
-        const auto at = std::ranges::find(m_rows, item.id, [](const Row& row) { return row.item.id; });
-        if (at == m_rows.end()) {
-            beginInsertRows({}, i, i);
-            m_rows.insert(m_rows.begin() + i, Row {item, item.id == fresh, false});
-            endInsertRows();
-            continue;
-        }
-        const int from = int(at - m_rows.begin());
-        if (from != i) {
-            beginMoveRows({}, from, from, {}, i);
-            Row row = std::move(*at);
-            m_rows.erase(at);
-            m_rows.insert(m_rows.begin() + i, std::move(row));
-            endMoveRows();
-        }
-        Row& row = m_rows[std::size_t(i)];
-        if (row.item.kept != item.kept) {
-            row.item = item;
-            emit dataChanged(index(i), index(i), {KeptRole});
-        }
-    }
-}
-
-void LineModel::setLeaving(quint64 id)
-{
-    const auto at = std::ranges::find(m_rows, id, [](const Row& row) { return row.item.id; });
-    if (at == m_rows.end() || at->leaving)
-        return;
-    at->leaving = true;
-    const QModelIndex changed = index(int(at - m_rows.begin()));
-    emit dataChanged(changed, changed, {LeavingRole});
-}
-
-void LineModel::settle(quint64 id)
-{
-    const auto at = std::ranges::find(m_rows, id, [](const Row& row) { return row.item.id; });
-    if (at == m_rows.end() || !at->fresh)
-        return;
-    at->fresh = false;
-    const QModelIndex changed = index(int(at - m_rows.begin()));
-    emit dataChanged(changed, changed, {FreshRole});
-}
-
-// ---- LineHost ---------------------------------------------------------------------
-
-LineHost::LineHost(QQmlEngine& engine, QString folder, Callbacks callbacks, QObject* parent)
+LineHost::LineHost(QString folder, Callbacks callbacks, QObject* parent)
     : QObject(parent)
-    , m_engine(engine)
     , m_callbacks(std::move(callbacks))
     , m_store(std::move(folder))
+    , m_window(LineWindow::Hooks {
+          .click = [this](quint64 id) { copy(id); },
+          .doubleClick = [this](quint64 id) { activate(id); },
+          .menu = [this](quint64 id) { this->menu(id); },
+          .close = [this](quint64 id) { takeDown(id); },
+          .file = [this](quint64 id) {
+              const line::Item* item = m_store.find(id);
+              return item ? item->file : QString();
+          },
+          .dragging = [this](bool on) { m_dragging = on; },
+          .look = [this] { return m_callbacks.look ? m_callbacks.look() : LineWindow::Look {}; },
+          .hidden = [this] {
+              if (m_callbacks.settled)
+                  m_callbacks.settled();
+          },
+          .frame = [this] {
+              if (m_frame)
+                  m_frame();
+          },
+      })
 {
-    m_thumbs = new LineThumbs;
-    m_engine.addImageProvider(u"line"_s, m_thumbs); // the engine's from here on
     m_timer.setTimerType(Qt::CoarseTimer);
     connect(&m_timer, &QTimer::timeout, this, &LineHost::tick);
-    m_hide.setSingleShot(true);
-    m_hide.setInterval(kSlideMs);
-    connect(&m_hide, &QTimer::timeout, this, [this] {
-        if (m_revealed || !m_window)
-            return;
-        m_window->hide();
-        if (m_callbacks.settled)
-            m_callbacks.settled();
-    });
 }
 
 LineHost::~LineHost()
 {
     m_timer.stop();
-    delete m_window.data();
-    m_engine.removeImageProvider(u"line"_s);
 }
 
 void LineHost::setOptions(bool on, bool edge, bool peek, int count)
@@ -297,28 +159,12 @@ void LineHost::setOptions(bool on, bool edge, bool peek, int count)
     pace();
 }
 
-QVariantList LineHost::centres(int count, double width) const
-{
-    QVariantList result;
-    for (const double x : line::centres(count, width))
-        result.append(x);
-    return result;
-}
-
-QSizeF LineHost::thumbSize(int width, int height, double dpr) const
-{
-    const QSize pixels = line::thumbPixels({width, height}, dpr);
-    return dpr > 0 ? QSizeF(pixels.width() / dpr, pixels.height() / dpr) : QSizeF();
-}
-
 void LineHost::refresh(quint64 fresh)
 {
-    const QList<line::Item> items = m_store.items();
-    QHash<QString, QString> files;
-    for (const line::Item& item : items)
-        files.insert(QString::number(item.id), item.thumb);
-    m_thumbs->set(std::move(files));
-    m_model.sync(items, fresh);
+    QList<LineWindow::Card> cards;
+    for (const line::Item& item : m_store.items())
+        cards.append({item.id, item.size, item.thumb, QDateTime::fromMSecsSinceEpoch(item.createdMs).toString(u"HH:mm"_s), item.kept});
+    m_window.setCards(cards, fresh);
 }
 
 // How often the pointer is looked at: often while the line is down or the
@@ -347,6 +193,15 @@ void LineHost::pace()
 
 void LineHost::tick()
 {
+    QElapsedTimer spent;
+    spent.start();
+    look();
+    ++m_watched.looks;
+    m_watched.ns += spent.nsecsElapsed();
+}
+
+void LineHost::look()
+{
     const QPoint at = pointer();
     const qint64 now = nowMs();
     if (!m_revealed) {
@@ -371,11 +226,13 @@ void LineHost::tick()
         return;
     }
 
-    const std::vector<QRect> cards = cardRects();
+    // The mouse goes through the window everywhere but on a card: the window
+    // spans the screen, and what is under the rest of it is someone's title bar.
+    const std::vector<QRect> cards = m_window.cardRects();
     const int grip = std::max(1, int(std::lround(4 * m_scale)));
     const bool over = std::ranges::any_of(cards, [&](const QRect& card) { return card.adjusted(-grip, -grip, grip, grip).contains(at); });
     if (!busy())
-        setInput(over);
+        m_window.setInput(over);
     // At the line: by the cards, or anywhere above them up to the top of the screen.
     QRect zone;
     for (const QRect& card : cards)
@@ -394,62 +251,23 @@ void LineHost::tick()
         tuck();
 }
 
-bool LineHost::ensureWindow()
-{
-    if (m_window)
-        return true;
-    QQmlComponent component(&m_engine, u"WinShun"_s, u"Clothesline"_s);
-    QObject* object = component.createWithInitialProperties({{u"host"_s, QVariant::fromValue<QObject*>(this)}});
-    auto* window = qobject_cast<QQuickWindow*>(object);
-    if (!window) {
-        qWarning().noquote() << "Screen capture: no clothesline window:" << component.errorString();
-        delete object;
-        return false;
-    }
-    QSurfaceFormat format = window->format();
-    format.setAlphaBufferSize(8); // nothing but the rope and the cards is drawn
-    window->setFormat(format);
-    window->setFlag(Qt::WindowTransparentForInput, true);
-    m_input = false;
-    window->create();
-    win::disableTransitions(window);
-    capture::releaseIdleGraphics(window, 20s, [this] {
-        if (m_callbacks.settled)
-            m_callbacks.settled();
-    });
-    m_window = window;
-    return true;
-}
-
-// Along the top of the monitor, a whole number of logical px each way
-// (line::windowPixels). Twice when the monitor's scale is another: the first
-// takes the window there, where Windows and Qt size it by its old scale.
 void LineHost::place(HMONITOR monitor)
 {
-    const std::optional<Monitor> facts = monitorFacts(monitor);
-    if (!facts || !m_window)
+    const std::optional<Monitor> facts = monitorFacts(monitor, true);
+    if (!facts)
         return;
     m_monitor = monitor;
     m_monitorRect = facts->rect;
     m_scale = facts->scale;
-    const QSize size = line::windowPixels(facts->rect.size(), facts->scale);
-    const auto handle = reinterpret_cast<HWND>(m_window->winId());
-    const int x = facts->rect.x() + (facts->rect.width() - size.width()) / 2;
-    for (int pass = 0; pass < 2; ++pass) {
-        ::SetWindowPos(handle, HWND_TOPMOST, x, facts->rect.y(), size.width(), size.height(), SWP_NOACTIVATE);
-        RECT now {};
-        if (::GetWindowRect(handle, &now) && now.right - now.left == size.width() && now.bottom - now.top == size.height())
-            break;
-    }
+    m_window.place(facts->rect, facts->scale, facts->refresh);
 }
 
 void LineHost::reveal(HMONITOR monitor, Why why)
 {
-    if (!m_on || !ensureWindow())
+    if (!m_on)
         return;
     if (!m_revealed || monitor != m_monitor)
         place(monitor);
-    m_hide.stop();
     m_awayWatch.reset();
     m_edgeWatch.reset();
     const qint64 now = nowMs();
@@ -458,20 +276,9 @@ void LineHost::reveal(HMONITOR monitor, Why why)
     m_asked = why == Why::Asked;
     m_visited = false;
     m_askedUntil = now + kAskedMs;
-    if (!m_window->isVisible()) {
-        // Out of sight until it has drawn: no frame of the last time it was down.
-        win::setCloaked(m_window, true);
-        connect(m_window, &QQuickWindow::frameSwapped, this, [window = m_window] {
-            if (window)
-                win::setCloaked(window, false);
-        }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
-        m_window->setProperty("_q_showWithoutActivating", true);
-        m_window->show();
-        m_window->setProperty("_q_showWithoutActivating", QVariant());
-    }
-    ::SetWindowPos(reinterpret_cast<HWND>(m_window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if (!std::exchange(m_revealed, true))
-        emit revealedChanged();
+    m_revealed = true;
+    m_window.setInput(false);
+    m_window.setRevealed(true);
     pace();
 }
 
@@ -482,25 +289,20 @@ void LineHost::tuck()
     m_asked = false;
     m_awayWatch.reset();
     m_edgeWatch.reset();
-    setInput(false);
-    emit revealedChanged();
-    m_hide.start();
+    m_window.setInput(false);
+    m_window.setRevealed(false);
     pace();
 }
 
 bool LineHost::hideNow()
 {
-    m_hide.stop();
     m_asked = false;
     m_awayWatch.reset();
     m_edgeWatch.reset();
-    if (std::exchange(m_revealed, false))
-        emit revealedChanged();
-    const bool shown = m_window && m_window->isVisible();
-    if (shown) {
-        setInput(false);
-        m_window->hide();
-    }
+    m_revealed = false;
+    const bool shown = m_window.visible();
+    m_window.setInput(false);
+    m_window.hideNow();
     pace();
     return shown;
 }
@@ -515,43 +317,6 @@ void LineHost::toggle()
         return;
     const QPoint at = pointer();
     reveal(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST), Why::Asked);
-}
-
-// The mouse goes through the window everywhere but on a card: the window
-// spans the screen, and what is under the rest of it is someone's title bar.
-void LineHost::setInput(bool on)
-{
-    if (!m_window || m_input == on)
-        return;
-    m_input = on;
-    m_window->setFlag(Qt::WindowTransparentForInput, !on);
-    if (m_window->isVisible())
-        ::SetWindowPos(reinterpret_cast<HWND>(m_window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
-
-std::vector<QRect> LineHost::cardRects() const
-{
-    std::vector<QRect> result;
-    if (!m_window)
-        return result;
-    RECT frame {};
-    if (!::GetWindowRect(reinterpret_cast<HWND>(m_window->winId()), &frame))
-        return result;
-    const double width = (frame.right - frame.left) / m_scale;
-    std::vector<const LineModel::Row*> hanging;
-    for (const LineModel::Row& row : m_model.rows())
-        hanging.push_back(&row);
-    const QList<double> xs = line::centres(int(hanging.size()), width);
-    const double above = line::kCardBelowRope + line::kClipAbove; // the clip is the card's too
-    for (std::size_t i = 0; i < hanging.size(); ++i) {
-        if (hanging[i]->leaving)
-            continue;
-        QRectF card = line::cardRect(xs[qsizetype(i)], width, line::cardSize(hanging[i]->item.size, m_scale));
-        card.setTop(card.top() - above);
-        result.push_back(QRectF(frame.left + card.x() * m_scale, frame.top + card.y() * m_scale, card.width() * m_scale,
-            card.height() * m_scale).toAlignedRect());
-    }
-    return result;
 }
 
 void LineHost::withPicture(quint64 id, std::function<void(const QImage&, const QByteArray&, const line::Item&)> then)
@@ -609,13 +374,16 @@ void LineHost::hang(const QImage& image, const QByteArray& project)
                 return;
             }
             self->m_store.add(item);
-            self->refresh(item.id);
-            if (self->m_revealed) {
-                self->m_awayWatch.holdUntil(nowMs() + kPeekMs);
-            } else if (self->m_peek && !(self->m_callbacks.blocked && self->m_callbacks.blocked())) {
+            const bool peek = !self->m_revealed && self->m_peek && !(self->m_callbacks.blocked && self->m_callbacks.blocked());
+            if (peek) { // where it will be seen: on the pointer's monitor, before the card is made
                 const QPoint at = pointer();
-                self->reveal(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST), Why::Peek);
+                self->place(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST));
             }
+            self->refresh(item.id);
+            if (self->m_revealed)
+                self->m_awayWatch.holdUntil(nowMs() + kPeekMs);
+            else if (peek)
+                self->reveal(self->m_monitor, Why::Peek);
             self->pace();
             if (self->m_callbacks.settled)
                 self->m_callbacks.settled();
@@ -627,7 +395,7 @@ void LineHost::copy(quint64 id)
 {
     if (!m_store.find(id))
         return;
-    emit copied(id); // said at the click: reading the file takes a moment
+    m_window.sayCopied(id); // said at the click: reading the file takes a moment
     withPicture(id, [this](const QImage& image, const QByteArray& project, const line::Item&) {
         if (m_callbacks.copy)
             m_callbacks.copy(image, project);
@@ -650,10 +418,53 @@ void LineHost::edit(quint64 id)
     tuck();
 }
 
+QRect LineHost::cardAt(QPoint at) const
+{
+    const std::vector<QRect> cards = m_window.cardRects();
+    const auto under = std::ranges::find_if(cards, [&](const QRect& card) { return card.contains(at); });
+    return under == cards.end() ? QRect(at, QSize(1, 1)) : *under;
+}
+
+// 贴到屏幕: under the line, in the middle of its monitor; a picture larger than the monitor from its corner.
+void LineHost::pinToScreen(quint64 id)
+{
+    withPicture(id, [this, monitor = m_monitorRect, scale = m_scale](const QImage& image, const QByteArray& project, const line::Item&) {
+        const int below = int(std::lround(line::panelHeight(monitor.width() / scale) * scale));
+        const QPoint origin(monitor.x() + std::max(0, (monitor.width() - image.width()) / 2),
+            monitor.y() + std::max(0, std::min(below, monitor.height() - image.height())));
+        if (m_callbacks.pin)
+            m_callbacks.pin(image, project, origin);
+    });
+}
+
+void LineHost::readText(quint64 id, QRect card)
+{
+    withPicture(id, [this, card, scale = m_scale](const QImage& image, const QByteArray&, const line::Item&) {
+        if (m_callbacks.ocr)
+            m_callbacks.ocr(image, scale, card);
+    });
+    tuck();
+}
+
+void LineHost::activate(quint64 id)
+{
+    switch (m_doubleClick) {
+    case DoubleClick::Edit:
+        edit(id);
+        break;
+    case DoubleClick::Pin:
+        pinToScreen(id);
+        break;
+    case DoubleClick::Ocr:
+        readText(id, cardAt(pointer()));
+        break;
+    }
+}
+
 void LineHost::menu(quint64 id)
 {
     const line::Item* found = m_store.find(id);
-    if (!found || !m_window || !m_callbacks.popupMenu || m_menuOpen)
+    if (!found || !m_window.handle() || !m_callbacks.popupMenu || m_menuOpen)
         return;
     const bool kept = found->kept;
     shell::MenuItem copyItem = menuItem(Copy, tr("复制"), 0xE8C8);
@@ -670,17 +481,14 @@ void LineHost::menu(quint64 id)
         menuItem(TakeAll, tr("全部取下（固定的留下）"))};
 
     const QPoint at = pointer();
-    const std::vector<QRect> cards = cardRects();
-    const auto under = std::ranges::find_if(cards, [&](const QRect& card) { return card.contains(at); });
-    const QRect card = under == cards.end() ? QRect(at, QSize(1, 1)) : *under;
+    const QRect card = cardAt(at);
+    const HWND window = m_window.handle();
     const HWND before = ::GetForegroundWindow();
     m_menuOpen = true;
-    emit busyChanged();
-    const int chosen = m_callbacks.popupMenu(reinterpret_cast<HWND>(m_window->winId()), items, POINT {at.x(), at.y()});
+    const int chosen = m_callbacks.popupMenu(window, items, POINT {at.x(), at.y()});
     m_menuOpen = false;
-    emit busyChanged();
     // The menu took the front for its own window, which never has the focus: back to the program that had it.
-    if (before && ::IsWindow(before) && ::GetForegroundWindow() == reinterpret_cast<HWND>(m_window->winId()))
+    if (before && ::IsWindow(before) && ::GetForegroundWindow() == window)
         ::SetForegroundWindow(before);
 
     switch (chosen) {
@@ -688,24 +496,13 @@ void LineHost::menu(quint64 id)
         copy(id);
         break;
     case Pin:
-        withPicture(id, [this, monitor = m_monitorRect, scale = m_scale](const QImage& image, const QByteArray& project, const line::Item&) {
-            // Under the line, in the middle of its monitor; a picture larger than the monitor from its corner.
-            const int below = int(std::lround(line::panelHeight(monitor.width() / scale) * scale));
-            const QPoint origin(monitor.x() + std::max(0, (monitor.width() - image.width()) / 2),
-                monitor.y() + std::max(0, std::min(below, monitor.height() - image.height())));
-            if (m_callbacks.pin)
-                m_callbacks.pin(image, project, origin);
-        });
+        pinToScreen(id);
         break;
     case Edit:
         edit(id);
         break;
     case Ocr:
-        withPicture(id, [this, card, scale = m_scale](const QImage& image, const QByteArray&, const line::Item&) {
-            if (m_callbacks.ocr)
-                m_callbacks.ocr(image, scale, card);
-        });
-        tuck();
+        readText(id, card);
         break;
     case SaveAs:
         withPicture(id, [this](const QImage& image, const QByteArray&, const line::Item&) {
@@ -738,7 +535,7 @@ void LineHost::takeDown(quint64 id)
 {
     if (!m_store.find(id))
         return;
-    m_model.setLeaving(id);
+    m_window.setLeaving(id);
     QTimer::singleShot(kLeaveMs, this, [this, id] {
         m_store.remove(id);
         refresh();
@@ -747,20 +544,6 @@ void LineHost::takeDown(quint64 id)
         if (m_store.count() == 0)
             tuck();
     });
-}
-
-QString LineHost::fileUrl(quint64 id) const
-{
-    const line::Item* item = m_store.find(id);
-    return item ? QUrl::fromLocalFile(item->file).toString() : QString();
-}
-
-void LineHost::dragging(bool on)
-{
-    if (m_dragging == on)
-        return;
-    m_dragging = on;
-    emit busyChanged();
 }
 
 } // namespace ws::captureplugin

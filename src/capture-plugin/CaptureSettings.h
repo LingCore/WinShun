@@ -37,6 +37,7 @@ struct CaptureOptions {
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
     bool linePeek = true; // it comes down for a moment with each new screenshot
     int lineCount = 12; // how many hang besides the kept ones: 6, 12 or 20
+    QString lineDoubleClick = QStringLiteral("edit"); // a double click on a picture there: edit, pin or ocr
     bool pinOnCopy = false;
     QString mouseDoubleLeft = QStringLiteral("copy");
     QString mouseRight = QStringLiteral("back");
@@ -134,6 +135,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureLineEdge READ captureLineEdge WRITE setCaptureLineEdge NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLinePeek READ captureLinePeek WRITE setCaptureLinePeek NOTIFY changed FINAL)
     Q_PROPERTY(int captureLineCount READ captureLineCount WRITE setCaptureLineCount NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureLineDoubleClick READ captureLineDoubleClick WRITE setCaptureLineDoubleClick NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinOnCopy READ capturePinOnCopy WRITE setCapturePinOnCopy NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseDoubleLeft READ captureMouseDoubleLeft WRITE setCaptureMouseDoubleLeft NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseRight READ captureMouseRight WRITE setCaptureMouseRight NOTIFY changed FINAL)
@@ -221,6 +223,8 @@ public:
     void setCaptureLinePeek(bool v) { change(m_options.linePeek, v); }
     int captureLineCount() const { return m_options.lineCount; }
     void setCaptureLineCount(int count);
+    QString captureLineDoubleClick() const { return m_options.lineDoubleClick; }
+    void setCaptureLineDoubleClick(const QString& action);
     bool capturePinOnCopy() const { return m_options.pinOnCopy; }
     void setCapturePinOnCopy(bool v) { change(m_options.pinOnCopy, v); }
     QString captureMouseDoubleLeft() const { return m_options.mouseDoubleLeft; }

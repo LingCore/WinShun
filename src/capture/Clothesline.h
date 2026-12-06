@@ -20,7 +20,7 @@ namespace ws::capture::line {
 // into another program, a double click opens it for editing. The parts here
 // need no window: where the pictures hang (the geometry), when the line
 // comes down and goes back (EdgeWatch, AwayWatch), and what hangs (Store,
-// with its files). The window is the plugin's (LineHost, Clothesline.qml).
+// with its files). The window is the plugin's (LineHost, LineWindow).
 
 // ---- the geometry, logical px ---------------------------------------------------
 

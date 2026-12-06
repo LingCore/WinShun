@@ -1914,9 +1914,27 @@ void CaptureApp::applyLine()
             if (m_idleTrim)
                 m_idleTrim->poke();
         };
-        ensureUiFonts();
-        m_line = std::make_unique<LineHost>(m_qml, QDir(m_dataDir).filePath(u"line"_s), std::move(callbacks));
+        // The 界面风格's colours, as the pins and the tray menu take them.
+        callbacks.look = [this] {
+            ensureUiFonts();
+            ensureTheme();
+            const bool dark = isDarkMode();
+            LineWindow::Look look;
+            look.card = SystemTheme::nativeColor("menuBackground", dark ? QColor(0x2C, 0x2C, 0x2C) : QColor(0xF9, 0xF9, 0xF9));
+            look.edge = SystemTheme::nativeColor("menuEdge", dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4));
+            look.text = SystemTheme::nativeColor("text", dark ? QColor(Qt::white) : QColor(0x1A, 0x1A, 0x1A));
+            look.subtext = SystemTheme::nativeColor("subtext", QColor(0x8A, 0x8A, 0x8A));
+            look.accent = SystemTheme::nativeColor("accentFill", SystemTheme::accentColor());
+            look.danger = SystemTheme::nativeColor("dangerFill", QColor(0xC4, 0x2B, 0x1C));
+            look.success = SystemTheme::nativeColor("success", dark ? QColor(0x6C, 0xCB, 0x5F) : QColor(0x0F, 0x7B, 0x0F));
+            look.font = m_uiFont;
+            look.chipRadius = SystemTheme::nativeReal("chipRadius", 4);
+            return look;
+        };
+        m_line = std::make_unique<LineHost>(QDir(m_dataDir).filePath(u"line"_s), std::move(callbacks));
     }
+    m_line->setDoubleClick(o.lineDoubleClick == u"pin" ? LineHost::DoubleClick::Pin
+            : o.lineDoubleClick == u"ocr" ? LineHost::DoubleClick::Ocr : LineHost::DoubleClick::Edit);
     m_line->setOptions(o.line, o.lineEdge, o.linePeek, o.lineCount);
 }
 
