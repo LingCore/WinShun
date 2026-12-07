@@ -445,11 +445,17 @@ void KeyListener::onInput(HRAWINPUT input)
     }
     if (raw.header.dwType != RIM_TYPEKEYBOARD)
         return;
-    // A program's has no device. When it was pressed, not when we got to it.
-    onKeyboard(raw.data.keyboard, raw.header.hDevice != nullptr, static_cast<std::uint32_t>(::GetMessageTime()));
+    // A program's has no device. When it was pressed, not when we got to it;
+    // and how much later that is: Windows hands a key over once the
+    // low-level hooks have answered for it, so behind a slow or hung one
+    // each key comes late, and the next is timed only then
+    // (DoubleTapDetector::behind).
+    const auto time = static_cast<std::uint32_t>(::GetMessageTime());
+    const auto late = static_cast<std::int32_t>(static_cast<std::uint32_t>(::GetTickCount()) - time);
+    onKeyboard(raw.data.keyboard, raw.header.hDevice != nullptr, time, late > 0 ? static_cast<std::uint32_t>(late) : 0);
 }
 
-void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t time)
+void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t time, std::uint32_t late)
 {
     if (m_callbacks.dragMenu)
         onDragKey(key);
@@ -501,7 +507,7 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             d.setMaxGap(maxGapMs());
             d.setSide(m_side.load());
         }
-        const bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent) : d.keyDown(vk, time, pt.x, pt.y, sent);
+        const bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent, late) : d.keyDown(vk, time, pt.x, pt.y, sent, late);
         if (own && !up && mouseButtonHeld())
             d.mouseUsed();
         // While the UIAccess listener tells of the taps, this one's own word
@@ -527,8 +533,8 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
                     : std::string());
     }
     if (m_keyLog)
-        log(std::format("{}; keys {}, side {}; service active {}, tells {}, used {}{}",
-            describeKey(key, vk, up, device, sent, time), keysName(keys), sideName(m_side.load()),
+        log(std::format("{}, {} ms late; keys {}, side {}; service active {}, tells {}, used {}{}",
+            describeKey(key, vk, up, device, sent, time), late, keysName(keys), sideName(m_side.load()),
             yesNo(serviceActive()), yesNo(serviceTells()), yesNo(m_usingService), states));
     // The UIAccess listener's word of it may be in already: a posted message
     // is taken before the input queued ahead of it. Then nothing is held for

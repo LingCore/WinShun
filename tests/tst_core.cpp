@@ -18228,6 +18228,47 @@ private slots:
             QVERIFY(d.keyUp(ctrl, 5260, 0, 0));
             QCOMPARE(d.queuedMs(), 0u);
         }
+        // A hook that answers no key (a program hung or busy, right after
+        // the PC started): Windows waits its 300 ms out on every key, each
+        // timed only as the one before got through. A quick double tap came
+        // as four events some 310 ms apart, each handed over that late
+        // (measured on Windows 10 1809 with a hook sleeping 320 ms). Timed
+        // while the one before still waited: nothing says the key was held
+        // or the pause was long.
+        {
+            DoubleTapDetector d;
+            QVERIFY(!d.keyDown(ctrl, 91'687, 0, 0, false, 322));
+            QVERIFY(!d.keyUp(ctrl, 92'000, 0, 0, false, 310));
+            QVERIFY(!d.keyDown(ctrl, 92'296, 0, 0, false, 305));
+            QVERIFY(d.keyUp(ctrl, 92'609, 0, 0, false, 300));
+            QCOMPARE(d.queuedMs(), 313u);
+            QCOMPARE(d.firstPressTime(), 91'687u);
+            QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None);
+        }
+        { // a hook as slow as Windows allows (1 s): the pause between the taps seemed long too
+            DoubleTapDetector d;
+            d.keyDown(ctrl, 10'000, 0, 0, false, 1000);
+            d.keyUp(ctrl, 11'000, 0, 0, false, 1000);
+            d.keyDown(ctrl, 12'000, 0, 0, false, 1000);
+            QVERIFY(d.keyUp(ctrl, 13'010, 0, 0, false, 1000));
+        }
+        { // the same times, each handed over at once: two slow presses of a finger
+            DoubleTapDetector d;
+            d.keyDown(ctrl, 91'687, 0, 0);
+            d.keyUp(ctrl, 92'000, 0, 0);
+            d.keyDown(ctrl, 92'296, 0, 0);
+            QVERIFY(!d.keyUp(ctrl, 92'609, 0, 0));
+            DoubleTapDetector e; // behind the slow hook, but held on well after its press got through
+            e.keyDown(ctrl, 1000, 0, 0, false, 310);
+            e.keyUp(ctrl, 1700, 0, 0, false, 310);
+            e.keyDown(ctrl, 2010, 0, 0, false, 310);
+            QVERIFY(!e.keyUp(ctrl, 2320, 0, 0, false, 310));
+            DoubleTapDetector f; // a thread that slept through both (10 s late): a press of 5 s is no tap
+            f.keyDown(ctrl, 1000, 0, 0, false, 10'000);
+            f.keyUp(ctrl, 6000, 0, 0, false, 5000);
+            f.keyDown(ctrl, 6100, 0, 0, false, 4900);
+            QVERIFY(!f.keyUp(ctrl, 6160, 0, 0, false, 4840));
+        }
         { // a finger's: held long, then let go and pressed again in 31 ms or more
             DoubleTapDetector d;
             d.keyDown(ctrl, 1000, 0, 0);

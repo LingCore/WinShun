@@ -157,8 +157,13 @@ public:
     Key key() const noexcept { return m_config.key; }
 
     // Both return true when the event completes a double tap. `sent`: a
-    // program's (SendInput), not a keyboard's.
-    bool keyDown(std::uint32_t vk, std::uint32_t timeMs, int, int, bool sent = false) noexcept
+    // program's (SendInput), not a keyboard's. `lateMs`: how long after its
+    // time the event was handed over (0: at once, or not known). Windows
+    // hands a key over only once every low-level hook has answered for it,
+    // and times the next key only then: behind a hook that answers late or
+    // not at all, a quick double tap comes as four events a hook's timeout
+    // apart, each handed over that late (behind()).
+    bool keyDown(std::uint32_t vk, std::uint32_t timeMs, int, int, bool sent = false, std::uint32_t lateMs = 0) noexcept
     {
         if (const int m = modifierOf(vk); m >= 0) {
             m_modifierDown[m] = true;
@@ -200,7 +205,8 @@ public:
         m_clean = !modifierHeld(timeMs);
         m_pressCause = m_clean ? Cause::None : Cause::Modifier;
         m_downTime = timeMs;
-        if (m_armed && (timeMs - m_firstUpTime > m_config.maxGapMs || !m_clean))
+        m_downLate = lateMs;
+        if (m_armed && ((timeMs - m_firstUpTime > m_config.maxGapMs && !behind(m_firstUpTime, m_firstUpLate, timeMs)) || !m_clean))
             m_armed = false;
         // Pressed again as it was let go, quicker than a finger can
         // (kQueuedGapMs): the release and this press waited together behind
@@ -222,7 +228,7 @@ public:
         return false;
     }
 
-    bool keyUp(std::uint32_t vk, std::uint32_t timeMs, int, int, bool sent = false) noexcept
+    bool keyUp(std::uint32_t vk, std::uint32_t timeMs, int, int, bool sent = false, std::uint32_t lateMs = 0) noexcept
     {
         if (const int m = modifierOf(vk); m >= 0) {
             m_modifierDown[m] = false;
@@ -241,7 +247,10 @@ public:
         m_down = false;
         const bool sentWhole = sent && m_downSent && timeMs - m_downTime < kSentWholeMs;
         const std::uint32_t held = timeMs - m_downTime;
-        const bool tap = m_clean && !(sentWhole && m_config.key != Key::Ctrl) && held <= m_config.maxPressMs;
+        // Let go while its press still waited behind a hook: how long it
+        // was held is not known, only that it was no longer than this.
+        const bool queued = held > m_config.maxPressMs && behind(m_downTime, m_downLate, timeMs);
+        const bool tap = m_clean && !(sentWhole && m_config.key != Key::Ctrl) && (held <= m_config.maxPressMs || queued);
         // Meant as the second of a double tap, perhaps.
         const bool second = m_tapped && m_downTime - m_lastTapUp <= 2 * m_config.maxGapMs;
         if (!tap) {
@@ -270,6 +279,8 @@ public:
             m_armed = false;
             m_tapped = false;
             m_spoiledFirst = {};
+            if (queued && !m_queuedMs)
+                m_queuedMs = held;
             return true;
         }
         if (second) {
@@ -283,11 +294,12 @@ public:
         }
         m_spoiledFirst = {};
         m_gapCause = Cause::None;
-        m_queuedMs = 0;
+        m_queuedMs = queued ? held : 0;
         m_armed = true;
         m_firstKey = m_downKey;
         m_firstDownTime = m_downTime;
         m_firstUpTime = timeMs;
+        m_firstUpLate = lateMs;
         m_tapped = true;
         m_lastTapUp = timeMs;
         return false;
@@ -300,8 +312,9 @@ public:
     // Pressed again or not is judged by it (seenBy): a double tap begun
     // before a window came ends some 200–300 ms later, after it (GitHub #111).
     std::uint32_t firstPressTime() const noexcept { return m_firstDownTime; }
-    // How long its first press seemed, when it counted as a tap all the
-    // same, let go as the second was pressed (behind a slow hook); else 0.
+    // How long a press of it seemed (the first, else the second), when it
+    // counted as a tap all the same: let go as the second was pressed, or
+    // while the press still waited behind a slow hook; else 0.
     std::uint32_t queuedMs() const noexcept { return m_queuedMs; }
 
     // A mouse button went down or is held, or the wheel turned: the key held
@@ -335,6 +348,19 @@ private:
     // Let go and pressed again on the same tick of that clock, or the next:
     // no finger is that quick, the two came together.
     static constexpr std::uint32_t kQueuedGapMs = 16;
+    // The longest Windows waits for a low-level hook's answer (the
+    // LowLevelHooksTimeout it allows at most). Later than that, it was the
+    // listener itself that slept: the times are then as the keys were.
+    static constexpr std::uint32_t kLongestHookMs = 1000;
+
+    // Whether the event at `to` was timed while the one at `from`, handed
+    // over `fromLate` ms late, still waited for the hooks: it was made
+    // somewhen in between, and the time from the one to the other says
+    // only how long the hooks took.
+    static constexpr bool behind(std::uint32_t from, std::uint32_t fromLate, std::uint32_t to) noexcept
+    {
+        return fromLate > 0 && to - from <= (fromLate < kLongestHookMs ? fromLate : kLongestHookMs) + kQueuedGapMs;
+    }
 
     static constexpr std::uint32_t leftOrRight(std::uint32_t vk) noexcept
     {
@@ -455,6 +481,8 @@ private:
     std::uint32_t m_downTime = 0;
     std::uint32_t m_lastDownTime = 0; // repeats included
     std::uint32_t m_firstUpTime = 0;
+    std::uint32_t m_downLate = 0; // how late the press under way was handed over
+    std::uint32_t m_firstUpLate = 0; // ...and the armed tap's release
     // The last tap of the key, armed or not, with no typing since: for a
     // near miss (Miss).
     bool m_tapped = false;

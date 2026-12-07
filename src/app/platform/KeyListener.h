@@ -175,7 +175,7 @@ private:
     static void CALLBACK onForeground(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG object, LONG child,
         DWORD thread, DWORD time);
     void onInput(HRAWINPUT input);
-    void onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t time);
+    void onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t time, std::uint32_t late = 0);
     void onServiceTap(std::uint32_t key, std::uint32_t time, std::uint32_t span, bool sent);
     void holdBackup(Tap tap);
     void onBackupTimer();
