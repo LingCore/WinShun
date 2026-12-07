@@ -63,6 +63,7 @@ qt_add_library(WinShunCaptureApp SHARED
     LineHost.cpp LineHost.h
     FileClip.cpp FileClip.h
     LineWindow.cpp LineWindow.h
+    LineZoom.cpp LineZoom.h
     PinImage.cpp PinImage.h
     CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp CaptureSavePreview.cpp OverlayPixelsPreview.cpp OverlayMemoryPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
     RawClicks.cpp RawClicks.h

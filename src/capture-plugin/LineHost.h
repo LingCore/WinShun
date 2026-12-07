@@ -58,6 +58,9 @@ public:
     // editing window (the default), onto the screen as a pin, or its words read.
     enum class DoubleClick { Edit, Pin, Ocr };
     void setDoubleClick(DoubleClick action) { m_doubleClick = action; }
+    // The pointer resting on a picture shows it at its own size ([Capture] LineZoom, GitHub #596).
+    void setZoom(bool on) { m_window.setZoom(on); }
+    const LineWindow& window() const { return m_window; } // for the preview's checks
     bool on() const { return m_on; }
     int count() const { return m_store.count(); }
     // A screenshot copied, saved or pinned: onto the line.

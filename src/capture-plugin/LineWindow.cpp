@@ -134,6 +134,44 @@ LineWindow::LineWindow(Hooks hooks, QObject* parent)
         if (visible())
             render(m_clock.elapsed());
     });
+    m_zoomRest.setSingleShot(true);
+    connect(&m_zoomRest, &QTimer::timeout, this, &LineWindow::zoomNow);
+}
+
+void LineWindow::setZoom(bool on)
+{
+    m_zoomOn = on;
+    if (!on) {
+        m_zoomRest.stop();
+        m_zoom.hide();
+    }
+}
+
+// The pointer came to another card, or left: what was shown larger goes at
+// once; the card it is on now is shown once the pointer has rested there
+// (sooner when it came from one that was), not while a button is down, the
+// card is dragged or the pointer is on its 取下.
+void LineWindow::zoomLater()
+{
+    const bool warm = m_zoom.shown() != 0;
+    m_zoomRest.stop();
+    m_zoom.hide();
+    if (m_zoomOn && m_revealed && m_hover >= 0 && !m_hoverClose && m_pressed < 0 && !m_dragging)
+        m_zoomRest.start(warm ? kZoomNextMs : kZoomRestMs);
+}
+
+void LineWindow::zoomNow()
+{
+    if (!m_zoomOn || !m_revealed || !visible() || m_hover < 0 || m_hover >= int(m_cards.size()) || m_hoverClose || m_pressed >= 0 || m_dragging)
+        return;
+    const Hung& hung = m_cards[std::size_t(m_hover)];
+    if (hung.leftAt >= 0 || !m_hooks.file)
+        return;
+    const QRect card = cardPixels(hung, hung.x).translated(m_rect.topLeft());
+    const QRect picture = line::zoomRect(hung.card.picture, card, m_monitor, m_scale);
+    const QString file = picture.isEmpty() ? QString() : m_hooks.file(hung.card.id);
+    if (!file.isEmpty())
+        m_zoom.show(hung.card.id, file, picture, m_scale, {m_look.card, m_look.edge});
 }
 
 LineWindow::~LineWindow()
@@ -227,6 +265,7 @@ void LineWindow::releaseSurface()
 void LineWindow::place(const QRect& monitor, double scale, double refreshRate)
 {
     m_frameMs = frameMs(refreshRate);
+    m_monitor = monitor;
     const QSize size = line::windowPixels(monitor.size(), scale);
     const QRect rect(monitor.x() + (monitor.width() - size.width()) / 2, monitor.y(), size.width(), size.height());
     if (rect == m_rect && qFuzzyCompare(scale, m_scale))
@@ -264,6 +303,7 @@ void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
     m_cards = std::move(next);
     m_hover = -1;
     m_pressed = -1;
+    zoomLater();
     layout(visible());
     askThumbs();
     if (visible()) {
@@ -368,6 +408,8 @@ void LineWindow::setRevealed(bool revealed)
     m_slidFrom = visible() ? slide(now) : 0;
     m_revealed = revealed;
     m_slidAt = now;
+    if (!revealed)
+        zoomLater(); // going up: its larger picture with it
     if (revealed) {
         if (!ensureWindow() || !ensureSurface())
             return;
@@ -389,6 +431,7 @@ void LineWindow::hideNow()
     m_slidAt = -1;
     m_hover = -1;
     m_pressed = -1;
+    zoomLater();
     if (m_hwnd)
         ::ShowWindow(m_hwnd, SW_HIDE);
     releaseSurface();
@@ -401,9 +444,15 @@ void LineWindow::setInput(bool on)
     m_input = on;
     const LONG_PTR style = ::GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE);
     ::SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, on ? style & ~LONG_PTR(WS_EX_TRANSPARENT) : style | WS_EX_TRANSPARENT);
+    // The pointer came to rest on a card before the window took the mouse:
+    // no move comes to say so, and the card would look untouched (and never
+    // show larger) until the mouse stirred. Where it is, looked at here.
+    if (POINT pointer {}; on && ::GetCursorPos(&pointer))
+        hoverAt(QPoint(pointer.x, pointer.y) - m_rect.topLeft());
     if (!on && m_hover >= 0) {
         m_hover = -1;
         m_hoverClose = false;
+        zoomLater();
         if (visible())
             render(m_clock.elapsed());
     }
@@ -690,19 +739,27 @@ void LineWindow::present()
         m_hooks.frame();
 }
 
+// Which card the pointer is on, and whether on its 取下.
+void LineWindow::hoverAt(QPoint at)
+{
+    const int hover = cardAt(at);
+    const bool close = hover >= 0 && closePixels(cardPixels(m_cards[std::size_t(hover)], m_cards[std::size_t(hover)].x)).contains(at);
+    if (hover == m_hover && close == m_hoverClose)
+        return;
+    m_hover = hover;
+    m_hoverClose = close;
+    zoomLater();
+    if (visible())
+        render(m_clock.elapsed());
+}
+
 void LineWindow::pointerMoved(QPoint at, bool leftDown)
 {
     if (!m_tracking) {
         TRACKMOUSEEVENT track {sizeof track, TME_LEAVE, m_hwnd, 0};
         m_tracking = ::TrackMouseEvent(&track);
     }
-    const int hover = cardAt(at);
-    const bool close = hover >= 0 && closePixels(cardPixels(m_cards[std::size_t(hover)], m_cards[std::size_t(hover)].x)).contains(at);
-    if (hover != m_hover || close != m_hoverClose) {
-        m_hover = hover;
-        m_hoverClose = close;
-        render(m_clock.elapsed());
-    }
+    hoverAt(at);
     // Pulled far enough with the button down: its file goes with the pointer.
     if (leftDown && m_pressed >= 0 && m_pressed < int(m_cards.size()) && !m_pressedClose && !m_dragging
         && (at - m_pressedAt).manhattanLength() > std::lround(6 * m_scale))
@@ -725,6 +782,7 @@ void LineWindow::dragOut(quint64 id)
         return;
     }
     m_dragging = true;
+    zoomLater();
     if (m_hooks.dragging)
         m_hooks.dragging(true);
     render(m_clock.elapsed());
@@ -761,13 +819,19 @@ LRESULT LineWindow::handle(UINT message, WPARAM w, LPARAM l)
         if (m_hover >= 0 && !m_dragging) {
             m_hover = -1;
             m_hoverClose = false;
+            zoomLater();
             if (visible())
                 render(m_clock.elapsed());
         }
         return 0;
+    case WM_RBUTTONDOWN: // its menu is coming: nothing over it
+        m_zoomRest.stop();
+        m_zoom.hide();
+        return 0;
     case WM_LBUTTONDOWN:
         m_pressed = cardAt(at);
         m_pressedAt = at;
+        zoomLater(); // the card is being taken: its larger picture is in the way, until the pointer comes to it anew
         m_pressedClose = m_pressed >= 0 && closePixels(cardPixels(m_cards[std::size_t(m_pressed)], m_cards[std::size_t(m_pressed)].x)).contains(at);
         return 0;
     case WM_LBUTTONUP: {

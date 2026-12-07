@@ -1581,6 +1581,14 @@
         <translation>Rest the pointer for a moment within the middle third of the screen’s top edge and the line slides down; it goes back up when the pointer leaves. Not while only passing, with a mouse button held, or with a program in full screen</translation>
     </message>
     <message>
+        <source>鼠标停在图上时放大查看</source>
+        <translation>Show a picture larger while the pointer rests on it</translation>
+    </message>
+    <message>
+        <source>鼠标在绳上的某张图上停一下，就在它下方按原始大小显示这张图（屏幕放不下时缩小到放得下），移开就收起；单击、拖动和右键照常</source>
+        <translation>Rest the pointer on a picture on the line and it is shown under it at its own size (fitted to the screen when larger); it goes when the pointer leaves. Clicks, drags and the right-click menu work as before</translation>
+    </message>
+    <message>
         <source>截图后放下来看一眼</source>
         <translation>Show it for a moment after each screenshot</translation>
     </message>

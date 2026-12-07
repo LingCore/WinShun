@@ -138,6 +138,40 @@ private slots:
         QCOMPARE(line::thumbPixels(picture, dpr), expected);
     }
 
+    // GitHub #596: a picture rested on, at its own size under its card.
+    void largerPictureGoesUnderItsCard()
+    {
+        const QRect monitor(0, 0, 2560, 1600);
+        const double scale = 1.5;
+        const int margin = int(std::lround(line::kZoomMargin * scale));
+        const int below = int(std::lround(line::kZoomBelowCard * scale));
+        const QRect card(1200, 60, 160, 240);
+        // One that fits: its own pixels, its middle under the card's.
+        QRect at = line::zoomRect(QSize(800, 600), card, monitor, scale);
+        QCOMPARE(at.size(), QSize(800, 600));
+        QCOMPARE(at.top(), card.bottom() + 1 + below);
+        QCOMPARE(at.center().x(), card.center().x());
+        // A whole screen's: fitted into the room under the card, its shape kept.
+        at = line::zoomRect(QSize(2560, 1600), card, monitor, scale);
+        QCOMPARE(at.bottom(), monitor.bottom() - margin);
+        QVERIFY(qAbs(at.width() * 1600 - at.height() * 2560) <= 2560);
+        QVERIFY(at.width() < 2560 && at.left() >= margin && at.right() <= monitor.right() - margin);
+        // By a card at the screen's side: kept on the monitor.
+        at = line::zoomRect(QSize(800, 600), QRect(80, 60, 160, 240), monitor, scale);
+        QCOMPARE(at.left(), margin);
+        at = line::zoomRect(QSize(800, 600), QRect(2300, 60, 160, 240), monitor, scale);
+        QCOMPARE(at.right(), monitor.right() - margin);
+        // On a monitor that is not the first: in its own place.
+        at = line::zoomRect(QSize(800, 600), card.translated(-2560, 300), monitor.translated(-2560, 300), scale);
+        QCOMPARE(at, line::zoomRect(QSize(800, 600), card, monitor, scale).translated(-2560, 300));
+        // What the card shows whole already, or nearly: nothing larger to show.
+        QVERIFY(line::zoomRect(QSize(40, 30), card, monitor, scale).isNull());
+        QVERIFY(line::zoomRect(line::thumbPixels(QSize(240, 160), scale), card, monitor, scale).isNull());
+        // No room under the card (a monitor hardly taller than the line), and nothing to show.
+        QVERIFY(line::zoomRect(QSize(800, 600), card, QRect(0, 0, 2560, 360), scale).isNull());
+        QVERIFY(line::zoomRect(QSize(), card, monitor, scale).isNull());
+    }
+
     void keptThumbnailIsSharpAtThreeTimes()
     {
         QImage screen(3840, 2160, QImage::Format_ARGB32_Premultiplied);

@@ -109,6 +109,25 @@ QRectF cardRect(double centre, double width, QSizeF card)
     return {centre - card.width() / 2, ropeY(centre, width) + kCardBelowRope, card.width(), card.height()};
 }
 
+QRect zoomRect(QSize picture, const QRect& card, const QRect& monitor, double scale)
+{
+    if (picture.isEmpty() || card.isEmpty() || monitor.isEmpty())
+        return {};
+    const int margin = static_cast<int>(std::lround(kZoomMargin * scale));
+    const int top = card.bottom() + 1 + static_cast<int>(std::lround(kZoomBelowCard * scale));
+    const QRect room(monitor.left() + margin, top, monitor.width() - 2 * margin, monitor.bottom() + 1 - margin - top);
+    if (room.width() <= 0 || room.height() <= 0)
+        return {};
+    QSize size = picture;
+    if (size.width() > room.width() || size.height() > room.height())
+        size.scale(room.size(), Qt::KeepAspectRatio);
+    const QSize shown = thumbPixels(picture, scale);
+    if (size.isEmpty() || size.width() < shown.width() * kZoomWorth || size.height() < shown.height() * kZoomWorth)
+        return {};
+    const int x = std::clamp(card.left() + (card.width() - size.width()) / 2, room.left(), room.right() + 1 - size.width());
+    return {QPoint(x, top), size};
+}
+
 QImage thumbnail(const QImage& picture)
 {
     if (picture.isNull())

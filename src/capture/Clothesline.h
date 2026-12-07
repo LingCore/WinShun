@@ -65,6 +65,18 @@ QRectF cardRect(double centre, double width, QSizeF card);
 // The thumbnail kept beside a picture's file: fitted into the box at kThumbFile.
 QImage thumbnail(const QImage& picture);
 
+// The picture at its own size while the pointer rests on its card (GitHub
+// #596): where it goes on the screen, in physical pixels. A pixel of it is a
+// pixel of the screen, as where it was taken; one larger than the room under
+// its card (to the monitor's other three edges, less a margin) is fitted
+// into that. Under the card and its caption, its middle under the card's,
+// kept on the monitor. Null when it would be hardly larger than the card
+// shows it already, or there is no room.
+inline constexpr int kZoomBelowCard = 38; // under the card: its caption is between
+inline constexpr int kZoomMargin = 20; // from the monitor's edges, the frame included
+inline constexpr double kZoomWorth = 1.25; // times what the card shows, at least
+QRect zoomRect(QSize picture, const QRect& card, const QRect& monitor, double scale);
+
 // ---- when it comes down -----------------------------------------------------------
 
 // The pointer rests at the middle of the screen's top edge: the line comes
