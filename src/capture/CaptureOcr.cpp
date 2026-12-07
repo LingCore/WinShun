@@ -53,9 +53,32 @@ bool CaptureOcr::available()
     return PaddleOcr::installed(programFolder());
 }
 
+void CaptureOcr::setPicture(const QImage& picture)
+{
+    if (picture.isNull() && m_picture.isNull())
+        return;
+    m_picture = picture;
+    emit pictureChanged();
+}
+
+void CaptureOcr::releasePicture()
+{
+    setPicture({});
+}
+
+QVariantList CaptureOcr::selectionBoxes(int from, int to) const
+{
+    QVariantList boxes;
+    for (const QRectF& box : m_map.boxes(from, to))
+        boxes.append(box);
+    return boxes;
+}
+
 void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate)
 {
     clearTranslation();
+    m_map = {};
+    setPicture(image);
     m_thenTranslate = thenTranslate;
     m_pendingImage = {};
     ++m_round;
@@ -128,6 +151,8 @@ void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const
     m_thenTranslate = false;
     m_pendingImage = {};
     ++m_round; // a reading still under way is for a picture no longer shown
+    m_map = {};
+    setPicture({});
     m_busy = false;
     m_title = title;
     m_text = texts.join(u'\n');
@@ -144,6 +169,8 @@ void CaptureOcr::showText(const QString& text)
     m_thenTranslate = false;
     m_pendingImage = {};
     ++m_round;
+    m_map = {};
+    setPicture({});
     m_busy = false;
     m_title.clear();
     m_link.clear();
@@ -309,12 +336,13 @@ void CaptureOcr::webSearch(const QString& text)
         emit webSearchRequested(query);
 }
 
-void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error)
+void CaptureOcr::done(int round, const QString& text, const OcrTable& table, const QString& error, const QList<OcrTextMap::Run>& runs)
 {
     if (round != m_round)
         return; // a newer picture is being read
     m_busy = false;
     m_text = text;
+    m_map = OcrTextMap(text, runs);
     m_table = error.isEmpty() ? table.tabbed() : QString();
     m_tableHtml = m_table.isEmpty() ? QString() : table.html();
     if (!error.isEmpty())
@@ -480,8 +508,26 @@ void CaptureOcr::work(const std::stop_token& stop)
         }
         QStringList lines;
         OcrTable table;
-        if (reader && !reader->readTable(job.image, job.scale, &lines, &table, &error))
+        QList<OcrPiece> placed;
+        if (reader && !reader->readTable(job.image, job.scale, &lines, &table, &error, &placed)) {
             lines.clear();
+            placed.clear();
+        }
+        // The words with each line's place in the picture: the same lines,
+        // put together from the pieces as they stand in it.
+        QList<OcrTextMap::Run> runs;
+        if (!placed.isEmpty()) {
+            lines.clear();
+            int at = 0; // where the line starts in the words
+            for (const OcrLaidLine& laid : ocrLaidLines(placed)) {
+                for (const auto& [start, piece] : laid.parts) {
+                    const OcrPiece& p = placed[piece];
+                    runs.append({at + start, RedactLine {p.quad, p.text, p.chars}});
+                }
+                lines.append(laid.text);
+                at += static_cast<int>(laid.text.size()) + 1;
+            }
+        }
         qInfo().noquote() << u"Screen capture: text read in %1 ms (loading %2 ms), %3x%4 at %5x, %6 lines"_s.arg(clock.elapsed())
                                  .arg(loadMs)
                                  .arg(job.image.width())
@@ -492,7 +538,9 @@ void CaptureOcr::work(const std::stop_token& stop)
         if (!error.isEmpty())
             qWarning().noquote() << "Screen capture: text recognition failed:" << error;
         QMetaObject::invokeMethod(this,
-            [this, round = job.round, text = lines.join(u'\n'), table = std::move(table), error] { done(round, text, table, error); },
+            [this, round = job.round, text = lines.join(u'\n'), table = std::move(table), error, runs = std::move(runs)] {
+                done(round, text, table, error, runs);
+            },
             Qt::QueuedConnection);
     }
 }

@@ -34,6 +34,7 @@ struct CaptureOptions {
     int ocrBubbleSeconds = 2;
     // The words read have each paragraph's lines joined (合并换行) before they are shown or copied.
     bool ocrMergeLines = false;
+    bool ocrPicture = true; // 识别文字's window shows the picture beside its words (the button in its header)
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
@@ -272,6 +273,7 @@ public:
     bool captureWindowsOnly() const { return m_options.windowsOnly; }
     void setCaptureWindowsOnly(bool v) { change(m_options.windowsOnly, v); }
     void setFormulaFormat(const QString& v) { change(m_options.formulaFormat, v); }
+    void setOcrPicture(bool v) { change(m_options.ocrPicture, v); }
     int captureDelay() const { return m_options.delay; }
     void setCaptureDelay(int v);
     int captureHistoryCount() const { return m_options.historyCount; }

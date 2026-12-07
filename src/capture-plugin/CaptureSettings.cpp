@@ -157,6 +157,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
+    o.ocrPicture = readOrDefault(s, u"Capture/OcrPicture"_s, d.ocrPicture);
     const int bubbleSeconds = readOrDefault(s, u"Capture/OcrBubbleSeconds"_s, d.ocrBubbleSeconds);
     o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
     o.ocrMergeLines = readOrDefault(s, u"Capture/OcrMergeLines"_s, d.ocrMergeLines);
@@ -276,6 +277,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);
+    s.setValue(u"Capture/OcrPicture"_s, ocrPicture);
     s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
     s.setValue(u"Capture/OcrMergeLines"_s, ocrMergeLines);
     s.setValue(u"Capture/Line"_s, line);

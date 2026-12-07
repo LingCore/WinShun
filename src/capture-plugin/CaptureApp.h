@@ -160,6 +160,7 @@ private slots:
     void onGroupPromptSubmitted(const QString& name);
     void onGroupPromptCancelled();
     void syncOcrBubbleWatch();
+    void keepOcrPictureChoice(); // 原图对照, the OCR window's button: for next time
 
 private:
 

@@ -72,6 +72,7 @@ add_library(wscapture STATIC
     QrCode.cpp QrCode.h
     CodeMarks.cpp CodeMarks.h
     PinTools.cpp PinTools.h
+    OcrTextMap.cpp OcrTextMap.h
     PinGroups.cpp PinGroups.h
     Clothesline.cpp Clothesline.h
     PinHistory.cpp PinHistory.h

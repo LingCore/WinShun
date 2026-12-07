@@ -62,6 +62,13 @@ QList<QStringList> ocrTable(const QList<OcrPiece>& pieces);
 // The pieces as lines of words, top to bottom, those side by side joined:
 // what PaddleOcr::read gives for the picture they were found in.
 QStringList ocrLines(const QList<OcrPiece>& pieces);
+// The same lines, each with where its pieces' words stand in it: the
+// screenshot's OCR window marks on the picture what is selected in the words.
+struct OcrLaidLine {
+    QString text;
+    QList<QPair<int, int>> parts; // where in `text` a piece's text starts, and the piece's index in `pieces`
+};
+QList<OcrLaidLine> ocrLaidLines(const QList<OcrPiece>& pieces);
 
 class PaddleOcr {
 public:
@@ -103,7 +110,11 @@ public:
     // table: `table` is empty. `larger`: the words are read with the picture
     // made this many times larger (a screenshot taken at 100%: twice), the
     // table's lines and cells are looked for in the picture as it is.
-    bool readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error = nullptr);    // The lines as found, each with its corners and its characters' places,
+    // `placed`: the lines as found, their corners and characters' places in
+    // the picture as it is (readPieces' pieces), for ocrLaidLines.
+    bool readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error = nullptr,
+        QList<OcrPiece>* placed = nullptr);
+    // The lines as found, each with its corners and its characters' places,
     // in the picture's own pixels; the same reading as read(), in no order.
     bool readPieces(
         const QImage& image, QList<OcrPiece>* pieces, QString* error = nullptr, const OcrOptions& options = {});
