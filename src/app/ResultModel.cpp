@@ -194,6 +194,8 @@ QString appOrigin(const SearchResult& r)
         return ResultModel::tr("外观、快捷键与插件");
     if (r.isPluginSettings())
         return ResultModel::tr("Win顺 设置 › 插件");
+    if (r.isPlace() && !r.origin.isEmpty()) // a page or an option of Win顺's settings (GitHub #601): where it is
+        return r.origin;
     if (r.isCommand() && keychord::isCommand(r.target)) // a shortcut to press: which one
         return ResultModel::tr("快捷键 · %1").arg(r.target.mid(keychord::kCommandPrefix.size()));
     if (runline::isPath(r.path))

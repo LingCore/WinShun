@@ -146,6 +146,21 @@ QString pluginId(QStringView text)
     return id;
 }
 
+// "Update/Automatic" and "update/automatic/" name an option (AiSettings' keys: a section and a
+// name, of letters, digits and "_"); "a", "a/b/c" and "a/b c" none.
+QString optionKey(QStringView text)
+{
+    const QString key = lastPart(text);
+    if (key.size() > kMaxPageChars || key.count(u'/') != 1 || key.startsWith(u'/'))
+        return {};
+    for (const QChar c : key) {
+        const char16_t u = c.unicode();
+        if (!((u >= u'a' && u <= u'z') || (u >= u'0' && u <= u'9') || u == u'_' || u == u'/'))
+            return {};
+    }
+    return key;
+}
+
 } // namespace
 
 Request parse(const QString& link)
@@ -183,8 +198,11 @@ Request parse(const QString& link)
             return request;
         const QStringView path = tail.mid(1);
         constexpr QStringView plugin = u"plugin/";
+        constexpr QStringView option = u"option/";
         if (path.startsWith(plugin, Qt::CaseInsensitive))
             request.plugin = pluginId(path.mid(plugin.size()));
+        else if (path.startsWith(option, Qt::CaseInsensitive))
+            request.option = optionKey(path.mid(option.size()));
         else
             request.page = pageId(path);
         return request;

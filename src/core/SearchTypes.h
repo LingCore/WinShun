@@ -239,6 +239,7 @@ struct SearchResult {
     bool silent = false; // a custom command: no console window (GitHub #112)
     bool runAsAdmin = false; // a custom command: as administrator
     QString icon; // places: PlaceInfo::icon; web: home page; commands: embedded PNG data URL
+    QString origin; // places: PlaceInfo::origin, where it is, for its row to say; empty: what kind of place it is
 
     // Places only: the system switch the row stands for (PlaceInfo::switchId,
     // "bluetooth"), else empty, and what is asked of it: Toggle for a plain

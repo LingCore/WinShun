@@ -165,6 +165,26 @@ private slots:
         expectSettings(u"winshun://settings/plugin"_s, u"plugin"_s, {}); // a page's id (none such: the caller's to say)
     }
 
+    // GitHub #601: one option's row, as the search box's own rows for the settings ask for it
+    // ("winshun:settings/option/<key>", the same without the slashes).
+    void optionSettings()
+    {
+        const auto option = [](const QString& link) {
+            const Request r = parse(link);
+            return r.kind == Kind::Settings && r.page.isEmpty() && r.plugin.isEmpty() ? r.option : u"?"_s;
+        };
+        QCOMPARE(option(u"winshun://settings/option/Update/Automatic"_s), u"update/automatic"_s);
+        QCOMPARE(option(u"winshun:settings/option/Update/Automatic"_s), u"update/automatic"_s);
+        QCOMPARE(option(u"winshun://settings/Option/clipboard/max_items/?x=1#top"_s), u"clipboard/max_items"_s);
+        QCOMPARE(option(u"winshun://settings/option/Update%2FAutomatic"_s), u"update/automatic"_s);
+        // No key an option can have: the settings as they are.
+        for (const QString& none : {u""_s, u"update"_s, u"a/b/c"_s, u"/b"_s, u"a/b%20c"_s, u"..%5Cx/y"_s, u"%E6%9B%B4/%E6%96%B0"_s,
+                 QString(kMaxPageChars, u'a') + u"/b"_s})
+            QCOMPARE(option(u"winshun://settings/option/"_s + none), QString());
+        expectSettings(u"winshun://settings/option"_s, u"option"_s, {}); // a page's id (none such: the caller's to say)
+        QVERIFY(parse(u"winshun://settings/plugin/winshun.capture"_s).option.isEmpty());
+    }
+
     void anythingElseOpensTheBox()
     {
         expectOpen({});

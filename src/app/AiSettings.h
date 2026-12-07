@@ -13,6 +13,7 @@
 // registered, Explorer restarted) is App's business (App::applyAiSettings).
 
 #include "Settings.h"
+#include "SystemCatalog.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -139,11 +140,25 @@ struct Section {
 
 const std::vector<Section>& sections();
 const Section* sectionOf(const QString& id);
+// The settings window's pages that are no section (nothing on them is an
+// option here): `id` is the page's own, and its title is translated as a
+// section's is.
+const std::vector<Section>& otherPages();
 const std::vector<Entry>& catalog();
 // The entry for a key (any case), hidden ones too; null for a key that is none.
 const Entry* find(const QString& key);
 // Whether AI may see the entry at all.
 inline bool visible(const Entry& e) noexcept { return e.access != Access::Hidden; }
+
+// The settings window's pages and options as places of Win顺's own (GitHub
+// #601; SystemCatalog::setOwnPlaces), for the search box to find and open:
+// every section and other page ("<settings> › 常规", command
+// "winshun:settings/general") and every visible option that has a row
+// ("自动检查更新", its page as its origin: "<settings> › 常规"; command
+// "winshun:settings/option/Update/Automatic"), named in Win顺's language and
+// found by the Chinese name in any, always with a word for settings.
+// `settings`: what the settings are called ("Win顺 设置", translated).
+PlaceList settingsPlaces(const QString& settings, const QString& icon);
 
 // The value as AI reads it: true/false, a choice's value, a number, a text,
 // an array of strings; for web shortcuts an array of {keyword, name, url,

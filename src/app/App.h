@@ -136,6 +136,9 @@ namespace ntfs {
 class ServiceVolumeAccess;
 enum class ServiceState;
 }
+namespace winshunuri {
+struct Request;
+}
 namespace plugin {
 class AiBridge;
 class Host;
@@ -583,6 +586,9 @@ private:
     void pressFavoriteKeys(const QString& command, const QString& name, HWND target);
     void pinText(const QString& text); // copied words on the screen, by the screenshot plugin (GitHub #388)
     void showPluginSettings(const QString& pluginId); // ... on that plugin's card ("winshun:settings")
+    // ... where a winshun://settings link says, or a place of Win顺's own (GitHub #601): a plugin's
+    // card, an option's row, a page; none of them, the window as it is.
+    void showSettingsAt(const winshunuri::Request& request);
     void applyHotkey();
     void applyDialogs(); // Ctrl+G, the bar and going by themselves in file dialogs
     void applyFolderMenu(); // the menu on a double click in File Explorer (GitHub #22)

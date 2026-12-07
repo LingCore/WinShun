@@ -1063,6 +1063,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_launcher.get(), &Launcher::quickFilterSettingsRequested, this, &App::showQuickFilterSettings);
     connect(m_launcher.get(), &Launcher::favoriteSettingsRequested, this, &App::showFavoriteSettings);
     connect(m_launcher.get(), &Launcher::pluginSettingsRequested, this, &App::showPluginSettings);
+    connect(m_launcher.get(), &Launcher::settingsPlaceRequested, this,
+        [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); });
     connect(m_launcher.get(), &Launcher::elevatedRestartRequested, this, [this] { restart({}, Elevation::Elevated); });
     // The 内容 strip's switch: as the settings' 建立内容索引 (built or cleared a second later).
     connect(m_launcher.get(), &Launcher::contentIndexRequested, this, [this](bool on) {
@@ -5203,6 +5205,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             return true;
         });
         connect(editor, &SettingsEditor::explorerRestartRequested, this, &App::restartExplorer);
+        connect(editor, &SettingsEditor::settingsPlaceRequested, this,
+            [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); }, Qt::QueuedConnection);
         connect(editor, &SettingsEditor::giveBackRequested, this, &App::giveBackWinKey);
         connect(editor, &SettingsEditor::autostartRequested, this, &App::setAutostart);
         // 打开时显示's list: the tabs as the window has them, groups renamed, added or removed too.
@@ -6140,18 +6144,30 @@ void App::openLink(const QString& link)
         showLauncher(request.text);
         break;
     case winshunuri::Kind::Settings:
-        // A plugin's card (GitHub #390); a page by the id open_settings knows (AiSettings' sections);
-        // another, or none: the window as it is.
-        if (!request.plugin.isEmpty())
-            showPluginSettings(request.plugin);
-        else if (!request.page.isEmpty() && aisettings::sectionOf(request.page))
-            openAiSettings({}, request.page);
-        else
-            showSettings();
+        showSettingsAt(request);
         break;
     case winshunuri::Kind::Open:
         showLauncher();
         break;
+    }
+}
+
+void App::showSettingsAt(const winshunuri::Request& request)
+{
+    // A plugin's card (GitHub #390); one option's row (GitHub #601); a page by the id open_settings
+    // knows (AiSettings' sections) or the window's own; another, or none: the window as it is.
+    if (!request.plugin.isEmpty()) {
+        showPluginSettings(request.plugin);
+    } else if (!request.option.isEmpty() && !openAiSettings(request.option, {}).isError) {
+        // there
+    } else if (!request.page.isEmpty() && aisettings::sectionOf(request.page)) {
+        openAiSettings({}, request.page);
+    } else if (std::ranges::find(aisettings::otherPages(), request.page, &aisettings::Section::id) != aisettings::otherPages().end()) {
+        showSettings([page = request.page](QQuickWindow* window) {
+            QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, page), Q_ARG(QVariant, -1), Q_ARG(QVariant, QString()));
+        });
+    } else {
+        showSettings();
     }
 }
 
@@ -6298,6 +6314,8 @@ void App::applyFolderMenu()
         // Its own 菜单设置…: what it lists and how (favorites directly or in a submenu) is right there.
         connect(menu.get(), &FolderMenu::menuSettingsRequested, this, [this] { showSettingsFor(u"Launcher/FolderMenu"_s); });
         connect(menu.get(), &FolderMenu::pluginSettingsRequested, this, &App::showPluginSettings);
+        connect(menu.get(), &FolderMenu::settingsPlaceRequested, this,
+            [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); });
         connect(menu.get(), &FolderMenu::notice, this, [this](const QString& text) {
             m_messages->showNotification(tr("文件夹菜单"), text);
         });
@@ -11165,8 +11183,8 @@ void App::applySwitches()
         m_messages->setTrayTooltip(trayTooltip());
 }
 
-// Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390): its
-// settings, and each plugin's, found in the search box, remembered and kept
+// Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390, #601): its
+// settings, their pages and options, and each plugin's, found in the search box, remembered and kept
 // among the favorites (with a keyword: a word of one's own for them) as any
 // place is; in Win顺's language, so again when that changes or plugins come
 // and go.
@@ -11176,6 +11194,8 @@ void App::applyOwnPlaces()
         return;
     const QString logo = QCoreApplication::applicationFilePath();
     PlaceList own {settingsPlace(tr("Win顺 设置"), logo)};
+    // Its pages and options (GitHub #601), found as a plugin's settings are: with a word for settings.
+    std::ranges::move(aisettings::settingsPlaces(tr("Win顺 设置"), logo), std::back_inserter(own));
     static const std::vector<plugin::Entry> kNone;
     for (const plugin::Entry& e : m_pluginHost ? m_pluginHost->catalog().entries() : kNone) {
         if (!e.usable())

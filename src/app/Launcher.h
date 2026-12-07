@@ -1148,6 +1148,9 @@ signals:
     // The settings window, on the 插件 page at this plugin's card: a plugin
     // row opening "winshun:settings" (its own card only; performPlugin).
     void pluginSettingsRequested(const QString& pluginId);
+    // The settings window at one of its pages or options (GitHub #601): the
+    // place's own command, "winshun:settings/<page>" or ".../option/<key>".
+    void settingsPlaceRequested(const QString& command);
     // The place "以管理员身份重新启动 Win顺" (GitHub #288).
     void elevatedRestartRequested();
     void currentRowChanged();
@@ -1335,6 +1338,7 @@ private:
     void perform(const SearchResult& result, Action action, bool fileChecked = false, OpenSource source = OpenSource::Search);
     void performApp(const SearchResult& app, Action action, bool fromSearch);
     void performPlace(const SearchResult& place, Action action, bool fromSearch);
+    void openOwnPlace(const QString& command); // Win顺's settings, a plugin's, a page or an option of them (ws::isOwnCommand)
     // A system switch's row with a backend: false for any other, which is an
     // ordinary place. Enter switches (the window stays, the words selected),
     // Ctrl+Enter opens its page.

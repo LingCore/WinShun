@@ -6383,6 +6383,56 @@ void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow
         u"settings' menu opens them and copies their link, nothing of a file's"_s);
     settle(window, 3);
     check(saveGrab(window, output.filePath(u"search-settings-entry.png"_s)), u"render the settings entry"_s);
+    // The settings' pages and options (GitHub #601), as App gives them: found by their name with a
+    // word for settings, never without one, and opened by Win顺 itself, at the page or the row.
+    {
+        PlaceList own {settingsPlace(u"Win顺 设置"_s, {})};
+        std::ranges::move(aisettings::settingsPlaces(u"Win顺 设置"_s, {}), std::back_inserter(own));
+        places.setOwnPlaces(std::move(own));
+        QStringList opened;
+        const auto placeConnection = QObject::connect(&launcher, &Launcher::settingsPlaceRequested,
+            [&](const QString& command) { opened.append(command); });
+        const auto rows = [&](const QString& text) {
+            launcher.setQuery(text);
+            settingsWait.restart();
+            while (launcher.searching() && settingsWait.elapsed() < 3000) pump(10);
+            QStringList names; // each as its row reads: the name, and where it is
+            for (int i = 0; i < launcher.results()->count(); ++i) {
+                names.append(launcher.results()->at(i)->name + u" ("_s
+                    + launcher.results()->data(launcher.results()->index(i), ResultModel::FolderRole).toString() + u')');
+            }
+            return names;
+        };
+        const auto enter = [&] {
+            window->property("view").value<QObject*>()->setProperty("currentIndex", 0);
+            key(Qt::Key_Return);
+        };
+        QStringList found = rows(u"剪贴板设置"_s);
+        check(found.value(0) == u"Win顺 设置 › 剪贴板 (设置页)" && found.size() > 1 && found.size() <= 6
+                && found.value(1).endsWith(u"(Win顺 设置 › 剪贴板)") && !found.join(u' ').contains(u"winshun:"),
+            u"a page's name with 设置 lists the page first, then options so named, each saying where it is: "_s + found.join(u" | "));
+        settle(window, 3);
+        check(saveGrab(window, output.filePath(u"search-settings-pages.png"_s)), u"render the settings' pages and options found"_s);
+        enter();
+        found = rows(u"自动检查更新 设置"_s);
+        check(found.value(0) == u"自动检查更新 (Win顺 设置 › 常规)", u"an option's name with 设置 lists the option with its page: "_s + found.join(u" | "));
+        enter();
+        found = rows(u"备份设置"_s);
+        check(found.value(0) == u"Win顺 设置 › 常规 (设置页)", u"a heading of a page leads to the page: "_s + found.join(u" | "));
+        found = rows(u"ai settings"_s);
+        check(found.value(0) == u"Win顺 设置 › AI 助手 (设置页)", u"a page that is no section of the catalog is found too: "_s + found.join(u" | "));
+        enter();
+        check(opened == (QStringList {u"winshun:settings/clipboard"_s, u"winshun:settings/option/Update/Automatic"_s, u"winshun:settings/ai"_s})
+                && settingsOpened == 4,
+            u"Enter asks for that page or option, not the settings as a whole: "_s + opened.join(u" | "));
+        const auto within = [](const QStringList& names) { // a page (so named) or an option (so placed)
+            return std::ranges::count_if(names, [](const QString& name) { return name.contains(u"Win顺 设置 ›"); });
+        };
+        check(within(rows(u"剪贴板"_s)) == 0 && within(rows(u"设置"_s)) == 0 && within(rows(u"更新"_s)) == 0,
+            u"without a word for settings, or with it alone, none of them is listed"_s);
+        QObject::disconnect(placeConnection);
+        places.setOwnPlaces({settingsPlace(u"Win顺 设置"_s, {})});
+    }
     QObject::disconnect(settingsConnection);
     launcher.setSearchKinds(true, true);
     launcher.setScope(previousScope);

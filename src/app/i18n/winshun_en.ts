@@ -1749,6 +1749,26 @@
         <source>搜索框显示 Logo</source>
         <translation>Show the Logo in the search box</translation>
     </message>
+    <message>
+        <source>搜索前缀后按空格直接筛选</source>
+        <translation>Space after a search prefix filters</translation>
+    </message>
+    <message>
+        <source>设置页</source>
+        <translation>Settings page</translation>
+    </message>
+    <message>
+        <source>插件</source>
+        <translation>Plugins</translation>
+    </message>
+    <message>
+        <source>AI 助手</source>
+        <translation>AI assistants</translation>
+    </message>
+    <message>
+        <source>运行状况</source>
+        <translation>Health</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>

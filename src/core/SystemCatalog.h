@@ -36,6 +36,9 @@ struct PlaceInfo {
     // whose icon it takes.
     QString icon;
     AppKind kind = AppKind::ControlPanel; // Setting, ControlPanel, Security or Tool
+    // Where it is, for its row to say in place of its kind: a page or an
+    // option of Win顺's settings ("Win顺 设置 › 剪贴板"). Empty for the rest.
+    QString origin;
     QStringList keywords; // Windows': other words people look for it by
     QStringList ownKeywords; // places.txt's: what people call it ("网卡"), worth more
     bool page = false; // the entry of a page of Settings itself, not of a task on it
@@ -85,14 +88,19 @@ QStringView powerCommandAction(QStringView command) noexcept;
 bool powerCommandNeedsConfirm(QStringView command) noexcept;
 
 // Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390): its
-// settings ("winshun/settings") and each plugin's ("winshun/settings/plugin/
-// <id>"), named in Win顺's language. Found, remembered and kept among the
-// favorites as any place is; their commands are carried out by Win顺, never
-// the shell, and they are no page of Windows.
+// settings ("winshun/settings"), each plugin's ("winshun/settings/plugin/
+// <id>"), and the pages and options of the settings window (GitHub #601:
+// "winshun/settings/<page>", "winshun/settings/option/<key>"), named in
+// Win顺's language. Found, remembered and kept among the favorites as any
+// place is; their commands are carried out by Win顺, never the shell, and
+// they are no page of Windows. A command is the winshun:// link to the same
+// place without its slashes (WinShunUri.h).
 inline constexpr QStringView kSettingsCommand = u"winshun:settings";
+inline constexpr QStringView kSettingsPlaceCommand = u"winshun:settings/"; // + where in the settings: the three below
 inline constexpr QStringView kPluginSettingsCommand = u"winshun:settings/plugin/"; // + the plugin's id
+inline constexpr QStringView kSettingsOptionCommand = u"winshun:settings/option/"; // + the option's key ("Update/Automatic")
 bool isOwnPlace(const PlaceInfo& place) noexcept;
-bool isOwnCommand(QStringView command) noexcept; // kSettingsCommand, or a plugin's
+bool isOwnCommand(QStringView command) noexcept; // kSettingsCommand, or somewhere in the settings
 // Whether Windows' places are in `places` (read, setPlaces): Win顺's own are
 // there from the start, so an empty list no longer says they are not.
 bool windowsPlacesRead(const PlaceList& places) noexcept;

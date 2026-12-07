@@ -1470,6 +1470,9 @@ signals:
     void indexAccessStateChanged();
     void elevatedRestartRequested();
     void indexServiceInstallRequested(bool install); // false: uninstall
+    // A favorite that is a page or an option of these settings, tried here
+    // (FavoritesSettings; GitHub #601): its command, "winshun:settings/…".
+    void settingsPlaceRequested(const QString& command);
 
 private:
     friend class PluginSettings; // edits m_settings' plugin sections and commits

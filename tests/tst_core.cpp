@@ -14634,6 +14634,20 @@ private slots:
             place.ownKeywords = {id.section(u'.', -1), zh, en, u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
             own.push_back(std::move(place));
         }
+        // A page and an option of the settings (GitHub #601), as AiSettings' settingsPlaces gives them.
+        const QString general = u"winshun:settings/general"_s;
+        const QString updates = u"winshun:settings/option/Update/Automatic"_s;
+        for (const auto& [key, name, words] : {std::tuple {u"general"_s, u"Win顺 设置 › 常规"_s, QStringList {u"general"_s, u"常规"_s, u"更新"_s, u"备份"_s}},
+                 std::tuple {u"option/Update/Automatic"_s, u"自动检查更新"_s, QStringList {u"自动检查更新"_s}}}) {
+            PlaceInfo place;
+            place.name = name;
+            place.key = u"winshun/settings/"_s + key;
+            place.command = u"winshun:settings/"_s + key;
+            place.kind = AppKind::Tool;
+            place.origin = key == u"general" ? u"设置页"_s : u"Win顺 设置 › 常规"_s;
+            place.ownKeywords = words + QStringList {u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
+            own.push_back(std::move(place));
+        }
         const PlaceList ownAgain = own;
         places.setOwnPlaces(std::move(own));
         QVERIFY(ws::isOwnPlace(places.places()->front()));
@@ -14687,9 +14701,35 @@ private slots:
         // The name alone, or a name of no plugin: none.
         for (const QString& text : {u"截图"_s, u"capture"_s, u"天气设置"_s})
             QVERIFY2(plugins(search(text)).isEmpty(), qPrintable(text));
+        // The settings' pages and options (GitHub #601) the same way: with a word for settings, a page
+        // by its name or a heading on it (备份), an option by its own name, the page first; never by
+        // the name alone.
+        const auto within = [](const SearchResults& rows) {
+            QStringList out;
+            for (const SearchResult& r : rows) {
+                if (r.isPlace() && ws::isOwnCommand(r.target) && !r.isSettings() && !r.isPluginSettings())
+                    out.append(r.target);
+            }
+            return out;
+        };
+        QVERIFY(ws::isOwnCommand(general) && ws::isOwnCommand(updates));
+        for (const QString& text : {u"常规设置"_s, u"设置 常规"_s, u"sz 常规"_s, u"备份设置"_s, u"备份 配置"_s, u"general settings"_s})
+            QVERIFY2(within(search(text)) == QStringList {general}, qPrintable(text + u": "_s + within(search(text)).join(u", ")));
+        for (const QString& text : {u"自动检查更新 设置"_s, u"设置 检查更新"_s, u"自动检查 config"_s})
+            QVERIFY2(within(search(text)) == QStringList {updates}, qPrintable(text + u": "_s + within(search(text)).join(u", ")));
+        QCOMPARE(within(search(u"更新设置"_s)), (QStringList {general, updates})); // a heading of the page, and in the option's name
+        {
+            const SearchResults rows = search(u"自动检查更新 设置"_s);
+            const auto row = std::ranges::find(rows, updates, &SearchResult::target);
+            QVERIFY(row != rows.end());
+            QCOMPARE(row->origin, u"Win顺 设置 › 常规"_s); // said on its row
+        }
+        for (const QString& text : {u"设置"_s, u"settings"_s, u"常规"_s, u"备份"_s, u"更新"_s, u"自动检查更新"_s})
+            QVERIFY2(within(search(text)).isEmpty(), qPrintable(text));
         // Not for a caller that cannot carry them out (AI, the command line).
         QVERIFY(search(u"设置"_s, false).isEmpty());
         QVERIFY(search(u"截图设置"_s, false).isEmpty());
+        QVERIFY(search(u"常规设置"_s, false).isEmpty());
         for (const auto scope : {Scope::Files, Scope::Folders, Scope::Content})
             QVERIFY(search(u"settings"_s, true, scope).isEmpty());
         // Windows' places come in later, and Win顺's stay.
@@ -14700,7 +14740,7 @@ private slots:
         display.kind = AppKind::Setting;
         display.prepare();
         places.setPlaces(std::make_shared<const PlaceList>(PlaceList {display}));
-        QCOMPARE(places.places()->size(), std::size_t(4));
+        QCOMPARE(places.places()->size(), ownAgain.size() + 1);
         QCOMPARE(places.places()->front().command, u"ms-settings:display"_s);
         QVERIFY(ws::windowsPlacesRead(*places.places()));
         QVERIFY(search(u"WinShun"_s).value(0).isSettings());
