@@ -47,6 +47,7 @@
 #include "McpTools.h"
 #include "MissingFiles.h"
 #include "Onboarding.h"
+#include "Mojibake.h"
 #include "MovedPlugins.h"
 #include "Pipe.h"
 #include "Placement.h"
@@ -1152,6 +1153,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     clipCallbacks.captured = [this](ClipCapture capture) {
         auto copied = std::make_shared<ClipCapture>(std::move(capture));
         QMetaObject::invokeMethod(this, [this, copied] { clipCaptured(*copied); }, Qt::QueuedConnection);
+    };
+    clipCallbacks.startMenuName = [this](const QString& programPath) { // the list is safe to read on that thread
+        const std::shared_ptr<const AppList> apps = m_apps->apps();
+        return apps ? startMenuNameOf(*apps, programPath) : QString();
     };
     clipCallbacks.reused = [this](qint64 id) { // pasted from the history: it moves up
         QMetaObject::invokeMethod(this, [this, id] {
@@ -8908,7 +8913,7 @@ namespace {
 
 // The program's own name for itself ("注册表编辑器", "微信"): its file
 // description, else its file name without ".exe".
-QString programTitle(HWND window)
+QString programTitle(HWND window, const std::shared_ptr<const AppList>& apps)
 {
     DWORD pid = 0;
     ::GetWindowThreadProcessId(window, &pid);
@@ -8937,7 +8942,9 @@ QString programTitle(HWND window)
                 translations[0].codePage);
             wchar_t* description = nullptr;
             if (::VerQueryValueW(info.data(), key, reinterpret_cast<void**>(&description), &length) && length > 1)
-                title = QString::fromWCharArray(description).trimmed();
+                title = programLabel(QString::fromWCharArray(description).trimmed(), [&] {
+                    return apps ? startMenuNameOf(*apps, QString::fromWCharArray(path, static_cast<int>(size))) : QString();
+                });
         }
     }
     return title.isEmpty() ? QFileInfo(QString::fromWCharArray(path, static_cast<int>(size))).completeBaseName() : title;
@@ -9055,7 +9062,7 @@ void App::adminTapCheck()
     }
     else if (advice.click == Click::Hotkey)
         onClick = [this] { showSettingsFor(u"Launcher/Hotkey"_s); };
-    QString who = programTitle(front);
+    QString who = programTitle(front, m_apps->apps());
     if (who.isEmpty())
         who = f.program;
     m_messages->showNotification(tr("“%1”以管理员身份运行").arg(shortTitle(who)), text, std::move(onClick));
@@ -9125,7 +9132,7 @@ void App::adminDialogFront(HWND dialog)
     } else {
         text = tr("它的对话框 Win顺 转不过去，只能复制路径。以管理员身份运行 Win顺 就能转过去。");
     }
-    QString who = programTitle(dialog);
+    QString who = programTitle(dialog, m_apps->apps());
     if (who.isEmpty())
         who = f.program;
     m_messages->showNotification(tr("“%1”以管理员身份运行").arg(admintap::shortTitle(who)), text, std::move(onClick));

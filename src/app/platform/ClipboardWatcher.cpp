@@ -4,6 +4,7 @@
 
 #include "ClipImage.h"
 #include "ClipMisread.h"
+#include "Mojibake.h"
 #include "OleClipboard.h"
 
 #include <QBuffer>
@@ -800,7 +801,9 @@ QString ClipboardWatcher::programName(const std::wstring& path)
                 translations[0].codePage);
             wchar_t* description = nullptr;
             if (::VerQueryValueW(info.data(), key, reinterpret_cast<void**>(&description), &length) && length > 1)
-                name = QString::fromWCharArray(description).trimmed();
+                name = programLabel(QString::fromWCharArray(description).trimmed(), [&] {
+                    return m_callbacks.startMenuName ? m_callbacks.startMenuName(QString::fromStdWString(path)) : QString();
+                });
         }
     }
     if (name.isEmpty())

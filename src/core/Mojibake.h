@@ -1,5 +1,7 @@
 #pragma once
 
+#include "MojibakeName.h"
+
 #include <QFileInfo>
 #include <QString>
 #include <QStringDecoder>
@@ -52,6 +54,28 @@ inline QString ungarbledPath(const QString& path)
     if (const std::optional<QString> original = utf8ReadAsAnsi(path); original && QFileInfo::exists(*original))
         return *original;
     return path;
+}
+
+// A program's name for itself, as its file has it or as it was meant when
+// the file has it garbled (see MojibakeName.h).
+inline QString ungarbledName(const QString& name, UINT codePage = CP_ACP)
+{
+    return QString::fromStdWString(ungarbledName(name.toStdWString(), codePage));
+}
+
+// What to call a program whose file says `description`: that, when it reads
+// well. A garbled one gives way to the name the Start menu has for the
+// program (`startMenuName()`, asked only then; see startMenuNameOf): its user
+// knows it by that, and nothing of it is lost. Where there is none, the
+// description read again.
+template <typename StartMenuName>
+QString programLabel(const QString& description, StartMenuName&& startMenuName)
+{
+    const QString meant = ungarbledName(description);
+    if (meant == description)
+        return description;
+    const QString listed = startMenuName();
+    return listed.isEmpty() ? meant : listed;
 }
 
 } // namespace ws

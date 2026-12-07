@@ -1,5 +1,7 @@
 #include "Processes.h"
 
+#include "../core/MojibakeName.h"
+
 #include <windows.h>
 #include <winternl.h>
 
@@ -307,7 +309,7 @@ std::wstring descriptionOf(const std::wstring& path)
         if (::VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&value), &length) && value && length > 1) {
             const std::wstring_view text = trimmed(std::wstring_view(value, std::wcslen(value)));
             if (!text.empty())
-                return std::wstring(text);
+                return ws::ungarbledName(text);
         }
     }
     return {};

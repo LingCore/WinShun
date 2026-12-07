@@ -43,6 +43,7 @@ const QHash<QString, QString> kCodePageUsers {
     {u"src/cli/Encoding.cpp"_s, u"ws writes to a console or a pipe in the encoding it expects"_s},
     {u"src/core/ClipMisread.h"_s, u"tells a remote-desktop sync's ANSI garbling apart (#181)"_s},
     {u"src/core/Mojibake.h"_s, u"undoes UTF-8 read in the ANSI code page (#346)"_s},
+    {u"src/core/MojibakeName.h"_s, u"undoes a program name built garbled: UTF-8 read in the ANSI code page"_s},
     {u"src/core/ContentScanner.cpp"_s, u"text files without a BOM that are not UTF-8 are in the legacy code page"_s},
     {u"src/extract/Extract.cpp"_s, u"text files without a BOM that are not UTF-8 are in the legacy code page"_s},
     {u"src/app/platform/ClipboardTextMime.cpp"_s, u"CF_TEXT on the clipboard is in the ANSI code page, as Qt reads it"_s},

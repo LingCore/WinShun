@@ -133,6 +133,12 @@ QString appIdOf(QStringView launchPath); // empty for any other path
 QString appKeyOf(QStringView launchPath);
 // The app in `apps` that opens by `launchPath`, or null.
 const AppInfo* findApp(const AppList& apps, QStringView launchPath);
+// What `apps` calls the program at `programPath`: the name of the Start
+// menu's shortcut to it (the one without arguments if there are several), or
+// the one its user gave it. Empty when there is none: not an uninstaller's
+// or a document's name, nor that of something run through the program
+// (AppInfo::hosted), nor a file name Win顺 lists a program by.
+QString startMenuNameOf(const AppList& apps, QStringView programPath);
 
 inline constexpr qsizetype kMaxAppNameLength = 40;
 // A name typed for an app: trimmed, on one line, one space between words,

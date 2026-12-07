@@ -102,6 +102,9 @@ public:
         std::function<void(ClipCapture)> captured;
         std::function<void(qint64 id)> reused; // our write of history entry `id` is on the clipboard
         std::function<void(qint64 bytes)> skippedTooBig; // a copy too big to keep
+        // What the Start menu calls the program at this path, empty if it
+        // has none: asked for a program whose own description is garbled.
+        std::function<QString(const QString& programPath)> startMenuName;
     };
 
     ClipboardWatcher(Options options, Callbacks callbacks);

@@ -182,6 +182,21 @@ QQuickItem* itemNamed(QQuickItem* root, const QString& name)
     return nullptr;
 }
 
+// What an Image with sourceSize 162 x 102 (a row's thumbnail slot) asks its
+// provider for at this scaling: Qt multiplies by the device pixel ratio.
+QSize askedPixels(qreal dpr)
+{
+    return QSize(static_cast<int>(162 * dpr), static_cast<int>(102 * dpr));
+}
+
+// A picture larger than what was asked for, as Qt shrinks it to fit (the
+// aspect kept, each side rounded): QQuickPixmap's own rule for a sourceSize.
+QSize fittedPixels(QSize original, QSize asked)
+{
+    const qreal ratio = std::min(qreal(asked.width()) / original.width(), qreal(asked.height()) / original.height());
+    return ratio < 1 ? QSize(qRound(original.width() * ratio), qRound(original.height() * ratio)) : original;
+}
+
 class ClipImageTest : public QObject {
     Q_OBJECT
 
@@ -754,27 +769,34 @@ private slots:
             image->setProperty("source", source);
             return std::unique_ptr<QQuickItem>(image);
         };
-        // As QQuickPixmap reads the file itself for that sourceSize.
+        // As QQuickPixmap reads the file itself for that sourceSize: asked in
+        // the screen's pixels (162 x 102 at 100%), fitted with the aspect
+        // kept (102 high, 130 wide there), shown at that many pixels.
+        const qreal dpr = qGuiApp->devicePixelRatio();
+        const QSize asked = askedPixels(dpr);
+        const QSize fitted = fittedPixels(picture.size(), asked);
+        if (dpr == 1.0)
+            QCOMPARE(fitted, QSize(130, 102));
         QImageReader reader(path);
         reader.setAutoTransform(true);
-        reader.setScaledSize(QSize(130, 102)); // fits 102 high, the aspect kept
+        reader.setScaledSize(fitted);
         const QImage expected = reader.read();
         const QString url = ClipThumbnailProvider::url(path, 7);
         auto first = shown(url);
         QTRY_COMPARE(first->property("status").toInt(), 1); // Image.Ready
-        QCOMPARE(QSizeF(first->implicitWidth(), first->implicitHeight()), QSizeF(130, 102));
+        QCOMPARE(QSizeF(first->implicitWidth(), first->implicitHeight()), QSizeF(fitted) / dpr);
         // Kept: asked again (a row scrolled back to), it is there at once,
         // before the request returns, the pixels Qt would have made.
         ClipThumbnailProvider provider;
         std::unique_ptr<QQuickImageResponse> again(
-            provider.requestImageResponse(url.mid(QStringLiteral("image://clipthumb/").size()), QSize(162, 102)));
+            provider.requestImageResponse(url.mid(QStringLiteral("image://clipthumb/").size()), asked));
         std::unique_ptr<QQuickTextureFactory> factory(again->textureFactory());
         QVERIFY(factory);
         QCOMPARE(factory->image().convertToFormat(QImage::Format_RGB32), expected.convertToFormat(QImage::Format_RGB32));
         // Smaller than the slot: as it is, never enlarged.
         auto smallImage = shown(ClipThumbnailProvider::url(smallPath));
         QTRY_COMPARE(smallImage->property("status").toInt(), 1);
-        QCOMPARE(QSizeF(smallImage->implicitWidth(), smallImage->implicitHeight()), QSizeF(40, 30));
+        QCOMPARE(QSizeF(smallImage->implicitWidth(), smallImage->implicitHeight()), QSizeF(40, 30) / dpr);
         // Not a picture: an error naming the file, as Qt's own.
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u".*Error decoding: .*broken\\.png.*"_s));
         auto none = shown(ClipThumbnailProvider::url(broken));
@@ -805,14 +827,17 @@ private slots:
         QVERIFY(image);
         image->setProperty("source", ClipThumbnailProvider::url(path, 3));
         QTRY_COMPARE(image->property("status").toInt(), 1); // Image.Ready
-        QCOMPARE(QSizeF(image->implicitWidth(), image->implicitHeight()), QSizeF(136, 102)); // fits 102 high
+        const qreal dpr = qGuiApp->devicePixelRatio();
+        const QSize asked = askedPixels(dpr); // as the Image asked: in the screen's pixels
+        const QSize fitted = fittedPixels(picture.size(), asked); // fits 102 high: 136 x 102 at 100%
+        QCOMPARE(QSizeF(image->implicitWidth(), image->implicitHeight()), QSizeF(fitted) / dpr);
 
         ClipThumbnailProvider provider; // the pixels, kept from that request
         std::unique_ptr<QQuickImageResponse> again(provider.requestImageResponse(
-            ClipThumbnailProvider::url(path, 3).mid(QStringLiteral("image://clipthumb/").size()), QSize(162, 102)));
+            ClipThumbnailProvider::url(path, 3).mid(QStringLiteral("image://clipthumb/").size()), asked));
         std::unique_ptr<QQuickTextureFactory> factory(again->textureFactory());
         QVERIFY(factory);
-        const QColor middle = factory->image().pixelColor(68, 51);
+        const QColor middle = factory->image().pixelColor(fitted.width() / 2, fitted.height() / 2);
         QVERIFY2(qAbs(middle.red() - 30) <= 8 && qAbs(middle.green() - 144) <= 8 && qAbs(middle.blue() - 255) <= 8,
             qPrintable(middle.name()));
     }
@@ -869,7 +894,7 @@ private slots:
             {u"image"_s, ClipThumbnailProvider::url(path)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 1},
-            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0},
+            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0}, {u"spoken"_s, QString()},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());
@@ -974,7 +999,7 @@ private slots:
             {u"icon"_s, QString()}, {u"image"_s, ClipThumbnailProvider::url(path, 1)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 0},
-            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0},
+            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0}, {u"spoken"_s, QString()},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());
@@ -1053,7 +1078,7 @@ private slots:
             {u"icon"_s, QString()}, {u"image"_s, ClipThumbnailProvider::url(narrow, 1)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 0},
-            {u"formulaWidth"_s, 110.0}, {u"formulaHeight"_s, 32.0},
+            {u"formulaWidth"_s, 110.0}, {u"formulaHeight"_s, 32.0}, {u"spoken"_s, QString()},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());
