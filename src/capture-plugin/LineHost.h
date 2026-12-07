@@ -60,6 +60,8 @@ public:
     void setDoubleClick(DoubleClick action) { m_doubleClick = action; }
     // The pointer resting on a picture shows it at its own size ([Capture] LineZoom, GitHub #596).
     void setZoom(bool on) { m_window.setZoom(on); }
+    // 玻璃丝 or 麻绳木夹 ([Capture] LineStyle).
+    void setStyle(capture::line::Style style) { m_window.setStyle(style); }
     const LineWindow& window() const { return m_window; } // for the preview's checks
     bool on() const { return m_on; }
     int count() const { return m_store.count(); }
@@ -110,6 +112,7 @@ private:
     QTimer m_timer;
     capture::line::EdgeWatch m_edgeWatch;
     capture::line::AwayWatch m_awayWatch;
+    capture::line::TakenWatch m_takenWatch;
     HMONITOR m_monitor = nullptr; // where the line is down
     QRect m_monitorRect; // physical
     double m_scale = 1.0;

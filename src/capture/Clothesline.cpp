@@ -81,6 +81,15 @@ QList<double> centres(int count, double width)
     return result;
 }
 
+QList<double> centresWithout(const QList<double>& centres, int taken)
+{
+    if (taken < 0 || taken >= centres.size())
+        return centres;
+    // Those after it each move one place over, into the places up to the
+    // last but one; the last one taken, those before it move the other way.
+    return taken < centres.size() - 1 ? centres.first(centres.size() - 1) : centres.last(centres.size() - 1);
+}
+
 QSize thumbPixels(QSize picture, double dpr)
 {
     if (picture.width() <= 0 || picture.height() <= 0 || dpr <= 0)
@@ -94,19 +103,19 @@ QSize thumbPixels(QSize picture, double dpr)
         std::clamp(int(std::lround(picture.height() * scale)), 1, boxHeight)};
 }
 
-QSizeF cardSize(QSize picture, double dpr)
+QSizeF cardSize(QSize picture, double dpr, Style style)
 {
     const QSize pixels = thumbPixels(picture, dpr);
     if (pixels.isEmpty())
         return {};
-    const double frame = 2 * std::round(kInset * dpr) / dpr;
+    const double frame = 2 * std::round(fit(style).inset * dpr) / dpr;
     return {std::max(pixels.width() / dpr, double(kThumbFloorWidth)) + frame,
         std::max(pixels.height() / dpr, double(kThumbFloorHeight)) + frame};
 }
 
-QRectF cardRect(double centre, double width, QSizeF card)
+QRectF cardRect(double centre, double width, QSizeF card, Style style)
 {
-    return {centre - card.width() / 2, ropeY(centre, width) + kCardBelowRope, card.width(), card.height()};
+    return {centre - card.width() / 2, ropeY(centre, width) + fit(style).below, card.width(), card.height()};
 }
 
 QRect zoomRect(QSize picture, const QRect& card, const QRect& monitor, double scale)
@@ -199,6 +208,31 @@ void AwayWatch::reset()
 {
     m_since = -1;
     m_holdUntil = 0;
+}
+
+QRect reachZone(const std::vector<QRect>& cards, const QRect& monitor, double scale)
+{
+    QRect zone;
+    for (const QRect& card : cards)
+        zone = zone.united(card);
+    if (zone.isNull())
+        zone = QRect(monitor.x() + monitor.width() / 3, monitor.y(), monitor.width() / 3, int(std::lround(96 * scale)));
+    const int reach = int(std::lround(kReach * scale));
+    zone.adjust(-reach, 0, reach, reach);
+    zone.setTop(monitor.top());
+    return zone;
+}
+
+bool TakenWatch::at(QPoint pointer, const QRect& zone)
+{
+    if (zone.contains(pointer)) {
+        m_was = {}; // at the cards that are left: as ever from here
+        return true;
+    }
+    if (m_was.contains(pointer))
+        return true;
+    m_was = {};
+    return false;
 }
 
 // ---- Store ------------------------------------------------------------------------

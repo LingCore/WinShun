@@ -1617,6 +1617,22 @@
         <translation>20</translation>
     </message>
     <message>
+        <source>玻璃丝：一根透明的细线和小白夹，图片不加边框，尽量不打扰桌面；麻绳木夹：麻绳、小木夹，图片带一圈相纸白边</source>
+        <translation>Glass thread: a clear thin line and a small white clip, the pictures without a border, as little in the way as can be. Twine and pegs: twine, small wooden pegs, a white border round each picture like a print&apos;s</translation>
+    </message>
+    <message>
+        <source>样式</source>
+        <translation>Style</translation>
+    </message>
+    <message>
+        <source>玻璃丝</source>
+        <translation>Glass thread</translation>
+    </message>
+    <message>
+        <source>麻绳木夹</source>
+        <translation>Twine and pegs</translation>
+    </message>
+    <message>
         <source>双击绳上的图</source>
         <translation>Double-click a picture on the line</translation>
     </message>

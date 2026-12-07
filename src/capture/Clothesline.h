@@ -11,6 +11,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <vector>
 
 namespace ws::capture::line {
 
@@ -28,16 +29,30 @@ inline constexpr int kThumbWidth = 152; // a picture on the line is no larger
 inline constexpr int kThumbHeight = 104;
 inline constexpr int kThumbFloorWidth = 56; // a tiny picture's card is no smaller: something to take hold of
 inline constexpr int kThumbFloorHeight = 40;
-inline constexpr int kInset = 4; // the card's frame round the picture
+inline constexpr int kInset = 4; // the card's frame round the picture, at its widest (see Fit)
 inline constexpr int kPitch = 184; // from one card's middle to the next, when there is room
 inline constexpr int kSideMargin = 48; // the outermost cards' edges are no nearer the screen's
 inline constexpr int kRopeTop = 10; // the rope at the screen's edges, below the top
-inline constexpr int kClipWidth = 8;
-inline constexpr int kClipHeight = 20; // down to the picture's edge: over the card's frame, not the picture
-inline constexpr int kClipAbove = 8; // how much of the clip is above the rope
-inline constexpr int kCardBelowRope = 8; // the card's top under the rope: the clip grips both
+inline constexpr int kCardBelowRope = 8; // the card's top under the rope, at its lowest (see Fit)
 inline constexpr int kBelowCards = 44; // the shadow, and 已复制 under a card
 inline constexpr int kThumbFile = 3; // the kept thumbnail's pixels per logical px: sharp up to 300%
+
+// How the line looks ([Capture] LineStyle). 玻璃丝: a clear thread, a small
+// flat clip, the pictures bare. 麻绳木夹: twine, a wooden clothes peg, a
+// white border round each picture like a print's. What differs in where
+// things are is here; how they are painted is the window's.
+enum class Style { Glass, Twine };
+struct Fit {
+    int inset; // the card's frame round the picture
+    int below; // the card's top under the rope
+    int clipAbove; // how much of the clip is above the rope
+    int clipWidth;
+    int clipHeight; // 麻绳木夹: over the card's frame, it and its shadow short of the picture; 玻璃丝: a little over the picture
+};
+constexpr Fit fit(Style style)
+{
+    return style == Style::Glass ? Fit {0, 3, 5, 6, 14} : Fit {kInset, kCardBelowRope, 9, 12, 20};
+}
 
 // How far the rope hangs at its middle on a screen this wide.
 double sag(double width);
@@ -54,14 +69,20 @@ QSize windowPixels(QSize monitor, double scale);
 // The cards' middles, left to right. Closer together than kPitch when they
 // would not fit; never past the margins.
 QList<double> centres(int count, double width);
+// The card at `taken` was taken down while the line is down: where the
+// others hang now. They keep to the places there were, and the next one
+// comes to where the taken one hung, under the pointer that took it (the
+// one before it when it was the last): one after another can be taken
+// down without the row moving to the middle each time.
+QList<double> centresWithout(const QList<double>& centres, int taken);
 // A picture's size on the line in device pixels: fitted into the thumbnail
 // box at this scale, never enlarged.
 QSize thumbPixels(QSize picture, double dpr);
 // Its card: the picture at that size (a tiny one's is no smaller than the
 // floor) and the frame round it. Whole device pixels at this scale.
-QSizeF cardSize(QSize picture, double dpr);
+QSizeF cardSize(QSize picture, double dpr, Style style = Style::Twine);
 // Where the card with its middle at `centre` hangs, in the window.
-QRectF cardRect(double centre, double width, QSizeF card);
+QRectF cardRect(double centre, double width, QSizeF card, Style style = Style::Twine);
 // The thumbnail kept beside a picture's file: fitted into the box at kThumbFile.
 QImage thumbnail(const QImage& picture);
 
@@ -127,6 +148,27 @@ public:
 private:
     qint64 m_since = -1;
     qint64 m_holdUntil = 0;
+};
+
+// Where the pointer is "at the line" for AwayWatch: by the cards (physical,
+// on the screen), this near them, and anywhere above them up to the top of
+// the monitor. Nothing hangs: where the hint is.
+inline constexpr int kReach = 28; // logical px
+QRect reachZone(const std::vector<QRect>& cards, const QRect& monitor, double scale);
+
+// A card was taken down with the pointer on it: the cards left hang
+// elsewhere, and the pointer that has not moved must not count as gone.
+// It is still at the line while it stays where the line was, until it comes
+// to the cards that are left or leaves that place.
+class TakenWatch {
+public:
+    void taken(const QRect& zoneBefore) { m_was = zoneBefore; }
+    // Whether the pointer is at the line, `zone` being reachZone() now.
+    bool at(QPoint pointer, const QRect& zone);
+    void reset() { m_was = {}; }
+
+private:
+    QRect m_was;
 };
 
 // ---- what hangs -------------------------------------------------------------------

@@ -105,15 +105,17 @@
 
 ### 3.7 截图晾衣绳（`Clothesline` / `LineHost` / `LineWindow`）
 
-复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）挂到屏幕顶部的一根绳上，平时收在屏幕外。`[Capture] Line` 默认开，`LineEdge`（停在顶边放下）、`LinePeek`（截图后放下约 2 秒）、`LineCount`（6 / 12 / 20，固定的另算）、`LineDoubleClick`（`edit` 默认 / `pin` / `ocr`）。
+复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）挂到屏幕顶部的一根绳上，平时收在屏幕外。`[Capture] Line` 默认开，`LineEdge`（停在顶边放下）、`LinePeek`（截图后放下约 2 秒）、`LineCount`（6 / 12 / 20，固定的另算）、`LineDoubleClick`（`edit` 默认 / `pin` / `ocr`）、`LineStyle`（`glass` 玻璃丝，默认 / `twine` 麻绳木夹）。
 
 - **纯逻辑（`src/capture/Clothesline`，`tst_clothesline`）**：
   - 几何：绳子是两端在屏幕边、中间下垂的抛物线（`ropeY` / `sag`）；卡片中心按 `kPitch` 居中排开，放不下就挤近但不出屏（`centres`）；缩略图只缩不放（`thumbPixels`），卡片四边落在整设备像素上（`cardSize`）；窗口尺寸取“整数逻辑像素 × 缩放”（`windowPixels`）。
   - 何时放下（`EdgeWatch`）：鼠标在所在显示器顶边中间三分之一（`restBand`：顶上没有别的显示器时是顶边 2 逻辑像素，有则 6 逻辑像素）内停住 250 ms；期间移动超过 6 逻辑像素重新计时（只是沿顶边路过去点标签页不触发），按着鼠标键不触发，在顶边点过一下后要先离开再回来。
-  - 何时收起（`AwayWatch`）：鼠标离开卡片周围（外扩 28 逻辑像素、向上到屏幕顶）120 ms（只够容忍滑出卡片边缘又回来）；拖拽中、菜单开着、新图展示期内不收。
+  - 何时收起（`AwayWatch`）：鼠标离开卡片周围（外扩 28 逻辑像素、向上到屏幕顶）120 ms（只够容忍滑出卡片边缘又回来）；拖拽中、菜单开着、新图展示期内不收。范围由 `reachZone` 算。
+  - 取下一张（`centresWithout` / `TakenWatch`）：绳子放下期间取下一张，其余卡片不重新居中，后面的各前移一位，下一张落到被取下那张的位置（取下最右一张时前面的各后移一位），可以连着点“取下”；到绳子下次放下时再居中。取下时记下当时的范围，鼠标还在那里就算没离开（来的那张比原来窄、鼠标落在它外面时也不收），直到鼠标移到剩下的卡片上或离开那片范围。
   - 存储（`Store`）：`<插件数据目录>\line\` 下每张一个 PNG（文件名同保存截图的 `WinShun_日期_时间.png`，拖出去就是这个文件）、`thumb-<id>.png`（3 倍缩略图）和可选的 `project-<id>.wsedit`，清单在 `index.json`（`QSaveFile` 写）。超过上限时最早的非固定项让位；固定最多 12 张，取消固定后不立刻被挤掉。**删除只针对清单里登记、且直接位于该目录下的普通文件**（不删目录、链接和清单指向别处的路径），不做递归删除。
 - **窗口是原生分层窗口，不是 Qt Quick 窗口（`LineWindow`）**：和贴图一样，`QPainter` 画进 32 位预乘 DIB 后 `UpdateLayeredWindow` 整幅提交（`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`）。每个 `QQuickWindow` 有自己的显卡设备：实测（NVIDIA，2560×1600、150%，截图遮罩已预建的进程里）Qt Quick 版第一次放下提交内存 +70 MB，收起并 `releaseResources()` 后仍有 68 MB 不还；原生窗口放下时 +7 MB（其中画布 3 MB），收起即释放画布，之后每次放下 +2.9 MB、收起后回到原值。
   - 只在放下时存在于屏幕上；有东西在动才出帧（定时器 8 ms，屏幕刷新更慢时按屏幕的节拍），静止时不画。实测 240 Hz 屏：滑下 200 ms 共 27 帧、帧间隔平均 7.9 ms、最长 9.8 ms；新图落下并摆动 89 帧、最长 9.7 ms；静止 3 秒 0 帧。
+  - 两种样式（`line::Style`）：位置上的差别在 `line::fit`（卡片边框、卡片离绳的距离、夹子大小），`cardSize` / `cardRect` 按样式算；画法在 `LineWindow::drawRope` / `drawClip` 和 `render` 的卡片一段。玻璃丝：透明细线（很淡的线身 + 上沿亮边 + 下沿暗边，两端向屏幕边淡出）、扁平小白夹、图片不加边框只裁圆角，说明和“取下”是半透明深色底白字，不跟主题变；麻绳木夹：麻绳（少量拧股纹 + 上沿高光）、木夹（左亮右暗 + 弹簧）、相纸白边，说明和“取下”取主题色。固定的夹子都是强调色。实屏自检默认玻璃丝，加 `--twine` 查麻绳木夹（玻璃丝的圆角和夹子压在图片上，逐像素比对时跳过这两处）。
   - 卡片静止时缩略图按整像素 1:1 贴上（缩略图在工作线程读出并缩到卡片的设备像素）；摆动、落下时整张卡片绕夹子与绳子的交点旋转，`QPainter` 抗锯齿 + 平滑变换，边缘不出台阶。阴影按卡片尺寸模糊一次后缓存。图标用 Phosphor 字体画（`phosphor::forName`）。
   - 放下期间 `LineHost` 每 33 ms 看一次鼠标：在卡片上才去掉 `WS_EX_TRANSPARENT`，其余位置鼠标穿透到下面的程序（那里通常是别人的标题栏和标签页；分层窗口的阴影和绳子像素本身会接鼠标，所以不靠逐像素透明）。
   - 收起时不留任何窗口，改为定时看鼠标位置：80 ms 一次，5 秒无人操作降到 400 ms，绳上没图或关了顶边触发则完全停表；每次约 0.1 ms（实测 6 秒 14 次共 1.4 ms），显示器刷新率只在放下时才查。只有鼠标已在触发带里才去问前台是否全屏（`blocked`：截图进行中、演示打开、全屏程序）。截图开始时 `hideNow()` 立即隐藏并等一次合成，不进画面。
@@ -177,5 +179,5 @@
 | 长截图与录屏 | `tst_stitch`、`tst_scrollalignment`、`tst_recording`、`tst_keycaps` |
 | OCR、公式与演示 | `tst_ocr`、`tst_formula`、`tst_formulareader`、`tst_presenter`、`tst_lasertrail`、`tst_displaypulse`、`tst_graphicsloss` |
 | 独立离屏预览 | `WinShunCapture.exe --app-dir <Win顺目录>` 配 `--preview-capture-tools` / `--preview-capture-settings` / `--preview-recording` / `--preview-long-capture` / `--preview-ocr` / `--preview-formula` / `--preview-presenter`（退出码为 QML 警告数，校验失败返 4）；`--preview-capture-tools <目录> --overlay-memory --renderer d3d11` 在真实各屏上预建后连续截图、取消，每次交还驱动缓存后报提交内存与专用/共享显存（显存须回到 64 MB / 16 MB 以内）、唤起耗时，并核对每次截图的第一帧按整屏尺寸绘制（缩小过的遮罩若先按旧尺寸画，揭开时会闪一帧拉伸图），最后把设备保留时间改成 2 秒，核对设备释放后再截图；`--preview-capture-tools <目录> --overlay-pixels --renderer d3d11 [--scale 1.5] [--prewarmed]`（`--prewarmed` 先像插件启动后那样预建并缩小遮罩，核对放回整屏后的画面）在屏幕上用随机像素铺满每块显示器、起真实遮罩、轮流在各屏框选并回读屏幕，逐像素核对冻结图（选区内完全一致、其余部分与其他屏压暗后一致，并查遮罩多出的像素不盖相邻屏、不接它的点击，#510），不带 `--scale` 时用各显示器自己的缩放；`--preview-capture-tools <目录> --brush-performance` / `--arrow-performance --renderer d3d11 --scale 1.5` 在真实遮罩上以最高 500 Hz 送鼠标事件，前者连画 12 秒画笔，后者先画 16 条曲线箭头（一半空心）再悬停 4 秒、拖出一条大空心曲线箭头 8 秒，写出 CPU（单核 %）、每帧间隔与每次移动的处理耗时（`performance.json` / `arrow-performance.json`）；不带 `--renderer d3d11` 时走软件渲染，数字不代表真实截图 |
-| 晾衣绳实屏自检 | `WinShunCapture.exe --app-dir <Win顺目录> --preview-capture-tools <目录> --line --renderer d3d11 [--pointer] [--drop-target x,y --drop-log <文件>] [--dark]`：先像插件那样预建截图遮罩，再在真实屏幕上用自造图片和独立数据目录跑真实的 `LineHost` / `LineWindow`，回读屏幕核对窗口尺寸、不抢前台、卡片图片逐像素一致、新图自动放下，并写出 `performance.txt`（收起时看鼠标的次数与耗时、滑下和摆动的帧数与帧间隔、静止时的帧数与 CPU、放下前后与收起后的提交内存）；`--pointer` 另外移动真实鼠标（结束放回）核对顶边停留放下、路过不放下、卡片上接鼠标而卡片之间穿透、单击复制不抢焦点、双击按所选动作、移开收起；`--drop-target` 把一张卡片用真实鼠标拖到另一个程序的窗口上，由它把收到的文件名写进日志 |
+| 晾衣绳实屏自检 | `WinShunCapture.exe --app-dir <Win顺目录> --preview-capture-tools <目录> --line --renderer d3d11 [--pointer] [--drop-target x,y --drop-log <文件>] [--dark]`：先像插件那样预建截图遮罩，再在真实屏幕上用自造图片和独立数据目录跑真实的 `LineHost` / `LineWindow`，回读屏幕核对窗口尺寸、不抢前台、卡片图片逐像素一致、新图自动放下，并写出 `performance.txt`（收起时看鼠标的次数与耗时、滑下和摆动的帧数与帧间隔、静止时的帧数与 CPU、放下前后与收起后的提交内存）；`--pointer` 另外移动真实鼠标（结束放回）核对顶边停留放下、路过不放下、卡片上接鼠标而卡片之间穿透、单击复制不抢焦点、双击按所选动作、连着取下两张时绳子不收且下一张来到鼠标下、移开收起；`--drop-target` 把一张卡片用真实鼠标拖到另一个程序的窗口上，由它把收到的文件名写进日志 |
 | 专用探针 | `recording-probe`、`wsbench --scroll-replay <目录>` |
