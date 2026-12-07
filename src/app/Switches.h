@@ -112,14 +112,22 @@ public:
     // overtaken. Levels go absolute, so a step taken meanwhile counts from
     // the level being written.
     [[nodiscard]] Outcome apply(QStringView id, SwitchIntent intent);
-    // Alt+← →: `steps` steps of 5 down (< 0) or up from the level shown
-    // (stepped()), as apply(). NotRead while the level is not known yet,
-    // OpenPage for a switch that is not ready or has no level.
+    // Alt+← →: `steps` steps of levelStep() down (< 0) or up from the level
+    // shown (stepped()), as apply(). NotRead while the level is not known
+    // yet, OpenPage for a switch that is not ready or has no level.
     [[nodiscard]] Outcome step(QStringView id, int steps);
-    // Where `steps` steps of 5 take the volume from `level` (0–100): onto the
-    // multiples of 5 first (24 goes to 25 or to 20, 25 to 30 or 20), within
-    // 0–100. Up a SetLevel, which unmutes; down LevelOnly, the mute as it is.
-    [[nodiscard]] static SwitchIntent stepped(int level, int steps);
+    // How much one step is (GitHub #593; the 系统开关 plugin's 音量每次调整):
+    // 5 unless set, kept within kMinLevelStep–kMaxLevelStep.
+    static constexpr int kDefaultLevelStep = 5;
+    static constexpr int kMinLevelStep = 1;
+    static constexpr int kMaxLevelStep = 20;
+    void setLevelStep(int step);
+    [[nodiscard]] int levelStep() const { return m_levelStep; }
+    // Where `steps` steps of `step` take the volume from `level` (0–100):
+    // onto the multiples of `step` first (in fives 24 goes to 25 or to 20,
+    // 25 to 30 or 20), within 0–100. Up a SetLevel, which unmutes; down
+    // LevelOnly, the mute as it is.
+    [[nodiscard]] static SwitchIntent stepped(int level, int steps, int step = kDefaultLevelStep);
     // The launcher is shown: every switch read again (a few registry values,
     // on the switch thread); failures older than Options::errorShown cleared.
     void refresh();
@@ -159,6 +167,7 @@ private:
     void written(Entry& e);
 
     Options m_options;
+    int m_levelStep = kDefaultLevelStep;
     SwitchBackends m_backends;
     std::optional<Remote> m_remote;
     std::vector<Entry> m_entries; // one per id, made once: pointers into it stay valid

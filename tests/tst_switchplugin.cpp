@@ -407,6 +407,20 @@ private slots:
         QVERIFY(SwitchPlugin::powerCommands(*f.host));
     }
 
+    // 音量每次调整 (GitHub #593): the card's choice is the step Alt+← → takes.
+    void volumeStepFollowsThePlugin()
+    {
+        Fixture f;
+        QCOMPARE(SwitchPlugin::levelStep(*f.host), Switches::kDefaultLevelStep); // no plugin: Switches' own
+        QVERIFY(f.install());
+        QCOMPARE(f.host->pluginSettings(kId).value(u"volumeStep"_s), QJsonValue(u"5"_s)); // the manifest's default
+        QCOMPARE(SwitchPlugin::levelStep(*f.host), 5);
+        f.host->setPluginSettings(kId, {{u"volumeStep"_s, u"2"_s}});
+        QCOMPARE(SwitchPlugin::levelStep(*f.host), 2);
+        f.host->setPluginSettings(kId, {{u"volumeStep"_s, u"not a number"_s}});
+        QCOMPARE(SwitchPlugin::levelStep(*f.host), Switches::kDefaultLevelStep);
+    }
+
     // The card's settings reach the backends on the switch thread: those of
     // initialize, then each change (keep awake with the lid closed, #503).
     void settingsReachTheBackends()

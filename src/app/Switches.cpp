@@ -14,8 +14,6 @@ namespace {
 using Kind = SwitchIntent::Kind;
 using Value = SwitchState::Value;
 
-constexpr int kLevelStep = 5; // Alt+← →: the volume in steps of 5, as the volume keys
-
 // Whether `state` already is what `intent` asks. On, Off and a level are
 // known here; a step whose level was not known and a keep-awake time are
 // left to the backend, which reads before it writes.
@@ -196,18 +194,24 @@ Switches::Outcome Switches::step(QStringView id, int steps)
         return Outcome::OpenPage;
     // From the level shown: while one is written, its target, so that steps
     // taken quickly add up and the newest is written next.
-    return apply(id, stepped(e->shown.level, steps));
+    return apply(id, stepped(e->shown.level, steps, m_levelStep));
 }
 
-SwitchIntent Switches::stepped(int level, int steps)
+void Switches::setLevelStep(int step)
+{
+    m_levelStep = std::clamp(step, kMinLevelStep, kMaxLevelStep);
+}
+
+SwitchIntent Switches::stepped(int level, int steps, int step)
 {
     level = std::clamp(level, 0, 100);
-    steps = std::clamp(steps, -100 / kLevelStep, 100 / kLevelStep);
+    step = std::clamp(step, kMinLevelStep, kMaxLevelStep);
+    steps = std::clamp(steps, -100 / step, 100 / step);
     int to = level;
     if (steps > 0)
-        to = level / kLevelStep * kLevelStep + steps * kLevelStep;
+        to = level / step * step + steps * step;
     else if (steps < 0)
-        to = (level + kLevelStep - 1) / kLevelStep * kLevelStep + steps * kLevelStep;
+        to = (level + step - 1) / step * step + steps * step;
     return SwitchIntent {.kind = steps > 0 ? Kind::SetLevel : Kind::LevelOnly, .value = std::clamp(to, 0, 100)};
 }
 

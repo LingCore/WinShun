@@ -11122,6 +11122,8 @@ void App::applySwitches()
         return;
     if (m_places) // 关机 and the like come with the plugin (GitHub #477)
         m_places->setPowerCommands(SwitchPlugin::powerCommands(*m_pluginHost));
+    if (m_switches) // the plugin's 音量每次调整 (GitHub #593)
+        m_switches->setLevelStep(SwitchPlugin::levelStep(*m_pluginHost));
     const QString provider = SwitchPlugin::provider(m_pluginHost->catalog());
     if ((m_switchPlugin && m_switchPlugin->id() == provider) || (!m_switchPlugin && provider.isEmpty()))
         return;
@@ -11131,6 +11133,7 @@ void App::applySwitches()
     if (!provider.isEmpty()) {
         m_switchPlugin = std::make_unique<SwitchPlugin>(m_pluginHost.get(), provider);
         m_switches = std::make_unique<Switches>(m_switchPlugin->remote());
+        m_switches->setLevelStep(SwitchPlugin::levelStep(*m_pluginHost));
         m_launcher->setSwitches(m_switches.get(), statePath());
         connect(m_switchPlugin.get(), &SwitchPlugin::changed, m_switches.get(), [this](const QString& id) {
             if (id.isEmpty())
