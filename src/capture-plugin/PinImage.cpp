@@ -322,6 +322,19 @@ QImage readFile(const QString& path, bool* downscaled)
     return decodePictureFile(path, largest);
 }
 
+bool awaitClipboardWrite(const std::function<bool()>& writing, int limitMs)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limitMs);
+    bool waited = false;
+    while (writing()) {
+        if (std::chrono::steady_clock::now() >= deadline)
+            break;
+        waited = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return waited;
+}
+
 ClipboardPicture readClipboard(const LastCapture& last)
 {
     bool opened = false;

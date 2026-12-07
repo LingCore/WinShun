@@ -241,6 +241,7 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
             return;
         m_keysTimer.stop();
         // On the clipboard first (the watcher's thread), then into the window.
+        emit clipboardWriteStarted();
         m_watcher->write(m_write, [this](std::optional<DWORD> sequence) {
             QMetaObject::invokeMethod(this, [this, sequence] { onWritten(sequence); }, Qt::QueuedConnection);
         });
@@ -1563,6 +1564,7 @@ void Clipboard::startPaste(ClipWrite write, Into into, std::vector<qint64> touch
 
 void Clipboard::onWritten(std::optional<DWORD> sequence)
 {
+    emit clipboardWritten(sequence ? qint64(*sequence) : 0);
     // A field of Win顺's own gets its text from here, not through the
     // clipboard (which is written only to hold it after, as any paste
     // leaves it): no reason to stop.
@@ -2044,6 +2046,11 @@ void Clipboard::copyFormula(const QString& text, ClipFormula formula, const QByt
 void Clipboard::copyImage(const QImage& image, bool remember, bool screenshot, QByteArray project, QString imageOrigin,
     std::optional<QString> words)
 {
+    if (image.isNull())
+        return;
+    // Its encoding comes before the write, a whole screen taking a moment:
+    // announced from here, that wait is part of the write for a pin meanwhile.
+    emit clipboardWriteStarted();
     encodeImage(image, remember, screenshot, std::move(project), true, std::move(imageOrigin), std::move(words));
 }
 

@@ -527,6 +527,30 @@ void CaptureApp::notified(const QString& method, const QJsonObject& params)
         menuChosen(params.value(u"id"_s).toString());
     else if (method == u"appearance")
         applyAppearance(params);
+    else if (method == u"clipboard-write")
+        hostClipboardWrite(params);
+}
+
+// Win顺's copy on its way to the clipboard (App's clipboard-write notices).
+void CaptureApp::hostClipboardWrite(const QJsonObject& params)
+{
+    const QString state = params.value(u"state"_s).toString();
+    if (state == u"started") {
+        // The clipboard is about to hold something else: a pin now is not the
+        // clipboard the last pin left (#446), and it reads what comes, not
+        // what is there — the picture before it, or the capture.
+        m_lastPinnedClipboardSeq = 0;
+        const qint64 begun = QDateTime::currentMSecsSinceEpoch();
+        m_hostClipboardWrite->begunMs = begun;
+        m_hostClipboardWrite->writing = true;
+        // A host gone quiet mid-write holds no pin up.
+        QTimer::singleShot(2500, this, [this, begun] {
+            if (m_hostClipboardWrite->begunMs.load() == begun)
+                m_hostClipboardWrite->writing = false;
+        });
+    } else if (state == u"done") {
+        m_hostClipboardWrite->writing = false;
+    }
 }
 
 // On the way out: PrtScn goes back to the Snipping Tool (taken again at the
@@ -2456,7 +2480,8 @@ void CaptureApp::pinCurrentImage()
     if (m_pinPending || m_historyLoading)
         return;
     const DWORD currentSeq = ::GetClipboardSequenceNumber();
-    if (m_pinHistory.enabled() && currentSeq != 0 && currentSeq == m_lastPinnedClipboardSeq) {
+    if (m_pinHistory.enabled() && !m_hostClipboardWrite->writing.load() && currentSeq != 0
+        && currentSeq == m_lastPinnedClipboardSeq) {
         // Clipboard has not changed since the last pin hotkey press: cycle through history (#446).
         pinNextFromHistory(false);
         return;
@@ -2469,11 +2494,17 @@ void CaptureApp::pinCurrentImage()
     m_pinPending = true;
     QPointer<CaptureApp> self(this);
     const QString dataDir = m_dataDir;
-    std::thread([self, last, placement = *placement, dataDir] {
+    const auto hostWrite = m_hostClipboardWrite;
+    std::thread([self, last, placement = *placement, dataDir, hostWrite] {
         pinimage::ClipboardPicture picture;
         pinimage::Prepared prepared;
         QString source;
         try {
+            // A copy Win顺 made is on the clipboard a moment after the copy
+            // (its file, its encoding, its write): read it once it is there,
+            // else what is read is the picture before it — or the capture,
+            // and the pin goes to the capture instead.
+            pinimage::awaitClipboardWrite([&hostWrite] { return hostWrite->writing.load(); });
             picture = pinimage::readClipboard(last);
             prepared = pinimage::prepare(std::move(picture.image), placement);
             if (!picture.sourcePath.isEmpty() && !picture.downscaled && capture::isWritableSourceFile(picture.sourcePath, dataDir))

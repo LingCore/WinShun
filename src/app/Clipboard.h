@@ -532,6 +532,11 @@ signals:
     void pinnedFirstChanged();
     void keysWanted(); // a search-field click: acquire or refresh routing (App)
     void keysReleased(); // pinned, the hotkey again: the keys and the focus back to the program (App)
+    // A paste's write to the clipboard: the first as it starts, the second
+    // once it is there (0: it could not be). What reads the clipboard for a
+    // pin waits for the second (App: the screenshot plugin).
+    void clipboardWriteStarted();
+    void clipboardWritten(qint64 sequence);
     // The window takes the focus after all (App), from the program that kept
     // it: before handing over to another program (a link opened), which may
     // come to the front only from the one in front.

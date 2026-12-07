@@ -1168,6 +1168,18 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     };
     m_clipWatcher = std::make_unique<ClipboardWatcher>(clipboardOptions(), std::move(clipCallbacks));
     m_clipboard = std::make_unique<Clipboard>(m_clipStore.get(), m_clipWatcher.get());
+    // The screenshot plugin's 贴图 reads the clipboard: told when a copy of ours
+    // is on its way there, it reads once it has landed — not the picture before
+    // it, or its own capture, as a pin pressed meanwhile used to.
+    connect(m_clipboard.get(), &Clipboard::clipboardWriteStarted, this, [this] {
+        if (m_pluginHost)
+            m_pluginHost->notify(u"winshun.capture"_s, u"clipboard-write"_s, {{u"state"_s, u"started"_s}});
+    });
+    connect(m_clipboard.get(), &Clipboard::clipboardWritten, this, [this](qint64 sequence) {
+        if (m_pluginHost)
+            m_pluginHost->notify(u"winshun.capture"_s, u"clipboard-write"_s,
+                {{u"state"_s, u"done"_s}, {u"sequence"_s, sequence}});
+    });
     connect(m_ocrPackage.get(), &OcrPackage::changed, m_clipboard.get(), [this] {
         if (m_ocrPackage->available())
             m_clipboard->refreshRecognition();
