@@ -74,6 +74,9 @@ struct EngineOptions {
     // "shutdown", "restart", "sleep": done by Win顺 (this plugin has no right
     // to). On a thread of its own; the error's words, empty when done.
     std::function<std::wstring(const std::string& what)> power;
+    // A test's: input sent with this in dwExtraInfo is read as a hand's
+    // (tests/tst_gestureclick.cpp). 0, as the plugin leaves it: none is.
+    ULONG_PTR handInput = 0;
 };
 
 class Engine {

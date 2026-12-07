@@ -59,6 +59,7 @@ constexpr ULONGLONG kShortcutLetGoMs = 1000; // a shortcut's modifiers held long
 constexpr ULONGLONG kHeldKeysLetGoMs = 5000; // a gesture's keys held longer: it is dropped (it would press the wrong keys)
 constexpr int kBrightnessStep = 10; // 亮度加 and 亮度减: of the 100 it goes over
 constexpr DWORD kKeysHoldMs = 40; // a shortcut's keys held down this long before they are let go (sendKeys, #472)
+constexpr DWORD kClickHoldMs = 30; // a click this plugin sends: the button down this long before it is let go (sendButton, #588)
 
 Engine* g_engine = nullptr;
 
@@ -608,8 +609,10 @@ void Engine::applySessionResult(const SessionResult& res, POINT at)
 bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
 {
     // Sent by a program (this one's own clicks again among them), or made
-    // from touch or a pen: never ours.
-    if ((info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) || (info.dwExtraInfo & kTouchMask) == kTouchSignature)
+    // from touch or a pen: never ours. A test's own stand for a hand's.
+    const bool sent = (info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) != 0;
+    const bool asHand = m_options.handInput != 0 && info.dwExtraInfo == m_options.handInput;
+    if ((sent && !asHand) || (info.dwExtraInfo & kTouchMask) == kTouchSignature)
         return false;
     if (m_bubbleShown && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN))
         ::PostMessageW(m_window, kPressed, packPoint(info.pt), 0);
@@ -1349,22 +1352,31 @@ void Engine::render()
     }
 }
 
+// A button pressed and let go as a hand does it, the release a moment after
+// the press (kClickHoldMs); `up` 0 for the press alone. Both at the same
+// instant, the desktop and the taskbar of Windows 11 26H2 opened no menu for
+// a right click, while programs' own menus came (GitHub #588). Waited for on
+// the window thread; the mouse hook has its own.
 void Engine::sendButton(DWORD down, DWORD up, DWORD data)
 {
-    INPUT in[2] {};
-    UINT n = 0;
-    for (const DWORD flag : {down, up}) {
+    const auto send = [&](DWORD flag) {
         if (!flag)
-            continue;
-        in[n].type = INPUT_MOUSE;
-        in[n].mi.dwFlags = flag;
-        in[n].mi.mouseData = data;
-        in[n].mi.dwExtraInfo = kOwnInput;
-        ++n;
-    }
-    ::SendInput(n, in, sizeof(INPUT));
+            return;
+        INPUT in {};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = flag;
+        in.mi.mouseData = data;
+        in.mi.dwExtraInfo = kOwnInput;
+        ::SendInput(1, &in, sizeof in);
+    };
+    send(down);
+    if (down && up)
+        ::Sleep(kClickHoldMs);
+    send(up);
 }
 
+// The press held back, sent again: with its release (a click), or alone
+// (the hand still holds the button and lets it go itself).
 void Engine::replayButton(MouseButton button, bool click)
 {
     switch (button) {
