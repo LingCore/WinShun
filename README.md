@@ -205,8 +205,9 @@ winget install LingCore.WinShun
 
 **0.71.0**
 
-- ⌨️ 搜索框里**打 `>` 再跟命令，回车就运行**，代替 `Win+R` 和命令提示符：`>ipconfig /all` 在命令提示符里运行并留着窗口，`>regedit`、`>services.msc`、`>%appdata%` 直接打开，`shell:startup` 不用加 `>`；只打 `>` 列出运行过的命令（#582）。
-- 🖱️ 关了 UAC 或用内置 Administrator 账户时，**鼠标手势画线、选中文字手势不触发**的问题修好了（#584）。
+- ⌨️ 搜索框里**打 `>` 再跟命令，回车就运行**，代替 `Win+R` 和命令提示符：`>ipconfig /all` 在命令提示符里运行并留着窗口，`>regedit`、`>services.msc`、`>%appdata%` 直接打开，`shell:startup` 不用加 `>`；只打 `>` 列出运行过的命令，PATH 里的快捷方式打名字也能启动（#582）。
+- 🧺 **截图晾衣绳**：截过的图挂在屏幕顶上，鼠标在顶边中间停一下就放下来，点一下复制、拖出去是 PNG 文件、双击接着编辑；选区里的二维码旁边有个按钮，点一下就读；贴图右键多了“复制为文件”（截图与录屏 1.1.61，#589）。
+- 🖱️ 关了 UAC 或用内置 Administrator 账户时，**鼠标手势画线、选中文字手势不触发**的问题修好了（#584）；Windows 11 26H2 上开着手势时桌面右键不出菜单的问题也改了（鼠标手势 2.4.4，#588）。
 
 详见 [0.71.0 发布说明](docs/release-notes/v0.71.0.md)。
 
@@ -489,8 +490,9 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 **0.71.0**
 
-- ⌨️ **Type `>` and a command in the search box, and Enter runs it**, in place of `Win+R` and a command prompt: `>ipconfig /all` runs in a command prompt that stays open, `>regedit`, `>services.msc` and `>%appdata%` open as the Run box opens them, `shell:startup` needs no `>`; `>` alone lists the commands run before (#582).
-- 🖱️ With UAC off or on the built-in Administrator account, **drawn and selected-text mouse gestures never started**; fixed (#584).
+- ⌨️ **Type `>` and a command in the search box, and Enter runs it**, in place of `Win+R` and a command prompt: `>ipconfig /all` runs in a command prompt that stays open, `>regedit`, `>services.msc` and `>%appdata%` open as the Run box opens them, `shell:startup` needs no `>`; `>` alone lists the commands run before, and a shortcut in a folder of PATH starts by its name (#582).
+- 🧺 **A clothesline for screenshots**: pictures taken hang along the top of the screen and come down when the pointer rests at the middle of the top edge; a click copies, a drag takes the PNG file, a double click edits on. A QR code in the selection gets a button that reads it, and a pin's menu has Copy as file (Screenshot and recording 1.1.61, #589).
+- 🖱️ With UAC off or on the built-in Administrator account, **drawn and selected-text mouse gestures never started**; fixed (#584). No menu on a right click on the desktop with gestures on, Windows 11 26H2: changed (Mouse gestures 2.4.4, #588).
 
 See the [0.71.0 release notes](docs/release-notes/v0.71.0.md).
 
