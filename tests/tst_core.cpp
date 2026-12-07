@@ -3271,6 +3271,22 @@ private slots:
         const NameMatcher path(ws::parseQuery(u"users\\notes"_s));
         QVERIFY(path.matchPath(u"C:\\Users\\me\\notes.txt"_s, false) >= 0);
         QCOMPARE(path.matchPath(u"D:\\Other\\notes.txt"_s, false), -1);
+
+        // A name with a space in it, by the start of each of its words (GitHub
+        // #600: "12 56" for "1234 5678"): found, a full-width space typed too,
+        // and ahead of the names that have those letters elsewhere.
+        for (const QString& typed : {u"12 56"_s, u"12\u300056"_s, u"56 12"_s}) {
+            const NameMatcher words(ws::parseQuery(typed));
+            const int spaced = words.matchPath(u"C:\\1234 5678.txt"_s, false);
+            QVERIFY2(spaced >= 0, qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\125634.txt"_s, false), qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\a12 b56.txt"_s, false), qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\56\\12.txt"_s, false), qPrintable(typed));
+            QCOMPARE(words.matchPath(u"C:\\1234 9999.txt"_s, false), -1);
+        }
+        const NameMatcher phrase(ws::parseQuery(u"\"34 56\""_s)); // quoted: the space itself
+        QVERIFY(phrase.matchPath(u"C:\\1234 5678.txt"_s, false) >= 0);
+        QCOMPARE(phrase.matchPath(u"C:\\3456.txt"_s, false), -1);
     }
 
     // Folders named among the words of a content search (ContentFolderSpec).
