@@ -239,6 +239,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool clickPreviews READ clickPreviews WRITE setClickPreviews NOTIFY changed FINAL)
     Q_PROPERTY(bool tabEntersFavoriteFolder READ tabEntersFavoriteFolder WRITE setTabEntersFavoriteFolder NOTIFY changed FINAL)
     Q_PROPERTY(bool searchApps READ searchApps WRITE setSearchApps NOTIFY changed FINAL)
+    Q_PROPERTY(bool searchWindows READ searchWindows WRITE setSearchWindows NOTIFY changed FINAL)
     Q_PROPERTY(bool searchSystem READ searchSystem WRITE setSearchSystem NOTIFY changed FINAL)
     Q_PROPERTY(bool regexMode READ regexMode WRITE setRegexMode NOTIFY changed FINAL)
     Q_PROPERTY(QString fuzzyMode READ fuzzyMode WRITE setFuzzyMode NOTIFY changed FINAL) // off | fallback | on
@@ -336,6 +337,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString clipboardOpenAt READ clipboardOpenAt WRITE setClipboardOpenAt NOTIFY changed FINAL) // caret | pointer | last
     Q_PROPERTY(bool clipboardPreviewRestore READ clipboardPreviewRestore WRITE setClipboardPreviewRestore NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardLinkTitles READ clipboardLinkTitles WRITE setClipboardLinkTitles NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardMaskSecrets READ clipboardMaskSecrets WRITE setClipboardMaskSecrets NOTIFY changed FINAL)
     // The tab the clipboard opens on (GitHub #404, Settings::clipboardOpenTab),
     // out of clipboardOpenTabs: [{value, text}] (Clipboard::openTabChoices, set by the app).
     Q_PROPERTY(QString clipboardOpenTab READ clipboardOpenTab WRITE setClipboardOpenTab NOTIFY changed FINAL)
@@ -911,6 +913,8 @@ public:
     void setClipboardPreviewRestore(bool on);
     bool clipboardLinkTitles() const { return m_settings.clipboardLinkTitles; }
     void setClipboardLinkTitles(bool on);
+    bool clipboardMaskSecrets() const { return m_settings.clipboardMaskSecrets; }
+    void setClipboardMaskSecrets(bool on);
     QString clipboardOpenTab() const { return m_settings.clipboardOpenTab; }
     void setClipboardOpenTab(const QString& key);
     QVariantList clipboardOpenTabs() const { return m_clipboardOpenTabs; }
@@ -982,6 +986,8 @@ public:
     void setTabEntersFavoriteFolder(bool on);
     bool searchApps() const { return m_settings.searchApps; }
     void setSearchApps(bool on);
+    bool searchWindows() const { return m_settings.searchWindows; }
+    void setSearchWindows(bool on);
     bool searchSystem() const { return m_settings.searchSystem; }
     void setSearchSystem(bool on);
     bool regexMode() const { return m_settings.regexMode; }

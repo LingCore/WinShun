@@ -840,6 +840,17 @@ void Launcher::setFolderKeyword(const QString& keyword)
         m_shownStale = true;
 }
 
+void Launcher::setSearchWindows(bool on)
+{
+    if (on == m_searchWindows)
+        return;
+    m_searchWindows = on;
+    if (m_window && m_window->isVisible())
+        search();
+    else
+        m_shownStale = true;
+}
+
 void Launcher::setSearchKinds(bool apps, bool places)
 {
     if (apps == m_searchApps && places == m_searchPlaces)
@@ -3639,7 +3650,7 @@ void Launcher::search(bool more)
     }
     request.web = m_web;
     request.apps = m_searchApps;
-    if (m_searchApps && !m_folderSearch && !typedKeyword(m_web, m_query)) {
+    if (m_searchApps && m_searchWindows && !m_folderSearch && !typedKeyword(m_web, m_query)) {
         request.openWindows = [query = request.text, regex = regexTerms()] {
             return windowsearch::matching(windowsearch::snapshot(), query, regex);
         };

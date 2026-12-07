@@ -22,6 +22,7 @@ qt_add_library(wscore STATIC
     DiagnosticLog.cpp DiagnosticLog.h
     Documents.h
     Download.cpp Download.h
+    SecretText.cpp SecretText.h
     DoubleClickDetector.h
     DoubleTapDetector.h
     Favorites.cpp Favorites.h

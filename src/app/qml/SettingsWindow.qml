@@ -5603,6 +5603,24 @@ Window {
                     }
                 }
 
+                SettingRow { // the open windows among the rows, to switch to (GitHub #591)
+                    sub: true
+                    shown: window.editor.searchApps
+                    title: qsTr("列出已打开的窗口")
+                    keywords: qsTr("窗口;已打开;切换;切换到窗口;标签;浏览器;应用;window;switch").split(";")
+                    description: window.editor.searchWindows
+                                 ? qsTr("开着的窗口也会列出（标着“已打开”），Enter 切换过去。按程序名找到的排最前，只是标题里碰巧有这几个字的排在应用后面")
+                                 : qsTr("不列出开着的窗口：输入程序名总是启动这个程序")
+
+                    ToggleSwitch {
+                        objectName: "searchWindowsSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.searchWindows
+                        Accessible.name: qsTr("列出已打开的窗口")
+                        onToggled: (on) => window.editor.searchWindows = on
+                    }
+                }
+
                 SettingRow {
                     title: qsTr("搜索系统设置")
                     keywords: qsTr("设置;系统设置;控制面板;系统开关;蓝牙;音量;全部;关闭;settings").split(";")
@@ -8126,6 +8144,23 @@ Window {
                         dpr: window.dpr
                         checked: window.editor.clipboardPreviewRestore
                         onToggled: (on) => window.editor.clipboardPreviewRestore = on
+                    }
+                }
+
+                SettingRow { // a key or a token copied comes in kept from view (GitHub #590)
+                    title: qsTr("自动遮住密钥和令牌")
+                    keywords: qsTr("密钥;令牌;Token;API Key;密码;脱敏;遮住;隐藏;打码;直播;录屏;共享屏幕;会议;secret;mask").split(";")
+                    description: window.editor.clipboardMaskSecrets
+                                 ? qsTr("复制到密钥、令牌时，列表和预览只显示它的头 4 位和尾 4 位，中间用圆点代替；粘贴出去仍是完整内容")
+                                 : qsTr("复制的密钥、令牌和其他文字一样照常显示")
+                    tip: qsTr("适合直播、录屏、共享屏幕时用。只认格式明确的：sk-、ghp_、AKIA 这类开头的密钥，JWT，私钥，以及 API_KEY=、token: 后面的值。想看某一条的完整内容，右键选“显示内容”；只对打开之后复制的内容生效")
+
+                    ToggleSwitch {
+                        objectName: "clipboardMaskSecretsSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardMaskSecrets
+                        Accessible.name: qsTr("自动遮住密钥和令牌")
+                        onToggled: (on) => window.editor.clipboardMaskSecrets = on
                     }
                 }
 

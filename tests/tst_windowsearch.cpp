@@ -51,6 +51,10 @@ private slots:
         QCOMPARE(windowsearch::matching(windows, u"editor !合同"_s).first().path, first.path);
         for (const QString& query : {u""_s, u"   "_s, u"ext:txt"_s, u"size:>1mb"_s, u"C:\\apps\\editor"_s})
             QVERIFY(windowsearch::matching(windows, query).isEmpty());
+        // By its program's name, or by what its caption says alone (GitHub #591).
+        QVERIFY(!windowsearch::matching(windows, u"editor"_s).first().windowByTitle);
+        QVERIFY(windowsearch::matching(windows, u"baogao"_s).first().windowByTitle);
+        QVERIFY(windowsearch::matching(windows, u"editor 合同"_s).first().windowByTitle); // not by the program's name alone
         QVERIFY(!favoriteOf(first));
         QVERIFY(first.isApp());
         QVERIFY(!first.isPlace());
@@ -99,6 +103,45 @@ private slots:
                 QVERIFY(std::ranges::none_of(rows, [](const auto& row) { return row.isWindow(); }));
             }
         }
+    }
+
+    // GitHub #591: a browser's tab that happens to say the words typed is
+    // not ahead of the program typed for; a window of the program itself is.
+    void windowsFoundByTitleComeAfterThePrograms()
+    {
+        const auto row = [](const QString& name, AppKind kind, bool byTitle = false) {
+            SearchResult r;
+            r.name = name;
+            r.app = kind;
+            r.path = name;
+            r.windowByTitle = byTitle;
+            return r;
+        };
+        const auto names = [](const SearchResults& rows) {
+            QStringList list;
+            for (const SearchResult& r : rows)
+                list.append(r.name);
+            return list;
+        };
+        const SearchResults windows {row(u"tab saying it"_s, AppKind::Window, true), row(u"the program's window"_s, AppKind::Window),
+            row(u"another tab"_s, AppKind::Window, true)};
+        // Programs lead: the program's own window, the programs, then the tabs, then the rest.
+        SearchResults results {row(u"program"_s, AppKind::Desktop), row(u"store app"_s, AppKind::Store), row(u"a setting"_s, AppKind::Setting),
+            row(u"file.txt"_s, AppKind::None)};
+        placeWindows(results, windows);
+        QCOMPARE(names(results), (QStringList {u"the program's window"_s, u"program"_s, u"store app"_s, u"tab saying it"_s,
+                                     u"another tab"_s, u"a setting"_s, u"file.txt"_s}));
+        // No program leads (a file, a setting first): every window first, as before.
+        results = {row(u"file.txt"_s, AppKind::None), row(u"program"_s, AppKind::Desktop)};
+        placeWindows(results, windows);
+        QCOMPARE(names(results), (QStringList {u"the program's window"_s, u"tab saying it"_s, u"another tab"_s, u"file.txt"_s, u"program"_s}));
+        // Nothing else found, and no windows.
+        results.clear();
+        placeWindows(results, windows);
+        QCOMPARE(results.size(), 3);
+        results = {row(u"program"_s, AppKind::Desktop)};
+        placeWindows(results, {});
+        QCOMPARE(names(results), QStringList {u"program"_s});
     }
 
     void nativeWindowsOnPrivateDesktop()

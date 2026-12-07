@@ -371,6 +371,14 @@ void SettingsEditor::setSearchApps(bool on)
     commit();
 }
 
+void SettingsEditor::setSearchWindows(bool on)
+{
+    if (m_settings.searchWindows == on)
+        return;
+    m_settings.searchWindows = on;
+    commit();
+}
+
 void SettingsEditor::setSearchSystem(bool on)
 {
     if (m_settings.searchSystem == on)
@@ -2689,6 +2697,14 @@ void SettingsEditor::setClipboardLinkTitles(bool on)
     if (m_settings.clipboardLinkTitles == on)
         return;
     m_settings.clipboardLinkTitles = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardMaskSecrets(bool on)
+{
+    if (m_settings.clipboardMaskSecrets == on)
+        return;
+    m_settings.clipboardMaskSecrets = on;
     commit();
 }
 

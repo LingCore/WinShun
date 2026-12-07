@@ -122,6 +122,14 @@ struct LeftOutDrive {
 };
 using LeftOutDrives = QList<LeftOutDrive>;
 
+// The open windows that match (Request::openWindows) into a search's rows.
+// One found by its program's name goes first: typing "word" asks for Word,
+// and it is open. One found only by words of its caption (SearchResult::
+// windowByTitle: a browser's tab that happens to say them) goes after the
+// programs that lead the list, so that a program typed for is not behind a
+// tab (GitHub #591), and first as before when no program leads.
+void placeWindows(SearchResults& results, SearchResults windows);
+
 class SearchEngine : public QObject {
     Q_OBJECT
 

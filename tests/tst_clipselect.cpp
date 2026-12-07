@@ -311,6 +311,10 @@ private slots:
         store.setMasked(std::array {hiddenBare}, true);
         const qint64 noted = store.add(text(u"下午三点在三楼开周会"_s), kStart + 4);
         store.setNote(noted, u"提醒"_s);
+        // A key kept from view as it came in (GitHub #590); put together here, not written out whole.
+        store.setMaskSecrets(true);
+        const QString key = u"gh"_s + u"p_"_s + u"AbCd"_s + QString(28, u'x') + u"WxYz"_s;
+        const qint64 found = store.add(text(u"<prod> "_s + key), kStart + 5);
 
         ClipModel model(&store);
         model.setRows(store.find({}), {});
@@ -322,6 +326,10 @@ private slots:
         QCOMPARE(spoken(hidden), u"支付接口的密钥"_s);
         QVERIFY(!spoken(hidden).contains(u"sk-live"_s));
         QCOMPARE(spoken(hiddenBare), u"已遮住的内容"_s);
+        QCOMPARE(title(hiddenBare), QString(8, QChar(0x2022))); // by hand: nothing of it
+        QCOMPARE(title(found), u"&lt;prod&gt; ghp_"_s + QString(6, QChar(0x2022)) + u"WxYz"_s); // a key found: its two ends
+        QVERIFY(!title(found).contains(u"AbCd"_s) && !spoken(found).contains(u"AbCd"_s));
+        QCOMPARE(spoken(found), u"已遮住的内容"_s);
         QCOMPARE(spoken(noted), u"提醒，下午三点在三楼开周会"_s);
 
         // A search marks the words found in the title, not in what is said.

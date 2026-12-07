@@ -2497,6 +2497,7 @@ void App::applySettings(bool initial)
     m_launcher->setDefaultSystemMenu(m_settings.defaultSystemMenu);
     m_launcher->setTabEntersFavoriteFolder(m_settings.tabEntersFavoriteFolder);
     m_launcher->setSearchKinds(m_settings.searchApps, m_settings.searchSystem);
+    m_launcher->setSearchWindows(m_settings.searchWindows);
     m_launcher->setRegexMode(m_settings.regexMode);
     m_launcher->setFuzzyMode(m_settings.fuzzyMode);
     m_launcher->setFolderTyping(m_settings.folderTyping);
@@ -2573,6 +2574,7 @@ void App::applySettings(bool initial)
     m_clipboard->setPasteElevated(m_settings.clipboardPasteElevated);
     m_clipboard->setPreviewRestore(m_settings.clipboardPreviewRestore);
     m_clipboard->setLinkTitles(m_settings.clipboardLinkTitles);
+    m_clipboard->setMaskSecrets(m_settings.clipboardMaskSecrets);
     m_clipboard->setOpenTab(m_settings.clipboardOpenTab);
     if (!m_settings.clipboardHoldToStep && (m_hold || m_browseHotkey))
         endClipboardHold("setting-off");
