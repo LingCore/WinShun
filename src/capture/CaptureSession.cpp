@@ -1156,9 +1156,20 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
         } else if (m_annot.active() && m_annot.hasItems()) {
             // Annotations stay on the content they were drawn on: no new
             // selection over them; the edge moves the selection.
+            if (m_annot.editingText())
+                m_annot.commitPending(); // words being typed are kept, wherever the press went
             showNotice(tr("已有标注：拖边框调整选区，Esc 放弃标注"));
             return;
         } else {
+            // Words being typed are a text on the picture too: committed, they
+            // keep the selection (a new one would leave them behind).
+            if (m_annot.editingText()) {
+                m_annot.commitPending();
+                if (m_annot.hasItems()) {
+                    showNotice(tr("已有标注：拖边框调整选区，Esc 放弃标注"));
+                    return;
+                }
+            }
             // Outside: a drag draws a new selection, a click keeps this one.
             m_phase = Phase::Pressed;
             m_previous = m_selection;

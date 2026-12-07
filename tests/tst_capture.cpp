@@ -16,6 +16,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHash>
 #include <QMetaEnum>
 #include <QScopeGuard>
@@ -1779,6 +1780,37 @@ private slots:
         // Ctrl+Z is the annotations' while a selection is up
         QVERIFY(rig.session.key(Qt::Key_Z, Qt::ControlModifier));
         QCOMPARE(annot->document().items.size(), 0);
+    }
+
+    // A text being typed is committed, never left to be dropped, when the
+    // press goes somewhere the annotations are not (another monitor here):
+    // the words stay on the picture and the selection stands.
+    void typingThenAPressOnAnotherMonitorKeepsTheWords()
+    {
+        Rig rig;
+        CaptureScreen other(1);
+        rig.beginTwo(other);
+        rig.drag({100, 100}, {499, 399});
+        drawRect(rig, {150, 150}, {300, 250});
+        AnnotationModel* annot = rig.session.annotation();
+        int textTool = -1;
+        for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+            if (annot::tools()[i].kind == annot::Kind::Text)
+                textTool = int(i);
+        }
+        QVERIFY(textTool >= 0);
+        annot->setTool(textTool);
+        rig.click({200, 300});
+        QVERIFY(annot->editingText());
+        annot->setEditingText(u"abc"_s);
+        rig.session.pointerMove(1, {1200, 300});
+        rig.session.pointerPress(1, {1200, 300}, Qt::LeftButton);
+        rig.session.pointerRelease(1, {1200, 300}, Qt::LeftButton);
+        QVERIFY(!annot->editingText());
+        QCOMPARE(annot->itemCount(), 2);
+        QVERIFY(std::ranges::any_of(annot->document().items, [](const annot::Item& item) { return item.text == u"abc"_s; }));
+        QVERIFY(rig.session.hasSelection());
+        QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 300));
     }
 
     void escapePutsSelectionAndAnnotationsDownTogether()
@@ -3733,5 +3765,17 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestCapture)
+int main(int argc, char** argv)
+{
+    // Text annotations lay their words out with the fonts: a font database
+    // needs a QGuiApplication, offscreen being enough.
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
+        qputenv("QT_QPA_FONTDIR", (qEnvironmentVariable("WINDIR", u"C:\\Windows"_s) + u"\\Fonts"_s).toLocal8Bit());
+    QGuiApplication app(argc, argv);
+    TestCapture test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_capture.moc"
