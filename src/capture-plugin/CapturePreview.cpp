@@ -1627,11 +1627,13 @@ int runToolbarDrag(const QStringList& args)
     }
     screen.setImage(image);
     CaptureSession session;
-    const auto select = [&](QRect logicalRect) {
+    // Dragged from its top left corner down to the right; `leftward`: from its top right one down to the left.
+    const auto select = [&](QRect logicalRect, bool leftward = false) {
         session.begin({&screen}, {});
-        const QPoint from(qRound(logicalRect.x() * dpr), qRound(logicalRect.y() * dpr));
-        const QPoint to(qRound((logicalRect.x() + logicalRect.width()) * dpr) - 1,
-                        qRound((logicalRect.y() + logicalRect.height()) * dpr) - 1);
+        const int left = qRound(logicalRect.x() * dpr);
+        const int right = qRound((logicalRect.x() + logicalRect.width()) * dpr) - 1;
+        const QPoint from(leftward ? right : left, qRound(logicalRect.y() * dpr));
+        const QPoint to(leftward ? left : right, qRound((logicalRect.y() + logicalRect.height()) * dpr) - 1);
         session.pointerPress(0, from, Qt::LeftButton);
         session.pointerMove(0, to);
         session.pointerRelease(0, to, Qt::LeftButton);
@@ -1734,9 +1736,14 @@ int runToolbarDrag(const QStringList& args)
         settle(window);
         check(row2->isVisible() && std::abs(row1->width() - ownWidth) < 1 / dpr, "the toolbar's own order did not come back");
     }
-    const auto checkRows = [&](bool above) {
+    // `atEnd`: the selection was dragged to the right, so the shorter card is at the first one's right end (#586).
+    const auto checkRows = [&](bool above, bool atEnd = true) {
         if (!row1 || !row2 || !row2->isVisible()) { check(false, "the overlay toolbar is not two rows"); return; }
-        check(row1->x() == row2->x() && row2->width() <= row1->width(), "rows: left edges or widths");
+        check(row2->width() < row1->width(), "rows: the second card is not the shorter one");
+        check(atEnd ? std::abs(row1->x() + row1->width() - row2->x() - row2->width()) < 1 / dpr && row2->x() > 100
+                    : row1->x() == 0 && row2->x() == 0,
+            atEnd ? "rows: right edges not together after a drag to the right" : "rows: left edges not together after a drag to the left");
+        check(row2->mapToScene(QPointF()).x() == std::round(row2->mapToScene(QPointF()).x() * dpr) / dpr, "rows: second card not on a device pixel");
         check(bar->height() == row1->height() + 4 + row2->height() && bar->width() == row1->width(), "rows: box is not both cards");
         check(above ? row2->y() + row2->height() + 4 == row1->y() : row1->y() + row1->height() + 4 == row2->y(),
             above ? "rows: the common row is not next to the selection (above)" : "rows: the common row is not next to the selection (below)");
@@ -1918,6 +1925,13 @@ int runToolbarDrag(const QStringList& args)
     clickAt(firstTool);
     check(session.annotation()->tool() == 0 && session.annotation()->panelVisible(), "the tool did not come back after select");
     grab(u"toolbar-with-style");
+    {
+        // The style panel at the same end as the second card (#586).
+        auto* panel = window->findChild<QQuickItem*>(u"captureStylePanel"_s);
+        check(panel && panel->isVisible() && panel->width() < toolbar->width()
+                && std::abs(panel->x() + panel->width() - toolbar->width()) < 1 / dpr,
+            "the style panel is not at the toolbar's right end after a drag to the right");
+    }
     grip->forceActiveFocus(Qt::TabFocusReason);
     const QPointF beforeKey = toolbar->position();
     QKeyEvent moveKey(QEvent::KeyPress, Qt::Key_Up, Qt::ShiftModifier);
@@ -1953,6 +1967,25 @@ int runToolbarDrag(const QStringList& args)
     check(toolbar->property("manuallyPlaced").toBool() && toolbar->property("side").toString() == u"above", "dragging above the selection failed");
     checkRows(true);
     grab(u"toolbar-above");
+    {
+        // Dragged to the left, the pointer ends at the selection's left: the shorter rows there (#586);
+        // hiding and showing the toolbar with the pointer elsewhere leaves them.
+        select(QRect(40, 130, 420, 230), true);
+        settle(window);
+        checkRows(false, false);
+        session.annotation()->setTool(0);
+        settle(window);
+        auto* panel = window->findChild<QQuickItem*>(u"captureStylePanel"_s);
+        // 4 px: the toolbar is at the screen's edge here, which the panel keeps off.
+        check(panel && panel->isVisible() && panel->x() <= 4, "the style panel is not at the toolbar's left end after a drag to the left");
+        grab(u"toolbar-leftward");
+        session.annotation()->setTool(-1);
+        session.pointerMove(0, QPoint(qRound(1000 * dpr), qRound(500 * dpr)));
+        session.keyPressed(Qt::Key_H, Qt::NoModifier);
+        session.keyPressed(Qt::Key_H, Qt::NoModifier);
+        settle(window);
+        checkRows(false, false);
+    }
     {
         // The editing window's toolbar: the same item without a session, one card with everything.
         QQmlComponent barComponent(&engine, u"WinShun"_s, u"AnnotateToolbar"_s);
