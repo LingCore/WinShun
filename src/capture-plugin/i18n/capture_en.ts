@@ -991,6 +991,22 @@
 <context>
     <name>CaptureOptions</name>
     <message>
+        <source>贴图带边框和阴影</source>
+        <translation>Border and shadow round pins</translation>
+    </message>
+    <message>
+        <source>关闭后贴图只有图片本身，贴在原处和屏幕连成一片。单张贴图可在它的右键菜单“边框和阴影”里单独开关；收起的小块和顶边标签始终带边框</source>
+        <translation>Off: a pin is the picture alone, flush with the screen where it was taken. One pin can differ through Border and shadow in its menu; a collapsed tile or tab always has its border</translation>
+    </message>
+    <message>
+        <source>识别出的文字自动合并换行</source>
+        <translation>Join line breaks in recognized text</translation>
+    </message>
+    <message>
+        <source>一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别文字”窗口右上角的“合并换行”亮着，点一下看原来的换行</source>
+        <translation>Lines a paragraph was wrapped into are joined before the text is shown or copied; sentence ends, list items and empty lines still break. Merge lines in the text window is lit: a click on it shows the lines as read</translation>
+    </message>
+    <message>
         <source>贴图后自动识别文字</source>
         <translation>Recognize text automatically on pins</translation>
     </message>
@@ -3399,6 +3415,10 @@ click here to cancel</translation>
     <message>
         <source>鼠标穿透（按住 Ctrl 可操作）</source>
         <translation>Click through (hold Ctrl to use it)</translation>
+    </message>
+    <message>
+        <source>边框和阴影</source>
+        <translation>Border and shadow</translation>
     </message>
     <message>
         <source>关闭</source>

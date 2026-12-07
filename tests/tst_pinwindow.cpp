@@ -13,6 +13,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <cstring>
 #include <functional>
 
 using namespace ws::capture;
@@ -54,6 +55,117 @@ private slots:
                 QCOMPARE(alpha(i, i), alpha(canvas.width() - 1 - i, canvas.height() - 1 - i));
             }
         }
+    }
+
+    // 边框和阴影 off (the settings, or a pin's menu): the window is the picture
+    // alone, which stays where it is; a tile always has its frame, and the
+    // pin opened again is as it was.
+    void framedOrThePictureAlone()
+    {
+        const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto restore = qScopeGuard([was] { ::SetThreadDpiAwarenessContext(was); });
+        QCOMPARE(pinFrame(1.5, false).margin(), 0);
+        QCOMPARE(pinWindowRect(QRect(10, 20, 30, 40), pinFrame(2.0, false)), QRect(10, 20, 30, 40));
+        const QRgb fill = qRgb(0x33, 0x66, 0x99);
+        QImage image(320, 200, QImage::Format_RGB32);
+        image.fill(fill);
+        // What Windows composes for the window (PW_RENDERFULLCONTENT: a layered window's own pixels).
+        const auto drawn = [](const PinWindow& pin) {
+            const QSize size = pin.windowRect().size();
+            QImage shot(size, QImage::Format_ARGB32_Premultiplied);
+            shot.fill(Qt::black);
+            BITMAPINFO info {};
+            info.bmiHeader.biSize = sizeof info.bmiHeader;
+            info.bmiHeader.biWidth = size.width();
+            info.bmiHeader.biHeight = -size.height();
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            void* bits = nullptr;
+            const HDC dc = ::CreateCompatibleDC(nullptr);
+            const HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            const HGDIOBJ old = ::SelectObject(dc, bitmap);
+            const bool ok = ::PrintWindow(pin.hwnd(), dc, 2 /* PW_RENDERFULLCONTENT */) != FALSE;
+            if (ok)
+                std::memcpy(shot.bits(), bits, static_cast<std::size_t>(shot.sizeInBytes()));
+            ::SelectObject(dc, old);
+            ::DeleteObject(bitmap);
+            ::DeleteDC(dc);
+            return ok ? shot : QImage();
+        };
+        const auto onScreen = [](const PinWindow& pin) {
+            RECT r {};
+            ::GetWindowRect(pin.hwnd(), &r);
+            return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        };
+        PinWindow pin(image, QPoint(140, 160), PinWindow::Host {});
+        QVERIFY(pin.hwnd() && pin.framed());
+        const QRect picture = pin.pictureRect();
+        const int m = pinFrame(pin.dpr()).margin();
+        QVERIFY(m > 0);
+        QCOMPARE(onScreen(pin), picture.adjusted(-m, -m, m, m));
+        const QImage framed = drawn(pin);
+        if (framed.isNull())
+            QSKIP("PrintWindow gives no picture of a layered window here");
+        const int s = pinFrame(pin.dpr()).shadow;
+        QVERIFY(framed.pixel(s, s + 50) != fill); // the border's grey
+        QCOMPARE(framed.pixel(m, m), fill); // the picture's first pixel inside it
+
+        pin.setFramed(false);
+        QVERIFY(!pin.framed());
+        QCOMPARE(pin.pictureRect(), picture);
+        QCOMPARE(pin.windowRect(), picture);
+        QCOMPARE(onScreen(pin), picture);
+        const QImage alone = drawn(pin); // every pixel the picture's, to the corners: no edge, no shadow left
+        QCOMPARE(alone.size(), image.size());
+        for (const QPoint at : {QPoint(0, 0), QPoint(319, 0), QPoint(0, 199), QPoint(319, 199), QPoint(160, 0), QPoint(0, 100)})
+            QCOMPARE(alone.pixel(at), fill);
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_RIGHT, 0); // moved, zoomed: still the picture alone
+        ::SendMessageW(pin.hwnd(), WM_KEYDOWN, VK_ADD, 0);
+        QCOMPARE(onScreen(pin), pin.pictureRect());
+        QVERIFY(pin.pictureRect() != picture);
+        pin.note(u"正在翻译…"_s, true); // the pills beside it, not on it
+        QVERIFY(!pin.hintPillRect().isEmpty());
+        QVERIFY(!pin.hintPillRect().intersects(pin.pictureRect()));
+        const QRect full = pin.pictureRect();
+
+        pin.collapse(PinForm::Tile);
+        QCOMPARE(onScreen(pin), pin.pictureRect().adjusted(-m, -m, m, m));
+        pin.expand();
+        QVERIFY(!pin.framed());
+        QCOMPARE(pin.pictureRect(), full);
+        QCOMPARE(onScreen(pin), full);
+
+        pin.setFramed(true);
+        QCOMPARE(pin.pictureRect(), full);
+        QCOMPARE(onScreen(pin), full.adjusted(-m, -m, m, m));
+
+        PinWindow bare(image, QPoint(140, 160), PinWindow::Host {}, std::nullopt, false); // so from its first frame
+        QVERIFY(!bare.framed());
+        QCOMPARE(onScreen(bare), bare.pictureRect());
+    }
+
+    // 复制全部文字 goes through Host::copyAllText when the owner has one (it may
+    // join the lines); the lines picked by hand never do.
+    void allTheWordsThroughTheOwner()
+    {
+        QImage image(320, 200, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        RedactLine line;
+        line.text = u"一行字"_s;
+        line.quad = QPolygonF({QPointF(10, 10), QPointF(120, 10), QPointF(120, 34), QPointF(10, 34)});
+        QStringList all, picked;
+        PinWindow::Host host;
+        host.copyText = [&](const QString& text) { picked.append(text); };
+        host.copyAllText = [&](const QString& text) { all.append(text); };
+        PinWindow pin(image, QPoint(140, 160), std::move(host));
+        pin.setRecognizedLines({line});
+        QVERIFY(pin.copyAllRecognizedText());
+        QCOMPARE(all, QStringList {u"一行字"_s});
+        QVERIFY(picked.isEmpty());
+        pin.selectAllText();
+        QVERIFY(pin.copyPickedText());
+        QCOMPARE(picked, QStringList {u"一行字"_s});
+        QCOMPARE(all.size(), 1);
     }
 
     void textPillFadesOffTheWords()

@@ -24,7 +24,7 @@ namespace ws::capture {
 // which need no capture turned on. The app makes it when first wanted;
 // turning the capture off closes them all (the stage 2 rule). Each one's
 // menu (the native popup menu, as the tray's): 复制, 保存, 另存为…, 编辑,
-// 识别文字, 选择文字, 旋转与翻转, 收起, 置顶, 鼠标穿透, 关闭, 关闭其他, 关闭
+// 识别文字, 选择文字, 旋转与翻转, 收起, 置顶, 鼠标穿透, 边框和阴影, 关闭, 关闭其他, 关闭
 // 全部贴图, 全部贴图 (隐藏 / 显示, 全部置顶). What leaves (the clipboard, a
 // file, the OCR window) goes through the callbacks.
 class PinManager : public QObject {
@@ -111,6 +111,12 @@ public:
     void setKeyHints(bool on);
     // [Capture] PinAutoOcr: quietly recognize text on pinned pictures for direct drag selection.
     void setAutoOcr(bool on);
+    // [Capture] PinFrame: the border and shadow round a pin in full, for
+    // those made later; a change of it also for the pins there (a call with
+    // the value it has leaves alone what each one's menu chose).
+    void setFramed(bool on);
+    // [Capture] OcrMergeLines: 复制全部文字 joins a paragraph's lines (CaptureOcr::mergeLines).
+    void setMergeLines(bool on) { m_mergeLines = on; }
     bool keyCardShown() const { return m_card && m_card->visible(); }
     const CaptureKeys& keys() const { return m_keys; }
     // True while the Ctrl watcher runs (some pin is click-through), else no timer at all.
@@ -152,6 +158,8 @@ private:
     QTimer m_watch; // a click-through pin under the cursor with Ctrl held takes the mouse (#59)
     bool m_hidden = false; // 隐藏全部贴图
     bool m_autoOcr = true;
+    bool m_framed = true;
+    bool m_mergeLines = false;
     PinDoubleClick m_doubleClick = PinDoubleClick::Reset;
     CaptureKeys m_keys;
     const PinWindow* m_menuPin = nullptr; // the pin whose menu is up

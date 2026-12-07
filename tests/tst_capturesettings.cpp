@@ -217,6 +217,30 @@ private slots:
         QVERIFY(!CaptureOptions::load(file).pinAutoOcr);
     }
 
+    // 贴图带边框和阴影 (on) and 识别出的文字自动合并换行 (off): saved at once, read back.
+    void pinFrameAndOcrMergeLines()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).pinFrame);
+        QVERIFY(!CaptureOptions::load(file).ocrMergeLines);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(settings.capturePinFrame() && !settings.captureOcrMergeLines());
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCapturePinFrame(false);
+        settings.setProperty("captureOcrMergeLines", true);
+        QCOMPARE(changed.count(), 2);
+        settings.setCapturePinFrame(false);
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(!CaptureOptions::load(file).pinFrame);
+        QVERIFY(CaptureOptions::load(file).ocrMergeLines);
+        writeByHand(file, "PinFrame", "true");
+        writeByHand(file, "OcrMergeLines", "false");
+        QVERIFY(CaptureOptions::load(file).pinFrame);
+        QVERIFY(!CaptureOptions::load(file).ocrMergeLines);
+    }
+
     // The capture's and the pins' keys (#187), Capture/Keys/<id>: missing is
     // the default, empty is none, garbage (or a key the rules refuse) is the
     // default; only the keys changed are written, and a reset removes one.

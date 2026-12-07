@@ -99,11 +99,12 @@ bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 
 } // namespace
 
-PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout)
+PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout, bool framed)
     : m_host(std::move(host))
     , m_image(image.convertToFormat(QImage::Format_RGB32))
     , m_imageSize(image.size())
     , m_origin(origin)
+    , m_framed(framed)
 {
     registerClass();
     // Per-monitor v2 whatever the thread's default: the picture must stay
@@ -128,7 +129,7 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     // box keeps its own.
     ::ImmAssociateContextEx(m_hwnd, nullptr, 0);
     m_dpi = std::max<UINT>(96, ::GetDpiForWindow(m_hwnd));
-    m_frame = pinFrame(dpr());
+    updateFrame();
     render();
     ::ShowWindow(m_hwnd, SW_SHOW);
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
@@ -180,6 +181,21 @@ QRect PinWindow::pictureRect() const
 QRect PinWindow::windowRect() const
 {
     return pinWindowRect(pictureRect(), m_frame);
+}
+
+void PinWindow::updateFrame()
+{
+    // A tile or a tab is a small thing to click: always told apart from what is under it.
+    m_frame = pinFrame(dpr(), m_framed || m_form != PinForm::Full);
+}
+
+void PinWindow::setFramed(bool on)
+{
+    if (m_framed == on)
+        return;
+    m_framed = on;
+    updateFrame();
+    render(); // the window grows or shrinks round the picture, which stays
 }
 
 QRect PinWindow::workArea() const
@@ -614,11 +630,12 @@ void PinWindow::paintBorder()
     const QColor color = m_reachable ? (dark ? QColor(0xA8, 0xA8, 0xA8) : QColor(0x70, 0x70, 0x70))
         : edge.isValid()             ? QColor(edge.red(), edge.green(), edge.blue()) // opaque: Source composition
                                      : (dark ? QColor(0x6A, 0x6A, 0x6A) : QColor(0xB4, 0xB4, 0xB4));
-    const int s = m_frame.shadow;
-    QPainter painter(&canvas);
-    painter.setCompositionMode(QPainter::CompositionMode_Source);
-    ring(painter, QRect(s, s, m_dibSize.width() - 2 * s, m_dibSize.height() - 2 * s), m_frame.border, color);
-    painter.end();
+    if (m_frame.border > 0) { // none: the picture alone (setFramed)
+        const int s = m_frame.shadow;
+        QPainter painter(&canvas);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        ring(painter, QRect(s, s, m_dibSize.width() - 2 * s, m_dibSize.height() - 2 * s), m_frame.border, color);
+    }
     present();
 }
 
@@ -904,6 +921,7 @@ void PinWindow::collapse(PinForm to)
     m_savedOrigin = m_origin;
     m_savedZoom = m_zoom;
     m_form = to;
+    updateFrame();
     m_thumb = thumb;
     m_scaled = {};
     m_origin = tab.topLeft();
@@ -955,6 +973,7 @@ void PinWindow::expand()
     m_png = {};
     m_thumb = {};
     m_form = PinForm::Full;
+    updateFrame();
     m_origin = origin;
     m_zoom = m_savedZoom;
     m_scaled = {};
@@ -1124,7 +1143,7 @@ void PinWindow::startReadLines(bool background)
             if (std::exchange(m_copyAllWhenReady, false)) {
                 const QString all = ws::capture::pickedText(allPickedLines(m_lines));
                 if (!all.isEmpty() && m_host.copyText) {
-                    m_host.copyText(all);
+                    copyAllWords(all);
                     showPill(PillKind::CopiedAll);
                 } else {
                     showPill(PillKind::NoText);
@@ -1244,6 +1263,14 @@ bool PinWindow::copyPickedText()
     return true;
 }
 
+void PinWindow::copyAllWords(const QString& all)
+{
+    if (m_host.copyAllText)
+        m_host.copyAllText(all);
+    else if (m_host.copyText)
+        m_host.copyText(all);
+}
+
 bool PinWindow::copyAllRecognizedText()
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || !m_host.copyText)
@@ -1251,7 +1278,7 @@ bool PinWindow::copyAllRecognizedText()
     if (m_readState == ReadState::Ready) {
         const QString all = ws::capture::pickedText(allPickedLines(m_lines));
         if (!all.isEmpty()) {
-            m_host.copyText(all);
+            copyAllWords(all);
             showPill(PillKind::CopiedAll);
         } else {
             showPill(PillKind::NoText);
@@ -1775,7 +1802,7 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         // Onto a monitor at another scale: the picture keeps its pixels and
         // its place, the border and shadow follow; not the system's rectangle.
         m_dpi = std::max<UINT>(96, HIWORD(wParam));
-        m_frame = pinFrame(dpr());
+        updateFrame();
         render();
         return 0;
     case WM_NCDESTROY: {

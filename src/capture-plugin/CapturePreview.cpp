@@ -278,6 +278,22 @@ int runSettings(const QStringList& args)
         say(u"captureWindowsOnlySwitch: not found"_s);
         ok = false;
     }
+    // 识别出的文字自动合并换行: off by default, on and off again through its switch, saved at once.
+    {
+        QObject* row = window->findChild<QObject*>(u"captureOcrMergeLinesSwitch"_s);
+        QObject* mergeSwitch = row ? row->findChild<QObject*>(u"toggleRowSwitch"_s) : nullptr;
+        bool switched = mergeSwitch && !editor.captureOcrMergeLines() && !mergeSwitch->property("checked").toBool();
+        for (const bool enabled : {true, false}) {
+            if (!switched)
+                break;
+            QMetaObject::invokeMethod(mergeSwitch, "toggled", Q_ARG(bool, enabled));
+            settle(window);
+            switched = editor.captureOcrMergeLines() == enabled && mergeSwitch->property("checked").toBool() == enabled
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrMergeLines == enabled;
+        }
+        say(u"captureOcrMergeLinesSwitch: %1"_s.arg(switched ? u"ok"_s : mergeSwitch ? u"WRONG"_s : u"not found"_s));
+        ok = ok && switched;
+    }
     // 识别后显示结果卡片: on by default, off and on again through the switch.
     if (QObject* bubble = window->findChild<QObject*>(u"captureOcrBubbleSwitch"_s)) {
         bool switched = editor.captureOcrBubble() && bubble->property("checked").toBool();
@@ -916,6 +932,39 @@ int runOcr(const QStringList& args)
         const bool hidden = button && !button->property("visible").toBool() && reader.table().isEmpty();
         say(u"lines: button %1, text %2"_s.arg(hidden ? u"hidden"_s : u"SHOWN"_s, reader.text()));
         all = hidden && saveGrab(window, out.filePath(u"ocr-lines.png"_s)) && all;
+        return finish(window, all);
+    }
+    // --merge-default: 识别出的文字自动合并换行. The words arrive joined, 合并换行
+    // lit, a click on it the lines as read; words in one piece are left
+    // alone, the button unlit. ocr-merge-default.png.
+    if (args.contains(u"--merge-default"_s)) {
+        const QString read = u"这一段话在屏幕上\n被拆成了两行。\n\n第二段只有一行"_s;
+        const QString joined = u"这一段话在屏幕上被拆成了两行。\n\n第二段只有一行"_s;
+        reader.setMergeLinesByDefault(true);
+        showOffScreen(window);
+        reader.showText(read);
+        settle(window);
+        QObject* words = window->findChild<QObject*>(u"ocrWords"_s);
+        QObject* button = window->findChild<QObject*>(u"ocrMergeLines"_s);
+        bool all = words && button;
+        if (all) {
+            const bool arrived = words->property("text").toString() == joined && window->property("linesMerged").toBool()
+                && button->property("visible").toBool() && !button->property("flat").toBool();
+            all = saveGrab(window, out.filePath(u"ocr-merge-default.png"_s));
+            QMetaObject::invokeMethod(button, "clicked");
+            settle(window);
+            const bool restored = words->property("text").toString() == read && !window->property("linesMerged").toBool();
+            reader.showText(u"只有一行"_s);
+            settle(window);
+            const bool plain = words->property("text").toString() == u"只有一行" && !window->property("linesMerged").toBool();
+            reader.setMergeLinesByDefault(false);
+            reader.showText(read);
+            settle(window);
+            const bool off = words->property("text").toString() == read && !window->property("linesMerged").toBool();
+            say(u"merge by default: arrived %1, restored %2, one line %3, off %4"_s.arg(arrived ? u"ok"_s : u"WRONG"_s,
+                restored ? u"ok"_s : u"WRONG"_s, plain ? u"ok"_s : u"WRONG"_s, off ? u"ok"_s : u"WRONG"_s));
+            all = all && arrived && restored && plain && off;
+        }
         return finish(window, all);
     }
     // --translation: 翻译's part under the words (#191) in its states, ocr-translation-<state>.png.

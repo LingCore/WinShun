@@ -43,7 +43,8 @@ enum class PinInput { Press, Release, Key };
 // shadow drawn into the DIB (DWM draws none round a layered window). On a
 // monitor at another scale the picture keeps its physical size; only the
 // border and shadow follow the DPI (WM_DPICHANGED, per-monitor v2, the
-// suggested rectangle ignored).
+// suggested rectangle ignored). Without them (setFramed) the window is the
+// picture alone, flush with what is under it; a tile or a tab always has them.
 //
 // The mouse drags it; the wheel (and + / -) zooms about the cursor through
 // zoomSteps() (no larger than kZoomBudget pixels of window); a corner dragged
@@ -79,6 +80,8 @@ public:
         std::function<QColor()> edge;
         std::function<qreal()> pillRadius;
         std::function<void(const QString&)> copyText; // the text picked
+        // All the words read (复制全部文字), which the owner may join into paragraphs; empty: copyText.
+        std::function<void(const QString&)> copyAllText;
         // Reads the lines of the picture (their corners and characters' places,
         // in its pixels); `done` is called on the GUI thread, once, or never
         // (skipped when `cancelled` turns true). Empty: no text recognition.
@@ -108,8 +111,8 @@ public:
     // desktop), with the focus.
     // `fitAbout`: the point (physical) whose monitor the pin starts on, the
     // picture's pixel there kept in place when it is shown fitted; none: as
-    // it was taken, at 100% where `origin` says.
-    PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout = std::nullopt);
+    // it was taken, at 100% where `origin` says. `framed`: setFramed, from the first frame shown.
+    PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout = std::nullopt, bool framed = true);
     ~PinWindow(); // destroys the window if it is still there
     PinWindow(const PinWindow&) = delete;
     PinWindow& operator=(const PinWindow&) = delete;
@@ -177,6 +180,12 @@ public:
     bool visibleNow() const { return m_shown && !m_allHidden && !m_groupHidden; }
 
     void setTopmost(bool on);
+    // 边框和阴影: the border and the shadow round the picture in full, or the
+    // picture alone. It stays where it is.
+    bool framed() const { return m_framed; }
+    void setFramed(bool on);
+    // The window on the screen (physical): the picture and what is drawn round it.
+    QRect windowRect() const;
     // The mouse goes through it to what is under it (WS_EX_TRANSPARENT).
     // Back by turning it off in its menu, the tray's 取消所有贴图的穿透, the
     // restore hotkey, or by holding Ctrl with the cursor over it (updateReachable).
@@ -260,7 +269,7 @@ private:
     void applyVisibility();
     void moveTo(QPoint origin); // the picture's top left, window follows
     void settleEdgeTab(); // a dragged tab let go of: clear of the other pins' tabs
-    QRect windowRect() const;
+    void updateFrame(); // m_frame for the DPI, the form and m_framed
     QSize fullSize() const;
     const QImage& shownImage() const; // what the window draws at the zoom shown: the picture, or the thumbnail
     double shownZoom() const { return m_form == PinForm::Full ? m_zoom : 1.0; }
@@ -287,6 +296,7 @@ private:
     void maybeStartAutoOcr();
     void cancelPendingScan();
     void resetTextInteraction();
+    void copyAllWords(const QString& all); // through Host::copyAllText, else copyText
     void invalidateLines();
     bool ocrAvailable() const;
     bool canDirectSelect() const;
@@ -310,6 +320,7 @@ private:
     double m_opacity = 1.0;
     UINT m_dpi = 96;
     PinFrame m_frame;
+    bool m_framed = true;
     bool m_topmost = true;
     bool m_clickThrough = false;
     bool m_reachable = false; // click-through, but Ctrl is held over it

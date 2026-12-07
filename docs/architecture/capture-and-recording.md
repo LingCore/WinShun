@@ -79,7 +79,7 @@
 
 - 每张贴图是独立原生窗 `WinShun.Pin`（`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`），经 32 位预乘 DIB + `UpdateLayeredWindow` 提交（不建 `QQuickWindow`，避免 D3D 持久 commit 堆积），PMv2 下保持物理像素 1:1。
 - 滚轮 / `+`/`-` 定点缩放（上限 `kZoomBudget = 24,000,000` 像素，整数倍最近邻），拖角自由缩放，支持无滤波 90° 旋转与翻转；收起为缩略小块（`Tile`）或顶边小条（`Edge`）并在后台 PNG 编码后释放大位图。
-- 穿透贴图仅在存在实例时由 `PinManager` 40 ms 轮询 `GetAsyncKeyState(VK_CONTROL)` + 指针位置，按住 `Ctrl` 临时移除 `WS_EX_TRANSPARENT`（不装键盘钩子）。支持剪贴板文本贴图（`PinImage::renderText`，留 256K 原文）与 `PinAutoOcr` 后台静默识字供直接拖选或按 `T` 框选复制。
+- 穿透贴图仅在存在实例时由 `PinManager` 40 ms 轮询 `GetAsyncKeyState(VK_CONTROL)` + 指针位置，按住 `Ctrl` 临时移除 `WS_EX_TRANSPARENT`（不装键盘钩子）。支持剪贴板文本贴图（`PinImage::renderText`，留 256K 原文）与 `PinAutoOcr` 后台静默识字供直接拖选或按 `T` 框选复制。`PinFrame`（默认开）关掉或贴图菜单“边框和阴影”取消后，`pinFrame(dpr, false)` 的边框与阴影均为 0，窗口矩形即图片矩形（收起的小块、顶边标签始终带框）；`PinManager::setFramed` 只在设置值变化时改已有贴图，保留单张贴图的菜单选择。`OcrMergeLines`（默认关）让识别文字窗口、识别后直接复制和贴图“复制全部文字”先过 `ocrMergeLines`。
 
 ### 3.4 图片编辑窗口（`EditWindow.qml` / `CaptureEditor` / `EditView`）
 

@@ -53,6 +53,8 @@ class CaptureOcr : public QObject {
     // as Excel and WPS paste them into cells; empty when they are not one.
     Q_PROPERTY(QString table READ table NOTIFY changed FINAL)
     Q_PROPERTY(bool needsPackage READ needsPackage NOTIFY changed FINAL)
+    // [Capture] OcrMergeLines: the window shows the words read with each paragraph's lines joined (合并换行 lit).
+    Q_PROPERTY(bool mergeLinesByDefault READ mergeLinesByDefault NOTIFY mergeLinesByDefaultChanged FINAL)
     // 翻译 (GitHub #191): the words' translation, under them in the same
     // window. With a signal of its own: changed() puts the words read back
     // into the field, over what the user edited there.
@@ -111,6 +113,14 @@ public:
     int round() const { return m_round; }
     QString title() const { return m_title; }
     QString link() const { return m_link; }
+    bool mergeLinesByDefault() const { return m_mergeLinesByDefault; }
+    void setMergeLinesByDefault(bool on)
+    {
+        if (m_mergeLinesByDefault != on) {
+            m_mergeLinesByDefault = on;
+            emit mergeLinesByDefaultChanged();
+        }
+    }
     QString table() const { return m_table; }
     // The same table for the programs that take one with its merged cells
     // (Excel, WPS, Word): <table> with rowspan and colspan (OcrTable::html).
@@ -151,6 +161,7 @@ public:
 
 signals:
     void changed();
+    void mergeLinesByDefaultChanged();
     void copyRequested(const QString& text);
     // The table as text (tabs between cells) and as HTML: both go to the clipboard.
     void copyTableRequested(const QString& text, const QString& html);
@@ -208,6 +219,7 @@ private:
     QString m_message;
     QString m_title;
     QString m_link;
+    bool m_mergeLinesByDefault = false;
     QString m_table;
     QString m_tableHtml;
     int m_round = 0;

@@ -103,6 +103,15 @@ Window {
             copiedTimer.stop()
             if (!window.ocr.busy) {
                 words.text = window.ocr.text
+                // 默认合并换行 (the settings): the words read arrive joined, 合并换行 lit, a click on it the lines as read.
+                if (window.ocr.mergeLinesByDefault && window.ocr.title.length === 0 && window.ocr.link.length === 0) {
+                    const merged = window.ocr.mergeLines(words.text)
+                    if (merged !== words.text) {
+                        window.textBeforeMerge = words.text
+                        words.text = merged
+                        window.linesMerged = true
+                    }
+                }
                 words.cursorPosition = 0
                 words.forceActiveFocus()
             } else {

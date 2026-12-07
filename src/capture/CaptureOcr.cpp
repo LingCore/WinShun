@@ -238,31 +238,7 @@ QString CaptureOcr::oneLine(const QString& text)
 
 QString CaptureOcr::mergeLines(const QString& text)
 {
-    const QStringList rawLines = text.split(u'\n');
-    QString out;
-    QString prevLine;
-    bool pendingBlank = false;
-    for (const QString& raw : rawLines) {
-        const QString line = raw.simplified();
-        if (line.isEmpty()) {
-            if (!out.isEmpty())
-                pendingBlank = true;
-            prevLine.clear();
-            continue;
-        }
-        if (out.isEmpty()) {
-            out = line;
-        } else if (pendingBlank) {
-            out += u"\n\n"_s + line;
-            pendingBlank = false;
-        } else if (!prevLine.isEmpty() && ocrGoesOn(prevLine, line)) {
-            ocrGlue(out, line);
-        } else {
-            out += u'\n' + line;
-        }
-        prevLine = line;
-    }
-    return out;
+    return ocrMergeLines(text);
 }
 
 void CaptureOcr::search(const QString& text)

@@ -782,9 +782,13 @@ void CaptureApp::apply()
         m_pins->setKeys(o.keys);
         m_pins->setKeyHints(o.keyHints);
         m_pins->setAutoOcr(o.pinAutoOcr);
+        m_pins->setFramed(o.pinFrame);
+        m_pins->setMergeLines(o.ocrMergeLines);
         if (!m_persistingPinGroups)
             m_pins->loadGroups(o.pinGroups, o.activePinGroup);
     }
+    if (m_captureOcr)
+        m_captureOcr->setMergeLinesByDefault(o.ocrMergeLines);
     if (m_editor) {
         m_editor->setKeys(o.keys);
         m_editor->setSaveDirect(!o.saveFolder.isEmpty());
@@ -1147,6 +1151,7 @@ capture::CaptureOcr& CaptureApp::captureOcr()
 {
     if (!m_captureOcr) {
         m_captureOcr = std::make_unique<capture::CaptureOcr>();
+        m_captureOcr->setMergeLinesByDefault(m_settings.options().ocrMergeLines);
         connect(m_captureOcr.get(), &capture::CaptureOcr::setupRequested, this, [this] {
             m_resumeOcr = m_ocrWindow && m_ocrWindow->isVisible();
             if (m_resumeOcr)
@@ -1571,9 +1576,11 @@ void CaptureApp::captureOcrThen(const QImage& image, double dpr, const QRect& wh
     }
     const int ticket = ++m_quickOcrTicket;
     QPointer<CaptureApp> self(this);
-    captureOcr().readText(image, dpr, [self, ticket, then](const QString& text, const QString& error) {
+    captureOcr().readText(image, dpr, [self, ticket, then](const QString& read, const QString& error) {
         if (!self || ticket != self->m_quickOcrTicket)
             return;
+        // [Capture] OcrMergeLines: copied, and shown in the card, as paragraphs.
+        const QString text = self->m_settings.options().ocrMergeLines ? capture::ocrMergeLines(read) : read;
         self->m_idleTrim->poke();
         const QString message = !error.isEmpty() ? CaptureApp::tr("识别失败：%1").arg(error)
                                                  : CaptureApp::tr("图片里没有找到文字。");
@@ -1833,6 +1840,8 @@ capture::PinManager& CaptureApp::pins()
         m_pins->setKeys(m_settings.options().keys);
         m_pins->setKeyHints(m_settings.options().keyHints);
         m_pins->setAutoOcr(m_settings.options().pinAutoOcr);
+        m_pins->setFramed(m_settings.options().pinFrame);
+        m_pins->setMergeLines(m_settings.options().ocrMergeLines);
         m_pins->loadGroups(m_settings.options().pinGroups, m_settings.options().activePinGroup);
     }
     return *m_pins;

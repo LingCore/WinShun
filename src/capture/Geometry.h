@@ -168,14 +168,15 @@ double nextOpacity(double opacity, int steps);
 // What surrounds a pin's picture, in physical pixels at a monitor's DPI
 // scale: a 1 logical pixel border and a soft shadow of 8 logical pixels.
 // Its window is the picture with both around it; the picture keeps its
-// physical size on every monitor, only these follow the DPI.
+// physical size on every monitor, only these follow the DPI. Not `framed`
+// (边框和阴影 turned off for a pin): neither, the window is the picture.
 struct PinFrame {
     int border = 1;
     int shadow = 8;
     int margin() const { return border + shadow; }
     void paintShadow(QImage& canvas) const; // outside the bordered picture, into its premultiplied DIB
 };
-PinFrame pinFrame(double dpr);
+PinFrame pinFrame(double dpr, bool framed = true);
 // Whether a pin lets the mouse through (WS_EX_TRANSPARENT) right now. A pin
 // set to 鼠标穿透 takes the mouse back while Ctrl is held with the cursor over
 // it (#59: the tray was the only way back), and keeps it while it is being
@@ -211,6 +212,9 @@ bool ocrGoesOn(const QString& line, const QString& next);
 // `next` on the end of `text`, as one sentence: a space between, none between
 // two CJK characters, a word hyphenated at the break whole again.
 void ocrGlue(QString& text, const QString& next);
+// 合并换行: every line that goes on (ocrGoesOn) joined to the next (ocrGlue),
+// whatever its width; an empty line still parts two paragraphs.
+QString ocrMergeLines(const QString& text);
 inline constexpr int kRunningColumns = 24;
 
 // A window of `box` beside `anchor`: right of it, else left, else under,

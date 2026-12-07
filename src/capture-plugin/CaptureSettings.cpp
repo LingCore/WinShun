@@ -159,6 +159,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
     const int bubbleSeconds = readOrDefault(s, u"Capture/OcrBubbleSeconds"_s, d.ocrBubbleSeconds);
     o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
+    o.ocrMergeLines = readOrDefault(s, u"Capture/OcrMergeLines"_s, d.ocrMergeLines);
     o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
     o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
     o.linePeek = readOrDefault(s, u"Capture/LinePeek"_s, d.linePeek);
@@ -234,6 +235,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     const QString action = readOrDefault(s, u"Capture/PinDoubleClick"_s, d.pinDoubleClick).trimmed().toLower();
     o.pinDoubleClick = action == u"close" || action == u"collapse" || action == u"none" ? action : u"reset"_s;
     o.pinAutoOcr = readOrDefault(s, u"Capture/PinAutoOcr"_s, d.pinAutoOcr);
+    o.pinFrame = readOrDefault(s, u"Capture/PinFrame"_s, d.pinFrame);
     o.pinHistoryCount = std::clamp(readOrDefault(s, u"Capture/PinHistoryCount"_s, d.pinHistoryCount), 0, 100);
     const QString order = readOrDefault(s, u"Capture/PinHistoryOrder"_s, d.pinHistoryOrder).trimmed().toLower();
     o.pinHistoryOrder = order == u"created" ? u"created"_s : u"closed"_s;
@@ -273,6 +275,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);
     s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
+    s.setValue(u"Capture/OcrMergeLines"_s, ocrMergeLines);
     s.setValue(u"Capture/Line"_s, line);
     s.setValue(u"Capture/LineEdge"_s, lineEdge);
     s.setValue(u"Capture/LinePeek"_s, linePeek);
@@ -325,6 +328,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/RecordingCursorTrail"_s, recordingCursorTrail);
     s.setValue(u"Capture/PinDoubleClick"_s, pinDoubleClick);
     s.setValue(u"Capture/PinAutoOcr"_s, pinAutoOcr);
+    s.setValue(u"Capture/PinFrame"_s, pinFrame);
     s.setValue(u"Capture/PinHistoryCount"_s, pinHistoryCount);
     s.setValue(u"Capture/PinHistoryOrder"_s, pinHistoryOrder);
     // Only the keys changed: a default changed later reaches whoever never set one.

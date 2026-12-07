@@ -46,7 +46,8 @@ enum MenuCommand {
     CloseGroupCommand,
     NewGroupMoveCommand,
     ShowAllGroupsCommand,
-    CopyFileCommand
+    CopyFileCommand,
+    FrameCommand
 };
 
 constexpr int kMoveGroupBase = 1000;
@@ -148,6 +149,9 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     host.edge = m_callbacks.edge;
     host.pillRadius = m_callbacks.pillRadius;
     host.copyText = m_callbacks.copyText;
+    if (m_callbacks.copyText) {
+        host.copyAllText = [this](const QString& all) { m_callbacks.copyText(m_mergeLines ? ocrMergeLines(all) : all); };
+    }
     host.readLines = m_callbacks.readLines;
     host.ocrAvailable = m_callbacks.ocrAvailable;
     host.takenTabs = [this](const PinWindow* self) {
@@ -170,7 +174,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     host.toggleHints = [this](PinWindow* pin) { hintToggle(pin); };
     if (m_hidden)
         setAllHidden(false); // a new pin: they are wanted back
-    auto pin = std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout);
+    auto pin = std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout, m_framed);
     pin->setScreenshot(screenshot);
     pin->setProject(std::move(project));
     pin->setDoubleClick(m_doubleClick);
@@ -456,6 +460,15 @@ void PinManager::setAutoOcr(bool on)
         p->setAutoOcr(on);
 }
 
+void PinManager::setFramed(bool on)
+{
+    if (m_framed == on)
+        return;
+    m_framed = on;
+    for (const auto& p : m_pins)
+        p->setFramed(on);
+}
+
 // ---- the key card (GitHub #343) ---------------------------------------------------------------
 
 void PinManager::hintFocus(PinWindow* pin, bool focused, bool fromOwnWindow)
@@ -689,6 +702,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(shell::MenuItem::separator());
         items.push_back(command(TopmostCommand, tr("置顶"), 0xE718, pin->topmost()));
         items.push_back(command(ClickThroughCommand, tr("鼠标穿透（按住 Ctrl 可操作）"), 0xE7C9, pin->clickThrough()));
+        shell::MenuItem frame {FrameCommand, tr("边框和阴影"), pin->framed()};
+        frame.glyph = u"ph:square"_s;
+        items.push_back(std::move(frame));
     } else {
         items.push_back(command(ExpandCommand, tr("展开"), 0xE740));
         items.push_back(shell::MenuItem::separator());
@@ -810,6 +826,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     case ClickThroughCommand:
         pin->setClickThrough(!pin->clickThrough());
         setWatching();
+        break;
+    case FrameCommand:
+        pin->setFramed(!pin->framed());
         break;
     case CloseCommand:
         pin->close();

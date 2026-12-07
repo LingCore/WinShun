@@ -581,8 +581,10 @@ void PinFrame::paintShadow(QImage& canvas) const
     }
 }
 
-PinFrame pinFrame(double dpr)
+PinFrame pinFrame(double dpr, bool framed)
 {
+    if (!framed)
+        return {.border = 0, .shadow = 0};
     if (dpr <= 0)
         dpr = 1;
     PinFrame frame;
@@ -663,6 +665,34 @@ void ocrGlue(QString& text, const QString& next)
     else if (!(wideChar(text.back()) && wideChar(next.front())))
         text += u' ';
     text += next;
+}
+
+QString ocrMergeLines(const QString& text)
+{
+    QString out;
+    QString prevLine;
+    bool pendingBlank = false;
+    for (const QString& raw : text.split(u'\n')) {
+        const QString line = raw.simplified();
+        if (line.isEmpty()) {
+            if (!out.isEmpty())
+                pendingBlank = true;
+            prevLine.clear();
+            continue;
+        }
+        if (out.isEmpty()) {
+            out = line;
+        } else if (pendingBlank) {
+            out += u"\n\n"_s + line;
+            pendingBlank = false;
+        } else if (!prevLine.isEmpty() && ocrGoesOn(prevLine, line)) {
+            ocrGlue(out, line);
+        } else {
+            out += u'\n' + line;
+        }
+        prevLine = line;
+    }
+    return out;
 }
 
 QString ocrParagraphs(const QString& text, int most)

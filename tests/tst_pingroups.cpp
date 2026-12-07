@@ -126,6 +126,46 @@ private slots:
         QCOMPARE(reloaded.activeGroupId(), QString());
     }
 
+    // [Capture] PinFrame and OcrMergeLines: the pins made later and, when the
+    // setting changes, those there; told the value it has (any other setting
+    // saved), a pin's own choice from its menu stays.
+    void pinManagerFrameAndMergedWords()
+    {
+        QStringList copied;
+        PinManager::Callbacks cb;
+        cb.copyText = [&](const QString& text) { copied.append(text); };
+        PinManager manager(std::move(cb));
+        PinWindow* first = manager.pin(sampleImage(Qt::red), {40, 40});
+        QVERIFY(first && first->framed());
+        manager.setFramed(true); // unchanged
+        first->setFramed(false); // its menu
+        manager.setFramed(true);
+        QVERIFY(!first->framed());
+        manager.setFramed(false);
+        PinWindow* second = manager.pin(sampleImage(Qt::blue), {80, 80});
+        QVERIFY(second && !second->framed());
+        QCOMPARE(second->windowRect(), second->pictureRect());
+        second->setFramed(true);
+        manager.setFramed(false);
+        QVERIFY(second->framed());
+        manager.setFramed(true);
+        QVERIFY(first->framed() && second->framed());
+
+        const auto lineAt = [](const QString& text, qreal y) {
+            RedactLine line;
+            line.text = text;
+            line.quad = QPolygonF({QPointF(4, y), QPointF(60, y), QPointF(60, y + 12), QPointF(4, y + 12)});
+            return line;
+        };
+        first->setRecognizedLines({lineAt(u"这一段还没"_s, 4), lineAt(u"说完。"_s, 20)});
+        QVERIFY(first->copyAllRecognizedText());
+        QCOMPARE(copied, QStringList {u"这一段还没\n说完。"_s});
+        manager.setMergeLines(true);
+        QVERIFY(first->copyAllRecognizedText());
+        QCOMPARE(copied.last(), u"这一段还没说完。"_s);
+        manager.closeAll();
+    }
+
     void pinManagerGroupVisibilityAndMove()
     {
         int groupsChangedCount = 0;

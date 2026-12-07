@@ -82,6 +82,7 @@ Column {
         property string key
 
         ToggleSwitch {
+            objectName: "toggleRowSwitch"
             dpr: card.dpr
             checked: card.editor[toggleRow.key]
             onToggled: (on) => card.editor[toggleRow.key] = on
@@ -450,6 +451,13 @@ Column {
                             current: Math.max(0, seconds.indexOf(card.editor.captureOcrBubbleSeconds))
                             onActivated: (index) => card.editor.captureOcrBubbleSeconds = seconds[index]
                         }
+                    }
+
+                    ToggleRow {
+                        key: "captureOcrMergeLines"
+                        objectName: "captureOcrMergeLinesSwitch"
+                        title: qsTr("识别出的文字自动合并换行")
+                        description: qsTr("一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别文字”窗口右上角的“合并换行”亮着，点一下看原来的换行")
                     }
                 }
 
@@ -906,6 +914,13 @@ Column {
                         objectName: "capturePinAutoOcrSwitch"
                         title: qsTr("贴图后自动识别文字")
                         description: qsTr("贴图出现后在后台识别图里的文字，鼠标移到文字上可直接拖选，按复制键复制选中文字；拖空白处或按住 Alt 仍可移动贴图。关闭后仍可按选取文字键或从右键菜单开启")
+                    }
+
+                    ToggleRow {
+                        key: "capturePinFrame"
+                        objectName: "capturePinFrameSwitch"
+                        title: qsTr("贴图带边框和阴影")
+                        description: qsTr("关闭后贴图只有图片本身，贴在原处和屏幕连成一片。单张贴图可在它的右键菜单“边框和阴影”里单独开关；收起的小块和顶边标签始终带边框")
                     }
 
                     SettingRow { // #446: recall previous captures/pins on repeated pin hotkey presses
