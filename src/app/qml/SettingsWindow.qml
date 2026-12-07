@@ -7781,8 +7781,8 @@ Window {
                     title: qsTr("什么时候转")
                     keywords: qsTr("自动跳转;切回来;上次保存的位置;对话框").split(";")
                     description: window.editor.dialogAutoJumpWhen === "back"
-                                 ? qsTr("对话框先停在 Windows 记住的上次位置，从文件管理器切回来时再转过去")
-                                 : qsTr("对话框一出现就转过去")
+                                 ? qsTr("对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去")
+                                 : qsTr("对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”")
 
                     ScopeTabs {
                         labels: [qsTr("打开时"), qsTr("切回来时")]

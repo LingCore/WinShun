@@ -8045,12 +8045,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>auto jump;come back;last location;dialog</translation>
     </message>
     <message>
-        <source>对话框先停在 Windows 记住的上次位置，从文件管理器切回来时再转过去</source>
-        <translation>A dialog first opens where Windows left it, and goes there when you come back from the file manager</translation>
+        <source>对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去</source>
+        <translation>A dialog first opens where the program or Windows put it, and goes there when you come back from the file manager</translation>
     </message>
     <message>
-        <source>对话框一出现就转过去</source>
-        <translation>As soon as a dialog opens</translation>
+        <source>对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”</source>
+        <translation>As soon as a dialog opens, instead of where the program or Windows put it; to return there, click “Back to …” on the bar under the dialog</translation>
     </message>
     <message>
         <source>打开时</source>
