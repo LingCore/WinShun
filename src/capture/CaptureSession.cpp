@@ -198,6 +198,7 @@ CaptureSession::CaptureSession(QObject* parent)
             s->setNotice({});
     });
     connect(&m_annot, &AnnotationModel::notice, this, &CaptureSession::showNotice);
+    connect(&m_codes, &CodeMarks::changed, this, &CaptureSession::codeMarksChanged);
     // The toolbar sets the tool on the model itself, not through publish():
     // a tool chosen counts as input (KeyHintPolicy rule 3).
     connect(&m_annot, &AnnotationModel::toolChanged, this, &CaptureSession::hintInput);
@@ -408,6 +409,30 @@ void CaptureSession::syncAnnotation()
     } else if (m_annot.active() && !m_parked && !m_annot.hasItems()) {
         retireAnnotation();
     }
+    // The codes in it are looked for once it holds still; a region picked for one purpose has no use for them.
+    if (settled && m_annot.active() && !quickPicking())
+        m_codes.watch(m_annot.base(), m_selection.rect);
+    else
+        m_codes.clear();
+}
+
+QVariantList CaptureSession::codeMarks() const
+{
+    QVariantList marks;
+    for (const QrCode& code : m_codes.codes()) {
+        marks.append(QVariantMap {{u"x"_s, code.box.x()}, {u"y"_s, code.box.y()}, {u"width"_s, code.box.width()},
+            {u"height"_s, code.box.height()}, {u"text"_s, code.text}, {u"link"_s, !qrLink(code.text).isEmpty()}});
+    }
+    return marks;
+}
+
+void CaptureSession::readCode(int index)
+{
+    const QList<QrCode>& codes = m_codes.codes();
+    if (!m_active || index < 0 || index >= codes.size())
+        return;
+    m_pickedCode = codes[index].text;
+    finish(Action::Qr);
 }
 
 void CaptureSession::retireAnnotation()
@@ -464,6 +489,7 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     setRatio({}); // a shape is held for the capture it was chosen in
     if (std::exchange(m_toolbarHidden, false))
         emit toolbarHiddenChanged();
+    m_pickedCode.clear();
     m_hintPolicy.begin(hintNow()); // afresh (rule 8); publish() below sets its stage
     for (CaptureScreen* s : m_screens) {
         s->setFlash({});

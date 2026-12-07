@@ -2,6 +2,7 @@
 
 #include "AnnotationModel.h"
 #include "CaptureTools.h"
+#include "CodeMarks.h"
 #include "Geometry.h"
 #include "KeyHintPolicy.h"
 #include "SizePresets.h"
@@ -18,6 +19,7 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace ws::capture {
@@ -207,6 +209,10 @@ class CaptureSession : public QObject {
     Q_PROPERTY(bool ocrAvailable READ ocrAvailable NOTIFY ocrAvailableChanged FINAL)
     // The annotations of this capture (always there; active() once a selection is).
     Q_PROPERTY(AnnotationModel* annotation READ annotation CONSTANT FINAL)
+    // The QR codes in the selection, found without being asked (CodeMarks):
+    // each {x, y, width, height} in the annotations' picture's pixels, its
+    // `text`, and `link` when that is a web address. A button by each reads it.
+    Q_PROPERTY(QVariantList codeMarks READ codeMarks NOTIFY codeMarksChanged FINAL)
     // H hides the toolbar (the selection may sit under it).
     Q_PROPERTY(bool toolbarHidden READ toolbarHidden NOTIFY toolbarHiddenChanged FINAL)
     // The buttons left off the toolbar (settings; ids as ToolbarLayout.h has
@@ -479,6 +485,11 @@ public:
     Q_INVOKABLE bool keyPressed(int key, int modifiers, bool autoRepeat = false);
     Q_INVOKABLE void keyReleased(int key); // a Shift alone, let go of: the colour's next format
     Q_INVOKABLE void act(int action); // the toolbar's buttons: an Action
+    // The button by a code (codeMarks[index]): the capture ends as 二维码 does, with that code alone.
+    Q_INVOKABLE void readCode(int index);
+    QVariantList codeMarks() const;
+    // The code readCode() chose for the Qr action just finished; empty for the toolbar's and Q (read the selection).
+    QString takePickedCode() { return std::exchange(m_pickedCode, {}); }
     // The 贴图 hotkey, the same key as 贴到屏幕 here (#469): as that key does.
     void pinByHotkey();
 
@@ -492,6 +503,7 @@ signals:
     void colorFormatChanged(ws::capture::ColorFormat format);
     void cursorMoveRequested(const QPoint& global); // WASD, and the arrow keys with no selection: the pointer
     void selectionChanged();
+    void codeMarksChanged();
     void activeChanged();
     void ocrAvailableChanged();
     void hiddenButtonsChanged();
@@ -624,6 +636,8 @@ private:
     std::size_t m_level = 0;
 
     AnnotationModel m_annot;
+    CodeMarks m_codes;
+    QString m_pickedCode;
     int m_annotScreen = -1;
     annot::StyleMemory m_styles; // before the model began, and after it ended
     bool m_stylesChanged = false;

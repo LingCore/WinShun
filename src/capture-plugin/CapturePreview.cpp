@@ -2202,6 +2202,152 @@ int runSizeLabel(const QStringList& args)
 // and ?), after a selection and a pause, with a tool, a recalled region, a
 // selection over the left corner and one over both; a delayed capture;
 // keyhints-*.png.
+// --preview-capture-tools <dir> --code-marks: the QR codes of a selection
+// marked without being asked (CodeMarks, CaptureCodeMarks.qml) in the real
+// overlay over a made-up screen with one code on it: the button comes by the
+// code once the selection holds still and clear of it, goes while a tool is
+// on, and a click ends the capture as 二维码 with that code's text; a
+// selection with no code has none. codemarks-*.png.
+int runCodeMarks(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1280, 800);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    // "https://winshun.example/q" (version 2, as tests/tst_stage7.cpp's writer makes it), one row a string.
+    static constexpr const char* kCode[] {
+        "1111111000101000101111111", "1000001010100110001000001", "1011101000001000001011101", "1011101011101011001011101",
+        "1011101001000010101011101", "1000001011011110001000001", "1111111010101010101111111", "0000000001110110100000000",
+        "1111101111011001110101010", "1110110010101001110110001", "0101101110101111111010100", "0010110000001000110000000",
+        "0011001111100001011111011", "1111110001001011010110011", "1001011100100110011010100", "1001110111110100100000011",
+        "1001101011100011111111001", "0000000011110010100010001", "1111111010111110101010111", "1000001001011011100011000",
+        "1011101010100001111111000", "1011101011000000100010011", "1011101011001110011010101", "1000001011110101111111010",
+        "1111111010001010100000111"};
+    const QString held = u"https://winshun.example/q"_s;
+    const int module = 6; // logical px
+    const QRect code(700, 250, 25 * module, 25 * module); // logical px, its modules alone
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    QImage image(pixels, QImage::Format_RGB32);
+    {
+        QPainter painter(&image);
+        painter.scale(dpr, dpr);
+        painter.fillRect(QRect(QPoint(), logical), QColor(244, 246, 248));
+        painter.setPen(QColor(37, 48, 71));
+        QFont font(QGuiApplication::font().family());
+        font.setPixelSize(15);
+        painter.setFont(font);
+        for (int line = 0; line < 8; ++line)
+            painter.drawText(48, 96 + line * 40, u"第 %1 行：扫一扫右边的二维码查看详情。"_s.arg(line + 1));
+        painter.fillRect(code.adjusted(-4 * module, -4 * module, 4 * module, 4 * module), Qt::white);
+        for (int y = 0; y < 25; ++y) {
+            for (int x = 0; x < 25; ++x) {
+                if (kCode[y][x] == '1')
+                    painter.fillRect(code.x() + x * module, code.y() + y * module, module, module, Qt::black);
+            }
+        }
+    }
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {});
+    int finishedAs = -1;
+    QString picked;
+    QObject::connect(&session, &CaptureSession::finished, &session, [&](CaptureSession::Action action) {
+        finishedAs = int(action);
+        picked = session.takePickedCode();
+    });
+
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    showOffScreen(window);
+    settle(window);
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
+    };
+    const auto select = [&](QPointF from, QPointF to) {
+        session.begin({&screen}, {}); // afresh
+        send(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+        send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            send(QEvent::MouseMove, from + (to - from) * (i / 6.0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        settle(window);
+    };
+    // The buttons are a Repeater's: found through the items, not the objects' tree.
+    const std::function<void(QQuickItem*, QList<QQuickItem*>&)> collect = [&](QQuickItem* item, QList<QQuickItem*>& into) {
+        if (item->objectName() == u"captureCodeMark" && item->isVisible())
+            into.append(item);
+        for (QQuickItem* child : item->childItems())
+            collect(child, into);
+    };
+    // The marks in view now, after the reading has had `ms` to come back.
+    const auto marks = [&](int wanted, int ms) {
+        QElapsedTimer waited;
+        waited.start();
+        QList<QQuickItem*> shown;
+        do {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            shown.clear();
+            collect(window->contentItem(), shown);
+        } while (shown.size() != wanted && waited.elapsed() < ms);
+        settle(window);
+        return shown;
+    };
+    const auto rectOf = [](const QQuickItem* item) { return QRectF(item->mapToScene(QPointF()), item->size()); };
+
+    select({560, 180}, {1000, 520});
+    QList<QQuickItem*> found = marks(1, CodeMarks::kSettleMs + 3000);
+    check(found.size() == 1 && session.codeMarks().size() == 1, u"one code marked once the selection held still (%1 buttons, %2 codes)"_s
+        .arg(found.size()).arg(session.codeMarks().size()));
+    if (found.size() != 1)
+        return finish(window, false);
+    const QRectF button = rectOf(found[0]);
+    const QVariantMap mark = session.codeMarks()[0].toMap();
+    check(mark.value(u"text"_s).toString() == held && mark.value(u"link"_s).toBool(), u"it holds the link"_s);
+    check(QRectF(QPointF(), QSizeF(logical)).contains(button) && !button.intersects(QRectF(code))
+            && button.left() >= code.right() && button.left() - code.right() <= 12 && qAbs(button.top() - code.top()) <= 6,
+        u"the button is by the code's top right corner, clear of it: %1,%2 %3x%4 by %5,%6 %7x%8"_s.arg(button.x()).arg(button.y())
+            .arg(button.width()).arg(button.height()).arg(code.x()).arg(code.y()).arg(code.width()).arg(code.height()));
+    check(qFuzzyCompare(button.x() * dpr, std::round(button.x() * dpr)) && qFuzzyCompare(button.y() * dpr, std::round(button.y() * dpr)),
+        u"on whole screen pixels"_s);
+    ok = saveGrab(window, out.filePath(u"codemarks-found.png"_s)) && ok;
+
+    session.annotation()->setTool(0);
+    check(marks(0, 500).isEmpty(), u"a tool chosen: the button is out of the way"_s);
+    session.annotation()->setTool(-1);
+    found = marks(1, 500);
+    check(found.size() == 1, u"the tool put down: it is back"_s);
+    if (found.size() == 1) {
+        const QPointF at = rectOf(found[0]).center();
+        send(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+        settle(window);
+        ok = saveGrab(window, out.filePath(u"codemarks-hover.png"_s)) && ok;
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        check(finishedAs == int(CaptureSession::Action::Qr) && picked == held,
+            u"a click ends the capture as 二维码 with that code (action %1)"_s.arg(finishedAs));
+    }
+
+    select({60, 420}, {560, 760});
+    check(marks(1, CodeMarks::kSettleMs + 600).isEmpty() && session.codeMarks().isEmpty(), u"a selection with no code has no button"_s);
+    ok = saveGrab(window, out.filePath(u"codemarks-none.png"_s)) && ok;
+    say(u"code marks checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return finish(window, ok);
+}
+
 int runKeyHints(const QStringList& args)
 {
     using namespace capture;
@@ -3229,6 +3375,8 @@ int runCaptureTools(const QStringList& args)
         return runEditWindow(args);
     if (args.contains(u"--key-hints"_s))
         return runKeyHints(args);
+    if (args.contains(u"--code-marks"_s))
+        return runCodeMarks(args);
     if (args.contains(u"--pick-windows"_s))
         return runPickWindows(args);
     if (args.contains(u"--save-options"_s))

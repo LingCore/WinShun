@@ -1,5 +1,7 @@
 #include "LineHost.h"
 
+#include "FileClip.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -34,7 +36,7 @@ constexpr qint64 kAskedMs = 6000; // brought down on purpose, it waits this long
 constexpr int kLeaveMs = 160; // a card taken down fades, then goes
 constexpr int kReach = 28; // the pointer this near a card (logical px) is still at the line
 
-enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, Keep, TakeDown, TakeAll };
+enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, Keep, TakeDown, TakeAll, CopyFile };
 
 qint64 nowMs()
 {
@@ -470,7 +472,10 @@ void LineHost::menu(quint64 id)
     shell::MenuItem copyItem = menuItem(Copy, tr("复制"), 0xE8C8);
     copyItem.isDefault = true;
     shell::MenuItem keepItem = menuItem(Keep, kept ? tr("取消固定") : tr("固定在绳上"), kept ? 0xE77A : 0xE718);
+    shell::MenuItem fileItem = menuItem(CopyFile, tr("复制为文件"));
+    fileItem.glyph = u"ph:file-image"_s;
     const std::vector<shell::MenuItem> items {copyItem,
+        fileItem,
         menuItem(Pin, tr("贴到屏幕")),
         menuItem(Edit, tr("编辑"), 0xE70F),
         menuItem(Ocr, tr("识别文字"), 0xE8D2),
@@ -494,6 +499,11 @@ void LineHost::menu(quint64 id)
     switch (chosen) {
     case Copy:
         copy(id);
+        break;
+    case CopyFile:
+        // Its own file, named to hand over: what dragging it into a folder gives, by Ctrl+V (#589).
+        if (const line::Item* item = m_store.find(id); item && copyFileToClipboard(item->file))
+            m_window.sayCopied(id);
         break;
     case Pin:
         pinToScreen(id);

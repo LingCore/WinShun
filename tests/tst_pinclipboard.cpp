@@ -1,5 +1,6 @@
 // Real clipboard IO on a private window station, never the user's clipboard.
 #include "PinImage.h"
+#include "FileClip.h"
 #include "ClipImage.h"
 #include "ImageOrigin.h"
 #include "platform/ClipboardBorrow.h"
@@ -10,9 +11,11 @@
 
 #include <QClipboard>
 #include <QColorSpace>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonDocument>
@@ -32,6 +35,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <windows.h>
+#include <shellapi.h>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -1067,6 +1073,52 @@ private slots:
         QVERIFY(fromDib.sourcePath.isEmpty());
         QVERIFY(fromDib.clipboardSequence != 0);
         QVERIFY(fromDib.clipboardSequence != fromFile.clipboardSequence);
+    }
+
+    // 复制为文件 (GitHub #589): a pin's picture written as a PNG named as a
+    // saved screenshot is, and on the clipboard as Explorer's Copy puts a
+    // file there: the file list names it, so a folder pastes a file. The
+    // files of earlier days go; a folder beside them is never touched.
+    void aPictureCopiedAsAFile()
+    {
+        using namespace ws::captureplugin;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = dir.filePath(u"copied"_s);
+        const QString first = writePictureCopy(m_image, folder);
+        QVERIFY2(QFileInfo(first).isFile(), qPrintable(first));
+        QVERIFY(QFileInfo(first).fileName().startsWith(u"WinShun_"_s) && first.endsWith(u".png"_s));
+        QCOMPARE(QImageReader(first).size(), m_image.size());
+        const QString second = writePictureCopy(m_image, folder); // within the same second: a name of its own
+        QVERIFY(QFileInfo(second).isFile() && second != first);
+        QVERIFY(writePictureCopy(QImage(), folder).isEmpty());
+
+        QVERIFY(copyFileToClipboard(first));
+        QVERIFY(::OpenClipboard(nullptr));
+        QString listed;
+        if (const HDROP drop = static_cast<HDROP>(::GetClipboardData(CF_HDROP)); drop && ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0) == 1) {
+            wchar_t path[MAX_PATH * 4] {};
+            ::DragQueryFileW(drop, 0, path, static_cast<UINT>(std::size(path)));
+            listed = QString::fromWCharArray(path);
+        }
+        ::CloseClipboard();
+        QCOMPARE(QDir::fromNativeSeparators(listed), QDir::fromNativeSeparators(first));
+        const auto fromClipboard = read(); // and a pin made of it finds the picture
+        QCOMPARE(fromClipboard.status, pin::ClipboardStatus::Image);
+        QVERIFY(!copyFileToClipboard(dir.filePath(u"not-there.png"_s)));
+        QVERIFY(!copyFileToClipboard(folder)); // a folder is no picture
+
+        // An old one goes with the next copy; today's, and a folder beside them, stay.
+        QVERIFY(QDir(folder).mkdir(u"kept"_s));
+        QFile aged(first);
+        QVERIFY(aged.open(QIODevice::ReadWrite));
+        QVERIFY(aged.setFileTime(QDateTime::currentDateTime().addMSecs(-kCopyKeptMs - 60'000), QFileDevice::FileModificationTime));
+        aged.close();
+        QCOMPARE(dropOldCopies(folder, kCopyKeptMs), 1);
+        QVERIFY(!QFileInfo::exists(first));
+        QVERIFY(QFileInfo(second).isFile());
+        QVERIFY(QDir(folder + u"/kept"_s).exists());
+        QCOMPARE(dropOldCopies(dir.filePath(u"never-made"_s), 0), 0);
     }
 };
 

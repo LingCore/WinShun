@@ -1,15 +1,31 @@
 #pragma once
 
 #include <QImage>
+#include <QList>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 
 namespace ws::capture {
 
-// The QR codes in a picture (zxing-cpp, Apache-2.0, third_party/zxing-cpp):
-// the text of each one found, in the order they are read (QR and Micro QR
-// only; a screenshot's lines of text are not barcodes). Empty when there is
-// none. Nothing the picture says is logged.
+// A QR code found in a picture: what it holds and the box round it, in the
+// picture's pixels.
+struct QrCode {
+    QString text;
+    QRect box;
+
+    bool operator==(const QrCode&) const = default;
+};
+
+// The QR codes in a picture (zxing-cpp, Apache-2.0, third_party/zxing-cpp),
+// in the order they are read (QR and Micro QR only; a screenshot's lines of
+// text are not barcodes); one of the same text is given once. Empty when
+// there is none. Nothing the picture says is logged.
+// Thorough: turned codes too, and a picture with none is read again drawn
+// larger (the user asked for a code). Not thorough: one reading of the
+// picture as it is, for a look nobody asked for (CodeMarks).
+QList<QrCode> findQrCodes(const QImage& image, bool thorough = true);
+// Their texts.
 QStringList readQrCodes(const QImage& image);
 // What a picture says for the search: the words read in it (`words`, lines
 // of OCR, maybe none) and, each on a line after them, what its QR codes

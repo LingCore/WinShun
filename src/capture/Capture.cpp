@@ -1902,6 +1902,12 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         // answer comes back through the application object, which outlives this.
         const QPointer<Capture> self(this);
         const QRect where(origin, picture.size());
+        // The button by a code chose that one: read already (CodeMarks).
+        if (const QString picked = m_session.takePickedCode(); !picked.isEmpty()) {
+            if (m_callbacks.qr)
+                m_callbacks.qr({picked}, where);
+            break;
+        }
         std::thread([self, picture, where] {
             QStringList codes = readQrCodes(picture);
             QMetaObject::invokeMethod(qApp, [self, where, codes = std::move(codes)] {

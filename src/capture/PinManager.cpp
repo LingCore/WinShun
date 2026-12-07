@@ -45,7 +45,8 @@ enum MenuCommand {
     FormulaCommand,
     CloseGroupCommand,
     NewGroupMoveCommand,
-    ShowAllGroupsCommand
+    ShowAllGroupsCommand,
+    CopyFileCommand
 };
 
 constexpr int kMoveGroupBase = 1000;
@@ -648,6 +649,11 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(command(OcrCopyCommand, tr("复制全部文字") + hint(KeyAction::PinOcrCopy), 0xE8C8));
     if (picked || words)
         items.push_back(command(CopyPictureCommand, tr("复制图片"), 0xE8C8));
+    if (m_callbacks.copyFile) { // for a folder or the desktop to paste as a file, a chat to take as an attachment (#589)
+        shell::MenuItem asFile {CopyFileCommand, tr("复制为文件")};
+        asFile.glyph = u"ph:file-image"_s;
+        items.push_back(std::move(asFile));
+    }
     const bool hasSource = !pin->sourcePath().isEmpty();
     if (hasSource) {
         items.push_back(command(SaveSourceCommand,
@@ -712,6 +718,10 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     case CopyPictureCommand:
         if (m_callbacks.copy)
             m_callbacks.copy(pin->image(), pin->screenshot());
+        break;
+    case CopyFileCommand:
+        if (m_callbacks.copyFile)
+            m_callbacks.copyFile(pin->image());
         break;
     case SaveSourceCommand:
         if (!pin->sourcePath().isEmpty()) {

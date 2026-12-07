@@ -181,6 +181,15 @@ Window {
         keyHintsShowing: keyHints.showing
     }
 
+    CaptureCodeMarks { // a button by each QR code found in the selection
+        anchors.fill: parent
+        session: overlay.session
+        screenModel: overlay.screenModel
+        area: overlay.annotationArea
+        shown: overlay.selectedHere && !overlay.screenModel.adjusting && !overlay.session.sizeEditing
+               && overlay.annotation !== null && overlay.annotation.tool < 0 && !overlay.annotation.gestureActive
+    }
+
     CaptureKeyHints { // the keys for now, in a bottom corner (under the toolbar and the magnifier)
         id: keyHints
         anchors.fill: parent

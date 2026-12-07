@@ -4,6 +4,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
+#include "FileClip.h"
 #include "LineHost.h"
 #include "OcrBubbleWatch.h"
 #include "Protocol.h"
@@ -1766,6 +1767,12 @@ capture::PinManager& CaptureApp::pins()
     if (!m_pins) {
         capture::PinManager::Callbacks callbacks;
         callbacks.copy = [this](const QImage& image, bool screenshot) { copyImage(image, {}, true, screenshot); };
+        callbacks.copyFile = [this](const QImage& image) {
+            copyPictureAsFile(this, image, QDir(m_dataDir).filePath(u"copied"_s), [this](const QString& file) {
+                if (file.isEmpty())
+                    notify(tr("没能复制为文件"), tr("图片没能写到磁盘，或剪贴板正被别的程序占用"), {}, {});
+            });
+        };
         callbacks.save = [this](const QImage& image, const QString& path) {
             capture::saveImage(m_pinSaver, this, image, path,
                 [this](const QString& saved, const QString& error) {

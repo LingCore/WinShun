@@ -712,6 +712,17 @@
     </message>
 </context>
 <context>
+    <name>CaptureCodeMarks</name>
+    <message>
+        <source>二维码里的链接：%1</source>
+        <translation>Link in the QR code: %1</translation>
+    </message>
+    <message>
+        <source>二维码：%1</source>
+        <translation>QR code: %1</translation>
+    </message>
+</context>
+<context>
     <name>CaptureKeyHints</name>
     <message>
         <source>滚轮</source>
@@ -3362,6 +3373,10 @@ click here to cancel</translation>
         <translation>Copy picture</translation>
     </message>
     <message>
+        <source>复制为文件</source>
+        <translation>Copy as file</translation>
+    </message>
+    <message>
         <source>保存到原文件（%1）</source>
         <translation>Save to original (%1)</translation>
     </message>
@@ -3832,6 +3847,14 @@ Original video kept at: %2</translation>
         <translation>This picture cannot be read.</translation>
     </message>
     <message>
+        <source>没能复制为文件</source>
+        <translation>Could not copy as a file</translation>
+    </message>
+    <message>
+        <source>图片没能写到磁盘，或剪贴板正被别的程序占用</source>
+        <translation>The picture could not be written to disk, or another program is using the clipboard</translation>
+    </message>
+    <message>
         <source>这段文字只有空白，没有可贴的内容。</source>
         <translation>The text is only spaces: there is nothing to pin.</translation>
     </message>
@@ -4056,6 +4079,10 @@ Original video kept at: %2</translation>
     <message>
         <source>固定在绳上</source>
         <translation>Keep on the line</translation>
+    </message>
+    <message>
+        <source>复制为文件</source>
+        <translation>Copy as file</translation>
     </message>
     <message>
         <source>贴到屏幕</source>

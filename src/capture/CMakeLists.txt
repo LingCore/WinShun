@@ -70,6 +70,7 @@ add_library(wscapture STATIC
     ScrollGrabber.cpp ScrollGrabber.h
     ScrollDiagnostics.cpp ScrollDiagnostics.h
     QrCode.cpp QrCode.h
+    CodeMarks.cpp CodeMarks.h
     PinTools.cpp PinTools.h
     PinGroups.cpp PinGroups.h
     Clothesline.cpp Clothesline.h

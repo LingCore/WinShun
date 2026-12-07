@@ -8,6 +8,7 @@
 #include "CaptureTools.h"
 #include "Geometry.h"
 #include "PinTools.h"
+#include "CodeMarks.h"
 #include "QrCode.h"
 #include "WindowSnapshot.h"
 
@@ -19,6 +20,7 @@
 #include <QElapsedTimer>
 #include <QDirIterator>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <windows.h>
@@ -720,6 +722,78 @@ private slots:
         painter.end();
         const QStringList found = readQrCodes(page);
         QCOMPARE(found, QStringList {u"https://winshun.example/q"_s});
+    }
+
+    // Where a code is, for the button put by it (CodeMarks): the box round
+    // its modules, inside the picture drawn and most of it (the quiet margin
+    // is not the code's).
+    void aQrCodeIsFoundWhereItIs()
+    {
+        QImage page(1280, 800, QImage::Format_RGB32);
+        page.fill(qRgb(0xF3, 0xF3, 0xF3));
+        const QImage code = qrPicture(u"https://winshun.example/q"_s, 5);
+        const QRect drawn(QPoint(700, 250), code.size());
+        {
+            QPainter painter(&page);
+            painter.drawImage(drawn.topLeft(), code);
+        }
+        for (const bool thorough : {true, false}) {
+            const QList<QrCode> found = findQrCodes(page, thorough);
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found[0].text, u"https://winshun.example/q"_s);
+            QVERIFY2(drawn.contains(found[0].box), qPrintable(u"%1,%2 %3x%4"_s.arg(found[0].box.x()).arg(found[0].box.y())
+                .arg(found[0].box.width()).arg(found[0].box.height())));
+            QVERIFY(found[0].box.width() > drawn.width() * 3 / 5 && found[0].box.height() > drawn.height() * 3 / 5);
+        }
+        // Read again drawn larger, the box is still in the picture's own pixels.
+        const QImage small = qrPicture(u"small"_s, 1);
+        QImage tiny(200, 120, QImage::Format_RGB32);
+        tiny.fill(Qt::white);
+        {
+            QPainter painter(&tiny);
+            painter.drawImage(100, 40, small);
+        }
+        if (const QList<QrCode> found = findQrCodes(tiny); !found.isEmpty())
+            QVERIFY(QRect(QPoint(100, 40), small.size()).contains(found[0].box));
+    }
+
+    // The selection's codes marked without being asked: read once it has
+    // held still, boxes in the whole picture's pixels; nothing for a
+    // selection without one, too small for one, or let go of meanwhile.
+    void aSelectionsCodesAreMarkedOnceItHoldsStill()
+    {
+        QImage page(1280, 800, QImage::Format_RGB32);
+        page.fill(qRgb(0xF3, 0xF3, 0xF3));
+        const QImage code = qrPicture(u"https://winshun.example/q"_s, 5);
+        const QRect drawn(QPoint(700, 250), code.size());
+        {
+            QPainter painter(&page);
+            painter.drawImage(drawn.topLeft(), code);
+        }
+        CodeMarks marks;
+        QSignalSpy changed(&marks, &CodeMarks::changed);
+        const QRect selection = drawn.adjusted(-60, -40, 80, 30);
+        marks.watch(page, selection);
+        QVERIFY(marks.codes().isEmpty()); // not before it has held still
+        QVERIFY(changed.wait(CodeMarks::kSettleMs + 5000));
+        QCOMPARE(marks.codes().size(), 1);
+        QCOMPARE(marks.codes()[0].text, u"https://winshun.example/q"_s);
+        QVERIFY(drawn.contains(marks.codes()[0].box));
+        marks.watch(page, selection); // the same again: nothing read anew
+        QCOMPARE(changed.size(), 1);
+
+        marks.watch(page, QRect(40, 100, 500, 400)); // no code there: the mark goes at once
+        QCOMPARE(changed.size(), 2);
+        QVERIFY(marks.codes().isEmpty());
+        QVERIFY(!changed.wait(CodeMarks::kSettleMs + 700));
+
+        marks.watch(page, selection);
+        marks.clear(); // the selection let go of before the reading: its answer is for nothing
+        QVERIFY(!changed.wait(CodeMarks::kSettleMs + 700));
+        QVERIFY(marks.codes().isEmpty());
+
+        marks.watch(page, QRect(drawn.topLeft(), QSize(CodeMarks::kSmallest - 1, 200)));
+        QVERIFY(!changed.wait(CodeMarks::kSettleMs + 700));
     }
 
     // The words read in a picture, and what its codes hold after them: what
