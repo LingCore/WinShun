@@ -696,9 +696,14 @@ void LineWindow::render(qint64 now)
                 m_hoverClose ? QColor(Qt::white) : m_look.text);
         }
 
-        // Under the card: 已复制, or its size and when it was taken.
+        painter.restore();
+
+        // Under the card: 已复制, or its size and when it was taken. Not swung with
+        // the card: words turned a degree or two land on other pixels every frame
+        // and tremble. It stays where the card hangs at rest.
         const bool copied = hung.copiedUntil >= 0 && now < hung.copiedUntil;
         if ((hovered || copied) && hung.leftAt < 0 && !m_dragging) {
+            painter.setOpacity(pose.opacity);
             const QString text = copied ? tr("已复制")
                                         : tr("%1 × %2 · %3").arg(hung.card.picture.width()).arg(hung.card.picture.height()).arg(hung.card.when);
             const double icon = copied ? 14 * s : 0;
@@ -712,8 +717,8 @@ void LineWindow::render(qint64 now)
             painter.setFont(words);
             painter.setPen(m_look.text);
             painter.drawText(QRectF(box.x() + 8 * s + icon + gap, box.y(), textWidth, box.height()), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, text);
+            painter.setOpacity(1);
         }
-        painter.restore();
     };
     for (int i = 0; i < int(m_cards.size()); ++i) {
         if (i != m_hover)
