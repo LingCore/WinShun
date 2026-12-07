@@ -213,6 +213,8 @@ Disabling, removing or withholding consent for a plugin stops queued queries, on
 
 The `.data` ID suffix is reserved for data folders. Updates use a separate temporary backup and preserve neighboring plugins and existing data directories. If a legacy data folder contains another plugin's `plugin.json`, removing data stops with an explanation.
 
+Nothing in a data folder goes into the settings backup except `.ini` files directly in it: settings a plugin keeps itself as `<id>.data\<name>.ini` are backed up and restored with the Plugins part (each file within the backup's size limit). Keep caches, indexes and files that identify this device under other names or in subfolders.
+
 ## The protocol
 
 ### Once
