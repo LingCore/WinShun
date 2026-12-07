@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.72.0**
+
+- 🪟 输入程序名时，**只是标题里碰巧有这几个字的窗口不再排在程序前面**，也可以完全不列出窗口（#591）；📋 剪贴板可以**自动遮住密钥和令牌**，直播、共享屏幕时只显示头尾 4 位（默认关，#590）。
+- 📸 截图与录屏 1.1.62：**“识别文字”窗口左边显示原图**，两边选中的内容互相对应；晾衣绳上的图**鼠标停一下就按原始大小显示**（#596）；贴图可以不要边框和阴影，标注时放大镜不再挡住画的东西。
+- ⬇️ 识别模型**下载断了接着下**，没网的电脑可以**复制下载地址**到别处下（#594、#595）；音量每次调多少可以自己定（系统开关 1.3.0，#593）。
+
+详见 [0.72.0 发布说明](docs/release-notes/v0.72.0.md)。
+
 **0.71.0**
 
 - ⌨️ 搜索框里**打 `>` 再跟命令，回车就运行**，代替 `Win+R` 和命令提示符：`>ipconfig /all` 在命令提示符里运行并留着窗口，`>regedit`、`>services.msc`、`>%appdata%` 直接打开，`shell:startup` 不用加 `>`；只打 `>` 列出运行过的命令，PATH 里的快捷方式打名字也能启动（#582）。
@@ -222,14 +230,7 @@ winget install LingCore.WinShun
 - 🔍 文件**预览窗口可以拖边改大小**，之后看哪个文件都是这个大小，换文件也不再闪空白（#186）；📋 剪贴板里的**网址显示网页标题**，一眼认出是哪篇文章（#573）。
 - 📸 截图与录屏 1.1.60：**工具条按钮随意排、换行、隐藏**（#579），什么都没画时**一次 `Esc` 就退出**（#580）；录屏时麦克风**不再有电流声**（#529），远程控制下面板不再是黑块（#581）；开始菜单里打字，搜索框不再偶尔晚 1.6 秒出来。
 
-详见 [0.70.0 发布说明](docs/release-notes/v0.70.0.md)。
-
-**0.69.0**
-
-- 🔔 有新版本时**搜索框底部也会出现“新版本”**，托盘图标关了、被收起来或提示弹出时人不在，也不会错过；没弹出来的提示不再算“已提醒”。
-- 🕘 搜索历史菜单**挂到时钟按钮正下方，可以一次清空**；压缩包搜索、按意思找两个插件**闲着时把内存还回去**（#577）；排序按钮的提示不再跟着底栏跑（#576）。
-
-详见 [0.69.0 发布说明](docs/release-notes/v0.69.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.70.0 发布说明](docs/release-notes/v0.70.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -488,6 +489,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.72.0**
+
+- 🪟 Typing a program's name: **a window that only happens to hold the word no longer comes before the program**, and windows can be left out altogether (#591); 📋 the clipboard can **keep keys and tokens from view**, showing the first and last 4 characters while you stream or share the screen (off by default, #590).
+- 📸 Screenshot and recording 1.1.62: **the Recognize text window shows the picture beside its words**, a selection in one marked in the other; a picture on the clothesline **is shown at its own size while the pointer rests on it** (#596); pins can go without border and shadow, and the magnifier stays out of the way while annotating.
+- ⬇️ A recognition model's **download goes on from where it broke**, and its **address can be copied** for a PC without network (#594, #595); the volume's step is yours to choose (System switches 1.3.0, #593).
+
+See the [0.72.0 release notes](docs/release-notes/v0.72.0.md).
+
 **0.71.0**
 
 - ⌨️ **Type `>` and a command in the search box, and Enter runs it**, in place of `Win+R` and a command prompt: `>ipconfig /all` runs in a command prompt that stays open, `>regedit`, `>services.msc` and `>%appdata%` open as the Run box opens them, `shell:startup` needs no `>`; `>` alone lists the commands run before, and a shortcut in a folder of PATH starts by its name (#582).
@@ -507,14 +516,7 @@ See the [0.70.1 release notes](docs/release-notes/v0.70.1.md).
 - 🔍 **The file preview window sizes by its edges**, and every file then shows at that size, with no empty window between files (#186); 📋 **clipboard links show the page's title**, so an article is known at a glance (#573).
 - 📸 Screenshot and recording 1.1.60: **toolbar buttons in any order, in either row, or hidden** (#579), and **one `Esc` leaves** a capture with nothing drawn (#580); **no more buzz** on the microphone in recordings (#529), panels no longer black over remote control (#581); typing in the Start menu no longer brings the search box 1.6 s late.
 
-See the [0.70.0 release notes](docs/release-notes/v0.70.0.md).
-
-**0.69.0**
-
-- 🔔 A newer version is **said in the search box's footer too** (an Update mark), so it is not missed with the tray icon off or folded away, or when you were away for the notification; a notice that could not be shown no longer counts as given.
-- 🕘 The search history menu **hangs under its clock button and can be cleared at once**; Archive search and Search by meaning **give idle memory back** (#577); the order chips' tip no longer rides with the footer (#576).
-
-See the [0.69.0 release notes](docs/release-notes/v0.69.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.70.0 release notes](docs/release-notes/v0.70.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
