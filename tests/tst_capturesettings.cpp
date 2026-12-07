@@ -747,6 +747,11 @@ private slots:
         const CaptureOptions odd7 = CaptureOptions::load(file);
         QCOMPARE(odd7.delay, 5);
         QCOMPARE(odd7.colorFormat, u"hex"_s);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/ColorFormat"_s, u" HexBare "_s); // HEX without the #
+        }
+        QCOMPARE(CaptureOptions::load(file).colorFormat, u"hexbare"_s);
         QCOMPARE(odd7.pinDoubleClick, u"reset"_s);
 
         QVERIFY(typed.smartPrescan && !typed.smartIpMac && !typed.smartAllText);

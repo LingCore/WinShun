@@ -3194,6 +3194,11 @@ private slots:
         };
         rig.session.pointerMove(0, {10, 10});
         QCOMPARE(rig.screen.colorText(), u"#ABCDEF"_s);
+        tapShift(); // the same digits without the #
+        QCOMPARE(rig.session.colorFormat(), ColorFormat::HexBare);
+        QCOMPARE(rig.screen.colorText(), u"ABCDEF"_s);
+        QCOMPARE(rig.screen.color(), u"#ABCDEF"_s);
+        QVERIFY(rig.screen.flash().contains(u'#'));
         tapShift();
         QCOMPARE(rig.session.colorFormat(), ColorFormat::Rgb);
         QCOMPARE(rig.screen.colorText(), u"rgb(171, 205, 239)"_s);
@@ -3209,7 +3214,13 @@ private slots:
         QCOMPARE(rig.screen.colorText(), u"hsl(210, 68%, 80%)"_s);
         tapShift();
         QCOMPARE(rig.screen.colorText(), u"#ABCDEF"_s);
-        QCOMPARE(formats.count(), 3);
+        QCOMPARE(formats.count(), 4);
+        tapShift();
+        QVERIFY(rig.session.key(Qt::Key_C, Qt::NoModifier)); // copied as it is shown
+        QCOMPARE(colors.count(), 2);
+        QCOMPARE(colors[1][0].toString(), u"ABCDEF"_s);
+        rig.begin();
+        rig.session.pointerMove(0, {10, 10});
         // Shift with another key, a click or the wheel between: not alone.
         rig.session.key(Qt::Key_Shift, Qt::ShiftModifier);
         rig.session.key(Qt::Key_R, Qt::ShiftModifier);
@@ -3224,7 +3235,7 @@ private slots:
         rig.session.keyReleased(Qt::Key_Shift);
         rig.session.key(Qt::Key_Shift, Qt::ShiftModifier | Qt::ControlModifier); // Ctrl+Shift
         rig.session.keyReleased(Qt::Key_Shift);
-        QCOMPARE(formats.count(), 3);
+        QCOMPARE(formats.count(), 5);
         // The format outlasts the capture (the app keeps it in the settings).
         rig.session.setColorFormat(ColorFormat::Hsl);
         rig.session.end();

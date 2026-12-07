@@ -2054,7 +2054,8 @@ void CaptureSession::keyReleased(int key)
     if ((m_phase != Phase::Hover && m_phase != Phase::Selected) || !s)
         return;
     setColorFormat(nextColorFormat(m_colorFormat));
-    s->setFlash(tr("颜色格式：%1").arg(colorFormatName(m_colorFormat).toUpper()));
+    s->setFlash(tr("颜色格式：%1").arg(m_colorFormat == ColorFormat::HexBare ? tr("HEX 不带 #")
+                                                                           : colorFormatName(m_colorFormat).toUpper()));
 }
 
 void CaptureSession::pinByHotkey()

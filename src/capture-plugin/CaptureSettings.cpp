@@ -191,8 +191,9 @@ CaptureOptions CaptureOptions::load(const QString& file)
     const int seconds = readOrDefault(s, u"Capture/DelaySeconds"_s, d.delay);
     o.delay = seconds == 3 || seconds == 5 || seconds == 10 ? seconds : d.delay;
     o.historyCount = std::clamp(readOrDefault(s, u"Capture/HistoryCount"_s, d.historyCount), 0, 100);
+    // capture::colorFormatName's names; one it does not know is hex.
     const QString format = readOrDefault(s, u"Capture/ColorFormat"_s, d.colorFormat).trimmed().toLower();
-    o.colorFormat = format == u"rgb" || format == u"hsl" ? format : u"hex"_s;
+    o.colorFormat = format == u"rgb" || format == u"hsl" || format == u"hexbare" ? format : u"hex"_s;
     const QString formula = readOrDefault(s, u"Formula/Format"_s, d.formulaFormat).trimmed().toLower();
     o.formulaFormat = formula == u"markdown" || formula == u"word" || formula == u"typst" ? formula : u"latex"_s;
     o.sizePresets = capture::sizePresetsText(capture::parseSizePresets(listOrText(s, u"Capture/SizePresets"_s, d.sizePresets)));

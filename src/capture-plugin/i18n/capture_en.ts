@@ -364,8 +364,8 @@
         <translation>Read the QR codes in the selection</translation>
     </message>
     <message>
-        <source>复制颜色并结束截图；单按 Shift 换颜色格式（HEX、RGB、HSL）</source>
-        <translation>Copy the colour and end the capture; Shift alone changes its format (HEX, RGB, HSL)</translation>
+        <source>复制颜色并结束截图；单按 Shift 换颜色格式（HEX 带或不带 #、RGB、HSL）</source>
+        <translation>Copy the colour and end the capture; Shift alone changes its format (HEX with or without #, RGB, HSL)</translation>
     </message>
     <message>
         <source>识别选区里的文字并复制</source>
@@ -3055,6 +3055,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>颜色格式：%1</source>
         <translation>Colour format: %1</translation>
+    </message>
+    <message>
+        <source>HEX 不带 #</source>
+        <translation>HEX, no #</translation>
     </message>
     <message>
         <source>已有标注：拖边框调整选区，Esc 放弃标注</source>

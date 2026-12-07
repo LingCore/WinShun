@@ -56,7 +56,7 @@ QtObject {
         "F", qsTr("框选前按预设尺寸或比例框选；框选后输入尺寸、锁定比例、选预设"),
         "H", qsTranslate("AnnotateToolbar", "隐藏 / 显示工具条"),
         "?、F1", qsTranslate("AnnotateToolbar", "显示 / 隐藏屏幕角落的快捷键提示（只管这次截图）"),
-        "C、Shift", qsTranslate("AnnotateToolbar", "复制颜色并结束截图；单按 Shift 换颜色格式（HEX、RGB、HSL）"),
+        "C、Shift", qsTranslate("AnnotateToolbar", "复制颜色并结束截图；单按 Shift 换颜色格式（HEX 带或不带 #、RGB、HSL）"),
         "Shift+C", qsTranslate("AnnotateToolbar", "识别选区里的文字并复制"),
         "Shift+F", qsTranslate("AnnotateToolbar", "识别选区里的公式，转成 LaTeX、Word 公式等"),
         "R / Shift+R", qsTranslate("AnnotateToolbar", "恢复最近选区：向前 / 向后循环，最多 10 个；使用当前画面"),

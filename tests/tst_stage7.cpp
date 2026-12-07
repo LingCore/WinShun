@@ -430,6 +430,8 @@ private slots:
     {
         const QRgb blueish = qRgb(0xAB, 0xCD, 0xEF);
         QCOMPARE(colorText(blueish, ColorFormat::Hex), u"#ABCDEF"_s);
+        QCOMPARE(colorText(blueish, ColorFormat::HexBare), u"ABCDEF"_s); // the digits alone
+        QCOMPARE(colorText(qRgb(0, 0x0A, 0), ColorFormat::HexBare), u"000A00"_s);
         QCOMPARE(colorText(blueish, ColorFormat::Rgb), u"rgb(171, 205, 239)"_s);
         QCOMPARE(colorText(blueish, ColorFormat::Hsl), u"hsl(210, 68%, 80%)"_s);
         QCOMPARE(colorText(qRgb(255, 0, 0), ColorFormat::Hsl), u"hsl(0, 100%, 50%)"_s);
@@ -446,10 +448,11 @@ private slots:
 
     void theFormatsCycleAndHaveNames()
     {
-        QCOMPARE(nextColorFormat(ColorFormat::Hex), ColorFormat::Rgb);
+        QCOMPARE(nextColorFormat(ColorFormat::Hex), ColorFormat::HexBare);
+        QCOMPARE(nextColorFormat(ColorFormat::HexBare), ColorFormat::Rgb);
         QCOMPARE(nextColorFormat(ColorFormat::Rgb), ColorFormat::Hsl);
         QCOMPARE(nextColorFormat(ColorFormat::Hsl), ColorFormat::Hex);
-        for (const ColorFormat f : {ColorFormat::Hex, ColorFormat::Rgb, ColorFormat::Hsl})
+        for (const ColorFormat f : {ColorFormat::Hex, ColorFormat::HexBare, ColorFormat::Rgb, ColorFormat::Hsl})
             QCOMPARE(colorFormatFromName(colorFormatName(f)), f);
         QCOMPARE(colorFormatFromName(u" RGB "_s), ColorFormat::Rgb);
         QCOMPARE(colorFormatFromName(u"cmyk"_s), ColorFormat::Hex);

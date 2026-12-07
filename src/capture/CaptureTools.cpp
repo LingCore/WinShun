@@ -47,6 +47,8 @@ QString colorText(QRgb color, ColorFormat format)
             hue -= 360;
         return QStringLiteral("hsl(%1, %2%, %3%)").arg(hue).arg(std::lround(s * 100)).arg(std::lround(l * 100));
     }
+    case ColorFormat::HexBare:
+        return colorHex(color).sliced(1);
     case ColorFormat::Hex:
         break;
     }
@@ -57,6 +59,8 @@ ColorFormat nextColorFormat(ColorFormat format)
 {
     switch (format) {
     case ColorFormat::Hex:
+        return ColorFormat::HexBare;
+    case ColorFormat::HexBare:
         return ColorFormat::Rgb;
     case ColorFormat::Rgb:
         return ColorFormat::Hsl;
@@ -69,12 +73,22 @@ ColorFormat nextColorFormat(ColorFormat format)
 ColorFormat colorFormatFromName(const QString& name)
 {
     const QString n = name.trimmed().toLower();
-    return n == u"rgb" ? ColorFormat::Rgb : n == u"hsl" ? ColorFormat::Hsl : ColorFormat::Hex;
+    return n == u"rgb" ? ColorFormat::Rgb : n == u"hsl" ? ColorFormat::Hsl : n == u"hexbare" ? ColorFormat::HexBare : ColorFormat::Hex;
 }
 
 QString colorFormatName(ColorFormat format)
 {
-    return format == ColorFormat::Rgb ? QStringLiteral("rgb") : format == ColorFormat::Hsl ? QStringLiteral("hsl") : QStringLiteral("hex");
+    switch (format) {
+    case ColorFormat::HexBare:
+        return QStringLiteral("hexbare");
+    case ColorFormat::Rgb:
+        return QStringLiteral("rgb");
+    case ColorFormat::Hsl:
+        return QStringLiteral("hsl");
+    case ColorFormat::Hex:
+        break;
+    }
+    return QStringLiteral("hex");
 }
 
 // ---- the delayed capture ------------------------------------------------------------

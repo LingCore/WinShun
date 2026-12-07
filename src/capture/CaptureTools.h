@@ -20,11 +20,12 @@ namespace ws::capture {
 
 // ---- colour formats (the magnifier; C copies, Shift alone changes) --------------
 
-enum class ColorFormat { Hex, Rgb, Hsl };
-// "#1E90FF", "rgb(30, 144, 255)", "hsl(210, 100%, 56%)".
+// HexBare: the hex digits without the # (what many colour fields and code take).
+enum class ColorFormat { Hex, HexBare, Rgb, Hsl };
+// "#1E90FF", "1E90FF", "rgb(30, 144, 255)", "hsl(210, 100%, 56%)".
 QString colorText(QRgb color, ColorFormat format);
-ColorFormat nextColorFormat(ColorFormat format);
-// "hex", "rgb", "hsl" (as the settings keep it); anything else is hex.
+ColorFormat nextColorFormat(ColorFormat format); // in the enum's order, round
+// "hex", "hexbare", "rgb", "hsl" (as the settings keep it); anything else is hex.
 ColorFormat colorFormatFromName(const QString& name);
 QString colorFormatName(ColorFormat format);
 
