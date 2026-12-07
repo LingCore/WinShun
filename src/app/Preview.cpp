@@ -19266,7 +19266,7 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
                 entry(u"在“项目资料”里搜索"_s, u"\uE721"_s), entry(u"在此打开命令提示符"_s, u"\uE756"_s),
                 entry(u"收藏这个文件夹"_s, u"\uE734"_s),
                 QVariantMap {{u"separator"_s, true}},
-                entry(u"Win顺 设置…"_s, u"\uE713"_s)});
+                entry(u"菜单设置…"_s, u"\uE713"_s)});
             showOffScreen(window);
             pump(100);
             window->setProperty("highlighted", 3);
@@ -19334,7 +19334,7 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
             entries.append(row(u"在“项目资料”里搜索"_s, u""_s, {}));
             entries.append(row(u"在此打开命令提示符"_s, u""_s, {}));
             entries.append(QVariantMap {{u"separator"_s, true}});
-            entries.append(row(u"Win顺 设置…"_s, u""_s, {}));
+            entries.append(row(u"菜单设置…"_s, u""_s, {}));
             int highlight = -1; // Visual Studio Code's row
             for (int i = 0; i < entries.size(); ++i) {
                 if (entries.at(i).toMap().value(u"text"_s).toString() == u"Visual Studio Code"_s)

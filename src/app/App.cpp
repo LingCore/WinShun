@@ -6289,6 +6289,8 @@ void App::applyFolderMenu()
             showLauncher(folder.endsWith(u'\\') ? folder + u' ' : folder + u"\\ "_s);
         });
         connect(menu.get(), &FolderMenu::settingsRequested, this, [this] { showSettings(); });
+        // Its own 菜单设置…: what it lists and how (favorites directly or in a submenu) is right there.
+        connect(menu.get(), &FolderMenu::menuSettingsRequested, this, [this] { showSettingsFor(u"Launcher/FolderMenu"_s); });
         connect(menu.get(), &FolderMenu::pluginSettingsRequested, this, &App::showPluginSettings);
         connect(menu.get(), &FolderMenu::notice, this, [this](const QString& text) {
             m_messages->showNotification(tr("文件夹菜单"), text);

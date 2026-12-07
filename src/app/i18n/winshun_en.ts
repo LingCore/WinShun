@@ -15812,8 +15812,8 @@ Content index: %5</translation>
         <translation>Open PowerShell here</translation>
     </message>
     <message>
-        <source>Win顺 设置…</source>
-        <translation>WinShun settings…</translation>
+        <source>菜单设置…</source>
+        <translation>Menu settings…</translation>
     </message>
     <message>
         <source>无法打开“%1”</source>
