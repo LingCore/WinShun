@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QList>
 #include <QString>
 
@@ -36,6 +37,11 @@ enum class Session { Own, Shared };
 enum class Proxy { System, None, Named };
 void setProxy(Proxy mode, const QString& server = {});
 QString proxyServer(); // the named proxy now in use ("127.0.0.1:7890"); empty for the others
+// For a diagnostics package ("it downloads without the proxy, not with it",
+// GitHub #594): which of the three is in use, and what Windows itself has
+// set (a proxy, a script, automatic detection; whether the proxy is a
+// program on this computer). No address and no name of any of them.
+QJsonObject proxyFacts();
 
 // Hears how much of the body has come, after each piece read; false stops
 // the call, which then ends with no answer (error ERROR_CANCELLED).
@@ -55,8 +61,11 @@ Response get(const QString& url, const QList<std::pair<QString, QString>>& heade
 // of into Response::body (an update package, written to its file), and only
 // with an answer of 2xx. More than `maxBytes` (also a Content-Length above
 // it) stops the call with ERROR_FILE_TOO_LARGE. A session of its own.
+// `onlyStatus`: the one answer whose body is taken (206 for the rest of a
+// file asked with a Range header: a server that sends the whole file again
+// with 200 is not written after what is already there); 0: any 2xx.
 Response download(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
-    qint64 maxBytes, const Sink& sink);
+    qint64 maxBytes, const Sink& sink, int onlyStatus = 0);
 
 // The same GET for a caller that wants only the start of the body (a page's
 // head): `sink` takes each piece as soon as it has arrived, not gathered

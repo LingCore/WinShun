@@ -427,6 +427,14 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>自动遮住密钥和令牌</source>
+        <translation>Hide keys and tokens automatically</translation>
+    </message>
+    <message>
+        <source>列出已打开的窗口</source>
+        <translation>List open windows</translation>
+    </message>
+    <message>
         <source>自动直达延迟（毫秒）</source>
         <translation>Automatic letter jump delay (milliseconds)</translation>
     </message>
@@ -3575,7 +3583,22 @@
     </message>
 </context>
 <context>
+    <name>CopyLinkButton</name>
+    <message>
+        <source>复制下载地址</source>
+        <translation>Copy download address</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+</context>
+<context>
     <name>FormulaModelRow</name>
+    <message>
+        <source>这台电脑连不上网时：复制到的是三个文件的地址，在能上网的电脑上逐个打开下载，放进同一个文件夹拷过来，再点“从本地安装模型文件”选其中任意一个。</source>
+        <translation>For a computer that cannot go online: this copies the addresses of the three files. Open each on a computer that is online, put the downloads in one folder, bring it over, then choose any of them with “Install from local files…”.</translation>
+    </message>
     <message>
         <source>公式识别模型</source>
         <translation>Formula recognition model</translation>
@@ -4184,6 +4207,10 @@
 <context>
     <name>OcrModelRow</name>
     <message>
+        <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装模型文件”选它。</source>
+        <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Install a local model file…”.</translation>
+    </message>
+    <message>
         <source>正在使用你自己的模型 %1：截图识别、剪贴板图片和图片搜索都用它。移除后回到原来的模型。</source>
         <translation>Using your own model %1 for screenshot recognition, clipboard pictures and picture search. Remove it to go back to the built-in model.</translation>
     </message>
@@ -4238,6 +4265,10 @@
 </context>
 <context>
     <name>OcrPackageRow</name>
+    <message>
+        <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装增强识别包”选它。</source>
+        <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Install a local recognition package…”.</translation>
+    </message>
     <message>
         <source>增强文字识别</source>
         <translation>Enhanced text recognition</translation>
@@ -6743,6 +6774,42 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>SettingsWindow</name>
+    <message>
+        <source>列出已打开的窗口</source>
+        <translation>List open windows</translation>
+    </message>
+    <message>
+        <source>窗口;已打开;切换;切换到窗口;标签;浏览器;应用;window;switch</source>
+        <translation>window;open;switch;switch to window;tab;browser;app</translation>
+    </message>
+    <message>
+        <source>开着的窗口也会列出（标着“已打开”），Enter 切换过去。按程序名找到的排最前，只是标题里碰巧有这几个字的排在应用后面</source>
+        <translation>Open windows are listed too (marked “Open”); Enter switches to one. A window found by its program’s name comes first; one whose title only happens to hold the words comes after the apps</translation>
+    </message>
+    <message>
+        <source>不列出开着的窗口：输入程序名总是启动这个程序</source>
+        <translation>Open windows are not listed: typing a program’s name always starts it</translation>
+    </message>
+    <message>
+        <source>自动遮住密钥和令牌</source>
+        <translation>Hide keys and tokens automatically</translation>
+    </message>
+    <message>
+        <source>密钥;令牌;Token;API Key;密码;脱敏;遮住;隐藏;打码;直播;录屏;共享屏幕;会议;secret;mask</source>
+        <translation>secret;key;token;API key;password;mask;hide;redact;stream;recording;screen share;meeting</translation>
+    </message>
+    <message>
+        <source>复制到密钥、令牌时，列表和预览只显示它的头 4 位和尾 4 位，中间用圆点代替；粘贴出去仍是完整内容</source>
+        <translation>A key or token you copy shows only its first and last four characters in the list and the preview, dots between; it is still pasted whole</translation>
+    </message>
+    <message>
+        <source>复制的密钥、令牌和其他文字一样照常显示</source>
+        <translation>Keys and tokens you copy are shown like any other text</translation>
+    </message>
+    <message>
+        <source>适合直播、录屏、共享屏幕时用。只认格式明确的：sk-、ghp_、AKIA 这类开头的密钥，JWT，私钥，以及 API_KEY=、token: 后面的值。想看某一条的完整内容，右键选“显示内容”；只对打开之后复制的内容生效</source>
+        <translation>For streaming, recording or sharing your screen. Only what is a key by its form: keys that begin sk-, ghp_, AKIA and the like, JWTs, private keys, and the value after API_KEY= or token:. To see one in full, right-click it and choose “Show content”. Applies to what is copied after this is turned on</translation>
+    </message>
     <message>
         <source>备份与还原</source>
         <translation>Back up and restore</translation>

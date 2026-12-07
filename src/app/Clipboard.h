@@ -320,6 +320,9 @@ public:
     // may be the user's alone, and nothing is asked for that nobody looks at.
     // Off: no page is asked for; what is known already stays.
     void setLinkTitles(bool on);
+    // A key or a token copied is kept from view as it comes in
+    // (Settings::clipboardMaskSecrets, GitHub #590; ClipStore::setMaskSecrets).
+    void setMaskSecrets(bool on);
     // What reads the page at an address (http or https), on a thread of its
     // own; empty: nothing there to read. Tests give one that asks nobody.
     using PageReader = std::function<linkpage::Page(const QString& address)>;

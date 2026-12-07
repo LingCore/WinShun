@@ -85,7 +85,7 @@ HINTERNET sharedSession()
 // which follows no redirect.
 Response perform(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
     qint64 maxBytes, Session sessionKind, const Progress& progress, const Sink& sink,
-    const QByteArray* payload = nullptr, bool asItComes = false)
+    const QByteArray* payload = nullptr, bool asItComes = false, int onlyStatus = 0)
 {
     Response response;
     const auto fail = [&response] {
@@ -178,7 +178,7 @@ Response perform(const QString& url, const QList<std::pair<QString, QString>>& h
     }
     if (sink) {
         response.status = static_cast<int>(status);
-        if (status < 200 || status >= 300)
+        if (status < 200 || status >= 300 || (onlyStatus != 0 && static_cast<int>(status) != onlyStatus))
             return response;
         if (maxBytes > 0 && response.contentLength > maxBytes) {
             response.error = ERROR_FILE_TOO_LARGE;
@@ -248,9 +248,9 @@ Response get(const QString& url, const QList<std::pair<QString, QString>>& heade
 }
 
 Response download(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
-    qint64 maxBytes, const Sink& sink)
+    qint64 maxBytes, const Sink& sink, int onlyStatus)
 {
-    return perform(url, headers, timeoutMs, maxBytes, Session::Own, {}, sink);
+    return perform(url, headers, timeoutMs, maxBytes, Session::Own, {}, sink, nullptr, false, onlyStatus);
 }
 
 Response stream(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs, const Sink& sink)
@@ -268,6 +268,31 @@ QString proxyServer()
 {
     const ProxyChoice choice = currentProxy();
     return choice.mode == Proxy::Named ? QString::fromStdWString(choice.server) : QString();
+}
+
+QJsonObject proxyFacts()
+{
+    const ProxyChoice choice = currentProxy();
+    QJsonObject facts {{u"mode"_s, choice.mode == Proxy::None ? u"none"_s : choice.mode == Proxy::Named ? u"named"_s : u"system"_s}};
+    const auto onThisComputer = [](const std::wstring& server) {
+        return server.find(L"127.0.0.1") != std::wstring::npos || server.find(L"localhost") != std::wstring::npos
+            || server.find(L"[::1]") != std::wstring::npos;
+    };
+    if (choice.mode == Proxy::Named)
+        facts.insert(u"named_local"_s, onThisComputer(choice.server));
+    WINHTTP_CURRENT_USER_IE_PROXY_CONFIG system {};
+    if (::WinHttpGetIEProxyConfigForCurrentUser(&system)) {
+        facts.insert(u"system_auto_detect"_s, system.fAutoDetect != FALSE);
+        facts.insert(u"system_script"_s, system.lpszAutoConfigUrl != nullptr);
+        facts.insert(u"system_proxy"_s, system.lpszProxy != nullptr);
+        if (system.lpszProxy)
+            facts.insert(u"system_proxy_local"_s, onThisComputer(system.lpszProxy));
+        for (wchar_t* text : {system.lpszAutoConfigUrl, system.lpszProxy, system.lpszProxyBypass}) {
+            if (text)
+                ::GlobalFree(text);
+        }
+    }
+    return facts;
 }
 
 void setProxy(Proxy mode, const QString& server)

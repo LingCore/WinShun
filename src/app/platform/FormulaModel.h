@@ -31,20 +31,48 @@ struct Spec {
     QStringList sources; // where the files are, in order: a file's name after one is its address
     QList<File> files;
     qint64 size() const;
+    // Where each file is fetched from by hand, one address a line (the first
+    // source): for a computer that cannot go online (GitHub #595).
+    QString links() const;
 };
 Spec spec();
 
-// What http::download does: the body to `sink` as it comes.
-using Fetcher = std::function<http::Response(const QString& url, qint64 maxBytes, const http::Sink& sink)>;
+// What http::download does: the body to `sink` as it comes. From `offset`
+// of the file on: 0 is all of it, answered 200; more is the rest of one
+// broken off on its way, answered 206 (no body with any other answer).
+using Fetcher = std::function<http::Response(const QString& url, qint64 offset, qint64 maxBytes, const http::Sink& sink)>;
 using Progress = std::function<void(qint64 received)>;
+// One request for a file, as it ended: for the diagnostics, which is all
+// there is to tell why a download fails on somebody else's network
+// (GitHub #594).
+struct Attempt {
+    QString file;
+    QString host; // of the source; where it redirected to is not known here
+    qint64 offset = 0; // asked from here on
+    qint64 received = 0; // of the file, once the request ended
+    int status = 0;
+    unsigned long error = 0;
+    qint64 ms = 0;
+    bool slow = false; // given up as crawling, for the next source
+};
+using Report = std::function<void(const Attempt&)>;
+
+// The Fetcher over WinHTTP (http::download): the rest of a file asked with a
+// Range header, and taken only as 206.
+Fetcher webFetcher();
+
+// A file broken off on its way is gone on with from where it stopped, this
+// many times at most from one source, and only while each try brings more.
+inline constexpr int kResumes = 8;
 
 // Every file from the first of `sources` that has it whole (a web address,
-// else a folder), the next one when a source fails, is wrong or crawls;
-// staged beside the model's place and moved in whole once all are there.
-// Empty, or why not in words for the user. Installed before is kept until
-// the new copy is complete.
+// else a folder), the next one when a source fails, is wrong or crawls; a
+// download that breaks off (a proxy's connection cut, GitHub #594) goes on
+// from where it stopped. Staged beside the model's place and moved in whole
+// once all are there. Empty, or why not in words for the user. Installed
+// before is kept until the new copy is complete.
 QString install(const Spec& spec, const QStringList& sources, const Fetcher& fetch, const Progress& progress,
-    const std::atomic_bool& cancelled);
+    const std::atomic_bool& cancelled, const Report& report = {});
 // Empty, or why it is still there (a reader has it open).
 QString remove(const Spec& spec);
 
@@ -63,6 +91,7 @@ class FormulaModel : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY changed FINAL)
     Q_PROPERTY(QString status READ status NOTIFY changed FINAL)
     Q_PROPERTY(QString downloadSize READ downloadSize CONSTANT FINAL)
+    Q_PROPERTY(QString links READ links CONSTANT FINAL)
 
 public:
     // `runtime`: the OCR package, which this one is a child of.
@@ -73,6 +102,7 @@ public:
     double progress() const { return m_progress; }
     QString status() const { return m_status; } // of the last download or removal; empty before any
     QString downloadSize() const;
+    QString links() const { return m_spec.links(); } // the files' addresses, for 复制下载地址
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void installLocal(); // asks for a file of the model (localRequested)

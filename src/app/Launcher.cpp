@@ -840,6 +840,17 @@ void Launcher::setFolderKeyword(const QString& keyword)
         m_shownStale = true;
 }
 
+void Launcher::setSearchWindows(bool on)
+{
+    if (on == m_searchWindows)
+        return;
+    m_searchWindows = on;
+    if (m_window && m_window->isVisible())
+        search();
+    else
+        m_shownStale = true;
+}
+
 void Launcher::setSearchKinds(bool apps, bool places)
 {
     if (apps == m_searchApps && places == m_searchPlaces)
@@ -3639,7 +3650,7 @@ void Launcher::search(bool more)
     }
     request.web = m_web;
     request.apps = m_searchApps;
-    if (m_searchApps && !m_folderSearch && !typedKeyword(m_web, m_query)) {
+    if (m_searchApps && m_searchWindows && !m_folderSearch && !typedKeyword(m_web, m_query)) {
         request.openWindows = [query = request.text, regex = regexTerms()] {
             return windowsearch::matching(windowsearch::snapshot(), query, regex);
         };
@@ -6748,8 +6759,9 @@ bool Launcher::stepSwitch(int row, int steps)
         return false;
     const SearchResult stepped = *r;
     const SwitchState state = m_switches->state(stepped.switchId);
-    const SwitchIntent resolved = state.level >= 0 ? Switches::stepped(state.level, steps)
-                                                   : SwitchIntent {SwitchIntent::Kind::StepLevel, steps * 5};
+    const int step = m_switches->levelStep();
+    const SwitchIntent resolved = state.level >= 0 ? Switches::stepped(state.level, steps, step)
+                                                   : SwitchIntent {SwitchIntent::Kind::StepLevel, steps * step};
     // Not remembered as a use (Enter is): a key held down would count dozens.
     // Nor are the words selected: the keys go on with the same row.
     switch (m_switches->step(stepped.switchId, steps)) {

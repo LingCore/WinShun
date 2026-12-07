@@ -830,6 +830,7 @@ private slots:
         const QString file = dir.filePath(u"capture.ini"_s);
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.line && fresh.lineEdge && fresh.linePeek);
+        QVERIFY(fresh.lineZoom); // a picture rested on is shown larger (GitHub #596), unless turned off
         QCOMPARE(fresh.lineCount, 12);
 
         ws::captureplugin::CaptureSettings settings(file);
@@ -842,8 +843,10 @@ private slots:
         settings.setCaptureLinePeek(false);
         settings.setCaptureLine(false);
         QCOMPARE(changed.count(), 4);
+        settings.setCaptureLineZoom(false);
+        QCOMPARE(changed.count(), 5);
         const CaptureOptions saved = CaptureOptions::load(file);
-        QVERIFY(!saved.line && !saved.lineEdge && !saved.linePeek);
+        QVERIFY(!saved.line && !saved.lineEdge && !saved.linePeek && !saved.lineZoom);
         QCOMPARE(saved.lineCount, 20);
 
         {

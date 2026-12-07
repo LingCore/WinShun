@@ -846,7 +846,7 @@ public:
     // Whether Enter on this row switches something and the window stays (a
     // system switch's row with a backend): a held key must not repeat it.
     Q_INVOKABLE bool isSwitchRow(int row) const;
-    // Alt+← → on the volume's row: `steps` steps of 5 down (< 0) or up
+    // Alt+← → on the volume's row: `steps` steps (Switches::levelStep) down (< 0) or up
     // (Switches::step), the window left as it is. False on any other row:
     // the keys are the box's then.
     Q_INVOKABLE bool stepSwitch(int row, int steps);
@@ -931,6 +931,8 @@ public:
     QString folderKeyword() const { return m_folderKeyword; }
     // 全部 also finds apps, and Windows' settings and switches (Request::apps, places).
     void setSearchKinds(bool apps, bool places);
+    // … and the windows that are open (Settings::searchWindows, GitHub #591).
+    void setSearchWindows(bool on);
     // A chip of the strip: kFoldersChip (文件夹), -1 (不限), or a kind
     // (fileTypes); in 文件 (or 文件夹) from any scope.
     static constexpr int kFoldersChip = -2;
@@ -1679,6 +1681,7 @@ private:
     FileTypes m_countedTypes; // the kinds the last count asked for was made with (onTypeCounts)
     QString m_folderKeyword = QStringLiteral("folder");
     bool m_searchApps = true;
+    bool m_searchWindows = true; // with m_searchApps: the open windows too (GitHub #591)
     bool m_searchPlaces = true;
     bool m_regexMode = false;
     bool m_shownRegex = false; // of the rows on screen, as m_shownText

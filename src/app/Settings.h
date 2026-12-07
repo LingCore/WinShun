@@ -306,6 +306,10 @@ struct Settings {
     // and switches; off, it finds names and content only (SearchEngine::Request).
     bool searchApps = true;
     bool searchSystem = true;
+    // 全部 also lists the windows that are open, to switch to (已打开);
+    // off for who types a program's name to start it anew (GitHub #591).
+    // Only with searchApps.
+    bool searchWindows = true;
     bool regexMode = false; // the search box's (Launcher::regexMode, Ctrl+R)
     // Independent FZF subsequence matching policy: off | fallback | on.
     // fallback (default): normal search untouched; falls back to FZF (>=3 chars)
@@ -694,6 +698,12 @@ struct Settings {
     // looks at the preview, never when the link is copied. Off: no page is
     // asked for.
     bool clipboardLinkTitles = true;
+    // A text copied that holds a key or a token (secrets::find: sk-…,
+    // ghp_…, a JWT, API_KEY=…) goes into the history kept from view, the
+    // key down to its first and last four characters (GitHub #590: for a
+    // screen shared or recorded). Pasted whole as ever; 显示内容 shows one.
+    // Off by default: most people want to see what they copied.
+    bool clipboardMaskSecrets = false;
     // The tab the window opens on (GitHub #404): "all", "last" (the one it
     // was left on), a kind ("text", "links", "images", "files"), "pinned"
     // (固定) or a group of the user's, "group:<id>". A group since removed

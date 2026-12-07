@@ -746,6 +746,11 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Results/SearchApps", QT_TRANSLATE_NOOP("AiSettings", "搜索应用"), "results", 1,
                     "All also finds apps (Start menu programs, Store apps). Off: All finds files, folders and content only."},
         &Settings::searchApps));
+    add(boolean({"Results/SearchWindows", QT_TRANSLATE_NOOP("AiSettings", "列出已打开的窗口"), "results", 1,
+                    "All also lists open windows whose program or title matches (marked Open; Enter switches to the window). A window "
+                    "found by its program's name comes first, one found only by its title after the apps. Off: no window rows. "
+                    "Needs Results/SearchApps."},
+        &Settings::searchWindows));
     add(boolean({"Results/SearchSystem", QT_TRANSLATE_NOOP("AiSettings", "搜索系统设置"), "results", 1,
                     "All also finds Windows settings pages, Control Panel items and system switches (\"关蓝牙\", \"音量 30\"). Off: All finds files, folders and content only."},
         &Settings::searchSystem));
@@ -1005,6 +1010,12 @@ std::vector<Entry> buildCatalog()
                     "title and description; the link's row then lists the title. Nothing is asked for when a link is copied. "
                     "Off: no page is asked for; titles already known stay."},
         &Settings::clipboardLinkTitles));
+    add(boolean({"Clipboard/MaskSecrets", QT_TRANSLATE_NOOP("AiSettings", "自动遮住密钥和令牌"), "clipboard", 0,
+                    "A text copied that holds an API key or a token (sk-…, ghp_…, AKIA…, a JWT, a private key, NAME_KEY=value) is "
+                    "listed in the clipboard history with the key cut down to its first and last four characters, for a screen that "
+                    "is shared or recorded. It is still pasted whole; Show content on the entry shows it. Applies to what is copied "
+                    "from then on. Off by default."},
+        &Settings::clipboardMaskSecrets));
     add(integer({"Appearance/MaxRows", QT_TRANSLATE_NOOP("AiSettings", "搜索框显示行数"), "appearance", -1,
                     "The most result rows the search box shows before its list scrolls; fewer where the screen has no room below it."},
         &Settings::maxRows, 4, 20));

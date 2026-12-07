@@ -1187,6 +1187,7 @@ void Settings::load()
             rowActions.removeAll(u"delete"_s);
     }
     searchApps = readOrDefault(s, u"Results/SearchApps"_s, d.searchApps);
+    searchWindows = readOrDefault(s, u"Results/SearchWindows"_s, d.searchWindows);
     searchSystem = readOrDefault(s, u"Results/SearchSystem"_s, d.searchSystem);
     regexMode = readOrDefault(s, u"Results/RegexMode"_s, d.regexMode);
     fuzzyMode = readOrDefault(s, u"Results/FuzzyMode"_s, d.fuzzyMode).trimmed().toLower();
@@ -1448,6 +1449,7 @@ void Settings::load()
         clipboardOpenAt = d.clipboardOpenAt;
     clipboardPreviewRestore = readOrDefault(s, u"Clipboard/PreviewRestore"_s, d.clipboardPreviewRestore);
     clipboardLinkTitles = readOrDefault(s, u"Clipboard/LinkTitles"_s, d.clipboardLinkTitles);
+    clipboardMaskSecrets = readOrDefault(s, u"Clipboard/MaskSecrets"_s, d.clipboardMaskSecrets);
     clipboardOpenTab = readOrDefault(s, u"Clipboard/OpenTab"_s, d.clipboardOpenTab).trimmed().toLower();
     static const QRegularExpression openTab(u"^(all|last|text|links|images|files|pinned|group:[1-9][0-9]{0,17})$"_s);
     if (!openTab.match(clipboardOpenTab).hasMatch())
@@ -1733,6 +1735,7 @@ void Settings::writeTo(QSettings& s) const
     else // none at all is a choice too, and an empty list is not kept as one
         s.setValue(kRowActionsKey, rowActions.isEmpty() ? QVariant(u"none"_s) : QVariant(rowActions));
     s.setValue(u"Results/SearchApps"_s, searchApps);
+    s.setValue(u"Results/SearchWindows"_s, searchWindows);
     s.setValue(u"Results/SearchSystem"_s, searchSystem);
     s.setValue(u"Results/RegexMode"_s, regexMode);
     s.setValue(u"Results/FuzzyMode"_s, fuzzyMode);
@@ -1860,6 +1863,7 @@ void Settings::writeTo(QSettings& s) const
     s.remove(u"Clipboard/AtPointer"_s); // said by OpenAt now
     s.setValue(u"Clipboard/PreviewRestore"_s, clipboardPreviewRestore);
     s.setValue(u"Clipboard/LinkTitles"_s, clipboardLinkTitles);
+    s.setValue(u"Clipboard/MaskSecrets"_s, clipboardMaskSecrets);
     s.setValue(u"Clipboard/OpenTab"_s, clipboardOpenTab);
     s.setValue(u"Clipboard/PauseInFullScreen"_s, clipboardPauseInFullScreen);
     s.setValue(u"Clipboard/FlipAbove"_s, clipboardFlipAbove);

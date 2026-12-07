@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Clothesline.h"
+#include "LineZoom.h"
 
 #include <QColor>
 #include <QElapsedTimer>
@@ -83,6 +84,12 @@ public:
     // Whether it takes the mouse: only while the pointer is on a card.
     void setInput(bool on);
     void sayCopied(quint64 id);
+    // The pointer resting on a card shows its picture at its own size under
+    // it (LineZoom, GitHub #596; [Capture] LineZoom).
+    void setZoom(bool on);
+    const LineZoom& zoom() const { return m_zoom; } // for the preview's checks
+    static constexpr int kZoomRestMs = 350; // resting this long on a card
+    static constexpr int kZoomNextMs = 120; // from one card's larger picture to the next's
 
     HWND handle() const { return m_hwnd; }
     bool visible() const;
@@ -130,6 +137,9 @@ private:
     int cardAt(QPoint at) const; // index, -1
     const QImage& shadow(QSize card, bool lifted);
     void pointerMoved(QPoint at, bool leftDown);
+    void hoverAt(QPoint at);
+    void zoomLater(); // the hover changed: the larger picture goes, the next comes if the pointer rests
+    void zoomNow();
     void dragOut(quint64 id);
 
     Hooks m_hooks;
@@ -158,6 +168,10 @@ private:
     bool m_pressedClose = false;
     QPoint m_pressedAt;
     bool m_dragging = false;
+    QRect m_monitor; // physical: the room for a larger picture
+    LineZoom m_zoom;
+    QTimer m_zoomRest;
+    bool m_zoomOn = true;
 };
 
 } // namespace ws::captureplugin

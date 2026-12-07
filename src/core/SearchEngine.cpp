@@ -41,6 +41,7 @@
 #include <deque>
 #include <limits>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <tuple>
@@ -2423,8 +2424,7 @@ void SearchEngine::runNameSearch(const Job& job)
         SearchResults windows = request.openWindows();
         windowsTime = Clock::now() - windowsBegan;
         total += windows.size();
-        windows.append(std::move(results));
-        results = std::move(windows);
+        placeWindows(results, std::move(windows));
     }
 
     // The rows of the query before stay on screen (dimmed) until these come;
@@ -2458,6 +2458,21 @@ void SearchEngine::runNameSearch(const Job& job)
         m_drivesFor = job.id;
         m_cv.notify_all();
     }
+}
+
+void placeWindows(SearchResults& results, SearchResults windows)
+{
+    // Stable: each group keeps the order it came in (best match first, then front to back).
+    const auto byTitle = std::stable_partition(windows.begin(), windows.end(),
+        [](const SearchResult& window) { return !window.windowByTitle; });
+    const auto programs = std::ranges::find_if_not(results, &SearchResult::isProgram) - results.begin();
+    SearchResults placed;
+    placed.reserve(windows.size() + results.size());
+    std::move(windows.begin(), byTitle, std::back_inserter(placed));
+    std::move(results.begin(), results.begin() + programs, std::back_inserter(placed));
+    std::move(byTitle, windows.end(), std::back_inserter(placed));
+    std::move(results.begin() + programs, results.end(), std::back_inserter(placed));
+    results = std::move(placed);
 }
 
 LeftOutDrives SearchEngine::unindexedDrives()

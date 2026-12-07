@@ -1,6 +1,7 @@
 #include "ClipStore.h"
 
 #include "LinkPage.h"
+#include "SecretText.h"
 #include "Pinyin.h"
 #include "Wtf8.h"
 
@@ -45,6 +46,7 @@ QString clipImageExtension(ClipImageFormat format)
 namespace {
 
 constexpr qint64 kDayMs = 24ll * 60 * 60 * 1000;
+constexpr int kMaskedSecret = 2; // the masked column: 1 kept from view by hand, 2 as a key found (Clip::secret)
 constexpr qsizetype kPinyinChars = 4096; // pinyin is for words near the start: searching it further costs too much
 constexpr quint32 kFormatsMagic = 0x57534631; // "WSF1": packClipFormats()
 
@@ -620,6 +622,7 @@ bool ClipStore::open(qint64 now)
             clip.pasted = clips.value(22).toLongLong();
             clip.note = clips.value(23).toString();
             clip.masked = clips.value(24).toInt() != 0;
+            clip.secret = clips.value(24).toInt() == kMaskedSecret;
             clip.look = hasLook(clip.kind) && clips.value(25).toInt() != 0;
             clip.formula = clip.look ? formulaOfLook(clips.value(25).toInt()) : ClipFormula::None;
             if (const int color = clips.value(26).toInt(); !clip.note.isEmpty() && color > 0 && color <= kNoteColors)
@@ -918,16 +921,19 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
     const bool look = clip.look;
     if (!look && capture.kind != ClipKind::Image)
         clip.width = clip.height = 0;
+    // A key or a token (GitHub #590): from view before it is ever listed.
+    const bool secret = m_maskSecrets && capture.kind == ClipKind::Text && !look && !secrets::find(capture.text).isEmpty();
+    clip.masked = clip.secret = secret;
     m_clips.insert(m_clips.begin(), std::move(clip));
     if (capture.kind == ClipKind::Image || look)
         m_picturesPending.insert(id);
     // The text, its formats and the picture can be megabytes: listed now,
     // written after.
-    m_writer->post([this, context = m_context.get(), id, hash, now, capture, look](QSqlDatabase& db) {
+    m_writer->post([this, context = m_context.get(), id, hash, now, capture, look, secret](QSqlDatabase& db) {
         QSqlQuery query(db);
         query.prepare(u"INSERT INTO clips (id, kind, text, length, html, rtf, hash, created, used, source, sourcePath, "
-                      u"width, height, bytes, screenshot, project, formats, imageFormat, animated, look) "
-                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)"_s);
+                      u"width, height, bytes, screenshot, project, formats, imageFormat, animated, look, masked) "
+                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"_s);
         query.addBindValue(id);
         query.addBindValue(static_cast<int>(capture.kind));
         query.addBindValue(text(capture.text));
@@ -947,6 +953,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         query.addBindValue(blob(capture.kind != ClipKind::Files ? capture.formats : QByteArray()));
         query.addBindValue(static_cast<int>(capture.imageFormat));
         query.addBindValue(capture.animated ? 1 : 0);
+        query.addBindValue(secret ? kMaskedSecret : 0);
         bool ok = run(query, "Saving an entry");
         if (ok && capture.kind == ClipKind::Image) {
             QSaveFile file(imagePath(id, capture.imageFormat));
@@ -1173,16 +1180,17 @@ void ClipStore::restore(std::vector<ClipRecord> records)
         });
     }
     // And kept from view as they were.
-    std::vector<qint64> masked;
+    std::vector<std::pair<qint64, int>> masked;
     for (std::size_t i = 0; i < records.size(); ++i) {
         if (written[i] && records[i].clip.masked)
-            masked.push_back(records[i].clip.id);
+            masked.emplace_back(records[i].clip.id, records[i].clip.secret ? kMaskedSecret : 1);
     }
     if (!masked.empty()) {
         m_writer->post([masked](QSqlDatabase& db) {
             QSqlQuery query(db);
-            query.prepare(u"UPDATE clips SET masked = 1 WHERE id = ?"_s);
-            for (const qint64 id : masked) {
+            query.prepare(u"UPDATE clips SET masked = ? WHERE id = ?"_s);
+            for (const auto& [id, how] : masked) {
+                query.addBindValue(how);
                 query.addBindValue(id);
                 run(query, "Restoring an entry kept from view");
             }
@@ -1340,9 +1348,10 @@ void ClipStore::setMasked(std::span<const qint64> ids, bool masked)
     std::vector<qint64> changed;
     for (const qint64 id : ids) {
         const auto it = std::ranges::find(m_clips, id, &Clip::id);
-        if (it == m_clips.end() || it->masked == masked)
+        if (it == m_clips.end() || (it->masked == masked && !it->secret))
             continue;
-        it->masked = masked;
+        it->masked = masked; // by hand from here on: dots, or shown for good
+        it->secret = false;
         changed.push_back(id);
     }
     if (changed.empty())

@@ -721,7 +721,7 @@ Column {
 
                     SettingRow {
                         title: qsTr("把刚截的图挂在屏幕顶部")
-                        unlocks: [lineEdgeRow, linePeekRow, lineCountRow, lineClickRow]
+                        unlocks: [lineEdgeRow, linePeekRow, lineZoomRow, lineCountRow, lineClickRow]
                         description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
 
                         ToggleSwitch {
@@ -746,6 +746,14 @@ Column {
                         key: "captureLinePeek"
                         title: qsTr("截图后放下来看一眼")
                         description: qsTr("每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住")
+                    }
+                    ToggleRow { // GitHub #596
+                        id: lineZoomRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        key: "captureLineZoom"
+                        title: qsTr("鼠标停在图上时放大查看")
+                        description: qsTr("鼠标在绳上的某张图上停一下，就在它下方按原始大小显示这张图（屏幕放不下时缩小到放得下），移开就收起；单击、拖动和右键照常")
                     }
                     SettingRow {
                         id: lineClickRow

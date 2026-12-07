@@ -121,6 +121,11 @@ struct Clip {
     // Kept from view (GitHub #260): the list and the preview show dots in its place, the search
     // finds it by its note and source only. Pasting it is as ever.
     bool masked = false;
+    // Kept from view by itself, as a key or a token (GitHub #590;
+    // ClipStore::setMaskSecrets): its text is shown with the key down to its
+    // two ends (secrets::veiled) in place of the dots. Only with `masked`;
+    // 遮住内容 by hand afterwards makes it dots, 显示内容 shows it for good.
+    bool secret = false;
     // A global shortcut of its own (as Ditto's): pressed in any program, it
     // pastes this entry there. "Ctrl+Alt+1"; empty: none. No two entries
     // share one (ClipStore::setHotkey).
@@ -402,6 +407,10 @@ public:
     TextChange setText(qint64 id, const QString& edited);
     // Kept from view or shown again (Clip::masked).
     void setMasked(std::span<const qint64> ids, bool masked);
+    // A text copied that holds a key or a token (secrets::find) is kept from
+    // view as it comes in (Clip::secret; GitHub #590). Entries there already
+    // stay as they are, either way.
+    void setMaskSecrets(bool on) { m_maskSecrets = on; }
     // The entry's own shortcut (Clip::hotkey); empty takes it away. Another
     // entry that had the same keys loses them. One given a shortcut while in
     // no group goes into "固定": kept at hand, it never expires from under
@@ -495,6 +504,7 @@ private:
     Limits m_limits;
     bool m_keepsPlace = false;
     bool m_keepsDuplicates = false;
+    bool m_maskSecrets = false;
     std::vector<Clip> m_clips;
     std::vector<ClipGroup> m_groups;
     qint64 m_nextId = 1; // ids are never used twice (a removed entry's picture stays for undo)

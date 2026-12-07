@@ -1,5 +1,7 @@
 #include "ClipModel.h"
 
+#include "SecretText.h"
+
 #include "ClipImage.h"
 #include "ClipThumbnailProvider.h"
 #include "ColorText.h"
@@ -149,7 +151,9 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         case KindRole:
             return static_cast<int>(ClipKind::Text);
         case TitleRole: {
-            const QString dots = u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s;
+            // A key found (GitHub #590): its line with the key down to its two ends.
+            const QString dots = !c->secret ? u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s
+                : highlighted(oneLine(secrets::veiled(c->text)), {}, m_highlightColor, false);
             return c->note.isEmpty() ? dots : noteHtml(*c) + u"\u2002"_s + dots;
         }
         case SpokenRole:

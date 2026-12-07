@@ -422,6 +422,66 @@ int runLine(const QStringList& args)
             check(still.frames <= 2 && share < 3.0, u"down and still, it draws nothing and costs little"_s);
         }
 
+        // GitHub #596, with the real pointer: resting on a card shows its picture
+        // at its own size under the card. Here, with the line down as the tray
+        // menu brings it and the top edge never touched: a Win顺 running beside
+        // this one has a line of its own, which that edge brings down over ours.
+        if (byPointer) {
+            const auto move = [](QPoint to) { ::SetCursorPos(to.x(), to.y()); };
+            POINT before {};
+            ::GetCursorPos(&before);
+            const QRect third = cardOnScreen(2);
+            move(third.center());
+            pump(250);
+            const POINT onCard {third.center().x(), third.center().y()};
+            check(::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle, u"on a card the window takes the mouse (brought down from the tray)"_s);
+            const LineZoom& zoom = host.window().zoom();
+            check(!zoom.visible(), u"its larger picture not at once: the pointer has only just come"_s);
+            QElapsedTimer rested;
+            rested.start();
+            const bool larger = waitFor([&] { return zoom.visible(); }, 2000);
+            check(larger, u"resting on a card shows its picture larger (%1 ms after the 250 already waited)"_s.arg(rested.elapsed()));
+            if (larger) {
+                pump(250); // faded in
+                const QRect around = zoom.rect();
+                const QRect picture = line::zoomRect(sizes[2], third, screen, scale);
+                check(around == LineZoom::windowRect(picture, scale) && picture.top() > third.bottom() && screen.contains(picture),
+                    u"it is under its card, on the monitor: %1x%2 at %3,%4"_s.arg(picture.width()).arg(picture.height()).arg(picture.x()).arg(picture.y()));
+                check(picture.size() == sizes[2] || picture.height() == screen.bottom() + 1 - picture.top() - int(std::lround(line::kZoomMargin * scale)),
+                    u"at its own size, or as much of it as the room under the card takes"_s);
+                const POINT inIt {picture.center().x(), picture.center().y()};
+                check(::GetAncestor(::WindowFromPoint(inIt), GA_ROOT) != zoom.handle(), u"the mouse goes through it"_s);
+                check(::GetForegroundWindow() == front, u"and it takes no focus"_s);
+                const QImage seen = screenPixels(picture);
+                seen.save(out.filePath(u"line-zoom.png"_s));
+                screenPixels(around.united(third)).save(out.filePath(u"line-zoom-around.png"_s));
+                // Pixel for pixel when it is shown at its own size.
+                if (picture.size() == sizes[2]) {
+                    const QImage own = pictures[2].convertToFormat(QImage::Format_RGB32);
+                    const QImage got = seen.convertToFormat(QImage::Format_RGB32);
+                    qint64 off = 0;
+                    for (int y = 0; y < own.height(); ++y) {
+                        const QRgb* a = reinterpret_cast<const QRgb*>(own.constScanLine(y));
+                        const QRgb* b = reinterpret_cast<const QRgb*>(got.constScanLine(y));
+                        for (int x = 0; x < own.width(); ++x)
+                            off += (a[x] & 0xFFFFFF) != (b[x] & 0xFFFFFF);
+                    }
+                    check(off * 1000 <= qint64(own.width()) * own.height(), u"its pixels one for one on the screen (%1 differ)"_s.arg(off));
+                }
+                // The smallest picture hangs at its own size already: nothing larger to show.
+                move(cardOnScreen(4).center());
+                check(waitFor([&] { return !zoom.visible(); }, 500), u"it goes as the pointer leaves its card"_s);
+                pump(LineWindow::kZoomRestMs + 400);
+                check(!zoom.visible(), u"a picture the card shows whole already is not shown again"_s);
+            }
+            ::SetCursorPos(before.x, before.y);
+            pump(900); // the pointer was on it and has left: it goes up by itself
+            if (!host.revealed()) { // down again for what follows
+                host.toggle();
+                pump(450);
+            }
+        }
+
         host.toggle();
         check(!host.revealed(), u"sent back up"_s);
         check(waitFor([&] { return !::IsWindowVisible(handle); }, 1500), u"its window is gone once it has slid up"_s);
@@ -467,6 +527,7 @@ int runLine(const QStringList& args)
                 click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
                 ::SendInput(2, click, sizeof(INPUT));
                 check(waitFor([&] { return copies == 1; }, 2000), u"a click copies the picture"_s);
+                check(!host.window().zoom().visible(), u"and the click takes its larger picture away"_s);
                 check(::GetForegroundWindow() == before, u"and the click takes no focus"_s);
                 pump(200);
                 QImage copied = screenPixels(window);

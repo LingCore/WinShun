@@ -2918,6 +2918,16 @@ int runSettings(const QStringList& args)
         SystemTheme::setBackdropOn(editor->transparency() == u"on");
         SystemTheme::setUiSize(editor->uiSize());
     });
+    // --ocr-missing: 增强文字识别 and its models as on a computer without
+    // them, whatever this one has (their 下载并安装, 从本地安装 and
+    // 复制下载地址, GitHub #595): an empty components folder beside the
+    // pictures, and the screenshot plugin there for 公式识别模型's row.
+    if (args.contains(u"--ocr-missing"_s)) {
+        const QString none = QDir(valueAfter(args, kSettingsFlag)).filePath(u"no-components"_s);
+        ocr::setComponentsRoot(none);
+        editor->useOcrPackage(new OcrPackage(editor, none));
+        editor->setScreenshotPlugin(true, false, {});
+    }
     auto* frame = new WindowFrame(true, editor);
     auto* updater = new Updater(editor); // never setAutomatic() or check(): no network
     { // the apps the 应用 tab lists: made up, nothing read from this PC

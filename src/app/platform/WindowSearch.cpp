@@ -86,6 +86,8 @@ SearchResults matching(const SearchResults& windows, const QString& text, bool r
             continue;
         auto row = window;
         row.score = score;
+        // By what it says alone, not by what it is (placeWindows, GitHub #591).
+        row.windowByTitle = matcher.matchName(name.toStdString()) < 0;
         rows.append(std::move(row));
     }
     // Equal matches retain front-to-back order; multiple documents/windows

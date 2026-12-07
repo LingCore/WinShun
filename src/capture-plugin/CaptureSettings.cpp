@@ -163,6 +163,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
     o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
     o.linePeek = readOrDefault(s, u"Capture/LinePeek"_s, d.linePeek);
+    o.lineZoom = readOrDefault(s, u"Capture/LineZoom"_s, d.lineZoom);
     const int lineCount = readOrDefault(s, u"Capture/LineCount"_s, d.lineCount);
     o.lineCount = lineCount == 6 || lineCount == 12 || lineCount == 20 ? lineCount : d.lineCount;
     const QString lineAction = readOrDefault(s, u"Capture/LineDoubleClick"_s, d.lineDoubleClick).trimmed().toLower();
@@ -280,6 +281,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/Line"_s, line);
     s.setValue(u"Capture/LineEdge"_s, lineEdge);
     s.setValue(u"Capture/LinePeek"_s, linePeek);
+    s.setValue(u"Capture/LineZoom"_s, lineZoom);
     s.setValue(u"Capture/LineCount"_s, lineCount);
     s.setValue(u"Capture/LineDoubleClick"_s, lineDoubleClick);
     s.setValue(u"Capture/PinOnCopy"_s, pinOnCopy);

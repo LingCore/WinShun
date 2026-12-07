@@ -1,6 +1,7 @@
 #include "ClipMisread.h"
 #include "ClipStore.h"
 #include "LinkPage.h"
+#include "SecretText.h"
 
 #include <QDir>
 #include <QFile>
@@ -914,6 +915,109 @@ private slots:
         ClipStore third(dir.path());
         QVERIFY(third.open(kStart + 40));
         QVERIFY(!third.clip(secret)->masked);
+    }
+
+    // Keys and tokens (GitHub #590), known by their own shape alone. The
+    // samples are put together here, never written out whole: a key's look
+    // in a public repository sets off the scanners.
+    static QString sample(const QString& prefix, int length)
+    {
+        static const QString letters = u"a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ"_s;
+        QString key = prefix;
+        for (int i = 0; i < length; ++i)
+            key += letters[i % letters.size()];
+        return key;
+    }
+
+    void secretsAreFoundByTheirShape()
+    {
+        using ws::secrets::Span;
+        const QString openAi = sample(u"sk-"_s + u"proj-"_s, 40);
+        const QString gitHub = sample(u"gh"_s + u"p_"_s, 36);
+        const QString aws = u"AK"_s + u"IA"_s + u"ABCDEFGHIJKLMNOP"_s;
+        const QString jwt = sample(u"ey"_s + u"J"_s, 20) + u'.' + sample(u"ey"_s + u"J"_s, 30) + u'.' + sample(QString(), 30);
+        for (const QString& key : {openAi, gitHub, aws, jwt, sample(u"hf"_s + u"_"_s, 34), sample(u"xox"_s + u"b-"_s, 24)}) {
+            QCOMPARE(ws::secrets::find(key), (QList<Span> {{0, key.size()}}));
+            const QString line = u"export KEY = "_s + key + u"  # 别外传"_s; // in a line of other words
+            QCOMPARE(ws::secrets::find(line), (QList<Span> {{13, key.size()}}));
+        }
+        // What follows a name that says so, and Bearer.
+        const QString value = sample(QString(), 24);
+        for (const QString& line : {u"OPENAI_API_KEY="_s + value, u"\"client_secret\": \""_s + value + u'"', u"password: "_s + value,
+                 u"Authorization: Bearer "_s + value, u"访问令牌："_s + value}) {
+            const QList<Span> found = ws::secrets::find(line);
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(line.mid(found[0].start, found[0].length), value);
+        }
+        // A private key: what is between its two lines.
+        const QString body = sample(QString(), 64) + u'\n' + sample(QString(), 64);
+        const QString pem = u"-----BEGIN RSA PRIVATE "_s + u"KEY-----\n"_s + body + u"\n-----END RSA PRIVATE "_s + u"KEY-----"_s;
+        QCOMPARE(ws::secrets::find(pem).size(), 1);
+        QCOMPARE(pem.mid(ws::secrets::find(pem)[0].start, ws::secrets::find(pem)[0].length), body);
+        // Two in one text, in order; one that is also a name's value, once.
+        const QString two = u"A_TOKEN="_s + gitHub + u"\nB="_s + aws;
+        QCOMPARE(ws::secrets::find(two).size(), 2);
+        QVERIFY(ws::secrets::find(two)[0].start < ws::secrets::find(two)[1].start);
+
+        // Not keys: words, a hash, an id, a path, an address, code, a prefix inside a word, a long document.
+        for (const QString& plain : {u"hunter gatherers went out again"_s, u"da39a3ee5e6b4b0d3255bfef95601890afd80709"_s,
+                 u"550e8400-e29b-41d4-a716-446655440000"_s, u"C:\\Users\\me\\Documents\\report-2026-final-v2.docx"_s,
+                 u"https://example.com/docs/api-keys?page=2&sort=newest1"_s, u"token = read_token_from_env_2(config)"_s,
+                 u"password: 请联系管理员获取，不要发到群里1234"_s, u"tokenizer_path=./models/bert-base-uncased-v2"_s,
+                 u"task-"_s + sample(QString(), 30), u"secret=short1"_s, QString(5000, u'x') + u' ' + gitHub}) {
+            QVERIFY2(ws::secrets::find(plain).isEmpty(), qUtf8Printable(plain.left(60)));
+            QCOMPARE(ws::secrets::veiled(plain), plain);
+        }
+
+        // Down to its two ends, the rest as it is; a short one all dots.
+        const QString dots(6, QChar(0x2022));
+        QCOMPARE(ws::secrets::veiled(u"key: "_s + gitHub + u" (prod)"_s), u"key: "_s + gitHub.left(4) + dots + gitHub.right(4) + u" (prod)"_s);
+        QCOMPARE(ws::secrets::veiled(two), u"A_TOKEN="_s + gitHub.left(4) + dots + gitHub.right(4) + u"\nB="_s + aws.left(4) + dots + aws.right(4));
+    }
+
+    // 自动遮住密钥和令牌 (GitHub #590): a key copied comes in kept from view,
+    // with its two ends to tell it by; by hand it is dots, or shown for good.
+    void secretsCopiedAreKeptFromView()
+    {
+        QTemporaryDir dir;
+        const QString key = sample(u"gh"_s + u"p_"_s, 36);
+        qint64 off = 0;
+        qint64 found = 0;
+        qint64 plain = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            off = store.add(text(u"old " + key), kStart); // the setting is off: as any text
+            QVERIFY(!store.clip(off)->masked);
+            store.setMaskSecrets(true);
+            QVERIFY(!store.clip(off)->masked); // what was there stays
+            found = store.add(text(u"GITHUB_TOKEN=" + key), kStart + 1);
+            plain = store.add(text(u"hunter gatherers"_s), kStart + 2);
+            QVERIFY(store.clip(found)->masked);
+            QVERIFY(store.clip(found)->secret);
+            QVERIFY(!store.clip(plain)->masked);
+            QVERIFY(!ClipMatcher(u"GITHUB"_s).matches(*store.clip(found))); // not found by what it says, as any kept from view
+            QCOMPARE(store.clip(found)->text, u"GITHUB_TOKEN=" + key); // pasted whole
+            QCOMPARE(store.add(text(u"old " + key), kStart + 3), off); // copied again: the entry it was, shown as it was
+            QVERIFY(!store.clip(off)->masked);
+            std::vector<ClipRecord> removed = store.remove(std::span(&found, 1));
+            store.restore(std::move(removed));
+            QVERIFY(store.clip(found)->masked && store.clip(found)->secret);
+            store.close();
+        }
+        {
+            ClipStore again(dir.path());
+            QVERIFY(again.open(kStart + 20));
+            QVERIFY(again.clip(found)->masked && again.clip(found)->secret); // over a restart, and one undone
+            again.setMasked(std::span(&found, 1), true); // 遮住内容 by hand: dots
+            QVERIFY(again.clip(found)->masked && !again.clip(found)->secret);
+            again.setMasked(std::span(&found, 1), false); // 显示内容: for good
+            QVERIFY(!again.clip(found)->masked && !again.clip(found)->secret);
+            again.close();
+        }
+        ClipStore third(dir.path());
+        QVERIFY(third.open(kStart + 40));
+        QVERIFY(!third.clip(found)->masked && !third.clip(found)->secret);
     }
 
     void persistsAndRestores()

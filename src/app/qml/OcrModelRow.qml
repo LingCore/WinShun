@@ -9,6 +9,7 @@ SettingRow {
     id: row
 
     required property OcrModel ocrModel
+    signal copyRequested(string text) // 复制下载地址: the model file's address, for the clipboard
     objectName: "preciseOcrRow"
     sub: true
     title: qsTr("高精度识别模型")
@@ -68,6 +69,14 @@ SettingRow {
                     dpr: row.dpr
                     text: qsTr("PP-OCR 的文字识别（rec）模型，ONNX 格式，比如 PP-OCRv6 medium、PP-OCRv5 server 或韩文等其他语言的模型。没带字典的，把字典改成和模型同名的 .txt 放在旁边。")
                 }
+            }
+            // Last, as in the rows beside this one: the address of the file 从本地安装 takes.
+            CopyLinkButton {
+                dpr: row.dpr
+                objectName: "copyPreciseOcrLink"
+                visible: !row.ocrModel.installed && !row.own
+                tip: qsTr("这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装模型文件”选它。")
+                onClicked: row.copyRequested(row.ocrModel.link)
             }
         }
     ]

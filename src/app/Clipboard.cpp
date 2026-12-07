@@ -1,5 +1,7 @@
 #include "Clipboard.h"
 
+#include "SecretText.h"
+
 #include "ClipFiles.h"
 #include "ClipImage.h"
 #include "QrCode.h"
@@ -401,6 +403,11 @@ void Clipboard::setPreviewRestore(bool on)
         return;
     m_previewRestore = on;
     emit previewOpenChanged();
+}
+
+void Clipboard::setMaskSecrets(bool on)
+{
+    m_store->setMaskSecrets(on);
 }
 
 void Clipboard::setLinkTitles(bool on)
@@ -2458,7 +2465,7 @@ QVariantMap Clipboard::preview(int row) const
         map.insert(u"kind"_s, static_cast<int>(ClipKind::Text));
         map.insert(u"formatted"_s, false);
         map.insert(u"swatch"_s, QString());
-        map.insert(u"text"_s, u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s);
+        map.insert(u"text"_s, c->secret ? secrets::veiled(c->text) : u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s); // a key found: down to its two ends (GitHub #590)
         map.insert(u"more"_s, 0);
         map.insert(u"size"_s, tr("已遮住"));
         map.insert(u"group"_s, QString());

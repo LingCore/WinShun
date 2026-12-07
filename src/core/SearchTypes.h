@@ -285,11 +285,17 @@ struct SearchResult {
     quintptr windowHandle = 0;
     quint32 windowProcess = 0;
     quint32 windowThread = 0;
+    // A window found by words of its caption alone, not by its program's
+    // name (a browser's tab that happens to say them): listed after the
+    // programs that lead the list, not before them (placeWindows, GitHub #591).
+    bool windowByTitle = false;
 
     // An app or a place: something to start, not a file (no deleting it).
     bool isApp() const noexcept { return app != AppKind::None; }
     bool isPlace() const noexcept { return app >= AppKind::Setting && app != AppKind::Window; }
     bool isWindow() const noexcept { return app == AppKind::Window; }
+    // A program to start: of the Start menu or a package, not a place, a plugin's row or a window.
+    bool isProgram() const noexcept { return app >= AppKind::Desktop && app <= AppKind::Package; }
     bool isCommand() const noexcept { return path.startsWith(u"winshun-command:"); }
     bool isSettings() const noexcept { return app == AppKind::Tool && path == u"winshun-place:winshun/settings"; }
     // A plugin's settings (GitHub #390; SystemCatalog's own places).

@@ -2502,6 +2502,7 @@ void App::applySettings(bool initial)
     m_launcher->setDefaultSystemMenu(m_settings.defaultSystemMenu);
     m_launcher->setTabEntersFavoriteFolder(m_settings.tabEntersFavoriteFolder);
     m_launcher->setSearchKinds(m_settings.searchApps, m_settings.searchSystem);
+    m_launcher->setSearchWindows(m_settings.searchWindows);
     m_launcher->setRegexMode(m_settings.regexMode);
     m_launcher->setFuzzyMode(m_settings.fuzzyMode);
     m_launcher->setFolderTyping(m_settings.folderTyping);
@@ -2578,6 +2579,7 @@ void App::applySettings(bool initial)
     m_clipboard->setPasteElevated(m_settings.clipboardPasteElevated);
     m_clipboard->setPreviewRestore(m_settings.clipboardPreviewRestore);
     m_clipboard->setLinkTitles(m_settings.clipboardLinkTitles);
+    m_clipboard->setMaskSecrets(m_settings.clipboardMaskSecrets);
     m_clipboard->setOpenTab(m_settings.clipboardOpenTab);
     if (!m_settings.clipboardHoldToStep && (m_hold || m_browseHotkey))
         endClipboardHold("setting-off");
@@ -5418,6 +5420,9 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             // switches, the last check and each plugin against the list.
             context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
                 {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
+            // "It downloads without the proxy, not with it" (GitHub #594):
+            // which proxy Win顺 goes through and what Windows has set, no address.
+            context[u"network"_s] = http::proxyFacts();
             // "The screenshot key does nothing" with only a journal to go on:
             // which keys each plugin holds (the screenshot's), those Windows
             // refused, and who has Win+S, Win+Shift+S, Win+V and PrtScn.
@@ -11131,6 +11136,8 @@ void App::applySwitches()
         return;
     if (m_places) // 关机 and the like come with the plugin (GitHub #477)
         m_places->setPowerCommands(SwitchPlugin::powerCommands(*m_pluginHost));
+    if (m_switches) // the plugin's 音量每次调整 (GitHub #593)
+        m_switches->setLevelStep(SwitchPlugin::levelStep(*m_pluginHost));
     const QString provider = SwitchPlugin::provider(m_pluginHost->catalog());
     if ((m_switchPlugin && m_switchPlugin->id() == provider) || (!m_switchPlugin && provider.isEmpty()))
         return;
@@ -11140,6 +11147,7 @@ void App::applySwitches()
     if (!provider.isEmpty()) {
         m_switchPlugin = std::make_unique<SwitchPlugin>(m_pluginHost.get(), provider);
         m_switches = std::make_unique<Switches>(m_switchPlugin->remote());
+        m_switches->setLevelStep(SwitchPlugin::levelStep(*m_pluginHost));
         m_launcher->setSwitches(m_switches.get(), statePath());
         connect(m_switchPlugin.get(), &SwitchPlugin::changed, m_switches.get(), [this](const QString& id) {
             if (id.isEmpty())

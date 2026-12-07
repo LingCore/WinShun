@@ -17,6 +17,9 @@
 #include "platform/SwitchTheme.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFileInfo>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -429,6 +432,8 @@ private slots:
     void explorerValues();
     void levelResolution();
     void steppedSnaps();
+    void stepOfTheUsersChoosing();
+    void manifestOffersTheSteps();
     void setLevelUnmutes();
     void stepDownKeepsMute();
     void stepsCoalesce();
@@ -890,6 +895,60 @@ void SwitchesTest::steppedSnaps()
     QCOMPARE(Switches::stepped(100, -1), intent(Kind::LevelOnly, 95));
     QCOMPARE(Switches::stepped(50, 1000), intent(Kind::SetLevel, 100));
     QCOMPARE(Switches::stepped(50, -1000), intent(Kind::LevelOnly, 0));
+    // GitHub #593: a step of the user's choosing, the same way.
+    QCOMPARE(Switches::stepped(24, 1, 1), intent(Kind::SetLevel, 25));
+    QCOMPARE(Switches::stepped(24, -1, 1), intent(Kind::LevelOnly, 23));
+    QCOMPARE(Switches::stepped(25, 1, 2), intent(Kind::SetLevel, 26));
+    QCOMPARE(Switches::stepped(25, -1, 2), intent(Kind::LevelOnly, 24));
+    QCOMPARE(Switches::stepped(24, 3, 2), intent(Kind::SetLevel, 30));
+    QCOMPARE(Switches::stepped(24, 1, 10), intent(Kind::SetLevel, 30));
+    QCOMPARE(Switches::stepped(24, -1, 10), intent(Kind::LevelOnly, 20));
+    QCOMPARE(Switches::stepped(99, 1, 1), intent(Kind::SetLevel, 100));
+    QCOMPARE(Switches::stepped(1, -1000, 1), intent(Kind::LevelOnly, 0));
+    QCOMPARE(Switches::stepped(24, 1, 0), intent(Kind::SetLevel, 25)); // out of range: the nearest allowed
+    QCOMPARE(Switches::stepped(24, 1, 1000), intent(Kind::SetLevel, 40));
+}
+
+void SwitchesTest::stepOfTheUsersChoosing()
+{
+    Rig rig({{kVolume, volume(24, false)}}, {}, false, {kVolume});
+    QTRY_VERIFY(rig.state(kVolume).ready());
+    QCOMPARE(rig.switches->levelStep(), 5);
+    rig.switches->setLevelStep(2);
+    QCOMPARE(rig.switches->step(kVolume, 1), Outcome::Started);
+    QCOMPARE(rig.state(kVolume).level, qint8 {26});
+    QTRY_VERIFY(!rig.state(kVolume).busy);
+    rig.switches->setLevelStep(1);
+    QCOMPARE(rig.switches->step(kVolume, -1), Outcome::Started);
+    QCOMPARE(rig.state(kVolume).level, qint8 {25});
+    QTRY_VERIFY(!rig.state(kVolume).busy);
+    rig.switches->setLevelStep(0); // kept within what one step may be
+    QCOMPARE(rig.switches->levelStep(), Switches::kMinLevelStep);
+    rig.switches->setLevelStep(1000);
+    QCOMPARE(rig.switches->levelStep(), Switches::kMaxLevelStep);
+}
+
+// The plugin's manifest offers the steps the app takes (音量每次调整).
+void SwitchesTest::manifestOffersTheSteps()
+{
+    QFile file(QString::fromUtf8(WINSHUN_SWITCH_MANIFEST));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QJsonArray settings = QJsonDocument::fromJson(file.readAll()).object().value(u"settings"_s).toArray();
+    QJsonObject step;
+    for (const QJsonValue& setting : settings) {
+        if (setting[u"key"_s].toString() == u"volumeStep")
+            step = setting.toObject();
+    }
+    QCOMPARE(step.value(u"type"_s).toString(), u"choice"_s);
+    QCOMPARE(step.value(u"default"_s).toString().toInt(), Switches::kDefaultLevelStep);
+    const QJsonArray options = step.value(u"options"_s).toArray();
+    QVERIFY(!options.isEmpty());
+    for (const QJsonValue& option : options) {
+        bool ok = false;
+        const int value = option.toString().toInt(&ok);
+        QVERIFY2(ok && value >= Switches::kMinLevelStep && value <= Switches::kMaxLevelStep && 100 % value == 0,
+            qPrintable(option.toString()));
+    }
 }
 
 void SwitchesTest::setLevelUnmutes()

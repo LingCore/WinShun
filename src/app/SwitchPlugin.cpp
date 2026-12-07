@@ -46,6 +46,13 @@ bool SwitchPlugin::powerCommands(plugin::Host& host)
         && host.pluginSettings(e->id).value(u"powerCommands"_s).toBool(true);
 }
 
+int SwitchPlugin::levelStep(plugin::Host& host)
+{
+    bool ok = false;
+    const int step = host.pluginSettings(switchwire::kPlugin.toString()).value(u"volumeStep"_s).toVariant().toInt(&ok);
+    return ok ? step : Switches::kDefaultLevelStep;
+}
+
 SwitchState SwitchPlugin::unavailable() const
 {
     SwitchState state;
