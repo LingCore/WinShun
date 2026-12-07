@@ -920,6 +920,12 @@ public:
     QVariantList fileTypes() const;
     QVariantList fileTypeCounts() const { return m_fileTypeCounts; }
     void setTypeCounts(bool on); // Settings::typeCounts
+    // A space typed right after a keyword puts its colon in ("doc" → "doc: ";
+    // Settings::typeKeywordSpace, GitHub #599). What `text`, all that is in
+    // the box, becomes with that space; empty: the space is a space (off, or
+    // no keyword). The box (SearchBar) asks before it types one.
+    void setTypeKeywordSpace(bool on) { m_typeKeywordSpace = on; }
+    Q_INVOKABLE QString keywordSpaceCompletion(const QString& text) const;
     // The numbers as a search's answer sets them (onTypeCounts); also a preview's own.
     void setFileTypeCounts(QVariantList counts);
     // A count as a chip's tag has room for: 9999, then "1万", "1.2万", "35万" ("12k", "1.2M" in English).
@@ -1595,6 +1601,7 @@ private:
     ContentLeftOut m_leftOut;
     NameLeftOut m_nameLeftOut;
     bool m_typeCounts = true; // setTypeCounts
+    bool m_typeKeywordSpace = false; // setTypeKeywordSpace
     quint64 m_countRequestId = 0; // the name search asked to count by kind; 0: none
     QVariantList m_fileTypeCounts;
     LeftOutDrives m_drives;

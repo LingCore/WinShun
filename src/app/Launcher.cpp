@@ -4511,6 +4511,14 @@ QString Launcher::countLabel(qint64 count) const
     return QString::number(count);
 }
 
+QString Launcher::keywordSpaceCompletion(const QString& text) const
+{
+    // Not where a keyword is none: a plugin's own box, a folder's search, the apps.
+    if (!m_typeKeywordSpace || m_keyword || m_folderSearch || m_scope == Apps)
+        return {};
+    return keywordCompleted(text, m_fileTypes, m_folderKeyword, m_quickFilters);
+}
+
 void Launcher::setTypeCounts(bool on)
 {
     if (on == m_typeCounts)

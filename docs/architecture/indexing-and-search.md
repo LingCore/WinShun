@@ -68,6 +68,7 @@
 ## 4. 文件名搜索与排序
 
 - **查询解析（`ParsedQuery`）**：未加引号 `|` 拆 OR 分支，各分支独立维护 AND、`!排除`、通配符、`ext:`、`size:`、`dm:` 与快捷筛选 `conditions`（未实现布尔括号）；`^词`/`词$`/`regex:` 预编译正则并限步数/深度、不做拼音扩展；语法错误直接报错不退回历史。完整盘符/UNC 路径先现场 `listTyped` 再补索引子项；相对路径经 `findRelativePath` 最多 3 条置顶。
+- **类型与快捷筛选关键词**：`splitFileTypeQuery` / `splitQuickFilterQuery` 认独立词位置的 `:kw` 与 `kw:`，冒号也可以是中文输入法的全角 `：`（#599，`keywordOf`）；引号内、盘符 `C:` 与不认识的关键词保留原文。`[Results] TypeKeywordSpace`（默认关）打开后，搜索框（`SearchBar.completeKeyword`）在按空格前问 `Launcher::keywordSpaceCompletion` → `keywordCompleted`：框里只有一个关键词时补成 `kw: `，紧接着再按一次空格还原成 `kw `；插件关键词模式、文件夹内搜索与应用范围不补。测试：`tst_querysyntax`（`typeKeywordPosition`、`quickFilterKeywords`、`keywordThenSpace`）。
 - **两阶段并行扫描（`NameSearch`）**：持有读锁在 `WorkerPool` 并行：① 256 KB 分块扫去重名池填位图 `NameBits`；② 16,384 项分片扫 `EntryScan` 对置位项做完整匹配（每 OR 分支独立 1024 格祖先缓存）。文件/文件夹分堆（`kindsApart`），堆初始仅预留 1,024 项，大上限改用收集 + `nth_element` 防峰值内存暴涨。
 - **排序、优先类型、历史与边缘提示**：
   - `RankBy::Match` 按历史匹配 → 完全同名 → 匹配分排序；`PreferredTypes`（默认 `exe, bat, cmd, ps1, msi`）在同名组置前并加分（非对话框/MCP 生效）。

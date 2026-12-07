@@ -3417,6 +3417,18 @@
         <source>选择文件夹…</source>
         <translation>Choose folder…</translation>
     </message>
+    <message>
+        <source>搜索前缀后按空格直接筛选</source>
+        <translation>Space after a search prefix filters</translation>
+    </message>
+    <message>
+        <source>空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword</source>
+        <translation>space;colon;complete;prefix;keyword;Listary</translation>
+    </message>
+    <message>
+        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字</source>
+        <translation>In the search box, type the search prefix of a file type or a quick filter and then a space: the colon is added and the filter applies, as doc and a space become “doc: ”. Press space once more to keep it an ordinary word</translation>
+    </message>
 </context>
 <context>
     <name>FileViewSwitch</name>

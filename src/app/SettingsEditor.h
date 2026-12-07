@@ -234,6 +234,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool showModifiedTime READ showModifiedTime WRITE setShowModifiedTime NOTIFY changed FINAL)
     Q_PROPERTY(bool showFileSize READ showFileSize WRITE setShowFileSize NOTIFY changed FINAL)
     Q_PROPERTY(bool typeCounts READ typeCounts WRITE setTypeCounts NOTIFY changed FINAL)
+    Q_PROPERTY(bool typeKeywordSpace READ typeKeywordSpace WRITE setTypeKeywordSpace NOTIFY changed FINAL)
     Q_PROPERTY(bool doubleClickToOpen READ doubleClickToOpen WRITE setDoubleClickToOpen NOTIFY changed FINAL)
     Q_PROPERTY(bool defaultSystemMenu READ defaultSystemMenu WRITE setDefaultSystemMenu NOTIFY changed FINAL)
     Q_PROPERTY(bool clickPreviews READ clickPreviews WRITE setClickPreviews NOTIFY changed FINAL)
@@ -976,6 +977,8 @@ public:
     void setShowFileSize(bool on);
     bool typeCounts() const { return m_settings.typeCounts; }
     void setTypeCounts(bool on);
+    bool typeKeywordSpace() const { return m_settings.typeKeywordSpace; }
+    void setTypeKeywordSpace(bool on);
     bool doubleClickToOpen() const { return m_settings.doubleClickToOpen; }
     void setDoubleClickToOpen(bool on);
     bool defaultSystemMenu() const { return m_settings.defaultSystemMenu; }

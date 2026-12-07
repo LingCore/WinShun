@@ -780,6 +780,11 @@ std::vector<Entry> buildCatalog()
                     "Each file type chip under the search box in Files says how many of the typed query's matches are "
                     "of that type. On by default."},
         &Settings::typeCounts));
+    add(boolean({"Results/TypeKeywordSpace", QT_TRANSLATE_NOOP("AiSettings", "搜索前缀后按空格直接筛选"), "results", 3,
+                    "Typing a space right after a file type's or a quick filter's search prefix, as the first word in the "
+                    "search box, puts its colon in (\"doc\" then space becomes \"doc: \") and so narrows the search to it; "
+                    "a second space takes the colon back. Off by default: a word that happens to be a prefix stays a word."},
+        &Settings::typeKeywordSpace));
     add(boolean({"Results/Thumbnails", QT_TRANSLATE_NOOP("AiSettings", "显示图片缩略图"), "results", 1,
                     "A picture, video or PDF shows its thumbnail as its icon."},
         &Settings::thumbnails));

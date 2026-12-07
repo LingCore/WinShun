@@ -48,6 +48,20 @@ SettingsSection {
     }
 
     SettingRow {
+        title: qsTr("搜索前缀后按空格直接筛选")
+        keywords: qsTr("空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword").split(";")
+        description: qsTr("搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字")
+
+        ToggleSwitch {
+            dpr: section.dpr
+            objectName: "typeKeywordSpaceToggle"
+            checked: section.editor.typeKeywordSpace
+            Accessible.name: qsTr("搜索前缀后按空格直接筛选")
+            onToggled: (on) => section.editor.typeKeywordSpace = on
+        }
+    }
+
+    SettingRow {
         id: fileTypesRow
         title: qsTr("文件类型")
         keywords: qsTr("类型;扩展名;后缀;筛选;前缀;快捷键;搜索范围;目录;顺序;排序;拖动;所有文件;只要文件;folder;filter;type;extension;order;all files").split(";")
