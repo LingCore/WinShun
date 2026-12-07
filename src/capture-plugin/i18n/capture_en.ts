@@ -2207,6 +2207,26 @@
         <source>合并段落内的换行</source>
         <translation>Merge line breaks within paragraphs</translation>
     </message>
+    <message>
+        <source>原图对照</source>
+        <translation>Show the picture beside the text</translation>
+    </message>
+    <message>
+        <source>收起原图</source>
+        <translation>Hide the picture</translation>
+    </message>
+    <message>
+        <source>按原始大小显示</source>
+        <translation>Show at actual size</translation>
+    </message>
+    <message>
+        <source>缩小到整张可见</source>
+        <translation>Fit the whole picture</translation>
+    </message>
+    <message>
+        <source>（Ctrl+滚轮缩放）</source>
+        <translation> (Ctrl+wheel zooms)</translation>
+    </message>
 </context>
 <context>
     <name>PinGroupPrompt</name>

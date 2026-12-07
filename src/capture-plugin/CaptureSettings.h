@@ -32,6 +32,7 @@ struct CaptureOptions {
     bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
     // How long the OCR result card stays before auto-hiding when untouched (0: no timer; 2 or 4 seconds; #531).
     int ocrBubbleSeconds = 2;
+    bool ocrPicture = true; // 识别文字's window shows the picture beside its words (the button in its header)
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
@@ -260,6 +261,7 @@ public:
     bool captureWindowsOnly() const { return m_options.windowsOnly; }
     void setCaptureWindowsOnly(bool v) { change(m_options.windowsOnly, v); }
     void setFormulaFormat(const QString& v) { change(m_options.formulaFormat, v); }
+    void setOcrPicture(bool v) { change(m_options.ocrPicture, v); }
     int captureDelay() const { return m_options.delay; }
     void setCaptureDelay(int v);
     int captureHistoryCount() const { return m_options.historyCount; }

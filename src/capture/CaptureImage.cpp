@@ -23,6 +23,16 @@ void CaptureImage::setImage(const QImage& image)
     emit imageChanged();
 }
 
+void CaptureImage::setResized(bool resized)
+{
+    if (m_resized == resized)
+        return;
+    m_resized = resized;
+    m_dirty = true; // the texture with or without mipmaps
+    update();
+    emit resizedChanged();
+}
+
 QSGNode* CaptureImage::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 {
     auto* node = static_cast<QSGImageNode*>(old);
@@ -38,10 +48,13 @@ QSGNode* CaptureImage::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     if (!node) {
         node = window()->createImageNode();
         node->setOwnsTexture(true);
-        node->setFiltering(QSGTexture::Nearest);
-        node->setMipmapFiltering(QSGTexture::None);
-        node->setTexture(window()->createTextureFromImage(m_image));
+        node->setTexture(window()->createTextureFromImage(m_image,
+            m_resized ? QQuickWindow::TextureHasMipmaps : QQuickWindow::CreateTextureOptions {}));
     }
+    // Fewer of the screen's pixels than the picture's: smoothed. As many or more: each pixel as it is.
+    const bool smaller = m_resized && width() * window()->effectiveDevicePixelRatio() < m_image.width() - 0.5;
+    node->setFiltering(smaller ? QSGTexture::Linear : QSGTexture::Nearest);
+    node->setMipmapFiltering(smaller ? QSGTexture::Linear : QSGTexture::None);
     node->setRect(boundingRect());
     node->setSourceRect(QRectF(QPointF(0, 0), m_image.size()));
     return node;

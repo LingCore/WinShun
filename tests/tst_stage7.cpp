@@ -7,6 +7,7 @@
 // zxing-cpp's own writer).
 #include "CaptureTools.h"
 #include "Geometry.h"
+#include "OcrTextMap.h"
 #include "PinTools.h"
 #include "CodeMarks.h"
 #include "QrCode.h"
@@ -25,6 +26,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <array>
 #include <cstring>
@@ -86,6 +88,16 @@ RedactLine line(const QString& text, QRectF box)
     for (int i = 0; i < text.size(); ++i)
         l.chars.append({i, static_cast<float>((i + 0.5) / text.size())});
     return l;
+}
+
+// The boxes are the same to a hundredth of a pixel (their edges come from the reader's floats).
+bool sameBoxes(const QList<QRectF>& boxes, const QList<QRectF>& wanted)
+{
+    const auto alike = [](const QRectF& a, const QRectF& b) {
+        return std::abs(a.left() - b.left()) < 0.01 && std::abs(a.top() - b.top()) < 0.01
+            && std::abs(a.right() - b.right()) < 0.01 && std::abs(a.bottom() - b.bottom()) < 0.01;
+    };
+    return std::ranges::equal(boxes, wanted, alike);
 }
 
 // A QR code for `text` as a picture: modules of `scale` pixels, a quiet zone of 4.
@@ -422,6 +434,117 @@ private slots:
         emoji.quad.removeLast();
         emoji.chars = {{0, 0.15f}, {1, 0.5f}, {3, 0.85f}};
         QCOMPARE(pickedText(pickedLinesFlow({emoji}, QPointF(30, 10), QPointF(60, 10))), u"\U0001F600"_s);
+    }
+
+    // ---- the OCR window's picture beside its words (OcrTextMap) ----------------------------
+
+private:
+    // Two lines; the second of two pieces side by side with a space between them in the words.
+    static OcrTextMap twoLines()
+    {
+        // "0123456789\nabcde FGHIJ": each character 10 px wide.
+        return OcrTextMap(u"0123456789\nabcde FGHIJ"_s, {
+            {0, line(u"0123456789"_s, QRectF(100, 10, 100, 20))},
+            {11, line(u"abcde"_s, QRectF(100, 40, 50, 20))},
+            {17, line(u"FGHIJ"_s, QRectF(200, 40, 50, 20))},
+        });
+    }
+
+private slots:
+    void selectedWordsAreMarkedWhereTheyStandInThePicture()
+    {
+        const OcrTextMap map = twoLines();
+        QVERIFY(!map.isEmpty());
+        QVERIFY(OcrTextMap().isEmpty());
+        QVERIFY(sameBoxes(map.boxes(2, 5), {QRectF(120, 10, 30, 20)}));
+        // Across the line break and the space between two pieces: a box for each part.
+        QVERIFY(sameBoxes(map.boxes(8, 19), {QRectF(180, 10, 20, 20), QRectF(100, 40, 50, 20), QRectF(200, 40, 20, 20)}));
+        QVERIFY(map.boxes(10, 11).isEmpty()); // the line break alone stands nowhere
+        QVERIFY(map.boxes(4, 4).isEmpty());
+        QCOMPARE(map.boxes(-5, 99).size(), 3);
+    }
+
+    void aPlaceInThePictureIsAPlaceInTheWords()
+    {
+        const OcrTextMap map = twoLines();
+        QCOMPARE(OcrTextMap().positionAt(QPointF(1, 1)), -1);
+        // The left half of a character: before it; the right half: after it.
+        QCOMPARE(map.positionAt(QPointF(122, 20)), 2);
+        QCOMPARE(map.positionAt(QPointF(128, 20)), 3);
+        // Beside a line: its nearer end. Above the first, below the last: on them.
+        QCOMPARE(map.positionAt(QPointF(20, 20)), 0);
+        QCOMPARE(map.positionAt(QPointF(400, 20)), 10);
+        QCOMPARE(map.positionAt(QPointF(128, -50)), 3);
+        QCOMPARE(map.positionAt(QPointF(400, 300)), 22);
+        // Between two pieces of a line: the nearer one's end.
+        QCOMPARE(map.positionAt(QPointF(160, 50)), 16);
+        QCOMPARE(map.positionAt(QPointF(195, 50)), 17);
+        // A drag from one to the other is the words between them.
+        const int from = map.positionAt(QPointF(171, 20));
+        const int to = map.positionAt(QPointF(229, 50));
+        QCOMPARE(u"0123456789\nabcde FGHIJ"_s.mid(from, to - from), u"789\nabcde FGH"_s);
+        QVERIFY(map.textAt(QPointF(150, 20)));
+        QVERIFY(map.textAt(QPointF(99, 20), 2.0));
+        QVERIFY(!map.textAt(QPointF(170, 50), 2.0)); // the gap between the pieces
+    }
+
+    void editedWordsKeepTheirPlaces()
+    {
+        OcrTextMap map = twoLines();
+        // Typed in front: everything moves along in the words, not in the picture.
+        map.edited(u">> 0123456789\nabcde FGHIJ"_s);
+        QVERIFY(map.boxes(0, 3).isEmpty());
+        QVERIFY(sameBoxes(map.boxes(5, 8), {QRectF(120, 10, 30, 20)}));
+        QCOMPARE(map.positionAt(QPointF(122, 20)), 5);
+        // Some taken out of the middle: what is left on both sides stays.
+        map.edited(u">> 01789\nabcde FGHIJ"_s);
+        QVERIFY(sameBoxes(map.boxes(3, 8), {QRectF(100, 10, 20, 20), QRectF(170, 10, 30, 20)}));
+        QCOMPARE(map.positionAt(QPointF(141, 20)), 5); // in what was taken out: where it was
+        QCOMPARE(map.positionAt(QPointF(229, 50)), 18);
+        // 合并换行: the line break becomes a space, nothing else changes, nothing loses its place.
+        map.edited(u">> 01789 abcde FGHIJ"_s);
+        QVERIFY(sameBoxes(map.boxes(7, 11), {QRectF(190, 10, 10, 20), QRectF(100, 40, 20, 20)}));
+        // And back, as the button does.
+        map.edited(u">> 01789\nabcde FGHIJ"_s);
+        QVERIFY(sameBoxes(map.boxes(9, 11), {QRectF(100, 40, 20, 20)}));
+        // Other words in the middle: those have no place, the rest keep theirs.
+        map.edited(u">> 01789\nxyz FGHIJ"_s);
+        QVERIFY(map.boxes(9, 12).isEmpty());
+        QVERIFY(sameBoxes(map.boxes(13, 15), {QRectF(200, 40, 20, 20)}));
+        // All of it replaced, then nothing left.
+        map.edited(u"something else"_s);
+        QVERIFY(map.boxes(0, 14).isEmpty());
+        map.edited(QString());
+        QVERIFY(map.boxes(0, 1).isEmpty());
+        QCOMPARE(map.positionAt(QPointF(122, 20)), 0);
+    }
+
+    void aPairAndALineWithoutPlacesAreWhole()
+    {
+        RedactLine emoji;
+        emoji.text = u"a\U0001F600b"_s; // 'a', the pair, 'b'
+        emoji.quad = QPolygonF(QRectF(0, 0, 90, 20));
+        emoji.quad.removeLast();
+        emoji.chars = {{0, 0.15f}, {1, 0.5f}, {3, 0.85f}};
+        RedactLine upright; // read top to bottom: the reader places no character of it
+        upright.text = u"竖排"_s;
+        upright.quad = QPolygonF(QRectF(200, 0, 20, 80));
+        upright.quad.removeLast();
+        const OcrTextMap map(u"a\U0001F600b 竖排"_s, {{0, emoji}, {5, upright}});
+        // Either half of the pair is the whole of it; a place is never between the halves.
+        QVERIFY(sameBoxes(map.boxes(1, 2), map.boxes(1, 3)));
+        QVERIFY(sameBoxes(map.boxes(2, 3), map.boxes(1, 3)));
+        QCOMPARE(map.positionAt(QPointF(40, 10)), 1);
+        QCOMPARE(map.positionAt(QPointF(52, 10)), 3);
+        QVERIFY(sameBoxes(map.boxes(5, 6), {QRectF(200, 0, 20, 80)}));
+        QCOMPARE(map.positionAt(QPointF(210, 10)), 5);
+        QCOMPARE(map.positionAt(QPointF(210, 70)), 7);
+        // A character the reader gave no place stands between its neighbours.
+        RedactLine gap = line(u"abcd"_s, QRectF(0, 100, 80, 20));
+        gap.chars.removeAt(1);
+        gap.chars.removeAt(1);
+        const OcrTextMap spread(u"abcd"_s, {{0, gap}});
+        QVERIFY(sameBoxes(spread.boxes(1, 3), {QRectF(20, 100, 40, 20)}));
     }
 
     // ---- the colour formats ---------------------------------------------------------------

@@ -1276,6 +1276,7 @@ void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& wh
         QObject* object = component.createWithInitialProperties({
             {u"ocr"_s, QVariant::fromValue(m_captureOcr.get())},
             {u"frame"_s, QVariant::fromValue(m_ocrFrame.get())},
+            {u"pictureWanted"_s, m_settings.options().ocrPicture},
         });
         auto* window = qobject_cast<QQuickWindow*>(object);
         if (!window) {
@@ -1292,6 +1293,14 @@ void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& wh
             if (window->y() + window->height() > area.y() + area.height())
                 window->setY(std::max(area.y(), area.y() + area.height() - window->height()));
         });
+        // Wider with the picture beside the words (the button in the header): not off the screen's right edge.
+        connect(window, &QWindow::widthChanged, window, [window] {
+            const QRect area = window->screen()->availableGeometry();
+            if (window->x() + window->width() > area.x() + area.width())
+                window->setX(std::max(area.x(), area.x() + area.width() - window->width()));
+        });
+        // The button's choice is kept. The signal is the QML property's own: connected by name.
+        connect(window, SIGNAL(pictureWantedChanged()), this, SLOT(keepOcrPictureChoice()));
         // Above the others again as soon as it is used, after 设置翻译服务… let the settings over it (letOver).
         connect(window, &QWindow::activeChanged, window, [window] {
             if (window->isActive())
@@ -1345,6 +1354,8 @@ void CaptureApp::closeCaptureOcr(bool destroy)
         else
             m_ocrWindow->hide();
     }
+    if (m_captureOcr)
+        m_captureOcr->releasePicture(); // shown beside its words: its pixels go with the window
     if (destroy) {
         ++m_quickOcrTicket;
         if (m_translateCancel) {
@@ -1354,6 +1365,12 @@ void CaptureApp::closeCaptureOcr(bool destroy)
         m_ocrFrame.reset();
         m_captureOcr.reset(); // its thread, and the reader if still loaded
     }
+}
+
+void CaptureApp::keepOcrPictureChoice()
+{
+    if (m_ocrWindow)
+        m_settings.setOcrPicture(m_ocrWindow->property("pictureWanted").toBool());
 }
 
 capture::CaptureFormula& CaptureApp::captureFormula()

@@ -492,6 +492,7 @@ bool spaceless(QChar c)
 struct Piece {
     double left, top, right, bottom;
     QString text;
+    int index = -1; // in the list it was made from (ocrLaidLines)
 };
 
 struct Line {
@@ -529,7 +530,8 @@ std::vector<Line> linesOf(std::vector<Piece>& pieces)
 
 // Pieces side by side put together, left to right: a space between them
 // where there is a gap or Latin writing.
-QString joined(const std::vector<const Piece*>& pieces)
+// `parts`: where each piece's text starts in the line, with the piece's index.
+QString joined(const std::vector<const Piece*>& pieces, QList<QPair<int, int>>* parts = nullptr)
 {
     QString text;
     const Piece* before = nullptr;
@@ -540,6 +542,8 @@ QString joined(const std::vector<const Piece*>& pieces)
             if (!(spaceless(text.back()) && spaceless(p->text.front()) && gap < height))
                 text += u' ';
         }
+        if (parts)
+            parts->append({static_cast<int>(text.size()), p->index});
         text += p->text;
         before = p;
     }
@@ -940,10 +944,13 @@ table::Structure PaddleOcr::Impl::tableStructure(const QImage& rgb)
     return structure;
 }
 
-bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error)
+bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines, OcrTable* table, QString* error,
+    QList<OcrPiece>* placed)
 {
     lines->clear();
     *table = {};
+    if (placed)
+        placed->clear();
     QList<OcrPiece> found;
     {
         QImage enlarged;
@@ -962,6 +969,15 @@ bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines
         lines->append(joined(line.pieces));
     // Without lines or the model, or where neither is sure: from where the words stand.
     table->rows = tableOf(std::move(pieces));
+    // The lines read, in the picture as it is.
+    if (larger > 1.0) {
+        for (OcrPiece& p : found) {
+            for (QPointF& corner : p.quad)
+                corner /= larger;
+        }
+    }
+    if (placed)
+        *placed = found;
     if (found.size() < 4 || static_cast<qint64>(image.width()) * image.height() * std::max(1.0, larger * larger) > kMaxPixels)
         return true; // (a picture that large was read smaller: its lines are not where its cells are)
     try {
@@ -972,14 +988,7 @@ bool PaddleOcr::readTable(const QImage& image, double larger, QStringList* lines
             QPainter painter(&picture);
             painter.drawImage(0, 0, image);
         }
-        // The lines read, in the picture as it is.
         std::vector<double> heights;
-        if (larger > 1.0) {
-            for (OcrPiece& p : found) {
-                for (QPointF& corner : p.quad)
-                    corner /= larger;
-            }
-        }
         for (const OcrPiece& p : std::as_const(found))
             heights.push_back(p.quad.boundingRect().height());
         std::ranges::nth_element(heights, heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2));
@@ -1193,6 +1202,22 @@ QStringList ocrLines(const QList<OcrPiece>& found)
     QStringList lines;
     for (const Line& line : linesOf(pieces))
         lines.append(joined(line.pieces));
+    return lines;
+}
+
+QList<OcrLaidLine> ocrLaidLines(const QList<OcrPiece>& found)
+{
+    std::vector<Piece> pieces;
+    for (qsizetype i = 0; i < found.size(); ++i) {
+        const QRectF box = found[i].quad.boundingRect();
+        pieces.push_back({box.left(), box.top(), box.right(), box.bottom(), found[i].text, static_cast<int>(i)});
+    }
+    QList<OcrLaidLine> lines;
+    for (const Line& line : linesOf(pieces)) {
+        OcrLaidLine laid;
+        laid.text = joined(line.pieces, &laid.parts);
+        lines.append(std::move(laid));
+    }
     return lines;
 }
 
