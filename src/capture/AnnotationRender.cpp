@@ -372,25 +372,19 @@ std::shared_ptr<const TextLayer> makeTextLayer(const QString& text, int pixelSiz
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setPen(QColor::fromRgb(color));
     for (const QGlyphRun& run : layout.runs) {
-        if (!outlines) {
-            painter.drawGlyphRun(QPointF(-ink.topLeft()), run);
-            continue;
+        // Qt's FreeType engine shares one FT_Face between all sizes of a font,
+        // and drawing from the glyph cache leaves the last glyph's sub-pixel
+        // offset set on that face (FT_Set_Transform); outlines are loaded with
+        // it, so the same text came out a level apart on some edge pixels,
+        // depending on what small text was drawn before. A new engine for the
+        // face sets the offset back to zero: each run is preceded by a fresh
+        // copy of its font, 1/4096 px larger, which is the same 26.6 size.
+        // Qt 6.12 paints nothing with that copy, so only the reset is kept.
+        if (outlines) {
+            QRawFont reset = run.rawFont();
+            reset.setPixelSize(reset.pixelSize() + 1.0 / 4096);
         }
-        // Larger text is filled from outlines. Qt's FreeType engine shares
-        // one FT_Face between all sizes of a font, and drawing from the glyph
-        // cache leaves the last glyph's sub-pixel offset set on that face
-        // (FT_Set_Transform); outlines are loaded with it, so the same text
-        // came out a level apart on some edge pixels, depending on what small
-        // text was drawn before. A new engine for the face sets the offset
-        // back to zero (QFontEngineFT::init): each run is drawn with a fresh
-        // copy of its font, 1/4096 px larger, which is the same 26.6 size
-        // (an engine that cannot be copied leaves the font as it was).
-        QRawFont font = run.rawFont();
-        font.setPixelSize(font.pixelSize() + 1.0 / 4096);
-        QGlyphRun fresh = run;
-        if (font.isValid())
-            fresh.setRawFont(font);
-        painter.drawGlyphRun(QPointF(-ink.topLeft()), fresh);
+        painter.drawGlyphRun(QPointF(-ink.topLeft()), run);
     }
     painter.end();
     made->offset = ink.topLeft();
