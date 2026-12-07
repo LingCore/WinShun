@@ -112,9 +112,11 @@ QRect restBand(const QRect& monitor, double scale, bool open);
 
 // The line is down: it goes back once the pointer has been away from it for
 // a moment, unless something holds it (a drag, a menu, a new picture being shown).
+// The moment only forgives a slip past the cards' edge: the pointer that left
+// on purpose should see the line go at once.
 class AwayWatch {
 public:
-    static constexpr qint64 kAwayMs = 500;
+    static constexpr qint64 kAwayMs = 120;
 
     // Not before `untilMs`, wherever the pointer is.
     void holdUntil(qint64 untilMs) { m_holdUntil = std::max(m_holdUntil, untilMs); }
