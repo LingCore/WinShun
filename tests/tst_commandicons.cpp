@@ -20,6 +20,8 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <shlobj.h>
+#include <wrl/client.h>
 
 #include <atomic>
 #include <cstdlib>
@@ -29,6 +31,7 @@
 
 using namespace Qt::StringLiterals;
 using namespace ws;
+using Microsoft::WRL::ComPtr;
 
 namespace {
 
@@ -322,6 +325,50 @@ private slots:
         const QString cmd = QStandardPaths::findExecutable(u"cmd.exe"_s);
         QCOMPARE(load(provider, FileIconProvider::commandIconUrl(u'"' + cmd + u'"', {}, u"broken"_s, false)),
             FileIconProvider::fileIcon(cmd, 32));
+    }
+
+    // A shortcut whose icon file is gone (a browser's web app whose profile
+    // moved, a program's that was uninstalled by hand): Windows draws the
+    // blank page of a file of no known type, in the Start menu too, and the
+    // row said nothing of what it starts (GitHub #597: "GitHub" over
+    // firefox.exe's path, taken for an open window). What it points to is
+    // shown then; a shortcut with an icon of its own keeps it.
+    void aShortcutWithoutItsIconShowsItsProgram()
+    {
+        const QString system = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s)) + u"\\System32\\"_s;
+        const QString program = system + u"cmd.exe"_s;
+        const QString other = system + u"notepad.exe"_s;
+        QTemporaryDir temporary(QDir::tempPath() + u"/快捷方式图标-XXXXXX"_s);
+        QVERIFY(temporary.isValid());
+        const auto link = [&](const QString& name, const QString& icon) {
+            const QString file = QDir::toNativeSeparators(temporary.filePath(name));
+            ComPtr<IShellLinkW> shortcut;
+            ComPtr<IPersistFile> saved;
+            const bool made = SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shortcut)))
+                && SUCCEEDED(shortcut->SetPath(reinterpret_cast<LPCWSTR>(program.utf16())))
+                && SUCCEEDED(shortcut->SetArguments(L"/c echo https://github.com/"))
+                && (icon.isEmpty() || SUCCEEDED(shortcut->SetIconLocation(reinterpret_cast<LPCWSTR>(icon.utf16()), 0)))
+                && SUCCEEDED(shortcut.As(&saved)) && SUCCEEDED(saved->Save(reinterpret_cast<LPCOLESTR>(file.utf16()), TRUE));
+            return made ? file : QString();
+        };
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto done = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        const QString lost = link(u"GitHub.lnk"_s, QDir::toNativeSeparators(temporary.filePath(u"not-there.ico"_s)));
+        const QString own = link(u"自带图标.lnk"_s, other);
+        const QString plain = link(u"没设图标.lnk"_s, {});
+        QVERIFY(!lost.isEmpty() && !own.isEmpty() && !plain.isEmpty());
+
+        FileIconProvider provider;
+        const QImage programIcon = FileIconProvider::fileIcon(program, 32);
+        const QImage otherIcon = FileIconProvider::fileIcon(other, 32);
+        QVERIFY(!programIcon.isNull() && !otherIcon.isNull() && programIcon != otherIcon);
+        QCOMPARE(load(provider, FileIconProvider::iconUrl(lost, false)), programIcon); // a file's row
+        QCOMPARE(load(provider, FileIconProvider::appIconUrl(lost, false, false)), programIcon); // a portable program's (#505)
+        QCOMPARE(load(provider, FileIconProvider::iconUrl(own, false)), otherIcon);
+        QCOMPARE(load(provider, FileIconProvider::iconUrl(plain, false)), programIcon);
     }
 
     // One lookup that does not come back leaves the other threads free: it

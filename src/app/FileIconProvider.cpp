@@ -32,6 +32,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QTimer>
@@ -41,6 +42,7 @@
 // commctrl.h must precede commoncontrols.h (IImageList types).
 #include <commctrl.h>
 #include <commoncontrols.h>
+#include <propkey.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -298,6 +300,35 @@ QImage shellItemIconNow(const std::wstring& parsingName, int size, const char* w
         return {};
     }
     return fitTo(image, size);
+}
+
+// A shortcut whose icon file is gone (a browser's web app whose profile
+// moved, a program's taken away by hand): Windows draws it as the blank page
+// of a file of no known type, in the Start menu too, and its row says nothing
+// of what it starts (GitHub #597: "GitHub" over firefox.exe's path, taken
+// for an open window). The icon of what it points to then; null for a
+// shortcut drawn as anything else, and for one that points nowhere to be read.
+QImage linkTargetIcon(const std::wstring& parsingName, int size)
+{
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    if (FAILED(::SHParseDisplayName(parsingName.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl)
+        return {};
+    const auto freed = qScopeGuard([pidl] { ::CoTaskMemFree(pidl); });
+    SHFILEINFOW drawn {};
+    SHSTOCKICONINFO blank {sizeof blank};
+    if (!::SHGetFileInfoW(reinterpret_cast<LPCWSTR>(pidl), 0, &drawn, sizeof drawn, SHGFI_PIDL | SHGFI_SYSICONINDEX)
+        || FAILED(::SHGetStockIconInfo(SIID_DOCNOASSOC, SHGSI_SYSICONINDEX, &blank)) || drawn.iIcon != blank.iSysImageIndex)
+        return {};
+    ComPtr<IShellItem2> item;
+    wchar_t* text = nullptr;
+    if (FAILED(::SHCreateItemFromIDList(pidl, IID_PPV_ARGS(&item))) || FAILED(item->GetString(PKEY_Link_TargetParsingPath, &text)))
+        return {};
+    const QString target = QString::fromWCharArray(text);
+    ::CoTaskMemFree(text);
+    // A file on this PC: one on a server that went away is not waited for (iconUrl).
+    if (!QDir::isAbsolutePath(target) || target.startsWith(u"\\\\") || target.toStdWString() == parsingName)
+        return {};
+    return shellItemIcon(target.toStdWString(), size, "shortcut's target");
 }
 
 // A file's thumbnail as Explorer shows it, at most `size` pixels on its
@@ -983,6 +1014,9 @@ QImage FileIconProvider::make(const QString& id, int px)
         if (image.isNull()) {
             image = shellIcon(path, 0, false, px);
             listShown = !image.isNull();
+        } else if (path.ends_with(L".lnk") || path.ends_with(L".LNK")) {
+            if (const QImage program = linkTargetIcon(path, px); !program.isNull())
+                image = program; // its own icon is gone
         }
         if (image.isNull()) { // file vanished or unreadable: fall back to the type icon
             typeShown = true;
@@ -995,10 +1029,18 @@ QImage FileIconProvider::make(const QString& id, int px)
         const QString appId = decode(parts.value(0));
         if (parts.size() > 1)
             image = packagedAppLogo(appId, px, parts.value(1) == u"dark");
-        if (image.isNull()) // a desktop program, or a package whose files cannot be read
-            image = shellItemIcon((u"shell:AppsFolder\\"_s + appId).toStdWString(), px, "apps folder");
-        if (image.isNull() && QDir::isAbsolutePath(appId)) // a portable program (#505): no AppsFolder item, its file
-            image = shellItemIcon(QDir::toNativeSeparators(appId).toStdWString(), px, "file");
+        if (image.isNull()) { // a desktop program, or a package whose files cannot be read
+            std::wstring item = (u"shell:AppsFolder\\"_s + appId).toStdWString();
+            image = shellItemIcon(item, px, "apps folder");
+            if (image.isNull() && QDir::isAbsolutePath(appId)) { // a portable program (#505): no AppsFolder item, its file
+                item = QDir::toNativeSeparators(appId).toStdWString();
+                image = shellItemIcon(item, px, "file");
+            }
+            if (!image.isNull()) {
+                if (const QImage program = linkTargetIcon(item, px); !program.isNull())
+                    image = program; // a shortcut whose own icon is gone
+            }
+        }
         if (image.isNull()) { // uninstalled meanwhile
             typeShown = true;
             image = shellIcon(L"file.exe", FILE_ATTRIBUTE_NORMAL, true, px);
