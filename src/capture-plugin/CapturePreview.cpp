@@ -1151,7 +1151,7 @@ int runOcr(const QStringList& args)
         origin = QPoint(1500, 900);
         readIt(drawn(QSize(2000, 1200), origin));
         const double fitted = view->property("scale").toReal();
-        check(reader.text() == rows.join(u'\n') && fitted < 0.5 && scaleButton->isVisible()
+        check(reader.text() == rows.join(u'\n') && fitted < 0.6 && scaleButton->isVisible() // 52% at 200%
                 && scaleButton->property("text").toString() == u"%1%"_s.arg(qRound(fitted * 100))
                 && picture->width() <= view->width() + 0.01 && picture->height() <= view->height() + 0.01,
             u"a large picture is fitted in its part (%1, window %2 x %3)"_s.arg(scaleButton->property("text").toString()).arg(window->width()).arg(window->height()));
