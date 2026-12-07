@@ -41,6 +41,10 @@ Item {
     // find. Hidden, the field stays the one the keys go to (arrows, Enter,
     // Ctrl+… and the rest), read-only: typed letters search nothing.
     readonly property bool fieldShown: clipboard.searchBox || findingGroup
+    // A program is being named in the search ("@", "@wx"; GitHub #598): its
+    // choices take the categories' row (ClipSources), but not from a name
+    // or a note being typed there.
+    readonly property bool choosingSource: clipboard.namingSource && !findingGroup && !tabs.naming
     readonly property var currentCategory: clipboard.categories[clipboard.category] ?? ({})
 
     function syncSearch() {
@@ -70,6 +74,17 @@ Item {
             findingGroup = false
             focusSearch()
         }
+    }
+    // Tab while a program is being named: the next of those shown (the first
+    // when none is named in full yet), Shift+Tab the one before.
+    function cycleSource(delta) {
+        const choices = clipboard.sourceChoices
+        if (choices.length === 0)
+            return
+        const at = choices.findIndex(choice => choice.chosen)
+        const next = at < 0 ? (delta > 0 ? 0 : choices.length - 1) : (at + delta + choices.length) % choices.length
+        if (next !== at)
+            clipboard.chooseSource(choices[next].word)
     }
     onFindingGroupChanged: syncSearch()
     onGroupQueryChanged: if (findingGroup) syncSearch()
@@ -787,8 +802,8 @@ Item {
             else
                 clipboard.close()
             break
-        case Qt.Key_Tab: clipboard.cycleCategory(1); break
-        case Qt.Key_Backtab: clipboard.cycleCategory(-1); break
+        case Qt.Key_Tab: choosingSource ? cycleSource(1) : clipboard.cycleCategory(1); break
+        case Qt.Key_Backtab: choosingSource ? cycleSource(-1) : clipboard.cycleCategory(-1); break
         case Qt.Key_C:
             // Ctrl+C copies text selected in the field, or what is selected
             // in a preview (a picture's words, a file's lines; the one beside
@@ -1142,7 +1157,7 @@ Item {
                         // Chinese), and the click that brings the input method
                         // is said where it is made (GitHub #470).
                         : page.clipboard.keysRouted ? qsTr("拼音搜索，点这里用输入法")
-                        : qsTr("搜索剪贴板")
+                        : qsTr("搜索剪贴板，@ 按来源筛选")
                     textFormat: Text.PlainText
                     color: fieldPart.out("placeholderColor", Theme.faint)
                     font: input.font
@@ -1250,7 +1265,7 @@ Item {
         ClipTabs {
             id: tabs
             objectName: "clipTabs"
-            visible: !page.findingGroup
+            visible: !page.findingGroup && !page.choosingSource
             metrics: page.metrics
             y: page.placed(page.tabsFrom, height)
             width: parent.width
@@ -1263,6 +1278,22 @@ Item {
                 page.focusSearch()
             }
             onMenuRequested: (category, globalPos) => page.openCategoryMenu(category, globalPos)
+        }
+
+        // A program named in the search ("@", "@wx"): the programs to choose
+        // from, where the categories are (GitHub #598).
+        ClipSources {
+            objectName: "clipSources"
+            visible: page.choosingSource
+            metrics: page.metrics
+            y: tabs.y
+            width: parent.width
+            height: tabs.height
+            clipboard: page.clipboard
+            onChosen: (word) => {
+                page.clipboard.chooseSource(word)
+                page.focusSearch()
+            }
         }
 
         Text {
@@ -1865,7 +1896,7 @@ Item {
 
                 KeyHint { dpr: page.dpr; id: enterHint; metrics: page.metrics; keys: "Enter"; label: page.pasteLabel }
                 KeyHint { dpr: page.dpr; id: backHint; metrics: page.metrics; keys: "Esc"; label: qsTr("返回"); visible: page.intoField && hints.roomy }
-                KeyHint { dpr: page.dpr; id: tabHint; metrics: page.metrics; keys: "Tab"; label: qsTr("分类"); visible: hints.tabFits }
+                KeyHint { dpr: page.dpr; id: tabHint; metrics: page.metrics; keys: "Tab"; label: page.choosingSource ? qsTr("来源") : qsTr("分类"); visible: hints.tabFits }
                 KeyHint {
                     dpr: page.dpr
                     id: previewHint

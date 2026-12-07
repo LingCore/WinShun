@@ -221,6 +221,7 @@ set(qml_files
     qml/ClipboardPage.qml
     qml/ClipTabs.qml
     qml/ClipTabChip.qml
+    qml/ClipSources.qml
     qml/ClipRow.qml
     qml/ClipPreview.qml
     qml/ClipFilePreview.qml

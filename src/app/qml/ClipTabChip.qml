@@ -9,6 +9,7 @@ Item {
 
     required property string title
     property bool pinned: false
+    property string icon // a picture before the words (a program's, ClipSources); none: the words alone
     property bool active: false
     property bool isAll: false // 全部: the resting choice, the neutral one when chosen
     property bool hovered: false
@@ -18,7 +19,8 @@ Item {
     property UiScale metrics: Theme.metrics
 
     // Where the words start: after the lamp's room where the part has one (tactile's 全部), else 12; a pinned group's pin is as far from the chip's left edge as from its top and bottom.
-    readonly property real lead: surface.out("leadingInset", 0) > 0 ? surface.out("leadingInset", 0) : pinned ? Theme.snap((height - 14) / 2, dpr) : 12
+    readonly property real lead: surface.out("leadingInset", 0) > 0 ? surface.out("leadingInset", 0)
+        : pinned ? Theme.snap((height - 14) / 2, dpr) : icon.length > 0 ? Theme.snap((height - 16) / 2, dpr) : 12
 
     width: implicitWidth
     height: implicitHeight
@@ -49,6 +51,16 @@ Item {
             glyph: "\uE718" // Pin
             size: 14
             color: surface.out("iconColor", card.active && !card.isAll ? Theme.accentText : Theme.subtext)
+        }
+        Image {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: card.icon.length > 0
+            width: 16
+            height: 16
+            source: card.icon
+            sourceSize.width: 16
+            sourceSize.height: 16
+            asynchronous: true
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter

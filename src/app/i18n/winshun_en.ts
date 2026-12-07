@@ -2039,6 +2039,25 @@
     </message>
 </context>
 <context>
+    <name>ClipSources</name>
+    <message>
+        <source>%1，%2 条</source>
+        <translation>%1, %2 entries</translation>
+    </message>
+    <message>
+        <source>没有从这个程序复制的内容</source>
+        <translation>Nothing was copied from such an app</translation>
+    </message>
+    <message>
+        <source>正在只看从“%1”复制的 %2 条，点一下取消</source>
+        <translation>Showing only the %2 entries copied from “%1”; click to show all</translation>
+    </message>
+    <message>
+        <source>只看从“%1”复制的 %2 条</source>
+        <translation>Only the %2 entries copied from “%1”</translation>
+    </message>
+</context>
+<context>
     <name>ClipTabs</name>
     <message>
         <source>分组名称</source>
@@ -2129,10 +2148,6 @@
     <message>
         <source>分组名称</source>
         <translation>Group name</translation>
-    </message>
-    <message>
-        <source>搜索剪贴板</source>
-        <translation>Search the clipboard</translation>
     </message>
     <message>
         <source>拼音搜索，点这里用输入法</source>
@@ -2276,6 +2291,14 @@
     <message>
         <source>↑ ↓ 选择 · Enter 进入 · Esc 返回</source>
         <translation>↑ ↓ Select · Enter Open · Esc Back</translation>
+    </message>
+    <message>
+        <source>搜索剪贴板，@ 按来源筛选</source>
+        <translation>Search the clipboard, @ for a source app</translation>
+    </message>
+    <message>
+        <source>来源</source>
+        <translation>Source</translation>
     </message>
 </context>
 <context>
@@ -14724,6 +14747,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>剪贴板里没有文字，无法粘贴为纯文本</source>
         <translation>There is no text on the clipboard to paste as plain text</translation>
+    </message>
+    <message>
+        <source>不再只看“%1”</source>
+        <translation>Stop showing only “%1”</translation>
+    </message>
+    <message>
+        <source>只看从“%1”复制的</source>
+        <translation>Only what was copied from “%1”</translation>
     </message>
 </context>
 <context>

@@ -257,7 +257,10 @@ ClipMatcher::ClipMatcher(const QString& query)
     QString spaced = query;
     spaced.replace(QChar(0x3000), u' '); // the full-width space of Chinese input
     for (const QString& word : spaced.split(u' ', Qt::SkipEmptyParts)) {
-        const bool source = word.size() > 1 && word.startsWith(u'@');
+        const bool source = word.startsWith(u'@');
+        m_namesSource = m_namesSource || source;
+        if (word.size() == 1 && source) // no program named yet: any
+            continue;
         Term term {source ? word.mid(1) : word, std::nullopt};
         const std::string folded = term.text.toLower().toStdString();
         if (pinyin::isPinyinTerm(folded))
@@ -286,14 +289,28 @@ bool ClipMatcher::find(const Term& term, QStringView text, qsizetype* start, qsi
     return true;
 }
 
+bool ClipMatcher::matchesSource(QStringView source) const
+{
+    if (m_sourceTerms.isEmpty())
+        return true;
+    qsizetype start = 0;
+    qsizetype length = 0;
+    QString joined; // the name without its spaces, made when a term is not in the name as it is
+    return std::ranges::all_of(m_sourceTerms, [&](const Term& term) {
+        if (find(term, source, &start, &length))
+            return true;
+        if (joined.isEmpty())
+            joined = source.toString().remove(u' ');
+        return joined.size() != source.size() && find(term, joined, &start, &length);
+    });
+}
+
 bool ClipMatcher::matches(const Clip& clip) const
 {
     qsizetype start = 0;
     qsizetype length = 0;
-    for (const Term& term : m_sourceTerms) {
-        if (!find(term, clip.source, &start, &length))
-            return false;
-    }
+    if (!matchesSource(clip.source))
+        return false;
     const QString& text = clip.searchText(); // a picture: the words in it
     for (const Term& term : m_terms) { // each in the entry, or in the user's note for it (GitHub #267)
         // One kept from view: not by what it says (a row found would tell).
@@ -303,6 +320,34 @@ bool ClipMatcher::matches(const Clip& clip) const
             return false;
     }
     return true;
+}
+
+std::vector<ClipSource> clipSources(const std::vector<Clip>& clips)
+{
+    std::vector<ClipSource> sources;
+    QHash<QString, std::size_t> at; // by the name in lower case
+    for (const Clip& clip : clips) {
+        if (clip.source.isEmpty())
+            continue;
+        const QString key = clip.source.toLower();
+        auto found = at.constFind(key);
+        if (found == at.cend()) {
+            found = at.insert(key, sources.size());
+            sources.push_back({clip.source, clip.sourcePath, 0});
+        }
+        ClipSource& source = sources[*found];
+        ++source.count;
+        if (source.path.isEmpty())
+            source.path = clip.sourcePath;
+    }
+    return sources;
+}
+
+QString clipSourceWord(QStringView name)
+{
+    QString word = u"@"_s + name;
+    word.remove(u' ').remove(QChar(0x3000));
+    return word;
 }
 
 QList<std::pair<qsizetype, qsizetype>> ClipMatcher::spans(QStringView text) const
