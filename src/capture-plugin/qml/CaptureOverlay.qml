@@ -442,7 +442,9 @@ Window {
             Text {
                 id: hint
                 width: parent.width
-                text: overlay.screenModel.flash.length > 0 ? overlay.screenModel.flash : qsTr("C 复制 · Shift 换格式")
+                // With the eyedropper on (I) the magnifier is its: a click takes the colour for the tool.
+                text: overlay.annotation !== null && overlay.annotation.picking ? qsTr("单击取色 · Esc 取消")
+                    : overlay.screenModel.flash.length > 0 ? overlay.screenModel.flash : qsTr("C 复制 · Shift 换格式")
                 color: Theme.subtext
                 font.pixelSize: Theme.fontCaption
                 elide: Text.ElideRight

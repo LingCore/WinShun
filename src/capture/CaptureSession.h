@@ -138,6 +138,7 @@ private:
     friend class CaptureSession;
     void setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
         bool home = false, const QRect& annotationArea = {});
+    void setMagnifierShown(bool shown); // alone, between two setState()
     void setCursor(bool here, QPoint at, int shape, qreal brushSize = 0, QRgb brushColor = 0);
     void setFlash(const QString& text);
     void setNotice(const QString& text);
@@ -553,6 +554,9 @@ private:
     void updateCursor(int screen, QPoint p);
     void refreshCursor();
     void publish(); // the state onto the screens
+    bool magnifierWanted() const; // by the pointer now
+    CaptureScreen* colorScreen() const; // where C and a Shift alone have a colour shown
+    void refreshMagnifier(); // that alone onto the screens: the model changed (a tool, the eyedropper)
     void finish(Action action);
     void recallSelection(bool previous); // R: older; Shift+R: newer
     void nudgeSelection(int dx, int dy, bool shift); // Shift: resize a selection, ten pixels for the pointer

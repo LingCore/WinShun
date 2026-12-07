@@ -1227,6 +1227,99 @@ private slots:
         QVERIFY(rig.screen.magnifierShown());
     }
 
+    // The magnifier is for a pixel: an edge to place, a colour to read. Where
+    // the pointer draws or holds an annotation it only covered the work.
+    void magnifierGivesWayToTheAnnotations()
+    {
+        using annot::Kind;
+        const auto toolOf = [](Kind kind) {
+            for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+                if (annot::tools()[i].kind == kind)
+                    return int(i);
+            }
+            return -1;
+        };
+        Rig rig;
+        rig.begin();
+        rig.drag({100, 100}, {499, 399});
+        rig.session.pointerMove(0, {300, 300});
+        QVERIFY(rig.screen.magnifierShown()); // no tool: the colour there
+        QSignalSpy colors(&rig.session, &CaptureSession::colorCopied);
+        QSignalSpy finished(&rig.session, &CaptureSession::finished);
+        QSignalSpy formats(&rig.session, &CaptureSession::colorFormatChanged);
+
+        // A tool chosen by its key, the pointer where it was: gone at once.
+        rig.session.annotation()->setTool(toolOf(Kind::Pen));
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {310, 300});
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {499, 300}); // on the selection's frame with it: not until it is dragged
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {310, 300});
+        // What went with the magnifier goes with it: C ended the capture, a Shift alone changed the format.
+        QVERIFY(rig.session.key(Qt::Key_C, Qt::NoModifier));
+        rig.session.key(Qt::Key_Shift, Qt::ShiftModifier);
+        rig.session.keyReleased(Qt::Key_Shift);
+        QCOMPARE(colors.count(), 0);
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(formats.count(), 0);
+        // The stroke itself.
+        rig.session.pointerPress(0, {310, 300}, Qt::LeftButton);
+        rig.session.pointerMove(0, {340, 320});
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {360, 340});
+        rig.session.pointerRelease(0, {360, 340}, Qt::LeftButton);
+        QVERIFY(!rig.screen.magnifierShown());
+        QCOMPARE(rig.session.annotation()->itemCount(), 1);
+        // An edge of the selection dragged with the tool on: there to place it by.
+        rig.session.pointerMove(0, {499, 250});
+        rig.session.pointerPress(0, {499, 250}, Qt::LeftButton);
+        rig.session.pointerMove(0, {520, 250});
+        QVERIFY(rig.screen.magnifierShown());
+        rig.session.pointerRelease(0, {520, 250}, Qt::LeftButton);
+        QVERIFY(!rig.screen.magnifierShown());
+
+        // The eyedropper aims at one pixel: back while it is on.
+        rig.session.pointerMove(0, {200, 200});
+        rig.session.annotation()->pickColor(true);
+        QVERIFY(rig.session.annotation()->picking());
+        QVERIFY(rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {201, 200});
+        QVERIFY(rig.screen.magnifierShown());
+        rig.click({201, 200}); // taken
+        QVERIFY(!rig.session.annotation()->picking());
+        QVERIFY(!rig.screen.magnifierShown());
+
+        // No tool: over the bare picture again, not over what was drawn.
+        rig.session.annotation()->setTool(-1);
+        rig.session.pointerMove(0, {200, 200});
+        QVERIFY(rig.screen.magnifierShown());
+        rig.session.pointerMove(0, {340, 320}); // on the stroke: a press would move it
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerPress(0, {340, 320}, Qt::LeftButton);
+        rig.session.pointerMove(0, {350, 330});
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerRelease(0, {350, 330}, Qt::LeftButton);
+        QVERIFY(!rig.screen.magnifierShown());
+    }
+
+    // Moving the whole selection: the pixel under the hand says nothing of where its edges go.
+    void magnifierAwayWhileTheSelectionIsMoved()
+    {
+        Rig rig;
+        rig.begin();
+        rig.drag({100, 100}, {299, 299});
+        rig.session.pointerMove(0, {200, 200});
+        QVERIFY(rig.screen.magnifierShown());
+        rig.session.pointerPress(0, {200, 200}, Qt::LeftButton);
+        QVERIFY(rig.screen.magnifierShown()); // a click alone does not blink it
+        rig.session.pointerMove(0, {260, 240});
+        QCOMPARE(rig.session.selectionRect().topLeft(), QPoint(160, 140));
+        QVERIFY(!rig.screen.magnifierShown());
+        rig.session.pointerRelease(0, {260, 240}, Qt::LeftButton);
+        QVERIFY(rig.screen.magnifierShown()); // at rest over it again
+    }
+
     void f3PinsAndTheToolbarReads()
     {
         Rig rig;

@@ -1636,6 +1636,10 @@
         <translation>C copies · Shift changes the format</translation>
     </message>
     <message>
+        <source>单击取色 · Esc 取消</source>
+        <translation>Click to pick · Esc cancels</translation>
+    </message>
+    <message>
         <source>截图</source>
         <translation>Screenshot</translation>
     </message>

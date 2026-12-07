@@ -78,6 +78,14 @@ void CaptureScreen::setState(const QRect& hover, const QRect& selection, bool di
     emit changed();
 }
 
+void CaptureScreen::setMagnifierShown(bool shown)
+{
+    if (shown == m_magnifierShown)
+        return;
+    m_magnifierShown = shown;
+    emit changed();
+}
+
 void CaptureScreen::setCursor(bool here, QPoint at, int shape, qreal brushSize, QRgb brushColor)
 {
     if (here == m_cursorHere && at == m_cursor && shape == m_cursorShape && brushSize == m_brushSize
@@ -870,6 +878,7 @@ void CaptureSession::refreshCursor()
                 at = toSpace(m_annotScreen, p, m_cursorScreen);
         }
         updateCursor(m_cursorScreen, at);
+        refreshMagnifier();
     }
 }
 
@@ -898,6 +907,67 @@ void CaptureSession::updateCursor(int screen, QPoint p)
                                                                          : QPoint(-1, -1));
 }
 
+// The magnifier is for one pixel: an edge to place, a colour to read. So it
+// shows while picking, while a selection is drawn or an edge of it dragged,
+// and with a selection made over it and its frame (beside it, on the handles
+// outside, on the toolbar or on another monitor it was only in the way).
+// Not where the pointer is the annotations': a tool on, a stroke or an object
+// under way, a text typed, an object under it; there it covered the work, and
+// C and a Shift alone, which go with it, were pressed by mistake. Nor while
+// the whole selection moves. The eyedropper aims at a pixel: it has it back.
+bool CaptureSession::magnifierWanted() const
+{
+    if (!m_magnifier || m_cursorCovered || m_sizeEditing)
+        return false;
+    const auto over = [this](const Pick& pick) {
+        const CaptureScreen* s = screenAt(m_cursorScreen);
+        const int line = std::max(1, static_cast<int>(std::lround(s ? s->dpr() : 1.0)));
+        return inSpace(m_cursorScreen, pick.screen)
+            && pick.rect.adjusted(-line, -line, line, line).contains(toSpace(m_cursorScreen, m_cursorAt, pick.screen));
+    };
+    switch (m_phase) {
+    case Phase::Hover:
+    case Phase::Dragging:
+        return true;
+    case Phase::Pressed: // beside the selection kept so far: a click keeps it, a drag draws anew
+        return m_previous.screen < 0 || over(m_previous);
+    case Phase::Adjusting: // a press that has not moved it yet may be a click: no blink
+        return m_handle != Handle::Move || (m_selection.screen == m_startScreen && m_selection.rect == m_startRect);
+    case Phase::Annotating:
+        return false;
+    case Phase::Selected:
+        break;
+    }
+    if (!over(m_selection))
+        return false;
+    if (!m_annot.active() || m_annotScreen != m_selection.screen)
+        return true;
+    if (m_annot.picking())
+        return true;
+    if (m_annot.tool() >= 0 || m_annot.editingText() || m_annot.editingNumber() || m_annot.pathActive())
+        return false;
+    bool theirs = false; // an object under the pointer, a handle of the selected one
+    cursorShapeAt(m_cursorScreen, m_cursorAt, &theirs);
+    return !theirs;
+}
+
+// The monitor whose magnifier shows a colour to copy (C) and to write another
+// way (a Shift alone); null when none does. With the eyedropper on the
+// magnifier is its own: a click takes the colour, the keys stay out of it.
+CaptureScreen* CaptureSession::colorScreen() const
+{
+    CaptureScreen* s = screenAt(m_cursorScreen);
+    return s && s->magnifierShown() && !(m_annot.active() && m_annot.picking()) ? s : nullptr;
+}
+
+// The tools are chosen on the model itself (their keys, the toolbar): no publish() follows.
+void CaptureSession::refreshMagnifier()
+{
+    const bool wanted = magnifierWanted();
+    for (CaptureScreen* s : m_screens)
+        s->setMagnifierShown(wanted && s->index() == m_cursorScreen);
+}
+
 void CaptureSession::publish()
 {
     syncAnnotation();
@@ -905,14 +975,7 @@ void CaptureSession::publish()
     const Pick shown = pressedOverPrevious ? m_previous : m_selection;
     const bool hovering = (m_phase == Phase::Hover || m_phase == Phase::Pressed) && !pressedOverPrevious;
     const bool adjusting = m_phase == Phase::Dragging || m_phase == Phase::Adjusting;
-    // The magnifier while picking, drawing and adjusting; with a selection
-    // made, only over it and its frame (beside it, on the handles outside,
-    // on the toolbar or on another monitor it was only in the way).
-    const CaptureScreen* cursorScreen = screenAt(m_cursorScreen);
-    const int line = std::max(1, static_cast<int>(std::lround(cursorScreen ? cursorScreen->dpr() : 1.0)));
-    const bool overShown = inSpace(m_cursorScreen, shown.screen)
-        && shown.rect.adjusted(-line, -line, line, line).contains(toSpace(m_cursorScreen, m_cursorAt, shown.screen));
-    const bool magnifier = m_magnifier && !m_cursorCovered && !m_sizeEditing && (hovering || adjusting || overShown);
+    const bool magnifier = magnifierWanted();
     const bool hoverAll = hovering && m_hoverAll && screenAt(kDesktop);
     // Its size label and toolbar: on one monitor, also when it is over several (#409).
     const int home = hovering ? (hoverAll ? m_cursorScreen : m_hoverScreen) : homeOf(shown.screen, shown.rect);
@@ -1428,7 +1491,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
             if (shift) {
                 if (m_quickMode == QuickMode::Ocr)
                     finish(Action::OcrCopy);
-            } else if (CaptureScreen* s = screenAt(m_cursorScreen); s && s->magnifierShown() && !s->colorText().isEmpty()) {
+            } else if (CaptureScreen* s = colorScreen(); s && !s->colorText().isEmpty()) {
                 emit colorCopied(s->colorText());
                 finish(Action::Cancel);
             }
@@ -1546,8 +1609,8 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         // C goes with the magnifier, which shows the colour: copied, and the
         // capture ends, as Ctrl+C ends it with the picture (as in Snipaste and
         // PixPin). Annotations are kept, as when the hotkey ends it.
-        CaptureScreen* s = screenAt(m_cursorScreen);
-        if (s && s->magnifierShown() && !s->colorText().isEmpty()) {
+        CaptureScreen* s = colorScreen();
+        if (s && !s->colorText().isEmpty()) {
             emit colorCopied(s->colorText());
             finish(Action::Cancel);
         }
@@ -1987,8 +2050,8 @@ void CaptureSession::keyReleased(int key)
     // RGB, HSL), kept for the next capture; only where the magnifier shows it.
     if (!m_active || key != Qt::Key_Shift || !std::exchange(m_shiftAlone, false))
         return;
-    CaptureScreen* s = screenAt(m_cursorScreen);
-    if ((m_phase != Phase::Hover && m_phase != Phase::Selected) || !s || !s->magnifierShown())
+    CaptureScreen* s = colorScreen();
+    if ((m_phase != Phase::Hover && m_phase != Phase::Selected) || !s)
         return;
     setColorFormat(nextColorFormat(m_colorFormat));
     s->setFlash(tr("颜色格式：%1").arg(colorFormatName(m_colorFormat).toUpper()));
