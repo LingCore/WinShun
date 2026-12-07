@@ -206,6 +206,8 @@ class Launcher : public QObject {
     // The row the keyboard is on (Main.qml's), -1 for none: content matches
     // coming in are placed by how well they match, but only below it.
     Q_PROPERTY(int currentRow READ currentRow WRITE setCurrentRow NOTIFY currentRowChanged FINAL)
+    // The pointer's row while the keys are for it, -1 otherwise (pointRow).
+    Q_PROPERTY(int pointedRow READ pointedRow NOTIFY pointedRowChanged FINAL)
     // The footer's key hints for the row the keyboard is on: what Enter
     // does ("打开", a plugin action's name; empty for a row Enter does
     // nothing on), what the second key does with its name ("Ctrl+Enter" /
@@ -505,6 +507,13 @@ public:
     void restoreScope();
     int currentRow() const { return m_currentRow; }
     void setCurrentRow(int row);
+    // The row the keys for a row are for when that is the pointer's and not
+    // the keyboard's (Main.qml's takePointerRow), -1 when it is the
+    // keyboard's: the file a folder typed in shows as chosen is this row's
+    // first (App::followTypingSelection), so what Explorer frames is what
+    // Enter takes.
+    Q_INVOKABLE void pointRow(int row);
+    int pointedRow() const { return m_pointedRow; }
     QVariantMap keyHints() const { return m_keyHints; }
     ResultModel* results() { return &m_results; }
     ResultModel* favoriteTiles() { return &m_tiles; }
@@ -1134,6 +1143,7 @@ signals:
     // The place "以管理员身份重新启动 Win顺" (GitHub #288).
     void elevatedRestartRequested();
     void currentRowChanged();
+    void pointedRowChanged();
     void keyHintsChanged();
     void sortChanged();
     void startListChanged();
@@ -1662,6 +1672,7 @@ private:
     bool m_approximate = false; // the rows were found by reading or fuzzy fallback (approximateHeading)
     bool m_approximateFuzzy = false; // specifically FZF fuzzy fallback (not homophone reading)
     int m_currentRow = -1;
+    int m_pointedRow = -1;
     QVariantMap m_keyHints; // see keyHints
     FileTypes m_fileTypes;
     int m_folderChipAt = 0; // see folderChipAt

@@ -33,6 +33,11 @@ public:
     // A probe's pointer in place of QCursor::pos; empty: the real one again.
     static void setSource(std::function<QPoint()> source);
 
+signals:
+    // keysMoved was called: whatever followed the pointer's row goes back to
+    // the keyboard's (the file framed in Explorer, Launcher::pointRow).
+    void keysTookOver();
+
 private:
     QPoint m_atKeys;
 };

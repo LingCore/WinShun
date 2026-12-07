@@ -29,6 +29,7 @@ PointerAfterKeys::PointerAfterKeys(QObject* parent)
 void PointerAfterKeys::keysMoved()
 {
     m_atKeys = pointerNow();
+    emit keysTookOver();
 }
 
 QVariant PointerAfterKeys::moved() const

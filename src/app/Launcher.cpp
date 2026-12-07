@@ -5249,6 +5249,16 @@ void Launcher::setCurrentRow(int row)
     followPreview();
 }
 
+void Launcher::pointRow(int row)
+{
+    if (row < 0 || row >= m_results.count())
+        row = -1;
+    if (row == m_pointedRow)
+        return;
+    m_pointedRow = row;
+    emit pointedRowChanged();
+}
+
 // What the keys do on the row the keyboard is on (keyHints), from the same
 // cases as menuItems(). Enter on a plugin's row is its first action by
 // name, else what its default does; the second key is its second action,

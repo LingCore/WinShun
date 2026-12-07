@@ -1324,6 +1324,18 @@ Window {
     // which row the key took and the arrows go on from it.
     PointerAfterKeys {
         id: pointerKeys
+        onKeysTookOver: window.launcher.pointRow(-1)
+    }
+    // The mouse moved on a result's row: the launcher hears which row the
+    // keys are for now (takePointerRow's own conditions), so a folder typed
+    // in shows that file as chosen while the mouse is there (Launcher.pointRow).
+    function rowPointed(index) {
+        const taken = pointerKeys.moved() !== undefined && homeIndex < 0 && hintIndex < 0 && selectedCount === 0
+        window.launcher.pointRow(taken ? index : -1)
+    }
+    function rowUnpointed(index) {
+        if (window.launcher.pointedRow === index)
+            window.launcher.pointRow(-1)
     }
     // `single`: a key for one row (the preview), which takes the pointer's
     // row out of the picked ones; the others stay with the picked rows.
@@ -2297,7 +2309,11 @@ Window {
                     onMenuRequested: (index, globalPos, modifiers) => window.rowMenuRequested(index, globalPos, modifiers)
                     onDragRequested: (index) => window.launcher.dragOut(index)
                     onPreviewRequested: (index) => window.rowPreviewRequested(index)
-                    onHoverMoved: (index, globalPos) => window.rowHoverMoved(index, globalPos)
+                    onHoverMoved: (index, globalPos) => {
+                        window.rowPointed(index)
+                        window.rowHoverMoved(index, globalPos)
+                    }
+                    onHoverLeft: (index) => window.rowUnpointed(index)
                 }
             }
 

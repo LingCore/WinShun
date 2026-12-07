@@ -946,11 +946,15 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_typingSelectionTimer.setSingleShot(true);
     m_typingSelectionTimer.setInterval(60ms);
     connect(m_launcher.get(), &Launcher::currentRowChanged, this, &App::followTypingSelection);
+    // The row the mouse moved onto, which the keys are for until the keyboard
+    // moves again: its file, and back to the keyboard's once the mouse is off the rows.
+    connect(m_launcher.get(), &Launcher::pointedRowChanged, this, &App::followTypingSelection);
     // Another query can replace the current file without changing its row or the result count (#182).
     connect(m_launcher.get(), &Launcher::resultsReplaced, this, &App::followTypingSelection);
     connect(m_launcher->results(), &ResultModel::countChanged, this, &App::followTypingSelection);
     connect(&m_typingSelectionTimer, &QTimer::timeout, this, [this] {
-        const auto* row = m_launcher->results()->at(m_launcher->currentRow());
+        const int pointed = m_launcher->pointedRow();
+        const auto* row = m_launcher->results()->at(pointed >= 0 ? pointed : m_launcher->currentRow());
         if (!row || row->isApp() || row->elsewhere || !m_typingOrigin.tab || m_typingOrigin.in != TypingIn::Explorer
             || !launcherShown()) {
             hideSelectionMark(); // no file of that folder: what Explorer has selected is not the row's

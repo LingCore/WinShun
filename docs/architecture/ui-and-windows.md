@@ -93,7 +93,7 @@
 
 - **直接打字搜索（`TypeToSearch`）**：高优先级、关闭省电节流的单低级键盘钩子线程，仅在前台为受支持窗口时挂钩，同步轻判断、暂存按键并在启动器获焦后带 `kOwnInput` 按序重放（保 IME 组字）。覆盖：
   - **开始菜单**（`SearchHost` 等，发 `Esc` 关闭开始菜单）；
-  - **资源管理器**（焦点为 `SHELLDLL_DefView\DirectUIHWND` 且非菜单；`FolderTyping` 支持 `first`/`only`/`level`，`Ctrl+Shift+D` 轮换；打开文件夹原标签页 `Navigate2` 跳转；上下键浏览的直接子项在原标签页 `SelectItem` 同步选中，并由 `win::SelectionMark` 框出（#548：资源管理器不在前台时它自己的选中只是淡灰）：`folderview::explorerSelectedItem` 用 UIA 在 `UIItemsView` 的 `SelectionPattern` 取唯一选中项的 `BoundingRectangle`，裁到文件列表并让开列标题，分层、鼠标穿透、不激活的窗口插在资源管理器根窗口正上方（启动器之下），每 250 ms 在 `m_typingWorker` 上重查一次跟随滚动和移动）；
+  - **资源管理器**（焦点为 `SHELLDLL_DefView\DirectUIHWND` 且非菜单；`FolderTyping` 支持 `first`/`only`/`level`，`Ctrl+Shift+D` 轮换；打开文件夹原标签页 `Navigate2` 跳转；上下键浏览的直接子项在原标签页 `SelectItem` 同步选中（鼠标移到另一行后跟那一行：`Main.qml` 的 `rowPointed` 按 `PointerAfterKeys.moved()` 报给 `Launcher::pointRow`，`keysTookOver` 或鼠标离开那一行时报 -1 回到键盘的行，所以框住的始终是 `Enter` 作用的那一行），并由 `win::SelectionMark` 框出（#548：资源管理器不在前台时它自己的选中只是淡灰）：`folderview::explorerSelectedItem` 用 UIA 在 `UIItemsView` 的 `SelectionPattern` 取唯一选中项的 `BoundingRectangle`，裁到文件列表并让开列标题，分层、鼠标穿透、不激活的窗口插在资源管理器根窗口正上方（启动器之下），每 250 ms 在 `m_typingWorker` 上重查一次跟随滚动和移动）；
   - **Directory Opus**（焦点 `dopus.filedisplay`，仅拦字母与无 Shift 数字）；
   - **OneCommander**（钩子初筛 + `ComWorker` UIA 确认 `AutomationId="flb"`，2 s 焦点缓存防侧栏打字卡顿）。
 - **文件夹菜单（`FolderMenu`）**：空白处左键双击 / 中键（`FolderViewHit`）或全局热键（`FolderMenuHotkey`）触发，无焦点弹窗，按键由 `KeyRouter(Policy::Menu)` 路由。
