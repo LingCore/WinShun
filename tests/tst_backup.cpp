@@ -133,6 +133,82 @@ private slots:
                 u"data/icons/web/custom/mine.png"_s, u"data/plugins/me.notes/plugin.json"_s}));
     }
 
+    // A plugin's own settings, the .ini files directly in its data folder
+    // (the screenshot's capture.ini: its keys, its toolbar's buttons; GitHub
+    // #586: a new computer had none of them). Nothing else of that folder:
+    // what it made, its caches, what says which device this is.
+    void holdsThePluginsOwnSettings()
+    {
+        const QString captureIni = m_data + u"/plugins/winshun.capture.data/capture.ini"_s;
+        const QByteArray own = "[Capture]\nToolbarOrder=copy,save\n";
+        writeFile(captureIni, own);
+        writeFile(m_data + u"/plugins/winshun.capture.data/capture-history/1.png"_s, "picture");
+        writeFile(m_data + u"/plugins/winshun.capture.data/out/notes.ini"_s, "not its settings");
+        writeFile(m_data + u"/plugins/winshun.sync.data/identity.json"_s, "this device");
+        QCOMPARE(names(collect(m_ini, m_data)),
+            (QStringList {u"WinShun.ini"_s, u"data/dialog-pins.txt"_s, u"data/favorites.json"_s,
+                u"data/icons/web/custom/mine.png"_s, u"data/plugins/me.notes/plugin.json"_s,
+                u"data/plugins/winshun.capture.data/capture.ini"_s}));
+
+        const QDateTime when(QDate(2026, 12, 7), QTime(17, 0));
+        const QString archive = m_tmp.filePath(u"with-plugin-settings.zip"_s);
+        QCOMPARE(exportTo(archive, pack(collect(m_ini, m_data), u"0.73.0"_s, when)), QString());
+        const QString staged = m_tmp.filePath(u"plugin-settings-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        // Format 3: a Win顺 that does not know these files says "update", not "damaged".
+        QCOMPARE(QJsonDocument::fromJson(readFile(staged + u"/backup.json"_s)).object().value(u"format"_s).toInt(), 3);
+        QVERIFY(describe(staged).parts.testFlag(Part::Plugins));
+
+        // Restored without the plugins' part: as it is now. With it: as the backup has it.
+        const QByteArray changed = "[Capture]\nToolbarOrder=save\n";
+        writeFile(captureIni, changed);
+        QCOMPARE(choose(staged, Part::Settings | Part::Favorites), QString());
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QCOMPARE(readFile(captureIni), changed);
+        QCOMPARE(unpack(archive, staged), QString());
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QCOMPARE(readFile(captureIni), own);
+        QCOMPARE(readFile(m_data + u"/plugins/winshun.capture.data/capture-history/1.png"_s), QByteArray("picture"));
+
+        // Nothing else of a plugin's data folder is taken from a zip either.
+        for (const QByteArray name : {"data/plugins/winshun.capture.data/out/notes.ini", "data/plugins/winshun.sync.data/identity.json"}) {
+            const QList<std::pair<QByteArray, QByteArray>> entries {{"WinShun.ini", readFile(m_ini)}, {name, "x"}};
+            writeZip(archive, {{"backup.json", manifestFor(entries, 3)}, entries[0], entries[1]});
+            QVERIFY2(!unpack(archive, staged).isEmpty(), name.constData());
+        }
+    }
+
+    // For another computer: what a plugin's settings keep of this one (the
+    // PrtScn setting Windows had before the screenshot took the key) stays
+    // behind, and the other computer's own is kept.
+    void pluginSettingsLeaveThisComputersBehind()
+    {
+        const QString captureIni = m_data + u"/plugins/winshun.capture.data/capture.ini"_s;
+        writeFile(captureIni, "[Capture]\nToolbarOrder=copy,save\nPrintScreenBefore=old-windows\n");
+        writeFile(m_data + u"/plugins/me.notes.data/notes.ini"_s, "not an ini at all: {\n");
+        const QByteArray before = readFile(captureIni);
+        const QString archive = m_tmp.filePath(u"plugin-transfer.zip"_s);
+        QCOMPARE(exportTo(archive, pack(collect(m_ini, m_data), u"0.73.0"_s, QDateTime::currentDateTime(), true)), QString());
+        QCOMPARE(readFile(captureIni), before); // exporting never edits the source
+        const QString staged = m_tmp.filePath(u"plugin-transfer-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        {
+            QSettings exported(staged + u"/data/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
+            QVERIFY(!exported.contains(u"Capture/PrintScreenBefore"_s));
+            QCOMPARE(exported.value(u"Capture/ToolbarOrder"_s).toStringList(), (QStringList {u"copy"_s, u"save"_s}));
+        }
+        const QString target = m_tmp.filePath(u"new-pc/WinShun.ini"_s);
+        const QString data = m_tmp.filePath(u"new-pc/data"_s);
+        writeFile(target, "[Launcher]\nHotkey=Ctrl+Space\n");
+        writeFile(data + u"/plugins/winshun.capture.data/capture.ini"_s, "[Capture]\nToolbarOrder=pin\nPrintScreenBefore=new-windows\n");
+        QCOMPARE(apply(staged, target, data), QString());
+        QSettings migrated(data + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
+        QCOMPARE(migrated.value(u"Capture/ToolbarOrder"_s).toStringList(), (QStringList {u"copy"_s, u"save"_s}));
+        QCOMPARE(migrated.value(u"Capture/PrintScreenBefore"_s).toString(), u"new-windows"_s);
+        // A file that keeps nothing of the computer goes as it is, whatever is in it.
+        QCOMPARE(readFile(data + u"/plugins/me.notes.data/notes.ini"_s), QByteArray("not an ini at all: {\n"));
+    }
+
     void sameFilesSameHash()
     {
         const QDateTime t1(QDate(2026, 10, 13), QTime(19, 47, 0));
@@ -315,7 +391,7 @@ private slots:
         const QString staged = m_tmp.filePath(u"invalid-stage"_s);
         const QByteArray original = readFile(m_ini);
         const QList<std::pair<QByteArray, QByteArray>> valid {{"WinShun.ini", original}};
-        writeZip(archive, {{"backup.json", manifestFor(valid, 3)}, valid.first()});
+        writeZip(archive, {{"backup.json", manifestFor(valid, 4)}, valid.first()}); // a format of a later Win顺
         QVERIFY(unpack(archive, staged).contains(u"格式"_s));
         writeZip(archive, {{"backup.json", manifestFor(valid)}, {"WinShun.ini", "[Launcher]\nHotkey=Changed\n"}});
         QVERIFY(!unpack(archive, staged).isEmpty()); // valid ZIP CRC, wrong manifest hash

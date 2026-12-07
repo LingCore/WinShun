@@ -24,7 +24,9 @@ enum class Part : unsigned {
     Settings = 0x01, // the rest of the settings file, and the pictures chosen for web shortcuts
     Places = 0x02, // where to search: the drives, folders and network shares, the folders left out, portable apps' folders
     Favorites = 0x04, // favorites.json, dialog-pins.txt
-    Plugins = 0x08, // [Plugin.<id>] and [Plugins] of the settings, and the plugins added (data/plugins)
+    // [Plugin.<id>] and [Plugins] of the settings, the plugins added (data/plugins) and
+    // the plugins' own settings files (data/plugins/<id>.data/*.ini, such as the screenshot's capture.ini)
+    Plugins = 0x08,
     Secrets = 0x10, // secrets.bin
 };
 Q_DECLARE_FLAGS(Parts, Part)
