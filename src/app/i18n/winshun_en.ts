@@ -3575,7 +3575,22 @@
     </message>
 </context>
 <context>
+    <name>CopyLinkButton</name>
+    <message>
+        <source>复制下载地址</source>
+        <translation>Copy download address</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+</context>
+<context>
     <name>FormulaModelRow</name>
+    <message>
+        <source>这台电脑连不上网时：复制到的是三个文件的地址，在能上网的电脑上逐个打开下载，放进同一个文件夹拷过来，再点“从本地安装模型文件”选其中任意一个。</source>
+        <translation>For a computer that cannot go online: this copies the addresses of the three files. Open each on a computer that is online, put the downloads in one folder, bring it over, then choose any of them with “Install from local files…”.</translation>
+    </message>
     <message>
         <source>公式识别模型</source>
         <translation>Formula recognition model</translation>
@@ -4184,6 +4199,10 @@
 <context>
     <name>OcrModelRow</name>
     <message>
+        <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装模型文件”选它。</source>
+        <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Install a local model file…”.</translation>
+    </message>
+    <message>
         <source>正在使用你自己的模型 %1：截图识别、剪贴板图片和图片搜索都用它。移除后回到原来的模型。</source>
         <translation>Using your own model %1 for screenshot recognition, clipboard pictures and picture search. Remove it to go back to the built-in model.</translation>
     </message>
@@ -4238,6 +4257,10 @@
 </context>
 <context>
     <name>OcrPackageRow</name>
+    <message>
+        <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装增强识别包”选它。</source>
+        <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Install a local recognition package…”.</translation>
+    </message>
     <message>
         <source>增强文字识别</source>
         <translation>Enhanced text recognition</translation>

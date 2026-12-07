@@ -23,6 +23,7 @@ Rectangle {
     // Screen.* only when no host passed it: a default binding to it would make a
     // Screen object even where the host's value replaces it.
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
+    readonly property bool hovered: area.containsMouse // for a HoverTip on it
     readonly property color foreground: surface.out("foreground", (highlighted || danger) ? Theme.accentText : Theme.text)
 
     signal clicked()

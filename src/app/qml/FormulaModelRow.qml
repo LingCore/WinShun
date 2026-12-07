@@ -10,6 +10,7 @@ SettingRow {
     id: row
 
     required property FormulaModel formulaModel
+    signal copyRequested(string text) // 复制下载地址: the three files' addresses, for the clipboard
     objectName: "formulaModelRow"
     sub: true
     title: qsTr("公式识别模型")
@@ -41,13 +42,23 @@ SettingRow {
                 color: Theme.accent
             }
         },
-        FlatButton {
-            dpr: row.dpr
-            objectName: "installLocalFormulaModel"
+        Flow {
+            width: parent.width
+            spacing: 8
             visible: !row.formulaModel.installed
-            text: qsTr("从本地安装模型文件…")
-            enabled: !row.formulaModel.busy
-            onClicked: row.formulaModel.installLocal()
+            FlatButton {
+                dpr: row.dpr
+                objectName: "installLocalFormulaModel"
+                text: qsTr("从本地安装模型文件…")
+                enabled: !row.formulaModel.busy
+                onClicked: row.formulaModel.installLocal()
+            }
+            CopyLinkButton {
+                dpr: row.dpr
+                objectName: "copyFormulaModelLink"
+                tip: qsTr("这台电脑连不上网时：复制到的是三个文件的地址，在能上网的电脑上逐个打开下载，放进同一个文件夹拷过来，再点“从本地安装模型文件”选其中任意一个。")
+                onClicked: row.copyRequested(row.formulaModel.links)
+            }
         }
     ]
 }

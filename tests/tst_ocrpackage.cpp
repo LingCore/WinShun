@@ -97,15 +97,16 @@ ws::formula::Spec smallFormulaSpec()
 // other than 200, or bytes other than the file's.
 ws::formula::Fetcher formulaWeb(QStringList* asked, std::function<void(const QString& url, int* status, QByteArray* body)> serve = {})
 {
-    return [asked, serve](const QString& url, qint64 maxBytes, const ws::http::Sink& sink) {
+    return [asked, serve](const QString& url, qint64 offset, qint64 maxBytes, const ws::http::Sink& sink) {
         if (asked)
             asked->append(url);
-        ws::http::Response response {200, {}, 0};
+        ws::http::Response response {offset > 0 ? 206 : 200, {}, 0};
         QByteArray body = formulaBytes(url.section(u'/', -1));
         if (serve)
             serve(url, &response.status, &body);
-        if (response.status != 200)
+        if (response.status != 200 && response.status != 206)
             return response;
+        body = body.mid(offset);
         if (body.size() > maxBytes)
             response.error = ERROR_FILE_TOO_LARGE;
         else if (!sink(body.constData(), body.size()))
@@ -612,7 +613,7 @@ private slots:
         // Not as published anywhere, no network, cancelled: nothing installed, nothing left.
         const auto wrong = formulaWeb(nullptr, [](const QString&, int*, QByteArray* body) { (*body)[0] = 'X'; });
         QVERIFY(ws::formula::install(spec, spec.sources, wrong, {}, cancelled).contains(u"校验"));
-        const ws::formula::Fetcher offline = [](const QString&, qint64, const ws::http::Sink&) {
+        const ws::formula::Fetcher offline = [](const QString&, qint64, qint64, const ws::http::Sink&) {
             return ws::http::Response {0, {}, 12029}; // ERROR_WINHTTP_CANNOT_CONNECT
         };
         QVERIFY(ws::formula::install(spec, spec.sources, offline, {}, cancelled).contains(u"网络"));
@@ -638,6 +639,203 @@ private slots:
 
     // Removing the model takes its own files and nothing a link in its
     // folder leads to: the folder stays, out of use, and is said to.
+    // GitHub #594: a download that breaks off on its way (a proxy cutting
+    // the connection) goes on from where it stopped, from the same source;
+    // one that brings nothing more, or a server that knows no ranges, leaves
+    // it to the next source, which starts the file again.
+    void formulaModelGoesOnFromWhereADownloadBroke()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"组件"_s));
+        const ws::formula::Spec spec = smallFormulaSpec();
+        const QString a = spec.sources[0];
+        const QString b = spec.sources[1];
+        const QString encoder = QString(ws::ocr::kFormulaFiles[0]);
+        const QString decoder = QString(ws::ocr::kFormulaFiles[1]);
+        const QString tokenizer = QString(ws::ocr::kFormulaFiles[2]);
+        std::atomic_bool cancelled {false};
+        struct Asked {
+            QString url;
+            qint64 offset;
+            bool operator==(const Asked&) const = default;
+        };
+        QList<Asked> asked;
+        // Source a: the encoder breaks off twice, a third of it each time;
+        // the decoder breaks off once and is then sent whole again, the range
+        // ignored; the tokenizer brings 10 bytes and then nothing more.
+        const ws::formula::Fetcher web = [&](const QString& url, qint64 offset, qint64 maxBytes, const ws::http::Sink& sink) {
+            asked.append({url, offset});
+            const QByteArray body = formulaBytes(url.section(u'/', -1));
+            ws::http::Response response {offset > 0 ? 206 : 200, {}, 0};
+            qint64 give = body.size() - offset;
+            if (url == a + encoder && offset < body.size() / 3 * 2)
+                give = body.size() / 3;
+            else if (url == a + decoder)
+                give = offset == 0 ? 7 : 0;
+            else if (url == a + tokenizer)
+                give = offset == 0 ? 10 : 0;
+            if (url == a + decoder && offset > 0)
+                response.status = 200; // the whole file again: no body is taken (http::download's onlyStatus)
+            else if (give > maxBytes)
+                response.error = ERROR_FILE_TOO_LARGE;
+            else if (give > 0 && !sink(body.constData() + offset, give))
+                response.error = ERROR_CANCELLED;
+            if (response.error == 0 && response.status != 200 && offset + give < body.size())
+                response.error = 12030; // ERROR_WINHTTP_CONNECTION_ERROR
+            else if (response.error == 0 && offset == 0 && give < body.size())
+                response.error = 12030;
+            return response;
+        };
+        QList<ws::formula::Attempt> attempts;
+        qint64 received = 0;
+        QCOMPARE(ws::formula::install(spec, spec.sources, web, [&](qint64 bytes) { received = bytes; }, cancelled,
+                     [&](const ws::formula::Attempt& attempt) { attempts.append(attempt); }),
+            QString());
+        QCOMPARE(received, spec.size());
+        const qint64 third = formulaBytes(encoder).size() / 3;
+        QCOMPARE(asked, (QList<Asked> {{a + encoder, 0}, {a + encoder, third}, {a + encoder, third * 2},
+                            {a + decoder, 0}, {a + decoder, 7}, {b + decoder, 0},
+                            {a + tokenizer, 0}, {a + tokenizer, 10}, {b + tokenizer, 0}}));
+        for (const ws::formula::File& file : spec.files) {
+            QFile in(QDir(ws::ocr::formulaModel()).filePath(file.name));
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QCOMPARE(in.readAll(), formulaBytes(file.name));
+        }
+        // Each request as it ended, for the diagnostics.
+        QCOMPARE(attempts.size(), asked.size());
+        QCOMPARE(attempts[0].file, encoder);
+        QCOMPARE(attempts[0].host, u"a.example"_s);
+        QCOMPARE(attempts[0].received, third);
+        QCOMPARE(attempts[0].error, 12030ul);
+        QCOMPARE(attempts[1].offset, third);
+        QCOMPARE(attempts[2].status, 206);
+        QCOMPARE(attempts[2].error, 0ul);
+        QCOMPARE(attempts[2].received, formulaBytes(encoder).size());
+        QCOMPARE(attempts[5].host, u"b.example"_s);
+
+        // One source that never gets further than a byte at a time: given up
+        // after kResumes, not asked for ever.
+        QCOMPARE(ws::formula::remove(spec), QString());
+        int requests = 0;
+        const ws::formula::Fetcher crawling = [&](const QString& url, qint64 offset, qint64, const ws::http::Sink& sink) {
+            ++requests;
+            const QByteArray body = formulaBytes(url.section(u'/', -1));
+            sink(body.constData() + offset, 1);
+            return ws::http::Response {offset > 0 ? 206 : 200, {}, 12030};
+        };
+        QVERIFY(!ws::formula::install(spec, {a}, crawling, {}, cancelled).isEmpty());
+        QCOMPARE(requests, ws::formula::kResumes + 1);
+        QVERIFY(ws::ocr::formulaModel().isEmpty());
+        QVERIFY(QDir(ws::ocr::componentsRoot()).entryList({u"formula-*"_s}, QDir::Dirs).isEmpty());
+    }
+
+    // The same over WinHTTP itself: a server that cuts the connection halfway
+    // through each file and answers a Range request with the rest; and one
+    // that knows no ranges, whose second answer is not written after the
+    // first half.
+    void formulaModelResumesOverRealHttp()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"组件"_s));
+        ws::http::setProxy(ws::http::Proxy::None);
+        const ws::formula::Spec spec = smallFormulaSpec();
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QMutex mutex;
+        QList<QByteArray> requests; // "GET /cut/encoder_model.onnx" and its Range, as asked
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto* socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket, sent = false, request = QByteArray()]() mutable {
+                request += socket->readAll();
+                if (!request.contains("\r\n\r\n") || sent)
+                    return;
+                sent = true;
+                const QByteArray path = request.mid(4, request.indexOf(' ', 4) - 4);
+                const qsizetype at = request.indexOf("Range: bytes=");
+                const qint64 offset = at < 0 ? 0 : request.mid(at + 13, request.indexOf('-', at + 13) - at - 13).toLongLong();
+                {
+                    const QMutexLocker lock(&mutex);
+                    requests.append(path + ' ' + QByteArray::number(offset));
+                }
+                const QByteArray body = formulaBytes(QString::fromLatin1(path.mid(path.lastIndexOf('/') + 1)));
+                const bool ranges = path.startsWith("/cut/");
+                if (offset > 0 && ranges) {
+                    socket->write("HTTP/1.1 206 Partial Content\r\nContent-Length: " + QByteArray::number(body.size() - offset)
+                        + "\r\nContent-Range: bytes " + QByteArray::number(offset) + '-' + QByteArray::number(body.size() - 1) + '/'
+                        + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body.mid(offset));
+                    socket->disconnectFromHost();
+                    return;
+                }
+                // The whole file promised, half of it sent, the connection cut.
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n"
+                    + (path.startsWith("/whole/") ? body : body.left(body.size() / 2)));
+                socket->disconnectFromHost();
+            });
+        });
+        const QString base = u"http://127.0.0.1:%1"_s.arg(server.serverPort());
+        std::atomic_bool cancelled {false};
+        const auto install = [&](const QStringList& sources) {
+            QString error = u"not run"_s;
+            std::atomic_bool finished {false};
+            std::jthread worker([&] {
+                error = ws::formula::install(spec, sources, ws::formula::webFetcher(), {}, cancelled);
+                finished.store(true);
+            });
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(finished.load(), 30000); }();
+            return error;
+        };
+        QCOMPARE(install({base + u"/cut/"_s}), QString());
+        for (const ws::formula::File& file : spec.files) {
+            QFile in(QDir(ws::ocr::formulaModel()).filePath(file.name));
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QCOMPARE(in.readAll(), formulaBytes(file.name));
+        }
+        {
+            const QMutexLocker lock(&mutex);
+            QCOMPARE(requests.size(), 6); // each file asked twice: from its start, then from its half
+            const QByteArray encoder = QString(ws::ocr::kFormulaFiles[0]).toLatin1();
+            QCOMPARE(requests[0], "/cut/" + encoder + " 0");
+            QCOMPARE(requests[1], "/cut/" + encoder + ' ' + QByteArray::number(formulaBytes(QString::fromLatin1(encoder)).size() / 2));
+            requests.clear();
+        }
+        // No ranges at /norange/: its second answer (200, the half again) is
+        // not taken, and the next source has the file whole.
+        QCOMPARE(ws::formula::remove(spec), QString());
+        QCOMPARE(install({base + u"/norange/"_s, base + u"/whole/"_s}), QString());
+        for (const ws::formula::File& file : spec.files) {
+            QFile in(QDir(ws::ocr::formulaModel()).filePath(file.name));
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QCOMPARE(in.readAll(), formulaBytes(file.name));
+        }
+        const QMutexLocker lock(&mutex);
+        QCOMPARE(requests.size(), 9); // from its start, from its half (refused), then the other source
+    }
+
+    // The addresses 复制下载地址 gives (GitHub #595): what 从本地安装 then takes.
+    void linksAreWhatIsInstalledFromAFile()
+    {
+        const ws::formula::Spec spec = ws::formula::spec();
+        const QStringList lines = spec.links().split(u'\n');
+        QCOMPARE(lines.size(), spec.files.size());
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            QVERIFY2(lines[i].startsWith(u"https://"), qUtf8Printable(lines[i]));
+            QVERIFY2(lines[i].endsWith(u'/' + spec.files[i].name), qUtf8Printable(lines[i]));
+        }
+        const ws::OcrPackage package(nullptr, QDir::tempPath() + u"/no-bundled-copy"_s);
+        QVERIFY(package.link().startsWith(u"https://github.com/LingCore/WinShun/releases/download/v"));
+        QVERIFY(package.link().endsWith(ws::ocr::package().name));
+        QCOMPARE(package.preciseModel()->link(), ws::ocr::preciseSpec().url);
+        QVERIFY(package.preciseModel()->link().endsWith(QString(ws::ocr::kPreciseModel)));
+        QCOMPARE(package.formulaModel()->links(), spec.links());
+    }
+
     void formulaModelRemovalLeavesLinksAlone()
     {
         QTemporaryDir temporary;

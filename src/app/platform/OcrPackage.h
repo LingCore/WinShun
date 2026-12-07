@@ -67,6 +67,7 @@ class OcrModel : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY changed FINAL)
     Q_PROPERTY(QString status READ status NOTIFY changed FINAL)
     Q_PROPERTY(QString downloadSize READ downloadSize CONSTANT FINAL)
+    Q_PROPERTY(QString link READ link CONSTANT FINAL)
     // The user's own reading model in use, by its file's name; else empty.
     Q_PROPERTY(QString ownName READ ownName NOTIFY changed FINAL)
 
@@ -79,6 +80,7 @@ public:
     double progress() const { return m_progress; }
     QString status() const { return m_status; } // of the last download or removal; empty before any
     QString downloadSize() const;
+    QString link() const { return m_spec.url; } // the model file's address, for 复制下载地址
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void installLocal();
@@ -119,6 +121,7 @@ class OcrPackage : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY changed FINAL)
     Q_PROPERTY(QString status READ status NOTIFY changed FINAL)
     Q_PROPERTY(QString downloadSize READ downloadSize CONSTANT FINAL)
+    Q_PROPERTY(QString link READ link CONSTANT FINAL)
     Q_PROPERTY(ws::OcrModel* preciseModel READ preciseModel CONSTANT FINAL)
     Q_PROPERTY(ws::FormulaModel* formulaModel READ formulaModel CONSTANT FINAL)
 
@@ -130,6 +133,9 @@ public:
     double progress() const { return m_progress; }
     QString status() const { return m_available && !m_busy ? tr("增强识别已安装，可以离线使用。") : m_status; }
     QString downloadSize() const;
+    // Where this version's package is, to fetch by hand on a computer that
+    // is online and install from the file (复制下载地址, GitHub #595).
+    QString link() const;
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void installLocal();

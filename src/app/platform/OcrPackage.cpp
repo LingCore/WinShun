@@ -1,5 +1,6 @@
 #include "OcrPackage.h"
 
+#include "DiagnosticLog.h"
 #include "OcrFiles.h"
 #include "PaddleOcr.h"
 #include "Http.h"
@@ -34,6 +35,19 @@ namespace {
 constexpr qint64 kMaxArchive = 64ll << 20;
 // lupdate files a tr() in ws::ocr under "ws::ocr": the same here, or English never shows.
 QString tr(const char* text) { return QCoreApplication::translate("ws::ocr", text); }
+
+// What a download came to, into the journal a diagnostics package carries
+// ("it downloads without the proxy, not with it", GitHub #594): the last
+// source's answer, which is all download::fetch keeps. Not a file picked by
+// hand, nor one given up.
+void recordDownload(const QString& model, const QString& source, const download::Fetched& fetched, const std::atomic_bool& cancelled)
+{
+    const QString scheme = QUrl(source).scheme();
+    if (cancelled.load() || (scheme != u"https" && scheme != u"http"))
+        return;
+    diagnostics::record(u"model-download"_s, {{u"model"_s, model}, {u"ok"_s, fetched.status == 200 && fetched.error == 0},
+        {u"status"_s, fetched.status}, {u"error"_s, static_cast<qint64>(fetched.error)}, {u"proxy"_s, http::proxyFacts()}});
+}
 }
 
 namespace ocr {
@@ -422,6 +436,7 @@ void OcrModel::start(const QString& source)
             return content.size() == spec.size && QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() == spec.sha256;
         };
         const download::Fetched fetched = download::fetch(source, spec.size, web, progress, genuine);
+        recordDownload(u"ocr-precise"_s, source, fetched, *cancel);
         const QString scheme = QUrl(source).scheme();
         QString error;
         if (scheme != u"http" && scheme != u"https" && (fetched.status != 200 || !genuine(fetched.body)))
@@ -485,13 +500,15 @@ void OcrPackage::refresh()
     }
 }
 
+QString OcrPackage::link() const
+{
+    return u"https://github.com/LingCore/WinShun/releases/download/v"_s + QString::fromLatin1(WINSHUN_VERSION) + u'/' + ocr::package().name;
+}
+
 void OcrPackage::download()
 {
     const QString given = qEnvironmentVariable("WINSHUN_OCR_PACKAGE");
-    const QString source = given.isEmpty()
-        ? u"https://github.com/LingCore/WinShun/releases/download/v"_s + QString::fromLatin1(WINSHUN_VERSION) + u'/' + ocr::package().name
-        : given;
-    start(source);
+    start(given.isEmpty() ? link() : given);
 }
 
 void OcrPackage::cancel()
@@ -541,6 +558,7 @@ void OcrPackage::start(const QString& source)
         };
         const download::Fetched fetched = download::fetch(source, kMaxArchive, web, progress,
             [&](const QByteArray& content) { return ocr::verify(content, spec, *cancel).isEmpty(); });
+        recordDownload(u"ocr-package"_s, source, fetched, *cancel);
         if (fetched.status == 200)
             bytes = fetched.body;
         else {

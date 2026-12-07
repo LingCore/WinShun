@@ -7943,16 +7943,19 @@ Window {
 
                 OcrPackageRow {
                     ocrPackage: window.editor.ocrPackage
+                    onCopyRequested: (text) => window.editor.copyText(text)
                 }
 
                 OcrModelRow {
                     shown: window.editor.ocrPackage.available
                     ocrModel: window.editor.ocrPackage.preciseModel
+                    onCopyRequested: (text) => window.editor.copyText(text)
                 }
 
                 FormulaModelRow {
                     shown: window.editor.screenshotInstalled || formulaModel.installed
                     formulaModel: window.editor.ocrPackage.formulaModel
+                    onCopyRequested: (text) => window.editor.copyText(text)
                 }
 
                 SettingRow {

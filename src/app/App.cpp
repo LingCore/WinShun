@@ -5413,6 +5413,9 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             // switches, the last check and each plugin against the list.
             context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
                 {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
+            // "It downloads without the proxy, not with it" (GitHub #594):
+            // which proxy Win顺 goes through and what Windows has set, no address.
+            context[u"network"_s] = http::proxyFacts();
             // "The screenshot key does nothing" with only a journal to go on:
             // which keys each plugin holds (the screenshot's), those Windows
             // refused, and who has Win+S, Win+Shift+S, Win+V and PrtScn.
