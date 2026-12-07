@@ -203,6 +203,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.73.0**
+
+- 📸 截图与录屏 1.1.63：**工具条第二排靠到鼠标手边**，往右拖出选区就靠右、往左拖就靠左（#586）；💾 **设置备份带上截图的设置**（快捷键、工具条排法等），换电脑不用重设。
+- 🖼️ 图标文件丢了的快捷方式**不再显示成一张白纸**，改为它指向的程序的图标（#597）；开机后第一次双击 `Ctrl` 没反应的情况改了。
+
+详见 [0.73.0 发布说明](docs/release-notes/v0.73.0.md)。
+
 **0.72.0**
 
 - 🪟 输入程序名时，**只是标题里碰巧有这几个字的窗口不再排在程序前面**，也可以完全不列出窗口（#591）；📋 剪贴板可以**自动遮住密钥和令牌**，直播、共享屏幕时只显示头尾 4 位（默认关，#590）。
@@ -223,14 +230,7 @@ winget install LingCore.WinShun
 
 - 🖼️ 修复搜索结果里**个别程序那一行没有图标**、重启后搜同一个词还是没有的问题；图标一时取不到的行先显示一个代表“程序 / 文件夹 / 文件”的小图标，取到后换回，不再留空。
 
-详见 [0.70.1 发布说明](docs/release-notes/v0.70.1.md)。
-
-**0.70.0**
-
-- 🔍 文件**预览窗口可以拖边改大小**，之后看哪个文件都是这个大小，换文件也不再闪空白（#186）；📋 剪贴板里的**网址显示网页标题**，一眼认出是哪篇文章（#573）。
-- 📸 截图与录屏 1.1.60：**工具条按钮随意排、换行、隐藏**（#579），什么都没画时**一次 `Esc` 就退出**（#580）；录屏时麦克风**不再有电流声**（#529），远程控制下面板不再是黑块（#581）；开始菜单里打字，搜索框不再偶尔晚 1.6 秒出来。
-
-详见 [0.70.0 发布说明](docs/release-notes/v0.70.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.70.1 发布说明](docs/release-notes/v0.70.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -489,6 +489,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.73.0**
+
+- 📸 Screenshot and recording 1.1.63: **the toolbar's second row comes to the pointer**, the right end after dragging a selection to the right, the left end after dragging to the left (#586); 💾 **the settings backup holds the screenshot's settings** (hotkeys, toolbar layout and the rest), nothing to set again on a new computer.
+- 🖼️ A shortcut whose icon file is gone **is no longer a blank page** but shows the program it starts (#597); the first double tap of `Ctrl` after a start no longer goes unanswered.
+
+See the [0.73.0 release notes](docs/release-notes/v0.73.0.md).
+
 **0.72.0**
 
 - 🪟 Typing a program's name: **a window that only happens to hold the word no longer comes before the program**, and windows can be left out altogether (#591); 📋 the clipboard can **keep keys and tokens from view**, showing the first and last 4 characters while you stream or share the screen (off by default, #590).
@@ -509,14 +516,7 @@ See the [0.71.0 release notes](docs/release-notes/v0.71.0.md).
 
 - 🖼️ Fixes **a program's row showing no icon** in the results, the same after every restart; a row whose icon is late shows a small glyph for what it is (program, folder, file) until the icon is there, never a gap.
 
-See the [0.70.1 release notes](docs/release-notes/v0.70.1.md).
-
-**0.70.0**
-
-- 🔍 **The file preview window sizes by its edges**, and every file then shows at that size, with no empty window between files (#186); 📋 **clipboard links show the page's title**, so an article is known at a glance (#573).
-- 📸 Screenshot and recording 1.1.60: **toolbar buttons in any order, in either row, or hidden** (#579), and **one `Esc` leaves** a capture with nothing drawn (#580); **no more buzz** on the microphone in recordings (#529), panels no longer black over remote control (#581); typing in the Start menu no longer brings the search box 1.6 s late.
-
-See the [0.70.0 release notes](docs/release-notes/v0.70.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.70.1 release notes](docs/release-notes/v0.70.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
