@@ -18541,6 +18541,53 @@ private slots:
                 QVERIFY(tapTwice(d, alt, 1'000)); // and Alt alone after it still does
             }
         }
+        // GitHub #606: Alt let go first, and the Tab only after the next Alt
+        // (Alt+Tab, then Alt again with a finger still on Tab). Nothing of
+        // the Tab has come by then, but it reads as down: a chord.
+        {
+            static bool tabDown = false;
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x09 && tabDown; }});
+            d.keyDown(alt, 0, 0, 0);
+            tabDown = true; // its press is Windows' own
+            QVERIFY(!d.keyUp(alt, 40, 0, 0));
+            QVERIFY(!d.armed());
+            QVERIFY(!tap(d, alt, 100)); // no double Alt
+            QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None); // a chord, not a tap missed
+            tabDown = false;
+            d.keyUp(0x09, 200, 0, 0);
+            QVERIFY(!tap(d, alt, 250)); // the one tap made with the Tab down is no first of two
+            QVERIFY(tap(d, alt, 400)); // and from here on as ever
+            QVERIFY(tapTwice(d, alt, 1'000));
+        }
+        { // a key seen going down and still held is typing that rolled on, not a hotkey's: the taps count
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x41; }});
+            d.keyDown(0x41, 0, 0, 0);
+            QVERIFY(tapTwice(d, alt, 20));
+        }
+        { // keys that read as down for good (an input method's, a Japanese keyboard's modes) do not stop it
+            for (const std::uint32_t stuck : {0x15u /*VK_KANA*/, 0x19u /*VK_KANJI*/, 0xE5u /*VK_PROCESSKEY*/, 0xF2u /*hiragana*/}) {
+                static std::uint32_t down = 0;
+                down = stuck;
+                DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == down; }});
+                QVERIFY2(tapTwice(d, alt, 0), qPrintable(QString::number(stuck, 16)));
+            }
+        }
+        // GitHub #606: keys may have gone unseen (a window run as
+        // administrator came to the front, KeyListener): what was seen
+        // before does not make a double tap with what is seen after.
+        {
+            DoubleTapDetector d = altDetector();
+            tap(d, alt, 0); // Alt+Tab to that window: the Tab's release went there
+            d.unseen();
+            QVERIFY(!tap(d, alt, 150)); // Alt+Tab from the window it led back to
+            QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None);
+            QVERIFY(tap(d, alt, 300)); // that one was a tap of its own
+            d.keyDown(alt, 1'000, 0, 0);
+            d.unseen(); // while it is down
+            QVERIFY(!d.keyUp(alt, 1'040, 0, 0));
+            QVERIFY(!tap(d, alt, 1'150));
+            QVERIFY(tapTwice(d, alt, 2'000));
+        }
         { // a key pressed before the Alt and let go under it was typing that rolled on: the taps count
             DoubleTapDetector d = altDetector();
             d.keyDown(0x41, 0, 0, 0);

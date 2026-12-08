@@ -16,7 +16,9 @@ namespace ws {
 // of the same key, the same one of its two, within maxGapMs trigger. Pointer
 // motion alone does not cancel a keyboard gesture (GitHub #111). Another key
 // let go counts as one pressed when its press never came: Windows keeps a
-// hotkey's to itself (the Tab of Alt+Tab, GitHub #575). The exceptions
+// hotkey's to itself (the Tab of Alt+Tab, GitHub #575); and so does one
+// still down as the key is let go, its press never seen (Alt let go first,
+// Tab after the next Alt: GitHub #606). The exceptions
 // are the key used with the mouse: Ctrl+click multi-selection (the same spot twice,
 // or one row and the next), Ctrl+wheel zooming, and a touchpad pinch, which
 // Windows sends as Ctrl+wheel; Alt+click and Alt+drag alike.
@@ -70,8 +72,9 @@ public:
     // What spoiled a press, or came between the taps: another modifier held
     // (one whose release was never seen counts for a while, lostReleaseMs),
     // another key, a program's key (SendInput), a mouse button or the wheel,
-    // the key's other one. Never which key.
-    enum class Cause : std::uint8_t { None, Modifier, Key, ProgramKey, Mouse, BothKeys };
+    // the key's other one, keys that may have gone unseen (unseen()). Never
+    // which key.
+    enum class Cause : std::uint8_t { None, Modifier, Key, ProgramKey, Mouse, BothKeys, Unseen };
     struct Miss {
         MissReason reason = MissReason::None;
         // Late: from the first tap's release to this press; Held, FirstHeld: how long it was held.
@@ -114,6 +117,8 @@ public:
             return "mouse";
         case Cause::BothKeys:
             return "both-keys";
+        case Cause::Unseen:
+            return "unseen";
         case Cause::None:
             break;
         }
@@ -130,7 +135,8 @@ public:
         Key key = Key::Ctrl;
         Side side = Side::Both;
         // Whether a key is down now (GetAsyncKeyState), for a modifier whose
-        // release may have been lost; none: as the events say.
+        // release may have been lost, and for a key whose press was never
+        // seen (hiddenKeyHeld); none: as the events say.
         bool (*isDown)(std::uint32_t vk) = nullptr;
     };
 
@@ -244,6 +250,10 @@ public:
         }
         if (!counts(vk) || !m_down || leftOrRight(vk) != m_downKey)
             return false;
+        // A hotkey's key still down: the chord's Alt was let go first, and
+        // its Tab may be let go only after the next Alt (GitHub #606).
+        if (m_clean && hiddenKeyHeld())
+            otherKey(false, false);
         m_down = false;
         const bool sentWhole = sent && m_downSent && timeMs - m_downTime < kSentWholeMs;
         const std::uint32_t held = timeMs - m_downTime;
@@ -326,6 +336,21 @@ public:
         m_armed = false;
     }
 
+    // Keys may have come that this listener was not given (a window run as
+    // administrator in front of a listener with normal rights: Windows
+    // keeps its keys from that one's Raw Input): the press under way is no
+    // tap, a tap before it waits for no second, and nothing of it is a near
+    // miss. Alt+Tab from such a window and back, the Tab's release never
+    // seen, is no double Alt (GitHub #606).
+    void unseen() noexcept
+    {
+        spoil(Cause::Unseen);
+        m_clean = false;
+        m_armed = false;
+        m_tapped = false;
+        m_spoiledFirst = {};
+    }
+
     // For a debug log: whether the last press was clean so far, and whether
     // a first tap waits for its second.
     bool clean() const noexcept { return m_clean; }
@@ -341,6 +366,10 @@ private:
     static constexpr std::uint32_t kCtrl = 0x11, kLeftCtrl = 0xA2, kRightCtrl = 0xA3;
     static constexpr std::uint32_t kAlt = 0x12, kLeftAlt = 0xA4, kRightAlt = 0xA5;
     static constexpr std::uint32_t kShift = 0x10, kLeftShift = 0xA0, kRightShift = 0xA1;
+    // The keyboard's keys among the virtual keys: after the mouse's buttons
+    // (1 to 6), before the keys of Japanese keyboards' modes (0xF0 on, sent
+    // going down only) and 0xFF (not a key).
+    static constexpr std::uint32_t kFirstKey = 0x08, kLastKey = 0xEF;
     // A program's press and release, one right after the other: on the same
     // tick of the input's clock, or the next (it moves in steps of about
     // 16 ms). A finger holds a key down longer, a key remapped to Alt too.
@@ -428,6 +457,31 @@ private:
                 m_modifierDown[m] = false;
         }
         return held;
+    }
+
+    // Whether a key is down whose press was never seen (isDown): one Windows
+    // kept to itself as a hotkey's, held on. Not a key seen going down
+    // before the one tapped: that was typing that rolled on.
+    bool hiddenKeyHeld() const noexcept
+    {
+        if (!m_config.isDown)
+            return false;
+        for (std::uint32_t vk = kFirstKey; vk <= kLastKey; ++vk) {
+            if (heldAsKey(vk) && !m_otherDown[vk] && m_config.isDown(vk))
+                return true;
+        }
+        return false;
+    }
+
+    // The keys a finger holds down and lets go: not a modifier
+    // (modifierHeld), and not an input method's own (kana, hangul, convert…,
+    // what it sends for the key it takes, and a character sent as a
+    // packet): keyboards send some of those going down only, and they read
+    // as down from then on.
+    static constexpr bool heldAsKey(std::uint32_t vk) noexcept
+    {
+        const bool inputMethod = (vk >= 0x15 && vk <= 0x1F && vk != 0x1B /*VK_ESCAPE*/) || vk == 0xE5 || vk == 0xE7;
+        return modifierOf(vk) < 0 && !inputMethod;
     }
 
     // A key that is not the one tapped, pressed (or let go, its press kept

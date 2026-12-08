@@ -2360,6 +2360,8 @@ void App::applyKeyListener(bool force)
                     // seen before it (GitHub #111).
                     QMetaObject::invokeMethod(this, [this, tap] { onDoubleCtrl(tap); }, Qt::QueuedConnection);
                 };
+            if (m_settings.doubleCtrl) // an administrator's window keeps its keys from this listener (GitHub #606)
+                callbacks.keysUnseenIn = &integrity::higherThanOurs;
             if (m_settings.doubleCtrl) // a double tap that came to nothing, for the journal
                 callbacks.note = [this](const KeyListener::Note& note) {
                     QMetaObject::invokeMethod(this, [this, note] { journalTapNote(note); }, Qt::QueuedConnection);

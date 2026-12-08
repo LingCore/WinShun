@@ -286,6 +286,7 @@ KeyListener::KeyListener(Callbacks callbacks)
         if (hwnd && m_callbacks.doubleCtrl) {
             t_listener = this;
             m_foregroundAt = static_cast<std::uint32_t>(::GetTickCount());
+            frontChanged(::GetForegroundWindow());
             m_foregroundHook = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
                 &KeyListener::onForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
         }
@@ -507,9 +508,14 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             d.setMaxGap(maxGapMs());
             d.setSide(m_side.load());
         }
-        const bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent, late) : d.keyDown(vk, time, pt.x, pt.y, sent, late);
+        bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent, late) : d.keyDown(vk, time, pt.x, pt.y, sent, late);
         if (own && !up && mouseButtonHeld())
             d.mouseUsed();
+        // Some of that window's keys only (frontChanged): no tap is made of them.
+        if (m_frontUnseen) {
+            d.unseen();
+            fire = false;
+        }
         // While the UIAccess listener tells of the taps, this one's own word
         // waits for its (holdBackup).
         if (fire)
@@ -741,10 +747,32 @@ bool KeyListener::quietSince(std::uint32_t time) const
         && static_cast<std::int32_t>(m_foregroundAt - time) < 0;
 }
 
-void CALLBACK KeyListener::onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD time)
+void CALLBACK KeyListener::onForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD time)
 {
-    if (KeyListener* self = t_listener)
+    if (KeyListener* self = t_listener) {
         self->m_foregroundAt = time;
+        self->frontChanged(hwnd);
+    }
+}
+
+// A window whose keys this process is not given came to the front (one run
+// as administrator, over a listener with normal rights): from here on the
+// keys seen are not all there were. Half a gesture seen before it is not
+// joined to what is seen after: Alt+Tab to such a window, its Tab's release
+// gone there, and Alt+Tab from the next window were a double Alt (GitHub
+// #606). While it stays in front nothing seen is a tap either (onKeyboard):
+// the UIAccess listener, which sees every key, tells of the taps made there.
+void KeyListener::frontChanged(HWND front)
+{
+    const bool unseen = front && m_callbacks.keysUnseenIn && m_callbacks.keysUnseenIn(front);
+    if (unseen) {
+        for (DoubleTapDetector& d : m_detectors)
+            d.unseen();
+    }
+    if (m_keyLog && unseen != m_frontUnseen)
+        log(unseen ? "Key log: a window in front whose keys are not seen here: taps forgotten"
+                   : "Key log: the window in front gives its keys again");
+    m_frontUnseen = unseen;
 }
 
 // A tap dropped, noted once: both listeners may tell of it.

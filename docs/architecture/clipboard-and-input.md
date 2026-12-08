@@ -7,7 +7,7 @@
 ### 1.1 Raw Input 双击检测与热键
 
 - **`KeyListener`（Raw Input 独立线程）**：异步监听键鼠，避免常驻 `WH_KEYBOARD_LL` 阻塞输入或超时被摘除。
-- **`DoubleTapDetector`**：`firstPressTime` 经 `Tap::firstPress` 供防误关判断；单侧抬起丢失超 `lostReleaseMs`（1.5 s）后另一侧按新击计；慢钩子拖延首击超 `maxPressMs`（300 ms）且松开到第二击 ≤ 16 ms（`kQueuedGapMs`）、同键、鼠标未动仍有效（记 `queued_ms`）；未触发经 `takeMiss` 记 `double-tap-near-miss`。
+- **`DoubleTapDetector`**：`firstPressTime` 经 `Tap::firstPress` 供防误关判断；单侧抬起丢失超 `lostReleaseMs`（1.5 s）后另一侧按新击计；慢钩子拖延首击超 `maxPressMs`（300 ms）且松开到第二击 ≤ 16 ms（`kQueuedGapMs`）、同键、鼠标未动仍有效（记 `queued_ms`）；未触发经 `takeMiss` 记 `double-tap-near-miss`。组合键不算单按：按着时见到别的键按下，或见到“没见过按下”的键抬起（热键的主键，#575），或抬起时还有这样的键按着（`hiddenKeyHeld`，#606）；管理员窗口到前台时 `KeyListener::frontChanged` 调 `unseen()` 作废之前的半截手势（普通权限的本进程收不到那边的键，#606）。
 - **`FolderMenu::hotkeyPressed`**：`[Launcher] FolderMenuHotkey` 经 `RegisterHotKey` 触发，工作线程查目录，`menuhotkey::anchor`/`Toggle` 管混合 DPI 定位与防重入；Win顺 在前先还焦或收起启动器，弹出复用 `KeyRouter`。
 
 ### 1.2 服务 UIAccess 监听与 `TapTeller`
