@@ -5731,7 +5731,7 @@ int runLauncherSim(QStringList args)
             ws::SearchEngine::Request request;
             request.text = text;
             request.scope = scope;
-            request.kindOrder = order.value_or(settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst);
+            request.kindOrder = order.value_or(settings.resultKindOrder());
             if (!order)
                 request.web = settings.webShortcuts;
             requestId = engine.submit(std::move(request));
@@ -5960,7 +5960,7 @@ int runTypingSim(QStringList args)
             ws::SearchEngine::Request request;
             request.text = text;
             request.scope = ws::Scope::All;
-            request.kindOrder = settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst;
+            request.kindOrder = settings.resultKindOrder();
             request.preferredTypes = settings.preferredTypes;
             request.excludedTypes = settings.excludedTypes;
             request.limit = 256; // the launcher's kPage
@@ -6097,7 +6097,7 @@ int runMcpHost(QStringList args)
     policy.contentSizeLimits = settings.contentSizeLimits();
     policy.contentDocuments = settings.contentDocuments;
     policy.contentInLowPriority = settings.contentInLowPriority;
-    policy.kindOrder = settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst;
+    policy.kindOrder = settings.resultKindOrder();
     policy.excludedPaths = settings.mcpExcludedPaths;
     host.setPolicy(policy);
     // The plugins of --plugins as tools: every one enabled, read in place
@@ -6247,7 +6247,7 @@ int runMcpSearch(QStringList args)
     services.log = [&logged](const QString& line) { logged.push_back(line); };
     ws::mcp::ToolHost host(std::move(services));
     ws::mcp::Policy policy;
-    policy.kindOrder = settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst;
+    policy.kindOrder = settings.resultKindOrder();
     policy.excludedPaths = settings.mcpExcludedPaths;
     policy.excludedTypes = settings.excludedTypes;
     host.setPolicy(policy);
