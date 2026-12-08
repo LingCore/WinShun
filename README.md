@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.74.0**
+
+- 📋 剪贴板里**打 `@` 列出复制来源的程序**，点一个就只看从它复制的（#598）；🔎 搜索框里带上“设置”两个字，**能直接找到设置窗口的某一页、某个选项**（#601）；类型关键字后面的冒号**全角的也认**，还可以改成按空格（#599）。
+- 🖱️ 鼠标手势 2.4.5：**松手带出的小钩不再算一笔**，认得更准；勾选的中键、侧键不生效（#604）、“搜索框”动作贴着任务栏出现（#605）、选中文字手势在 Notepad++ 这类编辑器里没反应（#604）都修好了。
+- 🧺 截图与录屏 1.1.64：晾衣绳有**玻璃丝、麻绳木夹两种样式**，连着取下几张时绳子不再收起；任务栏搜索框偶尔盖住托盘图标、快速 `Alt+Tab` 被当成双击 `Alt`（#606）也改了。
+
+详见 [0.74.0 发布说明](docs/release-notes/v0.74.0.md)。
+
 **0.73.0**
 
 - 📸 截图与录屏 1.1.63：**工具条第二排靠到鼠标手边**，往右拖出选区就靠右、往左拖就靠左（#586）；💾 **设置备份带上截图的设置**（快捷键、工具条排法等），换电脑不用重设。
@@ -224,13 +232,7 @@ winget install LingCore.WinShun
 - 🧺 **截图晾衣绳**：截过的图挂在屏幕顶上，鼠标在顶边中间停一下就放下来，点一下复制、拖出去是 PNG 文件、双击接着编辑；选区里的二维码旁边有个按钮，点一下就读；贴图右键多了“复制为文件”（截图与录屏 1.1.61，#589）。
 - 🖱️ 关了 UAC 或用内置 Administrator 账户时，**鼠标手势画线、选中文字手势不触发**的问题修好了（#584）；Windows 11 26H2 上开着手势时桌面右键不出菜单的问题也改了（鼠标手势 2.4.4，#588）。
 
-详见 [0.71.0 发布说明](docs/release-notes/v0.71.0.md)。
-
-**0.70.1**
-
-- 🖼️ 修复搜索结果里**个别程序那一行没有图标**、重启后搜同一个词还是没有的问题；图标一时取不到的行先显示一个代表“程序 / 文件夹 / 文件”的小图标，取到后换回，不再留空。
-
-详见 [0.70.1 发布说明](docs/release-notes/v0.70.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.71.0 发布说明](docs/release-notes/v0.71.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -489,6 +491,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.74.0**
+
+- 📋 In the clipboard, **`@` lists the programs entries were copied from**; click one to see only what came from it (#598); 🔎 with a word for settings in the search box, **a page or an option of the settings window is found directly** (#601); the colon after a type keyword **may be the full-width one**, or a space if you choose (#599).
+- 🖱️ Mouse gestures 2.4.5: **the hook a hand makes on letting go is no stroke any more**, so gestures are read more surely; fixed: middle and side buttons ticked but not working (#604), the Search box action coming up over the taskbar (#605), selected-text gestures doing nothing in editors such as Notepad++ (#604).
+- 🧺 Screenshot and recording 1.1.64: the clothesline has **two styles, Glass thread and Twine and pegs**, and stays down while pictures are taken off one after another; the taskbar search box no longer lands over the tray icons now and then, and a quick `Alt+Tab` is no double `Alt` (#606).
+
+See the [0.74.0 release notes](docs/release-notes/v0.74.0.md).
+
 **0.73.0**
 
 - 📸 Screenshot and recording 1.1.63: **the toolbar's second row comes to the pointer**, the right end after dragging a selection to the right, the left end after dragging to the left (#586); 💾 **the settings backup holds the screenshot's settings** (hotkeys, toolbar layout and the rest), nothing to set again on a new computer.
@@ -510,13 +520,7 @@ See the [0.72.0 release notes](docs/release-notes/v0.72.0.md).
 - 🧺 **A clothesline for screenshots**: pictures taken hang along the top of the screen and come down when the pointer rests at the middle of the top edge; a click copies, a drag takes the PNG file, a double click edits on. A QR code in the selection gets a button that reads it, and a pin's menu has Copy as file (Screenshot and recording 1.1.61, #589).
 - 🖱️ With UAC off or on the built-in Administrator account, **drawn and selected-text mouse gestures never started**; fixed (#584). No menu on a right click on the desktop with gestures on, Windows 11 26H2: changed (Mouse gestures 2.4.4, #588).
 
-See the [0.71.0 release notes](docs/release-notes/v0.71.0.md).
-
-**0.70.1**
-
-- 🖼️ Fixes **a program's row showing no icon** in the results, the same after every restart; a row whose icon is late shows a small glyph for what it is (program, folder, file) until the icon is there, never a gap.
-
-See the [0.70.1 release notes](docs/release-notes/v0.70.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.71.0 release notes](docs/release-notes/v0.71.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
