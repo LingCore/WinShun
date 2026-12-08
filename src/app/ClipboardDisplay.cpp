@@ -388,16 +388,18 @@ void ClipboardDisplay::synchronize()
         {u"hoverTipsActions"_s, SystemTheme::hoverTipsActions()}, {u"hoverTipsPaths"_s, SystemTheme::hoverTipsPaths()}});
     ClipModel* model = m_clipboard->items();
     const auto roles = model->roleNames();
+    constexpr int kMaxDisplayRows = 500;
+    const int rowCount = std::min(model->count(), kMaxDisplayRows);
     std::vector<QJsonObject> rows;
-    rows.reserve(model->count());
-    for (int i = 0; i < model->count(); ++i) {
+    rows.reserve(rowCount);
+    for (int i = 0; i < rowCount; ++i) {
         QJsonObject row;
         for (auto role = roles.cbegin(); role != roles.cend(); ++role)
             row.insert(QString::fromLatin1(role.value()), jsonValue(model->data(model->index(i), role.key())));
         rows.push_back(std::move(row));
     }
     if (rows != m_rows) {
-        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, model->count()}, {u"selected"_s, model->selectedCount()}});
+        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, rowCount}, {u"selected"_s, model->selectedCount()}});
         for (int from = 0; from < rows.size(); from += clipdisplay::kRowsPerFrame) {
             QJsonArray chunk;
             for (int i = from; i < std::min<int>(int(rows.size()), from + clipdisplay::kRowsPerFrame); ++i) chunk.append(rows[i]);
@@ -426,7 +428,6 @@ void ClipboardDisplay::hide()
     if (!m_active) return;
     m_active = false; // an intentional close must not reveal a fallback on pipe loss
     send({{u"type"_s, u"hide"_s}});
-    m_rows.clear();
 }
 
 void ClipboardDisplay::activate()

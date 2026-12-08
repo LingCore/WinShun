@@ -1053,7 +1053,11 @@ void Clipboard::refresh()
             : group      ? ClipModel::Movable::All
             : m_pinnedFirst ? ClipModel::Movable::Pinned
                             : ClipModel::Movable::None);
-    m_model.setRows(m_store->find({category.kind, category.group, query, m_pinnedFirst}), query);
+    constexpr std::size_t kMaxListRows = 1000;
+    std::vector<int> rows = m_store->find({category.kind, category.group, query, m_pinnedFirst});
+    if (rows.size() > kMaxListRows)
+        rows.resize(kMaxListRows);
+    m_model.setRows(rows, query);
     refreshSourceChoices(query);
     refreshStatus();
     // The entries' own shortcuts, for App to register: given, taken away,
