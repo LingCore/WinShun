@@ -379,6 +379,66 @@ class TestAnnotModel : public QObject {
     Q_OBJECT
 
 private slots:
+    // Ctrl held: a line's end goes exactly onto the end or corner of another
+    // line or arrow near it, so that lines join (drawn, dragged later, a
+    // polyline's vertices); without Ctrl nothing moves.
+    void ctrlJoinsLineEnds()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Line));
+        drag(m, {50, 50}, {150, 50});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 50.5}}));
+        // Near its right end, Ctrl held: on it. From near its left end: on that one too.
+        m.setTool(toolIndex(Kind::Arrow));
+        drag(m, {54, 56}, {155, 44}, Qt::ControlModifier);
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 50.5}}));
+        m.undo();
+        // Without Ctrl: where the mouse was.
+        drag(m, {100, 150}, {155, 44});
+        QCOMPARE(m.document().items[1].points.last(), QPointF(155.5, 44.5));
+        m.undo();
+        // Too far (over 10 px): where the mouse was; and Ctrl+Shift keeps the angle there.
+        drag(m, {100, 150}, {170, 70}, Qt::ControlModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(170.5, 70.5));
+        m.undo();
+        // Shift wants 15 degree steps; the end of another line wins when Ctrl is held too.
+        drag(m, {100, 150}, {153, 53}, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(150.5, 50.5));
+        m.undo();
+        // A click with Ctrl by an end draws nothing.
+        press(m, {53, 53}, Qt::ControlModifier);
+        m.release({53, 53});
+        QCOMPARE(m.itemCount(), 1);
+
+        // A polyline's vertices and its preview.
+        m.setTool(toolIndex(Kind::Line));
+        m.setPanel({{u"lineMode"_s, u"polyline"_s}});
+        press(m, {200, 150});
+        m.release({200, 150});
+        m.move({147, 53}, Qt::ControlModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(150.5, 50.5));
+        press(m, {147, 53}, Qt::ControlModifier);
+        m.release({147, 53});
+        m.move({250, 100}, {});
+        press(m, {250, 100});
+        m.release({250, 100});
+        QVERIFY(m.key(Qt::Key_Return, {}));
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{200.5, 150.5}, {150.5, 50.5}, {250.5, 100.5}}));
+
+        // An end dragged later: onto the polyline's last vertex.
+        m.setTool(-1);
+        press(m, {100, 50}); // picks the first line
+        m.release({100, 50});
+        QCOMPARE(m.selectedCount(), 1);
+        press(m, {150, 50}); // its end handle
+        m.move({200, 80}, Qt::ControlModifier);
+        m.move({246, 104}, Qt::ControlModifier);
+        m.release({246, 104});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {250.5, 100.5}}));
+    }
+
     void connectedLines()
     {
         Rig rig;
@@ -1494,6 +1554,33 @@ private slots:
         m.undo();
         QCOMPARE(m.itemCount(), 0);
         QVERIFY(!m.canUndo());
+    }
+
+    // The number tool dragged with Shift held: the number stays where it was
+    // pressed and points at where the mouse is let go; a plain drag carries it.
+    void shiftDragMakesANumberPointAtSomething()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Number));
+        drag(m, {50, 50}, {150, 90}, Qt::ShiftModifier);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 90.5}}));
+        m.commitPending();
+        drag(m, {50, 120}, {90, 150});
+        m.commitPending();
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{90.5, 150.5}}));
+        // One step each.
+        m.undo();
+        QCOMPARE(m.itemCount(), 1);
+        // Moved, the number takes what it points at along; the tip is dragged by its handle.
+        m.setTool(-1);
+        drag(m, {50, 50}, {60, 70});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{60.5, 70.5}, {160.5, 110.5}}));
+        QCOMPARE(m.selectedCount(), 1);
+        drag(m, {160, 110}, {200, 60});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{60.5, 70.5}, {200.5, 60.5}}));
     }
 
     // The next click is the next number: it ends the words and goes on, one click a number.

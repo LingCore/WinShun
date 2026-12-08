@@ -41,7 +41,10 @@ class QFont;
 //   Text                   the top left of the text itself (whole numbers);
 //                          its coloured box (Style::boxed) reaches further out
 //   Number                 the centre of its disc, a pixel centre; its
-//                          label (Item::text, may be empty) stands to the right
+//                          label (Item::text, may be empty) stands to the right.
+//                          A second point, when there is one, is what the
+//                          number points at: an arrow from the disc to it
+//                          (numberLeader())
 namespace ws::capture::annot {
 
 enum class Kind : quint8 { Rect, Ellipse, Arrow, Line, Pen, Marker, Text, Number, Redact, Spotlight };
@@ -327,6 +330,11 @@ struct NumberGeometry {
     QRectF wordsInk;
 };
 NumberGeometry numberGeometry(const Item& item, int number, qreal dpr, NumberFormat format = NumberFormat::Arabic);
+// The arrow of a Number that points at something (its second point): a
+// straight arrow in the number's colour from the edge of the disc `g` to that
+// point, as wide as suits the digits. None without a second point, or with it
+// inside the disc.
+std::optional<Item> numberLeader(const Item& item, const NumberGeometry& g);
 // The words of a Number: its colour, #212121 where that cannot be read (white).
 QRgb numberWordsColor(const Item& item);
 // The ring a white disc gets so that it shows on a white page: #212121 at 30 %.

@@ -231,6 +231,8 @@ class CaptureSession : public QObject {
     // now, by KeyHintPolicy's rules (timers, presses, ? and F1); keyHints:
     // the ids of the rows for what can be done now (keyHintRows), none while
     // a drag, a stroke or a text is under way.
+    // 选区显示三分线: two lines each way over the selection, to frame a picture by (CaptureOverlay.qml).
+    Q_PROPERTY(bool gridLines READ gridLines NOTIFY gridLinesChanged FINAL)
     Q_PROPERTY(bool keyHintsEnabled READ keyHintsEnabled NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(bool keyHintsShown READ keyHintsShown NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(QStringList keyHints READ keyHints NOTIFY keyHintsChanged FINAL)
@@ -373,6 +375,12 @@ public:
     // stays down for the rest of it, and Esc on the tool nobody took up or
     // drew with leaves at once, as on a bare selection.
     void setKeepTool(bool on) { m_keepTool = on; }
+    bool gridLines() const { return m_gridLines; }
+    void setGridLines(bool on)
+    {
+        if (std::exchange(m_gridLines, on) != on)
+            emit gridLinesChanged();
+    }
     // The tool last in hand, by its name in the settings (annot::kindName();
     // empty: none yet). Kept whether the switch is on or not, so turning it
     // on brings the tool the user had just now.
@@ -521,6 +529,7 @@ signals:
     void toolbarRowsChanged();
     void toolbarHiddenChanged();
     void toolHintSeenChanged();
+    void gridLinesChanged();
     void selectionHistoryChanged();
     void keyHintsChanged();
     void keyHintsKept(bool on); // the panel's button: [Capture] KeyHints
@@ -611,6 +620,7 @@ private:
     QStringList m_toolbarRows = toolbarRowsOf({});
     bool m_copyOnSelect = false;
     bool m_keepTool = false;
+    bool m_gridLines = false;
     int m_lastTool = -1; // index into annot::tools(): the tool last in hand, in this capture or an earlier one
     int m_handTool = -1; // what a new selection of this capture starts with (m_keepTool)
     bool m_toolArmed = false; // the tool on is the one we put there, not yet changed by the user

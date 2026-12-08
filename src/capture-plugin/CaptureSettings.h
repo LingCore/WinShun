@@ -27,6 +27,7 @@ struct CaptureOptions {
     bool pauseInFullScreen = false; // global capture hotkeys only; manual actions remain available
     QString printScreenBefore; // what PrtScn did before, put back when no longer taken
     bool copyOnSelect = false;
+    bool gridLines = false; // the selection shows lines at its thirds
     bool keepTool = false; // a selection made has the annotation tool last in hand on at once
     QString lastTool; // that tool (annot::kindName()); the capture writes it, not the settings window
     bool magnifier = true;
@@ -136,6 +137,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePrintScreen READ capturePrintScreen WRITE setCapturePrintScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePauseInFullScreen READ capturePauseInFullScreen WRITE setCapturePauseInFullScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool captureCopyOnSelect READ captureCopyOnSelect WRITE setCaptureCopyOnSelect NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureGridLines READ captureGridLines WRITE setCaptureGridLines NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeepTool READ captureKeepTool WRITE setCaptureKeepTool NOTIFY changed FINAL)
     Q_PROPERTY(bool captureMagnifier READ captureMagnifier WRITE setCaptureMagnifier NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
@@ -221,6 +223,8 @@ public:
     void setCapturePauseInFullScreen(bool v) { change(m_options.pauseInFullScreen, v); }
     bool captureCopyOnSelect() const { return m_options.copyOnSelect; }
     void setCaptureCopyOnSelect(bool v) { change(m_options.copyOnSelect, v); }
+    bool captureGridLines() const { return m_options.gridLines; }
+    void setCaptureGridLines(bool v) { change(m_options.gridLines, v); }
     bool captureKeepTool() const { return m_options.keepTool; }
     void setCaptureKeepTool(bool v) { change(m_options.keepTool, v); }
     bool captureMagnifier() const { return m_options.magnifier; }

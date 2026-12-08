@@ -144,6 +144,43 @@ Window {
         }
 
         Repeater {
+            // 选区显示三分线: the lines at its thirds, each one screen pixel of
+            // white beside one of black so that it shows on any picture. Not
+            // on a selection too small to divide, nor with a tool in hand.
+            model: overlay.session.gridLines && overlay.selection.width >= 48 && overlay.selection.height >= 48
+                   && (overlay.annotation === null || overlay.annotation.tool < 0) ? [[1, 0], [2, 0], [0, 1], [0, 2]] : []
+
+            delegate: Item {
+                id: third
+
+                required property var modelData
+                readonly property bool upright: modelData[0] > 0
+                // Whole picture pixels from the selection's corner.
+                readonly property int at: Math.round((upright ? overlay.selection.width * modelData[0]
+                                                              : overlay.selection.height * modelData[1]) / 3)
+
+                objectName: "captureGridLine"
+                x: upright ? overlay.px(at - 1) : 0
+                y: upright ? 0 : overlay.py(at - 1)
+                width: upright ? overlay.px(2) : frame.width
+                height: upright ? frame.height : overlay.py(2)
+
+                Rectangle {
+                    width: third.upright ? overlay.px(1) : parent.width
+                    height: third.upright ? parent.height : overlay.py(1)
+                    color: Qt.rgba(0, 0, 0, 0.35)
+                }
+                Rectangle {
+                    x: third.upright ? overlay.px(1) : 0
+                    y: third.upright ? 0 : overlay.py(1)
+                    width: third.upright ? overlay.px(1) : parent.width
+                    height: third.upright ? parent.height : overlay.py(1)
+                    color: Qt.rgba(1, 1, 1, 0.7)
+                }
+            }
+        }
+
+        Repeater {
             // Corners and edge middles, as fractions of the selection.
             model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
 

@@ -2350,6 +2350,57 @@ private slots:
         QCOMPARE(numbers(lone).value(stray), 1);
     }
 
+    // A number that points at something: its second point, an arrow from the
+    // disc's edge to it in the number's colour, under the disc.
+    void numberPointsAtItsSecondPoint()
+    {
+        const QPointF centre(60.5, 60.5);
+        Item number = numberItem(centre, 1, kRed, 27);
+        const NumberGeometry g = numberGeometry(number, 1, 1.0);
+        QVERIFY(!numberLeader(number, g)); // one point: only the disc
+        QVERIFY(handles(number).isEmpty());
+        number.points.append(QPointF(160.5, 60.5));
+        const std::optional<Item> leader = numberLeader(number, g);
+        QVERIFY(leader.has_value());
+        QCOMPARE(leader->kind, Kind::Arrow);
+        QCOMPARE(leader->style.color, number.style.color);
+        QCOMPARE(leader->points.last(), QPointF(160.5, 60.5));
+        // It leaves from the disc's edge, level with the centre here.
+        QCOMPARE(leader->points.first().y(), 60.5);
+        QVERIFY(qAbs(leader->points.first().x() - g.disc.right()) <= 1.5);
+        // In the disc: nothing to point at.
+        Item inside = number;
+        inside.points[1] = centre + QPointF(3, 2);
+        QVERIFY(!numberLeader(inside, g));
+
+        Document doc;
+        doc.canvas = QSize(220, 120);
+        doc.crop = QRect(QPoint(0, 0), doc.canvas);
+        number.id = doc.nextId++;
+        number.seq = doc.nextSeq++;
+        number.series = 1;
+        doc.items.append(number);
+        QImage base(doc.canvas, QImage::Format_RGB32);
+        base.fill(Qt::white);
+        const QImage out = Compositor().exportImage(doc, base, base.rect());
+        QCOMPARE(out.pixel(120, 60), kRed); // the shaft
+        QCOMPARE(out.pixel(155, 60), kRed); // the head
+        QCOMPARE(out.pixel(120, 90), qRgb(255, 255, 255));
+        QCOMPARE(out.pixel(190, 60), qRgb(255, 255, 255)); // past the tip
+        // Its box takes the arrow in, a click on the arrow picks the number, and the tip is its one handle.
+        QVERIFY(bounds(doc, number).contains(QPointF(159, 60)));
+        QCOMPARE(hitTest(doc, QPointF(120, 60), 2), std::optional<quint32>(number.id));
+        QCOMPARE(hitTest(doc, QPointF(120, 90), 2), std::nullopt);
+        QCOMPARE(handles(number), (QList<QPointF> {{160.5, 60.5}}));
+        const Item dragged = reshaped(number, 0, QPointF(100, 100), false);
+        QCOMPARE(dragged.points, (QList<QPointF> {centre, {100.5, 100.5}}));
+        // Saved and read back.
+        QString error;
+        const auto back = fromJson(toJson(doc), &error);
+        QVERIFY2(back.has_value(), qPrintable(error));
+        QCOMPARE(back->items[0].points, number.points);
+    }
+
     void numbersLooks()
     {
         const QPointF centre(100.5, 100.5);

@@ -532,6 +532,9 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             break;
         const NumberGeometry g = numberGeometry(item, number, dpr, format);
         const QPoint anchor = pixelAt(item.points[0]);
+        // What it points at first, under the disc.
+        if (const std::optional<Item> leader = numberLeader(item, g))
+            addFill(*recipe, arrowPath(translated(*leader, -anchor), dpr), anchor, color);
         const QRectF disc = g.disc.translated(-QPointF(anchor));
         const qreal radius = disc.height() / 2;
         QPainterPath shape;

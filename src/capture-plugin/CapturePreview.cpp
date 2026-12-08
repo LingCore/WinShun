@@ -2926,6 +2926,27 @@ int runKeyHints(const QStringList& args)
     pump(idleMs + 300);
     grab(u"off-recalled");
     check(opacity() == 0 && recall->isVisible(), u"off: only the recalled region's index, at the bottom"_s);
+
+    // 选区显示三分线: four lines over the selection, gone with a tool in hand.
+    const auto thirds = [&] {
+        int count = 0;
+        const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+            count += item->objectName() == u"captureGridLine" && item->isVisible();
+            for (QQuickItem* child : item->childItems())
+                walk(child);
+        };
+        walk(window->contentItem());
+        return count;
+    };
+    check(thirds() == 0, u"thirds: none while the option is off"_s);
+    session.setGridLines(true);
+    settle(window);
+    grab(u"thirds");
+    check(thirds() == 4, u"thirds: four lines over the selection (%1)"_s.arg(thirds()));
+    key(Qt::Key_1);
+    settle(window);
+    check(thirds() == 0, u"thirds: hidden with a tool in hand"_s);
+    key(Qt::Key_1);
     say(u"key hint checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     return finish(window, ok);
 }
@@ -3853,6 +3874,31 @@ int runCaptureTools(const QStringList& args)
     drag({400, 150}, {770, 355});
     model.setPanel({{u"spotlightShape"_s, u"ellipse"_s}});
     grab(u"spotlight");
+    // 任意: an outline drawn by hand lights what it goes round; and a number that points at something (Shift).
+    model.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+    press({430, 30});
+    for (QPoint p : {QPoint(520, 18), QPoint(640, 40), QPoint(700, 90), QPoint(650, 130), QPoint(560, 110), QPoint(470, 125), QPoint(420, 80)})
+        model.move(p, {});
+    model.release({420, 80});
+    {
+        const annot::Item& lasso = model.document().items[annot::spotlightEnd(model.document()) - 1];
+        const bool ok = annot::isLasso(lasso) && annot::lassoPath(lasso).contains(QPointF(560, 70));
+        say(u"freehand spotlight: %1 (%2 points)"_s.arg(ok ? u"ok"_s : u"FAIL"_s).arg(lasso.points.size()));
+        saved = saved && ok;
+    }
+    tool(Kind::Number);
+    press({120, 60});
+    model.move({160, 80}, Qt::ShiftModifier);
+    model.move({230, 150}, Qt::ShiftModifier);
+    model.release({230, 150});
+    model.commitPending();
+    {
+        const annot::Item& number = model.document().items.last();
+        const bool ok = number.kind == Kind::Number && number.points.size() == 2;
+        say(u"pointing number: %1"_s.arg(ok ? u"ok"_s : u"FAIL"_s));
+        saved = saved && ok;
+    }
+    grab(u"spotlight-freehand");
     return finish(window, saved);
 }
 

@@ -155,6 +155,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.printScreenBefore = readOrDefault(s, u"Capture/PrintScreenBefore"_s, d.printScreenBefore).trimmed();
     o.copyOnSelect = readOrDefault(s, u"Capture/CopyOnSelect"_s, d.copyOnSelect);
     o.keepTool = readOrDefault(s, u"Capture/KeepTool"_s, d.keepTool);
+    o.gridLines = readOrDefault(s, u"Capture/GridLines"_s, d.gridLines);
     o.lastTool = readOrDefault(s, u"Capture/LastTool"_s, d.lastTool).trimmed();
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
@@ -278,6 +279,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PrintScreenBefore"_s, printScreenBefore);
     s.setValue(u"Capture/CopyOnSelect"_s, copyOnSelect);
     s.setValue(u"Capture/KeepTool"_s, keepTool);
+    s.setValue(u"Capture/GridLines"_s, gridLines);
     s.setValue(u"Capture/LastTool"_s, lastTool);
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);

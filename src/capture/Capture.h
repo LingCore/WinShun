@@ -174,6 +174,7 @@ public:
 
     void setCopyOnSelect(bool on) { m_session.setCopyOnSelect(on); }
     void setKeepTool(bool on) { m_session.setKeepTool(on); }
+    void setGridLines(bool on) { m_session.setGridLines(on); }
     void setMagnifier(bool on)
     {
         m_session.setMagnifier(on);

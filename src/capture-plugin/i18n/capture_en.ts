@@ -484,8 +484,16 @@
         <translation>Hold Shift while drawing</translation>
     </message>
     <message>
-        <source>正方形、正圆；线吸附 15°；画笔、荧光笔画直线</source>
-        <translation>Squares and circles; lines snap to 15°; the pen and highlighter draw straight</translation>
+        <source>正方形、正圆；线吸附 15°；画笔、荧光笔画直线；序号拖出一个指向别处的箭头</source>
+        <translation>Squares and circles; lines snap to 15°; the pen and highlighter draw straight; a number dragged gets an arrow to where you let go</translation>
+    </message>
+    <message>
+        <source>画线、箭头时按住 Ctrl</source>
+        <translation>Hold Ctrl while drawing lines and arrows</translation>
+    </message>
+    <message>
+        <source>端点吸到附近线条的端点或拐点上，把线接起来</source>
+        <translation>The end snaps onto a nearby line's end or corner, so lines join</translation>
     </message>
     <message>
         <source>双击</source>
@@ -1281,6 +1289,14 @@
     <message>
         <source>鼠标移到窗口上只框出整个窗口，不框里面的按钮、输入框等界面元素。截图时按 Tab 也能切换，下次截图沿用。</source>
         <translation>Pointing at a window outlines the whole window, not the buttons, input boxes and other UI elements in it. Tab switches it while capturing, and the next capture keeps it.</translation>
+    </message>
+    <message>
+        <source>选区显示三分线</source>
+        <translation>Show thirds on the selection</translation>
+    </message>
+    <message>
+        <source>在选区里横竖各画两条细线，把它分成九格，方便构图和对齐。只在截图界面上，不会出现在图片里；拿起标注工具时收起。</source>
+        <translation>Two thin lines each way divide the selection into nine parts, to frame and align by. Only on the capture screen, never in the picture; hidden while an annotation tool is on.</translation>
     </message>
     <message>
         <source>选好区域后直接拿起上次的工具</source>

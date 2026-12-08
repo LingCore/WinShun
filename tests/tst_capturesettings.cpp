@@ -721,6 +721,8 @@ private slots:
 
         QVERIFY(!typed.cursor && typed.controlsUia && typed.delay == 5);
         QVERIFY(!typed.keepTool && typed.lastTool.isEmpty()); // 选好区域后直接拿起上次的工具: off, no tool yet
+        QVERIFY(!typed.gridLines);
+        typed.gridLines = true;
         typed.keepTool = true;
         typed.lastTool = u"arrow"_s;
         QCOMPARE(typed.colorFormat, u"hex"_s);
@@ -736,7 +738,7 @@ private slots:
         typed.save(file);
         const CaptureOptions seven = CaptureOptions::load(file);
         QVERIFY(seven.cursor && !seven.controlsUia);
-        QVERIFY(seven.keepTool);
+        QVERIFY(seven.keepTool && seven.gridLines);
         QCOMPARE(seven.lastTool, u"arrow"_s);
         QCOMPARE(seven.delay, 10);
         QCOMPARE(seven.colorFormat, u"hsl"_s);

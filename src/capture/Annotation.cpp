@@ -233,7 +233,10 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
     }
     case Kind::Number: {
         const NumberGeometry g = numberGeometry(item, number, dpr, format);
-        return g.disc.contains(q) || (!g.wordsBox.isEmpty() && QRectF(g.wordsBox).contains(q));
+        if (g.disc.contains(q) || (!g.wordsBox.isEmpty() && QRectF(g.wordsBox).contains(q)))
+            return true;
+        const std::optional<Item> leader = numberLeader(item, g);
+        return leader && nearArrowPath(*leader, dpr, q, tolerance);
     }
     }
     return false;
@@ -1412,6 +1415,32 @@ NumberGeometry numberGeometry(const Item& item, int number, qreal dpr, NumberFor
     return g;
 }
 
+std::optional<Item> numberLeader(const Item& item, const NumberGeometry& g)
+{
+    if (item.kind != Kind::Number || item.points.size() < 2 || g.disc.isEmpty() || g.disc.contains(item.points[1]))
+        return std::nullopt;
+    const QPointF centre = g.disc.center();
+    const QPointF way = item.points[1] - centre;
+    const qreal length = std::hypot(way.x(), way.y());
+    if (length < 1)
+        return std::nullopt;
+    // From the disc's edge on the way there (the disc is a pill: an ellipse
+    // is near enough), a pixel inside it so that no gap shows; a ring is not
+    // crossed by it.
+    const qreal a = g.disc.width() / 2;
+    const qreal b = g.disc.height() / 2;
+    const QPointF unit = way / length;
+    const qreal edge = 1 / std::sqrt(unit.x() * unit.x() / (a * a) + unit.y() * unit.y() / (b * b));
+    Item leader;
+    leader.kind = Kind::Arrow;
+    leader.style.color = item.style.color;
+    leader.style.width = std::clamp(qRound(item.style.fontPx * 0.22), 2, 16);
+    leader.points = {centre + unit * std::max(0.0, edge - 1), item.points[1]};
+    if (QLineF(leader.points[0], leader.points[1]).length() < 1)
+        return std::nullopt;
+    return leader;
+}
+
 QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
 {
     const int w = std::max(1, item.style.width);
@@ -1457,6 +1486,8 @@ QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
             return {};
         const NumberGeometry g = numberGeometry(item, number, dpr, format);
         QRectF r = g.disc;
+        if (const std::optional<Item> leader = numberLeader(item, g))
+            r |= arrowPath(*leader, dpr).boundingRect();
         if (!g.ink.isEmpty())
             r |= g.ink.adjusted(-2, -2, 2, 2);
         if (!g.wordsBox.isEmpty()) {
@@ -1508,6 +1539,8 @@ QList<QPointF> handles(const Item& item)
     }
     if (isLineItem(item) && item.points.size() >= 2)
         return item.points;
+    if (item.kind == Kind::Number && item.points.size() >= 2)
+        return {item.points[1]}; // what it points at
     return {};
 }
 
@@ -1560,6 +1593,11 @@ Item reshaped(const Item& item, int handle, QPointF to, bool constrain)
         if (isLine(item.kind) && item.style.lineMode == LineMode::Bezier && item.points.size() == 4 && handle < 2)
             out.points[handle + 2] += p - out.points[handle];
         out.points[handle] = p;
+        return out;
+    }
+    if (item.kind == Kind::Number) {
+        if (handle == 0 && item.points.size() >= 2)
+            out.points[1] = constrain ? snapAngle(item.points[0], pixelCentre(to)) : pixelCentre(to);
         return out;
     }
     if (isStrokeItem(item) && handle == int(LineHandle::End)) {
