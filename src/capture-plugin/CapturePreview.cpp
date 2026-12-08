@@ -598,9 +598,10 @@ int runSettings(const QStringList& args)
             settle(window);
         }
         say(u"captureToolbarNeverShown note: %1"_s.arg(noted ? u"ok"_s : u"WRONG"_s));
-        // 晾衣绳: which screenshots hang is the user's to say. The row is there
-        // with the line on, kept in the file, and the look after a screenshot
-        // that hangs by itself goes with it (nothing hangs by itself then).
+        // 晾衣绳: nothing hangs by itself unless asked for. The row is there
+        // with the line on and off as a new user finds it, what it is turned
+        // to is kept in the file, and the look after a screenshot that hangs
+        // by itself comes and goes with it.
         bool hangs = options != nullptr;
         if (options) {
             const int previousGroup = options->property("currentGroup").toInt();
@@ -611,19 +612,19 @@ int runSettings(const QStringList& args)
             QQuickItem* autoRow = window->findChild<QQuickItem*>(u"captureLineAutoRow"_s);
             QQuickItem* peekRow = window->findChild<QQuickItem*>(u"captureLinePeekRow"_s);
             const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).lineAuto; };
-            hangs = autoRow && peekRow && autoRow->isVisible() && peekRow->isVisible() && editor.captureLineAuto();
+            hangs = autoRow && peekRow && autoRow->isVisible() && !peekRow->isVisible() && !editor.captureLineAuto();
             hangs = hangs && saveGrab(window, out.filePath(u"capture-line.png"_s));
             if (hangs) {
                 QObject* toggle = autoRow->findChild<QObject*>(u"toggleRowSwitch"_s);
-                hangs = toggle && QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+                hangs = toggle && QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
                 settle(window);
-                hangs = hangs && !editor.captureLineAuto() && !stored() && autoRow->isVisible() && !peekRow->isVisible();
-                hangs = saveGrab(window, out.filePath(u"capture-line-picked.png"_s)) && hangs;
+                hangs = hangs && editor.captureLineAuto() && stored() && autoRow->isVisible() && peekRow->isVisible();
+                hangs = saveGrab(window, out.filePath(u"capture-line-auto.png"_s)) && hangs;
                 editor.setCaptureLine(false);
                 settle(window);
                 hangs = hangs && !autoRow->isVisible();
                 editor.setCaptureLine(true);
-                editor.setCaptureLineAuto(true);
+                editor.setCaptureLineAuto(false);
             }
             window->resize(560, 640);
             options->setProperty("currentGroup", previousGroup);

@@ -895,7 +895,7 @@ private slots:
         const QString file = dir.filePath(u"capture.ini"_s);
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.line && fresh.lineEdge && fresh.linePeek);
-        QVERIFY(fresh.lineAuto); // what is copied, saved or pinned hangs by itself, until the user keeps the line for what they send there
+        QVERIFY(!fresh.lineAuto); // only what the user sends there hangs, unless they ask for every screenshot
         QVERIFY(fresh.lineZoom); // a picture rested on is shown larger (GitHub #596), unless turned off
         QCOMPARE(fresh.lineCount, 12);
 
@@ -932,16 +932,16 @@ private slots:
         }
         QCOMPARE(CaptureOptions::load(file).lineDoubleClick, u"edit"_s);
 
-        // Only what the user sends there ([Capture] LineAuto off): kept, and the line itself stays on.
+        // Every screenshot copied, saved or pinned as well ([Capture] LineAuto on): kept, when asked for.
         {
             const QString own = dir.filePath(u"auto.ini"_s);
             ws::captureplugin::CaptureSettings picked(own);
             QSignalSpy told(&picked, &ws::captureplugin::CaptureSettings::changed);
-            picked.setCaptureLineAuto(false);
-            picked.setCaptureLineAuto(false);
+            picked.setCaptureLineAuto(true);
+            picked.setCaptureLineAuto(true);
             QCOMPARE(told.count(), 1);
             const CaptureOptions kept = CaptureOptions::load(own);
-            QVERIFY(kept.line && !kept.lineAuto);
+            QVERIFY(kept.line && kept.lineAuto);
             // 挂到晾衣绳 is a mouse button's choice as well, and has its keys.
             picked.setCaptureMouseMiddle(u"hang"_s);
             QCOMPARE(CaptureOptions::load(own).mouseMiddle, u"hang"_s);

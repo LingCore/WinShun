@@ -1976,8 +1976,8 @@ bool CaptureApp::lineOn() const
     return m_line && m_line->on();
 }
 
-// A screenshot copied, saved or pinned: onto the line by itself, unless the
-// user keeps the line for what they send there ([Capture] LineAuto).
+// A screenshot copied, saved or pinned: onto the line by itself only when
+// the user asked for that ([Capture] LineAuto, off unless turned on).
 void CaptureApp::hangOnLine(const QImage& image, const QByteArray& project)
 {
     if (m_line && m_settings.options().lineAuto)

@@ -785,8 +785,8 @@ Column {
                         sub: true
                         shown: card.editor.captureLine
                         key: "captureLineAuto"
-                        title: qsTr("复制、保存或贴图的截图自动挂上")
-                        description: qsTr("关掉后绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。开着时这些照样能用")
+                        title: qsTr("复制、保存或贴图的截图也自动挂上")
+                        description: qsTr("关着时绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。打开后每张复制、保存或贴图的截图都会自己上绳")
                         keywords: qsTr("自动;全部;一刀切;手动;挑选;只挂;不挂;F4;auto;manual;hang").split(";")
                         unlocks: [linePeekRow]
                     }

@@ -43,9 +43,10 @@ struct CaptureOptions {
     bool ocrPicture = true; // 识别文字's window shows the picture beside its words (the button in its header)
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
-    // A screenshot copied, saved or pinned hangs by itself. Off: only what the
-    // user sends there (挂到晾衣绳: F4, the toolbar, a pin's menu, Explorer's).
-    bool lineAuto = true;
+    // Only what the user sends there hangs (挂到晾衣绳: F4, the toolbar, a pin's
+    // menu, Explorer's). On: a screenshot copied, saved or pinned hangs by
+    // itself as well, which is every one of them: not unless asked for.
+    bool lineAuto = false;
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
     QString lineKey = QStringLiteral("none"); // and only while this key is held: none, ctrl or shift
     bool linePeek = true; // it comes down for a moment with each new screenshot

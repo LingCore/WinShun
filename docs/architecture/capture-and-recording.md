@@ -107,7 +107,7 @@
 
 截图挂到屏幕顶部的一根绳上，平时收在屏幕外。上绳有两条路：
 
-- **自动**（`[Capture] LineAuto`，默认开）：复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）经 `CaptureApp::hangOnLine` 挂上，是否放下来看一眼按 `LinePeek`。关掉后这条路不挂任何图。
+- **自动**（`[Capture] LineAuto`，默认关：每张截图都上绳是一刀切，要用户自己打开才有）：复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）经 `CaptureApp::hangOnLine` 挂上，是否放下来看一眼按 `LinePeek`。关着时这条路不挂任何图。
 - **用户送上去**（“挂到晾衣绳”，不看 `LineAuto`）：和复制、保存、贴图并列的一个去向，各处同名、同一个衣架图标（`ph:coat-hanger`），都走 `CaptureApp::hangByUser`，绳子总会放下来（`LineHost::hang(…, true)`）。入口：截图的 `CaptureSession::Action::Hang`（`KeyAction::Hang` 默认 `F4`、工具条按钮 `hang`、鼠标键动作 `hang`；进截图历史、不写剪贴板，`Callbacks::hang`）、编辑窗口的同一个键和按钮（`CaptureEditor::Hooks::hang`，插件借来的图不提供）、贴图的 `KeyAction::PinHang`（默认 `F4`）与右键菜单（`PinManager::Callbacks::hang`，贴图留在原处）、资源管理器的“挂到晾衣绳（Win顺）”（见下）。晾衣绳关着时按钮、菜单项和按键提示都不出现（`CaptureSession::lineAvailable`、`CaptureEditor::hangable`、`PinManager::canHang`）；仍按到键时在选区旁提示已关闭，截图不结束。
 
 `[Capture] Line` 默认开，`LineEdge`（停在顶边放下）、`LineKey`（顶边放下时要同时按住的键：`none` 默认 / `ctrl` / `shift`）、`LinePeek`（自动挂上时放下约 2 秒）、`LineCount`（6 / 12 / 20，固定的另算）、`LineDoubleClick`（`edit` 默认 / `pin` / `ocr`）、`LineStyle`（`glass` 玻璃丝，默认 / `twine` 麻绳木夹）。
@@ -127,7 +127,7 @@
   - 收起时不留任何窗口，改为定时看鼠标位置：80 ms 一次，5 秒无人操作降到 400 ms，绳上没图或关了顶边触发则完全停表；每次约 0.1 ms（实测 6 秒 14 次共 1.4 ms），显示器刷新率只在放下时才查。只有鼠标已在触发带里才去问前台是否全屏（`blocked`：截图进行中、演示打开、全屏程序）。截图开始时 `hideNow()` 立即隐藏并等一次合成，不进画面。
 - **停留放大（`LineZoom`，#596，`[Capture] LineZoom`）**：鼠标在卡片上停 `kZoomRestMs`（从另一张放大图移过来时 `kZoomNextMs`），在卡片和它的说明下方按图片自身像素显示，只有图片和一圈阴影，不加边框和圆角（`LineZoom::compose`；图片用 `CompositionMode_Source` 盖在阴影上，透明处透出屏幕）（`line::zoomRect`：放不下时等比缩进显示器余下的空间，比卡片上已显示的大不到 1.25 倍就不显示）。单独一个原生分层窗口，鼠标穿透、不取焦点；文件在线程里读取、缩放和合成，隐藏时把位图换成 1×1 让系统放掉。按下、拖动、右键、指到“取下”或晾衣绳收起时立即隐藏。卡片的悬停状态在窗口开始接收鼠标时按当前指针位置算一次（`hoverAt`），指针先停稳、窗口后接管时也有悬停。
 - **挂图片文件**：资源管理器里图片的“挂到晾衣绳（Win顺）”（`shellmenu::applyHangPicture` → `WinShunSearch.exe --hang-picture` → `App::hangPicture` → `picture` 的 `hang`）走 `CaptureApp::hangPicture`：和贴图片文件一样用 `pinimage::readFile` 在线程里读，再 `LineHost::hang(image, {}, true)`；`show` 为真时不管 `LinePeek` 都放下来给用户看。晾衣绳关着时直接提示去哪里打开，不悄悄丢掉。
-- **动作**：单击复制（`copyImage`，进剪贴板历史，带标注工程）；拖出走 `SHDoDragDrop` + 该文件的外壳数据对象（只允许复制，图留在绳上）；沿绳子拖动排顺序在窗口内完成（`LineWindow::sortStart` / `sortTo` / `sortEnd`：`SetCapture` 后卡片按 `m_sortX` 画、其余经 `layout(true)` 让位，松手经 `Hooks::move` 写进 `Store::move`；失去鼠标捕获、卡片集合变化或窗口隐藏时恢复原顺序；期间 `Hooks::dragging` 让绳子不收）；双击按 `LineDoubleClick`：进编辑窗口（借用 `m_history` 的负数编号走 `CaptureEditor::openHistory`，有工程就能改原来的标注，未改动时 `copyOriginal` 回到晾衣绳复制）、贴到屏幕或识别文字；右键菜单（`traymenu::popup`，关闭后把前台还给原来的程序）：复制、贴到屏幕、编辑、识别文字、另存为、固定在绳上、取下、全部取下（固定的留下）。托盘菜单 **截图 › 截图晾衣绳** 手动放下或收起（空绳时显示“截图后会挂在这里”）。
+- **动作**：单击复制（`copyImage`，进剪贴板历史，带标注工程）；拖出走 `SHDoDragDrop` + 该文件的外壳数据对象（只允许复制，图留在绳上）；沿绳子拖动排顺序在窗口内完成（`LineWindow::sortStart` / `sortTo` / `sortEnd`：`SetCapture` 后卡片按 `m_sortX` 画、其余经 `layout(true)` 让位，松手经 `Hooks::move` 写进 `Store::move`；失去鼠标捕获、卡片集合变化或窗口隐藏时恢复原顺序；期间 `Hooks::dragging` 让绳子不收）；双击按 `LineDoubleClick`：进编辑窗口（借用 `m_history` 的负数编号走 `CaptureEditor::openHistory`，有工程就能改原来的标注，未改动时 `copyOriginal` 回到晾衣绳复制）、贴到屏幕或识别文字；右键菜单（`traymenu::popup`，关闭后把前台还给原来的程序）：复制、贴到屏幕、编辑、识别文字、另存为、固定在绳上、取下、全部取下（固定的留下）。托盘菜单 **截图 › 截图晾衣绳** 手动放下或收起（空绳时显示“截图时点工具条上的衣架按钮，图就挂在这里”）。
 - **读写都不在界面线程**：挂图时 PNG、缩略图、工程在独立线程写完才进清单；复制、贴图、识别前的读图也在工作线程。
 
 ## 4. 长截图

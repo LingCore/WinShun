@@ -783,7 +783,7 @@ void LineWindow::render(qint64 now)
     };
 
     if (m_cards.empty()) { // brought down from the tray menu with nothing on it yet
-        const QString hint = tr("截图后会挂在这里");
+        const QString hint = tr("截图时点工具条上的衣架按钮，图就挂在这里");
         const double textWidth = std::ceil(QFontMetricsF(words).horizontalAdvance(hint));
         const QRectF box(std::round((width - textWidth) / 2 - 12 * s), std::round(low + 16 * s), textWidth + 24 * s, std::round(32 * s));
         chip(box);

@@ -1423,12 +1423,12 @@
         <translation>Screenshots hang on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. “Screenshot clothesline” in the tray menu brings the line down too</translation>
     </message>
     <message>
-        <source>复制、保存或贴图的截图自动挂上</source>
-        <translation>Hang screenshots that are copied, saved or pinned</translation>
+        <source>复制、保存或贴图的截图也自动挂上</source>
+        <translation>Also hang screenshots that are copied, saved or pinned</translation>
     </message>
     <message>
-        <source>关掉后绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。开着时这些照样能用</source>
-        <translation>Off: only the pictures you send there hang. While capturing or editing, press F4 (it can be changed under Keys) or the hanger button on the toolbar; on a pin, F4 or Hang on clothesline in its menu; a picture’s menu in File Explorer has it too. All of these work with this on as well</translation>
+        <source>关着时绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。打开后每张复制、保存或贴图的截图都会自己上绳</source>
+        <translation>Off: only the pictures you send there hang. While capturing or editing, press F4 (it can be changed under Keys) or the hanger button on the toolbar; on a pin, F4 or Hang on clothesline in its menu; a picture’s menu in File Explorer has it too. On: every screenshot you copy, save or pin hangs by itself as well</translation>
     </message>
     <message>
         <source>自动;全部;一刀切;手动;挑选;只挂;不挂;F4;auto;manual;hang</source>
@@ -4400,8 +4400,8 @@ Original video kept at: %2</translation>
 <context>
     <name>ws::captureplugin::LineWindow</name>
     <message>
-        <source>截图后会挂在这里</source>
-        <translation>Screenshots will hang here</translation>
+        <source>截图时点工具条上的衣架按钮，图就挂在这里</source>
+        <translation>The hanger button on the capture toolbar hangs a picture here</translation>
     </message>
     <message>
         <source>已复制</source>
