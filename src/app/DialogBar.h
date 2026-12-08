@@ -37,8 +37,10 @@ class SearchEngine;
 // Commander, Directory Opus), to go to with a click (or Ctrl+G), and a box
 // to search folders and files by name on the whole PC, what lies in the
 // dialog's folder first or only that (setScope); picking one takes
-// the dialog there (a file: to its folder, its name in the file name box,
-// so Enter opens it; Ctrl+Enter in an Open dialog opens it at once). A path
+// the dialog there (a file in an Open dialog is opened at once, as Enter
+// opens it in the launcher; with Ctrl, and in a Save dialog, the dialog goes
+// to its folder, its name in the file name box). A click on a row is Enter,
+// Ctrl+click is Ctrl+Enter. A path
 // typed (or pasted) lists what that folder holds, as a shell completes it:
 // Tab goes into the folder of a row, Shift+Tab up one. With nothing typed,
 // the list offers the folders open in file managers, a path on the clipboard (a
