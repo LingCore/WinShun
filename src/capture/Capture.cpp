@@ -177,6 +177,7 @@ QString outcomeName(CaptureSession::Action action)
     case CaptureSession::Action::SavePrevious:
     case CaptureSession::Action::SaveAs: return u"saved"_s;
     case CaptureSession::Action::Pin: return u"pinned"_s;
+    case CaptureSession::Action::Hang: return u"hung"_s;
     case CaptureSession::Action::Ocr:
     case CaptureSession::Action::OcrCopy:
     case CaptureSession::Action::OcrSearch:
@@ -1981,6 +1982,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
             pinned = pins->pin(picture, origin, true, project, std::move(prescanned));
         if (m_callbacks.record)
             m_callbacks.record(picture, project, read);
+        break;
+    case CaptureSession::Action::Hang:
+        if (m_callbacks.hang)
+            m_callbacks.hang(picture, project, read);
         break;
     case CaptureSession::Action::Ocr:
         if (m_callbacks.ocr)

@@ -616,6 +616,11 @@ void CaptureApp::apply()
             copyImage(image, project, false, true, {}, read);
             hangOnLine(image, project);
         };
+        // F4, 挂到晾衣绳: in the screenshot history as those, and on the line because it was sent there.
+        callbacks.hang = [this](const QImage& image, const QByteArray& project, const capture::Capture::Callbacks::Read& read) {
+            copyImage(image, project, false, true, {}, read);
+            hangByUser(image, project);
+        };
         callbacks.captured = [this](capture::Capture::CapturedShot shot) {
             m_lastPinnedClipboardSeq = 0; // a new capture supersedes any cached clipboard-unchanged shortcut
             capture::PinHistoryEntry entry;
@@ -815,6 +820,7 @@ void CaptureApp::apply()
     m_capture->setPinOnCopy(o.pinOnCopy);
     m_capture->setMouseActions({o.mouseDoubleLeft, o.mouseRight, o.mouseMiddle, o.mouseBack, o.mouseForward});
     m_capture->setHiddenButtons(o.toolbarHidden.split(u',', Qt::SkipEmptyParts));
+    m_capture->setLineAvailable(o.line);
     m_capture->setToolbarOrder(o.toolbarOrder);
     m_capture->setIncludeCursor(o.cursor);
     m_capture->setHdrFile(o.hdrFile);
@@ -847,6 +853,7 @@ void CaptureApp::apply()
         m_captureOcr->setMergeLinesByDefault(o.ocrMergeLines);
     if (m_editor) {
         m_editor->setKeys(o.keys);
+        m_editor->setLineAvailable(o.line);
         m_editor->setSaveDirect(!o.saveFolder.isEmpty());
     }
     if (m_bubbleWindow)
@@ -1889,6 +1896,8 @@ capture::PinManager& CaptureApp::pins()
         callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
         callbacks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
         callbacks.ocrCopy = [this](const QImage& image, double dpr, const QRect& where) { readScreenText(image, dpr, where); };
+        callbacks.hang = [this](const QImage& image, const QByteArray& project) { hangByUser(image, project); };
+        callbacks.lineAvailable = [this] { return lineOn(); };
         callbacks.edit = [this](capture::PinWindow* pin) { editPin(pin); };
         callbacks.translate = [this](capture::PinWindow* pin) { translatePin(pin, false); };
         callbacks.closing = [this](capture::PinWindow* pin) { onPinClosing(pin); };
@@ -1962,10 +1971,29 @@ bool CaptureApp::presenterOpen() const
     return m_presenter && m_presenter->isOpen();
 }
 
+bool CaptureApp::lineOn() const
+{
+    return m_line && m_line->on();
+}
+
+// A screenshot copied, saved or pinned: onto the line by itself, unless the
+// user keeps the line for what they send there ([Capture] LineAuto).
 void CaptureApp::hangOnLine(const QImage& image, const QByteArray& project)
 {
-    if (m_line)
+    if (m_line && m_settings.options().lineAuto)
         m_line->hang(image, project);
+}
+
+// 挂到晾衣绳 (the capture's and the editing window's F4 and button, a pin's
+// menu): the line comes down to show it, with LinePeek off too, as the answer
+// to what was asked. The line turned off meanwhile: said, with where to turn it on.
+void CaptureApp::hangByUser(const QImage& image, const QByteArray& project)
+{
+    if (!lineOn()) {
+        notify(tr("没能挂到晾衣绳"), tr("截图晾衣绳已关闭，请在“截图设置 › 截图 › 截图晾衣绳”里打开。"));
+        return;
+    }
+    m_line->hang(image, project, true);
 }
 
 // 晾衣绳: made the first time it is on, and told the settings each time they change.
@@ -2094,6 +2122,10 @@ capture::CaptureEditor* CaptureApp::editor()
         copyImage(image, project, false, true);
         hangOnLine(image, project);
     };
+    hooks.hang = [this](const QImage& image, const QByteArray& project) {
+        copyImage(image, project, false, true);
+        hangByUser(image, project);
+    };
     hooks.save = [this](const QImage& image, const QString& path) {
         capture::saveImage(m_pinSaver, this, image, path,
             [this](const QString& saved, const QString& error) {
@@ -2178,6 +2210,7 @@ capture::CaptureEditor* CaptureApp::editor()
     };
     editor->setHooks(std::move(hooks));
     editor->setOcrAvailable(capture::CaptureOcr::available());
+    editor->setLineAvailable(m_settings.options().line);
 
     m_editFrame = std::make_unique<WindowFrame>(true); // its own title bar
     QQmlComponent component(&m_qml, u"WinShun"_s, u"EditWindow"_s);
@@ -2441,7 +2474,7 @@ void CaptureApp::hangPicture(const QString& path)
 {
     if (path.isEmpty())
         return;
-    if (!m_line || !m_line->on()) {
+    if (!lineOn()) {
         notify(tr("没能挂到晾衣绳"), tr("截图晾衣绳已关闭，请在“截图设置 › 截图 › 截图晾衣绳”里打开。"));
         return;
     }

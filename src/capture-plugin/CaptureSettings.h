@@ -43,6 +43,9 @@ struct CaptureOptions {
     bool ocrPicture = true; // 识别文字's window shows the picture beside its words (the button in its header)
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
+    // A screenshot copied, saved or pinned hangs by itself. Off: only what the
+    // user sends there (挂到晾衣绳: F4, the toolbar, a pin's menu, Explorer's).
+    bool lineAuto = true;
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
     QString lineKey = QStringLiteral("none"); // and only while this key is held: none, ctrl or shift
     bool linePeek = true; // it comes down for a moment with each new screenshot
@@ -155,6 +158,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(int captureOcrBubbleSeconds READ captureOcrBubbleSeconds WRITE setCaptureOcrBubbleSeconds NOTIFY changed FINAL)
     Q_PROPERTY(bool captureOcrMergeLines READ captureOcrMergeLines WRITE setCaptureOcrMergeLines NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLine READ captureLine WRITE setCaptureLine NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureLineAuto READ captureLineAuto WRITE setCaptureLineAuto NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLineEdge READ captureLineEdge WRITE setCaptureLineEdge NOTIFY changed FINAL)
     Q_PROPERTY(QString captureLineKey READ captureLineKey WRITE setCaptureLineKey NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLinePeek READ captureLinePeek WRITE setCaptureLinePeek NOTIFY changed FINAL)
@@ -256,6 +260,8 @@ public:
     void setCaptureOcrMergeLines(bool v) { change(m_options.ocrMergeLines, v); }
     bool captureLine() const { return m_options.line; }
     void setCaptureLine(bool v) { change(m_options.line, v); }
+    bool captureLineAuto() const { return m_options.lineAuto; }
+    void setCaptureLineAuto(bool v) { change(m_options.lineAuto, v); }
     bool captureLineEdge() const { return m_options.lineEdge; }
     void setCaptureLineEdge(bool v) { change(m_options.lineEdge, v); }
     QString captureLineKey() const { return m_options.lineKey; }

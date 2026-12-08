@@ -42,7 +42,7 @@ Item {
         const out = []
         let last = after
         for (const id of ids) {
-            if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable))
+            if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable))
                 continue
             const group = buttons.group(id)
             if (last >= 0 && group !== last)
@@ -59,6 +59,8 @@ Item {
     property string copyText: qsTr("复制")
     property string sourceFileName: ""
     property bool pinnable: true
+    // 挂到晾衣绳 has a button: the 晾衣绳 is on (and in the editing window the picture is not a lent one).
+    property bool hangable: session ? session.lineAvailable : false
     // The toolbar's rows on the screen now (this one, and the style panel
     // when it shows), logical px in the window, and whether the toolbar
     // lies below the selection: the key list opens on the side away from it.
@@ -83,6 +85,7 @@ Item {
         editor: bar.editor
         annot: bar.annot
         pin: bar.pin
+        hangable: bar.hangable
         pinEditKey: bar.pinEditKey
         pinEditFinishes: bar.pinEditFinishes
         sourceFileName: bar.sourceFileName
@@ -310,7 +313,7 @@ Item {
 
     readonly property var parts: ({
         undo: undoPart, redo: redoPart, ocr: ocrPart, formula: formulaPart, translate: translatePart, qr: qrPart,
-        long: longPart, record: recordPart, delay: delayPart, pin: pinPart, save: savePart, help: helpPart,
+        long: longPart, record: recordPart, delay: delayPart, pin: pinPart, hang: hangPart, save: savePart, help: helpPart,
         cancel: cancelPart, copy: copyPart
     })
 
@@ -413,6 +416,17 @@ Item {
             tipText: qsTr("贴图：留在屏幕上，可拖动、缩放")
             tipKeys: bar.annot ? bar.annot.pinKeyText : ""
             onClicked: bar.act(CaptureSession.Pin)
+        }
+    }
+    Component {
+        id: hangPart
+        ActionButton {
+            objectName: "captureToolbarHang"
+            glyph: bar.buttons.glyphs.hang
+            name: qsTr("挂到晾衣绳")
+            tipText: qsTr("挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板")
+            tipKeys: bar.annot ? bar.annot.hangKeyText : ""
+            onClicked: bar.act(CaptureSession.Hang)
         }
     }
     Component {

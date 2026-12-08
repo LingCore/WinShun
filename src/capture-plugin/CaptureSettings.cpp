@@ -39,7 +39,7 @@ template <typename T> T readOrDefault(QSettings& s, const QString& key, const T&
 const QStringList& mouseActions()
 {
     static const QStringList known {u"none"_s, u"copy"_s, u"copypin"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"ocrcopy"_s,
-        u"ocrsearch"_s, u"ocrweb"_s, u"ocrtranslate"_s, u"cancel"_s};
+        u"ocrsearch"_s, u"ocrweb"_s, u"ocrtranslate"_s, u"hang"_s, u"cancel"_s};
     return known;
 }
 
@@ -169,6 +169,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
     o.ocrMergeLines = readOrDefault(s, u"Capture/OcrMergeLines"_s, d.ocrMergeLines);
     o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
+    o.lineAuto = readOrDefault(s, u"Capture/LineAuto"_s, d.lineAuto);
     o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
     const QString lineKey = readOrDefault(s, u"Capture/LineKey"_s, d.lineKey).trimmed().toLower();
     o.lineKey = lineKey == u"ctrl" || lineKey == u"shift" ? lineKey : u"none"_s;
@@ -297,6 +298,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
     s.setValue(u"Capture/OcrMergeLines"_s, ocrMergeLines);
     s.setValue(u"Capture/Line"_s, line);
+    s.setValue(u"Capture/LineAuto"_s, lineAuto);
     s.setValue(u"Capture/LineEdge"_s, lineEdge);
     s.setValue(u"Capture/LineKey"_s, lineKey);
     s.setValue(u"Capture/LinePeek"_s, linePeek);

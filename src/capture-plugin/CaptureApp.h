@@ -95,6 +95,8 @@ private:
     PresenterHost& presenter();
     // 晾衣绳 (LineHost): a screenshot copied, saved or pinned hangs at the top of the screen.
     void hangOnLine(const QImage& image, const QByteArray& project);
+    void hangByUser(const QImage& image, const QByteArray& project);
+    bool lineOn() const;
     void applyLine();
     bool presenterOpen() const;
     void togglePresenter();

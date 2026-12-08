@@ -52,6 +52,8 @@ class CaptureEditor : public QObject {
     // Short display name of the original image file when opened from a writable file (#427); empty otherwise.
     Q_PROPERTY(QString sourceFileName READ sourceFileName NOTIFY openChanged FINAL)
     Q_PROPERTY(bool ocrAvailable READ ocrAvailable CONSTANT FINAL)
+    // 挂到晾衣绳 has a button here: the line is on, and the picture is not one lent by a plugin.
+    Q_PROPERTY(bool hangable READ hangable NOTIFY hangableChanged FINAL)
     // On a pin (GitHub #343) the window is the pin grown a toolbar: no
     // title bar, the canvas exactly over the pin's picture, the toolbar's
     // row and the style panel's row (the band) above it, or below it when
@@ -142,6 +144,8 @@ public:
         std::function<void(qint64 id)> copyOriginal;
         // Ctrl+S, F3 and 完成 on a pin also put the picture in the history.
         std::function<void(const QImage&, const QByteArray& project)> record;
+        // F4, 挂到晾衣绳: in the history as record() puts it, and on the line.
+        std::function<void(const QImage&, const QByteArray& project)> hang;
         std::function<void(const QImage&, const QString& path)> save;
         // Direct save-back to an image file's original path (#427); falls back to `save` if unset.
         std::function<void(const QImage&, const QString& path)> saveSource;
@@ -196,6 +200,7 @@ public:
 
     void setHooks(Hooks hooks);
     void setOcrAvailable(bool available) { m_ocrAvailable = available; }
+    void setLineAvailable(bool available);
     // The window EditWindow.qml made; its size, scale and screen are followed.
     void attach(QQuickWindow* window);
     QQuickWindow* window() const { return m_window; }
@@ -235,6 +240,7 @@ public:
     const AnnotationModel& model() const { return m_model; }
     QString copyText() const;
     bool ocrAvailable() const { return m_ocrAvailable; }
+    bool hangable() const;
     bool pinMode() const { return m_pinMode; }
     bool toolbarBelow() const { return m_pinMode && m_toolbarBelow; }
     int topHeight() const
@@ -333,6 +339,7 @@ public:
 
 signals:
     void openChanged();
+    void hangableChanged();
     void layoutChanged();
     void keysChanged();
     void chromeWidthChanged();
@@ -392,6 +399,7 @@ private:
     bool m_open = false;
     bool m_choosingSave = false;
     bool m_ocrAvailable = false;
+    bool m_lineAvailable = false;
     Origin m_origin = Origin::Fresh;
     qint64 m_clipId = 0;
     QString m_sourcePath; // original writable image file path (#427)

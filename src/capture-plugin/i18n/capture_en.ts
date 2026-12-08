@@ -340,6 +340,14 @@
         <translation>Formula: reads the formula in the picture as LaTeX, to edit and copy as a Word equation and more</translation>
     </message>
     <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳：挂在屏幕顶部，之后单击复制或拖进别的程序；不改剪贴板</source>
+        <translation>Hang on clothesline: along the top of the screen, to click and copy or drag into another program later; the clipboard is left alone</translation>
+    </message>
+    <message>
         <source>选择：点选画好的标注，再移动、修改或删除</source>
         <translation>Select: click an annotation to move, change or delete it</translation>
     </message>
@@ -514,6 +522,10 @@
     <message>
         <source>保存到设置的保存位置</source>
         <translation>Save to the chosen save folder</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳：挂在屏幕顶部，不改剪贴板</source>
+        <translation>Hang on clothesline: along the top of the screen, the clipboard left alone</translation>
     </message>
     <message>
         <source>隐藏 / 显示工具条</source>
@@ -819,6 +831,10 @@
     <message>
         <source>贴到屏幕上</source>
         <translation>Pin to the screen</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
     </message>
     <message>
         <source>移动选区，加 Shift 改大小</source>
@@ -1367,6 +1383,10 @@
         <translation>Find controls in WinUI and similar programs</translation>
     </message>
     <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
+    </message>
+    <message>
         <source>截图并直接贴图</source>
         <translation>Capture and pin</translation>
     </message>
@@ -1397,6 +1417,30 @@
     <message>
         <source>自动框选设置、计算器等程序中的按钮和侧栏。Chrome、Edge、VS Code 这类 Chromium 程序不问（一问它们就打开屏幕阅读器模式），只框子窗口或整个窗口，可手动框选；管理员权限程序中的控件可能不可用。</source>
         <translation>Detect buttons and sidebars in apps such as Settings and Calculator. Chromium apps (Chrome, Edge, VS Code) are not asked, because asking makes them switch to screen reader mode: only their child windows or the whole window are picked; select manually when you need more. Controls in administrator apps may be unavailable.</translation>
+    </message>
+    <message>
+        <source>截图挂在屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它</source>
+        <translation>Screenshots hang on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. “Screenshot clothesline” in the tray menu brings the line down too</translation>
+    </message>
+    <message>
+        <source>复制、保存或贴图的截图自动挂上</source>
+        <translation>Hang screenshots that are copied, saved or pinned</translation>
+    </message>
+    <message>
+        <source>关掉后绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。开着时这些照样能用</source>
+        <translation>Off: only the pictures you send there hang. While capturing or editing, press F4 (it can be changed under Keys) or the hanger button on the toolbar; on a pin, F4 or Hang on clothesline in its menu; a picture’s menu in File Explorer has it too. All of these work with this on as well</translation>
+    </message>
+    <message>
+        <source>自动;全部;一刀切;手动;挑选;只挂;不挂;F4;auto;manual;hang</source>
+        <translation>automatic;auto;all;every;manual;choose;pick;only;hang;F4</translation>
+    </message>
+    <message>
+        <source>自动挂上时放下来看一眼</source>
+        <translation>Show the line for a moment when one hangs by itself</translation>
+    </message>
+    <message>
+        <source>截图自动挂上时晾衣绳滑下来约 2 秒，新图挂在最右边；鼠标移上去就留住。你自己送上去的图总会放下来给你看</source>
+        <translation>When a screenshot hangs by itself the line comes down for about 2 seconds, the new picture at the right; move the pointer onto it and it stays. A picture you send there is always shown</translation>
     </message>
     <message>
         <source>延时截图</source>
@@ -1661,12 +1705,8 @@
         <translation>Screenshot clothesline</translation>
     </message>
     <message>
-        <source>把刚截的图挂在屏幕顶部</source>
-        <translation>Hang new screenshots at the top of the screen</translation>
-    </message>
-    <message>
-        <source>复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它</source>
-        <translation>A screenshot you copy, save or pin hangs on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. “Screenshot clothesline” in the tray menu brings the line down too</translation>
+        <source>把截图挂在屏幕顶部</source>
+        <translation>Hang screenshots at the top of the screen</translation>
     </message>
     <message>
         <source>鼠标停在屏幕顶边中间时放下</source>
@@ -1699,14 +1739,6 @@
     <message>
         <source>鼠标在绳上的某张图上停一下，就在它下方按原始大小显示这张图（屏幕放不下时缩小到放得下），移开就收起；单击、拖动和右键照常</source>
         <translation>Rest the pointer on a picture on the line and it is shown under it at its own size (fitted to the screen when larger); it goes when the pointer leaves. Clicks, drags and the right-click menu work as before</translation>
-    </message>
-    <message>
-        <source>截图后放下来看一眼</source>
-        <translation>Show it for a moment after each screenshot</translation>
-    </message>
-    <message>
-        <source>每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住</source>
-        <translation>After each screenshot the line comes down for about 2 seconds, the new picture at the right; move the pointer onto it and it stays</translation>
     </message>
     <message>
         <source>最多挂几张</source>
@@ -1946,6 +1978,10 @@
     <message>
         <source>复制</source>
         <translation>Copy</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
     </message>
 </context>
 <context>
@@ -3075,6 +3111,10 @@ The unfinished recording is kept at: %1</translation>
         <translation>Save</translation>
     </message>
     <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
+    </message>
+    <message>
         <source>关闭贴图</source>
         <translation>Close the pin</translation>
     </message>
@@ -3235,6 +3275,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>已放弃这次的标注 · Ctrl+Z 恢复</source>
         <translation>Annotations given up · Ctrl+Z brings them back</translation>
+    </message>
+    <message>
+        <source>截图晾衣绳已关闭，在截图设置里打开后才能挂</source>
+        <translation>The screenshot clothesline is off; turn it on in the capture settings to hang pictures</translation>
     </message>
     <message>
         <source>%1 : %2</source>
@@ -3567,6 +3611,10 @@ click here to cancel</translation>
     <message>
         <source>复制为文件</source>
         <translation>Copy as file</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
     </message>
     <message>
         <source>保存到原文件（%1）</source>

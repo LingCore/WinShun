@@ -36,6 +36,13 @@ private slots:
         QCOMPARE(k.triggered(KeyContext::PinWindow, Qt::Key_C, Qt::ShiftModifier), KeyAction::PinOcrCopy);
         QCOMPARE(k.key(KeyAction::PinFormula), combo(Qt::ShiftModifier, Qt::Key_F));
         QCOMPARE(k.triggered(KeyContext::PinWindow, Qt::Key_F, Qt::ShiftModifier), KeyAction::PinFormula);
+        // 挂到晾衣绳: one key in the capture and on a pin, beside the pin's F3.
+        QCOMPARE(k.key(KeyAction::Hang), combo({}, Qt::Key_F4));
+        QCOMPARE(k.triggered(KeyContext::Capture, Qt::Key_F4, {}), KeyAction::Hang);
+        QCOMPARE(k.key(KeyAction::PinHang), combo({}, Qt::Key_F4));
+        QCOMPARE(k.triggered(KeyContext::PinWindow, Qt::Key_F4, {}), KeyAction::PinHang);
+        QVERIFY(!k.triggered(KeyContext::PinWindow, Qt::Key_F4, Qt::AltModifier).has_value()); // closing the window stays Windows'
+        QVERIFY(k.problem(KeyAction::Pin, combo({}, Qt::Key_F4)).has_value()); // taken, until 挂到晾衣绳 gives it up
         QCOMPARE(CaptureKeys::defaults(), k);
         QCOMPARE(QString::fromLatin1(keys::info(KeyAction::PinFlipVertical).id), u"PinFlipVertical"_s);
         for (std::size_t i = 0; i < keys::kCount; ++i)

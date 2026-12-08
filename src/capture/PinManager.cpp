@@ -47,6 +47,7 @@ enum MenuCommand {
     NewGroupMoveCommand,
     ShowAllGroupsCommand,
     CopyFileCommand,
+    HangCommand,
     FrameCommand
 };
 
@@ -140,6 +141,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
             m_callbacks.ocr(pin->image(), pin->dpr(), pin->pictureRect());
     };
     host.ocrCopy = [this](PinWindow* pin) { copyWords(pin); };
+    host.hang = [this](PinWindow* pin) { hang(pin); };
     host.formula = [this](PinWindow* pin) {
         if (m_callbacks.formula)
             m_callbacks.formula(pin->image(), pin->pictureRect());
@@ -534,7 +536,7 @@ void PinManager::syncHints()
     bool shown = false;
     if (pin && m_hints.shown() && !m_hidden && pin->form() == PinForm::Full && pin->hwnd()) {
         const bool ocr = m_callbacks.readLines && m_callbacks.ocrAvailable && m_callbacks.ocrAvailable();
-        const std::vector<PinKeyRow> rows = pinKeyRows(m_keys, ocr, pin->hasOtherSide(), pin->translationShown());
+        const std::vector<PinKeyRow> rows = pinKeyRows(m_keys, ocr, pin->hasOtherSide(), pin->translationShown(), canHang());
         const PinKeyCard::Look look = m_callbacks.keyCardLook ? m_callbacks.keyCardLook()
                                                               : PinKeyCard::Look::fallback(m_callbacks.dark && m_callbacks.dark());
         MONITORINFO monitor {};
@@ -598,6 +600,17 @@ void PinManager::copyWords(PinWindow* pin)
     } else if (m_callbacks.ocrCopy) {
         m_callbacks.ocrCopy(pin->image(), pin->dpr(), pin->pictureRect());
     }
+}
+
+bool PinManager::canHang() const
+{
+    return m_callbacks.hang && m_callbacks.lineAvailable && m_callbacks.lineAvailable();
+}
+
+void PinManager::hang(PinWindow* pin)
+{
+    if (canHang() && !pin->image().isNull())
+        m_callbacks.hang(pin->image(), pin->project());
 }
 
 void PinManager::showMenu(PinWindow* pin, POINT at)
@@ -666,6 +679,11 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         shell::MenuItem asFile {CopyFileCommand, tr("复制为文件")};
         asFile.glyph = u"ph:file-image"_s;
         items.push_back(std::move(asFile));
+    }
+    if (canHang()) { // where it goes, beside copying and saving
+        shell::MenuItem onLine {HangCommand, tr("挂到晾衣绳") + hint(KeyAction::PinHang)};
+        onLine.glyph = u"ph:coat-hanger"_s;
+        items.push_back(std::move(onLine));
     }
     const bool hasSource = !pin->sourcePath().isEmpty();
     if (hasSource) {
@@ -738,6 +756,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     case CopyFileCommand:
         if (m_callbacks.copyFile)
             m_callbacks.copyFile(pin->image());
+        break;
+    case HangCommand:
+        hang(pin);
         break;
     case SaveSourceCommand:
         if (!pin->sourcePath().isEmpty()) {

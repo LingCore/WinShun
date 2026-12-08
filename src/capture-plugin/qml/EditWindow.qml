@@ -91,6 +91,7 @@ Window {
         copyText: window.editor.copyText
         sourceFileName: window.editor.sourceFileName
         pinnable: !window.editor.fromPin
+        hangable: window.editor.hangable
         ocrAvailable: window.editor.ocrAvailable
         blockRect: Qt.rect(x, y, width, height)
         // The key list away from the picture: on a pin with the band below it, below the window.

@@ -269,6 +269,8 @@ QStringList CaptureSession::keyHintRows() const
             rows.append(u"save"_s);
         if (m_annot.keys().has(KeyAction::Pin))
             rows.append(u"pin"_s);
+        if (m_lineAvailable && m_annot.keys().has(KeyAction::Hang))
+            rows.append(u"hang"_s);
         rows.append({u"arrows"_s, u"size"_s});
         if (m_ocrAvailable)
             rows.append(u"ocr"_s);
@@ -639,6 +641,13 @@ void CaptureSession::setOcrAvailable(bool on)
 {
     if (std::exchange(m_ocrAvailable, on) != on)
         emit ocrAvailableChanged();
+    refreshKeyHints();
+}
+
+void CaptureSession::setLineAvailable(bool on)
+{
+    if (std::exchange(m_lineAvailable, on) != on)
+        emit lineAvailableChanged();
     refreshKeyHints();
 }
 
@@ -1394,7 +1403,8 @@ CaptureSession::MouseAct CaptureSession::parseMouseAct(const QString& name, Mous
     static const std::pair<const char16_t*, MouseAct> names[] {{u"none", MouseAct::None}, {u"copy", MouseAct::Copy},
         {u"save", MouseAct::Save}, {u"pin", MouseAct::Pin}, {u"ocr", MouseAct::Ocr}, {u"cancel", MouseAct::Cancel},
         {u"back", MouseAct::Back}, {u"ocrcopy", MouseAct::OcrCopy}, {u"ocrsearch", MouseAct::OcrSearch},
-        {u"ocrweb", MouseAct::OcrWeb}, {u"copypin", MouseAct::CopyPin}, {u"ocrtranslate", MouseAct::OcrTranslate}};
+        {u"ocrweb", MouseAct::OcrWeb}, {u"copypin", MouseAct::CopyPin}, {u"ocrtranslate", MouseAct::OcrTranslate},
+        {u"hang", MouseAct::Hang}};
     for (const auto& [text, act] : names) {
         if (name == QStringView(text))
             return act;
@@ -1468,6 +1478,9 @@ void CaptureSession::perform(MouseAct act)
         break;
     case MouseAct::OcrTranslate:
         finish(Action::OcrTranslate);
+        break;
+    case MouseAct::Hang:
+        finish(Action::Hang);
         break;
     case MouseAct::Cancel:
         finish(Action::Cancel);
@@ -1626,8 +1639,8 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         publish();
         return true;
     }
-    // The pin, save, long screenshot and recording keys, as the user set them
-    // (#187, #455; F3, Ctrl+S, Ctrl+L, Ctrl+R by default). CaptureKeys::problem
+    // The pin, save, long screenshot, recording and hang keys, as the user set them
+    // (#187, #455; F3, Ctrl+S, Ctrl+L, Ctrl+R, F4 by default). CaptureKeys::problem
     // keeps them off every key below and off the capture's own letters above,
     // so plain S still moves the pointer; a tool's letter given to one of them
     // was left alone by the model above. A letter alone is typed into a text.
@@ -1643,6 +1656,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         case KeyAction::Save: finish(Action::Save); break;
         case KeyAction::Long: act(static_cast<int>(Action::Long)); break;
         case KeyAction::Record: act(static_cast<int>(Action::Record)); break;
+        case KeyAction::Hang: finish(Action::Hang); break;
         default: break;
         }
         return true;
@@ -1976,6 +1990,12 @@ void CaptureSession::finish(Action action)
 {
     if (action == Action::Copy && m_pinOnCopy)
         action = Action::CopyPin;
+    // The line is off: said, and the capture goes on (its button is not there
+    // then; a key or a mouse button set to it still is).
+    if (action == Action::Hang && !m_lineAvailable) {
+        showNotice(tr("截图晾衣绳已关闭，在截图设置里打开后才能挂"));
+        return;
+    }
     // A save folder chosen: Save (button, key, mouse) goes straight into it,
     // as before 0.18; 另存为… asks. Past here Save means the picker (#194).
     if (action == Action::Save && saveDirect())
@@ -2200,7 +2220,7 @@ void CaptureSession::pinByHotkey()
 
 void CaptureSession::act(int action)
 {
-    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::Formula))
+    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::Hang))
         return;
     if (action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) {
         // Its picture is the screen's, scrolled: annotations would be lost.

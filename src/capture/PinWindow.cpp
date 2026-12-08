@@ -1717,6 +1717,10 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
                 if (m_form == PinForm::Full && m_host.formula)
                     m_host.formula(this);
                 break;
+            case KeyAction::PinHang: // as the menu: in any form
+                if (m_host.hang)
+                    m_host.hang(this);
+                break;
             case KeyAction::PinCollapseEdge:
                 if (m_form == PinForm::Full)
                     collapse(PinForm::Edge);

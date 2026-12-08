@@ -105,7 +105,12 @@
 
 ### 3.7 截图晾衣绳（`Clothesline` / `LineHost` / `LineWindow`）
 
-复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）挂到屏幕顶部的一根绳上，平时收在屏幕外。`[Capture] Line` 默认开，`LineEdge`（停在顶边放下）、`LineKey`（顶边放下时要同时按住的键：`none` 默认 / `ctrl` / `shift`）、`LinePeek`（截图后放下约 2 秒）、`LineCount`（6 / 12 / 20，固定的另算）、`LineDoubleClick`（`edit` 默认 / `pin` / `ocr`）、`LineStyle`（`glass` 玻璃丝，默认 / `twine` 麻绳木夹）。
+截图挂到屏幕顶部的一根绳上，平时收在屏幕外。上绳有两条路：
+
+- **自动**（`[Capture] LineAuto`，默认开）：复制、保存或贴图的截图（`Capture::Callbacks::copy` / `record`，以及编辑窗口的同名回调）经 `CaptureApp::hangOnLine` 挂上，是否放下来看一眼按 `LinePeek`。关掉后这条路不挂任何图。
+- **用户送上去**（“挂到晾衣绳”，不看 `LineAuto`）：和复制、保存、贴图并列的一个去向，各处同名、同一个衣架图标（`ph:coat-hanger`），都走 `CaptureApp::hangByUser`，绳子总会放下来（`LineHost::hang(…, true)`）。入口：截图的 `CaptureSession::Action::Hang`（`KeyAction::Hang` 默认 `F4`、工具条按钮 `hang`、鼠标键动作 `hang`；进截图历史、不写剪贴板，`Callbacks::hang`）、编辑窗口的同一个键和按钮（`CaptureEditor::Hooks::hang`，插件借来的图不提供）、贴图的 `KeyAction::PinHang`（默认 `F4`）与右键菜单（`PinManager::Callbacks::hang`，贴图留在原处）、资源管理器的“挂到晾衣绳（Win顺）”（见下）。晾衣绳关着时按钮、菜单项和按键提示都不出现（`CaptureSession::lineAvailable`、`CaptureEditor::hangable`、`PinManager::canHang`）；仍按到键时在选区旁提示已关闭，截图不结束。
+
+`[Capture] Line` 默认开，`LineEdge`（停在顶边放下）、`LineKey`（顶边放下时要同时按住的键：`none` 默认 / `ctrl` / `shift`）、`LinePeek`（自动挂上时放下约 2 秒）、`LineCount`（6 / 12 / 20，固定的另算）、`LineDoubleClick`（`edit` 默认 / `pin` / `ocr`）、`LineStyle`（`glass` 玻璃丝，默认 / `twine` 麻绳木夹）。
 
 - **纯逻辑（`src/capture/Clothesline`，`tst_clothesline`）**：
   - 几何：绳子是两端在屏幕边、中间下垂的抛物线（`ropeY` / `sag`）；卡片中心按 `kPitch` 居中排开，放不下就挤近但不出屏（`centres`）；缩略图只缩不放（`thumbPixels`），卡片四边落在整设备像素上（`cardSize`）；窗口尺寸取“整数逻辑像素 × 缩放”（`windowPixels`）。

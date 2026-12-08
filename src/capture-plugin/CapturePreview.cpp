@@ -598,6 +598,41 @@ int runSettings(const QStringList& args)
             settle(window);
         }
         say(u"captureToolbarNeverShown note: %1"_s.arg(noted ? u"ok"_s : u"WRONG"_s));
+        // 晾衣绳: which screenshots hang is the user's to say. The row is there
+        // with the line on, kept in the file, and the look after a screenshot
+        // that hangs by itself goes with it (nothing hangs by itself then).
+        bool hangs = options != nullptr;
+        if (options) {
+            const int previousGroup = options->property("currentGroup").toInt();
+            options->setProperty("currentGroup", 2);
+            const int width = (std::max)(560, window->minimumWidth());
+            window->resize(width, 2400);
+            settle(window);
+            QQuickItem* autoRow = window->findChild<QQuickItem*>(u"captureLineAutoRow"_s);
+            QQuickItem* peekRow = window->findChild<QQuickItem*>(u"captureLinePeekRow"_s);
+            const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).lineAuto; };
+            hangs = autoRow && peekRow && autoRow->isVisible() && peekRow->isVisible() && editor.captureLineAuto();
+            hangs = hangs && saveGrab(window, out.filePath(u"capture-line.png"_s));
+            if (hangs) {
+                QObject* toggle = autoRow->findChild<QObject*>(u"toggleRowSwitch"_s);
+                hangs = toggle && QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+                settle(window);
+                hangs = hangs && !editor.captureLineAuto() && !stored() && autoRow->isVisible() && !peekRow->isVisible();
+                hangs = saveGrab(window, out.filePath(u"capture-line-picked.png"_s)) && hangs;
+                editor.setCaptureLine(false);
+                settle(window);
+                hangs = hangs && !autoRow->isVisible();
+                editor.setCaptureLine(true);
+                editor.setCaptureLineAuto(true);
+            }
+            window->resize(560, 640);
+            options->setProperty("currentGroup", previousGroup);
+            settle(window);
+        }
+        say(u"captureLineAuto row: %1"_s.arg(hangs ? u"ok"_s : u"WRONG"_s));
+        if (!hangs)
+            qWarning("capture settings: the 晾衣绳's automatic-hang row is missing, not stored, or does not take its sub-row with it");
+        ok = ok && hangs;
         if (!noted)
             qWarning("capture settings: the toolbar tab did not say that 选好就复制 leaves no toolbar, or its button did not turn it off");
         ok = ok && noted;
@@ -1688,6 +1723,7 @@ int runToolbarDrag(const QStringList& args)
     }
     screen.setImage(image);
     CaptureSession session;
+    session.setLineAvailable(true); // the 晾衣绳 is on unless turned off: 挂到晾衣绳 has its button
     // Dragged from its top left corner down to the right; `leftward`: from its top right one down to the left.
     const auto select = [&](QRect logicalRect, bool leftward = false) {
         session.begin({&screen}, {});
@@ -1759,6 +1795,18 @@ int runToolbarDrag(const QStringList& args)
         }
         return nullptr;
     };
+    // 挂到晾衣绳: beside 贴图 while the line is on, gone with its room when it is off.
+    if (row1) {
+        const auto hangButton = [&] { return inItems(row1, u"captureToolbarHang"_s); };
+        const qreal withHang = row1->width();
+        check(hangButton() && hangButton()->isVisible(), "the 挂到晾衣绳 button is missing with the line on");
+        session.setLineAvailable(false);
+        settle(window);
+        check(!hangButton() && row1->width() < withHang - 20, "the 挂到晾衣绳 button or its room stayed with the line off");
+        session.setLineAvailable(true);
+        settle(window);
+        check(hangButton() && std::abs(row1->width() - withHang) < 1 / dpr, "the 挂到晾衣绳 button did not come back with the line");
+    }
     const auto helpButton = [&] { return row2 ? inItems(row2, u"captureToolbarHelp"_s) : nullptr; };
     check(helpButton() && helpButton()->isVisible(), "the screenshot toolbar help button is missing");
     if (helpButton()) {

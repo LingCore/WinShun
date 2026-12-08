@@ -95,7 +95,7 @@ Columns columns(const std::vector<PinKeyRow>& rows, const Metrics& m, const QStr
 
 } // namespace
 
-std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown)
+std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherSide, bool translationShown, bool line)
 {
     // The menu's words (PinManager), so they read the same and are translated already.
     const auto menu = [](const char* text) { return QCoreApplication::translate("ws::capture::PinManager", text); };
@@ -112,6 +112,8 @@ std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherS
     add({KeyAction::PinEdit}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "编辑")));
     add({KeyAction::PinCopy}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "复制")));
     add({KeyAction::PinSave}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "保存到“屏幕截图”")));
+    if (line)
+        add({KeyAction::PinHang}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "挂到晾衣绳")));
     if (ocr) {
         add({KeyAction::PinOcr}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "识别文字")));
         add({KeyAction::PinOcrCopy}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "复制全部文字")));

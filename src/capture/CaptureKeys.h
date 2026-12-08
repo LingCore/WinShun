@@ -12,8 +12,8 @@
 
 namespace ws::capture {
 
-// The keys of the screen capture that the user may change (#187): the pin
-// and save actions while capturing and in the editing window, the long
+// The keys of the screen capture that the user may change (#187): the pin,
+// save and hang actions while capturing and in the editing window, the long
 // screenshot and the recording from a selection (#455), and the keys inside a pin
 // window. Pure logic with no window in it, so the rules are tested on their
 // own (tst_capturekeys). The windows ask this map; nothing else knows a key.
@@ -22,6 +22,7 @@ enum class KeyAction {
     Save,
     Long, // 长截图, from a selection (#455)
     Record, // 录屏, from a selection
+    Hang, // 挂到晾衣绳, in the capture and the editing window
     PinClose, // from here on: inside the pin window
     PinCopy,
     PinSave,
@@ -36,6 +37,7 @@ enum class KeyAction {
     PinCollapseEdge, // the menu's 收到屏幕顶边; again: back in full (#212)
     PinOcrCopy, // the menu's 复制文字 (OCR and copy all text, #423)
     PinFormula, // the menu's 识别公式
+    PinHang, // the menu's 挂到晾衣绳
 };
 
 enum class KeyContext { Capture, PinWindow };
@@ -60,6 +62,8 @@ inline constexpr std::array kActions {
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "长截图")},
     ActionInfo {KeyAction::Record, "Record", KeyContext::Capture, QKeyCombination(Qt::ControlModifier, Qt::Key_R),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "录屏")},
+    ActionInfo {KeyAction::Hang, "Hang", KeyContext::Capture, QKeyCombination(Qt::Key_F4),
+        QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "挂到晾衣绳")},
     ActionInfo {KeyAction::PinClose, "PinClose", KeyContext::PinWindow, QKeyCombination(Qt::Key_Escape),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "关闭贴图")},
     ActionInfo {KeyAction::PinCopy, "PinCopy", KeyContext::PinWindow, QKeyCombination(Qt::ControlModifier, Qt::Key_C),
@@ -88,6 +92,8 @@ inline constexpr std::array kActions {
         QKeyCombination(Qt::ShiftModifier, Qt::Key_C), QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "复制全部文字")},
     ActionInfo {KeyAction::PinFormula, "PinFormula", KeyContext::PinWindow,
         QKeyCombination(Qt::ShiftModifier, Qt::Key_F), QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "识别公式")},
+    ActionInfo {KeyAction::PinHang, "PinHang", KeyContext::PinWindow, QKeyCombination(Qt::Key_F4),
+        QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "挂到晾衣绳")},
 };
 
 inline constexpr std::size_t kCount = kActions.size();

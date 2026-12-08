@@ -59,6 +59,7 @@ CaptureEditor::CaptureEditor(QObject* parent)
     , m_model(this)
 {
     m_clock.start();
+    connect(this, &CaptureEditor::openChanged, this, &CaptureEditor::hangableChanged); // whose picture it is
     m_noticeTimer.setSingleShot(true);
     m_noticeTimer.setInterval(kNoticeMs);
     connect(&m_noticeTimer, &QTimer::timeout, this, [this] {
@@ -338,6 +339,17 @@ QString CaptureEditor::sizeText() const
 {
     const QSize size = m_model.cropRect().size();
     return size.isEmpty() ? QString() : tr("%1 × %2").arg(size.width()).arg(size.height());
+}
+
+void CaptureEditor::setLineAvailable(bool available)
+{
+    if (std::exchange(m_lineAvailable, available) != available)
+        emit hangableChanged();
+}
+
+bool CaptureEditor::hangable() const
+{
+    return m_lineAvailable && !fromOwner();
 }
 
 QString CaptureEditor::copyText() const
@@ -993,6 +1005,10 @@ bool CaptureEditor::keyPressed(int key, int modifiers)
         act(static_cast<int>(Action::Pin));
         return true;
     }
+    if (m_keys.matches(KeyAction::Hang, key, mods)) {
+        act(static_cast<int>(Action::Hang));
+        return true;
+    }
     if (!alt && fixedKey(key, ctrl))
         return true;
     // On a pin, the pin's own 编辑 key again is 完成, as the toolbar's last
@@ -1008,7 +1024,8 @@ bool CaptureEditor::editorTakes(QKeyCombination combination) const
 {
     const int key = combination.key();
     const Qt::KeyboardModifiers mods = combination.keyboardModifiers() & ~Qt::KeypadModifier;
-    if (key == Qt::Key_Space || m_keys.matches(KeyAction::Save, key, mods) || m_keys.matches(KeyAction::Pin, key, mods))
+    if (key == Qt::Key_Space || m_keys.matches(KeyAction::Save, key, mods) || m_keys.matches(KeyAction::Pin, key, mods)
+        || m_keys.matches(KeyAction::Hang, key, mods))
         return true;
     if (mods & (Qt::AltModifier | Qt::MetaModifier))
         return key == Qt::Key_F4 && (mods & Qt::AltModifier);
@@ -1212,6 +1229,18 @@ void CaptureEditor::act(int action)
             m_hooks.pin(image, project, where.topLeft());
         if (m_hooks.record)
             m_hooks.record(image, project);
+        close();
+        break;
+    }
+    case Action::Hang: {
+        // The picture as it is now, onto the line; the window closes as after
+        // a save. Not one lent by a plugin, which goes back to its owner.
+        if (!hangable() || !m_hooks.hang)
+            break;
+        const QImage image = m_model.composed();
+        if (image.isNull())
+            break;
+        m_hooks.hang(image, packProject());
         close();
         break;
     }

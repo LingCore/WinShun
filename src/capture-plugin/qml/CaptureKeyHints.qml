@@ -101,6 +101,7 @@ Item {
         case "copy": return { keys: ["Enter", "Ctrl+C"], text: qsTr("复制") }
         case "save": return { keys: [annot ? annot.saveKeyText : ""], text: annot && annot.saveDirect ? qsTr("保存") : qsTr("另存为") } // as the user set them (#187), #194
         case "pin": return { keys: [annot ? annot.pinKeyText : ""], text: qsTr("贴到屏幕上") }
+        case "hang": return { keys: [annot ? annot.hangKeyText : ""], text: qsTr("挂到晾衣绳") }
         case "arrows": return { keys: ["← ↑ ↓ →"], text: qsTr("移动选区，加 Shift 改大小") }
         case "long": return { keys: [longKey, recordKey].filter(key => key.length > 0), // as the user set them (#455)
                               text: longKey.length === 0 ? qsTr("录屏") : recordKey.length === 0 ? qsTr("长截图") : qsTr("长截图 / 录屏") }

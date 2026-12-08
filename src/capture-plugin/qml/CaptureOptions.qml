@@ -49,6 +49,7 @@ Column {
         { value: "copypin", text: qsTr("复制并贴图") },
         { value: "save", text: qsTr("保存") },
         { value: "pin", text: qsTr("贴图") },
+        { value: "hang", text: qsTr("挂到晾衣绳") },
         { value: "ocr", text: qsTr("识别文字") },
         { value: "ocrcopy", text: qsTr("识别文字并复制") },
         { value: "ocrsearch", text: qsTr("识别文字并搜索") },
@@ -529,6 +530,11 @@ Column {
                         capture: true
                         title: qsTranslate("ws::capture::CaptureKeys", "录屏")
                     }
+                    KeyRow { // onto the 晾衣绳, whether or not the others hang by themselves
+                        keyId: "Hang"
+                        capture: true
+                        title: qsTranslate("ws::capture::CaptureKeys", "挂到晾衣绳")
+                    }
                 }
 
                 SettingsSection { // the keys of a pin window
@@ -544,6 +550,7 @@ Column {
                             { id: "PinClose", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "关闭贴图") },
                             { id: "PinCopy", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "复制") },
                             { id: "PinSave", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "保存") },
+                            { id: "PinHang", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "挂到晾衣绳") },
                             { id: "PinEdit", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "编辑") },
                             { id: "PinOcr", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "识别文字") },
                             { id: "PinOcrCopy", name: QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "复制全部文字") },
@@ -761,9 +768,9 @@ Column {
                     glyph: String.fromCharCode(0xEB9F) // Picture
 
                     SettingRow {
-                        title: qsTr("把刚截的图挂在屏幕顶部")
-                        unlocks: [lineEdgeRow, lineKeyRow, linePeekRow, lineZoomRow, lineStyleRow, lineCountRow, lineClickRow]
-                        description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
+                        title: qsTr("把截图挂在屏幕顶部")
+                        unlocks: [lineAutoRow, linePeekRow, lineEdgeRow, lineKeyRow, lineZoomRow, lineStyleRow, lineCountRow, lineClickRow]
+                        description: qsTr("截图挂在屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
 
                         ToggleSwitch {
                             dpr: card.dpr
@@ -771,6 +778,26 @@ Column {
                             checked: card.editor.captureLine
                             onToggled: (on) => card.editor.captureLine = on
                         }
+                    }
+                    ToggleRow {
+                        id: lineAutoRow
+                        objectName: "captureLineAutoRow"
+                        sub: true
+                        shown: card.editor.captureLine
+                        key: "captureLineAuto"
+                        title: qsTr("复制、保存或贴图的截图自动挂上")
+                        description: qsTr("关掉后绳上只挂你送上去的图：截图或编辑时按 F4（可在“按键”里改）或点工具条上的衣架按钮，贴图上按 F4 或右键“挂到晾衣绳”，资源管理器里右键图片也有这一项。开着时这些照样能用")
+                        keywords: qsTr("自动;全部;一刀切;手动;挑选;只挂;不挂;F4;auto;manual;hang").split(";")
+                        unlocks: [linePeekRow]
+                    }
+                    ToggleRow {
+                        id: linePeekRow
+                        objectName: "captureLinePeekRow"
+                        sub: true
+                        shown: card.editor.captureLine && card.editor.captureLineAuto
+                        key: "captureLinePeek"
+                        title: qsTr("自动挂上时放下来看一眼")
+                        description: qsTr("截图自动挂上时晾衣绳滑下来约 2 秒，新图挂在最右边；鼠标移上去就留住。你自己送上去的图总会放下来给你看")
                     }
                     ToggleRow {
                         id: lineEdgeRow
@@ -796,14 +823,6 @@ Column {
                             current: Math.max(0, values.indexOf(card.editor.captureLineKey))
                             onActivated: (index) => card.editor.captureLineKey = values[index]
                         }
-                    }
-                    ToggleRow {
-                        id: linePeekRow
-                        sub: true
-                        shown: card.editor.captureLine
-                        key: "captureLinePeek"
-                        title: qsTr("截图后放下来看一眼")
-                        description: qsTr("每次截图后晾衣绳滑下来约 2 秒，新截的图挂在最右边；鼠标移上去就留住")
                     }
                     ToggleRow { // GitHub #596
                         id: lineZoomRow

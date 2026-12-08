@@ -258,17 +258,17 @@ private slots:
         options.save(file);
         QVERIFY(!has(u"Pin"_s)); // defaults are not written
 
-        options.keys.set(KeyAction::Pin, QKeyCombination(Qt::Key_F4));
+        options.keys.set(KeyAction::Pin, QKeyCombination(Qt::Key_F6));
         options.keys.set(KeyAction::Save, QKeyCombination(Qt::ControlModifier, Qt::Key_Comma)); // a comma in the INI
         options.keys.set(KeyAction::PinRotateLeft, QKeyCombination());
         options.keys.set(KeyAction::PinClose, QKeyCombination(Qt::ShiftModifier, Qt::Key_R)); // freed from 向左转 above
         options.save(file);
-        QCOMPARE(keyIn(u"Pin"_s).toString(), u"F4"_s);
+        QCOMPARE(keyIn(u"Pin"_s).toString(), u"F6"_s);
         QCOMPARE(keyIn(u"PinRotateLeft"_s).toString(), QString());
         QVERIFY(has(u"PinRotateLeft"_s));
         QVERIFY(!has(u"PinCopy"_s));
         const CaptureOptions back = CaptureOptions::load(file);
-        QCOMPARE(back.keys.key(KeyAction::Pin), QKeyCombination(Qt::Key_F4));
+        QCOMPARE(back.keys.key(KeyAction::Pin), QKeyCombination(Qt::Key_F6));
         QCOMPARE(back.keys.key(KeyAction::Save), QKeyCombination(Qt::ControlModifier, Qt::Key_Comma));
         QCOMPARE(back.keys.key(KeyAction::PinClose), QKeyCombination(Qt::ShiftModifier, Qt::Key_R));
         QVERIFY(!back.keys.has(KeyAction::PinRotateLeft));
@@ -289,6 +289,7 @@ private slots:
         QCOMPARE(hand.keys.key(KeyAction::PinSave), QKeyCombination(Qt::ControlModifier, Qt::Key_S));
         QCOMPARE(hand.keys.key(KeyAction::PinTextPick), QKeyCombination(Qt::Key_F4));
         QCOMPARE(hand.keys.key(KeyAction::PinFlipVertical), QKeyCombination(Qt::Key_V));
+        QVERIFY(!hand.keys.has(KeyAction::PinHang)); // its F4 was given away above: the user's choice stays
     }
 
     // The settings window's side: a key box's key taken or refused (and then
@@ -679,7 +680,7 @@ private slots:
         namespace toolbar = ws::capture::toolbar;
         const toolbar::Rows own = toolbar::defaultRows();
         QCOMPARE(own[0], (QStringList {u"rect"_s, u"ellipse"_s, u"arrow"_s, u"pen"_s, u"text"_s, u"number"_s, u"mosaic"_s,
-                             u"undo"_s, u"redo"_s, u"pin"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
+                             u"undo"_s, u"redo"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"qr"_s,
                              u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);
@@ -894,6 +895,7 @@ private slots:
         const QString file = dir.filePath(u"capture.ini"_s);
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.line && fresh.lineEdge && fresh.linePeek);
+        QVERIFY(fresh.lineAuto); // what is copied, saved or pinned hangs by itself, until the user keeps the line for what they send there
         QVERIFY(fresh.lineZoom); // a picture rested on is shown larger (GitHub #596), unless turned off
         QCOMPARE(fresh.lineCount, 12);
 
@@ -929,6 +931,34 @@ private slots:
             ini.setValue(u"Capture/LineDoubleClick"_s, u"whatever"_s);
         }
         QCOMPARE(CaptureOptions::load(file).lineDoubleClick, u"edit"_s);
+
+        // Only what the user sends there ([Capture] LineAuto off): kept, and the line itself stays on.
+        {
+            const QString own = dir.filePath(u"auto.ini"_s);
+            ws::captureplugin::CaptureSettings picked(own);
+            QSignalSpy told(&picked, &ws::captureplugin::CaptureSettings::changed);
+            picked.setCaptureLineAuto(false);
+            picked.setCaptureLineAuto(false);
+            QCOMPARE(told.count(), 1);
+            const CaptureOptions kept = CaptureOptions::load(own);
+            QVERIFY(kept.line && !kept.lineAuto);
+            // 挂到晾衣绳 is a mouse button's choice as well, and has its keys.
+            picked.setCaptureMouseMiddle(u"hang"_s);
+            QCOMPARE(CaptureOptions::load(own).mouseMiddle, u"hang"_s);
+            QCOMPARE(kept.keys.text(ws::capture::KeyAction::Hang), u"F4"_s);
+            QCOMPARE(kept.keys.text(ws::capture::KeyAction::PinHang), u"F4"_s);
+        }
+        // A key the user gave to another action before 挂到晾衣绳 existed: theirs stays, the new one has none.
+        {
+            const QString own = dir.filePath(u"taken.ini"_s);
+            {
+                QSettings ini(own, QSettings::IniFormat);
+                ini.setValue(u"Capture/Keys/Pin"_s, u"F4"_s);
+            }
+            const CaptureOptions taken = CaptureOptions::load(own);
+            QCOMPARE(taken.keys.text(ws::capture::KeyAction::Pin), u"F4"_s);
+            QVERIFY(!taken.keys.has(ws::capture::KeyAction::Hang));
+        }
 
         // How it looks: 玻璃丝 unless 麻绳木夹 is chosen.
         // The key held for the top edge ([Capture] LineKey): none unless chosen.

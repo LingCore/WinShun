@@ -1412,6 +1412,46 @@ private slots:
         QCOMPARE(finished.count(), 2);
     }
 
+    // 挂到晾衣绳 (F4, the toolbar, a mouse button): where the picture goes when
+    // the user sends it there. With the line off it says so and the capture goes on.
+    void hangIsAWayOutOnlyWithTheLineOn()
+    {
+        Rig rig;
+        rig.begin();
+        QSignalSpy finished(&rig.session, &CaptureSession::finished);
+        rig.drag({10, 20}, {209, 319});
+        QVERIFY(!rig.session.lineAvailable());
+        QVERIFY(!rig.session.keyHintRows().contains(u"hang"_s));
+        QVERIFY(rig.session.key(Qt::Key_F4, {}));
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(!rig.screen.notice().isEmpty());
+        QVERIFY(rig.session.hasSelection()); // nothing lost
+        rig.session.act(int(CaptureSession::Action::Hang));
+        QCOMPARE(finished.count(), 0);
+
+        QSignalSpy available(&rig.session, &CaptureSession::lineAvailableChanged);
+        rig.session.setLineAvailable(true);
+        rig.session.setLineAvailable(true);
+        QCOMPARE(available.count(), 1);
+        const QStringList rows = rig.session.keyHintRows();
+        QCOMPARE(rows.indexOf(u"hang"_s), rows.indexOf(u"pin"_s) + 1); // beside 贴到屏幕
+        QVERIFY(rig.session.key(Qt::Key_F4, {}));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Hang);
+        QCOMPARE(finished[0][2].toRect(), QRect(10, 20, 200, 300));
+
+        // The key cleared: no row in the hints; the toolbar's button still hangs.
+        rig.begin();
+        CaptureKeys keys;
+        keys.set(KeyAction::Hang, {});
+        rig.session.annotation()->setKeys(keys);
+        rig.drag({10, 20}, {209, 319});
+        QVERIFY(!rig.session.keyHintRows().contains(u"hang"_s));
+        rig.session.act(int(CaptureSession::Action::Hang));
+        QCOMPARE(finished.count(), 2);
+        QCOMPARE(finished[1][0].value<CaptureSession::Action>(), CaptureSession::Action::Hang);
+    }
+
     void ctrlLStartsALongScreenshotWithoutAnnotations()
     {
         Rig rig;

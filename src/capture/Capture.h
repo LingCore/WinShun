@@ -89,6 +89,9 @@ public:
         // Ctrl+S and F3 also put the picture in the screenshot history,
         // leaving the system clipboard alone.
         std::function<void(const QImage&, const QByteArray& project, const Read& read)> record;
+        // F4, 挂到晾衣绳: in the screenshot history as record() puts it, and on
+        // the line whether or not the others hang by themselves.
+        std::function<void(const QImage&, const QByteArray& project, const Read& read)> hang;
         // Any completed regular capture or restored draft: fed into PinHistory (#446).
         std::function<void(CapturedShot)> captured;
         // What the annotation tools remember ([Capture] AnnotateStyles, JSON):
@@ -183,6 +186,8 @@ public:
     void setPinOnCopy(bool on) { m_session.setPinOnCopy(on); }
     void setMouseActions(const CaptureSession::MouseActions& actions) { m_session.setMouseActions(actions); }
     void setHiddenButtons(const QStringList& ids) { m_session.setHiddenButtons(ids); }
+    // The 晾衣绳 is on: 挂到晾衣绳 is offered (its button, its key, its hint).
+    void setLineAvailable(bool on) { m_session.setLineAvailable(on); }
     void setToolbarOrder(const QString& order) { m_session.setToolbarOrder(order); }
     // The shortcut hints in a corner of the capture ([Capture] KeyHints).
     void setKeyHints(bool on) { m_session.setKeyHints(on); }

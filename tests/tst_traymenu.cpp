@@ -353,6 +353,10 @@ private slots:
         callbacks.copy = [&](const QImage& image, bool) { copied = image; };
         callbacks.copyText = [&](const QString& text) { copiedText = text; };
         callbacks.ocrCopy = [&](const QImage& image, double, const QRect&) { ocrCopied = image; };
+        QImage hung;
+        bool lineOn = false;
+        callbacks.hang = [&](const QImage& image, const QByteArray&) { hung = image; };
+        callbacks.lineAvailable = [&] { return lineOn; };
         callbacks.popupMenu = [&](HWND, const std::vector<shell::MenuItem>& items, POINT) {
             menuSeen = items;
             for (const auto& item : items) {
@@ -427,6 +431,21 @@ private slots:
         QVERIFY(std::any_of(menuSeen.begin(), menuSeen.end(),
             [](const shell::MenuItem& m) { return m.text == u"复制全部文字\tShift+C"_s; }));
         QCOMPARE(ocrCopied, card);
+        // 挂到晾衣绳: in the menu and on F4 only while the line is on; the pin stays.
+        const auto offersHang = [&] {
+            return std::any_of(menuSeen.begin(), menuSeen.end(),
+                [](const shell::MenuItem& m) { return m.text == u"挂到晾衣绳\tF4"_s; });
+        };
+        QVERIFY(!offersHang());
+        ::SendMessageW(pin, WM_KEYDOWN, VK_F4, 0);
+        QVERIFY(hung.isNull());
+        lineOn = true;
+        ::SendMessageW(pin, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin), MAKELPARAM(650, 220));
+        QVERIFY(offersHang());
+        ::SendMessageW(pin, WM_KEYDOWN, VK_F4, 0);
+        QCOMPARE(hung, card);
+        QCOMPARE(pins.count(), 1);
+        lineOn = false;
 
         // Picture pin with recognized & selected text offers 复制选中文字 (Ctrl+C) + 复制图片.
         capture::RedactLine line;

@@ -40,6 +40,10 @@ public:
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocr;
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocrCopy; // Shift+C / 复制文字 (#423)
         std::function<void(const QImage&, const QRect& picture)> formula; // Shift+F / 识别公式
+        // F4 / 挂到晾衣绳: the pin's picture onto the line, the pin left where it is.
+        // lineAvailable: the line is on; false or empty: not offered.
+        std::function<void(const QImage&, const QByteArray& project)> hang;
+        std::function<bool()> lineAvailable;
         std::function<void(PinWindow*)> translate; // 翻译: its words translated in place (#191); empty: not offered
         std::function<void(PinWindow*)> edit; // 编辑: the editing window opens on it
         std::function<void(PinWindow*)> closing; // a pin is about to close (pixels still intact, #446)
@@ -144,6 +148,8 @@ private:
         std::optional<QList<RedactLine>> recognizedLines, bool announceLines);
     void showMenu(PinWindow* pin, POINT at);
     void copyWords(PinWindow* pin);
+    bool canHang() const; // 挂到晾衣绳 is offered: the line is on
+    void hang(PinWindow* pin);
     void closed(PinWindow* pin);
     // The key card: what the pins report (PinWindow::Host), and the card shown or taken away to match.
     void hintFocus(PinWindow* pin, bool focused, bool fromOwnWindow);
