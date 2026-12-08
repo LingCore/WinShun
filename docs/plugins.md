@@ -376,7 +376,7 @@ def on_ui_event(ev, plugin):
 | `clipboard_add_image` | `clipboard:write` | `file`、`project`（可选）、`copy`（默认 true）、`screenshot`、`origin`（可选）、`words`（可选） | 把插件数据文件夹里的一张图（和标注工程）放进剪贴板历史；`copy` 为 false 时只记下、不放到剪贴板。Win顺 读完就删掉这两个文件。回 `{kept}`：剪贴板历史关着或暂停时是 false；`screenshot` 为 true 时按 `[Clipboard] Screenshots`（`all` / `copied` / `off`）独立决定，其余按 `[Clipboard] Images` 决定。`origin` 是至多 96 UTF-8 字节、不含 NUL 的图片来源标识，随实际图片一同写入剪贴板；截图插件用它保留最近截图的可编辑标注，不依赖异步调用返回时的剪贴板序号。`words` 是插件已经用 Win顺 的文字识别组件读出的图中文字（至多 100 万字符，空字符串表示读过、没有字）：给了就作为这张图的文字保存，Win顺 不再识别一遍；不给则照常由 Win顺 识别 |
 | `clipboard_copy` | `clipboard:write` | `text`，可选 `formula`、`look` | 文字放到剪贴板（最多 100 万字），像平常复制一样进历史。`formula`（`latex`、`markdown`、`word`、`typst`，0.56.0 起）说明这段文字是哪种格式的公式：`word` 是 MathML，同时放成 Word 认的公式格式；`look` 是画好的公式（PNG 的 base64，按 3 倍大小画、每边不超过 4096 像素），历史里这一条就显示这张图并写明格式（只在记录图片时保存）。认得 `formula` 的 Win顺 回复 `{"formula": true}`，更早的版本只复制文字 |
 | `clipboard_copy_entry` | `clipboard:write` | `id` | 剪贴板历史里的一条重新放到剪贴板，并移到最前 |
-| `show_launcher` | `ui` | `text` | 打开搜索框并填上这段文字 |
+| `show_launcher` | `ui` | `text`，或 `toggle: true` | 打开搜索框并填上这段文字。`toggle: true`（0.74.0 起）不填文字，像托盘图标那样开关搜索框：没开就在平常的位置打开，开着且在最前就收起；更早的版本不认这个参数，只会打开 |
 | `web_search` | `winshun:open` | `text` | 用 Win顺 的默认网页搜索搜这段文字 |
 | `translate_text` | `ui` | `text`，或 `setup: true` | 用翻译插件翻译这段文字（保留换行，最多 4000 字），结果交回给调用的插件自己显示：`state` 为 `ok`（译文在 `text`）、`service`（翻译插件还没设服务，或服务不认密钥；`message` 是它 `setup` 行的标题，说要设什么）、`plugin`（没装翻译插件；装了但关着时还带 `off: true`）、`failed`（原因在 `message`）。清单声明了 `translate` 的插件都算翻译插件（0.32.0 起），官方“翻译”在前；一个没设好或失败就换下一个，都不行时回第一个的结果。`setup: true` 不翻译，打开设置里第一个翻译插件的卡片（一个都没装就打开插件库里官方“翻译”那一项）。0.30.0 起 |
 | `open_url` | `winshun:open` | `url` | 用默认浏览器（或邮件程序）以用户的普通权限打开一个 `http`、`https` 或 `mailto` 链接；`open_item` 只开文件和文件夹。0.21.0 起 |

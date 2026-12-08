@@ -3185,10 +3185,19 @@ void App::setUpAppTools()
             else
                 done({});
         }});
-    // 识别文字并搜索: the launcher with the words.
+    // 识别文字并搜索: the launcher with the words. `toggle` (0.74.0, the
+    // gestures' 搜索框, GitHub #605): shown or hidden as the tray icon does
+    // it, where the shortcut shows it; the text is not used then. It went by
+    // the taskbar button's event before, which puts the launcher over the
+    // taskbar with the row of apps opened most, not where its user has it.
     tools.push_back({u"show_launcher"_s, plugin::Permission::Ui,
         [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
-            showLauncher(arguments.value(u"text"_s).toString().left(1000));
+            if (arguments.value(u"toggle"_s).toBool()) {
+                beginTrigger(TriggerSource::Command, ::GetTickCount64());
+                toggleLauncher();
+            } else {
+                showLauncher(arguments.value(u"text"_s).toString().left(1000));
+            }
             done({});
         }});
     // 识别文字并翻译 (GitHub #191): a translate plugin's answer to the
