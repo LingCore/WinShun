@@ -27,6 +27,7 @@
 #include "Tools.h"
 #include "Updates.h"
 #include "platform/Power.h"
+#include "platform/ScintillaText.h"
 #include "platform/SelectedText.h"
 #include "WebShortcut.h"
 #include "WebSearchProvider.h"
@@ -5341,6 +5342,186 @@ private slots:
         const QString answer = ask(u"sa"_s, u"1"_s);
         QVERIFY2(answer.startsWith(u"tool ok "_s) && answer.contains(u"\"text\":\"\""_s) && answer.contains(u"\"readable\":true"_s),
             qPrintable(answer));
+    }
+
+    // GitHub #604: the gestures for selected words did nothing in Notepad4.
+    // A Scintilla control tells UI Automation nothing of its text; it is
+    // asked with its own messages. Here a window of that class answers them
+    // as Scintilla does (SCI_GETSELTEXT: how long without a buffer, the text
+    // and a closing zero into the buffer it is given).
+    void scintillaSelectionIsRead()
+    {
+        struct Editor {
+            QByteArray document;
+            int start = 0;
+            int end = 0;
+            int codePage = 65001;
+            bool countsTheZero = false; // a Scintilla before 5.1.5: the length it answers has the closing zero in it
+            bool knowsEmpty = true; // SCI_GETSELECTIONEMPTY, which the oldest do not know
+        };
+        static Editor editor;
+        static constexpr auto answer = [](HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) -> LRESULT {
+            switch (message) {
+            case 2137: // SCI_GETCODEPAGE
+                return editor.codePage;
+            case 2650: // SCI_GETSELECTIONEMPTY
+                return editor.knowsEmpty && editor.end == editor.start;
+            case 2161: { // SCI_GETSELTEXT
+                const QByteArray text = editor.document.mid(editor.start, editor.end - editor.start);
+                if (auto* buffer = reinterpret_cast<char*>(lParam))
+                    std::memcpy(buffer, text.constData(), static_cast<std::size_t>(text.size()) + 1);
+                return text.size() + (editor.countsTheZero ? 1 : 0);
+            }
+            default:
+                return ::DefWindowProcW(hwnd, message, wParam, lParam);
+            }
+        };
+        WNDCLASSW wc {};
+        wc.lpfnWndProc = answer;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"Scintilla";
+        QVERIFY(::RegisterClassW(&wc));
+        const HWND control = ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+        QVERIFY(control);
+        const auto cleanup = qScopeGuard([&] {
+            ::DestroyWindow(control);
+            ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
+        });
+        QVERIFY(scintilla::isControl(control));
+        QVERIFY(!scintilla::isControl(::GetDesktopWindow()));
+        QVERIFY(!scintilla::isControl(nullptr));
+
+        // What is read; "<not asked>" when the control could not be asked.
+        const auto read = [&] { return scintilla::selectedText(control, 4000, 400).value_or(u"<not asked>"_s); };
+        const auto select = [](const QString& before, const QString& words, const QString& after) {
+            editor.document = (before + words + after).toUtf8();
+            editor.start = static_cast<int>(before.toUtf8().size());
+            editor.end = editor.start + static_cast<int>(words.toUtf8().size());
+            editor.codePage = 65001;
+        };
+        // The report's own: a word of a JSON file selected.
+        select(u"  \"grid_spacing\": 30,\n  \""_s, u"model_lift"_s, u"\": 100,\n"_s);
+        QCOMPARE(read(), u"model_lift"_s);
+        // Positions are bytes: Chinese before the selection and in it.
+        select(u"第一行是标题\n"_s, u"选中的这几个字"_s, u"，后面还有别的"_s);
+        QCOMPARE(read(), u"选中的这几个字"_s);
+        // Nothing selected: the caret alone.
+        editor.end = editor.start;
+        QCOMPARE(read(), QString());
+        // An older Scintilla: the closing zero counted in the length, and no word of an empty selection.
+        editor.countsTheZero = true;
+        editor.knowsEmpty = false;
+        QCOMPARE(read(), QString());
+        select(u"第一行是标题\n"_s, u"字"_s, u"，后面还有别的"_s);
+        QCOMPARE(read(), u"字"_s);
+        editor.countsTheZero = false;
+        QCOMPARE(read(), u"字"_s);
+        editor.knowsEmpty = true;
+        // More than is answered: its first characters.
+        select(u"开头\n"_s, u"长"_s.repeated(10'000), u"\n结尾"_s);
+        QCOMPARE(read(), u"长"_s.repeated(4000));
+        // A document in a double-byte code page (GBK, as Notepad++ keeps an ANSI file on a Chinese PC).
+        editor.document = QByteArray::fromHex("d1a1d6d0b5c4cec4d7d6"); // 选中的文字
+        editor.start = 4;
+        editor.end = 10;
+        editor.codePage = 936;
+        QCOMPARE(read(), u"的文字"_s);
+
+        // The text as the document's encoding has it; a character cut off at the end is left out.
+        const QByteArray utf8 = u"选中的文字"_s.toUtf8();
+        QCOMPARE(scintilla::decoded(utf8, 65001), u"选中的文字"_s);
+        QCOMPARE(scintilla::decoded(QByteArrayView(utf8).chopped(1), 65001), u"选中的文"_s);
+        QCOMPARE(scintilla::decoded(QByteArray::fromHex("d1a1d6d0"), 936), u"选中"_s);
+        QCOMPARE(scintilla::decoded(QByteArray::fromHex("d1a1d6"), 936), u"选"_s);
+        QCOMPARE(scintilla::decoded("plain words", 0), u"plain words"_s);
+        QVERIFY(scintilla::decoded({}, 65001).isEmpty());
+
+        // A window that is gone cannot be asked: not "nothing selected".
+        const HWND gone = ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+        ::DestroyWindow(gone);
+        QVERIFY(!scintilla::selectedText(gone, 4000, 400));
+    }
+
+    // The same with a real Scintilla in another program: its own messages,
+    // and its memory read from here. A message whose structure is not laid
+    // out as that build has it closes the editor (SCI_GETTEXTRANGE did, in a
+    // 64-bit Notepad++): it has to be still there at the end. Opt-in, it
+    // opens a window:
+    // WINSHUN_TEST_SCINTILLA_EDITOR=C:\Program Files\Notepad++\notepad++.exe
+    void scintillaSelectionInARealEditor()
+    {
+        const QString program = qEnvironmentVariable("WINSHUN_TEST_SCINTILLA_EDITOR");
+        if (program.isEmpty())
+            QSKIP("Live desktop test: set WINSHUN_TEST_SCINTILLA_EDITOR to a Scintilla editor (Notepad++) to run it.");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString before = u"第一行是标题\r\n这一行里"_s;
+        const QString words = u"选中的这几个字"_s;
+        const QByteArray document = (before + words + u"，后面还有别的\r\n"_s).toUtf8();
+        const QString path = dir.filePath(u"选中文字.txt"_s);
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(document);
+        }
+        QProcess editor;
+        editor.start(program, {u"-multiInst"_s, u"-nosession"_s, u"-noPlugin"_s, QDir::toNativeSeparators(path)});
+        QVERIFY2(editor.waitForStarted(), qPrintable(editor.errorString()));
+        const auto end = qScopeGuard([&] {
+            editor.kill(); // nothing was changed: no question about saving
+            editor.waitForFinished();
+        });
+
+        // Its Scintilla control that holds the file: the one as long as the file.
+        struct Found {
+            DWORD pid = 0;
+            LRESULT length = 0;
+            HWND control = nullptr;
+        };
+        Found found {static_cast<DWORD>(editor.processId()), document.size()};
+        const auto look = [&] {
+            ::EnumWindows(
+                [](HWND top, LPARAM lParam) -> BOOL {
+                    auto* f = reinterpret_cast<Found*>(lParam);
+                    DWORD pid = 0;
+                    ::GetWindowThreadProcessId(top, &pid);
+                    if (pid != f->pid)
+                        return TRUE;
+                    ::EnumChildWindows(
+                        top,
+                        [](HWND child, LPARAM lParam) -> BOOL {
+                            auto* f = reinterpret_cast<Found*>(lParam);
+                            DWORD_PTR length = 0;
+                            if (scintilla::isControl(child)
+                                && ::SendMessageTimeoutW(child, 2006 /*SCI_GETLENGTH*/, 0, 0, SMTO_ABORTIFHUNG, 400, &length)
+                                && static_cast<LRESULT>(length) == f->length)
+                                f->control = child;
+                            return f->control == nullptr;
+                        },
+                        lParam);
+                    return f->control == nullptr;
+                },
+                reinterpret_cast<LPARAM>(&found));
+            return found.control != nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(look(), 15'000);
+
+        const auto read = [&] { return scintilla::selectedText(found.control, 4000, 400).value_or(u"<not asked>"_s); };
+        QCOMPARE(read(), QString()); // just opened: the caret alone
+        // Selected again until it holds: the editor is still starting, and
+        // puts the caret where it wants it once the file is shown.
+        const auto from = static_cast<WPARAM>(before.toUtf8().size());
+        const auto selected = [&](UINT message, WPARAM wParam, LPARAM lParam) {
+            DWORD_PTR ignored = 0;
+            ::SendMessageTimeoutW(found.control, message, wParam, lParam, SMTO_ABORTIFHUNG, 400, &ignored);
+            QTest::qWait(50);
+            return read();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(selected(2160 /*SCI_SETSEL*/, from, static_cast<LPARAM>(from + words.toUtf8().size())), words, 10'000);
+        QTRY_COMPARE_WITH_TIMEOUT(selected(2013 /*SCI_SELECTALL*/, 0, 0), QString::fromUtf8(document), 10'000);
+        QTest::qWait(500);
+        QCOMPARE(editor.state(), QProcess::Running);
+        QCOMPARE(read(), QString::fromUtf8(document));
     }
 
     void selectedTextCopyFallbackPolicy()

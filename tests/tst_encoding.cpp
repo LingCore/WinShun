@@ -48,6 +48,7 @@ const QHash<QString, QString> kCodePageUsers {
     {u"src/extract/Extract.cpp"_s, u"text files without a BOM that are not UTF-8 are in the legacy code page"_s},
     {u"src/app/platform/ClipboardTextMime.cpp"_s, u"CF_TEXT on the clipboard is in the ANSI code page, as Qt reads it"_s},
     {u"src/core/EverythingIpc.cpp"_s, u"Everything's IPC has an ANSI variant that clients still use"_s},
+    {u"src/app/platform/ScintillaText.cpp"_s, u"a Scintilla document of single bytes (code page 0) is in the ANSI code page"_s},
 };
 
 QString relative(const QString& path)

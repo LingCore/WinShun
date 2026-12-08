@@ -2,8 +2,9 @@
 
 // The `selected_text` tool of a plugin with the selection:read permission
 // (0.41.0; the gestures plugin): the words selected in the window in front,
-// read with UI Automation, through the clipboard only when asked to copy
-// (below). Win顺 reads them, not
+// read with UI Automation (a Scintilla editor's, which tells it nothing, with
+// Scintilla's own messages: ScintillaText.h), through the clipboard only
+// when asked to copy (below). Win顺 reads them, not
 // the plugin: a plugin's job keeps it from the clipboard, and a job with any
 // such limit keeps it from talking to other programs' windows too (UI
 // Automation's calls time out at once, an EM_GETSEL comes back empty;
@@ -52,6 +53,8 @@ CopyPlan planCopyFallback(bool allowCopy, bool hasText, bool readable, bool know
 //
 // `arguments.copy` (0.42.0; a shortcut the user pressed, never a gesture):
 // whenever UI Automation yields no selected text on a non-terminal window
+// (not in a Scintilla editor that said nothing is selected: Ctrl+C there
+// copies the caret's line)
 // (browsers, Firefox, custom controls, or chat windows like QQ where focus stays
 // on the input box while a message bubble is selected), Win顺 waits for the
 // shortcut's keys to be let go, keeps what is on the clipboard, presses Ctrl+C
