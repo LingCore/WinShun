@@ -1800,7 +1800,8 @@ begin
   // src/app/PictureFile.h: the same list, tst_settings compares them), and
   // was under *\shell (0.45.0) and SystemFileAssociations\image before.
   Pictures := StringSplit('png,jpg,jpeg,jpe,jfif,bmp,dib,gif,webp,tif,tiff,ico,heic,heif,avif,jxr,wdp,hdp', [','], stAll);
-  SetArrayLength(Keys, 6 + GetArrayLength(Pictures));
+  // 挂到晾衣绳 is beside it on the same extensions (WinShun.PinPictureLine).
+  SetArrayLength(Keys, 6 + 2 * GetArrayLength(Pictures));
   Keys[0] := 'Software\Classes\Directory\shell\WinShun.SearchHere';
   Keys[1] := 'Software\Classes\Directory\Background\shell\WinShun.SearchHere';
   Keys[2] := 'Software\Classes\Drive\shell\WinShun.SearchHere';
@@ -1808,7 +1809,10 @@ begin
   Keys[4] := 'Software\Classes\*\shell\WinShun.PinPicture';
   Keys[5] := 'Software\Classes\SystemFileAssociations\image\shell\WinShun.PinPicture';
   for I := 0 to GetArrayLength(Pictures) - 1 do
-    Keys[6 + I] := 'Software\Classes\SystemFileAssociations\.' + Pictures[I] + '\shell\WinShun.PinPicture';
+  begin
+    Keys[6 + 2 * I] := 'Software\Classes\SystemFileAssociations\.' + Pictures[I] + '\shell\WinShun.PinPicture';
+    Keys[7 + 2 * I] := 'Software\Classes\SystemFileAssociations\.' + Pictures[I] + '\shell\WinShun.PinPictureLine';
+  end;
   for I := 0 to GetArrayLength(Keys) - 1 do
     if RegQueryStringValue(HKCU, Keys[I] + '\command', '', Command)
       and (Pos(Stub, Lowercase(Command)) > 0) then

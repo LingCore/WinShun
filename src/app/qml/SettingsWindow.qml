@@ -7076,6 +7076,21 @@ Window {
                     }
                 }
 
+                SettingRow {
+                    title: qsTr("资源管理器右键“挂到晾衣绳（Win顺）”")
+                    keywords: qsTr("挂到晾衣绳;晾衣绳;晾衣架;图片;右键;右键菜单;上下文菜单;资源管理器;截图;clothesline;hang;picture;context menu").split(";")
+                    description: window.editor.screenshotHistory
+                        ? qsTr("右键图片文件，把它挂到屏幕顶部的截图晾衣绳上，之后随手复制或拖出去；排在“贴到屏幕”下面")
+                        : qsTr("右键图片文件，把它挂到屏幕顶部的截图晾衣绳上；需先在“插件”里启用“截图”插件才会显示")
+
+                    ToggleSwitch {
+                        objectName: "explorerHangPictureSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.explorerHangPicture
+                        onToggled: (on) => window.editor.explorerHangPicture = on
+                    }
+                }
+
                 SettingRow { // GitHub #358
                     title: qsTr("winshun:// 链接")
                     keywords: qsTr("链接;协议;网址;URL;网页;笔记;Obsidian;scheme;protocol;winshun").split(";")

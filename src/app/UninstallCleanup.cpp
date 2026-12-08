@@ -218,6 +218,7 @@ int cleanup()
     shellmenu::applyPasteFile(false);
     shellmenu::applyLanSend(false);
     shellmenu::applyPinPicture(false);
+    shellmenu::applyHangPicture(false);
     shellmenu::applyCommands({});
     shellmenu::applyUriProtocol(false);
     say(u"已清除资源管理器右键菜单和 winshun:// 链接里属于这份的项。"_s,

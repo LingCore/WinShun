@@ -1008,6 +1008,15 @@ private slots:
         restored.load();
         QVERIFY(restored.explorerPinPicture);
 
+        // 挂到晾衣绳 under it: a switch of its own, on by default.
+        QVERIFY(settings.explorerHangPicture);
+        settings.explorerHangPicture = false;
+        settings.save();
+        QCOMPARE(QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).value(u"Launcher/ExplorerHangPicture"_s).toBool(), false);
+        restored.load();
+        QVERIFY(!restored.explorerHangPicture);
+        QVERIFY(restored.explorerPinPicture);
+
         // The pictures 贴到屏幕 is on: in the launcher, the clipboard history and Explorer alike.
         for (const QString& ok : {
                  u"C:\\img\\a.png"_s,
@@ -1047,6 +1056,7 @@ private slots:
         for (const QStringView extension : ws::kPinnablePictureExtensions)
             pinned.append(extension.toString());
         QCOMPARE(uninstalled, pinned);
+        QVERIFY2(text.contains(u"'\\shell\\WinShun.PinPictureLine'"), "the uninstaller leaves 挂到晾衣绳 behind");
     }
 
     void letterJumpOnOpenDelay()

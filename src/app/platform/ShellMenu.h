@@ -39,6 +39,11 @@ void applyPasteFile(bool on);
 // Explorer runs it once a file, and each is pinned.
 void applyPinPicture(bool on);
 
+// 挂到晾衣绳（Win顺）on a picture file, right under 贴到屏幕 (--hang-picture "<file>", which hands
+// the file to Win顺 for the screenshot plugin to hang on its 晾衣绳). On the same extensions, in a
+// key named so that it comes next after 贴到屏幕's: Explorer lists a key's verbs by their names.
+void applyHangPicture(bool on);
+
 // Win顺 命令 › on a file or a folder (GitHub #61): the user's own commands that ask to be there
 // (Favorite::fileMenu), each run with the path as its {query}: WinShunSearch.exe --run-command
 // <id> "<path>", which hands both to Win顺. A cascade under *\shell and Directory\shell, made

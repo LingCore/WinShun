@@ -585,6 +585,7 @@ private:
     // the launcher or the folder menu: pressed in `target` (KeyPresser).
     void pressFavoriteKeys(const QString& command, const QString& name, HWND target);
     void pinText(const QString& text); // copied words on the screen, by the screenshot plugin (GitHub #388)
+    void hangPicture(const QString& file); // Explorer's 挂到晾衣绳 on a picture file, by the same plugin
     void showPluginSettings(const QString& pluginId); // ... on that plugin's card ("winshun:settings")
     // ... where a winshun://settings link says, or a place of Win顺's own (GitHub #601): a plugin's
     // card, an option's row, a page; none of them, the window as it is.

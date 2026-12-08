@@ -339,7 +339,7 @@ void LineHost::withPicture(quint64 id, std::function<void(const QImage&, const Q
     }).detach();
 }
 
-void LineHost::hang(const QImage& image, const QByteArray& project)
+void LineHost::hang(const QImage& image, const QByteArray& project, bool show)
 {
     if (!m_on || image.isNull())
         return;
@@ -347,7 +347,7 @@ void LineHost::hang(const QImage& image, const QByteArray& project)
         m_store.load();
     const line::Item item = m_store.reserve(image.size(), !project.isEmpty(), QDateTime::currentMSecsSinceEpoch());
     QPointer<LineHost> self(this);
-    std::thread([self, item, image, project] {
+    std::thread([self, item, image, project, show] {
         bool ok = false;
         try {
             QDir().mkpath(QFileInfo(item.file).absolutePath());
@@ -359,7 +359,7 @@ void LineHost::hang(const QImage& image, const QByteArray& project)
         } catch (...) {
             ok = false;
         }
-        QMetaObject::invokeMethod(qApp, [self, item, ok] {
+        QMetaObject::invokeMethod(qApp, [self, item, ok, show] {
             if (!self)
                 return;
             if (!ok || !self->m_on) {
@@ -368,7 +368,7 @@ void LineHost::hang(const QImage& image, const QByteArray& project)
                 return;
             }
             self->m_store.add(item);
-            const bool peek = !self->m_revealed && self->m_peek && !(self->m_callbacks.blocked && self->m_callbacks.blocked());
+            const bool peek = !self->m_revealed && (self->m_peek || show) && !(self->m_callbacks.blocked && self->m_callbacks.blocked());
             if (peek) { // where it will be seen: on the pointer's monitor, before the card is made
                 const QPoint at = pointer();
                 self->place(::MonitorFromPoint(POINT {at.x(), at.y()}, MONITOR_DEFAULTTONEAREST));

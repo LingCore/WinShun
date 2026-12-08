@@ -246,6 +246,7 @@ constexpr ULONG_PTR kFolderMenu = 0x5753464D; // "WSFM"
 constexpr ULONG_PTR kFolderMenuMiddle = 0x57534D43; // "WSMC": ... on a middle click (GitHub #416)
 constexpr ULONG_PTR kRunCommand = 0x57535243; // "WSRC": a command's id, a new line, the path it is run with (GitHub #61)
 constexpr ULONG_PTR kPinPicture = 0x57535050; // "WSPP": a picture file to pin to the screen (GitHub #128)
+constexpr ULONG_PTR kHangPicture = 0x57534850; // "WSHP": a picture file to hang on the screenshot plugin's 晾衣绳
 constexpr ULONG_PTR kLanSend = 0x57534C53; // "WSLS": files for the LAN transfer, a line each (GitHub #180)
 
 // Explorer's "search here" (GitHub #20, kSearchHere) or Directory Opus's
@@ -524,6 +525,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         // Explorer's 贴到屏幕（Win顺）on a picture (ShellMenu.cpp).
         if (const std::wstring file = folderAfter(L"--pin-picture"); !file.empty())
             sendFolder(file, kPinPicture);
+    } else if (option == L"--hang-picture") {
+        // Explorer's 挂到晾衣绳（Win顺）on a picture (ShellMenu.cpp).
+        if (const std::wstring file = folderAfter(L"--hang-picture"); !file.empty())
+            sendFolder(file, kHangPicture);
     } else if (option == L"--lan-send") {
         // Explorer's 发送到 › 局域网传输 (ShellMenu.cpp): every file chosen follows, in one call.
         std::wstring files;

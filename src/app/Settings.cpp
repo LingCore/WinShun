@@ -1094,6 +1094,7 @@ void Settings::load()
     fileManagerRevealCommand = readOrDefault(s, u"Launcher/FileManagerRevealCommand"_s, d.fileManagerRevealCommand).trimmed();
     explorerMenu = readOrDefault(s, u"Launcher/ExplorerMenu"_s, d.explorerMenu);
     explorerPinPicture = readOrDefault(s, u"Launcher/ExplorerPinPicture"_s, d.explorerPinPicture);
+    explorerHangPicture = readOrDefault(s, u"Launcher/ExplorerHangPicture"_s, d.explorerHangPicture);
     uriProtocol = readOrDefault(s, u"Launcher/UriProtocol"_s, d.uriProtocol);
     // On for new installs; an ini from before without the key had it off.
     explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, firstRun ? d.explorerTyping : false);
@@ -1675,6 +1676,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/FileManagerRevealCommand"_s, fileManagerRevealCommand);
     s.setValue(u"Launcher/ExplorerMenu"_s, explorerMenu);
     s.setValue(u"Launcher/ExplorerPinPicture"_s, explorerPinPicture);
+    s.setValue(u"Launcher/ExplorerHangPicture"_s, explorerHangPicture);
     s.setValue(u"Launcher/UriProtocol"_s, uriProtocol);
     s.setValue(u"Launcher/ExplorerTyping"_s, explorerTyping);
     s.setValue(u"Launcher/ExplorerTypingFrame"_s, explorerTypingFrame);

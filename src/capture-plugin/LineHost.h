@@ -65,8 +65,10 @@ public:
     const LineWindow& window() const { return m_window; } // for the preview's checks
     bool on() const { return m_on; }
     int count() const { return m_store.count(); }
-    // A screenshot copied, saved or pinned: onto the line.
-    void hang(const QImage& image, const QByteArray& project);
+    // A screenshot copied, saved or pinned: onto the line. `show`: asked for
+    // by the user (Explorer's 挂到晾衣绳), so the line comes down to show it
+    // even with [Capture] LinePeek off.
+    void hang(const QImage& image, const QByteArray& project, bool show = false);
     // The tray menu's: down until the pointer has been on it and left, or up again.
     void toggle();
     // A capture starts: off the screen at once, not in the picture.

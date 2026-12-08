@@ -52,6 +52,30 @@ std::wstring verbOf(QStringView extension)
     return L"SystemFileAssociations\\." + extension.toString().toStdWString() + L"\\shell\\WinShun.PinPicture";
 }
 
+std::wstring hangOf(QStringView extension) // 挂到晾衣绳
+{
+    return verbOf(extension) + L"Line";
+}
+
+// The names of the keys in `key`, as the registry gives them (the order
+// Explorer lists a key's verbs in).
+QStringList keysIn(const std::wstring& key)
+{
+    QStringList names;
+    HKEY handle = nullptr;
+    if (::RegOpenKeyExW(HKEY_CURRENT_USER, (kClasses + key).c_str(), 0, KEY_ENUMERATE_SUB_KEYS, &handle) != ERROR_SUCCESS)
+        return names;
+    for (DWORD i = 0;; ++i) {
+        wchar_t name[256] {};
+        DWORD size = 256;
+        if (::RegEnumKeyExW(handle, i, name, &size, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+            break;
+        names.append(QString::fromWCharArray(name));
+    }
+    ::RegCloseKey(handle);
+    return names;
+}
+
 const std::wstring kAllFiles = L"*\\shell\\WinShun.PinPicture"; // 0.45.0
 const std::wstring kImages = L"SystemFileAssociations\\image\\shell\\WinShun.PinPicture"; // up to 0.44.0
 
@@ -114,6 +138,42 @@ private slots:
         QVERIFY(!exists(kImages));
         QVERIFY2(!exists(L"SystemFileAssociations\\image"), "an empty key left where the verb was");
         QVERIFY(exists(L"*\\shell\\Other.Program"));
+    }
+
+    // 挂到晾衣绳: a verb of its own on the same extensions, the next one
+    // after 贴到屏幕 in the menu, and each goes or stays by its own switch.
+    void hangIsNextAfterPin()
+    {
+        const QString command = u"\"%1\" --hang-picture \"%2\""_s.arg(m_stub, u"%1"_s);
+        // Another program's verb that sorts between ours and what follows.
+        QVERIFY(write(L"SystemFileAssociations\\.png\\shell\\Zzz.Other\\command", nullptr, u"other.exe \"%1\""_s));
+        QVERIFY(write(L"SystemFileAssociations\\.png\\shell\\Aaa.Other\\command", nullptr, u"other.exe \"%1\""_s));
+
+        ws::shellmenu::applyHangPicture(true);
+
+        for (const QStringView extension : ws::kPinnablePictureExtensions) {
+            const std::wstring verb = hangOf(extension);
+            QVERIFY2(!value(verb, L"MUIVerb").isEmpty(), qPrintable(extension.toString()));
+            QVERIFY(value(verb, L"MUIVerb") != value(verbOf(extension), L"MUIVerb"));
+            QCOMPARE(value(verb, L"MultiSelectModel"), u"Document"_s);
+            QCOMPARE(value(verb + L"\\command", nullptr), command);
+            QVERIFY(value(verb, L"Icon").endsWith(u"\\WinShun.exe,0"));
+        }
+        const QStringList verbs = keysIn(L"SystemFileAssociations\\.png\\shell");
+        const qsizetype pin = verbs.indexOf(u"WinShun.PinPicture"_s);
+        QVERIFY2(pin >= 0, qPrintable(verbs.join(u' ')));
+        QVERIFY2(verbs.value(pin + 1) == u"WinShun.PinPictureLine", qPrintable(verbs.join(u' ')));
+
+        ws::shellmenu::applyPinPicture(false);
+        QVERIFY(!exists(verbOf(u"png")));
+        QVERIFY(exists(hangOf(u"png")));
+        ws::shellmenu::applyPinPicture(true);
+        ws::shellmenu::applyHangPicture(false);
+        for (const QStringView extension : ws::kPinnablePictureExtensions)
+            QVERIFY2(!exists(hangOf(extension)), qPrintable(extension.toString()));
+        QVERIFY(exists(verbOf(u"png")));
+        QVERIFY(::RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(kClasses) + L"SystemFileAssociations\\.png\\shell\\Zzz.Other").c_str()) == ERROR_SUCCESS);
+        QVERIFY(::RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(kClasses) + L"SystemFileAssociations\\.png\\shell\\Aaa.Other").c_str()) == ERROR_SUCCESS);
     }
 
     // Off: this copy's verbs go, and the keys that held nothing else; what

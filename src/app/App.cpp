@@ -1458,6 +1458,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // Explorer's "search here" (WinShunSearch.exe): the folder typed, words to come.
     callbacks.lanSend = [this](const QStringList& files) { lanSend({}, files, false); };
     callbacks.pinPicture = [this](const QString& file) { pictureAction(u"pin"_s, 0, file, false); };
+    callbacks.hangPicture = [this](const QString& file) { hangPicture(file); };
     callbacks.runCommand = [this](const QString& id, const QString& path) { runMenuCommand(id, path); };
     callbacks.uri = [this](const QString& link) { openLink(link); };
     callbacks.searchHere = [this](const QString& folder) {
@@ -2482,6 +2483,8 @@ void App::applySettings(bool initial)
     shellmenu::apply(m_settings.explorerMenu); // in Windows' language, not Win顺's (GitHub #190)
     if (m_pluginHost || !m_settings.explorerPinPicture)
         shellmenu::applyPinPicture(m_settings.explorerPinPicture && !picturePlugin(u"pin"_s).isEmpty());
+    if (m_pluginHost || !m_settings.explorerHangPicture)
+        shellmenu::applyHangPicture(m_settings.explorerHangPicture && !picturePlugin(u"pin"_s).isEmpty());
     shellmenu::applyUriProtocol(m_settings.uriProtocol);
     shellmenu::applyPasteFile(m_settings.pasteFileEnabled && m_settings.pasteFileMenu);
     m_updater->setAutomatic(m_settings.autoUpdate);
@@ -2923,6 +2926,7 @@ void App::pluginPicturesChanged()
     if (m_clipboard)
         m_clipboard->setPictureVerbs(pin, edit);
     shellmenu::applyPinPicture(pin && m_settings.explorerPinPicture); // Explorer's 贴到屏幕 on a picture, while enabled and something pins
+    shellmenu::applyHangPicture(pin && m_settings.explorerHangPicture); // 挂到晾衣绳 under it: the same plugin's
     updateScreenshotPlugin();
 }
 
@@ -2987,6 +2991,24 @@ void App::pinText(const QString& text)
     const auto answered = [this](bool ok, const QJsonValue& result) {
         if (ok && !result.toObject().value(u"pinned"_s).toBool())
             m_messages->showNotification(tr("贴到屏幕"), tr("请把截图插件更新到最新版本，就能把文字贴到屏幕。"));
+    };
+    if (!m_pluginHost->request(plugin, u"picture"_s, params, answered, true))
+        m_messages->showNotification(tr("截图插件还没准备好"), tr("请稍后再试。"));
+}
+
+// Explorer's 挂到晾衣绳（Win顺）on a picture file: onto the 晾衣绳 of the
+// plugin that pins pictures. One from before 1.1.65 does not know it: it
+// answers without "hung", and is to be updated (no new word in its
+// plugin.json's `pictures`: an older Win顺 would refuse the plugin for it).
+void App::hangPicture(const QString& file)
+{
+    const QString plugin = picturePlugin(u"pin"_s);
+    if (plugin.isEmpty())
+        return;
+    const QJsonObject params {{u"action"_s, u"hang"_s}, {u"file"_s, QDir::toNativeSeparators(file)}};
+    const auto answered = [this](bool ok, const QJsonValue& result) {
+        if (ok && !result.toObject().value(u"hung"_s).toBool())
+            m_messages->showNotification(tr("挂到晾衣绳"), tr("请把截图插件更新到最新版本，就能把图片挂到晾衣绳。"));
     };
     if (!m_pluginHost->request(plugin, u"picture"_s, params, answered, true))
         m_messages->showNotification(tr("截图插件还没准备好"), tr("请稍后再试。"));

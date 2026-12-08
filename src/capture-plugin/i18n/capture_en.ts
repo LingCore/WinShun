@@ -3915,6 +3915,14 @@ Original video kept at: %2</translation>
         <translation>Could not pin to the screen</translation>
     </message>
     <message>
+        <source>没能挂到晾衣绳</source>
+        <translation>Could not hang on the clothesline</translation>
+    </message>
+    <message>
+        <source>截图晾衣绳已关闭，请在“截图设置 › 截图 › 截图晾衣绳”里打开。</source>
+        <translation>The screenshot clothesline is off; turn it on under Capture settings › Screenshot › Screenshot clothesline.</translation>
+    </message>
+    <message>
         <source>读不出这张图片。</source>
         <translation>This picture cannot be read.</translation>
     </message>

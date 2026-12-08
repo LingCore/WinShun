@@ -131,6 +131,7 @@ private:
     void saveToSource(capture::PinWindow* pin, const QImage& image, const QString& path);
     // `slot`: its place among several pinned at once (pinimage::cascaded).
     void pinPicture(const QString& path, bool screenshot, int slot = 0, bool sourceFile = false);
+    void hangPicture(const QString& path); // a picture file onto the 晾衣绳 (Explorer's 挂到晾衣绳)
     void pinInTurn(quint64 ticket, QImage image, QPoint origin, QPoint anchor, bool screenshot, QString sourcePath);
     void pinCurrentImage(); // clipboard picture first, then copied words, otherwise recall PinHistory (#446)
     // Copied words as a card on the screen (GitHub #388), at the cursor; Ctrl+C on it copies them.

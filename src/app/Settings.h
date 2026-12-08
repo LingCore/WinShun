@@ -172,6 +172,7 @@ struct Settings {
     QString fileManagerRevealCommand;
     bool explorerMenu = true; // "用 Win顺 搜索此处" in Explorer's right-click menu (shellmenu::)
     bool explorerPinPicture = true; // "贴到屏幕（Win顺）" on pictures in Explorer's right-click menu (shellmenu::applyPinPicture)
+    bool explorerHangPicture = true; // "挂到晾衣绳（Win顺）" under it (shellmenu::applyHangPicture)
     // winshun:// links (GitHub #358) open Win顺 with a search typed, or its settings (shellmenu::applyUriProtocol).
     bool uriProtocol = true;
     // Typing in a File Explorer folder window searches there with Win顺

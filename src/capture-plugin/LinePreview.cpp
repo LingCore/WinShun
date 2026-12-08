@@ -725,6 +725,14 @@ int runLine(const QStringList& args)
                     .arg(again, 0, 'f', 1).arg(again - rested, 0, 'f', 1).arg(commitMb(), 0, 'f', 1).arg(commitMb() - rested, 0, 'f', 1));
             check(commitMb() - rested < 8, u"what a use takes is given back"_s);
         }
+        // ---- hung on request (Explorer's 挂到晾衣绳): shown even with LinePeek off ----
+        host.hideNow();
+        host.setOptions(true, false, false, 12);
+        const int hangingBefore = host.count();
+        host.hang(sample(QSize(640, 480), 8), {}, true);
+        check(waitFor([&] { return host.revealed() && host.count() == hangingBefore + 1; }, 3000),
+            u"a picture hung on request brings the line down with LinePeek off"_s);
+        host.hideNow();
     }
     QFile report(out.filePath(u"performance.txt"_s));
     if (report.open(QIODevice::WriteOnly))

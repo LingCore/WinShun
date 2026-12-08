@@ -23286,6 +23286,7 @@ int runRuntime(const QStringList& args)
     settings.dialogAutoJump = false;
     settings.explorerMenu = false;
     settings.explorerPinPicture = false;
+    settings.explorerHangPicture = false;
     settings.uriProtocol = false;
     settings.explorerTyping = false;
     settings.opusTyping = false;

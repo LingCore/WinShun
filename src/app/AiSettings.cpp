@@ -295,6 +295,10 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/ExplorerPinPicture", QT_TRANSLATE_NOOP("AiSettings", "资源管理器右键“贴到屏幕（Win顺）”"), "files_and_dialogs", 1,
                     "Adds 贴到屏幕（Win顺） to the right-click menu of picture files in File Explorer while the screenshot plugin is on."},
         &Settings::explorerPinPicture));
+    add(boolean({"Launcher/ExplorerHangPicture", QT_TRANSLATE_NOOP("AiSettings", "资源管理器右键“挂到晾衣绳（Win顺）”"), "files_and_dialogs", 1,
+                    "Adds 挂到晾衣绳（Win顺） under 贴到屏幕 in the right-click menu of picture files in File Explorer while the screenshot plugin is on: "
+                    "the picture hangs on the screenshot clothesline at the top of the screen."},
+        &Settings::explorerHangPicture));
     add(boolean({"Launcher/UriProtocol", QT_TRANSLATE_NOOP("AiSettings", "winshun:// 链接"), "files_and_dialogs", 1,
                     "Lets winshun:// links open Win顺: winshun://search/<words> opens the search box with the words typed, "
                     "winshun://settings opens the settings. Links never open or run files."},

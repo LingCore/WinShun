@@ -244,6 +244,8 @@ void TestPasteFile::explorerLanguage()
     QCOMPARE(q(std::wstring(el::commandsTitle(false))), u"Win顺 命令"_s);
     QCOMPARE(q(std::wstring(el::pinPictureTitle(true))), u"Pin to screen (WinShun)"_s);
     QCOMPARE(q(std::wstring(el::pinPictureTitle(false))), u"贴到屏幕（Win顺）"_s);
+    QCOMPARE(q(std::wstring(el::hangPictureTitle(true))), u"Hang on clothesline (WinShun)"_s);
+    QCOMPARE(q(std::wstring(el::hangPictureTitle(false))), u"挂到晾衣绳（Win顺）"_s);
 }
 
 QTEST_APPLESS_MAIN(TestPasteFile)

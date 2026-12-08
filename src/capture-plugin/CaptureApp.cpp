@@ -478,6 +478,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
         const bool screenshot = params.value(u"screenshot"_s).toBool();
         if (action == u"pin")
             pinPicture(file, screenshot, params.value(u"slot"_s).toInt(), clipId <= 0 && !screenshot);
+        else if (action == u"hang") // a picture file onto the 晾衣绳; "hung": an older version says nothing
+            hangPicture(file);
         else if (action == u"edit" && clipId > 0) // a picture of the history
             editPicture(clipId, file, params.value(u"project"_s).toString());
         else if (action == u"edit") // a picture file: a 文件 entry of the clipboard history, a file's row
@@ -495,7 +497,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 recordPinHistory(std::move(entry), pin);
             }
         }
-        m_protocol.respond(id, QJsonObject {{u"pinned"_s, action == u"pinText"}});
+        m_protocol.respond(id, QJsonObject {{u"pinned"_s, action == u"pinText"}, {u"hung"_s, action == u"hang"}});
     } else if (method == u"showSettings") {
         showSettings();
         m_protocol.respond(id, QJsonObject {});
@@ -2269,6 +2271,35 @@ void CaptureApp::editFile(const QString& path)
             }
             if (capture::CaptureEditor* editor = self->editor(); !editor || !editor->openImage(image, source))
                 self->notify(tr("没能编辑这张图片"), tr("没能打开编辑窗口。"));
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+// 挂到晾衣绳 on a picture file (Explorer's right-click menu): read off this
+// thread as a pinned file is, and hung as a screenshot just taken; the line
+// comes down to show it. The line turned off: said, with where to turn it on.
+void CaptureApp::hangPicture(const QString& path)
+{
+    if (path.isEmpty())
+        return;
+    if (!m_line || !m_line->on()) {
+        notify(tr("没能挂到晾衣绳"), tr("截图晾衣绳已关闭，请在“截图设置 › 截图 › 截图晾衣绳”里打开。"));
+        return;
+    }
+    QPointer<CaptureApp> self(this);
+    std::thread([self, path] {
+        QImage image;
+        try {
+            image = pinimage::readFile(path);
+        } catch (...) {
+        }
+        QMetaObject::invokeMethod(qApp, [self, image = std::move(image)] {
+            if (!self)
+                return;
+            if (image.isNull())
+                self->notify(tr("没能挂到晾衣绳"), tr("读不出这张图片。"));
+            else if (self->m_line)
+                self->m_line->hang(image, {}, true);
         }, Qt::QueuedConnection);
     }).detach();
 }

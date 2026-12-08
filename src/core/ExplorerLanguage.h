@@ -58,6 +58,12 @@ constexpr std::wstring_view pinPictureTitle(bool english) noexcept
     return english ? L"Pin to screen (WinShun)" : L"贴到屏幕（Win顺）";
 }
 
+// On a picture file, under the one above: onto the screenshot plugin's 晾衣绳.
+constexpr std::wstring_view hangPictureTitle(bool english) noexcept
+{
+    return english ? L"Hang on clothesline (WinShun)" : L"挂到晾衣绳（Win顺）";
+}
+
 // The entry in 发送到 for the LAN transfer plugin (GitHub #180); the file is this and ".lnk".
 constexpr std::wstring_view lanSendTitle(bool english) noexcept
 {

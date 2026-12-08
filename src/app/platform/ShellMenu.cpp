@@ -45,13 +45,16 @@ const std::wstring kPasteFileKeys[] {
 // or fails with ERROR_NO_ASSOCIATION (0x80070483) for those three. Not
 // *\shell with an AppliesTo filter either: that puts it below every other
 // program's entry for all files, a long way down the menu.
-std::vector<std::wstring> pinPictureKeys()
+//
+// 挂到晾衣绳 is beside it, in WinShun.PinPictureLine: Explorer lists the verbs
+// of one key by their names, so this one is the next after 贴到屏幕.
+std::vector<std::wstring> pictureKeys(std::wstring_view verb)
 {
     std::vector<std::wstring> keys;
     keys.reserve(kPinnablePictureExtensions.size());
     for (const QStringView extension : kPinnablePictureExtensions) {
         keys.push_back(L"Software\\Classes\\SystemFileAssociations\\." + extension.toString().toStdWString()
-            + L"\\shell\\WinShun.PinPicture");
+            + L"\\shell\\" + std::wstring(verb));
     }
     return keys;
 }
@@ -245,8 +248,14 @@ void applyPasteFile(bool on)
 
 void applyPinPicture(bool on)
 {
-    setVerbs(pinPictureKeys(), on, explorerlang::pinPictureTitle(explorerlang::windowsIsEnglish()),
+    setVerbs(pictureKeys(L"WinShun.PinPicture"), on, explorerlang::pinPictureTitle(explorerlang::windowsIsEnglish()),
         L"--pin-picture \"%1\"", true, kLegacyPinPictureKeys);
+}
+
+void applyHangPicture(bool on)
+{
+    setVerbs(pictureKeys(L"WinShun.PinPictureLine"), on, explorerlang::hangPictureTitle(explorerlang::windowsIsEnglish()),
+        L"--hang-picture \"%1\"", true);
 }
 
 void applyCommands(const QList<MenuCommand>& commands)

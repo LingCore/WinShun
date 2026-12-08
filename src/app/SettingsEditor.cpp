@@ -1991,6 +1991,14 @@ void SettingsEditor::setExplorerPinPicture(bool on)
     commit();
 }
 
+void SettingsEditor::setExplorerHangPicture(bool on)
+{
+    if (m_settings.explorerHangPicture == on)
+        return;
+    m_settings.explorerHangPicture = on;
+    commit();
+}
+
 void SettingsEditor::setUriProtocol(bool on)
 {
     if (m_settings.uriProtocol == on)

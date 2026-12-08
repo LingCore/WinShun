@@ -48,6 +48,8 @@ public:
         std::function<void(const QString& id, const QString& path)> runCommand;
         // Explorer's 贴到屏幕（Win顺）on a picture file (GitHub #128): its full path.
         std::function<void(const QString& file)> pinPicture;
+        // Explorer's 挂到晾衣绳（Win顺）on a picture file: its full path.
+        std::function<void(const QString& file)> hangPicture;
         // A winshun:// link (GitHub #358; WinShunSearch.exe --uri "<link>", the protocol ShellMenu.cpp
         // registers), as it came: the callback reads it (core/WinShunUri.h).
         std::function<void(const QString& link)> uri;

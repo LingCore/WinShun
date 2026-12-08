@@ -32,6 +32,7 @@ constexpr ULONG_PTR kFolderMenuTag = 0x5753464D; // "WSFM"
 constexpr ULONG_PTR kFolderMenuMiddleTag = 0x57534D43; // "WSMC": the same on a middle click
 constexpr ULONG_PTR kLanSendTag = 0x57534C53; // "WSLS"
 constexpr ULONG_PTR kPinPictureTag = 0x57535050; // "WSPP"
+constexpr ULONG_PTR kHangPictureTag = 0x57534850; // "WSHP"
 constexpr ULONG_PTR kRunCommandTag = 0x57535243; // "WSRC"
 constexpr ULONG_PTR kUriTag = 0x57535552; // "WSUR": a winshun:// link as it came (core/WinShunUri.h)
 
@@ -385,7 +386,8 @@ LRESULT CALLBACK MessageWindow::searchHereProc(HWND hwnd, UINT msg, WPARAM wPara
     if (!self || !data
         || (data->dwData != kSearchHereTag && data->dwData != kFolderMenuTag && data->dwData != kFolderMenuMiddleTag
             && data->dwData != kLanSendTag
-            && data->dwData != kPinPictureTag && data->dwData != kRunCommandTag && data->dwData != kUriTag)
+            && data->dwData != kPinPictureTag && data->dwData != kHangPictureTag && data->dwData != kRunCommandTag
+            && data->dwData != kUriTag)
         || !data->lpData
         || data->cbData < sizeof(wchar_t) || data->cbData > 32768 * sizeof(wchar_t))
         return FALSE;
@@ -430,7 +432,8 @@ LRESULT CALLBACK MessageWindow::searchHereProc(HWND hwnd, UINT msg, WPARAM wPara
         return TRUE;
     }
     const auto& callback = data->dwData == kPinPictureTag ? self->m_callbacks.pinPicture // a file's full path
-                                                          : self->m_callbacks.searchHere;
+        : data->dwData == kHangPictureTag ? self->m_callbacks.hangPicture
+                                          : self->m_callbacks.searchHere;
     if (!isFolderPath(folder) || !callback)
         return FALSE;
     callback(folder);
