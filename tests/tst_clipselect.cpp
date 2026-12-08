@@ -179,6 +179,40 @@ private slots:
     }
 
     // Ctrl+A in 全部: what is in no group, in the order listed.
+    // GitHub #609: listing the same entries again (most refreshes) tells the
+    // rows to be read anew and nothing else; an entry that went, or came,
+    // still goes or comes alone.
+    void theSameListAgainOnlyRefreshesIt()
+    {
+        Fixture f;
+        const int rows = f.model.count();
+        QVERIFY(rows > 1);
+        QSignalSpy reset(&f.model, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(&f.model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&f.model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moved(&f.model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy changed(&f.model, &QAbstractItemModel::dataChanged);
+        QSignalSpy counted(&f.model, &ClipModel::countChanged);
+        const std::vector<int> all = f.store.find({});
+        f.model.setRows(all, {});
+        f.model.setRows(all, {});
+        QCOMPARE(reset.size() + inserted.size() + removed.size() + moved.size() + counted.size(), 0);
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(changed[0][0].toModelIndex().row(), 0);
+        QCOMPARE(changed[0][1].toModelIndex().row(), rows - 1);
+        const qint64 second = f.model.idAt(1);
+        std::vector<int> fewer = all;
+        fewer.erase(fewer.begin() + 1);
+        f.model.setRows(fewer, {});
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(f.model.count(), rows - 1);
+        QVERIFY(f.model.rowOf(second) < 0);
+        f.model.setRows(all, {});
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(f.model.idAt(1), second);
+    }
+
     void allTabSkipsPinnedAndGrouped()
     {
         Fixture f;

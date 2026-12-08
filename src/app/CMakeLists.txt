@@ -65,7 +65,7 @@ qt_add_executable(WinShun WIN32
     platform/PluginHotkeys.cpp platform/PluginHotkeys.h
     platform/PlainHotkeys.cpp platform/PlainHotkeys.h
     ClipboardDisplay.cpp ClipboardDisplay.h ClipboardDisplayProtocol.h
-    ClipboardDisplayReplica.cpp ClipboardDisplayReplica.h
+    ClipboardDisplayReplica.cpp ClipboardDisplayReplica.h DisplayRows.cpp DisplayRows.h
     ClipboardKeys.h
     DisplayProfile.cpp DisplayProfile.h
     CommandLine.cpp CommandLine.h

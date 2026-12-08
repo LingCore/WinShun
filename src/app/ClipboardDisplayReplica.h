@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ClipboardDisplayProtocol.h"
+#include "DisplayRows.h"
 
 #include <QAbstractListModel>
 #include <QHash>
@@ -19,38 +20,6 @@ class QQuickWindow;
 namespace ws {
 class Placement;
 class WindowFrame;
-
-class DisplayRows : public QAbstractListModel {
-    Q_OBJECT
-    Q_PROPERTY(int count READ count NOTIFY countChanged)
-    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
-    Q_PROPERTY(QColor highlightColor MEMBER m_highlight NOTIFY highlightColorChanged)
-    Q_PROPERTY(int highlightWeight MEMBER m_highlightWeight NOTIFY highlightColorChanged)
-    Q_PROPERTY(QStringList notePalette MEMBER m_notePalette NOTIFY highlightColorChanged)
-public:
-    explicit DisplayRows(QObject* parent = nullptr);
-    int rowCount(const QModelIndex& parent = {}) const override;
-    QVariant data(const QModelIndex& index, int role) const override;
-    QHash<int, QByteArray> roleNames() const override { return m_roles; }
-    int count() const { return int(m_rows.size()); }
-    int selectedCount() const { return m_selected; }
-    Q_INVOKABLE qint64 idAt(int row) const;
-    Q_INVOKABLE bool isSelected(int row) const;
-    bool begin(int count, int selected);
-    bool append(int from, const QJsonArray& rows);
-    bool commit();
-signals:
-    void countChanged();
-    void selectionChanged();
-    void highlightColorChanged();
-private:
-    QHash<int, QByteArray> m_roles;
-    std::vector<QJsonObject> m_rows, m_pending;
-    QColor m_highlight;
-    int m_highlightWeight = 700;
-    QStringList m_notePalette;
-    int m_selected = 0, m_pendingSelected = 0, m_expected = -1;
-};
 
 class DisplayImage : public QQuickImageResponse {
     Q_OBJECT
@@ -72,6 +41,9 @@ public:
     Q_INVOKABLE QVariant invoke(const QString& name, const QVariantList& arguments);
     void requestImage(const QString& key, QSize size, DisplayImage* response);
     void send(const QJsonObject& object);
+    // A probe's (--display-probe): what the list holds is written to stderr as
+    // it changes, and the event probeShowRow brings a row into the view.
+    void traceRows();
 
 signals:
     void shown();
@@ -131,6 +103,7 @@ private:
     bool m_applying = false;
     bool m_failed = false;
     bool m_fontReady = false;
+    bool m_traced = false; // traceRows()
 };
 
 } // namespace ws

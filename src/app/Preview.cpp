@@ -4661,6 +4661,91 @@ int runSettings(const QStringList& args)
         return finish(window, saved && passed);
     }
 
+    // GitHub #609: a clipboard history of tens of thousands of entries and
+    // the display process (--clipboard-display-rows [--clip-count N]). The
+    // real helper, its window never shown: the list is as long as the
+    // history, only its top and the rows around the view are sent, and
+    // going to the end brings those rows.
+    if (args.contains(u"--clipboard-display-rows"_s)) {
+        bool ok = true;
+        const auto check = [&](bool condition, const QString& message) {
+            say((condition ? u"ok: "_s : u"FAILED: "_s) + message);
+            ok = condition && ok;
+        };
+        const int entries = std::max(1000, valueAfter(args, u"--clip-count").toInt());
+        QTemporaryDir clipProfile;
+        ClipStore store(clipProfile.filePath(u"clipboard"_s));
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        check(store.open(now), u"a history of its own"_s);
+        ClipStore::Limits unlimited;
+        unlimited.maxItems = 0;
+        unlimited.maxDays = 0;
+        store.setLimits(unlimited, now);
+        for (int i = 0; i < entries; ++i) {
+            ClipCapture clip;
+            clip.text = u"display rows entry %1"_s.arg(i);
+            clip.source = u"Display probe"_s;
+            store.add(clip, now - (entries - i) * 1000LL);
+        }
+        store.flush();
+        ClipboardWatcher watcher({}, {});
+        Clipboard clipboard(&store, &watcher);
+        clipboard.setQuery(QString());
+        check(clipboard.items()->count() == entries, u"%1 entries listed"_s.arg(clipboard.items()->count()));
+        Placement placement(clipProfile.filePath(u"placement.ini"_s), u"Clipboard"_s);
+        ClipboardDisplay display(&clipboard, window, &placement, true);
+        display.start();
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!display.ready() && deadline.elapsed() < 6000)
+            pump(25);
+        check(display.ready(), u"the display process is there"_s);
+        QString output = display.probeOutput();
+        QElapsedTimer shown;
+        shown.start();
+        check(display.show(), u"the list sent as the window opens"_s);
+        say(u"sending the list took %1 ms"_s.arg(shown.elapsed()));
+        check(shown.elapsed() < 1000, u"it does not take the time of the whole list"_s);
+        const auto told = [&](const QString& line, int ms) {
+            QElapsedTimer wait;
+            wait.start();
+            while (wait.elapsed() < ms) {
+                pump(25);
+                output += display.probeOutput();
+                if (output.contains(line))
+                    return true;
+            }
+            return false;
+        };
+        using namespace clipdisplay;
+        const Spans top = spans(entries, 0);
+        const int topHeld = (top.head.to - top.head.from) + (top.around.to - top.around.from);
+        check(told(u"clipboard-display-rows: count=%1 held=%2 holds-last=0"_s.arg(entries).arg(topHeld), 3000),
+            u"the display's list is %1 long and holds %2 rows"_s.arg(entries).arg(topHeld));
+        // To the end, as its user scrolls there.
+        display.event(u"probeShowRow"_s, {entries - 1});
+        check(told(u"clipboard-display-rows-wanted: "_s, 3000), u"rows it does not hold are asked for"_s);
+        check(told(u"holds-last=1"_s, 3000), u"the rows at the end came"_s);
+        // A new copy: the list starts over, one longer.
+        ClipCapture more;
+        more.text = u"display rows entry, new"_s;
+        more.source = u"Display probe"_s;
+        store.add(more, now);
+        clipboard.setQuery(u"x"_s);
+        clipboard.setQuery(QString());
+        check(told(u"clipboard-display-rows: count=%1 "_s.arg(entries + 1), 3000), u"a new entry makes it one longer"_s);
+        // A search: as long as what is found.
+        clipboard.setQuery(u"entry 123"_s);
+        const int found = clipboard.items()->count();
+        check(found > 0 && found < entries && told(u"clipboard-display-rows: count=%1 "_s.arg(found), 3000),
+            u"a search lists the %1 found"_s.arg(found));
+        say(output);
+        DWORD cloaked = 0;
+        check(!display.handle() || (::DwmGetWindowAttribute(display.handle(), DWMWA_CLOAKED, &cloaked, sizeof cloaked) == S_OK && cloaked != 0),
+            u"its window stayed out of sight"_s);
+        display.hide();
+        return finish(window, ok);
+    }
     if (args.contains(u"--font-picker"_s)) {
         bool ok = true;
         const auto check = [&](bool condition, const QString& message) {

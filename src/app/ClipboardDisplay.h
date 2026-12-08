@@ -15,6 +15,8 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <utility>
+#include <vector>
 
 class QQuickWindow;
 
@@ -53,6 +55,7 @@ signals:
 private slots:
     void schedule();
     void synchronize();
+    void listChanged();
 
 private:
     void accept();
@@ -70,7 +73,19 @@ private:
     QPointer<QLocalSocket> m_socket;
     clipdisplay::Decoder m_decoder;
     QTimer m_update;
-    std::vector<QJsonObject> m_rows;
+    // What the display was last sent of the list: the rows it holds (the
+    // list's top and those around m_wantedRow), by their place.
+    struct Rows {
+        int count = -1;
+        int selected = 0;
+        int revision = 0;
+        std::vector<std::pair<int, QJsonObject>> rows;
+        friend bool operator==(const Rows&, const Rows&) = default;
+    };
+    Rows m_rows;
+    int m_wantedRow = 0; // the row the display's view last asked for
+    int m_revision = 0; // up as entries come, go or move
+    bool m_rowsAsked = false;
     bool m_ready = false;
     bool m_active = false;
     HWND m_handle = nullptr;

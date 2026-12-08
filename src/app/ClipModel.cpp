@@ -488,13 +488,21 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query)
     // Rows that stay in the same order: remove the ones that went, insert
     // the new ones, so the view keeps its delegates and current row. Any
     // other change (an entry moved up) resets the list.
-    const QSet<qint64> wanted(ids.begin(), ids.end());
-    const QSet<qint64> had(m_ids.begin(), m_ids.end());
+    // The same entries in the same places (most refreshes: the times, a
+    // pasted mark): no sets of a history of tens of thousands (GitHub #609).
+    const bool same = ids == m_ids;
+    const QSet<qint64> wanted = same ? QSet<qint64>() : QSet<qint64>(ids.begin(), ids.end());
+    const QSet<qint64> had = same ? QSet<qint64>() : QSet<qint64>(m_ids.begin(), m_ids.end());
     std::vector<qint64> keptBefore;
     std::vector<qint64> keptAfter;
-    std::copy_if(m_ids.begin(), m_ids.end(), std::back_inserter(keptBefore), [&](qint64 id) { return wanted.contains(id); });
-    std::copy_if(ids.begin(), ids.end(), std::back_inserter(keptAfter), [&](qint64 id) { return had.contains(id); });
-    if (keptBefore != keptAfter && wanted == had && moveOne(ids)) {
+    if (!same) {
+        std::copy_if(m_ids.begin(), m_ids.end(), std::back_inserter(keptBefore), [&](qint64 id) { return wanted.contains(id); });
+        std::copy_if(ids.begin(), ids.end(), std::back_inserter(keptAfter), [&](qint64 id) { return had.contains(id); });
+    }
+    if (same) {
+        if (count() > 0) // times, titles (the query), groups
+            emit dataChanged(index(0), index(count() - 1));
+    } else if (keptBefore != keptAfter && wanted == had && moveOne(ids)) {
         // One entry moved (dragged, pasted to the top): the others stay put
         // with their delegates; the view slides it there.
         emit dataChanged(index(0), index(count() - 1));

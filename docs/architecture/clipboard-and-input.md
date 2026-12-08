@@ -71,6 +71,7 @@
 
 - 叠放原生 Start/Search 上方启 `WinShun.exe --clipboard-display`，提前进专用入口仅载剪贴板 QML、预览与菜单；监听、库、插件与粘贴全留普通主进程。
 - 两端经限长管道（`ClipboardDisplayProtocol.h`，`kMaxFrame` = 1 MiB）同步视图与白名单操作；图标由普通进程渲染 PNG，显示进程不载 Shell 图标提供器。交互窗 PID 由同会话显示进程核对（Session 0 无法解析），双端互核 PID，白名单环境防 Qt/QML 劫持；异常或便携版回退普通窗避开 Shell。
+- **列表只同步一部分（`DisplayRows`，#609）**：显示进程的列表和历史一样长（`count`），但只持有两段行：开头 `kHeadRows`（128）行，以及视图要过的那一行前后（前 192、后 320，`clipdisplay::spans`）。读到没有的行时先给同类型的空值，并发 `rows` 请求（`DisplayRows::rowsWanted`，一次只发一个，收到下一次 `modelEnd` 后才再发）；离已持有范围的边缘不到 `kRowsAhead`（64）行时提前要下一段。主进程 `ClipboardDisplay::synchronize` 只序列化这两段，`modelBegin` 带 `revision`：条目增删或移动时加一（`listChanged`），显示进程据此重置视图，否则只对有变化的行发 `dataChanged`。`ClipModel::setRows` 在列表没变时不再建两个集合。
 
 ## 4. 粘贴、连按松开粘贴与文件导出
 

@@ -2302,11 +2302,21 @@ set_tests_properties(tst_pinclipboard PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_FORCE_STDERR_LOGGING=1"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# The cross-process clipboard view rejects malformed/unbounded UI frames.
+# GitHub #609: the real display process (its window never shown) and a
+# history of 20,000 entries: only the list's top and the rows around the view
+# are sent, and going to the end brings those rows.
+add_test(NAME tst_clipboarddisplayrows COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/clipboard-display-rows" --clipboard-display-rows --clip-count 20000 --renderer d3d11)
+set_tests_properties(tst_clipboarddisplayrows PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+# The cross-process clipboard view rejects malformed/unbounded UI frames. Its list holds some of
+# the rows only (DisplayRows).
 qt_add_executable(tst_clipboarddisplay tst_clipboarddisplay.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/DisplayProfile.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/DisplayProfile.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/DisplayRows.cpp ${PROJECT_SOURCE_DIR}/src/app/DisplayRows.h)
 target_include_directories(tst_clipboarddisplay PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_clipboarddisplay PRIVATE winshun_options Qt6::Core Qt6::Test)
+target_link_libraries(tst_clipboarddisplay PRIVATE winshun_options Qt6::Core Qt6::Gui Qt6::Test)
 add_test(NAME tst_clipboarddisplay COMMAND tst_clipboarddisplay)
 set_tests_properties(tst_clipboarddisplay PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

@@ -40,82 +40,20 @@ using namespace Qt::StringLiterals;
 
 namespace ws {
 
-DisplayRows::DisplayRows(QObject* parent) : QAbstractListModel(parent)
+void DisplayReplica::traceRows()
 {
-    const QList<QByteArray> names {"clipId", "kind", "title", "detail", "icon", "image", "swatch", "order",
-        "groupName", "pinned", "missing", "movable", "afterPinned", "screenshot", "pasted", "fileCount", "hotkey",
-        "formulaWidth", "formulaHeight"};
-    for (int i = 0; i < names.size(); ++i) m_roles.insert(Qt::UserRole + i + 1, names[i]);
-}
-
-int DisplayRows::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : count(); }
-
-QVariant DisplayRows::data(const QModelIndex& index, int role) const
-{
-    return index.row() >= 0 && index.row() < count()
-        ? m_rows[index.row()].value(QString::fromLatin1(m_roles.value(role))).toVariant() : QVariant();
-}
-
-qint64 DisplayRows::idAt(int row) const
-{
-    return row >= 0 && row < count() ? m_rows[row].value(u"clipId"_s).toInteger() : 0;
-}
-
-bool DisplayRows::isSelected(int row) const
-{
-    return row >= 0 && row < count() && m_rows[row].value(u"order"_s).toInt() > 0;
-}
-
-bool DisplayRows::begin(int count, int selected)
-{
-    if (count < 0 || count > 100'000 || selected < 0 || selected > count)
-        return false;
-    m_expected = count;
-    m_pendingSelected = selected;
-    m_pending.clear();
-    m_pending.reserve(count);
-    return true;
-}
-
-bool DisplayRows::append(int from, const QJsonArray& rows)
-{
-    if (m_expected < 0 || from != m_pending.size() || from + rows.size() > m_expected)
-        return false;
-    for (const auto& row : rows) {
-        if (!row.isObject()) return false;
-        m_pending.push_back(row.toObject());
-    }
-    return true;
-}
-
-bool DisplayRows::commit()
-{
-    if (m_expected < 0 || m_pending.size() != m_expected)
-        return false;
-    bool sameIds = m_rows.size() == m_pending.size();
-    if (sameIds)
-        for (int i = 0; i < m_rows.size(); ++i)
-            sameIds &= m_rows[i].value(u"clipId"_s) == m_pending[i].value(u"clipId"_s);
-    const int oldCount = count();
-    if (sameIds) {
-        for (int i = 0; i < m_rows.size(); ++i) {
-            if (m_rows[i] == m_pending[i]) continue;
-            m_rows[i] = std::move(m_pending[i]);
-            emit dataChanged(index(i), index(i));
-        }
-    } else {
-        beginResetModel();
-        m_rows = std::move(m_pending);
-        endResetModel();
-    }
-    m_pending.clear();
-    m_expected = -1;
-    if (oldCount != count()) emit countChanged();
-    if (m_selected != m_pendingSelected) {
-        m_selected = m_pendingSelected;
-        emit selectionChanged();
-    }
-    return true;
+    m_traced = true;
+    connect(&m_rows, &DisplayRows::rowsWanted, this, [](int row) {
+        std::fprintf(stderr, "clipboard-display-rows-wanted: %d\n", row);
+        std::fflush(stderr);
+    });
+    const auto told = [this] {
+        std::fprintf(stderr, "clipboard-display-rows: count=%d held=%d holds-last=%d\n", m_rows.count(), m_rows.heldCount(),
+            int(m_rows.held(m_rows.count() - 1)));
+        std::fflush(stderr);
+    };
+    connect(&m_rows, &QAbstractItemModel::modelReset, this, told);
+    connect(&m_rows, &QAbstractItemModel::dataChanged, this, told);
 }
 
 QQuickTextureFactory* DisplayImage::textureFactory() const { return QQuickTextureFactory::textureFactoryForImage(m_image); }
@@ -173,6 +111,8 @@ DisplayReplica::DisplayReplica(QQmlEngine* engine) : QQmlPropertyMap(this, nullp
             {u"weight"_s, m_rows.property("highlightWeight").toInt()},
             {u"notes"_s, QJsonArray::fromStringList(m_rows.property("notePalette").toStringList())}});
     });
+    // The rows around one the list does not hold (DisplayRows).
+    connect(&m_rows, &DisplayRows::rowsWanted, this, [this](int row) { send({{u"type"_s, u"rows"_s}, {u"row"_s, row}}); });
     connect(this, &DisplayReplica::groupNameRequested, this, [this](int row, qint64 group) {
         if (!m_applying) invoke(u"groupNameRequested"_s, {row, group});
     });
@@ -378,7 +318,8 @@ void DisplayReplica::dispatch(const QJsonObject& object)
     } else if (type == u"state") {
         applyState(object);
     } else if (type == u"modelBegin") {
-        if (!m_rows.begin(object.value(u"count"_s).toInt(-1), object.value(u"selected"_s).toInt())) failed();
+        if (!m_rows.begin(object.value(u"count"_s).toInt(-1), object.value(u"selected"_s).toInt(), object.value(u"revision"_s).toInt()))
+            failed();
     } else if (type == u"modelRows") {
         if (!m_rows.append(object.value(u"from"_s).toInt(-1), object.value(u"rows"_s).toArray())) failed();
     } else if (type == u"modelEnd") {
@@ -430,7 +371,22 @@ void DisplayReplica::dispatch(const QJsonObject& object)
         const QString name = object.value(u"name"_s).toString();
         m_applying = true;
         const QJsonArray args = object.value(u"args"_s).toArray();
-        if (name == u"groupNameRequested" && args.size() == 2) emit groupNameRequested(args[0].toInt(), args[1].toInteger());
+        if (name == u"probeShowRow" && m_traced && args.size() == 1 && m_window) {
+            // The list as its user scrolls it: the view goes there and reads the rows.
+            int lists = 0;
+            QList<QQuickItem*> items {m_window->contentItem()};
+            while (!items.isEmpty()) { // by the items' own tree: what a Loader or a delegate made is no QObject child
+                QQuickItem* item = items.takeLast();
+                items += item->childItems();
+                if (item->property("model").value<QObject*>() != &m_rows || !item->inherits("QQuickListView"))
+                    continue;
+                ++lists;
+                // As the keyboard takes its user there: the current row, which the view follows.
+                item->setProperty("currentIndex", args[0].toInt());
+            }
+            std::fprintf(stderr, "clipboard-display-rows-shown: row %d in %d list(s)\n", args[0].toInt(), lists);
+            std::fflush(stderr);
+        } else if (name == u"groupNameRequested" && args.size() == 2) emit groupNameRequested(args[0].toInt(), args[1].toInteger());
         else if (name == u"noteRequested" && args.size() == 3)
             emit noteRequested(args[0].toInteger(), args[1].toString(), args[2].toInt());
         else if (name == u"stepped" && args.size() == 1) emit stepped(args[0].toInt());
@@ -514,6 +470,7 @@ int runClipboardDisplay(const QStringList& args)
         const auto* field = window->findChild<QQuickItem*>(u"clipboardSearchField"_s);
         const QString family = field ? field->property("font").value<QFont>().family() : QString();
         std::fprintf(stderr, "clipboard-display-font: %s\n", qUtf8Printable(family));
+        replica.traceRows();
         std::fflush(stderr);
     }
     ContextMenuGuard guard;

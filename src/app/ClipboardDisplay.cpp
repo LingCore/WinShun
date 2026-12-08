@@ -99,10 +99,10 @@ ClipboardDisplay::ClipboardDisplay(Clipboard* clipboard, QQuickWindow* window, P
             QObject::connect(clipboard, property.notifySignal(), this, schedule);
     }
     auto* model = clipboard->items();
-    connect(model, &QAbstractItemModel::modelReset, this, &ClipboardDisplay::schedule);
-    connect(model, &QAbstractItemModel::rowsInserted, this, &ClipboardDisplay::schedule);
-    connect(model, &QAbstractItemModel::rowsRemoved, this, &ClipboardDisplay::schedule);
-    connect(model, &QAbstractItemModel::rowsMoved, this, &ClipboardDisplay::schedule);
+    connect(model, &QAbstractItemModel::modelReset, this, &ClipboardDisplay::listChanged);
+    connect(model, &QAbstractItemModel::rowsInserted, this, &ClipboardDisplay::listChanged);
+    connect(model, &QAbstractItemModel::rowsRemoved, this, &ClipboardDisplay::listChanged);
+    connect(model, &QAbstractItemModel::rowsMoved, this, &ClipboardDisplay::listChanged);
     connect(model, &QAbstractItemModel::dataChanged, this, &ClipboardDisplay::schedule);
     connect(model, &ClipModel::selectionChanged, this, &ClipboardDisplay::schedule);
     connect(window, &QWindow::xChanged, this, &ClipboardDisplay::schedule);
@@ -244,7 +244,7 @@ void ClipboardDisplay::disconnectPeer()
     const bool wasActive = std::exchange(m_active, false);
     m_ready = false;
     m_handle = nullptr;
-    m_rows.clear();
+    m_rows = {};
     if (m_socket) {
         m_socket->disconnect(this);
         m_socket->abort();
@@ -302,6 +302,12 @@ void ClipboardDisplay::dispatch(const QJsonObject& message)
     if (type == u"geometry") {
         const QJsonArray box = message.value(u"box"_s).toArray();
         if (box.size() == 4) emit geometryEdited({box[0].toInt(), box[1].toInt(), box[2].toInt(), box[3].toInt()});
+        return;
+    }
+    if (type == u"rows") { // the rows around one its list does not hold (DisplayRows::rowsWanted)
+        m_wantedRow = std::clamp(message.value(u"row"_s).toInt(), 0, std::max(0, m_clipboard->items()->count() - 1));
+        m_rowsAsked = true;
+        schedule();
         return;
     }
     if (type == u"closed") {
@@ -386,21 +392,34 @@ void ClipboardDisplay::synchronize()
         {u"glassTransparency"_s, SystemTheme::glassTransparency()}, {u"glassClarity"_s, SystemTheme::glassClarity()},
         {u"hoverTips"_s, SystemTheme::hoverTips()}, {u"hoverTipsInterface"_s, SystemTheme::hoverTipsInterface()},
         {u"hoverTipsActions"_s, SystemTheme::hoverTipsActions()}, {u"hoverTipsPaths"_s, SystemTheme::hoverTipsPaths()}});
+    // The list's top and the rows around the one the view asked for, not
+    // the whole list (clipdisplay::spans, GitHub #609).
     ClipModel* model = m_clipboard->items();
     const auto roles = model->roleNames();
-    std::vector<QJsonObject> rows;
-    rows.reserve(model->count());
-    for (int i = 0; i < model->count(); ++i) {
-        QJsonObject row;
-        for (auto role = roles.cbegin(); role != roles.cend(); ++role)
-            row.insert(QString::fromLatin1(role.value()), jsonValue(model->data(model->index(i), role.key())));
-        rows.push_back(std::move(row));
+    const int count = model->count();
+    const clipdisplay::Spans spans = clipdisplay::spans(count, m_wantedRow);
+    Rows rows;
+    rows.count = count;
+    rows.selected = model->selectedCount();
+    rows.revision = m_revision;
+    for (const clipdisplay::Span& span : {spans.head, spans.around}) {
+        for (int i = span.from; i < span.to; ++i) {
+            QJsonObject row;
+            for (auto role = roles.cbegin(); role != roles.cend(); ++role)
+                row.insert(QString::fromLatin1(role.value()), jsonValue(model->data(model->index(i), role.key())));
+            rows.rows.emplace_back(i, std::move(row));
+        }
     }
-    if (rows != m_rows) {
-        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, model->count()}, {u"selected"_s, model->selectedCount()}});
-        for (int from = 0; from < rows.size(); from += clipdisplay::kRowsPerFrame) {
+    // Asked for: answered whatever it holds, the view waits for it.
+    if (std::exchange(m_rowsAsked, false) || rows != m_rows) {
+        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, count}, {u"selected"_s, rows.selected}, {u"revision"_s, m_revision}});
+        for (std::size_t at = 0; at < rows.rows.size();) {
+            // One frame: rows that follow one another, kRowsPerFrame at most.
+            const int from = rows.rows[at].first;
             QJsonArray chunk;
-            for (int i = from; i < std::min<int>(int(rows.size()), from + clipdisplay::kRowsPerFrame); ++i) chunk.append(rows[i]);
+            while (at < rows.rows.size() && chunk.size() < clipdisplay::kRowsPerFrame
+                && rows.rows[at].first == from + int(chunk.size()))
+                chunk.append(rows.rows[at++].second);
             send({{u"type"_s, u"modelRows"_s}, {u"from"_s, from}, {u"rows"_s, chunk}});
         }
         send({{u"type"_s, u"modelEnd"_s}});
@@ -408,12 +427,21 @@ void ClipboardDisplay::synchronize()
     }
 }
 
+// The entries came, went or moved: the display's views start over
+// (DisplayRows::begin), as they did when the ids it held no longer matched.
+void ClipboardDisplay::listChanged()
+{
+    ++m_revision;
+    schedule();
+}
+
 bool ClipboardDisplay::show()
 {
     if (!m_ready)
         return false;
     m_active = true;
-    m_rows.clear();
+    m_rows = {};
+    m_wantedRow = 0; // it opens on the list's top
     synchronize();
     event(u"shown"_s);
     event(u"placed"_s); // placement happened before this peer became active
@@ -426,7 +454,7 @@ void ClipboardDisplay::hide()
     if (!m_active) return;
     m_active = false; // an intentional close must not reveal a fallback on pipe loss
     send({{u"type"_s, u"hide"_s}});
-    m_rows.clear();
+    m_rows = {};
 }
 
 void ClipboardDisplay::activate()
