@@ -2990,6 +2990,13 @@ void App::pictureAction(const QString& verb, qint64 clipId, const QString& path,
         m_messages->showNotification(tr("截图插件还没准备好"), tr("请稍后再试。"));
 }
 
+void App::pictureEdited(const QString& session, const pictureedit::Session& edit, QJsonObject result)
+{
+    result.insert(u"session"_s, session);
+    if (m_pluginHost)
+        m_pluginHost->notify(edit.owner, u"pictureEdited"_s, result);
+}
+
 // Copied words as a card on the screen (GitHub #388), by the plugin that
 // pins pictures. One from before 0.38.0 does not know words: it answers
 // without "pinned", and is to be updated.
@@ -3166,6 +3173,104 @@ void App::setUpAppTools()
                     else if (remember)
                         self->m_clipboard->recordImage(image, std::move(bytes), screenshot, std::move(words));
                     done({{{u"kept"_s, remember}}});
+                }, Qt::QueuedConnection);
+            }).detach();
+        }});
+    // A picture of the plugin's own data folder (and its annotations) into
+    // the annotation editor, with no clipboard and no history between: the
+    // plugin that edits pictures gets `picture` with action "editFor" and
+    // answers {"editing": true} (one from before 1.1.66 answers without it);
+    // what the user finishes comes back through picture_edit_done below.
+    tools.push_back({u"picture_edit"_s, plugin::Permission::Ui,
+        [this](const QString& owner, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            QString error;
+            const std::optional<pictureedit::Request> asked = pictureedit::plan(arguments, dataDir, &error);
+            if (!asked) {
+                done(toolError(error));
+                return;
+            }
+            const QString editor = picturePlugin(u"edit"_s);
+            if (editor.isEmpty() || editor == owner) {
+                done(toolError(u"No plugin that edits pictures is on (the screenshot plugin, winshun.capture)"_s));
+                return;
+            }
+            const QString session = m_pictureEdits.begin({owner, editor, asked->result, asked->resultProject});
+            QJsonObject params {{u"action"_s, u"editFor"_s}, {u"file"_s, QDir::toNativeSeparators(asked->file)}, {u"session"_s, session}};
+            if (!asked->project.isEmpty())
+                params.insert(u"project"_s, QDir::toNativeSeparators(asked->project));
+            const auto answer = std::make_shared<std::function<void(mcp::ToolResult)>>(std::move(done));
+            // Answered at once, failed, when the plugin is not running.
+            m_pluginHost->request(editor, u"picture"_s, params, [this, session, editor, answer](bool ok, const QJsonValue& result) {
+                if (ok && result.toObject().value(u"editing"_s).toBool()) {
+                    (*answer)({{{u"session"_s, session}}});
+                    return;
+                }
+                m_pictureEdits.take(session, editor);
+                (*answer)(toolError(ok ? u"The screenshot plugin is too old to edit a plugin's picture: it needs updating"_s
+                                       : u"The screenshot plugin is not ready; try again in a moment"_s));
+            }, true);
+        }});
+    // The editing plugin's half: the edit `session` is over. With `file`
+    // (the finished picture as clipboard_add_image takes one, and `project`,
+    // both in its own data folder, read and deleted) the result is written
+    // where the lender asked; without, the editor was closed and nothing is.
+    tools.push_back({u"picture_edit_done"_s, plugin::Permission::Ui,
+        [this](const QString& editor, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString file = arguments.value(u"file"_s).toString();
+            const QString project = arguments.value(u"project"_s).toString();
+            if ((!file.isEmpty() && !insideFolder(file, dataDir)) || (!project.isEmpty() && !insideFolder(project, dataDir))) {
+                done(toolError(u"file and project must be files in the plugin's data folder"_s));
+                return;
+            }
+            const std::optional<pictureedit::Session> edit = m_pictureEdits.take(arguments.value(u"session"_s).toString(), editor);
+            const QString session = arguments.value(u"session"_s).toString();
+            if (!edit || file.isEmpty()) {
+                if (!file.isEmpty())
+                    QFile::remove(file);
+                if (!project.isEmpty())
+                    QFile::remove(project);
+                if (!edit) {
+                    done(toolError(u"No such edit (it is over, or was given to another plugin)"_s));
+                    return;
+                }
+                pictureEdited(session, *edit, {{u"saved"_s, false}});
+                done({{{u"saved"_s, false}}});
+                return;
+            }
+            QPointer<App> self(this);
+            std::thread([self, session, edit = *edit, file, project, done = std::move(done)]() mutable {
+                const QImage image = readHandedPicture(file);
+                QByteArray bytes;
+                if (!project.isEmpty()) {
+                    QFile in(project);
+                    if (in.open(QIODevice::ReadOnly))
+                        bytes = in.readAll();
+                }
+                QFile::remove(file);
+                if (!project.isEmpty())
+                    QFile::remove(project);
+                QJsonObject result;
+                QString error;
+                bool saved = false;
+                if (image.isNull())
+                    error = u"the editor handed over no picture"_s;
+                else
+                    saved = pictureedit::savePicture(image, edit.result, &error);
+                result.insert(u"saved"_s, saved);
+                if (saved) {
+                    result.insert(u"file"_s, QDir::toNativeSeparators(edit.result));
+                    result.insert(u"width"_s, image.width());
+                    result.insert(u"height"_s, image.height());
+                    if (!edit.resultProject.isEmpty() && !bytes.isEmpty() && pictureedit::saveBytes(bytes, edit.resultProject, &error))
+                        result.insert(u"project"_s, QDir::toNativeSeparators(edit.resultProject));
+                }
+                if (!error.isEmpty())
+                    result.insert(u"error"_s, error);
+                QMetaObject::invokeMethod(qApp, [self, session, edit = std::move(edit), result = std::move(result), saved, done = std::move(done)]() mutable {
+                    if (!self)
+                        return;
+                    self->pictureEdited(session, edit, std::move(result));
+                    done({{{u"saved"_s, saved}}});
                 }, Qt::QueuedConnection);
             }).detach();
         }});
@@ -11016,6 +11121,11 @@ void App::createPluginHost()
             m_captureSurface->close();
         updateDoubleTapActions();
         m_trayMenus.erase(id);
+        // The editor went with a lent picture open: its owner stops waiting.
+        for (const auto& [session, edit] : m_pictureEdits.takeOf(id)) {
+            if (edit.owner != id)
+                pictureEdited(session, edit, {{u"saved"_s, false}});
+        }
     });
     connect(m_pluginHost.get(), &plugin::Host::disabledAfterCrashes, this, [this](const QString& id) {
         const plugin::Entry* e = m_pluginHost->catalog().find(id);

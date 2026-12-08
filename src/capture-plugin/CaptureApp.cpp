@@ -495,6 +495,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             editPicture(clipId, file, params.value(u"project"_s).toString());
         else if (action == u"edit") // a picture file: a 文件 entry of the clipboard history, a file's row
             editFile(file);
+        else if (action == u"editFor") // another plugin's picture (Win顺's picture_edit); "editing": an older version says nothing
+            editFor(params.value(u"session"_s).toString(), file, params.value(u"project"_s).toString());
         else if (action == u"pinText") { // copied words (GitHub #388); "pinned": an older version says nothing
             const QString text = params.value(u"text"_s).toString().left(pinimage::kPinTextChars);
             if (capture::PinWindow* pin = pinText(text)) {
@@ -508,7 +510,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 recordPinHistory(std::move(entry), pin);
             }
         }
-        m_protocol.respond(id, QJsonObject {{u"pinned"_s, action == u"pinText"}, {u"hung"_s, action == u"hang"}});
+        m_protocol.respond(id, QJsonObject {{u"pinned"_s, action == u"pinText"}, {u"hung"_s, action == u"hang"},
+                               {u"editing"_s, action == u"editFor"}});
     } else if (method == u"showSettings") {
         showSettings();
         m_protocol.respond(id, QJsonObject {});
@@ -2323,6 +2326,88 @@ void CaptureApp::editFile(const QString& path)
             }
             if (capture::CaptureEditor* editor = self->editor(); !editor || !editor->openImage(image, source))
                 self->notify(tr("没能编辑这张图片"), tr("没能打开编辑窗口。"));
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+// A picture another plugin lent (Win顺's picture_edit, action "editFor"):
+// its file and, when it has one, its project, both in that plugin's data
+// folder and only read. 完成 hands the picture and the project back through
+// Win顺 (picture_edit_done), which writes them where that plugin asked;
+// nothing goes to the clipboard or the history. Closed any other way, or not
+// readable: picture_edit_done without a file, so the lender stops waiting.
+void CaptureApp::editFor(const QString& session, const QString& file, const QString& projectFile)
+{
+    if (session.isEmpty())
+        return;
+    QPointer<CaptureApp> self(this);
+    std::thread([self, session, file, projectFile] {
+        QImage image;
+        QByteArray project;
+        try {
+            image = pinimage::readFile(file);
+            if (QFile in(projectFile); !projectFile.isEmpty() && in.open(QIODevice::ReadOnly))
+                project = in.readAll();
+        } catch (...) {
+        }
+        QMetaObject::invokeMethod(qApp, [self, session, image = std::move(image), project = std::move(project)] {
+            if (!self)
+                return;
+            capture::CaptureEditor::OwnerTarget owner;
+            owner.finished = [self, session](const QImage& picture, const QByteArray& edited) {
+                if (self)
+                    self->handBack(session, picture, edited);
+            };
+            owner.closed = [self, session] {
+                if (self)
+                    self->m_protocol.tool(u"picture_edit_done"_s, {{u"session"_s, session}});
+            };
+            capture::CaptureEditor* editor = self->editor();
+            if (!editor || !editor->openOwned(image, project, std::move(owner))) {
+                self->notify(tr("没能编辑这张图片"), tr("读不出这张图片。"));
+                self->m_protocol.tool(u"picture_edit_done"_s, {{u"session"_s, session}});
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+// The finished picture as Win顺 reads one (writeClipboardImageFile) and its
+// project, in files of this plugin's folder that Win顺 deletes once read.
+void CaptureApp::handBack(const QString& session, const QImage& image, const QByteArray& project)
+{
+    const QString base = QDir(m_dataDir).filePath(u"out/%1-%2"_s.arg(::GetCurrentProcessId()).arg(m_nextOut++));
+    QPointer<CaptureApp> self(this);
+    std::thread([self, session, image, project, base] {
+        const QString file = base + u".wimg"_s;
+        QString projectFile;
+        bool ok = false;
+        try {
+            ok = capture::writeClipboardImageFile(file, image);
+            if (ok && !project.isEmpty()) {
+                projectFile = base + u".wsproj"_s;
+                QFile out(projectFile);
+                ok = out.open(QIODevice::WriteOnly) && out.write(project) == project.size();
+            }
+        } catch (...) {
+            ok = false;
+        }
+        QMetaObject::invokeMethod(qApp, [self, session, file, projectFile, ok] {
+            if (!self)
+                return;
+            QJsonObject arguments {{u"session"_s, session}};
+            if (ok) {
+                arguments.insert(u"file"_s, QDir::toNativeSeparators(file));
+                if (!projectFile.isEmpty())
+                    arguments.insert(u"project"_s, QDir::toNativeSeparators(projectFile));
+            } else {
+                qWarning() << "Screen capture: could not write the edited picture for Win顺" << file;
+                QFile::remove(file);
+                if (!projectFile.isEmpty())
+                    QFile::remove(projectFile);
+            }
+            self->m_protocol.tool(u"picture_edit_done"_s, arguments);
+            if (self->m_idleTrim)
+                self->m_idleTrim->poke();
         }, Qt::QueuedConnection);
     }).detach();
 }

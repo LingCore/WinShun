@@ -147,6 +147,9 @@ private:
     void loadNextDiskHistory(bool clipboardEmpty);
     void editPicture(qint64 clipId, const QString& file, const QString& projectFile);
     void editFile(const QString& path);
+    // A picture another plugin lent through Win顺 (picture_edit): edited, and handed back by its `session`.
+    void editFor(const QString& session, const QString& file, const QString& projectFile);
+    void handBack(const QString& session, const QImage& image, const QByteArray& project);
     void editPin(capture::PinWindow* pin);
     void showSettings();
     void persistPinGroups();

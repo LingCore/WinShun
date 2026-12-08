@@ -126,6 +126,8 @@ ExitPlan planDone(Origin origin, bool modified, bool originalThere)
         if (!originalThere)
             return {Exit::NewEntry, false};
         return modified ? ExitPlan {Exit::ReplacePin, true} : ExitPlan {Exit::Close, false};
+    case Origin::Owner:
+        return {Exit::HandBack, false};
     case Origin::Fresh:
         break;
     }

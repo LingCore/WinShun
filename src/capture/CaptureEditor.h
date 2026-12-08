@@ -120,6 +120,16 @@ public:
         std::function<void(const QImage&, const QString& path)> saveSource;
     };
 
+    // A picture another plugin lent for editing (the host's picture_edit):
+    // 完成 (Enter, the button, Ctrl+S) hands the composed picture and the
+    // project back through `finished`, changed or not, and nothing goes to
+    // the clipboard or the history; closed any other way, `closed` says so.
+    // One of the two is called, once.
+    struct OwnerTarget {
+        std::function<void(const QImage&, const QByteArray& project)> finished;
+        std::function<void()> closed;
+    };
+
     struct Hooks {
         // The history entry's project (empty: none), its picture, whether it
         // is still in the history.
@@ -200,6 +210,10 @@ public:
     // A picture with nothing behind it (a long capture, a local image file).
     // `sourcePath`: original writable image file path (#427), empty when none.
     bool openImage(const QImage& picture, const QString& sourcePath = {});
+    // A lent picture: its project when that can be read, else the picture.
+    // False (and `owner` not called) when neither can be opened.
+    bool openOwned(const QImage& picture, const QByteArray& project, OwnerTarget owner);
+    bool fromOwner() const { return m_open && m_origin == editview::Origin::Owner; }
     bool isOpen() const { return m_open; }
     bool fromPin() const { return m_open && m_origin == editview::Origin::Pin; }
     editview::Origin origin() const { return m_origin; }
@@ -346,7 +360,7 @@ private:
     void setCursor(int shape, qreal brushSize = 0, QRgb brushColor = 0);
     void hoverAt(QPoint image);
     void refreshCursor();
-    QByteArray packProject();
+    QByteArray packProject(bool always = false);
     QRect canvasOnScreen() const;
     void end();
     void hideWindow();
@@ -373,6 +387,7 @@ private:
     CaptureKeys m_keys;
     Hooks m_hooks;
     PinTarget m_pin;
+    OwnerTarget m_owner;
     QPointer<QQuickWindow> m_window;
     bool m_open = false;
     bool m_choosingSave = false;

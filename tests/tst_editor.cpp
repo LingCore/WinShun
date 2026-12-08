@@ -239,6 +239,92 @@ private slots:
         QCOMPARE(planDone(Origin::Pin, false, true).exit, Exit::Close);
         QCOMPARE(planDone(Origin::Pin, true, false).exit, Exit::NewEntry); // closed meanwhile
         QCOMPARE(planDone(Origin::Fresh, false, false).exit, Exit::NewEntry);
+        // Lent by another plugin (picture_edit): 完成 always hands it back, changed or not, and the history gets nothing.
+        QCOMPARE(planDone(Origin::Owner, true, true).exit, Exit::HandBack);
+        QCOMPARE(planDone(Origin::Owner, false, true).exit, Exit::HandBack);
+        QVERIFY(!planDone(Origin::Owner, true, true).record);
+    }
+
+    // A picture another plugin lent (the host's picture_edit): Enter, the
+    // button and Ctrl+S all hand the picture and its project back to it;
+    // nothing goes to the clipboard, the history or a file. Closing any other
+    // way tells the owner so, once.
+    void lentPictureGoesBackToItsOwner()
+    {
+        Rig rig;
+        QList<QImage> back;
+        QList<QByteArray> backProjects;
+        int gaveUp = 0;
+        auto owner = [&] {
+            CaptureEditor::OwnerTarget target;
+            target.finished = [&](const QImage& image, const QByteArray& project) {
+                back.append(image);
+                backProjects.append(project);
+            };
+            target.closed = [&] { ++gaveUp; };
+            return target;
+        };
+        // With a project: it opens on the project's base and annotations.
+        QVERIFY(rig.editor.openOwned(QImage(), rig.original, owner()));
+        QVERIFY(rig.editor.isOpen());
+        QVERIFY(!rig.editor.fromPin());
+        QCOMPARE(rig.editor.copyText(), u"完成"_s);
+        QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(1));
+        // Unchanged Enter still hands it back: the owner may have no drawn picture yet.
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(back.size(), qsizetype(1));
+        QCOMPARE(back[0].size(), rig.base.size());
+        QCOMPARE(gaveUp, 0);
+        QString error;
+        std::optional<Project> project = readProject(backProjects[0], &error);
+        QVERIFY2(project.has_value(), qPrintable(error));
+        QCOMPARE(project->doc.items.size(), qsizetype(1));
+        QCOMPARE(differing(project->base, rig.base), 0);
+        QVERIFY(rig.calls.copied.isEmpty() && rig.calls.touched.isEmpty() && rig.calls.recorded.isEmpty());
+
+        // Ctrl+S is 完成 too: no file dialog, no file, no history entry.
+        QVERIFY(rig.editor.openOwned(QImage(), rig.original, owner()));
+        rig.click(QPoint(95, 60));
+        rig.editor.model()->setPanel({{u"color"_s, u"#1E88E5"_s}});
+        rig.editor.act(int(ws::capture::CaptureSession::Action::Save));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(back.size(), qsizetype(2));
+        QVERIFY(differing(back[1], back[0]) > 0);
+        QCOMPARE(rig.calls.savePickers, 0);
+        QVERIFY(rig.calls.saved.isEmpty() && rig.calls.recorded.isEmpty() && rig.calls.copied.isEmpty());
+        QCOMPARE(gaveUp, 0);
+
+        // A plain picture, nothing drawn: the project comes back all the same (an empty document over it).
+        QVERIFY(rig.editor.openOwned(rig.base, {}, owner()));
+        QCOMPARE(rig.editor.model()->document().items.size(), qsizetype(0));
+        rig.editor.act(0);
+        QCOMPARE(back.size(), qsizetype(3));
+        QCOMPARE(differing(back[2], rig.base), 0);
+        project = readProject(backProjects[2], &error);
+        QVERIFY2(project.has_value(), qPrintable(error));
+        QCOMPARE(project->doc.items.size(), qsizetype(0));
+        QCOMPARE(differing(project->base, rig.base), 0);
+
+        // Esc: nothing handed over, the owner told once.
+        QVERIFY(rig.editor.openOwned(rig.base, {}, owner()));
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Escape, 0));
+        QVERIFY(!rig.editor.isOpen());
+        QCOMPARE(back.size(), qsizetype(3));
+        QCOMPARE(gaveUp, 1);
+
+        // Another picture opened over it: the first owner is told, the second is not.
+        QVERIFY(rig.editor.openOwned(rig.base, {}, owner()));
+        QVERIFY(rig.editor.openHistory(7));
+        QCOMPARE(gaveUp, 2);
+        QCOMPARE(rig.editor.copyText(), u"复制"_s);
+        QVERIFY(rig.editor.keyPressed(Qt::Key_Return, 0));
+        QCOMPARE(gaveUp, 2);
+        QCOMPARE(back.size(), qsizetype(3));
+
+        // Neither a picture nor a project that can be read: not opened, the owner not called.
+        QVERIFY(!rig.editor.openOwned(QImage(), QByteArray("not a project"), owner()));
+        QCOMPARE(gaveUp, 2);
     }
 
     void windowForAPin()

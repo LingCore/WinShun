@@ -59,11 +59,13 @@ enum class Origin {
     Fresh, // a picture with no history entry behind it
     History, // a history entry (jt, the clipboard window)
     Pin, // a pin on the screen
+    Owner, // lent by another plugin (the host's picture_edit): it goes back there
 };
 enum class Exit {
     NewEntry, // copied: a new history entry with a project of its own
     TouchOriginal, // copied as it was: the original entry moves to the top, nothing is written
     ReplacePin, // 完成: the pin shows the new picture where it is
+    HandBack, // 完成 on a lent picture: its owner gets the picture and the project, changed or not
     Close, // nothing to hand over
 };
 struct ExitPlan {
