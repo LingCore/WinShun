@@ -73,13 +73,20 @@ qint64 Spec::size() const
     return std::accumulate(files.begin(), files.end(), qint64(0), [](qint64 sum, const File& file) { return sum + file.size; });
 }
 
-// breezedeus/pix2text-mfr-1.5 (MIT) at its commit of 2025-06-30; Hugging
-// Face's mirror in China first, Hugging Face itself after.
+// breezedeus/pix2text-mfr-1.5 (MIT) at its commit of 2025-06-30. First the
+// copy on CNB, where Win顺's own packages are mirrored for mainland China
+// (the same three files, release formula-mfr-1.5): hf-mirror.com sends a
+// request that comes from abroad (a proxy's) on to huggingface.co, which
+// sends it on to a CDN, and behind some proxies' rules one of the three
+// cannot be connected to (GitHub #594: error 12029 from both, while the
+// OCR model from modelscope.cn came down). Then Hugging Face's mirror in
+// China, and Hugging Face itself.
 Spec spec()
 {
     const QString path = u"breezedeus/pix2text-mfr-1.5/resolve/1cef9f0bdcd6a4c63df7de1311fb0894593340cc/"_s;
     return {QString(ocr::kFormulaVersion),
-        {u"https://hf-mirror.com/"_s + path, u"https://huggingface.co/"_s + path},
+        {u"https://cnb.cool/lcstp/WinShun/-/releases/download/formula-mfr-1.5/"_s, u"https://hf-mirror.com/"_s + path,
+            u"https://huggingface.co/"_s + path},
         {{QString(ocr::kFormulaFiles[0]), "080a3f660f08bc9ebcacdd96e34be6b6400f8c7e62d7cd0dd8251badc37f610b", 87510770},
          {QString(ocr::kFormulaFiles[1]), "917deb98e91a0453c5f234f58a0f32f9fb037de8527c7eb4ed394daf9e692f2a", 32026253},
          {QString(ocr::kFormulaFiles[2]), "4ffbeb2143e6a38324bb6111b7a8109530d38a076a8439aa5777535f0a32758a", 113168}}};
