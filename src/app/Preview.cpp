@@ -6690,6 +6690,50 @@ void checkFolderSteps(Launcher& launcher, IndexService& index, QQuickWindow* win
         throw std::runtime_error("Folder step regression failed; see folder-steps.json");
 }
 
+// The windows filedialog::kind takes for an Open dialog of Windows Vista and
+// later: the view host, the address bar's crumbs and the file name box
+// (cmb13). Their names only, as tests/FakeFileDialog.h; never shown, and
+// they do nothing.
+class OpenDialogStandIn {
+public:
+    OpenDialogStandIn()
+    {
+        for (const wchar_t* name : {L"DUIViewWndClassName", L"WorkerW", L"ReBarWindow32", L"Address Band Root",
+                 L"msctls_progress32", L"Breadcrumb Parent", L"ToolbarWindow32", L"ComboBoxEx32"}) {
+            WNDCLASSW wc {};
+            wc.lpfnWndProc = ::DefWindowProcW;
+            wc.hInstance = ::GetModuleHandleW(nullptr);
+            wc.lpszClassName = name;
+            ::RegisterClassW(&wc); // this module's, before the system's of that name; fails harmlessly once there
+        }
+        m_dialog = make(L"#32770", nullptr);
+        make(L"DUIViewWndClassName", m_dialog);
+        HWND parent = m_dialog;
+        for (const wchar_t* name : {L"WorkerW", L"ReBarWindow32", L"Address Band Root", L"msctls_progress32",
+                 L"Breadcrumb Parent", L"ToolbarWindow32"})
+            parent = make(name, parent);
+        make(L"ComboBoxEx32", m_dialog, 0x47C); // cmb13
+    }
+    ~OpenDialogStandIn()
+    {
+        if (m_dialog)
+            ::DestroyWindow(m_dialog);
+    }
+    OpenDialogStandIn(const OpenDialogStandIn&) = delete;
+    OpenDialogStandIn& operator=(const OpenDialogStandIn&) = delete;
+
+    HWND window() const { return m_dialog; }
+
+private:
+    static HWND make(const wchar_t* className, HWND parent, int id = 0)
+    {
+        return ::CreateWindowExW(0, className, L"", parent ? WS_CHILD : WS_POPUP, 0, 0, 10, 10, parent,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), ::GetModuleHandleW(nullptr), nullptr);
+    }
+
+    HWND m_dialog = nullptr;
+};
+
 void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& output)
 {
     QTemporaryDir temporary;
@@ -7206,6 +7250,92 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
                 check(!quickBar.hasRecent() && !recentBtn->isVisible() && quickBar.quickView() == DialogBar::AllView,
                     u"disabling Recent source hides Recent button and exits Recent view"_s);
             }
+        }
+    }
+    {
+        // A click on a row does what Enter does, Ctrl+click what Ctrl+Enter
+        // does: by an Open dialog a file's row opens the file, with Ctrl the
+        // dialog only goes to it; a folder's row goes there. Real mouse events
+        // into the production rows; where the dialog is taken is what the bar
+        // hands its mover (DialogJump::go in the app).
+        QTemporaryDir clickDir;
+        const QString folder = QDir::toNativeSeparators(clickDir.filePath(u"点击打开"_s));
+        const QString subfolder = folder + u"\\子文件夹"_s;
+        const QString file = folder + u"\\报价单.txt"_s;
+        QDir().mkpath(subfolder);
+        if (QFile made(file); made.open(QIODevice::WriteOnly))
+            made.write("1");
+        History clickHistory(clickDir.filePath(u"history.tsv"_s));
+        Favorites clickFavorites(clickDir.filePath(u"favorites.json"_s));
+        struct Moved {
+            QString path;
+            filedialog::Destination destination;
+        };
+        QList<Moved> moved;
+        DialogBar clickBar(&search, &clickHistory, &clickFavorites, [&](HWND, std::wstring path, filedialog::Destination destination) {
+            moved.append({QString::fromStdWString(path), destination});
+        });
+        QQmlComponent clickComponent(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> clickObject(
+            clickComponent.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&clickBar)}}));
+        auto* clickWindow = qobject_cast<QQuickWindow*>(clickObject.get());
+        const OpenDialogStandIn dialog;
+        check(clickWindow && dialog.window() && filedialog::kind(dialog.window()) == filedialog::Kind::Open,
+            u"row clicks: production DialogBarWindow by a stand-in Open dialog"_s);
+        if (clickWindow && dialog.window()) {
+            clickBar.setWindow(clickWindow);
+            clickWindow->resize(760, clickBar.barHeight() + 9 + 5 * clickBar.rowHeight());
+            clickBar.setDialog(dialog.window());
+            showOffScreen(clickWindow);
+            check(clickBar.canOpen(), u"row clicks: the stand-in is a dialog that opens files"_s);
+            auto* clickList = visualNamed(clickWindow->contentItem(), u"dialogResults"_s);
+            if (clickList) { // as above: the list is the bar's own to show, with the keyboard
+                clickList->setVisible(true);
+                clickList->setHeight(5 * clickBar.rowHeight());
+            }
+            // The row of `path` among what the folder holds, clicked in its middle.
+            const auto clickRow = [&](const QString& path, Qt::KeyboardModifiers modifiers) {
+                moved.clear();
+                clickBar.setQuery(folder + u'\\');
+                int row = -1;
+                timeout.restart();
+                while (row < 0 && timeout.elapsed() < 3000) {
+                    pump(10);
+                    for (int at = 0; at < clickBar.results()->count(); ++at) {
+                        if (QDir::toNativeSeparators(clickBar.results()->pathAt(at)).compare(path, Qt::CaseInsensitive) == 0)
+                            row = at;
+                    }
+                }
+                QQuickItem* item = nullptr;
+                if (row >= 0 && clickList) {
+                    settle(clickWindow);
+                    QMetaObject::invokeMethod(clickList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+                }
+                if (!item || !item->isVisible())
+                    return false;
+                const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+                const QPointF global = clickWindow->mapToGlobal(at);
+                QMouseEvent move(QEvent::MouseMove, at, global, Qt::NoButton, Qt::NoButton, modifiers);
+                QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, modifiers);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, modifiers);
+                QCoreApplication::sendEvent(clickWindow, &move);
+                QCoreApplication::sendEvent(clickWindow, &press);
+                QCoreApplication::sendEvent(clickWindow, &release);
+                pump(20);
+                return true;
+            };
+            const auto went = [&](const QString& path, filedialog::Destination destination) {
+                return moved.size() == 1 && moved.constFirst().path.compare(path, Qt::CaseInsensitive) == 0
+                    && moved.constFirst().destination == destination;
+            };
+            check(clickRow(file, Qt::NoModifier) && went(file, filedialog::Destination::OpenFile),
+                u"a click on a file's row opens the file, as Enter"_s);
+            check(clickBar.query().isEmpty(), u"the click leaves the box as it was before typing"_s);
+            check(clickRow(file, Qt::ControlModifier) && went(file, filedialog::Destination::FileName),
+                u"Ctrl+click on a file's row only goes to it, as Ctrl+Enter"_s);
+            check(clickRow(subfolder, Qt::NoModifier) && went(subfolder, filedialog::Destination::Folder),
+                u"a click on a folder's row goes there"_s);
+            clickBar.setDialog(nullptr);
         }
     }
     QFile report(output.filePath(u"dialog-navigation.json"_s));

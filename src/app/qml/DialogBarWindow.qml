@@ -964,7 +964,7 @@ Window {
                 }
                 return window.bar.tags[rowItem.index] ?? ""
             }
-            onClicked: (index) => window.bar.choose(index)
+            onClicked: (index, goOnly) => window.bar.choose(index, !goOnly) // as Enter, as Ctrl+Enter
             onMenuRequested: (index, globalPos) => window.openMenu(index, globalPos)
         }
     }

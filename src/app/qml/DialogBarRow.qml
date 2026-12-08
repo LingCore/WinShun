@@ -75,13 +75,15 @@ Item {
 
     readonly property bool current: ListView.isCurrentItem
 
-    signal clicked(int index)
+    // A click does what Enter does (a file opens where the dialog opens files);
+    // with Ctrl held, what Ctrl+Enter does: `goOnly`, the dialog only goes there.
+    signal clicked(int index, bool goOnly)
     signal menuRequested(int index, point globalPos)
 
     Accessible.role: Accessible.ListItem
     Accessible.name: tag.length > 0 ? name + ", " + folder + ", " + tag : name + ", " + folder
     Accessible.selected: current
-    Accessible.onPressAction: clicked(index)
+    Accessible.onPressAction: clicked(index, false)
 
     // The window's, passed by the list: no Screen attached object in every
     // row (GitHub #111, see ClipRow). Text on whole device pixels (see ResultRow).
@@ -245,7 +247,7 @@ Item {
             if (mouse.button === Qt.RightButton)
                 row.menuRequested(row.index, area.mapToGlobal(mouse.x, mouse.y))
             else
-                row.clicked(row.index)
+                row.clicked(row.index, (mouse.modifiers & Qt.ControlModifier) !== 0)
         }
     }
 
