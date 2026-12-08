@@ -287,6 +287,7 @@ void Recognizer::reset(int x, int y, int stroke)
     m_stroke = std::max(stroke, 4);
     m_directions.clear();
     m_strokes.clear();
+    m_tail = 0;
     m_hasHeading = false;
     m_heading = 0;
     m_turned = 0;
@@ -349,6 +350,15 @@ bool Recognizer::add(int x, int y)
             m_y = y;
         }
     }
+    m_tail = 0;
+    if (!m_strokes.empty()) {
+        switch (m_strokes.back().direction) {
+        case 'L': m_tail = std::max(m_x - x, 0); break;
+        case 'R': m_tail = std::max(x - m_x, 0); break;
+        case 'U': m_tail = std::max(m_y - y, 0); break;
+        default: m_tail = std::max(y - m_y, 0); break;
+        }
+    }
     return gesture() != before;
 }
 
@@ -374,6 +384,8 @@ std::string Recognizer::strokes(int share) const
     // Again once strokes have joined across one left out (a wobble halfway
     // down a stroke): what is left is measured against the whole of it.
     std::vector<Stroke> kept = m_strokes;
+    if (!kept.empty())
+        kept.back().length += m_tail;
     for (;;) {
         int longest = 0;
         for (const Stroke& s : kept)

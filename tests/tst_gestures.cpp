@@ -98,6 +98,13 @@ private slots:
         // ... and loosely read, only from a third.
         QCOMPARE(Drawing().go(0, 200).go(-56, 0).r.loose(), std::string("D"));
         QCOMPARE(Drawing().go(0, 200).go(-80, 0).r.loose(), std::string("DL"));
+        // Measured to where the pointer is, not to where a direction last counted (every 24 pixels):
+        // on a real screen a stroke a quarter of the other read as a hook (64 of 240 pixels at 150%).
+        {
+            Drawing d;
+            d.r.reset(d.x, d.y, 36);
+            QCOMPARE(d.go(0, 240).go(64, 0).r.gesture(), std::string("DR"));
+        }
         // Small gestures as large ones: by the strokes beside each other, not by pixels.
         QCOMPARE(Drawing().go(0, 48).go(-48, 0).r.gesture(), std::string("DL"));
         QCOMPARE(Drawing().go(0, 600).go(-600, 0).go(0, -100).r.gesture(), std::string("DL"));

@@ -67,6 +67,10 @@ private:
         int length = 0; // along its axis
     };
     std::vector<Stroke> m_strokes; // as m_directions, with how far each went
+    // How far the last stroke has gone on past where it was last confirmed:
+    // part of its length. Without it a stroke is measured a `stroke` short,
+    // and a short one meant reads as a hook.
+    int m_tail = 0;
     int m_x = 0; // where the last direction was confirmed
     int m_y = 0;
     int m_stroke = 20;
