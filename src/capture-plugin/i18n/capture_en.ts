@@ -225,6 +225,14 @@
         <translation>Circle/ellipse spotlight; hold Shift for a circle</translation>
     </message>
     <message>
+        <source>任意</source>
+        <translation>Freehand</translation>
+    </message>
+    <message>
+        <source>按住圈出任意形状，松开自动闭合；遮罩调到 100% 就只留圈出的部分</source>
+        <translation>Draw round any shape; it closes when you let go. With the veil at 100% only what you drew round is left</translation>
+    </message>
+    <message>
         <source>遮罩不透明度 100%（全遮盖，只显示框选区域，支持多选区不连续截图）</source>
         <translation>Mask opacity 100% (solid mask showing only selected cutouts; supports discontinuous areas)</translation>
     </message>

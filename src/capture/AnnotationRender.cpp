@@ -579,7 +579,9 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
         const QRect box = itemBox(item);
         if (box.isEmpty())
             break;
-        if (item.style.spotlightShape == SpotlightShape::Ellipse) {
+        if (isLasso(item)) {
+            addFill(*recipe, lassoPath(item).translated(-QPointF(box.topLeft())), box.topLeft(), Qt::black);
+        } else if (item.style.spotlightShape == SpotlightShape::Ellipse) {
             QPainterPath path;
             path.addEllipse(QRectF(QPointF(0, 0), QSizeF(box.size())));
             addFill(*recipe, path, box.topLeft(), Qt::black);

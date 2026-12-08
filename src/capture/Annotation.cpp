@@ -193,6 +193,8 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             return distanceToPolyline(q, item.points) <= w / 2.0 + tolerance;
         return QRectF(itemBox(item)).contains(q);
     case Kind::Spotlight:
+        if (isLasso(item))
+            return lassoPath(item).contains(q) || distanceToPolyline(q, item.points) <= tolerance;
         if (item.style.spotlightShape == SpotlightShape::Ellipse)
             return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
         return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
@@ -267,7 +269,7 @@ bool isStroke(Kind kind)
 
 bool isBoxItem(const Item& item)
 {
-    return (isBox(item.kind) && !isBrush(item))
+    return (isBox(item.kind) && !isBrush(item) && !isLasso(item))
         || (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Rectangle);
 }
 
@@ -324,13 +326,14 @@ QString spotlightShapeName(SpotlightShape shape)
     switch (shape) {
     case SpotlightShape::Rect: return QStringLiteral("rect");
     case SpotlightShape::Ellipse: return QStringLiteral("ellipse");
+    case SpotlightShape::Freehand: return QStringLiteral("freehand");
     }
     return {};
 }
 
 std::optional<SpotlightShape> spotlightShapeFromName(QStringView name)
 {
-    for (SpotlightShape shape : {SpotlightShape::Rect, SpotlightShape::Ellipse}) {
+    for (SpotlightShape shape : {SpotlightShape::Rect, SpotlightShape::Ellipse, SpotlightShape::Freehand}) {
         if (name == spotlightShapeName(shape))
             return shape;
     }
@@ -342,9 +345,26 @@ bool isBrush(const Item& item)
     return item.kind == Kind::Redact && item.style.shape == RedactShape::Brush;
 }
 
+bool isLasso(const Item& item)
+{
+    return item.kind == Kind::Spotlight && item.style.spotlightShape == SpotlightShape::Freehand;
+}
+
+QPainterPath lassoPath(const Item& item)
+{
+    QPainterPath path;
+    if (!isLasso(item) || item.points.size() < 3)
+        return path;
+    path.setFillRule(Qt::WindingFill); // an outline that crosses itself lights all it goes round
+    path.addPolygon(QPolygonF(item.points));
+    path.closeSubpath();
+    return path;
+}
+
 bool isStrokeItem(const Item& item)
 {
-    return item.kind == Kind::Pen || (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Freehand) || isBrush(item);
+    return item.kind == Kind::Pen || (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Freehand) || isBrush(item)
+        || isLasso(item);
 }
 
 QString kindName(Kind kind)
@@ -577,6 +597,12 @@ QRect itemBox(const Item& item)
         // Every pixel the stroke covers is within the radius of a point.
         const int m = (std::max(1, item.style.width) + 1) / 2;
         return box.isNull() ? box : box.adjusted(-m, -m, m, m);
+    }
+    if (isLasso(item)) {
+        QRect box; // the pixels its outline goes through
+        for (const QPointF& p : item.points)
+            box |= QRect(pixelAt(p), QSize(1, 1));
+        return box;
     }
     if (item.points.size() < 2)
         return {};

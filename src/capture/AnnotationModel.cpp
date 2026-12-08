@@ -1612,7 +1612,7 @@ void AnnotationModel::startDraw(Kind kind, QPoint p, Qt::KeyboardModifiers modif
                 }
             }
         }
-        if (annot::isBrush(item)) {
+        if (annot::isBrush(item) || annot::isLasso(item)) {
             item.points = {annot::pixelCentre(QPointF(at))};
             break;
         }
@@ -1775,6 +1775,8 @@ annot::Item AnnotationModel::shapeTo(QPoint p, bool constrain) const
 annot::Item AnnotationModel::strokeTo(const annot::Item& stroke, QPoint p, bool constrain)
 {
     const QPoint to = clampToSelection(p);
+    if (annot::isLasso(stroke))
+        constrain = false; // an outline round an area: Shift has no straight line to make of it
     if (!constrain && !annot::isBrush(stroke)) {
         annot::Item made = stroke;
         // Logical screen distances, also when zooming in the editor.
@@ -1975,7 +1977,7 @@ void AnnotationModel::finishGesture()
     // its width where it was pressed (GitHub #461). Not the few points a
     // shaking hand left under the drag start.
     if (gesture == Gesture::Draw && command && !applied && shortDrag && annot::isStrokeItem(d->before)
-        && !annot::isBrush(d->before)) {
+        && !annot::isBrush(d->before) && !annot::isLasso(d->before)) {
         auto* add = static_cast<annot::AddItems*>(command.get());
         add->items[0].points = {d->before.points.first()};
         touched(add->apply(m_document));
@@ -2012,11 +2014,14 @@ void AnnotationModel::finishGesture()
         bool nothing = item.kind != Kind::Number && !annot::isStrokeItem(item) && !polyline && shortDrag;
         if (annot::isLine(item.kind))
             nothing = nothing || item.points.value(0) == item.points.value(1);
+        // An outline that goes round nothing (a click, a stroke there and back) lights nothing.
+        if (annot::isLasso(item))
+            nothing = shortDrag || annot::lassoPath(item).boundingRect().isEmpty();
         if (nothing) {
             touched(add->revert(m_document));
             return;
         }
-        if (annot::isBrush(item)) {
+        if (annot::isBrush(item) || annot::isLasso(item)) {
             const QList<QPointF> simple = annot::simplifyStroke(item.points);
             if (simple != item.points) {
                 annot::Change change = add->revert(m_document);
@@ -2684,7 +2689,11 @@ void AnnotationModel::setPanel(const QVariantMap& change)
                 if (!kinds.contains(item->kind))
                     kinds.append(item->kind);
                 annot::Style style = item->style;
-                if (applyPanel(forObjects, item->kind, style, dpr()) && style != item->style) {
+                // A box and an outline drawn by hand keep their points differently: neither turns into the other.
+                const bool lasso = annot::isLasso(*item);
+                if (applyPanel(forObjects, item->kind, style, dpr()) && annot::isLasso({.kind = item->kind, .style = style}) != lasso)
+                    style.spotlightShape = item->style.spotlightShape;
+                if (style != item->style) {
                     ids.append(id);
                     styles.append(style);
                 }
@@ -2905,6 +2914,8 @@ void AnnotationModel::resetStyle()
             annot::Style style = defaults.forTool(item->kind, dpr());
             style.lineMode = item->style.lineMode;
             style.markerMode = item->style.markerMode;
+            if (annot::isLasso(*item))
+                style.spotlightShape = item->style.spotlightShape; // its points are an outline, not a box
             if (style != item->style) {
                 ids.append(id);
                 styles.append(style);

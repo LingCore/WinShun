@@ -3449,6 +3449,62 @@ private slots:
         m.commitPending();
     }
 
+    // 任意形状: the spotlight's third shape, an outline drawn by hand.
+    void spotlightLassoIsDrawnAsAnOutline()
+    {
+        AnnotationModel m;
+        QImage base(300, 200, QImage::Format_RGB32);
+        base.fill(qRgb(210, 210, 210));
+        m.begin(base, 1.0, StyleMemory());
+        m.setSelection(base.rect());
+        QVERIFY(m.key(Qt::Key_G, Qt::NoModifier));
+        m.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+        QCOMPARE(m.panel().value(u"spotlightShape"_s).toString(), u"freehand"_s);
+        QVERIFY(m.stylesChanged());
+        QCOMPARE(m.styles().tool(Kind::Spotlight).spotlightShape, SpotlightShape::Freehand);
+
+        // A click, and a stroke out and straight back, go round nothing: no item.
+        m.pressSecond(QPoint(50, 50), Qt::NoModifier);
+        m.release(QPoint(50, 50));
+        QCOMPARE(m.itemCount(), 0);
+
+        // Round a triangle, Shift held all the way (it makes no straight line of an outline).
+        m.pressSecond(QPoint(40, 30), Qt::ShiftModifier);
+        for (const QPoint p : {QPoint(100, 30), QPoint(160, 30), QPoint(130, 80), QPoint(100, 130), QPoint(70, 80)})
+            m.move(p, Qt::ShiftModifier);
+        m.release(QPoint(70, 80));
+        QCOMPARE(m.itemCount(), 1);
+        const Item lasso = m.document().items[0];
+        QVERIFY(isLasso(lasso));
+        QVERIFY(lasso.points.size() >= 3);
+        QVERIFY(lassoPath(lasso).contains(QPointF(100.5, 60.5)));
+        QVERIFY(!lassoPath(lasso).contains(QPointF(45.5, 120.5)));
+        QVERIFY(m.canUndo());
+
+        // Selected, the panel's other shapes are for the next cutout: an outline does not turn into a box.
+        m.setPanel({{u"spotlightShape"_s, u"rect"_s}});
+        QCOMPARE(m.document().items[0], lasso);
+        drag(m, QPoint(200, 120), QPoint(260, 180));
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].style.spotlightShape, SpotlightShape::Rect);
+        // Nor a box into an outline.
+        m.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+        QCOMPARE(m.document().items[1].style.spotlightShape, SpotlightShape::Rect);
+        // The veil is one: its opacity goes to both.
+        m.setPanel({{u"spotlightOpacity"_s, 100}});
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 100);
+        QCOMPARE(m.document().items[1].style.spotlightOpacity, 100);
+        QVERIFY(isLasso(m.document().items[0]));
+
+        // Reset leaves it an outline.
+        m.setTool(-1);
+        m.pressSecond(QPoint(100, 60), Qt::NoModifier); // picks the lasso
+        m.release(QPoint(100, 60));
+        m.resetStyle();
+        QVERIFY(isLasso(m.document().items[0]));
+        QCOMPARE(m.document().items[0].points, lasso.points);
+    }
+
     void spotlightModelAndUndo()
     {
         AnnotationModel m;

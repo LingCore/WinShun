@@ -210,8 +210,7 @@ std::optional<Item> itemFrom(const QJsonObject& o)
     const quint64 seed = o.value(u"seed"_s).toString().toULongLong(&ok, 16);
     if (ok)
         item.seed = seed;
-    const bool brush = item.kind == Kind::Redact && item.style.shape == RedactShape::Brush;
-    const qsizetype needed = (isBox(item.kind) && !brush) || isLineItem(item) || isBoxItem(item) ? 2 : 1;
+    const qsizetype needed = isLineItem(item) || isBoxItem(item) ? 2 : 1; // a brush and a lasso: any stroke
     if (item.points.size() < needed)
         return std::nullopt;
     return item;

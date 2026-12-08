@@ -29,7 +29,10 @@ class QFont;
 // How each kind keeps its points:
 //   Rect, Ellipse, Redact, Spotlight  two pixel edges (whole numbers), the box's
 //                          top left and bottom right corners, right and bottom
-//                          excluded; either order
+//                          excluded; either order. A Spotlight drawn freehand
+//                          (SpotlightShape::Freehand, a lasso) keeps the points
+//                          of its outline instead, pixel centres like a pen's,
+//                          and closes from the last one to the first
 //   Arrow, Line            start and end, pixel centres (whole + 0.5); a
 //                          polyline (LineMode) its vertices, a curve its two
 //                          control points after them
@@ -49,7 +52,8 @@ enum class RedactMode : quint8 { Mosaic, Blur, Solid, Smooth };
 // Brush: the pixels along a stroke (Style::width wide) instead of a box.
 enum class RedactShape : quint8 { Box, Brush };
 // Spotlight cutout shape: multiple spotlights union into one veil (discontinuous selection).
-enum class SpotlightShape : quint8 { Rect, Ellipse };
+// Freehand: any shape, the area inside an outline drawn by hand (isLasso()).
+enum class SpotlightShape : quint8 { Rect, Ellipse, Freehand };
 enum class LineMode : quint8 { Straight, Polyline, Bezier };
 enum class MarkerMode : quint8 { Freehand, Line, Rectangle };
 QString lineModeName(LineMode mode);
@@ -129,7 +133,12 @@ bool isLine(Kind kind);
 bool isStroke(Kind kind);
 // A Redact item drawn as a brush stroke.
 bool isBrush(const Item& item);
-// Pen, Marker and a brush redaction: items that keep a polyline of points.
+// A Spotlight whose cutout is an outline drawn by hand.
+bool isLasso(const Item& item);
+// The area a lasso lights: its outline closed, every loop of it filled. Empty
+// under three points (no area yet).
+QPainterPath lassoPath(const Item& item);
+// Pen, Marker, a brush redaction and a lasso: items that keep a polyline of points.
 bool isStrokeItem(const Item& item);
 bool isBoxItem(const Item& item);
 bool isLineItem(const Item& item);

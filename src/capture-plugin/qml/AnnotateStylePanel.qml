@@ -217,11 +217,12 @@ Item {
             }
         }
 
-        Row { // Spotlight: rectangle or ellipse cutout, plus veil opacity (100 % = opaque discontinuous mask)
+        Row { // Spotlight: rectangle, ellipse or freehand cutout, plus veil opacity (100 % = opaque discontinuous mask)
             visible: panel.showSpotlight
             Repeater {
                 model: [["rect", qsTr("矩形"), qsTr("矩形聚光灯，可多次框选实现不连续高亮")],
-                    ["ellipse", qsTr("圆形"), qsTr("圆形/椭圆聚光灯，按住 Shift 画正圆")]]
+                    ["ellipse", qsTr("圆形"), qsTr("圆形/椭圆聚光灯，按住 Shift 画正圆")],
+                    ["freehand", qsTr("任意"), qsTr("按住圈出任意形状，松开自动闭合；遮罩调到 100% 就只留圈出的部分")]]
                 delegate: WordButton {
                     required property var modelData
                     words: modelData[1]
