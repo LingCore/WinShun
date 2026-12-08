@@ -701,7 +701,8 @@ void CaptureApp::apply()
             m_recordPages = m_idleTrim->takeTrimmed();
             const bool bubble = closeOcrBubble();
             const bool line = m_line && m_line->hideNow();
-            if (bubble || line)
+            const bool again = hideKeyAgainHint(); // the second press starts this capture: its hint is not in the picture
+            if (bubble || line || again)
                 ::DwmFlush();
         };
         callbacks.shown = [this] {
@@ -1755,6 +1756,69 @@ void CaptureApp::readScreenText(const QImage& image, double dpr, const QRect& wh
     if (m_settings.options().ocrBubble) // off: only a failure is said
         showOcrBubble(u"reading"_s, {}, {});
     captureOcrThen(image, dpr, where, OcrThen::Bubble);
+}
+
+// KeyAgainHint.qml: made the first time and kept. At the top of the screen
+// the program in front is on, never activated, the mouse going through it.
+void CaptureApp::showKeyAgainHint(int id)
+{
+    const CaptureOptions& o = m_settings.options();
+    QString key;
+    QString what = tr("截图");
+    switch (id) {
+    case CaptureKey: key = o.hotkey; break;
+    case PrintScreenKey: key = u"PrtScn"_s; break;
+    case OcrKey: key = o.ocrHotkey; what = tr("识别文字"); break;
+    case TranslateKey: key = o.translateHotkey; what = tr("截图翻译"); break;
+    case PinCaptureKey: key = o.pinCaptureHotkey; what = tr("截图并贴图"); break;
+    case CopyCaptureKey: key = o.copyCaptureHotkey; what = tr("截图并复制"); break;
+    default: return;
+    }
+    ensureUiFonts();
+    if (!m_keyHintWindow) {
+        m_keyHintFrame = std::make_unique<WindowFrame>(false);
+        QQmlComponent component(&m_qml, u"WinShun"_s, u"KeyAgainHint"_s);
+        QObject* object = component.createWithInitialProperties({{u"frame"_s, QVariant::fromValue(m_keyHintFrame.get())}});
+        auto* window = qobject_cast<QQuickWindow*>(object);
+        if (!window) {
+            qWarning().noquote() << "Screen capture: no key hint:" << component.errorString();
+            delete object;
+            m_keyHintFrame.reset();
+            return; // the second press goes all the same
+        }
+        prepareWindow(window, true);
+        m_keyHintFrame->setWindow(window);
+        m_keyHintFrame->setNoActivate(true);
+        m_keyHintWindow = window;
+        m_keyHintTimer.setSingleShot(true);
+        m_keyHintTimer.setInterval(static_cast<int>(kKeyAgainMs));
+        connect(&m_keyHintTimer, &QTimer::timeout, this, [this] { hideKeyAgainHint(); });
+    }
+    m_keyHintWindow->setProperty("key", key);
+    m_keyHintWindow->setProperty("what", what);
+    const HMONITOR monitor = ::MonitorFromWindow(::GetForegroundWindow(), MONITOR_DEFAULTTONEAREST);
+    QScreen* screen = QGuiApplication::primaryScreen();
+    for (QScreen* s : QGuiApplication::screens()) {
+        const auto* native = s->nativeInterface<QNativeInterface::QWindowsScreen>();
+        if (native && native->handle() == monitor)
+            screen = s;
+    }
+    if (screen) {
+        const QRect area = screen->geometry();
+        m_keyHintWindow->setScreen(screen);
+        m_keyHintWindow->setPosition(area.x() + (area.width() - m_keyHintWindow->width()) / 2, area.y() + 48);
+    }
+    m_keyHintWindow->show(); // never raised or activated: the game keeps the keyboard
+    m_keyHintTimer.start();
+}
+
+bool CaptureApp::hideKeyAgainHint()
+{
+    m_keyHintTimer.stop();
+    if (!m_keyHintWindow || !m_keyHintWindow->isVisible())
+        return false;
+    m_keyHintWindow->hide();
+    return true;
 }
 
 // OcrBubble.qml: made the first time and kept; shown without taking the
@@ -3214,15 +3278,28 @@ LRESULT CALLBACK CaptureApp::windowProc(HWND hwnd, UINT message, WPARAM w, LPARA
 
 void CaptureApp::hotkey(int id)
 {
-    // 全屏时暂停: a press that does nothing on purpose still leaves a trace,
-    // or "the key does nothing" has nothing to tell it by.
+    // 游戏和全屏程序里按截图快捷键 (GameGuard.h): at once, only pressed again
+    // while the hint is up, or not at all. A press that does nothing on
+    // purpose still leaves a trace, or "the key does nothing" has nothing to
+    // tell it by.
     const auto heldInFullScreen = [this, id] {
-        if (!m_capture || m_capture->busy() || !m_settings.options().pauseInFullScreen)
+        const auto mode = static_cast<GuardedKeys>(m_settings.options().guardedKeys);
+        if (!m_capture || m_capture->busy() || mode == GuardedKeys::Go) {
+            m_keyAgain = {};
             return false;
+        }
         const ForegroundFacts facts = foreground::facts();
-        if (!fullScreenShortcutBlocked(facts, true))
-            return false;
-        diagnostics::record(u"capture-hotkey-held"_s, {{u"key"_s, id}, {u"program"_s, facts.program}});
+        const KeyVerdict verdict = guardedKeyPress(mode, shortcutGuarded(facts), id,
+            static_cast<qint64>(::GetTickCount64()), m_keyAgain);
+        if (verdict == KeyVerdict::Go)
+            return false; // its hint, if up, goes as the capture starts (callbacks.starting)
+        const bool said = verdict == KeyVerdict::Hint && keyAgainHintShown(facts);
+        if (said)
+            showKeyAgainHint(id);
+        else
+            hideKeyAgainHint();
+        diagnostics::record(u"capture-hotkey-held"_s, {{u"key"_s, id}, {u"program"_s, facts.program},
+            {u"again"_s, verdict == KeyVerdict::Hint}, {u"said"_s, said}});
         return true;
     };
     switch (id) {

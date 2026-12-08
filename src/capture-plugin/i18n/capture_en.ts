@@ -1629,12 +1629,24 @@
         <translation>Turn it off</translation>
     </message>
     <message>
-        <source>全屏时不响应截图快捷键</source>
-        <translation>Pause screenshot hotkeys in full screen</translation>
+        <source>游戏和全屏程序里按截图快捷键</source>
+        <translation>Capture hotkeys in games and full-screen apps</translation>
     </message>
     <message>
-        <source>其他程序全屏时，截图快捷键和 PrtScn 不弹出截图；仍能从菜单手动开始</source>
-        <translation>While another app is full screen, the screenshot hotkey and PrtScn do not start a capture. You can still start one from the menu.</translation>
+        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”什么都不发生。从菜单开始的截图不受影响</source>
+        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture (no hint over a game in exclusive full screen). Ignore: nothing happens. Captures started from the menus are not affected.</translation>
+    </message>
+    <message>
+        <source>直接截图</source>
+        <translation>Capture</translation>
+    </message>
+    <message>
+        <source>再按一次</source>
+        <translation>Press again</translation>
+    </message>
+    <message>
+        <source>不响应</source>
+        <translation>Ignore</translation>
     </message>
     <message>
         <source>开始截图</source>
@@ -2240,6 +2252,17 @@
     <message>
         <source>长图预览</source>
         <translation>Long image preview</translation>
+    </message>
+</context>
+<context>
+    <name>KeyAgainHint</name>
+    <message>
+        <source>再按一次</source>
+        <translation>Press again</translation>
+    </message>
+    <message>
+        <source>再按一次 &lt;b&gt;%1&lt;/b&gt; %2</source>
+        <translation>Press &lt;b&gt;%1&lt;/b&gt; again: %2</translation>
     </message>
 </context>
 <context>

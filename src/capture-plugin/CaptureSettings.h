@@ -24,7 +24,10 @@ namespace ws::captureplugin {
 struct CaptureOptions {
     QString hotkey; // no default (PixPin and Snipaste have the usual ones): the user records one
     bool printScreen = false; // PrtScn captures too, taken from the Snipping Tool (printscreen::)
-    bool pauseInFullScreen = false; // global capture hotkeys only; manual actions remain available
+    // The capture hotkeys in a game or over a full-screen program (GameGuard.h's GuardedKeys): 0 at once,
+    // 1 only pressed again while the hint is up, 2 not at all. The menus' actions always go.
+    // Was the switch Capture/PauseInFullScreen: on reads as 2.
+    int guardedKeys = 0;
     QString printScreenBefore; // what PrtScn did before, put back when no longer taken
     bool copyOnSelect = false;
     // 截当前窗口 / 截当前屏幕: what is done with the picture at once: copy, save, pin, or none (stay in the capture).
@@ -145,7 +148,7 @@ class CaptureSettings : public QObject {
     QML_UNCREATABLE("Made by the plugin")
     Q_PROPERTY(QString captureHotkey READ captureHotkey WRITE setCaptureHotkey NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePrintScreen READ capturePrintScreen WRITE setCapturePrintScreen NOTIFY changed FINAL)
-    Q_PROPERTY(bool capturePauseInFullScreen READ capturePauseInFullScreen WRITE setCapturePauseInFullScreen NOTIFY changed FINAL)
+    Q_PROPERTY(int captureGuardedKeys READ captureGuardedKeys WRITE setCaptureGuardedKeys NOTIFY changed FINAL)
     Q_PROPERTY(bool captureCopyOnSelect READ captureCopyOnSelect WRITE setCaptureCopyOnSelect NOTIFY changed FINAL)
     Q_PROPERTY(QString captureWindowAction READ captureWindowAction WRITE setCaptureWindowAction NOTIFY changed FINAL)
     Q_PROPERTY(QString captureScreenAction READ captureScreenAction WRITE setCaptureScreenAction NOTIFY changed FINAL)
@@ -234,8 +237,8 @@ public:
     void setCaptureHotkey(const QString& v) { change(m_options.hotkey, v.trimmed()); }
     bool capturePrintScreen() const { return m_options.printScreen; }
     void setCapturePrintScreen(bool v) { change(m_options.printScreen, v); }
-    bool capturePauseInFullScreen() const { return m_options.pauseInFullScreen; }
-    void setCapturePauseInFullScreen(bool v) { change(m_options.pauseInFullScreen, v); }
+    int captureGuardedKeys() const { return m_options.guardedKeys; }
+    void setCaptureGuardedKeys(int mode);
     bool captureCopyOnSelect() const { return m_options.copyOnSelect; }
     void setCaptureCopyOnSelect(bool v) { change(m_options.copyOnSelect, v); }
     QString captureWindowAction() const { return m_options.windowAction; }

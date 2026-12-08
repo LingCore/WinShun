@@ -393,14 +393,14 @@ Column {
                     }
 
                     SettingRow {
-                        title: qsTr("全屏时不响应截图快捷键")
-                        description: qsTr("其他程序全屏时，截图快捷键和 PrtScn 不弹出截图；仍能从菜单手动开始")
+                        title: qsTr("游戏和全屏程序里按截图快捷键")
+                        description: qsTr("玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”什么都不发生。从菜单开始的截图不受影响")
 
-                        ToggleSwitch {
-                            dpr: card.dpr
-                            objectName: "capturePauseFullScreen"
-                            checked: card.editor.capturePauseInFullScreen
-                            onToggled: (on) => card.editor.capturePauseInFullScreen = on
+                        ScopeTabs {
+                            objectName: "captureGuardedKeysTabs"
+                            labels: [qsTr("直接截图"), qsTr("再按一次"), qsTr("不响应")]
+                            current: card.editor.captureGuardedKeys
+                            onActivated: (index) => card.editor.captureGuardedKeys = index
                         }
                     }
 

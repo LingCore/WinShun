@@ -235,19 +235,20 @@ int runSettings(const QStringList& args)
     window->resize(560, 640);
     showOffScreen(window);
     settle(window);
-    QObject* toggle = window->findChild<QObject*>(u"capturePauseFullScreen"_s);
+    // 游戏和全屏程序里按截图快捷键: each choice reaches the editor and the isolated file, ending on 直接截图.
+    QObject* toggle = window->findChild<QObject*>(u"captureGuardedKeysTabs"_s);
     bool ok = toggle != nullptr;
     if (toggle) {
-        for (const bool enabled : {true, false}) {
-            QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, enabled));
+        for (const int mode : {1, 2, 0}) {
+            QMetaObject::invokeMethod(toggle, "activated", Q_ARG(int, mode));
             settle(window);
-            ok = ok && editor.capturePauseInFullScreen() == enabled
-                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).pauseInFullScreen == enabled
-                && toggle->property("checked").toBool() == enabled;
+            ok = ok && editor.captureGuardedKeys() == mode
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).guardedKeys == mode
+                && toggle->property("current").toInt() == mode;
         }
     }
     if (!ok)
-        qWarning("capture settings: full-screen toggle did not update the editor and isolated file");
+        qWarning("capture settings: the guarded keys' choice did not update the editor and isolated file");
     // 截图时显示快捷键提示: on by default, off and on again through the switch.
     if (QObject* hints = window->findChild<QObject*>(u"captureKeyHintsSwitch"_s)) {
         bool switched = editor.captureKeyHints() && hints->property("checked").toBool();
@@ -837,6 +838,22 @@ int runOcr(const QStringList& args)
     WindowFrame frame(false);
     QQmlApplicationEngine engine;
     engine.addImportPath(QDir(valueAfter(args, u"--app-dir")).filePath(u"qml"_s));
+    // --key-again: "再按一次 … 截图" over a game (KeyAgainHint.qml), key-again.png: as wide as its words.
+    if (args.contains(u"--key-again"_s)) {
+        QQmlComponent hint(&engine, u"WinShun"_s, u"KeyAgainHint"_s);
+        auto* window = qobject_cast<QQuickWindow*>(hint.createWithInitialProperties({{u"frame"_s, QVariant::fromValue(&frame)}}));
+        if (!window) { say(hint.errorString()); return 3; }
+        frame.setWindow(window);
+        window->setProperty("key", u"Ctrl+Alt+A"_s);
+        window->setProperty("what", QCoreApplication::translate("ws::captureplugin::CaptureApp", "截图"));
+        showOffScreen(window);
+        settle(window);
+        const auto* words = window->findChild<QQuickItem*>(u"keyAgainWords"_s);
+        const bool fits = words && words->width() > 0 && window->width() >= words->width() + 24;
+        say(u"key again: %1 x %2, words %3 -> %4"_s.arg(window->width()).arg(window->height())
+                .arg(words ? words->width() : 0).arg(fits ? u"ok"_s : u"FAIL"_s));
+        return finish(window, saveGrab(window, out.filePath(u"key-again.png"_s)) && fits);
+    }
     // --bubble: 识别屏幕文字's card (#198) in its three states, ocr-bubble-<state>.png.
     if (args.contains(u"--bubble"_s)) {
         QQmlComponent card(&engine, u"WinShun"_s, u"OcrBubble"_s);

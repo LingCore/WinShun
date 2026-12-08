@@ -4,6 +4,7 @@
 // and its keys, so that the settings moved over read as they were.
 
 #include "CaptureSettings.h"
+#include "GameGuard.h"
 #include "OcrBubbleWatch.h"
 #include "ToolbarLayout.h"
 #include "platform/IniStore.h"
@@ -17,6 +18,7 @@
 
 using namespace Qt::StringLiterals;
 using ws::captureplugin::CaptureOptions;
+using namespace ws; // GameGuard.h
 
 // The folder dialog of the settings window, not opened here.
 namespace ws::shell {
@@ -67,15 +69,62 @@ private slots:
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
         auto options = CaptureOptions::load(file);
-        QVERIFY(!options.pauseInFullScreen);
-        for (const bool paused : {true, false}) {
-            options.pauseInFullScreen = paused;
+        QCOMPARE(options.guardedKeys, 0);
+        for (const int mode : {1, 2, 0}) {
+            options.guardedKeys = mode;
             options.hotkey = u"Ctrl+Alt+F8"_s;
             options.save(file);
             const auto back = CaptureOptions::load(file);
-            QCOMPARE(back.pauseInFullScreen, paused);
+            QCOMPARE(back.guardedKeys, mode);
             QCOMPARE(back.hotkey, options.hotkey);
         }
+        // The switch it was (全屏时不响应截图快捷键): on reads as 不响应, off as 直接截图.
+        for (const bool paused : {true, false}) {
+            const QString old = dir.filePath(paused ? u"old-on.ini"_s : u"old-off.ini"_s);
+            {
+                QSettings ini(old, QSettings::IniFormat);
+                ini.setValue(u"Capture/PauseInFullScreen"_s, paused);
+            }
+            QCOMPARE(CaptureOptions::load(old).guardedKeys, paused ? 2 : 0);
+        }
+        {
+            QSettings ini(file, QSettings::IniFormat);
+            ini.setValue(u"Capture/GuardedKeys"_s, 7);
+        }
+        QCOMPARE(CaptureOptions::load(file).guardedKeys, 2); // out of range: the nearest
+    }
+
+    // 再按一次: the same key again while the hint is up, and only in a game or over a full-screen program.
+    void guardedKeyPressedAgain()
+    {
+        ForegroundFacts game;
+        game.program = u"Game.exe"_s;
+        game.exclusiveFullScreen = true;
+        ForegroundFacts video;
+        video.program = u"Player.exe"_s;
+        video.coversMonitor = true;
+        ForegroundFacts editor;
+        editor.program = u"Code.exe"_s;
+        QVERIFY(shortcutGuarded(game) && shortcutGuarded(video) && !shortcutGuarded(editor));
+        QVERIFY(!shortcutGuarded(ForegroundFacts {})); // the desktop, our own windows
+        QVERIFY(!keyAgainHintShown(game) && keyAgainHintShown(video));
+
+        KeyAgain waited;
+        QCOMPARE(guardedKeyPress(GuardedKeys::Go, true, 1, 0, waited), KeyVerdict::Go);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Ignore, true, 1, 0, waited), KeyVerdict::Ignore);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Ignore, false, 1, 0, waited), KeyVerdict::Go);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, false, 1, 0, waited), KeyVerdict::Go);
+
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 1000, waited), KeyVerdict::Hint);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 1000 + kKeyAgainMs, waited), KeyVerdict::Go);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 3000, waited), KeyVerdict::Hint); // each capture asks anew
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 3001 + kKeyAgainMs, waited), KeyVerdict::Hint); // too late
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 2, 3002 + kKeyAgainMs, waited), KeyVerdict::Hint); // another key
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 2, 3003 + kKeyAgainMs, waited), KeyVerdict::Go);
+        // Out of the game in between: the next press there goes at once, and nothing is left waiting.
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 9000, waited), KeyVerdict::Hint);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, false, 1, 9100, waited), KeyVerdict::Go);
+        QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 9200, waited), KeyVerdict::Hint);
     }
 
     // GitHub #83: the recording's options and the folders, defaults and a round trip.
