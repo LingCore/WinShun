@@ -29,7 +29,10 @@ class QFont;
 // How each kind keeps its points:
 //   Rect, Ellipse, Redact, Spotlight  two pixel edges (whole numbers), the box's
 //                          top left and bottom right corners, right and bottom
-//                          excluded; either order
+//                          excluded; either order. A Spotlight drawn freehand
+//                          (SpotlightShape::Freehand, a lasso) keeps the points
+//                          of its outline instead, pixel centres like a pen's,
+//                          and closes from the last one to the first
 //   Arrow, Line            start and end, pixel centres (whole + 0.5); a
 //                          polyline (LineMode) its vertices, a curve its two
 //                          control points after them
@@ -38,7 +41,10 @@ class QFont;
 //   Text                   the top left of the text itself (whole numbers);
 //                          its coloured box (Style::boxed) reaches further out
 //   Number                 the centre of its disc, a pixel centre; its
-//                          label (Item::text, may be empty) stands to the right
+//                          label (Item::text, may be empty) stands to the right.
+//                          A second point, when there is one, is what the
+//                          number points at: an arrow from the disc to it
+//                          (numberLeader())
 namespace ws::capture::annot {
 
 enum class Kind : quint8 { Rect, Ellipse, Arrow, Line, Pen, Marker, Text, Number, Redact, Spotlight };
@@ -49,7 +55,8 @@ enum class RedactMode : quint8 { Mosaic, Blur, Solid, Smooth };
 // Brush: the pixels along a stroke (Style::width wide) instead of a box.
 enum class RedactShape : quint8 { Box, Brush };
 // Spotlight cutout shape: multiple spotlights union into one veil (discontinuous selection).
-enum class SpotlightShape : quint8 { Rect, Ellipse };
+// Freehand: any shape, the area inside an outline drawn by hand (isLasso()).
+enum class SpotlightShape : quint8 { Rect, Ellipse, Freehand };
 enum class LineMode : quint8 { Straight, Polyline, Bezier };
 enum class MarkerMode : quint8 { Freehand, Line, Rectangle };
 QString lineModeName(LineMode mode);
@@ -129,7 +136,12 @@ bool isLine(Kind kind);
 bool isStroke(Kind kind);
 // A Redact item drawn as a brush stroke.
 bool isBrush(const Item& item);
-// Pen, Marker and a brush redaction: items that keep a polyline of points.
+// A Spotlight whose cutout is an outline drawn by hand.
+bool isLasso(const Item& item);
+// The area a lasso lights: its outline closed, every loop of it filled. Empty
+// under three points (no area yet).
+QPainterPath lassoPath(const Item& item);
+// Pen, Marker, a brush redaction and a lasso: items that keep a polyline of points.
 bool isStrokeItem(const Item& item);
 bool isBoxItem(const Item& item);
 bool isLineItem(const Item& item);
@@ -318,6 +330,11 @@ struct NumberGeometry {
     QRectF wordsInk;
 };
 NumberGeometry numberGeometry(const Item& item, int number, qreal dpr, NumberFormat format = NumberFormat::Arabic);
+// The arrow of a Number that points at something (its second point): a
+// straight arrow in the number's colour from the edge of the disc `g` to that
+// point, as wide as suits the digits. None without a second point, or with it
+// inside the disc.
+std::optional<Item> numberLeader(const Item& item, const NumberGeometry& g);
 // The words of a Number: its colour, #212121 where that cannot be read (white).
 QRgb numberWordsColor(const Item& item);
 // The ring a white disc gets so that it shows on a white page: #212121 at 30 %.

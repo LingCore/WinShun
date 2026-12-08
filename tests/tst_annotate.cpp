@@ -2350,6 +2350,57 @@ private slots:
         QCOMPARE(numbers(lone).value(stray), 1);
     }
 
+    // A number that points at something: its second point, an arrow from the
+    // disc's edge to it in the number's colour, under the disc.
+    void numberPointsAtItsSecondPoint()
+    {
+        const QPointF centre(60.5, 60.5);
+        Item number = numberItem(centre, 1, kRed, 27);
+        const NumberGeometry g = numberGeometry(number, 1, 1.0);
+        QVERIFY(!numberLeader(number, g)); // one point: only the disc
+        QVERIFY(handles(number).isEmpty());
+        number.points.append(QPointF(160.5, 60.5));
+        const std::optional<Item> leader = numberLeader(number, g);
+        QVERIFY(leader.has_value());
+        QCOMPARE(leader->kind, Kind::Arrow);
+        QCOMPARE(leader->style.color, number.style.color);
+        QCOMPARE(leader->points.last(), QPointF(160.5, 60.5));
+        // It leaves from the disc's edge, level with the centre here.
+        QCOMPARE(leader->points.first().y(), 60.5);
+        QVERIFY(qAbs(leader->points.first().x() - g.disc.right()) <= 1.5);
+        // In the disc: nothing to point at.
+        Item inside = number;
+        inside.points[1] = centre + QPointF(3, 2);
+        QVERIFY(!numberLeader(inside, g));
+
+        Document doc;
+        doc.canvas = QSize(220, 120);
+        doc.crop = QRect(QPoint(0, 0), doc.canvas);
+        number.id = doc.nextId++;
+        number.seq = doc.nextSeq++;
+        number.series = 1;
+        doc.items.append(number);
+        QImage base(doc.canvas, QImage::Format_RGB32);
+        base.fill(Qt::white);
+        const QImage out = Compositor().exportImage(doc, base, base.rect());
+        QCOMPARE(out.pixel(120, 60), kRed); // the shaft
+        QCOMPARE(out.pixel(155, 60), kRed); // the head
+        QCOMPARE(out.pixel(120, 90), qRgb(255, 255, 255));
+        QCOMPARE(out.pixel(190, 60), qRgb(255, 255, 255)); // past the tip
+        // Its box takes the arrow in, a click on the arrow picks the number, and the tip is its one handle.
+        QVERIFY(bounds(doc, number).contains(QPointF(159, 60)));
+        QCOMPARE(hitTest(doc, QPointF(120, 60), 2), std::optional<quint32>(number.id));
+        QCOMPARE(hitTest(doc, QPointF(120, 90), 2), std::nullopt);
+        QCOMPARE(handles(number), (QList<QPointF> {{160.5, 60.5}}));
+        const Item dragged = reshaped(number, 0, QPointF(100, 100), false);
+        QCOMPARE(dragged.points, (QList<QPointF> {centre, {100.5, 100.5}}));
+        // Saved and read back.
+        QString error;
+        const auto back = fromJson(toJson(doc), &error);
+        QVERIFY2(back.has_value(), qPrintable(error));
+        QCOMPARE(back->items[0].points, number.points);
+    }
+
     void numbersLooks()
     {
         const QPointF centre(100.5, 100.5);
@@ -3775,6 +3826,70 @@ private slots:
             QVERIFY(std::is_sorted(sizes.cbegin(), sizes.cend()));
         }
         QCOMPARE(sizePresets(Kind::Rect), (QList<int>{2, 4, 7}));
+    }
+
+    // 任意形状: a spotlight whose cutout is an outline drawn by hand. Its
+    // points are the outline (not a box's corners), closed from the last to
+    // the first; at 100 % only what it goes round is left of the picture.
+    void spotlightLassoLightsWhatItsOutlineGoesRound()
+    {
+        QImage base(200, 160, QImage::Format_RGB32);
+        base.fill(qRgb(200, 200, 200));
+        Document doc;
+        doc.canvas = base.size();
+        doc.crop = base.rect();
+        Item lasso;
+        lasso.id = doc.nextId++;
+        lasso.seq = doc.nextSeq++;
+        lasso.kind = Kind::Spotlight;
+        lasso.style.color = qRgb(0, 0, 0);
+        lasso.style.spotlightShape = SpotlightShape::Freehand;
+        lasso.style.spotlightOpacity = 100;
+        // A triangle: (30,20) (150,20) (30,140), pixel centres.
+        lasso.points = {{30.5, 20.5}, {150.5, 20.5}, {30.5, 140.5}};
+        QVERIFY(isLasso(lasso) && isStrokeItem(lasso) && !isBoxItem(lasso));
+        QCOMPARE(itemBox(lasso), QRect(30, 20, 121, 121));
+        QVERIFY(handles(lasso).isEmpty()); // moved as a whole, like a pen's stroke
+        doc.items.append(lasso);
+
+        Compositor comp;
+        const QImage out = comp.exportImage(doc, base, base.rect());
+        QCOMPARE(out.pixel(50, 40), qRgb(200, 200, 200)); // inside the triangle
+        QCOMPARE(out.pixel(140, 130), qRgb(0, 0, 0)); // in its box, beyond the slanted side
+        QCOMPARE(out.pixel(10, 10), qRgb(0, 0, 0)); // outside its box
+        QCOMPARE(out.pixel(180, 150), qRgb(0, 0, 0));
+
+        // A click picks it inside its outline only.
+        QCOMPARE(hitTest(doc, QPointF(50, 40), 2), std::optional<quint32>(lasso.id));
+        QCOMPARE(hitTest(doc, QPointF(140, 130), 2), std::nullopt);
+
+        // Under three points there is no area: the veil is whole.
+        doc.items[0].points.resize(2);
+        QVERIFY(lassoPath(doc.items[0]).isEmpty());
+        const QImage veiled = comp.exportImage(doc, base, base.rect());
+        QCOMPARE(veiled.pixel(50, 40), qRgb(0, 0, 0));
+        doc.items[0].points = lasso.points;
+
+        // Saved and read back with its outline; with another cutout the two light together.
+        Item box = boxItem(Kind::Spotlight, QRect(160, 100, 30, 40), qRgb(0, 0, 0));
+        box.id = doc.nextId++;
+        box.seq = doc.nextSeq++;
+        box.style.spotlightOpacity = 100;
+        doc.items.append(box);
+        QString error;
+        const auto back = fromJson(toJson(doc), &error);
+        QVERIFY2(back.has_value(), qPrintable(error));
+        QCOMPARE(back->items[0], doc.items[0]);
+        const QImage both = comp.exportImage(*back, base, base.rect());
+        QCOMPARE(both.pixel(50, 40), qRgb(200, 200, 200));
+        QCOMPARE(both.pixel(170, 120), qRgb(200, 200, 200));
+        QCOMPARE(both.pixel(140, 130), qRgb(0, 0, 0));
+
+        // The tool remembers the shape.
+        StyleMemory memory;
+        memory.remember(Kind::Spotlight, lasso.style, 1.0);
+        QCOMPARE(StyleMemory::fromJson(memory.toJson()).tool(Kind::Spotlight).spotlightShape, SpotlightShape::Freehand);
+        QCOMPARE(spotlightShapeFromName(u"freehand"), std::optional<SpotlightShape>(SpotlightShape::Freehand));
     }
 
     void spotlightAndDiscontinuousMask()

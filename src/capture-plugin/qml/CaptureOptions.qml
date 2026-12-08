@@ -640,6 +640,16 @@ Column {
                         title: qsTr("识别 WinUI 等程序里的控件")
                         description: qsTr("自动框选设置、计算器等程序中的按钮和侧栏。Chrome、Edge、VS Code 这类 Chromium 程序不问（一问它们就打开屏幕阅读器模式），只框子窗口或整个窗口，可手动框选；管理员权限程序中的控件可能不可用。")
                     }
+                    ToggleRow {
+                        key: "captureGridLines"
+                        title: qsTr("选区显示三分线")
+                        description: qsTr("在选区里横竖各画两条细线，把它分成九格，方便构图和对齐。只在截图界面上，不会出现在图片里；拿起标注工具时收起。")
+                    }
+                    ToggleRow {
+                        key: "captureKeepTool"
+                        title: qsTr("选好区域后直接拿起上次的工具")
+                        description: qsTr("框选完就能接着画，不用先点工具条，用的是上次拿过的标注工具。这时在选区里拖动是画，移动选区请拖它的边框；点工具条最前面的“选择”可以放下工具。")
+                    }
                 }
 
                 SettingsSection {
@@ -653,6 +663,27 @@ Column {
                         key: "captureCopyOnSelect"
                         title: qsTr("选好就复制")
                         description: qsTr("松开鼠标或点选窗口后立即复制，跳过标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。鼠标动作在“鼠标”分类设置。")
+                    }
+                    Repeater { // 截当前窗口 / 截当前屏幕: what each does with the picture at once
+                        model: [["captureWindowAction", qsTr("截当前窗口后"), qsTr("“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。")],
+                            ["captureScreenAction", qsTr("截当前屏幕后"), qsTr("“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。")]]
+
+                        delegate: SettingRow {
+                            id: wholeRow
+
+                            required property var modelData
+
+                            title: modelData[1]
+                            description: modelData[2]
+
+                            ScopeTabs {
+                                objectName: wholeRow.modelData[0] + "Tabs"
+                                readonly property var values: ["copy", "save", "pin", "none"]
+                                labels: [qsTr("复制"), qsTr("保存"), qsTr("贴图"), qsTr("留下标注")]
+                                current: values.indexOf(card.editor[wholeRow.modelData[0]])
+                                onActivated: (index) => card.editor[wholeRow.modelData[0]] = values[index]
+                            }
+                        }
                     }
                     ToggleRow {
                         key: "capturePinOnCopy"

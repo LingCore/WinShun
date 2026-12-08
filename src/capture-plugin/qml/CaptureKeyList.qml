@@ -38,7 +38,8 @@ QtObject {
         "[  ]", qsTranslate("AnnotateToolbar", "粗细、字号、格子小一档 / 大一档"),
         "Shift+B", qsTranslate("AnnotateToolbar", "智能打码：自动找出手机号、证件号、卡号、邮箱、密钥，一次全部打码"),
         "Ctrl+[  Ctrl+]", qsTranslate("AnnotateToolbar", "下移一层 / 上移一层，加 Shift 到底 / 到顶"),
-        qsTranslate("AnnotateToolbar", "画的时候按住 Shift"), qsTranslate("AnnotateToolbar", "正方形、正圆；线吸附 15°；画笔、荧光笔画直线"),
+        qsTranslate("AnnotateToolbar", "画的时候按住 Shift"), qsTranslate("AnnotateToolbar", "正方形、正圆；线吸附 15°；画笔、荧光笔画直线；序号拖出一个指向别处的箭头"),
+        qsTranslate("AnnotateToolbar", "画线、箭头时按住 Ctrl"), qsTranslate("AnnotateToolbar", "端点吸到附近线条的端点或拐点上，把线接起来"),
         qsTranslate("AnnotateToolbar", "双击"), qsTranslate("AnnotateToolbar", "文字：改文字；序号：改号，序号旁的字：改字"),
         "Ctrl+Enter、Esc", qsTranslate("AnnotateToolbar", "写完文字（Enter 换行；序号旁的字 Enter 就写完）"),
         "Ctrl+C、Enter", pin ? qsTr("完成：贴图换成改好的图") : qsTranslate("AnnotateToolbar", "复制")

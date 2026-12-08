@@ -470,6 +470,10 @@ private:
     void updateGesture();
     void finishGesture();
     annot::Item shapeTo(QPoint p, bool constrain) const;
+    // Ctrl held: the pixel of the end or corner of another line or arrow within
+    // reach of `p` (the nearest), so that lines can be joined exactly; `p`
+    // itself otherwise. `except`: the line being drawn or dragged.
+    QPoint lineEndNear(QPoint p, quint32 except, Qt::KeyboardModifiers modifiers) const;
     annot::Item strokeTo(const annot::Item& stroke, QPoint p, bool constrain);
     void beginNewText(QPoint p);
     void beginEdit(const annot::Item& item, QPoint p);

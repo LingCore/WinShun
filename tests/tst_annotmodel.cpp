@@ -379,6 +379,66 @@ class TestAnnotModel : public QObject {
     Q_OBJECT
 
 private slots:
+    // Ctrl held: a line's end goes exactly onto the end or corner of another
+    // line or arrow near it, so that lines join (drawn, dragged later, a
+    // polyline's vertices); without Ctrl nothing moves.
+    void ctrlJoinsLineEnds()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Line));
+        drag(m, {50, 50}, {150, 50});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 50.5}}));
+        // Near its right end, Ctrl held: on it. From near its left end: on that one too.
+        m.setTool(toolIndex(Kind::Arrow));
+        drag(m, {54, 56}, {155, 44}, Qt::ControlModifier);
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 50.5}}));
+        m.undo();
+        // Without Ctrl: where the mouse was.
+        drag(m, {100, 150}, {155, 44});
+        QCOMPARE(m.document().items[1].points.last(), QPointF(155.5, 44.5));
+        m.undo();
+        // Too far (over 10 px): where the mouse was; and Ctrl+Shift keeps the angle there.
+        drag(m, {100, 150}, {170, 70}, Qt::ControlModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(170.5, 70.5));
+        m.undo();
+        // Shift wants 15 degree steps; the end of another line wins when Ctrl is held too.
+        drag(m, {100, 150}, {153, 53}, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(150.5, 50.5));
+        m.undo();
+        // A click with Ctrl by an end draws nothing.
+        press(m, {53, 53}, Qt::ControlModifier);
+        m.release({53, 53});
+        QCOMPARE(m.itemCount(), 1);
+
+        // A polyline's vertices and its preview.
+        m.setTool(toolIndex(Kind::Line));
+        m.setPanel({{u"lineMode"_s, u"polyline"_s}});
+        press(m, {200, 150});
+        m.release({200, 150});
+        m.move({147, 53}, Qt::ControlModifier);
+        QCOMPARE(m.document().items[1].points.last(), QPointF(150.5, 50.5));
+        press(m, {147, 53}, Qt::ControlModifier);
+        m.release({147, 53});
+        m.move({250, 100}, {});
+        press(m, {250, 100});
+        m.release({250, 100});
+        QVERIFY(m.key(Qt::Key_Return, {}));
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{200.5, 150.5}, {150.5, 50.5}, {250.5, 100.5}}));
+
+        // An end dragged later: onto the polyline's last vertex.
+        m.setTool(-1);
+        press(m, {100, 50}); // picks the first line
+        m.release({100, 50});
+        QCOMPARE(m.selectedCount(), 1);
+        press(m, {150, 50}); // its end handle
+        m.move({200, 80}, Qt::ControlModifier);
+        m.move({246, 104}, Qt::ControlModifier);
+        m.release({246, 104});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {250.5, 100.5}}));
+    }
+
     void connectedLines()
     {
         Rig rig;
@@ -1494,6 +1554,33 @@ private slots:
         m.undo();
         QCOMPARE(m.itemCount(), 0);
         QVERIFY(!m.canUndo());
+    }
+
+    // The number tool dragged with Shift held: the number stays where it was
+    // pressed and points at where the mouse is let go; a plain drag carries it.
+    void shiftDragMakesANumberPointAtSomething()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Number));
+        drag(m, {50, 50}, {150, 90}, Qt::ShiftModifier);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {150.5, 90.5}}));
+        m.commitPending();
+        drag(m, {50, 120}, {90, 150});
+        m.commitPending();
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].points, (QList<QPointF> {{90.5, 150.5}}));
+        // One step each.
+        m.undo();
+        QCOMPARE(m.itemCount(), 1);
+        // Moved, the number takes what it points at along; the tip is dragged by its handle.
+        m.setTool(-1);
+        drag(m, {50, 50}, {60, 70});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{60.5, 70.5}, {160.5, 110.5}}));
+        QCOMPARE(m.selectedCount(), 1);
+        drag(m, {160, 110}, {200, 60});
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {{60.5, 70.5}, {200.5, 60.5}}));
     }
 
     // The next click is the next number: it ends the words and goes on, one click a number.
@@ -3447,6 +3534,62 @@ private slots:
         QVERIFY(m.editingText());
         QCOMPARE(m.editing().value(u"id"_s).toUInt(), a);
         m.commitPending();
+    }
+
+    // 任意形状: the spotlight's third shape, an outline drawn by hand.
+    void spotlightLassoIsDrawnAsAnOutline()
+    {
+        AnnotationModel m;
+        QImage base(300, 200, QImage::Format_RGB32);
+        base.fill(qRgb(210, 210, 210));
+        m.begin(base, 1.0, StyleMemory());
+        m.setSelection(base.rect());
+        QVERIFY(m.key(Qt::Key_G, Qt::NoModifier));
+        m.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+        QCOMPARE(m.panel().value(u"spotlightShape"_s).toString(), u"freehand"_s);
+        QVERIFY(m.stylesChanged());
+        QCOMPARE(m.styles().tool(Kind::Spotlight).spotlightShape, SpotlightShape::Freehand);
+
+        // A click, and a stroke out and straight back, go round nothing: no item.
+        m.pressSecond(QPoint(50, 50), Qt::NoModifier);
+        m.release(QPoint(50, 50));
+        QCOMPARE(m.itemCount(), 0);
+
+        // Round a triangle, Shift held all the way (it makes no straight line of an outline).
+        m.pressSecond(QPoint(40, 30), Qt::ShiftModifier);
+        for (const QPoint p : {QPoint(100, 30), QPoint(160, 30), QPoint(130, 80), QPoint(100, 130), QPoint(70, 80)})
+            m.move(p, Qt::ShiftModifier);
+        m.release(QPoint(70, 80));
+        QCOMPARE(m.itemCount(), 1);
+        const Item lasso = m.document().items[0];
+        QVERIFY(isLasso(lasso));
+        QVERIFY(lasso.points.size() >= 3);
+        QVERIFY(lassoPath(lasso).contains(QPointF(100.5, 60.5)));
+        QVERIFY(!lassoPath(lasso).contains(QPointF(45.5, 120.5)));
+        QVERIFY(m.canUndo());
+
+        // Selected, the panel's other shapes are for the next cutout: an outline does not turn into a box.
+        m.setPanel({{u"spotlightShape"_s, u"rect"_s}});
+        QCOMPARE(m.document().items[0], lasso);
+        drag(m, QPoint(200, 120), QPoint(260, 180));
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].style.spotlightShape, SpotlightShape::Rect);
+        // Nor a box into an outline.
+        m.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+        QCOMPARE(m.document().items[1].style.spotlightShape, SpotlightShape::Rect);
+        // The veil is one: its opacity goes to both.
+        m.setPanel({{u"spotlightOpacity"_s, 100}});
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 100);
+        QCOMPARE(m.document().items[1].style.spotlightOpacity, 100);
+        QVERIFY(isLasso(m.document().items[0]));
+
+        // Reset leaves it an outline.
+        m.setTool(-1);
+        m.pressSecond(QPoint(100, 60), Qt::NoModifier); // picks the lasso
+        m.release(QPoint(100, 60));
+        m.resetStyle();
+        QVERIFY(isLasso(m.document().items[0]));
+        QCOMPARE(m.document().items[0].points, lasso.points);
     }
 
     void spotlightModelAndUndo()

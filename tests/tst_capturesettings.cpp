@@ -720,6 +720,18 @@ private slots:
         QCOMPARE(typed.toolbarHidden, u"undo,ocr"_s);
 
         QVERIFY(!typed.cursor && typed.controlsUia && typed.delay == 5);
+        QVERIFY(!typed.keepTool && typed.lastTool.isEmpty()); // 选好区域后直接拿起上次的工具: off, no tool yet
+        QVERIFY(!typed.gridLines);
+        QCOMPARE(typed.windowAction, u"copy"_s); // 截当前窗口 / 截当前屏幕: copied at once
+        QCOMPARE(typed.screenAction, u"copy"_s);
+        QCOMPARE(CaptureOptions::normalizedWholeAction(u" Pin "_s), u"pin"_s);
+        QCOMPARE(CaptureOptions::normalizedWholeAction(u"none"_s), u"none"_s);
+        QCOMPARE(CaptureOptions::normalizedWholeAction(u"something"_s), u"copy"_s);
+        typed.windowAction = u"none"_s;
+        typed.screenAction = u"save"_s;
+        typed.gridLines = true;
+        typed.keepTool = true;
+        typed.lastTool = u"arrow"_s;
         QCOMPARE(typed.colorFormat, u"hex"_s);
         QVERIFY(typed.pinsHotkey.isEmpty() && typed.pinsRestoreHotkey.isEmpty());
         QCOMPARE(typed.pinDoubleClick, u"reset"_s);
@@ -733,6 +745,10 @@ private slots:
         typed.save(file);
         const CaptureOptions seven = CaptureOptions::load(file);
         QVERIFY(seven.cursor && !seven.controlsUia);
+        QVERIFY(seven.keepTool && seven.gridLines);
+        QCOMPARE(seven.windowAction, u"none"_s);
+        QCOMPARE(seven.screenAction, u"save"_s);
+        QCOMPARE(seven.lastTool, u"arrow"_s);
         QCOMPARE(seven.delay, 10);
         QCOMPARE(seven.colorFormat, u"hsl"_s);
         QCOMPARE(seven.pinsHotkey, u"Ctrl+Alt+H"_s);

@@ -225,6 +225,14 @@
         <translation>Circle/ellipse spotlight; hold Shift for a circle</translation>
     </message>
     <message>
+        <source>任意</source>
+        <translation>Freehand</translation>
+    </message>
+    <message>
+        <source>按住圈出任意形状，松开自动闭合；遮罩调到 100% 就只留圈出的部分</source>
+        <translation>Draw round any shape; it closes when you let go. With the veil at 100% only what you drew round is left</translation>
+    </message>
+    <message>
         <source>遮罩不透明度 100%（全遮盖，只显示框选区域，支持多选区不连续截图）</source>
         <translation>Mask opacity 100% (solid mask showing only selected cutouts; supports discontinuous areas)</translation>
     </message>
@@ -476,8 +484,16 @@
         <translation>Hold Shift while drawing</translation>
     </message>
     <message>
-        <source>正方形、正圆；线吸附 15°；画笔、荧光笔画直线</source>
-        <translation>Squares and circles; lines snap to 15°; the pen and highlighter draw straight</translation>
+        <source>正方形、正圆；线吸附 15°；画笔、荧光笔画直线；序号拖出一个指向别处的箭头</source>
+        <translation>Squares and circles; lines snap to 15°; the pen and highlighter draw straight; a number dragged gets an arrow to where you let go</translation>
+    </message>
+    <message>
+        <source>画线、箭头时按住 Ctrl</source>
+        <translation>Hold Ctrl while drawing lines and arrows</translation>
+    </message>
+    <message>
+        <source>端点吸到附近线条的端点或拐点上，把线接起来</source>
+        <translation>The end snaps onto a nearby line's end or corner, so lines join</translation>
     </message>
     <message>
         <source>双击</source>
@@ -1273,6 +1289,46 @@
     <message>
         <source>鼠标移到窗口上只框出整个窗口，不框里面的按钮、输入框等界面元素。截图时按 Tab 也能切换，下次截图沿用。</source>
         <translation>Pointing at a window outlines the whole window, not the buttons, input boxes and other UI elements in it. Tab switches it while capturing, and the next capture keeps it.</translation>
+    </message>
+    <message>
+        <source>截当前窗口后</source>
+        <translation>After capturing the current window</translation>
+    </message>
+    <message>
+        <source>截当前屏幕后</source>
+        <translation>After capturing the current screen</translation>
+    </message>
+    <message>
+        <source>“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。</source>
+        <translation>“Capture current window” takes the window in front, with nothing to select. It is under Screenshot in the tray menu and under cap in the search box; once it is a favorite, WinShun's settings can give it a shortcut.</translation>
+    </message>
+    <message>
+        <source>“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。</source>
+        <translation>“Capture current screen” takes the whole monitor the pointer is on; it is found and given a shortcut the same way. With “Stay to annotate” the capture stays open, to adjust and annotate.</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>留下标注</source>
+        <translation>Stay to annotate</translation>
+    </message>
+    <message>
+        <source>选区显示三分线</source>
+        <translation>Show thirds on the selection</translation>
+    </message>
+    <message>
+        <source>在选区里横竖各画两条细线，把它分成九格，方便构图和对齐。只在截图界面上，不会出现在图片里；拿起标注工具时收起。</source>
+        <translation>Two thin lines each way divide the selection into nine parts, to frame and align by. Only on the capture screen, never in the picture; hidden while an annotation tool is on.</translation>
+    </message>
+    <message>
+        <source>选好区域后直接拿起上次的工具</source>
+        <translation>Take up the last tool once an area is chosen</translation>
+    </message>
+    <message>
+        <source>框选完就能接着画，不用先点工具条，用的是上次拿过的标注工具。这时在选区里拖动是画，移动选区请拖它的边框；点工具条最前面的“选择”可以放下工具。</source>
+        <translation>Draw as soon as the area is chosen, with no trip to the toolbar: the annotation tool you last used is on. A drag in the selection then draws; move the selection by its edges. Select, first on the toolbar, puts the tool down.</translation>
     </message>
     <message>
         <source>复制截图时同时贴图</source>
@@ -2596,6 +2652,10 @@ The unfinished recording is kept at: %1</translation>
 <context>
     <name>RecordingPanel</name>
     <message>
+        <source>在屏幕上画（画笔、箭头、文字等都会录进视频）；Esc 或右键把鼠标还给屏幕，再点一次结束</source>
+        <translation>Draw on the screen (pen, arrows, text and the rest are recorded); Esc or a right click hands the mouse back, another click ends it</translation>
+    </message>
+    <message>
         <source>录屏</source>
         <translation>Screen recording</translation>
     </message>
@@ -3714,6 +3774,30 @@ Original video kept at: %2</translation>
 </context>
 <context>
     <name>ws::captureplugin::CaptureApp</name>
+    <message>
+        <source>截当前窗口</source>
+        <translation>Capture current window</translation>
+    </message>
+    <message>
+        <source>截当前屏幕</source>
+        <translation>Capture current screen</translation>
+    </message>
+    <message>
+        <source>截下来直接复制</source>
+        <translation>Captured and copied at once</translation>
+    </message>
+    <message>
+        <source>截下来直接保存</source>
+        <translation>Captured and saved at once</translation>
+    </message>
+    <message>
+        <source>截下来直接贴到屏幕</source>
+        <translation>Captured and pinned at once</translation>
+    </message>
+    <message>
+        <source>选好它，接着标注或调整</source>
+        <translation>Selected for you, to annotate or adjust</translation>
+    </message>
     <message>
         <source>正在翻译…</source>
         <translation>Translating…</translation>

@@ -27,6 +27,12 @@ struct CaptureOptions {
     bool pauseInFullScreen = false; // global capture hotkeys only; manual actions remain available
     QString printScreenBefore; // what PrtScn did before, put back when no longer taken
     bool copyOnSelect = false;
+    // 截当前窗口 / 截当前屏幕: what is done with the picture at once: copy, save, pin, or none (stay in the capture).
+    QString windowAction = QStringLiteral("copy");
+    QString screenAction = QStringLiteral("copy");
+    bool gridLines = false; // the selection shows lines at its thirds
+    bool keepTool = false; // a selection made has the annotation tool last in hand on at once
+    QString lastTool; // that tool (annot::kindName()); the capture writes it, not the settings window
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
     bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
@@ -118,6 +124,7 @@ struct CaptureOptions {
     void save(const QString& file) const; // written off the GUI thread (ini::write); load() reads it back
     void writeTo(QSettings& s) const;
     static QString normalizedToolbarHidden(const QString& text);
+    static QString normalizedWholeAction(const QString& text); // copy, save, pin or none; anything else is copy
     static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
 };
@@ -134,6 +141,10 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePrintScreen READ capturePrintScreen WRITE setCapturePrintScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePauseInFullScreen READ capturePauseInFullScreen WRITE setCapturePauseInFullScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool captureCopyOnSelect READ captureCopyOnSelect WRITE setCaptureCopyOnSelect NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureWindowAction READ captureWindowAction WRITE setCaptureWindowAction NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureScreenAction READ captureScreenAction WRITE setCaptureScreenAction NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureGridLines READ captureGridLines WRITE setCaptureGridLines NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureKeepTool READ captureKeepTool WRITE setCaptureKeepTool NOTIFY changed FINAL)
     Q_PROPERTY(bool captureMagnifier READ captureMagnifier WRITE setCaptureMagnifier NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
     Q_PROPERTY(bool captureOcrBubble READ captureOcrBubble WRITE setCaptureOcrBubble NOTIFY changed FINAL)
@@ -218,6 +229,14 @@ public:
     void setCapturePauseInFullScreen(bool v) { change(m_options.pauseInFullScreen, v); }
     bool captureCopyOnSelect() const { return m_options.copyOnSelect; }
     void setCaptureCopyOnSelect(bool v) { change(m_options.copyOnSelect, v); }
+    QString captureWindowAction() const { return m_options.windowAction; }
+    void setCaptureWindowAction(const QString& v) { change(m_options.windowAction, CaptureOptions::normalizedWholeAction(v)); }
+    QString captureScreenAction() const { return m_options.screenAction; }
+    void setCaptureScreenAction(const QString& v) { change(m_options.screenAction, CaptureOptions::normalizedWholeAction(v)); }
+    bool captureGridLines() const { return m_options.gridLines; }
+    void setCaptureGridLines(bool v) { change(m_options.gridLines, v); }
+    bool captureKeepTool() const { return m_options.keepTool; }
+    void setCaptureKeepTool(bool v) { change(m_options.keepTool, v); }
     bool captureMagnifier() const { return m_options.magnifier; }
     void setCaptureMagnifier(bool v) { change(m_options.magnifier, v); }
     bool captureKeyHints() const { return m_options.keyHints; }

@@ -231,6 +231,8 @@ class CaptureSession : public QObject {
     // now, by KeyHintPolicy's rules (timers, presses, ? and F1); keyHints:
     // the ids of the rows for what can be done now (keyHintRows), none while
     // a drag, a stroke or a text is under way.
+    // 选区显示三分线: two lines each way over the selection, to frame a picture by (CaptureOverlay.qml).
+    Q_PROPERTY(bool gridLines READ gridLines NOTIFY gridLinesChanged FINAL)
     Q_PROPERTY(bool keyHintsEnabled READ keyHintsEnabled NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(bool keyHintsShown READ keyHintsShown NOTIFY keyHintsChanged FINAL)
     Q_PROPERTY(QStringList keyHints READ keyHints NOTIFY keyHintsChanged FINAL)
@@ -368,6 +370,27 @@ public:
     qint64 msSinceRelease() const { return m_releaseClock.isValid() ? m_releaseClock.elapsed() : -1; }
     QRect hoverRect() const;
     void setCopyOnSelect(bool on) { m_copyOnSelect = on; } // a drag or a click on a window copies at once
+    // A selection made for the user as the capture begins (截当前窗口, 截当前屏幕):
+    // `global` on the virtual desktop, physical, on the monitor with most of
+    // it and cut to that monitor. False (and nothing chosen) when it touches
+    // no monitor, or the capture is past choosing.
+    bool selectGlobal(const QRect& global);
+    // 选好区域后直接拿起上次的工具: a selection made has the tool last in hand
+    // on at once, with no trip to the toolbar. A tool put down in a capture
+    // stays down for the rest of it, and Esc on the tool nobody took up or
+    // drew with leaves at once, as on a bare selection.
+    void setKeepTool(bool on) { m_keepTool = on; }
+    bool gridLines() const { return m_gridLines; }
+    void setGridLines(bool on)
+    {
+        if (std::exchange(m_gridLines, on) != on)
+            emit gridLinesChanged();
+    }
+    // The tool last in hand, by its name in the settings (annot::kindName();
+    // empty: none yet). Kept whether the switch is on or not, so turning it
+    // on brings the tool the user had just now.
+    void setLastTool(const QString& name);
+    QString lastTool() const;
     void setMagnifier(bool on) { m_magnifier = on; } // takes effect with the next publish()
     void setPinOnCopy(bool on) { m_pinOnCopy = on; }
     // One-shot picking (set before begin(), cleared on end()): a drag let go
@@ -511,6 +534,7 @@ signals:
     void toolbarRowsChanged();
     void toolbarHiddenChanged();
     void toolHintSeenChanged();
+    void gridLinesChanged();
     void selectionHistoryChanged();
     void keyHintsChanged();
     void keyHintsKept(bool on); // the panel's button: [Capture] KeyHints
@@ -579,6 +603,7 @@ private:
     void syncAnnotation(); // the model follows the selection
     void retireAnnotation(); // the model ended, its styles kept
     void dropParked(); // a new selection: the annotations put down with Esc are gone
+    void growTo(int screen, QPoint p); // a click beside the selection: out to that pixel
     void showNotice(const QString& text);
     // keyHints follows keyHintRows, keyHintsShown the policy (its stage, its
     // timers); told only when either changed.
@@ -599,6 +624,12 @@ private:
     QStringList m_hiddenButtons;
     QStringList m_toolbarRows = toolbarRowsOf({});
     bool m_copyOnSelect = false;
+    bool m_keepTool = false;
+    bool m_gridLines = false;
+    int m_lastTool = -1; // index into annot::tools(): the tool last in hand, in this capture or an earlier one
+    int m_handTool = -1; // what a new selection of this capture starts with (m_keepTool)
+    bool m_toolArmed = false; // the tool on is the one we put there, not yet changed by the user
+    bool m_toolQuiet = false; // our own setTool() and the model's begin and end: not the user's choice
     bool m_magnifier = true; // off: no magnifier, so no colour picking either
     bool m_pinOnCopy = false;
     QuickMode m_quickMode = QuickMode::None;
@@ -662,6 +693,7 @@ private:
     int m_recalledSelection = -1;
     QTimer m_noticeTimer;
     QElapsedTimer m_releaseClock; // the left button's last release (diagnostics)
+    bool m_grewByClick = false; // the last click grew the selection (growTo): its double click does nothing
 };
 
 } // namespace ws::capture
