@@ -22,7 +22,7 @@
 
 ### 1.3 `Pinyin`、`AppCatalog` 与 `SystemCatalog`
 
-- **`Pinyin`**：`PinyinTable.cpp` 由 `tools/make_pinyin.py` 生成，每汉字保留最多 3 个无声调读音；`ws::pinyin::Matcher` 不可变供多线程共享，匹配首字母、全拼与混合前缀（`isPinyinTerm` 要求至少 2 个 ASCII 字符且含字母）。
+- **`Pinyin`**：`PinyinTable.cpp` 由 `tools/make_pinyin.py` 生成，每汉字保留最多 3 个无声调读音；`ws::pinyin::Matcher` 不可变供多线程共享，匹配首字母、全拼与混合前缀（`isPinyinTerm` 要求至少 2 个 ASCII 字符且含字母）。音节之间写了隔音符号 `'` 的词（`xi'an`、`zhong'xing'yi`）改为“一个汉字对一个完整音节”，不取前缀、不跨字拆分。
 - **`AppCatalog`**：枚举 `shell:AppsFolder`，结合 `src/core/apps.txt`（跨语言显示名、别名、全词简写 `short`）匹配应用；通过 `PKEY_Link_Arguments` 标记经宿主运行的快捷方式（`AppInfo::hosted`，如 `cmd /k`、`rundll32`、`chrome_proxy`），避免按宿主程序名误匹配。
 - **用户的应用（#505）**：`Settings::userApps()`（`[Apps]` 的 `PortableFolders`、`Hidden` 与数组 `[AppNames]`）经 `AppCatalog::setUserApps` 交给后台线程；`userPrograms` 列出便携文件夹的程序（顶层全部；子文件夹有与文件夹同名者只取它，否则取全部；跳过卸载/更新等辅助程序，最多 1000 个）、桌面快捷方式（#608，`desktopShortcuts`：`desktopFolders` 给出的用户桌面与公用桌面顶层、指向仍在的程序的 `.lnk`，不看桌面上的文件夹）及起了别名、仍在的程序文件，`withUserApps` 把开始菜单没有的程序并入列表（快捷方式按 `linkTarget` + `linkArguments` 比对：与开始菜单某项启动方式相同才算重复，程序文件与指向它的快捷方式只列一个）、套用别名（`AppInfo::giveName`：原名留作可搜的别名，`ownName` 记原名）并去掉隐藏项。便携程序以文件路径为 `id` 与启动路径（`AppInfo::portable`），别名与隐藏按 `appKeyOf` 比对（`shell:AppsFolder\<id>` 或路径）。程序清单单独缓存（`m_programs`），`portableFingerprint` 与 `desktopFingerprint`（桌面顶层 `.lnk` 的名字、大小、修改时间）与开始菜单同一节奏（`programsCheckDue`）复查，设置一改即重算；设置页 **搜索范围 › 应用** 由 `UserAppsSettings` 读取当前列表，结果行菜单的“设置别名”经 `Launcher::appNameRequested` 写回设置。
 - **`SystemCatalog`**：后台解析 `%WINDIR%\ImmersiveControlPanel\Settings\AllSystemSettings_*.xml`、补全 `ms-settings:` 并评估 `shcond://` 条件，合并 `src/core/places.txt` 与 Win顺/插件自身设置页（`setOwnPlaces`）；**全部** 范围最多列 5 条并与应用共排，启动经资源管理器降权执行。
@@ -73,7 +73,7 @@
 - **两阶段并行扫描（`NameSearch`）**：持有读锁在 `WorkerPool` 并行：① 256 KB 分块扫去重名池填位图 `NameBits`；② 16,384 项分片扫 `EntryScan` 对置位项做完整匹配（每 OR 分支独立 1024 格祖先缓存）。文件/文件夹分堆（`kindsApart`），堆初始仅预留 1,024 项，大上限改用收集 + `nth_element` 防峰值内存暴涨。
 - **排序、优先类型、历史与边缘提示**：
   - `RankBy::Match` 按历史匹配 → 完全同名 → 匹配分排序；`PreferredTypes`（默认 `exe, bat, cmd, ps1, msi`）在同名组置前并加分（非对话框/MCP 生效）。
-  - `History` 按 14 天半衰期衰减，请求带不可变快照供工作线程读取；含汉字零命中时 `homophoneQueries` 展开最多 8 个拼音查询复搜并标 `approximate`。
+  - `History` 按 14 天半衰期衰减，请求带不可变快照供工作线程读取；含汉字零命中时 `homophoneQueries` 展开最多 8 个拼音查询复搜并标 `approximate`；读音按音节用 `'` 隔开（“年度报高”→ `nian'du'bao'gao`），每个输入的字只对名称里的一个字，不会把字母连起来重新拆分（#615：“中行仪”不再配到“中心供应”）。
   - 结果不满一屏时 `Launcher::leftOutHints` 统一挂出单次补搜入口（超大文件、系统目录、未列文本类型、未收录外接盘、普通用户范围外、自动内容搜索延迟项及排除项）。
   - 一条都没找到时，另外逐个列出不在索引里的本机磁盘（“D 盘没收录”：未勾选、普通用户模式下没有选中文件夹在上面、整盘排除），文件名搜索提供 `这次也搜它`（`Request::walkFolder` 现场遍历）及第二个入口（搜索范围… / 加入索引 / 排除设置…）；显式“内容”标签无结果时同样列出未收录盘并提供对应设置/加入入口（不提供仅搜文件名的“这次也搜它”）；输入了文件夹或按文件夹筛选时不列。来源是 `SearchEngine::unindexedDrives`（drives 线程，3 秒缓存，仅由 Shown 文件名搜索或显式内容搜索触发，不破坏“全部”的自动内容补充）：外接盘照旧读卷标，本机盘不读卷标（免得每敲几个键唤醒休眠硬盘），跳过 `subst` 盘符，且要等 `IndexService` 进入 `Ready`（卷已规划）才列，避免启动、首次建立时把所有盘都报成没收录。诊断包 `drives` 列出每个本地盘符的类型、外接、是否系统盘（`system_disk`）、文件系统、未就绪错误码与是否在索引里，并附 `unready_volumes` 与 `environment.portable_os`（`isPortableOperatingSystem`），配合 `index_drives_setting`、`index_scope` 判断“某盘文件搜不到”。
   - 可选 `EverythingIpc` 响应 Everything 1.4 `WM_COPYDATA`/`WM_USER` 子集查询。

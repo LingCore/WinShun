@@ -12,6 +12,11 @@
 // 报告. Each Chinese character matches a non-empty prefix of one of its
 // readings (initials, whole syllables, or a mix); every other character must
 // match itself, ASCII case folded.
+//
+// Syllables written apart, as pinyin writes them ("xi'an", "zhong'xing'yi"),
+// are each one whole character: 西安 and not 先, 中型仪 and not 中心供应
+// (zhong xin g yi). What a name typed in Chinese reads as is matched so
+// (homophoneQueries, GitHub #615).
 namespace ws::pinyin {
 
 namespace detail {
@@ -47,6 +52,9 @@ bool hasHan(std::string_view utf8) noexcept;
 // letters and digits, at least one of them a letter.
 bool isPinyinTerm(std::string_view folded) noexcept;
 
+// What stands between two syllables written apart ("xi'an").
+inline constexpr char kSyllableMark = '\'';
+
 struct Span {
     std::size_t start;
     std::size_t length;
@@ -62,7 +70,9 @@ std::optional<Span> findInitialUtf16(std::u16string_view text, char foldedLetter
 // pinyin. Immutable: one per term, shared by search threads.
 class Matcher {
 public:
-    // `commonOnly`: each character by its most common reading only.
+    // `commonOnly`: each character by its most common reading only. A term
+    // with kSyllableMark between its syllables takes whole syllables alone;
+    // one that begins or ends with the mark, or has two together, is none.
     explicit Matcher(std::string_view foldedTerm, bool commonOnly = false);
 
     bool valid() const noexcept { return m_length > 0; }
@@ -79,6 +89,10 @@ private:
 
     std::size_t m_length = 0; // 0: not a pinyin term
     bool m_commonOnly = false;
+    // Syllables written apart: the positions in the term (the marks taken
+    // out) where one begins or ends, the first and the last among them. 0
+    // when the term has no mark: a character may then take part of a reading.
+    std::uint64_t m_syllableEdges = 0;
     char m_first = 0;
     std::uint32_t m_firstInitial = 0; // m_first as a bit, if a letter
     std::array<std::uint64_t, 128> m_at {}; // per ASCII character: positions in the term that hold it

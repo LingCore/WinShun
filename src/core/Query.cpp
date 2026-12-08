@@ -1039,6 +1039,10 @@ std::vector<ParsedQuery> homophoneQueries(const ParsedQuery& query)
             for (std::size_t p = 0; p < spoken[s].pieces.size(); ++p) {
                 const auto it = std::find(several.begin(), several.end(), std::pair {s, p});
                 const qsizetype which = it == several.end() ? 0 : chosen[static_cast<std::size_t>(it - several.begin())];
+                // Written apart: a character typed is a character of the
+                // name, read whole (pinyin::Matcher, GitHub #615).
+                if (p > 0)
+                    text += QLatin1Char(pinyin::kSyllableMark);
                 text += spoken[s].pieces[p][which];
             }
             q.terms[spoken[s].term].text = foldedUtf8(text);

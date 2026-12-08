@@ -193,10 +193,13 @@ bool isFuzzyEligible(const ParsedQuery& query) noexcept;
 // that says nothing or cannot be read (a broken regex:) is left out.
 std::vector<ParsedQuery> parseConditions(const QStringList& texts);
 
-// The query read aloud: each term with Chinese characters as pinyin
-// ("年度报高" → "niandubaogao"), for finding a name that sounds the same
-// (年度报告) when nothing is spelled that way (the name search tries these
-// only then). A character with several readings (行: xing, hang) gives a
+// The query read aloud: each term with Chinese characters as pinyin, its
+// syllables written apart ("年度报高" → "nian'du'bao'gao"), for finding a
+// name that sounds the same (年度报告) when nothing is spelled that way (the
+// name search tries these only then). Written apart, each character typed
+// is one character of the name, read whole: the letters run together would
+// also find what they spell across characters (中行仪: 中心供应, zhong xin
+// g yi; GitHub #615). A character with several readings (行: xing, hang) gives a
 // query per combination, the common readings first, up to a few; the rest
 // take the most common one. Exclusions, wildcards, ext: and the terms with
 // no Chinese stay as they are; the highlights are the pinyin, which the

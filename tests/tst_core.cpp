@@ -3212,22 +3212,23 @@ private slots:
         // duo), the rest of the query as it was.
         const std::vector<ParsedQuery> spoken = ws::homophoneQueries(ws::parseQuery(u"年度报高 2025 !草稿 ext:docx"_s));
         QCOMPARE(spoken.size(), std::size_t {2});
-        QCOMPARE(spoken[1].terms[0].text, std::string("nianduobaogao"));
+        QCOMPARE(spoken[1].terms[0].text, std::string("nian'duo'bao'gao"));
         QCOMPARE(spoken[0].terms.size(), std::size_t {3});
-        QCOMPARE(spoken[0].terms[0].text, std::string("niandubaogao"));
+        QCOMPARE(spoken[0].terms[0].text, std::string("nian'du'bao'gao"));
         QCOMPARE(spoken[0].terms[1].text, std::string("2025"));
         QVERIFY(spoken[0].terms[2].negated);
         QCOMPARE(spoken[0].terms[2].text, std::string("草稿")); // exclusions stay as typed
         QCOMPARE(spoken[0].extensions, std::vector<std::string> {"docx"});
-        QCOMPARE(spoken[0].highlights, (QStringList {u"niandubaogao"_s, u"2025"_s}));
-        // Other characters in the term stay: "报高v2" reads "baogaov2".
-        QCOMPARE(ws::homophoneQueries(ws::parseQuery(u"报高v2"_s))[0].terms[0].text, std::string("baogaov2"));
+        QCOMPARE(spoken[0].highlights, (QStringList {u"nian'du'bao'gao"_s, u"2025"_s}));
+        // Other characters in the term stay: "报高v2" reads "bao'gao'v2".
+        QCOMPARE(ws::homophoneQueries(ws::parseQuery(u"报高v2"_s))[0].terms[0].text, std::string("bao'gao'v2"));
+        QCOMPARE(ws::homophoneQueries(ws::parseQuery(u"v2报高"_s))[0].terms[0].text, std::string("v2'bao'gao"));
         // A character with several readings: a query per reading, the most
         // common first (行: xing, then hang).
         const std::vector<ParsedQuery> bank = ws::homophoneQueries(ws::parseQuery(u"银行"_s));
         QVERIFY(bank.size() >= 2);
-        QCOMPARE(bank[0].terms[0].text, std::string("yinxing"));
-        QVERIFY(std::ranges::any_of(bank, [](const ParsedQuery& q) { return q.terms[0].text == "yinhang"; }));
+        QCOMPARE(bank[0].terms[0].text, std::string("yin'xing"));
+        QVERIFY(std::ranges::any_of(bank, [](const ParsedQuery& q) { return q.terms[0].text == "yin'hang"; }));
         // Two such characters: every combination, up to the few allowed.
         QVERIFY(ws::homophoneQueries(ws::parseQuery(u"银行长"_s)).size() >= 4);
         QVERIFY(ws::homophoneQueries(ws::parseQuery(u"行行行行行行"_s)).size() <= 8);
@@ -3249,7 +3250,23 @@ private slots:
         const auto found = searchNames(index, NameMatcher(ws::homophoneQueries(typed)[0]), {.limit = 10}, pool, {});
         QCOMPARE(found.hits.size(), std::size_t {1});
         QCOMPARE(found.hits[0].id, annual);
-        QVERIFY(pinyin::Matcher("niandubaogao").findUtf16(u"年度报告.docx").has_value());
+        QVERIFY(pinyin::Matcher("nian'du'bao'gao").findUtf16(u"年度报告.docx").has_value());
+
+        // GitHub #615: a character typed is a character of the name, read
+        // whole. 中行仪 is not 中心供应 (zhong xin g-ong yi-ng, which the same
+        // letters typed as pinyin do find); 中型仪 it is, by either reading
+        // of 行 or none.
+        const EntryId supplier = index.add(root, "data-利润中心供应商.csv", 0);
+        const EntryId gauge = index.add(root, "中型仪.txt", 0);
+        const auto pinyinTyped = searchNames(index, NameMatcher(ws::parseQuery(u"zhongxingyi"_s)), {.limit = 10}, pool, {});
+        QCOMPARE(pinyinTyped.hits.size(), std::size_t {2});
+        std::vector<EntryId> alike;
+        for (const ParsedQuery& reading : ws::homophoneQueries(ws::parseQuery(u"中行仪"_s))) {
+            for (const NameHit& hit : searchNames(index, NameMatcher(reading), {.limit = 10}, pool, {}).hits)
+                alike.push_back(hit.id);
+        }
+        QVERIFY(std::ranges::find(alike, supplier) == alike.end());
+        QCOMPARE(alike, std::vector<EntryId> {gauge});
     }
 
     void matcherRanking()
@@ -6601,6 +6618,28 @@ private slots:
         QCOMPARE(find("bgd", u"报告.docx"), P(-1, 0));
         QCOMPARE(find("ab", u"报告"), P(-1, 0));
         QCOMPARE(find("bg", u"报 告"), P(-1, 0));
+        // Syllables written apart, as pinyin writes them (xi'an): each Chinese
+        // character is one of them whole, so 先 (xian) is not 西安.
+        QCOMPARE(find("xian", u"先"), P(0, 1));
+        QCOMPARE(find("xi'an", u"先"), P(-1, 0));
+        QCOMPARE(find("xi'an", u"西安"), P(0, 2));
+        QCOMPARE(find("xi'an'shi", u"先是西安市"), P(2, 3));
+        QCOMPARE(find("zhong'xin", u"利润中心"), P(2, 2));
+        QCOMPARE(find("yin'hang", u"银行卡"), P(0, 2)); // any reading of a character
+        QCOMPARE(find("lv'se", u"绿色"), P(0, 2));
+        QCOMPARE(find("lu'se", u"绿色"), P(0, 2));
+        QCOMPARE(find("bao'gao'v2", u"报告V2"), P(0, 4)); // other characters as they are
+        QCOMPARE(find("v2'bao'gao", u"V2报告"), P(0, 4));
+        QCOMPARE(find("bao'g", u"报告"), P(-1, 0)); // no part of a syllable
+        QCOMPARE(find("b'g", u"报告"), P(-1, 0));
+        // GitHub #615: zhong xin g(ong) yi(ng) is 中心供应 for "zhongxingyi"
+        // typed, and is not what 中行仪 (zhong'xing'yi) reads as.
+        QCOMPARE(find("zhongxingyi", u"data-利润中心供应商.csv"), P(7, 4));
+        QCOMPARE(find("zhong'xing'yi", u"data-利润中心供应商.csv"), P(-1, 0));
+        QCOMPARE(find("zhong'xing'yi", u"中型仪.txt"), P(0, 3));
+        // Nothing between two marks, or a mark at either end: no pinyin.
+        for (const char* term : {"'xian", "xian'", "xi''an", "'"})
+            QVERIFY(!pinyin::Matcher(term).valid());
         // Spans in UTF-8 bytes for index names.
         const auto span = pinyin::Matcher("bg").findUtf8("年度报告.docx");
         QVERIFY(span);

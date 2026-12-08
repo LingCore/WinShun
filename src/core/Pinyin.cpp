@@ -120,8 +120,35 @@ bool isPinyinTerm(std::string_view folded) noexcept
 Matcher::Matcher(std::string_view term, bool commonOnly)
     : m_commonOnly(commonOnly)
 {
-    if (!isPinyinTerm(term))
+    // Syllables written apart: the term without its marks, and where each
+    // syllable ends in it.
+    std::array<char, kMaxTerm> joined;
+    if (term.find(kSyllableMark) != std::string_view::npos) {
+        std::size_t length = 0;
+        std::uint64_t edges = 1;
+        bool marked = true; // a mark here would have no syllable before it
+        for (const char c : term) {
+            if (c != kSyllableMark) {
+                if (length == joined.size())
+                    return;
+                joined[length++] = c;
+                marked = false;
+            } else if (marked) {
+                return;
+            } else {
+                edges |= std::uint64_t {1} << length;
+                marked = true;
+            }
+        }
+        if (marked)
+            return;
+        m_syllableEdges = edges | std::uint64_t {1} << length;
+        term = std::string_view(joined.data(), length);
+    }
+    if (!isPinyinTerm(term)) {
+        m_syllableEdges = 0;
         return;
+    }
     m_length = term.size();
     m_first = term[0];
     m_firstInitial = isAsciiLetter(term[0]) ? std::uint32_t {1} << (term[0] - 'a') : 0;
@@ -140,17 +167,27 @@ std::uint64_t Matcher::step(char32_t c, std::uint64_t states) const noexcept
     Readings r = readings(c);
     if (m_commonOnly)
         r.count = std::min<std::size_t>(r.count, 1);
+    // Syllables written apart: the character is one of them whole, from
+    // where it begins in the term to where it ends and over no other edge
+    // ("xi'an" is not xian).
+    const bool whole = m_syllableEdges != 0;
     for (const std::string_view syllable : r) {
         // Every non-empty prefix of the syllable: after k letters, `t` holds
         // the positions reached. 'v' (ü) also accepts 'u'.
-        std::uint64_t t = states;
-        for (const char letter : syllable) {
+        std::uint64_t t = whole ? states & m_syllableEdges : states;
+        for (std::size_t k = 0; k < syllable.size(); ++k) {
+            const char letter = syllable[k];
             const auto l = static_cast<unsigned char>(letter);
             t = (t & (letter == 'v' ? m_at[l] | m_at['u'] : m_at[l])) << 1;
+            if (!whole)
+                next |= t;
+            else if (k + 1 < syllable.size())
+                t &= ~m_syllableEdges;
             if (t == 0)
                 break;
-            next |= t;
         }
+        if (whole)
+            next |= t & m_syllableEdges;
     }
     return next;
 }
