@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.76.0**
+
+- 🧺 截图与录屏 1.1.66：晾衣绳上的图可以**拖着排顺序**，也可以设成**按住 `Ctrl` 或 `Shift` 才放下**；新增**“截图并直接复制”快捷键**，一个键进工具条、另一个键直接进剪贴板（#612）。
+- 🖱️ 鼠标手势 2.5.0：可以**斜着画** ↗ ↘ ↙ ↖（#616）；🌐 翻译 2.7.0：**会思考的模型不再让你干等**（#611）。
+- 📋 剪贴板历史有**几万条时照样打开**（#609）；“按读音找到”不再把字拆开来凑（#615）；点“捐赠”不再卡一下。
+
+详见 [0.76.0 发布说明](docs/release-notes/v0.76.0.md)。
+
 **0.75.0**
 
 - 🖥️ **桌面上的快捷方式也算应用**，不再排在同名文件夹后面（#608）；文件和文件夹可以**混在一起排**（#600）；“打开”对话框旁的结果**点一下就打开**，`Ctrl` 单击只跳过去。
@@ -224,15 +232,7 @@ winget install LingCore.WinShun
 - 📸 截图与录屏 1.1.63：**工具条第二排靠到鼠标手边**，往右拖出选区就靠右、往左拖就靠左（#586）；💾 **设置备份带上截图的设置**（快捷键、工具条排法等），换电脑不用重设。
 - 🖼️ 图标文件丢了的快捷方式**不再显示成一张白纸**，改为它指向的程序的图标（#597）；开机后第一次双击 `Ctrl` 没反应的情况改了。
 
-详见 [0.73.0 发布说明](docs/release-notes/v0.73.0.md)。
-
-**0.72.0**
-
-- 🪟 输入程序名时，**只是标题里碰巧有这几个字的窗口不再排在程序前面**，也可以完全不列出窗口（#591）；📋 剪贴板可以**自动遮住密钥和令牌**，直播、共享屏幕时只显示头尾 4 位（默认关，#590）。
-- 📸 截图与录屏 1.1.62：**“识别文字”窗口左边显示原图**，两边选中的内容互相对应；晾衣绳上的图**鼠标停一下就按原始大小显示**（#596）；贴图可以不要边框和阴影，标注时放大镜不再挡住画的东西。
-- ⬇️ 识别模型**下载断了接着下**，没网的电脑可以**复制下载地址**到别处下（#594、#595）；音量每次调多少可以自己定（系统开关 1.3.0，#593）。
-
-详见 [0.72.0 发布说明](docs/release-notes/v0.72.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.73.0 发布说明](docs/release-notes/v0.73.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -491,6 +491,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.76.0**
+
+- 🧺 Screenshot and recording 1.1.66: pictures on the clothesline can be **dragged into order**, and the line can **wait for `Ctrl` or `Shift`**; a **Capture and copy shortcut** beside the one that goes on to the toolbar (#612).
+- 🖱️ Mouse gestures 2.5.0: **slanted gestures** ↗ ↘ ↙ ↖ (#616); 🌐 Translate 2.7.0: **a model that reasons no longer keeps you waiting** (#611).
+- 📋 A clipboard history of **tens of thousands of entries opens as usual** (#609); names that sound alike are matched character by character (#615); Donate no longer hitches.
+
+See the [0.76.0 release notes](docs/release-notes/v0.76.0.md).
+
 **0.75.0**
 
 - 🖥️ **The shortcuts on the desktop are apps**, no longer after folders of the same name (#608); files and folders can be **one mixed list** (#600); a result beside an Open dialog **opens at a click**, `Ctrl`+click only goes there.
@@ -512,15 +520,7 @@ See the [0.74.0 release notes](docs/release-notes/v0.74.0.md).
 - 📸 Screenshot and recording 1.1.63: **the toolbar's second row comes to the pointer**, the right end after dragging a selection to the right, the left end after dragging to the left (#586); 💾 **the settings backup holds the screenshot's settings** (hotkeys, toolbar layout and the rest), nothing to set again on a new computer.
 - 🖼️ A shortcut whose icon file is gone **is no longer a blank page** but shows the program it starts (#597); the first double tap of `Ctrl` after a start no longer goes unanswered.
 
-See the [0.73.0 release notes](docs/release-notes/v0.73.0.md).
-
-**0.72.0**
-
-- 🪟 Typing a program's name: **a window that only happens to hold the word no longer comes before the program**, and windows can be left out altogether (#591); 📋 the clipboard can **keep keys and tokens from view**, showing the first and last 4 characters while you stream or share the screen (off by default, #590).
-- 📸 Screenshot and recording 1.1.62: **the Recognize text window shows the picture beside its words**, a selection in one marked in the other; a picture on the clothesline **is shown at its own size while the pointer rests on it** (#596); pins can go without border and shadow, and the magnifier stays out of the way while annotating.
-- ⬇️ A recognition model's **download goes on from where it broke**, and its **address can be copied** for a PC without network (#594, #595); the volume's step is yours to choose (System switches 1.3.0, #593).
-
-See the [0.72.0 release notes](docs/release-notes/v0.72.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.73.0 release notes](docs/release-notes/v0.73.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 

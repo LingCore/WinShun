@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.localmodel",
   "name": {"zh": "本地模型", "en": "Local models"},
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": {"zh": "离线的 AI 模型，内容不出本机。下好模型后：翻译、截图翻译、AI 词典选“本地模型”就离线用（翻译没填密钥时自动用它）；按意思找也能用；选 Qwen 就能在浏览器里聊天；别的软件可以连它的接口（OpenAI 兼容）。也能用自己的 .gguf 模型；有显卡就用显卡，不用时自动释放内存", "en": "An AI model that works offline, nothing leaving this PC. Once a model is downloaded: Translate, screenshot translation and the AI dictionary use it as their Local model service (Translate does on its own until it has a key); Search by meaning can too; choose Qwen to chat in your browser; other programs can use its OpenAI-compatible API. A .gguf model of your own works too; the GPU when there is one, the memory freed when idle"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
