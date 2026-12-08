@@ -60,18 +60,13 @@ constexpr std::int32_t kSameInputMs = 32;
 
 thread_local KeyListener* t_listener = nullptr; // on the listener thread, for its WinEvent callback
 
-// The windows that list files, where a press may become a drag of them:
-// File Explorer's view and the file dialogs (DirectUIHWND), the desktop and
-// older lists (SysListView32), folder trees, Total Commander's panels (64
-// and 32 bit). Pressed elsewhere, the key is left alone until a drag begins.
+// The window pressed on, by its class (listsFilesClass). Pressed elsewhere,
+// the key is left alone until a drag begins.
 bool listsFiles(HWND window)
 {
-    wchar_t name[32] {};
-    if (!window || !::GetClassNameW(window, name, 32))
-        return false;
-    const std::wstring_view cls(name);
-    return cls == L"DirectUIHWND" || cls == L"SysListView32" || cls == L"SysTreeView32" || cls == L"LCLListBox"
-        || cls == L"TMyListBox";
+    wchar_t name[64] {};
+    const int length = window ? ::GetClassNameW(window, name, static_cast<int>(std::size(name))) : 0;
+    return length > 0 && listsFilesClass({name, static_cast<std::size_t>(length)});
 }
 
 // Window classes identify the input boundary without keeping titles or file names.
@@ -254,6 +249,13 @@ std::string describeKey(const RAWKEYBOARD& key, std::uint32_t vk, bool up, bool 
 }
 
 } // namespace
+
+bool listsFilesClass(std::wstring_view name) noexcept
+{
+    constexpr std::array<std::wstring_view, 6> kLists {L"DirectUIHWND", L"SysListView32", L"SysTreeView32", L"LCLListBox",
+        L"TMyListBox", L"dopus.filedisplay"};
+    return std::ranges::find(kLists, name) != kLists.end();
+}
 
 KeyListener::KeyListener(Callbacks callbacks)
     : m_callbacks(std::move(callbacks))

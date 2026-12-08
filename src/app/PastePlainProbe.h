@@ -79,9 +79,9 @@ bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringLis
 bool checkDialogLive(App& app, const QStringList& args, const QDir& output);
 
 // --probe-runtime <folder> --drop-pie-live-check --explorer-window <hwnd>
-// --drag-file <path> --pie-folders <a;b>: a file dragged for real in File
-// Explorer, the key under Esc, let go on 收藏 (GitHub #505), and again to
-// take it out. See the .cpp.
+// --drag-file <path> --pie-folders <a;b> [--press-at <x>,<y>]: a file dragged
+// for real in File Explorer (or Directory Opus), the key under Esc, let go on
+// 收藏 (GitHub #505); then held still with the key, to take it out. See the .cpp.
 bool seedDropPieLive(const QString& dataDir, const QStringList& args); // before the App starts
 bool checkDropPieLive(App& app, const QStringList& args, const QDir& output);
 

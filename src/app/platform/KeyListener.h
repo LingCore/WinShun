@@ -14,9 +14,19 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace ws {
+
+// Whether a window of class `name` lists files, so that a press on it may
+// become a drag of them: File Explorer's view and the file dialogs'
+// (DirectUIHWND), the desktop and older lists (SysListView32), folder trees,
+// Total Commander's panels (64 and 32 bit), Directory Opus's file displays.
+// Held there, the drop pie's key is the pie's before the pointer has moved.
+// Programs that draw everything in one window (OneCommander, Files) cannot be
+// told this way: there the key works once the drag has begun.
+bool listsFilesClass(std::wstring_view name) noexcept;
 
 // Global "double-tap Ctrl" (or Alt, or Shift) detection through Raw Input. The mouse is
 // listened to as well, from a press of the key until a second tap can no
