@@ -2,6 +2,7 @@
 
 #include "GitHubMirrors.h"
 
+#include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QUrl>
@@ -82,12 +83,22 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
     if (!web)
         return {0, {}, ERROR_NOT_SUPPORTED};
     const QStringList urls = sources(source);
+    // Each source that did not give the file goes into the log with why
+    // (GitHub #603: "plugin updates fail" said nothing of which of the
+    // relays and GitHub was tried and what each answered; only the last
+    // answer reaches the caller). The file's name and the hosts: all public.
+    const QString name = QUrl(source).fileName();
+    const auto failed = [&](qsizetype i, const QString& why, qint64 received, qint64 elapsedMs) {
+        qInfo().noquote() << u"Download: %1 from %2 (source %3 of %4) %5, %6 bytes in %7 ms"_s.arg(name, QUrl(urls[i]).host())
+                                 .arg(i + 1).arg(urls.size()).arg(why).arg(received).arg(elapsedMs);
+    };
     Fetched result;
     for (qsizetype i = 0; i < urls.size(); ++i) {
         if (progress && !progress(0))
             return {0, {}, ERROR_CANCELLED};
         bool cancelled = false;
         bool slow = false;
+        qint64 got = 0;
         QElapsedTimer timer;
         timer.start();
         result = web(urls[i], maxBytes, [&](qint64 received) {
@@ -95,18 +106,27 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
                 cancelled = true;
                 return false;
             }
+            got = received;
             slow = i + 1 < urls.size() && tooSlow(received, timer.elapsed());
             return !slow;
         });
         if (cancelled || (!slow && result.error == ERROR_CANCELLED))
             return {0, {}, ERROR_CANCELLED};
-        if (slow)
+        if (slow) {
+            failed(i, u"was too slow"_s, got, timer.elapsed());
             continue;
-        if (result.status == 200 && result.error == 0) {
-            if (!accept || accept(result.body))
-                return result;
-            result.error = ERROR_CRC;
         }
+        if (result.status == 200 && result.error == 0) {
+            if (!accept || accept(result.body)) {
+                if (i > 0)
+                    qInfo().noquote() << u"Download: %1 came from %2 (source %3 of %4)"_s.arg(name, QUrl(urls[i]).host()).arg(i + 1).arg(urls.size());
+                return result;
+            }
+            result.error = ERROR_CRC;
+            failed(i, u"gave something else (wrong size, digest or content)"_s, result.body.size(), timer.elapsed());
+            continue;
+        }
+        failed(i, u"failed: status %1, error %2"_s.arg(result.status).arg(result.error), std::max<qint64>(got, result.body.size()), timer.elapsed());
     }
     return result;
 }

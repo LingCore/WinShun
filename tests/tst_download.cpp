@@ -75,6 +75,11 @@ private slots:
     {
         const QString url = u"https://github.com/a/b/releases/download/v1/a.zip"_s;
         QStringList tried;
+        // What each source that did not give the file answered is in the log
+        // (GitHub #603), and where the file came from in the end.
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip from gh-proxy\\.com \\(source 1 of 3\\) failed: status 503, error 0, 0 bytes in \\d+ ms$"_s));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip from ghfast\\.top \\(source 2 of 3\\) gave something else .*, 13 bytes in \\d+ ms$"_s));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip came from github\\.com \\(source 3 of 3\\)$"_s));
         const auto fetched = download::fetch(url, 1024, [&](const QString& at, qint64, const download::Progress&) {
             tried.append(at);
             if (tried.size() == 1) return download::Fetched {503, {}, 0};
