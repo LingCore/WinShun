@@ -543,6 +543,54 @@ private slots:
         QVERIFY(CaptureOptions::load(file).pinCaptureHotkey.isEmpty());
     }
 
+    // 截图并直接复制's hotkey (#612), Capture/CopyCaptureHotkey: none by default,
+    // trimmed, kept; the last of the plugin's hotkeys registered, so a key
+    // another of them has stays that one's, and a key of the capture that is
+    // the same is told so.
+    void copyCaptureHotkey()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).copyCaptureHotkey.isEmpty());
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/CopyCaptureHotkey"_s));
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        QVERIFY(settings.copyCaptureHotkeyClash().isEmpty());
+        settings.setCaptureCopyCaptureHotkey(u" F2 "_s);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureCopyCaptureHotkey(), u"F2"_s);
+        QCOMPARE(CaptureOptions::load(file).copyCaptureHotkey, u"F2"_s);
+        QVERIFY(settings.copyCaptureHotkeyClash().isEmpty());
+
+        // The capture's own key, or 截图并直接贴图's: theirs, and this row says whose.
+        settings.setCaptureHotkey(u"F2"_s);
+        QVERIFY(settings.copyCaptureHotkeyClash().contains(u"开始截图"_s));
+        settings.setCaptureHotkey(u"F1"_s);
+        settings.setCapturePinCaptureHotkey(u"F2"_s);
+        QVERIFY(settings.copyCaptureHotkeyClash().contains(u"截图并直接贴图"_s));
+        QVERIFY(settings.pinCaptureHotkeyClash().isEmpty());
+        settings.setCapturePinCaptureHotkey({});
+        QVERIFY(settings.copyCaptureHotkeyClash().isEmpty());
+
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F2, 0).contains(u"截图并直接复制"_s));
+
+        // What went wrong registering it is this row's alone.
+        QSignalSpy problems(&settings, &ws::captureplugin::CaptureSettings::problemsChanged);
+        ws::captureplugin::CaptureSettings::Problems said = settings.problems();
+        said.copyCaptureHotkey = u"taken"_s;
+        settings.setProblems(said);
+        QCOMPARE(problems.count(), 1);
+        QCOMPARE(settings.captureCopyCaptureHotkeyError(), u"taken"_s);
+        QVERIFY(settings.capturePinCaptureHotkeyError().isEmpty());
+        settings.setProblems(said);
+        QCOMPARE(problems.count(), 1);
+
+        settings.setCaptureCopyCaptureHotkey({});
+        QVERIFY(CaptureOptions::load(file).copyCaptureHotkey.isEmpty());
+    }
+
     // 贴图历史记录保留张数与恢复顺序 (#446): defaults (20, "closed"), clamping, validation.
     void pinHistorySettings()
     {

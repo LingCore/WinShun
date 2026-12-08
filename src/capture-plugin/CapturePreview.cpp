@@ -544,6 +544,34 @@ int runSettings(const QStringList& args)
             qWarning("capture settings: the key boxes did not take, refuse or store keys as they should");
         ok = ok && keys;
     }
+    // 截图并直接复制 (#612): the key its row records is the editor's and the
+    // file's; what went wrong registering it shows under that row and not
+    // under 截图并直接贴图's; 清除 (the row records none) takes both away.
+    {
+        QQuickItem* row = window->findChild<QQuickItem*>(u"captureCopyCaptureHotkey"_s);
+        QQuickItem* pinRow = window->findChild<QQuickItem*>(u"capturePinCaptureHotkey"_s);
+        bool copyKey = row && pinRow;
+        if (copyKey) {
+            const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).copyCaptureHotkey; };
+            QMetaObject::invokeMethod(row, "recorded", Q_ARG(QString, u"F2"_s));
+            settle(window);
+            copyKey = editor.captureCopyCaptureHotkey() == u"F2" && stored() == u"F2" && row->property("hotkey").toString() == u"F2";
+            CaptureSettings::Problems said = editor.problems();
+            said.copyCaptureHotkey = u"F2 is another program's"_s;
+            editor.setProblems(said);
+            settle(window);
+            copyKey = copyKey && row->property("bodyShown").toBool() && !pinRow->property("bodyShown").toBool();
+            said.copyCaptureHotkey.clear();
+            editor.setProblems(said);
+            QMetaObject::invokeMethod(row, "recorded", Q_ARG(QString, QString()));
+            settle(window);
+            copyKey = copyKey && editor.captureCopyCaptureHotkey().isEmpty() && stored().isEmpty() && !row->property("bodyShown").toBool();
+        }
+        say(u"captureCopyCaptureHotkey row: %1"_s.arg(copyKey ? u"ok"_s : row ? u"WRONG"_s : u"not found"_s));
+        if (!copyKey)
+            qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
+        ok = ok && copyKey;
+    }
     if (args.contains(u"--pin-image"_s)) {
         if (QObject* options = window->findChild<QObject*>(u"captureOptions"_s))
             options->setProperty("currentGroup", 4);

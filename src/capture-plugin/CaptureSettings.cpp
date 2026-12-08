@@ -84,6 +84,7 @@ enum class HotkeySlot : std::size_t {
     Translate,
     PinCapture,
     PinGroup,
+    CopyCapture,
 };
 
 std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
@@ -99,6 +100,7 @@ std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
         {o.translateHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图翻译")},
         {o.pinCaptureHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图并直接贴图")},
         {o.pinGroupHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "切换贴图分组")},
+        {o.copyCaptureHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图并直接复制")},
     };
 }
 
@@ -212,6 +214,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.ocrHotkey = readOrDefault(s, u"Capture/OcrHotkey"_s, d.ocrHotkey).trimmed();
     o.translateHotkey = readOrDefault(s, u"Capture/TranslateHotkey"_s, d.translateHotkey).trimmed();
     o.pinCaptureHotkey = readOrDefault(s, u"Capture/PinCaptureHotkey"_s, d.pinCaptureHotkey).trimmed();
+    o.copyCaptureHotkey = readOrDefault(s, u"Capture/CopyCaptureHotkey"_s, d.copyCaptureHotkey).trimmed();
     o.pinGroupHotkey = readOrDefault(s, u"Capture/PinGroupHotkey"_s, d.pinGroupHotkey).trimmed();
     capture::PinGroupStore groups;
     groups.loadGroups(listOrText(s, u"Capture/PinGroups"_s, d.pinGroups));
@@ -327,6 +330,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/OcrHotkey"_s, ocrHotkey);
     s.setValue(u"Capture/TranslateHotkey"_s, translateHotkey);
     s.setValue(u"Capture/PinCaptureHotkey"_s, pinCaptureHotkey);
+    s.setValue(u"Capture/CopyCaptureHotkey"_s, copyCaptureHotkey);
     s.setValue(u"Capture/PinGroupHotkey"_s, pinGroupHotkey);
     s.setValue(u"Capture/PinGroups"_s, pinGroups);
     s.setValue(u"Capture/ActivePinGroup"_s, activePinGroup);
@@ -451,22 +455,9 @@ void CaptureSettings::setCapturePinHistoryOrder(const QString& order)
 
 void CaptureSettings::setProblems(const Problems& p)
 {
-    if (p.hotkey == m_hotkeyError && p.pinsHotkey == m_pinsHotkeyError && p.pinsRestoreHotkey == m_pinsRestoreHotkeyError
-        && p.lastPinHotkey == m_lastPinHotkeyError && p.presentHotkey == m_presentHotkeyError
-        && p.ocrHotkey == m_ocrHotkeyError && p.translateHotkey == m_translateHotkeyError
-        && p.pinCaptureHotkey == m_pinCaptureHotkeyError && p.pinGroupHotkey == m_pinGroupHotkeyError
-        && p.note == m_note)
+    if (p == m_problems)
         return;
-    m_hotkeyError = p.hotkey;
-    m_pinsHotkeyError = p.pinsHotkey;
-    m_pinsRestoreHotkeyError = p.pinsRestoreHotkey;
-    m_lastPinHotkeyError = p.lastPinHotkey;
-    m_presentHotkeyError = p.presentHotkey;
-    m_ocrHotkeyError = p.ocrHotkey;
-    m_translateHotkeyError = p.translateHotkey;
-    m_pinCaptureHotkeyError = p.pinCaptureHotkey;
-    m_pinGroupHotkeyError = p.pinGroupHotkey;
-    m_note = p.note;
+    m_problems = p;
     emit problemsChanged();
 }
 
@@ -584,6 +575,11 @@ QString CaptureSettings::pinCaptureHotkeyClash() const
 QString CaptureSettings::pinGroupHotkeyClash() const
 {
     return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::PinGroup));
+}
+
+QString CaptureSettings::copyCaptureHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::CopyCapture));
 }
 
 QVariantList CaptureSettings::capturePinGroups() const

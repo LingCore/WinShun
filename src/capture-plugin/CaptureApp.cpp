@@ -89,7 +89,8 @@ enum Hotkey : int {
     TranslateKey,
     PinCaptureKey,
     PinGroupKey,
-    LastRegisteredKey = PinGroupKey,
+    CopyCaptureKey,
+    LastRegisteredKey = CopyCaptureKey,
     ProbeKey = 0x0BFF,
 };
 
@@ -381,6 +382,10 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             m_settings.options().pinCaptureHotkey.isEmpty() ? tr("框选后松开鼠标直接贴到原位置")
                                                             : tr("快捷键 %1").arg(m_settings.options().pinCaptureHotkey),
             u"E718"_s, u"截图贴图 截并贴 截图并贴图 截图并直接贴图 capture pin snip"_s);
+        add(u"captureCopy"_s, tr("截图并复制"),
+            m_settings.options().copyCaptureHotkey.isEmpty() ? tr("框选后松开鼠标直接复制，不出工具条")
+                                                             : tr("快捷键 %1").arg(m_settings.options().copyCaptureHotkey),
+            u"E8C8"_s, u"截图复制 截并复制 截图并复制 截图并直接复制 capture copy snip clipboard"_s);
         const auto afterWords = [this](const QString& after) {
             return after == u"copy" ? tr("截下来直接复制") : after == u"save" ? tr("截下来直接保存")
                 : after == u"pin"   ? tr("截下来直接贴到屏幕")
@@ -475,6 +480,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 startOcr(true);
             else if (item == u"capturePin")
                 startPinCapture();
+            else if (item == u"captureCopy")
+                startCopyCapture();
             else if (item == u"captureWindow" || item == u"captureScreen")
                 startWholeCapture(item == u"captureWindow");
             else if (m_capture)
@@ -529,7 +536,8 @@ void CaptureApp::notified(const QString& method, const QJsonObject& params)
         const std::pair<int, QString> shortcuts[] {{CaptureKey, o.hotkey}, {PinsKey, o.pinsHotkey},
             {PinsRestoreKey, o.pinsRestoreHotkey}, {LastPinKey, o.lastPinHotkey}, {PresentKey, o.presentHotkey},
             {PrintScreenKey, o.printScreen ? u"PrintScreen"_s : QString()}, {OcrKey, o.ocrHotkey},
-            {TranslateKey, o.translateHotkey}, {PinCaptureKey, o.pinCaptureHotkey}, {PinGroupKey, o.pinGroupHotkey}};
+            {TranslateKey, o.translateHotkey}, {PinCaptureKey, o.pinCaptureHotkey}, {PinGroupKey, o.pinGroupHotkey},
+            {CopyCaptureKey, o.copyCaptureHotkey}};
         for (const auto& [id, shortcut] : shortcuts) {
             if (!key.isEmpty() && key == hotkeys::normalized(shortcut)) {
                 hotkey(id);
@@ -925,10 +933,9 @@ void CaptureApp::printScreenChanged()
             printscreen::encode(value));
         const QString note = tr("没能改 PrtScn 的设置，它还会打开截图工具。");
         // Only the note is new: the hotkeys' problems stay as they are.
-        m_settings.setProblems({m_settings.captureHotkeyError(), m_settings.capturePinsHotkeyError(),
-            m_settings.capturePinsRestoreHotkeyError(), m_settings.captureLastPinHotkeyError(),
-            m_settings.capturePresentHotkeyError(), m_settings.captureOcrHotkeyError(), m_settings.captureTranslateHotkeyError(),
-            m_settings.capturePinCaptureHotkeyError(), m_settings.capturePinGroupHotkeyError(), note});
+        CaptureSettings::Problems problems = m_settings.problems();
+        problems.note = note;
+        m_settings.setProblems(problems);
         if (!(m_settingsWindow && m_settingsWindow->isVisible()))
             notify(tr("截图"), note);
         return;
@@ -987,6 +994,9 @@ void CaptureApp::applyHotkeys()
         problems.pinGroupHotkey = m_settings.pinGroupHotkeyClash();
         if (problems.pinGroupHotkey.isEmpty())
             problems.pinGroupHotkey = take(PinGroupKey, o.pinGroupHotkey);
+        problems.copyCaptureHotkey = m_settings.copyCaptureHotkeyClash();
+        if (problems.copyCaptureHotkey.isEmpty())
+            problems.copyCaptureHotkey = take(CopyCaptureKey, o.copyCaptureHotkey);
         if (m_presenter)
             m_presenter->setHotkeyText(o.presentHotkey);
         m_settings.setProblems(problems); // shown next to each shortcut
@@ -1046,6 +1056,10 @@ void CaptureApp::applyHotkeys()
                     problems.pinGroupHotkey = clash;
                 else
                     problems.pinGroupHotkey = problem(o.pinGroupHotkey);
+                if (const QString clash = m_settings.copyCaptureHotkeyClash(); !clash.isEmpty())
+                    problems.copyCaptureHotkey = clash;
+                else
+                    problems.copyCaptureHotkey = problem(o.copyCaptureHotkey);
                 if (o.printScreen && (!error.isEmpty() || errors.contains(u"PrintScreen"_s)))
                     problems.note = hotkeyProblem(u"PrintScreen"_s);
                 m_settings.setProblems(problems);
@@ -1063,7 +1077,7 @@ void CaptureApp::reportHotkeyProblems(const CaptureSettings::Problems& problems)
     if (!(m_settingsWindow && m_settingsWindow->isVisible())) {
         for (const QString& error : {problems.hotkey, problems.pinsHotkey, problems.pinsRestoreHotkey, problems.lastPinHotkey,
                  problems.presentHotkey, problems.ocrHotkey, problems.translateHotkey, problems.pinCaptureHotkey,
-                 problems.pinGroupHotkey}) {
+                 problems.pinGroupHotkey, problems.copyCaptureHotkey}) {
             if (!error.isEmpty()) {
                 notify(tr("快捷键不可用"), error);
                 break;
@@ -1683,6 +1697,12 @@ void CaptureApp::startPinCapture()
 {
     if (m_capture)
         m_capture->triggerPin();
+}
+
+void CaptureApp::startCopyCapture()
+{
+    if (m_capture)
+        m_capture->triggerCopy();
 }
 
 void CaptureApp::startWholeCapture(bool window)
@@ -2849,6 +2869,7 @@ QJsonArray CaptureApp::trayMenu() const
     if (m_capture) {
         items.append(menuItem(u"capture"_s, withKey(tr("开始截图"), key)));
         items.append(menuItem(u"capturePin"_s, withKey(tr("截图并贴图"), o.pinCaptureHotkey)));
+        items.append(menuItem(u"captureCopy"_s, withKey(tr("截图并复制"), o.copyCaptureHotkey)));
         items.append(menuItem(u"captureWindow"_s, tr("截当前窗口")));
         items.append(menuItem(u"captureScreen"_s, tr("截当前屏幕")));
         items.append(menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)));
@@ -2907,6 +2928,8 @@ void CaptureApp::menuChosen(const QString& id)
         });
     } else if (id == u"capturePin") {
         QTimer::singleShot(200ms, this, [this] { startPinCapture(); }); // once the menu is gone from the screen
+    } else if (id == u"captureCopy") {
+        QTimer::singleShot(200ms, this, [this] { startCopyCapture(); });
     } else if (id == u"captureWindow" || id == u"captureScreen") {
         QTimer::singleShot(200ms, this, [this, window = id == u"captureWindow"] { startWholeCapture(window); });
     } else if (id == u"ocr") {
@@ -3100,10 +3123,13 @@ void CaptureApp::hotkey(int id)
     case OcrKey: // held back in full screen as the screenshot's
     case TranslateKey:
     case PinCaptureKey:
+    case CopyCaptureKey:
         if (heldInFullScreen())
             break;
         if (id == PinCaptureKey)
             startPinCapture();
+        else if (id == CopyCaptureKey)
+            startCopyCapture();
         else
             startOcr(id == TranslateKey);
         break;

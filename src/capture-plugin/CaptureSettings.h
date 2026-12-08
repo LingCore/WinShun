@@ -89,6 +89,9 @@ struct CaptureOptions {
     QString translateHotkey;
     // 截图并直接贴图 (#450): drag or click a window to pin immediately with no toolbar.
     QString pinCaptureHotkey;
+    // 截图并直接复制 (#612): the same picking, copied and closed; a key beside
+    // the capture's own, which goes on to the toolbar (选好就复制 is for both).
+    QString copyCaptureHotkey;
     // 切换贴图分组 (#451): cycle between pin groups.
     QString pinGroupHotkey;
     // Custom pin groups serialized as JSON array and active group id ("" = default, "*" = all).
@@ -184,6 +187,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureOcrHotkey READ captureOcrHotkey WRITE setCaptureOcrHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString captureTranslateHotkey READ captureTranslateHotkey WRITE setCaptureTranslateHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinCaptureHotkey READ capturePinCaptureHotkey WRITE setCapturePinCaptureHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureCopyCaptureHotkey READ captureCopyCaptureHotkey WRITE setCaptureCopyCaptureHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinGroupHotkey READ capturePinGroupHotkey WRITE setCapturePinGroupHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList capturePinGroups READ capturePinGroups NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinGroupsShowAll READ capturePinGroupsShowAll NOTIFY changed FINAL)
@@ -204,6 +208,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureOcrHotkeyError READ captureOcrHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureTranslateHotkeyError READ captureTranslateHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinCaptureHotkeyError READ capturePinCaptureHotkeyError NOTIFY problemsChanged FINAL)
+    Q_PROPERTY(QString captureCopyCaptureHotkeyError READ captureCopyCaptureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinGroupHotkeyError READ capturePinGroupHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureNote READ captureNote NOTIFY problemsChanged FINAL)
     // The keys of the capture and the pin window (#187), by CaptureKeys' ids:
@@ -315,6 +320,8 @@ public:
     void setCaptureTranslateHotkey(const QString& v) { change(m_options.translateHotkey, v.trimmed()); }
     QString capturePinCaptureHotkey() const { return m_options.pinCaptureHotkey; }
     void setCapturePinCaptureHotkey(const QString& v) { change(m_options.pinCaptureHotkey, v.trimmed()); }
+    QString captureCopyCaptureHotkey() const { return m_options.copyCaptureHotkey; }
+    void setCaptureCopyCaptureHotkey(const QString& v) { change(m_options.copyCaptureHotkey, v.trimmed()); }
     QString capturePinGroupHotkey() const { return m_options.pinGroupHotkey; }
     void setCapturePinGroupHotkey(const QString& v) { change(m_options.pinGroupHotkey, v.trimmed()); }
     QVariantList capturePinGroups() const;
@@ -340,20 +347,25 @@ public:
     QString capturePinHistoryOrder() const { return m_options.pinHistoryOrder; }
     void setCapturePinHistoryOrder(const QString& v);
 
-    QString captureHotkeyError() const { return m_hotkeyError; }
-    QString capturePinsHotkeyError() const { return m_pinsHotkeyError; }
-    QString capturePinsRestoreHotkeyError() const { return m_pinsRestoreHotkeyError; }
-    QString captureLastPinHotkeyError() const { return m_lastPinHotkeyError; }
-    QString capturePresentHotkeyError() const { return m_presentHotkeyError; }
-    QString captureOcrHotkeyError() const { return m_ocrHotkeyError; }
-    QString captureTranslateHotkeyError() const { return m_translateHotkeyError; }
-    QString capturePinCaptureHotkeyError() const { return m_pinCaptureHotkeyError; }
-    QString capturePinGroupHotkeyError() const { return m_pinGroupHotkeyError; }
-    QString captureNote() const { return m_note; }
+    QString captureHotkeyError() const { return m_problems.hotkey; }
+    QString capturePinsHotkeyError() const { return m_problems.pinsHotkey; }
+    QString capturePinsRestoreHotkeyError() const { return m_problems.pinsRestoreHotkey; }
+    QString captureLastPinHotkeyError() const { return m_problems.lastPinHotkey; }
+    QString capturePresentHotkeyError() const { return m_problems.presentHotkey; }
+    QString captureOcrHotkeyError() const { return m_problems.ocrHotkey; }
+    QString captureTranslateHotkeyError() const { return m_problems.translateHotkey; }
+    QString capturePinCaptureHotkeyError() const { return m_problems.pinCaptureHotkey; }
+    QString captureCopyCaptureHotkeyError() const { return m_problems.copyCaptureHotkey; }
+    QString capturePinGroupHotkeyError() const { return m_problems.pinGroupHotkey; }
+    QString captureNote() const { return m_problems.note; }
+    // Why each hotkey is not the plugin's now, in words for the user (empty:
+    // it is), and a note under 用 PrtScn 键截图.
     struct Problems {
         QString hotkey, pinsHotkey, pinsRestoreHotkey, lastPinHotkey, presentHotkey, ocrHotkey, translateHotkey,
-            pinCaptureHotkey, pinGroupHotkey, note;
+            pinCaptureHotkey, copyCaptureHotkey, pinGroupHotkey, note;
+        friend bool operator==(const Problems&, const Problems&) = default;
     };
+    const Problems& problems() const { return m_problems; }
     // The 识别屏幕文字 hotkey is one of the plugin's other hotkeys (or PrtScn,
     // taken): why it cannot be registered too, in words; empty when not.
     // The other one keeps the key (it was there first).
@@ -364,6 +376,8 @@ public:
     QString pinCaptureHotkeyClash() const;
     // The same for 切换贴图分组 (#451), registered after the others.
     QString pinGroupHotkeyClash() const;
+    // The same for 截图并直接复制 (#612), the last one registered.
+    QString copyCaptureHotkeyClash() const;
     void setProblems(const Problems& problems);
 
     bool recordingHotkey() const { return m_recordingHotkey; }
@@ -407,8 +421,7 @@ private:
 
     const QString m_file;
     CaptureOptions m_options;
-    QString m_hotkeyError, m_pinsHotkeyError, m_pinsRestoreHotkeyError, m_lastPinHotkeyError, m_presentHotkeyError,
-        m_ocrHotkeyError, m_translateHotkeyError, m_pinCaptureHotkeyError, m_pinGroupHotkeyError, m_note;
+    Problems m_problems;
     bool m_recordingHotkey = false;
     QObject* m_window = nullptr;
     std::function<bool(unsigned, unsigned)> m_probe;

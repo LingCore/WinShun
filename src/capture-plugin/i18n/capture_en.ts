@@ -1367,6 +1367,14 @@
         <translation>Drag an area or click a window and release to pin it in place right away, without the toolbar. Esc or right-click cancels; pressing it after selecting in a regular capture also pins directly</translation>
     </message>
     <message>
+        <source>截图并直接复制</source>
+        <translation>Capture and copy</translation>
+    </message>
+    <message>
+        <source>按下后直接拖选区域或单击窗口，松开鼠标就复制并关闭，没有截图工具条。Esc 或右键取消；普通截图选好区域后按它也能直接复制</source>
+        <translation>Drag an area or click a window and release to copy it and close, without the toolbar. Esc or right-click cancels; pressing it after selecting in a regular capture also copies directly</translation>
+    </message>
+    <message>
         <source>截图时的其他按键</source>
         <translation>Other keys while capturing</translation>
     </message>
@@ -2914,6 +2922,10 @@ The unfinished recording is kept at: %1</translation>
         <translation>Capture &amp; pin: drag over an area, or click a window · Esc cancels</translation>
     </message>
     <message>
+        <source>截图并复制：拖选区域，或单击窗口 · Esc 取消</source>
+        <translation>Capture &amp; copy: drag over an area, or click a window · Esc cancels</translation>
+    </message>
+    <message>
         <source>没有保存之前的画面，可在设置 › 截图里打开</source>
         <translation>Earlier pictures are not being kept; turn this on in Settings › Screenshot</translation>
     </message>
@@ -3839,6 +3851,14 @@ Original video kept at: %2</translation>
         <translation>Drag an area and release to pin it in place right away</translation>
     </message>
     <message>
+        <source>截图并复制</source>
+        <translation>Capture &amp; copy</translation>
+    </message>
+    <message>
+        <source>框选后松开鼠标直接复制，不出工具条</source>
+        <translation>Drag an area and release to copy it right away, without the toolbar</translation>
+    </message>
+    <message>
         <source>识别屏幕文字</source>
         <translation>Read text on screen</translation>
     </message>
@@ -4232,6 +4252,10 @@ Original video kept at: %2</translation>
     <message>
         <source>切换贴图分组</source>
         <translation>Switch pin group</translation>
+    </message>
+    <message>
+        <source>截图并直接复制</source>
+        <translation>Capture and copy</translation>
     </message>
     <message>
         <source>和“%1”的快捷键相同，按下时会先被它用掉</source>

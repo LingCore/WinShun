@@ -294,14 +294,15 @@ bool putsBack(CaptureSession::Action action)
 }
 
 // Actions that open a Band-1 window (pin, OCR/QR panel, long capture,
-// recording, or quick-pick bubbles) which would be buried behind a Band-8
-// full-screen Store app if it stayed in full screen. Copy, direct Save,
-// Cancel, OcrCopy and Delay leave the full-screen player completely untouched.
-bool needsDesktopBand(CaptureSession::Action action, bool hasQuickPurpose)
+// recording, or the bubbles of a picking that reads words: `readsWords`)
+// which would be buried behind a Band-8 full-screen Store app if it stayed
+// in full screen. Copy (截图并直接复制 too), direct Save, Cancel, OcrCopy and
+// Delay leave the full-screen player completely untouched.
+bool needsDesktopBand(CaptureSession::Action action, bool readsWords)
 {
     if (action == CaptureSession::Action::Cancel)
         return false;
-    if (hasQuickPurpose)
+    if (readsWords)
         return true;
     using Action = CaptureSession::Action;
     switch (action) {
@@ -763,6 +764,42 @@ void Capture::triggerPin()
     triggerQuick(QuickPurpose::Pin);
 }
 
+void Capture::triggerCopy()
+{
+    triggerQuick(QuickPurpose::Copy);
+}
+
+CaptureSession::QuickMode Capture::quickMode(QuickPurpose purpose)
+{
+    switch (purpose) {
+    case QuickPurpose::ReadText:
+    case QuickPurpose::Translate:
+        return CaptureSession::QuickMode::Ocr;
+    case QuickPurpose::Pin:
+        return CaptureSession::QuickMode::Pin;
+    case QuickPurpose::Copy:
+        return CaptureSession::QuickMode::Copy;
+    case QuickPurpose::None:
+        break;
+    }
+    return CaptureSession::QuickMode::None;
+}
+
+std::optional<CaptureSession::Action> Capture::pictureAction(QuickPurpose purpose)
+{
+    switch (purpose) {
+    case QuickPurpose::Pin:
+        return CaptureSession::Action::Pin;
+    case QuickPurpose::Copy:
+        return CaptureSession::Action::Copy;
+    case QuickPurpose::None:
+    case QuickPurpose::ReadText:
+    case QuickPurpose::Translate:
+        break;
+    }
+    return std::nullopt;
+}
+
 void Capture::triggerWhole(Whole what, const QString& after)
 {
     if (what == Whole::None || m_state != State::Idle || (m_recorder && m_recorder->active()) || m_countdown
@@ -808,14 +845,16 @@ void Capture::triggerQuick(QuickPurpose purpose)
         m_session.act(static_cast<int>(CaptureSession::Action::Cancel)); // what the key opened, it closes
         return;
     }
-    // Pressing the capture-and-pin hotkey while a regular capture already has a selection pins it directly.
-    if (purpose == QuickPurpose::Pin && m_quickPurpose == QuickPurpose::None && m_session.hasSelection()) {
-        m_session.act(static_cast<int>(CaptureSession::Action::Pin));
+    // The capture-and-pin or capture-and-copy hotkey while a regular capture
+    // already has a selection: that selection pinned or copied directly.
+    const auto direct = pictureAction(purpose);
+    if (direct && m_quickPurpose == QuickPurpose::None && m_session.hasSelection()) {
+        m_session.act(static_cast<int>(*direct));
         return;
     }
-    if (m_quickPurpose != QuickPurpose::None || (purpose == QuickPurpose::Pin && !m_session.hasSelection())) {
+    if (m_quickPurpose != QuickPurpose::None || (direct && !m_session.hasSelection())) {
         m_quickPurpose = purpose; // switch the active picking purpose seamlessly
-        m_session.setQuickMode(purpose == QuickPurpose::Pin ? CaptureSession::QuickMode::Pin : CaptureSession::QuickMode::Ocr);
+        m_session.setQuickMode(quickMode(purpose));
         if (m_state == State::Showing)
             m_session.notify(quickNotice());
     }
@@ -830,6 +869,8 @@ QString Capture::quickNotice() const
         return tr("识别文字：拖选区域，或单击窗口 · Esc 取消");
     case QuickPurpose::Pin:
         return tr("截图并贴图：拖选区域，或单击窗口 · Esc 取消");
+    case QuickPurpose::Copy:
+        return tr("截图并复制：拖选区域，或单击窗口 · Esc 取消");
     case QuickPurpose::None:
         break;
     }
@@ -970,9 +1011,7 @@ void Capture::start(QuickPurpose purpose)
     }
     forgetHistory();
     m_liveWindows = windows;
-    m_session.setQuickMode(purpose == QuickPurpose::Pin ? CaptureSession::QuickMode::Pin
-        : ocrOnly                                       ? CaptureSession::QuickMode::Ocr
-                                                        : CaptureSession::QuickMode::None);
+    m_session.setQuickMode(quickMode(purpose));
     m_session.begin(byIndex, std::move(windows));
     m_beginMs = m_clock.elapsed();
     if (const Whole whole = std::exchange(m_whole, Whole::None); whole != Whole::None) {
@@ -1750,7 +1789,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     m_exitFullScreenWait.stop();
     m_putBack = m_fullScreen && m_fullScreenSent && putsBack(action);
     m_exitFullScreenOnHide = wasSurface && m_fullScreen && !m_fullScreenSent
-        && needsDesktopBand(action, quickPurpose != QuickPurpose::None);
+        && needsDesktopBand(action, ocrOnly);
     if (!m_putBack && !m_exitFullScreenOnHide)
         m_fullScreen = nullptr;
     QImage picture;

@@ -316,7 +316,7 @@ Column {
         group: 0
         content: Component {
             GroupPage {
-                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || ocrHotkeyRow.recording || translateHotkeyRow.recording
+                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || copyCaptureHotkeyRow.recording || ocrHotkeyRow.recording || translateHotkeyRow.recording
 
                 SettingsSection {
                     page: 0
@@ -360,6 +360,16 @@ Column {
                         hotkey: card.editor.capturePinCaptureHotkey
                         error: card.editor.capturePinCaptureHotkeyError
                         onRecorded: (hotkey) => card.editor.capturePinCaptureHotkey = hotkey
+                    }
+
+                    HotkeyRow { // #612: a key that copies beside the one that goes on to the toolbar
+                        id: copyCaptureHotkeyRow
+                        objectName: "captureCopyCaptureHotkey"
+                        title: qsTr("截图并直接复制")
+                        description: qsTr("按下后直接拖选区域或单击窗口，松开鼠标就复制并关闭，没有截图工具条。Esc 或右键取消；普通截图选好区域后按它也能直接复制")
+                        hotkey: card.editor.captureCopyCaptureHotkey
+                        error: card.editor.captureCopyCaptureHotkeyError
+                        onRecorded: (hotkey) => card.editor.captureCopyCaptureHotkey = hotkey
                     }
 
                     SettingRow {

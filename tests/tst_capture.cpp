@@ -1616,6 +1616,78 @@ private slots:
         }
     }
 
+    // 截图并直接复制 (#612): QuickMode::Copy copies on release, click or Enter
+    // with 选好就复制 off, as that switch does for every capture (so 复制截图时
+    // 同时贴图 pins it too); no toolbar's keys, and the capture after it is an
+    // ordinary one, which keeps its selection to work on.
+    void copyOnlyCapture()
+    {
+        using Action = CaptureSession::Action;
+        using QuickMode = CaptureSession::QuickMode;
+        const auto actionOf = [](const QList<QVariant>& call) { return call[0].value<Action>(); };
+        {
+            Rig rig;
+            rig.session.setQuickMode(QuickMode::Copy);
+            rig.begin();
+            QVERIFY(rig.session.quickPicking());
+            QVERIFY(!rig.session.ocrOnly()); // the size chip stays, as for a picture pinned
+            QCOMPARE(rig.session.keyHintRows(), (QStringList {u"wheel"_s, u"tab"_s, u"wasd"_s, u"quit"_s}));
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.drag({100, 100}, {249, 179});
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(actionOf(finished[0]), Action::Copy);
+            QCOMPARE(finished[0][2].toRect(), QRect(100, 100, 150, 80));
+            QCOMPARE(rig.session.selectionHistoryCount(), 1);
+            rig.session.end();
+            QCOMPARE(rig.session.quickMode(), QuickMode::None);
+            // The capture's own key next: the selection stays, to be annotated.
+            rig.begin();
+            QSignalSpy next(&rig.session, &CaptureSession::finished);
+            rig.drag({100, 100}, {199, 199});
+            QCOMPARE(next.count(), 0);
+            QVERIFY(rig.session.hasSelection());
+        }
+        {
+            Rig rig;
+            rig.tops = {QRect(50, 50, 400, 300)};
+            rig.session.setPinOnCopy(true);
+            rig.session.setQuickMode(QuickMode::Copy);
+            rig.begin();
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.click({60, 60});
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(actionOf(finished[0]), Action::CopyPin);
+            QCOMPARE(finished[0][2].toRect(), QRect(50, 50, 400, 300));
+        }
+        {
+            Rig rig;
+            rig.tops = {QRect(80, 90, 320, 200)};
+            rig.session.setQuickMode(QuickMode::Copy);
+            rig.begin();
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.session.pointerMove(0, {120, 120});
+            for (const auto& [key, mods] : std::initializer_list<std::pair<int, Qt::KeyboardModifiers>> {
+                     {Qt::Key_F3, {}}, {Qt::Key_S, Qt::ControlModifier}, {Qt::Key_C, Qt::ShiftModifier}, {Qt::Key_R, {}},
+                     {Qt::Key_1, {}}})
+                rig.session.key(key, mods);
+            QCOMPARE(finished.count(), 0);
+            rig.session.key(Qt::Key_Return, Qt::NoModifier);
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(actionOf(finished[0]), Action::Copy);
+            QCOMPARE(finished[0][2].toRect(), QRect(80, 90, 320, 200));
+        }
+        {
+            Rig rig;
+            rig.session.setQuickMode(QuickMode::Copy);
+            rig.begin();
+            QSignalSpy finished(&rig.session, &CaptureSession::finished);
+            rig.session.pointerMove(0, {200, 200});
+            rig.session.key(Qt::Key_Escape, Qt::NoModifier);
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(actionOf(finished[0]), Action::Cancel);
+        }
+    }
+
     void logicalInputAtFractionalScale()
     {
         // 150 %: Qt's logical position × 1.5 is the physical pixel again.

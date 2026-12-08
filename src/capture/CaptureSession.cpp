@@ -1279,31 +1279,15 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
         m_selection = hovered(); // a click picks the window or control under it
         m_phase = Phase::Selected;
         emit selectionChanged();
-        if (m_quickMode == QuickMode::Ocr) {
-            finish(Action::OcrCopy);
-            return;
-        }
-        if (m_quickMode == QuickMode::Pin) {
-            finish(Action::Pin);
-            return;
-        }
-        if (m_copyOnSelect) {
-            finish(Action::Copy);
+        if (const auto action = actionOnSelect()) {
+            finish(*action);
             return;
         }
         break;
     case Phase::Dragging:
         m_phase = Phase::Selected;
-        if (m_quickMode == QuickMode::Ocr) {
-            finish(Action::OcrCopy);
-            return;
-        }
-        if (m_quickMode == QuickMode::Pin) {
-            finish(Action::Pin);
-            return;
-        }
-        if (m_copyOnSelect) {
-            finish(Action::Copy);
+        if (const auto action = actionOnSelect()) {
+            finish(*action);
             return;
         }
         break;
@@ -1541,10 +1525,11 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         hintInput();
     const bool wasd = key == Qt::Key_W || key == Qt::Key_A || key == Qt::Key_S || key == Qt::Key_D;
     if (quickPicking()) {
-        // 识别屏幕文字 (#198) / 截图并贴图 (#450): the pointer (WASD, the arrows),
-        // Enter for what is under it, Shift+C as Enter (OCR only), C for the colour
-        // the magnifier shows, Esc. Nothing else: R would leave a selection nothing finishes.
-        const Action doneAction = m_quickMode == QuickMode::Pin ? Action::Pin : Action::OcrCopy;
+        // 识别屏幕文字 (#198) / 截图并贴图 (#450) / 截图并复制 (#612): the pointer
+        // (WASD, the arrows), Enter for what is under it, Shift+C as Enter (OCR only),
+        // C for the colour the magnifier shows, Esc. Nothing else: R would leave a
+        // selection nothing finishes.
+        const Action doneAction = quickAction().value_or(Action::Cancel);
         const int step = shift ? 10 : 1;
         switch (key) {
         case Qt::Key_Escape:
@@ -1952,6 +1937,28 @@ void CaptureSession::back(bool leave)
     if (m_cursorScreen >= 0)
         updateCursor(m_cursorScreen, m_cursorAt);
     publish();
+}
+
+std::optional<CaptureSession::Action> CaptureSession::quickAction() const
+{
+    switch (m_quickMode) {
+    case QuickMode::Ocr:
+        return Action::OcrCopy;
+    case QuickMode::Pin:
+        return Action::Pin;
+    case QuickMode::Copy:
+        return Action::Copy;
+    case QuickMode::None:
+        break;
+    }
+    return std::nullopt;
+}
+
+std::optional<CaptureSession::Action> CaptureSession::actionOnSelect() const
+{
+    if (const auto action = quickAction())
+        return action;
+    return m_copyOnSelect ? std::optional(Action::Copy) : std::nullopt;
 }
 
 void CaptureSession::finish(Action action)

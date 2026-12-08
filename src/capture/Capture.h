@@ -238,6 +238,11 @@ public:
     // with a selection, pins that selection immediately; with no selection (or in
     // OCR/translate picking), switches to quick pin picking.
     void triggerPin();
+    // 截图并直接复制 (#612): the same picking, what is picked copied and the
+    // capture closed, as 选好就复制 does for every capture; for one key beside
+    // the capture's own, which goes on to the toolbar. Again, during a
+    // capture and during another picking: as triggerPin().
+    void triggerCopy();
     // 截当前窗口, 截当前屏幕: a capture that begins with its selection made,
     // the window in front (as the picture has it) or the monitor the pointer
     // is on, and then does `after` by itself: "copy", "save", "pin", or
@@ -303,7 +308,13 @@ private:
         int closingFrames = 0; // frames to draw without the picture, shrunk, before hiding
     };
 
-    enum class QuickPurpose { None, ReadText, Translate, Pin };
+    enum class QuickPurpose { None, ReadText, Translate, Pin, Copy };
+    // The picking a purpose is in the session.
+    static CaptureSession::QuickMode quickMode(QuickPurpose purpose);
+    // What a purpose that takes the picture as it is (Pin, Copy) does with
+    // it, a selection made in a capture before its key too; none for those
+    // that read words.
+    static std::optional<CaptureSession::Action> pictureAction(QuickPurpose purpose);
 
     Grabber& grabber();
     void buildOverlays(bool warmWithGrab = false);
@@ -388,7 +399,7 @@ private:
     bool m_delayAfter = false; // Ctrl+Shift+D in the overlay: countdown once it is gone
     std::unique_ptr<CountdownWindow> m_countdown;
     bool m_quietStart = false; // start() by the countdown: no key hints by themselves
-    QuickPurpose m_quickPurpose = QuickPurpose::None; // this capture is triggerOcr()'s or triggerPin()'s
+    QuickPurpose m_quickPurpose = QuickPurpose::None; // this capture is triggerOcr()'s, triggerPin()'s or triggerCopy()'s
     Whole m_whole = Whole::None; // the capture about to start is triggerWhole()'s
     std::optional<CaptureSession::Action> m_wholeAfter; // what it does once its selection is on the screen
     QElapsedTimer m_countClock;

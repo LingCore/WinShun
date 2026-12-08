@@ -271,11 +271,12 @@ public:
     enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula };
     Q_ENUM(Action)
     // One-shot picking modes: a drag or click finishes immediately without the toolbar.
-    // Ocr: 识别屏幕文字 / 截图翻译 (#198, #356); Pin: 截图并直接贴图 (#450).
+    // Ocr: 识别屏幕文字 / 截图翻译 (#198, #356); Pin: 截图并直接贴图 (#450);
+    // Copy: 截图并直接复制 (#612), 选好就复制 for this capture alone.
     // Not a Q_ENUM: QML reads enum keys unscoped (CaptureSession.Pin), so its
     // Ocr and Pin took over the toolbar's Action ones (1.1.33: 识别文字 saved,
     // 贴图 cancelled). Every Q_ENUM key here must be unique (tst_capture).
-    enum class QuickMode { None, Ocr, Pin };
+    enum class QuickMode { None, Ocr, Pin, Copy };
     static constexpr int kLongMinimum = 48;
     static constexpr int kSelectionHistoryLimit = 10;
     // The "screen" of a selection over more than one monitor (GitHub #409):
@@ -582,6 +583,12 @@ private:
     CaptureScreen* colorScreen() const; // where C and a Shift alone have a colour shown
     void refreshMagnifier(); // that alone onto the screens: the model changed (a tool, the eyedropper)
     void finish(Action action);
+    // What the picking under way does with what is picked (QuickMode); none
+    // in a capture that is not one.
+    std::optional<Action> quickAction() const;
+    // What a selection just made does by itself: that, or a copy where the
+    // user asked for it (选好就复制). None: it stays to be worked on.
+    std::optional<Action> actionOnSelect() const;
     void recallSelection(bool previous); // R: older; Shift+R: newer
     void nudgeSelection(int dx, int dy, bool shift); // Shift: resize a selection, ten pixels for the pointer
     void movePointer(int dx, int dy); // WASD: the mouse pointer, whatever the phase
