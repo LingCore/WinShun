@@ -213,11 +213,23 @@ void say(const QString& line)
         file.write((line + u'\n').toUtf8());
 }
 
+// Programs a preview makes up (paths this PC does not have): the icon
+// provider says in the log that Windows has no picture for them, as it would
+// of a real program gone since. Those lines are wanted, not counted.
+QStringList g_madeUpPrograms;
+
+bool madeUpProgramIcon(const QString& message)
+{
+    return message.startsWith(u"Icons: Windows has no picture for ")
+        && std::ranges::any_of(g_madeUpPrograms, [&](const QString& path) { return message.contains(path); });
+}
+
 void countWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message)
 {
     const bool offscreenSizeHint = QGuiApplication::platformName() == u"offscreen"
         && message == u"This plugin does not support propagateSizeHints()";
-    if (!offscreenSizeHint && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
+    if (!offscreenSizeHint && !madeUpProgramIcon(message)
+        && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
         ++g_warnings;
     if (g_previous)
         g_previous(type, context, message);
@@ -2899,13 +2911,15 @@ int runSettings(const QStringList& args)
     // 搜索范围 › 应用 (#505): a folder of portable programs, one of them named
     // and one hidden; an installed app named; a named one gone since.
     const QString portable = uR"(D:\PortableApps)"_s;
+    const QString goneSince = uR"(E:\Tools\OldTool.exe)"_s;
+    g_madeUpPrograms = {portable + u'\\', goneSince};
     settings.portableFolders = {portable};
     settings.appNames = {{portable + uR"(\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s, u"微信防撤回"_s},
         {u"shell:AppsFolder\\Microsoft.Office.WINWORD.EXE.15"_s, u"文档"_s},
-        {uR"(E:\Tools\OldTool.exe)"_s, u"旧工具"_s}};
+        {goneSince, u"旧工具"_s}};
     settings.hiddenApps = {portable + uR"(\Everything\Everything-uninstall.exe)"_s};
     if (args.contains(u"--app-visibility"_s))
-        settings.hiddenApps.append(uR"(E:\Tools\OldTool.exe)"_s); // hidden before the program went missing
+        settings.hiddenApps.append(goneSince); // hidden before the program went missing
     // The real view-model and its real neighbours, as App::showSettings makes
     // them; the renderer "running" is the one set, so that no restart is asked for.
     auto* editor = new SettingsEditor(settings, Settings::resolveRenderer(settings.renderer), &engine);
