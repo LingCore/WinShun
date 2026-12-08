@@ -58,6 +58,20 @@ bool anyButton()
     return false;
 }
 
+// The key that has to be held for the edge is down, or none has to be.
+bool keyHeld(line::Key key)
+{
+    switch (key) {
+    case line::Key::Ctrl:
+        return (::GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    case line::Key::Shift:
+        return (::GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    case line::Key::None:
+        break;
+    }
+    return true;
+}
+
 struct Monitor {
     QRect rect; // physical
     double scale = 1.0;
@@ -143,6 +157,12 @@ LineHost::~LineHost()
     m_timer.stop();
 }
 
+void LineHost::setKey(line::Key key)
+{
+    if (std::exchange(m_key, key) != key)
+        m_edgeWatch.reset();
+}
+
 void LineHost::setOptions(bool on, bool edge, bool peek, int count)
 {
     m_on = on;
@@ -216,7 +236,7 @@ void LineHost::look()
             if (band.contains(at) && m_callbacks.blocked && m_callbacks.blocked())
                 band = {};
             const int still = std::max(1, int(std::lround(6 * facts->scale)));
-            if (m_edgeWatch.feed({at, anyButton(), now, band, still})) {
+            if (m_edgeWatch.feed({at, anyButton(), now, band, still, !band.contains(at) || keyHeld(m_key)})) {
                 reveal(monitor, Why::Edge);
                 return;
             }

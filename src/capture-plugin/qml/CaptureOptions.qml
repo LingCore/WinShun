@@ -752,7 +752,7 @@ Column {
 
                     SettingRow {
                         title: qsTr("把刚截的图挂在屏幕顶部")
-                        unlocks: [lineEdgeRow, linePeekRow, lineZoomRow, lineStyleRow, lineCountRow, lineClickRow]
+                        unlocks: [lineEdgeRow, lineKeyRow, linePeekRow, lineZoomRow, lineStyleRow, lineCountRow, lineClickRow]
                         description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
 
                         ToggleSwitch {
@@ -769,6 +769,23 @@ Column {
                         key: "captureLineEdge"
                         title: qsTr("鼠标停在屏幕顶边中间时放下")
                         description: qsTr("鼠标在屏幕顶边中间三分之一处停一下，晾衣绳就滑下来，移开后自动收起。只是路过、按着鼠标键或有程序全屏时不会放下")
+                        unlocks: [lineKeyRow]
+                    }
+                    SettingRow {
+                        id: lineKeyRow
+                        sub: true
+                        shown: card.editor.captureLine && card.editor.captureLineEdge
+                        title: qsTr("同时要按住的键")
+                        description: qsTr("选 Ctrl 或 Shift 后，要按住它、鼠标又停在顶边中间才放下，平时鼠标碰到顶边不会放下。放下后可以松开键")
+                        keywords: qsTr("按住;按键;误触;不想显示;Ctrl;Shift;hold;key").split(";")
+
+                        ScopeTabs {
+                            objectName: "captureLineKeyTabs"
+                            readonly property var values: ["none", "ctrl", "shift"]
+                            labels: [qsTr("不用按"), "Ctrl", "Shift"]
+                            current: Math.max(0, values.indexOf(card.editor.captureLineKey))
+                            onActivated: (index) => card.editor.captureLineKey = values[index]
+                        }
                     }
                     ToggleRow {
                         id: linePeekRow

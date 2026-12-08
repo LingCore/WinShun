@@ -183,7 +183,7 @@ void LineWindow::zoomNow()
     const QRect picture = line::zoomRect(hung.card.picture, card, m_monitor, m_scale);
     const QString file = picture.isEmpty() ? QString() : m_hooks.file(hung.card.id);
     if (!file.isEmpty())
-        m_zoom.show(hung.card.id, file, picture, m_scale, {m_look.card, m_look.edge});
+        m_zoom.show(hung.card.id, file, picture, m_scale);
 }
 
 LineWindow::~LineWindow()

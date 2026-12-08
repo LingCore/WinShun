@@ -1649,6 +1649,22 @@
         <translation>Rest the pointer for a moment within the middle third of the screen’s top edge and the line slides down; it goes back up when the pointer leaves. Not while only passing, with a mouse button held, or with a program in full screen</translation>
     </message>
     <message>
+        <source>同时要按住的键</source>
+        <translation>Key to hold as well</translation>
+    </message>
+    <message>
+        <source>选 Ctrl 或 Shift 后，要按住它、鼠标又停在顶边中间才放下，平时鼠标碰到顶边不会放下。放下后可以松开键</source>
+        <translation>With Ctrl or Shift chosen, the line comes down only while that key is held and the pointer rests at the middle of the top edge; the pointer alone at the edge brings nothing down. Once it is down the key can be let go of</translation>
+    </message>
+    <message>
+        <source>按住;按键;误触;不想显示;Ctrl;Shift;hold;key</source>
+        <translation>hold;key;by accident;modifier;Ctrl;Shift;按住;按键</translation>
+    </message>
+    <message>
+        <source>不用按</source>
+        <translation>None</translation>
+    </message>
+    <message>
         <source>鼠标停在图上时放大查看</source>
         <translation>Show a picture larger while the pointer rests on it</translation>
     </message>

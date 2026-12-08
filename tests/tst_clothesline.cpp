@@ -325,6 +325,56 @@ private slots:
         QVERIFY(watch.feed({at, false, 2200 + line::EdgeWatch::kRestMs, band}));
     }
 
+    // With a key to hold ([Capture] LineKey): the pointer alone at the edge
+    // brings nothing down however long it rests; the rest is counted while
+    // both are there, whichever came first, and starts again when the key
+    // is let go of.
+    void withAKeyToHoldTheEdgeAloneDoesNot()
+    {
+        const QRect band = line::restBand(QRect(0, 0, 1920, 1080), 1.0, false);
+        const qint64 rest = line::EdgeWatch::kRestMs;
+        const QPoint at(960, 0);
+        const auto sample = [&](QPoint pos, qint64 ms, bool key, bool button = false) {
+            return line::EdgeWatch::Sample {pos, button, ms, band, 6, key};
+        };
+        line::EdgeWatch watch;
+        // The pointer first: nothing while the key is up.
+        QVERIFY(!watch.feed(sample(at, 0, false)));
+        QVERIFY(!watch.feed(sample(at, 5000, false)));
+        QVERIFY(!watch.resting());
+        // The key comes down: from then.
+        QVERIFY(!watch.feed(sample(at, 5100, true)));
+        QVERIFY(watch.resting());
+        QVERIFY(!watch.feed(sample(at, 5100 + rest - 1, true)));
+        QVERIFY(watch.feed(sample(at, 5100 + rest, true)));
+
+        // The key first, then the pointer.
+        watch.reset();
+        QVERIFY(!watch.feed(sample(QPoint(960, 400), 10000, true)));
+        QVERIFY(!watch.feed(sample(at, 10100, true)));
+        QVERIFY(watch.feed(sample(at, 10100 + rest, true)));
+
+        // Let go of before the rest is over (a Ctrl+C with the pointer left there): nothing, and from the start next time.
+        watch.reset();
+        QVERIFY(!watch.feed(sample(at, 20000, true)));
+        QVERIFY(!watch.feed(sample(at, 20000 + rest - 50, false)));
+        QVERIFY(!watch.feed(sample(at, 20000 + rest, true)));
+        QVERIFY(!watch.feed(sample(at, 20000 + rest + 100, true)));
+        QVERIFY(watch.feed(sample(at, 20000 + 2 * rest, true)));
+
+        // A click at the edge with the key held (Ctrl+click on a tab) is no
+        // resting, and letting go of the key and pressing it again there does not make it one.
+        watch.reset();
+        QVERIFY(!watch.feed(sample(at, 30000, true)));
+        QVERIFY(!watch.feed(sample(at, 30100, true, true)));
+        QVERIFY(!watch.feed(sample(at, 30200, false)));
+        QVERIFY(!watch.feed(sample(at, 30300, true)));
+        QVERIFY(!watch.feed(sample(at, 32000, true)));
+        QVERIFY(!watch.feed(sample(QPoint(960, 300), 32100, true))); // away
+        QVERIFY(!watch.feed(sample(at, 32200, true)));
+        QVERIFY(watch.feed(sample(at, 32200 + rest, true)));
+    }
+
     void outsideTheMiddleThirdNothingHappens()
     {
         const QRect monitor(0, 0, 1920, 1080);

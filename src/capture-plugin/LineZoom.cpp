@@ -16,8 +16,7 @@ namespace ws::captureplugin {
 namespace {
 
 constexpr wchar_t kClassName[] = L"WinShun.ClotheslineZoom";
-constexpr int kInset = 4; // the frame round the picture, logical px (the cards': line::kInset)
-constexpr int kShadow = 18; // the shadow's room on every side
+constexpr int kShadow = 18; // the shadow's room on every side, logical px
 constexpr int kShadowDown = 4; // and how far it falls
 constexpr qint64 kFadeMs = 110;
 
@@ -80,42 +79,35 @@ bool LineZoom::ensureWindow()
 
 QRect LineZoom::windowRect(const QRect& picture, double scale)
 {
-    const int around = static_cast<int>(std::lround(kInset * scale)) + static_cast<int>(std::lround(kShadow * scale)); // as compose()
+    const int around = static_cast<int>(std::lround(kShadow * scale)); // as compose()
     return picture.adjusted(-around, -around, around, around);
 }
 
-QImage LineZoom::compose(const QImage& picture, QSize pictureSize, double scale, const Look& look)
+QImage LineZoom::compose(const QImage& picture, QSize pictureSize, double scale)
 {
-    const int inset = static_cast<int>(std::lround(kInset * scale));
     const int room = static_cast<int>(std::lround(kShadow * scale));
     const int down = static_cast<int>(std::lround(kShadowDown * scale));
-    const int edge = std::max(1, static_cast<int>(std::lround(scale)));
-    const double radius = 8 * scale;
-    QImage canvas(pictureSize + 2 * QSize(inset + room, inset + room), QImage::Format_ARGB32_Premultiplied);
+    QImage canvas(pictureSize + 2 * QSize(room, room), QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::transparent);
     QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing);
-    const QRectF frame(room, room, pictureSize.width() + 2 * inset, pictureSize.height() + 2 * inset);
-    // The shadow: rings round the frame, each fainter than the one inside it.
+    const QRectF frame(room, room, pictureSize.width(), pictureSize.height());
+    // The shadow: rings round the picture, each fainter than the one inside it.
     painter.setBrush(Qt::NoBrush);
     for (int ring = room - 1; ring >= 0; --ring) {
         const double closeness = 1.0 - static_cast<double>(ring) / room;
         painter.setPen(QPen(QColor(0, 0, 0, static_cast<int>(std::lround(56 * closeness * closeness))), 1.5));
-        painter.drawRoundedRect(frame.adjusted(-ring, -ring + down, ring, ring + down), radius + ring, radius + ring);
+        painter.drawRoundedRect(frame.adjusted(-ring, -ring + down, ring, ring + down), ring, ring);
     }
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(look.card);
-    painter.drawRoundedRect(frame, radius, radius);
-    const double half = edge / 2.0;
-    painter.setPen(QPen(look.edge, edge));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawRoundedRect(frame.adjusted(half, half, -half, -half), radius - half, radius - half);
     painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.drawImage(QPoint(room + inset, room + inset), picture); // its own pixels, one for one
+    // Its own pixels, one for one, over whatever of the shadow was under it:
+    // a picture with clear parts shows the screen through them, not a shadow.
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.drawImage(QPoint(room, room), picture);
     return canvas;
 }
 
-void LineZoom::show(quint64 id, const QString& file, const QRect& picture, double scale, const Look& look)
+void LineZoom::show(quint64 id, const QString& file, const QRect& picture, double scale)
 {
     if (id == 0 || picture.isEmpty()) {
         hide();
@@ -127,7 +119,7 @@ void LineZoom::show(quint64 id, const QString& file, const QRect& picture, doubl
     m_id = id;
     m_rect = windowRect(picture, scale);
     QPointer<LineZoom> self(this);
-    std::thread([self, asked = m_asked, file, size = picture.size(), scale, look] {
+    std::thread([self, asked = m_asked, file, size = picture.size(), scale] {
         QImage composed;
         try {
             QImageReader reader(file);
@@ -136,7 +128,7 @@ void LineZoom::show(quint64 id, const QString& file, const QRect& picture, doubl
             if (!image.isNull()) {
                 if (image.size() != size)
                     image = image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-                composed = compose(image.convertToFormat(QImage::Format_ARGB32_Premultiplied), size, scale, look);
+                composed = compose(image.convertToFormat(QImage::Format_ARGB32_Premultiplied), size, scale);
             }
         } catch (...) {
             composed = {};

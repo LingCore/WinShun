@@ -162,6 +162,10 @@ bool EdgeWatch::feed(const Sample& sample)
     }
     if (m_clicked)
         return false;
+    if (!sample.key) {
+        m_since = -1;
+        return false;
+    }
     if (m_since < 0 || (sample.pos - m_anchor).manhattanLength() > sample.still) {
         m_since = sample.ms;
         m_anchor = sample.pos;

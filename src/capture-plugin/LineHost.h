@@ -25,7 +25,8 @@ namespace ws::captureplugin {
 // only while the line is down) and when it comes and goes. While it is up
 // nothing of it is on the screen: the pointer is looked at a few times a
 // second (less often while nobody is at the computer), and its resting at
-// the middle of the top edge brings the line down (line::EdgeWatch). Down,
+// the middle of the top edge brings the line down (line::EdgeWatch; with a
+// key to hold, only while it is down). Down,
 // the mouse goes through the window everywhere but on a card, and the
 // pointer's leaving takes it back up (line::AwayWatch). What a card does
 // goes back to the app through Callbacks.
@@ -54,6 +55,8 @@ public:
 
     // [Capture] Line, LineEdge, LinePeek, LineCount.
     void setOptions(bool on, bool edge, bool peek, int count);
+    // The edge brings it down only while this key is held ([Capture] LineKey).
+    void setKey(capture::line::Key key);
     // What a double click on a picture does ([Capture] LineDoubleClick): into the
     // editing window (the default), onto the screen as a pin, or its words read.
     enum class DoubleClick { Edit, Pin, Ocr };
@@ -121,6 +124,7 @@ private:
     bool m_on = true;
     bool m_edge = true;
     bool m_peek = true;
+    capture::line::Key m_key = capture::line::Key::None;
     bool m_revealed = false;
     bool m_asked = false; // brought down on purpose: it waits for the pointer
     bool m_visited = false; // the pointer has been on it since

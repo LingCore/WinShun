@@ -514,6 +514,33 @@ int runLine(const QStringList& args)
             check(!host.revealed(), u"passing along the edge does not bring it down"_s);
             move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
             pump(300);
+            // With a key to hold ([Capture] LineKey): the pointer alone at the edge
+            // brings nothing down; the real Ctrl, held, does, and may be let go of.
+            {
+                const auto ctrl = [](bool down) {
+                    INPUT key {};
+                    key.type = INPUT_KEYBOARD;
+                    key.ki.wVk = VK_CONTROL;
+                    key.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+                    ::SendInput(1, &key, sizeof(INPUT));
+                };
+                host.setKey(line::Key::Ctrl);
+                move(edge);
+                pump(900);
+                check(!host.revealed(), u"with Ctrl to hold, resting at the edge alone does not bring it down"_s);
+                QElapsedTimer held;
+                held.start();
+                ctrl(true);
+                const bool byKey = waitFor([&] { return host.revealed(); }, 1500);
+                ctrl(false);
+                check(byKey, u"Ctrl held with the pointer resting there brings it down (%1 ms)"_s.arg(held.elapsed()));
+                pump(500);
+                check(host.revealed(), u"and it stays down with the key let go of, the pointer still there"_s);
+                move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
+                check(waitFor([&] { return !host.revealed(); }, 1500), u"the pointer's leaving takes it back up as ever"_s);
+                host.setKey(line::Key::None);
+                pump(600);
+            }
             move(edge);
             QElapsedTimer rest;
             rest.start();
@@ -676,6 +703,7 @@ int runLine(const QStringList& args)
         // ---- a new picture: down for a moment ----
         host.setOptions(true, byPointer, true, 12);
         const QImage extra = sample(QSize(1200, 800), 6);
+        const int before = host.count(); // --pointer has taken two down by now
         host.hang(extra, {});
         QElapsedTimer hung;
         hung.start();
@@ -691,7 +719,7 @@ int runLine(const QStringList& args)
         }
         // One more, for its picture in mid-swing: the slanted edges.
         host.hang(sample(QSize(900, 700), 7), {});
-        waitFor([&] { return host.count() == sizes.size() + 2; }, 3000);
+        waitFor([&] { return host.count() == before + 2; }, 3000);
         pump(230);
         const QImage swinging = screenPixels(window);
         swinging.save(out.filePath(u"line-arrive.png"_s));

@@ -103,7 +103,9 @@ QRect zoomRect(QSize picture, const QRect& card, const QRect& monitor, double sc
 // The pointer rests at the middle of the screen's top edge: the line comes
 // down. Not when it only passes (a tab or a title bar is being aimed at),
 // not with a button down (something is being dragged there), and not after
-// a click at the edge until the pointer has left it.
+// a click at the edge until the pointer has left it. With a key to hold
+// ([Capture] LineKey), only while that key is down: the rest is counted
+// from when both the key and the pointer are there, whichever came first.
 class EdgeWatch {
 public:
     struct Sample {
@@ -112,6 +114,7 @@ public:
         qint64 ms = 0;
         QRect band; // where resting counts on the monitor the pointer is on; null: nowhere now
         int still = 6; // how far the pointer may wander while it rests, physical px
+        bool key = true; // the key that has to be held is down, or none has to be
     };
     static constexpr qint64 kRestMs = 250;
 
@@ -125,6 +128,11 @@ private:
     QPoint m_anchor;
     bool m_clicked = false;
 };
+
+// The key held for the edge to bring the line down ([Capture] LineKey).
+// Not Alt or Win: letting go of those opens a menu. Not a mouse button: one
+// held while the pointer moves is a drag.
+enum class Key { None, Ctrl, Shift };
 
 // The band for EdgeWatch on a monitor: the middle third of its top edge.
 // `open`: another monitor lies above, so the pointer does not stop at the
