@@ -221,6 +221,9 @@ private:
     bool m_placingBubble = false;
     std::unique_ptr<WindowFrame> m_ocrFrame;
     QPointer<QQuickWindow> m_ocrWindow;
+    QRect m_ocrWhere; // the picture it stands beside
+    QPoint m_ocrPlaced; // where that put it: moved since, it stays
+    bool m_ocrPlacePending = false; // placed again once its words (its height) are read
     bool m_resumeOcr = false; // the original picture waits while the settings window installs OCR
     std::unique_ptr<capture::CaptureFormula> m_captureFormula;
     std::unique_ptr<WindowFrame> m_formulaFrame;

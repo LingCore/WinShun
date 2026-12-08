@@ -1250,7 +1250,7 @@ int runOcr(const QStringList& args)
         // Words from no picture, and the window closed: no picture, no button.
         reader.showText(u"words read before"_s);
         settle(window);
-        check(!part->isVisible() && !toggle->isVisible() && window->width() == plainWidth, u"words from no picture stand alone"_s);
+        check(!part->isVisible() && !toggle->isVisible() && window->width() == window->property("wordsWidth").toInt(), u"words from no picture stand alone"_s); // narrower: the bar without the picture's button
         readIt(drawn(QSize(420, 190), QPoint(30, 24)));
         reader.releasePicture();
         settle(window);
@@ -1343,7 +1343,8 @@ int runOcr(const QStringList& args)
         reader.showText(u"other words"_s); // the part closes with the words it was for
         settle(window);
         say(u"translation closed: %1 (plain %2), setup asked %3"_s.arg(window->height()).arg(plain).arg(setup));
-        return finish(window, all && setup && window->height() == plain);
+        // As high as the new words alone (the window follows its words): no part under them.
+        return finish(window, all && setup && !reader.translationShown() && window->height() == window->property("plainHeight").toInt());
     }
     QImage image(600, 80, QImage::Format_RGB32);
     image.fill(Qt::white);

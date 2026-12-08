@@ -1373,14 +1373,30 @@ void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& wh
             if (window->isActive())
                 ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         });
+        // As high as its words, known only once they are read: beside the picture
+        // again then, unless it was moved meanwhile. Later changes leave it where it is.
+        connect(m_captureOcr.get(), &capture::CaptureOcr::changed, window, [this, window] {
+            if (!m_ocrPlacePending || !m_captureOcr || m_captureOcr->busy())
+                return;
+            m_ocrPlacePending = false;
+            QTimer::singleShot(0, window, [this, window] { // after the window took its words' height
+                if (window->isVisible() && window->position() == m_ocrPlaced) {
+                    placeNear(window, m_ocrWhere);
+                    m_ocrPlaced = window->position();
+                }
+            });
+        });
         m_ocrWindow = window;
     }
+    m_ocrWhere = where;
+    m_ocrPlacePending = true;
     // The words first: a translation left from the last picture goes, and the window is its plain height to place.
     if (texts)
         captureOcr().showTexts(*texts, tr("二维码"), tr("选区里没有找到二维码。"));
     else
         captureOcr().read(image, dpr, translate);
     placeNear(m_ocrWindow, where);
+    m_ocrPlaced = m_ocrWindow->position();
     m_ocrWindow->show();
     m_ocrWindow->raise();
     win::bringToFront(m_ocrWindow);
