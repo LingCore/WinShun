@@ -593,6 +593,48 @@ int runLine(const QStringList& args)
                 host.setDoubleClick(LineHost::DoubleClick::Edit);
             }
 
+            // A card held and moved along the rope, with the real mouse: it takes
+            // another place and the others make room. There, then back again.
+            {
+                const auto widths = [&] {
+                    QList<int> result;
+                    for (const QRect& card : host.window().cardRects())
+                        result.append(card.width());
+                    return result;
+                };
+                const auto along = [&](int from, int to) {
+                    const std::vector<QRect> cards = host.window().cardRects();
+                    const QPoint start = cards[std::size_t(from)].center();
+                    const int end = cards[std::size_t(to)].center().x();
+                    move(start);
+                    pump(250);
+                    press(MOUSEEVENTF_LEFTDOWN);
+                    pump(120);
+                    for (int i = 1; i <= 20; ++i) {
+                        ::SetCursorPos(start.x() + (end - start.x()) * i / 20, start.y());
+                        press(MOUSEEVENTF_MOVE);
+                        pump(25);
+                    }
+                    const bool held = host.busy() && host.revealed();
+                    pump(200);
+                    if (from < to)
+                        screenPixels(window).save(out.filePath(u"line-sort.png"_s)); // held, the others having made room
+                    press(MOUSEEVENTF_LEFTUP);
+                    pump(400);
+                    return held;
+                };
+                const QList<int> before = widths();
+                const int copied = copies;
+                const bool held = along(0, 2);
+                QList<int> moved = before;
+                moved.move(0, 2);
+                check(held, u"a card moved along the rope holds the line down"_s);
+                check(widths() == moved, u"let go of two places along, it hangs there and the two between have made room"_s);
+                check(copies == copied && !host.busy() && host.revealed(), u"no click of it, and the line still down"_s);
+                along(2, 0);
+                check(widths() == before, u"and moved back, the row is as it was"_s);
+            }
+
             // A card dragged, with the real mouse, into another program's window.
             const QString dropLog = args.value(args.indexOf(u"--drop-log"_s) + 1);
             const QStringList dropAt = args.value(args.indexOf(u"--drop-target"_s) + 1).split(u',');

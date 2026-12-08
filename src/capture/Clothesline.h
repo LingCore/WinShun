@@ -17,8 +17,9 @@ namespace ws::capture::line {
 
 // 晾衣绳: the screenshots just taken hang on a line that comes down from the
 // top of the screen while the pointer rests at the middle of its edge, and
-// goes back up when it leaves. A click copies one, a drag takes its file
-// into another program, a double click opens it for editing. The parts here
+// goes back up when it leaves. A click copies one, a drag down off the line
+// takes its file into another program, a drag along the line puts it in
+// another place among the others, a double click opens it for editing. The parts here
 // need no window: where the pictures hang (the geometry), when the line
 // comes down and goes back (EdgeWatch, AwayWatch), and what hangs (Store,
 // with its files). The window is the plugin's (LineHost, LineWindow).
@@ -179,6 +180,22 @@ private:
     QRect m_was;
 };
 
+// ---- a card held and moved --------------------------------------------------------
+
+// A card held with the button down and moved, as a tab of a browser is:
+// along the rope it changes places with the others, pulled down off the rope
+// its file goes with the pointer into another program. Down from the first
+// (the way to a chat or a folder, which are below) is out at once; along,
+// it is out once the pointer is this far under where it took hold.
+enum class Pull { None, Along, Out };
+inline constexpr int kPullStart = 6; // logical px: less is a click with a trembling hand
+inline constexpr int kPullOut = 48;
+// `cards`: how many hang (one alone has no other place). `along`: it is
+// being moved along the rope already.
+Pull pull(QPoint pressed, QPoint now, double scale, int cards, bool along);
+// The place among `centres` that a card held with its middle at x takes: the nearest.
+int slotAt(const QList<double>& centres, double x);
+
 // ---- what hangs -------------------------------------------------------------------
 
 struct Item {
@@ -192,7 +209,10 @@ struct Item {
 };
 
 // The pictures on the line and their files, in one folder of the plugin's
-// data. The list is kept in index.json there; a file the list does not name
+// data, in the order they hang: a new one at the right, one that is kept
+// (固定) put after the others kept, at the left, and any of them where the
+// user moved it to (move()). What gives way to a new picture is the oldest
+// that is not kept, wherever it hangs. The list is kept in index.json there; a file the list does not name
 // is never touched, and only plain files directly in the folder are deleted.
 class Store {
 public:
@@ -203,8 +223,8 @@ public:
     const QString& folder() const { return m_folder; }
     // What index.json names, less what is no longer there.
     void load();
-    // Left to right: the kept ones, then the rest, each oldest first.
-    QList<Item> items() const;
+    // Left to right.
+    const QList<Item>& items() const { return m_items; }
     int count() const { return int(m_items.size()); }
     const Item* find(quint64 id) const;
 
@@ -218,6 +238,8 @@ public:
     bool remove(quint64 id);
     // False: not there, or too many are kept already.
     bool setKept(quint64 id, bool kept);
+    // To the place `index` from the left (0: the first). False: not there, or there already.
+    bool move(quint64 id, int index);
     // How many hang besides the kept ones. Returns what no longer fits.
     QList<Item> setLimit(int limit);
     int limit() const { return m_limit; }
@@ -231,7 +253,7 @@ private:
     void save() const;
 
     QString m_folder;
-    QList<Item> m_items; // oldest first
+    QList<Item> m_items; // left to right
     QStringList m_reserved; // the pictures being written: their names are taken
     quint64 m_next = 1;
     int m_limit = 12;

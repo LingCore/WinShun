@@ -168,7 +168,7 @@ void LineWindow::zoomLater()
     const bool warm = m_zoom.shown() != 0;
     m_zoomRest.stop();
     m_zoom.hide();
-    if (m_zoomOn && m_revealed && m_hover >= 0 && !m_hoverClose && m_pressed < 0 && !m_dragging)
+    if (m_zoomOn && m_revealed && m_hover >= 0 && !m_hoverClose && m_pressed < 0 && !m_dragging && !m_sorting)
         m_zoomRest.start(warm ? kZoomNextMs : kZoomRestMs);
 }
 
@@ -297,6 +297,7 @@ void LineWindow::place(const QRect& monitor, double scale, double refreshRate)
 
 void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
 {
+    sortEnd(false); // the row changes under a card being moved: back where it was first
     const qint64 now = m_clock.elapsed();
     // One taken down while the line is down, the rest as they were: they keep
     // to the places there were and the next comes under the pointer
@@ -344,21 +345,33 @@ void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
 }
 
 // Where each card hangs now that this many do: those already there move over.
+QList<double> LineWindow::places() const
+{
+    return !m_places.isEmpty() && m_places.size() == qsizetype(m_cards.size())
+        ? m_places
+        : line::centres(int(m_cards.size()), m_rect.width() / m_scale);
+}
+
+double LineWindow::shownX(const Hung& hung, qint64 now) const
+{
+    return hung.movedAt >= 0 && now - hung.movedAt < kMoveMs
+        ? between(hung.fromX, hung.x, outCubic(double(now - hung.movedAt) / double(kMoveMs)))
+        : hung.x;
+}
+
 void LineWindow::layout(bool animate)
 {
     const qint64 now = m_clock.elapsed();
-    const QList<double> xs = !m_places.isEmpty() && m_places.size() == qsizetype(m_cards.size())
-        ? m_places
-        : line::centres(int(m_cards.size()), m_rect.width() / m_scale);
+    const QList<double> xs = places();
     for (std::size_t i = 0; i < m_cards.size(); ++i) {
         Hung& hung = m_cards[i];
         const double to = xs[qsizetype(i)];
-        if (animate && hung.x >= 0 && !qFuzzyCompare(hung.x + 1, to + 1)) {
-            hung.fromX = hung.x;
-            hung.movedAt = now;
-        } else {
+        if (!animate || hung.x < 0) {
             hung.movedAt = -1;
-        }
+        } else if (!qFuzzyCompare(hung.x + 1, to + 1)) {
+            hung.fromX = shownX(hung, now); // from where it is, on its way or not
+            hung.movedAt = now;
+        } // else where it is going already: a move under way goes on
         hung.x = to;
     }
 }
@@ -463,6 +476,7 @@ void LineWindow::setRevealed(bool revealed)
 
 void LineWindow::hideNow()
 {
+    sortEnd(false);
     m_timer.stop();
     m_revealed = false;
     m_slidAt = -1;
@@ -783,10 +797,8 @@ void LineWindow::render(qint64 now)
         const Pose pose = this->pose(hung, now);
         if (pose.opacity <= 0)
             return;
-        double x = hung.x;
-        if (hung.movedAt >= 0 && now - hung.movedAt < kMoveMs)
-            x = between(hung.fromX, hung.x, outCubic(double(now - hung.movedAt) / double(kMoveMs)));
-        const QRect card = cardPixels(hung, x);
+        const bool held = m_sorting && index == m_pressed; // with the pointer, lifted as one under it is
+        const QRect card = cardPixels(hung, held ? m_sortX : shownX(hung, now));
         const bool hovered = index == m_hover && hung.leftAt < 0 && !m_dragging;
         painter.save();
         painter.setOpacity(pose.opacity * (m_dragging && index == m_pressed ? 0.5 : 1.0));
@@ -836,7 +848,7 @@ void LineWindow::render(qint64 now)
         }
         drawClip(painter, card, hung.card.kept);
 
-        if (hovered) { // 取下
+        if (hovered && !held) { // 取下
             const QRectF button = closePixels(card);
             painter.setPen(m_hoverClose || glass ? QPen(Qt::NoPen) : QPen(m_look.edge, edge));
             painter.setBrush(m_hoverClose ? m_look.danger : glass ? veil : m_look.card);
@@ -852,7 +864,7 @@ void LineWindow::render(qint64 now)
         // the card: words turned a degree or two land on other pixels every frame
         // and tremble. It stays where the card hangs at rest.
         const bool copied = hung.copiedUntil >= 0 && now < hung.copiedUntil;
-        if ((hovered || copied) && hung.leftAt < 0 && !m_dragging) {
+        if ((hovered || copied) && hung.leftAt < 0 && !m_dragging && !m_sorting) {
             painter.setOpacity(pose.opacity);
             const QString text = copied ? tr("已复制")
                                         : tr("%1 × %2 · %3").arg(hung.card.picture.width()).arg(hung.card.picture.height()).arg(hung.card.when);
@@ -911,15 +923,112 @@ void LineWindow::hoverAt(QPoint at)
 
 void LineWindow::pointerMoved(QPoint at, bool leftDown)
 {
+    if (m_sorting) {
+        sortTo(at);
+        return;
+    }
     if (!m_tracking) {
         TRACKMOUSEEVENT track {sizeof track, TME_LEAVE, m_hwnd, 0};
         m_tracking = ::TrackMouseEvent(&track);
     }
     hoverAt(at);
-    // Pulled far enough with the button down: its file goes with the pointer.
-    if (leftDown && m_pressed >= 0 && m_pressed < int(m_cards.size()) && !m_pressedClose && !m_dragging
-        && (at - m_pressedAt).manhattanLength() > std::lround(6 * m_scale))
+    if (!leftDown || m_pressed < 0 || m_pressed >= int(m_cards.size()) || m_pressedClose || m_dragging)
+        return;
+    // Moved with the button down: along the rope to another place, or down
+    // off it, its file going with the pointer. One that is fading has no place.
+    const bool settled = std::ranges::none_of(m_cards, [](const Hung& hung) { return hung.leftAt >= 0; });
+    switch (line::pull(m_pressedAt, at, m_scale, settled ? int(m_cards.size()) : 1, false)) {
+    case line::Pull::Along:
+        sortStart(at);
+        break;
+    case line::Pull::Out:
         dragOut(m_cards[std::size_t(m_pressed)].card.id);
+        break;
+    case line::Pull::None:
+        break;
+    }
+}
+
+void LineWindow::sortStart(QPoint at)
+{
+    m_sorting = true;
+    m_sortBefore.clear();
+    for (const Hung& hung : m_cards)
+        m_sortBefore.push_back(hung.card.id);
+    const Hung& held = m_cards[std::size_t(m_pressed)];
+    m_sortGrab = m_pressedAt.x() / m_scale - shownX(held, m_clock.elapsed());
+    m_hover = m_pressed;
+    m_hoverClose = false;
+    zoomLater();
+    if (m_hooks.dragging)
+        m_hooks.dragging(true); // the line stays down, and the window keeps the mouse
+    ::SetCapture(m_hwnd);
+    sortTo(at);
+}
+
+void LineWindow::sortTo(QPoint at)
+{
+    if (m_pressed < 0 || m_pressed >= int(m_cards.size())) {
+        sortEnd(false);
+        return;
+    }
+    if (line::pull(m_pressedAt, at, m_scale, int(m_cards.size()), true) == line::Pull::Out) {
+        // Off the rope: the row as it was, and the file with the pointer.
+        const int back = sortEnd(false);
+        if (back >= 0) {
+            m_pressed = back;
+            dragOut(m_cards[std::size_t(back)].card.id);
+        }
+        return;
+    }
+    const QList<double> spots = places();
+    m_sortX = std::clamp(at.x() / m_scale - m_sortGrab, spots.first(), spots.last());
+    const int slot = line::slotAt(spots, m_sortX);
+    if (slot != m_pressed) { // the others make room
+        Hung held = std::move(m_cards[std::size_t(m_pressed)]);
+        m_cards.erase(m_cards.begin() + m_pressed);
+        m_cards.insert(m_cards.begin() + slot, std::move(held));
+        m_pressed = m_hover = slot;
+        layout(true);
+    }
+    render(m_clock.elapsed());
+    schedule();
+}
+
+int LineWindow::sortEnd(bool keep)
+{
+    if (!std::exchange(m_sorting, false))
+        return -1;
+    if (::GetCapture() == m_hwnd)
+        ::ReleaseCapture();
+    const qint64 now = m_clock.elapsed();
+    const quint64 id = m_pressed >= 0 && m_pressed < int(m_cards.size()) ? m_cards[std::size_t(m_pressed)].card.id : 0;
+    if (!keep) {
+        std::ranges::stable_sort(m_cards, {}, [this](const Hung& hung) {
+            return std::ranges::find(m_sortBefore, hung.card.id) - m_sortBefore.begin();
+        });
+        layout(true);
+    }
+    const auto held = std::ranges::find(m_cards, id, [](const Hung& hung) { return hung.card.id; });
+    const int index = held == m_cards.end() ? -1 : int(held - m_cards.begin());
+    bool moved = false;
+    if (index >= 0) { // from where the pointer left it into its place
+        held->fromX = m_sortX;
+        held->movedAt = now;
+        moved = keep && std::size_t(index) < m_sortBefore.size() && m_sortBefore[std::size_t(index)] != id;
+    }
+    m_sortBefore.clear();
+    m_pressed = -1;
+    m_hover = keep ? index : -1;
+    if (m_hooks.dragging)
+        m_hooks.dragging(false);
+    if (visible()) {
+        render(now);
+        schedule();
+    }
+    if (moved && m_hooks.move)
+        m_hooks.move(id, index); // last: the cards are set anew from it
+    return index;
 }
 
 // The picture's file as Explorer would hand it over: a chat, a document, an
@@ -972,7 +1081,7 @@ LRESULT LineWindow::handle(UINT message, WPARAM w, LPARAM l)
         return 0;
     case WM_MOUSELEAVE:
         m_tracking = false;
-        if (m_hover >= 0 && !m_dragging) {
+        if (m_hover >= 0 && !m_dragging && !m_sorting) {
             m_hover = -1;
             m_hoverClose = false;
             zoomLater();
@@ -990,7 +1099,15 @@ LRESULT LineWindow::handle(UINT message, WPARAM w, LPARAM l)
         zoomLater(); // the card is being taken: its larger picture is in the way, until the pointer comes to it anew
         m_pressedClose = m_pressed >= 0 && closePixels(cardPixels(m_cards[std::size_t(m_pressed)], m_cards[std::size_t(m_pressed)].x)).contains(at);
         return 0;
+    case WM_CAPTURECHANGED: // taken from us with a card held: the row as it was
+        sortEnd(false);
+        return 0;
     case WM_LBUTTONUP: {
+        if (m_sorting) { // let go of where it is: its place now, and no click
+            sortEnd(true);
+            hoverAt(at);
+            return 0;
+        }
         const int pressed = std::exchange(m_pressed, -1);
         if (m_dragging || pressed < 0 || cardAt(at) != pressed)
             return 0;

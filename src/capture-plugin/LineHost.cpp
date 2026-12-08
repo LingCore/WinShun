@@ -136,6 +136,10 @@ LineHost::LineHost(QString folder, Callbacks callbacks, QObject* parent)
               const line::Item* item = m_store.find(id);
               return item ? item->file : QString();
           },
+          .move = [this](quint64 id, int index) {
+              if (m_store.move(id, index))
+                  refresh();
+          },
           .dragging = [this](bool on) { m_dragging = on; },
           .look = [this] { return m_callbacks.look ? m_callbacks.look() : LineWindow::Look {}; },
           .hidden = [this] {

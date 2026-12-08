@@ -277,6 +277,137 @@ private slots:
         QVERIFY(rect.bottom() + line::kBelowCards <= line::panelHeight(1920));
     }
 
+    // ---- a card held and moved ----
+
+    // Along the rope it changes places; down off the rope its file goes
+    // with the pointer. A hand's tremble is neither.
+    void aCardPulledAlongOrOut()
+    {
+        const QPoint pressed(1000, 120);
+        using line::Pull;
+        QCOMPARE(line::pull(pressed, pressed + QPoint(3, 2), 1.0, 5, false), Pull::None);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(6, 3), 1.5, 5, false), Pull::None); // 9 px at 150%: not yet
+        QCOMPARE(line::pull(pressed, pressed + QPoint(8, 1), 1.0, 5, false), Pull::Along);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(-8, -3), 1.0, 5, false), Pull::Along);
+        // Down from the first: out at once, as towards a chat below.
+        QCOMPARE(line::pull(pressed, pressed + QPoint(2, 6), 1.0, 5, false), Pull::Out);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(-3, 7), 1.0, 5, false), Pull::Out);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(5, 6), 1.0, 5, false), Pull::Along); // aslant: along, until it is well under
+        // Along already: a drift down is still along, until it is well under where it took hold.
+        QCOMPARE(line::pull(pressed, pressed + QPoint(1, 30), 1.0, 5, true), Pull::Along);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(300, line::kPullOut), 1.0, 5, true), Pull::Along);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(300, line::kPullOut + 1), 1.0, 5, true), Pull::Out);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(300, 100), 2.0, 5, true), Pull::Out);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(300, 96), 2.0, 5, true), Pull::Along);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(300, -400), 1.0, 5, true), Pull::Along); // up: nowhere to drop it
+        QCOMPARE(line::pull(pressed, pressed, 1.0, 5, true), Pull::Along); // back where it took hold: still held
+        // One alone has no other place: its file, whichever way.
+        QCOMPARE(line::pull(pressed, pressed + QPoint(9, 0), 1.0, 1, false), Pull::Out);
+        QCOMPARE(line::pull(pressed, pressed + QPoint(2, 1), 1.0, 1, false), Pull::None);
+    }
+
+    void aHeldCardTakesTheNearestPlace()
+    {
+        const QList<double> centres = line::centres(4, 1920);
+        QCOMPARE(line::slotAt(centres, centres[0] - 500), 0);
+        QCOMPARE(line::slotAt(centres, centres[2] + 10), 2);
+        QCOMPARE(line::slotAt(centres, (centres[1] + centres[2]) / 2 - 1), 1);
+        QCOMPARE(line::slotAt(centres, (centres[1] + centres[2]) / 2 + 1), 2);
+        QCOMPARE(line::slotAt(centres, 5000), 3);
+        QCOMPARE(line::slotAt({}, 100), -1);
+    }
+
+    // Moved by hand, the row is kept as it is: over a restart, with a new
+    // picture at the right, and whatever is kept. What gives way to a new
+    // picture is still the oldest, wherever it was moved to.
+    void movedCardsStayWhereTheyWerePut()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString folder = temp.filePath(u"line"_s);
+        QVERIFY(QDir().mkpath(folder));
+        quint64 a = 0, b = 0, c = 0;
+        {
+            line::Store store(folder);
+            store.load();
+            store.setLimit(3);
+            a = hang(store, QSize(100, 100), kNoon).id;
+            b = hang(store, QSize(100, 100), kNoon + 1000).id;
+            c = hang(store, QSize(100, 100), kNoon + 2000).id;
+            QCOMPARE(ids(store.items()), (QList<quint64> {a, b, c}));
+            QVERIFY(store.move(a, 2));
+            QCOMPARE(ids(store.items()), (QList<quint64> {b, c, a}));
+            QVERIFY(!store.move(a, 2)); // there already
+            QVERIFY(!store.move(a, 9)); // past the end is the end
+            QVERIFY(!store.move(999, 0));
+            QVERIFY(store.move(c, -4)); // before the first is the first
+            QCOMPARE(ids(store.items()), (QList<quint64> {c, b, a}));
+        }
+        line::Store again(folder);
+        again.load();
+        again.setLimit(3);
+        QCOMPARE(ids(again.items()), (QList<quint64> {c, b, a}));
+        // Kept: after the others that are kept, at the left; and movable from there like any.
+        QVERIFY(again.setKept(a, true));
+        QCOMPARE(ids(again.items()), (QList<quint64> {a, c, b}));
+        QVERIFY(again.setKept(b, true));
+        QCOMPARE(ids(again.items()), (QList<quint64> {a, b, c}));
+        QVERIFY(again.move(a, 2));
+        QVERIFY(again.setKept(b, false)); // let go of: it stays where it hangs
+        QCOMPARE(ids(again.items()), (QList<quint64> {b, c, a}));
+        // Two new ones, three loose at most: b is the oldest loose one and goes, though c hangs further left now.
+        QVERIFY(again.move(c, 0));
+        const quint64 d = hang(again, QSize(100, 100), kNoon + 3000).id;
+        QCOMPARE(ids(again.items()), (QList<quint64> {c, b, a, d}));
+        const quint64 e = hang(again, QSize(100, 100), kNoon + 4000).id;
+        QCOMPARE(ids(again.items()), (QList<quint64> {c, a, d, e}));
+        QVERIFY(!QFileInfo::exists(QDir(folder).filePath(u"thumb-%1.png"_s.arg(b))));
+    }
+
+    // An index from before the cards could be moved lists them by age, the
+    // kept ones anywhere: the row is what it showed then, the kept first.
+    void anIndexFromBeforeKeepsItsRow()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString folder = temp.filePath(u"line"_s);
+        QVERIFY(QDir().mkpath(folder));
+        quint64 a = 0, b = 0, c = 0;
+        {
+            line::Store store(folder);
+            store.load();
+            a = hang(store, QSize(100, 100), kNoon).id;
+            b = hang(store, QSize(100, 100), kNoon + 1000).id;
+            c = hang(store, QSize(100, 100), kNoon + 2000).id;
+            QVERIFY(store.move(c, 0)); // not what an old index could say: put back by age below
+        }
+        const QString index = QDir(folder).filePath(u"index.json"_s);
+        QFile file(index);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        QCOMPARE(root.value(u"version"_s).toInt(), 2);
+        root.insert(u"version"_s, 1);
+        QJsonArray items = root.value(u"items"_s).toArray();
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            QJsonObject item = items[i].toObject();
+            if (quint64(item.value(u"id"_s).toInteger()) == b)
+                item.insert(u"kept"_s, true);
+            items[i] = item;
+        }
+        root.insert(u"items"_s, items);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(root).toJson());
+        file.close();
+
+        line::Store store(folder);
+        store.load();
+        QCOMPARE(ids(store.items()), (QList<quint64> {b, a, c}));
+        line::Store again(folder); // written back as the row: the same the next time
+        again.load();
+        QCOMPARE(ids(again.items()), (QList<quint64> {b, a, c}));
+    }
+
     // ---- when it comes down ----
 
     void restingAtTheEdgeBringsItDown()
