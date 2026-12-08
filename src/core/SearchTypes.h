@@ -19,8 +19,10 @@ namespace ws {
 enum class Scope : int { All = 0, Files = 1, Content = 2, Folders = 3 };
 
 // Which of files and folders a name search lists first. Each kind keeps its
-// own best matches, so the second is not crowded out by the first.
-enum class KindOrder : std::uint8_t { FilesFirst, FoldersFirst };
+// own best matches, so the second is not crowded out by the first. Or
+// neither (Mixed, #600): one list in the order asked, a folder where its
+// match, time or name puts it among the files.
+enum class KindOrder : std::uint8_t { FilesFirst, FoldersFirst, Mixed };
 
 // How files and folders rank, found by name or content: by how well they match (a tie goes to the one
 // written last), or by when they were last written, newest or oldest first.

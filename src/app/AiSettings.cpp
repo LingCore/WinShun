@@ -697,12 +697,13 @@ std::vector<Entry> buildCatalog()
             {u"largest"_s, u"largest files first"_s, QT_TRANSLATE_NOOP("AiSettings", "大的在前")},
             {u"smallest"_s, u"smallest files first"_s, QT_TRANSLATE_NOOP("AiSettings", "小的在前")},
             {u"opened"_s, u"most opened from WinShun first (by count), the rest best match"_s, QT_TRANSLATE_NOOP("AiSettings", "打开最多的在前")}}));
-    {
-        Entry& e = add(boolean({"Results/FoldersFirst", QT_TRANSLATE_NOOP("AiSettings", "文件夹排在文件前面"), "results", 0,
-                                   "全部 and 文件 list the folders found before the files (else after)."},
-            &Settings::foldersFirst));
-        e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "文件和文件夹的顺序");
-    }
+    add(choice({"Results/KindOrder", QT_TRANSLATE_NOOP("AiSettings", "文件和文件夹的顺序"), "results", 0,
+                   "Which of files and folders 全部 and 文件 list first, or both as one list."},
+        &Settings::kindOrder,
+        {{u"files"_s, u"the files found, then the folders"_s, QT_TRANSLATE_NOOP("AiSettings", "文件在前")},
+            {u"folders"_s, u"the folders found, then the files"_s, QT_TRANSLATE_NOOP("AiSettings", "文件夹在前")},
+            {u"mixed"_s, u"files and folders together, each where the chosen order puts it"_s,
+                QT_TRANSLATE_NOOP("AiSettings", "混合")}}));
     add(list({"Results/PreferredTypes", QT_TRANSLATE_NOOP("AiSettings", "优先显示的文件类型"), "results", 0,
                  "File extensions (without dot, like exe) listed before others that match about as well; the first among those named just what was typed."},
         &Settings::preferredTypes, ListKind::Extensions));

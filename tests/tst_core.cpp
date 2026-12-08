@@ -11045,6 +11045,68 @@ private slots:
             search(u"curl"_s, Scope::Files, {}, KindOrder::FilesFirst, RankBy::Newest));
     }
 
+    // #600: files and folders as one list (KindOrder::Mixed), each where its
+    // match puts it. A folder looked for by parts of its name ("12 56" for
+    // "1234 5678") came after every file that held the two anywhere; and with
+    // the kinds apart each keeps the limit to itself, while one list shares it.
+    void kindsMixed()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId test = index->add(f, "wsmixtest", EntryFlag::Directory);
+            index->add(test, "1234 5678", EntryFlag::Directory);
+            for (int i = 0; i < 30; ++i) // the two numbers inside other words
+                index->add(test, "x12y56 log " + std::to_string(i) + ".txt", 0);
+            index->add(test, "curl", EntryFlag::Directory);
+            for (const char* name : {"curl.h", "curl.exe", "libcurl.dll"})
+                index->add(test, name, 0);
+            index->add(test, "libcurl", EntryFlag::Directory);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](const QString& text, KindOrder kindOrder, int limit = 100, Scope scope = Scope::All) {
+            spy.clear();
+            SearchEngine::Request request;
+            request.text = text;
+            request.scope = scope;
+            request.kindOrder = kindOrder;
+            request.preferredTypes = {u"exe"_s};
+            request.limit = limit;
+            engine.submit(std::move(request));
+            QStringList names;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                names.append(r.name);
+            return names;
+        };
+        const QString folder = u"1234 5678"_s;
+        QCOMPARE(search(u"12 56"_s, KindOrder::FilesFirst).size(), 31);
+        QCOMPARE(search(u"12 56"_s, KindOrder::FilesFirst).last(), folder); // as the reporter saw it
+        QCOMPARE(search(u"12 56"_s, KindOrder::FoldersFirst).first(), folder);
+        for (const Scope scope : {Scope::All, Scope::Files}) {
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 100, scope).first(), folder);
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 100, scope).size(), 31);
+            // One list of the limit, the best of both kinds in it.
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 10, scope).size(), 10);
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 10, scope).first(), folder);
+        }
+        // The names typed just so still come first, the types listed first
+        // among them; then the rest by match, whichever kind.
+        QCOMPARE(search(u"curl"_s, KindOrder::Mixed),
+            (QStringList {u"curl.exe"_s, u"curl"_s, u"curl.h"_s, u"libcurl"_s, u"libcurl.dll"_s}));
+        QCOMPARE(search(u"curl"_s, KindOrder::FilesFirst),
+            (QStringList {u"curl.exe"_s, u"curl"_s, u"curl.h"_s, u"libcurl.dll"_s, u"libcurl"_s}));
+        // 文件夹 lists folders alone, whatever the order.
+        QCOMPARE(search(u"curl"_s, KindOrder::Mixed, 100, Scope::Folders), (QStringList {u"curl"_s, u"libcurl"_s}));
+    }
+
     // Settings' skipped file types: files of them are left out of names (and
     // the start list), whatever the case; a folder that is named so is not a
     // file; asked for by extension (ext: typed, a type chosen), they show.
@@ -11699,6 +11761,15 @@ private slots:
             (L {u"zqfile-top.bin"_s, u"zqfile-low.md"_s, u"zqfile-mid.txt"_s}));
         QCOMPARE(search(RankBy::Match, {SortKey::Size, true}, KindOrder::FilesFirst).mid(0, 3),
             (L {u"zqfile-mid.txt"_s, u"zqfile-low.md"_s, u"zqfile-top.bin"_s}));
+        // The two kinds as one list (#600): by time, by name.
+        QCOMPARE(search(RankBy::Newest, {}, KindOrder::Mixed),
+            (L {u"zqfile-top.bin"_s, u"zqdir-new"_s, u"zqfile-mid.txt"_s, u"zqdir-old"_s, u"zqfile-low.md"_s}));
+        QCOMPARE(search(RankBy::Oldest, {}, KindOrder::Mixed),
+            (L {u"zqfile-low.md"_s, u"zqdir-old"_s, u"zqfile-mid.txt"_s, u"zqdir-new"_s, u"zqfile-top.bin"_s}));
+        QCOMPARE(search(RankBy::Match, {SortKey::Name, false}, KindOrder::Mixed),
+            (L {u"zqdir-new"_s, u"zqdir-old"_s, u"zqfile-low.md"_s, u"zqfile-mid.txt"_s, u"zqfile-top.bin"_s}));
+        QCOMPARE(search(RankBy::Match, {SortKey::Name, false}, KindOrder::FilesFirst),
+            (L {u"zqfile-low.md"_s, u"zqfile-mid.txt"_s, u"zqfile-top.bin"_s, u"zqdir-new"_s, u"zqdir-old"_s}));
         // A longer list only adds to the end of a shorter one (the next page).
         QCOMPARE(search(RankBy::Newest, {}, KindOrder::FilesFirst, 3),
             (L {u"zqfile-top.bin"_s, u"zqfile-mid.txt"_s, u"zqfile-low.md"_s}));

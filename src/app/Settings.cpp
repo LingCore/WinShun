@@ -968,6 +968,13 @@ FileTypes Settings::namedFileTypes() const
     return types;
 }
 
+KindOrder Settings::resultKindOrder() const
+{
+    return kindOrder == u"folders" ? KindOrder::FoldersFirst
+        : kindOrder == u"mixed"    ? KindOrder::Mixed
+                                   : KindOrder::FilesFirst;
+}
+
 QStringList Settings::defaultPreferredTypes()
 {
     return kDefaultPreferredTypes;
@@ -1158,7 +1165,11 @@ void Settings::load()
     dropPie = readOrDefault(s, u"Favorites/DropPie"_s, d.dropPie);
     dropPieKeyTakenTold = readOrDefault(s, u"Favorites/DropPieKeyTakenTold"_s, d.dropPieKeyTakenTold);
 
-    foldersFirst = readOrDefault(s, u"Results/FoldersFirst"_s, d.foldersFirst);
+    kindOrder = s.contains(u"Results/KindOrder"_s) ? s.value(u"Results/KindOrder"_s).toString().trimmed().toLower()
+        : s.value(u"Results/FoldersFirst"_s, false).toBool() ? u"folders"_s
+                                                               : d.kindOrder;
+    if (kindOrder != u"folders" && kindOrder != u"mixed")
+        kindOrder = d.kindOrder;
     // In the file only when changed (save): one never changed follows the
     // default as later versions set it. As written by hand too: ".EXE; bat"
     // is exe and bat; empty, none.
@@ -1714,7 +1725,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/FolderMenuOpusSingleMiddleBefore"_s, folderMenuOpusSingleMiddleBefore);
     s.setValue(u"Favorites/DropPie"_s, dropPie);
     s.setValue(u"Favorites/DropPieKeyTakenTold"_s, dropPieKeyTakenTold);
-    s.setValue(u"Results/FoldersFirst"_s, foldersFirst);
+    s.setValue(u"Results/KindOrder"_s, kindOrder);
+    s.setValue(u"Results/FoldersFirst"_s, kindOrder == u"folders");
     if (preferredTypes == defaultPreferredTypes())
         s.remove(kPreferredTypesKey);
     else

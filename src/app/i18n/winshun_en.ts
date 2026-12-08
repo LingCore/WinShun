@@ -1075,8 +1075,16 @@
         <translation>Most opened first</translation>
     </message>
     <message>
-        <source>文件夹排在文件前面</source>
-        <translation>Folders before files</translation>
+        <source>文件在前</source>
+        <translation>Files first</translation>
+    </message>
+    <message>
+        <source>文件夹在前</source>
+        <translation>Folders first</translation>
+    </message>
+    <message>
+        <source>混合</source>
+        <translation>Mixed</translation>
     </message>
     <message>
         <source>文件和文件夹的顺序</source>
@@ -8188,8 +8196,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Files and folders</translation>
     </message>
     <message>
-        <source>排序;顺序;文件夹在前;目录;sort;folder</source>
-        <translation>sort;order;folders first;directories</translation>
+        <source>排序;顺序;文件夹在前;混合;混排;一起排;目录;sort;folder;mixed</source>
+        <translation>sort;order;folders first;mixed;together;directories</translation>
     </message>
     <message>
         <source>文件在前</source>
@@ -8198,6 +8206,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>文件夹在前</source>
         <translation>Folders first</translation>
+    </message>
+    <message>
+        <source>混合</source>
+        <translation>Mixed</translation>
     </message>
     <message>
         <source>显示修改日期</source>
@@ -9762,8 +9774,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Search history, clipboard history and logs</translation>
     </message>
     <message>
-        <source>文件和文件夹分两组排，选哪组在前</source>
-        <translation>Files and folders are listed apart; choose which comes first</translation>
+        <source>分两组排时选哪组在前；“混合”不分组，文件夹和文件一起按下面的排序排</source>
+        <translation>Two groups, either one first; or mixed: one list in the order chosen below</translation>
     </message>
     <message>
         <source>文件索引和内容索引，共 %1；可以移到其他内置硬盘</source>

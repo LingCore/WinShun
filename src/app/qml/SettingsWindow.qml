@@ -5520,13 +5520,13 @@ Window {
 
                 SettingRow {
                     title: qsTr("文件和文件夹的顺序")
-                    keywords: qsTr("排序;顺序;文件夹在前;目录;sort;folder").split(";")
-                    description: qsTr("文件和文件夹分两组排，选哪组在前")
+                    keywords: qsTr("排序;顺序;文件夹在前;混合;混排;一起排;目录;sort;folder;mixed").split(";")
+                    description: qsTr("分两组排时选哪组在前；“混合”不分组，文件夹和文件一起按下面的排序排")
 
                     ScopeTabs {
-                        labels: [qsTr("文件在前"), qsTr("文件夹在前")]
-                        current: window.editor.foldersFirst ? 1 : 0
-                        onActivated: (index) => window.editor.foldersFirst = index === 1
+                        labels: [qsTr("文件在前"), qsTr("文件夹在前"), qsTr("混合")]
+                        current: window.editor.kindOrder
+                        onActivated: (index) => window.editor.kindOrder = index
                     }
                 }
 

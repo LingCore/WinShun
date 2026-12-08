@@ -277,11 +277,12 @@ void SettingsEditor::setSettings(const Settings& settings)
         refreshNumberKeys();
 }
 
-void SettingsEditor::setFoldersFirst(bool on)
+void SettingsEditor::setKindOrder(int order)
 {
-    if (m_settings.foldersFirst == on)
+    static const QStringList kNames {u"files"_s, u"folders"_s, u"mixed"_s}; // KindOrder's values
+    if (order < 0 || order >= kNames.size() || kNames[order] == m_settings.kindOrder)
         return;
-    m_settings.foldersFirst = on;
+    m_settings.kindOrder = kNames[order];
     commit();
 }
 
