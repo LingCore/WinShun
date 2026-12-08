@@ -931,6 +931,22 @@ private slots:
         QCOMPARE(CaptureOptions::load(file).lineDoubleClick, u"edit"_s);
 
         // How it looks: 玻璃丝 unless 麻绳木夹 is chosen.
+        // The key held for the top edge ([Capture] LineKey): none unless chosen.
+        QCOMPARE(fresh.lineKey, u"none"_s);
+        settings.setCaptureLineKey(u"ctrl"_s);
+        settings.setCaptureLineKey(u"alt"_s); // not a choice (letting go of it opens a menu): ignored
+        QCOMPARE(CaptureOptions::load(file).lineKey, u"ctrl"_s);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/LineKey"_s, u" Shift "_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).lineKey, u"shift"_s);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/LineKey"_s, u"whatever"_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).lineKey, u"none"_s);
+
         QCOMPARE(fresh.lineStyle, u"glass"_s);
         settings.setCaptureLineStyle(u"twine"_s);
         settings.setCaptureLineStyle(u"film"_s); // not a choice: ignored

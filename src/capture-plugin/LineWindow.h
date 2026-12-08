@@ -66,6 +66,7 @@ public:
         std::function<void(quint64)> menu;
         std::function<void(quint64)> close;
         std::function<QString(quint64)> file; // what a drag carries
+        std::function<void(quint64, int index)> move; // dragged along the rope to another place
         std::function<void(bool)> dragging;
         std::function<Look()> look;
         std::function<void()> hidden; // slid up and off the screen
@@ -148,6 +149,14 @@ private:
     void zoomLater(); // the hover changed: the larger picture goes, the next comes if the pointer rests
     void zoomNow();
     void dragOut(quint64 id);
+    // A card moved along the rope by the pointer, the others making room
+    // (line::Pull): from the first move to the button's release, or to its
+    // being pulled down off the rope, which hands its file to a drag instead.
+    void sortStart(QPoint at);
+    void sortTo(QPoint at);
+    int sortEnd(bool keep); // where the card is now; -1: none was held
+    QList<double> places() const; // the cards' middles at rest, left to right
+    double shownX(const Hung& hung, qint64 now) const; // its middle as drawn now
 
     Hooks m_hooks;
     HWND m_hwnd = nullptr;
@@ -176,6 +185,10 @@ private:
     bool m_pressedClose = false;
     QPoint m_pressedAt;
     bool m_dragging = false;
+    bool m_sorting = false; // the pressed card goes with the pointer along the rope
+    double m_sortX = 0; // its middle now, logical
+    double m_sortGrab = 0; // the pointer from its middle where it took hold
+    std::vector<quint64> m_sortBefore; // the row before, should it not be kept
     QRect m_monitor; // physical: the room for a larger picture
     LineZoom m_zoom;
     QTimer m_zoomRest;

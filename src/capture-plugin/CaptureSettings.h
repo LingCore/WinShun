@@ -44,6 +44,7 @@ struct CaptureOptions {
     // 晾衣绳 (Clothesline.h): the screenshots just taken hang at the top of the screen.
     bool line = true;
     bool lineEdge = true; // the pointer resting at the middle of the top edge brings it down
+    QString lineKey = QStringLiteral("none"); // and only while this key is held: none, ctrl or shift
     bool linePeek = true; // it comes down for a moment with each new screenshot
     bool lineZoom = true; // the pointer resting on a picture shows it at its own size (GitHub #596)
     int lineCount = 12; // how many hang besides the kept ones: 6, 12 or 20
@@ -155,6 +156,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureOcrMergeLines READ captureOcrMergeLines WRITE setCaptureOcrMergeLines NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLine READ captureLine WRITE setCaptureLine NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLineEdge READ captureLineEdge WRITE setCaptureLineEdge NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureLineKey READ captureLineKey WRITE setCaptureLineKey NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLinePeek READ captureLinePeek WRITE setCaptureLinePeek NOTIFY changed FINAL)
     Q_PROPERTY(bool captureLineZoom READ captureLineZoom WRITE setCaptureLineZoom NOTIFY changed FINAL)
     Q_PROPERTY(int captureLineCount READ captureLineCount WRITE setCaptureLineCount NOTIFY changed FINAL)
@@ -256,6 +258,8 @@ public:
     void setCaptureLine(bool v) { change(m_options.line, v); }
     bool captureLineEdge() const { return m_options.lineEdge; }
     void setCaptureLineEdge(bool v) { change(m_options.lineEdge, v); }
+    QString captureLineKey() const { return m_options.lineKey; }
+    void setCaptureLineKey(const QString& key);
     bool captureLinePeek() const { return m_options.linePeek; }
     void setCaptureLinePeek(bool v) { change(m_options.linePeek, v); }
     bool captureLineZoom() const { return m_options.lineZoom; }

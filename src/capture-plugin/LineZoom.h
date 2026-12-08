@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -22,17 +21,12 @@ class LineZoom : public QObject {
     Q_OBJECT
 
 public:
-    struct Look {
-        QColor card; // the frame round the picture
-        QColor edge;
-    };
-
     explicit LineZoom(QObject* parent = nullptr);
     ~LineZoom() override;
 
     // `picture`: where the picture itself goes on the screen (physical;
-    // line::zoomRect). The frame and the shadow are round that.
-    void show(quint64 id, const QString& file, const QRect& picture, double scale, const Look& look);
+    // line::zoomRect). Round that is its shadow and nothing else.
+    void show(quint64 id, const QString& file, const QRect& picture, double scale);
     void hide();
     // The picture asked for or on the screen; 0: none.
     quint64 shown() const { return m_id; }
@@ -40,11 +34,13 @@ public:
     HWND handle() const { return m_hwnd; }
     QRect rect() const { return m_rect; } // the window, physical; null while hidden
 
-    // The window round a picture at `picture`: its frame and its shadow's room.
+    // The window round a picture at `picture`: its shadow's room.
     static QRect windowRect(const QRect& picture, double scale);
-    // What the window shows: the picture in its frame over its shadow, the
-    // window's size. Plain painting on an image: any thread.
-    static QImage compose(const QImage& picture, QSize pictureSize, double scale, const Look& look);
+    // What the window shows: the picture over its shadow, the window's size.
+    // The picture alone, no frame of ours round it: every pixel of it is its
+    // own, and the shadow is what sets a white one apart from a white page.
+    // Plain painting on an image: any thread.
+    static QImage compose(const QImage& picture, QSize pictureSize, double scale);
 
 private:
     static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM w, LPARAM l);

@@ -170,6 +170,8 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.ocrMergeLines = readOrDefault(s, u"Capture/OcrMergeLines"_s, d.ocrMergeLines);
     o.line = readOrDefault(s, u"Capture/Line"_s, d.line);
     o.lineEdge = readOrDefault(s, u"Capture/LineEdge"_s, d.lineEdge);
+    const QString lineKey = readOrDefault(s, u"Capture/LineKey"_s, d.lineKey).trimmed().toLower();
+    o.lineKey = lineKey == u"ctrl" || lineKey == u"shift" ? lineKey : u"none"_s;
     o.linePeek = readOrDefault(s, u"Capture/LinePeek"_s, d.linePeek);
     o.lineZoom = readOrDefault(s, u"Capture/LineZoom"_s, d.lineZoom);
     const int lineCount = readOrDefault(s, u"Capture/LineCount"_s, d.lineCount);
@@ -296,6 +298,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/OcrMergeLines"_s, ocrMergeLines);
     s.setValue(u"Capture/Line"_s, line);
     s.setValue(u"Capture/LineEdge"_s, lineEdge);
+    s.setValue(u"Capture/LineKey"_s, lineKey);
     s.setValue(u"Capture/LinePeek"_s, linePeek);
     s.setValue(u"Capture/LineZoom"_s, lineZoom);
     s.setValue(u"Capture/LineCount"_s, lineCount);
@@ -420,6 +423,12 @@ void CaptureSettings::setCaptureLineDoubleClick(const QString& action)
 {
     if (action == u"edit" || action == u"pin" || action == u"ocr")
         change(m_options.lineDoubleClick, action);
+}
+
+void CaptureSettings::setCaptureLineKey(const QString& key)
+{
+    if (key == u"none" || key == u"ctrl" || key == u"shift")
+        change(m_options.lineKey, key);
 }
 
 void CaptureSettings::setCaptureLineStyle(const QString& style)

@@ -514,6 +514,33 @@ int runLine(const QStringList& args)
             check(!host.revealed(), u"passing along the edge does not bring it down"_s);
             move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
             pump(300);
+            // With a key to hold ([Capture] LineKey): the pointer alone at the edge
+            // brings nothing down; the real Ctrl, held, does, and may be let go of.
+            {
+                const auto ctrl = [](bool down) {
+                    INPUT key {};
+                    key.type = INPUT_KEYBOARD;
+                    key.ki.wVk = VK_CONTROL;
+                    key.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+                    ::SendInput(1, &key, sizeof(INPUT));
+                };
+                host.setKey(line::Key::Ctrl);
+                move(edge);
+                pump(900);
+                check(!host.revealed(), u"with Ctrl to hold, resting at the edge alone does not bring it down"_s);
+                QElapsedTimer held;
+                held.start();
+                ctrl(true);
+                const bool byKey = waitFor([&] { return host.revealed(); }, 1500);
+                ctrl(false);
+                check(byKey, u"Ctrl held with the pointer resting there brings it down (%1 ms)"_s.arg(held.elapsed()));
+                pump(500);
+                check(host.revealed(), u"and it stays down with the key let go of, the pointer still there"_s);
+                move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
+                check(waitFor([&] { return !host.revealed(); }, 1500), u"the pointer's leaving takes it back up as ever"_s);
+                host.setKey(line::Key::None);
+                pump(600);
+            }
             move(edge);
             QElapsedTimer rest;
             rest.start();
@@ -564,6 +591,48 @@ int runLine(const QStringList& args)
                 check(waitFor([&] { return pins == 1; }, 2000) && edits == 0, u"a double click pins when that is chosen"_s);
                 check(host.revealed(), u"and the line stays for the next one"_s);
                 host.setDoubleClick(LineHost::DoubleClick::Edit);
+            }
+
+            // A card held and moved along the rope, with the real mouse: it takes
+            // another place and the others make room. There, then back again.
+            {
+                const auto widths = [&] {
+                    QList<int> result;
+                    for (const QRect& card : host.window().cardRects())
+                        result.append(card.width());
+                    return result;
+                };
+                const auto along = [&](int from, int to) {
+                    const std::vector<QRect> cards = host.window().cardRects();
+                    const QPoint start = cards[std::size_t(from)].center();
+                    const int end = cards[std::size_t(to)].center().x();
+                    move(start);
+                    pump(250);
+                    press(MOUSEEVENTF_LEFTDOWN);
+                    pump(120);
+                    for (int i = 1; i <= 20; ++i) {
+                        ::SetCursorPos(start.x() + (end - start.x()) * i / 20, start.y());
+                        press(MOUSEEVENTF_MOVE);
+                        pump(25);
+                    }
+                    const bool held = host.busy() && host.revealed();
+                    pump(200);
+                    if (from < to)
+                        screenPixels(window).save(out.filePath(u"line-sort.png"_s)); // held, the others having made room
+                    press(MOUSEEVENTF_LEFTUP);
+                    pump(400);
+                    return held;
+                };
+                const QList<int> before = widths();
+                const int copied = copies;
+                const bool held = along(0, 2);
+                QList<int> moved = before;
+                moved.move(0, 2);
+                check(held, u"a card moved along the rope holds the line down"_s);
+                check(widths() == moved, u"let go of two places along, it hangs there and the two between have made room"_s);
+                check(copies == copied && !host.busy() && host.revealed(), u"no click of it, and the line still down"_s);
+                along(2, 0);
+                check(widths() == before, u"and moved back, the row is as it was"_s);
             }
 
             // A card dragged, with the real mouse, into another program's window.
@@ -676,6 +745,7 @@ int runLine(const QStringList& args)
         // ---- a new picture: down for a moment ----
         host.setOptions(true, byPointer, true, 12);
         const QImage extra = sample(QSize(1200, 800), 6);
+        const int before = host.count(); // --pointer has taken two down by now
         host.hang(extra, {});
         QElapsedTimer hung;
         hung.start();
@@ -691,7 +761,7 @@ int runLine(const QStringList& args)
         }
         // One more, for its picture in mid-swing: the slanted edges.
         host.hang(sample(QSize(900, 700), 7), {});
-        waitFor([&] { return host.count() == sizes.size() + 2; }, 3000);
+        waitFor([&] { return host.count() == before + 2; }, 3000);
         pump(230);
         const QImage swinging = screenPixels(window);
         swinging.save(out.filePath(u"line-arrive.png"_s));
