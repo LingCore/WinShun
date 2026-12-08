@@ -286,6 +286,7 @@ void Recognizer::reset(int x, int y, int stroke)
     m_y = m_startY = m_lastY = m_segmentY = m_top = m_bottom = y;
     m_stroke = std::max(stroke, 4);
     m_directions.clear();
+    m_strokes.clear();
     m_hasHeading = false;
     m_heading = 0;
     m_turned = 0;
@@ -338,8 +339,11 @@ bool Recognizer::add(int x, int y)
         if (d != 0) {
             m_x = x;
             m_y = y;
-            if (m_directions.empty() || m_directions.back() != d)
+            if (m_directions.empty() || m_directions.back() != d) {
                 m_directions += d;
+                m_strokes.push_back({d, 0});
+            }
+            m_strokes.back().length += d == 'L' || d == 'R' ? ax : ay;
         } else if (std::max(ax, ay) >= m_stroke * 3) {
             m_x = x;
             m_y = y;
@@ -365,11 +369,49 @@ std::string_view Recognizer::circle() const
     return m_turned > 0 ? kClockwise : kCounterClockwise;
 }
 
+std::string Recognizer::strokes(int share) const
+{
+    // Again once strokes have joined across one left out (a wobble halfway
+    // down a stroke): what is left is measured against the whole of it.
+    std::vector<Stroke> kept = m_strokes;
+    for (;;) {
+        int longest = 0;
+        for (const Stroke& s : kept)
+            longest = std::max(longest, s.length);
+        std::vector<Stroke> next;
+        for (std::size_t i = 0; i < kept.size(); ++i) {
+            const Stroke& s = kept[i];
+            // Between two strokes the same way it is measured against both: without it they are one.
+            const bool across = i > 0 && i + 1 < kept.size() && kept[i - 1].direction == kept[i + 1].direction;
+            if (s.length * share < std::max(longest, across ? kept[i - 1].length + kept[i + 1].length : 0))
+                continue;
+            if (!next.empty() && next.back().direction == s.direction)
+                next.back().length += s.length;
+            else
+                next.push_back(s);
+        }
+        if (next.size() == kept.size())
+            break;
+        kept = std::move(next);
+    }
+    std::string out;
+    for (const Stroke& s : kept)
+        out += s.direction;
+    return out;
+}
+
 std::string Recognizer::gesture() const
 {
     if (const std::string_view c = circle(); !c.empty())
         return std::string(c);
-    return m_directions;
+    return strokes(kHookShare);
+}
+
+std::string Recognizer::loose() const
+{
+    if (const std::string_view c = circle(); !c.empty())
+        return std::string(c);
+    return strokes(kLooseShare);
 }
 
 std::string arrows(std::string_view gesture)
@@ -1119,6 +1161,13 @@ bool Rule::sameCase(const Rule& other) const
     return on == other.on && where == other.where && selection == other.selection && sameApps(apps, other.apps);
 }
 
+std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context)
+{
+    if (loose.empty() || loose == gesture || match(rules, gesture, context) || !match(rules, loose, context))
+        return gesture;
+    return loose;
+}
+
 const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Context& context)
 {
     const auto g = parseGestureTrigger(on);
@@ -1773,6 +1822,7 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
             } else {
                 m_recognizer.add(x, y);
                 res.gesture = m_recognizer.gesture();
+                res.loose = m_recognizer.loose();
             }
             res.swallow = true;
             break;
@@ -1821,6 +1871,7 @@ SessionResult GestureSession::onMove(int x, int y)
         res.event = SessionResult::Event::Move;
         res.button = m_activeButton;
         res.gesture = m_recognizer.gesture();
+        res.loose = m_recognizer.loose();
     }
     return res;
 }
