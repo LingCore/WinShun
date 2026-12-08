@@ -1395,7 +1395,9 @@ private slots:
         Document doc = emptyDoc(base.size(), 1.5);
         addItem(doc, textItem(QPoint(10, 10), u"Win顺 截图 Annotate 123"_s, 14, false, false, 0xff000000u));
         addItem(doc, textItem(QPoint(10, 40), u"Win顺 截图 Annotate"_s, 27, true, false, 0xff000000u));
-        addItem(doc, textItem(QPoint(10, 90), u"顺 Wg"_s, 80, false, false, 0xff000000u));
+        // Above the raster engine's glyph-cache limit: its own layer, filled
+        // from outlines. It must draw as the smaller ones do.
+        const quint32 big = addItem(doc, textItem(QPoint(10, 90), u"顺 Wg"_s, 80, false, false, 0xff000000u));
         const QImage out = Compositor().exportImage(doc, base, base.rect());
         int inked = 0;
         int coloured = 0;
@@ -1410,6 +1412,15 @@ private slots:
         }
         QVERIFY(inked > 1000);
         QCOMPARE(coloured, 0);
+        const QRect bigBox = bounds(doc, *findItem(doc, big)).toAlignedRect();
+        int bigInked = 0;
+        for (int y = bigBox.top(); y <= bigBox.bottom(); ++y) {
+            for (int x = bigBox.left(); x <= bigBox.right(); ++x) {
+                if (out.valid(x, y) && out.pixel(x, y) != kWhite)
+                    ++bigInked;
+            }
+        }
+        QVERIFY2(bigInked > 500, qPrintable(u"%1 pixels of the 80 px text"_s.arg(bigInked)));
         // Whole-pixel baselines, glyphs on the 1/64 grid.
         const TextLayout layout = layoutText(u"Ab 你好\n第二行 xy\n😀 é"_s, 27, false);
         QVERIFY(!layout.runs.isEmpty());

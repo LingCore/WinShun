@@ -75,6 +75,7 @@ protected:
 private:
     void requested(const QJsonValue& id, const QString& method, const QJsonObject& params);
     void notified(const QString& method, const QJsonObject& params);
+    void hostClipboardWrite(const QJsonObject& params);
     void shutdown();
 
     // ---- what App did ----
@@ -257,6 +258,14 @@ private:
     quint64 m_pinTurn = 0; // the next one to go on the screen
     capture::PinHistory m_pinHistory;
     quint32 m_lastPinnedClipboardSeq = 0;
+    // A copy of Win顺's on its way to the clipboard: its file, its encoding, its
+    // write. A pin that comes meanwhile reads the clipboard once it is there
+    // (pinimage::awaitClipboardWrite), not the picture before it.
+    struct HostClipboardWrite {
+        std::atomic<bool> writing {false};
+        std::atomic<qint64> begunMs {0};
+    };
+    std::shared_ptr<HostClipboardWrite> m_hostClipboardWrite = std::make_shared<HostClipboardWrite>();
     bool m_historyLoading = false;
     QStringList m_diskHistoryTried;
     std::jthread m_historyEncoder;

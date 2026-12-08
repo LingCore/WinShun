@@ -1199,6 +1199,11 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
             m_startRect = m_selection.rect;
             m_startScreen = m_selection.screen;
         } else {
+            // Words being typed are a text on the picture too: committed
+            // before the press does anything, wherever it went (they were
+            // dropped, the text box never seeing this press).
+            if (m_annot.editingText())
+                m_annot.commitPending();
             // Outside: a click grows this selection out to the point, a drag
             // draws a new one (pointerMove(): not over annotations).
             m_phase = Phase::Pressed;

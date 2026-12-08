@@ -9,6 +9,7 @@
 #include <QRect>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 namespace ws::captureplugin::pinimage {
@@ -88,5 +89,14 @@ Prepared prepare(QImage image, const Placement& placement);
 // release it before decoding, then use the same WIC reader as file pinning.
 ClipboardPicture readClipboard(const LastCapture& last);
 QImage readFile(const QString& path, bool* downscaled = nullptr);
+
+// A copy of Win顺's (from the clipboard history, or a screenshot's own) does
+// not reach the clipboard when the copy is made: its file is written, then
+// encoded, then put there. A pin that comes meanwhile would read the picture
+// before it — or its own capture — and pin that instead. Waits while
+// `writing()` says one is on its way, at most `limitMs` (a host gone quiet
+// holds no pin up). Returns whether it waited.
+inline constexpr int kClipboardWriteWaitMs = 2000;
+bool awaitClipboardWrite(const std::function<bool()>& writing, int limitMs = kClipboardWriteWaitMs);
 
 } // namespace ws::captureplugin::pinimage

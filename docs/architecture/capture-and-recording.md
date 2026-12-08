@@ -17,7 +17,7 @@
 ### 1.2 宿主协作、配置与热键
 
 - **插件生命周期与协议（`Protocol` / `CaptureApp`）**：`package/plugin.json` 声明为 `resident` + `eager`、`normal` 沙箱、不空闲退出（`idleExitSec: 0`）、内存限额 2048 MB。宿主与插件经 stdio JSON-RPC 通信：
-  - 宿主下发：`appearance`（外观与字体快照）、`trayMenu` / `menu`（托盘“截图”子菜单）、`picture`（剪贴板与启动器图片的“贴到屏幕”“编辑”）、`showSettings`（打开 `CaptureSettingsWindow.qml`）。
+  - 宿主下发：`appearance`（外观与字体快照）、`trayMenu` / `menu`（托盘“截图”子菜单）、`picture`（剪贴板与启动器图片的“贴到屏幕”“编辑”）、`showSettings`（打开 `CaptureSettingsWindow.qml`）、`clipboard-write`（主程序一次复制的写入开始与完成；贴图等到写入落定再读剪贴板，贴的是这次复制的图，而不是它之前还在剪贴板里的那张）。
   - 插件上报与调用：`winshun/hotkeys`（上报自持快捷键，使主程序让出冲突键），以及 `clipboard_add_image`、`translate_text`、`web_search` 等宿主工具。截图历史（关键词 `jt`）由主程序 `clipboard.db`（`clips.screenshot` 与 `projects/<id>.wsedit`）统一承载。
 - **配置持久化（`CaptureSettings` / `CaptureOptions`）**：读写 `%APPDATA%\WinShun\plugins\winshun.capture.data\capture.ini` 的 `[Capture]` 段，涵盖热键、全屏暂停热键、保存目录、工具条隐藏项、鼠标动作、智能打码开关与自定义词、选区尺寸预设（`SizePresets`）、录屏参数与 `Capture/Keys/<id>` 自定义键位（`CaptureKeys`）。
 - **独立热键与 PrtScn 接管**：`CaptureApp` 持有独立消息窗口管理全局热键。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。

@@ -860,6 +860,37 @@ private slots:
         QCOMPARE(read(last).status, pin::ClipboardStatus::Image);
     }
 
+    // A pin pressed while a copy of Win顺's is on its way to the clipboard:
+    // it waits for the write, so what is pinned is the copy — not the picture
+    // before it, which is what made "copy an image from the history, pin" pin
+    // the last screenshot (the capture the clipboard still held).
+    void aPinWaitsForACopyOnItsWay()
+    {
+        write({.imageData = encodeClipImage(m_image).data, .imageOrigin = u"capture-a"_s});
+        const pin::LastCapture last {u"capture-a"_s, 0};
+        QImage copied(21, 13, QImage::Format_ARGB32_Premultiplied);
+        copied.fill(Qt::darkGreen);
+        std::atomic<bool> writing = true;
+        std::thread writer([&] {
+            std::this_thread::sleep_for(150ms); // its file written, its PNG encoded: no write yet
+            ClipboardWatcher clipboard({}, {});
+            clipboard.write({.imageData = encodeClipImage(copied).data}, [&](auto) { writing = false; });
+        });
+        // Read as a pin used to: the capture is still what the clipboard holds.
+        QCOMPARE(read(last).status, pin::ClipboardStatus::LastCapture);
+        QVERIFY(pin::awaitClipboardWrite([&] { return writing.load(); }));
+        const auto picture = read(last);
+        QCOMPARE(picture.status, pin::ClipboardStatus::Image);
+        QCOMPARE(picture.image.convertToFormat(QImage::Format_ARGB32), copied.convertToFormat(QImage::Format_ARGB32));
+        writer.join();
+        // Nothing on its way: no wait at all; one gone quiet: bounded.
+        QVERIFY(!pin::awaitClipboardWrite([] { return false; }));
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(pin::awaitClipboardWrite([] { return true; }, 30));
+        QVERIFY(clock.elapsed() < 1000);
+    }
+
     // Copied words drawn to pin (GitHub #388): a card of the panel's colour,
     // at the monitor's scale, wrapped at a reading width, never endless.
     void textCard()
