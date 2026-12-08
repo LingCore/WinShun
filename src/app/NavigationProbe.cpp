@@ -3098,7 +3098,9 @@ bool checkLogoPositionSettings(QQuickWindow* window, SettingsEditor* editor, con
 // (DonateMoveDialog), and Esc or a click beside the card leave it there;
 // 确认 moves it, saved; on the 拾穗计划 page the arrow beside it puts it
 // back. 捐赠 opens the ways to donate (DonateDialog): the WeChat code on its
-// white plate, then 爱发电, closed by Esc. The website and 爱发电 are not
+// white plate, then 爱发电, closed by Esc; neither the click nor the card's
+// making holds the interface up (--donate-cold: clicked the moment the
+// pointer arrives, nothing made ahead). The website and 爱发电 are not
 // clicked (they open the browser); in the question, the thanks 捐赠 brings
 // is set directly.
 bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& output)
@@ -3151,8 +3153,52 @@ bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& 
     auto* donate = titleButton->childItems().value(0);
     auto* ways = item(root, u"donateWays"_s);
     check(donate && ways && !item(root, u"donateCard"_s), u"the ways to donate are there, their card not made yet"_s);
-    if (donate && ways)
-        click(donate);
+    // How long 捐赠 holds the interface up. The card is made in the
+    // background from the moment the pointer is on the button, so a click
+    // finds it there; with --donate-cold the click comes with the pointer,
+    // nothing made yet, and the card follows the dimming. Either way: the
+    // click itself, and the longest turn of the event loop while the card is
+    // made and comes up (a slice of its making, a frame's hand-over to the
+    // render thread).
+    if (QQmlEngine* engine = qmlEngine(window); engine && !engine->incubationController())
+        engine->setIncubationController(window->incubationController()); // as the app's first window does
+    const bool cold = QCoreApplication::arguments().contains(u"--donate-cold"_s);
+    qint64 clickMs = 0;
+    qint64 longestTurnMs = 0;
+    const auto turns = [&](int ms, const std::function<bool()>& done = {}) {
+        QElapsedTimer all;
+        all.start();
+        QElapsedTimer held;
+        while (all.elapsed() < ms && !(done && done())) {
+            held.start();
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            longestTurnMs = qMax(longestTurnMs, held.elapsed());
+        }
+        return all.elapsed();
+    };
+    if (donate && ways) {
+        const QPointF at = donate->mapToScene({donate->width() / 2, donate->height() / 2});
+        qint64 madeMs = -1;
+        if (!cold) {
+            QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, {});
+            QCoreApplication::sendEvent(window, &move);
+            madeMs = turns(1000, [&] { return item(root, u"donateCard"_s) != nullptr; });
+            check(item(root, u"donateCard"_s) != nullptr,
+                u"the pointer on 捐赠 makes the card in the background (%1 ms, the longest turn %2 ms)"_s.arg(madeMs).arg(longestTurnMs));
+        }
+        QElapsedTimer held;
+        held.start();
+        clickAt(at);
+        clickMs = held.elapsed();
+        check(ways->property("open").toBool(), u"the click opens the ways at once"_s);
+        if (cold)
+            madeMs = turns(1000, [&] { return item(root, u"donateCard"_s) != nullptr; });
+        turns(400); // past the dialog's fade
+        settle(window);
+        check(clickMs <= 4 && longestTurnMs <= 16,
+            u"捐赠 does not hold the interface up (%1: the click %2 ms, the card made in %3 ms, the longest turn %4 ms)"_s
+                .arg(cold ? u"clicked at once"_s : u"pointed at first"_s).arg(clickMs).arg(madeMs).arg(longestTurnMs));
+    }
     auto* code = item(root, u"donateCode"_s);
     auto* page = item(root, u"donatePage"_s);
     check(code && page, u"捐赠 makes the card"_s);

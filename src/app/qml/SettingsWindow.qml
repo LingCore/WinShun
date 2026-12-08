@@ -286,6 +286,9 @@ Window {
         if (pluginDialog.open)
             pluginDialog.reject()
         donateDialog.close()
+        donateWays.close()
+        donateDialog.release() // their cards: made again when next pointed at
+        donateWays.release()
         webEditing = -2
         webReturnFocus = null
         closePopups()
@@ -1710,6 +1713,7 @@ Window {
             DonateButton {
                 anchors.verticalCenter: parent.verticalCenter
                 dpr: window.dpr
+                onHoveredChanged: if (hovered) donateWays.prepare()
                 onClicked: donateWays.show()
             }
             DonateSideKey {
@@ -1718,6 +1722,7 @@ Window {
                 iconName: "x"
                 tip: qsTr("挪到%1页").arg(Gleaning.title)
                 dpr: window.dpr
+                onHoveredChanged: if (hovered) donateDialog.prepare()
                 onClicked: donateDialog.ask()
             }
         }
@@ -2072,6 +2077,7 @@ Window {
     GleaningPage {
         id: gleaningView
         onDonate: donateWays.show()
+        onDonateNear: donateWays.prepare()
         visible: window.warm
         Accessible.role: Accessible.Pane // hidden: one element skipped whole (see nav)
         Accessible.name: Gleaning.title
@@ -9361,6 +9367,8 @@ Window {
         Accessible.role: Accessible.Dialog
         anchors.fill: parent
         onDonate: donateWays.show()
+        onDonateNear: donateWays.prepare()
+        onMaking: window.editor.hurryIncubation(window, true) // stops by itself once the card is made
         onVisitSite: window.editor.openUrl(Gleaning.siteUrl)
         onConfirmed: window.editor.donateOnGleaningPage = true
         Component.onCompleted: window.frame.addPopup(donateDialog)
@@ -9372,6 +9380,7 @@ Window {
         Accessible.role: Accessible.Dialog
         anchors.fill: parent
         onVisitPage: window.editor.openUrl(Gleaning.donateUrl)
+        onMaking: window.editor.hurryIncubation(window, true)
         onOpenChanged: if (!open && donateDialog.open) donateDialog.refocus()
         Component.onCompleted: window.frame.addPopup(donateWays)
     }

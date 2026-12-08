@@ -11,7 +11,13 @@ import WinShun
 // The code is WeChat's own radial kind, which only WeChat draws and reads,
 // so it is the code's picture cut out of the poster WeChat makes
 // (resources/gleaning/wechat-reward.png, 432 px), always on a white plate.
-// The card is made when first shown: nothing of it is paid for at startup.
+// The card is made in the background (an asynchronous Loader, a few
+// milliseconds at a time: the window hurries it on `making`), never in the
+// click: made at once it held the interface up for a frame or two. It is
+// begun when the pointer comes to a 捐赠 button (prepare), so a click finds
+// it ready; a click that comes first dims the window at once and the card
+// follows. Nothing of it is paid for at startup, and the window hidden puts
+// it away again (release).
 Item {
     id: dialog
     objectName: "donateWays"
@@ -21,8 +27,20 @@ Item {
     readonly property real u: Math.max(1, Math.round(2 * dpr)) / dpr
 
     signal visitPage()
+    signal making() // the card's making has begun: to be hurried (SettingsEditor.hurryIncubation)
 
+    function prepare() {
+        if (loader.wanted)
+            return
+        loader.wanted = true
+        making()
+    }
+    function release() {
+        if (!open)
+            loader.wanted = false
+    }
     function show() {
+        prepare()
         open = true
         forceActiveFocus()
     }
@@ -101,15 +119,11 @@ Item {
         x: Theme.snap((dialog.width - width) / 2, dialog.dpr)
         y: Theme.snap((dialog.height - height) / 2, dialog.dpr)
         active: wanted
+        asynchronous: true
         sourceComponent: card
         transform: Translate {
-            y: dialog.open ? 0 : 10
+            y: dialog.open && loader.status === Loader.Ready ? 0 : 10
             Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        }
-
-        Connections {
-            target: dialog
-            function onOpenChanged() { if (dialog.open) loader.wanted = true }
         }
     }
 
@@ -239,6 +253,7 @@ Item {
                         width: pixels / dialog.dpr
                         height: width
                         source: Gleaning.donateCode
+                        asynchronous: true // read and scaled off the interface's thread
                         sourceSize.width: pixels // a PNG: device pixels
                         sourceSize.height: pixels
                         smooth: true

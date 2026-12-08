@@ -16,6 +16,8 @@ Item {
 
     signal clicked()
 
+    readonly property bool hovered: area.containsMouse
+
     implicitWidth: 24
     implicitHeight: 28
 

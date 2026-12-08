@@ -12,6 +12,7 @@ Flickable {
     required property SettingsEditor editor
 
     signal donate() // its 捐赠 button, when moved here: the window shows the ways (DonateDialog)
+    signal donateNear() // the pointer on it: the window makes them ahead
     required property Updater updater
     property real edgePullY: 0
     property real shownPullY: edgePullY
@@ -315,6 +316,7 @@ Flickable {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 32
                         dpr: Screen.devicePixelRatio
+                        onHoveredChanged: if (hovered) page.donateNear()
                         onClicked: page.donate()
                     }
                     DonateSideKey {

@@ -20,10 +20,25 @@ Item {
     readonly property real dpr: Screen.devicePixelRatio
 
     signal donate()
+    signal donateNear() // the pointer on its 捐赠: the ways to donate are about to be asked for
     signal visitSite()
     signal confirmed()
+    signal making() // the card's making has begun: to be hurried (SettingsEditor.hurryIncubation)
 
+    // The card, made in the background as DonateDialog's is: begun when the
+    // pointer comes to the × (prepare), put away with the window (release).
+    function prepare() {
+        if (loader.wanted)
+            return
+        loader.wanted = true
+        making()
+    }
+    function release() {
+        if (!open)
+            loader.wanted = false
+    }
     function ask() {
+        prepare()
         thanked = false
         open = true
         forceActiveFocus()
@@ -65,15 +80,11 @@ Item {
         x: Theme.snap((dialog.width - width) / 2, dialog.dpr)
         y: Theme.snap((dialog.height - height) / 2, dialog.dpr)
         active: wanted
+        asynchronous: true
         sourceComponent: card
         transform: Translate {
-            y: dialog.open ? 0 : 10
+            y: dialog.open && loader.status === Loader.Ready ? 0 : 10
             Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        }
-
-        Connections {
-            target: dialog
-            function onOpenChanged() { if (dialog.open) loader.wanted = true }
         }
     }
 
@@ -214,6 +225,7 @@ Item {
                             width: Math.max(implicitWidth, confirmKey.width)
                             height: confirmKey.height
                             dpr: dialog.dpr
+                            onHoveredChanged: if (hovered) dialog.donateNear()
                             onClicked: {
                                 dialog.thanked = true
                                 dialog.donate()
