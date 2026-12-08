@@ -226,7 +226,8 @@ class SettingsEditor : public QObject {
     // The 运行状况 page's readings and charts (App's HealthMonitor).
     Q_PROPERTY(ws::HealthMonitor* monitor READ monitor NOTIFY monitorChanged FINAL)
     // 结果列表
-    Q_PROPERTY(bool foldersFirst READ foldersFirst WRITE setFoldersFirst NOTIFY changed FINAL)
+    // 文件和文件夹的顺序 as its tabs are: 0 files first, 1 folders first, 2 mixed.
+    Q_PROPERTY(int kindOrder READ kindOrder WRITE setKindOrder NOTIFY changed FINAL)
     // 优先显示的文件类型 as shown and typed: "exe; bat; cmd"; written, read as
     // Settings::fileExtensions does (dots, spaces, commas, any case).
     Q_PROPERTY(QString preferredTypes READ preferredTypes WRITE setPreferredTypes NOTIFY changed FINAL)
@@ -966,8 +967,8 @@ public:
     void setHotkeyProbe(std::function<bool(unsigned modifiers, unsigned vk)> probe) { m_hotkeyProbe = std::move(probe); }
     QString clipboardKeyConflict(QKeyCombination key, bool askSystem) const;
 
-    bool foldersFirst() const { return m_settings.foldersFirst; }
-    void setFoldersFirst(bool on);
+    int kindOrder() const { return static_cast<int>(m_settings.resultKindOrder()); }
+    void setKindOrder(int order);
     QString preferredTypes() const { return m_settings.preferredTypes.join(u"; "); }
     void setPreferredTypes(const QString& text);
     bool preferredTypesDefault() const { return m_settings.preferredTypes == Settings::defaultPreferredTypes(); }

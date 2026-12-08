@@ -2501,8 +2501,7 @@ void App::applySettings(bool initial)
     m_launcher->setHistoryKeys(m_settings.queryHistoryKeys);
     m_launcher->setLogoRightClick(m_settings.logoRightClick);
     m_launcher->setSearchLogo(m_settings.searchLogo);
-    m_launcher->setResultOptions(m_settings.foldersFirst ? KindOrder::FoldersFirst : KindOrder::FilesFirst,
-        m_settings.showModified, m_settings.showFileSize, m_settings.thumbnails, m_settings.numberKeys);
+    m_launcher->setResultOptions(m_settings.resultKindOrder(), m_settings.showModified, m_settings.showFileSize, m_settings.thumbnails, m_settings.numberKeys);
     m_launcher->setTypeCounts(m_settings.typeCounts);
     m_launcher->setTypeKeywordSpace(m_settings.typeKeywordSpace);
     m_launcher->setDoubleClickToOpen(m_settings.doubleClickToOpen);
@@ -10519,7 +10518,7 @@ mcp::Policy App::mcpPolicy() const
     policy.contentInLowPriority = m_settings.contentInLowPriority;
     policy.excludedTypes = m_settings.excludedTypes;
     policy.excludedFileNames = m_settings.excludedFileNames;
-    policy.kindOrder = m_settings.foldersFirst ? KindOrder::FoldersFirst : KindOrder::FilesFirst;
+    policy.kindOrder = m_settings.resultKindOrder();
     return policy;
 }
 

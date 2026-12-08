@@ -9,7 +9,7 @@
 //       [--width W --height H] [--picker menu|keys|open|url|type] [--program photoshop.exe] [--buttons x1]
 //       --app-dir <a Win顺's folder, or one with Qt> [--font <ttf>]
 // renders the window offscreen with sample rules and writes the PNG. (Also --draw, --then, --key,
-// --click, --name, --hover, --scroll, --click-at: see below.)
+// --click, --name, --hover, --scroll, --click-at, --wheel: see below.)
 //   --selftest: the window is made without activating it, and the settings it is sent and what it
 //   changes are checked (lines to stderr; the saves go to stdout as in use).
 #include "EditorLink.h"
@@ -34,6 +34,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -534,6 +535,20 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             pump(300);
             settle(window, 2);
             say(u"page now: %1"_s.arg(window->property("page").toInt()));
+        }
+        // --wheel 600,200: one notch of the wheel down there (the window's logical pixels); how far the
+        // action picker's actions scrolled, and whether it is still open, said (GitHub #610).
+        if (const QString wheelAt = option(u"--wheel"_s); !wheelAt.isEmpty()) {
+            const QPointF at(wheelAt.section(u',', 0, 0).toDouble(), wheelAt.section(u',', 1, 1).toDouble());
+            QWheelEvent wheel(at, window->mapToGlobal(at), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &wheel);
+            pump(400);
+            settle(window, 2);
+            QQuickItem* actions = findItem(window->contentItem(), u"pickerActions"_s);
+            say(u"wheel: actions at %1 of %2, picker %3"_s.arg(actions ? actions->property("contentY").toDouble() : -1)
+                    .arg(actions ? actions->property("contentHeight").toDouble() - actions->height() : -1)
+                    .arg(actions && actions->isVisible() ? u"open"_s : u"closed"_s));
         }
         const QImage image = window->grabWindow();
         const bool saved = !image.isNull() && image.save(path, "PNG");

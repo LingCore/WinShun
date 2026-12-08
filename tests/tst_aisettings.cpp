@@ -813,8 +813,8 @@ private slots:
             QJsonObject {{u"key"_s, u"Results/Sort"_s}, {u"value"_s, u"nope"_s}},
             QJsonObject {{u"key"_s, u"Mcp/Enabled"_s}, {u"value"_s, true}},
             QJsonObject {{u"key"_s, u"Launcher/DoubleCtrl"_s}, {u"value"_s, true}},
-            QJsonObject {{u"key"_s, u"Results/FoldersFirst"_s}},
-            QJsonObject {{u"key"_s, u"Results/FoldersFirst"_s}, {u"value"_s, true}, {u"add"_s, 1}},
+            QJsonObject {{u"key"_s, u"Results/ShowModified"_s}},
+            QJsonObject {{u"key"_s, u"Results/ShowModified"_s}, {u"value"_s, true}, {u"add"_s, 1}},
             QJsonObject {{u"value"_s, true}}, QJsonValue(5)};
         const Plan plan = makePlan(state, changes, {});
         QCOMPARE(plan.problems.size(), 7); // all but the first

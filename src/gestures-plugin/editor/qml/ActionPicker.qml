@@ -35,7 +35,16 @@ PickerPanel {
     readonly property int leftWidth: 192
     readonly property int rightWidth: 312
     readonly property int pad: Theme.menuPadding
-    readonly property int rows: 12 // as many as the longest category
+    // As many rows as the longest category has (系统 has 14; GitHub #610: with
+    // 12 written here its last ones ran over 提示文字 and out of the box), and
+    // as the left column needs: the categories, the line (less than a row),
+    // the five other kinds. Not more than the window has room for, with a gap
+    // of 8 above and below: a column too long for that scrolls.
+    readonly property int longest: editor.categories.reduce((most, c) => Math.max(most, c.items.length), 0)
+    readonly property int leftRows: editor.categories.length + 6
+    readonly property int roomRows: parent
+        ? Math.floor((parent.height - 16 - 2 * pad - footerHeight) / Theme.menuItemHeight) : longest
+    readonly property int rows: Math.max(4, Math.min(Math.max(leftRows, longest), roomRows))
     readonly property bool named: renameHandler !== null
     readonly property int footerHeight: named ? 12 + 32 + 4 : 0 // a line and room, 提示文字, room under it
 
@@ -106,89 +115,108 @@ PickerPanel {
     }
 
     // ---- the left column: categories, then the other kinds ----
-    Column {
-        id: left
+    Flickable {
+        id: leftView
+        objectName: "pickerKinds"
         x: picker.pad
         y: picker.pad
         width: picker.leftWidth
+        height: picker.rows * Theme.menuItemHeight
+        contentHeight: left.height
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        clip: interactive
 
-        Repeater {
-            model: picker.editor.categories
+        Column {
+            id: left
+            width: picker.leftWidth
 
-            delegate: PickRow {
-                id: categoryRow
+            Repeater {
+                model: picker.editor.categories
 
-                required property var modelData
-                required property int index
+                delegate: PickRow {
+                    id: categoryRow
 
-                width: left.width
-                icon: modelData.icon
-                text: modelData.title
-                chevron: true
-                active: picker.stage === "menu" && picker.category === index
-                onEntered: if (picker.stage === "menu") picker.category = index
-                onClicked: {
-                    picker.stage = "menu"
-                    picker.category = index
+                    required property var modelData
+                    required property int index
+
+                    width: left.width
+                    icon: modelData.icon
+                    text: modelData.title
+                    chevron: true
+                    active: picker.stage === "menu" && picker.category === index
+                    onEntered: if (picker.stage === "menu") picker.category = index
+                    onClicked: {
+                        picker.stage = "menu"
+                        picker.category = index
+                    }
                 }
             }
-        }
 
-        Item { // a line between the built-in actions and the others
-            width: left.width
-            height: 9
+            Item { // a line between the built-in actions and the others
+                width: left.width
+                height: 9
 
-            Hook {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 20
-                height: Theme.edge(picker.dpr)
-                part: Theme.separator
-                extra: ({ card: true })
-                orientation: Qt.Horizontal
-                dpr: picker.dpr
+                Hook {
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 20
+                    height: Theme.edge(picker.dpr)
+                    part: Theme.separator
+                    extra: ({ card: true })
+                    orientation: Qt.Horizontal
+                    dpr: picker.dpr
+                }
+            }
+
+            PickRow {
+                width: left.width
+                icon: "ph:keyboard"
+                text: qsTr("按下按键…")
+                marked: picker.current.kind === "keys"
+                active: picker.stage === "keys"
+                onClicked: picker.stageFor("keys")
+            }
+            PickRow {
+                width: left.width
+                icon: "ph:arrow-square-out"
+                text: qsTr("打开程序或文件…")
+                marked: picker.current.kind === "open" && picker.current.id.indexOf("://") < 0
+                active: picker.stage === "open"
+                onClicked: picker.stageFor("open")
+            }
+            PickRow {
+                width: left.width
+                icon: "ph:globe-simple"
+                text: qsTr("打开网址…")
+                marked: picker.current.kind === "open" && picker.current.id.indexOf("://") >= 0
+                active: picker.stage === "url"
+                onClicked: picker.stageFor("url")
+            }
+            PickRow {
+                width: left.width
+                icon: "ph:text-t"
+                text: qsTr("输入文字…")
+                marked: picker.current.kind === "type"
+                active: picker.stage === "type"
+                onClicked: picker.stageFor("type")
+            }
+            PickRow {
+                width: left.width
+                icon: "ph:prohibit"
+                text: qsTr("什么都不做")
+                marked: picker.current.kind === "nothing"
+                onClicked: picker.choose("nothing", "")
             }
         }
-
-        PickRow {
-            width: left.width
-            icon: "ph:keyboard"
-            text: qsTr("按下按键…")
-            marked: picker.current.kind === "keys"
-            active: picker.stage === "keys"
-            onClicked: picker.stageFor("keys")
-        }
-        PickRow {
-            width: left.width
-            icon: "ph:arrow-square-out"
-            text: qsTr("打开程序或文件…")
-            marked: picker.current.kind === "open" && picker.current.id.indexOf("://") < 0
-            active: picker.stage === "open"
-            onClicked: picker.stageFor("open")
-        }
-        PickRow {
-            width: left.width
-            icon: "ph:globe-simple"
-            text: qsTr("打开网址…")
-            marked: picker.current.kind === "open" && picker.current.id.indexOf("://") >= 0
-            active: picker.stage === "url"
-            onClicked: picker.stageFor("url")
-        }
-        PickRow {
-            width: left.width
-            icon: "ph:text-t"
-            text: qsTr("输入文字…")
-            marked: picker.current.kind === "type"
-            active: picker.stage === "type"
-            onClicked: picker.stageFor("type")
-        }
-        PickRow {
-            width: left.width
-            icon: "ph:prohibit"
-            text: qsTr("什么都不做")
-            marked: picker.current.kind === "nothing"
-            onClicked: picker.choose("nothing", "")
-        }
+    }
+    ListScrollBar {
+        x: leftView.x + leftView.width - width
+        y: leftView.y
+        height: leftView.height
+        visible: leftView.visible && scrollable
+        flickable: leftView
+        dpr: picker.dpr
     }
 
     Hook { // the line between the two columns
@@ -205,25 +233,57 @@ PickerPanel {
     // ---- the right column ----
     readonly property real rightX: picker.pad + picker.leftWidth + 1
 
-    Column { // the chosen category's actions
+    Flickable { // the chosen category's actions; they scroll in a window too low for them all
+        id: actions
+        objectName: "pickerActions"
+
+        readonly property var items: picker.editor.categories[picker.category]?.items ?? []
+
+        // The one in use now in sight as its category opens, else from the top.
+        function showMarked() {
+            const at = picker.current.kind === "builtin" ? items.findIndex(item => item.id === picker.current.id) : -1
+            const rowTop = Math.max(0, at) * Theme.menuItemHeight
+            contentY = Math.max(0, Math.min(rowTop + Theme.menuItemHeight - height, contentHeight - height))
+        }
+
         x: picker.rightX
         y: picker.pad
         width: picker.rightWidth
+        height: picker.rows * Theme.menuItemHeight
         visible: picker.stage === "menu"
+        contentHeight: actionRows.height
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        clip: interactive
+        onItemsChanged: showMarked()
+        onHeightChanged: showMarked()
 
-        Repeater {
-            model: picker.editor.categories[picker.category]?.items ?? []
+        Column {
+            id: actionRows
+            width: actions.width
 
-            delegate: PickRow {
-                required property var modelData
+            Repeater {
+                model: actions.items
 
-                width: picker.rightWidth
-                text: modelData.title
-                note: modelData.note
-                marked: picker.current.kind === "builtin" && picker.current.id === modelData.id
-                onClicked: picker.choose("builtin", modelData.id)
+                delegate: PickRow {
+                    required property var modelData
+
+                    width: actionRows.width
+                    text: modelData.title
+                    note: modelData.note
+                    marked: picker.current.kind === "builtin" && picker.current.id === modelData.id
+                    onClicked: picker.choose("builtin", modelData.id)
+                }
             }
         }
+    }
+    ListScrollBar {
+        x: actions.x + actions.width - width
+        y: actions.y
+        height: actions.height
+        visible: actions.visible && scrollable
+        flickable: actions
+        dpr: picker.dpr
     }
 
     Column { // keys: pressed here, or written

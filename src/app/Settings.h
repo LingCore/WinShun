@@ -271,7 +271,12 @@ struct Settings {
     bool dropPieKeyTakenTold = false;
 
     // [Results]
-    bool foldersFirst = false; // 全部 and 文件 list the folders found before the files (else after)
+    // 文件和文件夹的顺序 in 全部 and 文件 (Results/KindOrder): "files" before
+    // the folders found, "folders" before the files, or "mixed" (#600): one
+    // list, each where the order puts it. Read from Results/FoldersFirst
+    // while there is none, which is still written for an older version.
+    QString kindOrder = QStringLiteral("files");
+    KindOrder resultKindOrder() const;
     // 优先显示的文件类型 (forum #104, #116): ranked by match, files of these
     // types (lower case, no dot) go before others that match about as well,
     // and first among those named just what was typed: "curl" lists

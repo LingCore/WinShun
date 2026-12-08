@@ -88,6 +88,11 @@
 #include <sddl.h>
 #include <tlhelp32.h>
 #include <winioctl.h>
+// After windows.h; ole2.h first, as WIN32_LEAN_AND_MEAN keeps it out of windows.h.
+#include <ole2.h>
+
+#include <shlobj.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <atomic>
@@ -11040,6 +11045,68 @@ private slots:
             search(u"curl"_s, Scope::Files, {}, KindOrder::FilesFirst, RankBy::Newest));
     }
 
+    // #600: files and folders as one list (KindOrder::Mixed), each where its
+    // match puts it. A folder looked for by parts of its name ("12 56" for
+    // "1234 5678") came after every file that held the two anywhere; and with
+    // the kinds apart each keeps the limit to itself, while one list shares it.
+    void kindsMixed()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId test = index->add(f, "wsmixtest", EntryFlag::Directory);
+            index->add(test, "1234 5678", EntryFlag::Directory);
+            for (int i = 0; i < 30; ++i) // the two numbers inside other words
+                index->add(test, "x12y56 log " + std::to_string(i) + ".txt", 0);
+            index->add(test, "curl", EntryFlag::Directory);
+            for (const char* name : {"curl.h", "curl.exe", "libcurl.dll"})
+                index->add(test, name, 0);
+            index->add(test, "libcurl", EntryFlag::Directory);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](const QString& text, KindOrder kindOrder, int limit = 100, Scope scope = Scope::All) {
+            spy.clear();
+            SearchEngine::Request request;
+            request.text = text;
+            request.scope = scope;
+            request.kindOrder = kindOrder;
+            request.preferredTypes = {u"exe"_s};
+            request.limit = limit;
+            engine.submit(std::move(request));
+            QStringList names;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                names.append(r.name);
+            return names;
+        };
+        const QString folder = u"1234 5678"_s;
+        QCOMPARE(search(u"12 56"_s, KindOrder::FilesFirst).size(), 31);
+        QCOMPARE(search(u"12 56"_s, KindOrder::FilesFirst).last(), folder); // as the reporter saw it
+        QCOMPARE(search(u"12 56"_s, KindOrder::FoldersFirst).first(), folder);
+        for (const Scope scope : {Scope::All, Scope::Files}) {
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 100, scope).first(), folder);
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 100, scope).size(), 31);
+            // One list of the limit, the best of both kinds in it.
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 10, scope).size(), 10);
+            QCOMPARE(search(u"12 56"_s, KindOrder::Mixed, 10, scope).first(), folder);
+        }
+        // The names typed just so still come first, the types listed first
+        // among them; then the rest by match, whichever kind.
+        QCOMPARE(search(u"curl"_s, KindOrder::Mixed),
+            (QStringList {u"curl.exe"_s, u"curl"_s, u"curl.h"_s, u"libcurl"_s, u"libcurl.dll"_s}));
+        QCOMPARE(search(u"curl"_s, KindOrder::FilesFirst),
+            (QStringList {u"curl.exe"_s, u"curl"_s, u"curl.h"_s, u"libcurl.dll"_s, u"libcurl"_s}));
+        // 文件夹 lists folders alone, whatever the order.
+        QCOMPARE(search(u"curl"_s, KindOrder::Mixed, 100, Scope::Folders), (QStringList {u"curl"_s, u"libcurl"_s}));
+    }
+
     // Settings' skipped file types: files of them are left out of names (and
     // the start list), whatever the case; a folder that is named so is not a
     // file; asked for by extension (ext: typed, a type chosen), they show.
@@ -11694,6 +11761,15 @@ private slots:
             (L {u"zqfile-top.bin"_s, u"zqfile-low.md"_s, u"zqfile-mid.txt"_s}));
         QCOMPARE(search(RankBy::Match, {SortKey::Size, true}, KindOrder::FilesFirst).mid(0, 3),
             (L {u"zqfile-mid.txt"_s, u"zqfile-low.md"_s, u"zqfile-top.bin"_s}));
+        // The two kinds as one list (#600): by time, by name.
+        QCOMPARE(search(RankBy::Newest, {}, KindOrder::Mixed),
+            (L {u"zqfile-top.bin"_s, u"zqdir-new"_s, u"zqfile-mid.txt"_s, u"zqdir-old"_s, u"zqfile-low.md"_s}));
+        QCOMPARE(search(RankBy::Oldest, {}, KindOrder::Mixed),
+            (L {u"zqfile-low.md"_s, u"zqdir-old"_s, u"zqfile-mid.txt"_s, u"zqdir-new"_s, u"zqfile-top.bin"_s}));
+        QCOMPARE(search(RankBy::Match, {SortKey::Name, false}, KindOrder::Mixed),
+            (L {u"zqdir-new"_s, u"zqdir-old"_s, u"zqfile-low.md"_s, u"zqfile-mid.txt"_s, u"zqfile-top.bin"_s}));
+        QCOMPARE(search(RankBy::Match, {SortKey::Name, false}, KindOrder::FilesFirst),
+            (L {u"zqfile-low.md"_s, u"zqfile-mid.txt"_s, u"zqfile-top.bin"_s, u"zqdir-new"_s, u"zqdir-old"_s}));
         // A longer list only adds to the end of a shorter one (the next page).
         QCOMPARE(search(RankBy::Newest, {}, KindOrder::FilesFirst, 3),
             (L {u"zqfile-top.bin"_s, u"zqfile-mid.txt"_s, u"zqfile-low.md"_s}));
@@ -14885,6 +14961,127 @@ private slots:
         QVERIFY(search(QString(), Scope::Files, {}, {switchPath}).isEmpty());
         QVERIFY(switches(search(u"蓝牙"_s, Scope::All, {}, {switchPath})).size() == 1); // typing: no pinned row
         QVERIFY(!search(u"蓝牙"_s, Scope::All, {}, {switchPath}).first().statusRow);
+    }
+
+    // #608: the shortcuts on the desktop are apps, as the Start menu's are:
+    // a portable program is often started from one, and as a file its
+    // shortcut came after every folder named what was typed. Those to a
+    // program only, and not the ones the Start menu has already.
+    void desktopShortcutsAreApps()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString root = QDir::toNativeSeparators(dir.path());
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const auto leave = qScopeGuard([com] {
+            if (SUCCEEDED(com))
+                ::CoUninitialize();
+        });
+        const auto file = [&](const QString& relative) {
+            const QString path = root + u'\\' + relative;
+            QDir().mkpath(QFileInfo(path).path());
+            QFile made(path);
+            return made.open(QIODevice::WriteOnly) ? path : QString();
+        };
+        const auto shortcut = [&](const QString& relative, const QString& target, const QString& arguments = {}) {
+            const QString path = root + u'\\' + relative;
+            QDir().mkpath(QFileInfo(path).path());
+            Microsoft::WRL::ComPtr<IShellLinkW> link;
+            Microsoft::WRL::ComPtr<IPersistFile> saved;
+            return SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+                && SUCCEEDED(link->SetPath(reinterpret_cast<LPCWSTR>(target.utf16())))
+                && SUCCEEDED(link->SetArguments(reinterpret_cast<LPCWSTR>(arguments.utf16()))) && SUCCEEDED(link.As(&saved))
+                && SUCCEEDED(saved->Save(reinterpret_cast<LPCWSTR>(path.utf16()), TRUE));
+        };
+        const QString everything = file(uR"(apps\Everything\Everything.exe)"_s);
+        const QString chrome = file(uR"(apps\Chrome\chrome.exe)"_s);
+        const QString shared = file(uR"(apps\Shared.exe)"_s);
+        const QString notes = file(uR"(docs\notes.txt)"_s);
+        QVERIFY(!everything.isEmpty() && !chrome.isEmpty() && !shared.isEmpty() && !notes.isEmpty());
+        QVERIFY(shortcut(uR"(desk\Everything.lnk)"_s, everything));
+        QVERIFY(shortcut(uR"(desk\Chrome.lnk)"_s, chrome));
+        QVERIFY(shortcut(uR"(desk\Chrome Work.lnk)"_s, chrome, u"--profile-directory=Work"_s));
+        QVERIFY(shortcut(uR"(desk\Notes.lnk)"_s, notes)); // to a document
+        QVERIFY(shortcut(uR"(desk\Apps.lnk)"_s, root + uR"(\apps)"_s)); // to a folder
+        QVERIFY(shortcut(uR"(desk\Gone.lnk)"_s, root + uR"(\apps\Gone.exe)"_s)); // its program was deleted
+        QVERIFY(shortcut(uR"(desk\Uninstall.lnk)"_s, shared)); // a helper
+        QVERIFY(shortcut(uR"(desk\Games\Game.lnk)"_s, shared)); // in a folder on the desktop: the user's files
+        QVERIFY(!file(uR"(desk\Broken.lnk)"_s).isEmpty()); // no shortcut at all
+        QVERIFY(!file(uR"(desk\Setup.exe)"_s).isEmpty()); // a program put there, not a shortcut
+        QVERIFY(shortcut(uR"(public\Shared.lnk)"_s, shared));
+        QVERIFY(shortcut(uR"(public\Everything.lnk)"_s, everything)); // the same on everyone's desktop
+
+        const QString desk = root + uR"(\desk)"_s;
+        const QString everyone = root + uR"(\public)"_s;
+        const auto namesOf = [](const AppList& apps) {
+            QStringList names;
+            for (const AppInfo& a : apps)
+                names.append(a.name);
+            return names;
+        };
+        const AppList found = desktopShortcuts({desk, everyone});
+        QCOMPARE(namesOf(found), (QStringList {u"Chrome Work"_s, u"Chrome"_s, u"Everything"_s, u"Everything"_s, u"Shared"_s}));
+        QVERIFY(desktopShortcuts({u"Z:\\no such folder"_s}).empty());
+        const AppInfo& work = found[0];
+        QCOMPARE(work.id, desk + uR"(\Chrome Work.lnk)"_s);
+        QCOMPARE(work.launchPath(), work.id); // opened as the shortcut is: its arguments, its folder to start in
+        QCOMPARE(work.target, work.id); // as a shortcut among the portable programs
+        QVERIFY(work.portable && !work.auxiliary);
+        QCOMPARE(work.linkTarget.toLower(), chrome.toLower());
+        QCOMPARE(work.linkArguments, u"--profile-directory=Work"_s);
+
+        // The list: not the shortcut to what the Start menu starts the same
+        // way, nor a second one to the same program; one with other
+        // arguments is another app.
+        AppInfo startMenu;
+        startMenu.name = u"Google Chrome"_s;
+        startMenu.id = u"Chrome"_s;
+        startMenu.target = chrome;
+        startMenu.prepare();
+        const AppList shell {startMenu};
+        QCOMPARE(namesOf(withUserApps(shell, found, {})),
+            (QStringList {u"Chrome Work"_s, u"Everything"_s, u"Google Chrome"_s, u"Shared"_s}));
+        // A program listed as a portable one, and its shortcut: once, either way round.
+        AppList both {programApp(everything)};
+        both.insert(both.end(), found.begin(), found.end());
+        QCOMPARE(namesOf(withUserApps(shell, both, {})),
+            (QStringList {u"Chrome Work"_s, u"Everything"_s, u"Google Chrome"_s, u"Shared"_s}));
+        both = found;
+        both.push_back(programApp(everything));
+        QCOMPARE(namesOf(withUserApps(shell, both, {})),
+            (QStringList {u"Chrome Work"_s, u"Everything"_s, u"Google Chrome"_s, u"Shared"_s}));
+        // Hidden in the settings as any app is: by its path.
+        UserApps user;
+        user.hidden = {desk + uR"(\everything.lnk)"_s, everyone + uR"(\Everything.lnk)"_s};
+        QCOMPARE(namesOf(withUserApps(shell, found, user)), (QStringList {u"Chrome Work"_s, u"Google Chrome"_s, u"Shared"_s}));
+
+        // With the user's own programs; one of them named is still listed once.
+        user = {};
+        user.names = {{desk + uR"(\Everything.lnk)"_s, u"搜文件"_s}};
+        const AppList own = userPrograms(user, {desk, everyone});
+        QCOMPARE(namesOf(own), namesOf(found));
+        QCOMPARE(namesOf(userPrograms(user)), QStringList {u"Everything"_s}); // without the desktop: the named file alone
+        const AppList apps = withUserApps(shell, own, user);
+        const ParsedQuery query = ws::parseQuery(u"搜文件"_s);
+        const std::vector<AppHit> hits = searchApps(apps, query, NameMatcher(query), {});
+        QCOMPARE(hits.size(), std::size_t {1});
+        QCOMPARE(apps[hits.front().index].launchPath(), desk + uR"(\Everything.lnk)"_s);
+
+        // A shortcut added, or one made to start something else, changes the
+        // fingerprint; the user's own files on the desktop do not.
+        const quint64 before = desktopFingerprint({desk, everyone});
+        QCOMPARE(desktopFingerprint({desk, everyone}), before);
+        QVERIFY(!file(uR"(desk\report.docx)"_s).isEmpty());
+        QCOMPARE(desktopFingerprint({desk, everyone}), before);
+        QVERIFY(shortcut(uR"(public\New.lnk)"_s, shared));
+        QVERIFY(desktopFingerprint({desk, everyone}) != before);
+        QVERIFY(desktopFingerprint({desk}) != desktopFingerprint({everyone}));
+
+        // The desktops of this computer: the user's, then everyone's.
+        const QStringList real = desktopFolders();
+        QVERIFY(real.size() <= 2);
+        for (const QString& folder : real)
+            QVERIFY2(QDir::isAbsolutePath(folder) && !folder.endsWith(u'\\'), qPrintable(folder));
     }
 
     // #505: portable programs listed as apps, names of the user's for apps.

@@ -245,7 +245,8 @@ bool sameApps(const AppList& a, const AppList& b)
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const AppInfo& x, const AppInfo& y) {
         return x.name == y.name && x.id == y.id && x.target == y.target && x.arguments == y.arguments
             && x.kind == y.kind && x.elevatable == y.elevatable && x.installedNames == y.installedNames
-            && x.portable == y.portable && x.ownName == y.ownName && x.aliases == y.aliases;
+            && x.portable == y.portable && x.ownName == y.ownName && x.aliases == y.aliases
+            && x.linkTarget == y.linkTarget && x.linkArguments == y.linkArguments;
     });
 }
 
@@ -1144,6 +1145,43 @@ QString folderBase(const QString& folder)
     return base;
 }
 
+// What a shortcut starts, as the shell reads it for the Start menu's
+// (loadInstalledApps), so that the two compare: `app`'s linkTarget and
+// linkArguments. Left empty for a file that is no shortcut, or one to
+// something that is no file (a Store app, Control Panel). Needs COM.
+void readLink(AppInfo& app)
+{
+    if (!app.id.endsWith(u".lnk", Qt::CaseInsensitive))
+        return;
+    ComPtr<IShellItem2> item;
+    if (FAILED(::SHCreateItemFromParsingName(reinterpret_cast<PCWSTR>(app.id.utf16()), nullptr, IID_PPV_ARGS(&item))))
+        return;
+    const QString target = stringProperty(item.Get(), PKEY_Link_TargetParsingPath);
+    if (target.isEmpty() || isUrl(target) || target.startsWith(u"::"_s) || target.startsWith(u"shell:"_s, Qt::CaseInsensitive))
+        return;
+    app.linkTarget = QDir::toNativeSeparators(target);
+    app.linkArguments = stringProperty(item.Get(), PKEY_Link_Arguments).trimmed();
+}
+
+// Whether a shortcut's target is a program that is there: not a document
+// or a folder, which are files to find, nor one deleted since.
+bool startsProgram(const QString& target)
+{
+    const qsizetype dot = target.lastIndexOf(u'.');
+    if (dot <= target.lastIndexOf(u'\\') + 1 || !programSuffixes().contains(target.mid(dot + 1), Qt::CaseInsensitive))
+        return false;
+    const DWORD attributes = ::GetFileAttributesW(reinterpret_cast<LPCWSTR>(target.utf16()));
+    if (attributes != INVALID_FILE_ATTRIBUTES)
+        return !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+    return !appTargetGone(target); // on a drive that is not there now: kept, as the Start menu's are
+}
+
+// A program and its arguments as one key, any case of the path.
+QString runKey(const QString& program, const QString& arguments)
+{
+    return QDir::toNativeSeparators(program).toCaseFolded() + u'\n' + arguments;
+}
+
 } // namespace
 
 AppInfo programApp(const QString& path)
@@ -1176,6 +1214,7 @@ AppInfo programApp(const QString& path)
 AppList portablePrograms(const QStringList& folders, const std::stop_token& stop)
 {
     AppList apps;
+    const ComApartment com; // readLink
     QSet<QString> seen; // a folder chosen twice, or one inside another
     const auto add = [&](const QString& path) {
         if (apps.size() >= kMaxPortablePrograms || stop.stop_requested())
@@ -1184,8 +1223,10 @@ AppList portablePrograms(const QStringList& folders, const std::stop_token& stop
         if (seen.contains(key))
             return;
         seen.insert(key);
-        if (AppInfo app = programApp(path); !app.name.isEmpty())
+        if (AppInfo app = programApp(path); !app.name.isEmpty()) {
+            readLink(app);
             apps.push_back(std::move(app));
+        }
     };
     for (const QString& folder : folders) {
         const QString base = folderBase(folder);
@@ -1211,9 +1252,82 @@ AppList portablePrograms(const QStringList& folders, const std::stop_token& stop
     return apps;
 }
 
-AppList userPrograms(const UserApps& user, const std::stop_token& stop)
+QStringList desktopFolders()
+{
+    QStringList folders;
+    for (const KNOWNFOLDERID& id : {FOLDERID_Desktop, FOLDERID_PublicDesktop}) {
+        PWSTR path = nullptr;
+        if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &path)) && path) {
+            const QString folder = folderBase(QString::fromWCharArray(path));
+            if (!folder.isEmpty() && !folders.contains(folder, Qt::CaseInsensitive))
+                folders.push_back(folder);
+        }
+        ::CoTaskMemFree(path);
+    }
+    return folders;
+}
+
+AppList desktopShortcuts(const QStringList& desktops, const std::stop_token& stop)
+{
+    AppList apps;
+    const ComApartment com; // readLink
+    for (const QString& desktop : desktops) {
+        const QString base = folderBase(desktop);
+        if (base.isEmpty())
+            continue;
+        for (const QString& file : listFolder(base).files) {
+            if (apps.size() >= kMaxPortablePrograms || stop.stop_requested())
+                return apps;
+            if (!file.endsWith(u".lnk", Qt::CaseInsensitive) || portableHelper(QStringView(file).chopped(4)))
+                continue;
+            AppInfo app = programApp(base + u'\\' + file);
+            if (app.name.isEmpty())
+                continue;
+            readLink(app);
+            if (startsProgram(app.linkTarget))
+                apps.push_back(std::move(app));
+        }
+    }
+    return apps;
+}
+
+quint64 desktopFingerprint(const QStringList& desktops)
+{
+    Fnv1a hash;
+    for (const QString& desktop : desktops) {
+        const QString base = folderBase(desktop);
+        hash.add(base.utf16(), static_cast<std::size_t>(base.size()) * sizeof(char16_t));
+        WIN32_FIND_DATAW data;
+        const win32::UniqueFind find(::FindFirstFileExW(reinterpret_cast<LPCWSTR>((base + u"\\*.lnk").utf16()),
+            FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
+        if (!find.valid())
+            continue;
+        // In the order the folder gives them, which stays while nothing changes.
+        do {
+            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                continue;
+            hash.add(data.cFileName, ::wcslen(data.cFileName) * sizeof(wchar_t));
+            hash.add(&data.ftLastWriteTime, sizeof data.ftLastWriteTime);
+            hash.add(&data.nFileSizeLow, sizeof data.nFileSizeLow);
+        } while (::FindNextFileW(find.get(), &data));
+    }
+    return hash.value();
+}
+
+AppList userPrograms(const UserApps& user, const QStringList& desktops, const std::stop_token& stop)
 {
     AppList apps = portablePrograms(user.folders, stop);
+    // After them: the program in one of the user's folders is listed as
+    // itself, not as the shortcut to it (withUserApps).
+    QSet<QString> listed;
+    for (const AppInfo& app : apps)
+        listed.insert(app.id.toCaseFolded());
+    for (AppInfo& app : desktopShortcuts(desktops, stop)) {
+        if (apps.size() >= kMaxPortablePrograms)
+            break;
+        if (!listed.contains(app.id.toCaseFolded())) // the desktop chosen as a folder of programs
+            apps.push_back(std::move(app));
+    }
     for (const AppName& named : user.names) {
         if (stop.stop_requested())
             break;
@@ -1251,17 +1365,31 @@ AppList withUserApps(const AppList& shell, const AppList& programs, const UserAp
     AppList apps;
     apps.reserve(shell.size() + programs.size());
     QSet<QString> listed; // the programs the Start menu has
+    QSet<QString> started; // and each with what it is passed (runKey)
     for (const AppInfo& app : shell) {
         apps.push_back(app);
-        if (app.kind == AppKind::Desktop && !app.target.isEmpty())
+        if (app.kind == AppKind::Desktop && !app.target.isEmpty()) {
             listed.insert(app.target.toCaseFolded());
+            started.insert(runKey(app.target, app.arguments));
+        }
     }
-    for (const AppInfo& program : programs) {
-        const QString key = program.target.toCaseFolded();
-        if (listed.contains(key))
-            continue;
-        listed.insert(key);
-        apps.push_back(program);
+    // A program file is the Start menu's app of it, whatever that passes it.
+    // A shortcut is the app only when it starts the program the same way:
+    // "Chrome (work profile)" on the desktop is not the Start menu's Chrome.
+    // Program files first, so that one and the shortcut to it are one app,
+    // whichever was found first.
+    for (const bool links : {false, true}) {
+        for (const AppInfo& program : programs) {
+            if (links == program.linkTarget.isEmpty())
+                continue;
+            const QString key = links ? runKey(program.linkTarget, program.linkArguments) : program.target.toCaseFolded();
+            if (links ? started.contains(key) : listed.contains(key))
+                continue;
+            (links ? started : listed).insert(key);
+            if (!links)
+                started.insert(runKey(program.target, {}));
+            apps.push_back(program);
+        }
     }
 
     QSet<QString> hidden;
@@ -1399,13 +1527,18 @@ void AppCatalog::start(bool force, bool check)
         // not open, and otherwise every few minutes. Until then the list as
         // last looked at stays. The folders of portable programs (#505) are
         // looked at as often, as they may well be on such a disk; and at once
-        // when the user changed them.
+        // when the user changed them. So are the desktops (#608), one listing
+        // of their shortcuts each.
         const bool due = programsCheckDue(sinceCheck, outcome.reloaded, check) || userChanged;
         std::shared_ptr<const AppList> own = programs;
         if (!stop.stop_requested() && (due || !own)) {
-            outcome.programsFingerprint = portableFingerprint(user.folders);
+            const QStringList desktops = desktopFolders();
+            Fnv1a hash;
+            for (const quint64 part : {portableFingerprint(user.folders), desktopFingerprint(desktops)})
+                hash.add(&part, sizeof part);
+            outcome.programsFingerprint = hash.value();
             if (force || userChanged || !own || outcome.programsFingerprint != programsKnown)
-                own = outcome.programs = std::make_shared<const AppList>(userPrograms(user, stop));
+                own = outcome.programs = std::make_shared<const AppList>(userPrograms(user, desktops, stop));
         }
         if (shell && own && !stop.stop_requested() && due) {
             outcome.checked = true;
