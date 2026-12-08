@@ -780,6 +780,11 @@ std::vector<Entry> buildCatalog()
                     "Each file type chip under the search box in Files says how many of the typed query's matches are "
                     "of that type. On by default."},
         &Settings::typeCounts));
+    add(boolean({"Results/TypeKeywordSpace", QT_TRANSLATE_NOOP("AiSettings", "搜索前缀后按空格直接筛选"), "results", 3,
+                    "Typing a space right after a file type's or a quick filter's search prefix, as the first word in the "
+                    "search box, puts its colon in (\"doc\" then space becomes \"doc: \") and so narrows the search to it; "
+                    "a second space takes the colon back. Off by default: a word that happens to be a prefix stays a word."},
+        &Settings::typeKeywordSpace));
     add(boolean({"Results/Thumbnails", QT_TRANSLATE_NOOP("AiSettings", "显示图片缩略图"), "results", 1,
                     "A picture, video or PDF shows its thumbnail as its icon."},
         &Settings::thumbnails));
@@ -1933,10 +1938,82 @@ const Section* sectionOf(const QString& id)
     return nullptr;
 }
 
+const std::vector<Section>& otherPages()
+{
+    static const std::vector<Section> all {
+        {u"plugins"_s, QT_TRANSLATE_NOOP("AiSettings", "插件"), u"plugins"_s},
+        {u"ai"_s, QT_TRANSLATE_NOOP("AiSettings", "AI 助手"), u"ai"_s},
+        {u"health"_s, QT_TRANSLATE_NOOP("AiSettings", "运行状况"), u"health"_s},
+    };
+    return all;
+}
+
 const std::vector<Entry>& catalog()
 {
     static const std::vector<Entry> all = buildCatalog();
     return all;
+}
+
+PlaceList settingsPlaces(const QString& settings, const QString& icon)
+{
+    // What else people call a page: the headings on it that are no option
+    // (更新, 备份), so that "备份设置" leads there. By the section's or page's id.
+    static constexpr std::pair<QStringView, QStringView> kWords[] {
+        {u"general", u"通用 更新 升级 开机启动 自启动 备份 恢复 还原 网络 代理 存储 诊断 日志 update startup backup restore proxy diagnostics"},
+        {u"shortcuts", u"快捷键 热键 双击 组合键 呼出 hotkey keyboard"},
+        {u"appearance", u"主题 皮肤 颜色 质感 尺寸 布局 字体 图标 语言 theme color font language"},
+        {u"scope", u"索引 文件夹 排除 磁盘 网络共享 WSL index folders drives"},
+        {u"content", u"全文搜索 内容索引 文件内容 content"},
+        {u"results", u"搜索结果 排序 预览 使用记录 历史 文件类型 筛选 sort preview history"},
+        {u"taskbar", u"任务栏 托盘 系统搜索 tray"},
+        {u"files_and_dialogs", u"资源管理器 文件夹菜单 对话框 explorer dialogs"},
+        {u"favorites", u"收藏 快捷访问 favorites"},
+        {u"clipboard", u"剪切板 粘贴板 复制 粘贴 clipboard"},
+        {u"web", u"搜索引擎 网址 web"},
+        {u"paste_file", u"粘贴成文件 paste"},
+        {u"plugins", u"扩展 插件库 plugins extensions"},
+        {u"ai", u"MCP 人工智能 命令行 ai"},
+        {u"health", u"性能 内存 资源 占用 health performance memory"},
+    };
+    // What asks for the settings at all (SearchEngine's pluginSettingsQuery).
+    const QStringList forSettings {u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
+    PlaceList places;
+    const auto add = [&](const QString& key, const QString& name, const QString& origin, QStringList words, const QString& command) {
+        PlaceInfo place;
+        place.name = name;
+        place.key = u"winshun/settings/"_s + key;
+        place.command = command;
+        place.kind = AppKind::Tool;
+        place.icon = icon;
+        place.origin = origin;
+        words += forSettings;
+        words.removeAll(QString());
+        words.removeDuplicates();
+        place.ownKeywords = std::move(words);
+        places.push_back(std::move(place));
+    };
+    const auto area = [&](const Section& s) {
+        QStringList words {s.id, QString::fromUtf8(s.title)}; // the Chinese name, whatever the language
+        for (const auto& [id, more] : kWords) {
+            if (id == s.id)
+                words += more.toString().split(u' ');
+        }
+        add(s.id, u"%1 › %2"_s.arg(settings, s.titleText()), translated(QT_TRANSLATE_NOOP("AiSettings", "设置页")), std::move(words),
+            kSettingsPlaceCommand.toString() + s.id);
+    };
+    for (const Section& s : sections())
+        area(s);
+    for (const Section& s : otherPages())
+        area(s);
+    for (const Entry& e : catalog()) {
+        const Section* of = sectionOf(e.section);
+        if (!of || !visible(e) || !e.title || e.rowTitleText().isEmpty())
+            continue;
+        // Named by itself, its page said beside it: a row's name is cut short where it is long.
+        add(u"option/"_s + e.key, e.titleText(), u"%1 › %2"_s.arg(settings, of->titleText()), {QString::fromUtf8(e.title)},
+            kSettingsOptionCommand.toString() + e.key);
+    }
+    return places;
 }
 
 const Entry* find(const QString& key)

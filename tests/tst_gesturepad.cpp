@@ -3,8 +3,13 @@
 // tabs it is still laid out there, but the scrolling list clips it, and the
 // tabs are what is clicked (a user's report: the tabs did not answer while
 // the pad was under them). An open panel over it takes the press too.
+// And what the window saves (GestureEditor) is what the plugin keeps
+// (EditorWire.h).
+#include "EditorWire.h"
+#include "GestureEditor.h"
 #include "PadReader.h"
 
+#include <QJsonDocument>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -12,6 +17,8 @@
 #include <QTest>
 
 #include <memory>
+
+using namespace Qt::StringLiterals;
 
 namespace {
 
@@ -146,6 +153,59 @@ private slots:
         release(page.window, QPointF(200, 40));
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished.constFirst().constFirst().toString(), QStringLiteral("U"));
+    }
+
+    // GitHub #604: every setting the window saves gets to Win顺. The trigger
+    // buttons were left out of what the plugin read from the window's
+    // lines: chosen there, they neither took effect nor were there the next
+    // time the window opened. Each line as the window writes it (EditorMain),
+    // read as the plugin reads it (EditorHost, savedValues).
+    void whatTheWindowSavesThePluginKeeps()
+    {
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()},
+                              {u"trail"_s, true}, {u"fullScreen"_s, false}},
+            true);
+        winshun::Json kept = winshun::Json::Object {};
+        int lost = 0;
+        connect(&editor, &GestureEditor::saveRequested, this, [&](const QJsonObject& values) {
+            QJsonObject line = values;
+            line.insert(u"type"_s, u"save"_s);
+            const std::optional<winshun::Json> message
+                = winshun::Json::parse(QJsonDocument(line).toJson(QJsonDocument::Compact).toStdString());
+            QVERIFY(message);
+            const winshun::Json read = gestures::savedValues(*message);
+            for (const QString& key : values.keys()) {
+                if (read.has(key.toUtf8().constData()))
+                    kept.set(key.toStdString(), read[key.toStdString()]);
+                else
+                    ++lost;
+            }
+        });
+
+        editor.toggleButton(u"middle"_s);
+        QCOMPARE(editor.buttons(), (QStringList {u"right"_s, u"middle"_s}));
+        QCOMPARE(QString::fromStdString(kept["buttons"].toString()), u"right,middle"_s);
+        editor.toggleButton(u"right"_s);
+        QCOMPARE(QString::fromStdString(kept["buttons"].toString()), u"middle"_s);
+        editor.toggleButton(u"middle"_s); // the last one stays: nothing to save
+        QCOMPARE(editor.buttons(), QStringList {u"middle"_s});
+
+        editor.setTrail(false);
+        QVERIFY(kept["trail"].isBool() && !kept["trail"].toBool());
+        editor.setFullScreen(true);
+        QVERIFY(kept["fullScreen"].toBool());
+        editor.addExcluded(u"mstsc.exe"_s);
+        QCOMPARE(QString::fromStdString(kept["exclude"].toString()), u"mstsc.exe"_s);
+        editor.restoreDefaults();
+        QTRY_VERIFY(kept["rules"].isString()); // the rules are saved once the edit is done
+        QCOMPARE(lost, 0);
+
+        // What is no setting of the window's is not passed on.
+        const winshun::Json other = gestures::savedValues(
+            *winshun::Json::parse(R"({"type":"save","buttons":7,"trail":"yes","more":"x","paused":true})"));
+        QVERIFY(other.toObject().empty());
     }
 };
 

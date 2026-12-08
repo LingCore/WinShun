@@ -14,9 +14,19 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace ws {
+
+// Whether a window of class `name` lists files, so that a press on it may
+// become a drag of them: File Explorer's view and the file dialogs'
+// (DirectUIHWND), the desktop and older lists (SysListView32), folder trees,
+// Total Commander's panels (64 and 32 bit), Directory Opus's file displays.
+// Held there, the drop pie's key is the pie's before the pointer has moved.
+// Programs that draw everything in one window (OneCommander, Files) cannot be
+// told this way: there the key works once the drag has begun.
+bool listsFilesClass(std::wstring_view name) noexcept;
 
 // Global "double-tap Ctrl" (or Alt, or Shift) detection through Raw Input. The mouse is
 // listened to as well, from a press of the key until a second tap can no
@@ -76,6 +86,13 @@ public:
         // a program made some of the taps (SendInput), for the log: which
         // modifier keys, how far apart; empty otherwise.
         std::function<void(const Tap&)> doubleCtrl;
+        // With doubleCtrl: whether Windows keeps the keys pressed in
+        // `window` from this process's Raw Input (a window run as
+        // administrator, this process with normal rights:
+        // integrity::higherThanOurs). Asked as a window comes to the front,
+        // on the listener thread. None: every window's keys are seen (the
+        // service's UIAccess listener).
+        std::function<bool(HWND window)> keysUnseenIn;
         // A double click with no other button or modifier held: the window
         // under the pointer and where (physical pixels). None: the mouse only
         // around a press of the key.
@@ -204,6 +221,7 @@ private:
     bool mouseWanted() const noexcept { return m_callbacks.doubleClick || m_callbacks.middleClick || m_callbacks.dragMenu || m_callbacks.mousePress; }
     bool keyboardWanted() const noexcept { return m_callbacks.doubleCtrl || m_callbacks.dragMenu; }
     void followService();
+    void frontChanged(HWND front);
     bool keyHeld() const;
     bool wanted(std::uint32_t key) const noexcept;
     std::string sentTrace(DoubleTapDetector::Key key) const;
@@ -266,6 +284,10 @@ private:
     // thread only.
     HWINEVENTHOOK m_foregroundHook = nullptr;
     std::uint32_t m_foregroundAt = 0;
+    // The window in front is one whose keys this process is not given
+    // (Callbacks::keysUnseenIn): what comes of the keyboard meanwhile is no
+    // tap (frontChanged, GitHub #606). Listener thread only.
+    bool m_frontUnseen = false;
     // The presses of keys other than the modifiers (keyDownAtOrBefore).
     mutable std::mutex m_pressesMutex;
     KeyPresses m_presses; // guarded by m_pressesMutex

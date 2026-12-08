@@ -831,7 +831,8 @@ void SystemCatalog::setOwnPlaces(PlaceList own)
     // Given again with every change of the settings: as they were, nothing
     // is merged anew nor searched again.
     const auto same = [](const PlaceInfo& a, const PlaceInfo& b) {
-        return a.key == b.key && a.name == b.name && a.command == b.command && a.icon == b.icon && a.ownKeywords == b.ownKeywords;
+        return a.key == b.key && a.name == b.name && a.command == b.command && a.icon == b.icon && a.origin == b.origin
+            && a.ownKeywords == b.ownKeywords;
     };
     {
         std::lock_guard lock(m_mutex);
@@ -901,7 +902,7 @@ bool isOwnPlace(const PlaceInfo& place) noexcept
 
 bool isOwnCommand(QStringView command) noexcept
 {
-    return command == kSettingsCommand || command.startsWith(kPluginSettingsCommand);
+    return command == kSettingsCommand || command.startsWith(kSettingsPlaceCommand);
 }
 
 bool isPowerCommand(QStringView command) noexcept

@@ -331,6 +331,14 @@ void SettingsEditor::setTypeCounts(bool on)
     commit();
 }
 
+void SettingsEditor::setTypeKeywordSpace(bool on)
+{
+    if (m_settings.typeKeywordSpace == on)
+        return;
+    m_settings.typeKeywordSpace = on;
+    commit();
+}
+
 void SettingsEditor::setDoubleClickToOpen(bool on)
 {
     if (m_settings.doubleClickToOpen == on)

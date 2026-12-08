@@ -1993,6 +1993,7 @@ void CaptureApp::applyLine()
     m_line->setDoubleClick(o.lineDoubleClick == u"pin" ? LineHost::DoubleClick::Pin
             : o.lineDoubleClick == u"ocr" ? LineHost::DoubleClick::Ocr : LineHost::DoubleClick::Edit);
     m_line->setZoom(o.lineZoom);
+    m_line->setStyle(o.lineStyle == u"twine" ? capture::line::Style::Twine : capture::line::Style::Glass);
     m_line->setOptions(o.line, o.lineEdge, o.linePeek, o.lineCount);
 }
 

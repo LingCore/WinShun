@@ -26,6 +26,7 @@
 - **`AppCatalog`**：枚举 `shell:AppsFolder`，结合 `src/core/apps.txt`（跨语言显示名、别名、全词简写 `short`）匹配应用；通过 `PKEY_Link_Arguments` 标记经宿主运行的快捷方式（`AppInfo::hosted`，如 `cmd /k`、`rundll32`、`chrome_proxy`），避免按宿主程序名误匹配。
 - **用户的应用（#505）**：`Settings::userApps()`（`[Apps]` 的 `PortableFolders`、`Hidden` 与数组 `[AppNames]`）经 `AppCatalog::setUserApps` 交给后台线程；`userPrograms` 列出便携文件夹的程序（顶层全部；子文件夹有与文件夹同名者只取它，否则取全部；跳过卸载/更新等辅助程序，最多 1000 个）及起了别名、仍在的程序文件，`withUserApps` 把开始菜单没有的程序并入列表、套用别名（`AppInfo::giveName`：原名留作可搜的别名，`ownName` 记原名）并去掉隐藏项。便携程序以文件路径为 `id` 与启动路径（`AppInfo::portable`），别名与隐藏按 `appKeyOf` 比对（`shell:AppsFolder\<id>` 或路径）。程序清单单独缓存（`m_programs`），`portableFingerprint` 与开始菜单同一节奏（`programsCheckDue`）复查，设置一改即重算；设置页 **搜索范围 › 应用** 由 `UserAppsSettings` 读取当前列表，结果行菜单的“设置别名”经 `Launcher::appNameRequested` 写回设置。
 - **`SystemCatalog`**：后台解析 `%WINDIR%\ImmersiveControlPanel\Settings\AllSystemSettings_*.xml`、补全 `ms-settings:` 并评估 `shcond://` 条件，合并 `src/core/places.txt` 与 Win顺/插件自身设置页（`setOwnPlaces`）；**全部** 范围最多列 5 条并与应用共排，启动经资源管理器降权执行。
+- **Win顺 自己的设置入口（#389、#390、#601）**：`App::applyOwnPlaces` 给出“Win顺 设置”（`winshun:settings`）、各插件的设置（`winshun:settings/plugin/<id>`），以及 `aisettings::settingsPlaces` 生成的设置页与设置项：每个分区和 `otherPages()`（插件、AI 助手、运行状况）一条 `winshun:settings/<id>`，`aisettings::catalog()` 里每个可见且有行标题的设置项一条 `winshun:settings/option/<Section/Key>`。页的名字是“Win顺 设置 › 分区”，关键词含中文原名与页内小标题；设置项只用自己的名字（长名字在结果行里会被截断），所在页放在 `PlaceInfo::origin` → `SearchResult::origin`，由 `ResultModel` 的说明列显示（不露出内部命令）。命令就是去掉 `//` 的 `winshun://` 链接，统一由 `App::showSettingsAt(winshunuri::parse(...))` 执行（启动器 `settingsPlaceRequested`、文件夹菜单、收藏夹设置页、外部链接同一入口），设置项经 `openAiSettings` 定位到行。`SearchEngine` 里除“Win顺 设置”本身外，其余自有入口都只在查询带“设置/配置/settings/config”一词时参与（`pluginSettingsQuery`），最多 5 条，只在需要时才复制这几百条。测试：`tst_aisettings::settingsPlacesLeadSomewhere`、`tst_core::launcherSettingsSearch`、`tst_winshunuri::optionSettings`。
 
 ## 2. 权限分离与 NTFS 读取
 
@@ -68,6 +69,7 @@
 ## 4. 文件名搜索与排序
 
 - **查询解析（`ParsedQuery`）**：未加引号 `|` 拆 OR 分支，各分支独立维护 AND、`!排除`、通配符、`ext:`、`size:`、`dm:` 与快捷筛选 `conditions`（未实现布尔括号）；`^词`/`词$`/`regex:` 预编译正则并限步数/深度、不做拼音扩展；语法错误直接报错不退回历史。完整盘符/UNC 路径先现场 `listTyped` 再补索引子项；相对路径经 `findRelativePath` 最多 3 条置顶。
+- **类型与快捷筛选关键词**：`splitFileTypeQuery` / `splitQuickFilterQuery` 认独立词位置的 `:kw` 与 `kw:`，冒号也可以是中文输入法的全角 `：`（#599，`keywordOf`）；引号内、盘符 `C:` 与不认识的关键词保留原文。`[Results] TypeKeywordSpace`（默认关）打开后，搜索框（`SearchBar.completeKeyword`）在按空格前问 `Launcher::keywordSpaceCompletion` → `keywordCompleted`：框里只有一个关键词时补成 `kw: `，紧接着再按一次空格还原成 `kw `；插件关键词模式、文件夹内搜索与应用范围不补。测试：`tst_querysyntax`（`typeKeywordPosition`、`quickFilterKeywords`、`keywordThenSpace`）。
 - **两阶段并行扫描（`NameSearch`）**：持有读锁在 `WorkerPool` 并行：① 256 KB 分块扫去重名池填位图 `NameBits`；② 16,384 项分片扫 `EntryScan` 对置位项做完整匹配（每 OR 分支独立 1024 格祖先缓存）。文件/文件夹分堆（`kindsApart`），堆初始仅预留 1,024 项，大上限改用收集 + `nth_element` 防峰值内存暴涨。
 - **排序、优先类型、历史与边缘提示**：
   - `RankBy::Match` 按历史匹配 → 完全同名 → 匹配分排序；`PreferredTypes`（默认 `exe, bat, cmd, ps1, msi`）在同名组置前并加分（非对话框/MCP 生效）。

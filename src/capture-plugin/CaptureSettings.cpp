@@ -169,6 +169,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.lineCount = lineCount == 6 || lineCount == 12 || lineCount == 20 ? lineCount : d.lineCount;
     const QString lineAction = readOrDefault(s, u"Capture/LineDoubleClick"_s, d.lineDoubleClick).trimmed().toLower();
     o.lineDoubleClick = lineAction == u"pin" || lineAction == u"ocr" ? lineAction : u"edit"_s;
+    o.lineStyle = readOrDefault(s, u"Capture/LineStyle"_s, d.lineStyle).trimmed().toLower() == u"twine" ? u"twine"_s : u"glass"_s;
     o.pinOnCopy = readOrDefault(s, u"Capture/PinOnCopy"_s, d.pinOnCopy);
     const auto mouse = [&](const QString& key, const QString& fallback, bool allowBack) {
         const QString v = readOrDefault(s, key, fallback).trimmed().toLower();
@@ -286,6 +287,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/LineZoom"_s, lineZoom);
     s.setValue(u"Capture/LineCount"_s, lineCount);
     s.setValue(u"Capture/LineDoubleClick"_s, lineDoubleClick);
+    s.setValue(u"Capture/LineStyle"_s, lineStyle);
     s.setValue(u"Capture/PinOnCopy"_s, pinOnCopy);
     s.setValue(u"Capture/MouseDoubleLeft"_s, mouseDoubleLeft);
     s.setValue(u"Capture/MouseRight"_s, mouseRight);
@@ -404,6 +406,12 @@ void CaptureSettings::setCaptureLineDoubleClick(const QString& action)
 {
     if (action == u"edit" || action == u"pin" || action == u"ocr")
         change(m_options.lineDoubleClick, action);
+}
+
+void CaptureSettings::setCaptureLineStyle(const QString& style)
+{
+    if (style == u"glass" || style == u"twine")
+        change(m_options.lineStyle, style);
 }
 
 void CaptureSettings::setCaptureLineCount(int count)

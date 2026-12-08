@@ -1088,9 +1088,12 @@ void FavoritesSettings::open(int index)
         if (m_places) {
             if (const auto places = m_places->places(); places) {
                 if (const PlaceInfo* place = findPlace(*places, f.path)) {
-                    // Win顺's own (GitHub #389, #390): this window, or a plugin's card in it.
+                    // Win顺's own (GitHub #389, #390, #601): this window, a plugin's card in it,
+                    // a page or an option of it.
                     if (place->command.startsWith(kPluginSettingsCommand))
                         m_editor->showPluginPage(place->command.mid(kPluginSettingsCommand.size()));
+                    else if (place->command.startsWith(kSettingsPlaceCommand))
+                        emit m_editor->settingsPlaceRequested(place->command);
                     else if (place->command != kSettingsCommand)
                         shell::run(place->command);
                 }

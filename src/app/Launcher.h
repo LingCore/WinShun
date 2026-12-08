@@ -920,6 +920,12 @@ public:
     QVariantList fileTypes() const;
     QVariantList fileTypeCounts() const { return m_fileTypeCounts; }
     void setTypeCounts(bool on); // Settings::typeCounts
+    // A space typed right after a keyword puts its colon in ("doc" → "doc: ";
+    // Settings::typeKeywordSpace, GitHub #599). What `text`, all that is in
+    // the box, becomes with that space; empty: the space is a space (off, or
+    // no keyword). The box (SearchBar) asks before it types one.
+    void setTypeKeywordSpace(bool on) { m_typeKeywordSpace = on; }
+    Q_INVOKABLE QString keywordSpaceCompletion(const QString& text) const;
     // The numbers as a search's answer sets them (onTypeCounts); also a preview's own.
     void setFileTypeCounts(QVariantList counts);
     // A count as a chip's tag has room for: 9999, then "1万", "1.2万", "35万" ("12k", "1.2M" in English).
@@ -1142,6 +1148,9 @@ signals:
     // The settings window, on the 插件 page at this plugin's card: a plugin
     // row opening "winshun:settings" (its own card only; performPlugin).
     void pluginSettingsRequested(const QString& pluginId);
+    // The settings window at one of its pages or options (GitHub #601): the
+    // place's own command, "winshun:settings/<page>" or ".../option/<key>".
+    void settingsPlaceRequested(const QString& command);
     // The place "以管理员身份重新启动 Win顺" (GitHub #288).
     void elevatedRestartRequested();
     void currentRowChanged();
@@ -1329,6 +1338,7 @@ private:
     void perform(const SearchResult& result, Action action, bool fileChecked = false, OpenSource source = OpenSource::Search);
     void performApp(const SearchResult& app, Action action, bool fromSearch);
     void performPlace(const SearchResult& place, Action action, bool fromSearch);
+    void openOwnPlace(const QString& command); // Win顺's settings, a plugin's, a page or an option of them (ws::isOwnCommand)
     // A system switch's row with a backend: false for any other, which is an
     // ordinary place. Enter switches (the window stays, the words selected),
     // Ctrl+Enter opens its page.
@@ -1595,6 +1605,7 @@ private:
     ContentLeftOut m_leftOut;
     NameLeftOut m_nameLeftOut;
     bool m_typeCounts = true; // setTypeCounts
+    bool m_typeKeywordSpace = false; // setTypeKeywordSpace
     quint64 m_countRequestId = 0; // the name search asked to count by kind; 0: none
     QVariantList m_fileTypeCounts;
     LeftOutDrives m_drives;

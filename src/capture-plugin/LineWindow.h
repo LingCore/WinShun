@@ -20,6 +20,8 @@
 #include <functional>
 #include <vector>
 
+class QPainter;
+
 namespace ws::captureplugin {
 
 // 晾衣绳's window: one native layered window along the top of a monitor,
@@ -87,6 +89,9 @@ public:
     // The pointer resting on a card shows its picture at its own size under
     // it (LineZoom, GitHub #596; [Capture] LineZoom).
     void setZoom(bool on);
+    // How it looks, and with that where the cards hang: 玻璃丝 or 麻绳木夹.
+    void setStyle(capture::line::Style style);
+    capture::line::Style style() const { return m_style; }
     const LineZoom& zoom() const { return m_zoom; } // for the preview's checks
     static constexpr int kZoomRestMs = 350; // resting this long on a card
     static constexpr int kZoomNextMs = 120; // from one card's larger picture to the next's
@@ -136,6 +141,8 @@ private:
     QRect closePixels(const QRect& card) const;
     int cardAt(QPoint at) const; // index, -1
     const QImage& shadow(QSize card, bool lifted);
+    void drawRope(QPainter& painter, double width) const;
+    void drawClip(QPainter& painter, const QRect& card, bool kept) const;
     void pointerMoved(QPoint at, bool leftDown);
     void hoverAt(QPoint at);
     void zoomLater(); // the hover changed: the larger picture goes, the next comes if the pointer rests
@@ -152,6 +159,7 @@ private:
     double m_scale = 1.0;
     Look m_look;
     std::vector<Hung> m_cards;
+    QList<double> m_places; // the cards' middles after one was taken down, while the line stays down; empty: about the middle
     QHash<quint64, QImage> m_shadows;
     QElapsedTimer m_clock;
     QTimer m_timer;
@@ -172,6 +180,7 @@ private:
     LineZoom m_zoom;
     QTimer m_zoomRest;
     bool m_zoomOn = true;
+    capture::line::Style m_style = capture::line::Style::Glass;
 };
 
 } // namespace ws::captureplugin

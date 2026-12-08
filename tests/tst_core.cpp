@@ -3271,6 +3271,22 @@ private slots:
         const NameMatcher path(ws::parseQuery(u"users\\notes"_s));
         QVERIFY(path.matchPath(u"C:\\Users\\me\\notes.txt"_s, false) >= 0);
         QCOMPARE(path.matchPath(u"D:\\Other\\notes.txt"_s, false), -1);
+
+        // A name with a space in it, by the start of each of its words (GitHub
+        // #600: "12 56" for "1234 5678"): found, a full-width space typed too,
+        // and ahead of the names that have those letters elsewhere.
+        for (const QString& typed : {u"12 56"_s, u"12\u300056"_s, u"56 12"_s}) {
+            const NameMatcher words(ws::parseQuery(typed));
+            const int spaced = words.matchPath(u"C:\\1234 5678.txt"_s, false);
+            QVERIFY2(spaced >= 0, qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\125634.txt"_s, false), qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\a12 b56.txt"_s, false), qPrintable(typed));
+            QVERIFY2(spaced > words.matchPath(u"C:\\56\\12.txt"_s, false), qPrintable(typed));
+            QCOMPARE(words.matchPath(u"C:\\1234 9999.txt"_s, false), -1);
+        }
+        const NameMatcher phrase(ws::parseQuery(u"\"34 56\""_s)); // quoted: the space itself
+        QVERIFY(phrase.matchPath(u"C:\\1234 5678.txt"_s, false) >= 0);
+        QCOMPARE(phrase.matchPath(u"C:\\3456.txt"_s, false), -1);
     }
 
     // Folders named among the words of a content search (ContentFolderSpec).
@@ -14618,6 +14634,20 @@ private slots:
             place.ownKeywords = {id.section(u'.', -1), zh, en, u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
             own.push_back(std::move(place));
         }
+        // A page and an option of the settings (GitHub #601), as AiSettings' settingsPlaces gives them.
+        const QString general = u"winshun:settings/general"_s;
+        const QString updates = u"winshun:settings/option/Update/Automatic"_s;
+        for (const auto& [key, name, words] : {std::tuple {u"general"_s, u"Win顺 设置 › 常规"_s, QStringList {u"general"_s, u"常规"_s, u"更新"_s, u"备份"_s}},
+                 std::tuple {u"option/Update/Automatic"_s, u"自动检查更新"_s, QStringList {u"自动检查更新"_s}}}) {
+            PlaceInfo place;
+            place.name = name;
+            place.key = u"winshun/settings/"_s + key;
+            place.command = u"winshun:settings/"_s + key;
+            place.kind = AppKind::Tool;
+            place.origin = key == u"general" ? u"设置页"_s : u"Win顺 设置 › 常规"_s;
+            place.ownKeywords = words + QStringList {u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
+            own.push_back(std::move(place));
+        }
         const PlaceList ownAgain = own;
         places.setOwnPlaces(std::move(own));
         QVERIFY(ws::isOwnPlace(places.places()->front()));
@@ -14671,9 +14701,35 @@ private slots:
         // The name alone, or a name of no plugin: none.
         for (const QString& text : {u"截图"_s, u"capture"_s, u"天气设置"_s})
             QVERIFY2(plugins(search(text)).isEmpty(), qPrintable(text));
+        // The settings' pages and options (GitHub #601) the same way: with a word for settings, a page
+        // by its name or a heading on it (备份), an option by its own name, the page first; never by
+        // the name alone.
+        const auto within = [](const SearchResults& rows) {
+            QStringList out;
+            for (const SearchResult& r : rows) {
+                if (r.isPlace() && ws::isOwnCommand(r.target) && !r.isSettings() && !r.isPluginSettings())
+                    out.append(r.target);
+            }
+            return out;
+        };
+        QVERIFY(ws::isOwnCommand(general) && ws::isOwnCommand(updates));
+        for (const QString& text : {u"常规设置"_s, u"设置 常规"_s, u"sz 常规"_s, u"备份设置"_s, u"备份 配置"_s, u"general settings"_s})
+            QVERIFY2(within(search(text)) == QStringList {general}, qPrintable(text + u": "_s + within(search(text)).join(u", ")));
+        for (const QString& text : {u"自动检查更新 设置"_s, u"设置 检查更新"_s, u"自动检查 config"_s})
+            QVERIFY2(within(search(text)) == QStringList {updates}, qPrintable(text + u": "_s + within(search(text)).join(u", ")));
+        QCOMPARE(within(search(u"更新设置"_s)), (QStringList {general, updates})); // a heading of the page, and in the option's name
+        {
+            const SearchResults rows = search(u"自动检查更新 设置"_s);
+            const auto row = std::ranges::find(rows, updates, &SearchResult::target);
+            QVERIFY(row != rows.end());
+            QCOMPARE(row->origin, u"Win顺 设置 › 常规"_s); // said on its row
+        }
+        for (const QString& text : {u"设置"_s, u"settings"_s, u"常规"_s, u"备份"_s, u"更新"_s, u"自动检查更新"_s})
+            QVERIFY2(within(search(text)).isEmpty(), qPrintable(text));
         // Not for a caller that cannot carry them out (AI, the command line).
         QVERIFY(search(u"设置"_s, false).isEmpty());
         QVERIFY(search(u"截图设置"_s, false).isEmpty());
+        QVERIFY(search(u"常规设置"_s, false).isEmpty());
         for (const auto scope : {Scope::Files, Scope::Folders, Scope::Content})
             QVERIFY(search(u"settings"_s, true, scope).isEmpty());
         // Windows' places come in later, and Win顺's stay.
@@ -14684,7 +14740,7 @@ private slots:
         display.kind = AppKind::Setting;
         display.prepare();
         places.setPlaces(std::make_shared<const PlaceList>(PlaceList {display}));
-        QCOMPARE(places.places()->size(), std::size_t(4));
+        QCOMPARE(places.places()->size(), ownAgain.size() + 1);
         QCOMPARE(places.places()->front().command, u"ms-settings:display"_s);
         QVERIFY(ws::windowsPlacesRead(*places.places()));
         QVERIFY(search(u"WinShun"_s).value(0).isSettings());
@@ -18484,6 +18540,53 @@ private slots:
                 }
                 QVERIFY(tapTwice(d, alt, 1'000)); // and Alt alone after it still does
             }
+        }
+        // GitHub #606: Alt let go first, and the Tab only after the next Alt
+        // (Alt+Tab, then Alt again with a finger still on Tab). Nothing of
+        // the Tab has come by then, but it reads as down: a chord.
+        {
+            static bool tabDown = false;
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x09 && tabDown; }});
+            d.keyDown(alt, 0, 0, 0);
+            tabDown = true; // its press is Windows' own
+            QVERIFY(!d.keyUp(alt, 40, 0, 0));
+            QVERIFY(!d.armed());
+            QVERIFY(!tap(d, alt, 100)); // no double Alt
+            QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None); // a chord, not a tap missed
+            tabDown = false;
+            d.keyUp(0x09, 200, 0, 0);
+            QVERIFY(!tap(d, alt, 250)); // the one tap made with the Tab down is no first of two
+            QVERIFY(tap(d, alt, 400)); // and from here on as ever
+            QVERIFY(tapTwice(d, alt, 1'000));
+        }
+        { // a key seen going down and still held is typing that rolled on, not a hotkey's: the taps count
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x41; }});
+            d.keyDown(0x41, 0, 0, 0);
+            QVERIFY(tapTwice(d, alt, 20));
+        }
+        { // keys that read as down for good (an input method's, a Japanese keyboard's modes) do not stop it
+            for (const std::uint32_t stuck : {0x15u /*VK_KANA*/, 0x19u /*VK_KANJI*/, 0xE5u /*VK_PROCESSKEY*/, 0xF2u /*hiragana*/}) {
+                static std::uint32_t down = 0;
+                down = stuck;
+                DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == down; }});
+                QVERIFY2(tapTwice(d, alt, 0), qPrintable(QString::number(stuck, 16)));
+            }
+        }
+        // GitHub #606: keys may have gone unseen (a window run as
+        // administrator came to the front, KeyListener): what was seen
+        // before does not make a double tap with what is seen after.
+        {
+            DoubleTapDetector d = altDetector();
+            tap(d, alt, 0); // Alt+Tab to that window: the Tab's release went there
+            d.unseen();
+            QVERIFY(!tap(d, alt, 150)); // Alt+Tab from the window it led back to
+            QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None);
+            QVERIFY(tap(d, alt, 300)); // that one was a tap of its own
+            d.keyDown(alt, 1'000, 0, 0);
+            d.unseen(); // while it is down
+            QVERIFY(!d.keyUp(alt, 1'040, 0, 0));
+            QVERIFY(!tap(d, alt, 1'150));
+            QVERIFY(tapTwice(d, alt, 2'000));
         }
         { // a key pressed before the Alt and let go under it was typing that rolled on: the taps count
             DoubleTapDetector d = altDetector();

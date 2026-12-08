@@ -721,7 +721,7 @@ Column {
 
                     SettingRow {
                         title: qsTr("把刚截的图挂在屏幕顶部")
-                        unlocks: [lineEdgeRow, linePeekRow, lineZoomRow, lineCountRow, lineClickRow]
+                        unlocks: [lineEdgeRow, linePeekRow, lineZoomRow, lineStyleRow, lineCountRow, lineClickRow]
                         description: qsTr("复制、保存或贴图的截图会挂到屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它")
 
                         ToggleSwitch {
@@ -754,6 +754,21 @@ Column {
                         key: "captureLineZoom"
                         title: qsTr("鼠标停在图上时放大查看")
                         description: qsTr("鼠标在绳上的某张图上停一下，就在它下方按原始大小显示这张图（屏幕放不下时缩小到放得下），移开就收起；单击、拖动和右键照常")
+                    }
+                    SettingRow {
+                        id: lineStyleRow
+                        sub: true
+                        shown: card.editor.captureLine
+                        title: qsTr("样式")
+                        description: qsTr("玻璃丝：一根透明的细线和小白夹，图片不加边框，尽量不打扰桌面；麻绳木夹：麻绳、小木夹，图片带一圈相纸白边")
+
+                        ScopeTabs {
+                            objectName: "captureLineStyleTabs"
+                            readonly property var values: ["glass", "twine"]
+                            labels: [qsTr("玻璃丝"), qsTr("麻绳木夹")]
+                            current: Math.max(0, values.indexOf(card.editor.captureLineStyle))
+                            onActivated: (index) => card.editor.captureLineStyle = values[index]
+                        }
                     }
                     SettingRow {
                         id: lineClickRow

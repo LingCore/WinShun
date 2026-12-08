@@ -60,18 +60,13 @@ constexpr std::int32_t kSameInputMs = 32;
 
 thread_local KeyListener* t_listener = nullptr; // on the listener thread, for its WinEvent callback
 
-// The windows that list files, where a press may become a drag of them:
-// File Explorer's view and the file dialogs (DirectUIHWND), the desktop and
-// older lists (SysListView32), folder trees, Total Commander's panels (64
-// and 32 bit). Pressed elsewhere, the key is left alone until a drag begins.
+// The window pressed on, by its class (listsFilesClass). Pressed elsewhere,
+// the key is left alone until a drag begins.
 bool listsFiles(HWND window)
 {
-    wchar_t name[32] {};
-    if (!window || !::GetClassNameW(window, name, 32))
-        return false;
-    const std::wstring_view cls(name);
-    return cls == L"DirectUIHWND" || cls == L"SysListView32" || cls == L"SysTreeView32" || cls == L"LCLListBox"
-        || cls == L"TMyListBox";
+    wchar_t name[64] {};
+    const int length = window ? ::GetClassNameW(window, name, static_cast<int>(std::size(name))) : 0;
+    return length > 0 && listsFilesClass({name, static_cast<std::size_t>(length)});
 }
 
 // Window classes identify the input boundary without keeping titles or file names.
@@ -255,6 +250,13 @@ std::string describeKey(const RAWKEYBOARD& key, std::uint32_t vk, bool up, bool 
 
 } // namespace
 
+bool listsFilesClass(std::wstring_view name) noexcept
+{
+    constexpr std::array<std::wstring_view, 6> kLists {L"DirectUIHWND", L"SysListView32", L"SysTreeView32", L"LCLListBox",
+        L"TMyListBox", L"dopus.filedisplay"};
+    return std::ranges::find(kLists, name) != kLists.end();
+}
+
 KeyListener::KeyListener(Callbacks callbacks)
     : m_callbacks(std::move(callbacks))
     , m_detectors {detectorFor(Key::Ctrl), detectorFor(Key::Alt), detectorFor(Key::Shift)}
@@ -286,6 +288,7 @@ KeyListener::KeyListener(Callbacks callbacks)
         if (hwnd && m_callbacks.doubleCtrl) {
             t_listener = this;
             m_foregroundAt = static_cast<std::uint32_t>(::GetTickCount());
+            frontChanged(::GetForegroundWindow());
             m_foregroundHook = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
                 &KeyListener::onForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
         }
@@ -507,9 +510,14 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             d.setMaxGap(maxGapMs());
             d.setSide(m_side.load());
         }
-        const bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent, late) : d.keyDown(vk, time, pt.x, pt.y, sent, late);
+        bool fire = up ? d.keyUp(vk, time, pt.x, pt.y, sent, late) : d.keyDown(vk, time, pt.x, pt.y, sent, late);
         if (own && !up && mouseButtonHeld())
             d.mouseUsed();
+        // Some of that window's keys only (frontChanged): no tap is made of them.
+        if (m_frontUnseen) {
+            d.unseen();
+            fire = false;
+        }
         // While the UIAccess listener tells of the taps, this one's own word
         // waits for its (holdBackup).
         if (fire)
@@ -741,10 +749,32 @@ bool KeyListener::quietSince(std::uint32_t time) const
         && static_cast<std::int32_t>(m_foregroundAt - time) < 0;
 }
 
-void CALLBACK KeyListener::onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD time)
+void CALLBACK KeyListener::onForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD time)
 {
-    if (KeyListener* self = t_listener)
+    if (KeyListener* self = t_listener) {
         self->m_foregroundAt = time;
+        self->frontChanged(hwnd);
+    }
+}
+
+// A window whose keys this process is not given came to the front (one run
+// as administrator, over a listener with normal rights): from here on the
+// keys seen are not all there were. Half a gesture seen before it is not
+// joined to what is seen after: Alt+Tab to such a window, its Tab's release
+// gone there, and Alt+Tab from the next window were a double Alt (GitHub
+// #606). While it stays in front nothing seen is a tap either (onKeyboard):
+// the UIAccess listener, which sees every key, tells of the taps made there.
+void KeyListener::frontChanged(HWND front)
+{
+    const bool unseen = front && m_callbacks.keysUnseenIn && m_callbacks.keysUnseenIn(front);
+    if (unseen) {
+        for (DoubleTapDetector& d : m_detectors)
+            d.unseen();
+    }
+    if (m_keyLog && unseen != m_frontUnseen)
+        log(unseen ? "Key log: a window in front whose keys are not seen here: taps forgotten"
+                   : "Key log: the window in front gives its keys again");
+    m_frontUnseen = unseen;
 }
 
 // A tap dropped, noted once: both listeners may tell of it.

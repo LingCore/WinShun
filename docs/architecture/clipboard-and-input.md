@@ -7,7 +7,7 @@
 ### 1.1 Raw Input 双击检测与热键
 
 - **`KeyListener`（Raw Input 独立线程）**：异步监听键鼠，避免常驻 `WH_KEYBOARD_LL` 阻塞输入或超时被摘除。
-- **`DoubleTapDetector`**：`firstPressTime` 经 `Tap::firstPress` 供防误关判断；单侧抬起丢失超 `lostReleaseMs`（1.5 s）后另一侧按新击计；慢钩子拖延首击超 `maxPressMs`（300 ms）且松开到第二击 ≤ 16 ms（`kQueuedGapMs`）、同键、鼠标未动仍有效（记 `queued_ms`）；未触发经 `takeMiss` 记 `double-tap-near-miss`。
+- **`DoubleTapDetector`**：`firstPressTime` 经 `Tap::firstPress` 供防误关判断；单侧抬起丢失超 `lostReleaseMs`（1.5 s）后另一侧按新击计；慢钩子拖延首击超 `maxPressMs`（300 ms）且松开到第二击 ≤ 16 ms（`kQueuedGapMs`）、同键、鼠标未动仍有效（记 `queued_ms`）；未触发经 `takeMiss` 记 `double-tap-near-miss`。组合键不算单按：按着时见到别的键按下，或见到“没见过按下”的键抬起（热键的主键，#575），或抬起时还有这样的键按着（`hiddenKeyHeld`，#606）；管理员窗口到前台时 `KeyListener::frontChanged` 调 `unseen()` 作废之前的半截手势（普通权限的本进程收不到那边的键，#606）。
 - **`FolderMenu::hotkeyPressed`**：`[Launcher] FolderMenuHotkey` 经 `RegisterHotKey` 触发，工作线程查目录，`menuhotkey::anchor`/`Toggle` 管混合 DPI 定位与防重入；Win顺 在前先还焦或收起启动器，弹出复用 `KeyRouter`。
 
 ### 1.2 服务 UIAccess 监听与 `TapTeller`
@@ -59,6 +59,7 @@
 
 - **窗口与排序**：`ClipboardWindow.qml`（内嵌 `ClipboardPage.qml`）与启动器解耦共用云母主题。`pinnedFirst`（`state.order`，默认关）控固定置顶；分组内按 `clips.rank` 排，`ClipModel::setRows` 发 `rowsMoved`。非分组页 `Ctrl+A`/`RemoveAll`（`listedIds`）护固定与分组项，支持 `Ctrl+Z`。单击展预览（`state.preview`/`previewWidth`，优先占 `Placement::roomRight`）。
 - **页签行**：`ClipTabs.qml` 的页签（全部、文本/链接/图片/文件、固定与各分组）顺序和隐藏的内置页签存 `state.tabs`（JSON `{order, hidden}`）：`Clipboard::moveTab` 拖动换位（全部固定第一），`hideTab`/`restoreTab` 走页签右键菜单里按页签名写的“隐藏…”“显示…”（“隐藏”只在内置页签上，“显示”每个页签的菜单都有，`ShowTab + 序号`；分组不隐藏，靠“删除分组”；隐藏的正是“打开时显示”的那一栏时，该设置回“全部”）。`categoryList()` 先按 `order`、未列出的按默认次序补齐；选中的页签按 key（`m_categoryKey`）跟踪，页签增删或换位后仍停在原页签，没了才回全部。拖动只在松手时提交一次 `moveTab`（Repeater 重建不打断按住的手势）；拖动中页签本体隐藏，由 `ClipTabChip` 的副本（`clipTabGhost`）跟手，其余页签用 `Translate` 让位（`makeWay`，120 ms；布局位置不变，落点判断不抖），空出的位置就是落点；松手后副本先滑进空位（`settling`，120 ms，系统关了动画就直接落位）再提交。
+- **按来源程序筛选（#598）**：`ClipMatcher` 把 `@词` 当作来源程序名（原样或去掉空格后匹配，支持拼音），单独一个 `@` 不筛选但算“正在指定来源”（`namesSource`）。`Clipboard::refresh` 里 `refreshSourceChoices` 据此给出 `namingSource` 与 `sourceChoices`（`clipSources`：按最近复制排序、名字不分大小写合并、带条数与图标；`word` 为 `clipSourceWord` 生成的 `@名字`，名字里的空格去掉；已完整写出某个来源时列出全部以便切换）。`ClipboardPage.choosingSource` 为真时页签行换成 `ClipSources.qml`（复用 `ClipTabChip`，新增 `icon`），点击或 `Tab`/`Shift+Tab` 调 `Clipboard::chooseSource`（保留其余搜索词，点已选的即取消）；行菜单 `OnlySource` 走同一函数。两个属性随元对象自动同步到 UIAccess 显示进程，`chooseSource` 已加入其可调用名单。测试：`tst_clipboard::find`、`--preview-results <目录> --navigation-workflows`（`clipboardSources`：真窗口里打 `@`、点标签、`Tab` 切换、右键菜单项）。
 - **挂接与光标**：挂 Win顺 框用 `Placement::attach`（`boxside::above` → `Placement.above`、`clipboardBelow`、`DialogJump::setCompanions`），失焦排队复查隐藏。外部用 `Placement::attachNative`/`win::TextCaret`（`GetGUIThreadInfo` → `OBJID_CARET` → UIA `TextPattern2`），后两级 MTA 线程限 100 ms（UIA 300 ms，Chrome/Firefox 禁 UIA），失败退鼠标下 4 px。上方且开 `flipAbove` 按 `BottomToTop` 倒序贴光标。
 
 ### 3.2 无焦点路由（`KeyRouter`）与钉住

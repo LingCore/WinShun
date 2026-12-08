@@ -633,6 +633,37 @@ private slots:
         QCOMPARE(store.find({Category::All, 0, u"@wx"_s}).size(), std::size_t(1));
         QCOMPARE(store.find({Category::All, 0, u"@pixpin"_s}).size(), std::size_t(1));
 
+        // GitHub #598: the programs to choose from, the one copied from last first, each once
+        // whatever its case, with how many entries it has; an entry that names none is in no one's.
+        store.add(text(u"copied in Code"_s, u"Visual Studio Code"_s), kStart + 4);
+        store.add(text(u"再发一条"_s, u"微信"_s), kStart + 5);
+        store.add(text(u"edge again"_s, u"EDGE"_s), kStart + 6);
+        const std::vector<ClipSource> sources = clipSources(store.clips());
+        QStringList names;
+        QList<int> counts;
+        for (const ClipSource& source : sources) {
+            names.append(source.name);
+            counts.append(source.count);
+        }
+        QCOMPARE(names, (QStringList {u"EDGE"_s, u"微信"_s, u"Visual Studio Code"_s, u"PixPin"_s, u"记事本"_s}));
+        QCOMPARE(counts, (QList<int> {2, 2, 1, 1, 1}));
+        QVERIFY(clipSources({}).empty());
+        // What names one alone is one word, found with or without the name's spaces.
+        QCOMPARE(clipSourceWord(u"Visual Studio Code"), u"@VisualStudioCode"_s);
+        QCOMPARE(clipSourceWord(u"微信"), u"@微信"_s);
+        QCOMPARE(texts(store, store.find({Category::All, 0, u"@VisualStudioCode"_s})), (QStringList {u"copied in Code"_s}));
+        QCOMPARE(texts(store, store.find({Category::All, 0, u"@visual copied"_s})), (QStringList {u"copied in Code"_s}));
+        QCOMPARE(store.find({Category::All, 0, u"@微信 "_s}).size(), std::size_t(2));
+        QCOMPARE(store.find({Category::All, 0, u"@微信 再发"_s}).size(), std::size_t(1));
+        QCOMPARE(store.find({Category::All, 0, u"@nobody"_s}).size(), std::size_t(0));
+        // "@" alone names none yet: everything, and the programs are shown to choose from.
+        QCOMPARE(store.find({Category::All, 0, u"@"_s}).size(), store.find({}).size());
+        QVERIFY(ClipMatcher(u"@"_s).namesSource() && ClipMatcher(u"@"_s).empty());
+        QVERIFY(ClipMatcher(u"会议 @wx"_s).namesSource() && !ClipMatcher(u"会议"_s).namesSource());
+        QVERIFY(!ClipMatcher(u"a@b.com"_s).namesSource()); // an address is words
+        QVERIFY(ClipMatcher(u"@wx"_s).matchesSource(u"微信") && !ClipMatcher(u"@wx"_s).matchesSource(u"Edge"));
+        QVERIFY(ClipMatcher(u"会议"_s).matchesSource(u"Edge")); // none named: any
+
         const ClipMatcher matcher(u"hy 十点"_s);
         const QString line = u"下周三的会议改到十点"_s;
         QCOMPARE(matcher.spans(line), (QList<std::pair<qsizetype, qsizetype>> {{4, 2}, {8, 2}}));

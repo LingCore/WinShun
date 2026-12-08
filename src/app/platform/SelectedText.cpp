@@ -3,6 +3,7 @@
 #include "ClipboardBorrow.h"
 #include "ComWorker.h"
 #include "OwnInput.h"
+#include "ScintillaText.h"
 
 #include <QCoreApplication>
 #include <QMetaObject>
@@ -47,6 +48,10 @@ struct Answer {
     QString text;
     bool readable = true;
     bool known = true; // false: no text found to ask (a program UI Automation tells nothing of)
+    // Nothing is selected, and the control itself said so (Scintilla): not
+    // copied to find out. Ctrl+C with nothing selected copies the caret's
+    // line in such editors, which is not what is selected.
+    bool certain = false;
 };
 
 std::wstring windowClassName(HWND window)
@@ -95,10 +100,20 @@ Answer read(IUIAutomation* automation, HWND wanted)
         return {}; // another window in front: nothing selected in the one meant
     if (!askable(front))
         return {QString(), false};
+    // A Scintilla editor (Notepad++, Notepad4…) tells UI Automation nothing
+    // of its text: asked itself (ScintillaText.h, GitHub #604).
+    DWORD pid = 0;
+    GUITHREADINFO gui {sizeof gui};
+    if (::GetGUIThreadInfo(::GetWindowThreadProcessId(front, &pid), &gui) && scintilla::isControl(gui.hwndFocus)) {
+        const std::optional<QString> words = scintilla::selectedText(gui.hwndFocus, kMostCharacters, kTimeoutMs);
+        if (!words)
+            return {QString(), false}; // an administrator's window, or one that did not answer
+        if (words->trimmed().isEmpty())
+            return {QString(), true, true, true};
+        return {*words, true};
+    }
     if (!automation)
         return {QString(), false};
-    DWORD pid = 0;
-    ::GetWindowThreadProcessId(front, &pid);
     ComPtr<IUIAutomationElement> element;
     if (FAILED(automation->GetFocusedElement(&element)) || !element)
         return {QString(), false}; // an administrator's window, or one that did not answer
@@ -489,7 +504,7 @@ void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done
         // yielded no text — covering browsers, Firefox, custom controls, and chat windows like QQ
         // where focus stays on the edit box while a message bubble is selected (skipping Ctrl+C
         // in terminals so an empty selection never sends SIGINT).
-        if (copy && answer.text.isEmpty()) {
+        if (copy && answer.text.isEmpty() && !answer.certain) {
             const HWND front = ::GetAncestor(::GetForegroundWindow(), GA_ROOT);
             if (front && (!wanted || front == wanted)) {
                 const CopyPlan plan = planCopyFallback(copy, !answer.text.isEmpty(), answer.readable, answer.known,

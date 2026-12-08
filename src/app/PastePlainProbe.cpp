@@ -15,6 +15,7 @@
 #include "platform/DialogJump.h"
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
+#include "platform/FolderViewHit.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -2869,14 +2870,18 @@ bool seedDropPieLive(const QString& dataDir, const QStringList& args)
 }
 
 // --probe-runtime <folder> --drop-pie-live-check --explorer-window <hwnd>
-//     --drag-file <path> --pie-folders <a;b>
+//     --drag-file <path> --pie-folders <a;b> [--press-at <x>,<y>]
 // 拖放圆盘's 收藏 (GitHub #505) by a real drag: <path>, alone in its folder,
 // pressed in File Explorer's window <hwnd> (of that folder) and dragged as a
 // mouse drags (SendInput), the key under Esc pressed, the pointer taken to
-// 收藏 and let go: it is a favorite, the file where it was. Dragged so
-// again, 收藏 is filled: let go, it is taken out. Whatever fails while the
+// 收藏 and let go: it is a favorite, the file where it was. Pressed again
+// and held still, the key pressed with no drag begun: Win顺 begins the drag
+// itself, 收藏 is filled: let go, it is taken out. Whatever fails while the
 // button is down, Esc ends the drag before the button goes up: nothing is
 // ever dropped anywhere else. Into drop-pie-live.json, with a picture.
+// <hwnd> may be another file manager's window (Directory Opus's lister);
+// one that does not tell of its items through UI Automation is pressed at
+// --press-at (physical pixels, on the file's item).
 bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
 {
     QJsonObject report;
@@ -2898,7 +2903,10 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
     const QString file = QDir::toNativeSeparators(QDir::cleanPath(argAfter(args, u"--drag-file"_s)));
     const QDir folder = QFileInfo(file).absoluteDir();
     const QStringList held = folder.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-    check(explorer && ::IsWindow(explorer), "no File Explorer window given");
+    check(explorer && ::IsWindow(explorer), "no file manager window given");
+    std::optional<POINT> pressAt;
+    if (const QStringList xy = argAfter(args, u"--press-at"_s).split(u',', Qt::SkipEmptyParts); xy.size() == 2)
+        pressAt = POINT {xy[0].toInt(), xy[1].toInt()};
     check(QFileInfo(file).isFile() && held == QStringList {QFileInfo(file).fileName()}, "the file is not alone in its folder");
     check(!::GetSystemMetrics(SM_SWAPBUTTON), "the mouse's buttons are swapped: not tried");
     DropPie* pie = CommandHotkeyProbe::dropPie(app);
@@ -2909,15 +2917,16 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
     const Favorites& favorites = CommandHotkeyProbe::favorites(app);
 
     // One drag to 收藏 and let go there; `filled`: whether it should show the
-    // file as a favorite already.
-    const auto dragToStar = [&](QJsonObject& part, bool filled, const QString& picture) {
+    // file as a favorite already. `heldStill`: the key comes with the file
+    // pressed and not moved, and the drag is Win顺's to begin.
+    const auto dragToStar = [&](QJsonObject& part, bool filled, bool heldStill, const QString& picture) {
         waitForQuietInput();
         bringToFront(explorer);
         const bool front = waitFor([&] { return inFront(explorer); }, 3000);
         part.insert(u"explorer_in_front"_s, front);
-        check(front, "File Explorer did not come to the front");
-        const std::optional<POINT> at = front ? itemPoint(explorer, file) : std::nullopt;
-        check(at.has_value(), "the file's item not found in File Explorer");
+        check(front, "the file manager did not come to the front");
+        const std::optional<POINT> at = !front ? std::nullopt : pressAt ? pressAt : itemPoint(explorer, file);
+        check(at.has_value(), "the file's item not found in the file manager");
         if (!ok)
             return;
         const POINT from = *at;
@@ -2942,17 +2951,32 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
             leftButton(false);
             pump(300);
         });
-        for (int step = 1; step <= 10; ++step) { // past the drag rectangle, as a hand starts a drag
-            moveTo({from.x + step * 4, from.y + step * 2});
-            pump(25);
+        part.insert(u"held_still"_s, heldStill);
+        part.insert(u"pressed_on"_s, QString::fromStdWString(folderview::classChain(view)));
+        if (heldStill) {
+            pump(300); // held, as a hand rests on a file before the key
+            const bool still = !oleDragIn(view) && closeTo(cursor(), from, 2);
+            check(still, "the file held still is being dragged already");
+            if (!ok)
+                return;
+            pressDragKey();
+        } else {
+            for (int step = 1; step <= 10; ++step) { // past the drag rectangle, as a hand starts a drag
+                moveTo({from.x + step * 4, from.y + step * 2});
+                pump(25);
+            }
         }
         const bool dragging = waitFor([&] { return oleDragIn(view); }, 2000);
         part.insert(u"drag_under_way"_s, dragging);
-        check(dragging, "File Explorer did not start dragging the file");
+        check(dragging, heldStill ? "the key on a file held still began no drag" : "the file manager did not start dragging the file");
         if (!ok)
             return;
-        pump(150);
-        pressDragKey();
+        if (!heldStill) {
+            pump(150);
+            pressDragKey();
+        } else {
+            pump(150); // the pointer put back where it was pressed
+        }
         const POINT rest = cursor();
         int wiggle = 0;
         // OLE asks the window under the pointer as it moves: the pie's, now there.
@@ -3011,12 +3035,12 @@ bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
     if (ok) {
         QJsonObject part;
         check(!favorites.contains(file), "the file is a favorite before the drag");
-        dragToStar(part, false, u"drop-pie-star.png"_s);
+        dragToStar(part, false, false, u"drop-pie-star.png"_s);
         report.insert(u"add"_s, part);
     }
     if (ok) {
         QJsonObject part;
-        dragToStar(part, true, QString());
+        dragToStar(part, true, true, QString());
         report.insert(u"remove"_s, part);
     }
     const QStringList after = folder.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);

@@ -155,6 +155,13 @@ class Clipboard : public QObject {
     Q_PROPERTY(int category READ category WRITE setCategory NOTIFY categoryChanged FINAL)
     // [{title, group (id, 0 for the kinds), size (entries in a group)}]
     Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged FINAL)
+    // A program being named in the search ("@", "@wx"; GitHub #598): the row
+    // of categories gives way to the programs to choose from, sourceChoices:
+    // [{name, icon, count, word (what names it alone: "@微信"), chosen (the
+    // one the search names in full)}], the one copied from last first, those
+    // the letters typed so far fit. Empty while none is being named.
+    Q_PROPERTY(bool namingSource READ namingSource NOTIFY sourceChoicesChanged FINAL)
+    Q_PROPERTY(QVariantList sourceChoices READ sourceChoices NOTIFY sourceChoicesChanged FINAL)
     Q_PROPERTY(ws::ClipModel* items READ items CONSTANT FINAL)
     Q_PROPERTY(int total READ total NOTIFY listChanged FINAL) // entries in the history
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
@@ -203,6 +210,7 @@ public:
         HideTab, // on a built-in category tab: put it away from the row of tabs
         SetHotkey, // 设置快捷键: the entry's own shortcut, recorded in the settings (hotkeyRequested)
         RemoveHotkey, // 去掉快捷键
+        OnlySource, // 只看从这个程序复制的: the search names the entry's program ("@微信"; GitHub #598)
         ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
     };
@@ -290,6 +298,8 @@ public:
     int category() const { return m_category; }
     void setCategory(int category);
     QVariantList categories() const;
+    bool namingSource() const { return m_namingSource; }
+    QVariantList sourceChoices() const { return m_sourceChoices; }
     // The tab the window opens on (Settings::clipboardOpenTab, GitHub #404):
     // "all", "last" (the one it was left on, kept in the history's database)
     // or a tab's key (tabKey). One picked in a tab's menu is set here and
@@ -449,6 +459,10 @@ public:
     Q_INVOKABLE void moveRow(int from, int to);
     Q_INVOKABLE qint64 addGroup(const QString& name); // 0 if empty or not saved
     Q_INVOKABLE bool enterGroup(qint64 group); // resolve by stable ID, then search only this group
+    // One of sourceChoices clicked, by its `word` ("@微信"): the search names
+    // that program alone, the other words kept; the one named already is
+    // taken out again (GitHub #598).
+    Q_INVOKABLE void chooseSource(const QString& word);
     Q_INVOKABLE void renameGroup(qint64 group, const QString& name);
     // The entry's note (GitHub #267): what the user typed after 备注 in its
     // menu; empty takes the note away. `color`: the one picked beside it
@@ -547,6 +561,7 @@ signals:
     void openTabChosen(const QString& key); // 打开时显示这里 in a tab's menu: into the settings (App)
     void groupSearchRequested();
     void categoriesChanged();
+    void sourceChoicesChanged();
     void listChanged(); // rows replaced: select the first
     void statusChanged();
     void separatorChanged();
@@ -605,6 +620,8 @@ private:
     void saveTabs() const;
     bool categoryIsGroup() const; // the tab shown is a group's
     void refresh();
+    void refreshSourceChoices(const QString& query); // namingSource and sourceChoices, for these words
+    bool sourceNamed(const QString& word) const; // the search names that program in full ("@微信")
     void refreshStatus();
     void failPaste(const QString& message);
     static QString elevatedHint(); // the paste left to the user, into a program run as administrator
@@ -745,6 +762,8 @@ private:
     QString m_holdKeys;
     qint64 m_heldId = 0; // the entry the hold is on; 0: none (the list empty as it opened)
     QString m_query;
+    bool m_namingSource = false; // namingSource
+    QVariantList m_sourceChoices; // sourceChoices, as refresh() last made them
     int m_category = 0;
     QString m_categoryKey = QStringLiteral("all"); // the tab m_category shows, kept when tabs come and go
     QStringList m_tabOrder; // every tab's key in the row's own order; the ones not listed come after

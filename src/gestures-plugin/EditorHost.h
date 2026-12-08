@@ -2,12 +2,12 @@
 // --editor` when 设置 is pressed (or brings the one that is open to the
 // front), hands it the settings and the look as JSON lines on its stdin, and
 // reads what it changes from its stdout. Lines, one JSON object each, UTF-8:
-//   plugin -> window  {"type":"init" | "settings", "rules":"<rules JSON>", "exclude":"a.exe;b.exe",
+//   plugin -> window  {"type":"init" | "settings", "rules":"<rules JSON>", "buttons":"right,middle", "exclude":"a.exe;b.exe",
 //                      "trail":true, "fullScreen":false, "paused":false, "taken":["key:Ctrl+Alt+T"], "appearance":{…}}
 //                     {"type":"appearance", "appearance":{…}}   {"type":"show"}   {"type":"quit"}
 //                     ("taken": the rules' shortcuts another program holds)
-//   window -> plugin  {"type":"save", "rules":"…"} / {"exclude":"…"} / {"trail":true} / {"fullScreen":false}
-//                     (any of them in one line)   {"type":"pause", "paused":true}
+//   window -> plugin  {"type":"save", "rules":"…"} / {"buttons":"…"} / {"exclude":"…"} / {"trail":true} / {"fullScreen":false}
+//                     (any of them in one line, EditorWire.h)   {"type":"pause", "paused":true}
 //                     {"type":"recording", "recording":true}: a key is being recorded (the shortcuts let go)
 // The window saves each change at once; there is no OK or Cancel. Its
 // stderr is the plugin's own (plugins.log).
@@ -25,7 +25,7 @@ namespace gestures {
 class EditorHost {
 public:
     struct Hooks {
-        // Declared settings changed in the window: any of rules, exclude, trail, fullScreen. Called on the reader thread.
+        // Declared settings changed in the window: any of rules, buttons, exclude, trail, fullScreen. Called on the reader thread.
         std::function<void(winshun::Json values)> save;
         // 暂停鼠标手势 turned on or off in the window. Called on the reader thread.
         std::function<void(bool paused)> pause;
@@ -41,7 +41,7 @@ public:
     EditorHost(const EditorHost&) = delete;
     EditorHost& operator=(const EditorHost&) = delete;
 
-    // Starts the window with `state` (rules, exclude, trail, fullScreen, paused, appearance), or
+    // Starts the window with `state` (rules, buttons, exclude, trail, fullScreen, paused, appearance), or
     // brings the one there to the front. False when it could not be started.
     bool show(winshun::Json state);
     // The settings (and what is paused) changed: the window learns it. Nothing when it is not open.

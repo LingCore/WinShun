@@ -34,7 +34,6 @@ constexpr DWORD kNobodyAfterMs = 5000;
 constexpr qint64 kPeekMs = 2000; // a new picture is shown this long
 constexpr qint64 kAskedMs = 6000; // brought down on purpose, it waits this long for the pointer
 constexpr int kLeaveMs = 160; // a card taken down fades, then goes
-constexpr int kReach = 28; // the pointer this near a card (logical px) is still at the line
 
 enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, Keep, TakeDown, TakeAll, CopyFile };
 
@@ -235,17 +234,9 @@ void LineHost::look()
     const bool over = std::ranges::any_of(cards, [&](const QRect& card) { return card.adjusted(-grip, -grip, grip, grip).contains(at); });
     if (!busy())
         m_window.setInput(over);
-    // At the line: by the cards, or anywhere above them up to the top of the screen.
-    QRect zone;
-    for (const QRect& card : cards)
-        zone = zone.united(card);
-    if (zone.isNull()) // nothing hangs: where the hint is
-        zone = QRect(m_monitorRect.x() + m_monitorRect.width() / 3, m_monitorRect.y(), m_monitorRect.width() / 3,
-            int(std::lround(96 * m_scale)));
-    const int reach = int(std::lround(kReach * m_scale));
-    zone.adjust(-reach, 0, reach, reach);
-    zone.setTop(m_monitorRect.top());
-    const bool inside = zone.contains(at);
+    // At the line: by the cards, or anywhere above them up to the top of the
+    // screen; and where a card was just taken down, until the pointer moves on.
+    const bool inside = m_takenWatch.at(at, line::reachZone(cards, m_monitorRect, m_scale));
     if (inside)
         m_visited = true;
     const bool waiting = m_asked && !m_visited && now < m_askedUntil;
@@ -272,6 +263,7 @@ void LineHost::reveal(HMONITOR monitor, Why why)
         place(monitor);
     m_awayWatch.reset();
     m_edgeWatch.reset();
+    m_takenWatch.reset();
     const qint64 now = nowMs();
     if (why == Why::Peek)
         m_awayWatch.holdUntil(now + kPeekMs);
@@ -545,6 +537,10 @@ void LineHost::takeDown(quint64 id)
 {
     if (!m_store.find(id))
         return;
+    // The pointer is on the card that goes: it has not left the line, though
+    // from here that card is no longer one of those the line reaches by.
+    if (m_revealed)
+        m_takenWatch.taken(line::reachZone(m_window.cardRects(), m_monitorRect, m_scale));
     m_window.setLeaving(id);
     QTimer::singleShot(kLeaveMs, this, [this, id] {
         m_store.remove(id);

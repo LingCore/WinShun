@@ -1,6 +1,7 @@
 // The mouse-gestures plugin (src/gestures-plugin) without any window: the
 // rules (Gesture) -- the directions a drag draws (a stroke long enough,
-// clearly along one axis, the same direction once, a slant for nothing)
+// clearly along one axis, the same direction once, a slant for nothing, a
+// stroke short beside the others for nothing: a hook, a tick at a corner)
 // and the circles, the actions as written (names, keys, things to open,
 // nonsense), the rules kept as JSON and which of them holds where, 1.0's
 // settings read into rules, the screen's corners pushed into and edges
@@ -12,6 +13,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <random>
 
 #include <windows.h>
 
@@ -46,6 +48,149 @@ private slots:
         QVERIFY(!r.add(70, 70));
         QVERIFY(r.add(70, 40)); // up from (70, 70)
         QCOMPARE(r.directions(), std::string("U"));
+    }
+
+    // A user: "sometimes ↓← does nothing". A hand does not stop dead as the
+    // button is let go, and overshoots a corner: read every 24 pixels, the
+    // flick made ↓← a ↓←↑ nobody has set. A stroke is one by its size
+    // beside the gesture's longest.
+    void shortStrokesAreNoneOfTheGesture()
+    {
+        // Straight strokes, from where the last ended, in steps of 8.
+        struct Drawing {
+            Recognizer r;
+            int x = 500;
+            int y = 500;
+            Drawing() { r.reset(x, y, 24); }
+            Drawing& go(int dx, int dy)
+            {
+                const int steps = std::max(1, std::max(std::abs(dx), std::abs(dy)) / 8);
+                for (int i = 1; i <= steps; ++i)
+                    r.add(x + dx * i / steps, y + dy * i / steps);
+                x += dx;
+                y += dy;
+                return *this;
+            }
+        };
+        QCOMPARE(Drawing().go(0, 200).go(-200, 0).r.gesture(), std::string("DL"));
+        { // a flick up as it is let go
+            Drawing d;
+            d.go(0, 200).go(-200, 0).go(-6, -32);
+            QCOMPARE(d.r.directions(), std::string("DLU")); // every direction it went
+            QCOMPARE(d.r.gesture(), std::string("DL"));
+            QVERIFY(!d.r.tooLong());
+        }
+        // The corner overshot and come back from; a hook as it starts; a wobble across a long stroke.
+        QCOMPARE(Drawing().go(0, 220).go(4, -30).go(-200, 0).r.gesture(), std::string("DL"));
+        QCOMPARE(Drawing().go(30, 4).go(0, 200).go(-200, 0).r.gesture(), std::string("DL"));
+        QCOMPARE(Drawing().go(0, 150).go(30, 6).go(0, 150).r.gesture(), std::string("D"));
+        // Six strokes, and a shake at each corner: still six.
+        {
+            Drawing d;
+            for (int i = 0; i < 6; ++i)
+                d.go(i % 2 ? -200 : 200, 0).go(0, i % 2 ? 26 : -26);
+            QCOMPARE(d.r.gesture(), std::string("RLRLRL"));
+            QVERIFY(!d.r.tooLong());
+        }
+        // A short stroke meant: a fifth of the longest or more is one...
+        QCOMPARE(Drawing().go(0, 200).go(-56, 0).r.gesture(), std::string("DL"));
+        QCOMPARE(Drawing().go(0, 56).go(-200, 0).r.gesture(), std::string("DL"));
+        // ... and loosely read, only from a third.
+        QCOMPARE(Drawing().go(0, 200).go(-56, 0).r.loose(), std::string("D"));
+        QCOMPARE(Drawing().go(0, 200).go(-80, 0).r.loose(), std::string("DL"));
+        // Measured to where the pointer is, not to where a direction last counted (every 24 pixels):
+        // on a real screen a stroke a quarter of the other read as a hook (64 of 240 pixels at 150%).
+        {
+            Drawing d;
+            d.r.reset(d.x, d.y, 36);
+            QCOMPARE(d.go(0, 240).go(64, 0).r.gesture(), std::string("DR"));
+        }
+        // Small gestures as large ones: by the strokes beside each other, not by pixels.
+        QCOMPARE(Drawing().go(0, 48).go(-48, 0).r.gesture(), std::string("DL"));
+        QCOMPARE(Drawing().go(0, 600).go(-600, 0).go(0, -100).r.gesture(), std::string("DL"));
+    }
+
+    // What has no rule as it reads is taken as its long strokes, when those are set; never the other way.
+    void settledOnAGestureThatIsSet()
+    {
+        const std::vector<Rule> rules = defaultRules(); // ↓← minimizes, ↓ goes to the bottom; ↓←↑ is not set
+        const Context context;
+        QVERIFY(match(rules, "DL", context) && match(rules, "D", context) && !match(rules, "DLU", context));
+        QCOMPARE(settled(rules, "DLU", "DL", context), std::string("DL"));
+        QCOMPARE(settled(rules, "DL", "D", context), std::string("DL")); // set as it reads: that
+        QCOMPARE(settled(rules, "DLU", "DLU", context), std::string("DLU"));
+        QCOMPARE(settled(rules, "DLU", "LU", context), std::string("DLU")); // neither is set: as it reads
+        QCOMPARE(settled(rules, "DLU", "", context), std::string("DLU"));
+        std::vector<Rule> more = rules;
+        Rule own;
+        own.on = "DLU";
+        own.action = builtinAction(Builtin::Refresh);
+        more.push_back(own);
+        QCOMPARE(settled(more, "DLU", "DL", context), std::string("DLU")); // the user's own ↓←↑ stays theirs
+    }
+
+    // Each of the gestures set at first, drawn 400 times as a hand in a
+    // hurry does: strokes of any size, off the axis, shaking, round at the
+    // corner or past it and back, a flick as the button goes up. Read as
+    // every 24 pixels went, about one in seven came to a gesture that is
+    // not set. The hand here is made up (the sizes of its hooks are a
+    // guess, not measured from people): it shows the two readings side by
+    // side, not how often a real hand misses.
+    void drawnInAHurry()
+    {
+        const std::vector<Rule> rules = defaultRules();
+        const Context context;
+        std::mt19937 random(20261208);
+        const auto between = [&](double from, double to) { return std::uniform_real_distribution<double>(from, to)(random); };
+        const auto chance = [&](double p) { return between(0, 1) < p; };
+        int drawn = 0;
+        int readAsBefore = 0; // every direction it went: what was matched before
+        int taken = 0;
+        int another = 0; // taken as a different gesture that is set: worse than nothing
+        for (const char* meant : {"L", "R", "U", "D", "DR", "DL", "UD"}) {
+            for (int n = 0; n < 400; ++n) {
+                Recognizer r;
+                double x = 1000;
+                double y = 1000;
+                r.reset(1000, 1000, 24);
+                const auto stroke = [&](double angle, double length) {
+                    const double step = between(4, 9);
+                    for (double gone = step; gone < length + step; gone += step) {
+                        const double at = std::min(gone, length);
+                        r.add(static_cast<int>(std::lround(x + std::cos(angle) * at + between(-2, 2))),
+                            static_cast<int>(std::lround(y + std::sin(angle) * at + between(-2, 2))));
+                    }
+                    x += std::cos(angle) * length;
+                    y += std::sin(angle) * length;
+                };
+                const auto heading = [](char d) {
+                    const double pi = 3.14159265358979;
+                    return d == 'R' ? 0.0 : d == 'D' ? pi / 2 : d == 'L' ? pi : -pi / 2;
+                };
+                const double degree = 3.14159265358979 / 180;
+                const double size = between(90, 320);
+                if (chance(0.25)) // the hand was moving as the button went down
+                    stroke(between(0, 360) * degree, between(10, 30));
+                for (const char* d = meant; *d; ++d) {
+                    const double length = size * between(0.75, 1.25);
+                    stroke(heading(*d) + between(-20, 20) * degree, length);
+                    if (d[1] && chance(0.35)) // past the corner and back
+                        stroke(heading(*d) + (180 + between(-25, 25)) * degree, between(12, 0.14 * size));
+                }
+                if (chance(0.5)) // the flick as it is let go
+                    stroke(between(0, 360) * degree, between(12, 0.16 * size));
+                ++drawn;
+                readAsBefore += r.directions() == meant;
+                const std::string as = settled(rules, r.gesture(), r.loose(), context);
+                taken += as == meant;
+                another += as != meant && match(rules, as, context) != nullptr;
+            }
+        }
+        qInfo("drawn %d: every direction read %d (%.1f%%), taken as meant %d (%.1f%%), as another gesture %d", drawn,
+            readAsBefore, 100.0 * readAsBefore / drawn, taken, 100.0 * taken / drawn, another);
+        QVERIFY2(taken >= drawn * 97 / 100, qPrintable(QString::number(taken)));
+        QVERIFY2(another <= drawn / 100, qPrintable(QString::number(another)));
+        QVERIFY(readAsBefore < taken);
     }
 
     void tooLong()

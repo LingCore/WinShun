@@ -36,6 +36,13 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
 // drive's "C:" is none): any number of them, and what is left to search for.
 QuickFilterQuery splitQuickFilterQuery(const QString& text, const QuickFilters& filters);
 
+// What a space typed right after `text` makes of it where the user asked for
+// that (GitHub #599, Settings::typeKeywordSpace): `text` with its colon and
+// the space ("doc" → "doc: "), when it is nothing but the keyword of a kind
+// of file, of folders or of a quick filter (any case). Empty for any other
+// text: the space is a space.
+QString keywordCompleted(QStringView text, const FileTypes& types, QStringView folderKeyword, const QuickFilters& filters);
+
 // 名称 in the panel's filters (GitHub #457: what a name begins with, ends
 // with and must not have, without the syntax): the same as a condition
 // typed, for the query to carry as a quick filter's is. `starts` and `ends`

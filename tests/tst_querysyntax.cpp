@@ -217,6 +217,14 @@ private slots:
         QTest::newRow("drive") << u"C:"_s << u"C:"_s << -1;
         QTest::newRow("path") << u"C:\\work\\folder:"_s << u"C:\\work\\folder:"_s << -1;
         QTest::newRow("empty") << QString() << QString() << -1;
+        // The colon a Chinese input method types (GitHub #599).
+        QTest::newRow("wide-leading") << u"：folder 报告"_s << u"报告"_s << -2;
+        QTest::newRow("wide-trailing") << u"报告 pic："_s << u"报告"_s << 0;
+        QTest::newRow("wide-alone") << u"PIC："_s << QString() << 0;
+        QTest::newRow("wide-quoted") << u"\"：folder\""_s << u"\"：folder\""_s << -1;
+        QTest::newRow("wide-unknown") << u"报告："_s << u"报告："_s << -1;
+        QTest::newRow("wide-in-a-name") << u"报告：pic"_s << u"报告：pic"_s << -1;
+        QTest::newRow("colon-alone") << u"："_s << u"："_s << -1;
     }
 
     void typeKeywordPosition()
@@ -300,6 +308,10 @@ private slots:
             QCOMPARE(split(plain).words, plain);
             QVERIFY(split(plain).filters.isEmpty());
         }
+        // The colon a Chinese input method types (GitHub #599), before or after.
+        QCOMPARE(split(u"：nobin 报告 bigpdf："_s).filters, (QList<int> {0, 1}));
+        QCOMPARE(split(u"：nobin 报告 bigpdf："_s).words, u"报告"_s);
+        QVERIFY(split(u"报告：nobin"_s).filters.isEmpty());
         // No filter has a keyword: nothing is one.
         QVERIFY(splitQuickFilterQuery(u":nobin 报告"_s, {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, {}}}).filters.isEmpty());
         // With the kinds of file: both read, in either order.
@@ -307,6 +319,27 @@ private slots:
         const auto kind = splitFileTypeQuery(split(u":pic :nobin 报告"_s).words, types, u"folder");
         QCOMPARE(kind.type.value_or(-1), 0);
         QCOMPARE(kind.words, u"报告"_s);
+    }
+
+    // GitHub #599: a space typed right after a keyword puts its colon in.
+    void keywordThenSpace()
+    {
+        const FileTypes types {{u"图片"_s, {u"png"_s}, u"pictures"_s, u"pic"_s}, {u"没有前缀"_s, {u"txt"_s}, {}, {}}};
+        const QuickFilters filters {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s}, {u"没有前缀"_s, u"ext:txt"_s, {}}};
+        const auto completed = [&](const QString& text) { return keywordCompleted(text, types, u"folder", filters); };
+        QCOMPARE(completed(u"pic"_s), u"pic: "_s);
+        QCOMPARE(completed(u"PIC"_s), u"PIC: "_s); // as typed
+        QCOMPARE(completed(u"folder"_s), u"folder: "_s);
+        QCOMPARE(completed(u"nobin"_s), u"nobin: "_s);
+        // What it becomes is read as that kind, nothing left to find by.
+        QCOMPARE(splitFileTypeQuery(completed(u"pic"_s), types, u"folder").type.value_or(-1), 0);
+        QCOMPARE(splitFileTypeQuery(completed(u"pic"_s), types, u"folder").words, QString());
+        QCOMPARE(splitQuickFilterQuery(completed(u"nobin"_s), filters).filters, (QList<int> {0}));
+        // Anything else: the space is a space.
+        for (const QString& plain : {QString(), u"pi"_s, u"pics"_s, u"pic "_s, u" pic"_s, u"my pic"_s, u"pic:"_s, u":pic"_s, u"报告"_s,
+                 u"\"pic\""_s, QString(40, u'a')})
+            QVERIFY2(completed(plain).isEmpty(), qPrintable(plain));
+        QVERIFY(keywordCompleted(u"folder", types, {}, filters).isEmpty()); // the folders' keyword switched off
     }
 
     void multipleTypePrefixes()

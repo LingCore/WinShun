@@ -5,6 +5,7 @@
 
 #include "AiSettings.h"
 #include "Settings.h"
+#include "WinShunUri.h"
 
 #include <QDirIterator>
 #include <QJsonDocument>
@@ -176,6 +177,50 @@ private slots:
             if (!qml.contains(u"\"%1\""_s.arg(title))) missing << e.key + u": "_s + title;
         }
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join(u'\n')));
+    }
+
+    // GitHub #601: the settings window's pages and options as places for the
+    // search box. Each has its own key, opens by a command that is also the
+    // winshun:// link to it, and is found by its Chinese name.
+    void settingsPlacesLeadSomewhere()
+    {
+        const PlaceList places = settingsPlaces(u"Win顺 设置"_s, u"logo"_s);
+        QSet<QString> keys;
+        int options = 0;
+        for (const PlaceInfo& place : places) {
+            QVERIFY2(isOwnPlace(place) && isOwnCommand(place.command), qPrintable(place.key));
+            QVERIFY2(!keys.contains(place.key), qPrintable(u"twice: "_s + place.key));
+            keys.insert(place.key);
+            QVERIFY2(!place.origin.isEmpty(), qPrintable(place.key)); // its row says where it is, not a command
+            QVERIFY2(place.ownKeywords.contains(u"设置"_s) && place.ownKeywords.contains(u"settings"_s), qPrintable(place.key));
+            const winshunuri::Request at = winshunuri::parse(place.command);
+            QCOMPARE(at.kind, winshunuri::Kind::Settings);
+            QVERIFY2(at.plugin.isEmpty(), qPrintable(place.command));
+            if (place.command.startsWith(kSettingsOptionCommand)) {
+                ++options;
+                const aisettings::Entry* entry = aisettings::find(at.option);
+                QVERIFY2(entry && visible(*entry) && !entry->rowTitleText().isEmpty(), qPrintable(place.command));
+                // Named by itself (a long name is cut short in a row), its page beside it.
+                QCOMPARE(place.name, entry->titleText());
+                QCOMPARE(place.origin, u"Win顺 设置 › "_s + sectionOf(entry->section)->titleText());
+            } else {
+                const auto isPage = [&](const Section& s) { return s.id == at.page; };
+                QVERIFY2(sectionOf(at.page) || std::ranges::any_of(otherPages(), isPage), qPrintable(place.command));
+                QVERIFY2(place.name.startsWith(u"Win顺 设置 › "), qPrintable(place.name));
+            }
+        }
+        QCOMPARE(places.size() - options, sections().size() + otherPages().size());
+        QVERIFY(options > 100);
+        QVERIFY(keys.contains(u"winshun/settings/general"_s) && keys.contains(u"winshun/settings/plugins"_s));
+        QVERIFY(keys.contains(u"winshun/settings/option/Update/Automatic"_s));
+        // The window's other pages are pages of it, by their ids there.
+        QFile window(QStringLiteral(WINSHUN_QML_DIR) + u"/SettingsWindow.qml"_s);
+        QVERIFY(window.open(QIODevice::ReadOnly));
+        const QString qml = QString::fromUtf8(window.readAll());
+        for (const Section& s : otherPages()) {
+            QVERIFY2(qml.contains(u"{ id: \"%1\", title: "_s.arg(s.page)) && s.id == s.page, qPrintable(s.id));
+            QVERIFY2(!sectionOf(s.id), qPrintable(s.id));
+        }
     }
 
     // What AI must never write, whatever else changes: each is not writable

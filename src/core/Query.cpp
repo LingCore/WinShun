@@ -17,12 +17,36 @@ using namespace Qt::StringLiterals;
 
 namespace ws {
 
+namespace {
+
+// The colon of a keyword (":doc", "doc:"), also as a Chinese input method
+// types it ("：", GitHub #599).
+constexpr bool isColon(QChar c) noexcept
+{
+    return c == u':' || c == u'：';
+}
+
+// The keyword a token is, without its colon; empty for a token that is none:
+// one in quotes, a drive ("C:"), a word.
+QStringView keywordOf(QStringView token, bool hasQuotes)
+{
+    if (hasQuotes || token.size() < 2)
+        return {};
+    if (isColon(token.front()))
+        return token.sliced(1);
+    if (isColon(token.back()) && !(token.size() == 2 && token.front().isLetter())) // a drive, "C:"
+        return token.chopped(1);
+    return {};
+}
+
+} // namespace
+
 std::optional<QString> normalizedTypeKeyword(QStringView text)
 {
     text = text.trimmed();
-    if (text.startsWith(u':'))
+    if (!text.isEmpty() && isColon(text.front()))
         text = text.mid(1);
-    else if (text.endsWith(u':'))
+    else if (!text.isEmpty() && isColon(text.back()))
         text = text.chopped(1);
     if (text.size() > 32 || std::ranges::any_of(text, [](QChar c) {
             return !c.isLetterOrNumber() && c != u'_' && c != u'-';
@@ -48,13 +72,7 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
             }
             ++end;
         }
-        const QStringView token = trimmed.sliced(start, end - start);
-        QStringView keyword;
-        if (!hasQuotes && token.startsWith(u':'))
-            keyword = token.sliced(1);
-        else if (!hasQuotes && token.endsWith(u':')
-            && !(token.size() == 2 && token.front().isLetter())) // a drive, "C:"
-            keyword = token.chopped(1);
+        const QStringView keyword = keywordOf(trimmed.sliced(start, end - start), hasQuotes);
         QList<int> selected;
         if (!keyword.isEmpty()) {
             const auto parts = keyword.toString().split(u',', Qt::KeepEmptyParts);
@@ -91,6 +109,16 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
     return result;
 }
 
+QString keywordCompleted(QStringView text, const FileTypes& types, QStringView folderKeyword, const QuickFilters& filters)
+{
+    if (text.isEmpty() || text.size() > 32)
+        return {};
+    const auto is = [text](QStringView keyword) { return !keyword.isEmpty() && text.compare(keyword, Qt::CaseInsensitive) == 0; };
+    if (is(folderKeyword) || std::ranges::any_of(types, is, &FileType::keyword) || std::ranges::any_of(filters, is, &QuickFilter::keyword))
+        return text.toString() + u": "_s;
+    return {};
+}
+
 QString nameCondition(const QString& starts, const QString& ends, const QString& lacks)
 {
     const auto plain = [](QString text) { return text.remove(u'"').trimmed(); };
@@ -111,7 +139,7 @@ QString nameCondition(const QString& starts, const QString& ends, const QString&
 QuickFilterQuery splitQuickFilterQuery(const QString& text, const QuickFilters& filters)
 {
     QuickFilterQuery result {text, {}};
-    if (std::ranges::none_of(filters, [](const QuickFilter& f) { return !f.keyword.isEmpty(); }) || !text.contains(u':'))
+    if (std::ranges::none_of(filters, [](const QuickFilter& f) { return !f.keyword.isEmpty(); }) || std::ranges::none_of(text, isColon))
         return result;
     for (qsizetype start = 0; start < result.words.size();) {
         const QStringView words(result.words);
@@ -127,12 +155,7 @@ QuickFilterQuery splitQuickFilterQuery(const QString& text, const QuickFilters& 
             }
             ++end;
         }
-        const QStringView token = words.sliced(start, end - start);
-        QStringView keyword;
-        if (!hasQuotes && token.startsWith(u':'))
-            keyword = token.sliced(1);
-        else if (!hasQuotes && token.endsWith(u':') && !(token.size() == 2 && token.front().isLetter())) // a drive, "C:"
-            keyword = token.chopped(1);
+        const QStringView keyword = keywordOf(words.sliced(start, end - start), hasQuotes);
         int found = -1;
         for (qsizetype i = 0; i < filters.size() && found < 0 && !keyword.isEmpty(); ++i) {
             if (!filters[i].keyword.isEmpty() && keyword.compare(filters[i].keyword, Qt::CaseInsensitive) == 0)

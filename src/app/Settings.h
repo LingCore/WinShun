@@ -281,6 +281,10 @@ struct Settings {
     bool showModifiedTime = false; // include the time on older dates too
     bool showFileSize = false; // compact results too; size sorting always shows it (GitHub #80)
     bool typeCounts = true; // 文件's type chips say how many of what is typed each kind has
+    // A space typed right after a kind's or a quick filter's keyword puts its
+    // colon in ("doc" + space: "doc: "; a second space takes it back). Off:
+    // a word that happens to be a keyword stays a word (GitHub #599).
+    bool typeKeywordSpace = false;
     QString folderKeyword = QStringLiteral("folder"); // :folder in the search box
     // Where 文件夹 stands among the kinds in 文件's strip, after 不限: 0
     // before the first kind … fileTypes.size() after the last (Results/FolderChipAt).

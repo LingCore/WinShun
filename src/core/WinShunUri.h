@@ -10,8 +10,10 @@
 //   winshun://search?q=<text>    the same, as a form: here "+" is a space
 //   winshun://search             just the search box
 //   winshun://settings           the settings window
-//   winshun://settings/<page>    ... at that page (one of the ids of AiSettings' sections)
+//   winshun://settings/<page>    ... at that page (one of the ids of AiSettings' sections, or a page
+//                                of the window that is none of them: plugins, ai, health)
 //   winshun://settings/plugin/<id>  ... at that plugin's card (its id, as "winshun.capture"; GitHub #390)
+//   winshun://settings/option/<key> ... at that option's row (its key, as "Update/Automatic"; GitHub #601)
 //
 // The scheme and the words search and settings are read in any case; the text
 // is percent-decoded as UTF-8 (raw Unicode is read as it is). Anything else
@@ -38,6 +40,9 @@ struct Request {
     // Settings: the plugin whose card to show, as an id a plugin may have
     // (lower case letters, digits, ".", "_" and "-"), "" for none.
     QString plugin;
+    // Settings: the option whose row to show, as a key an option may have
+    // ("section/name" in lower case letters, digits and "_"), "" for none.
+    QString option;
     friend bool operator==(const Request&, const Request&) = default;
 };
 

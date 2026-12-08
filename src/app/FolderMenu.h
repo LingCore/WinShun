@@ -227,6 +227,7 @@ signals:
     void settingsRequested(); // a favorite that is Win顺's settings (GitHub #389)
     void menuSettingsRequested(); // the menu's own 菜单设置…: the settings of this menu
     void pluginSettingsRequested(const QString& pluginId); // a favorite that is a plugin's settings (GitHub #390)
+    void settingsPlaceRequested(const QString& command); // ... a page or an option of Win顺's settings (GitHub #601)
     void notice(const QString& text);
     // A favorite shortcut chosen (Favorite::pressesKeys): its "winshun:keys/…",
     // to press in `window`, the File Explorer (or desktop) the menu was over.

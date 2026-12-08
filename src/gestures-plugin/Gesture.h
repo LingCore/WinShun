@@ -30,18 +30,47 @@ inline constexpr std::string_view kCounterClockwise = "ccw";
 // the other; the same direction again only moves that point on, a slant
 // counts for nothing. A circle: turned 300 degrees or more one way, ended
 // near where it started, not too flat.
+//
+// A gesture is read by its strokes' sizes beside each other, as a hand draws
+// it, not by every 24 pixels it went: a stroke under a fifth of the longest
+// is no stroke of it (kHookShare). That is the hook a hand makes as the
+// button is let go, the tick back at a corner it overshot, a wobble across
+// a long stroke; counted, ↓← with a flick at its end read as ↓←↑, a gesture
+// nobody has set, and nothing came of it (a user: "sometimes ↓← does
+// nothing"). loose() leaves out more (under a third), for when what
+// gesture() reads has no rule: settled().
 class Recognizer {
 public:
     void reset(int x, int y, int stroke);
     // True when what it reads as (gesture()) changed.
     bool add(int x, int y);
+    // Every direction it went, the short strokes too.
     const std::string& directions() const { return m_directions; }
-    // "cw" or "ccw" when it is a circle, else the directions.
+    // "cw" or "ccw" when it is a circle, else the directions of its strokes.
     std::string gesture() const;
-    bool tooLong() const { return m_directions.size() > kMaxDirections && circle().empty(); }
+    // The same with only its long strokes; gesture() when it is a circle.
+    std::string loose() const;
+    bool tooLong() const { return circle().empty() && strokes(kHookShare).size() > kMaxDirections; }
+
+    // A stroke shorter than the longest over this is none of the gesture's
+    // (kHookShare), or of what it loosely reads as (kLooseShare).
+    static constexpr int kHookShare = 5;
+    static constexpr int kLooseShare = 3;
 
 private:
     std::string_view circle() const;
+    // The directions of the strokes at least a `share`th of the longest;
+    // what is left next to its like is one stroke.
+    std::string strokes(int share) const;
+    struct Stroke {
+        char direction = 0;
+        int length = 0; // along its axis
+    };
+    std::vector<Stroke> m_strokes; // as m_directions, with how far each went
+    // How far the last stroke has gone on past where it was last confirmed:
+    // part of its length. Without it a stroke is measured a `stroke` short,
+    // and a short one meant reads as a hook.
+    int m_tail = 0;
     int m_x = 0; // where the last direction was confirmed
     int m_y = 0;
     int m_stroke = 20;
@@ -342,6 +371,12 @@ struct Context {
 // those equally specific); null when none. The keys of a gesture are those
 // in `on` and the context's.
 const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Context& context);
+// What a drawing is taken as: `gesture` as it reads (Recognizer::gesture);
+// when no rule holds for that and one does for `loose`, its long strokes
+// alone (Recognizer::loose), that one. Drawn carelessly, a gesture lands on
+// the nearest one that is set rather than on one that is not; a gesture
+// that is set is never read as another.
+std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context);
 // Whether pressing `chord` right now (with `stroke` drawn so far while holding
 // `context.button`) could trigger an active (non-Nothing) rule (either plain
 // or with selected text).
@@ -394,6 +429,7 @@ struct SessionResult {
     Event event = Event::None;
     MouseButton button = MouseButton::Any; // active trigger button for the emitted event
     std::string gesture; // for Move / End
+    std::string loose; // for Move / End, drawn: its long strokes alone (settled())
     bool wheelUp = false; // for Wheel
     int wheelNotches = 0; // for Wheel
 };

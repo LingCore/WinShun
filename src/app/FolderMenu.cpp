@@ -1141,6 +1141,8 @@ void FolderMenu::trigger(int index)
                 emit settingsRequested();
             else if (place->command.startsWith(kPluginSettingsCommand))
                 emit pluginSettingsRequested(place->command.mid(kPluginSettingsCommand.size()));
+            else if (place->command.startsWith(kSettingsPlaceCommand)) // a page or an option of them (GitHub #601)
+                emit settingsPlaceRequested(place->command);
             else if (ws::isPowerCommand(place->command)) {
                 const auto action = power::parseAction(ws::powerCommandAction(place->command).toString());
                 if (action && !ws::powerCommandNeedsConfirm(place->command)) {

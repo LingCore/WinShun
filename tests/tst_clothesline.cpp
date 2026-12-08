@@ -88,6 +88,67 @@ private slots:
         QCOMPARE(line::centres(4, 120), (QList<double> {60, 60, 60, 60}));
     }
 
+    // A card taken down while the line is down: the next one comes to where
+    // it hung, under the pointer (the one before it when it was the last),
+    // and the others keep to the places there were instead of all moving
+    // to the middle again.
+    void theNextCardComesUnderThePointer()
+    {
+        const QList<double> four = line::centres(4, 1920);
+        QCOMPARE(line::centresWithout(four, 0), four.first(3));
+        QCOMPARE(line::centresWithout(four, 1), four.first(3)); // the 3rd where the 2nd hung
+        QCOMPARE(line::centresWithout(four, 3), four.last(3)); // the 3rd where the 4th hung
+        QCOMPARE(line::centresWithout({960}, 0), QList<double> {});
+        QCOMPARE(line::centresWithout(four, 7), four); // no such card: as they are
+        QCOMPARE(line::centresWithout(four, -1), four);
+    }
+
+    // The pointer on the last card's 取下: with that card gone the cards
+    // left are somewhere else, and the pointer that has not moved is not
+    // "away". The line stays until the pointer leaves where it was, or
+    // comes to the cards that are left.
+    void staysWhereACardWasTakenDown()
+    {
+        const QRect monitor(0, 0, 1920, 1080);
+        const auto cardsAt = [](const QList<double>& xs, int width) {
+            std::vector<QRect> cards;
+            for (const double x : xs)
+                cards.push_back(QRect(int(x) - width / 2, 20, width, 120));
+            return cards;
+        };
+        const std::vector<QRect> three = cardsAt(line::centres(3, 1920), 160);
+        const QPoint onClose(three[2].right() - 10, three[2].top() + 30);
+        const QRect before = line::reachZone(three, monitor, 1.0);
+        QVERIFY(before.contains(onClose));
+        QCOMPARE(before.top(), 0); // up to the top of the screen
+        QVERIFY(before.contains(three[0].topLeft() - QPoint(line::kReach - 1, 0)));
+        QVERIFY(!before.contains(three[0].topLeft() - QPoint(line::kReach + 1, 0)));
+
+        // The two left, small ones, even where the taken one hung: the pointer is past their reach.
+        const std::vector<QRect> two = cardsAt(line::centresWithout(line::centres(3, 1920), 2), 60);
+        const QRect after = line::reachZone(two, monitor, 1.0);
+        QVERIFY(!after.contains(onClose));
+
+        line::TakenWatch watch;
+        QVERIFY(!watch.at(onClose, after)); // nothing was taken: away
+        watch.taken(before);
+        QVERIFY(watch.at(onClose, after));
+        QVERIFY(watch.at(onClose + QPoint(3, 2), after)); // still there
+        QVERIFY(watch.at(two[1].center(), after)); // came to a card that is left
+        QVERIFY(!watch.at(onClose, after)); // and went back to the empty place: away now
+        watch.taken(before);
+        QVERIFY(!watch.at(QPoint(960, 600), after)); // left the line altogether
+        QVERIFY(!watch.at(onClose, after));
+        watch.taken(before);
+        watch.reset();
+        QVERIFY(!watch.at(onClose, after));
+
+        // Nothing hangs: where the hint is, in the middle under the top edge.
+        const QRect empty = line::reachZone({}, monitor, 1.0);
+        QVERIFY(empty.contains(QPoint(960, 40)));
+        QVERIFY(!empty.contains(QPoint(100, 40)));
+    }
+
     // The window holds the lowest card whatever the screen's width.
     void panelHoldsTheLowestCard()
     {
@@ -201,6 +262,18 @@ private slots:
         }
         const QRectF rect = line::cardRect(960, 1920, QSizeF(160, 112));
         QCOMPARE(rect, QRectF(880, line::ropeY(960, 1920) + line::kCardBelowRope, 160, 112));
+
+        // 玻璃丝: the picture bare, nearer the thread. Neither style's card is
+        // larger or lower than the window and the cards' spacing allow for.
+        QCOMPARE(line::cardSize(QSize(2560, 1440), 1.0, line::Style::Glass), QSizeF(152, 86));
+        QCOMPARE(line::cardSize(QSize(8, 8), 1.5, line::Style::Glass), QSizeF(line::kThumbFloorWidth, line::kThumbFloorHeight));
+        QCOMPARE(line::cardRect(960, 1920, QSizeF(152, 86), line::Style::Glass).top(), line::ropeY(960, 1920) + 3);
+        for (const line::Style style : {line::Style::Glass, line::Style::Twine}) {
+            const line::Fit fit = line::fit(style);
+            QVERIFY(fit.inset <= line::kInset && fit.below <= line::kCardBelowRope);
+            QVERIFY(fit.clipAbove < line::kRopeTop); // the clip of a card at the screen's edge is on the screen
+            QVERIFY(fit.clipHeight > fit.clipAbove + fit.below); // and reaches the card
+        }
         QVERIFY(rect.bottom() + line::kBelowCards <= line::panelHeight(1920));
     }
 

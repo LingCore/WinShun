@@ -4511,6 +4511,14 @@ QString Launcher::countLabel(qint64 count) const
     return QString::number(count);
 }
 
+QString Launcher::keywordSpaceCompletion(const QString& text) const
+{
+    // Not where a keyword is none: a plugin's own box, a folder's search, the apps.
+    if (!m_typeKeywordSpace || m_keyword || m_folderSearch || m_scope == Apps)
+        return {};
+    return keywordCompleted(text, m_fileTypes, m_folderKeyword, m_quickFilters);
+}
+
 void Launcher::setTypeCounts(bool on)
 {
     if (on == m_typeCounts)
@@ -7189,6 +7197,16 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
 // A place in Windows opens by its command, with the user's normal rights
 // (Settings and Control Panel ask for more themselves when they need it).
 // It has no file of its own to reveal or copy: copying takes the command.
+void Launcher::openOwnPlace(const QString& command)
+{
+    if (command == ws::kSettingsCommand)
+        openSettings();
+    else if (command.startsWith(ws::kPluginSettingsCommand))
+        emit pluginSettingsRequested(command.mid(ws::kPluginSettingsCommand.size()));
+    else
+        emit settingsPlaceRequested(command);
+}
+
 void Launcher::performPlace(const SearchResult& place, Action action, bool fromSearch)
 {
     if (fromSearch && !place.switchId.isEmpty() && performSwitch(place, action))
@@ -7228,10 +7246,7 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
         }
         remember(place.path, fromSearch ? m_shownText : QString());
         if (own) {
-            if (place.target == ws::kSettingsCommand)
-                openSettings();
-            else
-                emit pluginSettingsRequested(place.target.mid(ws::kPluginSettingsCommand.size()));
+            openOwnPlace(place.target);
             emit dismissRequested();
             return;
         }
@@ -7608,10 +7623,8 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             if (r.isPlace()) {
                 if (admin || drawsSwitch(r) || ws::isPowerCommand(r.target) || r.target == ws::kRestartElevatedCommand)
                     continue; // switches and power/elevation actions are never batch-opened with others
-                if (r.target == ws::kSettingsCommand) // Win顺's own (GitHub #389, #390): never the shell
-                    openSettings();
-                else if (r.target.startsWith(ws::kPluginSettingsCommand))
-                    emit pluginSettingsRequested(r.target.mid(ws::kPluginSettingsCommand.size()));
+                if (ws::isOwnCommand(r.target)) // Win顺's own (GitHub #389, #390, #601): never the shell
+                    openOwnPlace(r.target);
                 else
                     shell::run(r.target, reportFailure(r.name));
             } else if (r.isApp()) {

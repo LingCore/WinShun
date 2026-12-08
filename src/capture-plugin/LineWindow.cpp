@@ -138,6 +138,18 @@ LineWindow::LineWindow(Hooks hooks, QObject* parent)
     connect(&m_zoomRest, &QTimer::timeout, this, &LineWindow::zoomNow);
 }
 
+void LineWindow::setStyle(line::Style style)
+{
+    if (style == m_style)
+        return;
+    m_style = style;
+    m_shadows.clear();
+    m_hover = -1;
+    zoomLater();
+    if (visible())
+        render(m_clock.elapsed());
+}
+
 void LineWindow::setZoom(bool on)
 {
     m_zoomOn = on;
@@ -272,6 +284,7 @@ void LineWindow::place(const QRect& monitor, double scale, double refreshRate)
         return;
     if (!qFuzzyCompare(scale, m_scale))
         m_shadows.clear();
+    m_places.clear(); // another screen: about its middle
     m_rect = rect;
     m_scale = scale;
     layout(false);
@@ -285,6 +298,24 @@ void LineWindow::place(const QRect& monitor, double scale, double refreshRate)
 void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
 {
     const qint64 now = m_clock.elapsed();
+    // One taken down while the line is down, the rest as they were: they keep
+    // to the places there were and the next comes under the pointer
+    // (line::centresWithout), until the line has gone up. Anything else that
+    // changes how many hang puts them about the middle again.
+    if (m_revealed && visible() && m_cards.size() == std::size_t(cards.size()) + 1) {
+        QList<double> places;
+        int taken = -1;
+        for (std::size_t i = 0; i < m_cards.size(); ++i) {
+            places.append(m_cards[i].x);
+            const qsizetype at = qsizetype(i) - (taken >= 0 ? 1 : 0);
+            if (at < cards.size() && cards[at].id == m_cards[i].card.id)
+                continue;
+            taken = taken < 0 ? int(i) : int(m_cards.size()); // a second one that differs: not this case
+        }
+        m_places = taken >= 0 && taken < int(m_cards.size()) ? line::centresWithout(places, taken) : QList<double>();
+    } else if (m_places.size() != cards.size()) {
+        m_places.clear();
+    }
     std::vector<Hung> next;
     next.reserve(std::size_t(cards.size()));
     for (const Card& card : cards) {
@@ -316,7 +347,9 @@ void LineWindow::setCards(const QList<Card>& cards, quint64 fresh)
 void LineWindow::layout(bool animate)
 {
     const qint64 now = m_clock.elapsed();
-    const QList<double> xs = line::centres(int(m_cards.size()), m_rect.width() / m_scale);
+    const QList<double> xs = !m_places.isEmpty() && m_places.size() == qsizetype(m_cards.size())
+        ? m_places
+        : line::centres(int(m_cards.size()), m_rect.width() / m_scale);
     for (std::size_t i = 0; i < m_cards.size(); ++i) {
         Hung& hung = m_cards[i];
         const double to = xs[qsizetype(i)];
@@ -416,6 +449,10 @@ void LineWindow::setRevealed(bool revealed)
         if (m_hooks.look)
             m_look = m_hooks.look();
         m_shadows.clear(); // the look may be another
+        if (!m_places.isEmpty()) { // coming down anew: about the middle, not where taking one down left them
+            m_places.clear();
+            layout(false);
+        }
         askThumbs();
         ::SetWindowPos(m_hwnd, HWND_TOPMOST, m_rect.x(), m_rect.y(), m_rect.width(), m_rect.height(), SWP_NOACTIVATE);
         render(now); // its first picture before it is on the screen
@@ -530,7 +567,7 @@ LineWindow::Pose LineWindow::pose(const Hung& hung, qint64 now) const
 
 QRect LineWindow::cardPixels(const Hung& hung, double x) const
 {
-    const QRectF card = line::cardRect(x, m_rect.width() / m_scale, line::cardSize(hung.card.picture, m_scale));
+    const QRectF card = line::cardRect(x, m_rect.width() / m_scale, line::cardSize(hung.card.picture, m_scale, m_style), m_style);
     return {int(std::lround(card.x() * m_scale)), int(std::lround(card.y() * m_scale)), int(std::lround(card.width() * m_scale)),
         int(std::lround(card.height() * m_scale))};
 }
@@ -545,7 +582,7 @@ QRect LineWindow::closePixels(const QRect& card) const
 std::vector<QRect> LineWindow::cardRects() const
 {
     std::vector<QRect> result;
-    const int above = int(std::lround((line::kCardBelowRope + line::kClipAbove) * m_scale));
+    const int above = int(std::lround((line::fit(m_style).below + line::fit(m_style).clipAbove) * m_scale));
     for (const Hung& hung : m_cards) {
         if (hung.leftAt >= 0)
             continue;
@@ -558,7 +595,7 @@ std::vector<QRect> LineWindow::cardRects() const
 
 int LineWindow::cardAt(QPoint at) const
 {
-    const int above = int(std::lround((line::kCardBelowRope + line::kClipAbove) * m_scale));
+    const int above = int(std::lround((line::fit(m_style).below + line::fit(m_style).clipAbove) * m_scale));
     const auto on = [&](int i) {
         const Hung& hung = m_cards[std::size_t(i)];
         return hung.leftAt < 0 && cardPixels(hung, hung.x).adjusted(0, -above, 0, 0).contains(at);
@@ -579,18 +616,119 @@ const QImage& LineWindow::shadow(QSize card, bool lifted)
     const auto found = m_shadows.constFind(key);
     if (found != m_shadows.constEnd())
         return *found;
-    const int margin = int(std::lround((lifted ? 20 : 14) * m_scale));
+    const bool glass = m_style == line::Style::Glass;
+    const int margin = int(std::lround((glass ? (lifted ? 28 : 20) : (lifted ? 20 : 14)) * m_scale));
     QImage image(card + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     {
         QPainter painter(&image);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(0, 0, 0, lifted ? 96 : 72));
-        painter.drawRoundedRect(QRect(QPoint(margin, margin), card), 6 * m_scale, 6 * m_scale);
+        painter.setBrush(QColor(0, 0, 0, glass ? (lifted ? 82 : 54) : (lifted ? 96 : 72)));
+        const double radius = (glass ? 7 : 3) * m_scale;
+        painter.drawRoundedRect(QRect(QPoint(margin, margin), card), radius, radius);
     }
     blurAlpha(image, std::max(1, margin / 3));
     return *m_shadows.insert(key, image);
+}
+
+// 玻璃丝: a clear thread, hardly there, a light upper edge and a dark lower
+// one so it shows on white and on black, fading out towards the screen's
+// edges. 麻绳: tan, a few turns of its strands, a light upper edge.
+void LineWindow::drawRope(QPainter& painter, double logicalWidth) const
+{
+    const double s = m_scale;
+    const double width = logicalWidth * s;
+    const double top = line::ropeY(0, logicalWidth) * s;
+    const double low = line::ropeY(logicalWidth / 2, logicalWidth) * s;
+    QPainterPath path;
+    path.moveTo(-20 * s, top);
+    path.quadTo(width / 2.0, 2 * low - top, width + 20 * s, top);
+    painter.setBrush(Qt::NoBrush);
+    const auto strand = [&](double lift, QPen pen) {
+        pen.setCapStyle(Qt::FlatCap);
+        painter.save();
+        painter.translate(0, lift * s);
+        painter.setPen(pen);
+        painter.drawPath(path);
+        painter.restore();
+    };
+    if (m_style == line::Style::Glass) {
+        const auto fading = [&](QColor color) {
+            QLinearGradient across(0, 0, width, 0);
+            QColor none = color;
+            none.setAlpha(0);
+            across.setColorAt(0, none);
+            across.setColorAt(0.14, color);
+            across.setColorAt(0.86, color);
+            across.setColorAt(1, none);
+            return QBrush(across);
+        };
+        // No stroke under a pixel and a half wide: a hair of a line this near
+        // level is all steps where it crosses from one row of pixels to the next.
+        const auto wide = [s](double logical) { return std::max(1.5, logical * s); };
+        strand(1.0, QPen(fading(QColor(0, 0, 0, 46)), wide(1.6)));
+        strand(0, QPen(fading(QColor(255, 255, 255, 70)), wide(2.6)));
+        strand(-0.2, QPen(fading(QColor(255, 255, 255, 190)), wide(1.3)));
+        return;
+    }
+    strand(1, QPen(QColor(0, 0, 0, 56), 3 * s));
+    strand(0, QPen(QColor(0xB8, 0x93, 0x5A), 3 * s));
+    QPen turns(QColor(0x8A, 0x6A, 0x3B, 60), 3 * s);
+    turns.setDashPattern({1.5 / 3, 8.5 / 3}); // in pen widths
+    strand(0, turns);
+    strand(-0.7, QPen(QColor(0xEB, 0xD6, 0xAC, 120), std::max(1.5, 1.2 * s)));
+}
+
+// What holds a card to the rope, over the rope and the card's top: the
+// accent for a kept one. 玻璃丝: a small flat white clip. 麻绳木夹: a wooden
+// peg, its two halves lit from the left, the wire spring across it.
+void LineWindow::drawClip(QPainter& painter, const QRect& card, bool kept) const
+{
+    const double s = m_scale;
+    const line::Fit fit = line::fit(m_style);
+    const QRectF clip(card.x() + card.width() / 2.0 - fit.clipWidth * s / 2, card.top() - (fit.below + fit.clipAbove) * s, fit.clipWidth * s,
+        fit.clipHeight * s);
+    if (m_style == line::Style::Glass) {
+        const double hair = std::max(1.0, s) / 2;
+        painter.setPen(kept ? QPen(Qt::NoPen) : QPen(QColor(0, 0, 0, 51), hair));
+        painter.setBrush(kept ? m_look.accent : QColor(255, 255, 255, 224));
+        painter.drawRoundedRect(clip, 3 * s, 3 * s);
+        return;
+    }
+    const auto peg = [&](const QRectF& r) { // straight down, then drawn in towards its tip
+        QPainterPath path;
+        path.moveTo(r.left(), r.top());
+        path.lineTo(r.right(), r.top());
+        path.lineTo(r.right(), r.top() + r.height() * 0.78);
+        path.lineTo(r.left() + r.width() * 0.72, r.bottom());
+        path.lineTo(r.left() + r.width() * 0.28, r.bottom());
+        path.lineTo(r.left(), r.top() + r.height() * 0.78);
+        path.closeSubpath();
+        return path;
+    };
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 64));
+    painter.drawPath(peg(clip.translated(0, s)));
+    const QColor wood = kept ? m_look.accent : QColor(0xDD, 0xB6, 0x78);
+    QLinearGradient across(clip.left(), 0, clip.right(), 0);
+    across.setColorAt(0, kept ? wood.lighter(128) : QColor(0xE9, 0xCB, 0x96));
+    across.setColorAt(0.30, wood);
+    across.setColorAt(0.455, wood);
+    across.setColorAt(0.46, kept ? wood.darker(154) : QColor(0xA8, 0x7C, 0x42));
+    across.setColorAt(0.54, kept ? wood.darker(154) : QColor(0xA8, 0x7C, 0x42));
+    across.setColorAt(0.545, wood);
+    across.setColorAt(0.75, wood);
+    across.setColorAt(1, kept ? wood.darker(118) : QColor(0xC7, 0x9C, 0x5C));
+    painter.setBrush(across);
+    painter.drawPath(peg(clip));
+    const QRectF spring(clip.left() - s, clip.top() + 8 * s, clip.width() + 2 * s, 3 * s);
+    QLinearGradient down(0, spring.top(), 0, spring.bottom());
+    down.setColorAt(0, QColor(0xD5, 0xD9, 0xDE));
+    down.setColorAt(0.55, QColor(0x8B, 0x90, 0x97));
+    down.setColorAt(1, QColor(0x8B, 0x90, 0x97));
+    painter.setBrush(down);
+    painter.drawRoundedRect(spring, 1.5 * s, 1.5 * s);
 }
 
 void LineWindow::render(qint64 now)
@@ -605,25 +743,22 @@ void LineWindow::render(qint64 now)
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
     painter.translate(0, -std::lround((1 - slide(now)) * m_canvas.height()));
 
-    // The rope: grey with a light upper edge and a faint shadow, so it reads on whatever is under it.
     const double logicalWidth = width / s;
-    const double top = line::ropeY(0, logicalWidth) * s;
     const double low = line::ropeY(logicalWidth / 2, logicalWidth) * s;
-    const auto strand = [&](double lift, double thickness, const QColor& color) {
-        QPainterPath path;
-        path.moveTo(-20 * s, top + lift * s);
-        path.quadTo(width / 2.0, 2 * low - top + lift * s, width + 20 * s, top + lift * s);
-        painter.setPen(QPen(color, thickness * s, Qt::SolidLine, Qt::FlatCap));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(path);
-    };
-    strand(1, 2, QColor(0, 0, 0, 51));
-    strand(0, 1.5, QColor(0x8C, 0x8C, 0x8C));
-    strand(-0.5, 0.5, QColor(255, 255, 255, 128));
+    drawRope(painter, logicalWidth);
+    const bool glass = m_style == line::Style::Glass;
+    // 玻璃丝's captions and 取下 are a dark veil with white words on whatever is under them, as over a film.
+    const QColor veil(24, 24, 24, 184);
 
     QFont words(m_look.font);
     words.setPixelSize(std::max(1, int(std::lround(m_look.textSize * s))));
     const auto chip = [&](const QRectF& box) { // a caption's box: the card's fill, the grey edge
+        if (glass) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(veil);
+            painter.drawRoundedRect(box, box.height() / 2, box.height() / 2);
+            return;
+        }
         painter.setPen(Qt::NoPen);
         painter.setBrush(m_look.card);
         painter.drawRoundedRect(box, m_look.chipRadius * s, m_look.chipRadius * s);
@@ -639,7 +774,7 @@ void LineWindow::render(qint64 now)
         const QRectF box(std::round((width - textWidth) / 2 - 12 * s), std::round(low + 16 * s), textWidth + 24 * s, std::round(32 * s));
         chip(box);
         painter.setFont(words);
-        painter.setPen(m_look.subtext);
+        painter.setPen(glass ? QColor(Qt::white) : m_look.subtext);
         painter.drawText(box, Qt::AlignCenter, hint);
     }
 
@@ -658,42 +793,57 @@ void LineWindow::render(qint64 now)
         if (pose.drop != 0)
             painter.translate(0, std::lround(pose.drop * s));
         if (pose.swing != 0) { // about where the clip holds the rope
-            const QPointF pivot(card.x() + card.width() / 2.0, card.top() - line::kCardBelowRope * s);
+            const QPointF pivot(card.x() + card.width() / 2.0, card.top() - line::fit(m_style).below * s);
             painter.translate(pivot);
             painter.rotate(pose.swing);
             painter.translate(-pivot);
         }
         const QImage& under = shadow(card.size(), hovered);
         const int margin = (under.width() - card.width()) / 2;
-        painter.drawImage(card.topLeft() - QPoint(margin, margin) + QPoint(0, int(std::lround((hovered ? 6 : 4) * s))), under);
+        painter.drawImage(card.topLeft() - QPoint(margin, margin) + QPoint(0, int(std::lround((glass ? (hovered ? 10 : 6) : (hovered ? 6 : 4)) * s))), under);
 
-        const double radius = 6 * s;
         const double half = edge / 2.0;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(m_look.card);
-        painter.drawRoundedRect(card, radius, radius);
-        painter.setPen(QPen(m_look.edge, edge));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(QRectF(card).adjusted(half, half, -half, -half), radius - half, radius - half);
-        if (!hung.thumb.isNull()) // in the middle on a whole pixel: its own pixels, one for one, while it hangs still
-            painter.drawImage(QPoint(card.x() + (card.width() - hung.thumb.width()) / 2, card.y() + (card.height() - hung.thumb.height()) / 2),
-                hung.thumb);
-
-        // The clip: grey for what comes and goes, the accent for what is kept.
-        const QRectF clip(card.x() + card.width() / 2.0 - line::kClipWidth * s / 2, card.top() - (line::kCardBelowRope + line::kClipAbove) * s,
-            line::kClipWidth * s, line::kClipHeight * s);
-        painter.setPen(QPen(hung.card.kept ? m_look.accent.darker(125) : QColor(0x7A, 0x7A, 0x7A), edge));
-        painter.setBrush(hung.card.kept ? m_look.accent : QColor(0xDA, 0xDA, 0xDA));
-        painter.drawRoundedRect(clip.adjusted(half, half, -half, -half), 3 * s, 3 * s);
+        if (glass) {
+            // The picture bare, its corners rounded; a hair of grey round it, outside, tells white from white.
+            const double radius = 7 * s;
+            painter.setPen(QPen(QColor(128, 128, 128, hovered ? 115 : 66), edge));
+            painter.setBrush(m_look.card);
+            painter.drawRoundedRect(QRectF(card).adjusted(-half, -half, half, half), radius + half, radius + half);
+            if (!hung.thumb.isNull()) {
+                QPainterPath round;
+                round.addRoundedRect(card, radius, radius);
+                painter.save();
+                painter.setClipPath(round, Qt::IntersectClip);
+                painter.drawImage(QPoint(card.x() + (card.width() - hung.thumb.width()) / 2, card.y() + (card.height() - hung.thumb.height()) / 2),
+                    hung.thumb);
+                painter.restore();
+            }
+        } else {
+            // A print: the paper's white border, its corners hardly rounded.
+            const double radius = 3 * s;
+            QColor rim = m_look.edge;
+            if (!hovered)
+                rim.setAlphaF(rim.alphaF() * 0.7f);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(m_look.card);
+            painter.drawRoundedRect(card, radius, radius);
+            painter.setPen(QPen(rim, edge));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(QRectF(card).adjusted(half, half, -half, -half), radius - half, radius - half);
+            if (!hung.thumb.isNull()) // in the middle on a whole pixel: its own pixels, one for one, while it hangs still
+                painter.drawImage(QPoint(card.x() + (card.width() - hung.thumb.width()) / 2, card.y() + (card.height() - hung.thumb.height()) / 2),
+                    hung.thumb);
+        }
+        drawClip(painter, card, hung.card.kept);
 
         if (hovered) { // 取下
             const QRectF button = closePixels(card);
-            painter.setPen(m_hoverClose ? QPen(Qt::NoPen) : QPen(m_look.edge, edge));
-            painter.setBrush(m_hoverClose ? m_look.danger : m_look.card);
+            painter.setPen(m_hoverClose || glass ? QPen(Qt::NoPen) : QPen(m_look.edge, edge));
+            painter.setBrush(m_hoverClose ? m_look.danger : glass ? veil : m_look.card);
             painter.drawEllipse(button.adjusted(half, half, -half, -half));
             const double icon = 12 * s;
             drawIcon(painter, u"x"_s, QRectF(button.center().x() - icon / 2, button.center().y() - icon / 2, icon, icon),
-                m_hoverClose ? QColor(Qt::white) : m_look.text);
+                m_hoverClose || glass ? QColor(Qt::white) : m_look.text);
         }
 
         painter.restore();
@@ -709,14 +859,15 @@ void LineWindow::render(qint64 now)
             const double icon = copied ? 14 * s : 0;
             const double gap = copied ? 4 * s : 0;
             const double textWidth = std::ceil(QFontMetricsF(words).horizontalAdvance(text));
-            const double boxWidth = textWidth + icon + gap + 16 * s;
+            const double pad = (glass ? 10 : 8) * s;
+            const double boxWidth = textWidth + icon + gap + 2 * pad;
             const QRectF box(std::round(card.x() + (card.width() - boxWidth) / 2), card.bottom() + 1 + std::round(6 * s), boxWidth, std::round(24 * s));
             chip(box);
             if (copied)
-                drawIcon(painter, u"check"_s, QRectF(box.x() + 8 * s, box.center().y() - icon / 2, icon, icon), m_look.success);
+                drawIcon(painter, u"check"_s, QRectF(box.x() + pad, box.center().y() - icon / 2, icon, icon), glass ? QColor(0x6C, 0xCB, 0x5F) : m_look.success);
             painter.setFont(words);
-            painter.setPen(m_look.text);
-            painter.drawText(QRectF(box.x() + 8 * s + icon + gap, box.y(), textWidth, box.height()), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, text);
+            painter.setPen(glass ? QColor(Qt::white) : m_look.text);
+            painter.drawText(QRectF(box.x() + pad + icon + gap, box.y(), textWidth, box.height()), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, text);
             painter.setOpacity(1);
         }
     };

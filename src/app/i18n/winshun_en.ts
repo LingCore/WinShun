@@ -1749,6 +1749,26 @@
         <source>搜索框显示 Logo</source>
         <translation>Show the Logo in the search box</translation>
     </message>
+    <message>
+        <source>搜索前缀后按空格直接筛选</source>
+        <translation>Space after a search prefix filters</translation>
+    </message>
+    <message>
+        <source>设置页</source>
+        <translation>Settings page</translation>
+    </message>
+    <message>
+        <source>插件</source>
+        <translation>Plugins</translation>
+    </message>
+    <message>
+        <source>AI 助手</source>
+        <translation>AI assistants</translation>
+    </message>
+    <message>
+        <source>运行状况</source>
+        <translation>Health</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -2019,6 +2039,25 @@
     </message>
 </context>
 <context>
+    <name>ClipSources</name>
+    <message>
+        <source>%1，%2 条</source>
+        <translation>%1, %2 entries</translation>
+    </message>
+    <message>
+        <source>没有从这个程序复制的内容</source>
+        <translation>Nothing was copied from such an app</translation>
+    </message>
+    <message>
+        <source>正在只看从“%1”复制的 %2 条，点一下取消</source>
+        <translation>Showing only the %2 entries copied from “%1”; click to show all</translation>
+    </message>
+    <message>
+        <source>只看从“%1”复制的 %2 条</source>
+        <translation>Only the %2 entries copied from “%1”</translation>
+    </message>
+</context>
+<context>
     <name>ClipTabs</name>
     <message>
         <source>分组名称</source>
@@ -2109,10 +2148,6 @@
     <message>
         <source>分组名称</source>
         <translation>Group name</translation>
-    </message>
-    <message>
-        <source>搜索剪贴板</source>
-        <translation>Search the clipboard</translation>
     </message>
     <message>
         <source>拼音搜索，点这里用输入法</source>
@@ -2256,6 +2291,14 @@
     <message>
         <source>↑ ↓ 选择 · Enter 进入 · Esc 返回</source>
         <translation>↑ ↓ Select · Enter Open · Esc Back</translation>
+    </message>
+    <message>
+        <source>搜索剪贴板，@ 按来源筛选</source>
+        <translation>Search the clipboard, @ for a source app</translation>
+    </message>
+    <message>
+        <source>来源</source>
+        <translation>Source</translation>
     </message>
 </context>
 <context>
@@ -3416,6 +3459,18 @@
     <message>
         <source>选择文件夹…</source>
         <translation>Choose folder…</translation>
+    </message>
+    <message>
+        <source>搜索前缀后按空格直接筛选</source>
+        <translation>Space after a search prefix filters</translation>
+    </message>
+    <message>
+        <source>空格;冒号;补全;前缀;关键字;Listary;space;colon;prefix;keyword</source>
+        <translation>space;colon;complete;prefix;keyword;Listary</translation>
+    </message>
+    <message>
+        <source>搜索框里先打类型或快捷筛选的搜索前缀，再按空格，就自动补上冒号开始筛选，例如 doc 加空格变成“doc: ”；不想筛选时再按一次空格，变回普通的字</source>
+        <translation>In the search box, type the search prefix of a file type or a quick filter and then a space: the colon is added and the filter applies, as doc and a space become “doc: ”. Press space once more to keep it an ordinary word</translation>
     </message>
 </context>
 <context>
@@ -8045,12 +8100,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>auto jump;come back;last location;dialog</translation>
     </message>
     <message>
-        <source>对话框先停在 Windows 记住的上次位置，从文件管理器切回来时再转过去</source>
-        <translation>A dialog first opens where Windows left it, and goes there when you come back from the file manager</translation>
+        <source>对话框先停在程序或 Windows 原本选的位置，从文件管理器切回来时再转过去</source>
+        <translation>A dialog first opens where the program or Windows put it, and goes there when you come back from the file manager</translation>
     </message>
     <message>
-        <source>对话框一出现就转过去</source>
-        <translation>As soon as a dialog opens</translation>
+        <source>对话框一出现就转过去，不停在程序或 Windows 原本选的位置；想回去，点对话框搜索框上的“回到…”</source>
+        <translation>As soon as a dialog opens, instead of where the program or Windows put it; to return there, click “Back to …” on the bar under the dialog</translation>
     </message>
     <message>
         <source>打开时</source>
@@ -14692,6 +14747,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>剪贴板里没有文字，无法粘贴为纯文本</source>
         <translation>There is no text on the clipboard to paste as plain text</translation>
+    </message>
+    <message>
+        <source>不再只看“%1”</source>
+        <translation>Stop showing only “%1”</translation>
+    </message>
+    <message>
+        <source>只看从“%1”复制的</source>
+        <translation>Only what was copied from “%1”</translation>
     </message>
 </context>
 <context>

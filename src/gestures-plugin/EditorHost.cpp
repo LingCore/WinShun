@@ -1,5 +1,7 @@
 #include "EditorHost.h"
 
+#include "EditorWire.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -218,15 +220,7 @@ void EditorHost::readLoop(HANDLE read)
         }
         const std::string type = (*message)["type"].toString();
         if (type == "save") {
-            Json values = Json::Object {};
-            for (const char* key : {"rules", "exclude"}) {
-                if ((*message)[key].isString())
-                    values.set(key, (*message)[key].toString());
-            }
-            for (const char* key : {"trail", "fullScreen"}) {
-                if ((*message)[key].isBool())
-                    values.set(key, (*message)[key].toBool());
-            }
+            Json values = savedValues(*message);
             if (!values.toObject().empty() && m_hooks.save)
                 m_hooks.save(std::move(values));
         } else if (type == "pause" && (*message)["paused"].isBool()) {

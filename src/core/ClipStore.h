@@ -275,12 +275,20 @@ struct ClipFilter {
 };
 
 // Finds the words of a query in entries: as written (ignoring case), and
-// Chinese by pinyin ("hy" for 会议).
+// Chinese by pinyin ("hy" for 会议). A word after "@" is looked for in the
+// name of the program the entry was copied from ("@微信", "@wx"), with or
+// without the spaces of that name ("@VisualStudioCode"); "@" alone, a
+// program yet to be named, asks for nothing.
 class ClipMatcher {
 public:
     explicit ClipMatcher(const QString& query);
 
     bool empty() const { return m_terms.isEmpty() && m_sourceTerms.isEmpty(); }
+    // Whether a program is being named ("@", "@wx"): the ones to choose from
+    // are shown then (clipSources, GitHub #598).
+    bool namesSource() const { return m_namesSource; }
+    // Whether the program so named may be this one; any, when none is.
+    bool matchesSource(QStringView source) const;
     bool matches(const Clip& clip) const;
     // Where the words occur in `text` (start, length), at most one each.
     QList<std::pair<qsizetype, qsizetype>> spans(QStringView text) const;
@@ -294,7 +302,23 @@ private:
 
     QList<Term> m_terms;
     QList<Term> m_sourceTerms; // "@微信"
+    bool m_namesSource = false;
 };
+
+// A program entries were copied from: its name as the entries have it, its
+// file (the latest entry's, for its icon) and how many entries it has.
+struct ClipSource {
+    QString name;
+    QString path;
+    int count = 0;
+    friend bool operator==(const ClipSource&, const ClipSource&) = default;
+};
+// The programs these entries (newest first) were copied from, each once (in
+// any case), the one copied from last first. Entries that name none are left out.
+std::vector<ClipSource> clipSources(const std::vector<Clip>& clips);
+// What a search for the entries copied from that program alone is typed as
+// ("@微信", "@VisualStudioCode": a name's spaces would end the word).
+QString clipSourceWord(QStringView name);
 
 // What pasting several entries at once puts on the clipboard: if they are
 // all files, all of those files; otherwise their text, in the given order,

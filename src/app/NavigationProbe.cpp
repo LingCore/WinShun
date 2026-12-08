@@ -214,6 +214,193 @@ void clipboardGroups(QQmlEngine* engine, const QDir& output, bool flipped, Check
     window->hide();
 }
 
+// GitHub #598: "@" in the clipboard's search puts the programs entries were
+// copied from where the categories are; a click, Tab or an entry's menu
+// names one, and the list is its entries.
+void clipboardSources(QQmlEngine* engine, const QDir& output, Checks& check)
+{
+    QTemporaryDir profile;
+    ClipStore store(profile.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) {
+        check(false, u"open isolated clipboard database for the sources"_s);
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString windows = qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s); // as a copy's program is recorded
+    const auto add = [&](const QString& text, const QString& source, const QString& path, int at) {
+        ClipCapture capture;
+        capture.kind = ClipKind::Text;
+        capture.text = text;
+        capture.source = source;
+        capture.sourcePath = path;
+        return store.add(capture, now + at);
+    };
+    add(u"会议纪要 第一版"_s, u"微信"_s, {}, 0);
+    add(u"购物清单：牛奶、面包"_s, u"记事本"_s, windows + u"\\System32\\notepad.exe"_s, 1);
+    add(u"D:\\资料\\年度报告.docx"_s, u"文件资源管理器"_s, windows + u"\\explorer.exe"_s, 2);
+    add(u"const answer = 42;"_s, u"Visual Studio Code"_s, {}, 3);
+    add(u"周报 已发"_s, u"微信"_s, {}, 4);
+    ClipboardWatcher watcher({.record = false}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setState(true, false, u"Win+V"_s);
+    clipboard.setActive(true);
+    Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"clipboard"_s, QVariant::fromValue(&clipboard)}, {u"placement"_s, QVariant::fromValue(&placement)},
+        {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    check(window != nullptr, u"clipboard window loads for the sources: "_s + component.errorString());
+    if (!window) return;
+    window->create();
+    frame.setWindow(window);
+    clipboard.handleShown();
+    showOffscreen(window);
+    auto* page = item(window->contentItem(), u"clipboardPage"_s);
+    auto* field = item(window->contentItem(), u"clipboardSearchField"_s);
+    auto* tabs = item(window->contentItem(), u"clipTabs"_s);
+    auto* strip = item(window->contentItem(), u"clipSources"_s);
+    auto* chips = item(window->contentItem(), u"clipSourceChips"_s);
+    check(page && field && tabs && strip && chips, u"the sources' row and the categories exist"_s);
+    if (!page || !field || !tabs || !strip || !chips) return;
+    const auto click = [&](QQuickItem* target) {
+        const QPointF at = target->mapToScene({target->width() / 2, target->height() / 2});
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+    const auto type = [&](const QString& text) {
+        field->setProperty("text", text);
+        settle(window);
+    };
+    const auto shown = [&] { return chips->property("count").toInt(); };
+    const auto chosen = [&] {
+        QStringList names;
+        for (const QVariant& choice : clipboard.sourceChoices()) {
+            if (choice.toMap().value(u"chosen"_s).toBool())
+                names.append(choice.toMap().value(u"name"_s).toString());
+        }
+        return names.join(u'|');
+    };
+    check(tabs->isVisible() && !strip->isVisible() && clipboard.items()->count() == 5, u"no program named: the categories, every entry"_s);
+    type(u"@"_s);
+    check(page->property("choosingSource").toBool() && strip->isVisible() && !tabs->isVisible() && shown() == 4
+            && clipboard.items()->count() == 5 && chosen().isEmpty(),
+        u"@ alone lists the 4 programs and still every entry (%1 chips, %2 rows)"_s.arg(shown()).arg(clipboard.items()->count()));
+    check(clipboard.sourceChoices().value(0).toMap().value(u"name"_s).toString() == u"微信"
+            && clipboard.sourceChoices().value(0).toMap().value(u"count"_s).toInt() == 2,
+        u"the program copied from last comes first, with its entries counted"_s);
+    check(window->grabWindow().save(output.filePath(u"clipboard-sources.png"_s)), u"capture the programs to choose from"_s);
+    type(u"@wx"_s);
+    check(shown() == 1 && clipboard.items()->count() == 2, u"letters after @ keep the programs they fit, by pinyin too"_s);
+    auto* first = item(window->contentItem(), u"clipSource0"_s);
+    check(first != nullptr, u"a chip for the program found"_s);
+    if (!first) return;
+    click(first);
+    check(clipboard.query() == u"@微信 " && field->property("text").toString() == u"@微信 " && chosen() == u"微信" && shown() == 4
+            && clipboard.items()->count() == 2,
+        u"a click names that program alone: \"%1\", %2 rows, all %3 programs stay to change to"_s
+            .arg(clipboard.query()).arg(clipboard.items()->count()).arg(shown()));
+    type(u"@微信 周报"_s);
+    check(clipboard.items()->count() == 1 && chosen() == u"微信", u"more words search within that program's entries"_s);
+    check(window->grabWindow().save(output.filePath(u"clipboard-source-chosen.png"_s)), u"capture one program chosen"_s);
+    key(field, Qt::Key_Tab);
+    settle(window);
+    check(clipboard.query() == u"@VisualStudioCode 周报 " && chosen() == u"Visual Studio Code" && clipboard.items()->count() == 0,
+        u"Tab goes to the next program, the other words kept: \"%1\""_s.arg(clipboard.query()));
+    key(field, Qt::Key_Backtab, Qt::ShiftModifier);
+    settle(window);
+    check(clipboard.query() == u"@微信 周报 " && clipboard.items()->count() == 1, u"Shift+Tab goes back: \"%1\""_s.arg(clipboard.query()));
+    // The entry's menu: the same, by the program of that entry; again, it is taken out.
+    const auto menuText = [&] {
+        for (const QVariant& entry : clipboard.menuItems(0)) {
+            if (entry.toMap().value(u"action"_s).toInt() == Clipboard::OnlySource)
+                return entry.toMap().value(u"text"_s).toString();
+        }
+        return QString();
+    };
+    check(menuText().contains(u"不再只看") && menuText().contains(u"微信"), u"the menu of an entry of the program named offers to stop: "_s + menuText());
+    clipboard.trigger(0, Clipboard::OnlySource);
+    settle(window);
+    check(clipboard.query() == u"周报 " && !page->property("choosingSource").toBool() && tabs->isVisible() && !strip->isVisible(),
+        u"taken out, the categories are back and the words stay: \"%1\""_s.arg(clipboard.query()));
+    type(QString());
+    check(menuText().contains(u"只看从") && menuText().contains(u"微信"), u"the menu offers the entry's program: "_s + menuText());
+    clipboard.trigger(0, Clipboard::OnlySource);
+    settle(window);
+    check(clipboard.query() == u"@微信 " && chosen() == u"微信" && clipboard.items()->count() == 2, u"the menu names the entry's program"_s);
+    auto* again = item(window->contentItem(), u"clipSource0"_s);
+    if (again)
+        click(again);
+    check(again && clipboard.query().isEmpty() && tabs->isVisible(), u"a click on the program named takes it out"_s);
+    check(!window->isActive(), u"the sources' checks keep the native window inactive"_s);
+    window->hide();
+}
+
+// GitHub #599: with Settings::typeKeywordSpace, a space typed in the search
+// box right after a keyword puts its colon in; a second space takes it back.
+void keywordSpace(QQmlEngine* engine, Checks& check)
+{
+    QTemporaryDir profile;
+    IndexService index(profile.filePath(u"index"_s), {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    SearchEngine search(&index, &apps, &places);
+    History history(profile.filePath(u"history.txt"_s));
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFolderKeyword(u"folder"_s);
+    ClipStore store(profile.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({.record = false}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(profile.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    check(window != nullptr, u"search window loads for the keyword's space: "_s + component.errorString());
+    if (!window) return;
+    window->create();
+    frame.setWindow(window);
+    launcher.setWindow(window);
+    showOffscreen(window);
+    auto* field = item(window->contentItem(), u"searchField"_s);
+    check(field != nullptr, u"the search box exists"_s);
+    if (!field) return;
+    const auto typed = [&](const QString& text) {
+        field->setProperty("text", text);
+        field->setProperty("cursorPosition", text.size());
+        key(field, Qt::Key_Space);
+        settle(window);
+        return field->property("text").toString();
+    };
+    check(typed(u"folder"_s) == u"folder" && launcher.query() == u"folder", u"switched off, a space after a keyword changes nothing"_s);
+    launcher.setTypeKeywordSpace(true);
+    const QString completed = typed(u"folder"_s);
+    check(completed == u"folder: " && launcher.query() == u"folder: " && launcher.scope() == Launcher::Folders,
+        u"a space after the keyword puts its colon in and narrows the search: \"%1\""_s.arg(completed));
+    key(field, Qt::Key_Space);
+    settle(window);
+    check(field->property("text").toString() == u"folder " && launcher.query() == u"folder " && launcher.scope() != Launcher::Folders,
+        u"a second space takes the colon back: \"%1\""_s.arg(launcher.query()));
+    check(launcher.keywordSpaceCompletion(u"folder "_s).isEmpty(), u"a third space is a space"_s);
+    check(typed(u"my folder"_s) == u"my folder" && typed(u"folders"_s) == u"folders", u"only a keyword alone in the box is completed"_s);
+    field->setProperty("text", u"folder x"_s);
+    field->setProperty("cursorPosition", 6); // the caret right after the keyword, words after it
+    key(field, Qt::Key_Space);
+    settle(window);
+    check(field->property("text").toString() == u"folder x", u"not in the middle of what is typed"_s);
+    window->hide();
+}
+
 void panelSidebar(QQmlEngine* engine, const QDir& output, Checks& check)
 {
     QTemporaryDir profile;
@@ -759,6 +946,8 @@ bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output, bool flipp
     int warnings = 0;
     QObject::connect(engine, &QQmlEngine::warnings, &context, [&](const QList<QQmlError>& errors) { warnings += errors.size(); });
     clipboardGroups(engine, output, flipped, check);
+    clipboardSources(engine, output, check);
+    keywordSpace(engine, check);
     displayGroups(check);
     panelSidebar(engine, output, check);
     panelQuickFilters(engine, output, check);
