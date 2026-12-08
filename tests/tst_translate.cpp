@@ -467,6 +467,128 @@ private slots:
         QCOMPARE(plugin.process.exitCode(), 0);
     }
 
+    // GitHub #611, against a server that refuses a field it does not know
+    // (400, as OpenAI's own does) and whose model reasons before it answers:
+    // the request refused is sent again without what turns thinking off, and
+    // this address and model are asked without it from then on; while the
+    // model reasons, the row says so.
+    void protocolAsksAgainWithoutWhatIsRefusedAndSaysTheModelThinks()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QByteArrayList requests;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                auto input = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, input, sent = false]() mutable {
+                    input->append(socket->readAll());
+                    if (sent || !input->contains("\r\n\r\n") || !input->endsWith('}'))
+                        return;
+                    sent = true;
+                    requests.append(*input);
+                    if (input->contains("thinking")) { // "thinking", "enable_thinking", "chat_template_kwargs"
+                        const QByteArray body = R"({"error":{"message":"Unrecognized request argument supplied: thinking","type":"invalid_request_error"}})";
+                        socket->write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "
+                            + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    if (input->contains("kaputt")) { // refused whatever is sent: a model it does not have, say
+                        const QByteArray body = R"({"error":{"message":"model not found"}})";
+                        socket->write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size())
+                            + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    if (!input->contains(R"("stream":true)")) {
+                        const QByteArray body = R"({"choices":[{"message":{"content":"你好"}}]})";
+                        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+                    socket->write(chunk(R"(data: {"choices":[{"delta":{"reasoning_content":"The user wants a translation.","content":""}}]})" "\n\n"));
+                    QTimer::singleShot(2200, socket, [socket] {
+                        socket->write(chunk(sse("你好") + "data: [DONE]\n\n"));
+                        socket->write("0\r\n\r\n");
+                        socket->disconnectFromHost();
+                    });
+                });
+            }
+        });
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted());
+        plugin.send("initialize", Json::Object {{"locale", "en"}, {"dataDir", data.path().toStdString()},
+            {"settings", Json::Object {{"provider", "openai"}, {"endpoint", "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1"},
+                             {"model", "reasoner"}, {"localEndpoint", kNoLocalModels}}}}, 1);
+        QVERIFY(plugin.answered(1));
+
+        // Refused with the fields, answered without: the translation, after two requests.
+        plugin.send("query", Json::Object {{"queryId", 1}, {"command", "tr"}, {"text", "Hallo"}, {"source", "command"}}, 2);
+        QVERIFY(plugin.answered(2));
+        QCOMPARE(text(plugin.item(2)["title"].toString()), u"你好"_s);
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(requests[0].contains(R"("thinking":{"type":"disabled"})") && requests[0].contains(R"("enable_thinking":false)"));
+        QVERIFY(!requests[1].contains("thinking"));
+        QVERIFY(requests[1].contains(R"("model":"reasoner")") && requests[1].contains("Hallo"));
+
+        // From then on without them: one request.
+        plugin.send("query", Json::Object {{"queryId", 2}, {"command", "tr"}, {"text", "Welt"}, {"source", "command"}}, 3);
+        QVERIFY(plugin.answered(3));
+        QCOMPARE(text(plugin.item(3)["title"].toString()), u"你好"_s);
+        QCOMPARE(requests.size(), 3);
+        QVERIFY(!requests[2].contains("thinking"));
+
+        // Typed in the launcher: the model reasons for two seconds, and the row says what it waits for.
+        plugin.send("query", Json::Object {{"queryId", 3}, {"command", "tr"}, {"text", "Guten Tag"}}, 4);
+        QVERIFY(plugin.answered(4));
+        QCOMPARE(text(plugin.item(4)["id"].toString()), u"working"_s);
+        QCOMPARE(text(plugin.item(4)["title"].toString()), u"Translating…"_s);
+        QCOMPARE(text(plugin.item(4)["subtitle"].toString()), u"The model is thinking first: the translation follows…"_s);
+        QCOMPARE(plugin.replies[4]["result"]["rerun"].toInt(), 2LL);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes >= 1; }, 5000));
+        QTest::qWait(300);
+        plugin.send("query", Json::Object {{"queryId", 4}, {"command", "tr"}, {"text", "Guten Tag"}}, 5);
+        QVERIFY(plugin.answered(5, 3000));
+        if (text(plugin.item(5)["id"].toString()) == u"working") { // the end not there yet: once more
+            QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes >= 2; }, 5000));
+            plugin.send("query", Json::Object {{"queryId", 5}, {"command", "tr"}, {"text", "Guten Tag"}}, 6);
+            QVERIFY(plugin.answered(6, 3000));
+            QCOMPARE(text(plugin.item(6)["title"].toString()), u"你好"_s);
+        } else {
+            QCOMPARE(text(plugin.item(5)["title"].toString()), u"你好"_s);
+        }
+        QCOMPARE(requests.size(), 4);
+
+        plugin.send("shutdown", Json::Object {}, 9);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+        QCOMPARE(plugin.process.exitCode(), 0);
+
+        // A request refused either way (another model, here): what the service
+        // said, after the two requests, and nothing is remembered from it.
+        requests.clear();
+        Runner other;
+        QVERIFY(other.process.waitForStarted());
+        other.send("initialize", Json::Object {{"locale", "en"}, {"dataDir", data.path().toStdString()},
+            {"settings", Json::Object {{"provider", "openai"}, {"endpoint", "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1"},
+                             {"model", "kaputt"}, {"localEndpoint", kNoLocalModels}}}}, 1);
+        QVERIFY(other.answered(1));
+        other.send("query", Json::Object {{"queryId", 1}, {"command", "tr"}, {"text", "Hallo"}, {"source", "command"}}, 2);
+        QVERIFY(other.answered(2));
+        QVERIFY2(text(other.item(2)["title"].toString()).contains(u"400"_s) || text(other.item(2)["subtitle"].toString()).contains(u"model not found"_s),
+            qPrintable(text(other.item(2)["title"].toString()) + u" | "_s + text(other.item(2)["subtitle"].toString())));
+        QCOMPARE(requests.size(), 2);
+        other.send("query", Json::Object {{"queryId", 2}, {"command", "tr"}, {"text", "Welt"}, {"source", "command"}}, 3);
+        QVERIFY(other.answered(3));
+        QCOMPARE(requests.size(), 4); // with the fields first again
+        QVERIFY(requests[2].contains("thinking"));
+        other.send("shutdown", Json::Object {}, 9);
+        QVERIFY(QTest::qWaitFor([&] { return other.process.state() == QProcess::NotRunning; }));
+    }
+
     // A free plan takes one request at a time (Zhipu's GLM-4.7-Flash: 429
     // with its code 1302), and a request dropped for newer words still counts
     // there until the model is done with it. Typed in the launcher, the
@@ -933,22 +1055,140 @@ private slots:
         QCOMPARE(text(row.title), u"No model server is running here (127.0.0.1:11434)"_s);
         QCOMPARE(text(row.open["url"].toString()), u"winshun:settings"_s);
 
-        row = tr::streamingRow("hello", "", "zh", false, true);
+        row = tr::streamingRow("hello", "", "zh", tr::Waiting::Nothing, true);
         QCOMPARE(text(row.title), u"翻译中…"_s);
         QCOMPARE(text(row.subtitle), u"hello"_s);
         QVERIFY(!row.valid);
-        row = tr::streamingRow("hello", "", "zh", true, true);
+        row = tr::streamingRow("hello", "", "zh", tr::Waiting::LocalModel, true);
         QCOMPARE(text(row.subtitle), u"本地模型加载中，第一次要几秒…"_s);
-        row = tr::streamingRow("hello", " 你好", "zh", false, false);
+        row = tr::streamingRow("hello", " 你好", "zh", tr::Waiting::Nothing, false);
         QCOMPARE(text(row.title), u"你好"_s);
         QCOMPARE(text(row.subtitle), u"→ Chinese · translating…"_s);
         // A free plan busy with another request: waits, and says so.
-        row = tr::streamingRow("hello", "", "zh", false, true, true);
+        row = tr::streamingRow("hello", "", "zh", tr::Waiting::Busy, true);
         QCOMPARE(text(row.title), u"翻译中…"_s);
         QCOMPARE(text(row.subtitle), u"翻译服务正忙，马上自动再试…"_s);
         QVERIFY(!row.valid);
-        row = tr::streamingRow("hello", "你好", "zh", false, true, true); // words came after all
+        row = tr::streamingRow("hello", "你好", "zh", tr::Waiting::Busy, true); // words came after all
         QCOMPARE(text(row.title), u"你好"_s);
+        // A model that reasons first (#611): what the wait is for, in place of the text alone.
+        row = tr::streamingRow("hello", "", "zh", tr::Waiting::Thinking, true);
+        QCOMPARE(text(row.title), u"翻译中…"_s);
+        QCOMPARE(text(row.subtitle), u"模型在先思考，译文稍后出来…"_s);
+        QVERIFY(!row.valid);
+        QCOMPARE(text(tr::streamingRow("hello", "", "zh", tr::Waiting::Thinking, false).subtitle),
+            u"The model is thinking first: the translation follows…"_s);
+        row = tr::streamingRow("hello", "你", "zh", tr::Waiting::Thinking, true); // the answer began
+        QCOMPARE(text(row.title), u"你"_s);
+        QCOMPARE(text(row.subtitle), u"→ 中文 · 翻译中…"_s);
+    }
+
+    // GitHub #611: a model that reasons takes seconds before the first word
+    // of a translation. Each service is asked not to in its own words, and
+    // the request is there without them too, for one that refuses it.
+    void noThinkingFirst()
+    {
+        const auto quiet = [](const Json::Object& settings) { return Json(tr::quietThinking(tr::settingsFrom(settings))).dump(); };
+        const std::string thinkingOff = R"({"thinking":{"type":"disabled"}})";
+        const std::string enableOff = R"({"enable_thinking":false})";
+        const auto at = [&](const char* endpoint) { return quiet({{"provider", "openai"}, {"openaiKey", "k"}, {"endpoint", endpoint}}); };
+        // The presets.
+        QCOMPARE(quiet({{"provider", "zhipu"}, {"zhipuKey", "k"}}), thinkingOff);
+        QCOMPARE(quiet({{"provider", "doubao"}, {"doubaoKey", "k"}, {"model", "ep-1"}}), thinkingOff);
+        QCOMPARE(quiet({{"provider", "deepseek"}, {"deepseekKey", "k"}}), thinkingOff);
+        QCOMPARE(quiet({{"provider", "siliconflow"}, {"siliconflowKey", "k"}, {"model", "Qwen/Qwen3-8B"}}), enableOff);
+        // Nothing for a translation model, the services that are no chat, the
+        // local models (their own request says it) and Hunyuan's own address.
+        for (const Json::Object& none : {Json::Object {{"provider", "siliconflow"}, {"siliconflowKey", "k"}},
+                 Json::Object {{"provider", "deepl"}, {"deeplKey", "k"}}, Json::Object {{"provider", "microsoft"}, {"microsoftKey", "k"}},
+                 Json::Object {{"provider", "local"}}, Json::Object {{"provider", "hunyuan"}, {"hunyuanKey", "k"}},
+                 Json::Object {{"provider", "none"}}})
+            QCOMPARE(quiet(none), std::string("{}"));
+        // OpenAI-compatible: by the address. OpenAI's own refuses what it does not know.
+        QCOMPARE(at(""), std::string("{}"));
+        QCOMPARE(at("https://api.openai.com/v1"), std::string("{}"));
+        QCOMPARE(at("https://open.bigmodel.cn/api/paas/v4"), thinkingOff);
+        QCOMPARE(at("https://ark.cn-beijing.volces.com/api/v3"), thinkingOff);
+        QCOMPARE(at("https://API.DeepSeek.com"), thinkingOff);
+        QCOMPARE(at("https://api.siliconflow.cn/v1"), enableOff);
+        QCOMPARE(at("https://dashscope.aliyuncs.com/compatible-mode/v1"), enableOff);
+        QCOMPARE(at("https://openrouter.ai/api/v1"), std::string(R"({"reasoning":{"effort":"none"}})"));
+        QCOMPARE(at("https://notopenai.com/v1") == std::string("{}"), false); // a name that only ends alike
+        // Anywhere else (a model server of the user's own, a relay): every form in use.
+        const std::string all = R"({"chat_template_kwargs":{"enable_thinking":false},"enable_thinking":false,"thinking":{"type":"disabled"}})";
+        QCOMPARE(at("http://127.0.0.1:11434/v1"), all);
+        QCOMPARE(at("https://llm.example.com:8443/v1"), all);
+
+        // In the request, and the same request without them beside it.
+        tr::Settings s = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "http://192.168.1.5:8000/v1"}, {"model", "qwen3"}});
+        tr::Request request = tr::buildRequest(s, "hello", "zh", false, true);
+        Json body = parse(request.body);
+        QCOMPARE(body["thinking"]["type"].toString(), std::string("disabled"));
+        QCOMPARE(body["enable_thinking"].isBool() && !body["enable_thinking"].toBool(), true);
+        QCOMPARE(body["chat_template_kwargs"]["enable_thinking"].isBool(), true);
+        const Json plain = parse(request.plainBody);
+        QVERIFY(plain.isObject());
+        for (const char* field : {"thinking", "enable_thinking", "chat_template_kwargs"})
+            QVERIFY2(!plain.toObject().contains(field), field);
+        QCOMPARE(plain["model"].toString(), std::string("qwen3"));
+        QVERIFY(plain["stream"].toBool());
+        QCOMPARE(plain["messages"].dump(), body["messages"].dump());
+        QVERIFY(!plain.toObject().contains("max_tokens")); // a limit would cut a model that thinks all the same short of its answer
+        // The dictionary is asked the same way.
+        QVERIFY(parse(tr::buildRequest(s, "hello", "zh", true).body).toObject().contains("thinking"));
+        // Nothing added: no second body.
+        QVERIFY(tr::buildRequest(openai(), "hello", "zh").plainBody.empty());
+        QVERIFY(tr::buildRequest(local(), "hello", "zh").plainBody.empty());
+        QVERIFY(tr::buildRequest(deepl("k"), "hello", "zh").plainBody.empty());
+
+        // 额外请求参数: the user's own fields, in both bodies, over what is there.
+        s = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "http://192.168.1.5:8000/v1"},
+            {"extraBody", R"({"max_tokens":2000,"temperature":0.3,"messages":[],"stream":false})"}});
+        request = tr::buildRequest(s, "hello", "zh", false, true);
+        body = parse(request.body);
+        QCOMPARE(body["max_tokens"].toInt(), 2000LL);
+        QCOMPARE(body["temperature"].toNumber(-1), 0.3);
+        QCOMPARE(body["messages"].toArray().size(), std::size_t(2)); // what is asked stays the plugin's
+        QVERIFY(body["stream"].toBool()); // and how the answer is read
+        QVERIFY(body.toObject().contains("thinking"));
+        QCOMPARE(parse(request.plainBody)["max_tokens"].toInt(), 2000LL);
+        // Theirs decide about thinking: none of the plugin's own, no second body.
+        for (const char* own : {R"({"thinking":{"type":"enabled"}})", R"({"enable_thinking":true})", R"({"reasoning_effort":"low"})",
+                 R"({"reasoning":{"effort":"high"}})", R"({"chat_template_kwargs":{"enable_thinking":true}})", R"({"think":true})"}) {
+            s = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "http://192.168.1.5:8000/v1"}, {"extraBody", own}});
+            request = tr::buildRequest(s, "hello", "zh");
+            QVERIFY2(request.plainBody.empty(), own);
+            body = parse(request.body);
+            const Json given = parse(own);
+            QCOMPARE(body.toObject().size(), std::size_t(3) + given.toObject().size()); // model, temperature, messages, and theirs
+            for (const auto& [name, value] : given.toObject())
+                QCOMPARE(body[name].dump(), value.dump());
+        }
+        // Text that is no JSON object adds nothing and breaks nothing.
+        for (const char* broken : {"max_tokens=2000", "[1,2]", "\"x\"", "{"}) {
+            s = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "http://192.168.1.5:8000/v1"}, {"extraBody", broken}});
+            body = parse(tr::buildRequest(s, "hello", "zh").body);
+            QVERIFY2(body.isObject() && body.toObject().contains("thinking") && !body.toObject().contains("max_tokens"), broken);
+        }
+        // Only OpenAI-compatible reads the box (showWhen in plugin.json): left from it, it is not another service's.
+        QVERIFY(tr::settingsFrom(Json::Object {{"provider", "zhipu"}, {"zhipuKey", "k"}, {"extraBody", R"({"x":1})"}}).extra.empty());
+
+        QVERIFY(tr::refusedRequest(400) && tr::refusedRequest(422));
+        QVERIFY(!tr::refusedRequest(401) && !tr::refusedRequest(404) && !tr::refusedRequest(429) && !tr::refusedRequest(500));
+
+        // What a model reasons is not the answer; that it does is known until the answer begins.
+        tr::StreamReader reader;
+        reader.feed(R"(data: {"choices":[{"delta":{"role":"assistant","content":""}}]})" "\n\n");
+        QVERIFY(!reader.thinking());
+        reader.feed(R"(data: {"choices":[{"delta":{"reasoning_content":"The user wants","content":""}}]})" "\n\n");
+        QVERIFY(reader.thinking());
+        QVERIFY(reader.text().empty());
+        reader.feed(R"(data: {"choices":[{"delta":{"reasoning_content":null,"content":"你好"}}]})" "\n\n");
+        QVERIFY(!reader.thinking());
+        QCOMPARE(text(reader.text()), u"你好"_s);
+        tr::StreamReader other; // OpenRouter, Ollama, vLLM: "reasoning"
+        other.feed(R"(data: {"choices":[{"delta":{"reasoning":"hmm"}}]})" "\n\n");
+        QVERIFY(other.thinking());
     }
 
     // A streamed answer: each piece as it comes, and the whole in the body.

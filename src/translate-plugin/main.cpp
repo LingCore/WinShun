@@ -33,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 
 using winshun::Item;
@@ -93,6 +94,7 @@ struct Job {
     std::string sofar;
     int version = 0; // up by one at each change
     bool busy = false; // the service said it was busy: asked again in a moment
+    bool thinking = false; // the model reasons, none of the answer has come yet
     bool done = false;
     Clock::time_point finished;
     Outcome outcome;
@@ -244,10 +246,11 @@ private:
         return tr::standIn(chosen);
     }
 
-    // What a connection test is about: the service, its key, address and model.
+    // What a connection test is about: the service, its key, address and
+    // model, and the fields of the user's own that go with each request.
     static std::string serviceOf(const tr::Settings& s)
     {
-        return s.provider + '\n' + s.key + '\n' + s.endpoint + '\n' + s.model + '\n' + s.region;
+        return s.provider + '\n' + s.key + '\n' + s.endpoint + '\n' + s.model + '\n' + s.region + '\n' + s.extra;
     }
 
     static Json itemsAnswer(const Outcome& o)
@@ -382,11 +385,46 @@ private:
             return {};
         const tr::Request request = tr::buildRequest(settings, text, target, q.command == "dict");
         const int left = budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
-        const tr::Response response = tr::postRetrying(request.url, request.body, request.authorization, left, &m_canceled, request.headers);
+        const tr::Response response = send(settings, request, left, &m_canceled);
         logRequest(settings, started, response);
         if (m_canceled)
             return {};
         return conclude(q, settings, response, nullptr, text, target, zh, settingsLinks);
+    }
+
+    // One request to a service, a busy one asked again (postRetrying). A
+    // service that refuses the request sent with what keeps its model from
+    // thinking first (Request::plainBody: a field it does not know, #611) is
+    // asked once more without it; when that is answered, this address and
+    // model are asked without it from then on.
+    tr::Response send(const tr::Settings& settings, const tr::Request& request, int budgetMs, const std::atomic_bool* canceled,
+        const tr::OnData& onData = {}, int retryMs = 1000, const std::function<void()>& onRetry = {})
+    {
+        const auto started = Clock::now();
+        const std::string service = settings.endpoint + '\n' + settings.model;
+        bool plain = false;
+        if (!request.plainBody.empty()) {
+            const std::lock_guard lock(m_plainMutex);
+            plain = m_plainOnly.contains(service);
+        }
+        tr::Response response = tr::postRetrying(request.url, plain ? request.plainBody : request.body, request.authorization, budgetMs,
+            canceled, request.headers, onData, retryMs, onRetry);
+        if (plain || request.plainBody.empty() || response.error || !tr::refusedRequest(static_cast<long>(response.status))
+            || (canceled && canceled->load()))
+            return response;
+        const int left = budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
+        if (left < 1000) // no time for another answer
+            return response;
+        response = tr::postRetrying(request.url, request.plainBody, request.authorization, left, canceled, request.headers, onData, retryMs,
+            onRetry);
+        if (!response.error && response.status >= 200 && response.status <= 299) {
+            {
+                const std::lock_guard lock(m_plainMutex);
+                m_plainOnly.insert(service);
+            }
+            log("info", "request provider=" + settings.provider + " refused with the fields that turn thinking off: sent without them from now on");
+        }
+        return response;
     }
 
     void logRequest(const tr::Settings& settings, Clock::time_point started, const tr::Response& response)
@@ -403,7 +441,7 @@ private:
     {
         const std::string text = winshun::trim(q.text);
         const std::string key = q.command + '\n' + text + '\n' + settings.provider + '\n' + settings.endpoint + '\n' + settings.model + '\n'
-            + settings.target + '\n' + (zh ? "zh" : "en");
+            + settings.extra + '\n' + settings.target + '\n' + (zh ? "zh" : "en");
         std::shared_ptr<Job> job;
         std::shared_ptr<Job> old;
         bool fresh = false;
@@ -428,7 +466,7 @@ private:
                 old->thread.join();
         }
         if (fresh) {
-            partial(q.queryId, {tr::streamingRow(text, {}, job->target, false, zh)});
+            partial(q.queryId, {tr::streamingRow(text, {}, job->target, tr::Waiting::Nothing, zh)});
             // Every owner joins the thread before it lets go of the job.
             job->thread = std::thread([this, raw = job.get(), q, settings, zh, settingsLinks] { runJob(*raw, q, settings, zh, settingsLinks); });
         }
@@ -451,8 +489,11 @@ private:
                 job->thread.join(); // it has ended or is about to
             return answer;
         }
-        const bool waiting = job->local && job->sofar.empty() && Clock::now() - job->started > 1500ms;
-        Json::Object answer {{"items", winshun::itemsJson({tr::streamingRow(text, job->sofar, job->target, waiting, zh, job->busy)})}, {"rerun", 2}};
+        const tr::Waiting waiting = job->busy ? tr::Waiting::Busy
+            : job->thinking                   ? tr::Waiting::Thinking
+            : job->local && Clock::now() - job->started > 1500ms ? tr::Waiting::LocalModel
+                                                                 : tr::Waiting::Nothing;
+        Json::Object answer {{"items", winshun::itemsJson({tr::streamingRow(text, job->sofar, job->target, waiting, zh)})}, {"rerun", 2}};
         return Json(std::move(answer));
     }
 
@@ -475,17 +516,21 @@ private:
             job.changed.notify_all();
             refresh();
         };
-        const tr::Response response = tr::postRetrying(request.url, request.body, request.authorization,
-            job.local ? kLocalJobBudgetMs : kJobBudgetMs, &job.canceled, request.headers, [&](std::string_view chunk) {
+        const tr::Response response = send(settings, request, job.local ? kLocalJobBudgetMs : kJobBudgetMs, &job.canceled,
+            [&](std::string_view chunk) {
                 stream.feed(chunk);
                 bool tell = false;
                 {
                     const std::lock_guard lock(job.mutex);
-                    if (stream.text() != job.sofar) {
+                    // That the model began to think is said at once: it is
+                    // what the row waits for, perhaps for seconds.
+                    const bool began = stream.thinking() && !job.thinking;
+                    if (stream.text() != job.sofar || stream.thinking() != job.thinking) {
                         job.sofar = stream.text();
+                        job.thinking = stream.thinking();
                         job.busy = false;
                         ++job.version;
-                        tell = Clock::now() - told >= 250ms;
+                        tell = began || Clock::now() - told >= 250ms;
                     }
                 }
                 job.changed.notify_all();
@@ -584,8 +629,7 @@ private:
             } else {
                 const std::string target = tr::targetOf(q.text, s.target);
                 const tr::Request request = tr::buildRequest(s, q.text, target);
-                const tr::Response response = tr::postRetrying(request.url, request.body, request.authorization,
-                    s.provider == "local" ? kLocalJobBudgetMs : kCommandBudgetMs, &m_testCanceled, request.headers);
+                const tr::Response response = send(s, request, s.provider == "local" ? kLocalJobBudgetMs : kCommandBudgetMs, &m_testCanceled);
                 logRequest(s, started, response);
                 if (m_testCanceled)
                     return;
@@ -628,6 +672,8 @@ private:
     long long m_queryId = 0;
     std::mutex m_jobMutex;
     std::shared_ptr<Job> m_job;
+    std::mutex m_plainMutex; // m_plainOnly
+    std::set<std::string> m_plainOnly; // the addresses and models that refused the fields that turn thinking off (send)
 };
 
 } // namespace

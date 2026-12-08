@@ -266,27 +266,92 @@ Settings settingsFrom(const Json& json)
                 s.model = "hunyuan-turbos-latest";
         } else { // openai, and anything else spoken to the same way: its own endpoint
             s.endpoint = field("endpoint");
+            s.extra = field("extraBody");
         }
     }
     return s;
 }
 
-bool loopback(const std::string& url)
+namespace {
+
+// The host a URL names, lower case, without the port ("[::1]" with its
+// brackets); empty for text that is no URL.
+std::string hostOf(const std::string& url)
 {
     std::string rest = lower(winshun::trim(url));
     const std::size_t scheme = rest.find("://");
     if (scheme == std::string::npos)
-        return false;
+        return {};
     rest = rest.substr(scheme + 3);
     rest = rest.substr(0, rest.find_first_of("/?#"));
     if (const std::size_t at = rest.rfind('@'); at != std::string::npos)
         rest = rest.substr(at + 1);
-    std::string host = rest;
     if (rest.starts_with("[")) // [::1]:port
-        host = rest.substr(0, rest.find(']') + 1);
-    else if (const std::size_t colon = rest.find(':'); colon != std::string::npos)
-        host = rest.substr(0, colon);
+        return rest.substr(0, rest.find(']') + 1);
+    return rest.substr(0, rest.find(':'));
+}
+
+// Whether `host` is `domain` or a name under it.
+bool under(const std::string& host, std::string_view domain)
+{
+    return host == domain || (host.size() > domain.size() && host.ends_with(domain) && host[host.size() - domain.size() - 1] == '.');
+}
+
+// The user's own fields for the request (Settings::extra): a JSON object, or none.
+Json::Object extraFields(const Settings& settings)
+{
+    if (settings.extra.empty())
+        return {};
+    const auto json = Json::parse(settings.extra);
+    return json && json->isObject() ? json->toObject() : Json::Object {};
+}
+
+} // namespace
+
+bool loopback(const std::string& url)
+{
+    const std::string host = hostOf(url);
     return host == "127.0.0.1" || host == "localhost" || host == "[::1]";
+}
+
+Json::Object quietThinking(const Settings& settings)
+{
+    if (!chatService(settings) || settings.provider == "local" || translationModel(settings))
+        return {};
+    const Json::Object own = extraFields(settings);
+    for (const char* theirs : {"thinking", "enable_thinking", "chat_template_kwargs", "reasoning", "reasoning_effort", "think"}) {
+        if (own.contains(theirs))
+            return {};
+    }
+    const Json::Object thinkingOff {{"thinking", Json::Object {{"type", "disabled"}}}};
+    const Json::Object enableOff {{"enable_thinking", false}};
+    // GLM-4.5 and later, Ark's Doubao Seed and DeepSeek's models think first
+    // unless told not to. Hunyuan's own address is left as it was: its
+    // default model does not think.
+    if (settings.provider == "zhipu" || settings.provider == "doubao" || settings.provider == "deepseek")
+        return thinkingOff;
+    if (settings.provider == "siliconflow")
+        return enableOff;
+    if (settings.provider != "openai")
+        return {};
+    const std::string host = hostOf(settings.endpoint);
+    if (host.empty() || under(host, "openai.com") || under(host, "openai.azure.com"))
+        return {}; // OpenAI's own refuses a field it does not know
+    for (const char* domain : {"bigmodel.cn", "volces.com", "deepseek.com"}) {
+        if (under(host, domain))
+            return thinkingOff;
+    }
+    for (const char* domain : {"siliconflow.cn", "siliconflow.com", "aliyuncs.com"}) {
+        if (under(host, domain))
+            return enableOff;
+    }
+    if (under(host, "openrouter.ai"))
+        return {{"reasoning", Json::Object {{"effort", "none"}}}};
+    // Somewhere else (a model server of the user's own, a relay): each form
+    // in use, of which it takes the one it knows.
+    return {{"thinking", Json::Object {{"type", "disabled"}}},
+        {"enable_thinking", false},
+        {"chat_template_kwargs", Json::Object {{"enable_thinking", false}}}};
 }
 
 bool needsKey(const Settings& settings)
@@ -489,10 +554,20 @@ Request buildRequest(const Settings& settings, const std::string& text, const st
         {"messages",
             Json::Array {Json::Object {{"role", "system"}, {"content", prompt}}, Json::Object {{"role", "user"}, {"content", content}}}},
     };
-    if (settings.provider == "zhipu")
-        body["thinking"] = Json::Object {{"type", "disabled"}}; // GLM-4.5 and later think first by default: seconds more
     if (stream)
         body["stream"] = true;
+    // The user's own fields last, over what is there (额外请求参数); and
+    // what keeps the model from thinking first, with the body without it for
+    // a service that refuses the request for a field it does not know.
+    for (const auto& [name, value] : extraFields(settings)) {
+        if (name != "messages" && name != "stream") // what is asked, and how the answer is read: not theirs to change
+            body[name] = value;
+    }
+    if (const Json::Object quiet = quietThinking(settings); !quiet.empty()) {
+        r.plainBody = Json(body).dump();
+        for (const auto& [name, value] : quiet)
+            body[name] = value;
+    }
     r.body = Json(std::move(body)).dump();
     if (!settings.key.empty())
         r.authorization = "Bearer " + settings.key; // none for a server on this computer that takes none
@@ -590,7 +665,12 @@ void StreamReader::line(std::string_view text)
         return;
     }
     const Json& choice = (*json)["choices"].toArray().empty() ? Json() : (*json)["choices"].toArray()[0];
-    m_text += choice["delta"]["content"].toString();
+    const Json& delta = choice["delta"];
+    m_text += delta["content"].toString();
+    // What the model reasons is not the answer: only that it does is kept
+    // (reasoning_content: DeepSeek, Zhipu, Ark, DashScope; reasoning: OpenRouter, Ollama, vLLM).
+    if (!delta["reasoning_content"].toString().empty() || !delta["reasoning"].toString().empty())
+        m_thinking = true;
 }
 
 Answer parseAnswer(const Settings& settings, const std::string& body, bool chinese, std::size_t sentLines)
@@ -894,21 +974,29 @@ winshun::Item notRunningRow(const Settings& settings, const std::string& host, b
         .withUrl("winshun:settings");
 }
 
-winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese,
-    bool busy)
+winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, Waiting waiting, bool chinese)
 {
     const std::string shown = winshun::trim(sofar);
-    if (shown.empty() && busy) // a free plan takes one request at a time
-        return Item("working", chinese ? "翻译中…" : "Translating…",
-            chinese ? "翻译服务正忙，马上自动再试…" : "The service is busy: trying again in a moment…")
+    if (!shown.empty())
+        return Item("working", cut(shown, 2000), "→ " + languageName(target, chinese) + " · " + (chinese ? "翻译中…" : "translating…"))
             .withIcon(kIcon)
             .invalid();
-    std::string subtitle = waiting ? (chinese ? "本地模型加载中，第一次要几秒…" : "Loading the local model: the first time takes a few seconds…")
-                                   : "→ " + languageName(target, chinese) + " · " + (chinese ? "翻译中…" : "translating…");
-    return Item("working", shown.empty() ? (chinese ? "翻译中…" : "Translating…") : cut(shown, 2000),
-        shown.empty() && !waiting ? cut(text) : subtitle)
-        .withIcon(kIcon)
-        .invalid();
+    std::string subtitle;
+    switch (waiting) {
+    case Waiting::Nothing:
+        subtitle = cut(text);
+        break;
+    case Waiting::LocalModel:
+        subtitle = chinese ? "本地模型加载中，第一次要几秒…" : "Loading the local model: the first time takes a few seconds…";
+        break;
+    case Waiting::Busy: // a free plan takes one request at a time
+        subtitle = chinese ? "翻译服务正忙，马上自动再试…" : "The service is busy: trying again in a moment…";
+        break;
+    case Waiting::Thinking: // a model that reasons, and was not told (or cannot be told) not to
+        subtitle = chinese ? "模型在先思考，译文稍后出来…" : "The model is thinking first: the translation follows…";
+        break;
+    }
+    return Item("working", chinese ? "翻译中…" : "Translating…", subtitle).withIcon(kIcon).invalid();
 }
 
 } // namespace tr

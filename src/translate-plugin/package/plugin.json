@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": {"zh": "tr 翻译、dict AI 词典：默认用智谱 GLM 的免费模型（注册拿个密钥就能用），也可用硅基流动的免费翻译模型、本机的本地模型离线翻译，或自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务。装了“本地模型”并下好模型的，不填密钥也能直接离线翻译", "en": "tr translation and dict AI dictionary: Zhipu GLM's free model by default (sign up for a free key), or SiliconFlow's free translation model, a local model on this computer, or your own DeepL, Microsoft Translator or OpenAI-compatible service key. With the Local models plugin and a model downloaded, it translates offline before any key is in"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -50,6 +50,7 @@
     {"key": "hunyuanKey", "type": "password", "showWhen": {"provider": ["hunyuan"]}, "title": {"zh": "混元密钥", "en": "Hunyuan key"}, "hint": {"zh": "粘贴到这里，按 Enter 保存（存在 Windows 凭据管理器里）", "en": "Paste it here and press Enter to save (kept in Windows Credential Manager)"}},
     {"key": "endpoint", "type": "text", "showWhen": {"provider": ["openai"]}, "title": {"zh": "接口地址", "en": "Endpoint"}, "hint": {"zh": "留空用 OpenAI 官方地址；其他接口填到 /v1 等路径为止。Ollama、LM Studio 等本机服务填 http://127.0.0.1:端口/v1，不用密钥", "en": "Empty for OpenAI's own; another API up to its /v1 (or similar) path. Ollama, LM Studio and other services on this computer: http://127.0.0.1:port/v1, no key needed"}, "default": ""},
     {"key": "model", "type": "text", "showWhen": {"provider": ["zhipu", "siliconflow", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "一般不用填：空着就用这个服务的默认模型（智谱、硅基流动的默认模型免费）。只有豆包 / 方舟必须填已开通的模型或推理接入点 ID。换了服务连不上时，先把这里清空", "en": "Usually left empty: the service's default model (free on Zhipu and SiliconFlow). Only Doubao / Ark needs your enabled model or endpoint ID. If another service cannot connect after a change, empty this first"}, "default": ""},
+    {"key": "extraBody", "type": "text", "showWhen": {"provider": ["openai"]}, "title": {"zh": "额外请求参数", "en": "Extra request fields"}, "hint": {"zh": "一般不用填：已默认让模型不先思考，接口不认时自动去掉。要自己指定时填一个 JSON 对象，原样并入请求，如 {\"reasoning_effort\":\"low\"}", "en": "Usually left empty: the model is already asked not to think first, and that is dropped by itself when the API refuses it. To set your own, a JSON object merged into the request as it is, e.g. {\"reasoning_effort\":\"low\"}"}, "default": ""},
     {"key": "region", "type": "text", "showWhen": {"provider": ["microsoft"]}, "title": {"zh": "微软资源区域", "en": "Microsoft resource region"}, "hint": {"zh": "资源需要时填写，如 eastasia", "en": "When the resource requires one, e.g. eastasia"}, "default": ""},
     {"key": "target", "type": "choice", "title": {"zh": "译成", "en": "Target"}, "options": [
       {"value": "auto", "title": {"zh": "自动（中⇄英）", "en": "Auto (zh ⇄ en)"}},

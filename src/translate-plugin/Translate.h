@@ -33,6 +33,10 @@ struct Settings {
     // The local models standing in for this service, its key not given yet
     // (standIn); empty for the service chosen.
     std::string standingFor;
+    // OpenAI-compatible alone (额外请求参数, #611): fields of the user's own
+    // for the request, a JSON object as typed; they go into the body last,
+    // over what is there. Text that is no JSON object adds nothing.
+    std::string extra;
 };
 
 // The setting that holds this service's own key: zhipuKey, siliconflowKey,
@@ -100,13 +104,34 @@ std::string languageName(const std::string& target, bool chinese);
 // that is not such an array is taken as the plain text it is).
 std::vector<std::string> linesOf(const std::string& text);
 
+// What a general chat model is sent so that it answers without thinking
+// first (#611: a model that reasons takes seconds before the first word of a
+// translation, with nothing on the screen meanwhile). Each service has its
+// own word for it, so by the service, or for OpenAI-compatible by the
+// address: `thinking: {type: disabled}` (Zhipu, Volcengine Ark, DeepSeek,
+// Hunyuan, Moonshot), `enable_thinking: false` (SiliconFlow, DashScope),
+// `reasoning: {effort: none}` (OpenRouter); nothing for OpenAI's own, which
+// refuses what it does not know; all the usual forms for an address not
+// known (a model server of the user's own takes the one it knows:
+// `chat_template_kwargs` is llama.cpp's and vLLM's). Empty for a translation
+// model, DeepL and Microsoft, and when the user's own fields (Settings::extra)
+// name any of these: theirs decide then.
+winshun::Json::Object quietThinking(const Settings& settings);
+
 // One POST: where, what, and the Authorization header's value.
 struct Request {
     std::string url;
     std::string body;
+    // The body without quietThinking()'s fields when it has any, else empty:
+    // sent in the body's place to a service that refuses the request
+    // (refusedRequest), which is what one that knows none of them may do.
+    std::string plainBody;
     std::string authorization;
     std::map<std::string, std::string> headers;
 };
+// "Not a request I take" (400, 422): what a parameter a strict service does
+// not know gets.
+constexpr bool refusedRequest(long status) noexcept { return status == 400 || status == 422; }
 // `stream`: the answer as server-sent events, to show it as it comes.
 Request buildRequest(const Settings& settings, const std::string& text, const std::string& target, bool dictionary = false,
     bool stream = false);
@@ -131,6 +156,9 @@ class StreamReader {
 public:
     void feed(std::string_view chunk);
     const std::string& text() const { return m_text; }
+    // The model reasons and has said nothing of the answer yet (its events
+    // carry reasoning_content or reasoning, which is not shown).
+    bool thinking() const { return m_thinking && m_text.empty(); }
     bool events() const { return m_events; } // at least one "data:" event came
     bool done() const { return m_done; } // "data: [DONE]" came
     const std::string& error() const { return m_error; } // an error event's message
@@ -140,6 +168,7 @@ private:
     std::string m_pending; // a line not ended yet
     std::string m_text;
     std::string m_error;
+    bool m_thinking = false;
     bool m_events = false;
     bool m_done = false;
 };
@@ -190,11 +219,13 @@ winshun::Item localModelRow(const std::string& message, bool chinese, bool setti
 std::string localModelMessage(const std::string& body); // empty: not the local models' error
 // Nothing answers at a loopback address (connection refused): which program to start.
 winshun::Item notRunningRow(const Settings& settings, const std::string& host, bool chinese, bool settingsLinks);
-// While a streamed answer comes: what came so far (or "Translating…").
-// `waiting`: nothing has come for a while from a local model (it is loading).
-// `busy`: nothing yet, the service said it was busy and is asked again soon.
-winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese,
-    bool busy = false);
+// What a streamed answer is held up by while none of it has come: nothing
+// known; a local model that takes a while (it is loading); a service that
+// said it was busy and is asked again soon; a model that reasons first.
+enum class Waiting { Nothing, LocalModel, Busy, Thinking };
+// While a streamed answer comes: what came so far, or "Translating…" over
+// what it waits for (the text itself when nothing is known).
+winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, Waiting waiting, bool chinese);
 winshun::Item emptyRow(const std::string& text, bool chinese);
 // `via`: who translated, when not the service chosen (standInNote).
 winshun::Items resultRows(const std::string& text, const std::string& translated, const std::string& target,

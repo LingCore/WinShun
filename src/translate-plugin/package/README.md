@@ -16,7 +16,7 @@
 
 - 选好服务、填好密钥后，卡片上有“测试连接”按钮（2.4.0，需要 Win顺 0.46.0 或更新）：点一下会把一个单词 hello 发给所选服务翻译，连上了显示“连接正常”和用时，连不上显示服务给出的原因（密钥不对、模型不存在、本机的模型服务没启动等）。2.5.1 起，换了服务、密钥、接口地址或模型后会自动测试一次，不用再找按钮。
 - 卡片只列出所选服务要填的项（2.4.1，需要 Win顺 0.53.0 或更新；更早的版本照旧全部列出），每个服务也只用这几项：接口地址只给“OpenAI 兼容”用，DeepSeek、方舟、混元、微软固定用各自的官方地址，别的服务留下的地址不再误发过去。
-- 模型留空使用默认模型，方舟需填已开通的模型名称或推理接入点 ID。智谱默认 glm-4.7-flash（关闭了先思考，回答更快），硅基流动默认 tencent/Hunyuan-MT-7B，DeepSeek 默认 deepseek-flash，混元默认 hunyuan-turbos-latest。
+- 模型留空使用默认模型，方舟需填已开通的模型名称或推理接入点 ID。智谱默认 glm-4.7-flash（关闭了先思考，回答更快；2.7.0 起方舟、DeepSeek 等也一样，见下面“不让模型先思考”），硅基流动默认 tencent/Hunyuan-MT-7B，DeepSeek 默认 deepseek-flash，混元默认 hunyuan-turbos-latest。
 - 微软 Translator 使用自己的订阅密钥，资源要求区域时填写区域，例如 eastasia。用自定义终结点的资源请选别的服务或使用全球终结点。
 - 在搜索框里打字时，停手 0.5 秒后才发请求（2.5.1，之前是 100 毫秒）。改词或关闭查询会取消旧请求。DeepL、微软每个请求最多等 9 秒，成功结果缓存 5 分钟。网络与服务生成耗时仍取决于所选服务。
 - 日志仅记录服务名、请求耗时、HTTP 状态和错误码，便于定位网络延迟。日志不记录查询、译文和密钥。
@@ -25,6 +25,8 @@
 - **没填密钥时自动用本地模型**（2.6.0）：装了“本地模型”并下好通用模型时，所选服务还差密钥也能翻译：先用本地模型离线翻译，结果行写着“本地模型（智谱 GLM 还差密钥）”；卡片上写“现在用本机的本地模型翻译（离线）”，旁边是“获取密钥”和“就用本地模型”，填好密钥就改用所选的服务。还没选服务时卡片上有“用本地模型”。AI 词典要通用模型：本地模型选的是只会翻译的 HY-MT 时，`dict` 的第一行说明要换成 Qwen3.5 2B，回车打开“本地模型”的卡片。
 - **本机的模型服务**（2.3.0）：Ollama、LM Studio 等选“OpenAI 兼容”，接口地址填 `http://127.0.0.1:端口/v1`（Ollama 是 11434），模型填它里面的名字，不用密钥；本机地址不走代理。
 - **边出边显示**（2.3.0）：在搜索框里用模型类服务（本地模型、OpenAI 兼容和各预设）时，译文一边生成一边显示，不受 9 秒限制（本地模型第一次加载也能等）；DeepL、微软和截图翻译、AI 调用照旧一次拿到完整结果。
+- **不让模型先思考**（2.7.0，#611）：带推理（思考）的模型会先想几秒才出第一个字，翻译用不上。现在发请求时默认带上“不要思考”的参数：智谱、豆包 / 方舟、DeepSeek 用 `thinking: {"type": "disabled"}`，硅基流动的通用模型用 `enable_thinking: false`；“OpenAI 兼容”按接口地址判断（智谱、方舟、DeepSeek、硅基流动、阿里百炼、OpenRouter 各用自己的写法；OpenAI 官方地址不加；其他地址——自建的 llama.cpp、vLLM、LM Studio、中转等——把常见的三种写法都带上，接口认哪个用哪个）。接口不认这些参数、直接拒绝请求（400 / 422）时，自动去掉再发一次，之后对这个地址和模型不再带。模型还是在思考时（比如这个模型关不掉），结果行写“模型在先思考，译文稍后出来…”，不再只显示“翻译中…”。
+- **额外请求参数**（2.7.0）：“OpenAI 兼容”多了一个输入框，填一个 JSON 对象，原样并入每次请求，如 `{"reasoning_effort":"low"}`、`{"max_tokens":2000}`。里面写了 `thinking`、`enable_thinking`、`chat_template_kwargs`、`reasoning`、`reasoning_effort`、`think` 中任何一个时，以你写的为准，插件不再自己加“不要思考”的参数（想让模型思考就这样写）。一般不用填。
 
 默认地址和请求格式依据服务官方文档维护。
 
@@ -51,3 +53,5 @@ Several lines of text (2.2.2) are translated each on its own and come back one l
 Local model (2.3.0, offline): the model the Local models plugin runs on this computer, with no network and no key; the text stays on this PC. Install Local models from the plugin library and download a model on its card first; when there is none yet, or it is not running, the row says so and Enter opens that card. Keep Local models on its default port, 39281. When the local model fails its connection test (no model yet, not running), the card has Open Local models (WinShun 0.57.0). Standing in (2.6.0): with Local models installed and a general model downloaded, a service still waiting for its key does not stop translation: the local model translates meanwhile, the row naming it, and the card offers Get a key and Keep local model; once the key is in, the chosen service takes over. With no service chosen the card offers Use local model. The dictionary needs a general model: with HY-MT on Local models, `dict` says to choose Qwen3.5 2B and Enter opens that card. Ollama, LM Studio and other servers on this computer: OpenAI-compatible, `http://127.0.0.1:<port>/v1` (Ollama: 11434), their model name, no key, never through the proxy.
 
 As it comes (2.3.0): typed in the search box, a model service's translation (the local model, OpenAI-compatible and the presets) shows while it is written, past the 9 seconds (a local model may load first); DeepL, Microsoft, screenshot translation and AI calls still get the whole answer at once.
+
+No thinking first (2.7.0, #611): a model that reasons takes seconds before the first word, which a translation does not need. Requests now ask it not to: `thinking: {"type": "disabled"}` for Zhipu, Doubao / Ark and DeepSeek, `enable_thinking: false` for a general model on SiliconFlow; OpenAI-compatible goes by the endpoint (Zhipu, Ark, DeepSeek, SiliconFlow, DashScope and OpenRouter each in their own form, nothing for OpenAI's own address, and for any other address, such as llama.cpp, vLLM, LM Studio or a relay, the three usual forms together, of which the server takes the one it knows). An API that refuses the request for them (400 / 422) is asked again without, and from then on without for that address and model. While a model thinks all the same, the row says "The model is thinking first: the translation follows…". Extra request fields (2.7.0): OpenAI-compatible has a box for a JSON object merged into every request as it is, e.g. `{"reasoning_effort":"low"}`; when it names `thinking`, `enable_thinking`, `chat_template_kwargs`, `reasoning`, `reasoning_effort` or `think`, yours decide and the plugin adds none of its own.
