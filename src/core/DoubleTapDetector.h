@@ -204,6 +204,7 @@ public:
         m_down = true;
         m_downKey = vk;
         m_downSent = sent;
+        hiddenKeyHeld(timeMs); // since when, for one that reads as down for good
         // Ctrl with Alt held is part of a chord, or another program's doing:
         // a hotkey tool taps Ctrl so that letting go of Alt will not open a
         // window's menu bar (AutoHotkey's #MenuMaskKey), once per hotkey.
@@ -252,7 +253,7 @@ public:
             return false;
         // A hotkey's key still down: the chord's Alt was let go first, and
         // its Tab may be let go only after the next Alt (GitHub #606).
-        if (m_clean && hiddenKeyHeld())
+        if (hiddenKeyHeld(timeMs) && m_clean)
             otherKey(false, false);
         m_down = false;
         const bool sentWhole = sent && m_downSent && timeMs - m_downTime < kSentWholeMs;
@@ -370,6 +371,9 @@ private:
     // (1 to 6), before the keys of Japanese keyboards' modes (0xF0 on, sent
     // going down only) and 0xFF (not a key).
     static constexpr std::uint32_t kFirstKey = 0x08, kLastKey = 0xEF;
+    // A key that reads as down, its press never seen, for longer than this
+    // is not a hotkey's key held on (hiddenKeyHeld).
+    static constexpr std::uint32_t kStuckMs = 2'000;
     // A program's press and release, one right after the other: on the same
     // tick of the input's clock, or the next (it moves in steps of about
     // 16 ms). A finger holds a key down longer, a key remapped to Alt too.
@@ -462,15 +466,32 @@ private:
     // Whether a key is down whose press was never seen (isDown): one Windows
     // kept to itself as a hotkey's, held on. Not a key seen going down
     // before the one tapped: that was typing that rolled on.
-    bool hiddenKeyHeld() const noexcept
+    //
+    // Not one that has read as down for longer than kStuckMs either: a
+    // finger lets a hotkey's key go within moments, and some computers have
+    // a key that reads as down for good, no press of it ever seen (F22 on a
+    // reporter's laptop, 2026-12-08: from then on every tap was a chord and
+    // no double tap opened the window). Looked at as the key tapped goes
+    // down and as it is let go; a key that reads as up in between starts
+    // over.
+    bool hiddenKeyHeld(std::uint32_t timeMs) noexcept
     {
         if (!m_config.isDown)
             return false;
+        bool held = false;
         for (std::uint32_t vk = kFirstKey; vk <= kLastKey; ++vk) {
-            if (heldAsKey(vk) && !m_otherDown[vk] && m_config.isDown(vk))
-                return true;
+            if (!heldAsKey(vk) || m_otherDown[vk] || !m_config.isDown(vk)) {
+                m_hiddenDown.reset(vk);
+                continue;
+            }
+            if (!m_hiddenDown[vk]) {
+                m_hiddenDown.set(vk);
+                m_hiddenSince[vk] = timeMs;
+            }
+            if (timeMs - m_hiddenSince[vk] <= kStuckMs)
+                held = true;
         }
-        return false;
+        return held;
     }
 
     // The keys a finger holds down and lets go: not a modifier
@@ -529,6 +550,10 @@ private:
     bool m_modifierDown[4] {};
     std::uint32_t m_modifierTime[4] {}; // the last press or repeat
     std::bitset<256> m_otherDown; // the other keys whose press was seen, by virtual key
+    // The keys that read as down with no press seen, and since when
+    // (hiddenKeyHeld): one down for longer than kStuckMs is stuck.
+    std::bitset<256> m_hiddenDown;
+    std::uint32_t m_hiddenSince[256] {};
     std::uint32_t m_downKey = 0; // the left or the right one
     std::uint32_t m_firstKey = 0;
     std::uint32_t m_firstDownTime = 0; // the armed tap's press

@@ -18769,6 +18769,31 @@ private slots:
                 QVERIFY2(tapTwice(d, alt, 0), qPrintable(QString::number(stuck, 16)));
             }
         }
+        // A key that reads as down for good, its press never seen (a
+        // reporter's F22, 0x85, at every Ctrl release from some moment on;
+        // 0.74.0 took every tap after it for a chord and no double tap
+        // opened the window again): a hotkey's key held on is let go within
+        // moments, so one down for longer is nobody's finger. The taps
+        // count again, for every key tapped.
+        {
+            for (const Key key : {Key::Ctrl, Key::Alt, Key::Shift}) {
+                const std::uint32_t vk = key == Key::Ctrl ? ctrl : key == Key::Alt ? alt : 0xA0u;
+                DoubleTapDetector d({.key = key, .isDown = [](std::uint32_t down) { return down == 0x85; }});
+                QVERIFY(!tapTwice(d, vk, 0)); // just down, as a hotkey's key would be: still a chord
+                QVERIFY(tapTwice(d, vk, 5'000)); // down ever since: stuck
+                QVERIFY(tapTwice(d, vk, 60'000));
+            }
+            // Let go and held again, it is a chord's key again.
+            static bool down = true;
+            down = true;
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x09 && down; }});
+            QVERIFY(!tapTwice(d, alt, 0));
+            QVERIFY(tapTwice(d, alt, 5'000));
+            down = false;
+            QVERIFY(tapTwice(d, alt, 10'000));
+            down = true;
+            QVERIFY(!tapTwice(d, alt, 20'000));
+        }
         // GitHub #606: keys may have gone unseen (a window run as
         // administrator came to the front, KeyListener): what was seen
         // before does not make a double tap with what is seen after.
