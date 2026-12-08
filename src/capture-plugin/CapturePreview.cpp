@@ -3802,6 +3802,44 @@ int runCaptureTools(const QStringList& args)
     }
     model.finishPath();
     grab(u"polyline");
+    // The arrow's 折线: round a corner, the head on the last point; filled and hollow.
+    tool(Kind::Arrow);
+    for (const bool hollow : {false, true}) {
+        model.escape(false); // nothing selected: the panel sets the next arrow, not the last one
+        model.setPanel({{u"lineMode"_s, u"polyline"_s}, {u"hollowArrow"_s, hollow}});
+        const QPoint by(0, hollow ? 40 : 0);
+        for (QPoint p : {QPoint(420, 250), QPoint(560, 250), QPoint(560, 300), QPoint(740, 300)}) {
+            press(p + by);
+            model.release(p + by);
+        }
+        model.finishPath();
+    }
+    grab(u"arrow-polyline");
+    {
+        const annot::Item& bent = model.document().items.last();
+        const annot::Item& filled = model.document().items[model.document().items.size() - 2];
+        const bool ok = bent.kind == Kind::Arrow && annot::isPolylineArrow(bent) && bent.points.size() == 4 && bent.style.hollowArrow
+            && annot::isPolylineArrow(filled) && !filled.style.hollowArrow;
+        say(u"polyline arrow: %1 (%2 points)"_s.arg(ok ? u"ok"_s : u"FAIL"_s).arg(bent.points.size()));
+        saved = saved && ok;
+    }
+    model.setPanel({{u"lineMode"_s, u"straight"_s}, {u"hollowArrow"_s, false}});
+    // The line's 尺寸线: a bar across each end, level, upright and slanted.
+    model.escape(false);
+    tool(Kind::Line);
+    model.setPanel({{u"lineMode"_s, u"straight"_s}, {u"endBars"_s, true}});
+    drag({40, 370}, {300, 370});
+    drag({350, 200}, {350, 380});
+    drag({800, 150}, {870, 330});
+    grab(u"dimension-line");
+    {
+        const annot::Item& measure = model.document().items.last();
+        const bool ok = measure.kind == Kind::Line && annot::endBars(measure, model.document().dpr).size() == 2;
+        say(u"dimension line: %1"_s.arg(ok ? u"ok"_s : u"FAIL"_s));
+        saved = saved && ok;
+    }
+    model.escape(false);
+    model.setPanel({{u"endBars"_s, false}});
     tool(Kind::Marker);
     model.setPanel({{u"markerMode"_s, u"rectangle"_s}, {u"color"_s, u"#FFFF00"_s}});
     drag({36, 75}, {755, 108});

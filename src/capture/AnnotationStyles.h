@@ -70,6 +70,7 @@ public:
         NumberFormat format = NumberFormat::Arabic; // Number: the last format chosen
         LineMode lineMode = LineMode::Straight;
         bool hollowArrow = false;
+        bool endBars = false; // Line: the dimension line's bars
         MarkerMode markerMode = MarkerMode::Freehand;
         SpotlightShape spotlightShape = SpotlightShape::Rect;
         int spotlightOpacity = 60;

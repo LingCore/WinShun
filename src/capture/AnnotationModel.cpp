@@ -184,12 +184,15 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
             style.cell = annot::toImagePx(logicalValue(value), scale);
             any = true;
         } else if (key == u"lineMode" && annot::isLine(kind)) {
-            if (const auto mode = annot::lineModeFromName(value.toString()); mode && (kind == Kind::Line || *mode != annot::LineMode::Polyline)) {
+            if (const auto mode = annot::lineModeFromName(value.toString()); mode) {
                 style.lineMode = *mode;
                 any = true;
             }
         } else if (key == u"hollowArrow" && kind == Kind::Arrow) {
             style.hollowArrow = value.toBool();
+            any = true;
+        } else if (key == u"endBars" && kind == Kind::Line) {
+            style.endBars = value.toBool();
             any = true;
         } else if (key == u"markerMode" && kind == Kind::Marker) {
             if (const auto mode = annot::markerModeFromName(value.toString())) {
@@ -786,6 +789,7 @@ QVariantMap AnnotationModel::panel() const
         t.width = annot::toLogicalPx(s.width, dpr);
         t.fill = s.fill;
         t.hollowArrow = s.hollowArrow;
+        t.endBars = s.endBars;
         t.size = annot::toLogicalPx(s.fontPx, dpr);
         t.bold = s.bold;
         t.boxed = s.boxed;
@@ -837,6 +841,8 @@ QVariantMap AnnotationModel::panel() const
         m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
     if (kind == Kind::Arrow)
         m[u"hollowArrow"_s] = t.hollowArrow;
+    if (kind == Kind::Line)
+        m[u"endBars"_s] = t.endBars;
     if (kind == Kind::Marker)
         m[u"markerMode"_s] = annot::markerModeName(t.markerMode);
     if (usesFill(kind))
@@ -1434,7 +1440,9 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
     d->afterTyping = std::exchange(d->endedTyping, false);
     if (pathActive()) {
         const QPoint at = clampToSelection(p);
-        if (d->pathNodes.size() >= 3 && QLineF(QPointF(at), d->pathNodes.first()).length() <= reach()) {
+        // A line closes into a shape on its first vertex; an arrow has a head to put somewhere.
+        if (d->before.kind == Kind::Line && d->pathNodes.size() >= 3
+            && QLineF(QPointF(at), d->pathNodes.first()).length() <= reach()) {
             finishPath(true);
             return true;
         }
@@ -1640,12 +1648,13 @@ void AnnotationModel::startDraw(Kind kind, QPoint p, Qt::KeyboardModifiers modif
     d->last = at;
     d->modifiers = modifiers;
     m_gesture = Gesture::Draw;
-    if (kind == Kind::Line && item.style.lineMode == annot::LineMode::Polyline) {
+    if (annot::isLine(kind) && item.style.lineMode == annot::LineMode::Polyline) {
         d->pathNodes = {item.points.first()};
         touched(d->command->apply(m_document));
         d->applied = true;
         m_picked = {item.id};
-        emit notice(tr("单击添加节点 · 点击起点闭合 · 双击/回车结束 · 退格撤回 · Esc 取消"));
+        emit notice(kind == Kind::Arrow ? tr("单击添加节点 · 双击/回车结束，箭头在最后一点 · 退格撤回 · Esc 取消")
+                                        : tr("单击添加节点 · 点击起点闭合 · 双击/回车结束 · 退格撤回 · Esc 取消"));
     }
     if (kind == Kind::Number) {
         // One click puts a number down (3.9); a drag then carries it.
@@ -1999,7 +2008,7 @@ void AnnotationModel::finishGesture()
         annot::Item& item = add->items[0];
         // A shape is its press and its release: those closer than a drag
         // are a click, not a shape (a stroke shows its path instead).
-        const bool polyline = item.kind == Kind::Line && item.style.lineMode == annot::LineMode::Polyline;
+        const bool polyline = annot::isLine(item.kind) && item.style.lineMode == annot::LineMode::Polyline;
         bool nothing = item.kind != Kind::Number && !annot::isStrokeItem(item) && !polyline && shortDrag;
         if (annot::isLine(item.kind))
             nothing = nothing || item.points.value(0) == item.points.value(1);

@@ -2003,7 +2003,8 @@ bool previewCommandIcons(QQuickWindow* window, SettingsEditor* editor, Favorites
 // PageSlot): with the window only the page on show; a way in from elsewhere only
 // its own; a word typed all of them (the search needs every row); the search box
 // taking the keyboard the rest one at a time (fillInBackground, fillTimer).
-// Nothing more after the first frame (refreshAfterOpen): pages cost memory.
+// After the first frame the others one at a time too (refreshAfterOpen): a
+// press in the list finds its page made.
 
 // The ids of SettingsWindow.pageSlots' PageSlots, in the order of the pages (the
 // page's index in `pages` is its place here); the last, 运行状况's, is not counted.
@@ -2345,10 +2346,7 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         showOffScreen(w);
         settle(w);
         check(madePages(w) == twoMade && g_warnings == warned, u"shown again: nothing more made"_s);
-        QMetaObject::invokeMethod(w, "refreshAfterOpen");
-        pump(400);
-        check(madePages(w) == twoMade && g_warnings == warned, u"after the first frame: nothing more made"_s);
-        QMetaObject::invokeMethod(w, "fillInBackground");
+        QMetaObject::invokeMethod(w, "refreshAfterOpen"); // after the first frame: the rest in the background
         pump(250);
         const QList<int> partly = madePages(w);
         w->hide();
@@ -22455,20 +22453,11 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         const bool allFirst = valueAfter(args, u"--settings-first-open") == u"all";
         if (!allFirst)
             check(madeFirst == js(w, u"String(currentPage)"_s).toString(), u"first_frame_made_one_page"_s);
-        // After the first frame nothing more by itself (refreshAfterOpen): the
-        // pages cost ~20 MB each. The search box taking the keyboard makes the
-        // rest (fillInBackground); a letter typed (--settings-type-at) does too.
-        pump(500);
-        say(u"settings after the first frame: made %1, pointer on %2"_s.arg(
-            js(w, u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(i => pageItem(i) !== null).join(',')"_s).toString(),
-            js(w, u"String(navHovered)"_s).toString()));
-        // (The page of a category the real pointer happens to rest on is made ahead, hoverNav: not "by itself".)
+        // After the first frame the other pages are made in the background
+        // (refreshAfterOpen, fillInBackground), so that a press in the list
+        // finds its page made; a letter typed (--settings-type-at) makes them faster.
         if (!allFirst)
-            check(js(w, u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => pageItem(i) !== null && i !== navHovered).join(',')"_s).toString()
-                    == js(w, u"'%1'.split(',').filter(i => Number(i) !== navHovered).join(',')"_s.arg(madeFirst)).toString(),
-                u"nothing_made_after_first_frame"_s);
-        if (valueAfter(args, u"--settings-type-at").isEmpty())
-            js(w, u"fillInBackground()"_s);
+            check(js(w, u"fillTimer.running"_s).toBool(), u"filling_starts_after_first_frame"_s);
         // --settings-fill-interval 16: as fast as while the search box has the keyboard.
         if (const int interval = valueAfter(args, u"--settings-fill-interval").toInt(); interval > 0)
             js(w, u"fillTimer.interval = %1"_s.arg(interval));
@@ -22756,6 +22745,63 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     check(!(window->windowStates() & Qt::WindowMinimized) && window->isVisible(), u"reopened_not_minimized"_s);
     close(window);
 
+    // --settings-page-switch: going to a page from the list on the left, timed:
+    // a page that was put away meanwhile (made again by the press, PageSlot.load)
+    // and one still there. `call_ms` is the press itself, `frame_ms` until the
+    // page is on the screen. Three rounds; the first one also loads what a
+    // page reads once (pictures, the plugins' lists).
+    if (args.contains(u"--settings-page-switch"_s)) {
+        window = open([&] { app.showSettings(); }, u"page switch"_s);
+        const auto timed = [&](int page) {
+            std::atomic<bool> swapped = false;
+            const QMetaObject::Connection drawn = QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                [&swapped] { swapped = true; }, Qt::DirectConnection);
+            QElapsedTimer clock;
+            clock.start();
+            js(window, u"showPage(%1)"_s.arg(page));
+            const double call = clock.nsecsElapsed() / 1e6;
+            swapped = false;
+            window->update();
+            while (!swapped && clock.elapsed() < 3000)
+                pump(1);
+            const double frame = clock.nsecsElapsed() / 1e6;
+            QObject::disconnect(drawn);
+            return std::pair(call, frame);
+        };
+        QJsonArray switches;
+        for (int page = 1; page <= 9; ++page) {
+            QJsonArray cold, warm;
+            for (int round = 0; round < 3; ++round) {
+                js(window, u"showPage(0)"_s);
+                pump(150);
+                js(window, u"pageSlots[%1].unload()"_s.arg(page));
+                guiThreadIdle(300); // destroy() is a deleteLater
+                const auto [coldCall, coldFrame] = timed(page);
+                cold.append(QJsonObject {{u"call_ms"_s, std::round(coldCall)}, {u"frame_ms"_s, std::round(coldFrame)}});
+                pump(300);
+                js(window, u"showPage(0)"_s);
+                pump(150);
+                const auto [warmCall, warmFrame] = timed(page);
+                warm.append(QJsonObject {{u"call_ms"_s, std::round(warmCall)}, {u"frame_ms"_s, std::round(warmFrame)}});
+                pump(150);
+            }
+            // Made in the background instead (PageSlot.prefetch): how long, and the GUI thread's longest block meanwhile.
+            js(window, u"showPage(0)"_s);
+            pump(150);
+            js(window, u"pageSlots[%1].unload()"_s.arg(page));
+            guiThreadIdle(300);
+            js(window, u"pageSlots[%1].prefetch(null)"_s.arg(page));
+            qint64 took = 0;
+            const qint64 block = longestBlock(5000, [&] { return js(window, u"pageItem(%1) !== null"_s.arg(page)).toBool(); }, &took);
+            const QJsonObject row {{u"page"_s, js(window, u"pages[%1].id"_s.arg(page)).toString()}, {u"put_away"_s, cold}, {u"made"_s, warm},
+                {u"background_ms"_s, took}, {u"background_longest_block_ms"_s, block}};
+            switches.append(row);
+            say(u"settings page switch: %1"_s.arg(QString::fromUtf8(QJsonDocument(row).toJson(QJsonDocument::Compact))));
+        }
+        report.insert(u"page_switch"_s, switches);
+        close(window);
+    }
+
     // Closed a while: the pages made for that opening are put away, all but
     // the first (SettingsWindow.unloadPages, GitHub #459), and what they held
     // goes back; the next opening is as any, each page made again when gone to.
@@ -22788,8 +22834,8 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         check(withPages - after > 60, u"unload_gives_memory_back"_s);
 
         window = open([&] { app.showSettings(); }, u"after pages were put away"_s);
-        check(app.settingsOpening().reused && js(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool()
-                && js(window, others).toInt() == 0,
+        // (The others are being made again behind it by now: refreshAfterOpen.)
+        check(app.settingsOpening().reused && js(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool(),
             u"unload_reopened_on_first_page"_s);
         js(window, u"showPage(keysPage, keysListTab)"_s); // 按键一览, its sections made anew
         pump(500);

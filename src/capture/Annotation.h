@@ -2,6 +2,7 @@
 
 #include <QGlyphRun>
 #include <QImage>
+#include <QLineF>
 #include <QHash>
 #include <QList>
 #include <QPainterPath>
@@ -29,7 +30,9 @@ class QFont;
 //   Rect, Ellipse, Redact, Spotlight  two pixel edges (whole numbers), the box's
 //                          top left and bottom right corners, right and bottom
 //                          excluded; either order
-//   Arrow, Line            start and end, pixel centres (whole + 0.5)
+//   Arrow, Line            start and end, pixel centres (whole + 0.5); a
+//                          polyline (LineMode) its vertices, a curve its two
+//                          control points after them
 //   Pen, Marker            a stabilized polyline; its start and live end are
 //                          pixel centres, its interior may be subpixel
 //   Text                   the top left of the text itself (whole numbers);
@@ -79,6 +82,7 @@ struct Style {
     int cell = 18; // mosaic cell, image px
     LineMode lineMode = LineMode::Straight;
     bool hollowArrow = false;
+    bool endBars = false; // Line: a dimension line, a short bar across each end
     MarkerMode markerMode = MarkerMode::Freehand;
     SpotlightShape spotlightShape = SpotlightShape::Rect; // Spotlight: rectangle or ellipse cutout
     int spotlightOpacity = 60; // Spotlight: veil opacity outside cutouts, 10..100 %
@@ -129,9 +133,21 @@ bool isBrush(const Item& item);
 bool isStrokeItem(const Item& item);
 bool isBoxItem(const Item& item);
 bool isLineItem(const Item& item);
+// An arrow through more than two vertices, its head on the last one. With two
+// it is the straight arrow, and drawn as that one.
+bool isPolylineArrow(const Item& item);
 // Bezier points: start, end, first control, second control. Polyline: vertices.
 QPainterPath linePath(const Item& item);
 QPainterPath arrowPath(const Item& item, qreal dpr);
+// A dimension line's bars (Style::endBars): one across each end of a Line, at
+// right angles to the way the line leaves it, as long as an arrow's head
+// (arrowHeadLength()). Across a level or upright end of even width a bar lies
+// between two pixels, like the line. None for a closed polyline (it has no
+// ends), a line of no length, or any other item.
+QList<QLineF> endBars(const Item& item, qreal dpr);
+// Every pixel a Line paints: its centre line (linePath()) stroked with round
+// joins, the ends round, or cut square under the bars when it has them.
+QPainterPath lineShape(const Item& item, qreal dpr);
 // How many arrow shapes this thread has worked out (arrowPath() keeps them): for tests.
 qint64 arrowShapesBuilt();
 QPointF snapAngle(QPointF from, QPointF to); // 15 degree steps, on pixel centres
@@ -193,7 +209,9 @@ Item translated(const Item& item, QPoint delta);
 // vertical one of even width moves half a pixel up or left, onto the line
 // between two pixels, so that both of its long edges fall on pixel edges;
 // one of odd width stays on the pixel centres, where they fall already
-// (3.4, rule 5). Anything slanted or curved keeps its points.
+// (3.4, rule 5). A polyline that turns corners moves half a pixel both ways,
+// for its level and upright segments. Anything else slanted, and a curve,
+// keeps its points.
 QList<QPointF> alignedPoints(const Item& item);
 
 // The arrow head: max(4 x width, 12 logical px) long, 0.9 of that wide.

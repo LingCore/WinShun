@@ -136,14 +136,14 @@ Item {
         Row {
             visible: panel.p.lineMode !== undefined
             Repeater {
-                model: panel.kind === 3
-                    ? [["straight", qsTr("直线")], ["polyline", qsTr("折线")], ["bezier", qsTr("曲线")]]
-                    : [["straight", qsTr("直线")], ["bezier", qsTr("曲线")]]
+                model: [["straight", qsTr("直线")], ["polyline", qsTr("折线")], ["bezier", qsTr("曲线")]]
                 delegate: WordButton {
                     required property var modelData
                     words: modelData[1]
                     checked: panel.p.lineMode === modelData[0]
-                    tip: modelData[0] === "polyline" ? qsTr("单击加点，点击起点闭合；双击/回车结束，退格撤回节点")
+                    tip: modelData[0] === "polyline"
+                        ? (panel.kind === 3 ? qsTr("单击加点，点击起点闭合；双击/回车结束，退格撤回节点")
+                                            : qsTr("单击加点，双击/回车结束，箭头在最后一点；退格撤回节点"))
                         : modelData[0] === "bezier" ? qsTr("拖出曲线，再拖动两个圆形控制点调整弧度") : qsTr("拖动绘制直线，Shift 吸附角度")
                     onClicked: panel.change({lineMode: modelData[0]})
                 }
@@ -159,6 +159,17 @@ Item {
             Accessible.checked: checked
             Accessible.onPressAction: clicked()
             onClicked: panel.change({hollowArrow: !checked})
+        }
+        WordButton {
+            objectName: "endBarsButton"
+            visible: panel.p.endBars !== undefined
+            words: qsTr("尺寸线")
+            tip: qsTr("两端带短横的尺寸标注线，标出一段距离")
+            checked: panel.p.endBars === true
+            Accessible.checkable: true
+            Accessible.checked: checked
+            Accessible.onPressAction: clicked()
+            onClicked: panel.change({endBars: !checked})
         }
         Row {
             visible: panel.p.markerMode !== undefined
