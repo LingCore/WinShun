@@ -1604,8 +1604,13 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     const bool hostUi = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
         return tool.name == u"ui_open" && bool(tool.run);
     });
+    // picture_edit (0.76.0): a picture of the plugin's own into the annotation editor and back.
+    const bool pictureEdit = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
+        return tool.name == u"picture_edit" && bool(tool.run);
+    });
     const QJsonObject params {{u"protocolVersion"_s, QString::fromLatin1(kProtocolVersion)}, {u"winshun"_s, m_options.version},
         {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"hostUi"_s, hostUi}, {u"details"_s, true},
+                                          {u"pictureEdit"_s, pictureEdit},
                                           {u"settingsLinks"_s, true}, {u"statusLinks"_s, true}, {u"statusCards"_s, true},
                                           {u"statusCopy"_s, true}, {u"statusChoiceAction"_s, true}}},
         {u"pluginDir"_s, e->dir}, {u"dataDir"_s, dataDirFor(*e)}, {u"locale"_s, m_options.locale}, {u"theme"_s, m_options.theme},

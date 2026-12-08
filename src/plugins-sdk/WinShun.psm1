@@ -295,6 +295,7 @@ function Start-WinShunPlugin {
         [scriptblock] $OnDetails,
         [scriptblock] $OnShowSettings,
         [scriptblock] $OnUiEvent,
+        [scriptblock] $OnPictureEdited,
         [string] $Name = 'plugin'
     )
     $plugin = [pscustomobject]@{ settings = @{}; locale = 'zh'; theme = 'light'; capabilities = @{}; pluginDir = $PSScriptRoot; dataDir = '' }
@@ -387,6 +388,9 @@ function Start-WinShunPlugin {
             }
             'ui/event' {
                 if ($OnUiEvent) { & $OnUiEvent $params $plugin }
+            }
+            'pictureEdited' {
+                if ($OnPictureEdited) { & $OnPictureEdited $params $plugin }
             }
             'shutdown' {
                 Send-WinShunLine @{ jsonrpc = '2.0'; id = $m.id; result = @{} }

@@ -1036,6 +1036,13 @@ public:
         }
         return gone();
     }
+    // A picture of dataDir() in Win顺's annotation editor (needs the "ui"
+    // permission, capabilities()["pictureEdit"] and the screenshot plugin
+    // on): `spec` is {file, project?, result?, resultProject?}, all paths in
+    // dataDir(). Answers {session} at once; pictureEdited() hears the end.
+    // Nothing goes through the clipboard.
+    bool hasPictureEdit() const { return m_capabilities["pictureEdit"].toBool(); }
+    Json editPicture(Json spec, const std::atomic_bool* canceled = nullptr) { return tool("picture_edit", std::move(spec), canceled); }
     // Host-rendered native UI windows (needs "ui" permission and
     // capabilities()["hostUi"]): open/update/close a window rendered by Win顺
     // with its own QML controls and active theme, zero GUI SDK needed.
@@ -1073,6 +1080,9 @@ protected:
     // `event` carries windowId, type (click|change|submit|select|activate|
     // itemAction|tab|close), id, value, item, action, and values.
     virtual void uiEvent(const Json& event) { (void)event; }
+    // An edit begun with editPicture() is over: `result` carries session,
+    // saved, and when saved file, project (if one was written), width, height.
+    virtual void pictureEdited(const Json& result) { (void)result; }
     // An item made withDetails() shown in the content pane or the preview
     // (GitHub #202): Json::Object {{"text", …}} or {{"file", a file in
     // dataDir()}}. Without it (nullopt): "method not found", and the pane
@@ -1255,6 +1265,8 @@ private:
             hotkey(params["key"].toString());
         } else if (method == "ui/event") {
             uiEvent(params);
+        } else if (method == "pictureEdited") {
+            pictureEdited(params);
         } else if (method == "showSettings") {
             answer(Json::Object {});
             showSettings();

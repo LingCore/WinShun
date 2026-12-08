@@ -342,7 +342,7 @@ QString CaptureEditor::sizeText() const
 
 QString CaptureEditor::copyText() const
 {
-    return fromPin() ? tr("完成") : tr("复制");
+    return fromPin() || fromOwner() ? tr("完成") : tr("复制");
 }
 
 QString CaptureEditor::sourceFileName() const
@@ -478,6 +478,29 @@ bool CaptureEditor::openImage(const QImage& picture, const QString& sourcePath)
     m_clipId = 0;
     m_sourcePath = sourcePath;
     return begin(std::move(project), editview::Origin::Fresh);
+}
+
+bool CaptureEditor::openOwned(const QImage& picture, const QByteArray& projectBytes, OwnerTarget owner)
+{
+    annot::Project project;
+    if (!projectBytes.isEmpty()) {
+        QString error;
+        if (std::optional<annot::Project> read = annot::readProject(projectBytes, &error))
+            project = std::move(*read);
+        else
+            qWarning().noquote() << "Screen capture: the lent project cannot be opened:" << error;
+    }
+    if (project.base.isNull())
+        project = projectOfPicture(picture);
+    if (project.base.isNull())
+        return false;
+    abortHide();
+    if (m_open)
+        end(); // tells the owner of a lent picture open until now
+    m_owner = std::move(owner);
+    m_clipId = 0;
+    m_sourcePath.clear();
+    return begin(std::move(project), editview::Origin::Owner);
 }
 
 // The screen the window opens on: a pin's own, else the one under the mouse
@@ -1103,13 +1126,14 @@ bool CaptureEditor::escape()
 
 // ---- the ways out --------------------------------------------------------------------------
 
-QByteArray CaptureEditor::packProject()
+QByteArray CaptureEditor::packProject(bool always)
 {
     const annot::Project project = m_model.project();
     if (project.base.isNull())
         return {};
-    // Nothing to edit again when nothing is drawn and nothing cropped.
-    if (project.doc.items.isEmpty() && project.doc.crop == QRect(QPoint(0, 0), project.doc.canvas))
+    // Nothing to edit again when nothing is drawn and nothing cropped
+    // (`always`: a lent picture's owner keeps one project per picture).
+    if (!always && project.doc.items.isEmpty() && project.doc.crop == QRect(QPoint(0, 0), project.doc.canvas))
         return {};
     return annot::writeProject(project.doc, project.base, project.basePng);
 }
@@ -1126,6 +1150,10 @@ void CaptureEditor::act(int action)
     case Action::SavePrevious:
     case Action::SaveAs: {
         const auto kind = static_cast<Action>(action);
+        if (kind == Action::Save && fromOwner()) { // a lent picture is saved where it came from
+            done();
+            break;
+        }
         const bool toSource = kind == Action::Save && !m_sourcePath.isEmpty();
         // A save folder chosen: Save goes straight into it, 另存为… asks (#194).
         // When editing a writable image file (#427), Save writes back to sourcePath.
@@ -1243,6 +1271,15 @@ void CaptureEditor::done()
             m_hooks.record(image, project);
         break;
     }
+    case editview::Exit::HandBack: {
+        const QImage image = m_model.composed();
+        if (image.isNull())
+            break; // end() tells the owner nothing came of it
+        const OwnerTarget owner = std::exchange(m_owner, {});
+        if (owner.finished)
+            owner.finished(image, packProject(true));
+        break;
+    }
     case editview::Exit::Close:
         break;
     }
@@ -1269,6 +1306,9 @@ void CaptureEditor::end()
         if (m_origin == Origin::Pin && m_pin.alive && m_pin.alive() && m_pin.setShown)
             m_pin.setShown(true);
         m_pin = PinTarget {};
+        // A lent picture closed without 完成 (Esc, the window's X, another picture opened over it).
+        if (const OwnerTarget owner = std::exchange(m_owner, {}); owner.closed)
+            owner.closed();
         m_sourcePath.clear();
         m_model.end();
         m_open = false;

@@ -2210,6 +2210,15 @@ add_test(NAME tst_clipfiles COMMAND tst_clipfiles)
 set_tests_properties(tst_clipfiles PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# picture_edit: a plugin's picture lent to the annotation editor and written back.
+qt_add_executable(tst_pictureedits tst_pictureedits.cpp ${PROJECT_SOURCE_DIR}/src/app/PictureEdits.cpp)
+target_include_directories(tst_pictureedits PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_pictureedits PRIVATE Qt6::Gui Qt6::Test)
+set_target_properties(tst_pictureedits PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_pictureedits COMMAND tst_pictureedits)
+set_tests_properties(tst_pictureedits PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Picking the whole clipboard list (Ctrl+A, delete all): ClipModel with a real store.
 qt_add_executable(tst_clipselect tst_clipselect.cpp ${PROJECT_SOURCE_DIR}/src/app/ClipModel.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ClipThumbnailProvider.cpp ${PROJECT_SOURCE_DIR}/src/app/PictureFile.cpp

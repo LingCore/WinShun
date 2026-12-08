@@ -281,7 +281,7 @@ class Plugin:
 
     def __init__(self, on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
                  on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
-                 on_appearance=None, on_shutdown=None, on_ui_event=None):
+                 on_appearance=None, on_shutdown=None, on_ui_event=None, on_picture_edited=None):
         self._on_query = on_query
         self._on_action = on_action
         self._on_settings = on_settings
@@ -295,6 +295,7 @@ class Plugin:
         self._on_appearance = on_appearance
         self._on_shutdown = on_shutdown
         self._on_ui_event = on_ui_event
+        self._on_picture_edited = on_picture_edited
         self._name = name
         self._next_id = 1
         self._id_lock = threading.Lock()
@@ -428,6 +429,23 @@ class Plugin:
         if all_windows:
             return self.tool("ui_close", all=True)
         return self.tool("ui_close", id=str(id))
+
+    def edit_picture(self, file, project=None, result=None, result_project=None):
+        """Opens a picture of plugin.data_dir in Win顺's annotation editor
+        (needs the "ui" permission, capabilities.pictureEdit and the
+        screenshot plugin on). `project`: its annotations (.wsedit) to go on
+        from. When the user finishes (完成, Enter or Ctrl+S) the picture is
+        written to `result` (png, jpg or bmp; `file` itself unless given)
+        and its project to `result_project` (`project` unless given), and
+        on_picture_edited(result, plugin) hears {"session", "saved": True,
+        "file", "project", "width", "height"}; closed without finishing:
+        {"session", "saved": False}. Nothing goes through the clipboard.
+        Returns {"session": id} at once, or {"error": {...}}."""
+        args = {"file": str(file)}
+        for key, value in (("project", project), ("result", result), ("resultProject", result_project)):
+            if value:
+                args[key] = str(value)
+        return self.tool("picture_edit", **args)
 
     def tool(self, name, **arguments):
         """One of Win顺's tools (search_files, search_content, recent_files,
@@ -582,6 +600,8 @@ class Plugin:
             self._call(self._on_hotkey, params.get("key", ""), self)
         elif method == "ui/event":
             self._call(self._on_ui_event, dict(params), self)
+        elif method == "pictureEdited":
+            self._call(self._on_picture_edited, dict(params), self)
         elif method == "shutdown":
             self._call(self._on_shutdown, self)
             self._send({"id": msg_id, "result": {}})
@@ -593,7 +613,7 @@ class Plugin:
 
 def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
           on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
-          on_appearance=None, on_shutdown=None, on_ui_event=None):
+          on_appearance=None, on_shutdown=None, on_ui_event=None, on_picture_edited=None):
     """Runs a resident plugin: on_query(query, plugin) returns a list of
     items (or {"items": [...], "rerun": s, "cache": s}); on_action(request,
     plugin) returns a list of effects (default: copy the item); on_settings
@@ -612,8 +632,10 @@ def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plug
     the tray submenu's items [{"id", "title", "checked", "enabled",
     "children"}, {} a separator] from memory, and on_menu(id, plugin) hears
     the one chosen; on_hotkey(key, plugin) hears a key of register_hotkeys;
+    on_picture_edited(result, plugin) hears the end of an edit begun with
+    plugin.edit_picture(...);
     on_shutdown(plugin) runs before the process ends. A failing one of these
     goes to the log. Returns when Win顺 says shutdown."""
     return Plugin(on_query, on_action, on_settings, on_cancel, name, on_details,
                   on_show_settings, on_tray_menu, on_menu, on_hotkey, on_initialized,
-                  on_appearance, on_shutdown, on_ui_event).serve()
+                  on_appearance, on_shutdown, on_ui_event, on_picture_edited).serve()
