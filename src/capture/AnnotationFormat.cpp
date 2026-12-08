@@ -70,6 +70,8 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"lineMode"_s] = lineModeName(s.lineMode);
     if (kind == Kind::Arrow && s.hollowArrow)
         o[u"hollowArrow"_s] = true;
+    if (kind == Kind::Line && s.endBars)
+        o[u"endBars"_s] = true;
     if (kind == Kind::Marker && s.markerMode != MarkerMode::Freehand)
         o[u"markerMode"_s] = markerModeName(s.markerMode);
     if (!redact || s.redact == RedactMode::Solid || s.color != defaults.color)
@@ -108,6 +110,8 @@ Style styleFrom(Kind kind, const QJsonObject& o)
     s.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
     if (kind == Kind::Arrow)
         s.hollowArrow = o.value(u"hollowArrow"_s).toBool();
+    if (kind == Kind::Line)
+        s.endBars = o.value(u"endBars"_s).toBool();
     s.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
     if (const auto color = parseColor(o.value(u"color"_s).toString()))
         s.color = *color;

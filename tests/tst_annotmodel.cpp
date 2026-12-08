@@ -483,6 +483,51 @@ private slots:
         QCOMPARE(arrowPath(two, 1), arrowPath(straight, 1));
     }
 
+    // The line's 尺寸线: a bar across each end, for the next line and for a selected one.
+    void dimensionLine()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Arrow));
+        QVERIFY(!m.panel().contains(u"endBars"_s)); // the line's only
+        m.setTool(toolIndex(Kind::Line));
+        QCOMPARE(m.panel().value(u"endBars"_s), QVariant(false));
+        m.setPanel({{u"endBars"_s, true}});
+        QCOMPARE(m.panel().value(u"endBars"_s), QVariant(true));
+        drag(m, {50, 60}, {200, 60});
+        QCOMPARE(m.itemCount(), 1);
+        const auto item = m.document().items.first();
+        QVERIFY(item.style.endBars);
+        const QList<QLineF> bars = endBars(item, m.document().dpr);
+        QCOMPARE(bars.size(), 2);
+        QVERIFY(bars[0].length() > 2 * item.style.width);
+        QVERIFY(hitTest(m.document(), bars[0].p1(), 0));
+        QVERIFY(hitTest(m.document(), bars[1].p2(), 0));
+        QVERIFY(bounds(m.document(), item).contains(bars[0].p1()) && bounds(m.document(), item).contains(bars[1].p2()));
+        const auto saved = fromJson(toJson(m.document()), nullptr);
+        QVERIFY(saved);
+        QCOMPARE(*saved, m.document());
+        QVERIFY(!m.composed().isNull());
+        // Selected: the button takes its bars off and puts them back, a step each.
+        m.setTool(-1);
+        click(m, {120, 60});
+        QCOMPARE(m.panel().value(u"endBars"_s), QVariant(true));
+        m.setPanel({{u"endBars"_s, false}});
+        QVERIFY(!m.document().items.first().style.endBars);
+        QVERIFY(!hitTest(m.document(), bars[0].p1(), 0));
+        m.undo();
+        QVERIFY(m.document().items.first().style.endBars);
+        // The curve and the polyline carry them too.
+        // (Taking them off the selected line was also the choice for the next one, as with 空心.)
+        m.setTool(toolIndex(Kind::Line));
+        m.setPanel({{u"lineMode"_s, u"polyline"_s}, {u"endBars"_s, true}});
+        click(m, {60, 120});
+        click(m, {160, 120});
+        click(m, {160, 200});
+        QVERIFY(m.key(Qt::Key_Return, {}));
+        QCOMPARE(endBars(m.document().items.last(), m.document().dpr).size(), 2);
+    }
+
     void editableBezier()
     {
         for (Kind kind : {Kind::Line, Kind::Arrow}) {

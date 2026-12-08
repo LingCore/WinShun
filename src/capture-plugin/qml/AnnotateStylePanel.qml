@@ -160,6 +160,17 @@ Item {
             Accessible.onPressAction: clicked()
             onClicked: panel.change({hollowArrow: !checked})
         }
+        WordButton {
+            objectName: "endBarsButton"
+            visible: panel.p.endBars !== undefined
+            words: qsTr("尺寸线")
+            tip: qsTr("两端带短横的尺寸标注线，标出一段距离")
+            checked: panel.p.endBars === true
+            Accessible.checkable: true
+            Accessible.checked: checked
+            Accessible.onPressAction: clicked()
+            onClicked: panel.change({endBars: !checked})
+        }
         Row {
             visible: panel.p.markerMode !== undefined
             Repeater {

@@ -3824,6 +3824,22 @@ int runCaptureTools(const QStringList& args)
         saved = saved && ok;
     }
     model.setPanel({{u"lineMode"_s, u"straight"_s}, {u"hollowArrow"_s, false}});
+    // The line's 尺寸线: a bar across each end, level, upright and slanted.
+    model.escape(false);
+    tool(Kind::Line);
+    model.setPanel({{u"lineMode"_s, u"straight"_s}, {u"endBars"_s, true}});
+    drag({40, 370}, {300, 370});
+    drag({350, 200}, {350, 380});
+    drag({800, 150}, {870, 330});
+    grab(u"dimension-line");
+    {
+        const annot::Item& measure = model.document().items.last();
+        const bool ok = measure.kind == Kind::Line && annot::endBars(measure, model.document().dpr).size() == 2;
+        say(u"dimension line: %1"_s.arg(ok ? u"ok"_s : u"FAIL"_s));
+        saved = saved && ok;
+    }
+    model.escape(false);
+    model.setPanel({{u"endBars"_s, false}});
     tool(Kind::Marker);
     model.setPanel({{u"markerMode"_s, u"rectangle"_s}, {u"color"_s, u"#FFFF00"_s}});
     drag({36, 75}, {755, 108});

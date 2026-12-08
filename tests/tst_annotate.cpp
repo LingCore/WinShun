@@ -673,6 +673,83 @@ private slots:
         QVERIFY(path.boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01).contains(ring.boundingRect()));
     }
 
+    // A dimension line: a bar across each end, at right angles to the line
+    // there, crisp where the line is level or upright.
+    void dimensionLineBars()
+    {
+        Item line = lineItem(Kind::Line, {20.5, 50.5}, {120.5, 50.5});
+        line.style.width = 6;
+        QVERIFY(endBars(line, 1).isEmpty());
+        const QRectF plain = lineShape(line, 1).boundingRect();
+        QCOMPARE(plain, QRectF(17.5, 47, 106, 6)); // round ends, half the width past the points
+        line.style.endBars = true;
+        const qreal half = arrowHeadLength(6, 1) / 2;
+        QList<QLineF> bars = endBars(line, 1);
+        QCOMPARE(bars.size(), 2);
+        // Even width: the line between two pixel rows, each bar between two pixel columns.
+        QCOMPARE(bars[0], QLineF(QPointF(20, 50 - half), QPointF(20, 50 + half)));
+        QCOMPARE(bars[1], QLineF(QPointF(120, 50 - half), QPointF(120, 50 + half)));
+        const QPainterPath shape = lineShape(line, 1);
+        QCOMPARE(shape.boundingRect(), QRectF(17, 47 - half, 106, 6 + 2 * half)); // nothing shows past a bar
+        QVERIFY(shape.contains(QPointF(20, 50 - half)) && shape.contains(QPointF(120, 50 + half)));
+        QVERIFY(shape.contains(QPointF(70, 50)) && !shape.contains(QPointF(70, 50 - half)));
+        QVERIFY(bounds(line, 1).contains(shape.boundingRect()));
+        Document doc = emptyDoc(QSize(200, 200));
+        addItem(doc, line);
+        QVERIFY(hitTest(doc, QPointF(20, 50 + half), 0)); // a bar's end
+        QVERIFY(!hitTest(doc, QPointF(70, 50 + half), 0));
+        doc.items[0].style.endBars = false;
+        QVERIFY(!hitTest(doc, QPointF(20, 50 + half), 0));
+        doc.items[0].style.endBars = true;
+        const auto reopened = fromJson(toJson(doc), nullptr);
+        QVERIFY(reopened && reopened->items.first().style.endBars);
+
+        line.style.width = 3; // odd: on the pixel centres, where its edges are pixel edges already
+        bars = endBars(line, 1);
+        QCOMPARE(bars[0].x1(), 20.5);
+        QCOMPARE(bars[0].center(), QPointF(20.5, 50.5));
+
+        Item slanted = lineItem(Kind::Line, {10.5, 10.5}, {40.5, 50.5});
+        slanted.style.width = 6;
+        slanted.style.endBars = true;
+        bars = endBars(slanted, 1);
+        QCOMPARE(bars.size(), 2);
+        for (qsizetype i = 0; i < 2; ++i) {
+            const QPointF across = bars[i].p2() - bars[i].p1();
+            QVERIFY(qFuzzyIsNull(across.x() * 30 + across.y() * 40)); // at right angles to (30, 40)
+            QVERIFY(qFuzzyCompare(bars[i].length(), 2 * half));
+            QCOMPARE(bars[i].center(), slanted.points[i]);
+        }
+
+        Item curve = lineItem(Kind::Line, {20.5, 20.5}, {120.5, 20.5});
+        curve.style.lineMode = LineMode::Bezier;
+        curve.style.endBars = true;
+        curve.points << QPointF(20.5, 80.5) << QPointF(120.5, 80.5); // leaves downwards, arrives upwards
+        bars = endBars(curve, 1);
+        QCOMPARE(bars.size(), 2);
+        QCOMPARE(bars[0].dy(), 0.0);
+        QCOMPARE(bars[1].dy(), 0.0);
+        QVERIFY(bounds(curve, 1).contains(lineShape(curve, 1).boundingRect()));
+
+        Item path = lineItem(Kind::Line, {20.5, 20.5}, {120.5, 20.5});
+        path.style.lineMode = LineMode::Polyline;
+        path.style.endBars = true;
+        path.points << QPointF(120.5, 90.5);
+        bars = endBars(path, 1);
+        QCOMPARE(bars.size(), 2);
+        QCOMPARE(bars[0].dx(), 0.0); // across the first segment
+        QCOMPARE(bars[1].dy(), 0.0); // across the last one
+        path.closed = true;
+        QVERIFY(endBars(path, 1).isEmpty()); // a closed shape has no ends
+
+        Item none = lineItem(Kind::Line, {20.5, 20.5}, {20.5, 20.5});
+        none.style.endBars = true;
+        QVERIFY(endBars(none, 1).isEmpty());
+        Item arrow = lineItem(Kind::Arrow, {20.5, 20.5}, {120.5, 20.5});
+        arrow.style.endBars = true;
+        QVERIFY(endBars(arrow, 1).isEmpty());
+    }
+
     void pathModesRenderAcrossTileBoundaries()
     {
         const QImage base = plainImage(QSize(800, 600), kWhite);
@@ -688,6 +765,11 @@ private slots:
         polygon.points << QPointF(600.5, 480.5) << QPointF(100.5, 520.5);
         polygon.closed = true;
         addItem(doc, polygon);
+        Item measure = lineItem(Kind::Line, {450.5, 420.5}, {700.5, 470.5});
+        measure.style.endBars = true;
+        addItem(doc, measure);
+        measure.points = {QPointF(450.5, 520.5), QPointF(700.5, 520.5)};
+        addItem(doc, measure);
         Item bent = lineItem(Kind::Arrow, {60.5, 560.5}, {300.5, 560.5});
         bent.style.lineMode = LineMode::Polyline;
         bent.points << QPointF(300.5, 330.5) << QPointF(720.5, 330.5);

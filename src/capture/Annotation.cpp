@@ -212,6 +212,10 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             if (distanceToPolyline(q, points) <= w / 2.0 + tolerance)
                 return true;
         }
+        for (const QLineF& bar : endBars(item, dpr)) {
+            if (distanceToSegment(q, bar.p1(), bar.p2()) <= w / 2.0 + tolerance)
+                return true;
+        }
         return false;
     case Kind::Pen:
     case Kind::Marker:
@@ -814,6 +818,71 @@ QPainterPath linePath(const Item& item)
     return path;
 }
 
+QList<QLineF> endBars(const Item& item, qreal dpr)
+{
+    if (item.kind != Kind::Line || !item.style.endBars || item.closed)
+        return {};
+    const QList<QPointF> points = alignedPoints(item);
+    if (points.size() < 2)
+        return {};
+    const bool curve = item.style.lineMode == LineMode::Bezier && points.size() == 4;
+    const QPointF start = points[0];
+    const QPointF end = curve ? points[1] : points.last();
+    // The way the line leaves its start and arrives at its end: the first of
+    // these that has a length (a curve's control point may lie on its end).
+    const auto direction = [](std::initializer_list<QPointF> candidates) {
+        for (const QPointF& v : candidates) {
+            if (const qreal length = std::hypot(v.x(), v.y()); !qFuzzyIsNull(length))
+                return v / length;
+        }
+        return QPointF();
+    };
+    QPointF leaving, arriving;
+    if (curve) {
+        leaving = direction({points[2] - start, points[3] - start, end - start});
+        arriving = direction({end - points[3], end - points[2], end - start});
+    } else {
+        for (qsizetype i = 1; i < points.size() && leaving.isNull(); ++i)
+            leaving = direction({points[i] - start});
+        for (qsizetype i = points.size() - 2; i >= 0 && arriving.isNull(); --i)
+            arriving = direction({end - points[i]});
+    }
+    if (leaving.isNull() || arriving.isNull())
+        return {};
+    const int w = std::max(1, item.style.width);
+    const qreal half = arrowHeadLength(w, dpr) / 2;
+    const auto bar = [&](QPointF at, QPointF along) {
+        if (w % 2 == 0) { // its long edges on pixel edges, as alignedPoints() does for the line
+            if (along.y() == 0)
+                at.setX(std::floor(at.x()));
+            else if (along.x() == 0)
+                at.setY(std::floor(at.y()));
+        }
+        const QPointF across(-along.y() * half, along.x() * half);
+        return QLineF(at - across, at + across);
+    };
+    return {bar(start, leaving), bar(end, arriving)};
+}
+
+QPainterPath lineShape(const Item& item, qreal dpr)
+{
+    const QList<QLineF> bars = endBars(item, dpr);
+    QPainterPathStroker stroker;
+    stroker.setWidth(std::max(1, item.style.width));
+    stroker.setJoinStyle(Qt::RoundJoin);
+    // Under a bar the line ends square: a round end would show past the bar
+    // where the bar moved half a pixel to lie between two pixels.
+    stroker.setCapStyle(bars.isEmpty() ? Qt::RoundCap : Qt::FlatCap);
+    QPainterPath shape = stroker.createStroke(linePath(item));
+    stroker.setCapStyle(Qt::RoundCap);
+    for (const QLineF& bar : bars) {
+        QPainterPath centre(bar.p1());
+        centre.lineTo(bar.p2());
+        shape = shape.united(stroker.createStroke(centre));
+    }
+    return shape;
+}
+
 namespace {
 
 QPainterPath buildArrowPath(const Item& item, qreal dpr)
@@ -1343,7 +1412,9 @@ QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
         // Round caps and joins reach half the width past the points; the
         // smoothed curve stays inside the polyline's hull.
         const qreal m = w / 2.0 + 1;
-        const QRectF area = item.kind == Kind::Line ? linePath(item).boundingRect() : QPolygonF(points).boundingRect();
+        QRectF area = item.kind == Kind::Line ? linePath(item).boundingRect() : QPolygonF(points).boundingRect();
+        for (const QLineF& bar : endBars(item, dpr))
+            area |= QRectF(bar.p1(), bar.p2()).normalized();
         return area.adjusted(-m, -m, m, m);
     }
     case Kind::Text: {

@@ -37,6 +37,14 @@
         <translation>Outline arrow</translation>
     </message>
     <message>
+        <source>尺寸线</source>
+        <translation>Dimension</translation>
+    </message>
+    <message>
+        <source>两端带短横的尺寸标注线，标出一段距离</source>
+        <translation>A dimension line: a short bar across each end, to mark a distance</translation>
+    </message>
+    <message>
         <source>马赛克</source>
         <translation>Mosaic</translation>
     </message>

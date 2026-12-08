@@ -2,6 +2,7 @@
 
 #include <QGlyphRun>
 #include <QImage>
+#include <QLineF>
 #include <QHash>
 #include <QList>
 #include <QPainterPath>
@@ -81,6 +82,7 @@ struct Style {
     int cell = 18; // mosaic cell, image px
     LineMode lineMode = LineMode::Straight;
     bool hollowArrow = false;
+    bool endBars = false; // Line: a dimension line, a short bar across each end
     MarkerMode markerMode = MarkerMode::Freehand;
     SpotlightShape spotlightShape = SpotlightShape::Rect; // Spotlight: rectangle or ellipse cutout
     int spotlightOpacity = 60; // Spotlight: veil opacity outside cutouts, 10..100 %
@@ -137,6 +139,15 @@ bool isPolylineArrow(const Item& item);
 // Bezier points: start, end, first control, second control. Polyline: vertices.
 QPainterPath linePath(const Item& item);
 QPainterPath arrowPath(const Item& item, qreal dpr);
+// A dimension line's bars (Style::endBars): one across each end of a Line, at
+// right angles to the way the line leaves it, as long as an arrow's head
+// (arrowHeadLength()). Across a level or upright end of even width a bar lies
+// between two pixels, like the line. None for a closed polyline (it has no
+// ends), a line of no length, or any other item.
+QList<QLineF> endBars(const Item& item, qreal dpr);
+// Every pixel a Line paints: its centre line (linePath()) stroked with round
+// joins, the ends round, or cut square under the bars when it has them.
+QPainterPath lineShape(const Item& item, qreal dpr);
 // How many arrow shapes this thread has worked out (arrowPath() keeps them): for tests.
 qint64 arrowShapesBuilt();
 QPointF snapAngle(QPointF from, QPointF to); // 15 degree steps, on pixel centres

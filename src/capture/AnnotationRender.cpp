@@ -483,8 +483,7 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
         if (item.points.size() < 2)
             break;
         const QPoint anchor = pixelAt(item.points[0]);
-        const QPainterPath centre = linePath(translated(item, -anchor));
-        addFill(*recipe, strokeOf(centre, w), anchor, color);
+        addFill(*recipe, lineShape(translated(item, -anchor), dpr), anchor, color);
         break;
     }
     case Kind::Pen:
