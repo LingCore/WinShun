@@ -296,8 +296,13 @@ private:
     {
         const std::string text = winshun::trim(q.text);
         const bool dictionary = q.command == "dict";
-        if (text.empty())
-            return Items {dictionary ? Item("hint", zh ? "输入要查的单词" : "Type a word to look up").invalid() : tr::hintRow(zh)};
+        if (text.empty()) {
+            if (dictionary)
+                return Items {Item("hint", zh ? "输入要查的单词" : "Type a word to look up").invalid()};
+            // Nothing typed yet: what is on the screen can be translated too
+            // (the screenshot plugin's 截图翻译), found here where translation is looked for.
+            return capabilities()["commandLinks"].toBool() ? Items {tr::hintRow(zh), tr::screenRow(zh)} : Items {tr::hintRow(zh)};
+        }
         if (unset(settings))
             return tr::setupRows(settings, zh, m_keyButton);
         if (dictionary && !tr::chatService(settings))

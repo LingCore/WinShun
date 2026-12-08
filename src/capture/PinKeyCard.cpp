@@ -115,7 +115,8 @@ std::vector<PinKeyRow> pinKeyRows(const CaptureKeys& keys, bool ocr, bool otherS
     if (line)
         add({KeyAction::PinHang}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "挂到晾衣绳")));
     if (ocr) {
-        add({KeyAction::PinOcr}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "识别文字")));
+        add({KeyAction::PinOcr}, otherSide ? menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "原文和译文"))
+                                           : menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "识别文字")));
         add({KeyAction::PinOcrCopy}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "复制全部文字")));
         add({KeyAction::PinTextPick}, menu(QT_TRANSLATE_NOOP("ws::capture::PinManager", "选择文字")));
     }

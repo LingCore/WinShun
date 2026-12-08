@@ -110,6 +110,13 @@ inline constexpr qsizetype kMaxPluginItemBytes = 16 * 1024; // compact JSON, as 
 // does and whether the plugin is there come from the plugin as it is now
 // (plugin::fillFavoriteRow).
 SearchResult pluginFavoriteRow(const Favorite& favorite);
+// A plugin row's link to a row of another plugin's command (capability
+// commandLinks): "winshun:plugin/<plugin id>/<command id>/<item id>", done
+// as Enter on that row is (Translate's 截图翻译, which is the screenshot
+// plugin's). The row as the favorites keep one (winshun-plugin:…), or empty
+// for a link that is not one.
+inline constexpr QStringView kPluginCommandLink = u"winshun:plugin/";
+QString pluginCommandLinkPath(QStringView url);
 
 // A file or folder at `path` as a favorite: the path as the store keeps it
 // (backslashes, none at the end but a drive's), named after its last part.

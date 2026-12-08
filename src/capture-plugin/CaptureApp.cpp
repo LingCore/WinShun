@@ -1339,7 +1339,8 @@ void CaptureApp::prepareWindow(QQuickWindow* window, bool backdrop, std::functio
 
 // 识别文字 (CaptureOcr, OcrPanel.qml): one window, made the first time,
 // beside the picture, taking the focus (the text can be edited).
-void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts, bool translate)
+void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts, bool translate,
+    const QString& translation)
 {
     m_resumeOcr = false;
     ensureUiFonts();
@@ -1386,7 +1387,7 @@ void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& wh
     if (texts)
         captureOcr().showTexts(*texts, tr("二维码"), tr("选区里没有找到二维码。"));
     else
-        captureOcr().read(image, dpr, translate);
+        captureOcr().read(image, dpr, translate, translation);
     placeNear(m_ocrWindow, where);
     m_ocrWindow->show();
     m_ocrWindow->raise();
@@ -1603,8 +1604,11 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own)
                 return;
             self->ensureUiFonts();
             const QImage translated = capture::translatedPicture(image, blocks, translations, QGuiApplication::font());
-            if (p->setTranslation(translated, translations.join(u'\n'), p->revision()))
-                p->note(CaptureApp::tr("Tab 看原文")); // static: lupdate reads no tr() through self
+            if (p->setTranslation(translated, translations.join(u'\n'), p->revision())) {
+                // static: lupdate reads no tr() through self. The key for the words as text, when it has one.
+                const QString words = self->m_settings.options().keys.text(capture::KeyAction::PinOcr);
+                p->note(words.isEmpty() ? CaptureApp::tr("Tab 看原文") : CaptureApp::tr("Tab 看原文 · %1 原文和译文").arg(words));
+            }
             self->m_idleTrim->poke();
         };
         m_protocol.tool(u"translate_text"_s, {{u"text"_s, text}},
@@ -1896,6 +1900,9 @@ capture::PinManager& CaptureApp::pins()
         callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
         callbacks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
         callbacks.ocrCopy = [this](const QImage& image, double dpr, const QRect& where) { readScreenText(image, dpr, where); };
+        callbacks.ocrTranslated = [this](const QImage& original, double dpr, const QRect& where, const QString& translation) {
+            showCaptureOcr(original, dpr, where, nullptr, false, translation);
+        };
         callbacks.hang = [this](const QImage& image, const QByteArray& project) { hangByUser(image, project); };
         callbacks.lineAvailable = [this] { return lineOn(); };
         callbacks.edit = [this](capture::PinWindow* pin) { editPin(pin); };

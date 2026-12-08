@@ -38,6 +38,11 @@ public:
         // Direct save-back to the pin's original image file (#427); falls back to `save` if unset.
         std::function<void(PinWindow*, const QImage&, const QString& path)> saveSource;
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocr;
+        // 原文和译文 on a pin of 截图翻译: the words of the picture as it was
+        // taken, with the translation the pin shows under them (nothing asked
+        // for again); the words can be put right there and translated anew.
+        // Empty: ocr, as any pin.
+        std::function<void(const QImage& original, double dpr, const QRect& picture, const QString& translation)> ocrTranslated;
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocrCopy; // Shift+C / 复制文字 (#423)
         std::function<void(const QImage&, const QRect& picture)> formula; // Shift+F / 识别公式
         // F4 / 挂到晾衣绳: the pin's picture onto the line, the pin left where it is.
@@ -148,6 +153,7 @@ private:
         std::optional<QList<RedactLine>> recognizedLines, bool announceLines);
     void showMenu(PinWindow* pin, POINT at);
     void copyWords(PinWindow* pin);
+    void readWords(PinWindow* pin); // 识别文字, or on a translated pin 原文和译文
     bool canHang() const; // 挂到晾衣绳 is offered: the line is on
     void hang(PinWindow* pin);
     void closed(PinWindow* pin);

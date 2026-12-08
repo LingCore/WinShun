@@ -410,7 +410,7 @@ def on_ui_event(ev, plugin):
   "score": 80,                       // 0–100；推送混排时和应用同一个尺度，没给按 50
   "match": "notepad 记事本",          // 零代码 items 用它筛选；别的插件自己筛
   "autocomplete": "kill notepad",    // Tab 填进输入框
-  "open": {"path": "C:\\…", "args": "…", "cwd": "…"} 或 {"url": "https://…"},   // 声明式默认动作：Win顺 自己打开（普通权限），不往返；url 写 "winshun:settings" 则打开 Win顺 的设置、定位到这个插件的卡片（"还没有填密钥"这类行用），写 "winshun:settings/plugin/<另一个插件的 id>" 则定位到那个插件的卡片、没装时打开插件库里的它（0.49.0 起；`capabilities.settingsLinks` 为 true 时才发，旧版 Win顺 不认识）。
+  "open": {"path": "C:\\…", "args": "…", "cwd": "…"} 或 {"url": "https://…"},   // 声明式默认动作：Win顺 自己打开（普通权限），不往返；url 写 "winshun:settings" 则打开 Win顺 的设置、定位到这个插件的卡片（"还没有填密钥"这类行用），写 "winshun:settings/plugin/<另一个插件的 id>" 则定位到那个插件的卡片、没装时打开插件库里的它（0.49.0 起；`capabilities.settingsLinks` 为 true 时才发，旧版 Win顺 不认识）。写 "winshun:plugin/<另一个插件的 id>/<它的命令 id>/<那一行的 id>" 则由那个插件去做，和用户在它那一行上按 Enter 一样（“翻译”的 `tr` 里的“截图翻译”就是截图插件的 `winshun.capture/capture/translate`）；那个插件没装或关着时，打开它的卡片或插件库里的它（`capabilities.commandLinks` 为 true 时才发）。
   "copy": "1234",                    // Ctrl+C 复制什么；没有就 title。open 是一个文件（盘符或 \\服务器\共享 开头的 path，不带 args、cwd，也没有 "details": true）的行，就当那个文件本身：Ctrl+C 复制文件、Ctrl+Shift+C 复制完整路径、能拖出去，动作不到两个时 Ctrl+Enter 打开所在位置；copy 的字（和路径不同时）放进右键菜单的“复制文字”（#448）
   "preview": {"text": "…"},          // 悬停提示
   "actions": [{"id": "kill", "title": "结束", "key": "Enter"}],   // 覆盖命令级的

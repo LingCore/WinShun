@@ -3629,6 +3629,10 @@ click here to cancel</translation>
         <translation>Save as…</translation>
     </message>
     <message>
+        <source>原文和译文</source>
+        <translation>Words and translation</translation>
+    </message>
+    <message>
         <source>识别公式</source>
         <translation>Read formula</translation>
     </message>
@@ -4133,6 +4137,10 @@ Original video kept at: %2</translation>
     <message>
         <source>没能复制为文件</source>
         <translation>Could not copy as a file</translation>
+    </message>
+    <message>
+        <source>Tab 看原文 · %1 原文和译文</source>
+        <translation>Tab: original · %1: words and translation</translation>
     </message>
     <message>
         <source>图片没能写到磁盘，或剪贴板正被别的程序占用</source>

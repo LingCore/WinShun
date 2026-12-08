@@ -96,7 +96,9 @@ public:
 
     // Reads `image`, taken on a monitor at `dpr` (its text's size);
     // `thenTranslate`: and asks for the words' translation once they are read.
-    void read(const QImage& image, double dpr, bool thenTranslate = false);
+    // `translation`: the words' translation is this already (a pin of 截图翻译
+    // asked for its words): shown under them once they are read, nothing asked for.
+    void read(const QImage& image, double dpr, bool thenTranslate = false, const QString& translation = {});
     // Plain text read without touching the OCR window or running table
     // structure detection (slanet-plus.onnx): used by quick OCR copy/search.
     // Single-slot: a newer readText() supersedes any pending one.
@@ -264,6 +266,7 @@ private:
     QImage m_picture;
     OcrTextMap m_map;
     bool m_thenTranslate = false;
+    QString m_knownTranslation; // read(): shown with the words once read
     bool m_translating = false;
     int m_translateTicket = 0;
     QString m_translation;

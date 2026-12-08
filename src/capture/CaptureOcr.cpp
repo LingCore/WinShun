@@ -74,12 +74,13 @@ QVariantList CaptureOcr::selectionBoxes(int from, int to) const
     return boxes;
 }
 
-void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate)
+void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate, const QString& translation)
 {
     clearTranslation();
     m_map = {};
     setPicture(image);
-    m_thenTranslate = thenTranslate;
+    m_knownTranslation = translation.trimmed();
+    m_thenTranslate = thenTranslate && m_knownTranslation.isEmpty();
     m_pendingImage = {};
     ++m_round;
     m_text.clear();
@@ -142,13 +143,14 @@ void CaptureOcr::textDone(int ticket, const QString& text, const QString& error)
 void CaptureOcr::retry()
 {
     if (!m_pendingImage.isNull() && available())
-        read(std::exchange(m_pendingImage, {}), m_pendingDpr, m_thenTranslate);
+        read(std::exchange(m_pendingImage, {}), m_pendingDpr, m_thenTranslate, QString(m_knownTranslation));
 }
 
 void CaptureOcr::showTexts(const QStringList& texts, const QString& title, const QString& none)
 {
     clearTranslation();
     m_thenTranslate = false;
+    m_knownTranslation.clear();
     m_pendingImage = {};
     ++m_round; // a reading still under way is for a picture no longer shown
     m_map = {};
@@ -352,6 +354,15 @@ void CaptureOcr::done(int round, const QString& text, const OcrTable& table, con
     else
         m_message.clear();
     emit changed();
+    // The translation the pin shows already: under the words, with no second request.
+    if (const QString known = std::exchange(m_knownTranslation, {}); !known.isEmpty() && m_message.isEmpty()) {
+        m_translating = false;
+        m_translation = known;
+        m_translationNote.clear();
+        m_translationNeeds.clear();
+        emit translationChanged();
+        return;
+    }
     if (std::exchange(m_thenTranslate, false) && m_message.isEmpty())
         translate(m_text);
 }

@@ -17043,6 +17043,10 @@ Content index: %5</translation>
         <translation>Open address</translation>
     </message>
     <message>
+        <source>开始</source>
+        <translation>Start</translation>
+    </message>
+    <message>
         <source>填入搜索框</source>
         <translation>Put in the search box</translation>
     </message>

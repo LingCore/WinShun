@@ -224,6 +224,14 @@ PluginFavoritePath pluginFavoritePath(QStringView path)
     return {rest.first(first).toString(), rest.sliced(first + 1, second - first - 1).toString(), rest.sliced(second + 1).toString()};
 }
 
+QString pluginCommandLinkPath(QStringView url)
+{
+    if (!url.startsWith(kPluginCommandLink, Qt::CaseInsensitive))
+        return {};
+    const QString path = kPluginPrefix.toString() + url.sliced(kPluginCommandLink.size());
+    return isPluginFavoritePath(path) ? path : QString();
+}
+
 SearchResult pluginFavoriteRow(const Favorite& favorite)
 {
     const PluginFavoritePath parts = pluginFavoritePath(favorite.path);

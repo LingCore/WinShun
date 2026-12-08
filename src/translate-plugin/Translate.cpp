@@ -753,6 +753,14 @@ winshun::Item hintRow(bool chinese)
         .invalid();
 }
 
+winshun::Item screenRow(bool chinese)
+{
+    return Item("screen", chinese ? "截图翻译" : "Translate a screen region",
+        chinese ? "框一块屏幕，译文直接贴在原来的位置；Enter 开始" : "Drag over part of the screen: the translation goes where the words were; Enter starts")
+        .withIcon(kIcon)
+        .withUrl("winshun:plugin/winshun.capture/capture/translate");
+}
+
 winshun::Items setupRows(const Settings& settings, bool chinese, bool keyButton)
 {
     if (settings.provider == "none") {

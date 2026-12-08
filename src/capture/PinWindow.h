@@ -166,6 +166,8 @@ public:
     int revision() const { return m_revision; }
     bool hasOtherSide() const { return !m_other.isNull(); }
     bool translationShown() const { return m_translationShown; }
+    // The picture as it was taken, whichever side shows: what its words are read from.
+    QImage originalImage() const { return m_translationShown && !m_other.isNull() ? m_other : image(); }
     const QString& translatedWords() const { return m_translatedWords; }
     void showOtherSide();
     // A word in the floating status pill beside the picture; `stay`: until the next one (正在翻译…), else for a moment.

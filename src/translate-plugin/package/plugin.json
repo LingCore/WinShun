@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": {"zh": "tr 翻译、dict AI 词典：默认用智谱 GLM 的免费模型（注册拿个密钥就能用），也可用硅基流动的免费翻译模型、本机的本地模型离线翻译，或自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务。装了“本地模型”并下好模型的，不填密钥也能直接离线翻译", "en": "tr translation and dict AI dictionary: Zhipu GLM's free model by default (sign up for a free key), or SiliconFlow's free translation model, a local model on this computer, or your own DeepL, Microsoft Translator or OpenAI-compatible service key. With the Local models plugin and a model downloaded, it translates offline before any key is in"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",

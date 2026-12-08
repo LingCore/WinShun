@@ -378,6 +378,37 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
 
+    // Nothing typed after tr: besides the hint, 截图翻译 (the screenshot
+    // plugin's) is offered where translation is looked for, as a link Win顺
+    // carries out; a Win顺 that does not know such links is not sent one. Not for dict.
+    void protocolOffersScreenTranslationBeforeAnythingIsTyped()
+    {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        for (const bool links : {true, false}) {
+            Runner plugin;
+            QVERIFY(plugin.process.waitForStarted());
+            plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+                {"capabilities", Json::Object {{"commandLinks", links}}},
+                {"settings", Json::Object {{"localEndpoint", kNoLocalModels}}}}, 1);
+            QVERIFY(plugin.answered(1));
+            plugin.send("query", Json::Object {{"queryId", 1}, {"command", "tr"}, {"text", "  "}}, 2);
+            QVERIFY(plugin.answered(2));
+            const auto rows = plugin.replies[2]["result"]["items"].toArray();
+            QCOMPARE(rows.size(), std::size_t(links ? 2 : 1));
+            QCOMPARE(plugin.item(2)["id"].toString(), std::string("hint"));
+            if (links) {
+                QCOMPARE(plugin.item(2, 1)["title"].toString(), std::string("截图翻译"));
+                QCOMPARE(plugin.item(2, 1)["open"]["url"].toString(), std::string("winshun:plugin/winshun.capture/capture/translate"));
+            }
+            plugin.send("query", Json::Object {{"queryId", 2}, {"command", "dict"}, {"text", ""}}, 3);
+            QVERIFY(plugin.answered(3));
+            QCOMPARE(plugin.replies[3]["result"]["items"].toArray().size(), std::size_t(1));
+            plugin.send("shutdown", Json::Object {}, 4);
+            QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+        }
+    }
+
     // A chat service typed to in the launcher: the reply as it comes, asked
     // again (rerun, refresh) until it is all there; the local models' own
     // "not yet" as a row that opens their settings card.

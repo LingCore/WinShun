@@ -353,6 +353,14 @@ private slots:
         callbacks.copy = [&](const QImage& image, bool) { copied = image; };
         callbacks.copyText = [&](const QString& text) { copiedText = text; };
         callbacks.ocrCopy = [&](const QImage& image, double, const QRect&) { ocrCopied = image; };
+        QImage readFrom;
+        QString readWith;
+        callbacks.ocr = [&](const QImage&, double, const QRect&) {};
+        callbacks.ocrAvailable = [] { return true; };
+        callbacks.ocrTranslated = [&](const QImage& original, double, const QRect&, const QString& translation) {
+            readFrom = original;
+            readWith = translation;
+        };
         QImage hung;
         bool lineOn = false;
         callbacks.hang = [&](const QImage& image, const QByteArray&) { hung = image; };
@@ -431,6 +439,34 @@ private slots:
         QVERIFY(std::any_of(menuSeen.begin(), menuSeen.end(),
             [](const shell::MenuItem& m) { return m.text == u"复制全部文字\tShift+C"_s; }));
         QCOMPARE(ocrCopied, card);
+        // A pin of 截图翻译: 识别文字 is 原文和译文 there, the words read from the
+        // picture as it was taken whichever side shows, with the translation it has.
+        {
+            QImage original(120, 40, QImage::Format_RGB32);
+            original.fill(Qt::yellow);
+            QImage translatedSide(120, 40, QImage::Format_RGB32);
+            translatedSide.fill(Qt::cyan);
+            capture::PinWindow* turned = pins.pin(original, QPoint(900, 200), true);
+            QVERIFY(turned);
+            QVERIFY(turned->setTranslation(translatedSide, u"译文一\n译文二"_s, turned->revision()));
+            const auto offersBoth = [&] {
+                return std::any_of(menuSeen.begin(), menuSeen.end(),
+                    [](const shell::MenuItem& m) { return m.text == u"原文和译文\tO"_s; });
+            };
+            ::SendMessageW(turned->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(turned->hwnd()), MAKELPARAM(950, 220));
+            QVERIFY(offersBoth());
+            ::SendMessageW(turned->hwnd(), WM_KEYDOWN, 'O', 0);
+            QCOMPARE(readFrom.convertToFormat(QImage::Format_RGB32), original);
+            QCOMPARE(readWith, u"译文一\n译文二"_s);
+            turned->showOtherSide(); // the original shows now: still its words, still that translation
+            readFrom = {};
+            ::SendMessageW(turned->hwnd(), WM_KEYDOWN, 'O', 0);
+            QCOMPARE(readFrom.convertToFormat(QImage::Format_RGB32), original);
+            // A pin that was not translated: 识别文字 as ever.
+            ::SendMessageW(pin, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin), MAKELPARAM(650, 220));
+            QVERIFY(!offersBoth());
+            turned->close();
+        }
         // 挂到晾衣绳: in the menu and on F4 only while the line is on; the pin stays.
         const auto offersHang = [&] {
             return std::any_of(menuSeen.begin(), menuSeen.end(),

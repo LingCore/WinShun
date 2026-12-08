@@ -184,6 +184,8 @@ std::string cut(const std::string& utf8, std::size_t limit = 200);
 // ---- the rows ---------------------------------------------------------------
 
 winshun::Item hintRow(bool chinese);
+// 截图翻译, which is the screenshot plugin's: Enter starts it there (capability commandLinks).
+winshun::Item screenRow(bool chinese);
 // What to do before anything can be sent: no service chosen (setupRow), or
 // its key not given yet: Enter opens the card to paste it, and a second row
 // opens the page where the key is got (keyPage), free for a free service.

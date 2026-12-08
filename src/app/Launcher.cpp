@@ -5335,7 +5335,9 @@ void Launcher::refreshKeyHints()
                     second = p.actions[1].title;
                 }
             } else {
-                enter = p.openKind == PluginRow::OpenKind::Url ? (!settingsCardOf(p.openTarget, p.pluginId).isEmpty() ? tr("打开设置") : tr("打开网址"))
+                enter = p.openKind == PluginRow::OpenKind::Url ? (!settingsCardOf(p.openTarget, p.pluginId).isEmpty() ? tr("打开设置")
+                                                                     : !pluginCommandLinkPath(p.openTarget).isEmpty()                ? tr("开始")
+                                                                                                                               : tr("打开网址"))
                     : p.openKind == PluginRow::OpenKind::Path ? tr("打开")
                     : !p.searchQuery.isEmpty()                ? tr("搜索")
                     : plugin::isHintRow(*r)                   ? tr("进入")
@@ -9361,6 +9363,29 @@ void Launcher::fillPluginFavorites(SearchResults& rows) const
     }
 }
 
+bool Launcher::performPluginLink(const QString& url)
+{
+    const QString path = pluginCommandLinkPath(url);
+    if (path.isEmpty())
+        return false;
+    Favorite link;
+    link.kind = Favorite::Kind::Plugin;
+    link.path = path;
+    const PluginFavoritePath parts = pluginFavoritePath(path);
+    link.pluginItem = QJsonObject {{u"id"_s, parts.itemId}};
+    SearchResults rows {pluginFavoriteRow(link)};
+    fillPluginFavorites(rows);
+    if (rows.first().missing) {
+        // Not installed, or off: where that is put right, not a word that it cannot be done.
+        emit pluginSettingsRequested(parts.pluginId);
+        emit dismissRequested();
+        return true;
+    }
+    if (const QString words = performPluginFavorite(rows.first()); !words.isEmpty())
+        setQuery(words);
+    return true;
+}
+
 QString Launcher::performPluginFavorite(const SearchResult& row)
 {
     if (!row.isPlugin() || !row.plugin)
@@ -9464,6 +9489,9 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
                 emit dismissRequested();
                 return;
             }
+            // Another plugin's row (Translate's 截图翻译): done by that plugin, as its own Enter.
+            if (performPluginLink(p.openTarget))
+                return;
             if (!pluginOpenAllowed(p.pluginId))
                 return;
             shell::openUrl(p.openTarget);

@@ -491,6 +491,11 @@ public:
     // that puts words in the box (a command kept): not done, the words
     // returned for the window to be shown with.
     QString performPluginFavorite(const SearchResult& row);
+    // A plugin row's "winshun:plugin/<id>/<command>/<item>" (kPluginCommandLink):
+    // that row of another plugin's command done as its Enter is. The plugin
+    // not there or off: its card in the settings, or the plugin library at
+    // it, where it is installed or turned on. False: no such link.
+    bool performPluginLink(const QString& url);
     // The plugin favorites' rows made as their plugins make them now
     // (plugin::fillFavoriteRow); `missing` with no plugins at all.
     void fillPluginFavorites(SearchResults& rows) const;

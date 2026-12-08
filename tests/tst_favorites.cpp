@@ -1025,6 +1025,13 @@ private slots:
         QVERIFY(!favoriteOf(other));
 
         QVERIFY(isPluginFavoritePath(u"winshun-plugin:a.b/c/d/e:f"));
+        // A plugin row's link to another plugin's row (Translate's 截图翻译): that row, or nothing.
+        QCOMPARE(pluginCommandLinkPath(u"winshun:plugin/winshun.capture/capture/translate"),
+            u"winshun-plugin:winshun.capture/capture/translate"_s);
+        QCOMPARE(pluginCommandLinkPath(u"WinShun:Plugin/a.b/c/d"), u"winshun-plugin:a.b/c/d"_s);
+        for (const QStringView bad : {u"winshun:plugin/", u"winshun:plugin/a.b", u"winshun:plugin/a.b/c", u"winshun:plugin/../c/d",
+                 u"winshun:settings/plugin/a.b", u"https://example.com/winshun:plugin/a.b/c/d"})
+            QVERIFY2(pluginCommandLinkPath(bad).isEmpty(), qPrintable(bad.toString()));
         QCOMPARE(pluginFavoritePath(u"winshun-plugin:a.b/c/d/e:f").itemId, u"d/e:f"_s);
         for (const QStringView bad : {u"winshun-plugin:a.b/c/", u"winshun-plugin:a.b//d", u"winshun-plugin:/c/d", u"winshun-plugin:a..b/c/d",
                  u"winshun-plugin:-a/c/d", u"winshun-plugin:a b/c/d", u"winshun-command:a/c/d"})

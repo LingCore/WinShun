@@ -102,7 +102,8 @@ private:
     void togglePresenter();
     capture::CaptureOcr& captureOcr();
     capture::SmartHooks smartHooks();
-    void showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts = nullptr, bool translate = false);
+    void showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts = nullptr, bool translate = false,
+        const QString& translation = {});
     void closeCaptureOcr(bool destroy = false);
     // 公式识别 (CaptureFormula, FormulaPanel.qml): as the OCR window, one window beside the picture.
     capture::CaptureFormula& captureFormula();

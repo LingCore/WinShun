@@ -136,10 +136,7 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
         if (m_callbacks.edit)
             m_callbacks.edit(pin);
     };
-    host.ocr = [this](PinWindow* pin) {
-        if (m_callbacks.ocr)
-            m_callbacks.ocr(pin->image(), pin->dpr(), pin->pictureRect());
-    };
+    host.ocr = [this](PinWindow* pin) { readWords(pin); };
     host.ocrCopy = [this](PinWindow* pin) { copyWords(pin); };
     host.hang = [this](PinWindow* pin) { hang(pin); };
     host.formula = [this](PinWindow* pin) {
@@ -602,6 +599,14 @@ void PinManager::copyWords(PinWindow* pin)
     }
 }
 
+void PinManager::readWords(PinWindow* pin)
+{
+    if (pin->hasOtherSide() && !pin->translatedWords().isEmpty() && m_callbacks.ocrTranslated)
+        m_callbacks.ocrTranslated(pin->originalImage(), pin->dpr(), pin->pictureRect(), pin->translatedWords());
+    else if (m_callbacks.ocr)
+        m_callbacks.ocr(pin->image(), pin->dpr(), pin->pictureRect());
+}
+
 bool PinManager::canHang() const
 {
     return m_callbacks.hang && m_callbacks.lineAvailable && m_callbacks.lineAvailable();
@@ -702,7 +707,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
     }
     if (full) {
         items.push_back(command(EditCommand, tr("编辑") + hint(KeyAction::PinEdit), 0xE70F));
-        items.push_back(command(OcrCommand, ocr + hint(KeyAction::PinOcr), 0xE8A5));
+        // A pin of 截图翻译: its words and their translation as text, to check, put right and copy.
+        const bool both = pin->hasOtherSide() && !pin->translatedWords().isEmpty() && m_callbacks.ocrTranslated && ocrAvailable;
+        items.push_back(command(OcrCommand, (both ? tr("原文和译文") : ocr) + hint(KeyAction::PinOcr), 0xE8A5));
         if (!words)
             items.push_back(command(OcrCopyCommand, tr("复制全部文字") + hint(KeyAction::PinOcrCopy), 0xE8C8));
         if (m_callbacks.formula) {
@@ -793,8 +800,7 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
             m_callbacks.edit(pin);
         break;
     case OcrCommand:
-        if (m_callbacks.ocr)
-            m_callbacks.ocr(pin->image(), pin->dpr(), pin->pictureRect());
+        readWords(pin);
         break;
     case OcrCopyCommand:
         copyWords(pin);
