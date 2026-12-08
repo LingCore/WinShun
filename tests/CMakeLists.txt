@@ -1938,12 +1938,16 @@ set_tests_properties(tst_gestureclick PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # The gestures' settings window: its drawing pad takes a press only where the
-# pad is what is pressed (not under the page's tabs, nor under an open panel).
+# pad is what is pressed (not under the page's tabs, nor under an open panel);
+# and every setting it saves is one the plugin passes on to Win顺.
 qt_add_executable(tst_gesturepad tst_gesturepad.cpp
-    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/PadReader.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp)
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/GestureEditor.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/RuleModels.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/PadReader.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/ShellDialogs.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/DragOut.cpp) # GestureEditor's file picker
 target_include_directories(tst_gesturepad PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin
-    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(tst_gesturepad PRIVATE winshun_options Qt6::Quick Qt6::Test)
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_gesturepad PRIVATE winshun_options wscore Qt6::Quick Qt6::Test dwmapi)
 set_target_properties(tst_gesturepad PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME tst_gesturepad COMMAND tst_gesturepad -o -,txt)
 set_tests_properties(tst_gesturepad PROPERTIES
