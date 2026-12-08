@@ -80,7 +80,9 @@ namespace ws::preview {
 // instead of HotPages::kKeptBytes: what an opening costs with less kept.
 // --idle-open-memory-load: IdleTrim reads Windows' memory as this much in use
 // (IdleTrim::kShortOfMemoryLoad and up: the hot pages and the file index's
-// names stay, the rest is given back).
+// names stay, the rest is given back), with --idle-open-memory-available <GB>
+// of it left for the programs (IdleTrim::kShortOfMemoryBelow and up: not
+// short after all; none without it).
 // `cpu` is how busy the whole machine was from a second before the opening
 // until it was seen, 0 to 1: other work under way spoils a time.
 // --idle-open-query: typed into the launcher once it is up, at each `use`,
@@ -437,8 +439,12 @@ struct IdleOpenProbe {
         if (const int kept = number(u"--idle-open-kept", -1); kept >= 0)
             app.m_keptMost = static_cast<std::size_t>(std::min(kept, 1024)) << 20;
         const int memoryLoad = std::clamp(number(u"--idle-open-memory-load", -1), -1, 100);
-        if (memoryLoad >= 0)
-            app.m_idleTrim->setMemoryLoad([memoryLoad] { return memoryLoad; });
+        const int availableGb = std::clamp(number(u"--idle-open-memory-available", 0), 0, 1024);
+        if (memoryLoad >= 0) {
+            app.m_idleTrim->setMemory([memoryLoad, availableGb] {
+                return IdleTrim::Memory {memoryLoad, static_cast<std::uint64_t>(availableGb) << 30};
+            });
+        }
         const bool hold = !args.contains(u"--idle-open-no-hold"_s);
         if (!hold)
             app.m_idleTrim->setPinnedMost(0);
@@ -549,6 +555,8 @@ struct IdleOpenProbe {
             {u"idle_working_mb"_s, megabytes(idle.WorkingSetSize)},
             {u"kept_most_mb"_s, megabytes(app.m_keptMost.load())},
             {u"memory_load"_s, memoryLoad >= 0 ? memoryLoad : IdleTrim::memoryLoad()},
+            {u"memory_available_gb"_s, memoryLoad >= 0 ? availableGb : static_cast<int>(IdleTrim::memory().available >> 30)},
+            {u"short_of_memory"_s, app.m_idleTrim->shortOfMemory()},
             {u"held"_s, hold}, // what stays is held in memory while Windows is short of it
             {u"pinned_mb"_s, megabytes(app.m_idleTrim->pinnedBytes())},
             {u"openings"_s, rows},

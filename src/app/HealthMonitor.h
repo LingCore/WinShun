@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/IdleTrim.h"
 #include "platform/ProcessUsage.h"
 
 #include <QJsonObject>
@@ -43,17 +44,22 @@ public:
         // as blocks: addresses only, never read. Asked on the GUI thread.
         std::function<Blocks()> kept;
         std::function<QVariantList()> tasks; // BackgroundStatus::toVariant
-        std::function<std::pair<qint64, qint64>()> lastTrim; // ms since 1970 (0: none), MB
-        // Windows' memory in use, in percent (IdleTrim::memoryLoad): short of
-        // it, more stays when the memory is given back, and the page says
-        // so. Null: not told.
-        std::function<int()> memoryLoad;
+        // The giving back (IdleTrim::account): the last time and what stayed,
+        // what has kept the memory since, and whether Windows is short of it
+        // (more stays then). The page says each. Asked on the GUI thread.
+        std::function<IdleTrim::Account()> trim;
     };
 
     explicit HealthMonitor(Sources sources, QObject* parent = nullptr);
     // A monitor with made-up readings (the previews); never reads. With
-    // `memoryLoad` (0 to 100), Windows' memory as that much in use.
-    static HealthMonitor* demo(QObject* parent, bool idle, int memoryLoad = -1);
+    // `memoryLoad` (0 to 100), Windows' memory as that much in use, little of
+    // it left from IdleTrim::kShortOfMemoryLoad on; `held`: the memory kept
+    // for that reason for the last hours.
+    static HealthMonitor* demo(QObject* parent, bool idle, int memoryLoad = -1, IdleTrim::Held held = IdleTrim::Held::No);
+    // The lines the page gives the giving back: the last time, what has
+    // kept the memory since (said once it lasted a minute), what stays while
+    // Windows is short of memory. `nowMs`: ms since 1970.
+    static QString trimText(const IdleTrim::Account& account, qint64 nowMs);
 
     // The page's breakdown read once, for the diagnostics package (MB, one
     // decimal; program names, nothing else): each process of Win顺's, the

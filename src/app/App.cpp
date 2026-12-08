@@ -1323,11 +1323,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         return keptBlocks(launcher, clipboard, bar, m_keptMost.load()); // asked on the GUI thread, by the App's own monitor
     };
     sources.tasks = [this] { return m_background->toVariant(); };
-    sources.lastTrim = [this] {
-        const IdleTrim::LastTrim last = m_idleTrim->lastTrim();
-        return std::pair<qint64, qint64>(last.atMs, last.megabytes);
-    };
-    sources.memoryLoad = &IdleTrim::memoryLoad;
+    sources.trim = [this] { return m_idleTrim->account(); };
     m_health = std::make_unique<HealthMonitor>(std::move(sources));
     connect(m_index.get(), &IndexService::stateChanged, m_health.get(), &HealthMonitor::poke);
     connect(m_index.get(), &IndexService::activityChanged, m_health.get(), &HealthMonitor::poke);

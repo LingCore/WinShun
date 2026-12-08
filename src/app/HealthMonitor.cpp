@@ -70,10 +70,17 @@ QString processName(const memory::Process& p, bool self)
     return exe;
 }
 
-QString clock(std::int64_t ms)
+// A time of today by the clock alone, of another day with its date: a memory
+// kept since yesterday is what the page is asked about.
+QString clock(std::int64_t ms, std::int64_t nowMs)
 {
-    return QDateTime::fromMSecsSinceEpoch(ms).toString(u"HH:mm"_s);
+    const QDateTime at = QDateTime::fromMSecsSinceEpoch(ms);
+    return at.toString(at.date() == QDateTime::fromMSecsSinceEpoch(nowMs).date() ? u"HH:mm"_s : u"M-d HH:mm"_s);
 }
+
+// Kept for less than this, nothing is said: a file index catching up for a
+// quarter of a minute is no answer to "why is the memory still there".
+constexpr qint64 kHeldWorthTellingMs = 60'000;
 
 // The main process's private working set by what holds it, bytes (the page's
 // parts and the diagnostics package's: one sum for both).
@@ -458,25 +465,76 @@ void HealthMonitor::publish()
     now[u"tasks"_s] = tasks;
     now[u"busy"_s] = !tasks.isEmpty();
     now[u"idleText"_s] = BackgroundStatus::idleText();
-    const auto [atMs, freed] = m_sources.lastTrim ? m_sources.lastTrim() : std::pair<qint64, qint64>(0, 0);
-    QString lastTrim = atMs == 0 ? tr("还没有归还过") : tr("上次归还：%1，还了 %2 MB").arg(clock(atMs)).arg(freed);
-    // Why more stays now than at other times (IdleTrim::Keep::ShortOfMemory, GitHub #471, #500).
-    if (const int load = m_sources.memoryLoad ? m_sources.memoryLoad() : -1; load >= IdleTrim::kShortOfMemoryLoad)
-        lastTrim += u'\n' + tr("系统内存已用 %1%：下次呼出和搜索要用的先留着，其余照常归还").arg(load);
-    now[u"lastTrim"_s] = lastTrim;
+    now[u"lastTrim"_s] = trimText(m_sources.trim ? m_sources.trim() : IdleTrim::Account(), QDateTime::currentMSecsSinceEpoch());
     m_now = now;
     emit updated();
 }
 
-HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad)
+QString HealthMonitor::trimText(const IdleTrim::Account& account, qint64 nowMs)
+{
+    using Held = IdleTrim::Held;
+    QString text;
+    if (account.last.atMs == 0)
+        text = tr("还没有归还过，闲置约 20 秒后自动归还");
+    else if (account.stayedMb >= 0)
+        text = tr("上次归还：%1，还了 %2 MB，留下 %3 MB").arg(clock(account.last.atMs, nowMs)).arg(account.last.megabytes).arg(account.stayedMb);
+    else
+        text = tr("上次归还：%1，还了 %2 MB").arg(clock(account.last.atMs, nowMs)).arg(account.last.megabytes);
+
+    // What has kept it since: a Win顺 nobody used for hours and still large
+    // in Task Manager looks like a giving back that does not work.
+    if (account.held != Held::No && account.heldSeenMs - account.heldSinceMs >= kHeldWorthTellingMs) {
+        QString why;
+        switch (account.held) {
+        case Held::Resumed:
+            why = tr("电脑唤醒后先留 10 分钟，免得第一次呼出变慢");
+            break;
+        case Held::WindowUp:
+            why = tr("有窗口还开着（固定的搜索框、剪贴板或对话框搜索栏）");
+            break;
+        case Held::Busy: {
+            const QLatin1StringView work(account.busy ? account.busy : "");
+            why = work == "loading"_L1 ? tr("正在载入文件索引，完成后归还")
+                : work == "catching up"_L1 ? tr("正在更新文件索引，完成后归还")
+                : work == "reading content"_L1 ? tr("正在读文件内容，读完后归还")
+                : work == "moving"_L1 ? tr("正在搬移索引文件，完成后归还")
+                : tr("后台正在工作，完成后归还");
+            break;
+        }
+        case Held::No:
+            break;
+        }
+        text += u'\n' + tr("%1 起没有归还：%2").arg(clock(account.heldSinceMs, nowMs), why);
+    }
+
+    // Why more stays now than at other times (IdleTrim::Keep::ShortOfMemory, GitHub #471, #500, #564).
+    if (account.shortOfMemory) {
+        const QString left = QString::number(static_cast<double>(account.memory.available) / (1024.0 * 1024.0 * 1024.0), 'f', 1);
+        text += u'\n' + (account.pinnedMb > 0
+            ? tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的 %2 MB 先留着，内存宽裕后归还").arg(left).arg(account.pinnedMb)
+            : tr("系统可用内存只剩 %1 GB：下次呼出和搜索要用的先留着，内存宽裕后归还").arg(left));
+    }
+    return text;
+}
+
+HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad, IdleTrim::Held held)
 {
     auto* m = new HealthMonitor(Sources {}, parent);
     m->m_demo = true;
     const std::int64_t end = QDateTime::currentMSecsSinceEpoch();
     constexpr std::uint64_t mb = 1024 * 1024;
 
+    // Little of the memory left from the mark on, as on a PC with 16 GB: at
+    // rest, what the next opening and search need is still there.
+    IdleTrim::Account account;
+    if (memoryLoad >= 0) {
+        account.memory = {memoryLoad, static_cast<std::uint64_t>(100 - memoryLoad) * (std::uint64_t {16} << 30) / 100};
+        account.shortOfMemory = IdleTrim::shortOf(account.memory, false);
+    }
+    const bool held118 = idle && account.shortOfMemory;
+
     Reading r;
-    r.main = (idle ? 21 : 352) * mb;
+    r.main = (idle ? held118 ? 134 : 21 : 352) * mb;
     r.workingSet = r.main + 18 * mb;
     r.privateCommit = (idle ? 148 : 410) * mb;
     r.plugins = 13 * mb;
@@ -490,7 +548,7 @@ HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad)
     m->m_haveReading = true;
     Mapped mapped;
     mapped.map.total = r.main;
-    mapped.map.fileIndex = (idle ? 2 : 96) * mb;
+    mapped.map.fileIndex = (idle ? held118 ? 64 : 2 : 96) * mb;
     mapped.map.ownProgram = 1 * mb;
     mapped.map.qt = 2 * mb;
     mapped.map.graphics = 2 * mb;
@@ -499,7 +557,7 @@ HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad)
     mapped.map.other = r.main - mapped.map.fileIndex - 12 * mb;
     mapped.fileIndexTables = (idle ? 0 : 14) * mb;
     mapped.pictures = (idle ? 0 : 9) * mb;
-    mapped.kept = (idle ? 5 : 38) * mb;
+    mapped.kept = (idle ? held118 ? 54 : 5 : 38) * mb;
     m->m_mapped = mapped;
     m->m_fileIndexHeld = 112 * mb;
 
@@ -522,9 +580,16 @@ HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad)
                 {u"remaining"_s, tr("约 3–5 分钟")}, {u"fraction"_s, 0.44}});
         return tasks;
     };
-    m->m_sources.lastTrim = [end] { return std::pair<qint64, qint64>(end - 2 * 3600 * 1000LL - 60'000, 132); };
-    if (memoryLoad >= 0)
-        m->m_sources.memoryLoad = [memoryLoad] { return memoryLoad; };
+    account.last = {end - 2 * 3600 * 1000LL - 60'000, 132};
+    account.stayedMb = idle ? static_cast<qint64>(r.main / mb) : 26;
+    account.pinnedMb = account.shortOfMemory ? 118 : 0; // the file index's 64 MB and the windows' 54
+    if (held != IdleTrim::Held::No) {
+        account.held = held;
+        account.busy = "reading content";
+        account.heldSinceMs = end - 95 * 60'000LL;
+        account.heldSeenMs = end - 20'000;
+    }
+    m->m_sources.trim = [account] { return account; };
     return m;
 }
 

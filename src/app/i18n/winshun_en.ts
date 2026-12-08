@@ -16237,16 +16237,56 @@ Content index: %5</translation>
         <translation>quits 30 seconds after it is done</translation>
     </message>
     <message>
-        <source>还没有归还过</source>
-        <translation>Nothing given back yet</translation>
+        <source>还没有归还过，闲置约 20 秒后自动归还</source>
+        <translation>Nothing given back yet; it goes back by itself after about 20 seconds unused</translation>
     </message>
     <message>
         <source>上次归还：%1，还了 %2 MB</source>
         <translation>Last given back: %1, %2 MB</translation>
     </message>
     <message>
-        <source>系统内存已用 %1%：下次呼出和搜索要用的先留着，其余照常归还</source>
-        <translation>%1% of the PC&apos;s memory is in use: what the next opening and search need stays, the rest is given back as usual</translation>
+        <source>上次归还：%1，还了 %2 MB，留下 %3 MB</source>
+        <translation>Last given back: %1, %2 MB; %3 MB stayed</translation>
+    </message>
+    <message>
+        <source>%1 起没有归还：%2</source>
+        <translation>Not given back since %1: %2</translation>
+    </message>
+    <message>
+        <source>电脑唤醒后先留 10 分钟，免得第一次呼出变慢</source>
+        <translation>kept for 10 minutes after the PC wakes, so that the first opening is not slow</translation>
+    </message>
+    <message>
+        <source>有窗口还开着（固定的搜索框、剪贴板或对话框搜索栏）</source>
+        <translation>a window is still open (a pinned search box, the clipboard or a file dialog&apos;s search bar)</translation>
+    </message>
+    <message>
+        <source>正在载入文件索引，完成后归还</source>
+        <translation>the file index is loading; given back when it is done</translation>
+    </message>
+    <message>
+        <source>正在更新文件索引，完成后归还</source>
+        <translation>the file index is being updated; given back when it is done</translation>
+    </message>
+    <message>
+        <source>正在读文件内容，读完后归还</source>
+        <translation>file contents are being read; given back when that is done</translation>
+    </message>
+    <message>
+        <source>正在搬移索引文件，完成后归还</source>
+        <translation>the index files are being moved; given back when it is done</translation>
+    </message>
+    <message>
+        <source>后台正在工作，完成后归还</source>
+        <translation>work is under way in the background; given back when it is done</translation>
+    </message>
+    <message>
+        <source>系统可用内存只剩 %1 GB：下次呼出和搜索要用的 %2 MB 先留着，内存宽裕后归还</source>
+        <translation>Only %1 GB of the PC&apos;s memory is left: the %2 MB the next opening and search need stay until there is room again</translation>
+    </message>
+    <message>
+        <source>系统可用内存只剩 %1 GB：下次呼出和搜索要用的先留着，内存宽裕后归还</source>
+        <translation>Only %1 GB of the PC&apos;s memory is left: what the next opening and search need stays until there is room again</translation>
     </message>
     <message>
         <source>正在建立内容索引</source>

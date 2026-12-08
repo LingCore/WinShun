@@ -262,6 +262,147 @@ private slots:
         ws::diagnostics::initialize({});
     }
 
+    // Short of memory is a share in use and little left: 75 % of 32 GB in
+    // use leaves 8 GB, and what goes to the standby list then is nobody's to
+    // take. By the share alone Win顺 held some 130 MB in memory on such a PC
+    // for most of the day, which to its user was a memory never given back.
+    void shortOfMemoryIsLittleLeftToo()
+    {
+        using Memory = ws::IdleTrim::Memory;
+        constexpr std::uint64_t gb = std::uint64_t {1} << 30;
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {75, 8 * gb}, false)); // 32 GB, 75 % in use
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {70, 19 * gb}, false)); // 64 GB
+        QVERIFY(ws::IdleTrim::shortOf(Memory {75, 2 * gb}, false)); // 8 GB: as by the share alone
+        QVERIFY(ws::IdleTrim::shortOf(Memory {77, 3 * gb + gb / 2}, false)); // 16 GB (GitHub #471's follow-up)
+        QVERIFY(ws::IdleTrim::shortOf(Memory {93, 2 * gb}, false)); // 32 GB (GitHub #564)
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {60, 3 * gb}, false)); // 8 GB with room
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {-1, 0}, false)); // Windows cannot tell
+        QVERIFY(ws::IdleTrim::shortOf(Memory {86, 0}, false)); // the share alone (setMemoryLoad)
+        // Once short, until there is room by more than the marks.
+        QVERIFY(ws::IdleTrim::shortOf(Memory {66, 3 * gb}, true));
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {64, 3 * gb}, true));
+        QVERIFY(ws::IdleTrim::shortOf(Memory {80, 4 * gb + gb / 2}, true));
+        QVERIFY(!ws::IdleTrim::shortOf(Memory {80, 5 * gb}, true));
+
+        const ws::IdleTrim::Memory now = ws::IdleTrim::memory();
+        QVERIFY(now.load >= 0 && now.load <= 100);
+        QVERIFY(now.available > 0);
+        QCOMPARE(ws::IdleTrim::memoryLoad() >= 0, true);
+
+        // And so it is given back: all but what stays at all times.
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        ws::diagnostics::initialize(temp.path());
+        {
+            const DirtyMemory putAway(40);
+            const DirtyMemory lean(1);
+            const DirtyMemory nextUse(40);
+            QVERIFY(putAway.data && lean.data && nextUse.data);
+            const auto pagesOf = [](const DirtyMemory& block) {
+                return ws::PageSet({{reinterpret_cast<std::uintptr_t>(block.data), block.bytes}});
+            };
+            ws::IdleTrim trim([]() -> const char* { return nullptr; }, [] { return false; }, [&](ws::IdleTrim::Keep keep) {
+                return keep == ws::IdleTrim::Keep::ShortOfMemory ? pagesOf(lean).united(pagesOf(nextUse)) : pagesOf(lean);
+            });
+            trim.setMemory([] { return Memory {75, 8 * gb}; });
+            trim.setAfterUse(20);
+            trim.used();
+            QTRY_VERIFY_WITH_TIMEOUT(lastJournalled(u"idle-trim").contains(u"stayed_mb"_s), 3000);
+            const QJsonObject entry = lastJournalled(u"idle-trim");
+            QVERIFY(!entry.contains(u"short_of_memory"_s));
+            QCOMPARE(entry.value(u"memory_load"_s).toInteger(-1), qint64 {75});
+            QCOMPARE(entry.value(u"available_mb"_s).toInteger(-1), qint64 {8 * 1024});
+            QCOMPARE(entry.value(u"keep_mb"_s).toInteger(-1), qint64 {1});
+            QVERIFY(ws::PageSet::resident().intersected(pagesOf(nextUse)).bytes() < nextUse.bytes / 8);
+            QCOMPARE(trim.pinnedBytes(), std::size_t {0});
+            QVERIFY(!trim.shortOfMemory());
+            const ws::IdleTrim::Account account = trim.account();
+            QVERIFY(!account.shortOfMemory);
+            QCOMPARE(account.memory.load, 75);
+            QCOMPARE(account.memory.available, 8 * gb);
+            QVERIFY(account.last.megabytes >= 78); // what was put away, and what only a short memory keeps
+            QCOMPARE(account.stayedMb, entry.value(u"stayed_mb"_s).toInteger(-2)); // what the page says stayed
+            QCOMPARE(trim.status().value(u"available_mb"_s).toInteger(-1), qint64 {8 * 1024});
+        }
+        ws::diagnostics::initialize({});
+    }
+
+    // Back from sleep the memory is kept for the first opening, and for a
+    // while only: held until Win顺 was next used, a PC woken and used for
+    // other things kept everything the background read back for the day.
+    void heldAfterResumeForAWhileOnly()
+    {
+        const DirtyMemory memory(40);
+        QVERIFY(memory.data != nullptr);
+        ws::IdleTrim trim([]() -> const char* { return nullptr; }, [] { return false; });
+        trim.setMemoryLoad([] { return kRoomToSpare; });
+        trim.setAfterUse(20);
+        trim.setHeldAfterResume(400);
+        trim.used();
+        trim.resumed();
+        QTest::qWait(200); // several checks over: held each time
+        QCOMPARE(trim.lastTrim().atMs, qint64 {0});
+        QCOMPARE(trim.status().value(u"held_after_resume").toBool(), true);
+        ws::IdleTrim::Account account = trim.account();
+        QCOMPARE(account.held, ws::IdleTrim::Held::Resumed);
+        QVERIFY(account.heldSinceMs > 0 && account.heldSeenMs >= account.heldSinceMs);
+        QCOMPARE(trim.status().value(u"held").toString(), QStringLiteral("resumed"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(trim.lastTrim().atMs > 0, 3000); // never used meanwhile
+        QVERIFY(trim.lastTrim().megabytes >= 30);
+        QCOMPARE(trim.status().value(u"held_after_resume").toBool(), false);
+        account = trim.account();
+        QCOMPARE(account.held, ws::IdleTrim::Held::No);
+        QCOMPARE(account.heldSinceMs, qint64 {0});
+        QCOMPARE(trim.status().value(u"held").toString(), QString());
+    }
+
+    // What kept the memory while nobody used Win顺 is remembered for the
+    // 运行状况 page: opened to ask why, the settings are themselves a use,
+    // and by then nothing holds it any more.
+    void accountTellsWhatKeptTheMemory()
+    {
+        const DirtyMemory memory(40);
+        QVERIFY(memory.data != nullptr);
+        const char* busy = "reading content";
+        bool up = false;
+        ws::IdleTrim trim([&] { return busy; }, [&] { return up; });
+        trim.setMemoryLoad([] { return kRoomToSpare; });
+        QCOMPARE(trim.account().held, ws::IdleTrim::Held::No);
+        QCOMPARE(trim.account().stayedMb, qint64 {-1});
+        trim.setAfterUse(20);
+        trim.used();
+        QTRY_COMPARE_WITH_TIMEOUT(trim.account().held, ws::IdleTrim::Held::Busy, 2000);
+        ws::IdleTrim::Account account = trim.account();
+        QCOMPARE(account.busy, busy);
+        QCOMPARE(account.last.atMs, qint64 {0});
+        const qint64 since = account.heldSinceMs;
+        QVERIFY(since > 0);
+
+        // A window up without the focus is another reason, from then on.
+        busy = nullptr;
+        up = true;
+        QTest::qWait(5); // a later time, to the millisecond
+        trim.used();
+        QTRY_COMPARE_WITH_TIMEOUT(trim.account().held, ws::IdleTrim::Held::WindowUp, 2000);
+        QVERIFY(trim.account().heldSinceMs > since);
+        QCOMPARE(trim.status().value(u"held").toString(), QStringLiteral("window up"));
+
+        // Nothing keeps it: given back, and nothing left to tell.
+        up = false;
+        trim.used();
+        QTRY_VERIFY_WITH_TIMEOUT(trim.lastTrim().atMs > 0, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(trim.account().stayedMb >= 0, 2000);
+        account = trim.account();
+        QCOMPARE(account.held, ws::IdleTrim::Held::No);
+        QVERIFY(account.last.megabytes >= 30);
+
+        // The settings' button gives everything back: what stayed is not measured there.
+        trim.noteTrim(12);
+        QCOMPARE(trim.account().stayedMb, qint64 {-1});
+        QCOMPARE(trim.account().last.megabytes, qint64 {12});
+    }
+
     // What stays while Windows is short of memory is held in memory as well:
     // Windows takes the pages of a program nobody touched for hours by
     // itself, and the clipboard asked for after a night read them back from
