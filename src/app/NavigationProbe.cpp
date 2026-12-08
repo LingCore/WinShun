@@ -3097,8 +3097,10 @@ bool checkLogoPositionSettings(QQuickWindow* window, SettingsEditor* editor, con
 // on the preview's own profile: the × beside it in the title bar asks first
 // (DonateMoveDialog), and Esc or a click beside the card leave it there;
 // 确认 moves it, saved; on the 拾穗计划 page the arrow beside it puts it
-// back. 捐赠 and the website are not clicked (they open the browser): the
-// thanks 捐赠 brings is set directly.
+// back. 捐赠 opens the ways to donate (DonateDialog): the WeChat code on its
+// white plate, then 爱发电, closed by Esc. The website and 爱发电 are not
+// clicked (they open the browser); in the question, the thanks 捐赠 brings
+// is set directly.
 bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& output)
 {
     Checks check;
@@ -3136,24 +3138,54 @@ bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& 
     QQuickItem* root = window->contentItem();
     auto* titleButton = item(root, u"titleDonateButton"_s);
     auto* tuck = item(root, u"titleDonateTuck"_s);
-    auto* card = item(root, u"donateMoveCard"_s);
-    auto* dialog = card ? card->parentItem() : nullptr;
-    auto* confirm = item(root, u"donateMoveConfirm"_s);
-    auto* word = item(root, u"donateMoveWord"_s);
-    auto* site = item(root, u"donateMoveSite"_s);
-    check(titleButton && tuck && dialog && confirm && word && site, u"the title bar's button, its × and the dialog are there"_s);
-    if (!titleButton || !tuck || !dialog || !confirm || !word || !site)
+    auto* dialog = item(root, u"donateMove"_s);
+    check(titleButton && tuck && dialog && !item(root, u"donateMoveCard"_s),
+        u"the title bar's button, its × and the dialog are there, its card not made yet"_s);
+    if (!titleButton || !tuck || !dialog)
         return false;
     check(!editor->donateOnGleaningPage() && !saved() && titleButton->isVisible() && tuck->isVisible(),
         u"a new profile has the button and its × in the title bar"_s);
     hover(tuck);
     check(window->grabWindow().save(output.filePath(u"donate-tuck.png"_s)), u"capture the × under the pointer"_s);
 
+    auto* donate = titleButton->childItems().value(0);
+    auto* ways = item(root, u"donateWays"_s);
+    check(donate && ways && !item(root, u"donateCard"_s), u"the ways to donate are there, their card not made yet"_s);
+    if (donate && ways)
+        click(donate);
+    auto* code = item(root, u"donateCode"_s);
+    auto* page = item(root, u"donatePage"_s);
+    check(code && page, u"捐赠 makes the card"_s);
+    if (donate && ways && code && page) {
+        check(ways->property("open").toBool() && code->isVisible() && page->isVisible(),
+            u"捐赠 shows the WeChat code first, with 爱发电 under it"_s);
+        wait(700); // the three notes 音 gives off are on their way
+        const QImage shot = window->grabWindow();
+        const qreal dpr = shot.devicePixelRatio();
+        const QRectF plate = code->mapRectToScene(QRectF(0, 0, code->width(), code->height()));
+        // Its picture loaded: ink on the white plate.
+        int dark = 0;
+        for (int y = int(plate.top() * dpr); y < int(plate.bottom() * dpr); ++y)
+            for (int x = int(plate.left() * dpr); x < int(plate.right() * dpr); ++x)
+                dark += qGray(shot.pixel(x, y)) < 96;
+        check(dark > plate.width() * plate.height() * dpr * dpr / 20, u"the code is drawn on its plate"_s);
+        check(shot.save(output.filePath(u"donate-ways.png"_s)), u"capture the ways to donate"_s);
+        key(ways, Qt::Key_Escape);
+        wait(250);
+        check(!ways->property("open").toBool(), u"Esc closes them"_s);
+    }
+
     click(tuck);
     check(dialog->property("open").toBool(), u"the × asks first"_s);
+    auto* confirm = item(root, u"donateMoveConfirm"_s);
+    auto* word = item(root, u"donateMoveWord"_s);
+    auto* site = item(root, u"donateMoveSite"_s);
+    check(confirm && word && site, u"asking makes the card"_s);
+    if (!confirm || !word || !site)
+        return false;
     check(site->isVisible(), u"the question offers the website"_s);
     check(window->grabWindow().save(output.filePath(u"donate-dialog.png"_s)), u"capture the question"_s);
-    key(card, Qt::Key_Escape);
+    key(dialog, Qt::Key_Escape);
     wait(250);
     check(!dialog->property("open").toBool() && !editor->donateOnGleaningPage() && titleButton->isVisible(),
         u"Esc leaves the button where it is"_s);

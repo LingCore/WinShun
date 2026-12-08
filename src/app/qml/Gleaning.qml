@@ -17,8 +17,10 @@ QtObject {
     readonly property string authorUrl: ""
     // The official feedback form for this program.
     readonly property url feedbackUrl: "https://lcstp.com/projects/winshun/feedback"
-    // Where the 捐赠 button in the settings' title bar leads: the author's
-    // 爱发电 page, as lcstp.com's own 向我捐赠 button; "" shows no button.
+    // What the 捐赠 button in the settings' title bar offers (DonateDialog):
+    // first the author's WeChat reward code to scan, then the 爱发电 page, as
+    // lcstp.com's own 向我捐赠 button. "" for the page shows no button.
+    readonly property url donateCode: "qrc:/qt/qml/WinShun/gleaning/wechat-reward.png"
     readonly property string donateUrl: "https://afdian.com/a/lingcore"
     // The author's website, offered beside the 捐赠 button's question when it
     // is moved off the title bar (DonateMoveDialog); "" offers none.

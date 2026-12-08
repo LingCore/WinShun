@@ -282,6 +282,11 @@ set(qml_files
     qml/TitleNavButton.qml
     qml/EdgeScrollHint.qml
     qml/DonateButton.qml
+    qml/DonateCard.qml
+    qml/DonateDialog.qml
+    qml/DonateKey.qml
+    qml/DonateVines.qml
+    qml/PixelFrame.qml
     qml/DonateMoveDialog.qml
     qml/DonateSideKey.qml
     qml/SettingsSection.qml
@@ -390,6 +395,8 @@ set(gleaning_images
     ${PROJECT_SOURCE_DIR}/resources/gleaning/macshun.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/ghxi.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/qq-group.svg
+    ${PROJECT_SOURCE_DIR}/resources/gleaning/wechat-reward.png
+    ${PROJECT_SOURCE_DIR}/resources/gleaning/greeting.ttf
     ${PROJECT_SOURCE_DIR}/resources/gleaning/ikun.mp3
 )
 foreach(file IN LISTS gleaning_images)

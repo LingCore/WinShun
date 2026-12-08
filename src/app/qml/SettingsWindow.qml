@@ -1692,7 +1692,7 @@ Window {
             DonateButton {
                 anchors.verticalCenter: parent.verticalCenter
                 dpr: window.dpr
-                onClicked: window.editor.openUrl(Gleaning.donateUrl)
+                onClicked: donateWays.show()
             }
             DonateSideKey {
                 objectName: "titleDonateTuck"
@@ -2053,6 +2053,7 @@ Window {
 
     GleaningPage {
         id: gleaningView
+        onDonate: donateWays.show()
         visible: window.warm
         Accessible.role: Accessible.Pane // hidden: one element skipped whole (see nav)
         Accessible.name: Gleaning.title
@@ -9341,10 +9342,20 @@ Window {
         z: 1
         Accessible.role: Accessible.Dialog
         anchors.fill: parent
-        onDonate: window.editor.openUrl(Gleaning.donateUrl)
+        onDonate: donateWays.show()
         onVisitSite: window.editor.openUrl(Gleaning.siteUrl)
         onConfirmed: window.editor.donateOnGleaningPage = true
         Component.onCompleted: window.frame.addPopup(donateDialog)
+    }
+
+    DonateDialog { // what 捐赠 opens: the WeChat code first, then 爱发电; over the question above
+        id: donateWays
+        z: 1
+        Accessible.role: Accessible.Dialog
+        anchors.fill: parent
+        onVisitPage: window.editor.openUrl(Gleaning.donateUrl)
+        onOpenChanged: if (!open && donateDialog.open) donateDialog.refocus()
+        Component.onCompleted: window.frame.addPopup(donateWays)
     }
 
     Image { // the window as it looked before a theme or language change, fading out (see changeAppearance)

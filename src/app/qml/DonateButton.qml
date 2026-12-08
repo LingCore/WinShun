@@ -199,7 +199,7 @@ Item {
     HoverTip {
         id: tip
         target: area.containsMouse ? button : null
-        text: qsTr("在爱发电支持 Win顺")
+        text: qsTr("微信赞赏或爱发电，支持 Win顺")
         dpr: button.dpr
     }
 }

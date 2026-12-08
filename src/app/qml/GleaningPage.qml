@@ -10,6 +10,8 @@ Flickable {
     id: page
 
     required property SettingsEditor editor
+
+    signal donate() // its 捐赠 button, when moved here: the window shows the ways (DonateDialog)
     required property Updater updater
     property real edgePullY: 0
     property real shownPullY: edgePullY
@@ -313,7 +315,7 @@ Flickable {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 32
                         dpr: Screen.devicePixelRatio
-                        onClicked: page.editor.openUrl(Gleaning.donateUrl)
+                        onClicked: page.donate()
                     }
                     DonateSideKey {
                         objectName: "pageDonateBack"

@@ -667,6 +667,10 @@
         <translation>“Pin to screen (WinShun)” in Explorer’s right-click menu</translation>
     </message>
     <message>
+        <source>资源管理器右键“挂到晾衣绳（Win顺）”</source>
+        <translation>“Hang on clothesline (WinShun)” in Explorer’s right-click menu</translation>
+    </message>
+    <message>
         <source>winshun:// 链接</source>
         <translation>winshun:// links</translation>
     </message>
@@ -2679,12 +2683,47 @@
         <translation>Donate</translation>
     </message>
     <message>
-        <source>在爱发电支持 Win顺</source>
-        <translation>Support WinShun on Afdian</translation>
+        <source>微信赞赏或爱发电，支持 Win顺</source>
+        <translation>Support WinShun: WeChat or Afdian</translation>
     </message>
     <message>
         <source>wow~</source>
         <translation>wow~</translation>
+    </message>
+</context>
+<context>
+    <name>DonateDialog</name>
+    <message>
+        <source>高山流水遇</source>
+        <translation>Glad to meet a </translation>
+    </message>
+    <message>
+        <source>知</source>
+        <translation>kindred </translation>
+    </message>
+    <message>
+        <source>音</source>
+        <translation>spirit</translation>
+    </message>
+    <message>
+        <source>随意支持，谢君相助</source>
+        <translation>Any support is welcome. Thank you for your help</translation>
+    </message>
+    <message>
+        <source>微信扫一扫</source>
+        <translation>Scan with WeChat</translation>
+    </message>
+    <message>
+        <source>微信赞赏码</source>
+        <translation>WeChat reward code</translation>
+    </message>
+    <message>
+        <source>没有微信？去爱发电</source>
+        <translation>No WeChat? Use Afdian</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Close</translation>
     </message>
 </context>
 <context>
@@ -7610,6 +7649,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>右键图片文件直接贴到屏幕上置顶；需先在“插件”里启用“截图”插件才会显示</source>
         <translation>Right-click a picture file to pin it on top of the screen; enable the “Screenshot” plugin in Plugins for it to appear</translation>
+    </message>
+    <message>
+        <source>资源管理器右键“挂到晾衣绳（Win顺）”</source>
+        <translation>“Hang on clothesline (WinShun)” in Explorer’s right-click menu</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳;晾衣绳;晾衣架;图片;右键;右键菜单;上下文菜单;资源管理器;截图;clothesline;hang;picture;context menu</source>
+        <translation>hang on clothesline;clothesline;hang;picture;image;right-click;context menu;Explorer;screenshot</translation>
+    </message>
+    <message>
+        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上，之后随手复制或拖出去；排在“贴到屏幕”下面</source>
+        <translation>Right-click a picture file to hang it on the screenshot clothesline along the top of the screen, to copy or drag out later; listed under “Pin to screen”</translation>
+    </message>
+    <message>
+        <source>右键图片文件，把它挂到屏幕顶部的截图晾衣绳上；需先在“插件”里启用“截图”插件才会显示</source>
+        <translation>Right-click a picture file to hang it on the screenshot clothesline along the top of the screen; enable the “Screenshot” plugin in Plugins for it to appear</translation>
     </message>
     <message>
         <source>winshun:// 链接</source>
@@ -13149,6 +13204,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>请把截图插件更新到最新版本，就能把文字贴到屏幕。</source>
         <translation>Update the Screenshot and recording plugin to its latest version to pin text to the screen.</translation>
+    </message>
+    <message>
+        <source>挂到晾衣绳</source>
+        <translation>Hang on clothesline</translation>
+    </message>
+    <message>
+        <source>请把截图插件更新到最新版本，就能把图片挂到晾衣绳。</source>
+        <translation>Update the Screenshot and recording plugin to its latest version to hang pictures on the clothesline.</translation>
     </message>
     <message>
         <source>、</source>
