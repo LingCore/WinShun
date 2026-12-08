@@ -73,6 +73,12 @@ struct AppInfo {
     // The name it had before the user gave it one (UserApps::names; giveName):
     // matched still, as an alias is; empty while it has none.
     QString ownName;
+    // A shortcut listed of Win顺's own (portable, its id the .lnk): the program
+    // it starts and what it passes it, by which withUserApps tells the one
+    // the Start menu has already. Empty for anything else, and for a shortcut
+    // that could not be read.
+    QString linkTarget;
+    QString linkArguments;
 
     void prepare(); // with AppAliases::builtIn()
     void prepare(const AppAliases& aliases);
@@ -160,22 +166,41 @@ bool portableHelper(QStringView stem);
 AppInfo programApp(const QString& path);
 // The most portablePrograms lists: a whole drive chosen is not a thousand apps.
 inline constexpr std::size_t kMaxPortablePrograms = 1000;
-// The programs in `folders` (.exe and shortcuts): in each folder, and in
+// The programs in `folders` (.exe and shortcuts, these with their linkTarget
+// and linkArguments): in each folder, and in
 // each folder in it; of such a folder, only the one named after it if there
 // is one ("Everything\Everything.exe" without "Everything\es.exe"). Never a
 // helper (portableHelper), a hidden or a system file. At most
 // kMaxPortablePrograms; in the order found.
 AppList portablePrograms(const QStringList& folders, const std::stop_token& stop = {});
-// portablePrograms, and the program files the user named that are there
-// (UserApps::names; an app's launch path aside).
-AppList userPrograms(const UserApps& user, const std::stop_token& stop = {});
+// The desktops whose shortcuts are apps (#608): the user's, then everyone's
+// (C:\Users\Public\Desktop); wherever Windows has them (OneDrive's backup
+// moves the user's). Without a closing '\'.
+QStringList desktopFolders();
+// The shortcuts to programs lying on these desktops, as apps (programApp,
+// with linkTarget and linkArguments): a program without an installer is
+// often started from one, and the Start menu has none for it. Not the ones
+// to a document, a folder, a web page, a Store app (the Start menu has it)
+// or a program that is gone, nor a helper's (portableHelper); not what lies
+// in the folders on a desktop, which are the user's files. At most
+// kMaxPortablePrograms; each desktop's by name.
+AppList desktopShortcuts(const QStringList& desktops, const std::stop_token& stop = {});
+// Hash of the shortcuts on these desktops, by name, size and write time:
+// changes when one is added, removed, renamed or made to start something
+// else, and not with the other files there.
+quint64 desktopFingerprint(const QStringList& desktops);
+// portablePrograms, the shortcuts on `desktops` (desktopShortcuts), and the
+// program files the user named that are there (UserApps::names; an app's
+// launch path aside).
+AppList userPrograms(const UserApps& user, const QStringList& desktops = {}, const std::stop_token& stop = {});
 // Hash of the write times of `folders` and of the folders in them: changes
 // when a program is added, removed or renamed where portablePrograms looks.
 quint64 portableFingerprint(const QStringList& folders);
 // The apps as Win顺 lists them: `shell`'s, then the `programs` (userPrograms)
-// the Start menu does not have (no desktop app of that program); each called
-// what the user named it (giveName: by its launch path, or a desktop app by
-// its program's path), the hidden ones left out; sorted by name.
+// the Start menu does not have (no desktop app of that program, and for a
+// shortcut none that starts it with the same arguments), each program once;
+// each called what the user named it (giveName: by its launch path, or a
+// desktop app by its program's path), the hidden ones left out; sorted by name.
 AppList withUserApps(const AppList& shell, const AppList& programs, const UserApps& user);
 
 struct AppHit {
