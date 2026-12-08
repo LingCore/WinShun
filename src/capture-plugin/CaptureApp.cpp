@@ -728,6 +728,8 @@ void CaptureApp::apply()
             });
         };
         callbacks.recording.finished = [this] { m_idleTrim->poke(); };
+        // Drawing while recording is the presenter's: its strokes are pixels on the screen, so they are in the video.
+        callbacks.recording.draw = [this] { togglePresenter(); };
         callbacks.recording.clicks = [this](std::shared_ptr<capture::recording::ClickStream> input) {
             m_clicks.reset();
             if (!input)

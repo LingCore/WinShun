@@ -49,6 +49,7 @@ class Recorder : public QObject {
     Q_PROPERTY(bool cursorTrail READ cursorTrail WRITE setCursorTrail NOTIFY changed FINAL)
     Q_PROPERTY(KeyDisplay keys READ keys WRITE setKeys NOTIFY changed FINAL)
     Q_PROPERTY(bool mouseButtons READ mouseButtons WRITE setMouseButtons NOTIFY changed FINAL)
+    Q_PROPERTY(bool canDraw READ canDraw CONSTANT FINAL)
 
 public:
     enum Stage { Ready, Counting, Starting, Recording, Paused, Saving, Done, Failed };
@@ -86,6 +87,9 @@ public:
         // Win顺's hotkeys that end a recording: never shown in it.
         std::function<std::vector<keycaps::Hotkey>()> ownKeys;
         std::function<void()> graphicsReleased;
+        // 画笔 on the control bar: drawing on the screen being recorded (the
+        // presenter, opened or closed). None: the bar has no such button.
+        std::function<void()> draw;
     };
 
     Recorder(QQmlEngine* engine, Hooks hooks, QObject* parent = nullptr);
@@ -139,6 +143,12 @@ public:
     Q_INVOKABLE void pause();
     Q_INVOKABLE void finish(); // also the screenshot hotkey while recording
     Q_INVOKABLE void discard(); // cancel in-progress recording without saving
+    bool canDraw() const { return bool(m_hooks.draw); }
+    Q_INVOKABLE void draw() // the pen on the control bar (Hooks::draw)
+    {
+        if (m_hooks.draw)
+            m_hooks.draw();
+    }
     Q_INVOKABLE void close();
     Q_INVOKABLE void chooseFolder();
     Q_INVOKABLE void play();

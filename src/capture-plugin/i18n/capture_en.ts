@@ -2652,6 +2652,10 @@ The unfinished recording is kept at: %1</translation>
 <context>
     <name>RecordingPanel</name>
     <message>
+        <source>在屏幕上画（画笔、箭头、文字等都会录进视频）；Esc 或右键把鼠标还给屏幕，再点一次结束</source>
+        <translation>Draw on the screen (pen, arrows, text and the rest are recorded); Esc or a right click hands the mouse back, another click ends it</translation>
+    </message>
+    <message>
         <source>录屏</source>
         <translation>Screen recording</translation>
     </message>

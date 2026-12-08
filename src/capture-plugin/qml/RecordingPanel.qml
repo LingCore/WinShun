@@ -269,6 +269,14 @@ Window {
                 }
             }
             RecordingButton {
+                objectName: "recordingDraw"
+                visible: panel.recording && panel.recorder.canDraw
+                iconName: "pencil-simple"
+                tip: qsTr("在屏幕上画（画笔、箭头、文字等都会录进视频）；Esc 或右键把鼠标还给屏幕，再点一次结束")
+                tipsEnabled: panel.recording
+                onClicked: panel.recorder.draw()
+            }
+            RecordingButton {
                 objectName: "recordingDiscard"
                 visible: panel.recording
                 iconName: "trash"
