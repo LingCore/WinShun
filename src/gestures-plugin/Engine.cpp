@@ -86,10 +86,11 @@ POINT unpackPoint(WPARAM w)
     return {static_cast<LONG>(static_cast<std::int32_t>(w & 0xffffffff)), static_cast<LONG>(static_cast<std::int32_t>(w >> 32))};
 }
 
-// What the hook thread read of a drawing: SessionResult's gesture and loose.
+// What the hook thread read of a drawing: SessionResult's gesture, loose and slant.
 struct Drawn {
     std::string gesture;
     std::string loose;
+    std::string slant;
 };
 
 bool tooLongGesture(std::string_view gesture)
@@ -580,13 +581,13 @@ void Engine::applySessionResult(const SessionResult& res, POINT at)
     case SessionResult::Event::None:
         break;
     case SessionResult::Event::Move: {
-        auto* drawn = new Drawn {res.gesture, res.loose};
+        auto* drawn = new Drawn {res.gesture, res.loose, res.slant};
         if (!::PostMessageW(m_window, kMove, packPoint(at), reinterpret_cast<LPARAM>(drawn)))
             delete drawn;
         break;
     }
     case SessionResult::Event::End: {
-        auto* drawn = new Drawn {res.gesture, res.loose};
+        auto* drawn = new Drawn {res.gesture, res.loose, res.slant};
         if (!::PostMessageW(m_window, kEnd, packPoint(at), reinterpret_cast<LPARAM>(drawn)))
             delete drawn;
         break;
@@ -868,6 +869,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             m_points.push_back(pt);
         m_gesture = drawn ? std::move(drawn->gesture) : std::string();
         m_loose = drawn ? std::move(drawn->loose) : std::string();
+        m_slant = drawn ? std::move(drawn->slant) : std::string();
         if (!shared()->settings.trail)
             return 0;
         m_dirty = true;
@@ -890,7 +892,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             ::KillTimer(window, kPendingTimer);
             if (m_pending) {
                 m_selectionKnown = true;
-                finish(taken(m_pendingGesture, m_pendingLoose), m_pendingEnd);
+                finish(taken(m_pendingGesture, m_pendingLoose, m_pendingSlant), m_pendingEnd);
             }
         } else if (wParam == kScreenOffTimer) {
             ::KillTimer(window, kScreenOffTimer);
@@ -911,10 +913,11 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             m_pending = true;
             m_pendingGesture = read.gesture;
             m_pendingLoose = read.loose;
+            m_pendingSlant = read.slant;
             m_pendingEnd = end;
             ::SetTimer(window, kPendingTimer, kSelectionWaitMs, nullptr);
         } else {
-            finish(taken(read.gesture, read.loose), end);
+            finish(taken(read.gesture, read.loose, read.slant), end);
         }
         return 0;
     }
@@ -931,7 +934,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         m_target.context.selection = !m_selection.empty();
         if (m_pending) {
             ::KillTimer(window, kPendingTimer);
-            finish(taken(m_pendingGesture, m_pendingLoose), m_pendingEnd);
+            finish(taken(m_pendingGesture, m_pendingLoose, m_pendingSlant), m_pendingEnd);
         } else if (m_drawing && shared()->settings.trail) {
             render(); // the hint may say something else now
         }
@@ -1034,6 +1037,7 @@ void Engine::began(POINT down, HWND under, MouseButton button, Modifiers modifie
     m_points.assign(1, down);
     m_gesture.clear();
     m_loose.clear();
+    m_slant.clear();
     m_scale = scaleAt(down);
     m_drawing = true;
     m_pending = false;
@@ -1093,9 +1097,9 @@ void Engine::hideTrail()
 // What the hint says for the gesture so far: its arrows (or button combo),
 // the corner it counts for, and what letting go now will do (with the words
 // it will do it on).
-std::string Engine::taken(const std::string& gesture, const std::string& loose) const
+std::string Engine::taken(const std::string& gesture, const std::string& loose, const std::string& slant) const
 {
-    return settled(shared()->settings.rules, gesture, loose, m_target.context);
+    return settled(shared()->settings.rules, gesture, loose, m_target.context, slant);
 }
 
 Engine::Hint Engine::hintFor(const std::string& gesture) const
@@ -1197,8 +1201,10 @@ void Engine::render()
     // soft shadow) holding the arrows on a chip (the accent when letting go
     // does something, grey when not), then the corner in the caption colour,
     // what it does in the text colour and the words in the caption colour.
-    const bool hinted = !m_gesture.empty();
-    const Hint hint = hinted ? hintFor(taken(m_gesture, m_loose)) : Hint {};
+    // A slant alone reads as no direction (it favours neither axis): what it is taken as says whether there is a hint.
+    const std::string read = taken(m_gesture, m_loose, m_slant);
+    const bool hinted = !read.empty();
+    const Hint hint = hinted ? hintFor(read) : Hint {};
     const auto px = [this](double logical) { return static_cast<Gdiplus::REAL>(std::round(logical * m_scale)); };
     Gdiplus::FontFamily textFamily(look.chinese ? L"Microsoft YaHei UI" : L"Segoe UI");
     Gdiplus::FontFamily arrowFamily(L"Segoe UI Symbol");

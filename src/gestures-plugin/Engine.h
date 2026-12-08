@@ -230,8 +230,9 @@ private:
     std::vector<POINT> m_points;
     std::string m_gesture; // what it reads as so far: directions or a circle
     std::string m_loose; // ... and by its long strokes alone (Recognizer::loose)
-    // What it is taken as, for the hint and for doing it: `gesture`, or `loose` when only that is set (settled()).
-    std::string taken(const std::string& gesture, const std::string& loose) const;
+    std::string m_slant; // ... and the slant it is, when it is one straight slanted stroke (Recognizer::slant)
+    // What it is taken as, for the hint and for doing it: `slant` where that is set, else `gesture`, or `loose` when only that is set (settled()).
+    std::string taken(const std::string& gesture, const std::string& loose, const std::string& slant) const;
     Target m_target; // the gesture's, from its start
     bool m_drawing = false;
     // The words selected where the gesture began: asked once it begins,
@@ -243,6 +244,7 @@ private:
     std::wstring m_selection;
     std::string m_pendingGesture; // let go before the answer came: done once it does
     std::string m_pendingLoose;
+    std::string m_pendingSlant;
     POINT m_pendingEnd {};
     bool m_pending = false;
     bool m_escape = false; // Esc registered while drawing

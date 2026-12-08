@@ -193,6 +193,121 @@ private slots:
         QVERIFY(readAsBefore < taken);
     }
 
+    // GitHub #616: one straight slanted stroke is a gesture of its own (↗ ↘
+    // ↙ ↖, written 9 3 1 7), read by where it began and ended. Only where a
+    // rule is set for it: who has none draws as before, and who has ↘ alone
+    // still has the other three slants read as they were.
+    void slants()
+    {
+        struct Drawing {
+            Recognizer r;
+            int x = 500;
+            int y = 500;
+            Drawing() { r.reset(x, y, 24); }
+            Drawing& go(int dx, int dy)
+            {
+                const int steps = std::max(1, std::max(std::abs(dx), std::abs(dy)) / 8);
+                for (int i = 1; i <= steps; ++i)
+                    r.add(x + dx * i / steps, y + dy * i / steps);
+                x += dx;
+                y += dy;
+                return *this;
+            }
+        };
+        QCOMPARE(Drawing().go(200, 200).r.slant(), std::string("3"));
+        QCOMPARE(Drawing().go(200, -200).r.slant(), std::string("9"));
+        QCOMPARE(Drawing().go(-200, 200).r.slant(), std::string("1"));
+        QCOMPARE(Drawing().go(-200, -200).r.slant(), std::string("7"));
+        // The eighth of the circle about the diagonal: 30 and 60 degrees are in it, 20 and 70 are not.
+        QCOMPARE(Drawing().go(200, 115).r.slant(), std::string("3"));
+        QCOMPARE(Drawing().go(115, 200).r.slant(), std::string("3"));
+        QVERIFY(Drawing().go(200, 73).r.slant().empty());
+        QVERIFY(Drawing().go(73, 200).r.slant().empty());
+        QVERIFY(Drawing().go(0, 200).r.slant().empty());
+        QVERIFY(Drawing().go(16, 16).r.slant().empty()); // not a stroke yet
+        // One straight stroke: a corner, a V and a circle are none; a hook as the button is let go is forgiven.
+        QVERIFY(Drawing().go(0, 200).go(200, 0).r.slant().empty());
+        QVERIFY(Drawing().go(80, 200).go(80, -200).r.slant().empty()); // the V of the issue: ↓↑ as before
+        QCOMPARE(Drawing().go(80, 200).go(80, -200).r.gesture(), std::string("DU"));
+        QCOMPARE(Drawing().go(200, 200).go(-6, -20).r.slant(), std::string("3"));
+        // Wavering from one side of the diagonal to the other: still one slant.
+        QCOMPARE(Drawing().go(60, 40).go(40, 60).go(60, 45).go(45, 60).r.slant(), std::string("3"));
+
+        // Written and shown.
+        QCOMPARE(arrows("3"), std::string("\xE2\x86\x98"));
+        QCOMPARE(arrows("7"), std::string("\xE2\x86\x96"));
+        QCOMPARE(parseDirections(L"\x2198"), std::string("3"));
+        QCOMPARE(parseDirections(L" 9 "), std::string("9"));
+        QCOMPARE(parseDirections(L"\x2199"), std::string("1"));
+        QVERIFY(parseDirections(L"3D").empty()); // never part of a longer gesture
+        QVERIFY(parseDirections(L"\x2198\x2197").empty());
+        QVERIFY(isSlant("3") && !isSlant("D") && !isSlant("33") && !isSlant(""));
+        QCOMPARE(formatGestureTrigger(MouseButton::Right, "3", MouseButton::Any, 0), std::string("r:3"));
+        QVERIFY(formatGestureTrigger(MouseButton::Any, "3D", MouseButton::Any, 0).empty());
+        const auto parsed = parseGestureTrigger("shift:r:9");
+        QVERIFY(parsed && parsed->stroke == "9" && parsed->trigger == MouseButton::Right);
+        QVERIFY(!parseGestureTrigger("D3"));
+        QCOMPARE(gestureBadge("3", true), std::wstring(L"\x2198"));
+
+        // Taken as a slant only where one is set.
+        std::vector<Rule> rules = defaultRules();
+        const Context context;
+        QVERIFY(match(rules, "D", context) && match(rules, "R", context));
+        QCOMPARE(settled(rules, "D", "D", context, "3"), std::string("D")); // no rule for ↘: as it reads
+        QCOMPARE(settled(rules, "", "", context, "3"), std::string());
+        Rule close;
+        close.on = "3";
+        close.action = builtinAction(Builtin::Refresh);
+        rules.push_back(close);
+        QVERIFY(match(rules, "3", context));
+        QCOMPARE(settled(rules, "D", "D", context, "3"), std::string("3"));
+        QCOMPARE(settled(rules, "", "", context, "3"), std::string("3")); // at 45 degrees no direction is read at all
+        QCOMPARE(settled(rules, "R", "R", context, "9"), std::string("R")); // ↗ is not set: → as before
+        QCOMPARE(settled(rules, "DL", "DL", context, ""), std::string("DL"));
+        // Kept in the settings as it is written.
+        const auto back = parseRules(rulesJson(rules));
+        QVERIFY(back && std::ranges::any_of(*back, [](const Rule& r) { return r.on == "3" && r.action.builtin == Builtin::Refresh; }));
+
+        // A hand in a hurry (as drawnInAHurry makes one), with ↘ set beside
+        // the gestures set at first: ↓ and → up to 20 degrees off their axis
+        // stay ↓ and →, a ↘ up to 15 degrees off the diagonal is ↘.
+        std::mt19937 random(20261208);
+        const auto between = [&](double from, double to) { return std::uniform_real_distribution<double>(from, to)(random); };
+        const double degree = 3.14159265358979 / 180;
+        int drawn = 0;
+        int taken = 0;
+        int another = 0;
+        for (const auto& [meant, heading, spread] : {std::tuple {"D", 90.0, 20.0}, std::tuple {"R", 0.0, 20.0}, std::tuple {"3", 45.0, 15.0}}) {
+            for (int n = 0; n < 400; ++n) {
+                Recognizer r;
+                double x = 1000;
+                double y = 1000;
+                r.reset(1000, 1000, 24);
+                const auto stroke = [&](double angle, double length) {
+                    const double step = between(4, 9);
+                    for (double gone = step; gone < length + step; gone += step) {
+                        const double at = std::min(gone, length);
+                        r.add(static_cast<int>(std::lround(x + std::cos(angle) * at + between(-2, 2))),
+                            static_cast<int>(std::lround(y + std::sin(angle) * at + between(-2, 2))));
+                    }
+                    x += std::cos(angle) * length;
+                    y += std::sin(angle) * length;
+                };
+                const double size = between(90, 320);
+                stroke((heading + between(-spread, spread)) * degree, size);
+                if (between(0, 1) < 0.5) // the flick as it is let go
+                    stroke(between(0, 360) * degree, between(12, 0.16 * size));
+                const std::string as = settled(rules, r.gesture(), r.loose(), context, r.slant());
+                ++drawn;
+                taken += as == meant;
+                another += as != meant && match(rules, as, context) != nullptr;
+            }
+        }
+        qInfo("with a slant set, drawn %d: taken as meant %d (%.1f%%), as another gesture %d", drawn, taken, 100.0 * taken / drawn, another);
+        QVERIFY2(taken >= drawn * 95 / 100, qPrintable(QString::number(taken)));
+        QVERIFY2(another <= drawn * 2 / 100, qPrintable(QString::number(another)));
+    }
+
     void tooLong()
     {
         Recognizer r;

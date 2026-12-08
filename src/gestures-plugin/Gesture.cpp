@@ -199,10 +199,10 @@ std::wstring withoutQuotes(std::wstring text)
 }
 
 // A stroke as kept: one to kMaxDirections of L R U D, no letter twice in a
-// row; or a circle.
+// row; or a circle; or one slant.
 bool validStroke(std::string_view on)
 {
-    if (on == kClockwise || on == kCounterClockwise)
+    if (on == kClockwise || on == kCounterClockwise || isSlant(on))
         return true;
     if (on.empty() || on.size() > kMaxDirections)
         return false;
@@ -291,6 +291,7 @@ void Recognizer::reset(int x, int y, int stroke)
     m_hasHeading = false;
     m_heading = 0;
     m_turned = 0;
+    m_trail.assign(1, {x, y});
 }
 
 bool Recognizer::add(int x, int y)
@@ -323,6 +324,8 @@ bool Recognizer::add(int x, int y)
         m_hasHeading = true;
         m_segmentX = x;
         m_segmentY = y;
+        if (m_trail.size() <= kTrailMost)
+            m_trail.emplace_back(x, y);
     }
 
     const int dx = x - m_x;
@@ -426,12 +429,74 @@ std::string Recognizer::loose() const
     return strokes(kLooseShare);
 }
 
+std::string Recognizer::slant() const
+{
+    if (m_trail.empty() || m_trail.size() > kTrailMost)
+        return {};
+    std::vector<std::pair<int, int>> points = m_trail;
+    if (points.back() != std::pair {m_lastX, m_lastY})
+        points.emplace_back(m_lastX, m_lastY);
+    const auto from = [&](std::size_t i) {
+        return std::hypot(static_cast<double>(points[i].first - m_startX), static_cast<double>(points[i].second - m_startY));
+    };
+    const auto step = [&](std::size_t i) { // from the point before
+        return std::hypot(static_cast<double>(points[i].first - points[i - 1].first),
+            static_cast<double>(points[i].second - points[i - 1].second));
+    };
+    // Where it was farthest from its start: the stroke's end. What came
+    // after is the way back of a V (no slant), or the flick of letting go.
+    std::size_t farthest = 0;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        if (from(i) > from(farthest))
+            farthest = i;
+    }
+    const double reach = from(farthest);
+    if (reach < m_stroke)
+        return {};
+    double after = 0;
+    for (std::size_t i = farthest + 1; i < points.size(); ++i)
+        after += step(i);
+    constexpr double kFlick = 0.3; // of the stroke: the most a way back may be
+    if (after > kFlick * reach)
+        return {};
+    // Its direction, without the last of it (a flick outwards is part of
+    // that end), and straight that farthest: a ↓→ with arms alike ends 0.71 of
+    // its way off, a curve less than this.
+    constexpr double kBody = 0.85;
+    constexpr double kStraight = 0.92;
+    std::size_t body = farthest;
+    while (body > 1 && from(body) > kBody * reach)
+        --body;
+    double way = 0;
+    for (std::size_t i = 1; i <= body; ++i)
+        way += step(i);
+    if (from(body) < kStraight * way)
+        return {};
+    const int dx = points[body].first - m_startX;
+    const int dy = points[body].second - m_startY;
+    const int along = std::max(std::abs(dx), std::abs(dy));
+    const int across = std::min(std::abs(dx), std::abs(dy));
+    // Within 22.5 degrees of the diagonal (tan 22.5° = 0.414): the eighth of
+    // the circle that is nearer to it than to either axis.
+    if (across * 1000 < along * 414)
+        return {};
+    return dx > 0 ? (dy > 0 ? "3" : "9") : (dy > 0 ? "1" : "7");
+}
+
 std::string arrows(std::string_view gesture)
 {
     if (gesture == kClockwise)
         return "\xE2\x86\xBB"; // ↻
     if (gesture == kCounterClockwise)
         return "\xE2\x86\xBA"; // ↺
+    if (isSlant(gesture)) {
+        switch (gesture.front()) {
+        case '7': return "\xE2\x86\x96"; // ↖
+        case '9': return "\xE2\x86\x97"; // ↗
+        case '3': return "\xE2\x86\x98"; // ↘
+        default: return "\xE2\x86\x99"; // ↙
+        }
+    }
     std::string out;
     for (const char d : gesture) {
         switch (d) {
@@ -452,6 +517,16 @@ std::string parseDirections(std::wstring_view text)
         return std::string(kClockwise);
     if (whole == L"\x21BA" || whole == L"ccw" || whole == L"逆时针" || whole == L"逆时针画圈")
         return std::string(kCounterClockwise);
+    // A slant: its arrow or its digit, and nothing with it.
+    if (whole.size() == 1) {
+        switch (whole.front()) {
+        case 0x2196: case L'7': return "7"; // ↖
+        case 0x2197: case L'9': return "9"; // ↗
+        case 0x2198: case L'3': return "3"; // ↘
+        case 0x2199: case L'1': return "1"; // ↙
+        default: break;
+        }
+    }
     std::string out;
     for (const wchar_t c : text) {
         char d = 0;
@@ -1173,8 +1248,11 @@ bool Rule::sameCase(const Rule& other) const
     return on == other.on && where == other.where && selection == other.selection && sameApps(apps, other.apps);
 }
 
-std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context)
+std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context,
+    const std::string& slant)
 {
+    if (!slant.empty() && match(rules, slant, context))
+        return slant;
     if (loose.empty() || loose == gesture || match(rules, gesture, context) || !match(rules, loose, context))
         return gesture;
     return loose;
@@ -1835,6 +1913,7 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
                 m_recognizer.add(x, y);
                 res.gesture = m_recognizer.gesture();
                 res.loose = m_recognizer.loose();
+                res.slant = m_recognizer.slant();
             }
             res.swallow = true;
             break;
@@ -1884,6 +1963,7 @@ SessionResult GestureSession::onMove(int x, int y)
         res.button = m_activeButton;
         res.gesture = m_recognizer.gesture();
         res.loose = m_recognizer.loose();
+        res.slant = m_recognizer.slant();
     }
     return res;
 }

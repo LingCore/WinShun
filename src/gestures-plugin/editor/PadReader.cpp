@@ -172,7 +172,12 @@ std::string PadReader::buildGesture() const
 {
     if (tooLong())
         return {};
-    const std::string stroke = m_chordButton != gestures::MouseButton::Any ? m_chordStroke : m_recognizer.gesture();
+    // One straight slanted stroke is a slant here (#616): drawn on the pad to
+    // be set, where the arrow shown says at once what it was read as.
+    const std::string slant = m_chordButton == gestures::MouseButton::Any ? m_recognizer.slant() : std::string();
+    const std::string stroke = m_chordButton != gestures::MouseButton::Any ? m_chordStroke
+        : !slant.empty()                                                    ? slant
+                                                                            : m_recognizer.gesture();
     return gestures::formatGestureTrigger(effectiveTrigger(), stroke, m_chordButton, m_modifiers);
 }
 

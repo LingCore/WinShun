@@ -467,6 +467,22 @@
         <translation>Down</translation>
     </message>
     <message>
+        <source>向右上</source>
+        <translation>Up-right</translation>
+    </message>
+    <message>
+        <source>向右下</source>
+        <translation>Down-right</translation>
+    </message>
+    <message>
+        <source>向左下</source>
+        <translation>Down-left</translation>
+    </message>
+    <message>
+        <source>向左上</source>
+        <translation>Up-left</translation>
+    </message>
+    <message>
         <source>，再</source>
         <translation>, then </translation>
     </message>

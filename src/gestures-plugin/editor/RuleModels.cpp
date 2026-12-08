@@ -27,6 +27,10 @@ QString strokeWords(std::string_view stroke)
         case 'R': parts << Text::tr("向右"); break;
         case 'U': parts << Text::tr("向上"); break;
         case 'D': parts << Text::tr("向下"); break;
+        case '9': parts << Text::tr("向右上"); break; // one straight slanted stroke (#616)
+        case '3': parts << Text::tr("向右下"); break;
+        case '1': parts << Text::tr("向左下"); break;
+        case '7': parts << Text::tr("向左上"); break;
         default: break;
         }
     }

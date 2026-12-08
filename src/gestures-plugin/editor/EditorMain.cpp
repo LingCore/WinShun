@@ -181,7 +181,9 @@ QList<QPointF> gesturePoints(const QString& gesture, const QPointF& from)
     }
     QPointF at = from;
     for (const QChar c : gesture) {
-        const QPointF step = c == u'L' ? QPointF(-4, 0) : c == u'R' ? QPointF(4, 0) : c == u'U' ? QPointF(0, -4) : QPointF(0, 4);
+        const QPointF step = c == u'L' ? QPointF(-4, 0) : c == u'R' ? QPointF(4, 0) : c == u'U' ? QPointF(0, -4)
+            : c == u'9' ? QPointF(4, -3) : c == u'3' ? QPointF(4, 3) : c == u'1' ? QPointF(-4, 3) : c == u'7' ? QPointF(-4, -3) // a slant (#616), 37 degrees
+                        : QPointF(0, 4);
         for (int i = 0; i < 11; ++i) {
             at += step;
             points.append(at);
