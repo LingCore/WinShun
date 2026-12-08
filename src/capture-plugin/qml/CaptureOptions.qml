@@ -672,7 +672,7 @@ Column {
                     ToggleRow {
                         key: "captureCopyOnSelect"
                         title: qsTr("选好就复制")
-                        description: qsTr("松开鼠标或点选窗口后立即复制，跳过标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。鼠标动作在“鼠标”分类设置。")
+                        description: qsTr("松开鼠标或点选窗口后立即复制并结束，不出工具条，不能标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。只想给某个键这样用，在“快捷键”分类设“截图并直接复制”。")
                     }
                     Repeater { // 截当前窗口 / 截当前屏幕: what each does with the picture at once
                         model: [["captureWindowAction", qsTr("截当前窗口后"), qsTr("“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。")],
@@ -1291,6 +1291,20 @@ Column {
                     title: qsTr("工具条上的按钮")
                     glyph: "" // ViewAll
                     note: qsTr("下面就是截图时的工具条，上面一行靠近选区。按住按钮拖动可以换位置，也能拖到另一行；点一下隐藏或显示，隐藏后快捷键仍可使用。识别文字没有快捷键，隐藏后可在“鼠标”分类设置动作。")
+
+                    SettingRow { // #589: looked for here by who turned 选好就复制 on and then found no toolbar
+                        objectName: "captureToolbarNeverShown"
+                        shown: card.editor.captureCopyOnSelect
+                        title: qsTr("现在截图时不会出现工具条")
+                        description: qsTr("“选好就复制”开着：松开鼠标或点选窗口就直接复制并结束。要用工具条标注，先把它关掉。")
+
+                        FlatButton {
+                            dpr: card.dpr
+                            objectName: "captureToolbarCopyOnSelectOff"
+                            text: qsTr("关闭“选好就复制”")
+                            onClicked: card.editor.captureCopyOnSelect = false
+                        }
+                    }
 
                     SettingRow { // (#57, #579)
                         title: qsTr("按钮的顺序和显示")

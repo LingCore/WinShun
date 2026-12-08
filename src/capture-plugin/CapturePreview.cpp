@@ -568,6 +568,39 @@ int runSettings(const QStringList& args)
             copyKey = copyKey && editor.captureCopyCaptureHotkey().isEmpty() && stored().isEmpty() && !row->property("bodyShown").toBool();
         }
         say(u"captureCopyCaptureHotkey row: %1"_s.arg(copyKey ? u"ok"_s : row ? u"WRONG"_s : u"not found"_s));
+        // 选好就复制 on (#589): the 工具条 tab says first that no toolbar
+        // comes now, with the switch a click away; off, nothing is said.
+        QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
+        bool noted = options != nullptr;
+        if (options) {
+            const int previousGroup = options->property("currentGroup").toInt();
+            options->setProperty("currentGroup", 6);
+            settle(window);
+            QQuickItem* note = window->findChild<QQuickItem*>(u"captureToolbarNeverShown"_s);
+            QObject* off = window->findChild<QObject*>(u"captureToolbarCopyOnSelectOff"_s);
+            noted = note && off && !note->isVisible();
+            editor.setCaptureCopyOnSelect(true);
+            settle(window);
+            noted = noted && note->isVisible() && note->height() > 0;
+            if (noted) {
+                const int width = (std::max)(560, window->minimumWidth());
+                window->resize(width, 520);
+                settle(window);
+                noted = saveGrab(window, out.filePath(u"capture-toolbar-copy-on-select.png"_s));
+                QMetaObject::invokeMethod(off, "clicked");
+                settle(window);
+                noted = noted && !editor.captureCopyOnSelect() && !note->isVisible()
+                    && !CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).copyOnSelect;
+                window->resize(560, 640);
+            }
+            editor.setCaptureCopyOnSelect(false);
+            options->setProperty("currentGroup", previousGroup);
+            settle(window);
+        }
+        say(u"captureToolbarNeverShown note: %1"_s.arg(noted ? u"ok"_s : u"WRONG"_s));
+        if (!noted)
+            qWarning("capture settings: the toolbar tab did not say that 选好就复制 leaves no toolbar, or its button did not turn it off");
+        ok = ok && noted;
         if (!copyKey)
             qWarning("capture settings: the capture-and-copy hotkey row did not record, report or clear its key");
         ok = ok && copyKey;

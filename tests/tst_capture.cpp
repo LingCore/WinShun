@@ -1688,6 +1688,31 @@ private slots:
         }
     }
 
+    // GitHub #589: 选好就复制 turned on and then "no toolbar ever comes". The
+    // key hints say first what letting go of the mouse does, before a
+    // selection is made (after it there is no capture left to say it in);
+    // not in a picking, which says what it is for itself.
+    void copyOnSelectIsSaidInTheKeyHints()
+    {
+        Rig rig;
+        rig.begin();
+        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
+        QSignalSpy changed(&rig.session, &CaptureSession::keyHintsChanged);
+        rig.session.setCopyOnSelect(true);
+        QVERIFY(rig.session.copyOnSelect());
+        QCOMPARE(rig.session.keyHintRows().value(0), u"copyOnSelect"_s);
+        QVERIFY(rig.session.keyHintRows().contains(u"quit"_s));
+        QVERIFY(changed.count() >= 1);
+        rig.session.setCopyOnSelect(false);
+        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
+        rig.session.end();
+
+        rig.session.setCopyOnSelect(true);
+        rig.session.setQuickMode(CaptureSession::QuickMode::Pin);
+        rig.begin();
+        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
+    }
+
     void logicalInputAtFractionalScale()
     {
         // 150 %: Qt's logical position × 1.5 is the physical pixel again.

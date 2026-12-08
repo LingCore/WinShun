@@ -1578,6 +1578,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         {u"graphics_made"_s, m_graphicsMade}, // their devices made again (unused for long, or just made)
         {u"wgc"_s, m_wgcShots}, {u"hdr"_s, m_hdrShots}, {u"magnifier"_s, m_magnifierOn},
         {u"windows_only"_s, m_session.windowsOnly()}, // 只检测窗口 (#360): why no control is picked
+        {u"copy_on_select"_s, m_session.copyOnSelect()}, // 选好就复制: why no toolbar came (#589)
         {u"smart_prescan"_s, m_callbacks.smart.prescan && m_callbacks.smart.prescan()},
         {u"first_since_start"_s, g_firstCapture}, {u"seconds_since_start"_s, diag::secondsSinceProcessStart()},
         {u"seconds_since_last_capture"_s, g_lastCapture.isValid() ? g_lastCapture.elapsed() / 1000 : -1},

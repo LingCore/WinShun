@@ -244,7 +244,12 @@ QStringList CaptureSession::keyHintRows() const
     if (quickPicking()) // 识别屏幕文字 / 截图并贴图: picking a region is all there is
         return {u"wheel"_s, u"tab"_s, u"wasd"_s, u"quit"_s};
     if (m_selection.screen < 0) { // a press not yet a drag too: what it was over
-        rows = {u"wheel"_s, u"tab"_s, u"wasd"_s, u"size"_s};
+        // 选好就复制: the capture ends as the mouse is let go, and no toolbar
+        // comes. Said first, to whoever turned it on and then looked for the
+        // toolbar (GitHub #589).
+        if (m_copyOnSelect)
+            rows.append(u"copyOnSelect"_s);
+        rows.append({u"wheel"_s, u"tab"_s, u"wasd"_s, u"size"_s});
         if (!m_selectionHistory.empty())
             rows.append(u"recall"_s);
         if (m_historyAvailable)
@@ -331,6 +336,12 @@ void CaptureSession::setQuickMode(QuickMode mode)
     if ((before == QuickMode::Ocr) != (mode == QuickMode::Ocr))
         emit ocrOnlyChanged();
     refreshKeyHints();
+}
+
+void CaptureSession::setCopyOnSelect(bool on)
+{
+    if (std::exchange(m_copyOnSelect, on) != on)
+        refreshKeyHints(); // its row says what letting go of the mouse does
 }
 
 void CaptureSession::setWindowsOnly(bool on)

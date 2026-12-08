@@ -370,7 +370,8 @@ public:
     }
     qint64 msSinceRelease() const { return m_releaseClock.isValid() ? m_releaseClock.elapsed() : -1; }
     QRect hoverRect() const;
-    void setCopyOnSelect(bool on) { m_copyOnSelect = on; } // a drag or a click on a window copies at once
+    void setCopyOnSelect(bool on); // a drag or a click on a window copies at once
+    bool copyOnSelect() const { return m_copyOnSelect; }
     // A selection made for the user as the capture begins (截当前窗口, 截当前屏幕):
     // `global` on the virtual desktop, physical, on the monitor with most of
     // it and cut to that monitor. False (and nothing chosen) when it touches

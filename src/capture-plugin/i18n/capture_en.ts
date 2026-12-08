@@ -761,6 +761,14 @@
         <translation>Pick a larger / smaller area</translation>
     </message>
     <message>
+        <source>松开鼠标</source>
+        <translation>Release</translation>
+    </message>
+    <message>
+        <source>直接复制并结束，不出工具条（“选好就复制”开着）</source>
+        <translation>Copies and closes, no toolbar (“Copy as soon as it is picked” is on)</translation>
+    </message>
+    <message>
         <source>只检测窗口：开</source>
         <translation>Windows only: on</translation>
     </message>
@@ -1223,8 +1231,8 @@
         <translation>These keys are fixed. Click a pin and pause, and its keys are listed in a corner of the screen; ? lists them too</translation>
     </message>
     <message>
-        <source>松开鼠标或点选窗口后立即复制，跳过标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。鼠标动作在“鼠标”分类设置。</source>
-        <translation>Copy immediately after selecting, skipping annotation and adjustments. When off, edit first, then press Enter to copy or the save key to save. Set button actions in the Mouse category.</translation>
+        <source>松开鼠标或点选窗口后立即复制并结束，不出工具条，不能标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。只想给某个键这样用，在“快捷键”分类设“截图并直接复制”。</source>
+        <translation>Copy and close as soon as the mouse is released or a window is clicked: no toolbar, no annotating or adjusting. When off, edit first, then press Enter to copy or the save key to save. For one key alone, set “Capture and copy” in the Shortcut category.</translation>
     </message>
     <message>
         <source>复位：回到原来的大小；关闭：贴图不要了；收起：缩成小方块，点一下再展开。贴图里的按键在“按键”分类设置</source>
@@ -1607,6 +1615,18 @@
     <message>
         <source>按钮的顺序和显示</source>
         <translation>Order and visibility</translation>
+    </message>
+    <message>
+        <source>现在截图时不会出现工具条</source>
+        <translation>The toolbar does not appear in captures now</translation>
+    </message>
+    <message>
+        <source>“选好就复制”开着：松开鼠标或点选窗口就直接复制并结束。要用工具条标注，先把它关掉。</source>
+        <translation>“Copy as soon as it is picked” is on: releasing the mouse or clicking a window copies and closes at once. Turn it off to annotate with the toolbar.</translation>
+    </message>
+    <message>
+        <source>关闭“选好就复制”</source>
+        <translation>Turn it off</translation>
     </message>
     <message>
         <source>全屏时不响应截图快捷键</source>
