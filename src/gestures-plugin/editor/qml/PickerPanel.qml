@@ -87,6 +87,8 @@ Item {
         MouseArea { // the edge and the gaps: a press there is the panel's, and goes no further
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
+            // Nor the wheel: a list in the box scrolled to its end, turned once more, would close the panel.
+            onWheel: (wheel) => wheel.accepted = true
         }
         Item {
             id: body
