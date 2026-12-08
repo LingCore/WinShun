@@ -27,6 +27,8 @@ struct CaptureOptions {
     bool pauseInFullScreen = false; // global capture hotkeys only; manual actions remain available
     QString printScreenBefore; // what PrtScn did before, put back when no longer taken
     bool copyOnSelect = false;
+    bool keepTool = false; // a selection made has the annotation tool last in hand on at once
+    QString lastTool; // that tool (annot::kindName()); the capture writes it, not the settings window
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
     bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
@@ -134,6 +136,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool capturePrintScreen READ capturePrintScreen WRITE setCapturePrintScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePauseInFullScreen READ capturePauseInFullScreen WRITE setCapturePauseInFullScreen NOTIFY changed FINAL)
     Q_PROPERTY(bool captureCopyOnSelect READ captureCopyOnSelect WRITE setCaptureCopyOnSelect NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureKeepTool READ captureKeepTool WRITE setCaptureKeepTool NOTIFY changed FINAL)
     Q_PROPERTY(bool captureMagnifier READ captureMagnifier WRITE setCaptureMagnifier NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
     Q_PROPERTY(bool captureOcrBubble READ captureOcrBubble WRITE setCaptureOcrBubble NOTIFY changed FINAL)
@@ -218,6 +221,8 @@ public:
     void setCapturePauseInFullScreen(bool v) { change(m_options.pauseInFullScreen, v); }
     bool captureCopyOnSelect() const { return m_options.copyOnSelect; }
     void setCaptureCopyOnSelect(bool v) { change(m_options.copyOnSelect, v); }
+    bool captureKeepTool() const { return m_options.keepTool; }
+    void setCaptureKeepTool(bool v) { change(m_options.keepTool, v); }
     bool captureMagnifier() const { return m_options.magnifier; }
     void setCaptureMagnifier(bool v) { change(m_options.magnifier, v); }
     bool captureKeyHints() const { return m_options.keyHints; }

@@ -640,6 +640,11 @@ Column {
                         title: qsTr("识别 WinUI 等程序里的控件")
                         description: qsTr("自动框选设置、计算器等程序中的按钮和侧栏。Chrome、Edge、VS Code 这类 Chromium 程序不问（一问它们就打开屏幕阅读器模式），只框子窗口或整个窗口，可手动框选；管理员权限程序中的控件可能不可用。")
                     }
+                    ToggleRow {
+                        key: "captureKeepTool"
+                        title: qsTr("选好区域后直接拿起上次的工具")
+                        description: qsTr("框选完就能接着画，不用先点工具条，用的是上次拿过的标注工具。这时在选区里拖动是画，移动选区请拖它的边框；点工具条最前面的“选择”可以放下工具。")
+                    }
                 }
 
                 SettingsSection {

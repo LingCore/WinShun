@@ -95,6 +95,10 @@ public:
         // read when a capture starts, written when one ends with a change.
         std::function<QString()> annotateStyles;
         std::function<void(const QString&)> annotateStylesChanged;
+        // The annotation tool last in hand ([Capture] LastTool, annot::kindName()):
+        // read when a capture starts, written when one ends with another.
+        std::function<QString()> lastTool;
+        std::function<void(const QString&)> lastToolChanged;
         std::function<void(const QString&)> copyColor; // C: "#RRGGBB"
         std::function<QString()> saveFolder;
         std::function<void(const QString& path, const QString& error)> saved; // Ctrl+S
@@ -169,6 +173,7 @@ public:
     ~Capture() override;
 
     void setCopyOnSelect(bool on) { m_session.setCopyOnSelect(on); }
+    void setKeepTool(bool on) { m_session.setKeepTool(on); }
     void setMagnifier(bool on)
     {
         m_session.setMagnifier(on);

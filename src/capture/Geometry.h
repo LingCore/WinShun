@@ -55,6 +55,10 @@ Handle handleAt(const QRect& selection, QPoint p, int reach);
 // The selection `start` with `handle` dragged by `delta`, kept in `bounds`.
 // Edges dragged past the opposite edge swap with it; never under 1x1.
 QRect dragHandle(const QRect& start, Handle handle, QPoint delta, const QRect& bounds);
+// The handle that a click at `p` outside the selection takes hold of: the
+// corner or edge on its side (above and to the left: TopLeft; only above:
+// Top). None for a point in the selection.
+Handle handleTowards(const QRect& selection, QPoint p);
 // The arrow keys: the selection moves one pixel (dx, dy in -1..1); with
 // `resize` (Shift) its right edge moves by dx and its bottom edge by dy
 // instead, never under 1x1. Kept in `bounds`.
@@ -76,6 +80,10 @@ QRect sizedAround(QPoint centre, QSize size, const QRect& bounds);
 // leads; an edge leads and the other side grows evenly about its middle.
 // Kept in `bounds`. `dragged` itself for Move, None and an empty ratio.
 QRect keepRatio(const QRect& dragged, const QRect& start, Handle handle, QSize ratio, const QRect& bounds);
+// The selection grown out to take in the pixel `p` beside it (a click outside
+// it): the edges on that side move there, as if handleTowards() had been
+// dragged, the shape `ratio` kept when there is one. Unchanged for a point in it.
+QRect grownTo(const QRect& selection, QPoint p, QSize ratio, const QRect& bounds);
 // A selection drawn from `from` to `to` (as spanRect) of the shape `ratio`:
 // `from` is a corner of it and it lies towards `to`. Kept in `bounds`.
 QRect spanRatio(QPoint from, QPoint to, QSize ratio, const QRect& bounds);

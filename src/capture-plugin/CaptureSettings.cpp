@@ -154,6 +154,8 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.pauseInFullScreen = readOrDefault(s, u"Capture/PauseInFullScreen"_s, d.pauseInFullScreen);
     o.printScreenBefore = readOrDefault(s, u"Capture/PrintScreenBefore"_s, d.printScreenBefore).trimmed();
     o.copyOnSelect = readOrDefault(s, u"Capture/CopyOnSelect"_s, d.copyOnSelect);
+    o.keepTool = readOrDefault(s, u"Capture/KeepTool"_s, d.keepTool);
+    o.lastTool = readOrDefault(s, u"Capture/LastTool"_s, d.lastTool).trimmed();
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
@@ -275,6 +277,8 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PauseInFullScreen"_s, pauseInFullScreen);
     s.setValue(u"Capture/PrintScreenBefore"_s, printScreenBefore);
     s.setValue(u"Capture/CopyOnSelect"_s, copyOnSelect);
+    s.setValue(u"Capture/KeepTool"_s, keepTool);
+    s.setValue(u"Capture/LastTool"_s, lastTool);
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);

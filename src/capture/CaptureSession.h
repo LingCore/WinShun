@@ -368,6 +368,16 @@ public:
     qint64 msSinceRelease() const { return m_releaseClock.isValid() ? m_releaseClock.elapsed() : -1; }
     QRect hoverRect() const;
     void setCopyOnSelect(bool on) { m_copyOnSelect = on; } // a drag or a click on a window copies at once
+    // 选好区域后直接拿起上次的工具: a selection made has the tool last in hand
+    // on at once, with no trip to the toolbar. A tool put down in a capture
+    // stays down for the rest of it, and Esc on the tool nobody took up or
+    // drew with leaves at once, as on a bare selection.
+    void setKeepTool(bool on) { m_keepTool = on; }
+    // The tool last in hand, by its name in the settings (annot::kindName();
+    // empty: none yet). Kept whether the switch is on or not, so turning it
+    // on brings the tool the user had just now.
+    void setLastTool(const QString& name);
+    QString lastTool() const;
     void setMagnifier(bool on) { m_magnifier = on; } // takes effect with the next publish()
     void setPinOnCopy(bool on) { m_pinOnCopy = on; }
     // One-shot picking (set before begin(), cleared on end()): a drag let go
@@ -579,6 +589,7 @@ private:
     void syncAnnotation(); // the model follows the selection
     void retireAnnotation(); // the model ended, its styles kept
     void dropParked(); // a new selection: the annotations put down with Esc are gone
+    void growTo(int screen, QPoint p); // a click beside the selection: out to that pixel
     void showNotice(const QString& text);
     // keyHints follows keyHintRows, keyHintsShown the policy (its stage, its
     // timers); told only when either changed.
@@ -599,6 +610,11 @@ private:
     QStringList m_hiddenButtons;
     QStringList m_toolbarRows = toolbarRowsOf({});
     bool m_copyOnSelect = false;
+    bool m_keepTool = false;
+    int m_lastTool = -1; // index into annot::tools(): the tool last in hand, in this capture or an earlier one
+    int m_handTool = -1; // what a new selection of this capture starts with (m_keepTool)
+    bool m_toolArmed = false; // the tool on is the one we put there, not yet changed by the user
+    bool m_toolQuiet = false; // our own setTool() and the model's begin and end: not the user's choice
     bool m_magnifier = true; // off: no magnifier, so no colour picking either
     bool m_pinOnCopy = false;
     QuickMode m_quickMode = QuickMode::None;
@@ -662,6 +678,7 @@ private:
     int m_recalledSelection = -1;
     QTimer m_noticeTimer;
     QElapsedTimer m_releaseClock; // the left button's last release (diagnostics)
+    bool m_grewByClick = false; // the last click grew the selection (growTo): its double click does nothing
 };
 
 } // namespace ws::capture

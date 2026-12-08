@@ -588,6 +588,10 @@ void CaptureApp::apply()
             if (json != m_settings.options().annotateStyles)
                 m_settings.update([&](CaptureOptions& next) { next.annotateStyles = json; });
         };
+        callbacks.lastTool = [this] { return m_settings.options().lastTool; };
+        callbacks.lastToolChanged = [this](const QString& name) {
+            m_settings.update([&](CaptureOptions& next) { next.lastTool = name; });
+        };
         callbacks.copyColor = [this](const QString& hex) { copyText(hex); };
         callbacks.saveFolder = [this] { return m_settings.options().saveFolder; };
         callbacks.saved = [this](const QString& path, const QString& error) { notifySaved(path, error); };
@@ -754,6 +758,7 @@ void CaptureApp::apply()
         m_capture->prewarm(3s);
     }
     m_capture->setCopyOnSelect(o.copyOnSelect);
+    m_capture->setKeepTool(o.keepTool);
     m_capture->setMagnifier(o.magnifier);
     m_capture->setKeyHints(o.keyHints);
     m_capture->setPinOnCopy(o.pinOnCopy);
