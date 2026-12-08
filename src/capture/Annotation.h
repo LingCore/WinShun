@@ -29,7 +29,9 @@ class QFont;
 //   Rect, Ellipse, Redact, Spotlight  two pixel edges (whole numbers), the box's
 //                          top left and bottom right corners, right and bottom
 //                          excluded; either order
-//   Arrow, Line            start and end, pixel centres (whole + 0.5)
+//   Arrow, Line            start and end, pixel centres (whole + 0.5); a
+//                          polyline (LineMode) its vertices, a curve its two
+//                          control points after them
 //   Pen, Marker            a stabilized polyline; its start and live end are
 //                          pixel centres, its interior may be subpixel
 //   Text                   the top left of the text itself (whole numbers);
@@ -129,6 +131,9 @@ bool isBrush(const Item& item);
 bool isStrokeItem(const Item& item);
 bool isBoxItem(const Item& item);
 bool isLineItem(const Item& item);
+// An arrow through more than two vertices, its head on the last one. With two
+// it is the straight arrow, and drawn as that one.
+bool isPolylineArrow(const Item& item);
 // Bezier points: start, end, first control, second control. Polyline: vertices.
 QPainterPath linePath(const Item& item);
 QPainterPath arrowPath(const Item& item, qreal dpr);
@@ -193,7 +198,9 @@ Item translated(const Item& item, QPoint delta);
 // vertical one of even width moves half a pixel up or left, onto the line
 // between two pixels, so that both of its long edges fall on pixel edges;
 // one of odd width stays on the pixel centres, where they fall already
-// (3.4, rule 5). Anything slanted or curved keeps its points.
+// (3.4, rule 5). A polyline that turns corners moves half a pixel both ways,
+// for its level and upright segments. Anything else slanted, and a curve,
+// keeps its points.
 QList<QPointF> alignedPoints(const Item& item);
 
 // The arrow head: max(4 x width, 12 logical px) long, 0.9 of that wide.

@@ -261,6 +261,10 @@
         <translation>Click to add points, click the start to close; double-click or Enter to finish, Backspace to remove a point</translation>
     </message>
     <message>
+        <source>单击加点，双击/回车结束，箭头在最后一点；退格撤回节点</source>
+        <translation>Click to add points; double-click or Enter to finish, the head goes on the last point; Backspace to remove a point</translation>
+    </message>
+    <message>
         <source>拖出曲线，再拖动两个圆形控制点调整弧度</source>
         <translation>Drag a curve, then move its two round control points to adjust the bend</translation>
     </message>
@@ -2801,6 +2805,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>单击添加节点 · 点击起点闭合 · 双击/回车结束 · 退格撤回 · Esc 取消</source>
         <translation>Click to add points · Click the start to close · Double-click/Enter to finish · Backspace to remove · Esc to cancel</translation>
+    </message>
+    <message>
+        <source>单击添加节点 · 双击/回车结束，箭头在最后一点 · 退格撤回 · Esc 取消</source>
+        <translation>Click to add points · Double-click/Enter to finish, the head goes on the last point · Backspace to remove · Esc to cancel</translation>
     </message>
 </context>
 <context>

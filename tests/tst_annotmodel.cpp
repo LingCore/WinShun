@@ -425,6 +425,64 @@ private slots:
         QCOMPARE(m.itemCount(), 2);
     }
 
+    // The arrow's 折线: vertices by clicks, the head on the last one. No
+    // closing on the first vertex (a line's way to make a shape).
+    void polylineArrow()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Arrow));
+        m.setPanel({{u"lineMode"_s, u"polyline"_s}});
+        QCOMPARE(m.panel().value(u"lineMode"_s).toString(), u"polyline"_s);
+        click(m, {50, 60});
+        QVERIFY(m.pathActive());
+        click(m, {150, 60});
+        click(m, {150, 160});
+        click(m, {52, 61}); // on the start: one more vertex, not a closed shape
+        QVERIFY(m.pathActive());
+        QVERIFY(m.key(Qt::Key_Backspace, {}));
+        click(m, {230, 160});
+        QVERIFY(m.key(Qt::Key_Return, {}));
+        QVERIFY(!m.pathActive());
+        QCOMPARE(m.itemCount(), 1);
+        const auto item = m.document().items.first();
+        QCOMPARE(item.kind, Kind::Arrow);
+        QCOMPARE(item.style.lineMode, LineMode::Polyline);
+        QCOMPARE(item.points.size(), 4);
+        QVERIFY(!item.closed);
+        QVERIFY(isPolylineArrow(item));
+        QCOMPARE(handles(item).size(), 4);
+        QVERIFY(hitTest(m.document(), {100, 60}, 3)); // each segment
+        QVERIFY(hitTest(m.document(), {150, 110}, 3));
+        QVERIFY(hitTest(m.document(), {190, 160}, 3));
+        QVERIFY(!hitTest(m.document(), {100, 110}, 3)); // not the area the bends go round
+        const int w = item.style.width;
+        QVERIFY(hitTest(m.document(), QPointF(215, 160.5 - w), 0)); // the head is wider than the shaft
+        QVERIFY(!hitTest(m.document(), QPointF(60, 60.5 - w), 0));
+        const auto saved = fromJson(toJson(m.document()), nullptr);
+        QVERIFY(saved);
+        QCOMPARE(*saved, m.document());
+        const QPoint corner = pixelAt(item.points[1]);
+        drag(m, corner, corner + QPoint(20, -10));
+        QCOMPARE(m.document().items.first().points[1], item.points[1] + QPointF(20, -10));
+        m.undo();
+        QCOMPARE(m.document().items.first(), item);
+        m.undo();
+        QCOMPARE(m.itemCount(), 0);
+        m.redo();
+        QCOMPARE(m.document().items.first(), item);
+        QVERIFY(!m.composed().isNull());
+        // Two vertices only: the straight arrow, pixel for pixel.
+        click(m, {40, 200});
+        click(m, {200, 200});
+        QVERIFY(m.key(Qt::Key_Return, {}));
+        annot::Item two = m.document().items.last();
+        QCOMPARE(two.points.size(), 2);
+        annot::Item straight = two;
+        straight.style.lineMode = LineMode::Straight;
+        QCOMPARE(arrowPath(two, 1), arrowPath(straight, 1));
+    }
+
     void editableBezier()
     {
         for (Kind kind : {Kind::Line, Kind::Arrow}) {

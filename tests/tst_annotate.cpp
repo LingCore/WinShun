@@ -633,6 +633,46 @@ class TestAnnotate : public QObject {
     Q_OBJECT
 
 private slots:
+    // A bent arrow: one shape of shaft and head, the head on the last vertex
+    // and along the last segment; hollow, its inside is left open.
+    void polylineArrowShape()
+    {
+        Item bent = lineItem(Kind::Arrow, {20.5, 20.5}, {120.5, 20.5});
+        bent.style.lineMode = LineMode::Polyline;
+        bent.style.width = 6;
+        bent.points << QPointF(120.5, 140.5);
+        QVERIFY(isPolylineArrow(bent));
+        const QPainterPath path = arrowPath(bent, 1);
+        const qreal head = arrowHeadLength(6, 1);
+        QVERIFY(path.contains(QPointF(70.5, 20.5)));
+        QVERIFY(path.contains(QPointF(120.5, 20.5))); // the corner
+        QVERIFY(path.contains(QPointF(120.5, 80.5)));
+        QVERIFY(path.contains(QPointF(120, 139))); // the tip
+        QVERIFY(!path.contains(QPointF(120, 142))); // nothing past it
+        // Even width: its level and upright segments lie between two pixels, edges on pixel edges.
+        QCOMPARE(path.boundingRect().top(), 17.0);
+        QVERIFY(path.contains(QPointF(70.5, 17.25)) && path.contains(QPointF(70.5, 22.75)));
+        QVERIFY(path.contains(QPointF(117.25, 80.5)) && path.contains(QPointF(122.75, 80.5)));
+        QVERIFY(!path.contains(QPointF(70.5, 23.25)) && !path.contains(QPointF(123.25, 80.5)));
+        const qreal root = 140 - head + 1;
+        QVERIFY(path.contains(QPointF(120.5 + 0.4 * head, root))); // the head's width, across the last segment
+        QVERIFY(!path.contains(QPointF(120.5 + 0.4 * head, 80.5)));
+        QVERIFY(!path.contains(QPointF(70.5, 20.5 + 0.4 * head))); // no head along the first one
+        QVERIFY(bounds(bent, 1).contains(path.boundingRect()));
+        for (const QPointF& p : bent.points)
+            QVERIFY(bounds(bent, 1).contains(p));
+        // A last vertex put twice (a double click's second press): the head keeps its direction.
+        Item doubled = bent;
+        doubled.points << bent.points.last();
+        QVERIFY(arrowPath(doubled, 1).contains(QPointF(120.5 + 0.4 * head, root)));
+        Item hollow = bent;
+        hollow.style.hollowArrow = true;
+        const QPainterPath ring = arrowPath(hollow, 1);
+        QVERIFY(!ring.contains(QPointF(70.5, 20))); // the shaft's middle is open
+        QVERIFY(ring.contains(QPointF(70.5, 17.5))); // its edge is drawn
+        QVERIFY(path.boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01).contains(ring.boundingRect()));
+    }
+
     void pathModesRenderAcrossTileBoundaries()
     {
         const QImage base = plainImage(QSize(800, 600), kWhite);
@@ -648,6 +688,12 @@ private slots:
         polygon.points << QPointF(600.5, 480.5) << QPointF(100.5, 520.5);
         polygon.closed = true;
         addItem(doc, polygon);
+        Item bent = lineItem(Kind::Arrow, {60.5, 560.5}, {300.5, 560.5});
+        bent.style.lineMode = LineMode::Polyline;
+        bent.points << QPointF(300.5, 330.5) << QPointF(720.5, 330.5);
+        addItem(doc, bent);
+        bent.style.hollowArrow = true;
+        addItem(doc, translated(bent, {30, -40}));
         Item marker = boxItem(Kind::Marker, {50, 40, 620, 45});
         marker.style.markerMode = MarkerMode::Rectangle;
         marker.style.color = qRgb(255, 255, 0);

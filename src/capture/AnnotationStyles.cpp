@@ -231,11 +231,8 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         const QJsonObject o = it.value().toObject();
         Tool& t = memory.m_tools[std::size_t(*kind)];
         const Fields f = fieldsOf(*kind);
-        if (isLine(*kind)) {
+        if (isLine(*kind))
             t.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
-            if (*kind == Kind::Arrow && t.lineMode == LineMode::Polyline)
-                t.lineMode = LineMode::Straight;
-        }
         if (*kind == Kind::Marker)
             t.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
         if (*kind == Kind::Arrow)

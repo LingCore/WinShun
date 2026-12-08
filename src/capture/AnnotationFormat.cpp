@@ -198,8 +198,6 @@ std::optional<Item> itemFrom(const QJsonObject& o)
     item.closed = item.kind == Kind::Line && item.style.lineMode == LineMode::Polyline && o.value(u"closed"_s).toBool();
     if (isLine(item.kind) && item.style.lineMode == LineMode::Bezier && item.points.size() != 4)
         return std::nullopt;
-    if (item.kind == Kind::Arrow && item.style.lineMode == LineMode::Polyline)
-        return std::nullopt;
     item.text = o.value(u"text"_s).toString();
     item.series = quint32(wholeFrom(o.value(u"series"_s), 0, 0xFFFFFFFFll).value_or(0));
     if (const auto pinned = wholeFrom(o.value(u"pinned"_s), std::numeric_limits<int>::min(), std::numeric_limits<int>::max()))

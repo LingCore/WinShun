@@ -197,7 +197,7 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
         return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
     case Kind::Arrow: {
-        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier)
+        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier || isPolylineArrow(item))
             return nearArrowPath(item, dpr, q, tolerance);
         const ArrowShape shape = arrowShape(item, dpr);
         if (shape.head.isEmpty())
@@ -265,6 +265,11 @@ bool isBoxItem(const Item& item)
 {
     return (isBox(item.kind) && !isBrush(item))
         || (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Rectangle);
+}
+
+bool isPolylineArrow(const Item& item)
+{
+    return item.kind == Kind::Arrow && item.style.lineMode == LineMode::Polyline && item.points.size() > 2;
 }
 
 bool isLineItem(const Item& item)
@@ -744,6 +749,11 @@ QList<QPointF> alignedPoints(const Item& item)
     } else if (upright) {
         for (QPointF& p : points)
             p.rx() -= 0.5;
+    } else if (isLine(item.kind) && item.style.lineMode == LineMode::Polyline) {
+        // A polyline turns corners: half a pixel both ways puts each of its
+        // level and upright segments between two pixels, the slanted ones no worse.
+        for (QPointF& p : points)
+            p -= QPointF(0.5, 0.5);
     }
     return points;
 }
@@ -810,7 +820,9 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
 {
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
-    if (item.style.lineMode != LineMode::Bezier || item.points.size() != 4) {
+    const bool curve = item.style.lineMode == LineMode::Bezier && item.points.size() == 4;
+    const bool bent = isPolylineArrow(item);
+    if (!curve && !bent) {
         const ArrowShape shape = arrowShape(item, dpr);
         if (!shape.head.isEmpty()) {
             path.addPolygon(shape.head);
@@ -826,13 +838,22 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const qreal length = centre.length();
     if (length <= 0)
         return path;
-    const QPointF start = item.points[0], end = item.points[1];
-    const QPointF c1 = item.points[2], c2 = item.points[3];
-    QPointF tangent = end - c2;
-    if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-        tangent = end - c1;
-    if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
-        tangent = end - start;
+    // The head points the way the line arrives at its end: along a curve's
+    // last control point, along a bent arrow's last segment that has a length.
+    const QList<QPointF> vertices = curve ? item.points : alignedPoints(item);
+    const QPointF start = vertices[0], end = curve ? vertices[1] : vertices.last();
+    const QPointF c1 = curve ? item.points[2] : QPointF(), c2 = curve ? item.points[3] : QPointF();
+    QPointF tangent;
+    if (curve) {
+        tangent = end - c2;
+        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
+            tangent = end - c1;
+        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
+            tangent = end - start;
+    } else {
+        for (qsizetype i = vertices.size() - 2; i >= 0 && qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())); --i)
+            tangent = end - vertices[i];
+    }
     const qreal magnitude = std::hypot(tangent.x(), tangent.y());
     if (magnitude <= 0)
         return path;
@@ -848,9 +869,23 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
         QPainterPathStroker stroker;
         stroker.setWidth(width);
         stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
         return stroker.createStroke(shaft);
     };
-    if (length > head) {
+    if (bent && length > head) {
+        // The vertices up to where the shaft ends, inside the head.
+        qreal left = length - head * 0.55;
+        shaft.moveTo(start);
+        for (qsizetype i = 1; i < vertices.size() && left > 0; ++i) {
+            const QPointF step = vertices[i] - vertices[i - 1];
+            const qreal span = std::hypot(step.x(), step.y());
+            if (span <= 0)
+                continue;
+            shaft.lineTo(span <= left ? vertices[i] : vertices[i - 1] + step * (left / span));
+            left -= span;
+        }
+        path = path.united(stroked(std::max(1, item.style.width)));
+    } else if (length > head) {
         // Split the cubic with de Casteljau; the shaft ends inside the head.
         const qreal t = centre.percentAtLength(length - head * 0.55);
         const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
