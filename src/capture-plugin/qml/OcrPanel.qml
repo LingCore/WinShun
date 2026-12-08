@@ -60,7 +60,7 @@ Window {
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: Theme.backdrop && SystemTheme.materials ? "transparent" : Theme.background
-    title: qsTr("识别文字") // Qt adds " - Win顺"
+    title: qsTr("识别结果") // Qt adds " - Win顺"
     width: wordsWidth + pictureWidth
     height: ocr.translationShown ? plainHeight + translationHeight : plainHeight
 
@@ -186,7 +186,7 @@ Window {
             spacing: 10
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: window.ocr.title.length > 0 ? window.ocr.title : qsTr("识别文字")
+                text: window.ocr.title.length > 0 ? window.ocr.title : qsTr("识别结果")
                 color: Theme.text
                 font.pixelSize: Theme.uiTitle
                 font.weight: Theme.fontStrong

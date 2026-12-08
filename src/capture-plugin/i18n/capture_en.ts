@@ -1039,7 +1039,7 @@
         <translation>Join line breaks in recognized text</translation>
     </message>
     <message>
-        <source>一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别文字”窗口右上角的“合并换行”亮着，点一下看原来的换行</source>
+        <source>一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别结果”窗口右上角的“合并换行”亮着，点一下看原来的换行</source>
         <translation>Lines a paragraph was wrapped into are joined before the text is shown or copied; sentence ends, list items and empty lines still break. Merge lines in the text window is lit: a click on it shows the lines as read</translation>
     </message>
     <message>
@@ -1055,7 +1055,7 @@
         <translation>Show a card with the result</translation>
     </message>
     <message>
-        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开窗口；没识别到文字时仍会提示</source>
+        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开“识别结果”窗口；没识别到文字时仍会提示</source>
         <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card, and Read text on the toolbar and a pin&apos;s menu no longer opens its window; you are still told when no text is found.</translation>
     </message>
     <message>
@@ -2316,8 +2316,8 @@
         <translation>Open link</translation>
     </message>
     <message>
-        <source>识别文字</source>
-        <translation>Read text</translation>
+        <source>识别结果</source>
+        <translation>Recognized text</translation>
     </message>
     <message>
         <source>正在识别…</source>
