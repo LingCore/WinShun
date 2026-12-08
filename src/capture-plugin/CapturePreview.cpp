@@ -2195,6 +2195,101 @@ int runSelectionKeys(const QStringList& args)
     return ok && g_warnings == 0 ? 0 : 4;
 }
 
+// --whole: 截当前屏幕 and 截当前窗口 through a real Capture (the screen frozen,
+// the overlays made and shown) over a window of our own: the monitor the
+// pointer is on copied whole at once; the window in front copied at its own
+// size; and with no action the capture left open on that window, to be
+// adjusted. The copies go to this process only, not the clipboard.
+int runWhole(const QStringList& args)
+{
+    using namespace capture;
+    QQmlApplicationEngine engine;
+    QQmlComponent fixtureComponent(&engine);
+    fixtureComponent.setData(R"(
+        import QtQuick
+        Window {
+            x: 160; y: 120; width: 640; height: 400
+            color: "#2e7d32"
+            flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+            Text { anchors.centerIn: parent; text: "截当前窗口 / Capture current window"; color: "white"; font.pixelSize: 22 }
+        }
+    )", QUrl(u"qrc:/whole-fixture.qml"_s));
+    std::unique_ptr<QQuickWindow> fixture(qobject_cast<QQuickWindow*>(fixtureComponent.create()));
+    if (!fixture) { say(fixtureComponent.errorString()); return 3; }
+    fixture->show();
+    fixture->requestActivate();
+    settle(fixture.get());
+    pump(300);
+    QImage copied;
+    int copies = 0;
+    Capture::Callbacks callbacks;
+    callbacks.copy = [&](const QImage& image, const QByteArray&, const QString&, const Capture::Callbacks::Read&) { copied = image; ++copies; };
+    Capture capture(&engine, std::move(callbacks));
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto waitFor = [&](const std::function<bool()>& ready) {
+        QElapsedTimer clock;
+        clock.start();
+        while (!ready() && clock.elapsed() < 8000)
+            pump(20);
+        return ready();
+    };
+    const auto size = [](const QImage& image) { return u"%1x%2"_s.arg(image.width()).arg(image.height()); };
+    const HWND own = reinterpret_cast<HWND>(fixture->winId());
+    const bool front = ::GetForegroundWindow() == own;
+    RECT frame {};
+    ::GetWindowRect(own, &frame); // no frame of the system's: its bounds are what DWM shows
+    const QSize windowSize(frame.right - frame.left, frame.bottom - frame.top);
+    MONITORINFO monitor {sizeof monitor};
+    POINT cursor {};
+    ::GetCursorPos(&cursor);
+    ::GetMonitorInfoW(::MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor);
+    const QSize screenSize(monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top);
+
+    capture.triggerWhole(Capture::Whole::Screen, u"copy"_s);
+    check(waitFor([&] { return copies == 1 && !capture.busy(); }), u"current screen: copied at once, the capture closed"_s);
+    check(copied.size() == screenSize, u"current screen: the whole monitor under the pointer, %1 of %2x%3"_s.arg(size(copied))
+            .arg(screenSize.width()).arg(screenSize.height()));
+    pump(400);
+    if (front && ::GetForegroundWindow() == own) {
+        capture.triggerWhole(Capture::Whole::Window, u"copy"_s);
+        check(waitFor([&] { return copies == 2 && !capture.busy(); }), u"current window: copied at once, the capture closed"_s);
+        check(copied.size() == windowSize, u"current window: the window in front, %1 of %2x%3"_s.arg(size(copied))
+                .arg(windowSize.width()).arg(windowSize.height()));
+        const QColor middle = copied.pixelColor(copied.width() / 2, copied.height() / 4);
+        check(middle == QColor(0x2e, 0x7d, 0x32), u"current window: its own picture (%1)"_s.arg(middle.name()));
+        pump(400);
+    } else {
+        say(u"SKIP: current window (our window is not in front: someone is using the PC)"_s);
+    }
+    // No action: the capture stays, the selection made; then one Copy as from the toolbar.
+    capture.triggerWhole(Capture::Whole::Screen, u"none"_s);
+    CaptureSession* session = nullptr;
+    const bool stays = waitFor([&] {
+        for (QWindow* window : QGuiApplication::topLevelWindows()) {
+            auto* state = window->property("session").value<CaptureSession*>();
+            if (state && state->active() && window->isVisible())
+                session = state;
+        }
+        return session && session->hasSelection();
+    });
+    pump(300);
+    check(stays && capture.busy() && copies == (front ? 2 : 1), u"stay to annotate: the capture is open with its selection, nothing copied"_s);
+    if (session) {
+        check(session->selectionRect().size() == screenSize, u"stay to annotate: the monitor is selected"_s);
+        capture.triggerWhole(Capture::Whole::Window, u"copy"_s); // a capture is up: nothing
+        pump(200);
+        check(capture.busy() && session->selectionRect().size() == screenSize, u"again while a capture is up: nothing"_s);
+        session->act(static_cast<int>(CaptureSession::Action::Cancel));
+    }
+    check(waitFor([&] { return !capture.busy(); }), u"closed"_s);
+    say(u"whole captures: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return ok ? 0 : 1;
+}
+
 // --selection-size: the size panel (CaptureSizeBox.qml, GitHub #308) in the
 // real overlay over a made-up desktop, through the overlay's own mouse and
 // key routing: F before a selection and a preset picked, the label clicked,
@@ -3707,6 +3802,8 @@ int runCaptureTools(const QStringList& args)
         return runEditWindow(args);
     if (args.contains(u"--key-hints"_s))
         return runKeyHints(args);
+    if (args.contains(u"--whole"_s))
+        return runWhole(args);
     if (args.contains(u"--code-marks"_s))
         return runCodeMarks(args);
     if (args.contains(u"--pick-windows"_s))

@@ -1975,6 +1975,36 @@ private slots:
         QCOMPARE(rig.session.annotation()->itemCount(), 1);
     }
 
+    // 截当前窗口 / 截当前屏幕: the selection is made for the user as the capture
+    // begins, from a rectangle on the virtual desktop, cut to its monitor.
+    void selectGlobalMakesTheSelectionAtTheStart()
+    {
+        Rig rig;
+        CaptureScreen other {1};
+        rig.beginTwo(other); // 0: (0,0) 1000x800; 1: (1000,100) 800x600
+        QSignalSpy changed(&rig.session, &CaptureSession::selectionChanged);
+        // A maximized window on the second monitor reaches past its edges.
+        QVERIFY(rig.session.selectGlobal(QRect(992, 92, 816, 616)));
+        QCOMPARE(rig.session.selectionScreen(), 1);
+        QCOMPARE(rig.session.selectionRect(), QRect(0, 0, 800, 600));
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(rig.session.hasSelection());
+        // Past choosing: not again. It is adjusted and finished as any other.
+        QVERIFY(!rig.session.selectGlobal(QRect(0, 0, 100, 100)));
+        QSignalSpy finished(&rig.session, &CaptureSession::finished);
+        rig.session.act(static_cast<int>(CaptureSession::Action::Copy));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Copy);
+
+        Rig one;
+        one.begin();
+        QVERIFY(!one.session.selectGlobal(QRect(5000, 5000, 100, 100))); // on no monitor
+        QVERIFY(!one.session.selectGlobal(QRect()));
+        QVERIFY(!one.session.hasSelection());
+        QVERIFY(one.session.selectGlobal(QRect(100, 100, 300, 200)));
+        QCOMPARE(one.session.selectionRect(), QRect(100, 100, 300, 200));
+    }
+
     // 选好区域后直接拿起上次的工具: off, a selection has no tool on, as ever.
     void aNewSelectionHasNoToolByDefault()
     {

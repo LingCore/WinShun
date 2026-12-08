@@ -121,6 +121,7 @@ private:
     void startOcr(bool translate = false);
     // 截图并直接贴图 (#450): the hotkey, the search box, the tray menu.
     void startPinCapture();
+    void startWholeCapture(bool window); // 截当前窗口 / 截当前屏幕, then what the settings say
     void readScreenText(const QImage& image, double dpr, const QRect& where);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
     void placeOcrBubble();

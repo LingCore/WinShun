@@ -381,6 +381,15 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             m_settings.options().pinCaptureHotkey.isEmpty() ? tr("框选后松开鼠标直接贴到原位置")
                                                             : tr("快捷键 %1").arg(m_settings.options().pinCaptureHotkey),
             u"E718"_s, u"截图贴图 截并贴 截图并贴图 截图并直接贴图 capture pin snip"_s);
+        const auto afterWords = [this](const QString& after) {
+            return after == u"copy" ? tr("截下来直接复制") : after == u"save" ? tr("截下来直接保存")
+                : after == u"pin"   ? tr("截下来直接贴到屏幕")
+                                    : tr("选好它，接着标注或调整");
+        };
+        add(u"captureWindow"_s, tr("截当前窗口"), afterWords(m_settings.options().windowAction), u"E722"_s,
+            u"窗口截图 截窗口 当前窗口 活动窗口 window active capture"_s);
+        add(u"captureScreen"_s, tr("截当前屏幕"), afterWords(m_settings.options().screenAction), u"E722"_s,
+            u"全屏截图 截全屏 整个屏幕 当前屏幕 显示器 fullscreen screen monitor capture"_s);
         add(u"ocr"_s, tr("识别屏幕文字"),
             m_settings.options().ocrHotkey.isEmpty() ? tr("框选一块屏幕，识别出的文字直接复制") : tr("快捷键 %1").arg(m_settings.options().ocrHotkey),
             u"E8D2"_s, u"取字 识别 文字 提取文字 复制文字 ocr text recognize extract"_s);
@@ -466,6 +475,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 startOcr(true);
             else if (item == u"capturePin")
                 startPinCapture();
+            else if (item == u"captureWindow" || item == u"captureScreen")
+                startWholeCapture(item == u"captureWindow");
             else if (m_capture)
                 m_capture->trigger();
         });
@@ -1646,6 +1657,15 @@ void CaptureApp::startPinCapture()
         m_capture->triggerPin();
 }
 
+void CaptureApp::startWholeCapture(bool window)
+{
+    if (!m_capture)
+        return;
+    const CaptureOptions& o = m_settings.options();
+    m_capture->triggerWhole(window ? capture::Capture::Whole::Window : capture::Capture::Whole::Screen,
+        window ? o.windowAction : o.screenAction);
+}
+
 // Without the reader the OCR window opens instead and says how to get it (as
 // Shift+C does), going on with this region once it is there.
 void CaptureApp::readScreenText(const QImage& image, double dpr, const QRect& where)
@@ -2765,6 +2785,8 @@ QJsonArray CaptureApp::trayMenu() const
     if (m_capture) {
         items.append(menuItem(u"capture"_s, withKey(tr("开始截图"), key)));
         items.append(menuItem(u"capturePin"_s, withKey(tr("截图并贴图"), o.pinCaptureHotkey)));
+        items.append(menuItem(u"captureWindow"_s, tr("截当前窗口")));
+        items.append(menuItem(u"captureScreen"_s, tr("截当前屏幕")));
         items.append(menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)));
         items.append(menuItem(u"translate"_s, withKey(tr("截图翻译"), o.translateHotkey)));
         QJsonObject delay {{u"title"_s, tr("延时截图")},
@@ -2821,6 +2843,8 @@ void CaptureApp::menuChosen(const QString& id)
         });
     } else if (id == u"capturePin") {
         QTimer::singleShot(200ms, this, [this] { startPinCapture(); }); // once the menu is gone from the screen
+    } else if (id == u"captureWindow" || id == u"captureScreen") {
+        QTimer::singleShot(200ms, this, [this, window = id == u"captureWindow"] { startWholeCapture(window); });
     } else if (id == u"ocr") {
         QTimer::singleShot(200ms, this, [this] { startOcr(); }); // once the menu is gone from the screen
     } else if (id == u"translate") {

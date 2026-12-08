@@ -238,6 +238,13 @@ public:
     // with a selection, pins that selection immediately; with no selection (or in
     // OCR/translate picking), switches to quick pin picking.
     void triggerPin();
+    // 截当前窗口, 截当前屏幕: a capture that begins with its selection made,
+    // the window in front (as the picture has it) or the monitor the pointer
+    // is on, and then does `after` by itself: "copy", "save", "pin", or
+    // anything else to stay in the capture, where the selection is adjusted
+    // and annotated as any other. Nothing while a capture is up already.
+    enum class Whole { None, Window, Screen };
+    void triggerWhole(Whole what, const QString& after);
     // The 贴图 hotkey pressed while a capture is open (#469): what its 贴到屏幕
     // key does there, the selection (or the window under the pointer) pinned.
     // False when no capture is open, and the hotkey pins the clipboard as ever.
@@ -382,6 +389,8 @@ private:
     std::unique_ptr<CountdownWindow> m_countdown;
     bool m_quietStart = false; // start() by the countdown: no key hints by themselves
     QuickPurpose m_quickPurpose = QuickPurpose::None; // this capture is triggerOcr()'s or triggerPin()'s
+    Whole m_whole = Whole::None; // the capture about to start is triggerWhole()'s
+    std::optional<CaptureSession::Action> m_wholeAfter; // what it does once its selection is on the screen
     QElapsedTimer m_countClock;
     QTimer m_countTimer;
     int m_countTotal = 0;

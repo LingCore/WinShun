@@ -763,6 +763,22 @@ void Capture::triggerPin()
     triggerQuick(QuickPurpose::Pin);
 }
 
+void Capture::triggerWhole(Whole what, const QString& after)
+{
+    if (what == Whole::None || m_state != State::Idle || (m_recorder && m_recorder->active()) || m_countdown
+        || (m_long && m_long->running()))
+        return;
+    m_whole = what;
+    m_wholeAfter = after == u"copy" ? std::optional(CaptureSession::Action::Copy)
+        : after == u"save"          ? std::optional(CaptureSession::Action::Save)
+        : after == u"pin"           ? std::optional(CaptureSession::Action::Pin)
+                                    : std::nullopt;
+    start();
+    m_whole = Whole::None; // a start that gave up before choosing does not leave it to the next capture
+    if (m_state == State::Idle)
+        m_wholeAfter.reset();
+}
+
 bool Capture::pinByHotkey()
 {
     if (m_state == State::Idle)
@@ -959,6 +975,39 @@ void Capture::start(QuickPurpose purpose)
                                                         : CaptureSession::QuickMode::None);
     m_session.begin(byIndex, std::move(windows));
     m_beginMs = m_clock.elapsed();
+    if (const Whole whole = std::exchange(m_whole, Whole::None); whole != Whole::None) {
+        QRect target;
+        if (whole == Whole::Window) {
+            // The window in front as the picture has it; the desktop and the
+            // taskbar are nobody's "current window": the topmost one that is.
+            const auto shell = [this](int i) {
+                const QString name = m_snapshot.windowClass(static_cast<std::size_t>(i));
+                return name == u"Progman" || name == u"WorkerW" || name == u"Shell_TrayWnd" || name == u"Shell_SecondaryTrayWnd";
+            };
+            int at = m_snapshot.indexOf(foreground);
+            if (at < 0 || shell(at)) {
+                at = -1;
+                for (int i = 0; i < int(m_snapshot.windows().size()) && at < 0; ++i) {
+                    if (!shell(i))
+                        at = i;
+                }
+            }
+            if (at >= 0)
+                target = m_snapshot.windows()[static_cast<std::size_t>(at)];
+        }
+        if (target.isEmpty()) { // the monitor the pointer is on
+            POINT cursor {};
+            ::GetCursorPos(&cursor);
+            for (const CaptureScreen* s : byIndex) {
+                if (target.isEmpty() || s->rect().contains(cursor.x, cursor.y))
+                    target = s->rect();
+            }
+        }
+        if (!m_session.selectGlobal(target))
+            m_wholeAfter.reset(); // nothing chosen: an ordinary capture
+    } else {
+        m_wholeAfter.reset();
+    }
     if (quiet)
         m_session.quietKeyHints(); // a delayed capture is for a passing moment (KeyHintPolicy rule 7)
 
@@ -1263,6 +1312,14 @@ void Capture::show()
         m_session.notify(quickNotice());
     if (!m_usingSurface)
         startWatch();
+    // 截当前窗口, 截当前屏幕: what they do with the selection made for them,
+    // once this capture is on the screen as any other (the same way out).
+    if (const auto after = std::exchange(m_wholeAfter, std::nullopt)) {
+        QTimer::singleShot(0, this, [this, action = *after] {
+            if (m_state == State::Showing && m_session.hasSelection())
+                m_session.act(static_cast<int>(action));
+        });
+    }
     // Nothing more here: the first frame is drawn when this returns to the
     // event loop, and what is done before that is time with no overlay.
 }

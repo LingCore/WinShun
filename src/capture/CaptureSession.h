@@ -370,6 +370,11 @@ public:
     qint64 msSinceRelease() const { return m_releaseClock.isValid() ? m_releaseClock.elapsed() : -1; }
     QRect hoverRect() const;
     void setCopyOnSelect(bool on) { m_copyOnSelect = on; } // a drag or a click on a window copies at once
+    // A selection made for the user as the capture begins (截当前窗口, 截当前屏幕):
+    // `global` on the virtual desktop, physical, on the monitor with most of
+    // it and cut to that monitor. False (and nothing chosen) when it touches
+    // no monitor, or the capture is past choosing.
+    bool selectGlobal(const QRect& global);
     // 选好区域后直接拿起上次的工具: a selection made has the tool last in hand
     // on at once, with no trip to the toolbar. A tool put down in a capture
     // stays down for the rest of it, and Esc on the tool nobody took up or

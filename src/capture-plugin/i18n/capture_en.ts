@@ -1291,6 +1291,30 @@
         <translation>Pointing at a window outlines the whole window, not the buttons, input boxes and other UI elements in it. Tab switches it while capturing, and the next capture keeps it.</translation>
     </message>
     <message>
+        <source>截当前窗口后</source>
+        <translation>After capturing the current window</translation>
+    </message>
+    <message>
+        <source>截当前屏幕后</source>
+        <translation>After capturing the current screen</translation>
+    </message>
+    <message>
+        <source>“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。</source>
+        <translation>“Capture current window” takes the window in front, with nothing to select. It is under Screenshot in the tray menu and under cap in the search box; once it is a favorite, WinShun's settings can give it a shortcut.</translation>
+    </message>
+    <message>
+        <source>“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。</source>
+        <translation>“Capture current screen” takes the whole monitor the pointer is on; it is found and given a shortcut the same way. With “Stay to annotate” the capture stays open, to adjust and annotate.</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>留下标注</source>
+        <translation>Stay to annotate</translation>
+    </message>
+    <message>
         <source>选区显示三分线</source>
         <translation>Show thirds on the selection</translation>
     </message>
@@ -3746,6 +3770,30 @@ Original video kept at: %2</translation>
 </context>
 <context>
     <name>ws::captureplugin::CaptureApp</name>
+    <message>
+        <source>截当前窗口</source>
+        <translation>Capture current window</translation>
+    </message>
+    <message>
+        <source>截当前屏幕</source>
+        <translation>Capture current screen</translation>
+    </message>
+    <message>
+        <source>截下来直接复制</source>
+        <translation>Captured and copied at once</translation>
+    </message>
+    <message>
+        <source>截下来直接保存</source>
+        <translation>Captured and saved at once</translation>
+    </message>
+    <message>
+        <source>截下来直接贴到屏幕</source>
+        <translation>Captured and pinned at once</translation>
+    </message>
+    <message>
+        <source>选好它，接着标注或调整</source>
+        <translation>Selected for you, to annotate or adjust</translation>
+    </message>
     <message>
         <source>正在翻译…</source>
         <translation>Translating…</translation>

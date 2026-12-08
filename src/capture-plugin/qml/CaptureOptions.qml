@@ -664,6 +664,27 @@ Column {
                         title: qsTr("选好就复制")
                         description: qsTr("松开鼠标或点选窗口后立即复制，跳过标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。鼠标动作在“鼠标”分类设置。")
                     }
+                    Repeater { // 截当前窗口 / 截当前屏幕: what each does with the picture at once
+                        model: [["captureWindowAction", qsTr("截当前窗口后"), qsTr("“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。")],
+                            ["captureScreenAction", qsTr("截当前屏幕后"), qsTr("“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。")]]
+
+                        delegate: SettingRow {
+                            id: wholeRow
+
+                            required property var modelData
+
+                            title: modelData[1]
+                            description: modelData[2]
+
+                            ScopeTabs {
+                                objectName: wholeRow.modelData[0] + "Tabs"
+                                readonly property var values: ["copy", "save", "pin", "none"]
+                                labels: [qsTr("复制"), qsTr("保存"), qsTr("贴图"), qsTr("留下标注")]
+                                current: values.indexOf(card.editor[wholeRow.modelData[0]])
+                                onActivated: (index) => card.editor[wholeRow.modelData[0]] = values[index]
+                            }
+                        }
+                    }
                     ToggleRow {
                         key: "capturePinOnCopy"
                         title: qsTr("复制截图时同时贴图")

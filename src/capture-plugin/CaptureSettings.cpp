@@ -156,6 +156,8 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.copyOnSelect = readOrDefault(s, u"Capture/CopyOnSelect"_s, d.copyOnSelect);
     o.keepTool = readOrDefault(s, u"Capture/KeepTool"_s, d.keepTool);
     o.gridLines = readOrDefault(s, u"Capture/GridLines"_s, d.gridLines);
+    o.windowAction = normalizedWholeAction(readOrDefault(s, u"Capture/WindowAction"_s, d.windowAction));
+    o.screenAction = normalizedWholeAction(readOrDefault(s, u"Capture/ScreenAction"_s, d.screenAction));
     o.lastTool = readOrDefault(s, u"Capture/LastTool"_s, d.lastTool).trimmed();
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
@@ -280,6 +282,8 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/CopyOnSelect"_s, copyOnSelect);
     s.setValue(u"Capture/KeepTool"_s, keepTool);
     s.setValue(u"Capture/GridLines"_s, gridLines);
+    s.setValue(u"Capture/WindowAction"_s, windowAction);
+    s.setValue(u"Capture/ScreenAction"_s, screenAction);
     s.setValue(u"Capture/LastTool"_s, lastTool);
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);
@@ -424,6 +428,12 @@ void CaptureSettings::setCaptureLineCount(int count)
 {
     if (count == 6 || count == 12 || count == 20)
         change(m_options.lineCount, count);
+}
+
+QString CaptureOptions::normalizedWholeAction(const QString& text)
+{
+    const QString action = text.trimmed().toLower();
+    return action == u"save" || action == u"pin" || action == u"none" ? action : u"copy"_s;
 }
 
 void CaptureSettings::setCapturePinDoubleClick(const QString& action)

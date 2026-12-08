@@ -1810,6 +1810,27 @@ void CaptureSession::rememberSelection(const QRect& rect)
     refreshKeyHints();
 }
 
+bool CaptureSession::selectGlobal(const QRect& global)
+{
+    if (!m_active || m_phase != Phase::Hover || global.isEmpty())
+        return false;
+    std::vector<QRect> monitors;
+    for (const CaptureScreen* s : m_screens)
+        monitors.push_back(s->rect());
+    const auto on = lastSelectionOn(global, monitors);
+    if (!on)
+        return false;
+    setRatio({});
+    m_selection = {m_screens[static_cast<std::size_t>(on->monitor)]->index(), on->rect};
+    m_previous = {};
+    m_phase = Phase::Selected;
+    emit selectionChanged();
+    if (m_cursorScreen >= 0)
+        updateCursor(m_cursorScreen, m_cursorAt);
+    publish();
+    return true;
+}
+
 void CaptureSession::recallSelection(bool previous)
 {
     if (hasAnnotations() && !m_parked) {
