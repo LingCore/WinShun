@@ -72,6 +72,93 @@ private slots:
 
     // Icons that fill the taskbar up to the tray leave nothing: the stretch
     // is empty, and the caller hides the box (no room) rather than cover them.
+    // A user's log: icons at the left of a 1920 px taskbar, the box beside
+    // the tray at 1273; every so often a settled reading put it at 1672, the
+    // taskbar's right end, over the tray, until the taskbar next changed. One
+    // search for the tray's icons had come back with none.
+    void emptyTraySearchIsNotAReading()
+    {
+        constexpr RECT bar {0, 1032, 1920, 1080};
+        const std::vector<RECT> tray {{1521, 1032, 1700, 1080}, {1700, 1032, 1908, 1080}};
+        TrayIcons icons;
+        QVERIFY(icons.searchDue(bar)); // never searched
+        icons.found(bar, tray);
+        QVERIFY(icons.counts(0));
+        QVERIFY(icons.searchDue(bar)); // the first find: a second has to agree
+        icons.found(bar, tray);
+        QVERIFY(icons.counts(0));
+        QVERIFY(!icons.searchDue(bar)); // gone by as found from here on
+
+        icons.found(bar, {}); // the search that found nothing
+        QVERIFY(!icons.counts(0)); // the tray was there: not a reading
+        QVERIFY(icons.searchDue(bar)); // looked for again at the next
+        icons.found(bar, tray);
+        QVERIFY(icons.counts(0));
+        QCOMPARE(icons.outside().size(), tray.size());
+    }
+
+    // Icons that are the frame's own children are the tray as well.
+    void trayInTheFrameCounts()
+    {
+        constexpr RECT bar {0, 1032, 1920, 1080};
+        TrayIcons icons;
+        icons.found(bar, {});
+        QVERIFY(icons.counts(3));
+        icons.found(bar, {});
+        QVERIFY(icons.counts(3));
+        QVERIFY(!icons.searchDue(bar));
+        QVERIFY(!icons.counts(0)); // the frame caught without them
+        QVERIFY(icons.searchDue(bar));
+    }
+
+    // A taskbar whose tray was never read (its icons under another name):
+    // readings count as before, the box is not taken off it.
+    void trayNeverReadStillCounts()
+    {
+        constexpr RECT bar {0, 1032, 1920, 1080};
+        TrayIcons icons;
+        icons.found(bar, {});
+        QVERIFY(icons.counts(0));
+        icons.found(bar, {});
+        QVERIFY(icons.counts(0));
+        QVERIFY(!icons.searchDue(bar));
+    }
+
+    // The same log, the screen gone from 2560 to 1920 px wide: the box went
+    // by the icons found on the wide taskbar, past the narrow one's end, and
+    // sat at 1672 over the tray for a second.
+    void trayOfAnotherBarIsSearchedAgain()
+    {
+        constexpr RECT wide {0, 1032, 2560, 1080};
+        constexpr RECT narrow {0, 1032, 1920, 1080};
+        const std::vector<RECT> tray {{2161, 1032, 2548, 1080}};
+        TrayIcons icons;
+        icons.found(wide, tray);
+        icons.found(wide, tray);
+        QVERIFY(!icons.searchDue(wide));
+        QVERIFY(icons.searchDue(narrow));
+    }
+
+    // Some of the icons missing from one search: no reading settles by it
+    // until a second search says the same.
+    void changedTrayIsConfirmed()
+    {
+        constexpr RECT bar {0, 1032, 1920, 1080};
+        const std::vector<RECT> tray {{1521, 1032, 1700, 1080}, {1700, 1032, 1908, 1080}};
+        const std::vector<RECT> part {{1700, 1032, 1908, 1080}};
+        TrayIcons icons;
+        icons.found(bar, tray);
+        icons.found(bar, tray);
+        icons.found(bar, part);
+        QVERIFY(icons.searchDue(bar));
+        icons.found(bar, tray);
+        QVERIFY(icons.searchDue(bar));
+        icons.found(bar, tray);
+        QVERIFY(!icons.searchDue(bar));
+        icons.failed();
+        QVERIFY(icons.searchDue(bar));
+    }
+
     void noRoom()
     {
         const RECT full {980, 1368, 2130, 1440};

@@ -350,8 +350,9 @@ class Measurer {
 public:
     // All of it, the tray's icons outside the frame included.
     Layout measure(HWND tray, int generation) { return read(tray, generation, true); }
-    // The frame's children alone (the tray's icons as last found).
-    Layout track(HWND tray, int generation) { return read(tray, generation, m_frameOf != tray || !m_frame); }
+    // The frame's children alone, the tray's icons outside it as last found
+    // (searched for all the same where that is due: TrayIcons::searchDue).
+    Layout track(HWND tray, int generation) { return read(tray, generation, false); }
 
 private:
     Layout read(HWND tray, int generation, bool full)
@@ -365,17 +366,22 @@ private:
         }
         if (const HWND list = classicTaskList(tray))
             return readClassic(std::move(layout), list);
+        RECT bar {};
+        ::GetWindowRect(tray, &bar);
+        const bool framed = m_frameOf == tray && m_frame;
+        const bool search = full || !framed || m_trayIcons.searchDue(bar);
         ComPtr<IUIAutomationElement> root;
-        if (full || m_frameOf != tray || !m_frame) {
+        if (search) {
             const HRESULT hr = m_uia->ElementFromHandle(tray, &root);
             if (FAILED(hr) || !root) {
                 layout.trouble = printed(L"no UI Automation element for the taskbar (0x%08X)", static_cast<unsigned>(hr));
                 return layout;
             }
         }
-        if (m_frameOf != tray || !m_frame) { // a full walk: once per taskbar
+        if (!framed) { // a full walk: once per taskbar
             m_frame.Reset();
-            m_outside.clear();
+            if (m_frameOf != tray)
+                m_trayIcons = {}; // another taskbar: nothing known of its tray
             root->FindFirst(TreeScope_Descendants, m_frameCondition.Get(), &m_frame);
             m_frameOf = tray;
         }
@@ -387,9 +393,8 @@ private:
             m_frame.Reset(); // gone with its taskbar: looked for again next time
             return layout;
         }
-        RECT bar {};
-        ::GetWindowRect(tray, &bar);
         const LONG widest = (bar.right - bar.left) * 3 / 5; // wider: a container across it, not an icon
+        std::size_t trayInFrame = 0;
         int count = 0;
         children->get_Length(&count);
         for (int i = 0; i < count; ++i) {
@@ -403,6 +408,7 @@ private:
             const std::wstring automationId = take(id);
             if (automationId == L"SystemTrayIcon" || automationId == L"WidgetsButton") {
                 layout.obstacles.push_back(r);
+                trayInFrame += automationId == L"SystemTrayIcon";
             } else if (r.right - r.left <= widest) {
                 if (layout.icons)
                     ::UnionRect(&*layout.icons, &*layout.icons, &r);
@@ -421,23 +427,39 @@ private:
             m_frame.Reset();
             return layout;
         }
-        if (full && root) { // on some builds outside the frame
-            m_outside.clear();
+        if (search) { // on some builds outside the frame
             ComPtr<IUIAutomationElementArray> trayIcons;
-            if (SUCCEEDED(root->FindAllBuildCache(
-                    TreeScope_Descendants, m_trayIconCondition.Get(), m_cache.Get(), &trayIcons))
-                && trayIcons) {
+            const HRESULT hr = root->FindAllBuildCache(
+                TreeScope_Descendants, m_trayIconCondition.Get(), m_cache.Get(), &trayIcons);
+            // Failed is not "none": by that the box would take the tray's place.
+            if (FAILED(hr)) {
+                m_trayIcons.failed();
+                layout.trouble = printed(L"the tray's icons unreadable (0x%08X)", static_cast<unsigned>(hr));
+                return layout;
+            }
+            std::vector<RECT> outside;
+            if (trayIcons) {
                 trayIcons->get_Length(&count);
                 for (int i = 0; i < count; ++i) {
                     ComPtr<IUIAutomationElement> icon;
                     RECT r {};
                     if (SUCCEEDED(trayIcons->GetElement(i, &icon)) && icon
                         && SUCCEEDED(icon->get_CachedBoundingRectangle(&r)) && r.right > r.left && r.bottom > r.top)
-                        m_outside.push_back(r);
+                        outside.push_back(r);
                 }
             }
+            m_trayIcons.found(bar, std::move(outside));
         }
-        layout.obstacles.insert(layout.obstacles.end(), m_outside.begin(), m_outside.end());
+        // The tray is always there too. None of it read where it was read
+        // before: one search come back empty. Taken as nothing right of the
+        // icons, it sent the box to the taskbar's right end, over the tray,
+        // till the taskbar next moved something. Not a reading either.
+        if (!m_trayIcons.counts(trayInFrame)) {
+            layout.trouble = L"no tray icons in UI Automation, though read before";
+            return layout;
+        }
+        const std::vector<RECT>& outside = m_trayIcons.outside();
+        layout.obstacles.insert(layout.obstacles.end(), outside.begin(), outside.end());
         layout.centred = iconsCentred();
         layout.measured = true;
         return layout;
@@ -576,7 +598,7 @@ private:
     ComPtr<IUIAutomationCacheRequest> m_cache;
     HWND m_frameOf = nullptr;
     ComPtr<IUIAutomationElement> m_frame;
-    std::vector<RECT> m_outside; // the tray's icons outside the frame, as last found
+    TrayIcons m_trayIcons; // of m_frameOf: those outside the frame as last found, and whether a reading counts
     HWND m_listOf = nullptr; // a classic taskbar's (readClassic)
     ComPtr<IUIAutomationElement> m_list;
 };
@@ -1114,6 +1136,8 @@ struct SearchBox::Impl {
             if (retrying)
                 return; // asked again already: a try a second
             if (++unmeasuredTries <= kUnmeasuredTries) {
+                if (unmeasuredTries == 1 && placed)
+                    log(L"a reading not gone by, the box stays: " + next.trouble);
                 retrying = true;
                 ::SetTimer(helper, kMeasureTimer, 1000, nullptr);
             } else if (!placed) { // given up on until the taskbar moves something

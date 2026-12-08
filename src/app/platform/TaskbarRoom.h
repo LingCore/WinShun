@@ -6,6 +6,8 @@
 #include <cmath>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace ws::taskbar {
 
@@ -54,6 +56,67 @@ constexpr Stretch stretchFor(const RECT& bar, const std::optional<RECT>& icons, 
     }
     return stretch;
 }
+
+// The tray's icons as UI Automation gives them on a Windows 11 taskbar: among
+// its frame's children, read every time, or (on some builds) outside the
+// frame, found only by a slow search of the whole tree and gone by as last
+// found in between. Says when that search is due, and whether a reading with
+// what was found of the tray counts at all. Without it the box, kept off the
+// tray by these icons alone, went over them at the taskbar's right end
+// whenever one search came back empty, and stayed until the taskbar next
+// moved something.
+class TrayIcons {
+public:
+    // The search is due before reading the taskbar at `bar`: none made yet;
+    // the last one failed; the taskbar moved or was resized since (the icons
+    // found are where the old one had them, past a narrower one's end); or it
+    // found other icons than the one before, and a second has to agree
+    // before a reading settles by them.
+    bool searchDue(const RECT& bar) const noexcept { return !m_searched || m_unconfirmed || !same(bar, m_bar); }
+
+    void found(const RECT& bar, std::vector<RECT> outside)
+    {
+        m_unconfirmed = !m_searched || !same(bar, m_bar) || !std::ranges::equal(outside, m_outside, same);
+        m_searched = true;
+        m_bar = bar;
+        m_outside = std::move(outside);
+    }
+
+    void failed() noexcept { m_searched = false; }
+
+    // Those outside the frame, as last found.
+    const std::vector<RECT>& outside() const noexcept { return m_outside; }
+
+    // Whether a reading with `inFrame` of the tray's icons among the frame's
+    // children counts. The tray is always there, so once any of it was read
+    // on this taskbar, a reading with none caught the taskbar putting it
+    // together again: not one to place the box by, and searched anew next
+    // time. On a taskbar whose tray was never read, readings count as they
+    // are: its icons may go by another name there.
+    bool counts(std::size_t inFrame) noexcept
+    {
+        if (inFrame > 0 || !m_outside.empty()) {
+            m_seen = true;
+            return true;
+        }
+        if (!m_seen)
+            return true;
+        m_searched = false;
+        return false;
+    }
+
+private:
+    static constexpr bool same(const RECT& a, const RECT& b) noexcept
+    {
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+    }
+
+    std::vector<RECT> m_outside;
+    RECT m_bar {};
+    bool m_searched = false;
+    bool m_unconfirmed = false;
+    bool m_seen = false;
+};
 
 // The widest form the user lets the taskbar search box take, and the form it
 // actually fits into. Narrower ones still where a wider one does not fit.
