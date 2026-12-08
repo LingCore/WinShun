@@ -437,7 +437,7 @@ Column {
                     SettingRow {
                         title: qsTr("识别后显示结果卡片")
                         unlocks: [ocrBubbleSecondsRow]
-                        description: qsTr("识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制不弹窗口；没识别到文字时仍会提示")
+                        description: qsTr("识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开窗口；没识别到文字时仍会提示")
 
                         ToggleSwitch {
                             dpr: card.dpr

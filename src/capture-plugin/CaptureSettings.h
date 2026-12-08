@@ -36,6 +36,8 @@ struct CaptureOptions {
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
     bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
+    // The 识别文字 button (toolbar, pin, editor) opens the OCR window; with the card off it only copies, as Shift+C.
+    bool ocrOpensWindow() const { return ocrBubble; }
     // How long the OCR result card stays before auto-hiding when untouched (0: no timer; 2 or 4 seconds; #531).
     int ocrBubbleSeconds = 2;
     // The words read have each paragraph's lines joined (合并换行) before they are shown or copied.

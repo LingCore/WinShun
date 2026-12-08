@@ -1055,8 +1055,8 @@
         <translation>Show a card with the result</translation>
     </message>
     <message>
-        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制不弹窗口；没识别到文字时仍会提示</source>
-        <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card; you are still told when no text is found.</translation>
+        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开窗口；没识别到文字时仍会提示</source>
+        <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card, and Read text on the toolbar and a pin&apos;s menu no longer opens its window; you are still told when no text is found.</translation>
     </message>
     <message>
         <source>结果卡片自动消失</source>

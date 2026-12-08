@@ -990,6 +990,9 @@ private slots:
         settings.setCaptureOcrBubble(false);
         QCOMPARE(changed.count(), 3);
         QVERIFY(!CaptureOptions::load(file).ocrBubble);
+        // Off: the 识别文字 button copies too, no OCR window (the request behind the switch).
+        QVERIFY(fresh.ocrOpensWindow());
+        QVERIFY(!CaptureOptions::load(file).ocrOpensWindow());
 
         {
             QSettings ini(settled(file), QSettings::IniFormat);

@@ -670,7 +670,7 @@ void CaptureApp::apply()
                 });
         };
         callbacks.closeCaptureSurface = [this] { m_protocol.tool(u"capture_surface_close"_s, {}); };
-        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
+        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
         callbacks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
         callbacks.ocrThen = [this](const QImage& image, double dpr, const QRect& where, capture::CaptureSession::Action then) {
             using Action = capture::CaptureSession::Action;
@@ -1717,6 +1717,16 @@ void CaptureApp::startWholeCapture(bool window)
         window ? o.windowAction : o.screenAction);
 }
 
+// 识别文字 on the toolbar, a pin's menu and the editor: the OCR window, or with
+// 识别后显示结果卡片 off the words copied at once as Shift+C does, no window.
+void CaptureApp::ocrPressed(const QImage& image, double dpr, const QRect& where)
+{
+    if (m_settings.options().ocrOpensWindow())
+        showCaptureOcr(image, dpr, where);
+    else
+        readScreenText(image, dpr, where);
+}
+
 // Without the reader the OCR window opens instead and says how to get it (as
 // Shift+C does), going on with this region once it is there.
 void CaptureApp::readScreenText(const QImage& image, double dpr, const QRect& where)
@@ -1886,7 +1896,7 @@ capture::PinManager& CaptureApp::pins()
         callbacks.saveSource = [this](capture::PinWindow* pin, const QImage& image, const QString& path) {
             saveToSource(pin, image, path);
         };
-        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
+        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
         callbacks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
         callbacks.ocrCopy = [this](const QImage& image, double dpr, const QRect& where) { readScreenText(image, dpr, where); };
         callbacks.edit = [this](capture::PinWindow* pin) { editPin(pin); };
@@ -1998,7 +2008,7 @@ void CaptureApp::applyLine()
                 recordPinHistory(std::move(entry), pin);
             }
         };
-        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
+        callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
         callbacks.saveAs = [this](const QImage& image) {
             const QString path = capture::chooseScreenshotSavePath(nullptr);
             if (path.isEmpty())
@@ -2135,7 +2145,7 @@ capture::CaptureEditor* CaptureApp::editor()
             recordPinHistory(std::move(entry), pin);
         }
     };
-    hooks.ocr = [this](const QImage& image, double dpr, const QRect& where) { showCaptureOcr(image, dpr, where); };
+    hooks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
     hooks.formula = [this](const QImage& image, const QRect& where) { showFormula(image, where); };
     hooks.smart = smartHooks();
     hooks.styles = [this] { return m_settings.options().annotateStyles; };

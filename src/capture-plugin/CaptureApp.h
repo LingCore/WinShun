@@ -125,6 +125,7 @@ private:
     // 截图并直接复制 (#612): the same three ways in.
     void startCopyCapture();
     void startWholeCapture(bool window); // 截当前窗口 / 截当前屏幕, then what the settings say
+    void ocrPressed(const QImage& image, double dpr, const QRect& where);
     void readScreenText(const QImage& image, double dpr, const QRect& where);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
     void placeOcrBubble();
