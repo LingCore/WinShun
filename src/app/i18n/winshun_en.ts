@@ -2703,7 +2703,7 @@
     <name>DonateDialog</name>
     <message>
         <source>高山流水遇</source>
-        <translation>Glad to meet a </translation>
+        <translation>To a </translation>
     </message>
     <message>
         <source>知</source>
@@ -2715,7 +2715,7 @@
     </message>
     <message>
         <source>随意支持，谢君相助</source>
-        <translation>Any support is welcome. Thank you for your help</translation>
+        <translation>Support as you wish. Thank you!</translation>
     </message>
     <message>
         <source>微信扫一扫</source>

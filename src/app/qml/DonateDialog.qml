@@ -172,7 +172,7 @@ Item {
                         font.family: greeting.written ? brush.name : Qt.application.font.family
                         font.pixelSize: Theme.fontTitle + (greeting.written ? 10 : 4)
                         font.weight: greeting.written ? Font.Normal : Font.Medium
-                        font.letterSpacing: 2
+                        font.letterSpacing: greeting.written ? 2 : 0.5 // a translation: words, set as words are
                     }
 
                     Word {
