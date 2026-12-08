@@ -42,6 +42,9 @@ public:
         // Its first press seemed this long, held up by a program's slow
         // hook (DoubleTapDetector::queuedMs, GitHub #111); else 0.
         std::int64_t queuedMs = 0;
+        // The last keys seen as it was told (KeyListener::Tap::keys):
+        // modifiers by name, any other only as "key".
+        std::string keys;
     };
     struct Context {
         bool helper = false; // the service's key helper tells of double taps

@@ -64,16 +64,23 @@ public:
         // Its first press held up by a program's slow hook: how long it
         // seemed (DoubleTapDetector::queuedMs, GitHub #111); else 0.
         std::uint32_t queuedMs = 0;
+        // The last keys this process saw as it was told, oldest first, for
+        // the diagnostics journal: "LAlt↓ +0, key↑ +31, LAlt↑ +47…"
+        // (modifiers by name, any other only as "key"). A double tap that
+        // should not have been one is read from it (GitHub #606).
+        std::string keys;
     };
     // For the diagnostics journal (GitHub #111: "double Ctrl sometimes does
     // nothing"): a double tap of the key set that came to nothing. A near
     // miss (DoubleTapDetector::MissReason, with its `ms`); a word of a tap
     // dropped as too old, by either listener (TapTeller; `ms`: how old); the
     // UIAccess listener's dropped while the keyboard's Raw Input was set
-    // aside (a shortcut being recorded, keys held for the launcher). Never
-    // one told after all, by either listener.
+    // aside (a shortcut being recorded, keys held for the launcher); a
+    // double Alt during which another window came to the front (Switched;
+    // `ms`: how long before its second release). Never one told after all,
+    // by either listener.
     struct Note {
-        enum class Kind : std::uint8_t { NearMiss, Late, SetAside };
+        enum class Kind : std::uint8_t { NearMiss, Late, SetAside, Switched };
         Kind kind = Kind::NearMiss;
         std::uint32_t key = 0; // as Tap::key
         DoubleTapDetector::MissReason miss = DoubleTapDetector::MissReason::None;
@@ -225,6 +232,7 @@ private:
     bool keyHeld() const;
     bool wanted(std::uint32_t key) const noexcept;
     std::string sentTrace(DoubleTapDetector::Key key) const;
+    std::string recentTrace() const;
     void deliver(Tap tap);
     void log(const std::string& line) const;
 
@@ -280,8 +288,8 @@ private:
     // (holdBackup). Listener thread only.
     std::optional<Tap> m_backup;
     // When a window last came to the front (EVENT_SYSTEM_FOREGROUND, the
-    // input's clock), for a word that came late (quietSince). Listener
-    // thread only.
+    // input's clock), for a word that came late (quietSince) and for a
+    // double Alt that switched windows (switchedSince). Listener thread only.
     HWINEVENTHOOK m_foregroundHook = nullptr;
     std::uint32_t m_foregroundAt = 0;
     // The window in front is one whose keys this process is not given

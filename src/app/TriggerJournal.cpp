@@ -230,6 +230,8 @@ void TriggerJournal::write(const Entry& entry)
         details.insert(u"listener_ms"_s, static_cast<qint64>(told->listenerMs));
         if (told->queuedMs > 0)
             details.insert(u"queued_ms"_s, static_cast<qint64>(told->queuedMs));
+        if (!told->keys.empty())
+            details.insert(u"keys"_s, QString::fromStdString(told->keys));
     }
     if (entry.ignored) {
         details.insert(u"ignored"_s, QString::fromLatin1(entry.ignored));

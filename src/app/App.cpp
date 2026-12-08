@@ -6917,7 +6917,7 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
         TriggerJournal::Told {tap.from == KeyListener::Tap::From::Helper  ? "helper"
                 : tap.from == KeyListener::Tap::From::OwnBackup ? "own-backup"
                                                                 : "own",
-            static_cast<std::int64_t>(static_cast<std::int32_t>(tap.toldAt - tap.time)), tap.queuedMs});
+            static_cast<std::int64_t>(static_cast<std::int32_t>(tap.toldAt - tap.time)), tap.queuedMs, tap.keys});
     ForegroundFacts facts = foreground::facts();
     // Hidden by Windows as the user typed ("hide pointer while typing"),
     // not by a game: the mouse is not taken (GitHub #111).
@@ -7203,7 +7203,9 @@ void App::journalTapNote(const KeyListener::Note& note)
         if (note.by != DoubleTapDetector::Cause::None) // what spoiled it, never which key
             details.insert(u"by"_s, QString::fromLatin1(DoubleTapDetector::name(note.by)));
     } else
-        details.insert(u"reason"_s, note.kind == KeyListener::Note::Kind::Late ? u"late"_s : u"set-aside"_s);
+        details.insert(u"reason"_s, note.kind == KeyListener::Note::Kind::Late ? u"late"_s
+                : note.kind == KeyListener::Note::Kind::Switched               ? u"window-switched"_s
+                                                                               : u"set-aside"_s);
     if (m_tapNotes.skipped() > 0)
         details.insert(u"skipped"_s, m_tapNotes.skipped());
     diagnostics::record(note.kind == KeyListener::Note::Kind::NearMiss ? u"double-tap-near-miss"_s

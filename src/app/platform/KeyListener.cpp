@@ -705,6 +705,20 @@ void KeyListener::deliver(Tap tap)
             log(std::format("Key log: double {} passed over: not the key or side set", name));
         return;
     }
+    // Another window came to the front since the first Alt went down: the
+    // presses were Alt+Tab's (Alt+Esc's, a switcher's of any kind), whatever
+    // was seen of the other key. Its press is Windows' own and never told,
+    // and its release is not seen on every computer (GitHub #606: quick
+    // Alt+Tab, back and forth, opened the window about once a second). A
+    // double Alt that switches no window is one, as before.
+    const bool alt = tap.key == VK_LMENU || tap.key == VK_RMENU;
+    if (alt && tap.firstPress && m_foregroundHook && static_cast<std::int32_t>(m_foregroundAt - *tap.firstPress) > 0) {
+        if (m_keyLog)
+            log(std::format("Key log: double {} at {} passed over: a window came to the front {} ms before", name,
+                tap.time, tap.time - m_foregroundAt));
+        dropped({Note::Kind::Switched, tap.key, {}, tap.time - m_foregroundAt}, tap.time);
+        return;
+    }
     // Both sources can finish the same gesture: during a handover, and while
     // this process's own word stands in for the UIAccess listener's
     // (holdBackup). WM_INPUT uses the same event timestamp in both processes:
@@ -725,6 +739,7 @@ void KeyListener::deliver(Tap tap)
         break;
     }
     tap.toldAt = now;
+    tap.keys = recentTrace();
     if (m_keyLog)
         log(std::format("Key log: double {} at {} told{}, {}{}", name, tap.time,
             tap.from == Tap::From::Helper          ? " (UIAccess listener)"
@@ -817,8 +832,13 @@ std::string KeyListener::sentTrace(Key key) const
             sent = sent || r.sent;
         }
     }
-    if (!sent)
-        return {};
+    return sent ? recentTrace() : std::string();
+}
+
+// The last keys, oldest first: "LAlt↓ +0, key↑ +31, LAlt↑ +47". Listener
+// thread only.
+std::string KeyListener::recentTrace() const
+{
     std::string trace;
     std::uint32_t first = 0;
     for (std::size_t i = 0; i < m_recent.size(); ++i) {

@@ -157,6 +157,46 @@ private slots:
         QVERIFY(!taps[1].firstPress);
     }
 
+    // GitHub #606: a double Alt during which another window came to the
+    // front was Alt+Tab twice, whatever was seen of the Tab. The listener
+    // counts its own start as a window coming to the front.
+    void altThatSwitchedWindowsIsNoDoubleAlt()
+    {
+        std::vector<KeyListener::Tap> taps; // the listener's thread adds them while the test waits in SendMessage
+        std::vector<KeyListener::Note> notes;
+        const auto before = static_cast<std::uint32_t>(::GetTickCount());
+        ::Sleep(50);
+        KeyListener listener({.doubleCtrl = [&](const KeyListener::Tap& tap) { taps.push_back(tap); },
+            .note = [&](const KeyListener::Note& note) { notes.push_back(note); }});
+        QVERIFY(listener.isActive());
+        listener.setKeys(KeyListener::Keys::All);
+        constexpr DWORD pid = 12345;
+        ready(listener, pid);
+        ::Sleep(50);
+        // Each some time after the last: taps a few ms apart are one gesture
+        // told twice (TapTeller).
+        const auto tapNow = [&](DWORD key, std::optional<std::uint32_t> firstPress) {
+            ::Sleep(100);
+            const auto now = static_cast<std::uint32_t>(::GetTickCount());
+            ::SendMessageW(listener.window(), keyproto::kTap, keyproto::tapWord(pid, key, false),
+                keyproto::tapTimes(now, now - firstPress.value_or(now - 10)));
+        };
+        // Ctrl's is one whenever it began: Ctrl+Tab switches no window.
+        tapNow(VK_LCONTROL, before);
+        QCOMPARE(taps.size(), std::size_t {1});
+        QCOMPARE(notes.size(), std::size_t {0});
+        // Alt's, begun before the window came to the front, ended after.
+        tapNow(VK_LMENU, before);
+        QCOMPARE(taps.size(), std::size_t {1});
+        QCOMPARE(notes.size(), std::size_t {1});
+        QVERIFY(notes[0].kind == KeyListener::Note::Kind::Switched);
+        // Begun after it: a double Alt. (No window may come to the front
+        // in its 10 ms.)
+        tapNow(VK_LMENU, std::nullopt);
+        QCOMPARE(taps.size(), std::size_t {2});
+        QCOMPARE(taps[1].key, std::uint32_t {VK_LMENU});
+    }
+
     void altTaps()
     {
         std::atomic<int> count {0};
