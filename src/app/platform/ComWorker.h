@@ -34,17 +34,18 @@ public:
     // Requested once the destructor has begun: a task that waits (on WinRT,
     // on another program) looks at it now and then and gives up, as the
     // destructor waits for that task.
-    std::stop_token stopToken() const noexcept { return m_thread.get_stop_token(); }
+    std::stop_token stopToken() const noexcept { return m_stop.get_token(); }
 
 private:
-    void run(std::stop_token stop);
+    void run();
 
     const Apartment m_apartment;
     std::function<void()> m_last;
+    std::stop_source m_stop;
     std::mutex m_mutex;
     std::condition_variable_any m_wake;
     std::deque<std::function<void()>> m_tasks;
-    std::jthread m_thread; // last: started once the members above exist
+    std::jthread m_thread; // started lazily on first post(); stopped and joined in ~ComWorker
 };
 
 } // namespace ws

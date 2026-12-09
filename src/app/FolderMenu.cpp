@@ -788,7 +788,11 @@ void FolderMenu::gatherHere(const folderview::Hit& hit, int ask, const QString& 
 
 void FolderMenu::show(const folderview::Hit& hit, const Found& found)
 {
-    if (!m_window || (m_blocked && m_blocked()))
+    if (m_blocked && m_blocked())
+        return;
+    if (!m_window && m_makeWindow)
+        setWindow(m_makeWindow());
+    if (!m_window)
         return;
     // Still where it was double-clicked: the menu goes with that window. (A
     // dialog given the front back from its bar may not have it yet.)

@@ -44,8 +44,8 @@ public:
     static Waits waits() noexcept;
 
 private:
-    void ensureStarted();
-    void work();
+    void ensureStarted(std::size_t count);
+    void work(std::size_t seen);
     void drain();
 
     int m_targetThreads = 1;

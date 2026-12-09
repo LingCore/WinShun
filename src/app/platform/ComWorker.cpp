@@ -9,23 +9,36 @@ namespace ws {
 ComWorker::ComWorker(Apartment apartment, std::function<void()> last)
     : m_apartment(apartment)
     , m_last(std::move(last))
-    , m_thread([this](std::stop_token stop) { run(stop); })
 {
 }
 
-ComWorker::~ComWorker() = default; // m_thread: stop, then join
+ComWorker::~ComWorker()
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_stop.request_stop();
+    }
+    m_wake.notify_all();
+    if (m_thread.joinable())
+        m_thread.join();
+}
 
 void ComWorker::post(std::function<void()> task)
 {
     {
         std::lock_guard lock(m_mutex);
+        if (m_stop.stop_requested())
+            return;
         m_tasks.push_back(std::move(task));
+        if (!m_thread.joinable())
+            m_thread = std::jthread([this] { run(); });
     }
     m_wake.notify_one();
 }
 
-void ComWorker::run(std::stop_token stop)
+void ComWorker::run()
 {
+    const std::stop_token stop = m_stop.get_token();
     const DWORD model = m_apartment == Apartment::MultiThreaded ? COINIT_MULTITHREADED : COINIT_APARTMENTTHREADED;
     const HRESULT com = ::CoInitializeEx(nullptr, model | COINIT_DISABLE_OLE1DDE);
     for (;;) {
@@ -38,10 +51,17 @@ void ComWorker::run(std::stop_token stop)
             task = std::move(m_tasks.front());
             m_tasks.pop_front();
         }
-        task();
+        try {
+            task();
+        } catch (...) {
+        }
     }
-    if (m_last)
-        m_last();
+    if (m_last) {
+        try {
+            m_last();
+        } catch (...) {
+        }
+    }
     if (SUCCEEDED(com))
         ::CoUninitialize();
 }

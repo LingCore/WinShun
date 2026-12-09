@@ -34,16 +34,23 @@ WorkerPool::WorkerPool(int threads)
 {
 }
 
-void WorkerPool::ensureStarted()
+void WorkerPool::ensureStarted(std::size_t count)
 {
-    if (!m_threads.empty() || m_targetThreads <= 1)
+    if (m_targetThreads <= 1 || count <= 1)
         return;
-    const int extra = m_targetThreads - 1; // the caller works too
-    m_threads.reserve(static_cast<std::size_t>(extra));
-    for (int i = 0; i < extra; ++i)
-        m_threads.emplace_back([this] {
+    // Grow only to what the largest workload so far actually needed (caller works too):
+    // small/medium indexes stay at 1–5 workers instead of reserving 15 thread stacks,
+    // while multi-million-entry indexes scale smoothly up to m_targetThreads.
+    const std::size_t want = std::min<std::size_t>(
+        static_cast<std::size_t>(m_targetThreads - 1), count - 1);
+    if (m_threads.size() >= want)
+        return;
+    m_threads.reserve(static_cast<std::size_t>(m_targetThreads - 1));
+    const std::size_t startSeen = m_generation;
+    while (m_threads.size() < want)
+        m_threads.emplace_back([this, startSeen] {
             try {
-                work();
+                work(startSeen);
             } catch (...) {
             }
         });
@@ -66,9 +73,8 @@ void WorkerPool::drain()
         fn(i);
 }
 
-void WorkerPool::work()
+void WorkerPool::work(std::size_t seen)
 {
-    std::size_t seen = 0;
     for (;;) {
         {
             std::unique_lock lock(m_mutex);
@@ -98,7 +104,7 @@ void WorkerPool::parallelFor(std::size_t count, const std::function<void(std::si
             fn(i);
         return;
     }
-    ensureStarted();
+    ensureStarted(count);
     {
         std::lock_guard lock(m_mutex);
         m_fn = &fn;

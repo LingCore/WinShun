@@ -79,6 +79,7 @@ public:
     ~FolderMenu() override;
 
     void setWindow(QWindow* window); // FolderMenuWindow
+    void setWindowFactory(std::function<QWindow*()> makeWindow) { m_makeWindow = std::move(makeWindow); }
     void setRecordHistory(bool on);
     void setCatalogs(AppCatalog* apps, SystemCatalog* places) { m_apps = apps; m_places = places; }
     // auto | on (Settings::folderMenu); Explorer and the desktop each on or off.
@@ -321,6 +322,7 @@ private:
     QStringList m_recent;
     bool m_recentKnown = false;
     QSet<QString> m_journaled; // the double clicks' stories told this run (worker thread only)
+    std::function<QWindow*()> m_makeWindow;
     ComWorker m_worker; // last: its tasks use the members above
 };
 

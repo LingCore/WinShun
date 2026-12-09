@@ -6512,15 +6512,29 @@ void App::applyFolderMenu()
     } else if (on && !m_folderMenu) {
         auto menu = std::make_unique<FolderMenu>(m_history.get(), m_favorites.get());
         menu->setCatalogs(m_apps.get(), m_places.get());
-        QQmlComponent component(m_qml.get(), u"WinShun"_s, u"FolderMenuWindow"_s);
-        QObject* object = component.createWithInitialProperties({{u"folderMenu"_s, QVariant::fromValue(menu.get())}});
-        auto* window = qobject_cast<QQuickWindow*>(object);
-        if (!window) {
-            qWarning().noquote() << component.errorString();
-            delete object;
-            return;
-        }
-        menu->setWindow(window);
+        FolderMenu* rawMenu = menu.get();
+        menu->setWindowFactory([this, rawMenu]() -> QWindow* {
+            if (m_folderMenuWindow)
+                return m_folderMenuWindow;
+            if (!m_qml)
+                return nullptr;
+            QQmlComponent component(m_qml.get(), u"WinShun"_s, u"FolderMenuWindow"_s);
+            QObject* object = component.createWithInitialProperties({{u"folderMenu"_s, QVariant::fromValue(rawMenu)}});
+            auto* window = qobject_cast<QQuickWindow*>(object);
+            if (!window) {
+                qWarning().noquote() << component.errorString();
+                delete object;
+                return nullptr;
+            }
+            m_folderMenuWindow = window;
+            win::attachIdleGraphics(window, 3s, 60s, [this] {
+                if (m_qml)
+                    m_qml->collectGarbage();
+                if (m_idleTrim)
+                    m_idleTrim->poke();
+            });
+            return window;
+        });
         menu->setBlocked([this] { return clipboardInCharge(); }); // its keys over File Explorer
         menu->setDialogGo([this](HWND dialog, const QString& folder) { // the hotkey over a file dialog
             if (!m_dialogJump)
@@ -6574,14 +6588,7 @@ void App::applyFolderMenu()
             if (m_settingsEditor)
                 m_settingsEditor->setSettings(m_settings);
         });
-        m_folderMenuWindow = window;
         m_folderMenu = std::move(menu);
-        win::attachIdleGraphics(window, 3s, 60s, [this] {
-            if (m_qml)
-                m_qml->collectGarbage();
-            if (m_idleTrim)
-                m_idleTrim->poke();
-        });
     }
     if (m_folderMenu) {
         m_folderMenu->setOptions(m_settings.folderMenu == u"auto", m_settings.folderMenuExplorer, m_settings.folderMenuDesktop);

@@ -297,7 +297,9 @@ void DropPie::setWindow(QQuickWindow* window)
     m_window->setProperty("_q_showWithoutActivating", true);
     m_window->create();
     takeDropSite();
-    QTimer::singleShot(2s, this, &DropPie::prewarm); // after the launcher's own (App::prewarmLauncher)
+    // Do not prewarm a third D3D11 device + render thread at startup: the HWND
+    // and OLE drop target are already registered above, and DropPie's graphics
+    // are created on first summon (and released again after 60 s idle).
 }
 
 // Qt registered its own drop target when it made the window: ours in its
