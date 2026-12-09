@@ -390,10 +390,10 @@ SettingsSection {
             // card is open so closing it returns to the grid without rebuilding.
             Loader {
                 width: parent.width
-                active: gallerySection.gallery.count > 0
+                active: gallerySection.visible && gallerySection.gallery.count > 0
                 visible: !gallerySection.detailOpen && active
                 height: visible ? implicitHeight : 0
-                asynchronous: !gallerySection.visible
+                asynchronous: false
 
                 sourceComponent: TileFlow {
                     id: galleryTiles

@@ -22,9 +22,9 @@ Item {
     function ask(what, details) {
         kind = what
         info = details
-        dialogScroll.contentY = 0
         open = true
-        card.forceActiveFocus()
+        if (bodyLoader.item)
+            bodyLoader.item.prepareShow()
     }
     function close() { open = false }
 
@@ -57,7 +57,17 @@ Item {
     opacity: open ? 1 : 0
     Behavior on opacity { enabled: dialog.animated; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-    Rectangle { // dims the window; clicks stay out of it
+    Loader {
+        id: bodyLoader
+        anchors.fill: parent
+        active: dialog.open || dialog.opacity > 0
+        sourceComponent: Component { Item {
+            function prepareShow() {
+                dialogScroll.contentY = 0
+                card.forceActiveFocus()
+            }
+
+            Rectangle { // dims the window; clicks stay out of it
         anchors.fill: parent
         color: Theme.tok("scrim", Qt.rgba(0, 0, 0, Theme.dark ? 0.5 : 0.3))
 
@@ -379,6 +389,9 @@ Item {
                 else if (point.y + item.height > dialogScroll.contentY + dialogScroll.height)
                     dialogScroll.contentY = Math.min(Math.max(0, dialogScroll.contentHeight - dialogScroll.height), point.y + item.height - dialogScroll.height + 8)
             }
+        }
+    }
+        }
         }
     }
 }

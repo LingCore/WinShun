@@ -27,7 +27,7 @@ Flickable {
     readonly property real iconPadding: 8 // between a tile's edge and its logo
 
     contentWidth: width
-    contentHeight: Math.max(height, top.implicitHeight + bottom.implicitHeight + 40 + 20)
+    contentHeight: contentLoader.item ? contentLoader.item.wantedHeight : height
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
@@ -215,8 +215,16 @@ Flickable {
         }
     }
 
-    Column {
-        id: top
+    Loader {
+        id: contentLoader
+        active: page.visible
+        width: page.width
+        height: page.contentHeight
+        sourceComponent: Component { Item {
+            readonly property real wantedHeight: Math.max(page.height, top.implicitHeight + bottom.implicitHeight + 40 + 20)
+
+            Column {
+                id: top
         x: 32
         y: 22
         width: page.width - 64
@@ -613,6 +621,9 @@ Flickable {
                 opacity: 0.8
                 font.pixelSize: Theme.fontCaption
             }
+        }
+    }
+        }
         }
     }
 }

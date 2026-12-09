@@ -25,9 +25,9 @@ Item {
         returnFocus = Window.window.activeFocusItem
         about = what
         html = text
-        scroll.contentY = 0
         open = true
-        body.forceActiveFocus()
+        if (bodyLoader.item)
+            bodyLoader.item.prepareShow()
     }
     function close() {
         open = false
@@ -56,7 +56,17 @@ Item {
         function onNotesRequested(about, html) { dialog.show(about, html) }
     }
 
-    Rectangle { // dims the window; clicks stay out of it
+    Loader {
+        id: bodyLoader
+        anchors.fill: parent
+        active: dialog.open
+        sourceComponent: Component { Item {
+            function prepareShow() {
+                scroll.contentY = 0
+                body.forceActiveFocus()
+            }
+
+            Rectangle { // dims the window; clicks stay out of it
         anchors.fill: parent
         color: Theme.tok("scrim", Qt.rgba(0, 0, 0, Theme.dark ? 0.5 : 0.3))
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: (wheel) => wheel.accepted = true }
@@ -235,6 +245,9 @@ Item {
                     onClicked: dialog.act()
                 }
             }
+        }
+    }
+        }
         }
     }
 }

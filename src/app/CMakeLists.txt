@@ -182,6 +182,7 @@ qt_add_executable(WinShun WIN32
     platform/VolumeNotifier.cpp platform/VolumeNotifier.h
     platform/WinV.cpp platform/WinV.h
     platform/WindowEffects.cpp platform/WindowEffects.h
+    platform/WindowGraphics.h
     ${PROJECT_SOURCE_DIR}/resources/app.rc
     ${PROJECT_SOURCE_DIR}/resources/app.manifest
 )

@@ -32,6 +32,8 @@ public:
     static QString url(const QString& path, qint64 stamp = 0);
     // The clipboard history's pictures kept (at most 32 MB), in bytes; any thread.
     static qint64 cachedBytes();
+    // Evict least-recently-used pictures down to at most `maxBytes` (any thread).
+    static void trimCache(qint64 maxBytes);
 };
 
 } // namespace ws

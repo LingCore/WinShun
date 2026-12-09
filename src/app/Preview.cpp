@@ -2358,7 +2358,11 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         showOffScreen(w);
         settle(w);
         check(madePages(w) == twoMade && g_warnings == warned, u"shown again: nothing more made"_s);
-        QMetaObject::invokeMethod(w, "refreshAfterOpen"); // after the first frame: the rest in the background
+        QMetaObject::invokeMethod(w, "refreshAfterOpen");
+        pump(150);
+        check(madePages(w) == twoMade && !evaluateIn(w, u"fillTimer.running"_s).toBool() && g_warnings == warned,
+            u"refreshAfterOpen: does not eagerly build unused pages"_s);
+        QMetaObject::invokeMethod(w, "fillInBackground"); // explicit background filling (e.g. search focus)
         pump(250);
         const QList<int> partly = madePages(w);
         w->hide();
@@ -22687,11 +22691,14 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         const bool allFirst = valueAfter(args, u"--settings-first-open") == u"all";
         if (!allFirst)
             check(madeFirst == js(w, u"String(currentPage)"_s).toString(), u"first_frame_made_one_page"_s);
-        // After the first frame the other pages are made in the background
-        // (refreshAfterOpen, fillInBackground), so that a press in the list
-        // finds its page made; a letter typed (--settings-type-at) makes them faster.
-        if (!allFirst)
-            check(js(w, u"fillTimer.running"_s).toBool(), u"filling_starts_after_first_frame"_s);
+        // After the first frame unused pages stay unloaded until hovered, clicked,
+        // or searched (avoiding 200+ MB of eager background page bloat).
+        const QString typeAt = valueAfter(args, u"--settings-type-at");
+        if (!allFirst) {
+            check(!js(w, u"fillTimer.running"_s).toBool(), u"opening_does_not_eagerly_fill_unused_pages"_s);
+            if (typeAt.isEmpty())
+                return;
+        }
         // --settings-fill-interval 16: as fast as while the search box has the keyboard.
         if (const int interval = valueAfter(args, u"--settings-fill-interval").toInt(); interval > 0)
             js(w, u"fillTimer.interval = %1"_s.arg(interval));
@@ -22726,7 +22733,6 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         // first frame. Nothing made at once for it: the filling goes as fast as it
         // can and the results come once everything is made (searchReady).
         QJsonObject typed;
-        const QString typeAt = valueAfter(args, u"--settings-type-at");
         qint64 typedAt = -1, readyAt = -1, resultsAt = -1, typedBlock = 0, lastPoll = 0;
         bool nothingFoundMeanwhile = false;
         QTimer typing;
@@ -22888,6 +22894,12 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     settle(window, 2);
     js(window, u"flick.contentY = 200"_s);
     js(window, u"searchBox.setText('主题')"_s);
+    {
+        QElapsedTimer waitSearch;
+        waitSearch.start();
+        while (!js(window, u"searchReady"_s).toBool() && waitSearch.elapsed() < 5000)
+            pump(10);
+    }
     pump(100);
     js(window, u"updateDialog.show()"_s);
     js(window, u"pluginDialog.ask('uninstall', {id: 'zz.fixture', name: 'Fixture'})"_s);
@@ -23056,21 +23068,18 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         check(js(window, others).toInt() == 10, u"unload_not_at_once"_s); // opened again soon: as it was left
         guiThreadIdle(2500); // in an event loop that runs: destroy() is a deleteLater, which pump() never carries out
         const double after = commitMb();
-        check(js(window, others).toInt() == 0 && js(window, u"pageItem(0) !== null && !allPagesLoaded && !searchReady"_s).toBool(),
-            u"unload_pages_put_away"_s);
-        check(runningInWindow(window).isEmpty(), u"unload_leaves_nothing_running"_s);
+        // Closed past m_settingsUnload: the settings window and its dedicated QML
+        // engine are destroyed completely, returning all JS heap / QML / graphics memory.
+        check(made.isNull() && productionSettingsWindow() == nullptr, u"unload_destroys_closed_window_and_engine"_s);
         report.insert(u"unload_commit_mb"_s, QJsonObject {{u"with_pages"_s, std::round(withPages)}, {u"after"_s, std::round(after)}});
         say(u"settings pages put away: commit with all pages %1 MB, after %2 MB"_s.arg(std::round(withPages)).arg(std::round(after)));
-        // The ten pages' heap blocks (~480,000) go back to Windows with them,
-        // and what the window draws with: ~95 MB at 150% (the heap the manifest
-        // asks for; the default one kept what was freed, and ~38 MB went back).
-        // It was ~150 MB while the pages were half as heavy again (GitHub #500).
         check(withPages - after > 60, u"unload_gives_memory_back"_s);
 
-        window = open([&] { app.showSettings(); }, u"after pages were put away"_s);
-        // (The others are being made again behind it by now: refreshAfterOpen.)
-        check(app.settingsOpening().reused && js(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool(),
-            u"unload_reopened_on_first_page"_s);
+        window = open([&] { app.showSettings(); }, u"after settings were torn down"_s);
+        check(!app.settingsOpening().reused && window && js(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool(),
+            u"unload_reopened_cleanly_on_first_page"_s);
+        made = window;
+        const WId reopenedHandle = window ? window->winId() : 0;
         js(window, u"showPage(keysPage, keysListTab)"_s); // 按键一览, its sections made anew
         pump(500);
         check(js(window, u"currentPage === keysPage && pageItem(keysPage) !== null && shortcutModel.count === shortcutSections.length"_s).toBool(),
@@ -23126,16 +23135,15 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
 
         app.setSettingsUnloadAfter(60'000); // not during what follows
         close(window);
+        // More openings within the keep window reuse the same native window.
+        const int more = std::clamp(valueAfter(args, u"--settings-opens", u"5"_s).toInt(), 0, 100);
+        for (int i = 0; i < more; ++i) {
+            window = open([&] { app.showSettings(); }, u"timed"_s);
+            close(window);
+            pump(200);
+        }
+        check(made && made->winId() == reopenedHandle, u"one_native_window_across_quick_reopens"_s);
     }
-
-    // More openings, for their times.
-    const int more = std::clamp(valueAfter(args, u"--settings-opens", u"5"_s).toInt(), 0, 100);
-    for (int i = 0; i < more; ++i) {
-        window = open([&] { app.showSettings(); }, u"timed"_s);
-        close(window);
-        pump(200);
-    }
-    check(made && made->winId() == handle, u"one_native_window_throughout"_s);
     report.insert(u"warnings"_s, g_warnings - warningsBefore);
     check(g_warnings == warningsBefore, u"no_warnings"_s);
 

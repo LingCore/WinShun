@@ -288,10 +288,11 @@ add_test(NAME tst_settingsclipboardscreenshots COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_settingsclipboardscreenshots PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# The settings window is kept once made: closed, it hides and comes back as new
-# (first page, no search, no dialogs, no recording, nothing running while
-# hidden), and the ways in from elsewhere still land; the real App, isolated
-# (--probe-runtime), shown without activation.
+# The settings window is kept briefly once made: closed, it hides and comes back
+# as new (first page, no search, no dialogs, no recording, nothing running while
+# hidden), and after the idle unload timer its window and dedicated QML engine
+# are torn down cleanly; the ways in from elsewhere still land; the real App,
+# isolated (--probe-runtime), shown without activation.
 add_test(NAME tst_settingsreopen COMMAND $<TARGET_FILE:WinShun>
     --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/settings-reopen" --settings-reopen-check --settle-ms 1500
     --renderer d3d11)
@@ -299,13 +300,13 @@ set_tests_properties(tst_settingsreopen PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # What the settings window leaves behind once it was closed a while (GitHub
-# #500): every page made, closed, then its pages, what it draws with and the
-# heap's freed blocks have gone back. No more than 170 MB over an App that
-# never opened it (242 MB before, with the graphics card's memory kept too;
-# ~110 MB now), none of the card's memory, and opened again it draws what it
-# drew. The real App, isolated, shown without activation.
+# #500): every page made, closed, then its window, dedicated QML engine, what it
+# draws with and the heap's freed blocks have gone back. No more than 120 MB
+# over an App that never opened it (242 MB originally, ~110 MB with shared
+# engine, ~72 MB now), none of the card's memory, and opened again it draws what
+# it drew. The real App, isolated, shown without activation.
 add_test(NAME tst_settingsmemory COMMAND $<TARGET_FILE:WinShun>
-    --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/settings-memory" --settings-memory-check --settings-memory-left 170
+    --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/settings-memory" --settings-memory-check --settings-memory-left 120
     --settle-ms 1500 --renderer d3d11)
 set_tests_properties(tst_settingsmemory PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
@@ -318,9 +319,10 @@ add_test(NAME tst_wsplugin COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_wsplugin PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# The settings pages are made when needed: opening makes the page on show only,
-# each way in from elsewhere its own, a word typed all of them (results in page
-# order, as many as before), and after the first frame the rest, one per tick.
+# The settings pages are made when needed: opening makes the page on show only
+# (and does not eagerly fill other pages in the background), each way in from
+# elsewhere makes its own, and a word typed builds all of them (results in page
+# order, as many as before).
 add_test(NAME tst_settingslazy COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-lazy" --lazy-pages)
 set_tests_properties(tst_settingslazy PROPERTIES RUN_SERIAL TRUE TIMEOUT 120

@@ -242,8 +242,6 @@ Window {
             return
         arriving = false
         editor.windowActivated()
-        if (refreshedSinceOpen)
-            fillInBackground() // back from another window: the pages put away meanwhile (leftPages)
     }
 
     // Closed (the title bar, Alt+F4, the taskbar): hidden and kept, not
@@ -319,6 +317,8 @@ Window {
         scrollToBottomAfterFrame = false
         fadeOut.stop()
         snapshot.source = ""
+        pluginGridY = 0
+        galleryGridY = 0
         navFlick.contentY = 0
         gleaningView.contentY = 0
     }
@@ -330,12 +330,10 @@ Window {
         refreshedSinceOpen = true
         for (let i = 0; i < pageSlots.length; ++i)
             pageSlots[i].item?.opened()
-        // The other pages are made behind the one on show, a few ms a frame
-        // (fillTimer): a press in the list on the left then finds its page
-        // made, not 40 to 150 ms of making it. All ten are ~50 MB now (they
-        // were ~250 MB when this was left out), and go half a minute after
-        // the window is closed or left (unloadPages, leftPages).
-        fillInBackground()
+        // Pages are built strictly on demand (hover prefetch, edge overscroll,
+        // click, or Settings Search focus/typing), never eagerly in the
+        // background on every open: keeps opening Settings lean (~20-40 MB
+        // instead of 220-280 MB for all ten pages).
     }
 
     // ---- The pages, made when needed (PageSlot) -----------------------------
@@ -371,7 +369,12 @@ Window {
         if (leftPagesIdle)
             leftPages.restart() // half a minute from the last move
     }
-    onCurrentTabChanged: if (currentPage === keysPage && currentTab >= keysListTab) shortcutsWanted = true
+    onCurrentTabChanged: {
+        if (currentPage === keysPage && currentTab >= keysListTab)
+            shortcutsWanted = true
+        if (leftPagesIdle)
+            leftPages.restart()
+    }
 
     // Closed a while ago (App, half a minute after the window was hidden): the
     // pages made for that opening go, one per turn of the event loop, all but
@@ -382,24 +385,42 @@ Window {
         if (!visible)
             putPagesAway(false)
     }
-    // Open, but left for another window: the pages not on show go half a
-    // minute later. They stayed for as long as the window was open, which is
-    // hours when it is left open to look at 运行状况 (GitHub #467: 250 to
-    // 430 MB of 窗口和数据 with the window open). Not while the window is the
-    // one in use: a page put away is 40 to 150 ms of making it again at the
-    // press that goes to it, felt as a hitch each time. Back in front, they
-    // are made again in the background (onActiveChanged), each where it was
-    // left (navHistory). Not while the search has them (it looks in every
-    // page), nor during a dialog or a hotkey being recorded.
+    // Open, even while focused: pages the user switched away from go after
+    // leftPagesMs of staying on the current page (restarted on every page/tab
+    // move), so browsing Settings and staying on 运行状况 does not retain
+    // hundreds of megabytes of visited pages. Never during search, fillFast,
+    // nav hover/click, modals, or hotkey recording.
     property int leftPagesMs: 30000
     property bool leftPagesGone: false // putPagesAway(true) put some away, and has not said so yet
-    readonly property bool leftPagesIdle: visible && !active && !searching && !fillFast && navPending < 0 && !modalOpen
+    readonly property bool leftPagesIdle: visible && !searching && !fillFast && navPending < 0 && !modalOpen
                                           && !editor.recordingHotkey
     onLeftPagesIdleChanged: leftPagesIdle ? leftPages.restart() : leftPages.stop()
     Timer {
         id: leftPages
         interval: window.leftPagesMs
         onTriggered: window.putPagesAway(true)
+    }
+    // Immediate manual trim (e.g. 〔现在就归还〕 on 运行状况).
+    function trimUnusedPagesNow(): void {
+        if (!leftPagesIdle)
+            return
+        leftPages.stop()
+        fillTimer.stop()
+        let dropped = false
+        for (let i = pageSlots.length - 1; i >= 0; --i) {
+            if (i === currentPage)
+                continue
+            if (pageSlots[i].unload()) {
+                allPagesLoaded = false
+                dropped = true
+            }
+        }
+        if (keysSlot.item === null) {
+            shortcutsWanted = false
+            shortcutModel.clear()
+        }
+        if (dropped)
+            editor.pagesPutAway(true)
     }
     // One page per turn of the event loop: `shown`, all but the one on show
     // (stopped by anything that ends leftPagesIdle); hidden, all but the first.
@@ -1461,7 +1482,7 @@ Window {
     property real pluginGridY: 0
     property real galleryGridY: 0
     function pluginDetailToggled(open, tab) {
-        if (navHistory.restoring)
+        if (navHistory.restoring || !visible)
             return
         const targetTab = tab ?? 0
         const previousY = flick.contentY
@@ -1629,12 +1650,18 @@ Window {
         }
     }
 
-    GleaningBackdrop { // under the title bar too: the sky reaches the top of the window
+    Loader { // under the title bar too: the sky reaches the top of the window; made only when 拾穗计划 is open
         anchors.fill: parent
-        visible: window.warm
-        // Painted on the CPU: only while someone is looking at it.
-        running: window.visible && window.active && window.visibility !== Window.Minimized && SystemTheme.animations
-        leadingInset: nav.width
+        active: window.warm
+        sourceComponent: Component {
+            GleaningBackdrop {
+                anchors.fill: parent
+                visible: window.warm
+                // Painted on the CPU: only while someone is looking at it.
+                running: window.visible && window.active && window.visibility !== Window.Minimized && SystemTheme.animations
+                leadingInset: nav.width
+            }
+        }
     }
 
     Binding { // suspends the global hotkey and hands the recorder the keyboard (see ShortcutCapture)

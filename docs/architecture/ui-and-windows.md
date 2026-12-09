@@ -7,7 +7,7 @@
 - **D3D11 + FreeType**：内置阿里巴巴普惠体 3.0 常规字库（`fonts/`，无 hinting）。FreeType 将中文横笔画对齐像素网格，但 Qt 软件渲染器会裁剪 FreeType 溢出笔画，因此 FreeType 必须配 D3D11；省内存模式（`software`）切回 GDI。`Settings::defaultRenderer` 按内存择优（≥8 GB 默认 D3D11）。
 - **字体加载与防退化**：Qt 合成粗体（`Theme.fontStrong` 用 `Font.Bold`，FreeType 不合成 `DemiBold`）；非 ASCII 路径先读入内存再 `addApplicationFontFromData`；界面避免普惠体缺失符号防触发系统字体回退；`main()` 首句调用 `_setmaxstdio(8192)` 防 FreeType 耗尽默认 512 句柄。
 - **主题与圆角/直角**：颜色令牌与 4 套风格（`fluent`/`brand`/`tactile`/`liquid`）见 [colors.md](../colors.md) 与 [themes/README.md](../../src/app/qml/themes/README.md)。`[Appearance] Corners` 仅在 Windows 11 生效（Win10 恒为直角）；`WindowEffects::setWindowCorners()` 加锁枚举全部已登记顶层窗口（含菜单、提示与非 Qt 预览页）统一设 `DONOTROUND` 或恢复原 DWM 偏好；任务栏框经 `Look` 消息同步。
-- **窗口预热（Prewarm）**：启动 1 s（启动器）、1.5 s（剪贴板）、2 s（拖放圆盘）后隐身无焦点绘制首帧并隐藏，消除首次呼出冷延迟；启动器与剪贴板画完后，各自的行菜单也照此画一帧（`prewarmMenus`）。
+- **窗口预热（Prewarm）与空闲图形回收（`WindowGraphics`）**：启动 1 s（启动器）、1.5 s（剪贴板）、2 s（拖放圆盘）后隐身无焦点绘制首帧并隐藏，消除首次呼出冷延迟；行右键菜单（`ContextMenu`）与完整搜索面板（`Panel.qml`）按需加载，不再在启动时预先构建。隐藏的常驻窗口（主搜索框、剪贴板）在隐藏 3 s 后由 `win::attachIdleGraphics` 调 `IDXGIDevice3::Trim()` 归还驱动缓存；次级窗口（预览、对话框栏、文件夹菜单、圆盘、提示窗及 `PopupReveal` 托管的菜单）在隐藏 3 s 后做驱动整理、满 60 s 释放 `QQuickWindow` 图形设备与场景图。应用切入后台满 60 s（`m_idleCacheTrim`）或手动点“现在就归还”（`App::giveMemoryBack`）时同步收紧缩略图/字形/像素图缓存并触发引擎 GC。
 - **弹出窗口画好才现身（`PopupReveal`）**：菜单、名称提示、快捷键浮窗各是独立窗口、各有自己的图形设备，第一帧可能很慢；显示时先隐身，等这次显示的新帧画好再现身（2 s 兜底，慢于 150 ms 记 `popup-slow`）。菜单窗口做出来后随宿主窗口隐藏只关不毁（启动器、剪贴板、对话框栏）。
 - **多语言（i18n）**：源码中文走 `tr()`/`qsTr()`，英文译文在 `src/app/i18n/winshun_en.ts`（`--target update_translations`），切换动态 `QQmlEngine::retranslate()` + C++ `retranslate()` 无需重启。
 
@@ -35,7 +35,7 @@
 
 ### 2.3 异步缩略图与图标（`ThumbnailProvider` / `FileIconProvider`）
 
-- `QQuickAsyncImageProvider`（`image://thumbnail`），独立 4 低优先级线程、LIFO 优先当前视口，排除文件夹、应用、网络/映射盘与云端占位文件（防触发下载）；优先查系统缓存（`SIIGBF_INCACHEONLY`，不运行处理程序，留在本进程）；缓存里没有的交给 `ThumbnailHost`：第三方缩略图处理程序只在 `WinShunExtract.exe --thumbnails` 子进程里运行（#551：一个会崩的处理程序曾带走整个 Win顺），一条重叠 I/O 双工管道、3 个 STA 工作线程，作业对象 2 GB 上限、关句柄即杀，空闲 60 s 退出；崩溃时子进程的未处理异常过滤器先回报出事的请求（异常码 + 模块 + 偏移），本次运行拒绝该类型，卡住 15 s 也拒绝，原因不明的退出两次才拒绝，每次运行最多启动 20 次。自有 48 MB 位图缓存 + 2 万条负缓存；大图视图经 `GalleryThumbnailRole` 独立出图。
+- `QQuickAsyncImageProvider`（`image://thumbnail`），独立 4 低优先级线程（空闲 15 s 回收）、LIFO 优先当前视口，排除文件夹、应用、网络/映射盘与云端占位文件（防触发下载）；优先查系统缓存（`SIIGBF_INCACHEONLY`，不运行处理程序，留在本进程）；缓存里没有的交给 `ThumbnailHost`：第三方缩略图处理程序只在 `WinShunExtract.exe --thumbnails` 子进程里运行（#551：一个会崩的处理程序曾带走整个 Win顺），一条重叠 I/O 双工管道、3 个 STA 工作线程，作业对象 2 GB 上限、关句柄即杀，空闲 60 s 退出；崩溃时子进程的未处理异常过滤器先回报出事的请求（异常码 + 模块 + 偏移），本次运行拒绝该类型，卡住 15 s 也拒绝，原因不明的退出两次才拒绝，每次运行最多启动 20 次。自有 48 MB 位图缓存 + 2 万条负缓存（`trimCache` 在应用闲置 60 s 后按 LRU 收紧至 4 MB，手动归还收紧至 2 MB，`ClipThumbnailProvider` 同理）；大图视图经 `GalleryThumbnailRole` 独立出图。主进程 `QThreadPool::globalInstance()` 上限收紧为 `clamp(核数/2, 4, 8)`（15 s 过期）。
 - 图标（`image://fileicon`）同样是 `QQuickAsyncImageProvider`：缓存里有的在 Qt 图片线程上当场答复，其余交给自带的 3 线程池（进程内共用、永不析构）按请求顺序做，被取消的不做；每个提供器一份 8 MB 缓存（`shared_ptr`，引擎销毁后还在做的任务照常写回）。不在 Qt 图片线程上调外壳，是因为外壳调用可能永不返回（见踩坑“异步图片提供器”）。`FileIconProvider::image` 是同一查找的同步版本（剪贴板显示进程的图标请求、测试）。
 
 ### 2.4 搜索面板（`Ctrl+E`）、列管理、大图与内容详情

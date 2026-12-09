@@ -813,6 +813,7 @@ QThreadPool& iconThreads()
         // A new list asks for its icons together. Most are by type and take
         // a millisecond; a program's own reads its file.
         made->setMaxThreadCount(kIconThreads);
+        made->setExpiryTimeout(15'000);
         return made;
     }();
     return *pool;

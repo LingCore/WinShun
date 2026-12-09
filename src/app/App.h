@@ -45,6 +45,7 @@
 
 class QImage;
 class QQmlApplicationEngine;
+class QQmlEngine;
 class QQuickItem;
 class QQuickWindow;
 class QScreen;
@@ -281,6 +282,7 @@ protected:
 private:
     bool startRuntime(const StartOptions& options, bool firstRun, bool clipboardIsNew, bool fromOnboarding = false);
     void showSettingsNow(const std::function<void(QQuickWindow*)>& at = {});
+    void unloadClosedSettings();
     bool settingsShown() const; // the settings window on show (it is kept, hidden, once made)
     void settingsFirstFrame(int opening); // after the first frame of an opening: what waited for it
     // The settings window put pages away: once their objects are gone, what
@@ -1199,9 +1201,9 @@ private:
     std::unique_ptr<KeyPresser> m_keyPresser; // made the first time one is
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_clipWindow; // the clipboard's; created a moment after the start
-    // Created on its first opening, then hidden when closed and shown again
-    // (SettingsWindow.onClosing): reopening takes some 30 ms, not 500. Shown
-    // or hidden: settingsShown().
+    // Dedicated QML engine for SettingsWindow: torn down after m_settingsUnload
+    // so closed settings leave ~0 MB of JS heap / compiled QML / D3D11 behind.
+    std::unique_ptr<QQmlEngine> m_settingsQml;
     QPointer<QQuickWindow> m_settingsWindow;
     QPointer<QQuickWindow> m_barWindow; // the dialog bar's; created with the first file dialog
     QPointer<SettingsEditor> m_settingsEditor; // owned by m_settingsWindow; there while it is hidden too
@@ -1223,8 +1225,9 @@ private:
     QTimer m_settingsReload;
     QTimer m_indexOptionsApply; // rebuilding the crawler is costly: batch quick edits
     QTimer m_contentStatusTimer; // while the settings window is open
-    QTimer m_settingsUnload; // once it was closed: its pages put away (SettingsWindow.unloadPages)
+    QTimer m_settingsUnload; // once it was closed: destroy settings window + engine
     int m_settingsUnloadMs = 30'000;
+    QTimer m_idleCacheTrim; // after 60 s inactive: trim cold thumbnail/glyph caches
     QTimer m_cliTallyTimer; // ws runs many a minute: the status line about it is made once in a while
     QTimer m_darkFrameGuard; // see guardDarkFrames
     QElapsedTimer m_darkFrameWatch;

@@ -27,10 +27,9 @@ Item {
         returnFocus = Window.window.activeFocusItem
         about = what
         html = text
-        wheelScroll.cancel()
-        scroll.contentY = wheelScroll.minimumY
         open = true
-        body.forceActiveFocus()
+        if (bodyLoader.item)
+            bodyLoader.item.prepareShow()
     }
     function close() {
         open = false
@@ -41,13 +40,12 @@ Item {
     // A key's move (PageDown, End, ↓…): the wheel's glide, to whole device
     // pixels; from where one already under way is going, as the wheel's are.
     function scrollTo(y) {
-        const target = wheelScroll.bounded(y)
-        wheelScroll.direction = Math.sign(target - scroll.contentY)
-        wheelScroll.requestedY = target
-        wheelScroll.moveTo(target)
+        if (bodyLoader.item)
+            bodyLoader.item.scrollTo(y)
     }
     function scrollBy(distance) {
-        scrollTo((wheelScroll.running ? wheelScroll.aligned(wheelScroll.requestedY) : scroll.contentY) + distance)
+        if (bodyLoader.item)
+            bodyLoader.item.scrollBy(distance)
     }
 
     Component.onCompleted: frame.addPopup(dialog)
@@ -60,7 +58,27 @@ Item {
             dialog.close(); event.accepted = true
         }
     }
-    Rectangle { // dims the window; clicks stay out of it
+    Loader {
+        id: bodyLoader
+        anchors.fill: parent
+        active: dialog.open
+        sourceComponent: Component { Item {
+            function prepareShow() {
+                wheelScroll.cancel()
+                scroll.contentY = wheelScroll.minimumY
+                body.forceActiveFocus()
+            }
+            function scrollTo(y) {
+                const target = wheelScroll.bounded(y)
+                wheelScroll.direction = Math.sign(target - scroll.contentY)
+                wheelScroll.requestedY = target
+                wheelScroll.moveTo(target)
+            }
+            function scrollBy(distance) {
+                scrollTo((wheelScroll.running ? wheelScroll.aligned(wheelScroll.requestedY) : scroll.contentY) + distance)
+            }
+
+            Rectangle { // dims the window; clicks stay out of it
         anchors.fill: parent
         color: Theme.tok("scrim", Qt.rgba(0, 0, 0, Theme.dark ? 0.5 : 0.3))
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: (wheel) => wheel.accepted = true }
@@ -223,6 +241,9 @@ Item {
             y: scroll.y
             height: scroll.height
             dpr: dialog.dpr
+        }
+    }
+        }
         }
     }
 }

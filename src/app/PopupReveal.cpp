@@ -2,6 +2,7 @@
 
 #include "DiagnosticLog.h"
 #include "platform/WindowEffects.h"
+#include "platform/WindowGraphics.h"
 
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -33,6 +34,18 @@ PopupReveal::PopupReveal(QObject* parent)
     : QObject(parent)
     , m_wait(kWait)
 {
+    m_idleTrim.setSingleShot(true);
+    m_idleTrim.setInterval(3s);
+    connect(&m_idleTrim, &QTimer::timeout, this, [this] {
+        if (m_window && !m_window->isVisible())
+            win::trimD3d11Device(m_window);
+    });
+    m_idleRelease.setSingleShot(true);
+    m_idleRelease.setInterval(60s);
+    connect(&m_idleRelease, &QTimer::timeout, this, [this] {
+        if (m_window && !m_window->isVisible())
+            win::releaseWindowGraphics(m_window);
+    });
 }
 
 PopupReveal::~PopupReveal()
@@ -47,16 +60,24 @@ void PopupReveal::setWindow(QQuickWindow* window)
     uncloak();
     if (m_window)
         disconnect(m_window, nullptr, this, nullptr);
+    m_idleTrim.stop();
+    m_idleRelease.stop();
     m_window = window;
     if (window) {
         m_reveal.setWindow(window, m_wait, [this] { revealed(); });
         // Hidden before its frame (dismissed at once, the launcher gone):
-        // never left cloaked, nor taken for drawn ahead.
+        // never left cloaked, nor taken for drawn ahead. Also schedule idle
+        // D3D11 trim + graphics release so unused menus do not hold a GPU device.
         connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
-            if (visible)
+            if (visible) {
+                m_idleTrim.stop();
+                m_idleRelease.stop();
                 return;
+            }
             setPrewarming(false);
             uncloak();
+            m_idleTrim.start();
+            m_idleRelease.start();
         });
     }
     emit windowChanged();

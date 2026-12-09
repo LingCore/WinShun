@@ -12,6 +12,9 @@
 
 #include <functional>
 
+class QJSEngine;
+class QQmlEngine;
+
 namespace ws {
 
 // System appearance for QML: light/dark mode, accent colour, icon font.
@@ -65,6 +68,10 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
 
 public:
     explicit SystemTheme(QObject* parent = nullptr);
+    ~SystemTheme() override;
+
+    // Shared across every QML engine in this process (e.g. main + dedicated settings engine).
+    static SystemTheme* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
     bool dark() const;
     QColor accent() const;

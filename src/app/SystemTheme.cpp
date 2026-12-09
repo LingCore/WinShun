@@ -8,8 +8,10 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QJSEngine>
 #include <QOperatingSystemVersion>
 #include <QPalette>
+#include <QQmlEngine>
 #include <QStyleHints>
 #include <QTimer>
 
@@ -27,9 +29,33 @@ SystemTheme::SystemTheme(QObject* parent)
     , m_iconFont(iconFontName())
 {
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &SystemTheme::changed);
-    qApp->installEventFilter(this); // accent colour changes arrive as a palette change
-    qApp->installNativeEventFilter(this); // transparency effects, high contrast: WM_SETTINGCHANGE
+    if (qApp) {
+        qApp->installEventFilter(this); // accent colour changes arrive as a palette change
+        qApp->installNativeEventFilter(this); // transparency effects, high contrast: WM_SETTINGCHANGE
+    }
     s_instance = this;
+}
+
+SystemTheme::~SystemTheme()
+{
+    if (qApp) {
+        qApp->removeEventFilter(this);
+        qApp->removeNativeEventFilter(this);
+    }
+    if (s_instance == this)
+        s_instance = nullptr;
+}
+
+SystemTheme* SystemTheme::create(QQmlEngine*, QJSEngine*)
+{
+    if (!s_instance) {
+        auto* shared = new SystemTheme(qApp);
+        QJSEngine::setObjectOwnership(shared, QJSEngine::CppOwnership);
+        s_instance = shared;
+    } else {
+        QJSEngine::setObjectOwnership(s_instance.data(), QJSEngine::CppOwnership);
+    }
+    return s_instance.data();
 }
 
 QString SystemTheme::iconFontName()

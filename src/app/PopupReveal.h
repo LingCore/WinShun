@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include <chrono>
@@ -55,6 +56,8 @@ private:
 
     QPointer<QQuickWindow> m_window;
     FrameReveal m_reveal;
+    QTimer m_idleTrim;
+    QTimer m_idleRelease;
     std::chrono::milliseconds m_wait;
     QElapsedTimer m_shown; // since this showing (or drawing ahead) began
     bool m_firstFrame = false; // it sets up its graphics for it

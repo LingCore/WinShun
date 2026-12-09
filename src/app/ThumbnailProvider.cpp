@@ -46,6 +46,7 @@ Store& store()
         // the window stutter.
         made->pool.setMaxThreadCount(4);
         made->pool.setThreadPriority(QThread::LowPriority);
+        made->pool.setExpiryTimeout(15'000);
         return made;
     }();
     return *s;
@@ -239,6 +240,20 @@ QQuickImageResponse* ThumbnailProvider::requestImageResponse(const QString& id, 
                  }),
         s.order.fetch_add(1, std::memory_order_relaxed));
     return response;
+}
+
+void ThumbnailProvider::trimCache(qint64 maxBytes)
+{
+    Store& s = store();
+    QMutexLocker lock(&s.mutex);
+    const qsizetype limit = s.images.maxCost();
+    const qsizetype keep = static_cast<qsizetype>(std::clamp<qint64>(maxBytes, 0, limit));
+    if (s.images.totalCost() > keep) {
+        s.images.setMaxCost(keep);
+        s.images.setMaxCost(limit);
+    }
+    if (maxBytes <= 0)
+        s.misses.clear();
 }
 
 } // namespace ws

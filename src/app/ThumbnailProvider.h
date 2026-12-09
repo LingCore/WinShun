@@ -40,6 +40,8 @@ public:
     static bool hasThumbnailType(const QString& path); // by its extension
     // The thumbnails kept for the lists (at most 48 MB), in bytes; any thread.
     static qint64 cachedBytes();
+    // Evict least-recently-used thumbnails down to at most `maxBytes` (any thread).
+    static void trimCache(qint64 maxBytes);
 };
 
 } // namespace ws

@@ -42,7 +42,8 @@ Item {
         copied = false
         open = true
         dialog.updater.noteShown()
-        card.forceActiveFocus()
+        if (bodyLoader.item)
+            bodyLoader.item.focusCard()
     }
     function close() { open = false }
 
@@ -50,7 +51,14 @@ Item {
     opacity: open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-    Rectangle { // dims the window; clicks stay out of it
+    Loader {
+        id: bodyLoader
+        anchors.fill: parent
+        active: dialog.open || dialog.opacity > 0
+        sourceComponent: Component { Item {
+            function focusCard() { card.forceActiveFocus() }
+
+            Rectangle { // dims the window; clicks stay out of it
         anchors.fill: parent
         color: Theme.tok("scrim", Qt.rgba(0, 0, 0, Theme.dark ? 0.5 : 0.3))
 
@@ -403,6 +411,9 @@ Item {
                     }
                 }
             }
+        }
+        }
+        }
         }
     }
 }
