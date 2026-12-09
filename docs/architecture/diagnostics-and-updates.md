@@ -89,6 +89,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 |---|---|---|
 | `app-start` / `app-crash` | `main.cpp` / `CrashRecord` | 启动环境与权限；上次闪退原因/线程/`activity`/调用栈 |
 | `update-check` | `Updater::finishCheck` | 更新服务的回答（版本或失败码）、本机版本、正在安装与否、界面上显示的版本、已跳过的版本；手动检查每次都记，自动检查只在回答变了时记 |
+| `download` | `download::fetch` | 每个从网上取的文件一条（插件列表、插件包、OCR 组件等，#603）：文件名、给出文件的那个源的主机名和它是第几个源、字节数、耗时；排在它前面没给出文件的各个源记在 `failed` 里（主机名、原因、收到的字节数、耗时），全部失败时 `ok` 为 false。用户取消的和本机文件不记。只进这里，不往 `WinShun.log` 写（那里不收 info 级别，全部失败时调用方自有一条 warning） |
 | `app-message-repeated` | `RepeatFilter` | 10 秒内重复超 3 次的 `WinShun.log` 折叠计数 |
 | `index-save` | `IndexService::saveInBackground` | 运行中每次写成的整份保存：原因 `why`（`walked`/`garbage`/`journal`/`documents`，见 `core/SaveDue.h`）、距上次保存 `minutes_since`、期间 USN 日志量 `journal_kb` 与新读文档数 `documents`、耗时 `took_ms`（含压缩整理）；遇到遍历进行中而跳过的不记 |
 | `content-*` | `ContentIndexer` | 轮次起止、限速、直读/回退、30 秒吞吐、最久 8 项活动槽、>3 秒慢读（每轮前 8 次） |

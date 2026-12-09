@@ -1,8 +1,13 @@
+#include "DiagnosticLog.h"
 #include "Download.h"
 #include "Release.h"
 #include "Gallery.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScopeGuard>
 #include <QCryptographicHash>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -75,11 +80,6 @@ private slots:
     {
         const QString url = u"https://github.com/a/b/releases/download/v1/a.zip"_s;
         QStringList tried;
-        // What each source that did not give the file answered is in the log
-        // (GitHub #603), and where the file came from in the end.
-        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip from gh-proxy\\.com \\(source 1 of 3\\) failed: status 503, error 0, 0 bytes in \\d+ ms$"_s));
-        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip from ghfast\\.top \\(source 2 of 3\\) gave something else .*, 13 bytes in \\d+ ms$"_s));
-        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(u"^Download: a\\.zip came from github\\.com \\(source 3 of 3\\)$"_s));
         const auto fetched = download::fetch(url, 1024, [&](const QString& at, qint64, const download::Progress&) {
             tried.append(at);
             if (tried.size() == 1) return download::Fetched {503, {}, 0};
@@ -88,6 +88,79 @@ private slots:
         QCOMPARE(tried, download::sources(url));
         QCOMPARE(fetched.error, 0ul);
         QCOMPARE(fetched.body, QByteArray("verified package"));
+    }
+
+    // A diagnostics package says where each file came from and how fast,
+    // and what the sources before it answered (GitHub #603: the reporter's
+    // package had nothing of his slow downloads). Nothing of a download the
+    // user gave up, nor of a local file.
+    void everyDownloadIsInTheDiagnostics()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        diagnostics::initialize(folder.path());
+        const auto off = qScopeGuard([] { diagnostics::initialize({}); });
+        const auto downloads = [] {
+            QList<QJsonObject> found;
+            for (const diagnostics::Log::File& file : diagnostics::current()->snapshot()) {
+                for (const QByteArray& line : file.bytes.split('\n')) {
+                    const QJsonObject entry = QJsonDocument::fromJson(line).object();
+                    if (entry.value(u"event"_s).toString() == u"download")
+                        found.append(entry.value(u"details"_s).toObject());
+                }
+            }
+            return found;
+        };
+        const QString url = u"https://github.com/a/b/releases/download/v1/a.zip"_s;
+
+        // The first source gives it: where from, how much, how long.
+        download::fetch(url, 1024, [](const QString&, qint64, const download::Progress&) { return download::Fetched {200, "package", 0}; });
+        QList<QJsonObject> seen = downloads();
+        QCOMPARE(seen.size(), 1);
+        QCOMPARE(seen[0].value(u"file"_s).toString(), u"a.zip"_s);
+        QCOMPARE(seen[0].value(u"ok"_s).toBool(), true);
+        QCOMPARE(seen[0].value(u"from"_s).toString(), u"gh-proxy.com"_s);
+        QCOMPARE(seen[0].value(u"source"_s).toInt(), 1);
+        QCOMPARE(seen[0].value(u"sources"_s).toInt(), 3);
+        QCOMPARE(seen[0].value(u"bytes"_s).toInt(), 7);
+        QVERIFY(seen[0].contains(u"ms"_s));
+        QVERIFY(!seen[0].contains(u"failed"_s));
+
+        // The third does, after two that did not.
+        int asked = 0;
+        download::fetch(url, 1024, [&](const QString&, qint64, const download::Progress&) {
+            switch (++asked) {
+            case 1: return download::Fetched {0, {}, 12002};
+            case 2: return download::Fetched {404, {}, 0};
+            default: return download::Fetched {200, "package", 0};
+            }
+        });
+        seen = downloads();
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen[1].value(u"from"_s).toString(), u"github.com"_s);
+        QCOMPARE(seen[1].value(u"source"_s).toInt(), 3);
+        const QJsonArray failed = seen[1].value(u"failed"_s).toArray();
+        QCOMPARE(failed.size(), 2);
+        QCOMPARE(failed[0].toObject().value(u"from"_s).toString(), u"gh-proxy.com"_s);
+        QCOMPARE(failed[0].toObject().value(u"why"_s).toString(), u"failed: status 0, error 12002"_s);
+        QCOMPARE(failed[1].toObject().value(u"from"_s).toString(), u"ghfast.top"_s);
+        QVERIFY(failed[1].toObject().contains(u"ms"_s));
+
+        // None does.
+        download::fetch(url, 1024, [](const QString&, qint64, const download::Progress&) { return download::Fetched {0, {}, 12029}; });
+        seen = downloads();
+        QCOMPARE(seen.size(), 3);
+        QCOMPARE(seen[2].value(u"ok"_s).toBool(), false);
+        QVERIFY(!seen[2].contains(u"from"_s));
+        QCOMPARE(seen[2].value(u"failed"_s).toArray().size(), 3);
+
+        // Given up, and a file of this computer: nothing.
+        download::fetch(url, 1024, [](const QString&, qint64, const download::Progress& progress) {
+            progress(1);
+            return download::Fetched {0, {}, ERROR_CANCELLED};
+        }, [](qint64 received) { return received == 0; });
+        download::fetch(folder.filePath(u"none.zip"_s), 1024, {});
+        QCOMPARE(downloads().size(), 3);
     }
 
     void invalidContentNeverBecomesAValidResult()

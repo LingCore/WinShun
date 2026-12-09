@@ -1,10 +1,12 @@
 #include "Download.h"
 
+#include "DiagnosticLog.h"
 #include "GitHubMirrors.h"
 
-#include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QUrl>
 
 #include <windows.h>
@@ -83,14 +85,30 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
     if (!web)
         return {0, {}, ERROR_NOT_SUPPORTED};
     const QStringList urls = sources(source);
-    // Each source that did not give the file goes into the log with why
-    // (GitHub #603: "plugin updates fail" said nothing of which of the
-    // relays and GitHub was tried and what each answered; only the last
-    // answer reaches the caller). The file's name and the hosts: all public.
+    // What each download came to goes where a diagnostics package carries
+    // it (GitHub #603: "plugin updates fail", then "slow without a proxy",
+    // said nothing of which of the relays and GitHub was tried, what each
+    // answered and how fast the one that gave the file was; only the last
+    // answer reaches the caller). One event for the file, the sources that
+    // did not give it in it; not lines in the log, where an info line is
+    // not written and the caller has its own warning when all failed. The
+    // file's name and the hosts: all public. Not one the user gave up.
     const QString name = QUrl(source).fileName();
+    QJsonArray failures;
     const auto failed = [&](qsizetype i, const QString& why, qint64 received, qint64 elapsedMs) {
-        qInfo().noquote() << u"Download: %1 from %2 (source %3 of %4) %5, %6 bytes in %7 ms"_s.arg(name, QUrl(urls[i]).host())
-                                 .arg(i + 1).arg(urls.size()).arg(why).arg(received).arg(elapsedMs);
+        failures.append(QJsonObject {{u"from"_s, QUrl(urls[i]).host()}, {u"why"_s, why}, {u"bytes"_s, received}, {u"ms"_s, elapsedMs}});
+    };
+    const auto record = [&](qsizetype from, qint64 bytes, qint64 elapsedMs) {
+        QJsonObject details {{u"file"_s, name}, {u"ok"_s, from >= 0}, {u"sources"_s, urls.size()}};
+        if (from >= 0) {
+            details.insert(u"from"_s, QUrl(urls[from]).host());
+            details.insert(u"source"_s, from + 1);
+            details.insert(u"bytes"_s, bytes);
+            details.insert(u"ms"_s, elapsedMs);
+        }
+        if (!failures.isEmpty())
+            details.insert(u"failed"_s, failures);
+        diagnostics::record(u"download"_s, std::move(details));
     };
     Fetched result;
     for (qsizetype i = 0; i < urls.size(); ++i) {
@@ -118,8 +136,7 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
         }
         if (result.status == 200 && result.error == 0) {
             if (!accept || accept(result.body)) {
-                if (i > 0)
-                    qInfo().noquote() << u"Download: %1 came from %2 (source %3 of %4)"_s.arg(name, QUrl(urls[i]).host()).arg(i + 1).arg(urls.size());
+                record(i, result.body.size(), timer.elapsed());
                 return result;
             }
             result.error = ERROR_CRC;
@@ -128,6 +145,7 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
         }
         failed(i, u"failed: status %1, error %2"_s.arg(result.status).arg(result.error), std::max<qint64>(got, result.body.size()), timer.elapsed());
     }
+    record(-1, 0, 0);
     return result;
 }
 
