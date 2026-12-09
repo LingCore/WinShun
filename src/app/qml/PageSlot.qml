@@ -16,7 +16,7 @@ Item {
     property real loadMs: -1 // how long making it took, when made at once
 
     // The page, made now if it is not yet (finished now if it is being made).
-    function load(): SettingsPage {
+    function load(): Item { // a SettingsPage; typed Item, as every signature here (docs/pitfalls: QML 类型标注)
         if (slot.item)
             return slot.item
         const started = Date.now()

@@ -43,7 +43,10 @@ Item {
         }
         return all
     }
-    function leftOf(button: RowAction): real {
+    // `button: Item`, not RowAction: with the settings window's engine having
+    // loaded RowAction too, an argument typed with a QML-defined type arrives
+    // as null here, and every button stands at 0 (docs/pitfalls, 0.78.0).
+    function leftOf(button: Item): real {
         let x = 0
         for (const other of sequence) {
             if (other === button)
@@ -81,7 +84,7 @@ Item {
     // 字母直达 (GitHub #357): the host's letters on its buttons as they show,
     // left to right; the nth letter clicks the nth button shown.
     readonly property string letters: host !== null ? host.actionLetters : ""
-    function letterOf(button: RowAction): string {
+    function letterOf(button: Item): string {
         if (letters.length === 0 || !button.visible)
             return ""
         let n = 0

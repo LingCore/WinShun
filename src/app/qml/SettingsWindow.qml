@@ -455,11 +455,11 @@ Window {
     }
 
     // The page if it has been made; null if not (or no such page).
-    function pageItem(index: int): SettingsPage {
+    function pageItem(index: int): Item {
         return index >= 0 && index < pageSlots.length ? pageSlots[index].item : null
     }
     // The page, made now if it is not yet; null for 拾穗计划 (GleaningPage), no slot.
-    function loadPage(index: int): SettingsPage {
+    function loadPage(index: int): Item {
         if (index < 0 || index >= pageSlots.length)
             return null
         const made = pageSlots[index].load()

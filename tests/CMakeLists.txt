@@ -21,7 +21,12 @@ target_link_libraries(tst_mojibake PRIVATE wscore Qt6::Test)
 qt_add_executable(tst_encoding tst_encoding.cpp)
 target_compile_definitions(tst_encoding PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(tst_encoding PRIVATE Qt6::Core Qt6::Test)
-foreach(test IN ITEMS tst_queryhistory tst_pluginreadme tst_mojibake tst_encoding)
+# No QML-written type in a QML function's signature: an argument typed so is
+# null once a second engine (the settings window's) has loaded that type.
+qt_add_executable(tst_qmlsignatures tst_qmlsignatures.cpp)
+target_compile_definitions(tst_qmlsignatures PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(tst_qmlsignatures PRIVATE Qt6::Core Qt6::Test)
+foreach(test IN ITEMS tst_queryhistory tst_pluginreadme tst_mojibake tst_encoding tst_qmlsignatures)
     set_target_properties(${test} PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     add_test(NAME ${test} COMMAND ${test} -o -,txt)
     set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
