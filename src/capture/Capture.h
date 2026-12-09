@@ -268,10 +268,15 @@ public:
     // else is under way, nor over overlays already made.
     void prewarm(std::chrono::milliseconds after);
     // How long the overlays' graphics devices are kept after the last
-    // capture (or the prewarm): captures until then show in 0.1 s; after it
-    // the devices go too (two monitors, NVIDIA: 65 MB of commit) and the
-    // next capture makes them again (0.35 s).
-    void setGraphicsKeptFor(std::chrono::milliseconds idle) { m_release.setInterval(idle); }
+    // capture: captures until then show in 0.1 s; after it the devices go too
+    // (two monitors, NVIDIA: 65 MB of commit) and the next capture makes them
+    // again. Startup prewarm without a capture releases much sooner (15 s).
+    void setGraphicsKeptFor(std::chrono::milliseconds idle)
+    {
+        m_graphicsKeptFor = idle;
+        m_graphicsKeptCustom = true;
+        m_release.setInterval(idle);
+    }
 
     // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
     // already keeps a compressed history and never calls pinLast(), so the
@@ -428,6 +433,9 @@ private:
     bool m_prewarmWanted = false; // prewarm() was asked for: the monitors changing asks again
     QTimer m_trim; // a moment after the overlays are hidden: trimOverlayGraphics
     QTimer m_release; // setGraphicsKeptFor after the trim: releaseOverlayGraphics
+    std::chrono::milliseconds m_graphicsKeptFor {std::chrono::minutes(2)};
+    bool m_graphicsKeptCustom = false;
+    bool m_capturedOnce = false;
     bool m_builtAtHotkey = false; // this capture made its overlays (none prewarmed): the diagnostics
     bool m_graphicsMade = false; // this capture made the overlays' graphics devices again: the diagnostics
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing

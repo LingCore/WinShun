@@ -480,7 +480,7 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
     m_trim.setInterval(1500);
     connect(&m_trim, &QTimer::timeout, this, &Capture::trimOverlayGraphics);
     m_release.setSingleShot(true);
-    m_release.setInterval(std::chrono::minutes(10));
+    m_release.setInterval(m_graphicsKeptFor);
     connect(&m_release, &QTimer::timeout, this, &Capture::releaseOverlayGraphics);
     connect(qApp, &QGuiApplication::screenAdded, this, &Capture::screensChanged);
     connect(qApp, &QGuiApplication::screenRemoved, this, &Capture::screensChanged);
@@ -544,10 +544,14 @@ void Capture::buildOverlays(bool warmWithGrab)
         qputenv("QT_D3D_NO_FLIP", "1");
         m_legacySwapSet = true;
     }
-    std::vector<Grabber::Shot> shots;
+    QImage warmStub;
     if (warmWithGrab) {
         m_warmClock.start();
-        shots = grabber().grab();
+        // Warm QML, fonts, shaders and the CaptureImage texture pipeline at
+        // 16x16 instead of grabbing full-resolution monitor bitmaps and
+        // allocating full-screen D3D11 swap chains at startup.
+        warmStub = QImage(16, 16, QImage::Format_ARGB32_Premultiplied);
+        warmStub.fill(Qt::black);
     }
     for (int i = 0; i < screens.size(); ++i) {
         QScreen* screen = screens[i];
@@ -574,7 +578,7 @@ void Capture::buildOverlays(bool warmWithGrab)
         if (m_callbacks.windowCreated)
             m_callbacks.windowCreated(window, u"capture-overlay-%1"_s.arg(i));
         window->setScreen(screen);
-        window->setGeometry(screen->geometry());
+        window->setGeometry(warmWithGrab ? QRect(screen->geometry().topLeft(), QSize(16, 16)) : screen->geometry());
         CaptureScreen* model = overlay.model;
         const auto follow = [model, window, monitor = overlay.monitor] {
             model->setGeometry(monitorRect(monitor), window->devicePixelRatio(), window->size());
@@ -586,19 +590,11 @@ void Capture::buildOverlays(bool warmWithGrab)
         m_graphicsLoss.watch(window);
         window->create();
         if (warmWithGrab) {
-            overlay.warming = 1;
             overlay.cloaked = true;
             win::setCloaked(window, true);
-            if (const auto shot = std::ranges::find(shots, overlay.monitor, &Grabber::Shot::monitor);
-                shot != shots.end() && !shot->image.isNull()) {
-                const QRect& rect = shot->rect;
-                placeOverlay(window, rect, nullptr, SWP_NOACTIVATE | SWP_NOZORDER);
-                model->setGeometry(rect, window->devicePixelRatio(), window->size());
-                model->setImage(shot->image);
-                overlay.warming = 2;
-            } else {
-                shrinkOverlay(overlay); // nothing to show at the monitor's size
-            }
+            shrinkOverlay(overlay);
+            model->setImage(warmStub);
+            overlay.warming = 2;
             window->show();
         }
         m_overlays.push_back(overlay);
@@ -690,7 +686,9 @@ void Capture::trimOverlayGraphics()
         dxgi->Trim();
         trimmed = true;
     }
-    m_release.start();
+    const auto delay = m_graphicsKeptCustom ? m_graphicsKeptFor
+                                            : (m_capturedOnce ? m_graphicsKeptFor : std::chrono::seconds(15));
+    m_release.start(delay);
     if (trimmed && m_callbacks.graphicsReleased)
         m_callbacks.graphicsReleased();
 }
@@ -710,6 +708,10 @@ void Capture::releaseOverlayGraphics()
         overlay.window->setPersistentGraphics(false);
         overlay.window->releaseResources();
         overlay.initialized = false; // its swap chain made again at the next show (QT_D3D_NO_FLIP then)
+        released = true;
+    }
+    if (m_grabber) {
+        m_grabber.reset();
         released = true;
     }
     if (released && m_callbacks.graphicsReleased)
@@ -943,6 +945,7 @@ void Capture::start(QuickPurpose purpose)
     m_prewarm.stop();
     m_trim.stop(); // what the drivers kept: used now
     m_release.stop();
+    m_capturedOnce = true;
     m_builtAtHotkey = m_overlays.empty();
     if (m_overlays.empty()) {
         buildOverlays(false);

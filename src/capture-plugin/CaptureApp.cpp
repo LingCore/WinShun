@@ -24,6 +24,7 @@
 #include "ImageOrigin.h"
 #include "Keycaps.h"
 #include "Phosphor.h"
+#include "PhosphorGlyph.h"
 #include "PictureFile.h"
 #include "PictureWrite.h"
 #include "PinKeyLook.h"
@@ -55,6 +56,9 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QPixmapCache>
+#include <QThread>
+#include <QThreadPool>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QLocale>
@@ -233,6 +237,10 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
             }
         }
     });
+    if (QThreadPool* global = QThreadPool::globalInstance()) {
+        global->setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
+        global->setExpiryTimeout(15'000);
+    }
     QDir(m_dataDir).mkpath(u"out"_s);
 
     WNDCLASSW type {};
@@ -1133,6 +1141,9 @@ void CaptureApp::ensureTheme()
 void CaptureApp::reclaimMemory()
 {
     m_qml.collectGarbage();
+    m_qml.trimComponentCache();
+    PhosphorGlyph::clearMaskCache();
+    QPixmapCache::clear();
     if (!m_idleTrim)
         return;
     if ((m_capture && m_capture->busy()) || QGuiApplication::focusWindow() != nullptr)
