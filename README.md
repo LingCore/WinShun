@@ -203,6 +203,12 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.78.1**
+
+- 🛠️ 修复 0.78.0 里**打开过设置窗口后，结果行右侧的按钮全部叠在一起**的问题。
+
+详见 [0.78.1 发布说明](docs/release-notes/v0.78.1.md)。
+
 **0.78.0**
 
 - 📋 **剪贴板支持模拟键盘逐字输入**（#624），绕过禁止 `Ctrl+V` 的密码框、远程桌面或虚拟机；⌨️ **在文件夹里打 `>` 直接在当前目录运行命令**（#626）；🌐 网络共享支持**整台 SMB 服务器根索引与定时扫描时段**，并修复映射盘误判（#627）。
@@ -225,15 +231,7 @@ winget install LingCore.WinShun
 - 🖱️ 鼠标手势 2.5.0：可以**斜着画** ↗ ↘ ↙ ↖（#616）；🌐 翻译 2.7.0：**会思考的模型不再让你干等**（#611）。
 - 📋 剪贴板历史有**几万条时照样打开**（#609）；“按读音找到”不再把字拆开来凑（#615）；点“捐赠”不再卡一下。
 
-详见 [0.76.0 发布说明](docs/release-notes/v0.76.0.md)。
-
-**0.75.0**
-
-- 🖥️ **桌面上的快捷方式也算应用**，不再排在同名文件夹后面（#608）；文件和文件夹可以**混在一起排**（#600）；“打开”对话框旁的结果**点一下就打开**，`Ctrl` 单击只跳过去。
-- 📸 截图与录屏 1.1.65：资源管理器里右键图片可以**挂到晾衣绳**；标注多了**折线箭头、尺寸线、手画的聚光灯**；**一步截当前窗口或当前屏幕**；选区外单击扩大选区；录屏时工具条上有一支笔，边录边画。
-- ⚙️ 进入设置窗口的“插件”等页面**不再卡一下**；鼠标手势 2.4.6：选动作的面板不再被遮住（#610）。
-
-详见 [0.75.0 发布说明](docs/release-notes/v0.75.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.76.0 发布说明](docs/release-notes/v0.76.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -488,6 +486,12 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.78.1**
+
+- 🛠️ Fixes 0.78.0's **result-row buttons piling on top of each other once the settings window had been opened**.
+
+See the [0.78.1 release notes](docs/release-notes/v0.78.1.md).
+
 **0.78.0**
 
 - 📋 **Clipboard simulated typing paste** (#624) for password boxes, remote desktops and VMs that block `Ctrl+V`; ⌨️ **type `>` in a folder to run commands right in that directory** (#626); 🌐 network shares support **whole SMB server indexing and scan schedules**, plus a mapped-drive probe fix (#627).
@@ -510,15 +514,7 @@ See the [0.77.0 release notes](docs/release-notes/v0.77.0.md).
 - 🖱️ Mouse gestures 2.5.0: **slanted gestures** ↗ ↘ ↙ ↖ (#616); 🌐 Translate 2.7.0: **a model that reasons no longer keeps you waiting** (#611).
 - 📋 A clipboard history of **tens of thousands of entries opens as usual** (#609); names that sound alike are matched character by character (#615); Donate no longer hitches.
 
-See the [0.76.0 release notes](docs/release-notes/v0.76.0.md).
-
-**0.75.0**
-
-- 🖥️ **The shortcuts on the desktop are apps**, no longer after folders of the same name (#608); files and folders can be **one mixed list** (#600); a result beside an Open dialog **opens at a click**, `Ctrl`+click only goes there.
-- 📸 Screenshot and recording 1.1.65: a picture in File Explorer can be **hung on the clothesline** from its menu; annotating has **polyline arrows, dimension lines and a spotlight drawn by hand**; **this window or this screen in one go**; a click beside the selection grows it; a pen on the recording bar draws while it records.
-- ⚙️ Going to Plugins or another page of the settings window **no longer hitches**; Mouse gestures 2.4.6: the action picker is no longer cut off (#610).
-
-See the [0.75.0 release notes](docs/release-notes/v0.75.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.76.0 release notes](docs/release-notes/v0.76.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
