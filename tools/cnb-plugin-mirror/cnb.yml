@@ -1,0 +1,14 @@
+# The pipeline of the branch `plugin-mirror` in the CNB repository (there it
+# is the file .cnb.yml, beside mirror.py: deploy.ps1 puts both there). CNB
+# runs it every three hours, and once whenever the branch is pushed; the
+# pipeline's own CNB_TOKEN writes to this repository's releases.
+.mirror: &mirror
+  - name: plugin-library-mirror
+    stages:
+      - name: mirror
+        image: python:3.12-slim
+        script: python mirror.py
+
+plugin-mirror:
+  push: *mirror
+  "crontab: 17 */3 * * *": *mirror

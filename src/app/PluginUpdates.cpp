@@ -648,9 +648,7 @@ void PluginUpdates::startNext()
         QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, item = *found, web = m_options.web, root] {
             auto d = std::make_shared<Downloaded>();
             d->item = item;
-            const gallery::Fetched f = gallery::fetch(
-                item.url, item.size + 1, web, [cancel](qint64) { return !cancel->load(); },
-                [&](const QByteArray& b) { return gallery::check(item, b) == gallery::Problem::None; });
+            const gallery::Fetched f = gallery::fetchPackage(item, web, [cancel](qint64) { return !cancel->load(); });
             if (cancel->load())
                 return;
             if (f.status != 200 || f.error != 0)

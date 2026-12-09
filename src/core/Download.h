@@ -29,5 +29,10 @@ using Validator = std::function<bool(const QByteArray&)>;
 // message; rejected content has ERROR_CRC and must not be installed unchecked.
 Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web,
     const Progress& progress = {}, const Validator& accept = {});
+// The same from the web addresses given, in their order, and no other: for
+// a file that has a copy somewhere sources() does not know of (the plugin
+// library's on CNB). `accept` is what makes a copy as good as the original.
+Fetched fetchFrom(const QStringList& urls, qint64 maxBytes, const Fetcher& web,
+    const Progress& progress = {}, const Validator& accept = {});
 
 } // namespace ws::download

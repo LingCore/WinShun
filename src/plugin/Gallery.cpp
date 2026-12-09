@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QTemporaryFile>
 #include <QUrl>
 
@@ -318,6 +319,36 @@ State stateOf(const Item& item, const Local& local, QStringView appVersion)
     if (local.bundled)
         return State::Bundled;
     return newerApp ? State::NeedsNewerApp : State::Install;
+}
+
+QStringList packageSources(const Item& item, bool nearby)
+{
+    QStringList sources = download::sources(item.url);
+    const QString file = QUrl(item.url).fileName();
+    // More than itself: a public file of GitHub's, which is what has a copy.
+    if (sources.size() < 2 || !file.endsWith(u".wsplugin"))
+        return sources;
+    const QString copy = u"https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/"_s
+        + QString::fromLatin1(QUrl::toPercentEncoding(file));
+    if (nearby)
+        sources.prepend(copy);
+    else
+        sources.append(copy);
+    return sources;
+}
+
+bool nearMirror()
+{
+    return QLocale::system().territory() == QLocale::China;
+}
+
+Fetched fetchPackage(const Item& item, const Fetcher& web, const Progress& progress)
+{
+    const auto genuine = [&](const QByteArray& bytes) { return check(item, bytes) == Problem::None; };
+    // One byte more than the list says: a bigger package shows as one.
+    if (const QUrl url(item.url); url.scheme() != u"https" && url.scheme() != u"http")
+        return fetch(item.url, item.size + 1, web, progress, genuine); // a file, when the list is one
+    return download::fetchFrom(packageSources(item, nearMirror()), item.size + 1, web, progress, genuine);
 }
 
 Problem check(const Item& item, const QByteArray& package)

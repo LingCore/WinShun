@@ -187,6 +187,61 @@ private slots:
         QCOMPARE(result.body, valid);
     }
 
+    // The plugin library's copy on CNB (GitHub #603): asked first where the
+    // computer is set up for mainland China, last elsewhere; only for a
+    // package that is a file of a GitHub release; and only what the list's
+    // size and SHA-256 pass is taken from it, as from any source.
+    void pluginPackagesHaveACopyOnCnb()
+    {
+        namespace gallery = plugin::gallery;
+        const QByteArray good("expected package bytes");
+        gallery::Item item;
+        item.url = u"https://github.com/someone/their-plugin/releases/download/v1.2.0/someone.thing-1.2.0.wsplugin"_s;
+        item.size = good.size();
+        item.sha256 = QString::fromLatin1(QCryptographicHash::hash(good, QCryptographicHash::Sha256).toHex());
+        const QString copy = u"https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/someone.thing-1.2.0.wsplugin"_s;
+        const QStringList usual = download::sources(item.url);
+        QCOMPARE(usual.size(), 3);
+        QCOMPARE(gallery::packageSources(item, true), QStringList {copy} + usual);
+        QCOMPARE(gallery::packageSources(item, false), usual + QStringList {copy});
+
+        gallery::Item elsewhere = item; // not GitHub's: no copy is kept of it
+        elsewhere.url = u"https://example.org/files/someone.thing-1.2.0.wsplugin"_s;
+        QCOMPARE(gallery::packageSources(elsewhere, true), QStringList {elsewhere.url});
+        gallery::Item other = item; // nor of a file that is no package
+        other.url = u"https://github.com/someone/their-plugin/releases/download/v1.2.0/readme.md"_s;
+        QCOMPARE(gallery::packageSources(other, true), download::sources(other.url));
+
+        // A copy that is not the package (an older upload, a page saying no): the next source.
+        const QStringList order = gallery::packageSources(item, gallery::nearMirror());
+        QStringList tried;
+        const gallery::Fetched fetched = gallery::fetchPackage(item, [&](const QString& url, qint64, const gallery::Progress&) {
+            tried.append(url);
+            if (url == copy)
+                return gallery::Fetched {200, "something else here...", 0};
+            return gallery::Fetched {200, good, 0};
+        });
+        QCOMPARE(fetched.body, good);
+        QCOMPARE(fetched.error, 0ul);
+        QCOMPARE(tried, order.first() == copy ? order.first(2) : order.first(1));
+
+        // A list that is a file names its packages as files: read there, the web not asked.
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QFile package(folder.filePath(u"someone.thing-1.2.0.wsplugin"_s));
+        QVERIFY(package.open(QIODevice::WriteOnly) && package.write(good) == good.size());
+        package.close();
+        gallery::Item local = item;
+        local.url = package.fileName();
+        bool asked = false;
+        const gallery::Fetched read = gallery::fetchPackage(local, [&](const QString&, qint64, const gallery::Progress&) {
+            asked = true;
+            return gallery::Fetched {};
+        });
+        QCOMPARE(read.body, good);
+        QVERIFY(!asked);
+    }
+
     void pluginPackagesRejectWrongSizeAndHash()
     {
         namespace gallery = plugin::gallery;

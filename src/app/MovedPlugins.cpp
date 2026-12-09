@@ -66,9 +66,7 @@ Outcome installOne(const gallery::Index& index, const QString& id, const QString
         out.error = QCoreApplication::translate("MovedPlugins", "插件包太大");
         return out;
     }
-    // One byte more than the list says: a bigger package shows as one.
-    const gallery::Fetched fetched = gallery::fetch(item->url, item->size + 1, webFetcher(kPackageTimeoutMs), {},
-        [&](const QByteArray& bytes) { return gallery::check(*item, bytes) == gallery::Problem::None; });
+    const gallery::Fetched fetched = gallery::fetchPackage(*item, webFetcher(kPackageTimeoutMs));
     if (fetched.status != 200) {
         out.offline = offline(fetched);
         out.error = QCoreApplication::translate("MovedPlugins", "下载不下来（%1）").arg(fetched.status ? fetched.status : static_cast<int>(fetched.error));

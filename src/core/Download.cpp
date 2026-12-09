@@ -82,9 +82,15 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
             local.error = ERROR_CRC;
         return local;
     }
-    if (!web)
+    return fetchFrom(sources(source), maxBytes, web, progress, accept);
+}
+
+Fetched fetchFrom(const QStringList& urls, qint64 maxBytes, const Fetcher& web, const Progress& progress, const Validator& accept)
+{
+    if (!web || urls.isEmpty())
         return {0, {}, ERROR_NOT_SUPPORTED};
-    const QStringList urls = sources(source);
+    if (progress && !progress(0))
+        return {0, {}, ERROR_CANCELLED};
     // What each download came to goes where a diagnostics package carries
     // it (GitHub #603: "plugin updates fail", then "slow without a proxy",
     // said nothing of which of the relays and GitHub was tried, what each
@@ -93,7 +99,7 @@ Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const 
     // did not give it in it; not lines in the log, where an info line is
     // not written and the caller has its own warning when all failed. The
     // file's name and the hosts: all public. Not one the user gave up.
-    const QString name = QUrl(source).fileName();
+    const QString name = QUrl(urls.last()).fileName();
     QJsonArray failures;
     const auto failed = [&](qsizetype i, const QString& why, qint64 received, qint64 elapsedMs) {
         failures.append(QJsonObject {{u"from"_s, QUrl(urls[i]).host()}, {u"why"_s, why}, {u"bytes"_s, received}, {u"ms"_s, elapsedMs}});

@@ -128,6 +128,16 @@ git ls-remote --heads origin main                                # 能列出提�
 
 - 额度：附件算对象存储，免费 100 GiB；一个版本约 155 MB。软件内更新只用最新版本，CNB 上的旧版本 Release 可以删。
 
+### 插件库的国内镜像（CNB）
+
+插件库里每个插件的安装包（官方的和第三方的都算）在 CNB 上有一份副本（#603）：同一个仓库里名叫 `plugin-library` 的发布（标成预发布，不会成为“最新版本”），文件名和插件库列表里的一样，地址 `https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/<文件名>`。Windows 区域设成中国大陆的电脑下载插件时先问这里，再问 GitHub 中转和 GitHub；别的地区把它排在最后。拿到的包照样按列表里的大小和 SHA256 核对，所以副本只会缺、会晚，不会错；缺了就落到下一个源。插件库的列表（`index.json` 和签名）不镜像，仍从 GitHub 和中转取。
+
+- 同步脚本 `tools/cnb-plugin-mirror/mirror.py`（只用 Python 标准库）：读 GitHub 上的列表，把 CNB 缺的、大小或 SHA256 不一样的包从 GitHub 取来核对后传上去；旧版本在它的新版本传上去满 7 天后删掉（手里还是昨天列表的电脑仍找得到包）。可以反复运行，`--dry-run` 只说不做。
+- 自己会跑：脚本和流水线（`cnb.yml`，在 CNB 上叫 `.cnb.yml`）放在 CNB 仓库的 `plugin-mirror` 分支上，CNB 每 3 小时运行一次，用流水线自带的 `CNB_TOKEN`。这个分支只有这两个文件、一个提交，不是程序的历史。改了脚本或 `cnb.yml` 后运行 `tools/cnb-plugin-mirror/deploy.ps1` 把分支换成新的（推送会立即触发一次运行）。
+- 发版时不用管它。想马上同步（刚发布了官方插件）：在 CNB 仓库的“云原生构建”里重跑 `plugin-mirror` 分支的流水线，或者本机 `CNB_TOKEN=<令牌> python tools/cnb-plugin-mirror/mirror.py`。
+- 核对：`curl -sIL https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/<文件名>` 看大小；流水线的运行记录在 CNB 仓库的“云原生构建”页。
+- 额度：全部插件约 150 MB，加上保留一周的旧版本也远在免费额度内；流水线每次一两分钟，计入每月 160 核时的免费构建额度。
+
 ### 推送方式：立即推送 / 正常推送
 
 每次发布由开发者决定用哪一种。用户没说就用正常推送；用户说“立即推送”“马上推给大家”“这是重要更新”之类，就用立即推送。发布前给用户的汇报里写明这次用的是哪一种。

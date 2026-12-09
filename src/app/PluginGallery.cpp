@@ -726,9 +726,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
             }
             return true;
         };
-        // One byte more than the list says: a bigger package shows as one.
-        gallery::Fetched fetched = gallery::fetch(item.url, item.size + 1, webFetcher(kPackageTimeoutMs), progress,
-            [&](const QByteArray& bytes) { return gallery::check(item, bytes) == gallery::Problem::None; });
+        gallery::Fetched fetched = gallery::fetchPackage(item, webFetcher(kPackageTimeoutMs), progress);
         Download d;
         d.unreviewed = unreviewed;
         d.enableAfterInstall = enableAfterInstall;
