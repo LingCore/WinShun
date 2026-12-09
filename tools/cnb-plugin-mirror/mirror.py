@@ -8,15 +8,21 @@ files, under the same names, into one release of the CNB repository:
 
     https://cnb.cool/<repo>/-/releases/download/plugin-library/<file>
 
-Win顺 asks there first where that is the near place (src/plugin/Gallery.cpp,
-libraryMirror) and checks what it gets against the list's SHA-256, as it does
-with any source: a copy here can be missing or late, never wrong.
+The list itself and its signature are kept there too (index.json,
+index.json.sig), which Win顺 asks for last, when GitHub and its relays give
+neither.
+
+Win顺 asks for a package there first where that is the near place
+(src/plugin/Gallery.cpp, packageSources) and checks what it gets against the
+list's SHA-256, as it does with any source: a copy here can be missing or
+late, never wrong.
 
 Each run: read the list from GitHub; upload what the release lacks or holds
 with another size or digest, each file checked against the list before it
 goes up; take away an older version once its successor has been here a week
 (an app with a list from yesterday still finds its packages). Run it again
-at any time.
+at any time. Each run leaves mirror-status.json beside the packages: when,
+how many, what failed.
 
 It runs by itself on CNB every few hours (cnb.yml beside this file, on the
 branch `plugin-mirror` of the CNB repository: see README.md), and by hand:
@@ -43,6 +49,7 @@ INDEX = "https://github.com/LingCore/WinShun-plugins/releases/download/index/ind
 RELAYS = ("", "https://gh-proxy.com/", "https://ghfast.top/")  # GitHub itself first: the freshest
 TAG = "plugin-library"
 KEEP_DAYS = 7
+STATUS = "mirror-status.json"
 MAX_PACKAGE = 512 * 1024 * 1024
 AGENT = "WinShun-plugin-mirror"
 
@@ -156,7 +163,8 @@ def main() -> int:
     repo = os.environ.get("CNB_REPO_SLUG") or "lcstp/WinShun"
     cnb = Cnb(os.environ.get("CNB_API_ENDPOINT") or "https://api.cnb.cool", repo, token)
 
-    index = json.loads(fetch(options.index, 8 * 1024 * 1024))
+    index_bytes = fetch(options.index, 8 * 1024 * 1024)
+    index = json.loads(index_bytes)
     wanted = wanted_packages(index)
     if len(wanted) < 10:  # a list cut short must not empty the mirror
         say(f"The list names only {len(wanted)} packages: nothing done.")
@@ -209,7 +217,37 @@ def main() -> int:
         except (urllib.error.URLError, OSError) as error:
             say(f"could not take away {name}: {error}")  # only room: not a failure
 
+    # The list and its signature, for when GitHub and its relays give
+    # neither (the app asks here last). A pair from one moment: the list
+    # read again after the signature must be the one read at the start,
+    # else both wait for the next run.
+    if not options.dry_run and options.index == INDEX:
+        try:
+            signature = fetch(options.index + ".sig", 64 * 1024)
+            if fetch(options.index, 8 * 1024 * 1024) == index_bytes:
+                for name, body in (("index.json", index_bytes), ("index.json.sig", signature)):
+                    have = there.get(name)
+                    if not have or (have.get("hash_value") or "").lower() != hashlib.sha256(body).hexdigest():
+                        cnb.upload(release["id"], name, body)
+                        say(f"uploaded {name}")
+            else:
+                say("the list changed meanwhile: it and its signature at the next run")
+        except (RuntimeError, urllib.error.URLError, OSError) as error:
+            failed.append("index.json")
+            say(f"FAILED {error}")
+
     say(f"{len(wanted)} packages in the list, {uploaded} uploaded, {removed} taken away, {len(failed)} failed")
+    if not options.dry_run:
+        # When it last ran and what came of it, for anyone to read beside the
+        # packages: how fresh the copy is, and that the clock still runs it.
+        status = {"synced": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "list": index.get("generated", ""), "packages": len(wanted),
+                  "uploaded": uploaded, "removed": removed, "failed": failed,
+                  "by": "clock" if os.environ.get("CNB_IS_CRONEVENT") == "true" else os.environ.get("CNB_EVENT") or "hand"}
+        try:
+            cnb.upload(release["id"], STATUS, json.dumps(status, indent=1).encode("utf-8"))
+        except RuntimeError as error:
+            say(f"FAILED {error}")
+            return 1
     return 1 if failed else 0
 
 

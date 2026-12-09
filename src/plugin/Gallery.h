@@ -165,8 +165,14 @@ using Progress = download::Progress;
 using Fetcher = download::Fetcher;
 // `source` an http(s) address (through `web`) or a file (a path or a
 // file: URL), read up to `maxBytes` (0: no limit). Blocking: run it off
-// the GUI thread.
-using download::fetch;
+// the GUI thread. As download::fetch, and for the library's own list and
+// its signature (kIndexUrl, and that with .sig) one source more, asked
+// last: their copy on CNB (see packageSources), a few hours old at most.
+// With GitHub and its relays out of reach there is still a library.
+using Validator = download::Validator;
+Fetched fetch(const QString& source, qint64 maxBytes, const Fetcher& web, const Progress& progress = {}, const Validator& accept = {});
+// Where `source` is asked for by fetch(), in order.
+QStringList listSources(const QString& source);
 
 enum class Problem { None, TooBig, SizeMismatch, HashMismatch };
 // The package against the list: not installed unless None.

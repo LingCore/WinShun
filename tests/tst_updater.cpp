@@ -3,6 +3,7 @@
 // portable zip safely, and swapping a portable copy's files with "data"
 // kept and a failure rolled back.
 
+#include "Download.h"
 #include "Release.h"
 #include "UpdatePackage.h"
 #include "platform/Http.h"
@@ -1103,6 +1104,53 @@ private slots:
         const http::Response again = http::get(feed, {{u"If-None-Match"_s, first.etag}}, 20000, 1 << 20);
         QCOMPARE(again.status, 304);
         QVERIFY(again.body.isEmpty());
+    }
+
+    // The plugin library's copy on CNB, as the app asks for it
+    // (WINSHUN_UPDATE_LIVE=1; ~25 MB): the list from GitHub or a relay, then
+    // some of its packages from cnb.cool alone, over the app's own WinHTTP
+    // (CNB answers with a redirect to another host), each against the
+    // list's size and SHA-256 (GitHub #603).
+    void livePluginMirror()
+    {
+        if (qEnvironmentVariableIsEmpty("WINSHUN_UPDATE_LIVE"))
+            QSKIP("set WINSHUN_UPDATE_LIVE=1 to download plugin packages from cnb.cool");
+        const download::Fetcher web = [](const QString& url, qint64 maxBytes, const download::Progress& progress) {
+            http::Response r = http::get(url, {}, 30000, maxBytes, http::Session::Own, progress);
+            return download::Fetched {r.status, std::move(r.body), r.error};
+        };
+        const download::Fetched list = download::fetch(
+            u"https://github.com/LingCore/WinShun-plugins/releases/download/index/index.json"_s, 8 << 20, web);
+        QCOMPARE(list.status, 200);
+        struct Package {
+            QString file;
+            qint64 size = 0;
+            QByteArray sha256;
+        };
+        QList<Package> packages;
+        for (const QJsonValue value : QJsonDocument::fromJson(list.body).object().value(u"plugins"_s).toArray()) {
+            const QJsonObject plugin = value.toObject();
+            if (!plugin.value(u"url"_s).toString().isEmpty())
+                packages.append({plugin.value(u"file"_s).toString(), plugin.value(u"size"_s).toInteger(),
+                    plugin.value(u"sha256"_s).toString().toLatin1()});
+        }
+        QVERIFY(packages.size() >= 10);
+        std::ranges::sort(packages, {}, &Package::size);
+        // The smallest few and the largest: a redirect followed, and a long body.
+        const QList<Package> asked = packages.first(4) + packages.last(1);
+        for (const Package& package : asked) {
+            QElapsedTimer timer;
+            timer.start();
+            const download::Fetched got = download::fetchFrom(
+                {u"https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/"_s + package.file}, package.size + 1, web, {},
+                [&](const QByteArray& bytes) {
+                    return bytes.size() == package.size
+                        && QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() == package.sha256;
+                });
+            qInfo().noquote() << package.file << package.size << "bytes in" << timer.elapsed() << "ms: status" << got.status << "error" << got.error;
+            QCOMPARE(got.status, 200);
+            QCOMPARE(got.error, 0ul);
+        }
     }
 
     void liveService_data()

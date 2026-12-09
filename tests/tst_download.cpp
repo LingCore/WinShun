@@ -242,6 +242,29 @@ private slots:
         QVERIFY(!asked);
     }
 
+    // The library's list and its signature have a copy there too, asked
+    // last: with GitHub and both relays out of reach the list still comes.
+    // No other file has one.
+    void pluginListHasACopyOnCnb()
+    {
+        namespace gallery = plugin::gallery;
+        const QString list(gallery::kIndexUrl);
+        const QString copies = u"https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/"_s;
+        QCOMPARE(gallery::listSources(list), download::sources(list) + QStringList {copies + u"index.json"_s});
+        QCOMPARE(gallery::listSources(list + u".sig"_s), download::sources(list + u".sig"_s) + QStringList {copies + u"index.json.sig"_s});
+        const QString other = u"https://github.com/LingCore/WinShun-plugins/releases/download/index/readme-a.b-1.0.0.md"_s;
+        QCOMPARE(gallery::listSources(other), download::sources(other));
+        QCOMPARE(gallery::listSources(u"C:/lists/index.json"_s), QStringList {u"C:/lists/index.json"_s});
+
+        QStringList tried;
+        const gallery::Fetched fetched = gallery::fetch(list, 1024, [&](const QString& url, qint64, const gallery::Progress&) {
+            tried.append(url);
+            return url.startsWith(copies) ? gallery::Fetched {200, "the list", 0} : gallery::Fetched {0, {}, 12002};
+        });
+        QCOMPARE(fetched.body, QByteArray("the list"));
+        QCOMPARE(tried, gallery::listSources(list));
+    }
+
     void pluginPackagesRejectWrongSizeAndHash()
     {
         namespace gallery = plugin::gallery;

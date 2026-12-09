@@ -45,7 +45,7 @@
 |---|---|---|
 | `Manifest` | `Manifest.{h,cpp}` | 解析校验 `plugin.json`（拒 `.svg` 图标）、多语言文案、权限、运行模式、触发器、设置项与能力标记（`webSearch`/`systemSwitches`/`contentSearch`） |
 | `Catalog` | `Catalog.{h,cpp}` | 扫描合并用户/随包插件，目录监视（清单重扫、脚本发 `scriptsChanged`），维护关键字/正则/推送/冲突索引与 `awaitingConsent` |
-| `Install` / `Gallery` / `Updates` / `IndexSignature` | 对应 `.{h,cpp}` | 安装、升级替换与卸载（清 `<id>.data`/INI/凭据）；拉取插件库 `index.json` 并用 CNG 验内置公钥 ECDSA P-256 / SHA-256 签名（`index.json.sig`），仅验签通过允许静默更新；插件包经 `gallery::fetchPackage` 下载：GitHub Release 上的包在 CNB 有副本（`packageSources`，Windows 区域为中国大陆时排最前，否则排最后，#603），每个源取到的都按列表的大小和 SHA256 核对，副本由 `tools/cnb-plugin-mirror` 同步（见 [发版流程](../releasing.md) 的“插件库的国内镜像”） |
+| `Install` / `Gallery` / `Updates` / `IndexSignature` | 对应 `.{h,cpp}` | 安装、升级替换与卸载（清 `<id>.data`/INI/凭据）；拉取插件库 `index.json` 并用 CNG 验内置公钥 ECDSA P-256 / SHA-256 签名（`index.json.sig`），仅验签通过允许静默更新；插件包经 `gallery::fetchPackage` 下载：GitHub Release 上的包在 CNB 有副本（`packageSources`，Windows 区域为中国大陆时排最前，否则排最后，#603），每个源取到的都按列表的大小和 SHA256 核对；列表和签名经 `gallery::fetch` 取，CNB 副本排最后（`listSources`）；副本由 `tools/cnb-plugin-mirror` 同步（见 [发版流程](../releasing.md) 的“插件库的国内镜像”） |
 | `Secrets` | `Secrets.{h,cpp}` | `password` 类型设置仅存 Windows 凭据管理器（`WinShun/plugin/<id>/<key>`），**绝不写 INI**，`settingsOf()` 运行时合成 JSON |
 | `Items` / `ZeroCode` / `Merge` / `Details` / `Programs` | 对应 `.{h,cpp}` | 结果与 `effects` 解析；零代码进程内求值；启动器合并配额（每插件 ≤3 行、总 ≤6 行）；解释器解析（Python 强制解析真实 `python.exe`，禁用再派生子进程的 `py.exe`） |
 | `Runner` / `WinShunPluginHost` | `Runner.*`、`runner/*` | 单命名管道 `WinShun.Plugin.<SID>.<pid>.<seq>.<rand>` 多路复用实例（复用 `LineChannel`，16 MiB 单行上限），校验对端 PID 与 hello 密钥 |
