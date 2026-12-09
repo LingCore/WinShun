@@ -3,7 +3,9 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <optional>
 #include <utility>
 using std::max;
@@ -231,6 +233,48 @@ std::wstring programOf(HANDLE process)
             c = static_cast<wchar_t>(c - L'A' + L'a');
     }
     return name;
+}
+
+// GitHub #588 (Windows 11 26H2 preview, Win顺 as administrator): the right
+// click sent again after a press that drew no gesture opened no menu on the
+// desktop or the tray, and nothing told why. The first few of a run are
+// written to plugins.log (the host keeps this plugin's stderr; no title, no
+// path, nothing typed): what was under the pointer, whether Windows took
+// the input, and how the click came back through the hook.
+constexpr int kReplayNotes = 6;
+std::atomic_int g_replaysNoted {0};
+std::atomic_int g_ownClicksNoted {0};
+
+std::string utf8(const std::wstring& text)
+{
+    std::string out(static_cast<std::size_t>(::WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr)), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), int(out.size()), nullptr, nullptr);
+    return out;
+}
+
+std::wstring programOfWindow(HWND root);
+
+void noteReplay(UINT sentDown, UINT sentUp, DWORD downError)
+{
+    if (g_replaysNoted.fetch_add(1) >= kReplayNotes)
+        return;
+    POINT at {};
+    ::GetCursorPos(&at);
+    const HWND under = ::WindowFromPoint(at);
+    const HWND top = under ? ::GetAncestor(under, GA_ROOT) : nullptr;
+    DWORD pid = 0;
+    bool above = false;
+    if (top && ::GetWindowThreadProcessId(top, &pid) && pid) {
+        const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        above = aboveUs(process);
+        if (process)
+            ::CloseHandle(process);
+    }
+    std::fprintf(stderr, "gestures: right click sent again: down %u up %u (error %lu), over %s / %s of %s%s, front %s, own integrity %lu\n",
+        sentDown, sentUp, downError, utf8(className(under)).c_str(), utf8(className(top)).c_str(),
+        utf8(programOfWindow(top)).c_str(), above ? " (above this plugin)" : "",
+        utf8(className(::GetForegroundWindow())).c_str(), ownLevel());
+    std::fflush(stderr);
 }
 
 std::wstring programOfWindow(HWND root)
@@ -617,6 +661,12 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
     // Sent by a program (this one's own clicks again among them), or made
     // from touch or a pen: never ours. A test's own stand for a hand's.
     const bool sent = (info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) != 0;
+    // Its own right click on the way back (noteReplay): that it came, and how Windows marked it.
+    if (info.dwExtraInfo == kOwnInput && (message == WM_RBUTTONDOWN || message == WM_RBUTTONUP)
+        && g_ownClicksNoted.fetch_add(1) < 2 * kReplayNotes) {
+        std::fprintf(stderr, "gestures: own right %s seen by the hook, flags 0x%lx\n", message == WM_RBUTTONDOWN ? "down" : "up", info.flags);
+        std::fflush(stderr);
+    }
     const bool asHand = m_options.handInput != 0 && info.dwExtraInfo == m_options.handInput;
     if ((sent && !asHand) || (info.dwExtraInfo & kTouchMask) == kTouchSignature)
         return false;
@@ -1379,20 +1429,24 @@ void Engine::render()
 // the window thread; the mouse hook has its own.
 void Engine::sendButton(DWORD down, DWORD up, DWORD data)
 {
-    const auto send = [&](DWORD flag) {
+    const auto send = [&](DWORD flag) -> UINT {
         if (!flag)
-            return;
+            return 0;
         INPUT in {};
         in.type = INPUT_MOUSE;
         in.mi.dwFlags = flag;
         in.mi.mouseData = data;
         in.mi.dwExtraInfo = kOwnInput;
-        ::SendInput(1, &in, sizeof in);
+        return ::SendInput(1, &in, sizeof in);
     };
-    send(down);
+    ::SetLastError(0);
+    const UINT sentDown = send(down);
+    const DWORD downError = ::GetLastError();
     if (down && up)
         ::Sleep(kClickHoldMs);
-    send(up);
+    const UINT sentUp = send(up);
+    if (down == MOUSEEVENTF_RIGHTDOWN && up)
+        noteReplay(sentDown, sentUp, sentDown ? 0 : downError);
 }
 
 // The press held back, sent again: with its release (a click), or alone
