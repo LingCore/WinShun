@@ -206,7 +206,7 @@ winget install LingCore.WinShun
 **0.78.0**
 
 - 📋 **剪贴板支持模拟键盘逐字输入**（#624），绕过禁止 `Ctrl+V` 的密码框、远程桌面或虚拟机；⌨️ **在文件夹里打 `>` 直接在当前目录运行命令**（#626）；🌐 网络共享支持**整台 SMB 服务器根索引与定时扫描时段**，并修复映射盘误判（#627）。
-- 🎨 截图与录屏 1.1.68：标注新增**实线/虚线/点线、矩形圆角、荧光笔不透明度**，支持直接**保存为 PDF**（超长图自动多页切片，#625）；🖱️ 鼠标手势 2.6.0：**亮度调节步长支持 1%–25% 自定义**（#623）。
+- 🎨 截图与录屏 1.1.68：标注新增**实线/虚线/点线、矩形圆角、荧光笔不透明度**，支持直接**保存为 PDF**（超长图自动多页切片，#625）、OCR **复制为表格**与**找回穿透贴图**快捷键；🖱️ 鼠标手势 2.6.0：**亮度调节步长支持 1%–25% 自定义**（#623）。
 - ⚡ 多项**底层内存与界面懒加载优化**（共享图标纹理、独立设置引擎、按需线程池），桌面直接打字搜索更稳。
 
 详见 [0.78.0 发布说明](docs/release-notes/v0.78.0.md)。
@@ -491,7 +491,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 **0.78.0**
 
 - 📋 **Clipboard simulated typing paste** (#624) for password boxes, remote desktops and VMs that block `Ctrl+V`; ⌨️ **type `>` in a folder to run commands right in that directory** (#626); 🌐 network shares support **whole SMB server indexing and scan schedules**, plus a mapped-drive probe fix (#627).
-- 🎨 Screenshot and recording 1.1.68: **solid/dashed/dotted lines, rectangle corner radius, highlighter opacity**, and **Save as PDF** with auto-slicing for long captures (#625); 🖱️ Mouse gestures 2.6.0: **customizable brightness step (1%–25%)** (#623).
+- 🎨 Screenshot and recording 1.1.68: **solid/dashed/dotted lines, rectangle corner radius, highlighter opacity**, **Save as PDF** with auto-slicing for long captures (#625), OCR **Copy as table**, and a **Restore click-through pins** hotkey; 🖱️ Mouse gestures 2.6.0: **customizable brightness step (1%–25%)** (#623).
 - ⚡ Broad **memory and lazy-loading optimizations** (shared glyph textures, isolated Settings QML engine, demand-grown worker pools) and more reliable desktop type-to-search.
 
 See the [0.78.0 release notes](docs/release-notes/v0.78.0.md).
