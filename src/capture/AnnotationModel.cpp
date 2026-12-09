@@ -72,6 +72,11 @@ bool usesFill(Kind kind)
     return kind == Kind::Rect || kind == Kind::Ellipse;
 }
 
+bool usesLineStyle(Kind kind)
+{
+    return kind == Kind::Rect || kind == Kind::Ellipse || kind == Kind::Arrow || kind == Kind::Line;
+}
+
 bool usesSize(Kind kind)
 {
     return kind == Kind::Text || kind == Kind::Number;
@@ -188,6 +193,18 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
                 style.lineMode = *mode;
                 any = true;
             }
+        } else if (key == u"lineStyle" && usesLineStyle(kind)) {
+            if (const auto ls = annot::lineStyleFromName(value.toString()); ls) {
+                style.lineStyle = *ls;
+                any = true;
+            }
+        } else if (key == u"cornerRadius" && kind == Kind::Rect) {
+            const double v = value.toDouble();
+            if (std::isfinite(v)) {
+                const int logical = std::clamp(int(std::lround(v)), 0, 64);
+                style.cornerRadius = logical > 0 ? std::min(annot::kMaxCornerRadius, annot::toImagePx(logical, scale)) : 0;
+                any = true;
+            }
         } else if (key == u"hollowArrow" && kind == Kind::Arrow) {
             style.hollowArrow = value.toBool();
             any = true;
@@ -197,6 +214,12 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
         } else if (key == u"markerMode" && kind == Kind::Marker) {
             if (const auto mode = annot::markerModeFromName(value.toString())) {
                 style.markerMode = *mode;
+                any = true;
+            }
+        } else if (key == u"markerOpacity" && kind == Kind::Marker) {
+            const double v = value.toDouble();
+            if (std::isfinite(v)) {
+                style.markerOpacity = static_cast<int>(std::lround(std::clamp(v, 10.0, 100.0)));
                 any = true;
             }
         } else if (key == u"shape" && kind == Kind::Redact) {
@@ -790,8 +813,11 @@ QVariantMap AnnotationModel::panel() const
         t.color = s.color;
         t.width = annot::toLogicalPx(s.width, dpr);
         t.fill = s.fill;
+        t.lineStyle = s.lineStyle;
+        t.cornerRadius = s.cornerRadius > 0 ? std::min(64, annot::toLogicalPx(s.cornerRadius, dpr)) : 0;
         t.hollowArrow = s.hollowArrow;
         t.endBars = s.endBars;
+        t.markerOpacity = s.markerOpacity;
         t.size = annot::toLogicalPx(s.fontPx, dpr);
         t.bold = s.bold;
         t.boxed = s.boxed;
@@ -841,12 +867,21 @@ QVariantMap AnnotationModel::panel() const
     }
     if (annot::isLine(kind))
         m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
+    if (usesLineStyle(kind))
+        m[u"lineStyle"_s] = annot::lineStyleName(t.lineStyle);
+    if (kind == Kind::Rect) {
+        m[u"cornerRadius"_s] = t.cornerRadius;
+        m[u"cornerRadii"_s] = variantList(annot::cornerRadiusPresets());
+    }
     if (kind == Kind::Arrow)
         m[u"hollowArrow"_s] = t.hollowArrow;
     if (kind == Kind::Line)
         m[u"endBars"_s] = t.endBars;
-    if (kind == Kind::Marker)
+    if (kind == Kind::Marker) {
         m[u"markerMode"_s] = annot::markerModeName(t.markerMode);
+        m[u"markerOpacity"_s] = t.markerOpacity;
+        m[u"markerOpacities"_s] = variantList(annot::markerOpacities());
+    }
     if (usesFill(kind))
         m[u"fill"_s] = annot::fillName(t.fill);
     if (usesSize(kind)) {
@@ -2804,7 +2839,11 @@ void AnnotationModel::stepSize(int direction, int count)
     QString field;
     int value = 0;
     int next = 0;
-    if (usesWidth(kind)) {
+    if (kind == Kind::Marker && (remembered ? memory.markerMode : style.markerMode) == annot::MarkerMode::Rectangle) {
+        field = u"markerOpacity"_s;
+        value = remembered ? memory.markerOpacity : style.markerOpacity;
+        next = steppedBy(kSpotlightOpacitySteps, value, direction, count);
+    } else if (usesWidth(kind)) {
         field = u"width"_s;
         value = remembered ? memory.width : annot::toLogicalPx(style.width, dpr);
         next = steppedBy(kWidthSteps, value, direction, count);

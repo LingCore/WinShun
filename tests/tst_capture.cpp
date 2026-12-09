@@ -3175,6 +3175,20 @@ private slots:
         QCOMPARE(rig.session.selectionHistoryCount(), 1);
     }
 
+    void savePdfAlwaysAsksAndWaitsBeforeRememberingRegion()
+    {
+        Rig rig;
+        rig.session.setSaveDirect(true);
+        rig.begin();
+        rig.drag({100, 100}, {299, 199});
+        QSignalSpy finished(&rig.session, &CaptureSession::finished);
+        rig.session.act(static_cast<int>(CaptureSession::Action::SavePdf));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::SavePdf);
+        QCOMPARE(rig.session.selectionHistoryCount(), 0);
+        QVERIFY(rig.session.active());
+    }
+
     // #194: with a save folder chosen, Ctrl+S saves straight into it; 另存为… still asks.
     void aChosenSaveFolderSkipsThePicker()
     {

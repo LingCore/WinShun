@@ -52,8 +52,19 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
     std::function<void(const QString& path, const QString& error)> done, const QString& folder = {},
     std::shared_ptr<const HdrPixels> hdr = {});
 
-// Native Save As, with an automatically named PNG. Empty means cancelled.
-QString chooseScreenshotSavePath(QQuickWindow* owner);
+// Output format preselected in the native Save As dialog (the user can still
+// switch to any other listed format in the dialog's type dropdown).
+enum class SaveFormat { Png, Pdf, Jpeg, Bmp, Tiff };
+
+// Native Save As dialog offering PNG, PDF, JPEG, BMP, and TIFF.
+// `suggestedBaseName` is an optional stem (without extension); when empty, a
+// timestamped screenshot name (WinShun_yyyyMMdd_HHmmss) is generated.
+QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat = SaveFormat::Png,
+    const QString& suggestedBaseName = {});
+
+// Native Save As for a screenshot window. Empty means cancelled.
+QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat = SaveFormat::Png,
+    const QString& suggestedBaseName = {});
 
 // The screen capture (docs/design-capture.md; docs/architecture.md, 截图):
 // the grabber thread and per-monitor overlay windows (CaptureOverlay.qml)
@@ -236,7 +247,7 @@ public:
     // Callbacks::ocrThen with OcrTranslate, translated in place, no button
     // pressed. The key of the other purpose while one is up: this one's picking
     // goes on with the other purpose (it is not closed).
-    enum class OcrPurpose { Read, Translate };
+    enum class OcrPurpose { Read, Translate, ReadTable };
     void triggerOcr(OcrPurpose purpose = OcrPurpose::Read);
     // 截图并直接贴图 (#450): drag or click a window to pin immediately with no
     // toolbar. Again while it is up: it ends. While a capture is already open
@@ -318,7 +329,7 @@ private:
         int closingFrames = 0; // frames to draw without the picture, shrunk, before hiding
     };
 
-    enum class QuickPurpose { None, ReadText, Translate, Pin, Copy };
+    enum class QuickPurpose { None, ReadText, ReadTable, Translate, Pin, Copy };
     // The picking a purpose is in the session.
     static CaptureSession::QuickMode quickMode(QuickPurpose purpose);
     // What a purpose that takes the picture as it is (Pin, Copy) does with

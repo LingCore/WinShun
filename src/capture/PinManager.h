@@ -44,6 +44,7 @@ public:
         // Empty: ocr, as any pin.
         std::function<void(const QImage& original, double dpr, const QRect& picture, const QString& translation)> ocrTranslated;
         std::function<void(const QImage&, double dpr, const QRect& picture)> ocrCopy; // Shift+C / 复制文字 (#423)
+        std::function<void(const QImage&, double dpr, const QRect& picture)> ocrTable; // 复制为表格
         std::function<void(const QImage&, const QRect& picture)> formula; // Shift+F / 识别公式
         // F4 / 挂到晾衣绳: the pin's picture onto the line, the pin left where it is.
         // lineAvailable: the line is on; false or empty: not offered.

@@ -150,11 +150,14 @@ public:
         // Direct save-back to an image file's original path (#427); falls back to `save` if unset.
         std::function<void(const QImage&, const QString& path)> saveSource;
         std::function<QString(QQuickWindow*)> chooseSavePath; // empty path: keep editing
+        // Save as PDF picker (empty path: keep editing); falls back to chooseSavePath if unset.
+        std::function<QString(QQuickWindow*, const QString& baseName)> chooseSavePdfPath;
         // F3: a pin of its own, its picture at `origin` (physical).
         std::function<void(const QImage&, const QByteArray& project, QPoint origin)> pin;
         // Optional richer pin callback carrying `sourcePath` (#427); falls back to `pin` if unset.
         std::function<void(const QImage&, const QByteArray& project, QPoint origin, const QString& sourcePath)> pinWithSource;
         std::function<void(const QImage&, double dpr, const QRect& where)> ocr;
+        std::function<void(const QImage&, double dpr, const QRect& where)> ocrTable;
         std::function<void(const QImage&, const QRect& where)> formula; // 公式识别
         // 智能打码: how the text is read and what is hidden (SmartRedact.h).
         SmartHooks smart;

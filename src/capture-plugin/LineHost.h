@@ -44,6 +44,7 @@ public:
         std::function<void(const QImage&, const QByteArray& project, QPoint at)> pin;
         std::function<void(const QImage&, double dpr, const QRect& where)> ocr;
         std::function<void(const QImage&)> saveAs;
+        std::function<void(const QImage&)> savePdf;
         std::function<int(HWND, const std::vector<shell::MenuItem>&, POINT)> popupMenu;
         // A capture is under way, or a program is in full screen: the line keeps away.
         std::function<bool()> blocked;

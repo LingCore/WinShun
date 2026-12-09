@@ -3994,6 +3994,106 @@ private slots:
         QCOMPARE(restored.tool(Kind::Spotlight).spotlightOpacity, 80);
         QCOMPARE(restored.tool(Kind::Spotlight).color, kWhite);
     }
+
+    void lineStylesCornerRadiusAndMarkerOpacity()
+    {
+        QImage base(240, 160, QImage::Format_ARGB32_Premultiplied);
+        base.fill(Qt::white);
+
+        // 1) Rounded dashed rectangle: corners are unpainted (white), top edge has both ink and dash gaps.
+        Document doc;
+        doc.canvas = base.size();
+        doc.crop = base.rect();
+        doc.dpr = 1.0;
+
+        Item rect;
+        rect.id = 1;
+        rect.seq = 1;
+        rect.kind = Kind::Rect;
+        rect.points = {QPointF(20, 20), QPointF(200, 120)};
+        rect.style.color = kRed;
+        rect.style.width = 4;
+        rect.style.lineStyle = LineStyle::Dashed;
+        rect.style.cornerRadius = 16;
+        doc.items.append(rect);
+
+        Compositor comp;
+        const QImage outRect = comp.exportImage(doc, base, base.rect());
+        // Extreme corner (20, 20) is rounded away -> stays white!
+        QCOMPARE(outRect.pixel(20, 20), qRgb(255, 255, 255));
+        int redTop = 0, whiteTop = 0;
+        for (int x = 45; x <= 175; ++x) {
+            const QRgb px = outRect.pixel(x, 22);
+            if (qRed(px) > 200 && qGreen(px) < 100)
+                ++redTop;
+            else if (px == qRgb(255, 255, 255))
+                ++whiteTop;
+        }
+        QVERIFY2(redTop > 20 && whiteTop > 15, qPrintable(u"red=%1 white=%2"_s.arg(redTop).arg(whiteTop)));
+
+        // 2) Dotted straight arrow & dashed ellipse render without crashing and show distinct dash/dot gaps.
+        Item arrow;
+        arrow.id = 2;
+        arrow.seq = 2;
+        arrow.kind = Kind::Arrow;
+        arrow.points = {QPointF(20, 140), QPointF(210, 140)};
+        arrow.style.color = kRed;
+        arrow.style.width = 4;
+        arrow.style.lineStyle = LineStyle::Dotted;
+        const QPainterPath solidArrow = arrowPath(Item {.kind = Kind::Arrow, .points = arrow.points, .style = Style {.color = kRed, .width = 4, .lineStyle = LineStyle::Solid}}, 1.0);
+        const QPainterPath dottedArrow = arrowPath(arrow, 1.0);
+        QVERIFY(solidArrow != dottedArrow); // ArrowMemo distinguishes LineStyle
+
+        // 3) Marker opacity: 40% marker is visibly lighter than 100% marker over white.
+        Document mDoc;
+        mDoc.canvas = QSize(120, 60);
+        mDoc.crop = QRect(0, 0, 120, 60);
+        mDoc.dpr = 1.0;
+        Item mFull;
+        mFull.id = 1;
+        mFull.seq = 1;
+        mFull.kind = Kind::Marker;
+        mFull.points = {QPointF(10, 10), QPointF(50, 50)};
+        mFull.style.color = qRgb(0x1E, 0x88, 0xE5);
+        mFull.style.markerMode = MarkerMode::Rectangle;
+        mFull.style.markerOpacity = 100;
+        Item mSoft = mFull;
+        mSoft.id = 2;
+        mSoft.seq = 2;
+        mSoft.points = {QPointF(70, 10), QPointF(110, 50)};
+        mSoft.style.markerOpacity = 40;
+        mDoc.items = {mFull, mSoft};
+        QImage whiteCanvas(120, 60, QImage::Format_ARGB32_Premultiplied);
+        whiteCanvas.fill(Qt::white);
+        comp.clear();
+        const QImage outMarker = comp.exportImage(mDoc, whiteCanvas, whiteCanvas.rect());
+        QVERIFY(qRed(outMarker.pixel(90, 30)) > qRed(outMarker.pixel(30, 30)) + 80);
+
+        // 4) Format & StyleMemory round-trip.
+        mSoft.id = 3;
+        mSoft.seq = 3;
+        doc.items.append(arrow);
+        doc.items.append(mSoft);
+        const QByteArray zip = writeProject(doc, base);
+        QString err;
+        const auto loaded = readProject(zip, &err);
+        QVERIFY2(loaded.has_value(), qPrintable(err));
+        QCOMPARE(loaded->doc.items.size(), 3);
+        QCOMPARE(loaded->doc.items[0].style.lineStyle, LineStyle::Dashed);
+        QCOMPARE(loaded->doc.items[0].style.cornerRadius, 16);
+        QCOMPARE(loaded->doc.items[1].style.lineStyle, LineStyle::Dotted);
+        QCOMPARE(loaded->doc.items[2].style.markerOpacity, 40);
+
+        StyleMemory mem;
+        mem.remember(Kind::Rect, rect.style, 1.0);
+        mem.remember(Kind::Arrow, arrow.style, 1.0);
+        mem.remember(Kind::Marker, mSoft.style, 1.0);
+        const StyleMemory round = StyleMemory::fromJson(mem.toJson());
+        QCOMPARE(round.tool(Kind::Rect).lineStyle, LineStyle::Dashed);
+        QCOMPARE(round.tool(Kind::Rect).cornerRadius, 16);
+        QCOMPARE(round.tool(Kind::Arrow).lineStyle, LineStyle::Dotted);
+        QCOMPARE(round.tool(Kind::Marker).markerOpacity, 40);
+    }
 };
 
 int main(int argc, char** argv)

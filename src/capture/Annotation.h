@@ -58,9 +58,13 @@ enum class RedactShape : quint8 { Box, Brush };
 // Freehand: any shape, the area inside an outline drawn by hand (isLasso()).
 enum class SpotlightShape : quint8 { Rect, Ellipse, Freehand };
 enum class LineMode : quint8 { Straight, Polyline, Bezier };
+enum class LineStyle : quint8 { Solid, Dashed, Dotted };
 enum class MarkerMode : quint8 { Freehand, Line, Rectangle };
 QString lineModeName(LineMode mode);
 std::optional<LineMode> lineModeFromName(QStringView name);
+QString lineStyleName(LineStyle style);
+std::optional<LineStyle> lineStyleFromName(QStringView name);
+void applyLineStyle(QPainterPathStroker& stroker, LineStyle style);
 QString markerModeName(MarkerMode mode);
 std::optional<MarkerMode> markerModeFromName(QStringView name);
 QString spotlightShapeName(SpotlightShape shape);
@@ -88,13 +92,18 @@ struct Style {
     RedactShape shape = RedactShape::Box;
     int cell = 18; // mosaic cell, image px
     LineMode lineMode = LineMode::Straight;
+    LineStyle lineStyle = LineStyle::Solid; // Rect, Ellipse, Line, Arrow
+    int cornerRadius = 0; // Rect: corner radius, image px (0 = sharp corners)
     bool hollowArrow = false;
     bool endBars = false; // Line: a dimension line, a short bar across each end
     MarkerMode markerMode = MarkerMode::Freehand;
+    int markerOpacity = 100; // Marker: opacity 10..100 %
     SpotlightShape spotlightShape = SpotlightShape::Rect; // Spotlight: rectangle or ellipse cutout
     int spotlightOpacity = 60; // Spotlight: veil opacity outside cutouts, 10..100 %
     bool operator==(const Style&) const = default;
 };
+
+constexpr int kMaxCornerRadius = 128;
 
 struct Item {
     quint32 id = 0; // unique in the document while it exists

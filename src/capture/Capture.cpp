@@ -175,14 +175,16 @@ QString outcomeName(CaptureSession::Action action)
     case CaptureSession::Action::CopyPin: return u"copied_pinned"_s;
     case CaptureSession::Action::Save:
     case CaptureSession::Action::SavePrevious:
-    case CaptureSession::Action::SaveAs: return u"saved"_s;
+    case CaptureSession::Action::SaveAs:
+    case CaptureSession::Action::SavePdf: return u"saved"_s;
     case CaptureSession::Action::Pin: return u"pinned"_s;
     case CaptureSession::Action::Hang: return u"hung"_s;
     case CaptureSession::Action::Ocr:
     case CaptureSession::Action::OcrCopy:
     case CaptureSession::Action::OcrSearch:
     case CaptureSession::Action::OcrWeb:
-    case CaptureSession::Action::OcrTranslate: return u"ocr"_s;
+    case CaptureSession::Action::OcrTranslate:
+    case CaptureSession::Action::OcrTable: return u"ocr"_s;
     case CaptureSession::Action::Cancel: return u"cancelled"_s;
     case CaptureSession::Action::Long: return u"long"_s;
     case CaptureSession::Action::Record: return u"record"_s;
@@ -287,6 +289,7 @@ bool putsBack(CaptureSession::Action action)
     case Action::Save:
     case Action::SaveAs:
     case Action::SavePrevious:
+    case Action::SavePdf:
     case Action::Cancel:
         return true;
     default:
@@ -759,7 +762,9 @@ void Capture::trigger()
 
 void Capture::triggerOcr(OcrPurpose purpose)
 {
-    triggerQuick(purpose == OcrPurpose::Translate ? QuickPurpose::Translate : QuickPurpose::ReadText);
+    triggerQuick(purpose == OcrPurpose::Translate ? QuickPurpose::Translate
+        : purpose == OcrPurpose::ReadTable        ? QuickPurpose::ReadTable
+                                                  : QuickPurpose::ReadText);
 }
 
 void Capture::triggerPin()
@@ -776,6 +781,7 @@ CaptureSession::QuickMode Capture::quickMode(QuickPurpose purpose)
 {
     switch (purpose) {
     case QuickPurpose::ReadText:
+    case QuickPurpose::ReadTable:
     case QuickPurpose::Translate:
         return CaptureSession::QuickMode::Ocr;
     case QuickPurpose::Pin:
@@ -797,6 +803,7 @@ std::optional<CaptureSession::Action> Capture::pictureAction(QuickPurpose purpos
         return CaptureSession::Action::Copy;
     case QuickPurpose::None:
     case QuickPurpose::ReadText:
+    case QuickPurpose::ReadTable:
     case QuickPurpose::Translate:
         break;
     }
@@ -868,6 +875,8 @@ QString Capture::quickNotice() const
     switch (m_quickPurpose) {
     case QuickPurpose::Translate:
         return tr("截图翻译：拖选区域，或单击窗口 · Esc 取消");
+    case QuickPurpose::ReadTable:
+        return tr("识别表格：拖选表格区域，或单击窗口 · Esc 取消");
     case QuickPurpose::ReadText:
         return tr("识别文字：拖选区域，或单击窗口 · Esc 取消");
     case QuickPurpose::Pin:
@@ -888,7 +897,7 @@ void Capture::start(QuickPurpose purpose)
     if (m_callbacks.starting)
         m_callbacks.starting();
     m_quickPurpose = purpose;
-    const bool ocrOnly = purpose == QuickPurpose::ReadText || purpose == QuickPurpose::Translate;
+    const bool ocrOnly = purpose == QuickPurpose::ReadText || purpose == QuickPurpose::ReadTable || purpose == QuickPurpose::Translate;
     m_clock.start();
     m_faultsBefore = pageFaults();
     m_reported = false;
@@ -1729,9 +1738,10 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     if (m_state != State::Showing && m_state != State::Waiting)
         return;
     const QuickPurpose quickPurpose = std::exchange(m_quickPurpose, QuickPurpose::None);
-    const bool ocrOnly = quickPurpose == QuickPurpose::ReadText || quickPurpose == QuickPurpose::Translate;
+    const bool ocrOnly = quickPurpose == QuickPurpose::ReadText || quickPurpose == QuickPurpose::ReadTable
+        || quickPurpose == QuickPurpose::Translate;
     QString savePath;
-    if (action == CaptureSession::Action::Save) {
+    if (action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePdf) {
         // The picker over the monitor of the toolbar (one over several monitors has it on one, #409).
         const int home = m_session.homeOf(screen, rect);
         const auto selected = std::ranges::find(m_overlays, home, [](const Overlay& o) { return o.model->index(); });
@@ -1771,7 +1781,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 disabled.push_back(hwnd);
             }
         }
-        savePath = chooseScreenshotSavePath(selected->window);
+        const SaveFormat format = action == CaptureSession::Action::SavePdf ? SaveFormat::Pdf : SaveFormat::Png;
+        savePath = chooseScreenshotSavePath(selected->window, format);
         for (HWND hwnd : disabled)
             if (::IsWindow(hwnd))
                 ::EnableWindow(hwnd, TRUE);
@@ -1839,7 +1850,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 dpr = overlay.model->dpr();
                 const auto shot = std::ranges::find(m_shots, overlay.monitor, &Grabber::Shot::monitor);
                 if ((action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
-                    && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
+                    && !isPdfExtension(savePath) && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
                     if (HdrPixels region = shot->hdrPixels->copy(rect); !region.isNull())
                         hdr = std::make_shared<HdrPixels>(std::move(region));
                 }
@@ -1948,6 +1959,9 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
             // 截图翻译 (#356): what the toolbar's 翻译 does, without the toolbar.
             if (m_callbacks.ocrThen)
                 m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTranslate);
+        } else if (quickPurpose == QuickPurpose::ReadTable) {
+            if (m_callbacks.ocrThen)
+                m_callbacks.ocrThen(picture, dpr, where, CaptureSession::Action::OcrTable);
         } else if (m_callbacks.readText) {
             m_callbacks.readText(picture, dpr, where);
         }
@@ -1976,6 +1990,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         break;
     case CaptureSession::Action::Save:
     case CaptureSession::Action::SavePrevious:
+    case CaptureSession::Action::SavePdf:
         save(picture, savePath, std::move(hdr));
         if (m_callbacks.record)
             m_callbacks.record(picture, project, read);
@@ -1998,6 +2013,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     case CaptureSession::Action::OcrSearch:
     case CaptureSession::Action::OcrWeb:
     case CaptureSession::Action::OcrTranslate:
+    case CaptureSession::Action::OcrTable:
         if (m_callbacks.ocrThen)
             m_callbacks.ocrThen(picture, dpr, QRect(origin, picture.size()), action);
         break;
@@ -2475,10 +2491,28 @@ void Capture::save(const QImage& image, const QString& path, std::shared_ptr<con
         std::move(hdr));
 }
 
-QString chooseScreenshotSavePath(QQuickWindow* owner)
+QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat, const QString& suggestedBaseName)
 {
-    return shell::pickSaveFile(owner ? reinterpret_cast<HWND>(owner->winId()) : nullptr,
-        Capture::tr("保存截图"), screenshotFileName(QDateTime::currentDateTime(), {}), Capture::tr("PNG 图片"), u"png"_s);
+    const std::vector<shell::SaveFileFilter> filters {
+        {Capture::tr("PNG 图片"), u"*.png"_s, u"png"_s},
+        {Capture::tr("PDF 文档"), u"*.pdf"_s, u"pdf"_s},
+        {Capture::tr("JPEG 图片"), u"*.jpg;*.jpeg"_s, u"jpg"_s},
+        {Capture::tr("BMP 图片"), u"*.bmp"_s, u"bmp"_s},
+        {Capture::tr("TIFF 图片"), u"*.tif;*.tiff"_s, u"tiff"_s},
+    };
+    const int index = static_cast<int>(defaultFormat);
+    const int clamped = std::clamp(index, 0, static_cast<int>(filters.size()) - 1);
+    const QString base = suggestedBaseName.isEmpty()
+        ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {})).completeBaseName()
+        : suggestedBaseName;
+    const QString fileName = base + u'.' + filters[static_cast<std::size_t>(clamped)].extension;
+    return shell::pickSaveFile(owner, title, fileName, filters, clamped);
+}
+
+QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName)
+{
+    const QString title = defaultFormat == SaveFormat::Pdf ? Capture::tr("保存为 PDF") : Capture::tr("保存截图");
+    return choosePictureSavePath(owner ? reinterpret_cast<HWND>(owner->winId()) : nullptr, title, defaultFormat, suggestedBaseName);
 }
 
 void saveImage(std::jthread& thread, QObject* context, const QImage& image, const QString& path,
@@ -2510,7 +2544,7 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
                 })));
                 error = writeImageFile(image, path);
             }
-            if (hdr && error.isEmpty() && !writeJxr(hdrPath(path), *hdr))
+            if (hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(hdrPath(path), *hdr))
                 error = Capture::tr("截图已保存，但 HDR 图片没能保存到 %1").arg(hdrPath(path));
         } catch (...) {
             error = Capture::tr("无法保存到 %1").arg(path);

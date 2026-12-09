@@ -267,12 +267,14 @@ public:
     // one at least kLongMinimum px each way. Qr: the QR codes in it are read
     // (Q); Delay: this capture ends and the next begins after the countdown (Ctrl+Shift+D).
     // Save: into the chosen save folder, or Save As when none was chosen (#194);
-    // SavePrevious: into the folder without a picker; SaveAs: always the picker.
+    // SavePrevious: into the folder without a picker; SaveAs: always the picker;
+    // SavePdf: always the picker, preselected to PDF.
     // OcrTranslate: pinned where it is, its words translated in place (GitHub #191).
+    // OcrTable: read table structure and copy directly as TSV+HTML (Excel/WPS).
     // Formula: the formula in it read as LaTeX (Shift+F; CaptureFormula).
     // Hang: onto the 晾衣绳 (F4), the clipboard left alone: where a picture goes
     // because the user sent it there, whether or not the others hang by themselves.
-    enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula, Hang };
+    enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula, Hang, SavePdf, OcrTable };
     Q_ENUM(Action)
     // One-shot picking modes: a drag or click finishes immediately without the toolbar.
     // Ocr: 识别屏幕文字 / 截图翻译 (#198, #356); Pin: 截图并直接贴图 (#450);

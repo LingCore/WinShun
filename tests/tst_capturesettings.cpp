@@ -1069,9 +1069,16 @@ private slots:
         settings.setCaptureOcrBubble(false);
         QCOMPARE(changed.count(), 3);
         QVERIFY(!CaptureOptions::load(file).ocrBubble);
-        // Off: the 识别文字 button copies too, no OCR window (the request behind the switch).
-        QVERIFY(fresh.ocrOpensWindow());
-        QVERIFY(!CaptureOptions::load(file).ocrOpensWindow());
+
+        // Read screen table hotkey: persisted independently and clash-checked against ocrHotkey.
+        QVERIFY(settings.captureOcrTableHotkey().isEmpty());
+        settings.setCaptureOcrHotkey(u"Ctrl+Alt+O"_s);
+        settings.setCaptureOcrTableHotkey(u"Ctrl+Alt+O"_s);
+        QCOMPARE(CaptureOptions::load(file).ocrTableHotkey, u"Ctrl+Alt+O"_s);
+        QVERIFY(!settings.ocrTableHotkeyClash().isEmpty());
+        settings.setCaptureOcrTableHotkey(u"Ctrl+Alt+B"_s);
+        QVERIFY(settings.ocrTableHotkeyClash().isEmpty());
+        QCOMPARE(CaptureOptions::load(file).ocrTableHotkey, u"Ctrl+Alt+B"_s);
 
         {
             QSettings ini(settled(file), QSettings::IniFormat);

@@ -35,6 +35,10 @@ const QList<QRgb>& palette();
 const QList<QRgb>& spotlightColors();
 // Spotlight veil opacity presets (%): 100 % gives an opaque discontinuous mask.
 QList<int> spotlightOpacities();
+// Highlighter (Marker) opacity presets (%).
+QList<int> markerOpacities();
+// Rectangle corner radius presets, logical px (0 = sharp).
+QList<int> cornerRadiusPresets();
 // The widths of a text's outline, logical px (the panel adds "none").
 QList<int> strokePresets();
 // The panel's sizes for a tool, logical px: widths, font sizes or cells.
@@ -69,9 +73,12 @@ public:
         int cell = 12;
         NumberFormat format = NumberFormat::Arabic; // Number: the last format chosen
         LineMode lineMode = LineMode::Straight;
+        LineStyle lineStyle = LineStyle::Solid;
+        int cornerRadius = 0; // Rect: logical px (0 = sharp)
         bool hollowArrow = false;
         bool endBars = false; // Line: the dimension line's bars
         MarkerMode markerMode = MarkerMode::Freehand;
+        int markerOpacity = 100; // Marker: 10..100 %
         SpotlightShape spotlightShape = SpotlightShape::Rect;
         int spotlightOpacity = 60;
         bool operator==(const Tool&) const = default;

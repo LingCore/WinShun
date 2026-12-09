@@ -2011,9 +2011,10 @@ void CaptureSession::finish(Action action)
         pick = m_selection.screen >= 0 ? m_selection : hovered();
     if (action != Action::Cancel && action != Action::Delay && (pick.screen < 0 || pick.rect.isEmpty()))
         action = Action::Cancel;
-    // Save first asks for a destination. The controller remembers its region
+    // Save / SavePdf first ask for a destination. The controller remembers its region
     // only once the picker is accepted; cancelling keeps this capture intact.
-    if (const CaptureScreen* s = screenAt(pick.screen); s && action != Action::Cancel && action != Action::Delay && action != Action::Save)
+    if (const CaptureScreen* s = screenAt(pick.screen); s && action != Action::Cancel && action != Action::Delay
+        && action != Action::Save && action != Action::SavePdf)
         rememberSelection(pick.rect.translated(s->origin()));
     emit finished(action, pick.screen, pick.rect);
 }
@@ -2220,7 +2221,7 @@ void CaptureSession::pinByHotkey()
 
 void CaptureSession::act(int action)
 {
-    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::Hang))
+    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::SavePdf))
         return;
     if (action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) {
         // Its picture is the screen's, scrolled: annotations would be lost.

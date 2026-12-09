@@ -423,19 +423,56 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
         const QRect box = itemBox(item);
         if (box.isEmpty())
             break;
-        if (item.style.fill == Fill::Solid || box.width() <= 2 * w || box.height() <= 2 * w) {
-            addRects(*recipe, {box}, color);
+        const qreal radius = std::clamp<qreal>(item.style.cornerRadius, 0.0, std::min(box.width(), box.height()) / 2.0);
+        const bool plain = radius <= 0.0 && item.style.lineStyle == LineStyle::Solid;
+        if (plain) {
+            if (item.style.fill == Fill::Solid || box.width() <= 2 * w || box.height() <= 2 * w) {
+                addRects(*recipe, {box}, color);
+                break;
+            }
+            if (item.style.fill == Fill::Soft)
+                addRects(*recipe, {box.adjusted(w, w, -w, -w)}, softColor(item.style.color));
+            // The stroke inside the box (3.4, rule 4): whole pixels, so its
+            // outer edge is exactly the edge that was drawn.
+            const int innerHeight = box.height() - 2 * w;
+            addRects(*recipe,
+                {QRect(box.x(), box.y(), box.width(), w), QRect(box.x(), box.y() + box.height() - w, box.width(), w),
+                    QRect(box.x(), box.y() + w, w, innerHeight), QRect(box.x() + box.width() - w, box.y() + w, w, innerHeight)},
+                color);
             break;
         }
-        if (item.style.fill == Fill::Soft)
-            addRects(*recipe, {box.adjusted(w, w, -w, -w)}, softColor(item.style.color));
-        // The stroke inside the box (3.4, rule 4): whole pixels, so its
-        // outer edge is exactly the edge that was drawn.
-        const int innerHeight = box.height() - 2 * w;
-        addRects(*recipe,
-            {QRect(box.x(), box.y(), box.width(), w), QRect(box.x(), box.y() + box.height() - w, box.width(), w),
-                QRect(box.x(), box.y() + w, w, innerHeight), QRect(box.x() + box.width() - w, box.y() + w, w, innerHeight)},
-            color);
+        const QPoint anchor = box.topLeft();
+        const QRectF outer(QPointF(0, 0), QSizeF(box.size()));
+        if (item.style.fill == Fill::Solid || box.width() <= 2 * w || box.height() <= 2 * w) {
+            QPainterPath path;
+            if (radius > 0.0)
+                path.addRoundedRect(outer, radius, radius);
+            else
+                path.addRect(outer);
+            addFill(*recipe, path, anchor, color);
+            break;
+        }
+        const qreal half = w / 2.0;
+        const QRectF mid = outer.adjusted(half, half, -half, -half);
+        const qreal midRadius = std::max<qreal>(0.0, radius - half);
+        if (item.style.fill == Fill::Soft) {
+            QPainterPath soft;
+            if (midRadius > 0.0)
+                soft.addRoundedRect(mid, midRadius, midRadius);
+            else
+                soft.addRect(mid);
+            addFill(*recipe, soft, anchor, softColor(item.style.color));
+        }
+        QPainterPath centre;
+        if (midRadius > 0.0)
+            centre.addRoundedRect(mid, midRadius, midRadius);
+        else
+            centre.addRect(mid);
+        QPainterPathStroker stroker;
+        stroker.setWidth(w);
+        stroker.setJoinStyle(radius > 0.0 ? Qt::RoundJoin : Qt::MiterJoin);
+        applyLineStyle(stroker, item.style.lineStyle);
+        addFill(*recipe, stroker.createStroke(centre), anchor, color);
         break;
     }
     case Kind::Ellipse: {
@@ -450,19 +487,28 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             addFill(*recipe, path, anchor, color);
             break;
         }
+        const qreal half = w / 2.0;
         if (item.style.fill == Fill::Soft) {
             // To the stroke's middle: its edge is under the opaque ring.
-            const qreal half = w / 2.0;
             QPainterPath soft;
             soft.addEllipse(outer.adjusted(half, half, -half, -half));
             addFill(*recipe, soft, anchor, softColor(item.style.color));
         }
-        // The stroke inside the box: its outer edge is the ellipse drawn.
-        QPainterPath ring;
-        ring.setFillRule(Qt::OddEvenFill);
-        ring.addEllipse(outer);
-        ring.addEllipse(outer.adjusted(w, w, -w, -w));
-        addFill(*recipe, ring, anchor, color);
+        if (item.style.lineStyle == LineStyle::Solid) {
+            // The stroke inside the box: its outer edge is the ellipse drawn.
+            QPainterPath ring;
+            ring.setFillRule(Qt::OddEvenFill);
+            ring.addEllipse(outer);
+            ring.addEllipse(outer.adjusted(w, w, -w, -w));
+            addFill(*recipe, ring, anchor, color);
+        } else {
+            QPainterPath centre;
+            centre.addEllipse(outer.adjusted(half, half, -half, -half));
+            QPainterPathStroker stroker;
+            stroker.setWidth(w);
+            applyLineStyle(stroker, item.style.lineStyle);
+            addFill(*recipe, stroker.createStroke(centre), anchor, color);
+        }
         break;
     }
     case Kind::Arrow: {
@@ -498,7 +544,10 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
             path = strokeOf(strokeCentreline(points), w);
         // A marker multiplies, one path per stroke: where the stroke crosses
         // itself it does not get darker.
-        addFill(*recipe, path, anchor, color,
+        QColor strokeColor = color;
+        if (item.kind == Kind::Marker && item.style.markerOpacity < 100)
+            strokeColor.setAlpha(static_cast<int>(std::lround(std::clamp(item.style.markerOpacity, 10, 100) * 2.55)));
+        addFill(*recipe, path, anchor, strokeColor,
             item.kind == Kind::Marker ? QPainter::CompositionMode_Multiply : QPainter::CompositionMode_SourceOver);
         break;
     }

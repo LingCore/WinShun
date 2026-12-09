@@ -37,6 +37,8 @@ struct Fields {
     bool color = true;
     bool width = false;
     bool fill = false;
+    bool lineStyle = false; // Rect, Ellipse, Line, Arrow
+    bool cornerRadius = false; // Rect
     bool size = false;
     bool bold = false;
     bool boxed = false;
@@ -45,6 +47,7 @@ struct Fields {
     bool shape = false; // Redact: box or brush
     bool cell = false;
     bool format = false; // Number: how a series writes its numbers
+    bool markerOpacity = false; // Marker
     bool spotlight = false; // Spotlight: cutout shape and veil opacity
 };
 
@@ -53,15 +56,27 @@ Fields fieldsOf(Kind kind)
     Fields f;
     switch (kind) {
     case Kind::Rect:
+        f.width = true;
+        f.fill = true;
+        f.lineStyle = true;
+        f.cornerRadius = true;
+        break;
     case Kind::Ellipse:
         f.width = true;
         f.fill = true;
+        f.lineStyle = true;
         break;
     case Kind::Arrow:
     case Kind::Line:
+        f.width = true;
+        f.lineStyle = true;
+        break;
     case Kind::Pen:
+        f.width = true;
+        break;
     case Kind::Marker:
         f.width = true;
+        f.markerOpacity = true;
         break;
     case Kind::Text:
         f.size = true;
@@ -132,6 +147,16 @@ const QList<QRgb>& spotlightColors()
 QList<int> spotlightOpacities()
 {
     return {40, 60, 80, 100};
+}
+
+QList<int> markerOpacities()
+{
+    return {40, 60, 80, 100};
+}
+
+QList<int> cornerRadiusPresets()
+{
+    return {0, 6, 12, 20};
 }
 
 QList<int> sizePresets(Kind kind)
@@ -233,8 +258,26 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         const Fields f = fieldsOf(*kind);
         if (isLine(*kind))
             t.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
+        if (f.lineStyle)
+            t.lineStyle = lineStyleFromName(o.value(u"lineStyle"_s).toString()).value_or(LineStyle::Solid);
+        if (f.cornerRadius) {
+            const QJsonValue r = o.value(u"cornerRadius"_s);
+            if (r.isDouble() && r.toDouble() == 0)
+                t.cornerRadius = 0;
+            else
+                readSize(r, t.cornerRadius);
+            t.cornerRadius = std::clamp(t.cornerRadius, 0, 64);
+        }
         if (*kind == Kind::Marker)
             t.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
+        if (f.markerOpacity) {
+            const QJsonValue op = o.value(u"markerOpacity"_s);
+            if (op.isDouble()) {
+                const double d = op.toDouble();
+                if (std::isfinite(d) && d == std::floor(d) && d >= 10 && d <= 100)
+                    t.markerOpacity = int(d);
+            }
+        }
         if (*kind == Kind::Arrow)
             t.hollowArrow = o.value(u"hollowArrow"_s).toBool();
         if (*kind == Kind::Line)
@@ -305,12 +348,18 @@ QString StyleMemory::toJson() const
         QJsonObject o;
         if (isLine(kind) && t.lineMode != LineMode::Straight)
             o[u"lineMode"_s] = lineModeName(t.lineMode);
+        if (f.lineStyle && t.lineStyle != LineStyle::Solid)
+            o[u"lineStyle"_s] = lineStyleName(t.lineStyle);
+        if (f.cornerRadius && t.cornerRadius > 0)
+            o[u"cornerRadius"_s] = t.cornerRadius;
         if (kind == Kind::Arrow && t.hollowArrow)
             o[u"hollowArrow"_s] = true;
         if (kind == Kind::Line && t.endBars)
             o[u"endBars"_s] = true;
         if (kind == Kind::Marker && t.markerMode != MarkerMode::Freehand)
             o[u"markerMode"_s] = markerModeName(t.markerMode);
+        if (f.markerOpacity && t.markerOpacity != 100)
+            o[u"markerOpacity"_s] = t.markerOpacity;
         if (f.color)
             o[u"color"_s] = colorHex(t.color);
         if (f.width)
@@ -351,12 +400,18 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
     Style s;
     if (isLine(kind))
         s.lineMode = t.lineMode;
+    if (f.lineStyle)
+        s.lineStyle = t.lineStyle;
+    if (f.cornerRadius)
+        s.cornerRadius = t.cornerRadius > 0 ? std::min(kMaxCornerRadius, toImagePx(t.cornerRadius, dpr)) : 0;
     if (kind == Kind::Arrow)
         s.hollowArrow = t.hollowArrow;
     if (kind == Kind::Line)
         s.endBars = t.endBars;
     if (kind == Kind::Marker)
         s.markerMode = t.markerMode;
+    if (f.markerOpacity)
+        s.markerOpacity = std::clamp(t.markerOpacity, 10, 100);
     if (f.color)
         s.color = t.color;
     if (f.width)
@@ -392,12 +447,18 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
     const Fields f = fieldsOf(kind);
     if (isLine(kind))
         t.lineMode = style.lineMode;
+    if (f.lineStyle)
+        t.lineStyle = style.lineStyle;
+    if (f.cornerRadius)
+        t.cornerRadius = style.cornerRadius > 0 ? std::min(64, toLogicalPx(style.cornerRadius, dpr)) : 0;
     if (kind == Kind::Arrow)
         t.hollowArrow = style.hollowArrow;
     if (kind == Kind::Line)
         t.endBars = style.endBars;
     if (kind == Kind::Marker)
         t.markerMode = style.markerMode;
+    if (f.markerOpacity)
+        t.markerOpacity = std::clamp(style.markerOpacity, 10, 100);
     if (f.color)
         t.color = style.color | 0xff000000u;
     if (f.width && (kind != Kind::Redact || style.shape == RedactShape::Brush))

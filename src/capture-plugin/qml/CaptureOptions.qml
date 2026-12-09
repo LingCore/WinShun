@@ -317,7 +317,7 @@ Column {
         group: 0
         content: Component {
             GroupPage {
-                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || copyCaptureHotkeyRow.recording || ocrHotkeyRow.recording || translateHotkeyRow.recording
+                recordingHotkey: hotkeyRecorder.recording || pinCaptureHotkeyRow.recording || copyCaptureHotkeyRow.recording || ocrHotkeyRow.recording || ocrTableHotkeyRow.recording || translateHotkeyRow.recording
 
                 SettingsSection {
                     page: 0
@@ -435,10 +435,20 @@ Column {
                         onRecorded: (hotkey) => card.editor.captureOcrHotkey = hotkey
                     }
 
+                    HotkeyRow {
+                        id: ocrTableHotkeyRow
+                        objectName: "captureOcrTableHotkey"
+                        title: qsTr("识别表格快捷键")
+                        description: qsTr("按下后直接拖选表格区域，松开鼠标就识别表格并复制（保留合并单元格，可直接粘贴进 Excel / WPS）。不设时可从托盘菜单、搜索“识别屏幕表格”、贴图菜单或右键截图工具条“识别文字”使用")
+                        hotkey: card.editor.captureOcrTableHotkey
+                        error: card.editor.captureOcrTableHotkeyError
+                        onRecorded: (hotkey) => card.editor.captureOcrTableHotkey = hotkey
+                    }
+
                     SettingRow {
-                        title: qsTr("识别后显示结果卡片")
+                        title: qsTr("复制后显示提示卡片")
                         unlocks: [ocrBubbleSecondsRow]
-                        description: qsTr("识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开“识别结果”窗口；没识别到文字时仍会提示")
+                        description: qsTr("识别屏幕文字、识别屏幕表格，或截图、贴图按 Shift+C 快速复制后，在选区旁显示提示卡片（可编辑或钉住）。关闭后静默复制；点截图工具条或贴图菜单的“识别文字”仍会打开完整识别窗口（含复制为表格、原图对照）；未识别到内容时仍会提示")
 
                         ToggleSwitch {
                             dpr: card.dpr
@@ -452,8 +462,8 @@ Column {
                         id: ocrBubbleSecondsRow
                         sub: true
                         shown: card.editor.captureOcrBubble
-                        title: qsTr("结果卡片自动消失")
-                        description: qsTr("点卡片外部或切换窗口时立即消失，移开鼠标后短暂消失；点卡片上的钉住按钮可一直保持显示")
+                        title: qsTr("提示卡片自动消失")
+                        description: qsTr("仅作用于上述提示卡片：点外部或切换窗口时立即消失，移开鼠标后短暂消失；点卡片上的钉住按钮可一直保持显示")
 
                         ScopeTabs {
                             objectName: "captureOcrBubbleSecondsTabs"

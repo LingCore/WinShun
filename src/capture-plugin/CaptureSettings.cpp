@@ -82,6 +82,7 @@ enum class HotkeySlot : std::size_t {
     PinsRestore,
     Present,
     Ocr,
+    OcrTable,
     Translate,
     PinCapture,
     PinGroup,
@@ -98,6 +99,7 @@ std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
         {o.pinsRestoreHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "找回穿透贴图")},
         {o.presentHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "演示 / 白板")},
         {o.ocrHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "识别屏幕文字")},
+        {o.ocrTableHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "识别屏幕表格")},
         {o.translateHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图翻译")},
         {o.pinCaptureHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "截图并直接贴图")},
         {o.pinGroupHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "切换贴图分组")},
@@ -218,6 +220,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.lastPinHotkey = readOrDefault(s, u"Capture/LastPinHotkey"_s, d.lastPinHotkey).trimmed();
     o.presentHotkey = readOrDefault(s, u"Capture/PresentHotkey"_s, d.presentHotkey).trimmed();
     o.ocrHotkey = readOrDefault(s, u"Capture/OcrHotkey"_s, d.ocrHotkey).trimmed();
+    o.ocrTableHotkey = readOrDefault(s, u"Capture/OcrTableHotkey"_s, d.ocrTableHotkey).trimmed();
     o.translateHotkey = readOrDefault(s, u"Capture/TranslateHotkey"_s, d.translateHotkey).trimmed();
     o.pinCaptureHotkey = readOrDefault(s, u"Capture/PinCaptureHotkey"_s, d.pinCaptureHotkey).trimmed();
     o.copyCaptureHotkey = readOrDefault(s, u"Capture/CopyCaptureHotkey"_s, d.copyCaptureHotkey).trimmed();
@@ -337,6 +340,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/LastPinHotkey"_s, lastPinHotkey);
     s.setValue(u"Capture/PresentHotkey"_s, presentHotkey);
     s.setValue(u"Capture/OcrHotkey"_s, ocrHotkey);
+    s.setValue(u"Capture/OcrTableHotkey"_s, ocrTableHotkey);
     s.setValue(u"Capture/TranslateHotkey"_s, translateHotkey);
     s.setValue(u"Capture/PinCaptureHotkey"_s, pinCaptureHotkey);
     s.setValue(u"Capture/CopyCaptureHotkey"_s, copyCaptureHotkey);
@@ -581,6 +585,11 @@ QString CaptureSettings::hotkeyConflict(QKeyCombination key, bool askSystem, cap
 QString CaptureSettings::ocrHotkeyClash() const
 {
     return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::Ocr));
+}
+
+QString CaptureSettings::ocrTableHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::OcrTable));
 }
 
 QString CaptureSettings::translateHotkeyClash() const

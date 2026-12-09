@@ -342,11 +342,14 @@ Item {
     Component { // without the models it still says why, in its tip and the OCR window
         id: ocrPart
         ActionButton {
+            objectName: "captureToolbarOcr"
             glyph: bar.buttons.glyphs.ocr
             name: qsTr("识别文字")
-            tipText: bar.ocrAvailable ? qsTr("识别文字：识别图里的文字，可复制或拿去搜索")
+            tipText: bar.ocrAvailable ? qsTr("识别文字：打开识别结果窗口；右键直接复制为表格")
                                       : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
+            acceptsRightClick: true
             onClicked: bar.act(CaptureSession.Ocr)
+            onRightClicked: bar.act(CaptureSession.OcrTable)
         }
     }
     Component {
@@ -439,6 +442,7 @@ Item {
             onSaveRequested: bar.act(CaptureSession.Save)
             onSavePreviousRequested: bar.act(CaptureSession.SavePrevious)
             onSaveAsRequested: bar.act(CaptureSession.SaveAs)
+            onSavePdfRequested: bar.act(CaptureSession.SavePdf)
             onKeyForwarded: (event) => bar.keyForwarded(event)
             onKeyReleased: (event) => bar.keyReleased(event)
         }
@@ -722,7 +726,9 @@ Item {
         property string tipText
         property string tipKeys
         property bool primary: false
+        property bool acceptsRightClick: false
         signal clicked()
+        signal rightClicked()
 
         width: bar.toolWidth
         height: bar.buttonHeight
@@ -752,7 +758,13 @@ Item {
             id: actionArea
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: action.clicked()
+            acceptedButtons: action.acceptsRightClick ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton
+            onClicked: (mouse) => {
+                if (mouse.button === Qt.RightButton)
+                    action.rightClicked()
+                else
+                    action.clicked()
+            }
             onContainsMouseChanged: bar.hover(action, containsMouse, -1)
         }
     }

@@ -1,5 +1,8 @@
+#include "Extract.h"
 #include "PictureFile.h"
 #include "PictureWrite.h"
+
+#include <fpdfview.h>
 
 #include <QDir>
 #include <QFile>
@@ -38,6 +41,22 @@ QImage testPattern()
             img.setPixelColor(x, y, QColor(20, 80, 210, 255)); // distinct blue on right
     }
     return img;
+}
+
+QImage renderPdfPage(FPDF_DOCUMENT doc, int pageIndex, int width, int height)
+{
+    FPDF_PAGE page = FPDF_LoadPage(doc, pageIndex);
+    if (!page)
+        return {};
+    const auto closePage = qScopeGuard([&] { FPDF_ClosePage(page); });
+    QImage out(width, height, QImage::Format_ARGB32);
+    out.fill(Qt::white);
+    FPDF_BITMAP bmp = FPDFBitmap_CreateEx(width, height, FPDFBitmap_BGRA, out.bits(), static_cast<int>(out.bytesPerLine()));
+    if (!bmp)
+        return {};
+    const auto closeBmp = qScopeGuard([&] { FPDFBitmap_Destroy(bmp); });
+    FPDF_RenderPageBitmap(bmp, page, 0, 0, width, height, 0, 0);
+    return out;
 }
 
 } // namespace
@@ -85,8 +104,14 @@ private slots:
             QVERIFY2(isWritableImageExtension(ok), qPrintable(ok));
 
         for (const QString& no : {u"C:\\a.gif"_s, u"C:\\a.ico"_s, u"C:\\a.webp"_s, u"C:\\a.heic"_s,
-                 u"C:\\a.avif"_s, u"C:\\a.jxr"_s, u"C:\\a.txt"_s, u"C:\\noext"_s})
+                 u"C:\\a.avif"_s, u"C:\\a.jxr"_s, u"C:\\a.pdf"_s, u"C:\\a.PDF"_s, u"C:\\a.txt"_s, u"C:\\noext"_s})
             QVERIFY2(!isWritableImageExtension(no), qPrintable(no));
+
+        QVERIFY(isPdfExtension(u"C:\\shot.pdf"_s));
+        QVERIFY(isPdfExtension(u"C:\\shot.PDF"_s));
+        QVERIFY(!isPdfExtension(u"C:\\shot.png"_s));
+        QVERIFY(!isPdfExtension(u"C:\\pdf"_s));
+        QVERIFY(!isPdfExtension(u"C:\\a.pdf\\file.png"_s));
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -206,6 +231,128 @@ private slots:
         // Non-existent directory fails cleanly.
         const QString missingErr = writeImageFile(v3, dir.filePath(u"missing/a.png"_s));
         QVERIFY(!missingErr.isEmpty());
+    }
+
+    void encodesPdfAccuratelyAndPaginatesLongImages()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // 1) Standard opaque image -> single-page PDF 1.4.
+        const QImage pattern = testPattern();
+        const QString pdfPath = dir.filePath(u"截图.pdf"_s);
+        QCOMPARE(writeImageFile(pattern, pdfPath), QString());
+
+        QByteArray bytes;
+        {
+            QFile f(pdfPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            bytes = f.readAll();
+        }
+        QVERIFY(bytes.startsWith("%PDF-1.4\n"));
+        QVERIFY(bytes.contains("\nxref\n"));
+        QVERIFY(bytes.contains("/Predictor 12"));
+        QVERIFY(bytes.endsWith("%%EOF\n"));
+
+        const bool hasPdfium = ws::extract::loadPdfium();
+        QVERIFY2(hasPdfium, "pdfium.dll should be available beside tst_picturewrite");
+
+        {
+            FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(bytes.constData(), static_cast<size_t>(bytes.size()), nullptr);
+            QVERIFY(doc != nullptr);
+            const auto closeDoc = qScopeGuard([&] { FPDF_CloseDocument(doc); });
+            QCOMPARE(FPDF_GetPageCount(doc), 1);
+
+            FPDF_PAGE page = FPDF_LoadPage(doc, 0);
+            QVERIFY(page != nullptr);
+            QVERIFY(std::abs(FPDF_GetPageWidthF(page) - 24.0f) < 0.05f);  // 32 px * 0.75
+            QVERIFY(std::abs(FPDF_GetPageHeightF(page) - 18.0f) < 0.05f); // 24 px * 0.75
+            FPDF_ClosePage(page);
+
+            const QImage rendered = renderPdfPage(doc, 0, pattern.width(), pattern.height());
+            QCOMPARE(rendered.pixelColor(4, 12), QColor(220, 40, 20));
+            QCOMPARE(rendered.pixelColor(24, 12), QColor(20, 80, 210));
+        }
+
+        // 2) Semi-transparent ARGB32 image flattens onto white (no black halo).
+        QImage alphaImg(16, 16, QImage::Format_ARGB32);
+        alphaImg.fill(QColor(10, 200, 30, 128));
+        const QString alphaPdf = dir.filePath(u"alpha.pdf"_s);
+        QCOMPARE(writeImageFile(alphaImg, alphaPdf), QString());
+        {
+            QFile f(alphaPdf);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray raw = f.readAll();
+            FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(raw.constData(), static_cast<size_t>(raw.size()), nullptr);
+            QVERIFY(doc != nullptr);
+            const auto closeDoc = qScopeGuard([&] { FPDF_CloseDocument(doc); });
+            const QImage rendered = renderPdfPage(doc, 0, 16, 16);
+            const QColor px = rendered.pixelColor(8, 8);
+            // (10*128 + 255*127 + 127)/255 = 132, (200*128 + 255*127 + 127)/255 = 227, (30*128 + 255*127 + 127)/255 = 142
+            QVERIFY2(std::abs(px.red() - 132) <= 2 && std::abs(px.green() - 227) <= 2 && std::abs(px.blue() - 142) <= 2,
+                qPrintable(px.name()));
+        }
+
+        // 3) Grayscale format fallback path.
+        QImage gray(16, 16, QImage::Format_Grayscale8);
+        gray.fill(88);
+        const QString grayPdf = dir.filePath(u"gray.pdf"_s);
+        QCOMPARE(writeImageFile(gray, grayPdf), QString());
+        {
+            QFile f(grayPdf);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray raw = f.readAll();
+            FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(raw.constData(), static_cast<size_t>(raw.size()), nullptr);
+            QVERIFY(doc != nullptr);
+            const auto closeDoc = qScopeGuard([&] { FPDF_CloseDocument(doc); });
+            const QImage rendered = renderPdfPage(doc, 0, 16, 16);
+            QCOMPARE(rendered.pixelColor(8, 8), QColor(88, 88, 88));
+        }
+
+        // 4) Extreme stitched long screenshot (16 x 35,000 px) auto-paginates into 3 pages
+        //    under the PDF 14,400 pt page limit: 16,000 + 16,000 + 3,000 px.
+        QImage longShot(16, 35000, QImage::Format_RGB32);
+        for (int y = 0; y < 16000; ++y)
+            std::fill_n(reinterpret_cast<QRgb*>(longShot.scanLine(y)), 16, qRgb(210, 30, 40));
+        for (int y = 16000; y < 32000; ++y)
+            std::fill_n(reinterpret_cast<QRgb*>(longShot.scanLine(y)), 16, qRgb(30, 180, 70));
+        for (int y = 32000; y < 35000; ++y)
+            std::fill_n(reinterpret_cast<QRgb*>(longShot.scanLine(y)), 16, qRgb(40, 90, 220));
+        const QString longPdf = dir.filePath(u"long.pdf"_s);
+        QCOMPARE(writeImageFile(longShot, longPdf), QString());
+        {
+            QFile f(longPdf);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray raw = f.readAll();
+            FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(raw.constData(), static_cast<size_t>(raw.size()), nullptr);
+            QVERIFY(doc != nullptr);
+            const auto closeDoc = qScopeGuard([&] { FPDF_CloseDocument(doc); });
+            QCOMPARE(FPDF_GetPageCount(doc), 3);
+
+            const std::array<float, 3> expectedHeights {12000.0f, 12000.0f, 2250.0f};
+            const std::array<QColor, 3> expectedColors {QColor(210, 30, 40), QColor(30, 180, 70), QColor(40, 90, 220)};
+            for (int p = 0; p < 3; ++p) {
+                FPDF_PAGE page = FPDF_LoadPage(doc, p);
+                QVERIFY(page != nullptr);
+                QVERIFY(std::abs(FPDF_GetPageWidthF(page) - 12.0f) < 0.05f);
+                QVERIFY(std::abs(FPDF_GetPageHeightF(page) - expectedHeights[static_cast<std::size_t>(p)]) < 0.5f);
+                FPDF_ClosePage(page);
+
+                const QImage rendered = renderPdfPage(doc, p, 16, 16);
+                QCOMPARE(rendered.pixelColor(8, 8), expectedColors[static_cast<std::size_t>(p)]);
+            }
+        }
+
+        // 5) Read-only PDF target is never corrupted on failed overwrite.
+        const std::wstring wPdf = QDir::toNativeSeparators(pdfPath).toStdWString();
+        QVERIFY(::SetFileAttributesW(wPdf.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+        const auto restoreWritable = qScopeGuard([&] { ::SetFileAttributesW(wPdf.c_str(), FILE_ATTRIBUTE_NORMAL); });
+        QVERIFY(!writeImageFile(gray, pdfPath).isEmpty());
+        {
+            QFile f(pdfPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), bytes);
+        }
     }
 };
 

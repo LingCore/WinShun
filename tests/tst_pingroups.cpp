@@ -8,8 +8,23 @@ using namespace Qt::StringLiterals;
 using namespace ws::capture;
 
 namespace ws::shell {
+struct CapturedSaveCall {
+    QString title;
+    QString fileName;
+    std::vector<SaveFileFilter> filters;
+    int defaultIndex = -1;
+};
+CapturedSaveCall g_lastSaveCall;
+QString g_saveReturn;
+
 int popupMenu(HWND, const std::vector<MenuItem>&, POINT, std::function<void()>) { return 0; }
 QString pickSaveFile(HWND, const QString&, const QString&, const QString&, const QString&) { return {}; }
+QString pickSaveFile(HWND, const QString& title, const QString& fileName, const std::vector<SaveFileFilter>& filters,
+    int defaultFilterIndex)
+{
+    g_lastSaveCall = {title, fileName, filters, defaultFilterIndex};
+    return g_saveReturn;
+}
 } // namespace ws::shell
 
 namespace {
@@ -247,6 +262,71 @@ private slots:
         manager.closeAll();
         QCoreApplication::processEvents();
         QCOMPARE(manager.count(), 0);
+    }
+
+    void pinContextMenuOffersSaveAsPdfAndMultiFormatSaveAs()
+    {
+        QString menuPickText;
+        std::vector<ws::shell::MenuItem> lastMenu;
+        QString savedPath;
+        int saveCalls = 0;
+
+        PinManager::Callbacks cb;
+        cb.popupMenu = [&](HWND, const std::vector<ws::shell::MenuItem>& items, POINT) {
+            lastMenu = items;
+            for (const auto& item : items) {
+                if (item.text == menuPickText)
+                    return item.id;
+            }
+            return 0;
+        };
+        cb.save = [&](const QImage& img, const QString& path) {
+            if (!img.isNull()) {
+                ++saveCalls;
+                savedPath = path;
+            }
+        };
+
+        PinManager manager(std::move(cb));
+        PinWindow* pin = manager.pin(sampleImage(Qt::blue), {80, 80});
+        QVERIFY(pin != nullptr);
+        pin->setSourcePath(u"C:\\work\\report.jpg"_s);
+
+        // 1) "保存为 PDF…" selects PDF filter (index 1) and keeps source stem ("report.pdf").
+        menuPickText = u"保存为 PDF…"_s;
+        ws::shell::g_lastSaveCall = {};
+        ws::shell::g_saveReturn = u"C:\\out\\report.pdf"_s;
+        ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
+
+        bool foundPdfItem = false;
+        for (const auto& item : lastMenu) {
+            if (item.text == u"保存为 PDF…"_s) {
+                foundPdfItem = true;
+                QCOMPARE(item.glyph, u"ph:file-pdf"_s);
+            }
+        }
+        QVERIFY(foundPdfItem);
+        QCOMPARE(ws::shell::g_lastSaveCall.title, u"保存为 PDF"_s);
+        QCOMPARE(ws::shell::g_lastSaveCall.fileName, u"report.pdf"_s);
+        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(5));
+        QCOMPARE(ws::shell::g_lastSaveCall.defaultIndex, 1);
+        QCOMPARE(ws::shell::g_lastSaveCall.filters[1].extension, u"pdf"_s);
+        QCOMPARE(saveCalls, 1);
+        QCOMPARE(savedPath, u"C:\\out\\report.pdf"_s);
+
+        // 2) "另存为…" offers all 5 formats (including PDF) and defaults to source format (JPEG = index 2).
+        menuPickText = u"另存为…"_s;
+        ws::shell::g_lastSaveCall = {};
+        ws::shell::g_saveReturn = u"C:\\out\\report.jpg"_s;
+        ::SendMessageW(pin->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin->hwnd()), MAKELPARAM(100, 100));
+        QCOMPARE(ws::shell::g_lastSaveCall.fileName, u"report.jpg"_s);
+        QCOMPARE(ws::shell::g_lastSaveCall.filters.size(), std::size_t(5));
+        QCOMPARE(ws::shell::g_lastSaveCall.defaultIndex, 2);
+        QCOMPARE(saveCalls, 2);
+        QCOMPARE(savedPath, u"C:\\out\\report.jpg"_s);
+
+        manager.closeAll();
+        QCoreApplication::processEvents();
     }
 };
 

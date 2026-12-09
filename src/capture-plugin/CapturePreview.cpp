@@ -902,6 +902,8 @@ int runOcr(const QStringList& args)
         const std::tuple<QString, QString, QString> states[] {
             {u"reading"_s, QString(), QString()},
             {u"copied"_s, u"识别屏幕文字（#198）：按下快捷键直接框选，松开鼠标就识别并复制。\n第二行：Win顺 WinShun 0.20.0\n第三行，比较长的一行文字，用来看看三行之后是否会被省略号截断。\n第四行不该显示"_s, QString()},
+            {u"copiedTable"_s, u"项目\t数量\t金额\n苹果\t3\t15.00\n香蕉\t5\t12.50"_s, u"已复制为表格（3 行 × 3 列）"_s},
+            {u"copiedFallback"_s, u"第一行普通文字\n第二行普通文字"_s, u"未检测到表格，已复制纯文字"_s},
             {u"none"_s, QString(), QString()},
         };
         for (const auto& [state, words, detail] : states) {

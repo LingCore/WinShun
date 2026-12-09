@@ -20,6 +20,7 @@ enum MenuCommand {
     SaveCommand,
     SaveSourceCommand,
     SaveAsCommand,
+    SavePdfCommand,
     EditCommand,
     OcrCommand,
     TopmostCommand,
@@ -42,6 +43,7 @@ enum MenuCommand {
     TranslateCommand,
     CopyPictureCommand,
     OcrCopyCommand,
+    OcrTableCommand,
     FormulaCommand,
     CloseGroupCommand,
     NewGroupMoveCommand,
@@ -699,6 +701,11 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(command(SaveCommand, tr("保存到“屏幕截图”") + hint(KeyAction::PinSave), 0xE74E));
     }
     items.push_back(command(SaveAsCommand, tr("另存为…"), 0xE74E));
+    {
+        shell::MenuItem savePdf {SavePdfCommand, tr("保存为 PDF…")};
+        savePdf.glyph = u"ph:file-pdf"_s;
+        items.push_back(std::move(savePdf));
+    }
     items.push_back(shell::MenuItem::separator());
     if (full && pin->hasOtherSide()) { // 截图翻译 (#191): the translation is one side, the original the other
         items.push_back(command(OtherSideCommand, (pin->translationShown() ? tr("显示原文") : tr("显示译文")) + u"\tTab"_s, 0xE8C1));
@@ -712,6 +719,11 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         items.push_back(command(OcrCommand, (both ? tr("原文和译文") : ocr) + hint(KeyAction::PinOcr), 0xE8A5));
         if (!words)
             items.push_back(command(OcrCopyCommand, tr("复制全部文字") + hint(KeyAction::PinOcrCopy), 0xE8C8));
+        if (!words && m_callbacks.ocrTable) {
+            shell::MenuItem asTable {OcrTableCommand, tr("复制为表格"), false, ocrAvailable};
+            asTable.glyph = u"ph:table"_s;
+            items.push_back(std::move(asTable));
+        }
         if (m_callbacks.formula) {
             shell::MenuItem formula {FormulaCommand, tr("识别公式") + hint(KeyAction::PinFormula)};
             formula.glyph = u"ph:function"_s;
@@ -779,17 +791,35 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         if (m_callbacks.save)
             m_callbacks.save(pin->image(), {});
         break;
-    case SaveAsCommand: {
+    case SaveAsCommand:
+    case SavePdfCommand: {
+        const bool pdf = chosen == SavePdfCommand;
         const QString source = pin->sourcePath();
-        const QString name = source.isEmpty() ? screenshotFileName(QDateTime::currentDateTime(), {}) : QFileInfo(source).fileName();
-        const QString suffix = source.isEmpty() ? u"png"_s : QFileInfo(source).suffix().toLower();
-        const QString defaultExt = isWritableImageExtension(u"x."_s + suffix) ? suffix : u"png"_s;
-        const QString filterName = defaultExt == u"jpg" || defaultExt == u"jpeg" || defaultExt == u"jpe" || defaultExt == u"jfif"
-            ? tr("JPEG 图片")
-            : defaultExt == u"bmp" || defaultExt == u"dib" ? tr("BMP 图片")
-            : defaultExt == u"tif" || defaultExt == u"tiff" ? tr("TIFF 图片")
-                                                            : tr("PNG 图片");
-        const QString path = shell::pickSaveFile(hwnd, tr("另存为"), name, filterName, defaultExt);
+        const std::vector<shell::SaveFileFilter> filters {
+            {tr("PNG 图片"), u"*.png"_s, u"png"_s},
+            {tr("PDF 文档"), u"*.pdf"_s, u"pdf"_s},
+            {tr("JPEG 图片"), u"*.jpg;*.jpeg"_s, u"jpg"_s},
+            {tr("BMP 图片"), u"*.bmp"_s, u"bmp"_s},
+            {tr("TIFF 图片"), u"*.tif;*.tiff"_s, u"tiff"_s},
+        };
+        int filterIndex = 0;
+        if (pdf) {
+            filterIndex = 1;
+        } else if (!source.isEmpty()) {
+            const QString suffix = QFileInfo(source).suffix().toLower();
+            if (suffix == u"jpg" || suffix == u"jpeg" || suffix == u"jpe" || suffix == u"jfif")
+                filterIndex = 2;
+            else if (suffix == u"bmp" || suffix == u"dib")
+                filterIndex = 3;
+            else if (suffix == u"tif" || suffix == u"tiff")
+                filterIndex = 4;
+        }
+        const QString baseName = source.isEmpty()
+            ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {})).completeBaseName()
+            : QFileInfo(source).completeBaseName();
+        const QString name = baseName + u'.' + filters[static_cast<std::size_t>(filterIndex)].extension;
+        const QString title = pdf ? tr("保存为 PDF") : tr("另存为");
+        const QString path = shell::pickSaveFile(hwnd, title, name, filters, filterIndex);
         if (!path.isEmpty() && m_callbacks.save && std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get) != m_pins.end())
             m_callbacks.save(pin->image(), path);
         break;
@@ -804,6 +834,10 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         break;
     case OcrCopyCommand:
         copyWords(pin);
+        break;
+    case OcrTableCommand:
+        if (m_callbacks.ocrTable)
+            m_callbacks.ocrTable(pin->image(), pin->dpr(), pin->pictureRect());
         break;
     case FormulaCommand:
         if (m_callbacks.formula)

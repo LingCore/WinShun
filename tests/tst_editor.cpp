@@ -1343,6 +1343,38 @@ private slots:
             editor.act(int(CaptureSession::Action::SavePrevious));
             QCOMPARE(saveOtherCalls, 2);
             QVERIFY(savedOtherPath.isEmpty());
+
+            // SavePdf opens the PDF picker with the source file's stem; Cancel keeps editing open.
+            int pdfPickerCalls = 0;
+            QString pdfBaseArg;
+            QString pdfReturn;
+            CaptureEditor pdfEditor;
+            CaptureEditor::Hooks pdfHooks;
+            pdfHooks.chooseSavePdfPath = [&](QQuickWindow*, const QString& base) {
+                ++pdfPickerCalls;
+                pdfBaseArg = base;
+                return pdfReturn;
+            };
+            pdfHooks.save = [&](const QImage&, const QString& path) {
+                ++saveOtherCalls;
+                savedOtherPath = path;
+            };
+            pdfEditor.setHooks(std::move(pdfHooks));
+            pdfEditor.setMetrics({1000, 700}, 1.0);
+            pdfEditor.setSaveDirect(true);
+            QVERIFY(pdfEditor.openImage(pic, u"C:\\work\\diagram.jpg"_s));
+            pdfEditor.act(int(CaptureSession::Action::SavePdf)); // cancelled (empty return)
+            QCOMPARE(pdfPickerCalls, 1);
+            QCOMPARE(pdfBaseArg, u"diagram"_s);
+            QVERIFY(pdfEditor.isOpen());
+            QCOMPARE(saveOtherCalls, 2);
+
+            pdfReturn = u"C:\\chosen\\diagram.pdf"_s;
+            pdfEditor.act(int(CaptureSession::Action::SavePdf));
+            QCOMPARE(pdfPickerCalls, 2);
+            QCOMPARE(saveOtherCalls, 3);
+            QCOMPARE(savedOtherPath, u"C:\\chosen\\diagram.pdf"_s);
+            QVERIFY(!pdfEditor.isOpen());
         }
 
         // 2) openPin with sourcePath: Save updates the backing pin AND writes to sourcePath.

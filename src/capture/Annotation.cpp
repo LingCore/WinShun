@@ -305,6 +305,36 @@ std::optional<LineMode> lineModeFromName(QStringView name)
     return std::nullopt;
 }
 
+QString lineStyleName(LineStyle style)
+{
+    switch (style) {
+    case LineStyle::Solid: return QStringLiteral("solid");
+    case LineStyle::Dashed: return QStringLiteral("dashed");
+    case LineStyle::Dotted: return QStringLiteral("dotted");
+    }
+    return {};
+}
+
+std::optional<LineStyle> lineStyleFromName(QStringView name)
+{
+    for (LineStyle style : {LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted}) {
+        if (name == lineStyleName(style))
+            return style;
+    }
+    return std::nullopt;
+}
+
+void applyLineStyle(QPainterPathStroker& stroker, LineStyle style)
+{
+    if (style == LineStyle::Dashed) {
+        stroker.setCapStyle(Qt::FlatCap);
+        stroker.setDashPattern(QList<qreal>{3.0, 2.0});
+    } else if (style == LineStyle::Dotted) {
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setDashPattern(QList<qreal>{0.001, 2.2});
+    }
+}
+
 QString markerModeName(MarkerMode mode)
 {
     switch (mode) {
@@ -902,12 +932,18 @@ QPainterPath lineShape(const Item& item, qreal dpr)
     // Under a bar the line ends square: a round end would show past the bar
     // where the bar moved half a pixel to lie between two pixels.
     stroker.setCapStyle(bars.isEmpty() ? Qt::RoundCap : Qt::FlatCap);
+    applyLineStyle(stroker, item.style.lineStyle);
     QPainterPath shape = stroker.createStroke(linePath(item));
-    stroker.setCapStyle(Qt::RoundCap);
-    for (const QLineF& bar : bars) {
-        QPainterPath centre(bar.p1());
-        centre.lineTo(bar.p2());
-        shape = shape.united(stroker.createStroke(centre));
+    if (!bars.isEmpty()) {
+        QPainterPathStroker barStroker;
+        barStroker.setWidth(std::max(1, item.style.width));
+        barStroker.setJoinStyle(Qt::RoundJoin);
+        barStroker.setCapStyle(Qt::RoundCap);
+        for (const QLineF& bar : bars) {
+            QPainterPath centre(bar.p1());
+            centre.lineTo(bar.p2());
+            shape = shape.united(barStroker.createStroke(centre));
+        }
     }
     return shape;
 }
@@ -920,7 +956,8 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     path.setFillRule(Qt::WindingFill);
     const bool curve = item.style.lineMode == LineMode::Bezier && item.points.size() == 4;
     const bool bent = isPolylineArrow(item);
-    if (!curve && !bent) {
+    const bool dashed = item.style.lineStyle != LineStyle::Solid;
+    if (!curve && !bent && !dashed) {
         const ArrowShape shape = arrowShape(item, dpr);
         if (!shape.head.isEmpty()) {
             path.addPolygon(shape.head);
@@ -963,15 +1000,17 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     path.addPolygon(tip);
     path.closeSubpath();
     QPainterPath shaft;
-    const auto stroked = [&shaft](qreal width) {
+    const auto stroked = [&shaft, &item](qreal width, bool useDash) {
         QPainterPathStroker stroker;
         stroker.setWidth(width);
         stroker.setCapStyle(Qt::RoundCap);
         stroker.setJoinStyle(Qt::RoundJoin);
+        if (useDash)
+            applyLineStyle(stroker, item.style.lineStyle);
         return stroker.createStroke(shaft);
     };
-    if (bent && length > head) {
-        // The vertices up to where the shaft ends, inside the head.
+    if (!curve && length > head) {
+        // Straight or polyline vertices up to where the shaft ends, inside the head.
         qreal left = length - head * 0.55;
         shaft.moveTo(start);
         for (qsizetype i = 1; i < vertices.size() && left > 0; ++i) {
@@ -982,8 +1021,8 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
             shaft.lineTo(span <= left ? vertices[i] : vertices[i - 1] + step * (left / span));
             left -= span;
         }
-        path = path.united(stroked(std::max(1, item.style.width)));
-    } else if (length > head) {
+        path = path.united(stroked(std::max(1, item.style.width), true));
+    } else if (curve && length > head) {
         // Split the cubic with de Casteljau; the shaft ends inside the head.
         const qreal t = centre.percentAtLength(length - head * 0.55);
         const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
@@ -991,14 +1030,13 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
         const QPointF d = mix(a, b), e = mix(b, c);
         shaft.moveTo(start);
         shaft.cubicTo(a, d, mix(d, e));
-        path = path.united(stroked(std::max(1, item.style.width)));
+        path = path.united(stroked(std::max(1, item.style.width), true));
     }
     if (!item.style.hollowArrow)
         return path;
     // Hollow: the arrow less its inside, the part farther than the outline's
     // width from its edge: the head shrunk about the centre of its inscribed
-    // circle and the shaft stroked thinner (each exactly its own inside). The
-    // outline stroked and cut with the arrow took several ms a mouse move.
+    // circle and (for solid shafts) the shaft stroked thinner.
     const qreal ring = outlineWidth(item.style.width);
     QPainterPath inside;
     inside.setFillRule(Qt::WindingFill);
@@ -1006,8 +1044,8 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
         inside.addPolygon(in);
         inside.closeSubpath();
     }
-    if (!shaft.isEmpty() && item.style.width - 2 * ring > 0)
-        inside = inside.united(stroked(item.style.width - 2 * ring));
+    if (!dashed && !shaft.isEmpty() && item.style.width - 2 * ring > 0)
+        inside = inside.united(stroked(item.style.width - 2 * ring, false));
     return inside.isEmpty() ? path : path.subtracted(inside);
 }
 
@@ -1024,6 +1062,7 @@ struct ArrowMemo {
         int width = 0;
         bool hollow = false;
         LineMode mode = LineMode::Straight;
+        LineStyle lineStyle = LineStyle::Solid;
         qreal dpr = 0;
         QPainterPath path;
         QList<QPolygonF> outline; // the path flattened, for hit tests; made when first asked
@@ -1038,7 +1077,8 @@ thread_local ArrowMemo t_arrows;
 
 bool sameStyle(const ArrowMemo::Entry& e, const Item& local, qreal dpr)
 {
-    if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.mode != local.style.lineMode || e.dpr != dpr
+    if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.mode != local.style.lineMode
+        || e.lineStyle != local.style.lineStyle || e.dpr != dpr
         || e.points.size() != local.points.size())
         return false;
     for (qsizetype i = 0; i < e.points.size(); ++i) {
@@ -1055,7 +1095,7 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
     Item local = item;
     for (QPointF& p : local.points)
         p -= QPointF(anchor);
-    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, int(local.style.lineMode), dpr);
+    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, int(local.style.lineMode), int(local.style.lineStyle), dpr);
     for (const QPointF& p : std::as_const(local.points))
         h = qHashMulti(h, p.x(), p.y());
     ArrowMemo& memo = t_arrows;
@@ -1070,6 +1110,7 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
         entry.width = local.style.width;
         entry.hollow = local.style.hollowArrow;
         entry.mode = local.style.lineMode;
+        entry.lineStyle = local.style.lineStyle;
         entry.dpr = dpr;
         entry.path = buildArrowPath(local, dpr);
         ++memo.built;

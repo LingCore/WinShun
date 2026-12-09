@@ -9,6 +9,7 @@
 #include <QCursor>
 #include <QDebug>
 #include <QEvent>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QQuickWindow>
@@ -1165,7 +1166,8 @@ void CaptureEditor::act(int action)
         break;
     case Action::Save:
     case Action::SavePrevious:
-    case Action::SaveAs: {
+    case Action::SaveAs:
+    case Action::SavePdf: {
         const auto kind = static_cast<Action>(action);
         if (kind == Action::Save && fromOwner()) { // a lent picture is saved where it came from
             done();
@@ -1174,13 +1176,20 @@ void CaptureEditor::act(int action)
         const bool toSource = kind == Action::Save && !m_sourcePath.isEmpty();
         // A save folder chosen: Save goes straight into it, 另存为… asks (#194).
         // When editing a writable image file (#427), Save writes back to sourcePath.
-        const bool pick = kind == Action::SaveAs || (kind == Action::Save && !toSource && !m_model.saveDirect());
+        const bool pick = kind == Action::SaveAs || kind == Action::SavePdf
+            || (kind == Action::Save && !toSource && !m_model.saveDirect());
         QString path = toSource ? m_sourcePath : QString();
         if (pick) {
-            if (!m_hooks.chooseSavePath)
+            const bool pdf = kind == Action::SavePdf;
+            if (pdf ? (!m_hooks.chooseSavePdfPath && !m_hooks.chooseSavePath) : !m_hooks.chooseSavePath)
                 break;
             m_choosingSave = true;
-            path = m_hooks.chooseSavePath(m_window);
+            if (pdf && m_hooks.chooseSavePdfPath) {
+                const QString base = m_sourcePath.isEmpty() ? QString() : QFileInfo(m_sourcePath).completeBaseName();
+                path = m_hooks.chooseSavePdfPath(m_window, base);
+            } else {
+                path = m_hooks.chooseSavePath(m_window);
+            }
             m_choosingSave = false;
             if (path.isEmpty() || !m_open)
                 break;
@@ -1248,6 +1257,12 @@ void CaptureEditor::act(int action)
         const QImage image = m_model.composed();
         if (!image.isNull() && m_hooks.ocr)
             m_hooks.ocr(image, m_dpr, canvasOnScreen());
+        break;
+    }
+    case Action::OcrTable: {
+        const QImage image = m_model.composed();
+        if (!image.isNull() && m_hooks.ocrTable)
+            m_hooks.ocrTable(image, m_dpr, canvasOnScreen());
         break;
     }
     case Action::Formula: {

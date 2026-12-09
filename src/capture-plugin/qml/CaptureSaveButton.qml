@@ -18,6 +18,7 @@ Row {
     signal saveRequested()
     signal savePreviousRequested()
     signal saveAsRequested()
+    signal savePdfRequested()
     signal keyForwarded(var event)
     signal keyReleased(var event)
 
@@ -70,7 +71,10 @@ Row {
             id: saveMenu
             objectName: "captureSaveMenu"
             parent: arrow
-            width: Math.max(160, Math.max(previous.implicitWidth, saveFolderItem.visible ? saveFolderItem.implicitWidth : 0) + leftPadding + rightPadding)
+            width: Math.max(160,
+                Math.max(previous.implicitWidth,
+                    saveFolderItem.visible ? saveFolderItem.implicitWidth : 0,
+                    savePdfItem.implicitWidth) + leftPadding + rightPadding)
             y: arrow.height + 4
             margins: 8
             padding: 4
@@ -146,6 +150,33 @@ Row {
                         part: Theme.rowHighlight
                         selected: saveFolderItem.highlighted
                         hovered: saveFolderItem.hovered
+                        role: "menu"
+                        dpr: Screen.devicePixelRatio
+                    }
+                }
+            }
+            MenuItem {
+                id: savePdfItem
+                objectName: "captureSavePdfItem"
+                text: qsTr("保存为 PDF…")
+                implicitHeight: 34
+                implicitWidth: pdfLabel.implicitWidth + 32
+                onTriggered: split.savePdfRequested()
+                contentItem: Text {
+                    id: pdfLabel
+                    text: savePdfItem.text
+                    leftPadding: 12
+                    rightPadding: 12
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.fontCaption
+                    color: Theme.text
+                }
+                background: Item {
+                    Hook { // the style's row highlight (Theme.rowHighlight)
+                        anchors.fill: parent
+                        part: Theme.rowHighlight
+                        selected: savePdfItem.highlighted
+                        hovered: savePdfItem.hovered
                         role: "menu"
                         dpr: Screen.devicePixelRatio
                     }

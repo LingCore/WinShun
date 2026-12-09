@@ -18,14 +18,15 @@ Window {
     required property WindowFrame frame
     required property QtObject host
 
-    // "reading", "copied" or "none"
+    // "reading", "copied", "copiedTable", "copiedFallback" or "none"
     property string phase: "reading"
     property string words
-    property string detail // why nothing was read, when it is not just no words
+    property string detail // summary for table/fallback, or why nothing was read
     property int hideSeconds: 2 // 0: no timer; 2 or 4 seconds (CaptureOptions::ocrBubbleSeconds)
     property bool pinned: false
     property bool hadHover: false
 
+    readonly property bool copiedAny: phase === "copied" || phase === "copiedTable" || phase === "copiedFallback"
     readonly property int padding: 14
     readonly property real dpr: Screen.devicePixelRatio
     readonly property bool hovered: hover.hovered || (frame.pointer.x >= 0 && frame.pointer.y >= 0)
@@ -86,7 +87,8 @@ Window {
 
     Timer {
         id: hideTimer
-        interval: (bubble.phase === "copied" ? bubble.hideSeconds : Math.max(bubble.hideSeconds, 3)) * 1000
+        interval: ((bubble.phase === "copied" || bubble.phase === "copiedTable")
+                   ? bubble.hideSeconds : Math.max(bubble.hideSeconds, 3)) * 1000
         running: bubble.visible && bubble.phase !== "reading" && !bubble.pinned
                  && !bubble.hovered && !bubble.hadHover && bubble.hideSeconds > 0
         onTriggered: bubble.dismiss()
@@ -126,9 +128,10 @@ Window {
                 id: mark
                 anchors.verticalCenter: parent.verticalCenter
                 visible: bubble.phase !== "reading"
-                glyph: bubble.phase === "copied" ? String.fromCharCode(0xE73E) : String.fromCharCode(0xE7BA) // CheckMark, Warning
+                readonly property bool okMark: bubble.phase === "copied" || bubble.phase === "copiedTable"
+                glyph: okMark ? String.fromCharCode(0xE73E) : String.fromCharCode(0xE7BA) // CheckMark, Warning
                 size: 18
-                color: bubble.phase === "copied" ? Theme.success : Theme.caution
+                color: okMark ? Theme.success : Theme.caution
             }
             Text {
                 id: headline
@@ -139,7 +142,10 @@ Window {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: bubble.phase === "reading" ? qsTr("正在识别…")
-                    : bubble.phase === "copied" ? qsTr("已复制识别的文字") : qsTr("没识别到文字")
+                    : bubble.phase === "copied" ? qsTr("已复制识别的文字")
+                    : bubble.phase === "copiedTable" ? (bubble.detail.length > 0 ? bubble.detail : qsTr("已复制为表格"))
+                    : bubble.phase === "copiedFallback" ? (bubble.detail.length > 0 ? bubble.detail : qsTr("未检测到表格，已复制纯文字"))
+                    : qsTr("没识别到文字")
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: Theme.uiTitle
@@ -156,7 +162,7 @@ Window {
                     objectName: "ocrBubblePin"
                     dpr: bubble.dpr
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: bubble.phase === "copied"
+                    visible: bubble.copiedAny
                     flat: !bubble.pinned
                     highlighted: bubble.pinned
                     role: "toolbar"
@@ -177,7 +183,7 @@ Window {
                     id: editButton
                     objectName: "ocrBubbleEdit"
                     dpr: bubble.dpr
-                    visible: bubble.phase === "copied"
+                    visible: bubble.copiedAny
                     flat: true
                     role: "toolbar"
                     keyboardActivation: false
@@ -220,12 +226,12 @@ Window {
             objectName: "ocrBubbleBody"
             width: parent.width
             visible: text.length > 0
-            text: bubble.phase === "copied" ? bubble.words : bubble.phase === "none" ? bubble.detail : ""
+            text: bubble.copiedAny ? bubble.words : bubble.phase === "none" ? bubble.detail : ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight
-            color: bubble.phase === "copied" ? Theme.text : Theme.subtext
+            color: bubble.copiedAny ? Theme.text : Theme.subtext
             font.pixelSize: Theme.uiCaption
             lineHeight: 1.3
         }

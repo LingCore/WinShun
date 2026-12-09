@@ -61,6 +61,38 @@
         <translation>Width %1</translation>
     </message>
     <message>
+        <source>实线</source>
+        <translation>Solid</translation>
+    </message>
+    <message>
+        <source>虚线</source>
+        <translation>Dashed</translation>
+    </message>
+    <message>
+        <source>点线</source>
+        <translation>Dotted</translation>
+    </message>
+    <message>
+        <source>%1（滚轮切换）</source>
+        <translation>%1 (scroll to switch)</translation>
+    </message>
+    <message>
+        <source>圆角</source>
+        <translation>Radius</translation>
+    </message>
+    <message>
+        <source>直角（滚轮可微调圆角）</source>
+        <translation>Sharp corners (scroll to fine-tune radius)</translation>
+    </message>
+    <message>
+        <source>圆角 %1（滚轮可微调）</source>
+        <translation>Corner radius %1 (scroll to fine-tune)</translation>
+    </message>
+    <message>
+        <source>荧光笔不透明度 %1%（滚轮可微调）</source>
+        <translation>Highlighter opacity %1% (scroll to fine-tune)</translation>
+    </message>
+    <message>
         <source>不填充</source>
         <translation>No fill</translation>
     </message>
@@ -440,8 +472,8 @@
         <translation>Pin: stays on the screen; drag it, zoom it</translation>
     </message>
     <message>
-        <source>识别文字：识别图里的文字，可复制或拿去搜索</source>
-        <translation>Recognise text: reads the words in the picture; copy them or search with them</translation>
+        <source>识别文字：打开识别结果窗口；右键直接复制为表格</source>
+        <translation>Recognise text: open the OCR result window; right-click to copy directly as a table</translation>
     </message>
     <message>
         <source>按键</source>
@@ -1067,20 +1099,28 @@
         <translation>Reads text on pinned pictures in the background so you can drag-select text directly and press Copy; dragging blank space or holding Alt still moves the pin. Turn off to read text only on demand</translation>
     </message>
     <message>
-        <source>识别后显示结果卡片</source>
-        <translation>Show a card with the result</translation>
+        <source>复制后显示提示卡片</source>
+        <translation>Show tip card after quick copy</translation>
     </message>
     <message>
-        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开“识别结果”窗口；没识别到文字时仍会提示</source>
-        <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card, and Read text on the toolbar and a pin&apos;s menu no longer opens its window; you are still told when no text is found.</translation>
+        <source>识别屏幕文字、识别屏幕表格，或截图、贴图按 Shift+C 快速复制后，在选区旁显示提示卡片（可编辑或钉住）。关闭后静默复制；点截图工具条或贴图菜单的“识别文字”仍会打开完整识别窗口（含复制为表格、原图对照）；未识别到内容时仍会提示</source>
+        <translation>Shows a lightweight tip card beside the region after quick text/table OCR or pressing Shift+C (with Edit and Pin). When off, quick copy stays silent while clicking Read text on the toolbar or pin menu still opens the full OCR window (including Copy as table and image comparison); failures are still shown.</translation>
     </message>
     <message>
-        <source>结果卡片自动消失</source>
-        <translation>Result card auto-hide</translation>
+        <source>提示卡片自动消失</source>
+        <translation>Tip card auto-hide</translation>
     </message>
     <message>
-        <source>点卡片外部或切换窗口时立即消失，移开鼠标后短暂消失；点卡片上的钉住按钮可一直保持显示</source>
-        <translation>Closes at once when you click outside or switch windows, and shortly after the mouse leaves; click the pin button on the card to keep it up.</translation>
+        <source>仅作用于上述提示卡片：点外部或切换窗口时立即消失，移开鼠标后短暂消失；点卡片上的钉住按钮可一直保持显示</source>
+        <translation>Applies to the tip card above only: closes immediately when clicking outside or switching windows, and shortly after the mouse leaves; click Pin on the card to keep it visible.</translation>
+    </message>
+    <message>
+        <source>识别表格快捷键</source>
+        <translation>Read table hotkey</translation>
+    </message>
+    <message>
+        <source>按下后直接拖选表格区域，松开鼠标就识别表格并复制（保留合并单元格，可直接粘贴进 Excel / WPS）。不设时可从托盘菜单、搜索“识别屏幕表格”、贴图菜单或右键截图工具条“识别文字”使用</source>
+        <translation>Press to drag over a table and copy it straight to the clipboard with merged cells preserved for Excel or WPS. Leave empty to use it from the tray menu, searching &quot;Read screen table&quot;, pin menu, or right-clicking Read text on the toolbar.</translation>
     </message>
     <message>
         <source>2 秒</source>
@@ -1205,6 +1245,10 @@
     <message>
         <source>识别屏幕文字</source>
         <translation>Read text on screen</translation>
+    </message>
+    <message>
+        <source>识别屏幕表格</source>
+        <translation>Read table on screen</translation>
     </message>
     <message>
         <source>按下后直接拖选区域或单击窗口，松开鼠标就识别文字并复制，没有截图工具条，也不留截图。Esc 或右键取消。不设时可从托盘菜单或搜索“识别屏幕文字”使用</source>
@@ -1866,6 +1910,10 @@
         <source>保存到截图文件夹</source>
         <translation>Save to Screenshots folder</translation>
     </message>
+    <message>
+        <source>保存为 PDF…</source>
+        <translation>Save as PDF…</translation>
+    </message>
 </context>
 <context>
     <name>CaptureSettingsWindow</name>
@@ -2314,6 +2362,14 @@
     <message>
         <source>已复制识别的文字</source>
         <translation>Copied recognized text</translation>
+    </message>
+    <message>
+        <source>已复制为表格</source>
+        <translation>Copied as table</translation>
+    </message>
+    <message>
+        <source>未检测到表格，已复制纯文字</source>
+        <translation>No table detected; copied plain text</translation>
     </message>
     <message>
         <source>没识别到文字</source>
@@ -2989,8 +3045,28 @@ The unfinished recording is kept at: %1</translation>
         <translation>Save screenshot</translation>
     </message>
     <message>
+        <source>保存为 PDF</source>
+        <translation>Save as PDF</translation>
+    </message>
+    <message>
         <source>PNG 图片</source>
         <translation>PNG image</translation>
+    </message>
+    <message>
+        <source>PDF 文档</source>
+        <translation>PDF document</translation>
+    </message>
+    <message>
+        <source>JPEG 图片</source>
+        <translation>JPEG image</translation>
+    </message>
+    <message>
+        <source>BMP 图片</source>
+        <translation>BMP image</translation>
+    </message>
+    <message>
+        <source>TIFF 图片</source>
+        <translation>TIFF image</translation>
     </message>
     <message>
         <source>找不到“屏幕截图”文件夹</source>
@@ -3003,6 +3079,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>识别文字：拖选区域，或单击窗口 · Esc 取消</source>
         <translation>Read text: drag over an area, or click a window · Esc cancels</translation>
+    </message>
+    <message>
+        <source>识别表格：拖选表格区域，或单击窗口 · Esc 取消</source>
+        <translation>Read table: drag over a table, or click a window · Esc cancels</translation>
     </message>
     <message>
         <source>截图翻译：拖选区域，或单击窗口 · Esc 取消</source>
@@ -3152,6 +3232,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>复制全部文字</source>
         <translation>Copy all text</translation>
+    </message>
+    <message>
+        <source>复制为表格</source>
+        <translation>Copy as table</translation>
     </message>
     <message>
         <source>识别公式</source>
@@ -3628,6 +3712,10 @@ click here to cancel</translation>
         <translation>Copy all text</translation>
     </message>
     <message>
+        <source>复制为表格</source>
+        <translation>Copy as table</translation>
+    </message>
+    <message>
         <source>复制图片</source>
         <translation>Copy picture</translation>
     </message>
@@ -3650,6 +3738,10 @@ click here to cancel</translation>
     <message>
         <source>另存为…</source>
         <translation>Save as…</translation>
+    </message>
+    <message>
+        <source>保存为 PDF…</source>
+        <translation>Save as PDF…</translation>
     </message>
     <message>
         <source>原文和译文</source>
@@ -3694,6 +3786,14 @@ click here to cancel</translation>
     <message>
         <source>另存为</source>
         <translation>Save as</translation>
+    </message>
+    <message>
+        <source>保存为 PDF</source>
+        <translation>Save as PDF</translation>
+    </message>
+    <message>
+        <source>PDF 文档</source>
+        <translation>PDF document</translation>
     </message>
     <message>
         <source>PNG 图片</source>
@@ -3974,8 +4074,36 @@ Original video kept at: %2</translation>
         <translation>Read text on screen</translation>
     </message>
     <message>
+        <source>识别屏幕表格</source>
+        <translation>Read table on screen</translation>
+    </message>
+    <message>
         <source>框选一块屏幕，识别出的文字直接复制</source>
         <translation>Select part of the screen; the text in it is copied</translation>
+    </message>
+    <message>
+        <source>框选表格区域，直接复制为表格（支持合并单元格）</source>
+        <translation>Select a table on screen and copy it directly for Excel or WPS (merged cells preserved)</translation>
+    </message>
+    <message>
+        <source>识别表格</source>
+        <translation>Read table</translation>
+    </message>
+    <message>
+        <source>已复制为表格（%1 行 × %2 列）</source>
+        <translation>Copied as table (%1 × %2)</translation>
+    </message>
+    <message>
+        <source>已复制为表格</source>
+        <translation>Copied as table</translation>
+    </message>
+    <message>
+        <source>图片里没有找到表格或文字。</source>
+        <translation>No table or text was found in the image.</translation>
+    </message>
+    <message>
+        <source>未检测到表格，已复制纯文字</source>
+        <translation>No table detected; copied plain text</translation>
     </message>
     <message>
         <source>截图翻译</source>
@@ -4112,6 +4240,10 @@ Original video kept at: %2</translation>
     <message>
         <source>截图已保存</source>
         <translation>Screenshot saved</translation>
+    </message>
+    <message>
+        <source>已保存为 PDF</source>
+        <translation>Saved as PDF</translation>
     </message>
     <message>
         <source>点击打开所在文件夹</source>
@@ -4357,6 +4489,10 @@ Original video kept at: %2</translation>
         <translation>Read text on screen</translation>
     </message>
     <message>
+        <source>识别屏幕表格</source>
+        <translation>Read table on screen</translation>
+    </message>
+    <message>
         <source>截图翻译</source>
         <translation>Translate screen region</translation>
     </message>
@@ -4418,6 +4554,10 @@ Original video kept at: %2</translation>
     <message>
         <source>另存为…</source>
         <translation>Save as…</translation>
+    </message>
+    <message>
+        <source>保存为 PDF…</source>
+        <translation>Save as PDF…</translation>
     </message>
     <message>
         <source>取下</source>

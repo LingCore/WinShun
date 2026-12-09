@@ -302,7 +302,8 @@ int runCaptureSave(const QStringList& args)
     auto* arrow = inItems(overlay->contentItem(), u"captureSaveMenuButton"_s);
     QObject* menu = arrow ? arrow->findChild<QObject*>(u"captureSaveMenu"_s) : nullptr;
     auto* previous = arrow ? arrow->findChild<QQuickItem*>(u"captureSavePreviousItem"_s) : nullptr;
-    if (!arrow || !menu || !previous) { check(false, "split save menu exists"); return 4; }
+    auto* savePdf = arrow ? arrow->findChild<QQuickItem*>(u"captureSavePdfItem"_s) : nullptr;
+    if (!arrow || !menu || !previous || !savePdf) { check(false, "split save menu exists"); return 4; }
     click(arrow);
     check(menu->property("visible").toBool(), "arrow opens the menu");
     pump(100);

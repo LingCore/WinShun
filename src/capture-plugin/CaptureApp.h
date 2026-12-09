@@ -121,9 +121,9 @@ private:
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.
     enum class OcrThen { Search, Web, Bubble };
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
-    // 识别屏幕文字 (#198): the hotkey, the search box, the tray menu; 截图翻译
-    // (#356) with `translate`.
-    void startOcr(bool translate = false);
+    // 识别屏幕文字 (#198) / 识别屏幕表格 / 截图翻译 (#356): the hotkey, search box, tray menu.
+    enum class OcrMode { Read, ReadTable, Translate };
+    void startOcr(OcrMode mode = OcrMode::Read);
     // 截图并直接贴图 (#450): the hotkey, the search box, the tray menu.
     void startPinCapture();
     // 截图并直接复制 (#612): the same three ways in.
@@ -131,6 +131,8 @@ private:
     void startWholeCapture(bool window); // 截当前窗口 / 截当前屏幕, then what the settings say
     void ocrPressed(const QImage& image, double dpr, const QRect& where);
     void readScreenText(const QImage& image, double dpr, const QRect& where);
+    void readScreenTable(const QImage& image, double dpr, const QRect& where);
+    void copyTable(const QString& text, const QString& html);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
     void placeOcrBubble();
     bool closeOcrBubble(); // whether it was up
@@ -221,6 +223,8 @@ private:
     int m_translateTicket = 0; // the latest translateInPlace: an older one's answers are dropped
     std::shared_ptr<std::atomic<bool>> m_translateCancel; // cancels superseded translateInPlace scans on m_captureOcr
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
+    QImage m_quickOcrImage; // held only while OcrBubble is visible so 编辑 opens OcrPanel with the original picture
+    double m_quickOcrDpr = 1.0;
     std::unique_ptr<WindowFrame> m_bubbleFrame;
     QPointer<QQuickWindow> m_bubbleWindow;
     std::unique_ptr<OcrBubbleWatch> m_bubbleWatch;

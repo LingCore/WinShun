@@ -35,7 +35,7 @@ constexpr qint64 kPeekMs = 2000; // a new picture is shown this long
 constexpr qint64 kAskedMs = 6000; // brought down on purpose, it waits this long for the pointer
 constexpr int kLeaveMs = 160; // a card taken down fades, then goes
 
-enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, Keep, TakeDown, TakeAll, CopyFile };
+enum MenuId { Copy = 1, Pin, Edit, Ocr, SaveAs, SavePdf, Keep, TakeDown, TakeAll, CopyFile };
 
 qint64 nowMs()
 {
@@ -496,12 +496,15 @@ void LineHost::menu(quint64 id)
     shell::MenuItem keepItem = menuItem(Keep, kept ? tr("取消固定") : tr("固定在绳上"), kept ? 0xE77A : 0xE718);
     shell::MenuItem fileItem = menuItem(CopyFile, tr("复制为文件"));
     fileItem.glyph = u"ph:file-image"_s;
+    shell::MenuItem pdfItem = menuItem(SavePdf, tr("保存为 PDF…"));
+    pdfItem.glyph = u"ph:file-pdf"_s;
     const std::vector<shell::MenuItem> items {copyItem,
         fileItem,
         menuItem(Pin, tr("贴到屏幕")),
         menuItem(Edit, tr("编辑"), 0xE70F),
         menuItem(Ocr, tr("识别文字"), 0xE8D2),
         menuItem(SaveAs, tr("另存为…"), 0xE74E),
+        pdfItem,
         shell::MenuItem::separator(),
         keepItem,
         menuItem(TakeDown, tr("取下"), 0xE74D),
@@ -540,6 +543,13 @@ void LineHost::menu(quint64 id)
         withPicture(id, [this](const QImage& image, const QByteArray&, const line::Item&) {
             if (m_callbacks.saveAs)
                 m_callbacks.saveAs(image);
+        });
+        tuck();
+        break;
+    case SavePdf:
+        withPicture(id, [this](const QImage& image, const QByteArray&, const line::Item&) {
+            if (m_callbacks.savePdf)
+                m_callbacks.savePdf(image);
         });
         tuck();
         break;

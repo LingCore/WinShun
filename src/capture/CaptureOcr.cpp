@@ -116,6 +116,7 @@ void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QS
 {
     const int ticket = ++m_textTicket;
     m_textDone = std::move(done);
+    m_tableDone = nullptr;
     if (image.isNull()) {
         QMetaObject::invokeMethod(this, [this, ticket] { textDone(ticket, {}, tr("没有图片可以识别。")); }, Qt::QueuedConnection);
         return;
@@ -126,7 +127,31 @@ void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QS
     }
     {
         std::lock_guard lock(m_mutex);
-        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr)}; // a newer request replaces any pending one
+        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), false}; // a newer request replaces any pending one
+    }
+    m_wake.notify_all();
+}
+
+void CaptureOcr::readTable(const QImage& image, double dpr, std::function<void(TableResult)> done)
+{
+    const int ticket = ++m_textTicket;
+    m_textDone = nullptr;
+    m_tableDone = std::move(done);
+    if (image.isNull()) {
+        QMetaObject::invokeMethod(this, [this, ticket] {
+            tableDone(ticket, TableResult {.error = tr("没有图片可以识别。")});
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (!available()) {
+        QMetaObject::invokeMethod(this, [this, ticket] {
+            tableDone(ticket, TableResult {.error = tr("增强文字识别尚未安装。")});
+        }, Qt::QueuedConnection);
+        return;
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr), true};
     }
     m_wake.notify_all();
 }
@@ -138,6 +163,15 @@ void CaptureOcr::textDone(int ticket, const QString& text, const QString& error)
     std::function<void(QString, QString)> cb = std::move(m_textDone);
     m_textDone = nullptr;
     cb(text, error);
+}
+
+void CaptureOcr::tableDone(int ticket, TableResult result)
+{
+    if (ticket != m_textTicket || !m_tableDone)
+        return;
+    std::function<void(TableResult)> cb = std::move(m_tableDone);
+    m_tableDone = nullptr;
+    cb(std::move(result));
 }
 
 void CaptureOcr::retry()
@@ -419,6 +453,36 @@ void CaptureOcr::work(const std::stop_token& stop)
             loadMs = clock.elapsed();
         }
         if (textJob) {
+            if (textJob->table) {
+                QStringList lines;
+                OcrTable table;
+                if (reader && !reader->readTable(textJob->image, textJob->scale, &lines, &table, &error, nullptr)) {
+                    lines.clear();
+                    table = {};
+                }
+                TableResult result;
+                result.text = lines.join(u'\n');
+                if (error.isEmpty() && !table.isEmpty()) {
+                    result.tableText = table.tabbed();
+                    result.tableHtml = table.html();
+                    result.rows = static_cast<int>(table.rows.size());
+                    result.cols = static_cast<int>(table.rows.first().size());
+                }
+                result.error = error;
+                qInfo().noquote() << u"Screen capture: quick table read in %1 ms (loading %2 ms), %3x%4 at %5x, %6 lines"_s.arg(clock.elapsed())
+                                         .arg(loadMs)
+                                         .arg(textJob->image.width())
+                                         .arg(textJob->image.height())
+                                         .arg(textJob->scale, 0, 'f', 2)
+                                         .arg(lines.size())
+                                  + (result.rows > 0 ? u", a table of %1 rows, %2 columns"_s.arg(result.rows).arg(result.cols) : QString());
+                if (!error.isEmpty())
+                    qWarning().noquote() << "Screen capture: quick table recognition failed:" << error;
+                QMetaObject::invokeMethod(this,
+                    [this, ticket = textJob->ticket, result = std::move(result)]() mutable { tableDone(ticket, std::move(result)); },
+                    Qt::QueuedConnection);
+                continue;
+            }
             QStringList lines;
             if (reader) {
                 QImage picture = textJob->image;
