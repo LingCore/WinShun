@@ -1413,7 +1413,6 @@ bool rankedBefore(const SearchResult& a, const SearchResult& b, RankBy by) noexc
 SearchEngine::SearchEngine(IndexService* index, AppCatalog* apps, SystemCatalog* places, QObject* parent)
     : QObject(parent)
     , m_index(index)
-    , m_documents(std::make_unique<DocExtractor>(4, DocExtractor::Priority::Normal))
     , m_apps(apps)
     , m_places(places)
     , m_onDisk(std::make_unique<RecentOnDisk>())
@@ -1425,15 +1424,13 @@ SearchEngine::SearchEngine(IndexService* index, AppCatalog* apps, SystemCatalog*
     qRegisterMetaType<ws::NameLeftOut>();
     qRegisterMetaType<ws::NameTypeCounts>();
     qRegisterMetaType<ws::LeftOutDrives>();
-    m_drivesWorker = std::jthread([this](std::stop_token stop) { drivesLoop(stop); });
-    m_scanWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Scans); });
-    m_nameWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Names); });
 }
 
 SearchEngine::~SearchEngine()
 {
     {
         std::lock_guard lock(m_mutex);
+        m_destroying = true;
         for (std::optional<Job>& pending : m_pending)
             pending.reset();
         m_drivesFor.reset();
@@ -1452,6 +1449,41 @@ SearchEngine::~SearchEngine()
 
 std::atomic<int> SearchEngine::s_namesRunning {0};
 std::atomic<int> SearchEngine::s_scansRunning {0};
+
+DocExtractor& SearchEngine::documents()
+{
+    std::call_once(m_docsOnce, [this] {
+        m_documents = std::make_unique<DocExtractor>(4, DocExtractor::Priority::Normal);
+    });
+    return *m_documents;
+}
+
+void SearchEngine::ensureWorkerLocked(Lane lane)
+{
+    if (m_destroying)
+        return;
+    std::jthread& slot = (lane == Lane::Scans) ? m_scanWorker : m_nameWorker;
+    if (!slot.joinable()) {
+        slot = std::jthread([this, lane](std::stop_token stop) {
+            try {
+                workerLoop(stop, lane);
+            } catch (...) {
+            }
+        });
+    }
+}
+
+void SearchEngine::ensureDrivesWorkerLocked()
+{
+    if (m_destroying || m_drivesWorker.joinable())
+        return;
+    m_drivesWorker = std::jthread([this](std::stop_token stop) {
+        try {
+            drivesLoop(stop);
+        } catch (...) {
+        }
+    });
+}
 
 WorkerPool& SearchEngine::scanPool()
 {
@@ -1476,6 +1508,7 @@ quint64 SearchEngine::submit(Request request)
     for (std::optional<Job>& pending : m_pending)
         pending.reset(); // one waiting on the other lane is old now too
     m_pending[static_cast<std::size_t>(lane)] = Job {id, std::move(request), now};
+    ensureWorkerLocked(lane);
     m_cv.notify_all();
     return id;
 }
@@ -2476,6 +2509,7 @@ void SearchEngine::runNameSearch(const Job& job)
     if (!query.isEmpty() && results.size() < request.limit) {
         std::lock_guard lock(m_mutex);
         m_drivesFor = job.id;
+        ensureDrivesWorkerLocked();
         m_cv.notify_all();
     }
 }
@@ -3342,12 +3376,12 @@ void SearchEngine::runContentSearch(const Job& job)
                         } else if (!text && intake.wants(path)) {
                             const std::uint64_t since = intake.since();
                             ContentIndexer::FileText read
-                                = ContentIndexer::readFile(path, maxBytes, stale, m_documents.get());
+                                = ContentIndexer::readFile(path, maxBytes, stale, &documents());
                             intake.take(candidate.id, read, since);
                             text = std::move(read.document);
                             overLimit = read.large;
                         } else if (!text) {
-                            DocExtractor::Result read = m_documents->extractFile(path, maxBytes, stale);
+                            DocExtractor::Result read = documents().extractFile(path, maxBytes, stale);
                             if (read.status == extractproto::Status::Ok)
                                 text = std::move(read.text);
                             overLimit = read.large;
@@ -3463,6 +3497,7 @@ void SearchEngine::runContentSearch(const Job& job)
         && found.load() < request.maxContentResults) {
         std::lock_guard lock(m_mutex);
         m_drivesFor = job.id;
+        ensureDrivesWorkerLocked();
         m_cv.notify_all();
     }
     enter("giving its memory back");

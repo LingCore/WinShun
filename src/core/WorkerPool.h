@@ -22,13 +22,16 @@ public:
     WorkerPool(const WorkerPool&) = delete;
     WorkerPool& operator=(const WorkerPool&) = delete;
 
-    int size() const noexcept { return static_cast<int>(m_threads.size()) + 1; }
+    int size() const noexcept { return m_targetThreads; }
 
     // Calls fn(i) for every i in [0, count), spread over the pool and the
     // calling thread, and returns when all calls finished. One loop at a time.
     void parallelFor(std::size_t count, const std::function<void(std::size_t)>& fn);
 
     static int defaultThreadCount();
+    // Process-wide shared pool for name searches across Launcher, DialogBar,
+    // and MCP SearchEngines (avoids spawning 15 permanent threads per engine).
+    static WorkerPool& sharedNamesPool();
 
     // How long parallelFor() kept the calling thread waiting so far, in all:
     // for another caller's loop to end, and for the pool's threads to check in
@@ -41,9 +44,11 @@ public:
     static Waits waits() noexcept;
 
 private:
+    void ensureStarted();
     void work();
     void drain();
 
+    int m_targetThreads = 1;
     std::vector<std::jthread> m_threads;
     std::mutex m_mutex;
     std::condition_variable m_wake;

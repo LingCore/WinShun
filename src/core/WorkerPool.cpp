@@ -21,12 +21,32 @@ int WorkerPool::defaultThreadCount()
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16);
 }
 
-WorkerPool::WorkerPool(int threads)
+WorkerPool& WorkerPool::sharedNamesPool()
 {
-    const int extra = std::max(0, threads - 1); // the caller works too
+    // Process-lifetime singleton: never join worker threads during CRT atexit
+    // after main() returns (on Windows, ExitProcess may tear down threads first).
+    static auto* const pool = new WorkerPool(defaultThreadCount());
+    return *pool;
+}
+
+WorkerPool::WorkerPool(int threads)
+    : m_targetThreads(std::max(1, threads))
+{
+}
+
+void WorkerPool::ensureStarted()
+{
+    if (!m_threads.empty() || m_targetThreads <= 1)
+        return;
+    const int extra = m_targetThreads - 1; // the caller works too
     m_threads.reserve(static_cast<std::size_t>(extra));
     for (int i = 0; i < extra; ++i)
-        m_threads.emplace_back([this] { work(); });
+        m_threads.emplace_back([this] {
+            try {
+                work();
+            } catch (...) {
+            }
+        });
 }
 
 WorkerPool::~WorkerPool()
@@ -73,11 +93,12 @@ void WorkerPool::parallelFor(std::size_t count, const std::function<void(std::si
     const auto asked = std::chrono::steady_clock::now();
     std::lock_guard call(m_callMutex);
     t_waits.forTurn += std::chrono::steady_clock::now() - asked;
-    if (m_threads.empty() || count == 1) {
+    if (m_targetThreads <= 1 || count == 1) {
         for (std::size_t i = 0; i < count; ++i)
             fn(i);
         return;
     }
+    ensureStarted();
     {
         std::lock_guard lock(m_mutex);
         m_fn = &fn;
