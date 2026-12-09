@@ -47,17 +47,22 @@ inline void stackAbove(HWND hwnd, HWND target, UINT flags)
 
 } // namespace detail
 
-// The bar by another program's dialog: right above it, topmost only when the
-// dialog is, and never owned by it. An owner on another thread joins the two
-// threads' input: while that program hung, the bar took 2.9 s to come to the
-// front, unowned 30 ms (#95). Windows does not keep it above the dialog then:
-// DialogBar does this again whenever the dialog comes to the front, shows,
-// moves or is let go of. Without SWP_NOOWNERZORDER the bar's own logo and
-// menus come along, and with no owner nothing else moves. An elevated
-// dialog: topmost, as before #95, the bar showing only while it is in front;
-// its program can raise windows over it that we may not hear of across UIPI.
-// topmost: the bar is over the taskbar (#362), which is topmost itself.
-inline void followDialog(HWND companion, HWND dialog, bool elevated, bool topmost = false)
+// The bar by another program's dialog: topmost while it follows one, never
+// owned by it. An owner on another thread joins the two threads' input: while
+// that program hung, the bar took 2.9 s to come to the front, unowned 30 ms
+// (#95). Unowned and merely put right above the dialog, as it was until
+// 0.78.1, it lay under whatever the program keeps in front of the windows it
+// owns: an editor's floating panels covered it, and it flickered as they were
+// raised (Photoshop's Save As). In the topmost band no window of the program
+// reaches it; DialogBar hides it whenever the dialog is not in front, so it
+// is over no other program (as Flow Launcher's window by a dialog is).
+// Put there once, it stays where it is among the topmost windows: what the
+// dialog shows later (a list dropped down, a menu, a tip: topmost themselves)
+// comes over it. Only a dialog that is topmost itself can come up over the
+// bar: right above that one then, the bar's own logo and menus coming along
+// (no SWP_NOOWNERZORDER). An elevated dialog's Z order is not ours to read
+// across UIPI: on top, no more.
+inline void followDialog(HWND companion, HWND dialog, bool elevated)
 {
     using namespace detail;
     if (!::IsWindow(companion))
@@ -66,47 +71,10 @@ inline void followDialog(HWND companion, HWND dialog, bool elevated, bool topmos
         dialog = nullptr;
     if (::GetWindow(companion, GW_OWNER))
         setOwner(companion, nullptr); // first: a demotion would take an owner along
-    setTopmost(companion, dialog && (elevated || topmost || isTopmost(dialog)), kZOrderOnly);
-    if (dialog && !elevated)
+    setTopmost(companion, dialog != nullptr, kZOrderOnly);
+    if (dialog && !elevated && isTopmost(dialog))
         stackAbove(companion, dialog, kZOrderOnly);
 }
-
-// Whether the dialog's program has a window over the companion: one of its
-// process, on show, above the companion in Z order and across it. An editor
-// keeps its floating panels in front of every window it owns (Photoshop: its
-// tool panel lay over the bar's end, and the bar flickered as panels were
-// raised); the bar, unowned (#95), is not one of them. Then the bar goes
-// topmost (followDialog's `topmost`), where no window of that band reaches
-// it. Not what the dialog itself puts there: a list dropped down from it, its
-// menu, a tip are owned by it and are to lie over the bar. Not a window that
-// only touches it either (the invisible sizing border round a window).
-inline bool coveredByProgram(HWND companion, HWND dialog)
-{
-    constexpr int kTouching = 8; // physical pixels, each way
-    RECT own {};
-    DWORD program = 0;
-    if (!::IsWindow(companion) || !::IsWindow(dialog) || !::GetWindowRect(companion, &own)
-        || !::GetWindowThreadProcessId(dialog, &program))
-        return false;
-    for (HWND above = ::GetWindow(companion, GW_HWNDPREV); above; above = ::GetWindow(above, GW_HWNDPREV)) {
-        DWORD process = 0;
-        RECT rect {};
-        RECT crossing {};
-        if (above == dialog || !::IsWindowVisible(above) || ::IsIconic(above)
-            || (::GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TRANSPARENT) // drawn over, clicked through: no panel
-            || !::GetWindowThreadProcessId(above, &process) || process != program || !::GetWindowRect(above, &rect)
-            || !::IntersectRect(&crossing, &rect, &own) || crossing.right - crossing.left <= kTouching
-            || crossing.bottom - crossing.top <= kTouching)
-            continue;
-        bool ofDialog = false;
-        for (HWND owner = ::GetWindow(above, GW_OWNER); owner && !ofDialog; owner = ::GetWindow(owner, GW_OWNER))
-            ofDialog = owner == dialog;
-        if (!ofDialog)
-            return true;
-    }
-    return false;
-}
-
 // The logo and the menus by the bar: owned by it, on the same thread (so no
 // input is joined), right above it, topmost only when it is. The bar stays
 // where followDialog put it (SWP_NOOWNERZORDER).

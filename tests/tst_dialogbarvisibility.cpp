@@ -311,8 +311,9 @@ private slots:
     }
 
     // Never owned by the dialog: an owner on another thread joins the input of
-    // the two (#95). Topmost only while the dialog is; the dialog untouched.
-    void companionTakesOnlyItsDialogsBand()
+    // the two (#95). Topmost while it follows a dialog, whichever band that one
+    // is in, and not after; the dialog untouched.
+    void companionIsOnTopByADialog()
     {
         QQuickWindow dialog;
         QQuickWindow companion;
@@ -322,82 +323,35 @@ private slots:
         const HWND bar = handle(companion);
         const HWND foreground = ::GetForegroundWindow();
         ws::win::followDialog(bar, box, false);
+        if (!topmost(bar))
+            QSKIP(kNoRaise);
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QVERIFY(!topmost(bar));
+        QVERIFY(!topmost(box));
         ::SetWindowPos(box, HWND_TOPMOST, 0, 0, 0, 0, kZOrderOnly);
         ws::win::followDialog(bar, box, false);
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
         QVERIFY(topmost(bar));
+        QCOMPARE(::GetWindow(box, GW_HWNDPREV), bar); // a topmost dialog: right above it
         QQuickWindow other;
         prepare(other);
         ws::win::followDialog(bar, handle(other), false);
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QVERIFY(!topmost(bar));
+        QVERIFY(topmost(bar));
         QVERIFY(topmost(box));
-        // Had the bar an owner (as #95's first fix gave it), it lets go of it
-        // first: leaving the top would take a pinned owner down with it.
-        ws::win::followDialog(bar, box, false);
+        QVERIFY(!topmost(handle(other)));
+        // Had the bar an owner (as #95's first fix gave it), it lets go of it.
         ::SetWindowLongPtrW(bar, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(box));
         ws::win::followDialog(bar, handle(other), false);
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QVERIFY(!topmost(bar));
+        QVERIFY(topmost(bar));
         QVERIFY(topmost(box));
         QCOMPARE(::GetForegroundWindow(), foreground);
         ws::win::followDialog(bar, nullptr, false);
         QVERIFY(!topmost(bar));
+        QVERIFY(topmost(box));
     }
-
     // Each real dialog is on another thread: never the bar's owner, so its
     // closing cannot take the bar along either.
-    // An editor keeps its floating panels in front of the windows it owns
-    // (Photoshop's tool panel lay over the bar's end): seen, so that the bar
-    // goes topmost by that dialog. Not a panel behind the bar, one that only
-    // touches it, one that is hidden, or what the dialog itself puts there
-    // (a list dropped down from it: owned by it).
-    void aPanelOfTheDialogsProgramOverTheBarIsSeen()
-    {
-        QQuickWindow dialog;
-        QQuickWindow companion;
-        QQuickWindow panel;
-        prepare(dialog);
-        prepare(companion);
-        prepare(panel);
-        const HWND box = handle(dialog);
-        const HWND bar = handle(companion);
-        const HWND tool = handle(panel);
-        showPassive(dialog);
-        showPassive(companion);
-        showPassive(panel);
-        RECT at {};
-        QVERIFY(::GetWindowRect(bar, &at));
-        const auto put = [&](int x, HWND after) {
-            ::SetWindowPos(tool, after, x, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
-        };
-        ws::win::followDialog(bar, box, false);
-        put(at.left + 40, box); // behind the dialog, so behind the bar
-        if (!above(bar, tool))
-            QSKIP(kNoRaise);
-        QVERIFY(!ws::win::coveredByProgram(bar, box));
-        put(at.left + 40, HWND_TOP);
-        if (!above(tool, bar))
-            QSKIP(kNoRaise);
-        QVERIFY(ws::win::coveredByProgram(bar, box));
-        put(at.right - 6, HWND_TOP); // its sizing border's width over the bar's end: not a cover
-        QVERIFY(!ws::win::coveredByProgram(bar, box));
-        put(at.left + 40, HWND_TOP);
-        ::ShowWindow(tool, SW_HIDE);
-        QVERIFY(!ws::win::coveredByProgram(bar, box));
-        ::ShowWindow(tool, SW_SHOWNOACTIVATE);
-        put(at.left + 40, HWND_TOP);
-        if (!above(tool, bar))
-            QSKIP(kNoRaise);
-        QVERIFY(ws::win::coveredByProgram(bar, box));
-        ::SetWindowLongPtrW(tool, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(box)); // the dialog's own: a dropped list
-        if (above(tool, bar))
-            QVERIFY(!ws::win::coveredByProgram(bar, box));
-        ::SetWindowLongPtrW(tool, GWLP_HWNDPARENT, 0);
-    }
-
     void foreignThreadDialogNeverOwnsTheBar()
     {
         std::promise<std::pair<HWND, DWORD>> ready;
@@ -420,7 +374,7 @@ private slots:
         const HWND bar = handle(companion);
         ws::win::followDialog(bar, box, false);
         const HWND owner = ::GetWindow(bar, GW_OWNER);
-        const bool rightAbove = ::GetWindow(box, GW_HWNDPREV) == bar;
+        const bool rightAbove = above(bar, box);
         ::PostThreadMessageW(thread, WM_QUIT, 0, 0);
         foreign.join();
         QCOMPARE(owner, HWND(nullptr));
@@ -467,7 +421,8 @@ private slots:
         visibility.show(handle(ordinary));
         QTRY_VERIFY(visibility.isRevealed());
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QVERIFY(!topmost(bar));
+        QVERIFY(topmost(bar));
+        QVERIFY(!topmost(handle(ordinary)));
         QVERIFY(topmost(pinned));
         QVERIFY(topmost(owner));
         QCOMPARE(::GetForegroundWindow(), foreground);
@@ -476,57 +431,64 @@ private slots:
         ::SetWindowLongPtrW(owner, GWLP_HWNDPARENT, 0);
     }
 
-    // The bar comes up right above its dialog from under the windows behind
-    // (the #104 live test), and no other window moves, an unrelated topmost
-    // one (a pinned screenshot) least of all.
-    void companionStacksDirectlyAboveItsDialog()
+    // The bar comes up over its dialog from under the windows behind (the
+    // #104 live test) and over what the dialog's program keeps in front of it
+    // (an editor's floating panel: Photoshop's lay over the bar's end, and the
+    // bar flickered as panels were raised). No other window moves or changes
+    // band, and what is raised afterwards stays under the bar.
+    void companionComesOverWhatTheProgramRaises()
     {
         QQuickWindow pin;
         QQuickWindow behind;
         QQuickWindow dialog;
-        QQuickWindow cover;
+        QQuickWindow panel;
         QQuickWindow companion;
-        for (QQuickWindow* window : {&pin, &behind, &dialog, &cover, &companion})
+        for (QQuickWindow* window : {&pin, &behind, &dialog, &panel, &companion})
             prepare(*window);
         const HWND pinned = handle(pin);
         const HWND owner = handle(dialog);
+        const HWND tool = handle(panel);
         const HWND bar = handle(companion);
         ::SetWindowPos(pinned, HWND_TOPMOST, 0, 0, 0, 0, kZOrderOnly);
-        for (QQuickWindow* window : {&pin, &behind, &dialog, &cover, &companion})
+        for (QQuickWindow* window : {&pin, &behind, &dialog, &panel, &companion})
             showPassive(*window);
         const HWND foreground = ::GetForegroundWindow();
-        // The bar under them all, then another window raised over both.
+        // The bar under them all, the panel raised over the dialog.
         ::SetWindowPos(bar, HWND_BOTTOM, 0, 0, 0, 0, kZOrderOnly);
         ::SetWindowPos(handle(behind), HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
         ::SetWindowPos(owner, HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
-        ::SetWindowPos(handle(cover), HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
-        const HWND overCover = ::GetWindow(handle(cover), GW_HWNDPREV);
-        if (overCover && !topmost(overCover))
+        ::SetWindowPos(tool, HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
+        const HWND overPanel = ::GetWindow(tool, GW_HWNDPREV);
+        if (overPanel && !topmost(overPanel))
             QSKIP(kNoRaise);
-        QVERIFY(above(handle(cover), owner) && above(owner, handle(behind)) && above(handle(behind), bar));
+        QVERIFY(above(tool, owner) && above(owner, handle(behind)) && above(handle(behind), bar));
         ws::win::followDialog(bar, owner, false);
+        if (!topmost(bar))
+            QSKIP(kNoRaise);
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
-        QVERIFY(above(handle(cover), bar));
+        QVERIFY(above(bar, tool));
+        QVERIFY(above(tool, owner));
         QVERIFY(above(owner, handle(behind)));
-        QVERIFY(above(pinned, bar));
-        QVERIFY(!topmost(bar));
         QVERIFY(!topmost(owner));
+        QVERIFY(!topmost(tool));
         QVERIFY(topmost(pinned));
-        ws::win::followDialog(bar, owner, false); // already there
-        QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
-        // The dialog in front, first of its band; the bar shown again from below.
-        ::SetWindowPos(bar, HWND_BOTTOM, 0, 0, 0, 0, kZOrderOnly);
+        // The program raises its panel again, and the dialog: the bar stays over both.
+        ::SetWindowPos(tool, HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
         ::SetWindowPos(owner, HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
-        const HWND overDialog = ::GetWindow(owner, GW_HWNDPREV);
-        QVERIFY(!overDialog || topmost(overDialog));
-        ws::win::followDialog(bar, owner, false);
-        QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
-        QVERIFY(!topmost(bar));
-        QVERIFY(above(pinned, bar));
+        QVERIFY(above(bar, tool));
+        QVERIFY(above(bar, owner));
+        // Followed again (the dialog's thread restacked): the bar is not moved
+        // among the topmost windows, so one shown over it meanwhile (a list
+        // the dialog dropped down) stays over it.
+        ::SetWindowPos(pinned, HWND_TOPMOST, 0, 0, 0, 0, kZOrderOnly);
+        if (above(pinned, bar)) {
+            ws::win::followDialog(bar, owner, false);
+            QVERIFY(above(pinned, bar));
+        }
         QCOMPARE(::GetForegroundWindow(), foreground);
+        ws::win::followDialog(bar, nullptr, false);
+        QVERIFY(!topmost(bar));
     }
-
     // Through a real Qt show.
     void shownCompanionComesUpOverWindowsBehind()
     {
@@ -548,7 +510,8 @@ private slots:
         visibility.show(owner);
         QTRY_VERIFY(visibility.isRevealed());
         QCOMPARE(::GetWindow(bar, GW_OWNER), HWND(nullptr));
-        QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
+        QVERIFY(topmost(bar));
+        QVERIFY(above(bar, owner));
         QVERIFY(above(bar, handle(behind)));
         QCOMPARE(::GetForegroundWindow(), foreground);
         visibility.hide();
@@ -562,10 +525,10 @@ private slots:
     }
 
     // A menu or tip, as DialogBar::prepareMenuWindow (without its styling) and
-    // ContextMenu.popup() treat it: owned by the bar, in its band, above it.
+    // ContextMenu.popup() treat it: owned by the bar, on top as it is, above it.
     // Dropping its own on-top flag demotes neither the bar nor a pinned dialog.
-    // The dialog clicked into comes up over both: the bar, following it again,
-    // takes the menu along.
+    // A pinned dialog clicked into comes up over both: the bar, following it
+    // again, takes the menu along. An ordinary one cannot.
     void menuStaysAboveTheBar()
     {
         QFETCH(bool, pinnedDialog);
@@ -586,7 +549,8 @@ private slots:
         showPassive(dialog);
         ws::win::followDialog(bar, owner, false);
         showPassive(companion);
-        QCOMPARE(topmost(bar), pinnedDialog);
+        if (!topmost(bar))
+            QSKIP(kNoRaise);
         const HWND foreground = ::GetForegroundWindow();
         menu.setProperty("_q_showWithoutActivating", true);
         menu.setTransientParent(nullptr);
@@ -599,17 +563,19 @@ private slots:
         QCOMPARE(::GetWindow(popup, GW_OWNER), bar);
         QVERIFY(above(popup, bar));
         QVERIFY(above(bar, owner));
-        QCOMPARE(topmost(popup), pinnedDialog);
-        QCOMPARE(topmost(bar), pinnedDialog);
+        QVERIFY(topmost(popup));
+        QVERIFY(topmost(bar));
         QCOMPARE(topmost(owner), pinnedDialog);
         ::SetWindowPos(owner, HWND_TOP, 0, 0, 0, 0, kZOrderOnly);
-        QVERIFY(above(owner, bar));
+        QCOMPARE(above(owner, bar), pinnedDialog);
         ws::win::followDialog(bar, owner, false);
-        QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
+        QVERIFY(above(bar, owner));
+        if (pinnedDialog)
+            QCOMPARE(::GetWindow(owner, GW_HWNDPREV), bar);
         QVERIFY(above(popup, bar));
         QCOMPARE(::GetWindow(popup, GW_OWNER), bar);
-        QCOMPARE(topmost(popup), pinnedDialog);
-        QCOMPARE(topmost(bar), pinnedDialog);
+        QVERIFY(topmost(popup));
+        QVERIFY(topmost(bar));
         QCOMPARE(topmost(owner), pinnedDialog);
         QCOMPARE(::GetForegroundWindow(), foreground);
         menu.hide();
@@ -619,8 +585,8 @@ private slots:
 
     // An elevated dialog: the bar is topmost and unowned, its menu above it,
     // as before #95 (it shows only while that dialog is in front). By a dialog
-    // it can follow, it leaves the top for right above that one; by none, it
-    // is neither owned nor on top. Across a real integrity boundary: the low
+    // it can follow it is on top as well; by none, it is neither owned nor on
+    // top. Across a real integrity boundary: the low
     // copy's bar by this side's window.
     void elevatedDialogKeepsCompanionOnTop()
     {
@@ -649,12 +615,12 @@ private slots:
         QVERIFY(above(its.menu, its.companion));
         QCOMPARE(child.send(low::kFollowOwn), LRESULT(1));
         QCOMPARE(::GetWindow(its.companion, GW_OWNER), HWND(nullptr));
-        QVERIFY(!topmost(its.companion));
+        QVERIFY(topmost(its.companion));
         QVERIFY(!topmost(its.dialog));
-        QCOMPARE(::GetWindow(its.dialog, GW_HWNDPREV), its.companion);
-        QVERIFY(above(its.menu, its.companion)); // came along
+        QVERIFY(above(its.companion, its.dialog));
+        QVERIFY(above(its.menu, its.companion));
         QCOMPARE(child.send(low::kAdoptMenu), LRESULT(1));
-        QVERIFY(!topmost(its.menu));
+        QVERIFY(topmost(its.menu));
         QVERIFY(above(its.menu, its.companion));
         QCOMPARE(child.send(low::kFollow, higher, true), LRESULT(1));
         QCOMPARE(::GetWindow(its.companion, GW_OWNER), HWND(nullptr));

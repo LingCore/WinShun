@@ -45,14 +45,14 @@ bool DialogBarVisibility::eventFilter(QObject* watched, QEvent* event)
     return QObject::eventFilter(watched, event);
 }
 
-void DialogBarVisibility::show(HWND dialog, bool elevated, bool topmost)
+void DialogBarVisibility::show(HWND dialog, bool elevated)
 {
     if (!m_window)
         return;
     const HWND hwnd = reinterpret_cast<HWND>(m_window->winId());
-    // Right above the dialog again, in its band: also when the bar is up
-    // already, as the dialog may have come up over it.
-    win::followDialog(hwnd, dialog, elevated, topmost);
+    // On top by the dialog (again, when the bar is up already: a dialog that
+    // is topmost itself may have come up over it).
+    win::followDialog(hwnd, dialog, elevated);
     if (m_pending.load() || isRevealed())
         return;
     win::setCloaked(m_window, true);
@@ -67,7 +67,7 @@ void DialogBarVisibility::show(HWND dialog, bool elevated, bool topmost)
         ::ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     // Showing may put it elsewhere in the Z-order: back over the dialog while
     // the bar is still cloaked, before the first frame reveals it.
-    win::followDialog(hwnd, dialog, elevated, topmost);
+    win::followDialog(hwnd, dialog, elevated);
     m_window->update(); // a fresh frame even if its query and size did not change
 }
 

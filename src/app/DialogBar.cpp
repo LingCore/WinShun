@@ -436,7 +436,6 @@ void DialogBar::setDialog(HWND dialog)
     }
     if (dialog != m_dialog) {
         m_dialog = dialog;
-        m_coveredAt = nullptr;
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;
         m_movingTo.reset();
@@ -486,37 +485,18 @@ void DialogBar::dialogMoved()
 void DialogBar::dialogRestacked()
 {
     // Its thread put windows in another Z-order, which it does often (a click
-    // into it, a menu): a whole follow() only when the bar is no longer right
-    // above it, showing (the dialog came up over it, #95), or no longer in the
-    // band followDialog gives it (topmost only by an elevated or topmost
-    // dialog: the dialog may have left that band). Moves, shows and hides
-    // come as events of their own.
+    // into it, a menu, an editor raising its panels): the bar is topmost
+    // (win::followDialog) and stays where it is. A whole follow() only when it
+    // is not showing so, or when the dialog is topmost too and no longer right
+    // under it (it came up over the bar). Moves, shows and hides come as
+    // events of their own.
     const auto topmost = [](HWND hwnd) { return (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
     const HWND bar = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
-    // Over the taskbar (#362) it is topmost: other topmost windows (the
-    // taskbar) lie between it and the dialog.
-    const bool stacked = topmostWanted()
-        ? topmost(bar)
-        : ::GetWindow(m_dialog, GW_HWNDPREV) == bar && topmost(bar) == (m_elevated || topmost(m_dialog));
-    if (m_inFront && bar && m_visibility.isRevealed() && !m_dragged && !m_movingTo && stacked) {
-        riseIfCovered(); // right above the dialog still, and a panel of its program above both
+    const bool stacked = bar && topmost(bar)
+        && (m_elevated || !topmost(m_dialog) || ::GetWindow(m_dialog, GW_HWNDPREV) == bar);
+    if (m_inFront && bar && m_visibility.isRevealed() && !m_dragged && !m_movingTo && stacked)
         return;
-    }
     dialogMoved();
-}
-
-// A program that keeps windows of its own in front of the dialog's (an
-// editor's floating panels) has one over the bar: topmost by this dialog from
-// now on (win::coveredByProgram). Looked for where the bar was just put above
-// the dialog, and whenever the dialog's thread restacks its windows.
-void DialogBar::riseIfCovered()
-{
-    if (!m_window || !m_window->isVisible() || !m_dialog || m_elevated || topmostWanted())
-        return;
-    if (!win::coveredByProgram(reinterpret_cast<HWND>(m_window->winId()), m_dialog))
-        return;
-    m_coveredAt = m_dialog;
-    showWindow(); // into the topmost band
 }
 
 void DialogBar::dialogDragged(bool dragged)
@@ -560,7 +540,6 @@ void DialogBar::follow()
     }
     place();
     showWindow();
-    riseIfCovered();
 }
 
 // Once for each dialog: should the bar and two rows not fit by it on its
@@ -1647,7 +1626,7 @@ void DialogBar::prepareMenuWindow(QWindow* menu) const
 
 void DialogBar::showWindow()
 {
-    m_visibility.show(m_dialog, m_elevated, topmostWanted());
+    m_visibility.show(m_dialog, m_elevated);
 }
 
 void DialogBar::hideWindow()
@@ -1716,7 +1695,7 @@ void DialogBar::place()
     const int groupBar = showFavoriteGroupStrip() ? kGroupStripHeight : 0;
     const int wanted = m_window->isActive() && !m_listHeld ? std::min(m_results.count(), kMaxRows) : 0;
     const auto fit = [groupBar](int room) { return std::max(0, (room - kListChrome - groupBar) / s_metrics.barRow); };
-    // Over the taskbar: topmost, and down to the screen's bottom edge.
+    // Over the taskbar (#362; the bar is topmost, as the taskbar): down to the screen's bottom edge.
     const bool overTaskbar = barTop + bar > work.bottom;
     const int bottom = overTaskbar ? at->monitor.bottom : work.bottom;
     const int fitBelow = fit(logical(work.bottom - barTop - bar));
@@ -1757,11 +1736,6 @@ void DialogBar::place()
         geometry.translate(0, 1);
     if (m_window->geometry() != geometry)
         m_window->setGeometry(geometry);
-    if (overTaskbar != m_overTaskbar) {
-        m_overTaskbar = overTaskbar;
-        if (isShown())
-            showWindow(); // into the topmost band, or out of it
-    }
 }
 
 } // namespace ws

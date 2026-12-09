@@ -16,8 +16,8 @@ namespace ws {
 class DialogBarVisibility : public QObject {
 public:
     void setWindow(QQuickWindow* window);
-    // elevated: of higher integrity than ours; topmost: over the taskbar (#362)
-    void show(HWND dialog = nullptr, bool elevated = false, bool topmost = false);
+    // On top by `dialog` (win::followDialog). elevated: of higher integrity than ours.
+    void show(HWND dialog = nullptr, bool elevated = false);
     void hide();
     bool isRevealed() const;
 
