@@ -265,6 +265,51 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
         }
         if (front && !m_frontClock.isValid())
             m_frontClock.start();
+        if (m_into == Into::TypeProgram) {
+            if (front && paste::modifiersDown()) {
+                if (m_pasteClock.elapsed() >= kModifierWaitMs)
+                    failPaste(tr("请松开修饰键后再逐字输入"));
+                return;
+            }
+            if (front ? m_frontClock.elapsed() < kSettleMs : m_pasteClock.elapsed() < kFocusWaitMs)
+                return;
+            m_focusTimer.stop();
+            const QString text = std::exchange(m_typeText, {});
+            if (!front) {
+                failPaste(tr("那个窗口没有回到前面，未能逐字输入"));
+                return;
+            }
+            if (integrity::higherThanOurs(m_pasteWindow)) {
+                failPaste(tr("那个程序以管理员身份运行，无法模拟键盘输入"));
+                return;
+            }
+            const HWND target = m_pasteWindow;
+            if (!m_typeWorker)
+                m_typeWorker = std::make_unique<ComWorker>();
+            m_typeCancel.store(false, std::memory_order_relaxed);
+            m_typeWorker->post([this, target, wide = text.toStdWString()] {
+                const paste::TypeResult result = paste::sendTypedText(target, wide, m_typeCancel);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, result] {
+                        m_pasting = false;
+                        diagnostics::record(u"clipboard-type"_s,
+                            {{u"chars_typed"_s, qint64(result.charsTyped)},
+                             {u"chars_total"_s, qint64(result.charsTotal)},
+                             {u"error"_s, qint64(result.error)},
+                             {u"outcome"_s, result.outcome == paste::TypeResult::Outcome::Done ? u"done"_s
+                                 : result.outcome == paste::TypeResult::Outcome::Cancelled     ? u"cancelled"_s
+                                 : result.outcome == paste::TypeResult::Outcome::FocusLost     ? u"focus-lost"_s
+                                                                                               : u"failed"_s}});
+                        if (result.outcome == paste::TypeResult::Outcome::FocusLost)
+                            flash(tr("窗口已切换，已停止逐字输入"));
+                        else if (result.outcome == paste::TypeResult::Outcome::Failed)
+                            flash(tr("模拟键盘输入失败"));
+                    },
+                    Qt::QueuedConnection);
+            });
+            return;
+        }
         // In front: a moment more, and while some program has the clipboard
         // open (clipboard history, other managers read each new copy): the
         // target's Ctrl+V finds it held and pastes nothing (pitfalls.md).
@@ -572,6 +617,11 @@ void Clipboard::setPastePlain(bool plain)
     m_pastePlain = plain;
     emit rowOptionsChanged();
     refreshStatus();
+}
+
+void Clipboard::setTypeTextPaste(bool on)
+{
+    m_typeTextPaste = on;
 }
 
 void Clipboard::setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox)
@@ -1313,6 +1363,8 @@ void Clipboard::failPaste(const QString& message)
     qInfo().noquote() << "Clipboard: paste not done:" << message; // what the user is told, nothing of what was copied
     m_keysTimer.stop();
     m_focusTimer.stop();
+    m_typeCancel.store(true, std::memory_order_relaxed);
+    m_typeText.clear();
     m_pasteGuard.reset();
     m_pasting = false;
     flash(message);
@@ -1843,12 +1895,98 @@ void Clipboard::pasteClips(const std::vector<const Clip*>& clips, bool other)
         startPaste(std::move(write), Into::Field, std::move(touched), {});
         return;
     }
+    if (m_typeTextPaste) {
+        const bool allWords = std::ranges::none_of(clips, [](const Clip* c) {
+            return c->kind == ClipKind::Image || c->kind == ClipKind::Files;
+        });
+        const bool keepRich = !plainText && clips.size() == 1
+            && (clips.front()->html || clips.front()->rtf || clips.front()->formats);
+        if (allWords && !keepRich) {
+            ClipWrite plainWrite = writeFor(clips, true, &problem, m_target);
+            if (!plainWrite.text.isEmpty() && static_cast<std::size_t>(plainWrite.text.size()) <= paste::kMaxTypedChars) {
+                startTypeText(std::move(plainWrite.text), std::move(touched));
+                return;
+            }
+        }
+    }
     ClipWrite write = writeFor(clips, plainText, &problem, m_target);
     if (write.empty()) {
         flash(problem);
         return;
     }
     startPaste(std::move(write), Into::Program, std::move(touched), {});
+}
+
+void Clipboard::typeEntry(int row)
+{
+    if (m_pasting)
+        return;
+    const std::vector<const Clip*> clips = targets(row);
+    if (clips.empty())
+        return;
+    aimAtFrontProgram();
+    QString problem;
+    ClipWrite write = writeFor(clips, true, &problem, m_target);
+    if (write.text.isEmpty()) {
+        flash(problem.isEmpty() ? tr("这一条没有可输入的文字") : problem);
+        return;
+    }
+    if (static_cast<std::size_t>(write.text.size()) > paste::kMaxTypedChars) {
+        flash(tr("文字超过 %1 字，请改用普通粘贴").arg(paste::kMaxTypedChars));
+        return;
+    }
+    std::vector<qint64> touched;
+    for (const Clip* c : clips)
+        touched.push_back(c->id);
+    if (m_field.item) {
+        const QString text = m_field.oneLine ? textfield::oneLine(write.text) : write.text;
+        if (text.isEmpty()) {
+            flash(tr("%1里只能粘贴文字").arg(m_field.name));
+            return;
+        }
+        m_pasting = true;
+        returnToField(text);
+        return;
+    }
+    startTypeText(std::move(write.text), std::move(touched));
+}
+
+void Clipboard::startTypeText(QString text, std::vector<qint64> touched)
+{
+    m_pasteWindow = paste::usableTarget(m_target);
+    if (!m_pasteWindow) {
+        flash(tr("没有找到要输入文字的窗口"));
+        return;
+    }
+    if (integrity::higherThanOurs(m_pasteWindow)) {
+        flash(tr("那个程序以管理员身份运行，无法模拟键盘输入"));
+        return;
+    }
+    if (!touched.empty()) {
+        const qint64 time = now();
+        for (auto it = touched.rbegin(); it != touched.rend(); ++it)
+            m_store->touch(*it, time + (it - touched.rbegin()) + 1);
+        historyChanged();
+    }
+    if (m_pinned)
+        m_model.clearSelection();
+    m_pasting = true;
+    m_into = Into::TypeProgram;
+    m_typeText = std::move(text);
+    m_typeCancel.store(false, std::memory_order_relaxed);
+    m_pasteGuard.reset();
+    m_pasteClock.restart();
+    if ((m_keysRouted || m_pinned) && paste::isForeground(m_pasteWindow)) {
+        emit dismissRequested();
+        m_frontClock.start();
+        m_focusTimer.start();
+        return;
+    }
+    if (m_targetLeft || ::IsIconic(m_pasteWindow))
+        emit dismissRequested();
+    paste::activate(m_pasteWindow);
+    m_frontClock.invalidate();
+    m_focusTimer.start();
 }
 
 void Clipboard::pasteText(const QString& text)
@@ -1901,6 +2039,8 @@ void Clipboard::copy(int row)
 
 Clipboard::~Clipboard()
 {
+    m_typeCancel.store(true, std::memory_order_relaxed);
+    m_typeWorker.reset();
     m_sendWorker.reset();
     m_saveWorker.reset();
     m_filePasteWorker.reset();
@@ -2678,6 +2818,8 @@ QVariantList Clipboard::menuItems(int row) const
     } else if (!onlyImages && field.isEmpty()) {
         items.append(entry(PasteOther, tr("粘贴为纯文本"), u"Shift+Enter"_s, u""_s));
     }
+    if (!onlyImages && field.isEmpty())
+        items.append(entry(TypeText, tr("逐字输入"), m_keys.text(ClipKeyAction::TypeText), u"ph:keyboard"_s));
     items.append(entry(Copy, many ? tr("复制 %Ln 条", nullptr, n) : tr("复制"), u"Ctrl+C"_s, u""_s));
     // Pictures, its own or picture files a 文件 entry names (copied in 微信, QQ or
     // Explorer: listed under 图片 too, GitHub #369), on the screen (several at once, each a
@@ -2832,6 +2974,9 @@ void Clipboard::trigger(int row, int action)
         break;
     case PasteOther:
         paste(row, true); // `other`
+        break;
+    case TypeText:
+        typeEntry(row);
         break;
     case Copy:
         copy(row);

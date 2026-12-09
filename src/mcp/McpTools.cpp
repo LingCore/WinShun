@@ -1104,7 +1104,7 @@ std::vector<std::wstring> ToolHost::remoteRoots() const
     if (!m_services.index)
         return roots;
     for (const ShareIndexer::Status& s : m_services.index->shares().statuses()) {
-        std::wstring root = unc::canonical(s.path);
+        std::wstring root = unc::canonicalRoot(s.path);
         roots.push_back(root.empty() ? s.path : std::move(root));
     }
     return roots;

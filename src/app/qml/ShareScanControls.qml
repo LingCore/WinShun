@@ -7,13 +7,28 @@ Column {
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio // Screen only without one
     objectName: "shareScanControls"
     property var share: ({})
-    signal edited(bool scheduled, string from, string until, int depth)
+    signal edited(string mode, string from, string until, int depth)
     property bool expanded: false
+    readonly property string scanMode: share.scanMode ?? (share.scanScheduled === true ? "custom" : "global")
     readonly property string scanFrom: share.scanFrom ?? "22:00"
     readonly property string scanUntil: share.scanUntil ?? "07:00"
     readonly property int scanDepth: share.scanDepth ?? 0
-    readonly property bool scanScheduled: share.scanScheduled === true
-    readonly property string scanSummary: (scanScheduled ? qsTr("每天 %1–%2").arg(scanFrom).arg(scanUntil) : qsTr("不限时段"))
+    readonly property bool globalScanScheduled: share.globalScanScheduled === true
+    readonly property string globalScanFrom: share.globalScanFrom ?? "22:00"
+    readonly property string globalScanUntil: share.globalScanUntil ?? "07:00"
+    readonly property var modeItems: [
+        { value: "global", text: qsTr("跟随全局") },
+        { value: "always", text: qsTr("始终不限时段") },
+        { value: "custom", text: qsTr("自定义时段") }
+    ]
+    readonly property string scheduleSummary: scanMode === "custom"
+        ? qsTr("每天 %1–%2（单独）").arg(scanFrom).arg(scanUntil)
+        : scanMode === "always"
+        ? (globalScanScheduled ? qsTr("始终不限时段（单独）") : qsTr("始终不限时段"))
+        : globalScanScheduled
+        ? qsTr("跟随全局（每天 %1–%2）").arg(globalScanFrom).arg(globalScanUntil)
+        : qsTr("跟随全局（不限时段）")
+    readonly property string scanSummary: scheduleSummary
                                          + " · " + (scanDepth > 0 ? qsTr("最多 %1 层").arg(scanDepth) : qsTr("不限层数"))
     spacing: 8
 
@@ -32,11 +47,13 @@ Column {
         }
         Text {
             text: controls.scanSummary
-            height: 32
+            width: Math.min(implicitWidth, parent.width)
+            height: Math.max(32, implicitHeight)
             verticalAlignment: Text.AlignVCenter
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             textFormat: Text.PlainText
+            wrapMode: Text.Wrap
         }
     }
 
@@ -45,32 +62,51 @@ Column {
         width: parent.width
         spacing: 8
 
-        Item {
+        Flow {
             width: parent.width
-            height: Math.max(scheduleLabel.implicitHeight, scheduleSwitch.height)
+            spacing: 8
+
             Text {
-                id: scheduleLabel
-                anchors.left: parent.left
-                anchors.right: scheduleSwitch.left
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("仅在指定时段自动扫描")
+                text: qsTr("自动扫描时段")
+                height: 36
+                verticalAlignment: Text.AlignVCenter
                 color: Theme.text
                 font.pixelSize: Theme.fontCaption
-                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
             }
-            ToggleSwitch {
+            ChoiceBox {
+                id: modePicker
                 dpr: controls.pixelRatio
-                id: scheduleSwitch
-                objectName: "scanSchedule"
-                anchors.right: parent.right
-                checked: controls.scanScheduled
-                Accessible.name: scheduleLabel.text
-                onToggled: (on) => controls.edited(on, controls.scanFrom, controls.scanUntil, controls.scanDepth)
+                objectName: "scanMode"
+                implicitWidth: 168
+                implicitHeight: 36
+                model: controls.modeItems
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: Math.max(0, controls.modeItems.findIndex(item => item.value === controls.scanMode))
+                Accessible.name: qsTr("自动扫描时段")
+                onActivated: (index) => {
+                    const picked = controls.modeItems[index]
+                    if (picked)
+                        controls.edited(picked.value, controls.scanFrom, controls.scanUntil, controls.scanDepth)
+                }
+            }
+            Text {
+                visible: controls.scanMode === "global"
+                text: controls.globalScanScheduled
+                    ? qsTr("当前全局：每天 %1–%2").arg(controls.globalScanFrom).arg(controls.globalScanUntil)
+                    : qsTr("当前全局：不限时段")
+                width: Math.min(implicitWidth, parent.width)
+                height: Math.max(36, implicitHeight)
+                verticalAlignment: Text.AlignVCenter
+                color: Theme.subtext
+                font.pixelSize: Theme.fontCaption
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
         }
         Flow {
-            visible: controls.scanScheduled
+            visible: controls.scanMode === "custom"
             width: parent.width
             spacing: 8
             InputBox {
@@ -85,7 +121,7 @@ Column {
                 Accessible.name: qsTr("扫描开始时间，24 小时制")
                 validator: RegularExpressionValidator { regularExpression: /([01]\d|2[0-3]):[0-5]\d/ }
                 onEditingFinished: {
-                    controls.edited(controls.scanScheduled, text, controls.scanUntil, controls.scanDepth)
+                    controls.edited("custom", text, controls.scanUntil, controls.scanDepth)
                     text = Qt.binding(() => controls.scanFrom)
                 }
             }
@@ -108,7 +144,7 @@ Column {
                 Accessible.name: qsTr("扫描结束时间，24 小时制")
                 validator: RegularExpressionValidator { regularExpression: /([01]\d|2[0-3]):[0-5]\d/ }
                 onEditingFinished: {
-                    controls.edited(controls.scanScheduled, controls.scanFrom, text, controls.scanDepth)
+                    controls.edited("custom", controls.scanFrom, text, controls.scanDepth)
                     text = Qt.binding(() => controls.scanUntil)
                 }
             }
@@ -144,7 +180,7 @@ Column {
                 Accessible.name: qsTr("最大扫描层数，0 表示不限")
                 validator: IntValidator { bottom: 0; top: 1024 }
                 onEditingFinished: {
-                    controls.edited(controls.scanScheduled, controls.scanFrom, controls.scanUntil, Number(text))
+                    controls.edited(controls.scanMode, controls.scanFrom, controls.scanUntil, Number(text))
                     text = Qt.binding(() => String(controls.scanDepth))
                 }
             }
@@ -158,12 +194,12 @@ Column {
         }
         Text {
             width: parent.width
-            readonly property bool invalidTime: controls.scanScheduled
+            readonly property bool invalidTime: controls.scanMode === "custom"
                 && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(scanStart.text) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(scanEnd.text))
             readonly property bool invalidDepth: !/^\d{1,4}$/.test(depthField.text) || Number(depthField.text) > 1024
             text: invalidTime ? qsTr("请输入 00:00–23:59 之间的时间")
                   : invalidDepth ? qsTr("请输入 0–1024 之间的层数，0 表示不限")
-                  : qsTr("1 层只读取当前文件夹，不进入子文件夹。时段外暂停后台读取，已有结果保留；“立即核对”可临时扫描一次文件名。")
+                  : qsTr("1 层只读取顶层目录，不进入子文件夹。时段外暂停后台读取，已有结果保留；“立即核对”可临时扫描一次文件名。")
             color: invalidTime || invalidDepth ? Theme.danger : Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap

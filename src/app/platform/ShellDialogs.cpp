@@ -19,6 +19,7 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -304,13 +305,32 @@ QString pickFile(HWND owner, const QString& title, const std::vector<std::pair<Q
 QString pickSaveFile(
     HWND owner, const QString& title, const QString& fileName, const QString& filterName, const QString& extension)
 {
+    return pickSaveFile(owner, title, fileName, {SaveFileFilter {filterName, u"*."_s + extension, extension}}, 0);
+}
+
+QString pickSaveFile(HWND owner, const QString& title, const QString& fileName,
+    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex)
+{
     return runPicker([&] {
         const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         QString result;
         {
-            const std::wstring name = filterName.toStdWString();
-            const std::wstring pattern = (u"*."_s + extension).toStdWString();
-            const COMDLG_FILTERSPEC spec {name.c_str(), pattern.c_str()};
+            std::vector<std::wstring> names;
+            std::vector<std::wstring> patterns;
+            std::vector<COMDLG_FILTERSPEC> specs;
+            names.reserve(filters.size());
+            patterns.reserve(filters.size());
+            specs.reserve(filters.size());
+            for (const SaveFileFilter& f : filters) {
+                names.push_back(f.name.toStdWString());
+                patterns.push_back(f.pattern.toStdWString());
+                specs.push_back(COMDLG_FILTERSPEC {names.back().c_str(), patterns.back().c_str()});
+            }
+            const int chosenIndex = filters.empty()
+                ? 0
+                : std::clamp(defaultFilterIndex, 0, static_cast<int>(filters.size()) - 1);
+            const QString defaultExt = filters.empty() ? QString() : filters[static_cast<std::size_t>(chosenIndex)].extension;
+
             ComPtr<IFileSaveDialog> dialog;
             ComPtr<IShellItem> item;
             PWSTR path = nullptr;
@@ -319,8 +339,9 @@ QString pickSaveFile(
                     ::CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))
                 && SUCCEEDED(dialog->GetOptions(&options))
                 && SUCCEEDED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT))
-                && SUCCEEDED(dialog->SetFileTypes(1, &spec))
-                && SUCCEEDED(dialog->SetDefaultExtension(reinterpret_cast<LPCWSTR>(extension.utf16())))
+                && (specs.empty() || SUCCEEDED(dialog->SetFileTypes(static_cast<UINT>(specs.size()), specs.data())))
+                && (specs.empty() || SUCCEEDED(dialog->SetFileTypeIndex(static_cast<UINT>(chosenIndex + 1))))
+                && (defaultExt.isEmpty() || SUCCEEDED(dialog->SetDefaultExtension(reinterpret_cast<LPCWSTR>(defaultExt.utf16()))))
                 && SUCCEEDED(dialog->SetFileName(reinterpret_cast<LPCWSTR>(fileName.utf16())))
                 && SUCCEEDED(dialog->SetTitle(reinterpret_cast<LPCWSTR>(title.utf16())))
                 && SUCCEEDED(showPicker(dialog.Get(), owner)) && SUCCEEDED(dialog->GetResult(&item))

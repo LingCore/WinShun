@@ -285,6 +285,17 @@ private slots:
         QCOMPARE(recovered.clipboardKeys.key(ClipKeyAction::Edit), combo(Qt::ControlModifier, Qt::Key_E));
         QCOMPARE(recovered.clipboardKeys.key(ClipKeyAction::SaveFiles), combo(Qt::ControlModifier, Qt::Key_S));
         QCOMPARE(recovered.clipboardKeys.key(ClipKeyAction::Pin), combo(Qt::ControlModifier, Qt::Key_P));
+        QCOMPARE(recovered.clipboardKeys.key(ClipKeyAction::TypeText), QKeyCombination());
+        QCOMPARE(recovered.clipboardTypeTextPaste, false);
+
+        // TypeText shortcut & clipboardTypeTextPaste persist cleanly (#624).
+        recovered.clipboardTypeTextPaste = true;
+        recovered.clipboardKeys.set(ClipKeyAction::TypeText, combo(Qt::AltModifier, Qt::Key_T));
+        recovered.save();
+        Settings reloaded;
+        reloaded.load();
+        QVERIFY(reloaded.clipboardTypeTextPaste);
+        QCOMPARE(reloaded.clipboardKeys.key(ClipKeyAction::TypeText), combo(Qt::AltModifier, Qt::Key_T));
     }
 };
 

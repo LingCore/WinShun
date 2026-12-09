@@ -265,13 +265,17 @@ private:
         QEasingCurve moveCurve, shiftCurve;
     };
 
+    bool folderSizing() const { return m_avoidInside && !m_panel; }
     int widthNow() const; // what it is as placed: the launcher's own width, else the window's
     int widthOn(QScreen* screen) const; // the launcher's width on that screen's work area
+    int folderWidthOn(QScreen* screen) const; // the folder-typing corner box's width on that screen's work area
     void fitWidth(QScreen* screen); // before placing it there
     void stepSizing(); // the pointer moved, the edge held
     void endSizing(bool cancel);
     // Physical pixels wide, centred on `centre` (physical), within the work area.
     void applyWidth(int width, qreal centre);
+    // Physical pixels wide, keeping one edge fixed (`anchorRight`: right edge at `anchorEdge`, else left).
+    void applySideWidth(int width, bool anchorRight, int anchorEdge);
     void keepWidth(); // as it is now: remembered, and m_left (dropped) where it went
     QPoint settleOn(QScreen* screen, bool updateRoom = true); // where the window goes there; sets room
     QPoint settleAvoiding(QScreen* screen, bool fitList = false); // fitList: inside, narrowed to the list
@@ -355,6 +359,7 @@ private:
     int m_defaultWidth = 0; // see rememberWidth; 0: not managed
     int m_minWidth = 0;
     int m_wantedWidth = 0; // its user's
+    int m_folderWantedWidth = 0; // folder-typing corner box's own width (FolderWidth)
     int m_boxWidth = 0; // ... within the work area it is on
     bool m_sizing = false;
     bool m_windowSizingEnabled = false;

@@ -519,7 +519,8 @@ bool localIconPath(const QString& path)
         return false;
     if (native.size() >= 2 && native[1] == u':') {
         const wchar_t root[] {static_cast<wchar_t>(native[0].unicode()), L':', L'\\', L'\0'};
-        return ::GetDriveTypeW(root) != DRIVE_REMOTE;
+        const UINT type = ::GetDriveTypeW(root);
+        return type != DRIVE_REMOTE && type != DRIVE_NO_ROOT_DIR;
     }
     return true;
 }

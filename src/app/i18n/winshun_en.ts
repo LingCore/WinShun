@@ -1343,6 +1343,10 @@
         <translation>Paste as plain text by default</translation>
     </message>
     <message>
+        <source>用模拟键盘逐字输入粘贴文字</source>
+        <translation>Type text keystroke by keystroke</translation>
+    </message>
+    <message>
         <source>粘贴后保持位置</source>
         <translation>Keep place after pasting</translation>
     </message>
@@ -4077,8 +4081,16 @@
         <translation>Type what to run, then press Enter</translation>
     </message>
     <message>
+        <source>在 %1 中运行命令，按 Enter 运行</source>
+        <translation>Type a command to run in %1, then press Enter</translation>
+    </message>
+    <message>
         <source>例如 ipconfig /all、regedit、shell:startup；运行过的命令会列在这里</source>
         <translation>Such as ipconfig /all, regedit or shell:startup. What you ran before is listed here</translation>
+    </message>
+    <message>
+        <source>例如 mkdir folder01、code .、git status；运行过的命令会列在这里</source>
+        <translation>Such as mkdir folder01, code . or git status. What you ran before is listed here</translation>
     </message>
     <message>
         <source>按 Tab 切换范围</source>
@@ -9166,6 +9178,22 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>A click, a double click, Enter, Alt+number and the quick paste keys all paste plain text; files and pictures paste as they are</translation>
     </message>
     <message>
+        <source>用模拟键盘逐字输入粘贴文字</source>
+        <translation>Type text keystroke by keystroke</translation>
+    </message>
+    <message>
+        <source>逐字输入;模拟键盘;打字;禁用粘贴;无法粘贴;密码框;远程桌面;虚拟机;type;keyboard</source>
+        <translation>type;keyboard;keystroke;simulate;paste disabled;password;remote desktop;vm</translation>
+    </message>
+    <message>
+        <source>适合禁止 Ctrl+V 的密码框、远程桌面或虚拟机；只对 2000 字以内的纯文本生效，更长文字、图片和文件仍用常规粘贴。不开启时也可在列表右键菜单选“逐字输入”</source>
+        <translation>For password fields, remote desktops or VMs that block Ctrl+V; applies to plain text up to 2000 characters, while longer text, pictures and files still paste normally. Even when off, you can choose “Type text” from an entry&apos;s right-click menu</translation>
+    </message>
+    <message>
+        <source>输入中途按 Esc 或切换窗口会立即停止，且不会覆盖系统剪贴板；管理员身份运行的程序里无法模拟输入</source>
+        <translation>Pressing Esc or switching windows stops typing at once and leaves the system clipboard untouched; cannot type into programs run as administrator</translation>
+    </message>
+    <message>
         <source>单击;点击;点一下;直接粘贴;双击;远程;手机;触屏</source>
         <translation>click;single click;one click;paste directly;double click;remote;phone;touch</translation>
     </message>
@@ -10781,16 +10809,71 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Only file and folder names are indexed, unless “Search file contents” is on: then contents are read while the PC is idle. Previously indexed items remain searchable when the server is offline or WSL is stopped, and update automatically when it returns.</translation>
     </message>
     <message>
+        <source>全局自动扫描时段</source>
+        <translation>Global automatic scan window</translation>
+    </message>
+    <message>
+        <source>网络;共享;扫描;时段;时间;全局;计划;定时;夜间;自动;network;share;schedule;window;global</source>
+        <translation>network;share;scan;schedule;window;hours;global;night;automatic</translation>
+    </message>
+    <message>
+        <source>统一限制所有网络与 WSL 位置的自动扫描时段；时段外暂停后台核对与内容读取，已有结果照常可搜，下方各位置也可单独覆盖</source>
+        <translation>Limit automatic scanning for all network and WSL locations to these hours. Background checks and content reads pause outside this window while cached results remain searchable. Any location below can override this.</translation>
+    </message>
+    <message>
+        <source>全局扫描开始时间，24 小时制</source>
+        <translation>Global scan start time, 24-hour clock</translation>
+    </message>
+    <message>
+        <source>全局扫描结束时间，24 小时制</source>
+        <translation>Global scan end time, 24-hour clock</translation>
+    </message>
+    <message>
+        <source>本地时间，可跨午夜；相同时间表示全天</source>
+        <translation>Local time; may cross midnight. Equal times mean all day.</translation>
+    </message>
+    <message>
+        <source>请输入 00:00–23:59 之间的时间</source>
+        <translation>Enter a time from 00:00 to 23:59</translation>
+    </message>
+    <message numerus="yes">
+        <source>当前有 %n 个位置使用单独时段，不受全局设置控制</source>
+        <translation>
+            <numerusform>%n location uses a custom schedule and does not follow the global setting</numerusform>
+            <numerusform>%n locations use custom schedules and do not follow the global setting</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>全部改为跟随全局</source>
+        <translation>Follow global for all</translation>
+    </message>
+    <message>
         <source>网络与 WSL 文件夹</source>
         <translation>Network and WSL folders</translation>
     </message>
     <message>
-        <source>添加 NAS、共享文件夹或 WSL 中的项目、用户目录，和本机文件一起搜索</source>
-        <translation>Add a NAS, shared folder, or WSL project or home folder to search alongside local files</translation>
+        <source>添加整台服务器（如 \\192.168.1.10）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
+        <translation>Add a whole server (such as \\192.168.1.10), a shared folder, or a WSL folder to search alongside local files</translation>
     </message>
     <message>
-        <source>粘贴网络路径、WebDAV 网址或 WSL 文件夹</source>
-        <translation>Network path, WebDAV URL or WSL folder</translation>
+        <source>粘贴服务器、共享路径、WebDAV 或 WSL 路径</source>
+        <translation>Server, shared path, WebDAV or WSL path</translation>
+    </message>
+    <message>
+        <source>添加整台服务器</source>
+        <translation>Add whole server</translation>
+    </message>
+    <message>
+        <source>已添加整台服务器</source>
+        <translation>Whole server added</translation>
+    </message>
+    <message>
+        <source>选择共享文件夹</source>
+        <translation>Choose shared folders</translation>
+    </message>
+    <message>
+        <source>%1 上共享的文件夹，点一下单独添加，或直接添加整台服务器：</source>
+        <translation>Shared folders on %1. Click one to add it alone, or add the whole server:</translation>
     </message>
     <message>
         <source>查看 WSL 发行版</source>
@@ -11943,6 +12026,46 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>ShareScanControls</name>
     <message>
+        <source>跟随全局</source>
+        <translation>Follow global</translation>
+    </message>
+    <message>
+        <source>始终不限时段</source>
+        <translation>Always allow</translation>
+    </message>
+    <message>
+        <source>自定义时段</source>
+        <translation>Custom window</translation>
+    </message>
+    <message>
+        <source>每天 %1–%2（单独）</source>
+        <translation>Daily %1–%2 (custom)</translation>
+    </message>
+    <message>
+        <source>始终不限时段（单独）</source>
+        <translation>Always allow (custom)</translation>
+    </message>
+    <message>
+        <source>跟随全局（每天 %1–%2）</source>
+        <translation>Follow global (daily %1–%2)</translation>
+    </message>
+    <message>
+        <source>跟随全局（不限时段）</source>
+        <translation>Follow global (any time)</translation>
+    </message>
+    <message>
+        <source>自动扫描时段</source>
+        <translation>Automatic scan window</translation>
+    </message>
+    <message>
+        <source>当前全局：每天 %1–%2</source>
+        <translation>Current global: daily %1–%2</translation>
+    </message>
+    <message>
+        <source>当前全局：不限时段</source>
+        <translation>Current global: any time</translation>
+    </message>
+    <message>
         <source>每天 %1–%2</source>
         <translation>Daily %1–%2</translation>
     </message>
@@ -11999,8 +12122,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Enter a depth from 0 to 1024; 0 means unlimited</translation>
     </message>
     <message>
-        <source>1 层只读取当前文件夹，不进入子文件夹。时段外暂停后台读取，已有结果保留；“立即核对”可临时扫描一次文件名。</source>
-        <translation>Depth 1 lists this folder without entering subfolders. Background reads pause outside these hours; cached results stay available. Check now runs one manual scan of file names.</translation>
+        <source>1 层只读取顶层目录，不进入子文件夹。时段外暂停后台读取，已有结果保留；“立即核对”可临时扫描一次文件名。</source>
+        <translation>Depth 1 lists only the top level without entering subfolders. Background reads pause outside these hours; cached results stay available. Check now runs one manual scan of file names.</translation>
     </message>
 </context>
 <context>
@@ -12206,6 +12329,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>第几条保留格式粘贴</source>
         <translation>Paste that row with formatting</translation>
+    </message>
+    <message>
+        <source>逐字输入（模拟键盘）</source>
+        <translation>Type text (simulated keyboard)</translation>
     </message>
     <message>
         <source>按住连按往下选，松开粘贴</source>
@@ -14573,6 +14700,42 @@ Double-click grip: expand/collapse search panel</translation>
         <source>保留格式粘贴</source>
         <translation>Paste with formatting</translation>
     </message>
+    <message>
+        <source>逐字输入</source>
+        <translation>Type text</translation>
+    </message>
+    <message>
+        <source>请松开修饰键后再逐字输入</source>
+        <translation>Release modifier keys before typing text</translation>
+    </message>
+    <message>
+        <source>那个窗口没有回到前面，未能逐字输入</source>
+        <translation>The window did not come back to the front; text was not typed</translation>
+    </message>
+    <message>
+        <source>那个程序以管理员身份运行，无法模拟键盘输入</source>
+        <translation>That program runs as administrator and cannot receive simulated keyboard input</translation>
+    </message>
+    <message>
+        <source>窗口已切换，已停止逐字输入</source>
+        <translation>Window switched; stopped typing</translation>
+    </message>
+    <message>
+        <source>模拟键盘输入失败</source>
+        <translation>Simulated keyboard typing failed</translation>
+    </message>
+    <message>
+        <source>这一条没有可输入的文字</source>
+        <translation>This entry has no text to type</translation>
+    </message>
+    <message>
+        <source>文字超过 %1 字，请改用普通粘贴</source>
+        <translation>Text exceeds %1 characters; use regular paste instead</translation>
+    </message>
+    <message>
+        <source>没有找到要输入文字的窗口</source>
+        <translation>No target window found to type into</translation>
+    </message>
     <message numerus="yes">
         <source>复制 %Ln 条</source>
         <translation>
@@ -14869,6 +15032,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>遮住 / 显示内容</source>
         <translation>Mask / reveal content</translation>
+    </message>
+    <message>
+        <source>逐字输入（模拟键盘）</source>
+        <translation>Type text (simulated keyboard)</translation>
     </message>
     <message>
         <source>已被面板内数字键粘贴（Alt+1–9）使用</source>
@@ -16864,6 +17031,10 @@ Content index: %5</translation>
         <translation>Search text in %1 files</translation>
     </message>
     <message>
+        <source>搜点什么...</source>
+        <translation>Search...</translation>
+    </message>
+    <message>
         <source>搜索应用、文件和文件内容</source>
         <translation>Search apps, files and text</translation>
     </message>
@@ -16885,6 +17056,10 @@ Content index: %5</translation>
     <message>
         <source>在此文件夹打开</source>
         <translation>Open in this folder</translation>
+    </message>
+    <message>
+        <source>在此文件夹运行</source>
+        <translation>Run in this folder</translation>
     </message>
     <message>
         <source>以管理员身份在此文件夹打开</source>
@@ -19082,6 +19257,14 @@ Content index: %5</translation>
         <translation>Run before</translation>
     </message>
     <message>
+        <source>在 %1 中运行</source>
+        <translation>Run in %1</translation>
+    </message>
+    <message>
+        <source>在 %1 中运行 · 运行过</source>
+        <translation>Run in %1 · Run before</translation>
+    </message>
+    <message>
         <source>自定义命令 · %1</source>
         <translation>Custom command · %1</translation>
     </message>
@@ -19693,13 +19876,28 @@ Content index: %5</translation>
         <source>这次核对少了 %1（原有 %2），先不删除：可能是服务器的磁盘还没准备好。半小时后再核对一次；确实删掉了，就点“按现在的内容更新”</source>
         <translation>This check found %1 fewer (of %2), so nothing is removed yet: the server&apos;s disks may not be ready. It checks again in half an hour; if they were deleted indeed, click “Update to what is there now”</translation>
     </message>
+    <message numerus="yes">
+        <source>%n 个共享</source>
+        <translation>
+            <numerusform>%n share</numerusform>
+            <numerusform>%n shares</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>暂无共享文件夹</source>
+        <translation>No shared folders</translation>
+    </message>
     <message>
         <source>%1 不是映射的网络驱动器</source>
         <translation>%1 is not a mapped network drive</translation>
     </message>
     <message>
-        <source>还要写上共享文件夹的名字，例如 \\%1\资料</source>
-        <translation>Add the shared folder&apos;s name too, such as \\%1\Documents</translation>
+        <source>还要写上 WSL 发行版和目录名，例如 %1</source>
+        <translation>Add the WSL distribution and folder name too, such as %1</translation>
+    </message>
+    <message>
+        <source>服务器地址格式不正确，请检查名称或 IP，例如 \\192.168.1.10</source>
+        <translation>Invalid server address: check the name or IP, such as \\192.168.1.10</translation>
     </message>
     <message>
         <source>WebDAV 网址要以 http:// 或 https:// 开头，例如 https://192.168.1.10:5006/资料</source>
@@ -19714,8 +19912,8 @@ Content index: %5</translation>
         <translation>This WebDAV address is not right: check the server name and the port, such as https://192.168.1.10:5006/Documents</translation>
     </message>
     <message>
-        <source>请输入网络路径或 WebDAV 网址，例如 \\192.168.1.10\资料、https://192.168.1.10:5006/资料</source>
-        <translation>Enter a network path or a WebDAV address, such as \\192.168.1.10\Documents or https://192.168.1.10:5006/Documents</translation>
+        <source>请输入服务器、共享路径或 WebDAV 网址，例如 \\192.168.1.10、\\192.168.1.10\资料、https://192.168.1.10:5006/资料</source>
+        <translation>Enter a server, shared path, or WebDAV address, such as \\192.168.1.10, \\192.168.1.10\Documents, or https://192.168.1.10:5006/Documents</translation>
     </message>
     <message>
         <source>已经添加过了</source>

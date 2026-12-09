@@ -5,6 +5,7 @@
 #include "WebDav.h"
 #include "Win32Util.h"
 #include "Wsl.h"
+#include "Wtf8.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -629,6 +630,12 @@ OneAtATime& asking()
 
 unsigned long openRoot(std::wstring_view path)
 {
+    if (unc::isServer(path)) {
+        unsigned long error = 0;
+        (void)listShares(unc::host(path), &error);
+        windowsSaid(unc::host(path), error);
+        return error;
+    }
     // As Lister opens it: "\\?\UNC\host\share\" is the share itself.
     const std::wstring root = win32::longPath(path) + L'\\';
     const win32::UniqueHandle h(::CreateFileW(root.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
@@ -716,14 +723,53 @@ bool Lister::operator()(const Crawler::Root& dir, DirListing& out)
     if (webdav::isWebDavPath(m_root))
         return listWithFind(dir, out, false);
     const bool atRoot = win32::equalsIgnoreCase(dir.path, m_root);
+    if (unc::isServer(dir.path)) {
+        unsigned long error = 0;
+        const std::wstring_view server = unc::host(dir.path);
+        const std::vector<std::wstring> shares
+            = m_options.listShares ? m_options.listShares(server, &error) : listShares(server, &error);
+        if (error != 0)
+            return fail(error, true);
+        for (const std::wstring& shareName : shares) {
+            if (m_stopPass.stop_requested())
+                return false;
+            out.scratchPath.assign(dir.path).append(1, L'\\').append(shareName);
+            // Only path-based exclusions apply to share roots; name rules are for folders inside shares.
+            if (m_crawler.isExcludedPath(out.scratchPath))
+                continue;
+            const auto offset = static_cast<std::uint32_t>(out.names.size());
+            wtf8::append(out.names, wtf8::view(shareName));
+            const auto length = static_cast<std::uint16_t>(out.names.size() - offset);
+            const auto wideOffset = static_cast<std::uint32_t>(out.wideNames.size());
+            out.wideNames.append(shareName);
+            const std::uint8_t flags = static_cast<std::uint8_t>(EntryFlag::Directory | dir.inheritedFlags);
+            out.items.push_back({offset, length, flags, true, wideOffset,
+                static_cast<std::uint32_t>(out.wideNames.size() - wideOffset), 0, 0, kUnknownSize, 0});
+        }
+        m_inARow = 0;
+        m_items.fetch_add(out.items.size(), std::memory_order_relaxed);
+        if (m_options.progress)
+            m_options.progress->fetch_add(out.items.size(), std::memory_order_relaxed);
+        return true;
+    }
+    const bool atShareRoot = win32::equalsIgnoreCase(dir.path, unc::shareRoot(dir.path));
     std::wstring path = win32::longPath(dir.path);
-    if (atRoot)
+    if (atRoot || atShareRoot)
         path.push_back(L'\\'); // "\\?\UNC\host\share\": the share itself
     const win32::UniqueHandle h(::CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
         nullptr));
-    if (!h.valid())
-        return fail(::GetLastError(), atRoot);
+    if (!h.valid()) {
+        const unsigned long error = ::GetLastError();
+        // Under a server root ("\\nas"), one stale or unmounted share must not
+        // abort the whole server pass while NetShareEnum succeeded.
+        if (!atRoot && atShareRoot && unc::isServer(m_root)
+            && (error == ERROR_BAD_NET_NAME || error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)) {
+            m_denied.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        return fail(error, atRoot);
+    }
     out.readBuffer.resize((m_options.bufferBytes + 7) / sizeof(std::uint64_t));
     const auto bytes = static_cast<DWORD>(out.readBuffer.size() * sizeof(std::uint64_t));
 

@@ -89,4 +89,20 @@ inline QRect inList(const QRect& area, const QRect& list, const QRect& lists, co
     return {x, y, width, height};
 }
 
+// Single-edge horizontal resize inside [workLeft, workRight] (physical or logical
+// pixels, all in the same coordinate space): keeps the opposite edge fixed
+// (`anchorRight`: right edge at `anchorEdge`; otherwise left edge at `anchorEdge`)
+// and clamps the width between `minWidth` and the available room up to `maxWidth`.
+// Returns `{x, width}`.
+inline std::pair<int, int> sideResize(
+    int workLeft, int workRight, int minWidth, int maxWidth, int wantedWidth, bool anchorRight, int anchorEdge)
+{
+    const int room = anchorRight ? std::min(maxWidth, anchorEdge - workLeft)
+                                 : std::min(maxWidth, workRight - anchorEdge);
+    const int least = std::min(minWidth, std::max(1, room));
+    const int width = std::clamp(wantedWidth, least, std::max(least, room));
+    const int x = std::clamp(anchorRight ? anchorEdge - width : anchorEdge, workLeft, std::max(workLeft, workRight - width));
+    return {x, width};
+}
+
 } // namespace ws::windowavoidance

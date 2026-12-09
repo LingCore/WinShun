@@ -33,6 +33,7 @@ namespace ws::shell {
 void open(const QString&, bool, std::function<void(bool)>) {}
 QString pickFile(HWND, const QString&, const std::vector<std::pair<QString, QString>>&) { return {}; }
 QString pickSaveFile(HWND, const QString&, const QString&, const QString&, const QString&) { return {}; }
+QString pickSaveFile(HWND, const QString&, const QString&, const std::vector<SaveFileFilter>&, int) { return {}; }
 } // namespace ws::shell
 
 namespace {

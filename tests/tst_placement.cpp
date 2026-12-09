@@ -365,6 +365,27 @@ private slots:
         static_assert(boxside::shown(5000, 339, 639, 60) == 639);
         static_assert(boxside::shown(200, 339, 639, 60) == 200);
     }
+
+    // Folder-typing corner popup: single-edge resize keeps the opposite edge
+    // fixed, allows shrinking down to 320 px, and clamps to the work area.
+    void sideResizeKeepsOppositeEdge()
+    {
+        // 1920 work area [0, 1920], maxWidth = 1896, minWidth = 320.
+        // Anchored at right edge 1920 (Explorer maximized):
+        // widening from 460 to 620 moves only left edge to 1300.
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 620, true, 1920), std::pair(1300, 620));
+        // shrinking from 460 to 380 moves only left edge to 1540.
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 380, true, 1920), std::pair(1540, 380));
+        // shrinking past 320 clamps at 320 with right edge still at 1920.
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 200, true, 1920), std::pair(1600, 320));
+        // widening past left edge of work area (right edge at 1000) stops at x = 0.
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 1500, true, 1000), std::pair(0, 1000));
+        // Dragging right edge keeps left edge fixed at 740.
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 600, false, 740), std::pair(740, 600));
+        QCOMPARE(windowavoidance::sideResize(0, 1920, 320, 1896, 200, false, 740), std::pair(740, 320));
+        // Negative monitor coordinates (second monitor to the left: [-1920, 0]).
+        QCOMPARE(windowavoidance::sideResize(-1920, 0, 320, 1896, 540, true, -20), std::pair(-560, 540));
+    }
 };
 
 QTEST_APPLESS_MAIN(PlacementTest)

@@ -516,6 +516,7 @@ private:
     // notFileList: typed in OneCommander elsewhere than a file list (TypeToSearch::giveBack)
     void typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,
         const RECT& list = {}, bool notFileList = false);
+    void resolveRunContextFolder(); // active folder of m_runContextWindow for ">" run lines (GitHub #626)
     void followTypingSelection();
     void cancelTypingSelection();
     // The file selected in Explorer, framed (GitHub #548): placed by the
@@ -1198,6 +1199,10 @@ private:
     // In front when the launcher last opened: where a screenshot of the
     // history (jt, Enter) is pasted, and a favorite shortcut pressed.
     HWND m_launcherTarget = nullptr;
+    // Foreground non-WinShun window when the launcher opened/focused: queried
+    // lazily on m_typingWorker when the user enters ">" run mode (GitHub #626).
+    HWND m_runContextWindow = nullptr;
+    std::uint64_t m_contextFolderAsk = 0;
     std::unique_ptr<KeyPresser> m_keyPresser; // made the first time one is
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_clipWindow; // the clipboard's; created a moment after the start

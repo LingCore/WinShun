@@ -544,21 +544,42 @@ bool Crawler::isExcludedDir(std::wstring_view fullPath, std::wstring_view name) 
 bool Crawler::isExcludedPath(std::wstring_view fullPath) const
 {
     // Check every ancestor folder ("C:\a", "C:\a\b", ...) and the path itself;
-    // on a share, from the folders in it on ("\\nas\docs\a", ...).
+    // on a share, from the server and share roots on ("\\nas", "\\nas\docs", "\\nas\docs\a", ...).
     const bool share = unc::isUnc(fullPath);
-    std::size_t start = share ? unc::shareRoot(fullPath).size() : fullPath.find(L'\\');
-    // A whole drive ("C:") excluded.
-    if (!share) {
-        const std::wstring_view drive = fullPath.substr(0, start);
-        if (drive.size() == 2 && drive[1] == L':' && isExcludedDir(drive, drive))
+    if (share) {
+        const auto excludedRoot = [&](std::wstring_view root) {
+            return !root.empty() && !holdsOnlyTheWay(root)
+                && std::ranges::any_of(m_rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, root); });
+        };
+        const std::wstring_view hostName = unc::host(fullPath);
+        const std::wstring_view server = hostName.empty() ? std::wstring_view() : fullPath.substr(0, 2 + hostName.size());
+        if (excludedRoot(server))
             return true;
-    } else if (const std::wstring_view root = fullPath.substr(0, std::min(start, fullPath.size()));
-               !holdsOnlyTheWay(root)
-               && std::ranges::any_of(m_rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, root); })) {
+        if (unc::isServer(fullPath))
+            return false;
+        const std::size_t start = unc::shareRoot(fullPath).size();
         // A whole share ("\\nas\docs": a drive mapped to it excluded whole).
         // By its path alone: a name rule is for the folders in it.
-        return true;
+        if (excludedRoot(fullPath.substr(0, std::min(start, fullPath.size()))))
+            return true;
+        if (start >= fullPath.size())
+            return false;
+        std::size_t pos = start;
+        while (pos != std::wstring_view::npos) {
+            const std::size_t end = fullPath.find(L'\\', pos + 1);
+            const std::wstring_view prefix = fullPath.substr(0, end);
+            const std::wstring_view name = prefix.substr(pos + 1);
+            if (!name.empty() && isExcludedDir(prefix, name))
+                return true;
+            pos = end;
+        }
+        return false;
     }
+    std::size_t start = fullPath.find(L'\\');
+    // A whole drive ("C:") excluded.
+    const std::wstring_view drive = fullPath.substr(0, start);
+    if (drive.size() == 2 && drive[1] == L':' && isExcludedDir(drive, drive))
+        return true;
     if (start >= fullPath.size())
         return false;
     while (start != std::wstring_view::npos) {

@@ -138,6 +138,52 @@ private slots:
         QCOMPARE(paste::sendPasteKeys(m_root).method, paste::Result::Method::Keys);
         QTRY_COMPARE_WITH_TIMEOUT(m_keys, 1, 1000);
     }
+
+    // GitHub #624: simulated keyboard typing converts UTF-16 text into SendInput
+    // keystroke pairs safely, preserves surrogate pairs across batch boundaries,
+    // and respects cancellation.
+    void buildAndSendTypedText()
+    {
+        // CRLF collapses to one VK_RETURN, Tab -> VK_TAB, control chars skipped, Unicode & emoji preserved.
+        const std::wstring sample = L"A\r\n\t\x07中\U0001F600";
+        const std::vector<INPUT> inputs = paste::buildTypeInputs(sample);
+        // 'A' (1) + Return (1) + Tab (1) + '中' (1) + surrogate pair (2) = 6 code units -> 12 INPUTs
+        QCOMPARE(inputs.size(), std::size_t(12));
+        QCOMPARE(inputs[0].ki.dwFlags, DWORD(KEYEVENTF_UNICODE));
+        QCOMPARE(inputs[0].ki.wScan, WORD(L'A'));
+        QCOMPARE(inputs[1].ki.dwFlags, DWORD(KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        QCOMPARE(inputs[2].ki.wVk, WORD(VK_RETURN));
+        QCOMPARE(inputs[3].ki.wVk, WORD(VK_RETURN));
+        QCOMPARE(inputs[3].ki.dwFlags, DWORD(KEYEVENTF_KEYUP));
+        QCOMPARE(inputs[4].ki.wVk, WORD(VK_TAB));
+        QCOMPARE(inputs[6].ki.wScan, WORD(L'中'));
+        // Emoji U+1F600 -> UTF-16 surrogate pair 0xD83D 0xDE00
+        QCOMPARE(inputs[8].ki.wScan, WORD(0xD83D));
+        QCOMPARE(inputs[10].ki.wScan, WORD(0xDE00));
+
+        // Batching keeps surrogate pair intact in the same SendInput batch.
+        static std::vector<UINT> batchSizes;
+        batchSizes.clear();
+        const auto fakeSend = [](UINT count, LPINPUT, int) -> UINT {
+            batchSizes.push_back(count);
+            return count;
+        };
+        std::atomic<bool> cancel {false};
+        // batchChars=1: 'A' (2), '\r\n' (2), '\t' (2), '中' (2), emoji pair stays together (4).
+        const paste::TypeResult res = paste::sendTypedText(nullptr, sample, cancel, fakeSend, 1, 0);
+        QCOMPARE(res.outcome, paste::TypeResult::Outcome::Done);
+        QCOMPARE(res.charsTyped, std::size_t(6));
+        QCOMPARE(res.charsTotal, std::size_t(6));
+        QCOMPARE(batchSizes, (std::vector<UINT> {2, 2, 2, 2, 4}));
+
+        // Cancellation stops before sending any keystrokes.
+        cancel.store(true);
+        batchSizes.clear();
+        const paste::TypeResult stopped = paste::sendTypedText(nullptr, L"hello", cancel, fakeSend, 2, 0);
+        QCOMPARE(stopped.outcome, paste::TypeResult::Outcome::Cancelled);
+        QCOMPARE(stopped.charsTyped, std::size_t(0));
+        QVERIFY(batchSizes.empty());
+    }
 };
 
 QTEST_GUILESS_MAIN(PasterTest)

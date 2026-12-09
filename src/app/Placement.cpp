@@ -37,6 +37,10 @@ constexpr int kCaretGap = 12; // ... and another program's text caret: the line 
 // Logical pixels between the taskbar and a window over it, and that window
 // and the work area's edges: Windows 11's Start menu and search keep 12.
 constexpr int kTaskbarGap = 12;
+// Folder-typing compact corner box (Explorer / Opus / OneCommander): independent
+// of the main launcher's 760 / 640 width bounds.
+constexpr int kFolderDefaultWidth = 460;
+constexpr int kFolderMinWidth = 320;
 // The launcher's search box (SearchBar.qml): by a taskbar on the left or
 // right, it is level with the button.
 
@@ -292,6 +296,7 @@ struct Placement::Hook {
                     // windows attached to a caret. Automatic fitting is never saved.
                     self->m_box.reset();
                     self->m_avoid.reset();
+                    self->m_avoidInside = false;
                     self->setTaskbar({});
                     self->m_dropped = true;
                     self->m_left = self->m_window->x();
@@ -498,6 +503,7 @@ void Placement::placeDisplay(const QRect& geometry, int room, bool above)
     m_glide.stop();
     m_box.reset();
     m_avoid.reset();
+    m_avoidInside = false;
     setTaskbar({});
     m_dropped = true;
     m_left = geometry.x();
@@ -520,6 +526,7 @@ void Placement::attachBy(const QRect& box, QScreen* screen, int gap)
 {
     m_glide.stop();
     m_avoid.reset();
+    m_avoidInside = false;
     m_box = box;
     m_boxGap = gap;
     setTaskbar({});
@@ -563,6 +570,7 @@ void Placement::attachTaskbar(const taskbar::Spot& spot)
 {
     m_glide.stop();
     m_avoid.reset();
+    m_avoidInside = false;
     const HMONITOR monitor = ::MonitorFromPoint(spot.anchor, MONITOR_DEFAULTTONEAREST);
     QScreen* screen = nullptr;
     for (QScreen* candidate : QGuiApplication::screens()) {
@@ -616,6 +624,7 @@ void Placement::enterPanel(QScreen* screen)
         return;
     m_glide.stop();
     m_avoid.reset();
+    m_avoidInside = false;
     settleSlide();
     m_box.reset();
     setAbove(false);
@@ -828,9 +837,9 @@ QPoint Placement::settleAvoiding(QScreen* screen, bool fitList)
         // (the user's width the most, the least width the launcher has the
         // least: Main.qml sizes the window by boxWidth); later, as it is then.
         const bool narrow = fitList && m_defaultWidth > 0 && !m_panel;
-        const int width = narrow ? std::min(460, widthOn(screen)) : widthNow();
+        const int width = narrow ? folderWidthOn(screen) : widthNow();
         const QRect spot = windowavoidance::inList(area, obstacle, logical(m_avoidLists), logical(m_avoidFrame),
-            {width, height}, {narrow ? std::min(320, width) : width, m_roomNeeded}, m_avoidGap);
+            {width, height}, {narrow ? std::min(kFolderMinWidth, width) : width, m_roomNeeded}, m_avoidGap);
         if (narrow && spot.width() != m_boxWidth) {
             m_boxWidth = spot.width();
             emit boxWidthChanged();
@@ -951,8 +960,11 @@ int Placement::fitHeight(int height)
     m_fitHeight = height;
     const QPoint at = settleAvoiding(screen);
     m_fitHeight = 0;
-    m_place = at;
-    m_window->setGeometry(QRect(at, QSize(m_window->width(), height))); // one SetWindowPos: moved and sized together
+    const NativeArea native = nativeArea(screen);
+    const int x = native.keepInside(m_window->x(), m_window->width(), native.work.x(),
+        native.work.x() + native.work.width(), native.origin.x());
+    m_place = {x, at.y()};
+    m_window->setGeometry(QRect(m_place, QSize(m_window->width(), height))); // one SetWindowPos: moved and sized together
     return height;
 }
 
@@ -992,6 +1004,7 @@ void Placement::moveHome()
     settleSlide();
     m_box.reset();
     m_avoid.reset();
+    m_avoidInside = false;
     setTaskbar({});
     m_taskbarSpot.reset();
     m_taskbarScreen.clear();
@@ -1016,6 +1029,7 @@ void Placement::centerOnScreen()
     settleSlide();
     m_box.reset();
     m_avoid.reset();
+    m_avoidInside = false;
     setTaskbar({});
     m_taskbarSpot.reset();
     m_taskbarScreen.clear();
@@ -1062,6 +1076,7 @@ void Placement::restoreDraggedPosition()
     settleSlide();
     m_box.reset();
     m_avoid.reset();
+    m_avoidInside = false;
     setTaskbar({});
     m_taskbarSpot.reset();
     m_taskbarScreen.clear();
@@ -1357,6 +1372,8 @@ void Placement::rememberWidth(int defaultWidth, int minimumWidth)
     const ini::Store& state = ini::Store::of(m_stateFile);
     const int saved = state.value(m_group + u"/Width"_s).toInt();
     m_wantedWidth = saved >= minimumWidth && saved <= 20000 ? saved : defaultWidth;
+    const int savedFolder = state.value(m_group + u"/FolderWidth"_s).toInt();
+    m_folderWantedWidth = savedFolder >= kFolderMinWidth && savedFolder <= 20000 ? savedFolder : kFolderDefaultWidth;
     m_boxWidth = widthOn(m_window ? m_window->screen() : QGuiApplication::primaryScreen());
     emit boxWidthChanged();
 }
@@ -1373,6 +1390,15 @@ int Placement::widthOn(QScreen* screen) const
     // Off the work area's edges by the gap the taskbar's windows keep.
     const int most = screen->availableGeometry().width() - 2 * kTaskbarGap;
     return std::max(std::min(m_minWidth, most), std::min(m_wantedWidth, most));
+}
+
+int Placement::folderWidthOn(QScreen* screen) const
+{
+    const int wanted = m_folderWantedWidth > 0 ? m_folderWantedWidth : kFolderDefaultWidth;
+    if (!screen)
+        return wanted;
+    const int most = screen->availableGeometry().width() - 2 * kTaskbarGap;
+    return std::max(std::min(kFolderMinWidth, most), std::min(wanted, most));
 }
 
 void Placement::fitWidth(QScreen* screen)
@@ -1405,8 +1431,15 @@ void Placement::stepSizing()
 {
     POINT cursor {};
     ::GetCursorPos(&cursor);
-    // Both edges move: the one held with the pointer, the other as far the other way.
     const LONG moved = m_sizeLeft ? m_sizeFrom.x - cursor.x : cursor.x - m_sizeFrom.x;
+    if (folderSizing()) {
+        // Corner-anchored folder-typing box: keep the opposite edge fixed and
+        // track the grabbed edge 1:1 down to kFolderMinWidth.
+        applySideWidth(int(m_sizeStart.right - m_sizeStart.left + moved), m_sizeLeft,
+            m_sizeLeft ? m_sizeStart.right : m_sizeStart.left);
+        return;
+    }
+    // Both edges move: the one held with the pointer, the other as far the other way.
     applyWidth(int(m_sizeStart.right - m_sizeStart.left + 2 * moved), (m_sizeStart.left + m_sizeStart.right) / 2.0);
 }
 
@@ -1451,6 +1484,24 @@ void Placement::applyWidth(int width, qreal centre)
         SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
 }
 
+void Placement::applySideWidth(int width, bool anchorRight, int anchorEdge)
+{
+    QScreen* screen = m_window ? m_window->screen() : nullptr;
+    if (!screen || !m_hwnd)
+        return;
+    const NativeArea native = nativeArea(screen);
+    const int most = native.work.width() - 2 * qRound(kTaskbarGap * native.scale);
+    const auto [x, clamped] = windowavoidance::sideResize(native.work.x(), native.work.x() + native.work.width(),
+        qRound(kFolderMinWidth * native.scale), most, width, anchorRight, anchorEdge);
+    const HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
+    RECT now {};
+    ::GetWindowRect(hwnd, &now);
+    if (now.left == x && now.right - now.left == clamped)
+        return;
+    ::SetWindowPos(hwnd, nullptr, x, now.top, clamped, now.bottom - now.top,
+        SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+
 void Placement::keepWidth()
 {
     QScreen* screen = m_window ? m_window->screen() : nullptr;
@@ -1465,8 +1516,17 @@ void Placement::keepWidth()
         m_left = native.origin.x() + qRound((r.left - native.origin.x()) / native.scale);
     if (width == m_boxWidth)
         return;
-    // Narrowed by the work area, it was not its user's doing: the wish stays.
-    if (width != widthOn(screen) || m_wantedWidth <= width) {
+    if (folderSizing()) {
+        if (width != folderWidthOn(screen) || m_folderWantedWidth <= width) {
+            m_folderWantedWidth = width;
+            ini::Store& state = ini::Store::of(m_stateFile);
+            if (m_folderWantedWidth == kFolderDefaultWidth)
+                state.remove(m_group + u"/FolderWidth"_s);
+            else
+                state.setValue(m_group + u"/FolderWidth"_s, m_folderWantedWidth);
+        }
+    } else if (width != widthOn(screen) || m_wantedWidth <= width) {
+        // Narrowed by the work area, it was not its user's doing: the wish stays.
         m_wantedWidth = width;
         ini::Store& state = ini::Store::of(m_stateFile);
         if (m_wantedWidth == m_defaultWidth)
@@ -1482,6 +1542,21 @@ void Placement::resetWidth()
 {
     if (m_defaultWidth <= 0 || m_sizing)
         return;
+    if (folderSizing()) {
+        const bool changed = m_folderWantedWidth != kFolderDefaultWidth;
+        m_folderWantedWidth = kFolderDefaultWidth;
+        ini::Store::of(m_stateFile).remove(m_group + u"/FolderWidth"_s);
+        QScreen* screen = m_window ? m_window->screen() : nullptr;
+        if (m_window && m_window->isVisible() && screen) {
+            RECT r {};
+            ::GetWindowRect(reinterpret_cast<HWND>(m_hwnd), &r);
+            applySideWidth(qRound(folderWidthOn(screen) * nativeArea(screen).scale), true, r.right);
+            keepWidth();
+        }
+        if (changed)
+            emit widthReset();
+        return;
+    }
     const bool changed = m_wantedWidth != m_defaultWidth;
     m_wantedWidth = m_defaultWidth;
     ini::Store::of(m_stateFile).remove(m_group + u"/Width"_s);

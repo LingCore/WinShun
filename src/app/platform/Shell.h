@@ -139,13 +139,14 @@ struct CommandOptions {
 // (Foxit warns about a caller it does not know, #64).
 void runCustom(const QString& command, const QString& directory, const QString& query,
     std::function<void(bool)> done = {}, CommandOptions options = {});
-// A line typed after ">" (core/RunLine.h, GitHub #582), as the Run box runs
-// it, from the user's own folder: a program with windows, a document, a
-// folder, a shell location or an address is opened; a console program, a
-// batch file and whatever only a command prompt reads is run in one that
-// stays open. With the user's normal rights, or as administrator (UAC asks;
-// declined, nothing is reported).
-void runLine(const QString& line, bool administrator, std::function<void(bool)> done = {});
+// A line typed after ">" (core/RunLine.h, GitHub #582, #626), as the Run box
+// runs it, in `workingDirectory` (or the user's home folder when empty): a
+// program with windows, a document, a folder, a shell location or an address
+// is opened; a console program, a batch file and whatever only a command
+// prompt reads is run in one that stays open. With the user's normal rights,
+// or as administrator (UAC asks; declined, nothing is reported).
+void runLine(const QString& line, bool administrator, std::function<void(bool)> done = {},
+    const QString& workingDirectory = {});
 // The elevated half of a command run as administrator through Win顺 itself
 // (silent, or a script that keeps its window): when this process was started
 // as "WinShun.exe --run-hidden <command line>" (or --run-shown), creates that
@@ -200,10 +201,20 @@ QString pickFolder(HWND owner, const QString& title, const QString& start = {});
 // The standard "open file" dialog (modal), for one file of the kinds in
 // `filters` ({"插件压缩包", "*.zip;*.wsplugin"} pairs). Empty when cancelled.
 QString pickFile(HWND owner, const QString& title, const std::vector<std::pair<QString, QString>>& filters);
+struct SaveFileFilter {
+    QString name;      // display label, e.g. "PDF 文档"
+    QString pattern;   // semicolon-separated glob(s), e.g. "*.pdf" or "*.jpg;*.jpeg"
+    QString extension; // default extension without dot, e.g. "pdf"
+};
+
 // The standard "save as" dialog (modal), starting at `fileName`, for a file
 // of one kind ("网页搜索", "json"); asks before replacing one. Empty when cancelled.
 QString pickSaveFile(HWND owner, const QString& title, const QString& fileName, const QString& filterName,
     const QString& extension);
+// The same, offering several file types in the dialog's format dropdown;
+// `defaultFilterIndex` (0-based) selects the initial entry.
+QString pickSaveFile(HWND owner, const QString& title, const QString& fileName,
+    const std::vector<SaveFileFilter>& filters, int defaultFilterIndex = 0);
 
 } // namespace ws::shell
 

@@ -4140,18 +4140,56 @@ int runSettings(const QStringList& args)
             if (!condition)
                 qWarning("share scan: %s", message);
         };
+        // Server root adding, deduplication against inner shares, and coverage check.
+        check(editor->addShare(u"\\\\127.0.0.1\\学习资料"_s).isEmpty(), "adding inner share failed");
+        editor->setShareContent(editor->shares().size() - 1, true);
+        check(editor->addShare(u"\\\\127.0.0.1"_s).isEmpty(), "adding bare SMB server failed");
+        check(editor->shareCovered(u"\\\\127.0.0.1\\学习资料"_s), "server root did not cover its share");
+        check(!editor->addShare(u"\\\\127.0.0.1\\学习资料"_s).isEmpty(), "child share under added server was accepted");
+        check(editor->shares().last().toMap().value(u"path"_s).toString() == u"\\\\127.0.0.1"_s
+            && editor->shares().last().toMap().value(u"content"_s).toBool()
+            && editor->shares().last().toMap().value(u"server"_s).toBool(),
+            "server root did not replace inner share or inherit content flag");
+        check(!editor->addShare(u"\\\\wsl.localhost"_s).isEmpty(), "bare WSL host should require distribution name");
+
+        // Global automatic scan window + per-location override + reset.
+        editor->setNetworkScanSchedule(true, u"22:30"_s, u"06:45"_s);
+        editor->setNetworkScanSchedule(true, u"25:99"_s, u"06:45"_s);
+        check(editor->networkScanScheduled() && editor->networkScanFrom() == u"22:30"_s
+            && editor->networkScanUntil() == u"06:45"_s, "global scan schedule validation failed");
         editor->setShareScan(0, true, u"23:15"_s, u"06:30"_s, 3);
         editor->setShareScan(0, true, u"26:00"_s, u"06:30"_s, 2);
         check(editor->shares().front().toMap().value(u"scanDepth"_s).toInt() == 3, "invalid time was accepted");
-        editor->setShareScan(2, true, u"22:00"_s, u"07:00"_s, 2);
+        editor->setShareScanMode(2, u"global"_s, u"22:00"_s, u"07:00"_s, 2);
+        check(editor->customShareScheduleCount() == 1, "custom share schedule count mismatch");
+
+        ShareIndexer::Status serverStatus = shareStatus(u"\\\\127.0.0.1"_s, ShareIndexer::State::Online, share::Problem::None, 18420);
+        serverStatus.shareCount = 4;
+        serverStatus.watching = true;
         editor->setShareStatuses({
             shareStatus(shareOnline, ShareIndexer::State::Paused, share::Problem::None, 48213),
             shareStatus(shareSignIn, ShareIndexer::State::Problem, share::Problem::NeedsSignIn, 0),
             shareStatus(shareWsl, ShareIndexer::State::Paused, share::Problem::None, 1230),
+            serverStatus,
         });
+        check(editor->shares().at(2).toMap().value(u"status"_s).toString().contains(u"22:30–06:45"_s),
+            "paused share following global did not display global window");
+        const QString serverCardStatus = editor->shares().last().toMap().value(u"status"_s).toString();
+        check(serverCardStatus.contains(u"4 个共享"_s) || serverCardStatus.contains(u"4 shares"_s),
+            "server root status did not report share count");
+
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(3))); // 搜索范围 › 网络与 WSL
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         settle(window, 3);
+        auto* globalFrom = visualNamed(window->contentItem(), u"globalScanFrom"_s);
+        auto* globalUntil = visualNamed(window->contentItem(), u"globalScanUntil"_s);
+        auto* resetAll = visualNamed(window->contentItem(), u"resetAllShareSchedules"_s);
+        check(globalFrom && globalUntil && resetAll && resetAll->isVisible(), "global scan controls not shown");
+        if (globalFrom) {
+            globalFrom->setProperty("text", u"22:00"_s);
+            QMetaObject::invokeMethod(globalFrom, "editingFinished");
+            check(editor->networkScanFrom() == u"22:00"_s, "global scan edit did not reach settings");
+        }
         std::function<QQuickItem*(QQuickItem*)> findControls = [&](QQuickItem* item) -> QQuickItem* {
             if (item->objectName() == u"shareScanControls" && item->property("share").toMap().value(u"path"_s).toString() == shareOnline)
                 return item;
@@ -4183,15 +4221,23 @@ int runSettings(const QStringList& args)
         depth->setProperty("text", u"4"_s);
         QMetaObject::invokeMethod(depth, "editingFinished");
         const auto scan = editor->shares().front().toMap();
-        check(scan.value(u"scanFrom"_s).toString() == u"23:45" && scan.value(u"scanDepth"_s).toInt() == 4, "QML edits did not reach settings");
-        QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(partOf(window, u"scope"_s, "sharesRow"))));
+        check(scan.value(u"scanMode"_s).toString() == u"custom"_s
+            && scan.value(u"scanFrom"_s).toString() == u"23:45" && scan.value(u"scanDepth"_s).toInt() == 4,
+            "QML edits did not reach settings");
+        QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(partOf(window, u"scope"_s, "networkScanRow"))));
         settle(window, 3);
+        check(saveGrab(window, out.filePath(u"share-scan-global.png"_s)), "global scan settings did not render");
         if (auto* viewport = qobject_cast<QQuickItem*>(flick)) {
             const auto top = controls->parentItem()->mapToItem(viewport, QPointF());
             flick->setProperty("contentY", flick->property("contentY").toDouble() + top.y() - 12);
             settle(window, 3);
         }
         check(saveGrab(window, out.filePath(u"share-scan.png"_s)), "settings did not render");
+        if (auto* viewport = qobject_cast<QQuickItem*>(flick)) {
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - viewport->height()));
+            settle(window, 3);
+            check(saveGrab(window, out.filePath(u"share-scan-server.png"_s)), "server root card did not render");
+        }
         if (args.contains(u"--compact"_s)) {
             const auto bottom = controls->mapToItem(qobject_cast<QQuickItem*>(flick), QPointF(0, controls->height()));
             const double height = flick->property("height").toDouble();
@@ -4199,9 +4245,16 @@ int runSettings(const QStringList& args)
             settle(window, 3);
             check(saveGrab(window, out.filePath(u"share-scan-bottom.png"_s)), "compact scan controls did not render");
         }
+        // Reset all custom overrides back to global.
+        if (resetAll) {
+            QMetaObject::invokeMethod(resetAll, "clicked");
+            check(editor->customShareScheduleCount() == 0
+                && editor->shares().front().toMap().value(u"scanMode"_s).toString() == u"global"_s,
+                "resetAllShareSchedules did not switch shares back to global");
+        }
         if (tree)
             writeTree(window, out.filePath(u"share-scan.tree.txt"_s));
-        say(u"share scan: per-folder settings, validation, background refresh and QML edits checked on an isolated profile"_s);
+        say(u"share scan: server roots, global schedule, per-folder overrides, validation, background refresh and QML edits checked on an isolated profile"_s);
         return finish(window, ok);
     }
 

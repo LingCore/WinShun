@@ -24,6 +24,18 @@ bool isWslHost(std::wstring_view name) noexcept
     return win32::equalsIgnoreCase(name, L"wsl.localhost") || win32::equalsIgnoreCase(name, L"wsl$");
 }
 
+bool isServer(std::wstring_view path) noexcept
+{
+    if (!isUnc(path))
+        return false;
+    std::wstring_view rest = path.substr(2);
+    while (!rest.empty() && (rest.back() == L'\\' || rest.back() == L'/'))
+        rest.remove_suffix(1);
+    if (rest.empty() || rest.find_first_of(L"\\/") != std::wstring_view::npos)
+        return false;
+    return !isWslHost(rest) && rest.find(L'@') == std::wstring_view::npos;
+}
+
 std::wstring_view wslDistribution(std::wstring_view path) noexcept
 {
     if (!isWslHost(host(path)))
@@ -56,6 +68,31 @@ std::wstring normalize(std::wstring_view path)
         return {};
     if (isWslHost(host(out)))
         out.replace(2, slash - 2, L"wsl.localhost");
+    return out;
+}
+
+std::wstring normalizeServer(std::wstring_view path)
+{
+    std::wstring out;
+    out.reserve(path.size());
+    for (const wchar_t c : path) {
+        const wchar_t s = c == L'/' ? L'\\' : c;
+        if (s == L'\\' && out.size() >= 2 && out.back() == L'\\')
+            continue;
+        out.push_back(s);
+    }
+    while (out.size() > 2 && out.back() == L'\\')
+        out.pop_back();
+    if (!isUnc(out))
+        return {};
+    const std::wstring_view server = std::wstring_view(out).substr(2);
+    if (server.empty() || server.find(L'\\') != std::wstring_view::npos || isWslHost(server)
+        || server.find(L'@') != std::wstring_view::npos)
+        return {};
+    if (std::any_of(server.begin(), server.end(), [](wchar_t c) {
+            return c < 32 || std::wstring_view(L"<>\"|?*:").find(c) != std::wstring_view::npos;
+        }))
+        return {};
     return out;
 }
 
@@ -97,6 +134,13 @@ std::wstring canonical(std::wstring_view path)
     canon += L'\\';
     canon += rest.empty() ? std::wstring_view(L"DavWWWRoot") : rest; // its folders keep their case
     return canon;
+}
+
+std::wstring canonicalRoot(std::wstring_view path)
+{
+    if (std::wstring share = canonical(path); !share.empty())
+        return share;
+    return normalizeServer(path);
 }
 
 std::wstring_view host(std::wstring_view path) noexcept
@@ -363,6 +407,105 @@ std::vector<Known> knownShares()
         add(std::move(name), {});
     }
     return known;
+}
+
+DiskProbe DiskProbe::windows()
+{
+    return {
+        .driveType = [](std::wstring_view root) -> unsigned int {
+            const std::wstring wide(root);
+            return ::GetDriveTypeW(wide.c_str());
+        },
+        .mappedDrive = [](std::wstring_view path) -> std::wstring {
+            return fromMappedDrive(path);
+        },
+        .stat = [](std::wstring_view path, bool* isDir, std::int64_t* size,
+                    std::uint64_t* writtenTicks, std::uint64_t* createdTicks) -> unsigned long {
+            WIN32_FILE_ATTRIBUTE_DATA data {};
+            const std::wstring wide = win32::longPath(std::wstring(path));
+            if (!::GetFileAttributesExW(wide.c_str(), GetFileExInfoStandard, &data))
+                return ::GetLastError();
+            if (isDir)
+                *isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            if (size) {
+                *size = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                    ? -1
+                    : static_cast<std::int64_t>((static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow);
+            }
+            if (writtenTicks)
+                *writtenTicks = win32::ticks(data.ftLastWriteTime);
+            if (createdTicks)
+                *createdTicks = win32::ticks(data.ftCreationTime);
+            return ERROR_SUCCESS;
+        },
+    };
+}
+
+PathProbeResult probePath(std::wstring_view path, const DiskProbe& probe)
+{
+    PathProbeResult out;
+    if (path.empty() || !probe.stat)
+        return out;
+    const auto tryStat = [&](std::wstring_view target) -> unsigned long {
+        return probe.stat(target, &out.isDir, &out.size, &out.writtenTicks, &out.createdTicks);
+    };
+    const auto isNotFound = [](unsigned long err) noexcept {
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    };
+    const unsigned long firstErr = tryStat(path);
+    if (firstErr == ERROR_SUCCESS) {
+        out.found = true;
+        return out;
+    }
+    if (!isNotFound(firstErr))
+        return out;
+
+    const bool hasDrive = path.size() >= 2 && std::iswalpha(path[0]) && path[1] == L':'
+        && (path.size() == 2 || path[2] == L'\\');
+    if (hasDrive && probe.driveType) {
+        const wchar_t root[] {path[0], L':', L'\\', L'\0'};
+        const unsigned int type = probe.driveType(std::wstring_view(root, 3));
+        if (type == DRIVE_NO_ROOT_DIR) {
+            if (probe.mappedDrive) {
+                if (const std::wstring mapped = probe.mappedDrive(path); !mapped.empty()) {
+                    const unsigned long uncErr = tryStat(mapped);
+                    if (uncErr == ERROR_SUCCESS) {
+                        out.found = true;
+                        return out;
+                    }
+                    if (isNotFound(uncErr)) {
+                        const std::wstring_view share = shareRoot(mapped);
+                        if (!share.empty() && !win32::equalsIgnoreCase(share, mapped)
+                            && probe.stat(share, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+                            out.gone = true;
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+        if (type == DRIVE_REMOTE) {
+            if (probe.stat(std::wstring_view(root, 3), nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+                out.gone = true;
+            return out;
+        }
+        if (type == DRIVE_UNKNOWN)
+            return out;
+        out.gone = true;
+        return out;
+    }
+
+    if (isUnc(path)) {
+        const std::wstring_view share = shareRoot(path);
+        if (!share.empty() && !win32::equalsIgnoreCase(share, path)
+            && probe.stat(share, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+            out.gone = true;
+        }
+        return out;
+    }
+
+    out.gone = true;
+    return out;
 }
 
 } // namespace ws::unc

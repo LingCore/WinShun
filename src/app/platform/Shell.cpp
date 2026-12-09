@@ -957,16 +957,37 @@ void runCustom(const QString& command, const QString& directory, const QString& 
     });
 }
 
-void runLine(const QString& line, bool administrator, std::function<void(bool)> done)
+void runLine(const QString& line, bool administrator, std::function<void(bool)> done, const QString& workingDirectory)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
-    runOnShellThread([line, administrator, done = std::move(done)] {
-        const runline::Plan plan = runline::plan(line, commandlaunch::systemTools());
+    runOnShellThread([line, administrator, workingDirectory, done = std::move(done)] {
+        QString dirPath;
+        if (!workingDirectory.trimmed().isEmpty()) {
+            dirPath = QDir::toNativeSeparators(workingDirectory.trimmed());
+            if (!QFileInfo(dirPath).isDir()) {
+                if (done)
+                    done(false);
+                return;
+            }
+        } else {
+            dirPath = QDir::toNativeSeparators(QDir::homePath());
+        }
+        const commandlaunch::Tools tools = commandlaunch::systemTools();
+        const runline::Plan plan = runline::plan(line, tools, dirPath);
         const std::wstring file = plan.file.toStdWString();
         const std::wstring arguments = plan.arguments.toStdWString();
-        const std::wstring home = QDir::toNativeSeparators(QDir::homePath()).toStdWString();
-        const bool ok = !file.empty()
-            && (administrator ? executeAsAdministratorAllowCancel(file, arguments, home) : executeUnelevated(file, arguments, home));
+        const bool uncCmd = plan.terminal && dirPath.startsWith(u"\\\\"_s)
+            && plan.file.compare(tools.cmd, Qt::CaseInsensitive) == 0;
+        const std::wstring dir = uncCmd ? std::wstring() : dirPath.toStdWString();
+        bool ok = false;
+        if (!file.empty()) {
+            if (!administrator)
+                ok = executeUnelevated(file, arguments, dir);
+            else if (plan.terminal && !dir.empty())
+                ok = startElevatedConsole(plan.file, plan.arguments, dir);
+            else
+                ok = executeAsAdministratorAllowCancel(file, arguments, dir);
+        }
         if (done)
             done(ok);
     });

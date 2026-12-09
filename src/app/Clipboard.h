@@ -27,6 +27,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <functional>
 #include <optional>
 #include <memory>
@@ -185,6 +186,7 @@ public:
     enum Action {
         Paste,
         PasteOther, // Shift+Enter: as plain text, or with its formatting when that is not the usual (pastePlain)
+        TypeText, // simulated keyboard typing (KEYEVENTF_UNICODE), for paste-disabled inputs (#624)
         Copy,
         Pin, // in or out of "固定"
         NewGroup, // asks for the name (groupNameRequested), then moves the row there
@@ -251,6 +253,8 @@ public:
     void setRowOptions(bool clickToPaste, const QString& pictureSize, const QString& uiSize);
     bool pastePlain() const { return m_pastePlain; }
     void setPastePlain(bool plain);
+    bool typeTextPaste() const { return m_typeTextPaste; }
+    void setTypeTextPaste(bool on);
     // Whether a paste of `clips` is of their words alone: the usual one as
     // `usuallyPlain` says, `other` (Shift) the other one. Only words have a
     // formatting to drop: files and pictures go as they are the usual way,
@@ -597,8 +601,8 @@ private:
         qint64 group = 0;
     };
     // Where a paste goes: only onto the clipboard (a copy), into the program
-    // that was in front, or into a field of Win顺's own.
-    enum class Into { Clipboard, Program, Field, CurrentProgram };
+    // that was in front, into a field of Win顺's own, or typed keystroke-by-keystroke.
+    enum class Into { Clipboard, Program, Field, CurrentProgram, TypeProgram };
     // A field of Win顺's own, as it was when the window opened.
     struct Field {
         QPointer<QQuickItem> item;
@@ -629,7 +633,9 @@ private:
     void cancelOverwrittenPaste(DWORD current);
     void aimAtFrontProgram(); // pinned, clicked: the paste goes to the program in front now
     std::vector<const Clip*> targets(int row) const; // the row, or the picked ones it is one of
-    void pasteClips(const std::vector<const Clip*>& clips, bool other); // paste(), once the rows are entries
+    void pasteClips(const std::vector<const Clip*>& clips, bool other);
+    void typeEntry(int row);
+    void startTypeText(QString text, std::vector<qint64> touched); // paste(), once the rows are entries
     // A picture 贴到屏幕 and 编辑 take: an entry's own, or a file it names.
     struct Picture {
         qint64 id = 0; // the entry's, for its own picture
@@ -746,6 +752,7 @@ private:
     ClipboardKeys m_keys;
     bool m_clickToPaste = false;
     bool m_pastePlain = false;
+    bool m_typeTextPaste = false;
     QString m_pictureSize = QStringLiteral("standard");
     QString m_uiSize = QStringLiteral("standard");
     bool m_flipAbove = true;
@@ -787,6 +794,8 @@ private:
     ClipWrite m_write;
     Into m_into = Into::Clipboard;
     QString m_fieldText; // typed into the field once the clipboard has it
+    QString m_typeText; // typed keystroke-by-keystroke once the target is in front (#624)
+    std::atomic<bool> m_typeCancel {false};
     std::vector<qint64> m_touched; // moved up once pasted (joined pastes; a single one moves up by itself)
     QString m_doneMessage; // a copy without pasting says so
     HWND m_pasteWindow = nullptr;
@@ -808,6 +817,7 @@ private:
     QElapsedTimer m_returnClock;
     QTimer m_returnTimer; // waits for the field to have the keyboard
     std::unique_ptr<ComWorker> m_filePasteWorker;
+    std::unique_ptr<ComWorker> m_typeWorker; // sendTypedText: off the GUI thread (#624)
     std::unique_ptr<ComWorker> m_elevatedPasteWorker; // pasteThroughService: the pipe to the index service
     std::unique_ptr<ComWorker> m_saveWorker; // saveAsFiles: asks the file manager, copies the files
     std::unique_ptr<ComWorker> m_sendWorker; // exports a stable history selection, without copying source folders

@@ -2780,6 +2780,41 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
         check(window->grabWindow().save(output.filePath(u"run-line-poster.png"_s)), u"capture the poster's lines"_s);
         for (const QString& line : shown)
             history.remove(runline::pathOf(line));
+        // GitHub #626: ">" in folder typing, after a path prefix, and with a
+        // foreground file-manager context folder.
+        launcher.setFolderSearch(true);
+        launcher.setTypingFolder(uR"(D:\work\ )"_s);
+        typed(uR"(D:\work\ >mkdir folder01)"_s);
+        check(rows() == QStringList {runline::pathOf(u"mkdir folder01"_s)},
+            u"folder typing recognizes '>' as a run line: "_s + rows().join(u" | "_s));
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "在 %1 中运行").arg(u"work"_s),
+            u"folder-typing run line shows target folder: "_s + origin(0));
+        check(enterHint() == QCoreApplication::translate("ws::Launcher", "在此文件夹运行"),
+            u"folder-typing run line footer says run in folder: "_s + enterHint());
+        typed(uR"(D:\work\ >)"_s);
+        check(rows().isEmpty() && launcher.runPrompt() && launcher.runFolder() == u"work"_s
+                && window->property("emptyTitle").toString().contains(u"work"_s),
+            u"empty folder-typing run prompt names the folder: "_s + window->property("emptyTitle").toString());
+        launcher.setTypingFolder({});
+        launcher.setFolderSearch(false);
+
+        typed(uR"(D:\work\ >code .)"_s);
+        check(rows() == QStringList {runline::pathOf(u"code ."_s)},
+            u"explicit path prefix recognizes '>' as a run line: "_s + rows().join(u" | "_s));
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "在 %1 中运行").arg(u"work"_s),
+            u"explicit path run line shows target folder: "_s + origin(0));
+
+        launcher.setContextFolder(uR"(D:\work)"_s);
+        typed(u">git pull"_s);
+        check(rows() == QStringList {runline::pathOf(u"git pull"_s)},
+            u"context folder run line shows row: "_s + rows().join(u" | "_s));
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "在 %1 中运行").arg(u"work"_s),
+            u"context folder run line shows target folder: "_s + origin(0));
+        typed(u"shell:startup"_s);
+        check(origin(0) == QCoreApplication::translate("ws::ResultModel", "运行命令"),
+            u"bare shell location does not claim the context folder: "_s + origin(0));
+        launcher.resetContextFolder();
+
         typed(u"report"_s);
         check(strip->property("shown").toBool() == launcher.mergeFileScope(), u"and back with words to find"_s);
     }

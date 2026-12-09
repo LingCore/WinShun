@@ -260,7 +260,10 @@ void SettingsEditor::setSettings(const Settings& settings)
         || settings.folderMenuHotkey != m_settings.folderMenuHotkey
         || settings.pastePlainHotkey != m_settings.pastePlainHotkey;
     // The shares' cards say whether their contents are read, too (GitHub #114).
-    const bool shares = settings.shares != m_settings.shares || settings.contentSearch != m_settings.contentSearch;
+    const bool shares = settings.shares != m_settings.shares || settings.contentSearch != m_settings.contentSearch
+        || settings.networkScanScheduled != m_settings.networkScanScheduled
+        || settings.networkScanFrom != m_settings.networkScanFrom
+        || settings.networkScanUntil != m_settings.networkScanUntil;
     const bool drives = settings.selectedDrives != m_settings.selectedDrives;
     m_settings = settings;
     m_previewHotkeyError.clear();
@@ -2677,6 +2680,14 @@ void SettingsEditor::setClipboardPlainByDefault(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardTypeTextPaste(bool on)
+{
+    if (m_settings.clipboardTypeTextPaste == on)
+        return;
+    m_settings.clipboardTypeTextPaste = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardKeepPinned(bool on)
 {
     if (m_settings.clipboardKeepPinned == on)
@@ -3822,14 +3833,23 @@ QString shareTitle(const NetworkShare& share)
 
 } // namespace
 
+QString formatScanTime(int minute)
+{
+    return QTime(0, 0).addSecs(std::clamp(minute, 0, 1439) * 60).toString(u"HH:mm"_s);
+}
+
 QVariantList SettingsEditor::shares() const
 {
     using State = ShareIndexer::State;
+    const QString globalFrom = formatScanTime(m_settings.networkScanFrom);
+    const QString globalUntil = formatScanTime(m_settings.networkScanUntil);
     QVariantList list;
     for (const NetworkShare& share : m_settings.shares) {
         const std::wstring path = share.path.toStdWString();
         const auto distro = unc::wslDistribution(path);
         const bool isWsl = !distro.empty();
+        const bool isServer = unc::isServer(path);
+        const ShareScan effectiveScan = m_settings.effectiveShareScan(share);
         const auto it = std::ranges::find_if(m_shareStatuses, [&](const ShareIndexer::Status& s) {
             return unc::equal(s.path, path);
         });
@@ -3846,8 +3866,8 @@ QVariantList SettingsEditor::shares() const
             switch (s.state) {
             case State::Paused:
                 status = tr("等待扫描时段（每天 %1–%2）").arg(
-                    QTime(0, 0).addSecs(share.scan.fromMinute * 60).toString(u"HH:mm"_s),
-                    QTime(0, 0).addSecs(share.scan.untilMinute * 60).toString(u"HH:mm"_s));
+                    formatScanTime(effectiveScan.fromMinute),
+                    formatScanTime(effectiveScan.untilMinute));
                 if (s.items > 0)
                     status += u'\n' + tr("已收录的 %1照常能搜到").arg(itemsText(s.items));
                 break;
@@ -3867,16 +3887,35 @@ QVariantList SettingsEditor::shares() const
                 break;
             case State::Online: {
                 tone = u"ok"_s;
-                QStringList parts {tr("在线"), itemsText(s.items), verified};
-                if (isWsl)
-                    parts.append(tr("自动核对变化"));
-                else if (s.watching)
-                    parts.append(tr("实时跟踪变化"));
+                QStringList parts {tr("在线")};
+                QStringList secondLine;
+                if (isServer) {
+                    if (s.shareCount > 0) {
+                        parts.append(tr("%n 个共享", "", static_cast<int>(std::min<std::size_t>(s.shareCount, std::numeric_limits<int>::max()))));
+                        parts.append(itemsText(s.items));
+                        secondLine.append(verified);
+                        if (s.watching)
+                            secondLine.append(tr("实时跟踪变化"));
+                    } else {
+                        parts.append(tr("暂无共享文件夹"));
+                        parts.append(verified);
+                    }
+                } else {
+                    parts.append(itemsText(s.items));
+                    parts.append(verified);
+                    if (isWsl)
+                        parts.append(tr("自动核对变化"));
+                    else if (s.watching)
+                        parts.append(tr("实时跟踪变化"));
+                }
                 parts.removeAll(QString());
+                secondLine.removeAll(QString());
                 status = parts.join(u" · "_s);
+                if (!secondLine.isEmpty())
+                    status += u'\n' + secondLine.join(u" · "_s);
                 // A line of its own, as a folder's 没有实时更新: at the usual
                 // width, the end of one long line went alone onto the next.
-                if (!isWsl && !s.watching) {
+                if (!isWsl && !s.watching && (!isServer || s.shareCount > 0)) {
                     const int hours = m_settings.networkVerifyHoursUnwatched; // 0: on start (and when asked) alone
                     status += u'\n'
                         + (hours <= 0   ? tr("服务器不会通知变化，只在启动时核对")
@@ -3955,10 +3994,12 @@ QVariantList SettingsEditor::shares() const
             contentStatus = contentText(c != m_shareContentStatuses.end() ? c->progress : remotecontent::ShareContent::Progress {},
                 it != m_shareStatuses.end() ? &*it : nullptr);
         }
+        const QString scanMode = !share.customScanSchedule ? u"global"_s : share.scan.scheduled ? u"custom"_s : u"always"_s;
         list.append(QVariantMap {
             {u"path"_s, share.path},
             {u"name"_s, shareTitle(share)},
             {u"wsl"_s, isWsl},
+            {u"server"_s, isServer},
             {u"startable"_s, isWsl && !starting && !excluded && it != m_shareStatuses.end()
                 && (it->problem == share::Problem::WslStopped || m_wslStartProblems.contains(share.path))},
             {u"tone"_s, tone},
@@ -3969,10 +4010,14 @@ QVariantList SettingsEditor::shares() const
             {u"busy"_s, busy},
             {u"content"_s, share.content},
             {u"contentStatus"_s, contentStatus},
-            {u"scanScheduled"_s, share.scan.scheduled},
-            {u"scanFrom"_s, QTime(0, 0).addSecs(share.scan.fromMinute * 60).toString(u"HH:mm"_s)},
-            {u"scanUntil"_s, QTime(0, 0).addSecs(share.scan.untilMinute * 60).toString(u"HH:mm"_s)},
+            {u"scanMode"_s, scanMode},
+            {u"scanScheduled"_s, effectiveScan.scheduled},
+            {u"scanFrom"_s, formatScanTime(share.scan.fromMinute)},
+            {u"scanUntil"_s, formatScanTime(share.scan.untilMinute)},
             {u"scanDepth"_s, share.scan.maxDepth},
+            {u"globalScanScheduled"_s, m_settings.networkScanScheduled},
+            {u"globalScanFrom"_s, globalFrom},
+            {u"globalScanUntil"_s, globalUntil},
         });
     }
     return list;
@@ -3983,12 +4028,75 @@ QVariantList SettingsEditor::knownShares() const
     QVariantList list;
     for (const unc::Known& known : m_knownShares) {
         const QString path = QString::fromStdWString(known.path);
-        if (std::ranges::any_of(m_settings.shares,
-                [&](const NetworkShare& s) { return unc::equal(s.path.toStdWString(), known.path); }))
+        if (std::ranges::any_of(m_settings.shares, [&](const NetworkShare& s) {
+                const std::wstring existing = s.path.toStdWString();
+                return unc::contains(existing, known.path) || webdav::rootHolds(existing, known.path);
+            }))
             continue;
         list.append(QVariantMap {{u"path"_s, path}, {u"drive"_s, QString::fromStdWString(known.drive)}});
     }
     return list;
+}
+
+QString SettingsEditor::networkScanFrom() const
+{
+    return formatScanTime(m_settings.networkScanFrom);
+}
+
+QString SettingsEditor::networkScanUntil() const
+{
+    return formatScanTime(m_settings.networkScanUntil);
+}
+
+int SettingsEditor::customShareScheduleCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_settings.shares, &NetworkShare::customScanSchedule));
+}
+
+void SettingsEditor::setNetworkScanSchedule(bool scheduled, const QString& from, const QString& until)
+{
+    const QTime start = QTime::fromString(from, u"HH:mm"_s);
+    const QTime end = QTime::fromString(until, u"HH:mm"_s);
+    if (!start.isValid() || !end.isValid())
+        return;
+    const int fromMinute = start.hour() * 60 + start.minute();
+    const int untilMinute = end.hour() * 60 + end.minute();
+    if (m_settings.networkScanScheduled == scheduled && m_settings.networkScanFrom == fromMinute
+        && m_settings.networkScanUntil == untilMinute)
+        return;
+    m_settings.networkScanScheduled = scheduled;
+    m_settings.networkScanFrom = fromMinute;
+    m_settings.networkScanUntil = untilMinute;
+    commit();
+    emit sharesChanged();
+}
+
+void SettingsEditor::resetAllShareSchedules()
+{
+    bool any = false;
+    for (NetworkShare& share : m_settings.shares) {
+        if (share.customScanSchedule) {
+            share.customScanSchedule = false;
+            share.scan.scheduled = false;
+            any = true;
+        }
+    }
+    if (!any)
+        return;
+    commit();
+    emit sharesChanged();
+}
+
+bool SettingsEditor::shareCovered(const QString& text) const
+{
+    const QString path = Settings::sharePath(text);
+    if (path.isEmpty())
+        return false;
+    const std::wstring wanted = path.toStdWString();
+    return std::ranges::any_of(m_settings.shares, [&](const NetworkShare& share) {
+        const std::wstring existing = share.path.toStdWString();
+        return unc::contains(existing, wanted) || webdav::rootHolds(existing, wanted);
+    });
 }
 
 QVariantList SettingsEditor::wslFolders() const
@@ -4091,29 +4199,41 @@ void SettingsEditor::setShareContent(int index, bool on)
 
 void SettingsEditor::setShareScan(int index, bool scheduled, const QString& from, const QString& until, int depth)
 {
+    setShareScanMode(index, scheduled ? u"custom"_s : u"always"_s, from, until, depth);
+}
+
+void SettingsEditor::setShareScanMode(int index, const QString& mode, const QString& from, const QString& until, int depth)
+{
     if (index < 0 || index >= m_settings.shares.size() || depth < 0 || depth > 1024)
+        return;
+    if (mode != u"global" && mode != u"always" && mode != u"custom")
         return;
     const QTime start = QTime::fromString(from, u"HH:mm"_s);
     const QTime end = QTime::fromString(until, u"HH:mm"_s);
     if (!start.isValid() || !end.isValid())
         return;
-    const ShareScan scan {scheduled, start.hour() * 60 + start.minute(), end.hour() * 60 + end.minute(), depth};
-    if (m_settings.shares[index].scan == scan)
+    const bool custom = mode != u"global";
+    const ShareScan scan {mode == u"custom", start.hour() * 60 + start.minute(), end.hour() * 60 + end.minute(), depth};
+    if (m_settings.shares[index].scan == scan && m_settings.shares[index].customScanSchedule == custom)
         return;
     m_settings.shares[index].scan = scan;
+    m_settings.shares[index].customScanSchedule = custom;
     commit();
     emit sharesChanged();
 }
 
 QString SettingsEditor::serverOf(const QString& text) const
 {
-    QString t = QDir::toNativeSeparators(text.trimmed());
+    QString t = text.trimmed();
+    if (t.size() >= 2 && t.startsWith(u'"') && t.endsWith(u'"'))
+        t = t.mid(1, t.size() - 2).trimmed();
+    t = QDir::toNativeSeparators(t);
     if (!t.startsWith(u"\\\\"_s))
         return {};
     t = t.mid(2);
     while (t.endsWith(u'\\'))
         t.chop(1);
-    if (t.isEmpty() || t.contains(u'\\') || t.startsWith(u'?') || t.startsWith(u'.'))
+    if (t.isEmpty() || t.contains(u'\\') || t.startsWith(u'?') || t.startsWith(u'.') || t.contains(u'@'))
         return {};
     return t;
 }
@@ -4129,8 +4249,13 @@ QString SettingsEditor::addShare(const QString& text)
                     + (m_knownWsl.empty() ? u"Ubuntu"_s : QString::fromStdWString(m_knownWsl.front().name)) + u"\\home"_s);
         if (t.size() >= 2 && t[1] == u':')
             return tr("%1 不是映射的网络驱动器").arg(t.left(2).toUpper());
-        if (const QString host = serverOf(t); !host.isEmpty())
-            return tr("还要写上共享文件夹的名字，例如 \\\\%1\\资料").arg(host);
+        if (const QString host = serverOf(t); !host.isEmpty()) {
+            if (unc::isWslHost(host.toStdWString()))
+                return tr("还要写上 WSL 发行版和目录名，例如 %1")
+                    .arg(u"\\\\wsl.localhost\\"_s
+                        + (m_knownWsl.empty() ? u"Ubuntu"_s : QString::fromStdWString(m_knownWsl.front().name)) + u"\\home"_s);
+            return tr("服务器地址格式不正确，请检查名称或 IP，例如 \\\\192.168.1.10");
+        }
         if (t.contains(u"://"_s)) {
             switch (webdav::urlProblem(t.toStdWString())) {
             case webdav::UrlProblem::Scheme:
@@ -4143,7 +4268,7 @@ QString SettingsEditor::addShare(const QString& text)
             }
             return tr("这个 WebDAV 网址不对，请检查服务器名和端口，例如 https://192.168.1.10:5006/资料");
         }
-        return tr("请输入网络路径或 WebDAV 网址，例如 \\\\192.168.1.10\\资料、https://192.168.1.10:5006/资料");
+        return tr("请输入服务器、共享路径或 WebDAV 网址，例如 \\\\192.168.1.10、\\\\192.168.1.10\\资料、https://192.168.1.10:5006/资料");
     }
     // Both canonical (sharePath): a WebDAV server's root holds its folders,
     // which are written without it (webdav::rootHolds).
@@ -4813,9 +4938,14 @@ void SettingsEditor::restoreDefaults()
         return;
     // Backups go on: the settings before this are in them.
     const QString backupFolder = m_settings.backupFolder;
+    const bool sharesChangedToo = !m_settings.shares.isEmpty() || m_settings.networkScanScheduled != Settings::defaults().networkScanScheduled
+        || m_settings.networkScanFrom != Settings::defaults().networkScanFrom
+        || m_settings.networkScanUntil != Settings::defaults().networkScanUntil;
     m_settings = Settings::defaults();
     m_settings.backupFolder = backupFolder;
     commit();
+    if (sharesChangedToo)
+        emit sharesChanged();
 }
 
 void SettingsEditor::openDataFolder()

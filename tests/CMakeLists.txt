@@ -2417,11 +2417,11 @@ set_tests_properties(tst_pingroups PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# Save-back image writing (#427): format filter, atomic PNG/JPEG/BMP/TIFF encoding,
-# and read-only target protection without corrupting original files.
+# Save-back image writing (#427) and PDF export: format filter, atomic
+# PNG/JPEG/BMP/TIFF/PDF encoding, multi-page slicing, and read-only protection.
 qt_add_executable(tst_picturewrite tst_picturewrite.cpp ${PROJECT_SOURCE_DIR}/src/app/PictureFile.cpp)
 target_include_directories(tst_picturewrite PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_picturewrite PRIVATE wscapture Qt6::Test ole32 windowscodecs)
+target_link_libraries(tst_picturewrite PRIVATE wscapture wsextract pdfium Qt6::Test ole32 windowscodecs)
 set_target_properties(tst_picturewrite PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_picturewrite COMMAND tst_picturewrite -o -,txt)
 set_tests_properties(tst_picturewrite PROPERTIES

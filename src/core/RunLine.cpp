@@ -1,5 +1,6 @@
 #include "RunLine.h"
 
+#include "PathText.h"
 #include "SystemCatalog.h"
 
 #include <QDir>
@@ -13,6 +14,11 @@ namespace {
 
 constexpr QStringView kPathPrefix = u"winshun-command:run:";
 constexpr QStringView kShellPrefix = u"shell:";
+
+constexpr bool isSign(QChar c) noexcept
+{
+    return c == u'>' || c == u'＞' || c == u'》';
+}
 
 // "ms-settings:display", "https://example.com", "shell:startup": a scheme of
 // two letters or more (one letter is a drive).
@@ -30,16 +36,43 @@ bool hasScheme(QStringView text) noexcept
 
 } // namespace
 
+bool hasSign(QStringView text) noexcept
+{
+    const QStringView t = text.trimmed();
+    return !t.isEmpty() && isSign(t[0]);
+}
+
 std::optional<QString> typed(QStringView text)
 {
     const QStringView t = text.trimmed();
     if (t.isEmpty())
         return std::nullopt;
-    if (t[0] == u'>' || t[0] == u'＞' || t[0] == u'》')
+    if (isSign(t[0]))
         return t.sliced(1).trimmed().toString();
     if (t.size() > kShellPrefix.size() && t.startsWith(kShellPrefix, Qt::CaseInsensitive))
         return t.toString();
     return std::nullopt;
+}
+
+std::optional<TypedInFolder> typedInFolder(QStringView text)
+{
+    const QStringView t = text.trimmed();
+    qsizetype sign = -1;
+    for (qsizetype i = 0; i < t.size(); ++i) {
+        if (isSign(t[i])) {
+            sign = i;
+            break;
+        }
+    }
+    if (sign <= 0)
+        return std::nullopt;
+    const QStringView prefix = t.first(sign).trimmed();
+    if (prefix.isEmpty() || (prefix.back() != u'\\' && prefix.back() != u'/'))
+        return std::nullopt;
+    const QString folder = pathtext::pathFromText(prefix.toString());
+    if (folder.isEmpty())
+        return std::nullopt;
+    return TypedInFolder {t.sliced(sign + 1).trimmed().toString(), folder};
 }
 
 QString pathOf(const QString& line)
@@ -57,25 +90,33 @@ QString lineOf(QStringView path)
     return isPath(path) ? path.sliced(kPathPrefix.size()).toString() : QString();
 }
 
-SearchResult row(const QString& line)
+SearchResult row(const QString& line, const QString& workingDirectory)
 {
     SearchResult r;
     r.name = line;
     r.path = pathOf(line);
     r.app = AppKind::Tool;
     r.target = line;
+    r.workingDirectory = workingDirectory;
     r.elevatable = true;
     return r;
 }
 
-Plan plan(const QString& line, const commandlaunch::Tools& tools)
+Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory)
 {
     const QString whole = line.trimmed();
     const auto [file, arguments] = splitCommand(whole); // environment variables expanded
     if (file.isEmpty())
         return {};
+    const QString base = workingDirectory.isEmpty() ? QDir::homePath() : QDir::toNativeSeparators(workingDirectory.trimmed());
     const auto inPrompt = [&] {
         // /s: exactly the outer pair of quotes is taken off, whatever the line holds.
+        if (base.startsWith(u"\\\\"_s)) {
+            QString target = base;
+            while (target.endsWith(u'\\'))
+                target.chop(1);
+            return Plan {tools.cmd, u"/s /k \"pushd \""_s + target + u"\" & "_s + whole + u'"', true};
+        }
         return Plan {tools.cmd, u"/s /k \""_s + whole + u'"', true};
     };
     if (hasScheme(file))
@@ -86,7 +127,7 @@ Plan plan(const QString& line, const commandlaunch::Tools& tools)
     else if (info.isAbsolute() && info.isFile())
         program = QDir::toNativeSeparators(info.absoluteFilePath());
     else
-        program = commandlaunch::resolveProgram(file, QDir::homePath());
+        program = commandlaunch::resolveProgram(file, base);
     if (program.isEmpty())
         return file.startsWith(u"\\\\") ? Plan {file, arguments, false} // a share: the shell's to reach
                                          : inPrompt();

@@ -171,7 +171,9 @@ QString resolveProgram(const QString& program, const QString& directory)
     if (name.isEmpty())
         return {};
     if (name.contains(u'\\') || name.contains(u'/') || name.contains(u':')) {
-        const QFileInfo info(name);
+        const QString target = !directory.isEmpty() && !QDir::isAbsolutePath(name)
+            ? QDir(expanded(directory)).filePath(name) : name;
+        const QFileInfo info(target);
         if (info.isFile())
             return QDir::toNativeSeparators(info.absoluteFilePath());
         return firstFileIn(info.path(), candidates(info.fileName()));

@@ -163,6 +163,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStorageInfo>
 #include <QStyleHints>
 #include <QSurfaceFormat>
@@ -1067,6 +1068,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_launcher.get(), &Launcher::unseenNotice, this, [this](const QString& title, const QString& text) {
         m_messages->showNotification(title, text);
     });
+    connect(m_launcher.get(), &Launcher::contextFolderNeeded, this, &App::resolveRunContextFolder);
     connect(m_launcher.get(), &Launcher::namesShown, this, [this] {
         if ((m_typedRows == TypedRows::FirstFrame || m_typedRows == TypedRows::Awaited) && !m_launcher->typingAwaited())
             typedRowsShown(); // the rows of the key typed in a folder: seen with the frame that has them
@@ -2624,6 +2626,7 @@ void App::applySettings(bool initial)
     const bool clipboardResized = clipboardSize != m_clipboard->uiSize();
     m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, clipboardSize);
     m_clipboard->setPastePlain(m_settings.clipboardPlainByDefault);
+    m_clipboard->setTypeTextPaste(m_settings.clipboardTypeTextPaste);
     if (clipboardResized && m_clipPlacement)
         m_clipPlacement->resized(); // the rows have another height
     m_clipboard->setLayoutOptions(m_settings.clipboardFlipAbove, m_settings.clipboardSearchBoxSide == u"far", m_settings.clipboardSearchBox);
@@ -4931,6 +4934,45 @@ void App::showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& fold
     // After showLauncher too, which forgets the folder typed in before.
     m_launcher->setTypingFolder(prefix);
     followTypingSelection();
+}
+
+void App::resolveRunContextFolder()
+{
+    if (!m_launcher || !launcherShown())
+        return;
+    const HWND window = m_runContextWindow;
+    const HWND root = window && ::IsWindow(window) ? folderview::frameOf(window) : nullptr;
+    if (!root)
+        return;
+    const folderview::Hit hit = folderview::classifyWindow(root);
+    if (hit.surface == folderview::Surface::Desktop) {
+        const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+        if (!desktop.isEmpty())
+            m_launcher->setContextFolder(QDir::toNativeSeparators(desktop));
+        return;
+    }
+    const bool explorer = hit.surface == folderview::Surface::Explorer;
+    const std::optional<filemanager::Kind> manager = explorer ? std::nullopt : filemanager::kindOf(root);
+    if (!explorer && (!manager || *manager == filemanager::Kind::Pulse || *manager == filemanager::Kind::Custom))
+        return;
+    const std::uint64_t ask = ++m_contextFolderAsk;
+    if (!m_typingWorker)
+        m_typingWorker = std::make_unique<ComWorker>();
+    m_typingWorker->post([this, hit, explorer, root, ask] {
+        const QString folder = explorer
+            ? (hit.hosted ? hostedPlace(hit.root, hit.tab).value_or(QString())
+                          : QString::fromStdWString(filemanager::explorerFolder(hit.tab)))
+            : QString::fromStdWString(filemanager::frontFolder(root));
+        if (folder.isEmpty())
+            return;
+        QMetaObject::invokeMethod(
+            this,
+            [this, ask, folder] {
+                if (ask == m_contextFolderAsk && m_launcher && launcherShown())
+                    m_launcher->setContextFolder(folder);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void App::cancelTypingSelection()
@@ -7715,10 +7757,24 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     m_pinnedStacking.inFront();
     applyLauncherPin(); // left not topmost by a pin of before, perhaps
     m_idleTrim->used();
+    const HWND front = ::GetForegroundWindow();
+    DWORD frontPid = 0;
+    if (front)
+        ::GetWindowThreadProcessId(front, &frontPid);
+    const bool externalFront = front && frontPid != ::GetCurrentProcessId();
     if (!launcherShown()) { // what a screenshot of the history pastes into (jt, Enter)
-        const HWND front = ::GetForegroundWindow();
         if (front != reinterpret_cast<HWND>(m_window->winId()))
             m_launcherTarget = front;
+        m_runContextWindow = externalFront ? front : nullptr;
+        ++m_contextFolderAsk;
+        m_launcher->resetContextFolder();
+    } else if (externalFront) {
+        m_runContextWindow = front;
+        ++m_contextFolderAsk;
+        m_launcher->resetContextFolder();
+    } else if (!query.isEmpty()) {
+        ++m_contextFolderAsk;
+        m_launcher->resetContextFolder();
     }
     if (m_launcher->pinned() && launcherShown()) {
         m_index->shares().lookedAt(); // a WebDAV server stopped meanwhile shows as offline (GitHub #114)
@@ -9564,6 +9620,10 @@ void App::logLauncherLostFront(HWND front)
 
 void App::hideLauncher()
 {
+    ++m_contextFolderAsk;
+    m_runContextWindow = nullptr;
+    if (m_launcher)
+        m_launcher->resetContextFolder();
     cancelTypingSelection();
     hideSelectionMark();
     m_typingOrigin = {}; // whatever opened it, that opening is over

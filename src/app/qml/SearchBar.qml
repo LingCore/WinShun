@@ -532,6 +532,7 @@ Item {
             text: bar.folderMode && bar.launcher.typingFolder.length > 0
                   ? qsTr("搜索 %1").arg(bar.launcher.typingFolder) : bar.launcher.placeholder
             color: fieldPart.out("placeholderColor", Theme.faint)
+            opacity: 0.55
             font: input.font
             elide: Text.ElideRight
             visible: input.text.length === 0 && input.preeditText.length === 0

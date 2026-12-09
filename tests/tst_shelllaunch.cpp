@@ -800,6 +800,32 @@ private slots:
         QCOMPARE(file.readAll().trimmed(), QByteArray("ws-582-shortcut"));
     }
 
+    // GitHub #626: a run line given a working directory executes inside it,
+    // not in %USERPROFILE%, and refuses to fall back silently when an explicit
+    // directory does not exist.
+    void runLineUsesWorkingDirectory()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = QDir::toNativeSeparators(dir.path());
+        std::atomic<int> started {-1};
+        ws::shell::runLine(u"mkdir ws626dir & echo ws-626-ok> ws626dir\\mark.txt & exit"_s, false,
+            [&](bool ok) { started = ok ? 1 : 0; }, folder);
+        QTRY_VERIFY_WITH_TIMEOUT(started.load() >= 0, 15'000);
+        QCOMPARE(started.load(), 1);
+        const QString mark = dir.filePath(u"ws626dir/mark.txt"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(mark).size() > 0, 15'000);
+        QFile file(mark);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().trimmed(), QByteArray("ws-626-ok"));
+
+        std::atomic<int> missingStarted {-1};
+        ws::shell::runLine(u"echo nope & exit"_s, false, [&](bool ok) { missingStarted = ok ? 1 : 0; },
+            QDir::toNativeSeparators(dir.filePath(u"does-not-exist-626"_s)));
+        QTRY_VERIFY_WITH_TIMEOUT(missingStarted.load() >= 0, 15'000);
+        QCOMPARE(missingStarted.load(), 0);
+    }
+
     // GitHub #568: a file manager that takes folders over without
     // administrator rights registers its COM class under HKCU alone, which
     // Windows keeps from elevated processes. Told by the registry, on a class

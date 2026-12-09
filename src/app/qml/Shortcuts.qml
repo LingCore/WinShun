@@ -75,6 +75,8 @@ QtObject {
         { where: "clipboard", group: qsTr("粘贴"), brief: true, keys: c => c.numberModifier.length > 0 ? c.numberModifier + "+1…9" : "", text: qsTr("粘贴第几条"),
           when: c => c.numberModifier.length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardNumberKeysRow" } },
         { where: "clipboard", group: qsTr("粘贴"), brief: true, keys: "Shift+Enter", text: c => c.plainByDefault ? qsTr("保留格式粘贴") : qsTr("粘贴为纯文本"), when: c => !c.intoField },
+        { where: "clipboard", group: qsTr("粘贴"), keys: c => clipKey(c, "TypeText", ""), text: qsTr("逐字输入（模拟键盘）"),
+          when: c => !c.intoField && clipKey(c, "TypeText", "").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("粘贴"), keys: c => c.numberModifier.length > 0 ? c.numberModifier + "+Shift+1…9" : "", text: c => c.plainByDefault ? qsTr("第几条保留格式粘贴") : qsTr("第几条粘贴为纯文本"),
           when: c => c.numberModifier.length > 0 },
         // Only where it works: a hotkey with something to hold (a lone F9 has not); over

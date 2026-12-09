@@ -228,21 +228,19 @@ private:
 
             std::optional<Item> item;
             bool gone = false;
-            WIN32_FILE_ATTRIBUTE_DATA data {};
             const auto wide = path.toStdWString();
             const bool canRead = unc::wslDistribution(wide).empty() || wsl::probe(wide) == wsl::State::Running;
-            if (canRead && ::GetFileAttributesExW(longPath(path).c_str(), GetFileExInfoStandard, &data)) {
-                const auto written = (static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
-                const auto seconds = static_cast<qint64>(written / 10'000'000) - 11'644'473'600; // since 1601 → since 1970
-                const bool isDir = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
-                item = Item {isDir,
-                    static_cast<std::uint32_t>(std::clamp<qint64>(seconds, 0, std::numeric_limits<std::uint32_t>::max())),
-                    isDir ? -1 : static_cast<std::int64_t>((static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow),
-                    knownTime(fileTimeOf(win32::ticks(data.ftCreationTime)))};
-            } else if (canRead) {
-                // Not "the server is not there" (ERROR_BAD_NETPATH and the like), "access denied", "no disk".
-                const DWORD error = ::GetLastError();
-                gone = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+            if (canRead) {
+                const unc::PathProbeResult probed = unc::probePath(wide, unc::DiskProbe::windows());
+                if (probed.found) {
+                    const auto seconds = static_cast<qint64>(probed.writtenTicks / 10'000'000) - 11'644'473'600; // since 1601 → since 1970
+                    item = Item {probed.isDir,
+                        static_cast<std::uint32_t>(std::clamp<qint64>(seconds, 0, std::numeric_limits<std::uint32_t>::max())),
+                        probed.isDir ? -1 : probed.size,
+                        knownTime(fileTimeOf(probed.createdTicks))};
+                } else {
+                    gone = probed.gone;
+                }
             }
             const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began);
 
@@ -1002,6 +1000,20 @@ void arrange(SearchResults& results, const SearchEngine::Request& request, const
 
 // Whether the list is in an order the user chose: by time, or the launcher's
 // sorts (#44). Else it is ranked, best match first.
+// Mark results under unreachable shares using a single lock over ShareIndexer.
+void markOfflineShares(SearchResults& results, const IndexService& indexService)
+{
+    const std::vector<std::wstring> offline = indexService.shares().offlineRoots();
+    if (offline.empty())
+        return;
+    for (SearchResult& r : results) {
+        if (!r.path.startsWith(u"\\\\"))
+            continue;
+        const std::wstring wide = r.path.toStdWString();
+        r.offline = std::ranges::any_of(offline, [&](const std::wstring& root) { return unc::contains(root, wide); });
+    }
+}
+
 bool sortedByChoice(const SearchEngine::Request& request)
 {
     return request.rankBy != RankBy::Match || request.order.key != SortKey::Rank;
@@ -1160,7 +1172,9 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
             || (f.kind == Favorite::Kind::Place && !windowsPlacesRead(places))))
             continue; // its catalog has not been read yet
         if (f.isFileOrFolder()) {
-            if (index && r.path.startsWith(u"\\\\") && index->shares().offline(r.path.toStdWString())) {
+            const std::wstring wide = r.path.toStdWString();
+            const std::wstring share = r.path.startsWith(u"\\\\") ? wide : unc::fromMappedDrive(wide);
+            if (index && !share.empty() && index->shares().offline(share)) {
                 r.offline = true;
             } else {
                 paths.push_back(f.path);
@@ -1896,10 +1910,7 @@ void SearchEngine::runNameSearch(const Job& job)
         phase = "putting recent items first";
         arrange(results, request, matcher, rankBy, *m_onDisk, typedPath.folder);
         if (request.nameSet != NameSet::Shown) {
-            for (SearchResult& r : results) {
-                if (r.path.startsWith(u"\\\\"))
-                    r.offline = m_index->shares().offline(r.path.toStdWString());
-            }
+            markOfflineShares(results, *m_index);
             phase = "done";
             if (!isStale(job.id)) {
                 if (!results.isEmpty())
@@ -2000,10 +2011,7 @@ void SearchEngine::runNameSearch(const Job& job)
             }
         }
         // On a share that cannot be reached now: shown all the same, dimmed.
-        for (SearchResult& r : results) {
-            if (r.path.startsWith(u"\\\\"))
-                r.offline = m_index->shares().offline(r.path.toStdWString());
-        }
+        markOfflineShares(results, *m_index);
 
         // 全部: a web shortcut's keyword typed first ("gh", "gh WinShun")
         // puts its site or search on top. Then every app found, the best few
@@ -2421,9 +2429,8 @@ void SearchEngine::runNameSearch(const Job& job)
             for (SearchResult& r : results) {
                 r.approximate = true;
                 r.fuzzy = true;
-                if (r.path.startsWith(u"\\\\"))
-                    r.offline = m_index->shares().offline(r.path.toStdWString());
             }
+            markOfflineShares(results, *m_index);
         }
     }
 

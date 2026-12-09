@@ -207,4 +207,90 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<
     return result;
 }
 
+std::vector<INPUT> buildTypeInputs(std::wstring_view text)
+{
+    std::vector<INPUT> out;
+    out.reserve(text.size() * 2);
+    const auto pushVk = [&](WORD vk) {
+        INPUT down {};
+        down.type = INPUT_KEYBOARD;
+        down.ki.wVk = vk;
+        down.ki.dwExtraInfo = kOwnInput;
+        INPUT up = down;
+        up.ki.dwFlags = KEYEVENTF_KEYUP;
+        out.push_back(down);
+        out.push_back(up);
+    };
+    const auto pushUnicode = [&](WORD ch) {
+        INPUT down {};
+        down.type = INPUT_KEYBOARD;
+        down.ki.wScan = ch;
+        down.ki.dwFlags = KEYEVENTF_UNICODE;
+        down.ki.dwExtraInfo = kOwnInput;
+        INPUT up = down;
+        up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+        out.push_back(down);
+        out.push_back(up);
+    };
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const wchar_t ch = text[i];
+        if (ch == L'\r') {
+            if (i + 1 < text.size() && text[i + 1] == L'\n')
+                ++i;
+            pushVk(VK_RETURN);
+        } else if (ch == L'\n') {
+            pushVk(VK_RETURN);
+        } else if (ch == L'\t') {
+            pushVk(VK_TAB);
+        } else if (ch < 0x20 || ch == 0x7F) {
+            continue;
+        } else {
+            pushUnicode(static_cast<WORD>(ch));
+        }
+    }
+    return out;
+}
+
+TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
+    InputSender send, int batchChars, int batchDelayMs)
+{
+    const std::vector<INPUT> all = buildTypeInputs(text);
+    const std::size_t totalChars = all.size() / 2;
+    TypeResult result {.outcome = TypeResult::Outcome::Done, .charsTyped = 0, .charsTotal = totalChars};
+    if (all.empty())
+        return result;
+    const bool checkFocus = target != nullptr;
+    const std::size_t stepInputs = static_cast<std::size_t>(std::max(1, batchChars)) * 2;
+    for (std::size_t offset = 0; offset < all.size();) {
+        if (cancelled.load(std::memory_order_relaxed) || (checkFocus && held(VK_ESCAPE))) {
+            result.outcome = TypeResult::Outcome::Cancelled;
+            return result;
+        }
+        if (checkFocus && !isForeground(target)) {
+            result.outcome = TypeResult::Outcome::FocusLost;
+            return result;
+        }
+        std::size_t count = std::min(stepInputs, all.size() - offset);
+        // Never split a UTF-16 surrogate pair across two batches.
+        if (offset + count < all.size() && count >= 2) {
+            const INPUT& lastDown = all[offset + count - 2];
+            if ((lastDown.ki.dwFlags & KEYEVENTF_UNICODE) && lastDown.ki.wScan >= 0xD800 && lastDown.ki.wScan <= 0xDBFF)
+                count += 2;
+        }
+        ::SetLastError(ERROR_SUCCESS);
+        const UINT sent = send(static_cast<UINT>(count), const_cast<INPUT*>(all.data() + offset), sizeof(INPUT));
+        if (sent != count) {
+            result.charsTyped += sent / 2;
+            result.error = ::GetLastError();
+            result.outcome = TypeResult::Outcome::Failed;
+            return result;
+        }
+        offset += count;
+        result.charsTyped += count / 2;
+        if (offset < all.size() && batchDelayMs > 0)
+            ::Sleep(static_cast<DWORD>(batchDelayMs));
+    }
+    return result;
+}
+
 } // namespace ws::paste

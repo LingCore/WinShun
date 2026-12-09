@@ -9185,6 +9185,109 @@ private slots:
         QCOMPARE(unc::preferredOpenPath(L"C:\\local.txt"), std::wstring(L"C:\\local.txt"));
     }
 
+    // GitHub #627: mapped network drives hidden from an elevated process
+    // (DRIVE_NO_ROOT_DIR) or temporarily disconnected must fall back to their
+    // UNC mapping and never be falsely marked as permanently gone.
+    void mappedDriveProbe()
+    {
+        // 1. Elevated/absent drive letter with persistent UNC mapping -> found via UNC.
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_NO_ROOT_DIR; };
+            probe.mappedDrive = [](std::wstring_view path) -> std::wstring {
+                return path == L"Z:\\work" ? L"\\\\nas\\docs\\work" : L"";
+            };
+            probe.stat = [](std::wstring_view path, bool* isDir, std::int64_t* size,
+                             std::uint64_t* written, std::uint64_t* created) -> unsigned long {
+                if (path == L"\\\\nas\\docs\\work") {
+                    if (isDir) *isDir = true;
+                    if (size) *size = -1;
+                    if (written) *written = 133000000000000000ULL;
+                    if (created) *created = 132000000000000000ULL;
+                    return ERROR_SUCCESS;
+                }
+                return ERROR_PATH_NOT_FOUND;
+            };
+            const unc::PathProbeResult r = unc::probePath(L"Z:\\work", probe);
+            QVERIFY(r.found);
+            QVERIFY(!r.gone);
+            QVERIFY(r.isDir);
+            QCOMPARE(r.writtenTicks, 133000000000000000ULL);
+        }
+        // 2. Absent drive letter with persistent mapping, online share, truly deleted subfolder -> gone.
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_NO_ROOT_DIR; };
+            probe.mappedDrive = [](std::wstring_view) -> std::wstring { return L"\\\\nas\\docs\\deleted"; };
+            probe.stat = [](std::wstring_view path, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return path == L"\\\\nas\\docs" ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
+            };
+            const unc::PathProbeResult r = unc::probePath(L"Z:\\deleted", probe);
+            QVERIFY(!r.found);
+            QVERIFY(r.gone);
+        }
+        // 3. Absent drive letter with persistent mapping, offline share -> unknown (not gone).
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_NO_ROOT_DIR; };
+            probe.mappedDrive = [](std::wstring_view) -> std::wstring { return L"\\\\nas\\docs\\work"; };
+            probe.stat = [](std::wstring_view, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return ERROR_PATH_NOT_FOUND;
+            };
+            const unc::PathProbeResult r = unc::probePath(L"Z:\\work", probe);
+            QVERIFY(!r.found);
+            QVERIFY(!r.gone);
+        }
+        // 4. Absent drive letter with no registry mapping (non-persistent or virtual drive while elevated) -> unknown.
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_NO_ROOT_DIR; };
+            probe.mappedDrive = [](std::wstring_view) -> std::wstring { return {}; };
+            probe.stat = [](std::wstring_view, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return ERROR_PATH_NOT_FOUND;
+            };
+            const unc::PathProbeResult r = unc::probePath(L"Z:\\work", probe);
+            QVERIFY(!r.found);
+            QVERIFY(!r.gone);
+        }
+        // 5. Remote drive whose root does not respond -> unknown; whose root responds -> gone.
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_REMOTE; };
+            probe.stat = [](std::wstring_view, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return ERROR_PATH_NOT_FOUND;
+            };
+            QVERIFY(!unc::probePath(L"Z:\\work", probe).gone);
+            probe.stat = [](std::wstring_view path, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return path == L"Z:\\" ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
+            };
+            QVERIFY(unc::probePath(L"Z:\\gone", probe).gone);
+        }
+        // 6. Local fixed drive missing file -> gone as before.
+        {
+            unc::DiskProbe probe;
+            probe.driveType = [](std::wstring_view) -> unsigned int { return DRIVE_FIXED; };
+            probe.stat = [](std::wstring_view, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return ERROR_FILE_NOT_FOUND;
+            };
+            const unc::PathProbeResult r = unc::probePath(L"C:\\no-such-file.txt", probe);
+            QVERIFY(!r.found);
+            QVERIFY(r.gone);
+        }
+        // 7. Direct UNC path: offline share -> unknown; online share -> gone.
+        {
+            unc::DiskProbe probe;
+            probe.stat = [](std::wstring_view, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return ERROR_PATH_NOT_FOUND;
+            };
+            QVERIFY(!unc::probePath(L"\\\\nas\\docs\\gone", probe).gone);
+            probe.stat = [](std::wstring_view path, bool*, std::int64_t*, std::uint64_t*, std::uint64_t*) -> unsigned long {
+                return path == L"\\\\nas\\docs" ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
+            };
+            QVERIFY(unc::probePath(L"\\\\nas\\docs\\gone", probe).gone);
+        }
+    }
+
     // Shares are roots named by their path, next to the drives; a path finds
     // the share it is on by the longest name that starts it.
     void indexUncRoots()
@@ -9840,6 +9943,140 @@ private slots:
         QVERIFY(ShareIndexer::believesGone(10'000, 100'000, Read::Failed));
         QVERIFY(!ShareIndexer::believesGone(10'001, 100'000, Read::Failed));
         QVERIFY(!ShareIndexer::believesGone(800, 900, Read::Failed)); // a small share emptied as its server left
+    }
+
+    void shareServerRoot()
+    {
+        using namespace std::chrono_literals;
+        using State = ShareIndexer::State;
+
+        QVERIFY(unc::isServer(L"\\\\127.0.0.1"));
+        QVERIFY(unc::isServer(L"\\\\nas\\"));
+        QVERIFY(!unc::isServer(L"\\\\127.0.0.1\\docs"));
+        QVERIFY(!unc::isServer(L"\\\\wsl.localhost"));
+        QVERIFY(!unc::isServer(L"\\\\wsl$"));
+        QVERIFY(!unc::isServer(L"\\\\nas@SSL@5006"));
+        QCOMPARE(QString::fromStdWString(unc::normalizeServer(L"//127.0.0.1/")), u"\\\\127.0.0.1"_s);
+        QVERIFY(unc::normalizeServer(L"\\\\127.0.0.1\\docs").empty());
+        QVERIFY(unc::normalizeServer(L"\\\\bad:host").empty());
+        QVERIFY(unc::normalizeServer(L"\\\\wsl.localhost").empty());
+        QCOMPARE(QString::fromStdWString(unc::canonicalRoot(L"\\\\127.0.0.1\\")), u"\\\\127.0.0.1"_s);
+        QCOMPARE(QString::fromStdWString(unc::canonicalRoot(L"\\\\nas@SSL@5006")), u"\\\\nas@SSL@5006\\DavWWWRoot"_s);
+        QVERIFY(unc::canonicalRoot(L"\\\\wsl.localhost").empty());
+        QVERIFY(unc::contains(L"\\\\127.0.0.1", L"\\\\127.0.0.1\\docs\\a.txt"));
+
+        // Path exclusions apply to bare servers and share roots; name rules only apply inside shares.
+        const Crawler serverExcluded({.excludedPaths = {L"\\\\127.0.0.1"}});
+        QVERIFY(serverExcluded.isExcludedPath(L"\\\\127.0.0.1"));
+        QVERIFY(serverExcluded.isExcludedPath(L"\\\\127.0.0.1\\docs"));
+        QVERIFY(serverExcluded.isExcludedPath(L"\\\\127.0.0.1\\docs\\a.txt"));
+
+        const Crawler shareExcluded({.excludedPaths = {L"\\\\127.0.0.1\\Movies"}, .excludedNames = {L"Docs"}});
+        QVERIFY(!shareExcluded.isExcludedPath(L"\\\\127.0.0.1"));
+        QVERIFY(!shareExcluded.isExcludedPath(L"\\\\127.0.0.1\\Docs"));
+        QVERIFY(shareExcluded.isExcludedPath(L"\\\\127.0.0.1\\Movies"));
+        QVERIFY(shareExcluded.isExcludedPath(L"\\\\127.0.0.1\\Movies\\a.mkv"));
+        QVERIFY(shareExcluded.isExcludedPath(L"\\\\127.0.0.1\\Work\\Docs"));
+
+        // ShareLister enumerates server shares, skips path-excluded shares, and ignores name rules on share names.
+        {
+            std::stop_source stop;
+            QString askedHost;
+            share::Lister::Options opts;
+            opts.listShares = [&](std::wstring_view host, unsigned long* error) {
+                askedHost = QString::fromStdWString(std::wstring(host));
+                if (error)
+                    *error = 0;
+                return std::vector<std::wstring> {L"Docs", L"Movies", L"Photos"};
+            };
+            share::Lister lister(shareExcluded, L"\\\\127.0.0.1", opts, stop);
+            DirListing out;
+            QVERIFY(lister({0, L"\\\\127.0.0.1", EntryFlag::Remote}, out));
+            QCOMPARE(askedHost, u"127.0.0.1"_s);
+            QCOMPARE(out.items.size(), std::size_t {2});
+            QCOMPARE(QString::fromUtf8(out.name(out.items[0]).data(), static_cast<qsizetype>(out.name(out.items[0]).size())), u"Docs"_s);
+            QCOMPARE(QString::fromUtf8(out.name(out.items[1]).data(), static_cast<qsizetype>(out.name(out.items[1]).size())), u"Photos"_s);
+            QVERIFY(out.items[0].descend && (out.items[0].flags & (EntryFlag::Directory | EntryFlag::Remote)) == (EntryFlag::Directory | EntryFlag::Remote));
+        }
+        {
+            std::stop_source stop;
+            share::Lister::Options opts;
+            opts.listShares = [](std::wstring_view, unsigned long* error) {
+                if (error)
+                    *error = ERROR_LOGON_FAILURE;
+                return std::vector<std::wstring> {};
+            };
+            share::Lister lister(shareExcluded, L"\\\\127.0.0.1", opts, stop);
+            DirListing out;
+            QVERIFY(!lister({0, L"\\\\127.0.0.1", EntryFlag::Remote}, out));
+            QCOMPARE(lister.problem(), share::Problem::NeedsSignIn);
+            QVERIFY(lister.stoppedPass());
+        }
+
+        // End-to-end ShareIndexer indexing a bare server root with multiple shares,
+        // deduplication against child shares, depth trimming, and offlineRoots().
+        const std::wstring server = L"\\\\127.0.0.1";
+        auto index = std::make_shared<FileIndex>();
+        std::atomic<bool> online {true};
+        const Crawler crawler({});
+        ShareIndexer::Source source;
+        source.index = [&] { return index; };
+        source.ready = [] { return true; };
+        source.reachable = [&](const auto&, bool) { return online.load(); };
+        source.openRoot = [&](const std::wstring&) { return online.load() ? 0ul : static_cast<unsigned long>(ERROR_BAD_NETPATH); };
+        source.list = [&](const Crawler::Root& dir, DirListing& out) {
+            out.clear();
+            if (dir.path == server) {
+                crawler.addToListing(out, dir, "Docs", L"Docs", EntryFlag::Remote | EntryFlag::Directory, true, 0, 0);
+                crawler.addToListing(out, dir, "Photos", L"Photos", EntryFlag::Remote | EntryFlag::Directory, true, 0, 0);
+            } else if (dir.path == server + L"\\Docs") {
+                crawler.addToListing(out, dir, "report.txt", {}, EntryFlag::Remote, false, 0, 0);
+            } else if (dir.path == server + L"\\Photos") {
+                crawler.addToListing(out, dir, "trip.jpg", {}, EntryFlag::Remote, false, 0, 0);
+            }
+            return true;
+        };
+        ShareIndexer::Options o;
+        o.shares = {{server, {}}, {server + L"\\Docs", {}}}; // redundant child share must be dropped by distinct()
+        o.watch = false;
+        o.retry = {.first = 100ms, .last = 200ms, .windows = 1s, .answer = 200ms, .problem = 30s, .shown = 1ms};
+        o.verifyEveryUnwatched = 0min;
+        ShareIndexer shares(source, o, {});
+        QCOMPARE(shares.statuses().size(), std::size_t {1});
+        const auto status = [&] { return shares.statuses().front(); };
+        shares.start();
+        QTRY_VERIFY_WITH_TIMEOUT(status().state == State::Online && status().items == 4, 3000);
+        QCOMPARE(status().shareCount, std::size_t {2});
+        QVERIFY(shares.offlineRoots().empty());
+        {
+            const auto lock = index->readLock();
+            const EntryId doc = index->findPath(server + L"\\Docs\\report.txt");
+            const EntryId pic = index->findPath(server + L"\\Photos\\trip.jpg");
+            QVERIFY(doc != kNoEntry && pic != kNoEntry);
+            QCOMPARE(QString::fromStdWString(index->wpath(doc)), u"\\\\127.0.0.1\\Docs\\report.txt"_s);
+            QCOMPARE(QString::fromStdWString(index->wpath(pic)), u"\\\\127.0.0.1\\Photos\\trip.jpg"_s);
+        }
+
+        // Depth 1 keeps only the top-level share folders; depth 0 restores their files.
+        o.shares = {{server, {}, false, {false, 22 * 60, 7 * 60, 1}}};
+        shares.setOptions(o);
+        QTRY_VERIFY_WITH_TIMEOUT(status().items == 2 && status().shareCount == 2, 3000);
+        {
+            const auto lock = index->readLock();
+            QVERIFY(index->findPath(server + L"\\Docs") != kNoEntry);
+            QCOMPARE(index->findPath(server + L"\\Docs\\report.txt"), kNoEntry);
+        }
+        o.shares[0].scan.maxDepth = 0;
+        shares.setOptions(o);
+        QTRY_VERIFY_WITH_TIMEOUT(status().state == State::Online && status().items == 4, 3000);
+
+        // Server going offline reports itself via offlineRoots() and covers child paths via offline().
+        online = false;
+        shares.verifyNow(server);
+        QTRY_COMPARE_WITH_TIMEOUT(status().state, State::Problem, 3000);
+        QCOMPARE(shares.offlineRoots(), (std::vector<std::wstring> {server}));
+        QVERIFY(shares.offline(server + L"\\Docs\\report.txt"));
+        shares.stop();
     }
 
     // A pass the reading itself gives up (the share not there, the server
@@ -13680,6 +13917,76 @@ private slots:
         QVERIFY(!p.terminal);
         QCOMPARE(QFileInfo(p.file).fileName(), u"ws582aa.lnk"_s);
         QCOMPARE(p.arguments, u"-x"_s);
+
+        // GitHub #626: running commands in a folder (explicit path prefix,
+        // relative script resolution, UNC pushd, and workingDirectory on rows).
+        QVERIFY(hasSign(u">ipconfig"));
+        QVERIFY(hasSign(u"  ＞regedit"));
+        QVERIFY(hasSign(u"》cmd"));
+        QVERIFY(!hasSign(u"shell:startup"));
+        QVERIFY(!hasSign(u"a > b"));
+        QVERIFY(!hasSign(u""));
+
+        const auto inFolder = typedInFolder(uR"(D:\work\ >mkdir folder01)"_s);
+        QVERIFY(inFolder.has_value());
+        QCOMPARE(inFolder->folder, uR"(D:\work)"_s);
+        QCOMPARE(inFolder->line, u"mkdir folder01"_s);
+
+        const auto tight = typedInFolder(uR"(D:\work\>code .)"_s);
+        QVERIFY(tight.has_value());
+        QCOMPARE(tight->folder, uR"(D:\work)"_s);
+        QCOMPARE(tight->line, u"code ."_s);
+
+        const auto redir = typedInFolder(uR"(D:\work\ >echo hi > out.txt)"_s);
+        QVERIFY(redir.has_value());
+        QCOMPARE(redir->folder, uR"(D:\work)"_s);
+        QCOMPARE(redir->line, u"echo hi > out.txt"_s);
+
+        const auto slashArgs = typedInFolder(uR"(D:\work\ >ipconfig /all)"_s);
+        QVERIFY(slashArgs.has_value());
+        QCOMPARE(slashArgs->folder, uR"(D:\work)"_s);
+        QCOMPARE(slashArgs->line, u"ipconfig /all"_s);
+
+        const auto fullWidth = typedInFolder(uR"(D:\work\ 》mkdir a\b)"_s);
+        QVERIFY(fullWidth.has_value());
+        QCOMPARE(fullWidth->folder, uR"(D:\work)"_s);
+        QCOMPARE(fullWidth->line, uR"(mkdir a\b)"_s);
+
+        const auto emptyInFolder = typedInFolder(uR"(D:\ >)"_s);
+        QVERIFY(emptyInFolder.has_value());
+        QCOMPARE(emptyInFolder->folder, uR"(D:\)"_s);
+        QCOMPARE(emptyInFolder->line, QString());
+
+        const auto uncFolder = typedInFolder(uR"(\\server\share\sub\ >dir)"_s);
+        QVERIFY(uncFolder.has_value());
+        QCOMPARE(uncFolder->folder, uR"(\\server\share\sub)"_s);
+        QCOMPARE(uncFolder->line, u"dir"_s);
+
+        QVERIFY(!typedInFolder(uR"(C:\Tools\app.exe > out.txt)"_s));
+        QVERIFY(!typedInFolder(u"a > b"_s));
+        QVERIFY(!typedInFolder(u">ipconfig"_s));
+        QVERIFY(!typedInFolder(uR"(notapath\ >dir)"_s));
+
+        const SearchResult scoped = row(u"mkdir folder01"_s, uR"(D:\work)"_s);
+        QCOMPARE(scoped.workingDirectory, uR"(D:\work)"_s);
+
+        // Relative script in the working directory resolves against it.
+        const QString workDir = QDir::toNativeSeparators(dir.path());
+        p = plan(uR"(.\a.ps1 -x 1)"_s, tools, workDir);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.file, tools.powershell);
+        QCOMPARE(p.arguments, u"-NoExit -ExecutionPolicy Bypass -File \"%1\" -x 1"_s.arg(script));
+
+        p = plan(u"a.ps1 -x 2"_s, tools, workDir);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.file, tools.powershell);
+        QCOMPARE(p.arguments, u"-NoExit -ExecutionPolicy Bypass -File \"%1\" -x 2"_s.arg(script));
+
+        // UNC working directory uses pushd for cmd.exe.
+        p = plan(u"dir"_s, tools, uR"(\\server\share\sub\)"_s);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.file, tools.cmd);
+        QCOMPARE(p.arguments, uR"(/s /k "pushd "\\server\share\sub" & dir")"_s);
     }
 
     void placeCommands()

@@ -332,6 +332,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString clipboardScreenshots READ clipboardScreenshots WRITE setClipboardScreenshots NOTIFY changed FINAL) // all | copied | off
     Q_PROPERTY(bool clipboardClickToPaste READ clipboardClickToPaste WRITE setClipboardClickToPaste NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardPlainByDefault READ clipboardPlainByDefault WRITE setClipboardPlainByDefault NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardTypeTextPaste READ clipboardTypeTextPaste WRITE setClipboardTypeTextPaste NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardUiSize READ clipboardUiSize WRITE setClipboardUiSize NOTIFY changed FINAL) // follow | dense | compact | standard | roomy
     Q_PROPERTY(QString clipboardPictureSize READ clipboardPictureSize WRITE setClipboardPictureSize NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardKeepPlace READ clipboardKeepPlace WRITE setClipboardKeepPlace NOTIFY changed FINAL)
@@ -417,6 +418,11 @@ class SettingsEditor : public QObject {
     // Shares the user opened in File Explorer or mapped, not added yet: [{path, drive}]
     Q_PROPERTY(QVariantList knownShares READ knownShares NOTIFY sharesChanged FINAL)
     Q_PROPERTY(QVariantList wslFolders READ wslFolders NOTIFY sharesChanged FINAL)
+    // Global automatic scan time window for all network/WSL locations following global.
+    Q_PROPERTY(bool networkScanScheduled READ networkScanScheduled NOTIFY changed FINAL)
+    Q_PROPERTY(QString networkScanFrom READ networkScanFrom NOTIFY changed FINAL)
+    Q_PROPERTY(QString networkScanUntil READ networkScanUntil NOTIFY changed FINAL)
+    Q_PROPERTY(int customShareScheduleCount READ customShareScheduleCount NOTIFY sharesChanged FINAL)
     Q_PROPERTY(QString renderer READ renderer WRITE setRenderer NOTIFY changed FINAL)
     Q_PROPERTY(QString proxyMode READ proxyMode WRITE setProxyMode NOTIFY changed FINAL) // system | none | manual
     Q_PROPERTY(QString proxyAddress READ proxyAddress WRITE setProxyAddress NOTIFY changed FINAL)
@@ -903,6 +909,8 @@ public:
     void setClipboardClickToPaste(bool on);
     bool clipboardPlainByDefault() const { return m_settings.clipboardPlainByDefault; }
     void setClipboardPlainByDefault(bool on);
+    bool clipboardTypeTextPaste() const { return m_settings.clipboardTypeTextPaste; }
+    void setClipboardTypeTextPaste(bool on);
     QString clipboardUiSize() const { return m_settings.clipboardUiSize; }
     void setClipboardUiSize(const QString& size);
     QString clipboardPictureSize() const { return m_settings.clipboardPictureSize; }
@@ -1195,12 +1203,21 @@ public:
     QVariantList shares() const;
     QVariantList knownShares() const;
     QVariantList wslFolders() const;
+    bool networkScanScheduled() const { return m_settings.networkScanScheduled; }
+    QString networkScanFrom() const;
+    QString networkScanUntil() const;
+    int customShareScheduleCount() const;
+    Q_INVOKABLE void setNetworkScanSchedule(bool scheduled, const QString& from, const QString& until);
+    Q_INVOKABLE void resetAllShareSchedules();
     Q_INVOKABLE bool isWslPath(const QString& text) const;
+    Q_INVOKABLE bool shareCovered(const QString& text) const;
     Q_INVOKABLE void startWslShare(int index);
     void setShareStatuses(std::vector<ShareIndexer::Status> statuses); // set by the app
     void setShareContentStatuses(std::vector<remotecontent::Indexer::Status> statuses); // set by the app
     Q_INVOKABLE void setShareContent(int index, bool on); // its files' contents indexed too (GitHub #114)
     Q_INVOKABLE void setShareScan(int index, bool scheduled, const QString& from, const QString& until, int depth);
+    // mode: "global" (follow global schedule) | "always" (override: no window limit) | "custom" (override: from..until).
+    Q_INVOKABLE void setShareScanMode(int index, const QString& mode, const QString& from, const QString& until, int depth);
     // "\\host", "\\host\": a server, whose shares can be listed; its name, else empty.
     Q_INVOKABLE QString serverOf(const QString& text) const;
     // Adds a share typed or chosen ("\\host\share[\folder]", or a mapped "Z:\...").

@@ -23,7 +23,10 @@ Rectangle {
     signal acceptClicked()
     signal removeClicked()
     signal contentToggled(bool on)
-    signal scanEdited(bool scheduled, string from, string until, int depth)
+    signal scanEdited(string mode, string from, string until, int depth)
+
+    Accessible.role: Accessible.Grouping
+    Accessible.name: card.share.name
 
 
     readonly property color toneColor: share.tone === "ok" ? Theme.success
@@ -236,6 +239,6 @@ Rectangle {
         anchors.right: contents.right
         y: contents.y + contents.height + 8
         share: card.share
-        onEdited: (scheduled, from, until, depth) => card.scanEdited(scheduled, from, until, depth)
+        onEdited: (mode, from, until, depth) => card.scanEdited(mode, from, until, depth)
     }
 }

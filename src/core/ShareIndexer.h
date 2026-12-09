@@ -73,6 +73,7 @@ public:
         share::Problem problem = share::Problem::None;
         unsigned long error = 0;
         std::size_t items = 0; // in the index; while building, read so far
+        std::size_t shareCount = 0; // for a server root ("\\host"): shared folders found on it
         FileTime lastVerified = 0; // 0: never read in full
         std::size_t missing = 0; // Suspect: what the last pass did not find
         bool watching = false; // changes come in live
@@ -151,6 +152,8 @@ public:
     std::vector<Status> statuses() const;
     // Whether `path` is on a share that cannot be reached now. Quick.
     bool offline(std::wstring_view path) const;
+    // Configured share/server roots that cannot be reached now (one lock for a whole result page).
+    std::vector<std::wstring> offlineRoots() const;
     // Contents use the same automatic window, even after a manual name scan.
     bool contentAllowed(std::wstring_view path) const;
 

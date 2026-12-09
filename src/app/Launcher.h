@@ -96,6 +96,9 @@ class Launcher : public QObject {
     // The sign of a line to run typed alone (">", core/RunLine.h): an empty
     // list then says what to type, not that nothing was found.
     Q_PROPERTY(bool runPrompt READ runPrompt NOTIFY statusChanged FINAL)
+    // Short label of the working folder for the current run line (empty when
+    // commands run in the user's home folder).
+    Q_PROPERTY(QString runFolder READ runFolder NOTIFY statusChanged FINAL)
     // A line to run is typed, the sign alone too: the type strip, which
     // narrows files, has nothing to narrow.
     Q_PROPERTY(bool runTyped READ runTyped NOTIFY statusChanged FINAL)
@@ -539,7 +542,13 @@ public:
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
     bool runPrompt() const;
+    QString runFolder() const;
     bool runTyped() const { return !m_keyword && runLine(); }
+    // Active folder of the foreground file manager captured when the launcher
+    // opened (GitHub #626): used as the working directory for ">" run lines
+    // unless a folder is already named in the query or via folder typing.
+    void setContextFolder(const QString& folder);
+    void resetContextFolder();
     bool busy() const;
     qreal progress() const;
     bool moreAvailable() const;
@@ -1189,6 +1198,7 @@ signals:
     void editPictureRequested(const QString& path); // 编辑 on a picture file's row: the editing window
     void folderChipsChanged();
     void typingFolderChanged();
+    void contextFolderNeeded();
     void folderSearchChanged();
     void panelChanged();
     void panelPreviewChanged();
@@ -1881,11 +1891,19 @@ private:
     void openWebAddress(const QString& url) const; // in m_webBrowser, or the default one
     std::optional<SearchResult> webFallbackRow() const;
     std::optional<SearchResult> webAddressRow() const;
-    // A line to run typed in 全部 (core/RunLine.h, GitHub #582): the line, and
-    // the list it makes: its own row, then the lines run before that hold it
-    // (all of them for the sign alone), newest first.
-    std::optional<QString> runLine() const;
-    SearchResults runRows(const QString& line) const;
+    // A line to run typed in 全部 (core/RunLine.h, GitHub #582, #626): the
+    // line, its working folder (if any), and the list it makes: its own row,
+    // then the lines run before that hold it (all of them for the sign alone),
+    // newest first.
+    struct RunTarget {
+        QString line;
+        QString folder;
+        bool explicitSign = false; // ">" / "＞" / "》" typed (not bare "shell:...")
+    };
+    std::optional<RunTarget> runLine() const;
+    SearchResults runRows(const RunTarget& target) const;
+    QString m_contextFolder;
+    bool m_contextFolderAsked = false;
     WebSuggester m_suggester;
     SearchResults m_suggestRows; // the latest answer's, for the site typed; kept until the next answer
     QPointer<Favorites> m_favorites;

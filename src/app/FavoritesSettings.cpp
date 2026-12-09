@@ -122,11 +122,15 @@ Where whereIs(const QString& path)
 {
     if (path.startsWith(u"\\\\"))
         return Where::Network;
-    if (path.size() < 3 || path[1] != u':' || path[2] != u'\\')
+    if (path.size() < 2 || path[1] != u':' || (path.size() > 2 && path[2] != u'\\'))
         return Where::Unknown;
     const wchar_t root[] {static_cast<wchar_t>(path[0].unicode()), L':', L'\\', L'\0'};
     const UINT type = ::GetDriveTypeW(root);
-    return type == DRIVE_REMOTE ? Where::Network : type == DRIVE_UNKNOWN ? Where::Unknown : Where::Local;
+    if (type == DRIVE_REMOTE)
+        return Where::Network;
+    if (type == DRIVE_NO_ROOT_DIR)
+        return !unc::fromMappedDrive(std::wstring_view(root, 2)).empty() ? Where::Network : Where::Unknown;
+    return type == DRIVE_UNKNOWN ? Where::Unknown : Where::Local;
 }
 
 // What the disk says of a path: whether it is not there (not when its
@@ -141,19 +145,17 @@ struct Seen {
 
 Seen seen(const QString& path)
 {
-    WIN32_FILE_ATTRIBUTE_DATA data {};
-    if (::GetFileAttributesExW(reinterpret_cast<const wchar_t*>(path.utf16()), GetFileExInfoStandard, &data)) {
+    const unc::PathProbeResult probed = unc::probePath(path.toStdWString(), unc::DiskProbe::windows());
+    if (probed.found) {
         Seen s;
         s.known = true;
-        const quint64 time = (quint64(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
-        if (time > 116444736000000000ULL)
-            s.facts.modified = static_cast<qint64>((time - 116444736000000000ULL) / 10000000ULL);
-        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-            s.facts.size = static_cast<qint64>((quint64(data.nFileSizeHigh) << 32) | data.nFileSizeLow);
+        if (probed.writtenTicks > 116444736000000000ULL)
+            s.facts.modified = static_cast<qint64>((probed.writtenTicks - 116444736000000000ULL) / 10000000ULL);
+        if (!probed.isDir)
+            s.facts.size = probed.size;
         return s;
     }
-    const DWORD error = ::GetLastError();
-    return {error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND, false, {}};
+    return {probed.gone, false, {}};
 }
 
 bool dark()

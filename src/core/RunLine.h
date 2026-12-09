@@ -21,6 +21,20 @@ namespace ws::runline {
 // as it is. None for anything else.
 std::optional<QString> typed(QStringView text);
 
+// Whether `text` starts with the explicit run sign (">", "＞" or "》"),
+// rather than a bare "shell:..." location.
+bool hasSign(QStringView text) noexcept;
+
+// A line typed after a folder path prefix in the search box (GitHub #626):
+// "D:\work\ >mkdir folder01", "D:\work\>code .", "\\server\share\ >dir".
+// Requires a path ending with a separator right before the run sign so normal
+// arguments like "C:\app.exe > out.txt" never trigger run mode.
+struct TypedInFolder {
+    QString line;
+    QString folder;
+};
+std::optional<TypedInFolder> typedInFolder(QStringView text);
+
 // "winshun-command:run:<line>": stands for the line's row (SearchResult::path)
 // and for it in History. A command's path, so the row is a command's
 // wherever rows are told apart (SearchResult::isCommand).
@@ -29,7 +43,8 @@ bool isPath(QStringView path) noexcept;
 QString lineOf(QStringView path);
 
 // The row that runs `line`: named as typed, its icon the program's.
-SearchResult row(const QString& line);
+// `workingDirectory`: optional folder in which Enter will execute the line.
+SearchResult row(const QString& line, const QString& workingDirectory = {});
 
 // What to start for a line.
 struct Plan {
@@ -44,6 +59,9 @@ struct Plan {
 // console program, a batch file, and whatever is not found as a file (cmd's
 // own "dir", a line with | or &&) is given to cmd.exe /k, which runs it and
 // says so when it cannot; a .ps1 to PowerShell -NoExit.
-Plan plan(const QString& line, const commandlaunch::Tools& tools);
+// `workingDirectory`: resolved relative programs/scripts against this folder
+// first (defaulting to the user's home folder), and uses pushd for UNC shares
+// when launching cmd.exe.
+Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory = {});
 
 } // namespace ws::runline

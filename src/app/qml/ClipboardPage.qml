@@ -915,7 +915,8 @@ Item {
             { id: "Edit", actions: [Clipboard.EditImage, Clipboard.EditText] },
             { id: "SaveFiles", actions: [Clipboard.SaveFiles] },
             { id: "EditNote", actions: [Clipboard.EditNote] },
-            { id: "Mask", actions: [Clipboard.Mask] }
+            { id: "Mask", actions: [Clipboard.Mask] },
+            { id: "TypeText", actions: [Clipboard.TypeText] }
         ]
         for (const pair of pairs) {
             if (!matchesActionKey(pair.id, event))

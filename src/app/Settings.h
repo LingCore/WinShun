@@ -54,10 +54,13 @@ inline int sortIndex(QStringView name)
 
 // A network share searched with the local disks (ShareIndexer).
 struct NetworkShare {
-    QString path; // "\\host\share", or a folder in it (unc::normalize)
+    QString path; // "\\host" (all SMB shares), "\\host\share", or a folder in it
     QString name; // shown instead of the path; empty: the path
     bool content = false; // its files' contents indexed too ([Shares] N\Content; GitHub #114)
     ShareScan scan;
+    // false: use Settings::networkScanScheduled/From/Until (keeping scan.maxDepth);
+    // true: use this location's own scan.scheduled/fromMinute/untilMinute.
+    bool customScanSchedule = false;
 
     bool operator==(const NetworkShare&) const = default;
 };
@@ -683,6 +686,9 @@ struct Settings {
     // The usual paste of words (a click, Enter, Alt+1…9, the quick paste keys) drops their formatting;
     // Shift+Enter and 保留格式粘贴 keep it. Off: the other way round. Files and pictures go as they are.
     bool clipboardPlainByDefault = false;
+    // Type plain text into the target window keystroke-by-keystroke via SendInput
+    // instead of Ctrl+V (for remote desktops, VMs, or paste-disabled inputs; #624).
+    bool clipboardTypeTextPaste = false;
     QString clipboardUiSize = QStringLiteral("follow"); // follow (界面大小) | dense | compact | standard | roomy: its own type and row heights
     // A picture's thumbnail in the list: "small" on a row as high as any other (GitHub #328),
     // "standard" on a taller one, "large" enough to make out its details (forum #137).
@@ -809,6 +815,10 @@ struct Settings {
     int networkThreads = 16; // folders read at a time from a server (half that when verifying)
     QStringList networkExcludedNames; // folders NAS boxes and Macs keep for themselves; on top of [Index]
     QStringList networkExcludedFiles; // file names left out on shares; '*' at the start only
+    // Global automatic scan window for all network/WSL locations unless overridden per location.
+    bool networkScanScheduled = false;
+    int networkScanFrom = 22 * 60;
+    int networkScanUntil = 7 * 60;
 
     // [Mcp]: AI clients (Claude, Cursor, VS Code …) use Win顺 through
     // WinShunMcp.exe (src/mcp). The switch covers the read-only tools (off
@@ -879,6 +889,7 @@ struct Settings {
     CrawlRules crawlRules() const;
     CrawlRules hiddenRules() const; // only its excluded paths and names; none without everythingCompat
     ShareIndexer::Options shareOptions() const;
+    ShareScan effectiveShareScan(const NetworkShare& share) const noexcept;
     ContentSizeLimits contentSizeLimits() const;
     QString indexDir() const; // indexFolder expanded, with native separators; dataDir() when it is empty
     // indexFolders as IndexService takes them (Options::folders): expanded,
@@ -968,8 +979,9 @@ struct Settings {
     static bool windowsClipboardHistory(); // Windows' own clipboard history is on (Settings > System > Clipboard)
     static bool hasClipboardSettings(); // the file has a [Clipboard] section: written by a version with the clipboard history
     static QString resolveLanguage(const QString& language); // "system" -> zh with a Chinese Windows, else en
-    // What is typed or written for a share, as it is kept: "\\host\share[\folder]"
-    // (a mapped drive's share instead of the letter); empty when it is no share.
+    // What is typed or written for a share, as it is kept: "\\host" (all SMB
+    // shares on that server) or "\\host\share[\folder]" (a mapped drive's share
+    // instead of the letter); empty when it is no share or SMB server.
     static QString sharePath(const QString& text);
 };
 

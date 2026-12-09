@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <stop_token>
@@ -148,6 +149,8 @@ public:
         // delay. Left as it is (docs/validation/bugs-1126).
         std::size_t bufferBytes = 64 * 1024;
         std::atomic<std::size_t>* progress = nullptr; // counts the items read, when set
+        // Tests: replaces share::listShares() when m_root is a bare SMB server ("\\127.0.0.1").
+        std::function<std::vector<std::wstring>(std::wstring_view host, unsigned long* error)> listShares;
     };
     Lister(const Crawler& crawler, std::wstring root, Options options, std::stop_source stopPass);
 

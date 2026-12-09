@@ -4,10 +4,12 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 // Pasting into another program the way the user would: bring its window back
 // to the front and press its paste keys there (SendInput). Elevated programs
@@ -72,5 +74,28 @@ struct Result {
 using InputSender = decltype(&::SendInput);
 Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput,
     std::optional<DWORD> expectedClipboard = std::nullopt);
+
+// Hard cap on simulated keyboard typing so accidentally triggering it on a huge
+// log or document never locks up input delivery.
+inline constexpr std::size_t kMaxTypedChars = 2000;
+
+// Converts UTF-16 text into Win32 SendInput KEYEVENTF_UNICODE / VK_RETURN / VK_TAB
+// keystroke pairs (CRLF collapsed to one Return; other control characters skipped).
+std::vector<INPUT> buildTypeInputs(std::wstring_view text);
+
+struct TypeResult {
+    enum class Outcome { Done, Cancelled, FocusLost, Failed };
+    Outcome outcome = Outcome::Done;
+    std::size_t charsTyped = 0;
+    std::size_t charsTotal = 0;
+    DWORD error = ERROR_SUCCESS;
+    explicit operator bool() const noexcept { return outcome == Outcome::Done; }
+};
+
+// Types `text` into `target` via SendInput in small batches so remote desktops,
+// VMs, and paste-disabled fields accept the characters reliably. Stops at once
+// if `cancelled` becomes true, Escape is pressed, or focus leaves `target`.
+TypeResult sendTypedText(HWND target, std::wstring_view text, const std::atomic<bool>& cancelled,
+    InputSender send = &::SendInput, int batchChars = 12, int batchDelayMs = 10);
 
 } // namespace ws::paste

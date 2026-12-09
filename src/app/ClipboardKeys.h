@@ -29,6 +29,7 @@ enum class ClipKeyAction {
     SaveFiles,       // 保存为文件 (default Ctrl+S)
     EditNote,        // 加备注 / 改备注 (default none)
     Mask,            // 遮住 / 显示内容 (default none)
+    TypeText,        // 模拟键盘逐字输入 (default none)
 };
 
 enum class ClipKeyScope { Window, Entry };
@@ -63,6 +64,8 @@ inline constexpr std::array kActions {
         QKeyCombination(), QT_TRANSLATE_NOOP("ws::ClipboardKeys", "加备注 / 改备注")},
     ActionInfo {ClipKeyAction::Mask, "Mask", ClipKeyScope::Entry,
         QKeyCombination(), QT_TRANSLATE_NOOP("ws::ClipboardKeys", "遮住 / 显示内容")},
+    ActionInfo {ClipKeyAction::TypeText, "TypeText", ClipKeyScope::Entry,
+        QKeyCombination(), QT_TRANSLATE_NOOP("ws::ClipboardKeys", "逐字输入（模拟键盘）")},
 };
 
 inline constexpr std::size_t kCount = kActions.size();

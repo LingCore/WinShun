@@ -118,6 +118,34 @@ std::size_t subtreeSize(const FileIndex& index, EntryId id)
     return n;
 }
 
+// Direct child directories of `root` (for a server root, its discovered shares). Read lock held.
+std::size_t directChildDirs(const FileIndex& index, EntryId root)
+{
+    if (root >= index.slotCount() || index.scan(root).isDeleted())
+        return 0;
+    std::size_t n = 0;
+    for (EntryId c = index.entry(root).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling) {
+        const EntryScan& e = index.scan(c);
+        if (!e.isDeleted() && e.isDir())
+            ++n;
+    }
+    return n;
+}
+
+std::vector<std::wstring> directChildDirPaths(const FileIndex& index, const std::wstring& rootPath)
+{
+    std::vector<std::wstring> paths;
+    const EntryId root = index.findPath(rootPath);
+    if (root == kNoEntry)
+        return paths;
+    for (EntryId c = index.entry(root).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling) {
+        const EntryScan& e = index.scan(c);
+        if (!e.isDeleted() && e.isDir())
+            paths.push_back(rootPath + L'\\' + wideName(index, c));
+    }
+    return paths;
+}
+
 bool isUnder(const FileIndex& index, EntryId id, EntryId root)
 {
     for (EntryId cur = id; cur != kNoEntry; cur = index.scan(cur).parent) {
@@ -545,6 +573,17 @@ bool ShareIndexer::offline(std::wstring_view path) const
     return false;
 }
 
+std::vector<std::wstring> ShareIndexer::offlineRoots() const
+{
+    std::lock_guard lock(m_mutex);
+    std::vector<std::wstring> roots;
+    for (const auto& s : m_shares) {
+        if (s->status.state == State::Problem && unreachable(s->status.problem))
+            roots.push_back(s->config.path);
+    }
+    return roots;
+}
+
 std::size_t ShareIndexer::dropUnknownRoots(FileIndex& index, const std::vector<ShareConfig>& shares)
 {
     std::size_t removed = 0;
@@ -733,17 +772,21 @@ void ShareIndexer::run(std::stop_token stop, Share& share)
             return end();
     }
     const auto index = m_source.index();
+    const bool isServer = unc::isServer(path);
     FileTime last = 0;
     std::size_t items = 0;
+    std::size_t shareCount = 0;
     {
         auto lock = index->writeLock();
         const EntryId root = ensureRoot(*index, path);
         last = index->modified(root);
         items = subtreeSize(*index, root) - 1;
+        shareCount = isServer ? directChildDirs(*index, root) : 0;
     }
     setStatus(share, [&](Status& s) {
         s.lastVerified = last;
         s.items = items;
+        s.shareCount = shareCount;
     });
 
     // Read before: verified once a little after start, for what changed
@@ -828,14 +871,19 @@ void ShareIndexer::run(std::stop_token stop, Share& share)
             appliedDepth = scan.maxDepth;
             std::size_t removed = 0;
             std::size_t left = 0;
+            std::size_t trimmedShares = 0;
             {
                 auto lock = index->writeLock();
                 const EntryId root = ensureRoot(*index, path);
                 removed = trimDepth(*index, root, appliedDepth);
                 left = subtreeSize(*index, root) - 1;
+                trimmedShares = isServer ? directChildDirs(*index, root) : 0;
             }
             if (removed) {
-                setStatus(share, [&](Status& s) { s.items = left; });
+                setStatus(share, [&](Status& s) {
+                    s.items = left;
+                    s.shareCount = trimmedShares;
+                });
                 if (m_callbacks.dirty)
                     m_callbacks.dirty();
                 if (m_callbacks.filesChanged)
@@ -1165,14 +1213,17 @@ bool ShareIndexer::pass(std::stop_token stop, Share& share, bool building, bool 
     }
     if (m_callbacks.reading)
         m_callbacks.reading(path, false);
+    const bool isServer = unc::isServer(path);
     std::size_t missing = 0; // items in what the pass found gone
     std::size_t live = 0; // items of the share in the index
+    std::size_t shareCount = 0;
     const auto count = [&] {
         const auto lock = index->readLock();
         missing = 0;
         for (const EntryId id : gone)
             missing += subtreeSize(*index, id);
         live = subtreeSize(*index, root) - 1;
+        shareCount = isServer ? directChildDirs(*index, root) : 0;
     };
     const auto removeGone = [&] {
         for (std::size_t i = 0; i < gone.size(); i += kRemoveBatch) {
@@ -1186,6 +1237,7 @@ bool ShareIndexer::pass(std::stop_token stop, Share& share, bool building, bool 
         }
         const auto lock = index->readLock();
         live = subtreeSize(*index, root) - 1;
+        shareCount = isServer ? directChildDirs(*index, root) : 0;
     };
     // A pass cut short read part of the share, and each folder of that part
     // whole (one that fails, or that the stop comes in, counts as not read):
@@ -1206,7 +1258,11 @@ bool ShareIndexer::pass(std::stop_token stop, Share& share, bool building, bool 
     if (passStop.stop_requested() && lister.firstError() == 0) {
         if (!stop.stop_requested()) { // not while Win顺 quits
             removePartly(Read::Stopped);
-            setStatus(share, [&](Status& s) { s.state = State::Waiting; s.items = live; });
+            setStatus(share, [&](Status& s) {
+                s.state = State::Waiting;
+                s.items = live;
+                s.shareCount = shareCount;
+            });
             if (m_callbacks.dirty)
                 m_callbacks.dirty();
         }
@@ -1289,12 +1345,14 @@ bool ShareIndexer::pass(std::stop_token stop, Share& share, bool building, bool 
         auto lock = index->writeLock();
         index->setModified(root, verified);
         live = subtreeSize(*index, root) - 1;
+        shareCount = isServer ? directChildDirs(*index, root) : 0;
     }
     setStatus(share, [&](Status& s) {
         s.state = State::Online;
         s.problem = share::Problem::None;
         s.error = 0;
         s.items = live;
+        s.shareCount = shareCount;
         s.lastVerified = verified;
         s.missing = 0;
     });
@@ -1353,11 +1411,17 @@ void ShareIndexer::applyPending(std::stop_token stop, Share& share)
         });
     if (named) {
         std::size_t items = 0;
+        std::size_t shareCount = 0;
         {
             const auto lock = index->readLock();
-            items = subtreeSize(*index, index->findPath(share.config.path)) - 1;
+            const EntryId root = index->findPath(share.config.path);
+            items = subtreeSize(*index, root) - 1;
+            shareCount = unc::isServer(share.config.path) ? directChildDirs(*index, root) : 0;
         }
-        setStatus(share, [&](Status& s) { s.items = items; });
+        setStatus(share, [&](Status& s) {
+            s.items = items;
+            s.shareCount = shareCount;
+        });
     }
     if (m_callbacks.dirty)
         m_callbacks.dirty();
@@ -1397,8 +1461,11 @@ void ShareIndexer::watchLoop(std::stop_token stop)
         return watcher->roots();
     };
     for (;;) {
-        std::vector<std::wstring> roots;
-        std::vector<std::wstring> writeRoots;
+        struct Active {
+            std::wstring path;
+            bool content = false;
+        };
+        std::vector<Active> active;
         {
             std::unique_lock lock(m_mutex);
             m_watchCv.wait(lock, stop, [&] { return m_watchDirty; });
@@ -1411,8 +1478,29 @@ void ShareIndexer::watchLoop(std::stop_token stop)
                     && s->config.scan.allows(minuteOfDay())
                     && unc::wslDistribution(s->config.path).empty() && !webdav::isWebDavPath(s->config.path);
                 if (read && (s->status.state == State::Online || s->status.state == State::Verifying))
-                    (s->config.content ? writeRoots : roots).push_back(s->config.path);
+                    active.push_back({s->config.path, s->config.content});
             }
+        }
+        // A bare server root ("\\host") cannot be watched directly with
+        // ReadDirectoryChangesW: watch each discovered share under it instead.
+        std::vector<std::wstring> roots;
+        std::vector<std::wstring> writeRoots;
+        std::vector<std::pair<std::wstring, std::vector<std::wstring>>> serverChildren;
+        const auto index = m_source.index();
+        for (const Active& a : active) {
+            auto& target = a.content ? writeRoots : roots;
+            if (!unc::isServer(a.path)) {
+                target.push_back(a.path);
+                continue;
+            }
+            std::vector<std::wstring> children;
+            if (index) {
+                const auto lock = index->readLock();
+                children = directChildDirPaths(*index, a.path);
+            }
+            for (const std::wstring& child : children)
+                target.push_back(child);
+            serverChildren.emplace_back(a.path, std::move(children));
         }
         // Writes too where the contents are indexed: a file edited on the
         // share is read again soon, not at the next pass (GitHub #114; they
@@ -1423,7 +1511,15 @@ void ShareIndexer::watchLoop(std::stop_token stop)
         {
             std::lock_guard lock(m_mutex);
             for (auto& s : m_shares) {
-                const bool watching = std::find(watched.begin(), watched.end(), s->config.path) != watched.end();
+                bool watching = false;
+                if (!unc::isServer(s->config.path)) {
+                    watching = std::find(watched.begin(), watched.end(), s->config.path) != watched.end();
+                } else if (const auto it = std::ranges::find_if(serverChildren,
+                               [&](const auto& entry) { return unc::equal(entry.first, s->config.path); });
+                           it != serverChildren.end() && !it->second.empty()) {
+                    watching = std::ranges::all_of(it->second,
+                        [&](const std::wstring& child) { return std::find(watched.begin(), watched.end(), child) != watched.end(); });
+                }
                 if (s->status.watching != watching) {
                     s->status.watching = watching;
                     changed = true;

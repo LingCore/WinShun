@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -11,12 +13,18 @@ namespace ws::unc {
 
 bool isUnc(std::wstring_view path) noexcept;
 bool isWslHost(std::wstring_view host) noexcept;
+// A bare SMB server path ("\\127.0.0.1", "\\nas"): UNC with only a host,
+// neither WSL ("\\wsl.localhost") nor WebClient's WebDAV form ("\\nas@SSL").
+bool isServer(std::wstring_view path) noexcept;
 // The registered distribution name in a WSL UNC path; empty for SMB paths.
 std::wstring_view wslDistribution(std::wstring_view path) noexcept;
 
 // "\\Host\Share\a\" -> "\\Host\Share\a": backslashes only, one between names,
 // none at the end. Empty unless it names at least a share ("\\host\share").
 std::wstring normalize(std::wstring_view path);
+// "\\Host\" or "//Host" -> "\\Host": normalized bare SMB server path, or empty
+// when it includes a share, invalid characters, WSL host or WebDAV '@' host.
+std::wstring normalizeServer(std::wstring_view path);
 // normalize(), and a WebDAV folder in the one form it is kept in, however it
 // was written (GitHub #114: Windows itself writes one folder two ways, and
 // addShare() must see a folder added already). The server in lower case,
@@ -27,6 +35,9 @@ std::wstring normalize(std::wstring_view path);
 // "\\nas@SSL\dav", "\\nas\DavWWWRoot" -> "\\nas@80\DavWWWRoot". A WebDAV
 // server alone is its root ("\\nas@SSL@5006" -> "\\nas@SSL@5006\DavWWWRoot").
 std::wstring canonical(std::wstring_view path);
+// canonical() for a share/folder/WebDAV root, or normalizeServer() for a bare
+// SMB server ("\\127.0.0.1") that indexes all of its shared folders.
+std::wstring canonicalRoot(std::wstring_view path);
 
 std::wstring_view host(std::wstring_view path) noexcept; // "\\host\share\a" -> "host"
 std::wstring_view shareRoot(std::wstring_view path) noexcept; // -> "\\host\share"
@@ -60,5 +71,27 @@ std::vector<Known> knownShares();
 // its input order; it never touches Windows or the network.
 std::wstring preferredOpenPath(std::wstring_view path, std::span<const Known> connected);
 std::wstring preferredOpenPath(std::wstring_view path);
+
+// Mapped-drive-aware existence/metadata probe (GitHub #627): when a drive
+// letter is absent from the current logon session (DRIVE_NO_ROOT_DIR, e.g.
+// an elevated process without EnableLinkedConnections) or a mapped share is
+// disconnected, resolves persistent mappings via HKCU\Network and never
+// falsely reports an unmounted/offline drive as permanently gone.
+struct DiskProbe {
+    std::function<unsigned int(std::wstring_view root)> driveType;
+    std::function<std::wstring(std::wstring_view path)> mappedDrive;
+    std::function<unsigned long(std::wstring_view path, bool* isDir, std::int64_t* size,
+        std::uint64_t* writtenTicks, std::uint64_t* createdTicks)> stat;
+    static DiskProbe windows();
+};
+struct PathProbeResult {
+    bool found = false;
+    bool gone = false;
+    bool isDir = false;
+    std::int64_t size = -1;
+    std::uint64_t writtenTicks = 0;
+    std::uint64_t createdTicks = 0;
+};
+PathProbeResult probePath(std::wstring_view path, const DiskProbe& probe);
 
 } // namespace ws::unc

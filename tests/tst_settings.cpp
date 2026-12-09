@@ -1946,27 +1946,64 @@ private slots:
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         ws::Settings settings;
-        settings.shares = {{u"\\\\nas\\docs"_s, {}, false, {true, 23 * 60, 6 * 60 + 30, 3}},
-            {u"\\\\wsl.localhost\\Ubuntu\\home\\dev"_s, {}, true, {false, 9 * 60, 18 * 60, 1}}};
+        settings.networkScanScheduled = true;
+        settings.networkScanFrom = 22 * 60 + 30;
+        settings.networkScanUntil = 6 * 60 + 45;
+        settings.shares = {
+            {u"\\\\nas\\docs"_s, {}, false, {true, 23 * 60, 6 * 60 + 30, 3}, true},
+            {u"\\\\wsl.localhost\\Ubuntu\\home\\dev"_s, {}, true, {false, 9 * 60, 18 * 60, 1}, false},
+            {u"\\\\127.0.0.1"_s, {}, false, {false, 22 * 60, 7 * 60, 2}, true},
+        };
         settings.save();
         ws::Settings again;
         again.load();
+        QCOMPARE(again.networkScanScheduled, true);
+        QCOMPARE(again.networkScanFrom, 22 * 60 + 30);
+        QCOMPARE(again.networkScanUntil, 6 * 60 + 45);
         QCOMPARE(again.shares, settings.shares);
-        QCOMPARE(again.shareOptions().shares[0].scan, settings.shares[0].scan);
-        QCOMPARE(again.shareOptions().shares[1].scan, settings.shares[1].scan);
+        // Share 0 uses its custom window; share 1 inherits global window while keeping its own maxDepth;
+        // share 2 overrides global with "always allow".
+        const auto opts = again.shareOptions();
+        QCOMPARE(opts.shares.size(), std::size_t {3});
+        QCOMPARE(opts.shares[0].scan, (ws::ShareScan {true, 23 * 60, 6 * 60 + 30, 3}));
+        QCOMPARE(opts.shares[1].scan, (ws::ShareScan {true, 22 * 60 + 30, 6 * 60 + 45, 1}));
+        QCOMPARE(opts.shares[2].scan, (ws::ShareScan {false, 22 * 60, 7 * 60, 2}));
+
+        // Clamping and backwards-compatible migration of profiles written before ScanCustomSchedule.
         {
             QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Network/ScanFrom"_s, -10);
+            ini.setValue(u"Network/ScanUntil"_s, 2000);
             ini.setValue(u"Shares/1/ScanFrom"_s, -1);
             ini.setValue(u"Shares/1/ScanUntil"_s, 9999);
             ini.setValue(u"Shares/1/ScanDepth"_s, -5);
-            for (const QString& key : {u"ScanScheduled"_s, u"ScanFrom"_s, u"ScanUntil"_s, u"ScanDepth"_s})
-                ini.remove(u"Shares/2/"_s + key); // older settings: unchanged behaviour
+            ini.remove(u"Shares/1/ScanCustomSchedule"_s); // legacy ScanScheduled=true stays custom
+            for (const QString& key : {u"ScanCustomSchedule"_s, u"ScanScheduled"_s, u"ScanFrom"_s, u"ScanUntil"_s, u"ScanDepth"_s})
+                ini.remove(u"Shares/2/"_s + key); // legacy unscheduled follows global
+            ini.remove(u"Shares/3/ScanCustomSchedule"_s); // legacy ScanScheduled=false follows global
         }
         again.load();
+        QCOMPARE(again.networkScanFrom, 0);
+        QCOMPARE(again.networkScanUntil, 1439);
+        QVERIFY(again.shares[0].customScanSchedule);
         QCOMPARE(again.shares[0].scan.fromMinute, 0);
         QCOMPARE(again.shares[0].scan.untilMinute, 1439);
         QCOMPARE(again.shares[0].scan.maxDepth, 0);
+        QVERIFY(!again.shares[1].customScanSchedule);
         QCOMPARE(again.shares[1].scan, ws::ShareScan {});
+        QVERIFY(!again.shares[2].customScanSchedule);
+        QCOMPARE(again.effectiveShareScan(again.shares[1]), (ws::ShareScan {true, 0, 1439, 0}));
+
+        // Server root normalization and exclusion in Settings.
+        QCOMPARE(ws::Settings::sharePath(u"\\\\127.0.0.1"_s), u"\\\\127.0.0.1"_s);
+        QCOMPARE(ws::Settings::sharePath(u"\"\\\\127.0.0.1\\\""_s), u"\\\\127.0.0.1"_s);
+        QCOMPARE(ws::Settings::sharePath(u"//nas/"_s), u"\\\\nas"_s);
+        QVERIFY(ws::Settings::sharePath(u"\\\\wsl.localhost"_s).isEmpty());
+        QVERIFY(ws::Settings::sharePath(u"\\\\wsl$"_s).isEmpty());
+        QVERIFY(ws::Settings::sharePath(u"\\\\bad:host"_s).isEmpty());
+        again.excludedPaths = {u"\\\\127.0.0.1"_s};
+        QVERIFY(again.excludesShare(u"\\\\127.0.0.1"_s));
+        QCOMPARE(again.shareOptions().shares.size(), std::size_t {2});
     }
 
     // GitHub #114: a WebDAV folder, as its web address or as Windows writes

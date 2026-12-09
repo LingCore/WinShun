@@ -486,6 +486,10 @@ void writeShares(QSettings& s, const QList<NetworkShare>& shares)
         if (shares[i].content)
             s.setValue(u"Content"_s, true);
         const ShareScan& scan = shares[i].scan;
+        if (shares[i].customScanSchedule)
+            s.setValue(u"ScanCustomSchedule"_s, true);
+        else if (scan.scheduled)
+            s.setValue(u"ScanCustomSchedule"_s, false);
         if (scan.scheduled)
             s.setValue(u"ScanScheduled"_s, true);
         s.setValue(u"ScanFrom"_s, scan.fromMinute);
@@ -517,7 +521,12 @@ QList<NetworkShare> readShares(QSettings& s)
         scan.fromMinute = std::clamp(s.value(u"ScanFrom"_s, scan.fromMinute).toInt(), 0, 1439);
         scan.untilMinute = std::clamp(s.value(u"ScanUntil"_s, scan.untilMinute).toInt(), 0, 1439);
         scan.maxDepth = std::clamp(s.value(u"ScanDepth"_s, 0).toInt(), 0, 1024);
-        shares.append({path, s.value(u"Name"_s).toString().trimmed(), s.value(u"Content"_s, false).toBool(), scan});
+        // Profiles written before the global schedule lack ScanCustomSchedule:
+        // keep any previously scheduled share as custom, while unscheduled ones follow global.
+        const bool customSchedule = s.contains(u"ScanCustomSchedule"_s)
+            ? s.value(u"ScanCustomSchedule"_s, false).toBool()
+            : scan.scheduled;
+        shares.append({path, s.value(u"Name"_s).toString().trimmed(), s.value(u"Content"_s, false).toBool(), scan, customSchedule});
     }
     s.endArray();
     return shares;
@@ -620,16 +629,20 @@ PluginConfig& Settings::pluginConfig(const QString& id)
 
 QString Settings::sharePath(const QString& text)
 {
+    QString trimmed = text.trimmed();
+    if (trimmed.size() >= 2 && trimmed.startsWith(u'"') && trimmed.endsWith(u'"'))
+        trimmed = trimmed.mid(1, trimmed.size() - 2).trimmed();
     // A WebDAV folder's web address too ("https://nas:5006/dav/"): as WebClient opens it.
-    if (const std::wstring dav = webdav::uncFromUrl(text.trimmed().toStdWString()); !dav.empty())
+    if (const std::wstring dav = webdav::uncFromUrl(trimmed.toStdWString()); !dav.empty())
         return QString::fromStdWString(dav);
-    const QString parsed = pathtext::pathFromText(text);
-    std::wstring path = (parsed.isEmpty() ? QDir::toNativeSeparators(text.trimmed()) : parsed).toStdWString();
+    const QString parsed = pathtext::pathFromText(trimmed);
+    std::wstring path = (parsed.isEmpty() ? QDir::toNativeSeparators(trimmed) : parsed).toStdWString();
     if (path.size() >= 2 && path[1] == L':')
         path = unc::fromMappedDrive(path);
     // GitHub #114: a WebDAV folder in one form, however it was written, so
     // that one added already is seen to be ("\\nas@SSL\DavWWWRoot\dav" is "\\nas@SSL\dav").
-    return QString::fromStdWString(unc::canonical(path));
+    // Bare SMB servers ("\\127.0.0.1") are also accepted to index all shares on that server.
+    return QString::fromStdWString(unc::canonicalRoot(path));
 }
 
 bool Settings::isNetworkPath(const QString& path)
@@ -1444,6 +1457,7 @@ void Settings::load()
         clipboardScreenshots = screenshotDefault;
     clipboardClickToPaste = readOrDefault(s, u"Clipboard/ClickToPaste"_s, d.clipboardClickToPaste);
     clipboardPlainByDefault = readOrDefault(s, u"Clipboard/PlainByDefault"_s, d.clipboardPlainByDefault);
+    clipboardTypeTextPaste = readOrDefault(s, u"Clipboard/TypeTextPaste"_s, d.clipboardTypeTextPaste);
     clipboardUiSize = readOrDefault(s, u"Clipboard/UiSize"_s, d.clipboardUiSize).trimmed().toLower();
     if (!uisize::isValid(clipboardUiSize))
         clipboardUiSize = d.clipboardUiSize;
@@ -1552,6 +1566,9 @@ void Settings::load()
     networkThreads = std::clamp(readOrDefault(s, u"Network/Threads"_s, d.networkThreads), 1, 64);
     networkExcludedNames = readOrDefault(s, u"Network/ExcludedNames"_s, d.networkExcludedNames);
     networkExcludedFiles = readOrDefault(s, u"Network/ExcludedFiles"_s, d.networkExcludedFiles);
+    networkScanScheduled = readOrDefault(s, u"Network/ScanScheduled"_s, d.networkScanScheduled);
+    networkScanFrom = std::clamp(readOrDefault(s, u"Network/ScanFrom"_s, d.networkScanFrom), 0, 1439);
+    networkScanUntil = std::clamp(readOrDefault(s, u"Network/ScanUntil"_s, d.networkScanUntil), 0, 1439);
 
     mcp = readOrDefault(s, u"Mcp/Enabled"_s, d.mcp);
     mcpAllowOpen = readOrDefault(s, u"Mcp/AllowOpen"_s, d.mcpAllowOpen);
@@ -1869,6 +1886,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/Screenshots"_s, clipboardScreenshots);
     s.setValue(u"Clipboard/ClickToPaste"_s, clipboardClickToPaste);
     s.setValue(u"Clipboard/PlainByDefault"_s, clipboardPlainByDefault);
+    s.setValue(u"Clipboard/TypeTextPaste"_s, clipboardTypeTextPaste);
     s.setValue(u"Clipboard/UiSize"_s, clipboardUiSize);
     s.setValue(u"Clipboard/PictureSize"_s, clipboardPictureSize);
     s.remove(u"Clipboard/LargePictures"_s); // said by PictureSize now
@@ -1921,6 +1939,9 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Network/Threads"_s, networkThreads);
     s.setValue(u"Network/ExcludedNames"_s, networkExcludedNames);
     s.setValue(u"Network/ExcludedFiles"_s, networkExcludedFiles);
+    s.setValue(u"Network/ScanScheduled"_s, networkScanScheduled);
+    s.setValue(u"Network/ScanFrom"_s, networkScanFrom);
+    s.setValue(u"Network/ScanUntil"_s, networkScanUntil);
     s.setValue(u"Mcp/Enabled"_s, mcp);
     s.setValue(u"Mcp/AllowOpen"_s, mcpAllowOpen);
     s.setValue(u"Mcp/Clipboard"_s, mcpClipboard);
@@ -2130,6 +2151,13 @@ bool Settings::foldersInEffect(bool walked, bool elevated, bool serviceWanted, n
     return indexAccess == u"walk" || (!elevated && serviceWanted && longAbsent);
 }
 
+ShareScan Settings::effectiveShareScan(const NetworkShare& share) const noexcept
+{
+    if (share.customScanSchedule)
+        return share.scan;
+    return {networkScanScheduled, networkScanFrom, networkScanUntil, share.scan.maxDepth};
+}
+
 ShareIndexer::Options Settings::shareOptions() const
 {
     ShareIndexer::Options o;
@@ -2140,7 +2168,7 @@ ShareIndexer::Options Settings::shareOptions() const
     const Crawler excluded(CrawlRules {o.rules.excludedPaths, {}, {}, {}, {}});
     for (const NetworkShare& n : shares) {
         if (std::wstring path = n.path.toStdWString(); !excluded.isExcludedPath(path))
-            o.shares.push_back({std::move(path), n.name.toStdWString(), n.content, n.scan});
+            o.shares.push_back({std::move(path), n.name.toStdWString(), n.content, effectiveShareScan(n)});
     }
     for (const QString& n : networkExcludedNames) {
         if (!n.trimmed().isEmpty())
