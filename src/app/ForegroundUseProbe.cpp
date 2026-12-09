@@ -46,8 +46,10 @@ namespace ws::preview {
 // file index's blocks, the heaps, the program files' own pages), and how long
 // each key's search took until its rows were there. Before all that, the
 // memory was given back once (IdleTrim, waited for), so what is counted came
-// in for the launcher. `anatomy`: what the memory outside the file index is
-// at the end, heap by heap, and what is no heap's.
+// in for the launcher, and nothing is given back after that. `anatomy`: what
+// the memory outside the file index is at the end, heap by heap (with what
+// of a heap is in memory although no block in use lies on the page,
+// `resident_idle_mb`: freed, and not given back), and what is no heap's.
 // Into foreground-use.json. No input is sent: the queries are set on the
 // launcher, whose window is up without the keyboard.
 struct ForegroundUseProbe {
@@ -136,6 +138,10 @@ struct ForegroundUseProbe {
             int heap = -1;
         };
         std::vector<Allocation> all;
+        // The private pages in memory outside the index, in address order,
+        // and whether a block in use lies on each (told by the walk below,
+        // which must not allocate: the lists are made before it).
+        std::vector<std::uintptr_t> residentPages;
         static PSAPI_WORKING_SET_EX_INFORMATION info[4096];
         const void* last = nullptr;
         for (std::uintptr_t at = 0;;) {
@@ -160,8 +166,14 @@ struct ForegroundUseProbe {
                             info[i].VirtualAddress = reinterpret_cast<void*>(page + i * 4096);
                         if (::QueryWorkingSetEx(::GetCurrentProcess(), info, static_cast<DWORD>(n * sizeof info[0]))) {
                             for (std::size_t i = 0; i < n; ++i) {
-                                if (info[i].VirtualAttributes.Valid && !info[i].VirtualAttributes.Shared)
-                                    (inIndex(page + i * 4096) ? a.residentIndex : a.resident) += 4096;
+                                if (!info[i].VirtualAttributes.Valid || info[i].VirtualAttributes.Shared)
+                                    continue;
+                                if (inIndex(page + i * 4096)) {
+                                    a.residentIndex += 4096;
+                                } else {
+                                    a.resident += 4096;
+                                    residentPages.push_back(page + i * 4096);
+                                }
                             }
                         }
                         page += n * 4096;
@@ -184,8 +196,10 @@ struct ForegroundUseProbe {
         heaps.resize(std::min<DWORD>(256, ::GetProcessHeaps(256, heaps.data())));
         struct Heap {
             std::size_t busy = 0, free = 0, overhead = 0, blocks = 0;
+            std::size_t idle = 0; // in memory with no block in use on the page: freed, and not given back
         };
         std::vector<Heap> sums(heaps.size());
+        std::vector<char> inUse(residentPages.size(), 0);
         for (std::size_t h = 0; h < heaps.size(); ++h) {
             if (!::HeapLock(heaps[h]))
                 continue;
@@ -198,12 +212,21 @@ struct ForegroundUseProbe {
                 if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) {
                     sums[h].busy += e.cbData;
                     ++sums[h].blocks;
+                    const auto from = reinterpret_cast<std::uintptr_t>(e.lpData) & ~std::uintptr_t {4095};
+                    const auto to = reinterpret_cast<std::uintptr_t>(e.lpData) + std::max<std::size_t>(e.cbData, 1);
+                    for (auto page = std::lower_bound(residentPages.begin(), residentPages.end(), from);
+                         page != residentPages.end() && *page < to; ++page)
+                        inUse[static_cast<std::size_t>(page - residentPages.begin())] = 1;
                 } else {
                     sums[h].free += e.cbData;
                 }
                 sums[h].overhead += e.cbOverhead;
             }
             ::HeapUnlock(heaps[h]);
+        }
+        for (std::size_t i = 0; i < residentPages.size(); ++i) {
+            if (const Allocation* a = inUse[i] ? nullptr : allocationOf(residentPages[i]); a && a->heap >= 0)
+                sums[static_cast<std::size_t>(a->heap)].idle += 4096;
         }
         QJsonArray heapRows;
         for (std::size_t h = 0; h < heaps.size(); ++h) {
@@ -219,6 +242,7 @@ struct ForegroundUseProbe {
             }
             heapRows.append(QJsonObject {{u"heap"_s, static_cast<int>(h)}, {u"default"_s, heaps[h] == ::GetProcessHeap()},
                 {u"resident_mb"_s, megabytes(resident)}, {u"resident_index_mb"_s, megabytes(residentIndex)},
+                {u"resident_idle_mb"_s, megabytes(sums[h].idle)},
                 {u"busy_mb"_s, megabytes(sums[h].busy)}, {u"free_mb"_s, megabytes(sums[h].free)}, {u"overhead_mb"_s, megabytes(sums[h].overhead)},
                 {u"blocks"_s, static_cast<qint64>(sums[h].blocks)}, {u"reserved_mb"_s, megabytes(reserved)}, {u"allocations"_s, parts}});
         }
@@ -401,6 +425,11 @@ struct ForegroundUseProbe {
         pump(5'000);
         add(reading(app, u"idle"_s));
         trace(u"idle"_s);
+        // Not again from here on: the launcher is up without the keyboard,
+        // which IdleTrim takes for unused, and what it gave back between two
+        // queries was missing from the readings (a third of the heaps', some
+        // rounds). In use, with the focus, nothing goes back.
+        app.m_idleTrim->setTrimAbove(std::size_t {1} << 40);
 
         const std::uint64_t pressedAt = ::GetTickCount64();
         app.beginTrigger(TriggerSource::Hotkey, pressedAt);
