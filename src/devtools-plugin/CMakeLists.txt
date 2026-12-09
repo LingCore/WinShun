@@ -41,6 +41,7 @@ qt_add_library(WinShunDevToolsApp SHARED DevMain.cpp JsonTree.cpp JsonTree.h Jso
     ${PROJECT_SOURCE_DIR}/src/capture-plugin/Protocol.cpp
     ${app_dir}/SystemTheme.cpp ${app_dir}/SystemTheme.h
     ${app_dir}/PhosphorGlyph.cpp ${app_dir}/PhosphorGlyph.h
+    ${app_dir}/StyleHook.cpp ${app_dir}/StyleHook.h
     ${app_dir}/WindowFrame.cpp ${app_dir}/WindowFrame.h
     ${app_dir}/Phosphor.cpp ${app_dir}/platform/WindowEffects.cpp ${app_dir}/platform/ShellDialogs.cpp
     ${app_dir}/platform/Foreground.cpp ${app_dir}/platform/DragOut.cpp

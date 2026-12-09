@@ -723,6 +723,7 @@ qt_add_executable(tst_foldermenu tst_foldermenu.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SvgIcon.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PhosphorGlyph.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/StyleHook.cpp
     ${PROJECT_SOURCE_DIR}/src/app/Phosphor.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/SiteIcons.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp
@@ -1194,6 +1195,7 @@ qt_add_executable(tst_appearance tst_appearance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/WindowFrame.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PhosphorGlyph.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/StyleHook.cpp
     ${PROJECT_SOURCE_DIR}/src/app/Phosphor.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FileFacts.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PopupReveal.cpp
@@ -1255,6 +1257,7 @@ qt_add_executable(tst_clipimage tst_clipimage.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ColorSwatch.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PhosphorGlyph.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/StyleHook.cpp
     ${PROJECT_SOURCE_DIR}/src/app/Phosphor.cpp
     ${PROJECT_SOURCE_DIR}/src/app/TextLineSpacing.cpp
     ${PROJECT_SOURCE_DIR}/src/app/WindowPlacer.cpp
@@ -2500,6 +2503,7 @@ qt_add_qml_module(tst_pluginui
         ${pluginui_app_dir}/PluginUiManager.cpp ${pluginui_app_dir}/PluginUiManager.h
         ${pluginui_app_dir}/SystemTheme.cpp ${pluginui_app_dir}/SystemTheme.h
         ${pluginui_app_dir}/PhosphorGlyph.cpp ${pluginui_app_dir}/PhosphorGlyph.h
+        ${pluginui_app_dir}/StyleHook.cpp ${pluginui_app_dir}/StyleHook.h
         ${pluginui_app_dir}/WindowFrame.cpp ${pluginui_app_dir}/WindowFrame.h
         ${pluginui_app_dir}/SavedWindowSize.cpp ${pluginui_app_dir}/SavedWindowSize.h)
 qt_add_resources(tst_pluginui "pluginui_phosphor"

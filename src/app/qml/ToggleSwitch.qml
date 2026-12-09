@@ -20,10 +20,7 @@ Item {
     property bool animated: true // false: the colours and the knob jump (a row taken for another switch)
     readonly property bool hovered: area.containsMouse
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)
-    // Screen.* only when no host passed it (one attached object for all its
-    // items then): a default binding to it would make one even where the
-    // host's value replaces it.
-    readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
+    readonly property real pixelRatio: toggleHook.dpr
     signal toggled(bool on)
 
     // Taken for another switch (a recycled row), it is that switch's from the first frame.
@@ -121,7 +118,7 @@ Item {
                 active: !toggle.unknown
                 hovered: area.containsMouse
                 pressed: area.pressed
-                dpr: toggle.pixelRatio
+                dpr: toggle.dpr
             }
 
         }

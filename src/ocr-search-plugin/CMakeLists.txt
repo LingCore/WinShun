@@ -47,6 +47,7 @@ qt_add_library(WinShunOcrSearchApp SHARED OcrMain.cpp OcrController.cpp OcrContr
     ${PROJECT_SOURCE_DIR}/src/capture-plugin/Protocol.cpp
     ${app_dir}/SystemTheme.cpp ${app_dir}/SystemTheme.h
     ${app_dir}/PhosphorGlyph.cpp ${app_dir}/PhosphorGlyph.h
+    ${app_dir}/StyleHook.cpp ${app_dir}/StyleHook.h
     ${app_dir}/WindowFrame.cpp ${app_dir}/WindowFrame.h
     ${app_dir}/SavedWindowSize.cpp ${app_dir}/SavedWindowSize.h
     ${app_dir}/platform/IniStore.cpp ${app_dir}/platform/IniStore.h

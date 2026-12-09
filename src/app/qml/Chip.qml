@@ -7,18 +7,18 @@ Item {
 
     property string text
     property bool marked: false // has the words the settings are searched for
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    readonly property real dpr: cardSurface.dpr
     signal removeClicked()
 
     implicitWidth: Theme.snapUp(label.implicitWidth + 40, chip.dpr) // whole device pixels: the next chip's edge in a Flow
     implicitHeight: 32
 
     Hook { // the style's card (Theme.cardPart), small: a tag
+        id: cardSurface
         anchors.fill: parent
         part: Theme.cardPart
         corner: Theme.controlRadius
         extra: ({ inset: true, tag: true }) // fluent: a control's fill and edge
-        dpr: chip.dpr
     }
     Rectangle { // what the settings search found
         visible: chip.marked

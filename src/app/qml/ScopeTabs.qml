@@ -39,7 +39,8 @@ Rectangle {
 
     // Read by all the tabs: one Screen attached object, not one per item
     // (GitHub #111; docs/pitfalls.md); a host that has the window's passes it.
-    property real dpr: Screen.devicePixelRatio
+    property real dpr: 0
+    readonly property real pixelRatio: track.dpr
     // Where it stands, for the style's segmented part (Hook.role): "scope" in
     // the launcher's search field; "" elsewhere (the settings' choices).
     property string role
@@ -63,7 +64,7 @@ Rectangle {
     // Labels on whole device pixels (see SearchBar.onPixel): centred, at 150 %
     // they sat on half ones, and came out a pixel taller on some frames while
     // the launcher slid in.
-    function onPixel(v) { return Math.round(v * tabs.dpr) / tabs.dpr }
+    function onPixel(v) { return Math.round(v * tabs.pixelRatio) / tabs.pixelRatio }
 
 
     // In the launcher: as large as 界面大小 says (Theme.tabHeight); in the
@@ -133,7 +134,7 @@ Rectangle {
                 // Whole device pixels (at 150 % a whole logical one can still be half): a half one would leave the labels to its right blurred.
                 // Where the words start: after the lamp's room where the part has one (tactile's scope keys), else 12.
                 readonly property real lead: tabs.segmentedPart && track.out("leadingInset", 0) > 0 ? track.out("leadingInset", 0) : 12
-                readonly property real labelWidth: Theme.snapUp(label.implicitWidth + (tabs.multiSelect ? 38 : lead + 12), tabs.dpr)
+                readonly property real labelWidth: Theme.snapUp(label.implicitWidth + (tabs.multiSelect ? 38 : lead + 12), tabs.pixelRatio)
 
                 // A chip after the words sits as far from the tab's end as from its top and bottom (4): the sub's width is 8 more than that.
                 width: labelWidth + (open ? sub.fullWidth - 8 : 0) + (pluginOpen ? pluginSub.fullWidth - 8 : 0)
@@ -149,7 +150,7 @@ Rectangle {
                 }
                 // One choice: the segmented part draws the chip under the words.
                 color: tabs.segmentedPart ? "transparent" : active ? Theme.chipActive : area.containsMouse ? Theme.chipHover : "transparent"
-                border.width: active && !tabs.segmentedPart ? Theme.edge(tabs.dpr) : 0
+                border.width: active && !tabs.segmentedPart ? Theme.edge(tabs.pixelRatio) : 0
                 border.color: Theme.chipBorder
                 Behavior on width { enabled: tabs.animate; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 onWidthChanged: tabs.placeSegments()
@@ -309,7 +310,7 @@ Rectangle {
                                     // A glyph (Segoe or Phosphor) is drawn grey for a row: on the accent fill it must be white as the words are (a logo keeps its own).
                                     readonly property bool mono: tabs.pluginIcon.startsWith("image://fileicon/glyph/")
                                                                || tabs.pluginIcon.startsWith("image://fileicon/ph/")
-                                    readonly property real dpr: tabs.dpr
+                                    readonly property real dpr: tabs.pixelRatio
                                     readonly property int pixels: Math.round(pluginIconSlot.width * dpr)
 
                                     x: 1 / 64

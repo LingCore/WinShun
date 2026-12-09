@@ -3,6 +3,7 @@
 #include "ClipThumbnailProvider.h"
 #include "ColorSwatch.h"
 #include "PhosphorGlyph.h"
+#include "StyleHook.h"
 #include "SystemTheme.h"
 #include "TextLineSpacing.h"
 #include "WindowPlacer.h"
@@ -215,6 +216,7 @@ private slots:
         qmlRegisterSingletonType(folder.resolved(QUrl(u"Theme.qml"_s)), "WinShun", 1, 0, "Theme");
         qmlRegisterType<ColorSwatch>("WinShun", 1, 0, "ColorSwatch");
         qmlRegisterType<PhosphorGlyph>("WinShun", 1, 0, "PhosphorGlyph");
+        qmlRegisterType<StyleHook>("WinShun", 1, 0, "StyleHook");
         qmlRegisterType<TextLineSpacing>("WinShun", 1, 0, "TextLineSpacing"); // ClipPreview's selectable text
         qmlRegisterType<WindowPlacer>("WinShun", 1, 0, "WindowPlacer"); // ClipPictureViewer's place and size
     }

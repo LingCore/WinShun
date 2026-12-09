@@ -41,16 +41,16 @@ Rectangle {
     signal linkActivated()
 
     implicitHeight: body.y + (tileFace ? texts.implicitHeight + 12 + headerControls.implicitHeight : body.implicitHeight) + 12
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    readonly property real dpr: cardSurface.dpr
     radius: Theme.controlRadius
     color: "transparent"
 
     Hook { // the style's card (Theme.cardPart), a plate inside the section's
+        id: cardSurface
         anchors.fill: parent
         part: Theme.cardPart
         corner: Theme.controlRadius
         extra: ({ inset: true })
-        dpr: card.dpr
     }
     Rectangle { // found by the settings search: the card's face, marked
         visible: card.marked

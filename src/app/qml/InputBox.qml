@@ -31,9 +31,7 @@ Rectangle {
 
     property bool error: false // the value is not taken: the style's error mark
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)
-    // Screen.* only when no host passed it: a default binding to it would make a
-    // Screen object even where the host's value replaces it.
-    readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
+    readonly property real pixelRatio: field.dpr
 
     implicitWidth: 220
     implicitHeight: [32, 36, 40][Theme.step]
@@ -48,7 +46,7 @@ Rectangle {
         focused: input.activeFocus
         hovered: area.containsMouse
         error: box.error
-        dpr: box.pixelRatio
+        dpr: box.dpr
     }
 
     MouseArea {

@@ -34,12 +34,12 @@ Popup {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
-            dpr: popup.control.Screen.devicePixelRatio
+            dpr: menuSurface.dpr
         }
     }
 
     background: Hook {
+        id: menuSurface
         part: Theme.menuFrame
-        dpr: popup.control.Screen.devicePixelRatio
     }
 }

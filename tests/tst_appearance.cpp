@@ -4,6 +4,7 @@
 #include "PhosphorIcons.generated.h"
 #include "Settings.h"
 #include "PhosphorGlyph.h"
+#include "StyleHook.h"
 #include "PopupReveal.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
@@ -48,6 +49,7 @@ QUrl qmlFolder()
         qmlRegisterSingletonType<SystemTheme>("WinShun", 1, 0, "SystemTheme",
             [](QQmlEngine*, QJSEngine*) -> QObject* { return new SystemTheme; });
         qmlRegisterType<PhosphorGlyph>("WinShun", 1, 0, "PhosphorGlyph");
+        qmlRegisterType<StyleHook>("WinShun", 1, 0, "StyleHook");
         const QUrl url = QUrl::fromLocalFile(QStringLiteral(WINSHUN_QML_DIR) + u'/');
         qmlRegisterSingletonType(url.resolved(QUrl(u"Theme.qml"_s)), "WinShun", 1, 0, "Theme");
         qmlRegisterSingletonType(url.resolved(QUrl(u"SearchKeys.qml"_s)), "WinShun", 1, 0, "SearchKeys");

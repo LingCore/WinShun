@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QColor>
-#include <QPainterPath>
+#include <QImage>
 #include <QQuickItem>
 #include <QtQml/qqmlregistration.h>
 
@@ -11,21 +11,12 @@ namespace ws {
 // by name (iconName) or by its legacy Segoe Fluent / MDL2 code point (glyph),
 // see phosphor::resolve, or one outlined here (kDrawnFamily).
 //
-// The glyph's outline is filled by QPainter into an image exactly as many
-// device pixels wide as it needs, the centre of the em square on a pixel
+// The glyph's outline is filled by QPainter into an Alpha8 mask exactly as
+// many device pixels wide as it needs, the centre of the em square on a pixel
 // centre or edge, the same across and down, shown texel for texel (nearest
-// filtering), so a symmetric icon is symmetric in pixels. Native text can't
-// do that: it puts the pen (the em's left edge) on a whole pixel, and also
-// the baseline, 15/16 em below the em's top, so at most sizes an x or chevron
-// is drawn a fraction of a pixel lower than across, and its axis falls
-// between pixels ("warped"). See docs/pitfalls.md (Phosphor 图标斜线一边虚一边实).
-//
-// One item per icon, no children and no bindings of its own: a settings
-// window has some two thousand icons, and as an Item holding this, a Text for
-// the system font and a Loader (five objects and a dozen bindings each) they
-// were a fifth of all its objects. What Phosphor does not draw (fontDrawn: a
-// caption button's glyph, any icon where the fonts did not load) is a Text
-// made for that icon alone (GlyphFont.qml).
+// filtering), so a symmetric icon is symmetric in pixels. Masks are shared
+// across instances and tinted into per-window shared QSGTextures, avoiding
+// duplicate textures and retained QVectorPath caches.
 class PhosphorGlyph : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
@@ -42,18 +33,10 @@ class PhosphorGlyph : public QQuickItem {
     // the system font draws (fontDrawn): a Phosphor icon is whole in one glyph.
     Q_PROPERTY(QString overlay READ overlay WRITE setOverlay NOTIFY iconChanged FINAL)
     // The icon's container: an even square (14, 16, 18, 20, 24), and the
-    // item's implicit size. A Phosphor icon's em square is exactly this box,
-    // its ink inside it with the margin Phosphor's grid gives every icon
-    // (about 82% of the box drawn on), so what stands beside an icon keeps
-    // its distance from the box and never looks at the ink. In logical
-    // pixels, whatever the font DPI. An item made wider or taller than that
-    // (a slot) has the em centred in it, to the nearest half device pixel.
+    // item's implicit size. A Phosphor icon's em square is exactly this box.
     Q_PROPERTY(qreal size READ em WRITE setEm NOTIFY sizeChanged FINAL)
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged FINAL)
-    // A pressed key's icon, a little smaller (KeySurface's contentScale): the
-    // box stays, so nothing beside it moves; the outline is drawn afresh at a
-    // whole number of device pixels, on the same centre. A scaled picture
-    // would drop pixels (nearest filtering) and blur.
+    // A pressed key's icon, a little smaller (KeySurface's contentScale).
     Q_PROPERTY(qreal inkScale READ inkScale WRITE setInkScale NOTIFY inkScaleChanged FINAL)
     // Not drawn here: the system icon font's glyph (GlyphFont.qml).
     Q_PROPERTY(bool fontDrawn READ fontDrawn NOTIFY fontDrawnChanged FINAL)
@@ -64,6 +47,9 @@ public:
     // Not a font: `text` names an icon outlined here on Phosphor's grid
     // (copyPath), drawn the same way as a font's.
     static constexpr QLatin1StringView kDrawnFamily {"ws-drawn"};
+
+    // Drop cached Alpha8 glyph masks (GUI thread only, e.g. on idle memory trim).
+    static void clearMaskCache();
 
     QString glyph() const { return m_glyph; }
     void setGlyph(const QString& glyph);
@@ -103,7 +89,7 @@ protected:
 
 private:
     void resolve(); // which icon, by what: after glyph, iconName, filled or caption changed
-    void layout(); // the GUI thread: the font; updatePaintNode only paints
+    void layout();  // the GUI thread: the font & Alpha8 mask; updatePaintNode only tints/shares textures
 
     QString m_glyph;
     QString m_iconName;
@@ -113,9 +99,12 @@ private:
     QColor m_color;
     qreal m_em = 16;
     qreal m_inkScale = 1;
-    QPainterPath m_path; // in the image's device pixels; shared by the icons that look the same
-    QPointF m_at;        // the image's top left in the item, logical pixels
-    int m_pixels = 0;    // the image's side
+    QImage m_mask; // Format_Alpha8, shared by all icons of the same shape/size/phase
+    QPointF m_at;  // the image's top left in the item, logical pixels
+    int m_em64 = 0;
+    int m_left64 = 0;
+    int m_top64 = 0;
+    int m_pixels = 0; // the image's side
     bool m_filled = false;
     bool m_caption = false;
     bool m_fontDrawn = false;

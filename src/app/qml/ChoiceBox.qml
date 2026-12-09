@@ -6,7 +6,8 @@ import WinShun
 // Keep Basic's editing and selection behavior; the theme owns one field surface.
 ComboBox {
     id: control
-    property real dpr: Screen.devicePixelRatio
+    property real dpr: 0
+    readonly property real pixelRatio: fieldSurface.dpr
     implicitHeight: [32, 36, 40][Theme.step]
     flat: true // suppress Basic's second background inside an editable field
     font.pixelSize: Theme.fontBody
@@ -53,7 +54,7 @@ ComboBox {
         background: Rectangle {
             color: option.highlighted || option.hovered ? Theme.menuHover : "transparent"
             radius: Theme.menuItemRadius
-            border.width: option.visualFocus ? Theme.edge(control.dpr) : 0
+            border.width: option.visualFocus ? Theme.edge(control.pixelRatio) : 0
             border.color: Theme.accentLine
         }
     }

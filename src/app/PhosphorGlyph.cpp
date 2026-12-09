@@ -6,11 +6,15 @@
 #include <QHash>
 #include <QImage>
 #include <QPainter>
+#include <QPainterPath>
 #include <QQuickWindow>
 #include <QRawFont>
 #include <QSGImageNode>
+#include <QSGTexture>
 
 #include <cmath>
+#include <memory>
+#include <mutex>
 #include <optional>
 
 namespace ws {
@@ -62,27 +66,167 @@ QPainterPath drawnOutline(const QString& name)
 
 constexpr qreal kDrawnGrid = 256;
 
-// An icon's outline as it is painted: the same icon at the same size, on the
-// same fraction of a pixel, is one path for all the items that show it (a
-// QPainterPath shares its elements; a settings page has the same chevron,
-// check mark and caret hundreds of times). The GUI thread only.
-struct PathKey {
+// Compact Alpha8 mask cache (GUI thread only): an 18x18 icon mask is ~360 B,
+// so 512 entries stay well under 250 KB while discarding temporary QPainterPath
+// and QVectorPath tessellation buffers immediately after rasterizing.
+struct MaskKey {
     QString family;
     QString text;
-    int em = 0; // device pixels, in 64ths
+    int em = 0;   // device pixels, in 64ths
     int left = 0; // the em's place in the image, in 64ths of a device pixel
     int top = 0;
-    bool operator==(const PathKey&) const = default;
+    int pixels = 0;
+    bool operator==(const MaskKey&) const = default;
 };
 
-size_t qHash(const PathKey& key, size_t seed = 0)
+size_t qHash(const MaskKey& key, size_t seed = 0)
 {
-    return qHashMulti(seed, key.family, key.text, key.em, key.left, key.top);
+    return qHashMulti(seed, key.family, key.text, key.em, key.left, key.top, key.pixels);
 }
 
-constexpr qsizetype kPathsKept = 2048; // a few hundred icons at a size or two each; emptied beyond that
+constexpr qsizetype kMasksKept = 512;
+
+QHash<MaskKey, QImage>& maskCache()
+{
+    static QHash<MaskKey, QImage> cache; // GUI thread only
+    return cache;
+}
+
+// Per-window shared QSGTexture cache keyed by shape + premultiplied color.
+// Entries store std::weak_ptr<QSGTexture>; live SharedGlyphNodes hold
+// std::shared_ptr<QSGTexture>, so identical icons share one GPU/atlas texture
+// and unused textures are automatically freed on the render thread the moment
+// their last QSGNode is destroyed (e.g. when a settings page unloads).
+struct TextureKey {
+    QString family;
+    QString text;
+    int em = 0;
+    int left = 0;
+    int top = 0;
+    int pixels = 0;
+    QRgb rgba = 0;
+    bool operator==(const TextureKey&) const = default;
+};
+
+size_t qHash(const TextureKey& key, size_t seed = 0)
+{
+    return qHashMulti(seed, key.family, key.text, key.em, key.left, key.top, key.pixels, key.rgba);
+}
+
+struct WindowTextureCache {
+    std::mutex mutex;
+    QHash<TextureKey, std::weak_ptr<QSGTexture>> entries;
+
+    void pruneExpiredLocked()
+    {
+        for (auto it = entries.begin(); it != entries.end();) {
+            if (it->expired())
+                it = entries.erase(it);
+            else
+                ++it;
+        }
+    }
+};
+
+std::mutex g_windowCacheMutex;
+QHash<QQuickWindow*, std::shared_ptr<WindowTextureCache>> g_windowCaches;
+
+std::shared_ptr<WindowTextureCache> textureCacheFor(QQuickWindow* window)
+{
+    std::lock_guard lock(g_windowCacheMutex);
+    auto it = g_windowCaches.find(window);
+    if (it != g_windowCaches.end())
+        return *it;
+
+    auto cache = std::make_shared<WindowTextureCache>();
+    g_windowCaches.insert(window, cache);
+
+    // Clear weak entries when the scene graph resets or the window dies.
+    QObject::connect(window, &QQuickWindow::sceneGraphInvalidated, window, [cache]() {
+        std::lock_guard cacheLock(cache->mutex);
+        cache->entries.clear();
+    }, Qt::DirectConnection);
+    QObject::connect(window, &QObject::destroyed, [window]() {
+        std::lock_guard mapLock(g_windowCacheMutex);
+        g_windowCaches.remove(window);
+    });
+    return cache;
+}
+
+QImage tintMask(const QImage& mask, const QColor& color)
+{
+    const int w = mask.width();
+    const int h = mask.height();
+    QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+    const QRgb rgba = color.rgba();
+    const unsigned a0 = qAlpha(rgba);
+    if (a0 == 0) {
+        out.fill(0);
+        return out;
+    }
+    const unsigned r0 = qRed(rgba);
+    const unsigned g0 = qGreen(rgba);
+    const unsigned b0 = qBlue(rgba);
+    const auto mul255 = [](unsigned x, unsigned y) -> unsigned {
+        const unsigned t = x * y + 128u;
+        return (t + (t >> 8)) >> 8;
+    };
+    for (int y = 0; y < h; ++y) {
+        const uchar* src = mask.constScanLine(y);
+        auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const unsigned cov = src[x];
+            if (cov == 0) {
+                dst[x] = 0;
+            } else {
+                const unsigned a = (a0 == 255u) ? cov : mul255(a0, cov);
+                dst[x] = qRgba(mul255(r0, a), mul255(g0, a), mul255(b0, a), a);
+            }
+        }
+    }
+    return out;
+}
+
+class SharedGlyphNode final : public QSGNode {
+public:
+    SharedGlyphNode(QSGImageNode* image, std::shared_ptr<QSGTexture> texture)
+        : m_image(image)
+        , m_texture(std::move(texture))
+    {
+        m_image->setTexture(m_texture.get());
+        m_image->setOwnsTexture(false);
+        m_image->setFiltering(QSGTexture::Nearest);
+        appendChildNode(m_image);
+    }
+
+    ~SharedGlyphNode() override
+    {
+        // Destroy the child QSGImageNode before dropping the shared QSGTexture.
+        removeAllChildNodes();
+        delete m_image;
+    }
+
+    void setTexture(std::shared_ptr<QSGTexture> texture)
+    {
+        if (m_texture == texture)
+            return;
+        m_image->setTexture(texture.get());
+        m_texture = std::move(texture);
+    }
+
+    void setRect(const QRectF& rect) { m_image->setRect(rect); }
+
+private:
+    QSGImageNode* m_image = nullptr;
+    std::shared_ptr<QSGTexture> m_texture;
+};
 
 } // namespace
+
+void PhosphorGlyph::clearMaskCache()
+{
+    maskCache().clear();
+}
 
 PhosphorGlyph::PhosphorGlyph(QQuickItem* parent)
     : QQuickItem(parent)
@@ -227,7 +371,7 @@ void PhosphorGlyph::layout()
     m_dirty = true;
     update();
     if (m_text.isEmpty() || m_em <= 0 || !window()) {
-        m_path = {};
+        m_mask = {};
         m_pixels = 0;
         return;
     }
@@ -250,13 +394,22 @@ void PhosphorGlyph::layout()
     // Nudged off the exact half pixel, where a box on one would make the
     // nearest sample a tie that can take a column twice (as ResultRow's icons).
     m_at = origin / dpr + QPointF(1.0 / 64, 1.0 / 64);
+    m_em64 = qRound(em * 64);
+    m_left64 = qRound((top.x() - origin.x()) * 64);
+    m_top64 = qRound((top.y() - origin.y()) * 64);
 
-    static QHash<PathKey, QPainterPath> paths;
-    const PathKey key {m_family, m_text, qRound(em * 64), qRound((top.x() - origin.x()) * 64), qRound((top.y() - origin.y()) * 64)};
-    if (const auto known = paths.constFind(key); known != paths.cend()) {
-        m_path = *known;
+    if (m_pixels <= 0) {
+        m_mask = {};
         return;
     }
+
+    auto& cache = maskCache();
+    const MaskKey key {m_family, m_text, m_em64, m_left64, m_top64, m_pixels};
+    if (const auto known = cache.constFind(key); known != cache.cend()) {
+        m_mask = *known;
+        return;
+    }
+
     QPainterPath path; // the grid's top left at 0
     qreal scale = 0;
     qreal baseline = 0;
@@ -270,40 +423,63 @@ void PhosphorGlyph::layout()
         baseline = font.ascent() * scale;
     }
     if (path.isEmpty()) {
-        m_path = {};
+        m_mask = {};
         m_pixels = 0;
         return;
     }
     QTransform place;
     place.translate(top.x() - origin.x(), top.y() - origin.y() + baseline);
     place.scale(scale, scale);
-    m_path = place.map(path);
-    m_path.setFillRule(Qt::WindingFill);
-    if (paths.size() >= kPathsKept)
-        paths.clear();
-    paths.insert(key, m_path);
+    QPainterPath placed = place.map(path);
+    placed.setFillRule(Qt::WindingFill);
+
+    QImage mask(m_pixels, m_pixels, QImage::Format_Alpha8);
+    mask.fill(0);
+    QPainter painter(&mask);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillPath(placed, Qt::white);
+    painter.end();
+
+    if (cache.size() >= kMasksKept)
+        cache.clear();
+    cache.insert(key, mask);
+    m_mask = mask;
 }
 
 QSGNode* PhosphorGlyph::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 {
-    if (m_pixels <= 0 || m_path.isEmpty()) {
+    if (m_pixels <= 0 || m_mask.isNull() || !window()) {
         delete old;
         return nullptr;
     }
-    auto* node = static_cast<QSGImageNode*>(old);
+    auto* node = static_cast<SharedGlyphNode*>(old);
     if (!node || m_dirty) {
-        delete node; // and its texture: a new picture
-        QImage image(m_pixels, m_pixels, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.fillPath(m_path, m_color);
-        painter.end();
-        node = window()->createImageNode();
-        node->setTexture(window()->createTextureFromImage(
-            image, QQuickWindow::CreateTextureOptions(QQuickWindow::TextureHasAlphaChannel) | QQuickWindow::TextureCanUseAtlas));
-        node->setOwnsTexture(true);
-        node->setFiltering(QSGTexture::Nearest); // texel for texel
+        const std::shared_ptr<WindowTextureCache> cache = textureCacheFor(window());
+        const TextureKey key {m_family, m_text, m_em64, m_left64, m_top64, m_pixels, m_color.rgba()};
+        std::shared_ptr<QSGTexture> texture;
+        {
+            std::lock_guard lock(cache->mutex);
+            if (const auto it = cache->entries.constFind(key); it != cache->entries.cend())
+                texture = it->lock();
+        }
+        if (!texture) {
+            const QImage tinted = tintMask(m_mask, m_color);
+            QSGTexture* raw = window()->createTextureFromImage(
+                tinted, QQuickWindow::CreateTextureOptions(QQuickWindow::TextureHasAlphaChannel) | QQuickWindow::TextureCanUseAtlas);
+            if (!raw) {
+                delete node;
+                return nullptr;
+            }
+            texture = std::shared_ptr<QSGTexture>(raw);
+            std::lock_guard lock(cache->mutex);
+            if (cache->entries.size() > 512)
+                cache->pruneExpiredLocked();
+            cache->entries.insert(key, texture);
+        }
+        if (!node)
+            node = new SharedGlyphNode(window()->createImageNode(), std::move(texture));
+        else
+            node->setTexture(std::move(texture));
         m_dirty = false;
     }
     const qreal side = m_pixels / window()->effectiveDevicePixelRatio();
