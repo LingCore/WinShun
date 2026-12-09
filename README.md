@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.78.0**
+
+- 📋 **剪贴板支持模拟键盘逐字输入**（#624），绕过禁止 `Ctrl+V` 的密码框、远程桌面或虚拟机；⌨️ **在文件夹里打 `>` 直接在当前目录运行命令**（#626）；🌐 网络共享支持**整台 SMB 服务器根索引与定时扫描时段**，并修复映射盘误判（#627）。
+- 🎨 截图与录屏 1.1.68：标注新增**实线/虚线/点线、矩形圆角、荧光笔不透明度**，支持直接**保存为 PDF**（超长图自动多页切片，#625）；🖱️ 鼠标手势 2.6.0：**亮度调节步长支持 1%–25% 自定义**（#623）。
+- ⚡ 多项**底层内存与界面懒加载优化**（共享图标纹理、独立设置引擎、按需线程池），桌面直接打字搜索更稳。
+
+详见 [0.78.0 发布说明](docs/release-notes/v0.78.0.md)。
+
 **0.77.0**
 
 - 🇨🇳 **国内下载插件不再只靠 GitHub**：插件库的安装包在国内（CNB）有一份副本，中国大陆的电脑先从那里下载，GitHub 和中转都连不上时插件库照样打得开（#603）。
@@ -225,15 +233,7 @@ winget install LingCore.WinShun
 - 📸 截图与录屏 1.1.65：资源管理器里右键图片可以**挂到晾衣绳**；标注多了**折线箭头、尺寸线、手画的聚光灯**；**一步截当前窗口或当前屏幕**；选区外单击扩大选区；录屏时工具条上有一支笔，边录边画。
 - ⚙️ 进入设置窗口的“插件”等页面**不再卡一下**；鼠标手势 2.4.6：选动作的面板不再被遮住（#610）。
 
-详见 [0.75.0 发布说明](docs/release-notes/v0.75.0.md)。
-
-**0.74.0**
-
-- 📋 剪贴板里**打 `@` 列出复制来源的程序**，点一个就只看从它复制的（#598）；🔎 搜索框里带上“设置”两个字，**能直接找到设置窗口的某一页、某个选项**（#601）；类型关键字后面的冒号**全角的也认**，还可以改成按空格（#599）。
-- 🖱️ 鼠标手势 2.4.5：**松手带出的小钩不再算一笔**，认得更准；勾选的中键、侧键不生效（#604）、“搜索框”动作贴着任务栏出现（#605）、选中文字手势在 Notepad++ 这类编辑器里没反应（#604）都修好了。
-- 🧺 截图与录屏 1.1.64：晾衣绳有**玻璃丝、麻绳木夹两种样式**，连着取下几张时绳子不再收起；任务栏搜索框偶尔盖住托盘图标、快速 `Alt+Tab` 被当成双击 `Alt`（#606）也改了。
-
-详见 [0.74.0 发布说明](docs/release-notes/v0.74.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.75.0 发布说明](docs/release-notes/v0.75.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -488,6 +488,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.78.0**
+
+- 📋 **Clipboard simulated typing paste** (#624) for password boxes, remote desktops and VMs that block `Ctrl+V`; ⌨️ **type `>` in a folder to run commands right in that directory** (#626); 🌐 network shares support **whole SMB server indexing and scan schedules**, plus a mapped-drive probe fix (#627).
+- 🎨 Screenshot and recording 1.1.68: **solid/dashed/dotted lines, rectangle corner radius, highlighter opacity**, and **Save as PDF** with auto-slicing for long captures (#625); 🖱️ Mouse gestures 2.6.0: **customizable brightness step (1%–25%)** (#623).
+- ⚡ Broad **memory and lazy-loading optimizations** (shared glyph textures, isolated Settings QML engine, demand-grown worker pools) and more reliable desktop type-to-search.
+
+See the [0.78.0 release notes](docs/release-notes/v0.78.0.md).
+
 **0.77.0**
 
 - 🇨🇳 **Plugins no longer depend on GitHub alone in mainland China**: the library's packages have a copy on CNB, asked first by a computer set up for mainland China, and the library still opens with GitHub and its relays out of reach (#603).
@@ -510,15 +518,7 @@ See the [0.76.0 release notes](docs/release-notes/v0.76.0.md).
 - 📸 Screenshot and recording 1.1.65: a picture in File Explorer can be **hung on the clothesline** from its menu; annotating has **polyline arrows, dimension lines and a spotlight drawn by hand**; **this window or this screen in one go**; a click beside the selection grows it; a pen on the recording bar draws while it records.
 - ⚙️ Going to Plugins or another page of the settings window **no longer hitches**; Mouse gestures 2.4.6: the action picker is no longer cut off (#610).
 
-See the [0.75.0 release notes](docs/release-notes/v0.75.0.md).
-
-**0.74.0**
-
-- 📋 In the clipboard, **`@` lists the programs entries were copied from**; click one to see only what came from it (#598); 🔎 with a word for settings in the search box, **a page or an option of the settings window is found directly** (#601); the colon after a type keyword **may be the full-width one**, or a space if you choose (#599).
-- 🖱️ Mouse gestures 2.4.5: **the hook a hand makes on letting go is no stroke any more**, so gestures are read more surely; fixed: middle and side buttons ticked but not working (#604), the Search box action coming up over the taskbar (#605), selected-text gestures doing nothing in editors such as Notepad++ (#604).
-- 🧺 Screenshot and recording 1.1.64: the clothesline has **two styles, Glass thread and Twine and pegs**, and stays down while pictures are taken off one after another; the taskbar search box no longer lands over the tray icons now and then, and a quick `Alt+Tab` is no double `Alt` (#606).
-
-See the [0.74.0 release notes](docs/release-notes/v0.74.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.75.0 release notes](docs/release-notes/v0.75.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
