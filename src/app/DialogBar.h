@@ -439,6 +439,11 @@ private:
     void refreshScope();
     Place m_side = Place::Below; // where the bar is: not Auto
     bool m_overTaskbar = false; // below the work area: topmost, over the taskbar (#362)
+    // The dialog whose program put a window of its own over the bar
+    // (win::coveredByProgram): topmost by it from then on, till another dialog.
+    HWND m_coveredAt = nullptr;
+    bool topmostWanted() const { return m_overTaskbar || (m_coveredAt && m_coveredAt == m_dialog); }
+    void riseIfCovered();
     HWND m_originDialog = nullptr;
     QString m_origin; // see originName
 

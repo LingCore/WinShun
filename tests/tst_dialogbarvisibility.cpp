@@ -349,6 +349,55 @@ private slots:
 
     // Each real dialog is on another thread: never the bar's owner, so its
     // closing cannot take the bar along either.
+    // An editor keeps its floating panels in front of the windows it owns
+    // (Photoshop's tool panel lay over the bar's end): seen, so that the bar
+    // goes topmost by that dialog. Not a panel behind the bar, one that only
+    // touches it, one that is hidden, or what the dialog itself puts there
+    // (a list dropped down from it: owned by it).
+    void aPanelOfTheDialogsProgramOverTheBarIsSeen()
+    {
+        QQuickWindow dialog;
+        QQuickWindow companion;
+        QQuickWindow panel;
+        prepare(dialog);
+        prepare(companion);
+        prepare(panel);
+        const HWND box = handle(dialog);
+        const HWND bar = handle(companion);
+        const HWND tool = handle(panel);
+        showPassive(dialog);
+        showPassive(companion);
+        showPassive(panel);
+        RECT at {};
+        QVERIFY(::GetWindowRect(bar, &at));
+        const auto put = [&](int x, HWND after) {
+            ::SetWindowPos(tool, after, x, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
+        };
+        ws::win::followDialog(bar, box, false);
+        put(at.left + 40, box); // behind the dialog, so behind the bar
+        if (!above(bar, tool))
+            QSKIP(kNoRaise);
+        QVERIFY(!ws::win::coveredByProgram(bar, box));
+        put(at.left + 40, HWND_TOP);
+        if (!above(tool, bar))
+            QSKIP(kNoRaise);
+        QVERIFY(ws::win::coveredByProgram(bar, box));
+        put(at.right - 6, HWND_TOP); // its sizing border's width over the bar's end: not a cover
+        QVERIFY(!ws::win::coveredByProgram(bar, box));
+        put(at.left + 40, HWND_TOP);
+        ::ShowWindow(tool, SW_HIDE);
+        QVERIFY(!ws::win::coveredByProgram(bar, box));
+        ::ShowWindow(tool, SW_SHOWNOACTIVATE);
+        put(at.left + 40, HWND_TOP);
+        if (!above(tool, bar))
+            QSKIP(kNoRaise);
+        QVERIFY(ws::win::coveredByProgram(bar, box));
+        ::SetWindowLongPtrW(tool, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(box)); // the dialog's own: a dropped list
+        if (above(tool, bar))
+            QVERIFY(!ws::win::coveredByProgram(bar, box));
+        ::SetWindowLongPtrW(tool, GWLP_HWNDPARENT, 0);
+    }
+
     void foreignThreadDialogNeverOwnsTheBar()
     {
         std::promise<std::pair<HWND, DWORD>> ready;

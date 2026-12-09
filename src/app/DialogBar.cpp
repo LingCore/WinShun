@@ -436,6 +436,7 @@ void DialogBar::setDialog(HWND dialog)
     }
     if (dialog != m_dialog) {
         m_dialog = dialog;
+        m_coveredAt = nullptr;
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;
         m_movingTo.reset();
@@ -494,12 +495,28 @@ void DialogBar::dialogRestacked()
     const HWND bar = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     // Over the taskbar (#362) it is topmost: other topmost windows (the
     // taskbar) lie between it and the dialog.
-    const bool stacked = m_overTaskbar
+    const bool stacked = topmostWanted()
         ? topmost(bar)
         : ::GetWindow(m_dialog, GW_HWNDPREV) == bar && topmost(bar) == (m_elevated || topmost(m_dialog));
-    if (m_inFront && bar && m_visibility.isRevealed() && !m_dragged && !m_movingTo && stacked)
+    if (m_inFront && bar && m_visibility.isRevealed() && !m_dragged && !m_movingTo && stacked) {
+        riseIfCovered(); // right above the dialog still, and a panel of its program above both
         return;
+    }
     dialogMoved();
+}
+
+// A program that keeps windows of its own in front of the dialog's (an
+// editor's floating panels) has one over the bar: topmost by this dialog from
+// now on (win::coveredByProgram). Looked for where the bar was just put above
+// the dialog, and whenever the dialog's thread restacks its windows.
+void DialogBar::riseIfCovered()
+{
+    if (!m_window || !m_window->isVisible() || !m_dialog || m_elevated || topmostWanted())
+        return;
+    if (!win::coveredByProgram(reinterpret_cast<HWND>(m_window->winId()), m_dialog))
+        return;
+    m_coveredAt = m_dialog;
+    showWindow(); // into the topmost band
 }
 
 void DialogBar::dialogDragged(bool dragged)
@@ -543,6 +560,7 @@ void DialogBar::follow()
     }
     place();
     showWindow();
+    riseIfCovered();
 }
 
 // Once for each dialog: should the bar and two rows not fit by it on its
@@ -1629,7 +1647,7 @@ void DialogBar::prepareMenuWindow(QWindow* menu) const
 
 void DialogBar::showWindow()
 {
-    m_visibility.show(m_dialog, m_elevated, m_overTaskbar);
+    m_visibility.show(m_dialog, m_elevated, topmostWanted());
 }
 
 void DialogBar::hideWindow()
