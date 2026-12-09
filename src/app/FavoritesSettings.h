@@ -2,6 +2,7 @@
 
 #include "Favorites.h"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -27,7 +28,8 @@ class FavoritesSettings : public QObject {
     QML_UNCREATABLE("Provided by the settings editor")
     // {path, name, keyword, kind ("folder", "file", "app", "place", "command", "plugin"), icon,
     // shownPath, missing, modifiedText, sizeText, group, groupName, storeIndex; a command's command, …, and
-    // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
+    // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut; hotkey, its own
+    // shortcut that works anywhere, and hotkeyError, why that does not work}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QVariantList visibleItems READ visibleItems NOTIFY visibleItemsChanged FINAL)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged FINAL)
@@ -90,6 +92,13 @@ public:
     // keysOf() wrote them. Index -1 adds one.
     Q_INVOKABLE QString saveKeys(int index, const QString& name, const QString& keyword, const QString& keys,
         const QString& icon = {}, const QVariant& group = {});
+    // The favorite's own shortcut (Favorite::hotkey, GitHub #619), in force
+    // as soon as it is recorded; empty takes it away. Why it is not taken
+    // (another favorite has these keys), or empty. Why Windows or Win顺 will
+    // not have it comes from the app afterwards (setHotkeyErrors).
+    Q_INVOKABLE QString setHotkey(int index, const QString& hotkey);
+    // By the favorites' paths, case folded: why each one's shortcut does not work.
+    void setHotkeyErrors(QHash<QString, QString> errors);
     Q_INVOKABLE QString createGroup(const QString& name, bool select = true); // empty on success, else error message
     Q_INVOKABLE QString renameGroup(const QString& groupId, const QString& name); // empty on success, else error
     Q_INVOKABLE bool moveGroup(int from, int to);
@@ -160,6 +169,7 @@ private:
     QString m_selectedGroup;
     int m_ungroupedCount = 0;
     QSet<QString> m_missing; // case-folded paths known not to be there
+    QHash<QString, QString> m_hotkeyErrors; // setHotkeyErrors
     FavoriteFactsMap m_facts; // the others' dates and sizes, as the disk last said
     int m_looks = 0; // the newest lookForMissing() wins
     // By date or size, asked for and waiting for the disk: shown in the header meanwhile.

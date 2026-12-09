@@ -1,4 +1,6 @@
 #include "FavoritesSettings.h"
+
+#include "platform/HotkeyText.h"
 #include "PathText.h"
 #include "Query.h"
 
@@ -425,6 +427,8 @@ void FavoritesSettings::refresh()
             {u"group"_s, validGroup},
             {u"groupName"_s, groupName},
             {u"storeIndex"_s, static_cast<int>(i)},
+            {u"hotkey"_s, f.hotkey},
+            {u"hotkeyError"_s, f.hotkey.isEmpty() ? QString() : m_hotkeyErrors.value(f.path.toCaseFolded())},
         });
     }
     QVariantList groups;
@@ -660,6 +664,35 @@ QString FavoritesSettings::save(int index, const QString& name, const QString& k
     }
     m_store->update(index, f);
     return {};
+}
+
+QString FavoritesSettings::setHotkey(int index, const QString& hotkey)
+{
+    if (!m_store || index < 0 || index >= m_store->items().size())
+        return tr("这一项已经不在了");
+    Favorite f = m_store->items()[index];
+    const QString keys = hotkey.trimmed();
+    if (f.pressesKeys() || f.hotkey == keys)
+        return {};
+    if (!keys.isEmpty()) {
+        const QString wanted = hotkeys::normalized(keys);
+        for (qsizetype i = 0; i < m_store->items().size(); ++i) {
+            const Favorite& other = m_store->items()[i];
+            if (i != index && !other.hotkey.isEmpty() && hotkeys::normalized(other.hotkey) == wanted)
+                return tr("%1 已用于收藏“%2”，请换一个，或先去掉那一项的快捷键。").arg(keys, other.name);
+        }
+    }
+    f.hotkey = keys;
+    m_store->update(index, f); // the app registers it (Favorites::changed), and says why when it cannot
+    return {};
+}
+
+void FavoritesSettings::setHotkeyErrors(QHash<QString, QString> errors)
+{
+    if (m_hotkeyErrors == errors)
+        return;
+    m_hotkeyErrors = std::move(errors);
+    refresh();
 }
 
 QString FavoritesSettings::saveCommand(int index, const QString& name, const QString& keyword,

@@ -39,6 +39,10 @@ Item {
     property string groupId
     property bool creatingGroup: false
     property string groupError
+    // Its own shortcut that works anywhere (GitHub #619): in force once
+    // recorded, not with 保存. Why it was not taken (another favorite's keys).
+    property string hotkeyError
+    readonly property bool takesHotkey: form.index >= 0 && !form.pressesKeys
     // The drop pie (拖文件时按 ` 键) is on: a folder's form shows how the pie
     // will write its name when it gets shortened.
     property bool dropPie: false
@@ -375,6 +379,47 @@ Item {
                 color: Theme.danger
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap
+            }
+        }
+
+        Column { // a key that opens it from anywhere
+            visible: form.takesHotkey
+            width: parent.width
+            spacing: 6
+
+            Text {
+                text: qsTr("全局快捷键")
+                color: Theme.text
+                font.pixelSize: Theme.fontCaption
+            }
+            HotkeyRecorder {
+                id: hotkeyRecorder
+                objectName: "favoriteHotkeyRecorder" // FavoritesSection.recordingKeys
+                dpr: form.dpr
+                hotkey: form.favorite.hotkey ?? ""
+                onRecorded: (hotkey) => form.hotkeyError = form.favorites.setHotkey(form.index, hotkey)
+            }
+            Text { // not taken, or taken and not working: why
+                objectName: "favoriteHotkeyError"
+                readonly property string why: form.hotkeyError.length > 0 ? form.hotkeyError : form.favorite.hotkeyError ?? ""
+                visible: why.length > 0
+                width: parent.width
+                text: why
+                textFormat: Text.PlainText
+                color: Theme.danger
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+            }
+            Text {
+                width: parent.width
+                text: (form.favorite.kind === "folder"
+                       ? qsTr("在任何地方按下，搜索框就打开在这个文件夹里，最新的文件排在最前；再按一次收起")
+                       : qsTr("在任何地方按下，就像在搜索框里对它按回车一样打开"))
+                      + qsTr("。录好就生效；点一下框再按退格键清除")
+                color: Theme.subtext
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
             }
         }
 

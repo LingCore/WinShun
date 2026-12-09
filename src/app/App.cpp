@@ -43,6 +43,7 @@
 #include "KeyChord.h"
 #include "KeyPresser.h"
 #include "Launcher.h"
+#include "LauncherNavigation.h"
 #include "McpServer.h"
 #include "McpTools.h"
 #include "MissingFiles.h"
@@ -209,6 +210,9 @@ constexpr int kEntryHotkeys = 200;
 // plugin's id, which has no colon. As many as one owner may register.
 constexpr QLatin1StringView kCommandKeysOwner(":commands");
 constexpr int kCommandHotkeys = 32;
+// And of the favorites' own shortcuts (applyFavoriteHotkeys).
+constexpr QLatin1StringView kFavoriteKeysOwner(":favorites");
+constexpr int kFavoriteHotkeys = 32;
 // For another program to tell where its text caret is: longer, and the
 // clipboard would open late; it opens by the mouse pointer then.
 constexpr auto kCaretWait = 100ms;
@@ -854,6 +858,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             m_pluginHost->setFavoriteKeywords(favoriteKeywords(*m_favorites));
         applyScreenshots(); // a favorite given the word takes it
         applyMenuCommands();
+        applyFavoriteHotkeys(); // one given a shortcut, or gone with its own
     });
     applyMenuCommands();
     // Sites' icons: fetched when a row of theirs is first shown, not before.
@@ -3957,7 +3962,7 @@ void App::applyPluginHotkeysSuspended()
     const bool recording = m_settingsEditor && m_settingsEditor->recordingHotkey();
     const auto failed = m_pluginKeyRelay->setSuspended(recording);
     for (const auto& [owner, errors] : failed) {
-        if (owner != kCommandKeysOwner)
+        if (owner != kCommandKeysOwner && owner != kFavoriteKeysOwner)
             setPluginHotkeyErrors(owner, errors);
     }
 }
@@ -4003,6 +4008,8 @@ void App::applyCommandHotkeys()
                 errors.insert(row, tr("%1 已用于剪贴板里的一条内容，请换一个。").arg(h.keys));
             else if (holder < wanted.size())
                 errors.insert(row, tr("%1 已用于“%2”，请换一个。").arg(h.keys, titles.at(holder)));
+            else if (std::ranges::any_of(m_favoriteHotkeys, [&](const FavoriteHotkey& f) { return hotkeys::normalized(f.keys) == keys; }))
+                errors.insert(row, tr("%1 已用于收藏夹里的一项，请换一个。").arg(h.keys));
             else if (wanted.size() == kCommandHotkeys)
                 errors.insert(row, tr("最多 %1 个命令可以设快捷键，这一个没有生效。").arg(kCommandHotkeys));
             else {
@@ -4044,6 +4051,137 @@ void App::applyCommandHotkeys()
         m_settingsEditor->plugins()->setCommandHotkeyErrors(m_commandHotkeyErrors);
     if (!settingsShown() && !fresh.isEmpty() && !m_aiApplying)
         m_messages->showNotification(tr("插件命令的快捷键不可用"), fresh.join(u'\n'));
+}
+
+void App::applyFavoriteHotkeys()
+{
+    // Not while the app is still being made (the plugins are set up before
+    // its message window is): it is asked again once they are read.
+    if (!m_pluginKeyRelay || !m_favorites || !m_messages)
+        return;
+    const bool recording = m_settingsEditor && m_settingsEditor->recordingHotkey();
+    QHash<QString, QString> errors;
+    QList<FavoriteHotkey> wanted;
+    QStringList names; // of `wanted`
+    // None while a shortcut is recorded: the keys being pressed must reach the settings window.
+    if (!recording) {
+        QStringList own;
+        for (const QString& keys : m_settings.globalHotkeys())
+            own.append(hotkeys::normalized(keys));
+        if (m_settings.clipboard && (m_settings.clipboardQuickPaste == u"ctrl" || m_settings.clipboardQuickPaste == u"alt")) {
+            for (int n = 1; n <= 9; ++n)
+                own.append(hotkeys::normalized(m_settings.clipboardQuickPaste + u'+' + QString::number(n)));
+        }
+        for (const Favorite& f : m_favorites->items()) {
+            if (f.hotkey.isEmpty() || f.pressesKeys())
+                continue;
+            const QString row = f.path.toCaseFolded();
+            const QString keys = hotkeys::normalized(f.hotkey);
+            const qsizetype holder
+                = std::ranges::find(wanted, keys, [](const FavoriteHotkey& h) { return hotkeys::normalized(h.keys); }) - wanted.begin();
+            if (keys.isEmpty())
+                errors.insert(row, tr("无法识别“%1”，请重新设置。").arg(f.hotkey));
+            else if (own.contains(keys))
+                errors.insert(row, tr("%1 已是 Win顺 自己的快捷键，请换一个。").arg(f.hotkey));
+            else if (m_clipStore && m_clipStore->isOpen() && m_clipStore->hotkeyEntry(f.hotkey) != 0)
+                errors.insert(row, tr("%1 已用于剪贴板里的一条内容，请换一个。").arg(f.hotkey));
+            else if (std::ranges::any_of(m_commandHotkeys, [&](const Settings::CommandHotkey& h) { return hotkeys::normalized(h.keys) == keys; }))
+                errors.insert(row, tr("%1 已用于一个插件命令，请换一个。").arg(f.hotkey));
+            else if (holder < wanted.size())
+                errors.insert(row, tr("%1 已用于“%2”，请换一个。").arg(f.hotkey, names.at(holder)));
+            else if (wanted.size() == kFavoriteHotkeys)
+                errors.insert(row, tr("最多 %1 个收藏可以设快捷键，这一个没有生效。").arg(kFavoriteHotkeys));
+            else {
+                names.append(f.name);
+                wanted.append({f.path, f.hotkey});
+            }
+        }
+    }
+    QStringList keys;
+    for (const FavoriteHotkey& h : std::as_const(wanted))
+        keys.append(h.keys);
+    // Only what changed is let go of or registered (PluginHotkeys::replace).
+    const QJsonObject failed = m_pluginKeyRelay->replace(kFavoriteKeysOwner, keys);
+    wanted.removeIf([&](const FavoriteHotkey& h) {
+        const auto code = failed.constFind(h.keys);
+        if (code == failed.constEnd())
+            return false;
+        errors.insert(h.path.toCaseFolded(), code->toInt() == int(ERROR_INVALID_PARAMETER)
+                ? tr("无法识别“%1”，请重新设置。").arg(h.keys)
+                : tr("“%1” 已被其他程序或系统占用，请换一个。").arg(h.keys));
+        return true;
+    });
+    m_favoriteHotkeys = std::move(wanted);
+    if (recording)
+        return; // let go of for the recording: what was said of them stands
+    // Told once: what did not work before is not news.
+    QStringList fresh;
+    QStringList all;
+    for (auto it = errors.cbegin(); it != errors.cend(); ++it) {
+        if (m_favoriteHotkeyErrors.value(it.key()) != it.value())
+            fresh.append(it.value());
+        all.append(it.value());
+    }
+    all.sort();
+    m_favoriteHotkeyErrors = std::move(errors);
+    noteApplyProblem(u"Favorites/Hotkeys"_s, all.join(u' '));
+    if (m_settingsEditor)
+        m_settingsEditor->favorites()->setHotkeyErrors(m_favoriteHotkeyErrors);
+    if (!settingsShown() && !fresh.isEmpty() && !m_aiApplying)
+        m_messages->showNotification(tr("收藏的快捷键不可用"), fresh.join(u'\n'));
+}
+
+void App::openPluginFavorite(const QString& path)
+{
+    const qsizetype at = m_favorites ? m_favorites->indexOf(path) : -1;
+    if (at < 0 || !m_launcher)
+        return;
+    SearchResults rows {pluginFavoriteRow(m_favorites->items()[at])};
+    m_launcher->fillPluginFavorites(rows);
+    // A command kept: the launcher with its keyword typed, as its row's Enter.
+    if (const QString words = m_launcher->performPluginFavorite(rows.first()); !words.isEmpty()) {
+        m_launcher->setScope(Launcher::All);
+        showLauncher(words);
+    }
+}
+
+void App::favoriteHotkey(const QString& keys)
+{
+    const auto pressed = std::ranges::find(m_favoriteHotkeys, keys, &FavoriteHotkey::keys);
+    const qsizetype index = pressed == m_favoriteHotkeys.end() || !m_favorites ? -1 : m_favorites->indexOf(pressed->path);
+    if (index < 0 || !m_launcher || !m_window)
+        return; // gone since it was registered: the next apply lets its keys go
+    const Favorite favorite = m_favorites->items()[index]; // a copy: opening it may change the list
+    const std::uint64_t at = ::GetTickCount64();
+    beginTrigger(TriggerSource::Hotkey, at);
+    if (favorite.kind != Favorite::Kind::Folder) {
+        if (m_triggers)
+            m_triggers->decided("favorite");
+        if (favorite.kind == Favorite::Kind::Plugin)
+            openPluginFavorite(favorite.path);
+        else
+            m_launcher->openFavoriteAway(favorite.path);
+        return;
+    }
+    const QString typed = navigation::browseQuery(favorite.path);
+    // Pressed again with the box still in that folder: it closes what it
+    // opened, as the launcher's own shortcut does. Not a press made before
+    // the window was there to be seen (seenBy, GitHub #111).
+    if (launcherShown() && !clipboardInCharge() && m_window->isActive()
+        && m_launcher->query().startsWith(typed, Qt::CaseInsensitive) && seenBy(m_launcherRevealedAt, at)) {
+        hideLauncher();
+        if (m_triggers)
+            m_triggers->decided("hide");
+        return;
+    }
+    if (clipboardInCharge())
+        hideClipboard();
+    if (m_triggers)
+        m_triggers->decided("favorite", TriggerWindow::Launcher);
+    m_launcher->browseNewest(favorite.path);
+    showLauncher(typed);
+    if (!m_launcherReveal.pending())
+        openingSeen(TriggerWindow::Launcher);
 }
 
 void App::setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors)
@@ -4141,6 +4279,9 @@ void App::setEntryHotkey(qint64 id, const QString& hotkey)
         && (m_settings.globalHotkeys().contains(keys, Qt::CaseInsensitive)
             || std::ranges::any_of(m_commandHotkeys, [&](const Settings::CommandHotkey& h) {
                    return hotkeys::normalized(h.keys) == hotkeys::normalized(keys);
+               })
+            || std::ranges::any_of(m_favoriteHotkeys, [&](const FavoriteHotkey& f) {
+                   return hotkeys::normalized(f.keys) == hotkeys::normalized(keys);
                }))) {
         m_entryHotkeyRefused = {id, tr("%1 已是 Win顺 自己的快捷键，请换一个。").arg(keys)};
     } else {
@@ -5483,6 +5624,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyPastePlainHotkey);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyPluginHotkeysSuspended);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyCommandHotkeys);
+        connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyFavoriteHotkeys);
+        editor->favorites()->setHotkeyErrors(m_favoriteHotkeyErrors);
         editor->plugins()->setCommandHotkeyErrors(m_commandHotkeyErrors);
         editor->plugins()->setSettingHotkeyErrors(m_settingHotkeyErrors);
         // Queued: the recorder that sent the keys stops first, then its list is made again.
@@ -6640,18 +6783,7 @@ void App::applyFolderMenu()
         connect(menu.get(), &FolderMenu::keysRequested, this, [this](const QString& command, const QString& name, quintptr window) {
             pressFavoriteKeys(command, name, reinterpret_cast<HWND>(window));
         });
-        connect(menu.get(), &FolderMenu::pluginFavoriteRequested, this, [this](const QString& path) {
-            const qsizetype at = m_favorites ? m_favorites->indexOf(path) : -1;
-            if (at < 0 || !m_launcher)
-                return;
-            SearchResults rows {pluginFavoriteRow(m_favorites->items()[at])};
-            m_launcher->fillPluginFavorites(rows);
-            // A command kept: the launcher with its keyword typed, as its row's Enter.
-            if (const QString words = m_launcher->performPluginFavorite(rows.first()); !words.isEmpty()) {
-                m_launcher->setScope(Launcher::All);
-                showLauncher(words);
-            }
-        });
+        connect(menu.get(), &FolderMenu::pluginFavoriteRequested, this, &App::openPluginFavorite);
         connect(menu.get(), &FolderMenu::appsExpandedRequested, this, [this](bool expanded) {
             if (std::exchange(m_settings.folderMenuAppsExpanded, expanded) == expanded)
                 return;
@@ -11151,6 +11283,8 @@ void App::createPluginHost()
     m_pluginKeyRelay = std::make_unique<PluginHotkeys>([this](const QString& owner, const QString& key) {
         if (owner == kCommandKeysOwner)
             commandHotkey(key);
+        else if (owner == kFavoriteKeysOwner)
+            favoriteHotkey(key);
         else
             m_pluginHost->notify(owner, u"hotkey"_s, {{u"key"_s, key}}, true);
     });
@@ -11583,6 +11717,7 @@ void App::pluginsChanged()
     FileIconProvider::setPluginFolders(std::move(folders));
     pluginPicturesChanged(); // one installed or taken away
     applyCommandHotkeys(); // its commands' shortcuts with it
+    applyFavoriteHotkeys(); // after them: a favorite's keys are not a command's
     const bool update = localSendNeedsUpdate(m_pluginHost->catalog());
     if (m_clipboard)
         m_clipboard->setLanSendAvailable(m_pluginHost->catalog().enabled(u"winshun.localsend"_s) && !update, update);
@@ -11667,6 +11802,8 @@ void App::applyPlugins()
     applyScreenshots(); // and 截图历史
     restorePrintScreen();
     applyCommandHotkeys(); // the keywords in place: what the shortcuts type
+    // The favorites' too: read at the start, before the rest of the app was there to register them and say why not.
+    applyFavoriteHotkeys();
 }
 
 void App::refreshMcpStatus()

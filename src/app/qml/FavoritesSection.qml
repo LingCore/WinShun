@@ -33,7 +33,8 @@ SettingsSection {
     property string renameGroupError
     // A shortcut's keys being recorded (FavoriteForm): the settings window
     // takes the keyboard's keys, Win+… too (SettingsEditor.recordingHotkey).
-    readonly property bool recordingKeys: Window.activeFocusItem?.objectName === "favoriteKeysRecorder"
+    // Or a favorite's own shortcut that works anywhere (#619).
+    readonly property bool recordingKeys: ["favoriteKeysRecorder", "favoriteHotkeyRecorder"].includes(Window.activeFocusItem?.objectName ?? "")
     // While a row is dragged by its grip: from where, to where it would go (in visibleItems).
     property int dragFrom: -1
     property int dragTo: -1
@@ -1250,11 +1251,38 @@ SettingsSection {
                                 font.pixelSize: Theme.fontCaption
                             }
                         }
-                        Tag { // shown in 全部 when the favorite belongs to a group
-                            id: groupTag
-                            visible: !favRow.editing && section.favorites.selectedGroup.length === 0 && favRow.modelData.groupName.length > 0
+                        Item { // its own shortcut that works anywhere (#619), as keys too; red when it does not work
+                            id: hotkeyCap
+                            objectName: "favoriteHotkeyCap"
+                            visible: !favRow.editing && (favRow.modelData.hotkey ?? "").length > 0
                             anchors.right: keycap.visible ? keycap.left : favButtons.left
                             anchors.rightMargin: keycap.visible ? 8 : 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: visible ? Math.max(36, hotkeyText.implicitWidth + 16) : 0
+                            height: 26
+
+                            Hook {
+                                id: hotkeyCapPart
+                                anchors.fill: parent
+                                part: hotkeyCap.visible ? Theme.keyHint : null
+                                dpr: section.dpr
+                            }
+                            Text {
+                                id: hotkeyText
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: hotkeyCapPart.out("contentOffsetY", 0)
+                                text: favRow.modelData.hotkey ?? ""
+                                textFormat: Text.PlainText
+                                color: (favRow.modelData.hotkeyError ?? "").length > 0 ? Theme.danger : hotkeyCapPart.out("foreground", Theme.text)
+                                font.pixelSize: Theme.fontCaption
+                            }
+                        }
+                        Tag { // shown in 全部 when the favorite belongs to a group
+                            id: groupTag
+                            readonly property Item before: hotkeyCap.visible ? hotkeyCap : keycap.visible ? keycap : null
+                            visible: !favRow.editing && section.favorites.selectedGroup.length === 0 && favRow.modelData.groupName.length > 0
+                            anchors.right: before ? before.left : favButtons.left
+                            anchors.rightMargin: before ? 8 : 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: favRow.modelData.groupName
                             dpr: section.dpr
@@ -1264,8 +1292,9 @@ SettingsSection {
                             opacity: favRow.modelData.missing ? 0.6 : 1
                             anchors.left: favIcon.right
                             anchors.leftMargin: 10
-                            anchors.right: groupTag.visible ? groupTag.left : keycap.visible ? keycap.left : favButtons.left
-                            anchors.rightMargin: groupTag.visible || keycap.visible ? 12 : 8
+                            anchors.right: groupTag.visible ? groupTag.left : hotkeyCap.visible ? hotkeyCap.left
+                                           : keycap.visible ? keycap.left : favButtons.left
+                            anchors.rightMargin: groupTag.visible || hotkeyCap.visible || keycap.visible ? 12 : 8
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 

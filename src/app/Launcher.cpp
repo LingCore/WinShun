@@ -2419,6 +2419,23 @@ void Launcher::openMenuFavorite(const QString& path)
     perform(row, Open, false, OpenSource::FavoritesMenu);
 }
 
+void Launcher::openFavoriteAway(const QString& path)
+{
+    const QString before = m_flash;
+    openMenuFavorite(path);
+    if (!m_flash.isEmpty() && m_flash != before && !(m_window && m_window->isVisible()))
+        emit unseenNotice(tr("收藏夹"), m_flash);
+}
+
+void Launcher::browseNewest(const QString& folder)
+{
+    m_newestIn = navigation::browseQuery(folder);
+    if (m_scope != All)
+        setScope(All);
+    setQuery(m_newestIn); // follows the order, when the words change
+    followFilterSort(); // and when they were these already
+}
+
 void Launcher::setSwitches(Switches* switches, const QString& stateFile)
 {
     if (m_switches)
@@ -4804,6 +4821,16 @@ void Launcher::followFilterSort()
         if (isSortName(f.sort) && ((m_panel && m_quickFiltersOn.contains(f.name)) || typed.contains(int(i)))) {
             from = f.sort + u'|' + f.name; // no '|' in a sort's name
             wanted = static_cast<Sort>(sortIndex(f.sort));
+        }
+    }
+    // A favorite folder opened by its shortcut (browseNewest): the newest in
+    // it first, until the box leaves the folder. A quick filter's order first.
+    if (!m_newestIn.isEmpty()) {
+        if (!m_query.startsWith(m_newestIn, Qt::CaseInsensitive)) {
+            m_newestIn.clear();
+        } else if (!wanted) {
+            from = u"newest|"_s + m_newestIn; // no '|' in a path
+            wanted = NewestFirst;
         }
     }
     if (from == m_filterSortFrom)

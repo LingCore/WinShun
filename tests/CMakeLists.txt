@@ -181,6 +181,13 @@ add_test(NAME tst_favoriteslocations_scaled COMMAND $<TARGET_FILE:WinShun>
     --renderer d3d11 --scale 1.75 --dark --english)
 set_tests_properties(tst_favoriteslocations tst_favoriteslocations_scaled PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# A favorite's own shortcut that works anywhere (#619): recorded in its form
+# as a hand presses it and in force at once, another favorite's same keys
+# refused, why it does not work shown in red, Backspace takes it away.
+add_test(NAME tst_favoritehotkey COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/favorite-hotkey" --favorite-hotkey --renderer d3d11)
+set_tests_properties(tst_favoritehotkey PROPERTIES RUN_SERIAL TRUE TIMEOUT 420
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 add_test(NAME tst_favoriteappspicker COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/favorite-apps-picker" --favorite-apps-picker --renderer d3d11)
 add_test(NAME tst_favoriteappspicker_scaled COMMAND $<TARGET_FILE:WinShun>

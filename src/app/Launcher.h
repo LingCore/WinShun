@@ -494,6 +494,15 @@ public:
     // that puts words in the box (a command kept): not done, the words
     // returned for the window to be shown with.
     QString performPluginFavorite(const SearchResult& row);
+    // A favorite opened by its own shortcut (GitHub #619), the window
+    // perhaps away: as openMenuFavorite, and what goes wrong said by a
+    // notification then (unseenNotice), not in a status line nobody sees.
+    void openFavoriteAway(const QString& path);
+    // A favorite folder by its own shortcut: the box in that folder (its
+    // path typed), what is newest in it first for as long as the box stays
+    // in it. The order its user chose is not changed (chosenSort), and
+    // choosing one meanwhile sets this aside, as a quick filter's.
+    void browseNewest(const QString& folder);
     // A plugin row's "winshun:plugin/<id>/<command>/<item>" (kPluginCommandLink):
     // that row of another plugin's command done as its Enter is. The plugin
     // not there or off: its card in the settings, or the plugin library at
@@ -1788,6 +1797,7 @@ private:
     void followFilterSort();
     std::optional<Sort> m_filterSort;
     QString m_filterSortFrom;
+    QString m_newestIn; // browseNewest: the folder's path as typed ("D:\\下载\\"); empty: none
     SortOrder m_panelSortBeforeFilter;
 
     bool m_recordHistory = true;

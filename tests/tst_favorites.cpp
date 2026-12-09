@@ -517,7 +517,7 @@ private slots:
         QVERIFY(!newer);
         QVERIFY(!readFavoritesFile("{\"format\": \"something\", \"version\": 1, \"favorites\": []}", &newer));
         QVERIFY(!newer);
-        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 8, \"favorites\": []}", &newer));
+        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 9, \"favorites\": []}", &newer));
         QVERIFY(newer);
     }
 
@@ -868,7 +868,7 @@ private slots:
     {
         QTemporaryDir dir;
         const QString path = dir.filePath(u"favorites.json"_s);
-        const QByteArray newer = "{\"format\": \"winshun-favorites\", \"version\": 8, \"favorites\": [], \"groups\": []}";
+        const QByteArray newer = "{\"format\": \"winshun-favorites\", \"version\": 9, \"favorites\": [], \"groups\": []}";
         QVERIFY(writeAll(path, newer));
         Favorites store(path);
         store.load();
@@ -1170,6 +1170,77 @@ private slots:
         QCOMPARE(standalone.target, exe);
         QVERIFY(standalone.elevatable);
         QCOMPARE(standalone.name, u"终端工具"_s);
+    }
+
+    // A favorite's own shortcut (GitHub #619): version 8 only when one has
+    // it, kept through the file and the store's other changes, never for a
+    // favorite that presses keys itself, and a newer file is left alone.
+    void favoriteHotkeyRoundTrip()
+    {
+        const Favorite plain = folder(u"D:\\日常"_s, u"日常"_s);
+        Favorite keyed = folder(u"D:\\下载"_s, u"下载"_s, u"xz"_s);
+        keyed.hotkey = u"Ctrl+Alt+D"_s;
+        Favorite presser;
+        presser.kind = Favorite::Kind::Command;
+        presser.path = u"winshun-command:keys"_s;
+        presser.name = u"新建文件夹"_s;
+        presser.keyword = u"xj"_s;
+        presser.command = u"winshun:keys/Ctrl+Shift+N"_s;
+        QVERIFY(presser.pressesKeys());
+        presser.hotkey = u"Ctrl+Alt+N"_s; // not kept: it would press keys with these still held
+
+        QVERIFY(writeFavoritesFile({plain}).contains("\"version\": 1"));
+        const QByteArray json = writeFavoritesFile({plain, keyed, presser});
+        QVERIFY(json.contains("\"version\": 8"));
+        QCOMPARE(json.count("\"hotkey\""), 1);
+        bool newer = true;
+        const auto read = readFavoritesFile(json, &newer);
+        QVERIFY(read && !newer);
+        QCOMPARE(read->favorites.size(), 3);
+        QCOMPARE(read->favorites[0].hotkey, QString());
+        QCOMPARE(read->favorites[1].hotkey, u"Ctrl+Alt+D"_s);
+        QCOMPARE(read->favorites[1].keyword, u"xz"_s);
+        QCOMPARE(read->favorites[2].hotkey, QString());
+        QVERIFY(read->favorites[2].pressesKeys());
+
+        // A file from a Win顺 newer than this one: not read, said to be newer.
+        QByteArray later = json;
+        later.replace("\"version\": 8", "\"version\": 9");
+        newer = false;
+        QVERIFY(!readFavoritesFile(later, &newer));
+        QVERIFY(newer);
+        // Hand-written keys that are no keys at all are dropped; odd spelling is kept for the app to judge.
+        QByteArray odd = json;
+        odd.replace("Ctrl+Alt+D", QByteArray(70, 'x'));
+        QCOMPARE(readFavoritesFile(odd)->favorites[1].hotkey, QString());
+        odd = json;
+        odd.replace("Ctrl+Alt+D", "  alt+ctrl+d ");
+        QCOMPARE(readFavoritesFile(odd)->favorites[1].hotkey, u"alt+ctrl+d"_s);
+
+        // The store: given, kept when the favorite is renamed or moved, gone with it.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(u"favorites.json"_s);
+        {
+            Favorites store(filePath);
+            store.load();
+            QVERIFY(store.add(plain) && store.add(folder(u"D:\\下载"_s, u"下载"_s)));
+            QSignalSpy changed(&store, &Favorites::changed);
+            Favorite edited = store.items()[1];
+            edited.hotkey = u"Ctrl+Alt+D"_s;
+            QVERIFY(store.update(1, edited));
+            QCOMPARE(changed.count(), 1);
+            QVERIFY(!store.update(1, edited)); // as it was
+            edited.name = u"下载的文件"_s;
+            QVERIFY(store.update(1, edited));
+            QVERIFY(store.move(1, 0));
+        }
+        Favorites again(filePath);
+        again.load();
+        QCOMPARE(again.items().size(), 2);
+        QCOMPARE(again.items()[0].name, u"下载的文件"_s);
+        QCOMPARE(again.items()[0].hotkey, u"Ctrl+Alt+D"_s);
+        QCOMPARE(again.items()[1].hotkey, QString());
     }
 
     // Single-level favorite groups: version 7 only when groups exist, safe

@@ -773,6 +773,8 @@ struct CommandHotkeyProbe {
     static QString typed(App& app) { return app.m_launcher->query(); }
     static Launcher& launcher(App& app) { return *app.m_launcher; }
     static qsizetype registered(App& app) { return app.m_commandHotkeys.size(); }
+    static qsizetype favoritesRegistered(App& app) { return app.m_favoriteHotkeys.size(); }
+    static QString favoriteError(App& app, const QString& path) { return app.m_favoriteHotkeyErrors.value(path.toCaseFolded()); }
     static QString error(App& app, const QString& command) { return app.m_commandHotkeyErrors.value(kCommandPlugin + u'/' + command); }
 };
 
@@ -913,6 +915,139 @@ bool checkCommandHotkey(App& app, const QStringList& args, const QDir& output)
         const bool gone = waitFor([&] { return !window->isVisible(); }, 5000);
         report.insert(u"closed_by_second_press"_s, gone);
         check(gone, "pressed again with its keyword typed, the launcher stayed");
+    }
+    if (window->isVisible())
+        app.hideLauncher();
+    return finish();
+}
+
+namespace {
+constexpr UINT kFavoriteHotkeyKey = VK_F15;
+QString favoriteHotkeyFolder(const QDir& output) { return QDir::toNativeSeparators(output.filePath(u"hotkey-folder"_s)); }
+} // namespace
+
+bool favoriteHotkeyChordFree()
+{
+    return chordFree(kFavoriteHotkeyKey);
+}
+
+bool seedFavoriteHotkey(const QString& dataDir, const QDir& output)
+{
+    // Files of the probe's own, in its output folder: none of the user's.
+    const QString folder = favoriteHotkeyFolder(output);
+    const QString other = folder + u"\\别的"_s;
+    if (!QDir().mkpath(other))
+        return false;
+    const QDateTime now = QDateTime::currentDateTime();
+    // Written oldest name last, so that neither the names nor the order made says which is newest.
+    const std::pair<QString, int> files[] {{u"b 最新.txt"_s, 0}, {u"a 最旧.txt"_s, -30}, {u"c 中间.txt"_s, -10}};
+    for (const auto& [name, days] : files) {
+        QFile file(folder + u'\\' + name);
+        if (!file.open(QIODevice::ReadWrite) || file.write("x\n") != 2 || !file.setFileTime(now.addDays(days), QFileDevice::FileModificationTime))
+            return false;
+    }
+    Favorite keyed;
+    keyed.kind = Favorite::Kind::Folder;
+    keyed.path = folder;
+    keyed.name = u"快捷键文件夹"_s;
+    keyed.hotkey = QString(kFavoriteHotkeyProbeChord);
+    Favorite same = keyed; // the same keys, spelled otherwise: said to be the first one's
+    same.path = other;
+    same.name = u"别的"_s;
+    same.hotkey = u"ctrl+alt+shift+f15"_s;
+    QFile file(dataDir + u"/favorites.json"_s);
+    const QByteArray json = writeFavoritesFile({keyed, same});
+    return QDir().mkpath(dataDir) && file.open(QIODevice::WriteOnly) && file.write(json) == json.size();
+}
+
+// --probe-runtime <folder> --favorite-hotkey-check
+// The production App beside the Win顺 that runs, with two folder favorites
+// (seedFavoriteHotkey): the first has the shortcut Ctrl+Alt+Shift+F15 (free
+// before the App started), the second the same keys spelled otherwise.
+// Passed: only the first's keys are registered and the second says whose
+// they are; the chord pressed for real (SendInput, once the keyboard has
+// been quiet) brings the launcher up, in front, in that folder, its newest
+// file first while the order its user chose is as it was; out of the folder
+// the chosen order is back; pressed again in the folder, the launcher goes.
+// Into favorite-hotkey.json.
+bool checkFavoriteHotkey(App& app, const QStringList&, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "favorite hotkey: FAILED: %s\n", what);
+        }
+    };
+    const auto finish = [&] {
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"favorite-hotkey.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "favorite hotkey: %s\n", ok ? "passed" : "FAILED");
+        return ok && saved;
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(50);
+        return done();
+    };
+    const QString folder = favoriteHotkeyFolder(output);
+    QQuickWindow* window = CommandHotkeyProbe::window(app);
+    Launcher& launcher = CommandHotkeyProbe::launcher(app);
+    waitFor([&] { return chordOurs(kFavoriteHotkeyKey); }, 15'000);
+    const QString sameNote = CommandHotkeyProbe::favoriteError(app, folder + u"\\别的"_s);
+    report.insert(u"hotkey_registered"_s, chordOurs(kFavoriteHotkeyKey));
+    report.insert(u"registered_count"_s, CommandHotkeyProbe::favoritesRegistered(app));
+    report.insert(u"same_keys_note"_s, sameNote);
+    check(chordOurs(kFavoriteHotkeyKey), "the favorite's hotkey is not registered");
+    check(CommandHotkeyProbe::favoritesRegistered(app) == 1, "not exactly one favorite's keys are registered");
+    check(CommandHotkeyProbe::favoriteError(app, folder).isEmpty(), "the favorite whose keys work has a note");
+    check(sameNote.contains(u"快捷键文件夹"_s), "the favorite with the same keys does not name who has them");
+    check(window && !window->isVisible(), "the launcher is up before any key");
+    if (!ok)
+        return finish();
+
+    const Launcher::Sort chosen = launcher.chosenSort();
+    waitForQuietInput();
+    pressChord(kFavoriteHotkeyKey);
+    const bool shown = waitFor([&] { return window->isVisible() && window->isActive(); }, 5000);
+    // The folder is not in the probe's index: walked on the disk, its rows come in a moment.
+    waitFor([&] { return launcher.results()->count() >= 4; }, 8000);
+    pump(400);
+    QStringList rows;
+    for (int row = 0; row < launcher.results()->count() && row < 6; ++row)
+        rows.append(launcher.results()->at(row)->name);
+    report.insert(u"launcher_shown"_s, window->isVisible());
+    report.insert(u"launcher_active"_s, window->isActive());
+    report.insert(u"typed"_s, launcher.query());
+    report.insert(u"rows"_s, QJsonArray::fromStringList(rows));
+    report.insert(u"sort_in_folder"_s, int(launcher.sort()));
+    report.insert(u"sort_chosen"_s, int(launcher.chosenSort()));
+    check(shown, "the launcher did not come to the front on the chord");
+    check(launcher.query().compare(folder + u'\\', Qt::CaseInsensitive) == 0, "the box is not in the favorite's folder");
+    check(launcher.sort() == Launcher::NewestFirst, "the folder is not listed newest first");
+    check(launcher.chosenSort() == chosen, "the order its user chose was changed");
+    const qsizetype newest = rows.indexOf(u"b 最新.txt"_s), middle = rows.indexOf(u"c 中间.txt"_s), oldest = rows.indexOf(u"a 最旧.txt"_s);
+    check(newest >= 0 && newest < middle && middle < oldest, "the files are not listed newest first");
+    std::fprintf(stderr, "favorite hotkey: launcher shown %d active %d, typed \"%s\", rows: %s\n", window->isVisible(),
+        window->isActive(), qPrintable(launcher.query()), qPrintable(rows.join(u" | "_s)));
+    if (ok && window->isActive()) { // only into our own window
+        // Typed on inside the folder: still its order. Out of it: the chosen one again.
+        launcher.setQuery(folder + u"\\最"_s);
+        check(launcher.sort() == Launcher::NewestFirst, "typing inside the folder lost its order");
+        launcher.setQuery(u"zqxwvj"_s);
+        check(launcher.sort() == chosen, "out of the folder the chosen order did not come back");
+        pressChord(kFavoriteHotkeyKey);
+        waitFor([&] { return launcher.query().compare(folder + u'\\', Qt::CaseInsensitive) == 0; }, 3000);
+        check(window->isVisible() && launcher.sort() == Launcher::NewestFirst, "pressed with other words typed, it did not go into the folder again");
+        pump(700);
+        pressChord(kFavoriteHotkeyKey);
+        const bool gone = waitFor([&] { return !window->isVisible(); }, 5000);
+        report.insert(u"closed_by_second_press"_s, gone);
+        check(gone, "pressed again in its folder, the launcher stayed");
     }
     if (window->isVisible())
         app.hideLauncher();

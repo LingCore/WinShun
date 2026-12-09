@@ -5704,6 +5704,93 @@ int runSettings(const QStringList& args)
             favorites.remove(added.path);
             return finish(window, saved);
         }
+        // A favorite's own shortcut that works anywhere (--favorite-hotkey, GitHub
+        // #619): recorded in its form as a hand presses it, in force at once
+        // (no 保存), shown in the form and on its row; another favorite's same
+        // keys refused and said so; why Windows will not have it shown in red;
+        // Backspace takes it away.
+        if (args.contains(u"--favorite-hotkey"_s)) {
+            QObject* section = partOf(window, favoritesPage, "favoritesSection");
+            if (!section || favorites.items().size() < 2) {
+                qWarning("preview: favorites section missing, or fewer than two favorites");
+                return finish(window, false);
+            }
+            const auto formOf = [&](int index) {
+                section->setProperty("editing", -1);
+                settle(window, 2);
+                section->setProperty("editing", index);
+                settle(window, 3);
+                // The list is short: its end shows the form whole.
+                flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                    - flick->property("height").toDouble()));
+                settle(window, 3);
+                return visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+            };
+            const auto press = [&](int code, Qt::KeyboardModifiers modifiers) {
+                QKeyEvent down(QEvent::KeyPress, code, modifiers);
+                QKeyEvent up(QEvent::KeyRelease, code, modifiers);
+                QCoreApplication::sendEvent(window, &down);
+                QCoreApplication::sendEvent(window, &up);
+                settle(window, 2);
+            };
+            const auto record = [&](int index, int code, Qt::KeyboardModifiers modifiers) {
+                QObject* form = formOf(index);
+                auto* recorder = form ? form->findChild<QQuickItem*>(u"favoriteHotkeyRecorder"_s) : nullptr;
+                if (!recorder || !recorder->isVisible())
+                    return false;
+                recorder->forceActiveFocus(Qt::MouseFocusReason); // clicked
+                settle(window, 2);
+                const bool recording = section->property("recordingKeys").toBool() && editor->recordingHotkey();
+                press(code, modifiers);
+                return recording && !section->property("recordingKeys").toBool();
+            };
+            bool ok = record(0, Qt::Key_D, Qt::ControlModifier | Qt::AltModifier);
+            ok = ok && favorites.items()[0].hotkey == u"Ctrl+Alt+D"_s;
+            QObject* form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+            auto* recorder = form ? form->findChild<QQuickItem*>(u"favoriteHotkeyRecorder"_s) : nullptr;
+            ok = ok && recorder && recorder->property("hotkey").toString() == u"Ctrl+Alt+D"_s;
+            saved = saveGrab(window, out.filePath(u"favorite-hotkey-form.png"_s)) && saved;
+            // A bare letter is no shortcut: nothing recorded, the box says what to hold.
+            if (recorder) {
+                recorder->forceActiveFocus(Qt::MouseFocusReason);
+                settle(window, 2);
+                press(Qt::Key_D, Qt::NoModifier);
+                ok = ok && favorites.items()[0].hotkey == u"Ctrl+Alt+D"_s && recorder->property("partialIsHint").toBool();
+                press(Qt::Key_Escape, Qt::NoModifier);
+            }
+            // The same keys for another favorite: refused, and whose they are said.
+            ok = record(1, Qt::Key_D, Qt::ControlModifier | Qt::AltModifier) && ok;
+            form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+            const QString refused = form ? form->property("hotkeyError").toString() : QString();
+            ok = ok && favorites.items()[1].hotkey.isEmpty() && refused.contains(favorites.items()[0].name);
+            saved = saveGrab(window, out.filePath(u"favorite-hotkey-refused.png"_s)) && saved;
+            // Windows will not have the first one's (the app says so): in red on its row and in its form.
+            editor->favorites()->setHotkeyErrors({{favorites.items()[0].path.toCaseFolded(), u"“Ctrl+Alt+D” 已被其他程序或系统占用，请换一个。"_s}});
+            section->setProperty("editing", -1);
+            settle(window, 3);
+            QQuickItem* cap = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteHotkeyCap"_s);
+            ok = ok && cap && cap->isVisible();
+            saved = saveGrab(window, out.filePath(u"favorite-hotkey-row.png"_s)) && saved;
+            form = formOf(0);
+            QObject* why = form ? form->findChild<QObject*>(u"favoriteHotkeyError"_s) : nullptr;
+            ok = ok && why && why->property("visible").toBool() && why->property("text").toString().contains(u"占用"_s);
+            saved = saveGrab(window, out.filePath(u"favorite-hotkey-error.png"_s)) && saved;
+            // Backspace in the box: none again.
+            recorder = form ? form->findChild<QQuickItem*>(u"favoriteHotkeyRecorder"_s) : nullptr;
+            if (recorder) {
+                recorder->forceActiveFocus(Qt::MouseFocusReason);
+                settle(window, 2);
+                press(Qt::Key_Backspace, Qt::NoModifier);
+            }
+            ok = ok && favorites.items()[0].hotkey.isEmpty();
+            editor->favorites()->setHotkeyErrors({});
+            section->setProperty("editing", -1);
+            settle(window, 2);
+            say(u"favorite hotkey: recorded, refused (\"%1\"), shown and cleared: %2"_s.arg(refused).arg(ok));
+            if (!ok)
+                qWarning("preview: a favorite's own shortcut was not recorded, refused, shown or cleared as it should be");
+            return finish(window, saved && ok);
+        }
         // 收藏夹 with a plugin's functions kept (--plugin-favorite): one whose plugin is installed,
         // its row named after it and with no 打开 (keys it presses would go to this window); one
         // whose plugin is gone, dimmed. Both taken away again.
@@ -23812,6 +23899,14 @@ int runRuntime(const QStringList& args)
         if (!seedCommandHotkey(settings))
             return 4;
     }
+    if (args.contains(u"--favorite-hotkey-check"_s)) { // GitHub #619: a favorite's own shortcut, a chord nobody else has
+        if (!favoriteHotkeyChordFree()) {
+            qWarning("favorite hotkey: %s is someone else's already", qPrintable(QString(kFavoriteHotkeyProbeChord)));
+            return 4;
+        }
+        if (!seedFavoriteHotkey(Settings::dataDir(), out))
+            return 4;
+    }
     const bool favoriteKeys = args.contains(u"--favorite-keys-check"_s); // 收藏夹 › 添加快捷键: a chord nobody else has
     if (favoriteKeys && !favoriteKeysChordFree()) {
         qWarning("favorite keys: %s is someone else's already", qPrintable(QString(kFavoriteKeysProbeChord)));
@@ -23967,6 +24062,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
+                    || args.contains(u"--favorite-hotkey-check"_s)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
@@ -24060,6 +24156,8 @@ int runRuntime(const QStringList& args)
             return checkEntryHotkey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--command-hotkey-check"_s))
             return checkCommandHotkey(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--favorite-hotkey-check"_s))
+            return checkFavoriteHotkey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--favorite-keys-check"_s))
             return checkFavoriteKeys(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--favorite-tiles-check"_s))

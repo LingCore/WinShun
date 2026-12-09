@@ -49,6 +49,17 @@ bool commandHotkeyChordFree();
 bool seedCommandHotkey(Settings& settings);
 bool checkCommandHotkey(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --favorite-hotkey-check: a favorite's own
+// shortcut that works anywhere (Favorite::hotkey, GitHub #619) pressed for
+// real: the launcher in that folder, the newest file first, and away again.
+// See the .cpp.
+inline constexpr auto kFavoriteHotkeyProbeChord = u"Ctrl+Alt+Shift+F15";
+bool favoriteHotkeyChordFree();
+// Before the App starts: the favorites (favorites.json in `dataDir`) and the
+// folder they are of, in the probe's output folder.
+bool seedFavoriteHotkey(const QString& dataDir, const QDir& output);
+bool checkFavoriteHotkey(App& app, const QStringList& args, const QDir& output);
+
 // --probe-runtime <folder> --favorite-keys-check: a favorite's shortcut
 // (收藏夹 › 添加快捷键) pressed by its keyword: Enter in the launcher opened
 // over a window of another process, which gets the keys. See the .cpp.

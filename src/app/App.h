@@ -485,6 +485,17 @@ private:
     void applyPluginHotkeysSuspended();
     void applyCommandHotkeys();
     void commandHotkey(const QString& keys);
+    // The favorites' own shortcuts (Favorite::hotkey, GitHub #619), through
+    // the same registrar: those whose keys are nobody else's (Win顺's own, an
+    // entry's, a command's, a favorite's before it); why the others do not
+    // work goes under the favorite in the settings
+    // (FavoritesSettings::setHotkeyErrors), and to a notification when that
+    // is new and the settings are not up. favoriteHotkey: one was pressed. A
+    // folder: the launcher in it, the newest first; pressed again with the
+    // box still in it, it closes. Anything else: opened as Enter on its row.
+    void applyFavoriteHotkeys();
+    void favoriteHotkey(const QString& keys);
+    void openPluginFavorite(const QString& path); // as Enter on its row, the launcher shown for one that types words
     // The settings' list of them (SettingsEditor::clipboardEntryHotkeys):
     // [{id, title, detail, hotkey, error}], the one 设置快捷键 is for first
     // listed too while it has no keys yet.
@@ -1186,6 +1197,12 @@ private:
     std::vector<EntryHotkey> m_entryHotkeys; // registered (applyEntryHotkeys)
     QList<Settings::CommandHotkey> m_commandHotkeys; // registered (applyCommandHotkeys)
     QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    struct FavoriteHotkey {
+        QString path; // the favorite's
+        QString keys;
+    };
+    QList<FavoriteHotkey> m_favoriteHotkeys; // registered (applyFavoriteHotkeys)
+    QHash<QString, QString> m_favoriteHotkeyErrors; // the favorite's path, case folded -> why its keys do not work
     // "plugin/key" (normalized) -> why a key a plugin asked for itself
     // (register_hotkeys) does not work; shown under its setting (GitHub #518).
     QHash<QString, QString> m_settingHotkeyErrors;
