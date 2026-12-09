@@ -44,12 +44,9 @@ Item {
             NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
         }
     }
-    Text {
-        visible: part.kind === "check" && part.lit
-        anchors.centerIn: parent
-        text: "\uE73E"
-        // Before the look is there the mark is not drawn; Qt.font({}) would warn on every switch.
-        font: part.look ? part.look.glyphFont(Math.round(part.height * 0.6)) : Qt.font({pixelSize: Math.max(1, Math.round(part.height * 0.6))})
-        color: part.look ? part.look.accentText : "transparent"
+    property Item checkMark: null
+    onKindChanged: {
+        if (kind === "check" && !checkMark)
+            checkMark = Qt.createComponent("ToggleCheck.qml").createObject(part, { part: part }) as Item
     }
 }

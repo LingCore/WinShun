@@ -240,8 +240,8 @@ Window {
         blockers: overlay.homeSelected
             ? [Qt.rect(overlay.px(overlay.selection.x), overlay.py(overlay.selection.y),
                        overlay.px(overlay.selection.width), overlay.py(overlay.selection.height)),
-               toolbar.visible && smartHint.visible
-                   ? Qt.rect(toolbar.x + smartHint.x, toolbar.y + smartHint.y, smartHint.width, smartHint.height)
+               toolbar.visible && toolbar.smartHint !== null && toolbar.smartHint.visible
+                   ? Qt.rect(toolbar.x + toolbar.smartHint.x, toolbar.y + toolbar.smartHint.y, toolbar.smartHint.width, toolbar.smartHint.height)
                    : Qt.rect(0, 0, 0, 0),
                sizeLabel.visible ? Qt.rect(sizeLabel.x, sizeLabel.y, sizeLabel.width, sizeLabel.height) : Qt.rect(0, 0, 0, 0)
               ].concat(toolbar.visible ? toolbar.visibleRects : [])
@@ -294,6 +294,11 @@ Window {
                                       : place.y >= overlay.py(overlay.selection.y + overlay.selection.height) ? "below"
                                       : place.y + height <= overlay.py(overlay.selection.y) ? "above" : "inside"
         readonly property bool panelShown: overlay.annotation !== null && overlay.annotation.panelVisible
+        readonly property real panelY: side === "below" ? bar.height + gap : 0
+        property bool panelMade: false
+        onPanelShownChanged: if (panelShown) panelMade = true
+        readonly property AnnotateStylePanel panel: stylePanelLoader.item as AnnotateStylePanel
+        readonly property AnnotateSmartHint smartHint: smartHintLoader.item as AnnotateSmartHint
         // A drawing, moving or reshaping gesture reaching the rows in view
         // (3.5): the toolbar fades out of the way until it ends.
         readonly property bool stepAside: {
@@ -305,7 +310,7 @@ Window {
             return meets(g, visibleRows)
         }
         // The rows on the screen now (logical px, window): the toolbar, and the panel when shown.
-        readonly property rect visibleRows: panel.visible
+        readonly property rect visibleRows: panel !== null && panel.visible
             ? Qt.rect(x + Math.min(bar.x, panel.x), y + Math.min(bar.y, panel.y),
                       Math.max(bar.x + bar.width, panel.x + panel.width) - Math.min(bar.x, panel.x),
                       Math.max(bar.y + bar.height, panel.y + panel.height) - Math.min(bar.y, panel.y))
@@ -316,7 +321,7 @@ Window {
             const list = []
             for (const r of bar.rowRects)
                 list.push(Qt.rect(x + bar.x + r.x, y + bar.y + r.y, r.width, r.height))
-            if (panel.visible)
+            if (panel !== null && panel.visible)
                 list.push(Qt.rect(x + panel.x, y + panel.y, panel.width, panel.height))
             return list
         }
@@ -374,26 +379,32 @@ Window {
             onMoveBy: (dx, dy) => toolbar.moveBy(dx, dy)
         }
 
-        AnnotateSmartHint { // 智能打码's offer, in the style panel's place while no tool is on
-            id: smartHint
-            annot: overlay.annotation
-            dpr: overlay.dpr
-            visible: !toolbar.panelShown && found > 0
-            x: toolbar.rowX(width)
-            y: panel.y + Math.round((toolbar.panelHeight - height) / 2 * overlay.dpr) / overlay.dpr
+        Loader { // 智能打码's offer, loaded only when smart redact finds items
+            id: smartHintLoader
+            active: !toolbar.panelShown && overlay.annotation !== null && overlay.annotation.smartFound > 0
+            sourceComponent: AnnotateSmartHint {
+                annot: overlay.annotation
+                dpr: overlay.dpr
+                visible: !toolbar.panelShown && found > 0
+                x: toolbar.rowX(width)
+                y: toolbar.panelY + Math.round((toolbar.panelHeight - height) / 2 * overlay.dpr) / overlay.dpr
+            }
         }
 
-        AnnotateStylePanel {
-            id: panel
-            objectName: "captureStylePanel"
-            visible: toolbar.panelShown
-            // Its edge and the toolbar's together, at the second card's end.
-            x: toolbar.rowX(width)
-            y: toolbar.side === "below" ? bar.height + toolbar.gap : 0
-            height: toolbar.panelHeight
-            annot: overlay.annotation
-            dpr: overlay.dpr
-            direction: toolbar.side === "below" ? 1 : -1
+        Loader { // built on first annotation tool pick and kept for instant tool switching
+            id: stylePanelLoader
+            active: toolbar.panelMade || toolbar.panelShown
+            sourceComponent: AnnotateStylePanel {
+                objectName: "captureStylePanel"
+                visible: toolbar.panelShown
+                // Its edge and the toolbar's together, at the second card's end.
+                x: toolbar.rowX(width)
+                y: toolbar.panelY
+                height: toolbar.panelHeight
+                annot: overlay.annotation
+                dpr: overlay.dpr
+                direction: toolbar.side === "below" ? 1 : -1
+            }
         }
     }
 

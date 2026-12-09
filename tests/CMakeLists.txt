@@ -2464,7 +2464,7 @@ set_tests_properties(tst_jumptargets PROPERTIES
 set(pluginui_app_dir "${PROJECT_SOURCE_DIR}/src/app")
 set(pluginui_qml)
 foreach(name IN ITEMS Theme Hook UiScale WindowEdge TitleBar FlatButton FocusRing InputBox Caret ToggleSwitch ToggleGlow
-    ChoiceBox ComboPopup SettingSlider PageTabs Glyph GlyphFont Tag HoverTip DropMenu ListScrollBar ListWheelScroll
+    ChoiceBox ComboPopup SettingSlider PageTabs Glyph GlyphFont Tag HoverTip HoverTipBody HoverTipWindow DropMenu ListScrollBar ListWheelScroll
     ScrollPixelAlignment PluginReport PluginUiWindow PluginUiSlot PluginUiNode PluginUiList PluginUiSplit PluginUiCode)
     list(APPEND pluginui_qml "${pluginui_app_dir}/qml/${name}.qml")
 endforeach()

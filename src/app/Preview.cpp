@@ -13,6 +13,7 @@
 #include "PastePlainProbe.h"
 #include "SettingsMotionProbe.h"
 #include "platform/AllocationTrace.h"
+#include "platform/IniStore.h"
 #include "platform/MemoryCensus.h"
 #include "InteractionOptimizationProbe.h"
 #include "UiFont.h"
@@ -8480,7 +8481,10 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
             count += launcher.results()->at(i)->isPlugin() ? 1 : 0;
         return count;
     };
-    const auto kept = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString(); };
+    const auto kept = [&] {
+        ws::ini::flush(stateFile, std::chrono::seconds(2));
+        return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString();
+    };
     // The tabs show 全部 › 求和 (ScopeTabs: the plugin's chip in the first tab, current).
     const auto commandShown = [&] {
         return tabs->property("current").toInt() == 0 && tabs->property("pluginLabel").toString() == u"求和";
@@ -10700,7 +10704,10 @@ bool checkScopeMemory(QQuickWindow* window, const QDir& output)
         failures.append(message);
         qWarning().noquote() << u"scope memory: "_s + message;
     };
-    const auto kept = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString(); };
+    const auto kept = [&] {
+        ws::ini::flush(stateFile, std::chrono::seconds(2));
+        return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString();
+    };
     struct Options {
         bool content = true;
         bool merged = false;
@@ -12777,7 +12784,7 @@ bool checkClipboardInteractions(
             const qint64 id = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"sk-old-key"_s}, now + 6);
             clipboard.historyChanged();
             settle(window);
-            QQuickItem* const editor = window->findChild<QQuickItem*>(u"clipboardTextEditor"_s);
+            const auto findEditor = [&] { return window->findChild<QQuickItem*>(u"clipboardTextEditor"_s); };
             const auto editing = [&] { return page->property("editingId").toLongLong(); };
             const auto key = [&](int code, Qt::KeyboardModifiers modifiers, const QString& text = {}) {
                 QKeyEvent press(QEvent::KeyPress, code, modifiers, text);
@@ -12797,9 +12804,10 @@ bool checkClipboardInteractions(
                 }
                 return false;
             };
-            check(editor && listed(), "修改文字 is not in a text entry's menu");
+            check(listed(), "修改文字 is not in a text entry's menu");
             clipboard.trigger(0, Clipboard::EditText);
             settle(window);
+            QQuickItem* const editor = findEditor();
             check(editing() == id && page->property("previewOpen").toBool() && !clipboard.previewOpen(),
                 "修改文字 did not open the editor in the preview's place");
             check(editor && editor->isVisible() && window->activeFocusItem()

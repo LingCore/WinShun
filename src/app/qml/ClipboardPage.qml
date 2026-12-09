@@ -30,6 +30,10 @@ Item {
     property int rows: 8 // the list shows this many (ClipboardWindow.qml: what fits below)
     property int listWidth: width // the list's part; the preview takes the rest
     property bool previewOpen: false
+    property bool previewMade: false
+    onPreviewOpenChanged: if (previewOpen) previewMade = true
+    readonly property ClipPreview preview: previewLoader.item as ClipPreview
+    readonly property ClipTextEditor textEditor: textEditorLoader.item as ClipTextEditor
     property bool above: false // over the caret or box it opens by (ClipboardWindow: Placement.above)
 
     property int previewWidth: 400 // as the window has it (ClipboardWindow.qml)
@@ -320,7 +324,7 @@ Item {
             return
         const p = list.mapFromGlobal(pointer.x, pointer.y)
         const overPreview = (hoverLoader.item?.hovered ?? false)
-            || (preview.visible && preview.contains(preview.mapFromGlobal(pointer.x, pointer.y)))
+            || (preview !== null && preview.visible && preview.contains(preview.mapFromGlobal(pointer.x, pointer.y)))
         const row = p.x >= 0 && p.y >= 0 && p.x < list.width && p.y < list.height
             ? list.indexAt(p.x + list.contentX, p.y + list.contentY)
             : overPreview ? previewIndex : -1
@@ -353,7 +357,7 @@ Item {
         clearHover()
         if (editingId > 0) { // closed over the words being changed: they are there the next time
             draftId = editingId
-            draftText = textEditor.text
+            draftText = textEditor ? textEditor.text : draftText
             editingId = 0
             editOpenedPreview = false
         }
@@ -375,7 +379,7 @@ Item {
             Qt.callLater(() => { if (!pictureViewOpen) pictureViewLoader.active = false })
     }
     readonly property var viewedInfo: pictureViewOpen && list.count > 0 && previewRevision >= 0
-        ? (previewOpen ? preview.info : clipboard.preview(list.currentIndex)) : ({})
+        ? (previewOpen && preview ? preview.info : clipboard.preview(list.currentIndex)) : ({})
     readonly property FilePreview viewedFile: pictureViewOpen && fileView.shown ? clipboard.filePreview : null
     readonly property bool viewedFilePicture: viewedFile !== null && viewedFile.kind === FilePreview.Picture
     readonly property bool viewedFileLoading: viewedFile !== null && viewedFile.kind === FilePreview.Loading
@@ -499,11 +503,11 @@ Item {
     // Text selected in the preview that shows, the one beside the list or
     // the one the pointer brought up (that window never has the keys, so
     // Ctrl+C and Enter in the page ask it; GitHub #439).
-    readonly property string previewSelection: previewOpen ? preview.selectedText : (hoverLoader.item?.selectedText ?? "")
+    readonly property string previewSelection: previewOpen ? (preview?.selectedText ?? "") : (hoverLoader.item?.selectedText ?? "")
     // Ctrl+C: what is selected there, copied as a new entry; false: nothing is.
     function copyPreviewSelection(): bool {
         if (previewOpen)
-            return (fileView.item?.copySelection() ?? false) || preview.copySelection()
+            return (fileView.item?.copySelection() ?? false) || (preview?.copySelection() ?? false)
         return hoverLoader.item?.copySelection() ?? false
     }
     Timer {
@@ -633,13 +637,14 @@ Item {
             }
         }
         editingId = id
-        textEditor.begin(id === draftId ? draftText : text)
+        if (textEditor)
+            textEditor.begin(id === draftId ? draftText : text)
     }
     function endEdit(keepDraft) {
         if (editingId <= 0)
             return
         draftId = keepDraft ? editingId : 0
-        draftText = keepDraft ? textEditor.text : ""
+        draftText = keepDraft && textEditor ? textEditor.text : ""
         editingId = 0
         if (editOpenedPreview) {
             editOpenedPreview = false
@@ -1617,73 +1622,83 @@ Item {
                 dpr: page.dpr
             }
 
-            ClipPreview {
-                id: preview
-                metrics: page.metrics
-                plainByDefault: page.clipboard.pastePlain
-                visible: page.previewOpen && !page.findingGroup
-                onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
-                onOpenLinkRequested: page.clipboard.trigger(page.previewIndex, Clipboard.OpenLink)
-                pictureZoomable: true
-                pictureViewed: page.pictureViewOpen
-                onPictureClicked: page.togglePictureView()
-                wordsShown: page.clipboard.pictureWords
-                onWordsToggled: page.clipboard.pictureWords = !page.clipboard.pictureWords
-                fileShown: fileView.shown
-                x: listArea.width + 1
-                width: parent.width - x
-                height: parent.height
-                parentTop: page.y + body.y
-                resizeMargin: page.frame.resizeMargin(page.dpr)
-                // Re-read when the rows change. The revision is part of the
-                // condition: a bare read of it would be dropped by the QML
-                // compiler, and the binding would not depend on it.
-                info: page.previewOpen && page.previewRevision >= 0 && list.count > 0 && page.previewIndex >= 0
-                      ? page.clipboard.preview(page.previewIndex) : ({})
-                opacity: textEditor.visible ? 0 : 1 // its place taken by the words being changed
+            Loader {
+                id: previewLoader
+                active: page.previewMade || page.previewOpen
+                sourceComponent: ClipPreview {
+                    metrics: page.metrics
+                    plainByDefault: page.clipboard.pastePlain
+                    visible: page.previewOpen && !page.findingGroup
+                    onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
+                    onOpenLinkRequested: page.clipboard.trigger(page.previewIndex, Clipboard.OpenLink)
+                    pictureZoomable: true
+                    pictureViewed: page.pictureViewOpen
+                    onPictureClicked: page.togglePictureView()
+                    wordsShown: page.clipboard.pictureWords
+                    onWordsToggled: page.clipboard.pictureWords = !page.clipboard.pictureWords
+                    fileShown: fileView.shown
+                    x: listArea.width + 1
+                    width: body.width - x
+                    height: body.height
+                    parentTop: page.y + body.y
+                    resizeMargin: page.frame.resizeMargin(page.dpr)
+                    // Re-read when the rows change. The revision is part of the
+                    // condition: a bare read of it would be dropped by the QML
+                    // compiler, and the binding would not depend on it.
+                    info: page.previewOpen && page.previewRevision >= 0 && list.count > 0 && page.previewIndex >= 0
+                          ? page.clipboard.preview(page.previewIndex) : ({})
+                    opacity: page.textEditor !== null && page.textEditor.visible ? 0 : 1 // its place taken by the words being changed
+                }
             }
             // One local file or folder copied: as the search's preview shows
             // it, over the preview's content (GitHub #324). Not in the display
             // process (no FilePreview there): the list of files stays.
             Loader {
                 id: fileView
-                readonly property bool shown: active && preview.visible && preview.opacity > 0
-                                              && (preview.info.filePath ?? "").length > 0
-                active: page.clipboard.filePreview ? true : false
+                property bool made: false
+                readonly property bool wantsFile: Boolean(page.clipboard.filePreview) && page.preview !== null
+                                                  && page.preview.visible && (page.preview.info.filePath ?? "").length > 0
+                onWantsFileChanged: if (wantsFile) made = true
+                readonly property bool shown: active && page.preview !== null && page.preview.visible && page.preview.opacity > 0
+                                              && (page.preview.info.filePath ?? "").length > 0
+                active: Boolean(page.clipboard.filePreview) && (made || wantsFile)
                 visible: shown
-                x: preview.x
-                width: preview.width
-                height: preview.contentBottom
+                x: page.preview ? page.preview.x : 0
+                width: page.preview ? page.preview.width : 0
+                height: page.preview ? page.preview.contentBottom : 0
                 sourceComponent: ClipFilePreview {
                     host: page.clipboard
                     metrics: page.metrics
-                    file: (preview.info.files ?? [])[0] ?? ({})
-                    path: fileView.shown ? preview.info.filePath : ""
-                    isDir: preview.info.fileIsDir ?? false
-                    padding: preview.padding
+                    file: (page.preview?.info.files ?? [])[0] ?? ({})
+                    path: fileView.shown && page.preview ? page.preview.info.filePath : ""
+                    isDir: page.preview?.info.fileIsDir ?? false
+                    padding: page.preview ? page.preview.padding : 16
                     offsetX: fileView.x
-                    offsetY: preview.parentTop
+                    offsetY: page.preview ? page.preview.parentTop : 0
                     pictureViewed: page.pictureViewOpen
                     onPictureClicked: page.togglePictureView()
                 }
             }
-            ClipTextEditor {
-                id: textEditor
-                metrics: page.metrics
-                dpr: page.dpr
-                visible: preview.visible && page.editingId > 0
-                x: preview.x
-                width: preview.width
-                height: preview.height
-                resizeMargin: preview.resizeMargin
-                onSaveRequested: (text) => {
-                    if (page.clipboard.setText(page.editingId, text))
-                        page.endEdit(false)
+            Loader {
+                id: textEditorLoader
+                active: page.editingId > 0
+                sourceComponent: ClipTextEditor {
+                    metrics: page.metrics
+                    dpr: page.dpr
+                    visible: page.preview !== null && page.preview.visible && page.editingId > 0
+                    x: page.preview ? page.preview.x : 0
+                    width: page.preview ? page.preview.width : 0
+                    height: page.preview ? page.preview.height : 0
+                    resizeMargin: page.preview ? page.preview.resizeMargin : 0
+                    onSaveRequested: (text) => {
+                        if (page.clipboard.setText(page.editingId, text))
+                            page.endEdit(false)
+                    }
+                    onCancelled: page.endEdit(false)
+                    // The list or the search clicked, another window: put by, not lost.
+                    onFocusLost: page.endEdit(true)
+                    onUiSizeRequested: (delta) => page.clipboard.adjustUiSize(delta)
                 }
-                onCancelled: page.endEdit(false)
-                // The list or the search clicked, another window: put by, not lost.
-                onFocusLost: page.endEdit(true)
-                onUiSizeRequested: (delta) => page.clipboard.adjustUiSize(delta)
             }
 
             // The edge between the list and the preview: drag to size the

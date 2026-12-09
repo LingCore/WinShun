@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 
 // A physical toggle: a round groove with one round key as the knob, 2 px
 // from the groove all round; on, the knob slides right and the lamp on its
@@ -81,34 +80,10 @@ Item {
         }
     }
 
-    // ---- check box ----
-    KeySurface {
-        id: box
-        visible: toggle.isCheck
-        anchors.fill: parent
-        corner: toggle.look ? (toggle.look?.smallControlRadius ?? 0) : 0
-        hovered: toggle.hovered
-        pressed: toggle.pressed
-        checked: toggle.active && (toggle.checked || toggle.mixed)
-        enabled: toggle.enabled
-        dpr: toggle.dpr
-        look: toggle.look
-
-        Shape {
-            visible: box.checked && toggle.look !== null
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: box.contentOffsetY
-            width: 12
-            height: 12
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: !toggle.look ? "transparent" : box.enabled ? (toggle.look?.ink ?? Qt.rgba(0, 0, 0, 0)) : (toggle.look?.ink3 ?? Qt.rgba(0, 0, 0, 0))
-                strokeWidth: 1.75
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                PathSvg { path: toggle.mixed ? "M2.5 6L9.5 6" : "M1.8 6.4L4.8 9.3L10.2 3.2" }
-            }
-        }
+    // ---- check box (created on demand for kind === "check") ----
+    property Item checkBox: null
+    onIsCheckChanged: {
+        if (isCheck && !checkBox)
+            checkBox = Qt.createComponent("ToggleCheck.qml").createObject(toggle, { toggle: toggle }) as Item
     }
 }

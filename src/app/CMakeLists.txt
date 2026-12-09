@@ -198,6 +198,8 @@ set(qml_files
     qml/WindowEdge.qml
     qml/SearchBar.qml
     qml/ScopeTabs.qml
+    qml/ScopeTabSub.qml
+    qml/ScopeTabPluginSub.qml
     qml/HealthPage.qml
     qml/TypeStrip.qml
     qml/ResultRow.qml
@@ -260,6 +262,8 @@ set(qml_files
     qml/PreviewBody.qml
     qml/VideoPreview.qml
     qml/HoverTip.qml
+    qml/HoverTipBody.qml
+    qml/HoverTipWindow.qml
     qml/InfoDot.qml
     qml/ShortcutTip.qml
     qml/Shortcuts.qml
@@ -291,6 +295,7 @@ set(qml_files
     qml/DonateMoveDialog.qml
     qml/DonateSideKey.qml
     qml/SettingsSection.qml
+    qml/SettingsSectionLead.qml
     qml/SettingsContext.qml
     qml/SettingsPage.qml
     qml/PageSlot.qml
