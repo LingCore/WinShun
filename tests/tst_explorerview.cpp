@@ -1,4 +1,5 @@
 #include "platform/FolderViewHit.h"
+#include "../core/SearchTyping.h"
 
 #include <QRect>
 #include <QtTest>
@@ -64,7 +65,8 @@ private slots:
     void initTestCase()
     {
         for (const wchar_t* name : {L"CabinetWClass", L"ShellTabWindowClass", L"DUIViewWndClassName", L"DirectUIHWND",
-                 L"CtrlNotifySink", L"SHELLDLL_DefView"}) {
+                 L"CtrlNotifySink", L"SHELLDLL_DefView", L"Progman", L"WorkerW", L"SysListView32",
+                 L"FakeDesktopLayer", L"FakeFenceBox", L"FakeStickyNote", L"RichEdit50W"}) {
             WNDCLASSW windowClass {};
             windowClass.lpfnWndProc = ::DefWindowProcW;
             windowClass.hInstance = ::GetModuleHandleW(nullptr);
@@ -150,6 +152,145 @@ private slots:
         QVERIFY(bare);
         QCOMPARE(bounds(folderview::explorerFileList(bare, nullptr)), QRect(kFar, kFar, 900, 600));
         QVERIFY(bounds(folderview::explorerFileList(nullptr, nullptr)).isEmpty());
+    }
+
+    // Native desktop (visible icons, hidden icons, bare canvas) and third-party
+    // desktop organizers anchored via SetParent or GW_OWNER, without hardcoding
+    // any organizer name or misclassifying dialogs, normal apps or text inputs.
+    void desktopTopologyAndFocus()
+    {
+        const HINSTANCE instance = ::GetModuleHandleW(nullptr);
+        const auto makeTop = [&](DWORD exStyle, const wchar_t* cls, DWORD style, HWND owner) {
+            const HWND hwnd = ::CreateWindowExW(exStyle, cls, L"", style, kFar, kFar, 400, 300, owner, nullptr,
+                instance, nullptr);
+            if (hwnd)
+                m_roots.push_back(hwnd);
+            return hwnd;
+        };
+
+        // 1. Real system shell window is always recognized as a Shell desktop host.
+        if (const HWND shell = ::GetShellWindow()) {
+            QCOMPARE(folderview::desktopHostOf(shell), folderview::DesktopHost::Shell);
+            QCOMPARE(folderview::classifyWindow(shell).surface, folderview::Surface::Desktop);
+        }
+
+        // 2. Native desktop hierarchy: Progman > SHELLDLL_DefView > SysListView32.
+        const HWND progman = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"Progman", WS_POPUP, nullptr);
+        QVERIFY(progman);
+        // Without SHELLDLL_DefView and not owned by explorer.exe, not a desktop host.
+        QCOMPARE(folderview::desktopHostOf(progman), folderview::DesktopHost::None);
+
+        const HWND defView = make(L"SHELLDLL_DefView", progman, {0, 0, 400, 300}, false);
+        const HWND list = make(L"SysListView32", defView, {0, 0, 400, 300}, false);
+        QVERIFY(defView && list);
+        QCOMPARE(folderview::desktopHostOf(progman), folderview::DesktopHost::Shell);
+        QCOMPARE(folderview::classifyWindow(progman).surface, folderview::Surface::Desktop);
+        // Shell view child controls themselves are never classified as third-party Attached.
+        QCOMPARE(folderview::desktopHostOf(defView), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(list), folderview::DesktopHost::None);
+
+        // Visible icons, hidden icons (SHELLDLL_DefView), bare host, or null focus (Win+D).
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, list),
+            folderview::DesktopFocus::Shell);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, defView),
+            folderview::DesktopFocus::Shell);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, progman),
+            folderview::DesktopFocus::Shell);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, nullptr),
+            folderview::DesktopFocus::Shell);
+
+        // Renaming an icon (Edit under SysListView32) or a RichEdit child never triggers typing.
+        const HWND renameEdit = make(L"Edit", list, {10, 10, 120, 20}, false);
+        const HWND richEdit = make(L"RichEdit50W", progman, {10, 40, 120, 40}, false);
+        QVERIFY(renameEdit && richEdit);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, renameEdit),
+            folderview::DesktopFocus::None);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, richEdit),
+            folderview::DesktopFocus::None);
+
+        // 3. Organizer canvas embedded inside Progman via SetParent (WS_CHILD, like TXMiniSkin).
+        const HWND embeddedCanvas = make(L"FakeDesktopLayer", progman, {0, 0, 400, 300}, false);
+        const HWND canvasEdit = make(L"Edit", embeddedCanvas, {10, 10, 120, 20}, false);
+        QVERIFY(embeddedCanvas && canvasEdit);
+        QCOMPARE(folderview::desktopHostOf(embeddedCanvas), folderview::DesktopHost::Attached);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, embeddedCanvas),
+            folderview::DesktopFocus::Attached);
+        QCOMPARE(folderview::desktopFocusKind(progman, folderview::DesktopHost::Shell, canvasEdit),
+            folderview::DesktopFocus::None);
+
+        // 4. Organizer box embedded via SetParent without WS_CHILD (popup parented to Progman).
+        const HWND parentedPopup = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"FakeFenceBox", WS_POPUP, nullptr);
+        QVERIFY(parentedPopup);
+        ::SetParent(parentedPopup, progman);
+        QCOMPARE(folderview::desktopHostOf(parentedPopup), folderview::DesktopHost::Attached);
+        QCOMPARE(folderview::classifyWindow(parentedPopup).surface, folderview::Surface::Desktop);
+        QCOMPARE(folderview::desktopFocusKind(parentedPopup, folderview::DesktopHost::Attached, parentedPopup),
+            folderview::DesktopFocus::Attached);
+
+        // 5. Organizer fence box owned directly by Progman or SHELLDLL_DefView (GW_OWNER).
+        const HWND ownedFence = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"FakeFenceBox", WS_POPUP, progman);
+        const HWND defViewOwnedFence = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"FakeFenceBox", WS_POPUP, defView);
+        QVERIFY(ownedFence && defViewOwnedFence);
+        QCOMPARE(folderview::desktopHostOf(ownedFence), folderview::DesktopHost::Attached);
+        QCOMPARE(folderview::classifyWindow(ownedFence).surface, folderview::Surface::Desktop);
+        QCOMPARE(folderview::desktopHostOf(defViewOwnedFence), folderview::DesktopHost::Attached);
+
+        // 6. Negative guards: dialogs, normal apps, topmost notes, and indirect popups must be rejected.
+        const HWND dialogOwned = makeTop(WS_EX_NOACTIVATE | WS_EX_DLGMODALFRAME, L"FakeFenceBox", WS_POPUP, progman);
+        const HWND stdDialog = makeTop(WS_EX_NOACTIVATE, L"#32770", WS_POPUP, progman);
+        const HWND appWindow = makeTop(WS_EX_NOACTIVATE | WS_EX_APPWINDOW, L"FakeFenceBox", WS_POPUP, progman);
+        const HWND titledWindow = makeTop(WS_EX_NOACTIVATE, L"FakeFenceBox", WS_OVERLAPPEDWINDOW, progman);
+        const HWND topmostNote = makeTop(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"FakeStickyNote",
+            WS_POPUP, progman);
+        const HWND dialogOfFence = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"FakeFenceBox", WS_POPUP, ownedFence);
+        const HWND standaloneTool = makeTop(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"FakeFenceBox", WS_POPUP, nullptr);
+        QVERIFY(dialogOwned && stdDialog && appWindow && titledWindow && topmostNote && dialogOfFence && standaloneTool);
+        QCOMPARE(folderview::desktopHostOf(dialogOwned), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(stdDialog), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(appWindow), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(titledWindow), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(topmostNote), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(dialogOfFence), folderview::DesktopHost::None);
+        QCOMPARE(folderview::desktopHostOf(standaloneTool), folderview::DesktopHost::None);
+    }
+
+    void desktopInputGuardRules()
+    {
+        using namespace searchtyping;
+        // Win32 fast-path class recognition (case-insensitive).
+        QVERIFY(isTextInputClass(L"Edit"));
+        QVERIFY(isTextInputClass(L"EDIT"));
+        QVERIFY(isTextInputClass(L"ComboBox"));
+        QVERIFY(isTextInputClass(L"RichEdit20W"));
+        QVERIFY(isTextInputClass(L"RICHEDIT50W"));
+        QVERIFY(isTextInputClass(L"RichEditD2DPT"));
+        QVERIFY(isTextInputClass(L"Scintilla"));
+        QVERIFY(isTextInputClass(L"TMemo"));
+        QVERIFY(!isTextInputClass(L"SysListView32"));
+        QVERIFY(!isTextInputClass(L"SHELLDLL_DefView"));
+        QVERIFY(!isTextInputClass(L"TXMiniSkin"));
+        QVERIFY(!isTextInputClass(L"HwndWrapper[Organizer;;1234]"));
+
+        // UIA guard: blocks editors, editable documents, menus, comboboxes.
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaEditControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaComboBoxControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaMenuControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaMenuBarControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaMenuItemControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = 50007 /* ListItem */, .parentControlType = kUiaComboBoxControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = 50007 /* ListItem */, .parentControlType = kUiaMenuControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = 50033 /* Pane */, .textEditPattern = true}));
+        QVERIFY(blocksDesktopTyping({.controlType = 50033 /* Pane */, .valuePattern = true, .valueReadOnly = false}));
+        QVERIFY(blocksDesktopTyping({.controlType = 50033 /* Pane */, .textInputClass = true}));
+        // RichTextBox / sticky note document (no read-only URL ValuePattern) -> blocked.
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaDocumentControl}));
+        QVERIFY(blocksDesktopTyping({.controlType = kUiaDocumentControl, .valuePattern = true, .valueReadOnly = false}));
+
+        // UIA guard: allows organizer panes, icon lists, and non-editable WebView2/Electron canvases.
+        QVERIFY(!blocksDesktopTyping({.controlType = 50033 /* Pane */}));
+        QVERIFY(!blocksDesktopTyping({.controlType = 50008 /* List */}));
+        QVERIFY(!blocksDesktopTyping({.controlType = 50007 /* ListItem */}));
+        QVERIFY(!blocksDesktopTyping({.controlType = kUiaDocumentControl, .valuePattern = true, .valueReadOnly = true}));
     }
 };
 

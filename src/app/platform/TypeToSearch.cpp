@@ -277,9 +277,12 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 apply(m_hold.deliver(msg.wParam != 0, front(), ::GetTickCount()));
             else if (msg.hwnd == nullptr && msg.message == kGiveBackMessage) {
                 if (!msg.wParam || pending(static_cast<RequestId>(msg.wParam))) {
-                    // Typed in OneCommander elsewhere than a file list: so
-                    // are the keys after them, until its focus moves.
-                    if (msg.lParam && m_oneCommander && m_sourceWindow == m_oneCommander
+                    // Typed in OneCommander or a desktop-attached window
+                    // elsewhere than its non-editable surface (e.g. a rename
+                    // field, search box or sticky note): so are the keys after
+                    // them, until its focus moves.
+                    if (msg.lParam && m_focusProcess && m_sourceWindow
+                        && (m_sourceWindow == m_oneCommander || m_sourceWindow == m_desktop)
                         && m_focusMoves == m_focusMovesAtHold) {
                         m_elsewhereAt = m_focusMoves;
                         m_elsewhereKey = ::GetTickCount();
@@ -304,7 +307,7 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
         // the Raw Input put back after both.
         const searchtyping::Hold::Step last = m_hold.stop();
         setHooked(false);
-        watchOneCommander(nullptr);
+        watchFocusProcess(0);
         if (!last.send.empty())
             sendStrokes(last.send, false);
         m_rawInputAside.reset();
@@ -398,17 +401,14 @@ void CALLBACK TypeToSearch::focusProc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DW
         ++t_typing->m_focusMoves;
 }
 
-void TypeToSearch::watchOneCommander(HWND window)
+void TypeToSearch::watchFocusProcess(DWORD process)
 {
-    DWORD process = 0;
-    if (window)
-        ::GetWindowThreadProcessId(window, &process);
-    if (process == m_oneCommanderProcess)
+    if (process == m_focusProcess)
         return;
     if (m_focusHook)
         ::UnhookWinEvent(m_focusHook);
     m_focusHook = nullptr;
-    m_oneCommanderProcess = process;
+    m_focusProcess = process;
     m_elsewhereAt.reset();
     if (process)
         m_focusHook = ::SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr, &TypeToSearch::focusProc,
@@ -476,8 +476,12 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     m_opus = nullptr;
     m_oneCommander = nullptr;
     m_desktop = nullptr;
+    m_desktopAttached = false;
     m_pasteTaken = false; // V's release goes where the front went
-    m_elsewhereAt.reset(); // OneCommander's keys straight to it: not after the front moved
+    m_elsewhereAt.reset(); // OneCommander / attached desktop cooldown: not after the front moved
+    DWORD process = 0;
+    if (window)
+        ::GetWindowThreadProcessId(window, &process);
     if (!m_startInFront) {
         if (m_surfaces.opus && folderview::isOpusLister(window) && !integrity::higherThanOurs(window))
             m_opus = window;
@@ -489,20 +493,24 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
             m_explorerBehind = named; // behind another window, Explorer's own too
         else if (behind && behind != window && activeBehind(behind))
             m_explorerBehind = behind;
-        if ((m_surfaces.pasteFile || m_surfaces.desktop)
-            && folderview::classifyWindow(window).surface == folderview::Surface::Desktop
-            && !integrity::higherThanOurs(window))
-            m_desktop = window;
+        if (m_surfaces.pasteFile || m_surfaces.desktop) {
+            const folderview::DesktopHost host = folderview::desktopHostOf(window);
+            if (host == folderview::DesktopHost::Shell && !integrity::higherThanOurs(window)) {
+                m_desktop = window;
+                m_desktopAttached = false;
+            } else if (host == folderview::DesktopHost::Attached && m_surfaces.desktop
+                && process != ::GetCurrentProcessId() && !integrity::higherThanOurs(window)) {
+                m_desktop = window;
+                m_desktopAttached = true;
+            }
+        }
     }
-    // OneCommander's focus events while it is in front (counted from its
-    // popups too: the rename and address fields, which come and go).
-    DWORD process = 0;
-    if (window)
-        ::GetWindowThreadProcessId(window, &process);
-    if (m_oneCommander)
-        watchOneCommander(m_oneCommander);
-    else if (!process || process != m_oneCommanderProcess)
-        watchOneCommander(nullptr);
+    // Focus events while OneCommander or a desktop-attached organizer is in front
+    // (counted from its popups too: rename and search fields).
+    if (m_oneCommander || (m_desktop && m_desktopAttached))
+        watchFocusProcess(process);
+    else if (!process || process != m_focusProcess)
+        watchFocusProcess(0);
     setHooked(wantsHook());
     // Keys waiting for Win顺 to come to the front: maybe now. Looked at from
     // the loop, as the timer's are, not from here: the event can come while
@@ -596,16 +604,27 @@ bool TypeToSearch::sourceFocused() const
         && searchtyping::focusOf(static_cast<unsigned>(info.flags), true) == searchtyping::Focus::ItemsView;
 }
 
-bool TypeToSearch::desktopFocused() const
+folderview::DesktopFocus TypeToSearch::desktopFocus(HWND& focusWindow)
 {
+    focusWindow = nullptr;
     if (!m_desktop || ::GetForegroundWindow() != m_desktop)
-        return false;
-    GUITHREADINFO info {sizeof info};
-    if (!::GetGUIThreadInfo(::GetWindowThreadProcessId(m_desktop, nullptr), &info) || !info.hwndFocus)
-        return false;
-    const folderview::Hit hit = folderview::classify(info.hwndFocus, {});
-    const bool icons = hit.surface == folderview::Surface::Desktop && hit.root == m_desktop;
-    return searchtyping::focusOf(static_cast<unsigned>(info.flags), icons) == searchtyping::Focus::ItemsView;
+        return folderview::DesktopFocus::None;
+    const folderview::DesktopFocus kind = folderview::desktopTypingFocus(m_desktop, &focusWindow);
+    if (kind != folderview::DesktopFocus::Attached)
+        return kind;
+    DWORD focusPid = 0;
+    if (focusWindow)
+        ::GetWindowThreadProcessId(focusWindow, &focusPid);
+    if (!focusPid || focusPid == ::GetCurrentProcessId() || integrity::higherThanOurs(focusWindow))
+        return folderview::DesktopFocus::None;
+    const DWORD now = ::GetTickCount();
+    if (m_elsewhereAt && m_focusProcess == focusPid && *m_elsewhereAt == m_focusMoves
+        && now - m_elsewhereKey < kElsewhereMs) {
+        m_elsewhereKey = now;
+        return folderview::DesktopFocus::None;
+    }
+    m_elsewhereAt.reset();
+    return kind;
 }
 
 // Whichever Explorer window seen is really in front, made m_explorer (the
@@ -636,9 +655,10 @@ bool TypeToSearch::handlePaste(bool press)
         return true; // held down: one file for one press
     HWND view = nullptr;
     HWND tab = nullptr;
+    HWND desktopFocusWnd = nullptr;
     if (explorerInFront() && explorerFocused(tab))
         view = tab;
-    else if (desktopFocused())
+    else if (desktopFocus(desktopFocusWnd) == folderview::DesktopFocus::Shell)
         view = m_desktop;
     if (!view || !pastefile::takesCtrlV(pastefile::clipboardOffer()))
         return false;
@@ -725,9 +745,11 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
         return false;
     HWND tab = nullptr;
     HWND source = nullptr;
+    HWND desktopFocusWnd = nullptr;
     bool opus = false;
     bool oneCommander = false;
     bool desktop = false;
+    bool desktopAttached = false;
     if (m_startInFront) {
         if (m_windowsSearch || !searchtyping::startsTyping(vk))
             return false;
@@ -748,10 +770,21 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
         m_focusMovesAtHold = m_focusMoves;
     } else if (m_surfaces.desktop && m_desktop && ::GetForegroundWindow() == m_desktop) {
         // As in an Explorer folder: the keys that would jump to an icon by
-        // its name, the icons having the keyboard (no name being renamed,
-        // no menu open).
-        if (!searchtyping::explorerStarts(vk, press, combination, searchtyping::Focus::ItemsView, false) || !desktopFocused())
+        // its name, while the desktop (native shell or desktop-attached layer)
+        // has the keyboard and no rename/text input/menu is active.
+        if (!searchtyping::explorerStarts(vk, press, combination, searchtyping::Focus::ItemsView, false))
             return false;
+        const folderview::DesktopFocus kind = desktopFocus(desktopFocusWnd);
+        if (kind == folderview::DesktopFocus::None)
+            return false;
+        if (kind == folderview::DesktopFocus::Attached) {
+            DWORD focusPid = 0;
+            if (desktopFocusWnd)
+                ::GetWindowThreadProcessId(desktopFocusWnd, &focusPid);
+            watchFocusProcess(focusPid);
+            m_focusMovesAtHold = m_focusMoves;
+            desktopAttached = true;
+        }
         source = m_desktop;
         desktop = true;
     } else if (m_surfaces.explorer && (m_explorer || m_explorerBehind)) {
@@ -794,7 +827,7 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
         m_pendingRequest = request;
         if (desktop) {
             if (m_callbacks.typedOnDesktop)
-                m_callbacks.typedOnDesktop(source, vk, request);
+                m_callbacks.typedOnDesktop(source, desktopFocusWnd, desktopAttached, vk, request);
         } else if (oneCommander) {
             if (m_callbacks.typedInOneCommander)
                 m_callbacks.typedInOneCommander(source, vk, request);

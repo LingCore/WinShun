@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FolderViewHit.h" // DesktopFocus
 #include "KeyListener.h" // KeyboardRawInputAside
 #include "KeyRouter.h" // KeyRouter::Key
 #include "SearchTyping.h"
@@ -118,9 +119,11 @@ public:
         std::function<void(HWND root, HWND tab, unsigned vk, RequestId request)> typedInOpus;
         // ... in OneCommander's main window `root`, no menu of it open.
         std::function<void(HWND root, unsigned vk, RequestId request)> typedInOneCommander;
-        // ... with the icons of the desktop (`desktop`: Progman or WorkerW)
-        // having the keyboard.
-        std::function<void(HWND desktop, unsigned vk, RequestId request)> typedOnDesktop;
+        // ... with the desktop (`desktop`: Progman/WorkerW, or a third-party
+        // window anchored to the desktop layer) having the keyboard. When
+        // `attached` is true, `focus` is a third-party desktop-hosted surface
+        // that App checks via UIA off the hook thread before opening.
+        std::function<void(HWND desktop, HWND focus, bool attached, unsigned vk, RequestId request)> typedOnDesktop;
         // Ctrl+V was taken in `view`: the Explorer tab, or the desktop's
         // window (Progman or WorkerW). On the hook's thread.
         std::function<void(HWND view)> pastedInto;
@@ -190,9 +193,9 @@ private:
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
     bool oneCommanderFocused(); // its main window in front, no menu, not known to be typed in elsewhere
-    void watchOneCommander(HWND window); // its focus events while it is in front (null: none)
+    void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander or an attached desktop is in front
     bool sourceFocused() const; // keys returned only to their original file display
-    bool desktopFocused() const; // m_desktop is in front, its icons have the focus
+    folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
     bool watchedExplorer(HWND window) const; // an Explorer folder window, typing or pasting there on, not elevated
     static bool activeBehind(HWND window); // the active window of its thread (not in front: it comes silently)
@@ -225,17 +228,19 @@ private:
     HWND m_explorerBehind = nullptr;
     HWND m_opus = nullptr; // the Opus lister in front, if opted in
     HWND m_oneCommander = nullptr; // OneCommander's main window in front, if opted in
-    DWORD m_oneCommanderProcess = 0; // ... whose focus events m_focusHook gets
+    DWORD m_focusProcess = 0; // process whose focus events m_focusHook watches (OneCommander or attached desktop)
     HWINEVENTHOOK m_focusHook = nullptr;
     unsigned m_focusMoves = 0; // its focus events so far
     unsigned m_focusMovesAtHold = 0; // ... when the hold began
-    // Its keys go straight to it (giveBack's notFileList): while no focus
-    // event came since (m_focusMoves) and a key came in the last 2 s.
+    // Keys go straight to OneCommander / an attached desktop window (giveBack's
+    // notFileList): while no focus event came since (m_focusMoves) and a key
+    // came in the last 2 s.
     std::optional<unsigned> m_elsewhereAt;
     DWORD m_elsewhereKey = 0; // GetTickCount of the last key let through so
     HWND m_sourceWindow = nullptr; // the hold's originating folder window and focus
     HWND m_sourceFocus = nullptr;
-    HWND m_desktop = nullptr; // the desktop in front, when typing or pasting there counts
+    HWND m_desktop = nullptr; // the desktop host in front, when typing or pasting there counts
+    bool m_desktopAttached = false; // m_desktop itself is a third-party window anchored to Progman/WorkerW
     bool m_pasteTaken = false; // Ctrl+V taken, V not let go yet: its repeats and release are taken too
     bool m_windowsSearch = false; // Left Alt in the Start menu: its own search this time
     bool m_capsLockHeld = false; // Caps Lock down, seen going by here: a chord, as CapsLock+ has it

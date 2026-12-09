@@ -4223,12 +4223,13 @@ void App::applyTypeToSearch()
             },
             Qt::QueuedConnection);
     };
-    callbacks.typedOnDesktop = [this](HWND desktop, unsigned vk, TypeToSearch::RequestId request) {
+    callbacks.typedOnDesktop = [this](HWND desktop, HWND focus, bool attached, unsigned vk, TypeToSearch::RequestId request) {
         QMetaObject::invokeMethod(
             this,
-            [this, desktop, vk, request] {
-                qInfo().noquote() << u"Desktop typing: key 0x%1"_s.arg(vk, 2, 16, QLatin1Char('0'));
-                desktopTyped(desktop, request);
+            [this, desktop, focus, attached, vk, request] {
+                qInfo().noquote() << u"Desktop typing: key 0x%1%2"_s.arg(vk, 2, 16, QLatin1Char('0'))
+                                         .arg(attached ? u" (desktop-attached)"_s : QString());
+                desktopTyped(desktop, focus, attached, request);
             },
             Qt::QueuedConnection);
     };
@@ -4789,12 +4790,13 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
     });
 }
 
-// Typed with the desktop's icons having the keyboard (GitHub #314): the
-// launcher as its hotkey opens it, nothing before the words, which follow
-// once it is ready for them. The desktop no longer in front (a window
-// opened meanwhile): the keys are given back, which only goes to the icons
-// if they still have the keyboard.
-void App::desktopTyped(HWND desktop, std::uint64_t request)
+// Typed on the desktop (GitHub #314): the launcher as its hotkey opens it,
+// nothing before the words, which follow once it is ready for them. On the
+// native shell desktop (`!attached`) this runs with zero delay; on a third-party
+// window anchored to the desktop layer (`attached`: desktop organizer canvas or
+// fence), UIA is checked off the GUI thread first so typing inside a rename
+// field, search box or desktop sticky note gets its keys back.
+void App::desktopTyped(HWND desktop, HWND focus, bool attached, std::uint64_t request)
 {
     if (!m_typing || !m_typing->pending(request))
         return;
@@ -4803,9 +4805,36 @@ void App::desktopTyped(HWND desktop, std::uint64_t request)
         m_typing->giveBack(request);
         return;
     }
-    beginHandoff(u"desktop"_s);
-    showLauncher();
-    deliverTyping(); // pinned and up already: it may be now
+    if (!attached) {
+        beginHandoff(u"desktop"_s);
+        showLauncher();
+        deliverTyping(); // pinned and up already: it may be now
+        return;
+    }
+    if (!m_typingWorker)
+        m_typingWorker = std::make_unique<ComWorker>();
+    m_typingWorker->post([this, desktop, focus, request] {
+        QElapsedTimer clock;
+        clock.start();
+        const bool allowed = folderview::desktopFocusAllowsTyping(desktop, focus);
+        qInfo().noquote() << u"Desktop typing (attached): %1 %2 ms"_s
+                                 .arg(allowed ? u"allowed"_s : u"text/menu focused, giving back"_s)
+                                 .arg(clock.elapsed());
+        QMetaObject::invokeMethod(
+            this,
+            [this, desktop, request, allowed] {
+                if (!m_typing || !m_typing->pending(request))
+                    return;
+                if (!allowed || !m_settings.desktopTyping || !m_window || ::GetForegroundWindow() != desktop) {
+                    m_typing->giveBack(request, !allowed);
+                    return;
+                }
+                beginHandoff(u"desktop"_s);
+                showLauncher();
+                deliverTyping();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void App::typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,

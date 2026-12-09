@@ -63,6 +63,31 @@ Hit classifyMenu(HWND window, POINT pt);
 // hosts (Progman/WorkerW). Never accepts a different application's window.
 bool sameDesktop(HWND first, HWND second);
 
+// What kind of desktop layer window `window` is, by Win32 class, style and
+// parent/owner topology alone (no app-specific names, no messages sent: safe
+// on the keyboard hook and foreground event thread).
+enum class DesktopHost {
+    None,     // not on the desktop layer
+    Shell,    // Explorer's own desktop host (Progman / WorkerW, with or without SHELLDLL_DefView)
+    Attached, // third-party window anchored to a shell desktop host (SetParent or GW_OWNER)
+};
+
+// What currently has keyboard focus on a desktop host, from GetGUIThreadInfo
+// and window classes alone (no messages sent: safe on the keyboard hook).
+enum class DesktopFocus {
+    None,     // menu open, renaming, text input, caret/capture active, or not a desktop surface
+    Shell,    // Explorer's own desktop (icons or bare canvas): immediate typing and Ctrl+V paste
+    Attached, // third-party desktop-hosted surface: verify focused UIA element off the hook thread
+};
+
+DesktopHost desktopHostOf(HWND window);
+DesktopFocus desktopFocusKind(HWND desktop, DesktopHost host, HWND focus);
+DesktopFocus desktopTypingFocus(HWND desktop, HWND* focusWindow = nullptr);
+// UIA verification for DesktopFocus::Attached (off the hook/GUI thread):
+// returns false when the focused UIA element is a text input or menu (sticky
+// note, rename box, search box, dropdown) so keys are given back.
+bool desktopFocusAllowsTyping(HWND desktop, HWND focus);
+
 // Whether the top-level window `root` is a File Explorer folder window (the
 // tab on top is the Hit's) or the desktop, by window classes alone; None
 // for anything else. For the hotkey, which has no point: `pt` is left zero.

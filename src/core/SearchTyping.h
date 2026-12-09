@@ -154,6 +154,93 @@ inline constexpr Focus focusOf(unsigned guiFlags, bool itemsViewFocused) noexcep
     return itemsViewFocused ? Focus::ItemsView : Focus::Other;
 }
 
+// ASCII case-insensitive helpers for window class matching (hook fast-path).
+namespace detail {
+constexpr wchar_t asciiLower(wchar_t c) noexcept
+{
+    return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+}
+constexpr bool equalsAsciiIgnoreCase(std::wstring_view a, std::wstring_view b) noexcept
+{
+    if (a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (asciiLower(a[i]) != asciiLower(b[i]))
+            return false;
+    }
+    return true;
+}
+constexpr bool startsWithAsciiIgnoreCase(std::wstring_view text, std::wstring_view prefix) noexcept
+{
+    if (text.size() < prefix.size())
+        return false;
+    for (std::size_t i = 0; i < prefix.size(); ++i) {
+        if (asciiLower(text[i]) != asciiLower(prefix[i]))
+            return false;
+    }
+    return true;
+}
+} // namespace detail
+
+// Standard Win32/RichEdit/Scintilla/Delphi/ComboBox text input window classes:
+// safe to inspect inside WH_KEYBOARD_LL (GetClassNameW sends no messages) so
+// renaming an icon/fence title or typing in a classic desktop note passes
+// through at once without ever holding a key.
+inline constexpr bool isTextInputClass(std::wstring_view className) noexcept
+{
+    return detail::equalsAsciiIgnoreCase(className, L"edit")
+        || detail::equalsAsciiIgnoreCase(className, L"combobox")
+        || detail::equalsAsciiIgnoreCase(className, L"scintilla")
+        || detail::equalsAsciiIgnoreCase(className, L"textbox")
+        || detail::equalsAsciiIgnoreCase(className, L"tedit")
+        || detail::equalsAsciiIgnoreCase(className, L"tmemo")
+        || detail::equalsAsciiIgnoreCase(className, L"tcombobox")
+        || detail::startsWithAsciiIgnoreCase(className, L"richedit")
+        || detail::startsWithAsciiIgnoreCase(className, L"trichedit");
+}
+
+// UI Automation control type IDs (UIAutomationClient.h), named here so core
+// needs no Windows/UIA headers.
+inline constexpr long kUiaComboBoxControl = 50003;
+inline constexpr long kUiaEditControl = 50004;
+inline constexpr long kUiaMenuControl = 50009;
+inline constexpr long kUiaMenuBarControl = 50010;
+inline constexpr long kUiaMenuItemControl = 50011;
+inline constexpr long kUiaDocumentControl = 50030;
+
+// Facts about the UIA focused element inside a third-party window anchored to
+// the desktop layer (organizer fence/canvas vs sticky note/rename box/menu).
+struct DesktopElement {
+    long controlType = 0;
+    long parentControlType = 0; // direct UIA parent (e.g. ComboBox/Menu around a ListItem)
+    bool valuePattern = false;
+    bool valueReadOnly = true;
+    bool textEditPattern = false;
+    bool textInputClass = false;
+};
+
+// Whether the focused UIA element inside a desktop-anchored third-party window
+// expects text or menu keys rather than starting desktop search. Non-editable
+// WebView2/Electron canvases report Document with a read-only ValuePattern
+// (the page URL) and no TextEditPattern: those stay eligible for typing.
+inline constexpr bool blocksDesktopTyping(DesktopElement element) noexcept
+{
+    if (element.controlType == kUiaEditControl || element.controlType == kUiaComboBoxControl
+        || element.controlType == kUiaMenuControl || element.controlType == kUiaMenuBarControl
+        || element.controlType == kUiaMenuItemControl)
+        return true;
+    if (element.parentControlType == kUiaComboBoxControl || element.parentControlType == kUiaMenuControl
+        || element.parentControlType == kUiaMenuBarControl)
+        return true;
+    if (element.textEditPattern || element.textInputClass)
+        return true;
+    if (element.valuePattern && !element.valueReadOnly)
+        return true;
+    if (element.controlType == kUiaDocumentControl && !(element.valuePattern && element.valueReadOnly))
+        return true;
+    return false;
+}
+
 // Whether a key pressed in a File Explorer folder window starts a search with
 // Win顺 in that folder. `combination`: Ctrl, Alt, a Windows key or Caps Lock
 // held (Ctrl+A, Alt+Enter, Win+E stay Explorer's; Shift alone types a capital;

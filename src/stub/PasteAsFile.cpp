@@ -554,9 +554,12 @@ Place placeOf(HWND view)
 {
     Place place;
     place.window = ::GetAncestor(view, GA_ROOT);
-    place.browser = isDesktop(place.window) ? desktopBrowser() : tabBrowser(view);
+    const bool desktop = isDesktop(place.window);
+    place.browser = desktop ? desktopBrowser() : tabBrowser(view);
     if (place.browser)
         place.folder = shownFolder(place.browser.Get());
+    if (!place.folder && desktop)
+        ::SHGetKnownFolderItem(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(&place.folder));
     return place;
 }
 
