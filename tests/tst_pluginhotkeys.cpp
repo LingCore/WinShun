@@ -1,5 +1,6 @@
 #include "platform/PluginHotkeys.h"
 #include "platform/HotkeyText.h"
+#include "platform/PlainHotkeys.h"
 
 #include <QCoreApplication>
 #include <QScopeGuard>
@@ -84,9 +85,28 @@ private slots:
         QVERIFY(PluginHotkeys::allowed(u"PrintScreen"_s));
         QVERIFY(!PluginHotkeys::allowed(u"A"_s));
         QVERIFY(!PluginHotkeys::allowed(u"Ctrl+A+B"_s));
-        QVERIFY(PluginHotkeys::allowed(u"Shift+Space"_s)); // the one chord Shift makes (GitHub #294)
-        QVERIFY(!PluginHotkeys::allowed(u"Shift+Enter"_s));
-        QVERIFY(!PluginHotkeys::allowed(u"Shift+A"_s));
+        // Shift alone with a key that types (GitHub #294; Shift+A for the capture), not one that edits.
+        for (const QString& key : {u"Shift+Space"_s, u"Shift+A"_s, u"shift + z"_s, u"Shift+1"_s, u"Shift+`"_s})
+            QVERIFY2(PluginHotkeys::allowed(key), qPrintable(key));
+        for (const QString& key : {u"Shift+Enter"_s, u"Shift+Tab"_s, u"Shift+Home"_s, u"Shift+PgDown"_s, u"Shift+PrintScreen"_s,
+                 u"Shift"_s, u"Shift+A+B"_s, u"1"_s, u"`"_s, u"Space"_s})
+            QVERIFY2(!PluginHotkeys::allowed(key), qPrintable(key));
+        UINT modifiers = 0, vk = 0;
+        QVERIFY(ws::hotkeys::parse(u"Shift+A"_s, &modifiers, &vk));
+        QCOMPARE(modifiers, UINT(MOD_SHIFT | MOD_NOREPEAT));
+        QCOMPARE(vk, UINT('A'));
+    }
+
+    // Only a hotkey of Shift and a key leaves the program in front with a
+    // Shift pressed alone (an input method's switch): that one is masked.
+    void shiftAloneIsMasked()
+    {
+        using ws::plainkeys::shiftAlone;
+        QVERIFY(shiftAlone(MOD_SHIFT));
+        QVERIFY(shiftAlone(MOD_SHIFT | MOD_NOREPEAT));
+        for (const UINT modifiers : {UINT(0), UINT(MOD_CONTROL), UINT(MOD_ALT), UINT(MOD_WIN), UINT(MOD_CONTROL | MOD_SHIFT),
+                 UINT(MOD_ALT | MOD_SHIFT), UINT(MOD_WIN | MOD_SHIFT)})
+            QVERIFY2(!shiftAlone(modifiers), qPrintable(QString::number(modifiers)));
     }
 
     // One key edited by hand into something not allowed costs that key only.
@@ -95,9 +115,9 @@ private slots:
         const QString key = freeKey();
         QVERIFY(!key.isEmpty());
         PluginHotkeys registry({});
-        const QJsonObject errors = registry.replace(u"capture"_s, {u"Shift+A"_s, key});
+        const QJsonObject errors = registry.replace(u"capture"_s, {u"Shift+Enter"_s, key});
         QCOMPARE(errors.size(), 1);
-        QCOMPARE(errors.value(u"Shift+A"_s).toInt(), ERROR_INVALID_PARAMETER);
+        QCOMPARE(errors.value(u"Shift+Enter"_s).toInt(), ERROR_INVALID_PARAMETER);
         QVERIFY(!available(key));
         registry.remove(u"capture"_s);
         QVERIFY(available(key));

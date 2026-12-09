@@ -497,15 +497,15 @@ private slots:
     }
 
     // The settings window's recorder takes Ctrl, Alt or Win with a key, or an F key;
-    // AI no more: no bare key, no Shift and a letter.
+    // Shift alone with a key that types; AI no more: no bare key, no Shift with a key that edits.
     void hotkeysNeedAModifier_data()
     {
         QTest::addColumn<QString>("hotkey");
         QTest::addColumn<bool>("accepted");
         for (const char* ok : {"Alt+Space", "Ctrl+Alt+D", "Win+V", "ctrl+shift+a", "Alt+F4", "F5", "Shift+F5", "F24",
-                 "Control+Alt+`", "Win+Shift+S", "Shift+Space", "Alt+Home", "Ctrl+End", "Ctrl+PageUp", "Ctrl+PgDown"})
+                 "Control+Alt+`", "Win+Shift+S", "Shift+Space", "Shift+A", "shift+7", "Alt+Home", "Ctrl+End", "Ctrl+PageUp", "Ctrl+PgDown"})
             QTest::newRow(ok) << QString::fromLatin1(ok) << true;
-        for (const char* bad : {"Enter", "Space", "A", "a", "7", "PrintScreen", "Shift+A", "Shift+Enter", "Shift+Tab", "Tab", "F25", "F0",
+        for (const char* bad : {"Enter", "Space", "A", "a", "7", "PrintScreen", "Shift+Enter", "Shift+Tab", "Tab", "F25", "F0",
                  "Ctrl", "Ctrl+Alt", "Ctrl+A+B", "Banana", "Ctrl+Banana", "Home", "Shift+PgDown"})
             QTest::newRow(bad) << QString::fromLatin1(bad) << false;
     }

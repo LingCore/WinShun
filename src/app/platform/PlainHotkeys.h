@@ -32,4 +32,16 @@ bool deliver(std::uint32_t vk);
 // Called (on the GUI thread) whenever relayed() changes. One listener.
 void setChanged(std::function<void()> changed);
 
+// A hotkey of Shift and a key (Shift+A, Shift+Space; `modifiers` as
+// WM_HOTKEY's lParam has them): Windows keeps the key, so the program in
+// front sees Shift pressed and let go alone, which an input method takes
+// for its switch between Chinese and English.
+constexpr bool shiftAlone(UINT modifiers) noexcept
+{
+    return (modifiers & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN)) == MOD_SHIFT;
+}
+// For a WM_HOTKEY as it arrives: such a hotkey's Shift still held gets the
+// masking key (kMaskKey) after it, a key in between for that program.
+void maskShiftTap(LPARAM hotkey);
+
 } // namespace ws::plainkeys

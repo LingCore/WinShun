@@ -3860,6 +3860,17 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
     saved.load();
     check(editor->panelHotkey().isEmpty() && saved.panelHotkey.isEmpty() && saved.hotkey == u"Alt+Space",
         u"clearing the full-panel chord preserves the launcher shortcut"_s);
+    // Shift alone with a key that types makes a hotkey (Shift+A, as other
+    // capture tools take it); with one that edits it makes none, and says so.
+    key(recorder, Qt::Key_A, Qt::ShiftModifier);
+    saved.load();
+    check(editor->panelHotkey() == u"Shift+A" && saved.panelHotkey == u"Shift+A", u"Shift+A is recorded as a hotkey"_s);
+    key(recorder, Qt::Key_Tab, Qt::ShiftModifier);
+    key(recorder, Qt::Key_Home, Qt::ShiftModifier);
+    check(editor->panelHotkey() == u"Shift+A" && recorder->property("partialIsHint").toBool(),
+        u"Shift+Tab and Shift+Home are refused with a hint"_s);
+    key(recorder, Qt::Key_Backspace);
+    check(editor->panelHotkey().isEmpty(), u"the Shift+A chord is cleared again"_s);
     key(settingsRecorder, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
     saved.load();
     check(editor->settingsHotkey() == u"Ctrl+Alt+Shift+PgDown" && saved.settingsHotkey == u"Ctrl+Alt+Shift+PgDown"

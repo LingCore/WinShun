@@ -1,8 +1,10 @@
 #include "PlainHotkeys.h"
 
 #include "KeyListenerProtocol.h"
+#include "OwnInput.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace ws::plainkeys {
@@ -91,6 +93,20 @@ bool deliver(std::uint32_t vk)
 void setChanged(std::function<void()> changed)
 {
     changedCallback() = std::move(changed);
+}
+
+void maskShiftTap(LPARAM hotkey)
+{
+    if (!shiftAlone(LOWORD(hotkey)) || ::GetAsyncKeyState(VK_SHIFT) >= 0)
+        return;
+    std::array<INPUT, 2> keys {};
+    for (INPUT& key : keys) {
+        key.type = INPUT_KEYBOARD;
+        key.ki.wVk = kMaskKey;
+        key.ki.dwExtraInfo = kOwnInput;
+    }
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    ::SendInput(static_cast<UINT>(keys.size()), keys.data(), sizeof(INPUT));
 }
 
 } // namespace ws::plainkeys

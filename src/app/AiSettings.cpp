@@ -1596,7 +1596,7 @@ QString applyChange(const Entry& e, State& s, const Change& c, const Env& env)
         if (e.type == Type::Hotkey && !text.isEmpty()) {
             // The settings window's recorder takes no more than this.
             if (!Settings::hotkeyAllowed(text))
-                return u"'%1' is not a shortcut AI may set: hold Ctrl, Alt or Win with a key (like Alt+Space, Ctrl+Alt+D or Win+V), or use a function key F1 to F24. Bare keys and Shift with a letter are refused."_s.arg(text);
+                return u"'%1' is not a shortcut AI may set: hold Ctrl, Alt or Win with a key (like Alt+Space, Ctrl+Alt+D or Win+V), use a function key F1 to F24, or Shift with a letter, a digit or Space (Shift+A; that capital is then no longer typed). Bare keys and Shift with Enter, Tab or a navigation key are refused."_s.arg(text);
             if (env.hotkeyValid && !env.hotkeyValid(text))
                 return u"'%1' is not a shortcut Win顺 can use; write one like Alt+Space, Ctrl+Alt+D or Win+V."_s.arg(text);
         }

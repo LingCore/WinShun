@@ -558,6 +558,7 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
             m_callbacks.clipboardChanged();
         return 0;
     case WM_HOTKEY: // posted when the keys were pressed
+        plainkeys::maskShiftTap(lParam);
         if (m_callbacks.hotkeyPressed)
             m_callbacks.hotkeyPressed(static_cast<int>(wParam), static_cast<std::uint32_t>(::GetMessageTime()));
         return 0;

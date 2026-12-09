@@ -25,6 +25,9 @@ inline QString normalized(const QString& shortcut)
         return {};
     if (key != u"space" && !hotkeys::allowed(normal))
         return {};
+    // Shift and a letter makes a global hotkey; here it is the search box's capital.
+    if (!ctrl && !alt && parts.size() > 1 && (key.size() == 1 || key == u"space"))
+        return {};
     if (alt && key == u"f4")
         return {};
     if (normal == u"shift+f10")

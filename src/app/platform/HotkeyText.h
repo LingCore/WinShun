@@ -121,20 +121,26 @@ inline QString normalized(const QString& shortcut)
 
 // What may be a hotkey (Settings::hotkeyAllowed: the settings window's
 // recorder and AI): a function key alone, or a key with Ctrl, Alt or Win.
-// Shift alone types (a capital, a symbol), so it makes none, but for
-// Shift+Space: other clipboard tools and launchers take it and people
-// bring the habit along (GitHub #294); the space typed with Shift held is
-// then the hotkey's, theirs to choose.
+// Shift alone makes one with a key that types: a letter, a digit, ` or
+// Space. Other capture tools, clipboard tools and launchers take those and
+// people bring the habit along (GitHub #294, Shift+A for the capture); the
+// capital, sign or space typed with Shift held is then the hotkey's, theirs
+// to choose, and what it opens tells them each time. Not with a key that
+// edits (Shift+Enter breaks a line, Shift+Tab goes back, Shift+Home and the
+// like select): those would stop working with nothing to say why.
 inline bool allowed(const QString& shortcut)
 {
     const QString normal = normalized(shortcut);
     if (normal.isEmpty())
         return false;
     const QStringList parts = normal.split(u'+');
+    const QString& key = parts.last();
     static const QRegularExpression functionKey(u"^f([1-9]|1\\d|2[0-4])$"_s);
-    if (functionKey.match(parts.last()).hasMatch() || normal == u"shift+space")
+    if (functionKey.match(key).hasMatch())
         return true;
-    return parts.contains(u"ctrl") || parts.contains(u"alt") || parts.contains(u"win");
+    if (parts.contains(u"ctrl") || parts.contains(u"alt") || parts.contains(u"win"))
+        return true;
+    return parts.size() == 2 && parts.first() == u"shift" && (key.size() == 1 || key == u"space");
 }
 
 } // namespace ws::hotkeys

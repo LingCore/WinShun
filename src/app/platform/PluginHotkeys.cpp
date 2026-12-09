@@ -62,7 +62,7 @@ QJsonObject PluginHotkeys::replace(const QString& owner, const QStringList& keys
         return errors; // malformed requests do not release existing keys
     }
     // One key the recorder would not take (capture.ini edited by hand:
-    // Shift+A) is that key's error; the others are registered all the same.
+    // Shift+Enter) is that key's error; the others are registered all the same.
     QStringList wanted;
     for (const QString& key : keys)
         wanted.append(allowed(key) ? hotkeys::normalized(key) : QString());
@@ -162,6 +162,7 @@ LRESULT CALLBACK PluginHotkeys::windowProc(HWND window, UINT message, WPARAM w, 
     auto* self = reinterpret_cast<PluginHotkeys*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self && message == WM_HOTKEY) {
         if (!self->m_suspended) {
+            plainkeys::maskShiftTap(l);
             const auto it = self->m_keys.find(static_cast<int>(w));
             if (it != self->m_keys.end() && self->m_pressed) {
                 const Key key = it->second; // the callback may replace the registrations
