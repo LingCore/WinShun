@@ -739,6 +739,36 @@ int runLine(const QStringList& args)
                 check(false, u"down by the edge, for taking cards down"_s);
             }
             pump(400);
+            // Resting at the end of the band, aside of the one that hangs now: down,
+            // and down it stays. It went up after a moment and came down again
+            // for as long as the pointer rested there (GitHub #620).
+            {
+                host.setOptions(true, true, false, 1); // one picture: a tenth of the band
+                pump(300);
+                const POINT over {screen.x() + screen.width() / 2, screen.y() - 1};
+                const QRect band = line::restBand(screen, scale, ::MonitorFromPoint(over, MONITOR_DEFAULTTONULL) != nullptr);
+                const QPoint aside(band.left() + int(std::lround(4 * scale)), screen.y());
+                move(aside);
+                if (waitFor([&] { return host.revealed(); }, 1500)) {
+                    const bool reached = line::reachZone(host.window().cardRects(), screen, scale).contains(aside);
+                    int wentUp = 0;
+                    QElapsedTimer resting;
+                    resting.start();
+                    for (bool down = true; resting.elapsed() < 1600;) {
+                        pump(20);
+                        if (std::exchange(down, host.revealed()) && !down)
+                            ++wentUp;
+                    }
+                    check(!reached, u"the end of the band is aside of the one picture that hangs"_s);
+                    check(wentUp == 0 && host.revealed(), u"resting there it stays down: went up %1 times"_s.arg(wentUp));
+                    move(QPoint(aside.x(), screen.y() + screen.height() * 2 / 3));
+                    check(waitFor([&] { return !host.revealed(); }, 2000), u"and goes up once the pointer has left from there"_s);
+                } else {
+                    check(false, u"resting at the end of the band brings it down"_s);
+                }
+                host.setOptions(true, true, false, 12);
+            }
+            pump(400);
             ::SetCursorPos(start.x, start.y);
         }
 

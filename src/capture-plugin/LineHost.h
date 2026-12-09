@@ -16,6 +16,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace ws::captureplugin {
@@ -128,6 +129,7 @@ private:
     bool m_revealed = false;
     bool m_asked = false; // brought down on purpose: it waits for the pointer
     bool m_visited = false; // the pointer has been on it since
+    std::optional<QPoint> m_calledFrom; // the edge brought it down with the pointer here; taken at the next look
     qint64 m_askedUntil = 0;
     bool m_dragging = false;
     bool m_menuOpen = false;

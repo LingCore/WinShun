@@ -165,13 +165,22 @@ private:
 inline constexpr int kReach = 28; // logical px
 QRect reachZone(const std::vector<QRect>& cards, const QRect& monitor, double scale);
 
-// A card was taken down with the pointer on it: the cards left hang
-// elsewhere, and the pointer that has not moved must not count as gone.
-// It is still at the line while it stays where the line was, until it comes
-// to the cards that are left or leaves that place.
+// The edge brought the line down with the pointer at `from`, which may be
+// well aside of what hangs: the band is a third of the screen, one picture a
+// tenth of it. `zone` (reachZone) widened to there and kReach past it: the
+// pointer resting where it called the line, and every place on its way to
+// the cards, is at the line. Without it the line went back up at once and
+// came down again, for as long as the pointer rested there (GitHub #620).
+QRect approachZone(QPoint from, const QRect& zone, double scale);
+
+// The pointer is at the line, though not by what hangs now: a card was
+// taken down under it and the cards left hang elsewhere (taken() with
+// reachZone as it was), or the edge brought the line down from aside of
+// them (taken() with approachZone). It still counts while it stays in that
+// place, until it comes to the cards or leaves the place.
 class TakenWatch {
 public:
-    void taken(const QRect& zoneBefore) { m_was = zoneBefore; }
+    void taken(const QRect& place) { m_was = place; }
     // Whether the pointer is at the line, `zone` being reachZone() now.
     bool at(QPoint pointer, const QRect& zone);
     void reset() { m_was = {}; }

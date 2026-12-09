@@ -149,6 +149,54 @@ private slots:
         QVERIFY(!empty.contains(QPoint(100, 40)));
     }
 
+    // One picture hangs, at the middle; the pointer rests at the top edge
+    // well to its left, still in the band that brings the line down. From
+    // there the line is not "left": it went back up after a moment and the
+    // pointer, still resting, brought it down again, over and over (GitHub
+    // #620). Where it was called from and the way to the cards are at the line.
+    void staysWhereTheEdgeBroughtItDown()
+    {
+        const QRect monitor(0, 0, 1920, 1080);
+        const QRect band = line::restBand(monitor, 1.0, false);
+        const std::vector<QRect> one {QRect(960 - 80, 20, 160, 120)};
+        const QRect zone = line::reachZone(one, monitor, 1.0);
+        for (const QPoint at : {QPoint(band.left() + 4, 0), QPoint(band.right() - 4, 0)}) {
+            QVERIFY(band.contains(at));
+            QVERIFY(!zone.contains(at)); // what went wrong
+            const QRect way = line::approachZone(at, zone, 1.0);
+            QVERIFY(way.contains(zone));
+            QCOMPARE(way.top(), zone.top());
+            QCOMPARE(way.bottom(), zone.bottom());
+            for (int i = 0; i <= 20; ++i) // straight to the card
+                QVERIFY(way.contains(at + (one[0].center() - at) * i / 20));
+            const int aside = at.x() < 960 ? -1 : 1;
+            QVERIFY(way.contains(at + QPoint(aside * (line::kReach - 1), 0))); // a hand that trembles
+            QVERIFY(!way.contains(at + QPoint(aside * (line::kReach + 2), 0)));
+            QVERIFY(!way.contains(QPoint(at.x(), zone.bottom() + 1))); // down into the program under it
+
+            line::EdgeWatch edge;
+            line::TakenWatch here;
+            line::AwayWatch away;
+            QVERIFY(!edge.feed({at, false, 0, band}));
+            QVERIFY(edge.feed({at, false, line::EdgeWatch::kRestMs, band})); // down
+            here.taken(way);
+            for (qint64 ms = 300; ms < 3300; ms += 33)
+                QVERIFY2(!away.feed(here.at(at, zone), false, ms), "went back up under a pointer that rests");
+            QVERIFY(here.at(one[0].center(), zone)); // came to the card
+            QVERIFY(!here.at(at, zone)); // and back to the edge, aside: away as ever
+            QVERIFY(!away.feed(false, false, 4000));
+            QVERIFY(away.feed(false, false, 4000 + line::AwayWatch::kAwayMs));
+
+            here.taken(way);
+            QVERIFY(!here.at(QPoint(at.x(), 600), zone)); // left downwards: away at once
+            QVERIFY(!here.at(at, zone));
+        }
+        // Called from over the cards: nothing to add. On a larger scale the reach is larger.
+        QCOMPARE(line::approachZone(QPoint(960, 0), zone, 1.0), zone);
+        QCOMPARE(line::approachZone(QPoint(100, 0), zone, 2.0).left(), 100 - 2 * line::kReach);
+        QVERIFY(line::approachZone(QPoint(100, 0), QRect(), 1.0).isNull());
+    }
+
     // The window holds the lowest card whatever the screen's width.
     void panelHoldsTheLowestCard()
     {

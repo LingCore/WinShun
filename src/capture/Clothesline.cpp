@@ -250,6 +250,17 @@ QRect reachZone(const std::vector<QRect>& cards, const QRect& monitor, double sc
     return zone;
 }
 
+QRect approachZone(QPoint from, const QRect& zone, double scale)
+{
+    if (zone.isNull())
+        return {};
+    const int reach = int(std::lround(kReach * scale));
+    QRect way = zone;
+    way.setLeft(std::min(zone.left(), from.x() - reach));
+    way.setRight(std::max(zone.right(), from.x() + reach));
+    return way;
+}
+
 bool TakenWatch::at(QPoint pointer, const QRect& zone)
 {
     if (zone.contains(pointer)) {

@@ -242,6 +242,7 @@ void LineHost::look()
             const int still = std::max(1, int(std::lround(6 * facts->scale)));
             if (m_edgeWatch.feed({at, anyButton(), now, band, still, !band.contains(at) || keyHeld(m_key)})) {
                 reveal(monitor, Why::Edge);
+                m_calledFrom = at;
                 return;
             }
         } else {
@@ -260,7 +261,11 @@ void LineHost::look()
         m_window.setInput(over);
     // At the line: by the cards, or anywhere above them up to the top of the
     // screen; and where a card was just taken down, until the pointer moves on.
-    const bool inside = m_takenWatch.at(at, line::reachZone(cards, m_monitorRect, m_scale));
+    const QRect zone = line::reachZone(cards, m_monitorRect, m_scale);
+    // Called from aside of what hangs: there, and on the way to the cards, is at the line too (GitHub #620).
+    if (const std::optional<QPoint> from = std::exchange(m_calledFrom, std::nullopt))
+        m_takenWatch.taken(line::approachZone(*from, zone, m_scale));
+    const bool inside = m_takenWatch.at(at, zone);
     if (inside)
         m_visited = true;
     const bool waiting = m_asked && !m_visited && now < m_askedUntil;
@@ -288,6 +293,7 @@ void LineHost::reveal(HMONITOR monitor, Why why)
     m_awayWatch.reset();
     m_edgeWatch.reset();
     m_takenWatch.reset();
+    m_calledFrom.reset();
     const qint64 now = nowMs();
     if (why == Why::Peek)
         m_awayWatch.holdUntil(now + kPeekMs);
