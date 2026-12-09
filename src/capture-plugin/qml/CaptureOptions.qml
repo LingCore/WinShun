@@ -1033,6 +1033,13 @@ Column {
                         description: qsTr("关闭后贴图只有图片本身，贴在原处和屏幕连成一片。单张贴图可在它的右键菜单“边框和阴影”里单独开关；收起的小块和顶边标签始终带边框")
                     }
 
+                    ToggleRow { // #629: the pins on the screen come back after a restart
+                        key: "capturePinKeep"
+                        objectName: "capturePinKeepSwitch"
+                        title: qsTr("重启后恢复贴图")
+                        description: qsTr("Win顺 更新、重新启动或电脑重启后，屏幕上的贴图回到原来的位置、大小和分组，标注还能再编辑；关掉的贴图不会回来。贴图的图片保存在本机的插件数据里，关闭后立即删除")
+                    }
+
                     SettingRow { // #446: recall previous captures/pins on repeated pin hotkey presses
                         title: qsTr("连按贴图键贴出历史记录")
                         description: qsTr("剪贴板没变化时，继续按贴图快捷键按顺序把之前截过或关掉的图贴回来，并保留标注；选“关闭”则只贴当前剪贴板或最近一张")

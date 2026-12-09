@@ -99,7 +99,8 @@ bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 
 } // namespace
 
-PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout, bool framed)
+PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout, bool framed,
+    std::optional<Kept> kept)
     : m_host(std::move(host))
     , m_image(image.convertToFormat(QImage::Format_RGB32))
     , m_imageSize(image.size())
@@ -110,9 +111,16 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     // Per-monitor v2 whatever the thread's default: the picture must stay
     // in physical pixels, and WM_DPICHANGED must come.
     const DPI_AWARENESS_CONTEXT previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    if (fitAbout)
+    if (kept) {
+        m_fitZoom = std::clamp(kept->fitZoom, 0.01, 1.0);
+        m_zoom = std::clamp(kept->zoom, minZoom(), maxZoom(m_imageSize, kZoomBudget));
+        m_opacity = std::clamp(kept->opacity, 0.1, 1.0);
+        m_topmost = kept->topmost;
+        m_shown = false;
+    } else if (fitAbout) {
         fitToWorkArea(*fitAbout);
-    m_hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClassName, L"Win顺 贴图", WS_POPUP,
+    }
+    m_hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | (m_topmost ? WS_EX_TOPMOST : 0), kClassName, L"Win顺 贴图", WS_POPUP,
         m_origin.x(), m_origin.y(), 1, 1, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (previous)
         ::SetThreadDpiAwarenessContext(previous);
@@ -131,6 +139,8 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optiona
     m_dpi = std::max<UINT>(96, ::GetDpiForWindow(m_hwnd));
     updateFrame();
     render();
+    if (kept)
+        return; // shown by its owner, without the focus: nobody asked for it just now
     ::ShowWindow(m_hwnd, SW_SHOW);
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
 }
@@ -256,6 +266,25 @@ std::optional<QRect> PinWindow::edgeTab() const
     if (m_form != PinForm::Edge)
         return std::nullopt;
     return pictureRect();
+}
+
+void PinWindow::placeTab(QPoint topLeft)
+{
+    if (m_form != PinForm::Edge || !m_hwnd)
+        return;
+    const QRect tab = pictureRect();
+    const std::vector<QRect> taken = m_host.takenTabs ? m_host.takenTabs(this) : std::vector<QRect> {};
+    moveTo(edgeTabRect(topLeft.x() + tab.width() / 2, tab.size(), workAreaAt(topLeft), taken).topLeft());
+}
+
+QPoint PinWindow::openOrigin() const
+{
+    switch (m_form) {
+    case PinForm::Tile: return expandedOrigin(m_savedOrigin, m_tileAtCollapse, m_origin);
+    case PinForm::Edge: return m_savedOrigin;
+    case PinForm::Full: break;
+    }
+    return m_origin;
 }
 
 void PinWindow::settleEdgeTab()
@@ -650,6 +679,9 @@ void PinWindow::present()
     BLENDFUNCTION blend {AC_SRC_OVER, 0, static_cast<BYTE>(std::lround(255 * m_opacity)), AC_SRC_ALPHA};
     if (!::UpdateLayeredWindow(m_hwnd, nullptr, &to, &size, m_dc, &from, 0, &blend, ULW_ALPHA))
         qWarning() << "Screen capture: UpdateLayeredWindow failed, error" << ::GetLastError();
+    // Every change of the picture, its size, form or opacity is drawn through here.
+    if (m_host.changed)
+        m_host.changed(this);
 }
 
 void PinWindow::setZoom(double zoom, QPoint cursor)
@@ -676,6 +708,8 @@ void PinWindow::moveTo(QPoint origin)
     const QRect window = windowRect();
     ::SetWindowPos(m_hwnd, nullptr, window.x(), window.y(), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     syncPills();
+    if (m_host.changed)
+        m_host.changed(this);
 }
 
 void PinWindow::setPicture(const QImage& image, QByteArray project)
@@ -811,6 +845,8 @@ void PinWindow::setTopmost(bool on)
         m_hintPill.setTopmost(m_hwnd, on);
         m_textPill.setTopmost(m_hwnd, on);
     }
+    if (m_host.changed)
+        m_host.changed(this);
 }
 
 void PinWindow::setClickThrough(bool on)
@@ -822,6 +858,8 @@ void PinWindow::setClickThrough(bool on)
     applyClickThrough();
     if (was != m_reachable)
         paintBorder(); // the cue goes with it
+    if (m_host.changed)
+        m_host.changed(this);
 }
 
 void PinWindow::applyClickThrough()

@@ -871,6 +871,7 @@ void CaptureApp::apply()
         if (!m_persistingPinGroups)
             m_pins->loadGroups(o.pinGroups, o.activePinGroup);
     }
+    applyPinKeep();
     if (m_captureOcr)
         m_captureOcr->setMergeLinesByDefault(o.ocrMergeLines);
     if (m_editor) {
@@ -2147,8 +2148,35 @@ capture::PinManager& CaptureApp::pins()
         m_pins->setFramed(m_settings.options().pinFrame);
         m_pins->setMergeLines(m_settings.options().ocrMergeLines);
         m_pins->loadGroups(m_settings.options().pinGroups, m_settings.options().activePinGroup);
+        applyPinKeep();
     }
     return *m_pins;
+}
+
+// [Capture] PinKeep (GitHub #629): the pins on the screen are kept in the
+// plugin's data and come back when Win顺 starts again. The manager is made at
+// the start only when some are waiting there; off, what was kept is deleted.
+void CaptureApp::applyPinKeep()
+{
+    const QString folder = QDir(m_dataDir).filePath(u"pins"_s);
+    const bool keep = m_settings.options().pinKeep;
+    if (m_pins) {
+        m_pins->setKeepFolder(keep ? folder : QString());
+        if (keep)
+            m_pins->restoreKept([this] {
+                if (m_idleTrim)
+                    m_idleTrim->poke(); // the pictures read back were decoded: those pages can go
+            });
+        return;
+    }
+    if (std::exchange(m_pinKeepLooked, keep) == keep || !capture::pinkeep::Store::present(folder))
+        return;
+    capture::pinkeep::Store store(folder);
+    store.load();
+    if (!keep)
+        store.clear();
+    else if (!store.items().isEmpty())
+        pins(); // which comes back here, and brings them back
 }
 
 // The presenter (#189, PresenterHost): made the first time it is asked for.

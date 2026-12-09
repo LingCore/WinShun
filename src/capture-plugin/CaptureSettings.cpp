@@ -262,6 +262,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.pinDoubleClick = action == u"close" || action == u"collapse" || action == u"none" ? action : u"reset"_s;
     o.pinAutoOcr = readOrDefault(s, u"Capture/PinAutoOcr"_s, d.pinAutoOcr);
     o.pinFrame = readOrDefault(s, u"Capture/PinFrame"_s, d.pinFrame);
+    o.pinKeep = readOrDefault(s, u"Capture/PinKeep"_s, d.pinKeep);
     o.pinHistoryCount = std::clamp(readOrDefault(s, u"Capture/PinHistoryCount"_s, d.pinHistoryCount), 0, 100);
     const QString order = readOrDefault(s, u"Capture/PinHistoryOrder"_s, d.pinHistoryOrder).trimmed().toLower();
     o.pinHistoryOrder = order == u"created" ? u"created"_s : u"closed"_s;
@@ -369,6 +370,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PinDoubleClick"_s, pinDoubleClick);
     s.setValue(u"Capture/PinAutoOcr"_s, pinAutoOcr);
     s.setValue(u"Capture/PinFrame"_s, pinFrame);
+    s.setValue(u"Capture/PinKeep"_s, pinKeep);
     s.setValue(u"Capture/PinHistoryCount"_s, pinHistoryCount);
     s.setValue(u"Capture/PinHistoryOrder"_s, pinHistoryOrder);
     // Only the keys changed: a default changed later reaches whoever never set one.

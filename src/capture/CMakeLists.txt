@@ -74,6 +74,7 @@ add_library(wscapture STATIC
     PinTools.cpp PinTools.h
     OcrTextMap.cpp OcrTextMap.h
     PinGroups.cpp PinGroups.h
+    PinKeep.cpp PinKeep.h
     Clothesline.cpp Clothesline.h
     PinHistory.cpp PinHistory.h
     PictureWrite.cpp PictureWrite.h

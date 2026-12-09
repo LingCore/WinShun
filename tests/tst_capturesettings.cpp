@@ -290,6 +290,32 @@ private slots:
         QVERIFY(!CaptureOptions::load(file).ocrMergeLines);
     }
 
+    // 重启后恢复贴图 (#629, on) and where a recording's keys show (#628, the
+    // bottom right): read back, and a place that is none is the default.
+    void pinKeepAndRecordingKeysPlace()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).pinKeep);
+        QCOMPARE(CaptureOptions::load(file).recordingKeysPlace, u"bottom-right"_s);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(settings.capturePinKeep());
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCapturePinKeep(false);
+        settings.setCapturePinKeep(false);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!CaptureOptions::load(file).pinKeep);
+        settings.update([](CaptureOptions& next) { next.recordingKeysPlace = u"top-center"_s; });
+        QCOMPARE(CaptureOptions::load(file).recordingKeysPlace, u"top-center"_s);
+        writeByHand(file, "PinKeep", "true");
+        writeByHand(file, "RecordingKeysPlace", " Top-Left ");
+        QVERIFY(CaptureOptions::load(file).pinKeep);
+        QCOMPARE(CaptureOptions::load(file).recordingKeysPlace, u"top-left"_s);
+        writeByHand(file, "RecordingKeysPlace", "middle");
+        QCOMPARE(CaptureOptions::load(file).recordingKeysPlace, u"bottom-right"_s);
+    }
+
     // The capture's and the pins' keys (#187), Capture/Keys/<id>: missing is
     // the default, empty is none, garbage (or a key the rules refuse) is the
     // default; only the keys changed are written, and a reset removes one.

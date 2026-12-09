@@ -103,6 +103,20 @@ public:
         std::function<void(PinWindow*, bool focused, bool fromOwnWindow)> focus;
         std::function<void(PinWindow*, PinInput)> input;
         std::function<void(PinWindow*)> toggleHints;
+        // Where or how it shows may have changed (moved, zoomed, turned,
+        // collapsed, edited…): told often and cheaply, for what keeps the
+        // pins between runs (pinkeep) to look again in a moment.
+        std::function<void(PinWindow*)> changed;
+    };
+
+    // A pin that comes back as it was when Win顺 last ran (pinkeep): at its
+    // place and zoom, made out of sight and without the focus (setShown(true)
+    // shows it, once it is collapsed again or in its group).
+    struct Kept {
+        double zoom = 1.0;
+        double fitZoom = 1.0;
+        double opacity = 1.0;
+        bool topmost = true;
     };
 
     // The largest window a zoom may make, in pixels (~96 MB of DIB).
@@ -113,7 +127,9 @@ public:
     // `fitAbout`: the point (physical) whose monitor the pin starts on, the
     // picture's pixel there kept in place when it is shown fitted; none: as
     // it was taken, at 100% where `origin` says. `framed`: setFramed, from the first frame shown.
-    PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout = std::nullopt, bool framed = true);
+    // `kept`: a pin coming back (Kept); `fitAbout` is not looked at then.
+    PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout = std::nullopt, bool framed = true,
+        std::optional<Kept> kept = std::nullopt);
     ~PinWindow(); // destroys the window if it is still there
     PinWindow(const PinWindow&) = delete;
     PinWindow& operator=(const PinWindow&) = delete;
@@ -122,8 +138,15 @@ public:
     // The whole picture (decoded from its PNG bytes while collapsed: a copy).
     QImage image() const;
     QRect pictureRect() const; // physical, virtual desktop, as shown (the tile's while collapsed)
+    QSize imageSize() const { return fullSize(); } // the picture's own pixels, whatever the zoom or form
     // Where the full picture sits (or sat before collapsing), physical virtual desktop.
     QPoint fullOrigin() const { return m_form == PinForm::Full ? m_origin : m_savedOrigin; }
+    // Where the full picture's top left is, or goes when a tile or tab is
+    // opened (a tile dragged takes the picture with it).
+    QPoint openOrigin() const;
+    // The zoom in full (kept while collapsed), and the one 复位 goes back to.
+    double fullZoom() const { return m_form == PinForm::Full ? m_zoom : m_savedZoom; }
+    double pinnedZoom() const { return m_fitZoom; }
     double dpr() const { return m_dpi / 96.0; }
     double zoom() const { return m_zoom; }
     double opacity() const { return m_opacity; }
@@ -168,6 +191,8 @@ public:
     bool translationShown() const { return m_translationShown; }
     // The picture as it was taken, whichever side shows: what its words are read from.
     QImage originalImage() const { return m_translationShown && !m_other.isNull() ? m_other : image(); }
+    // Its translation, whichever side shows; null: it has one side.
+    QImage translatedImage() const { return m_other.isNull() ? QImage() : m_translationShown ? image() : m_other; }
     const QString& translatedWords() const { return m_translatedWords; }
     void showOtherSide();
     // A word in the floating status pill beside the picture; `stay`: until the next one (正在翻译…), else for a moment.
@@ -218,6 +243,8 @@ public:
     const QByteArray& packed() const { return m_png; }
     // The tab on the top edge, when it is one.
     std::optional<QRect> edgeTab() const;
+    // A tab put back where it was along its edge (a pin coming back), clear of the other tabs.
+    void placeTab(QPoint topLeft);
 
     // ---- picking text ----
     bool autoOcr() const { return m_autoOcr; }

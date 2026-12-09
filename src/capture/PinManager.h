@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PinGroups.h"
+#include "PinKeep.h"
 #include "PinKeyCard.h"
 #include "PinWindow.h"
 #include "platform/Shell.h"
@@ -10,11 +11,15 @@
 #include <QImage>
 #include <QObject>
 #include <QRect>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ws::capture {
@@ -93,6 +98,8 @@ public:
     PinWindow* pinFitted(const QImage& image, QPoint origin, QPoint anchor, bool screenshot, QString text = {},
         std::optional<QList<RedactLine>> recognizedLines = std::nullopt);
     int count() const { return static_cast<int>(m_pins.size()); }
+    // The pins on the screen, in the order they were made.
+    std::vector<PinWindow*> all() const;
     // `pin` is one of the pins on the screen (not closed since): for what
     // keeps a pointer to one meanwhile (the editing window).
     bool contains(const PinWindow* pin) const;
@@ -146,12 +153,55 @@ public:
     int visiblePinCount() const;
     void closeActiveGroup();
 
+    // The pins come back after Win顺 starts again (GitHub #629, [Capture]
+    // PinKeep): while a folder is set, every pin's pictures and how it shows
+    // are written there as it is made and as it changes (a moment after, off
+    // the GUI thread), and taken out when it is closed. Pins that go with
+    // the manager (Win顺 quitting, the plugin turned off) stay in the folder.
+    // An empty folder: nothing is kept, and what was kept is deleted.
+    void setKeepFolder(const QString& folder);
+    bool keeping() const { return m_store != nullptr; }
+    // The pins the folder holds, back on the screen where they were, in
+    // their groups, without the focus; once. `done` (may be empty) when all
+    // of them are there.
+    void restoreKept(std::function<void()> done = {});
+    // What is waiting goes to disk now (the manager's end does the same).
+    void flushKept();
+
 private:
     void syncGroupVisibility();
     void setWatching(); // starts or stops the watcher to match anyClickThrough()
     void watch(); // one tick: Ctrl and the cursor against every click-through pin
     PinWindow* add(const QImage& image, QPoint origin, bool screenshot, QByteArray project, std::optional<QPoint> fitAbout,
-        std::optional<QList<RedactLine>> recognizedLines, bool announceLines);
+        std::optional<QList<RedactLine>> recognizedLines, bool announceLines, const pinkeep::State* kept = nullptr);
+    // pinkeep
+    struct KeptPin {
+        quint64 id = 0; // in the store
+        int revision = -1; // the content on disk, or on its way there: PinWindow::revision and
+        bool twoSides = false; // whether it had a translation
+        bool writing = false;
+    };
+    struct KeptWork { // what the writing and reading threads hand back
+        std::mutex mutex;
+        struct Written {
+            const PinWindow* pin = nullptr;
+            quint64 id = 0;
+            pinkeep::Files files;
+            QSize size;
+            bool ok = false;
+        };
+        struct Read {
+            pinkeep::Item item;
+            pinkeep::Content content;
+        };
+        std::vector<Written> written;
+        std::vector<Read> read;
+    };
+    void keepSoon(); // something of a pin changed: looked at in a moment
+    void syncKept(); // every pin's state into the store, a changed content to its files
+    void drainKept(); // what the threads finished
+    void bringBack(const pinkeep::Item& item, pinkeep::Content content);
+    void wake(PinWindow* pin); // a pin that came back is used: its words are read now
     void showMenu(PinWindow* pin, POINT at);
     void copyWords(PinWindow* pin);
     void readWords(PinWindow* pin); // 识别文字, or on a translated pin 原文和译文
@@ -184,6 +234,17 @@ private:
     PinWindow* m_hintPin = nullptr; // the pin with the focus
     const PinWindow* m_lastHintPin = nullptr; // the last one that had it: compared, never used
     std::unique_ptr<PinKeyCard> m_card; // only while it shows
+    // pinkeep
+    std::unique_ptr<pinkeep::Store> m_store; // null: pins are not kept
+    std::unordered_map<const PinWindow*, KeptPin> m_kept;
+    std::unordered_set<const PinWindow*> m_asleep; // came back, not used yet: no reading of their words at startup
+    QTimer m_keepTimer;
+    QThreadPool m_keepPool; // one thread, gone again when idle: files in the order asked
+    std::shared_ptr<KeptWork> m_keptWork = std::make_shared<KeptWork>();
+    std::function<void()> m_restored;
+    int m_restoring = 0; // pins still being read back
+    bool m_restoreAsked = false;
+    bool m_ending = false;
 };
 
 } // namespace ws::capture

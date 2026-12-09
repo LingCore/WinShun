@@ -2422,6 +2422,21 @@ set_tests_properties(tst_pingroups PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The pins come back after a restart (#629, src/capture/PinKeep): the folder
+# and its list (only its own files are deleted), the files' round trip, where
+# a pin goes when its monitor is gone, and the real PinManager keeping pins
+# as they change and bringing them back without the focus.
+qt_add_executable(tst_pinkeep tst_pinkeep.cpp
+    ${PROJECT_SOURCE_DIR}/src/capture/PinManager.cpp
+    ${PROJECT_SOURCE_DIR}/src/capture/PinWindow.cpp)
+target_include_directories(tst_pinkeep PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_pinkeep PRIVATE wscapture Qt6::Test dwmapi gdi32 imm32 shcore user32)
+set_target_properties(tst_pinkeep PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_pinkeep COMMAND tst_pinkeep -o -,txt)
+set_tests_properties(tst_pinkeep PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Save-back image writing (#427) and PDF export: format filter, atomic
 # PNG/JPEG/BMP/TIFF/PDF encoding, multi-page slicing, and read-only protection.
 qt_add_executable(tst_picturewrite tst_picturewrite.cpp ${PROJECT_SOURCE_DIR}/src/app/PictureFile.cpp)

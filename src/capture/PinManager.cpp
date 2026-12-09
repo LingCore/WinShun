@@ -5,9 +5,12 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
+#include <QThread>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -78,10 +81,26 @@ PinManager::PinManager(Callbacks callbacks, QObject* parent)
     m_hintTimer.setSingleShot(true);
     connect(&m_hintTimer, &QTimer::timeout, this, &PinManager::syncHints);
     m_hintClock.start();
+    m_keepTimer.setSingleShot(true);
+    m_keepTimer.setInterval(600);
+    m_keepTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_keepTimer, &QTimer::timeout, this, &PinManager::syncKept);
+    m_keepPool.setMaxThreadCount(1);
+    m_keepPool.setExpiryTimeout(10'000);
+    m_keepPool.setThreadPriority(QThread::LowPriority);
 }
 
 PinManager::~PinManager()
 {
+    // The pins go with the manager, not by the user's hand: they stay kept,
+    // as they are now.
+    m_keepTimer.stop();
+    syncKept();
+    m_ending = true;
+    m_keepPool.waitForDone();
+    drainKept();
+    if (m_store)
+        m_store->save();
     m_card.reset();
     m_hintPin = nullptr;
     m_pins.clear(); // their windows destroyed without telling anyone
@@ -105,11 +124,12 @@ PinWindow* PinManager::pinFitted(const QImage& image, QPoint origin, QPoint anch
 }
 
 PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, QByteArray project, std::optional<QPoint> fitAbout,
-    std::optional<QList<RedactLine>> recognizedLines, bool announceLines)
+    std::optional<QList<RedactLine>> recognizedLines, bool announceLines, const pinkeep::State* kept)
 {
     if (image.isNull())
         return nullptr;
     PinWindow::Host host;
+    host.changed = [this](PinWindow*) { keepSoon(); };
     host.closing = [this](PinWindow* pin) {
         if (m_callbacks.closing)
             m_callbacks.closing(pin);
@@ -170,24 +190,47 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
         if (m_callbacks.closed)
             m_callbacks.closed(); // its pixels can go back to Windows
     };
-    host.focus = [this](PinWindow* pin, bool focused, bool fromOwnWindow) { hintFocus(pin, focused, fromOwnWindow); };
-    host.input = [this](PinWindow* pin, PinInput input) { hintInput(pin, input); };
+    host.focus = [this](PinWindow* pin, bool focused, bool fromOwnWindow) {
+        if (focused)
+            wake(pin);
+        hintFocus(pin, focused, fromOwnWindow);
+    };
+    host.input = [this](PinWindow* pin, PinInput input) {
+        wake(pin);
+        hintInput(pin, input);
+    };
     host.toggleHints = [this](PinWindow* pin) { hintToggle(pin); };
-    if (m_hidden)
+    if (m_hidden && !kept)
         setAllHidden(false); // a new pin: they are wanted back
-    auto pin = std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout, m_framed);
+    auto pin = kept
+        ? std::make_unique<PinWindow>(image, origin, std::move(host), std::nullopt, kept->framed,
+              PinWindow::Kept {kept->zoom, kept->fitZoom, kept->opacity, kept->topmost})
+        : std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout, m_framed);
     pin->setScreenshot(screenshot);
     pin->setProject(std::move(project));
     pin->setDoubleClick(m_doubleClick);
     pin->setKeys(m_keys);
-    pin->setGroupId(m_groups.targetGroupForNewPin());
+    pin->setGroupId(kept ? m_groups.normalizePinGroup(kept->group) : m_groups.targetGroupForNewPin());
     if (!pin->hwnd())
         return nullptr;
     if (recognizedLines)
         pin->setRecognizedLines(std::move(*recognizedLines), announceLines && m_autoOcr);
-    pin->setAutoOcr(m_autoOcr);
+    if (kept)
+        m_asleep.insert(pin.get()); // a pin that came back reads its words when first used (wake)
+    else
+        pin->setAutoOcr(m_autoOcr);
     m_pins.push_back(std::move(pin));
+    keepSoon();
     return m_pins.back().get();
+}
+
+std::vector<PinWindow*> PinManager::all() const
+{
+    std::vector<PinWindow*> pins;
+    pins.reserve(m_pins.size());
+    for (const auto& p : m_pins)
+        pins.push_back(p.get());
+    return pins;
 }
 
 bool PinManager::contains(const PinWindow* pin) const
@@ -292,6 +335,7 @@ void PinManager::syncGroupVisibility()
         m_hints.stop();
     setWatching();
     syncHints();
+    keepSoon(); // a pin's group is kept with it
 }
 
 void PinManager::loadGroups(const QString& serialized, const QString& activeToken)
@@ -457,8 +501,10 @@ void PinManager::setKeyHints(bool on)
 void PinManager::setAutoOcr(bool on)
 {
     m_autoOcr = on;
-    for (const auto& p : m_pins)
-        p->setAutoOcr(on);
+    for (const auto& p : m_pins) {
+        if (!on || !m_asleep.contains(p.get()))
+            p->setAutoOcr(on);
+    }
 }
 
 void PinManager::setFramed(bool on)
@@ -572,6 +618,13 @@ void PinManager::closed(PinWindow* pin)
     const auto found = std::ranges::find(m_pins, pin, &std::unique_ptr<PinWindow>::get);
     if (found == m_pins.end())
         return;
+    // Closed: not one that comes back. (A content on its way to disk goes when it arrives.)
+    m_asleep.erase(pin);
+    if (const auto kept = m_kept.find(pin); kept != m_kept.end()) {
+        if (m_store)
+            m_store->remove(kept->second.id);
+        m_kept.erase(kept);
+    }
     m_closing.push_back(std::move(*found));
     m_pins.erase(found);
     setWatching();
@@ -924,6 +977,264 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
         }
         break;
     }
+}
+
+// ---- the pins come back (GitHub #629, pinkeep) ----------------------------------------------
+
+namespace {
+
+pinkeep::State keptState(const PinWindow& pin)
+{
+    pinkeep::State state;
+    state.origin = pin.openOrigin();
+    state.zoom = pin.fullZoom();
+    state.fitZoom = pin.pinnedZoom();
+    state.opacity = pin.opacity();
+    state.topmost = pin.topmost();
+    state.clickThrough = pin.clickThrough();
+    state.framed = pin.framed();
+    state.screenshot = pin.screenshot();
+    state.translationShown = pin.hasOtherSide() && pin.translationShown();
+    state.form = pin.form();
+    if (const std::optional<QRect> tab = pin.edgeTab())
+        state.tab = tab->topLeft();
+    state.group = pin.groupId();
+    state.sourcePath = pin.sourcePath();
+    return state;
+}
+
+// The monitors' work areas, physical.
+std::vector<QRect> workAreas()
+{
+    std::vector<QRect> areas;
+    const DPI_AWARENESS_CONTEXT previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    ::EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        MONITORINFO info {sizeof info};
+        if (::GetMonitorInfoW(monitor, &info)) {
+            const RECT& w = info.rcWork;
+            reinterpret_cast<std::vector<QRect>*>(data)->emplace_back(w.left, w.top, w.right - w.left, w.bottom - w.top);
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&areas));
+    if (previous)
+        ::SetThreadDpiAwarenessContext(previous);
+    return areas;
+}
+
+} // namespace
+
+void PinManager::setKeepFolder(const QString& folder)
+{
+    if (folder.isEmpty()) {
+        if (!m_store)
+            return;
+        m_keepTimer.stop();
+        m_store->clear(); // not kept any more: nothing of them stays on the disk
+        m_store.reset();
+        m_kept.clear();
+        return;
+    }
+    if (m_store && m_store->folder().compare(QDir::cleanPath(folder), Qt::CaseInsensitive) == 0)
+        return;
+    m_store = std::make_unique<pinkeep::Store>(folder);
+    m_kept.clear();
+    // The pins from before are still in the folder until restoreKept() has
+    // brought them back: the list is read there, or by the first pin kept.
+    keepSoon();
+}
+
+void PinManager::keepSoon()
+{
+    // Not restarted by each change: a drag tells of every pixel.
+    if (m_store && !m_ending && !m_keepTimer.isActive())
+        m_keepTimer.start();
+}
+
+void PinManager::flushKept()
+{
+    if (!m_store)
+        return;
+    m_keepTimer.stop();
+    syncKept();
+    m_keepPool.waitForDone();
+    drainKept();
+    m_store->save();
+}
+
+void PinManager::syncKept()
+{
+    if (!m_store || m_ending)
+        return;
+    if (!m_restoreAsked) { // nobody asked for the pins from before: they stay in the list, for the next start
+        m_restoreAsked = true;
+        m_store->load();
+    }
+    for (const auto& owned : m_pins) {
+        PinWindow* pin = owned.get();
+        if (!pin->hwnd())
+            continue;
+        KeptPin& kept = m_kept[pin];
+        const pinkeep::State state = keptState(*pin);
+        const bool translated = pin->hasOtherSide();
+        const bool shownIsOriginal = !(translated && pin->translationShown());
+        if (kept.id == 0)
+            kept.id = m_store->add(state, pin->imageSize(), QDateTime::currentMSecsSinceEpoch());
+        else
+            m_store->setState(kept.id, state);
+        if (kept.writing || (kept.revision == pin->revision() && kept.twoSides == translated))
+            continue;
+        pinkeep::Content content;
+        // A collapsed pin holds its picture as PNG bytes already.
+        if (shownIsOriginal && !pin->packed().isEmpty())
+            content.png = pin->packed();
+        else
+            content.picture = pin->originalImage();
+        if (content.png.isEmpty() && content.picture.isNull())
+            continue; // being packed: at the next look
+        content.translated = pin->translatedImage();
+        content.project = pin->project();
+        content.text = pin->copiedText();
+        content.words = pin->translatedWords();
+        const QSize size = pin->imageSize();
+        kept.revision = pin->revision();
+        kept.twoSides = translated;
+        kept.writing = true;
+        const pinkeep::Files files = m_store->reserve(kept.id, content);
+        m_keepPool.start([this, work = m_keptWork, pin, id = kept.id, files, size, content = std::move(content)] {
+            KeptWork::Written written {pin, id, files, size, pinkeep::write(files, content)};
+            {
+                const std::scoped_lock lock(work->mutex);
+                work->written.push_back(std::move(written));
+            }
+            // The manager outlives its pool's work (its destructor waits for it).
+            QMetaObject::invokeMethod(this, &PinManager::drainKept, Qt::QueuedConnection);
+        });
+    }
+    m_store->save();
+}
+
+void PinManager::drainKept()
+{
+    std::vector<KeptWork::Written> written;
+    std::vector<KeptWork::Read> read;
+    {
+        const std::scoped_lock lock(m_keptWork->mutex);
+        written.swap(m_keptWork->written);
+        read.swap(m_keptWork->read);
+    }
+    bool again = false;
+    for (const KeptWork::Written& done : written) {
+        const auto kept = m_kept.find(done.pin);
+        const bool there = kept != m_kept.end() && kept->second.id == done.id;
+        if (there)
+            kept->second.writing = false;
+        if (!m_store) {
+            // Not kept any more: the folder was cleared, this came after.
+            pinkeep::Store(QFileInfo(done.files.picture).absolutePath()).discard(done.files);
+            continue;
+        }
+        if (!done.ok) {
+            qWarning() << "Screen capture: a pin's picture could not be kept in" << m_store->folder();
+            m_store->discard(done.files);
+            continue; // tried again when the pin changes, not in a loop
+        }
+        m_store->written(done.id, done.files, done.size);
+        // Changed again while that was written (turned twice in a row).
+        if (there) {
+            const auto pin = std::ranges::find(m_pins, done.pin, &std::unique_ptr<PinWindow>::get);
+            again = again || (pin != m_pins.end()
+                && ((*pin)->revision() != kept->second.revision || (*pin)->hasOtherSide() != kept->second.twoSides));
+        }
+    }
+    if (m_ending)
+        return;
+    for (KeptWork::Read& back : read) {
+        bringBack(back.item, std::move(back.content));
+        if (--m_restoring == 0) {
+            syncGroupVisibility();
+            if (const auto done = std::exchange(m_restored, {}))
+                done();
+        }
+    }
+    if (again)
+        keepSoon();
+}
+
+void PinManager::restoreKept(std::function<void()> done)
+{
+    if (!m_store || m_restoreAsked) {
+        if (done)
+            done();
+        return;
+    }
+    m_restoreAsked = true;
+    m_store->load();
+    const QList<pinkeep::Item> items = m_store->items();
+    if (items.isEmpty()) {
+        if (done)
+            done();
+        return;
+    }
+    m_restored = std::move(done);
+    m_restoring = int(items.size());
+    for (const pinkeep::Item& item : items) {
+        m_keepPool.start([this, work = m_keptWork, item] {
+            KeptWork::Read back {item, pinkeep::read(item.files)};
+            {
+                const std::scoped_lock lock(work->mutex);
+                work->read.push_back(std::move(back));
+            }
+            QMetaObject::invokeMethod(this, &PinManager::drainKept, Qt::QueuedConnection);
+        });
+    }
+}
+
+void PinManager::bringBack(const pinkeep::Item& item, pinkeep::Content content)
+{
+    if (!m_store || !m_store->find(item.id))
+        return; // not kept any more
+    if (content.picture.isNull()) {
+        qWarning() << "Screen capture: a kept pin's picture does not read, pin" << item.id;
+        m_store->remove(item.id);
+        return;
+    }
+    pinkeep::State state = item.state;
+    // Its monitor may be gone, or another size: somewhere it can be taken hold of.
+    const QSize shown(std::max(1, int(std::lround(content.picture.width() * state.zoom))),
+        std::max(1, int(std::lround(content.picture.height() * state.zoom))));
+    state.origin = pinkeep::reachable(QRect(state.origin, shown), workAreas());
+    PinWindow* pin = add(content.picture, state.origin, state.screenshot, std::move(content.project), std::nullopt, std::nullopt,
+        false, &state);
+    if (!pin) {
+        m_store->remove(item.id);
+        return;
+    }
+    if (!content.text.isEmpty())
+        pin->setCopiedText(std::move(content.text));
+    if (!state.sourcePath.isEmpty())
+        pin->setSourcePath(state.sourcePath);
+    if (!content.translated.isNull() && pin->setTranslation(content.translated, content.words, pin->revision())
+        && !state.translationShown)
+        pin->showOtherSide();
+    if (state.form != PinForm::Full) {
+        pin->collapse(state.form);
+        if (state.form == PinForm::Edge)
+            pin->placeTab(state.tab);
+    }
+    if (state.clickThrough)
+        pin->setClickThrough(true);
+    // On disk as it is: nothing to write until it changes.
+    m_kept[pin] = KeptPin {item.id, pin->revision(), pin->hasOtherSide(), false};
+    pin->setGroupHidden(!m_groups.isPinVisibleInActiveView(pin->groupId()));
+    pin->setAllHidden(m_hidden);
+    pin->setShown(true); // without the focus: nobody asked for it just now
+    setWatching();
+}
+
+void PinManager::wake(PinWindow* pin)
+{
+    if (m_asleep.erase(pin) > 0)
+        pin->setAutoOcr(m_autoOcr);
 }
 
 } // namespace ws::capture

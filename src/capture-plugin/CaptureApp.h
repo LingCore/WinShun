@@ -162,6 +162,7 @@ private:
     void editPin(capture::PinWindow* pin);
     void showSettings();
     void persistPinGroups();
+    void applyPinKeep();
     capture::PinGroupStore effectivePinGroups() const;
     void cyclePinGroup();
     void promptNewPinGroup(capture::PinWindow* moveTarget = nullptr);
@@ -251,6 +252,7 @@ private:
     QString m_groupPromptRenameId;
     capture::PinWindow* m_groupPromptMovePin = nullptr;
     bool m_persistingPinGroups = false;
+    std::optional<bool> m_pinKeepLooked; // applyPinKeep: the folder was looked at for this setting
     std::unique_ptr<RawClicks> m_clicks; // while a recording shows the clicks
     QStringList m_reportedHotkeys; // what Win顺 was told it holds (applyHotkeys)
     bool m_hostHotkeys = false;
