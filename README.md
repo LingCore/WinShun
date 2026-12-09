@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.77.0**
+
+- 🇨🇳 **国内下载插件不再只靠 GitHub**：插件库的安装包在国内（CNB）有一份副本，中国大陆的电脑先从那里下载，GitHub 和中转都连不上时插件库照样打得开（#603）。
+- 🧺 截图与录屏 1.1.67：晾衣绳上**只挂你送上去的图**（`F4` 或衣架按钮“挂到晾衣绳”，随手截的默认不再自己上绳）；玩游戏时误按截图键可以设成**再按一次才截**；🌐 翻译 2.8.0：**输入 `tr` 就能开始截图翻译**，译文贴图上能对照原文。
+- ⌨️ 全局快捷键可以用 **`Shift` 加一个字母或数字**；Directory Opus 的图标、缩略图视图里打字能搜索了（#621）；闲着时**确实把内存还回去**；晾衣绳不再反复出现、消失（#620）。
+
+详见 [0.77.0 发布说明](docs/release-notes/v0.77.0.md)。
+
 **0.76.0**
 
 - 🧺 截图与录屏 1.1.66：晾衣绳上的图可以**拖着排顺序**，也可以设成**按住 `Ctrl` 或 `Shift` 才放下**；新增**“截图并直接复制”快捷键**，一个键进工具条、另一个键直接进剪贴板（#612）。
@@ -225,18 +233,7 @@ winget install LingCore.WinShun
 - 🖱️ 鼠标手势 2.4.5：**松手带出的小钩不再算一笔**，认得更准；勾选的中键、侧键不生效（#604）、“搜索框”动作贴着任务栏出现（#605）、选中文字手势在 Notepad++ 这类编辑器里没反应（#604）都修好了。
 - 🧺 截图与录屏 1.1.64：晾衣绳有**玻璃丝、麻绳木夹两种样式**，连着取下几张时绳子不再收起；任务栏搜索框偶尔盖住托盘图标、快速 `Alt+Tab` 被当成双击 `Alt`（#606）也改了。
 
-详见 [0.74.0 发布说明](docs/release-notes/v0.74.0.md)。
-
-**0.73.0**
-
-- 📸 截图与录屏 1.1.63：**工具条第二排靠到鼠标手边**，往右拖出选区就靠右、往左拖就靠左（#586）；💾 **设置备份带上截图的设置**（快捷键、工具条排法等），换电脑不用重设。
-- 🖼️ 图标文件丢了的快捷方式**不再显示成一张白纸**，改为它指向的程序的图标（#597）；开机后第一次双击 `Ctrl` 没反应的情况改了。
-
-详见 [0.73.0 发布说明](docs/release-notes/v0.73.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
-
-
-
-
+详见 [0.74.0 发布说明](docs/release-notes/v0.74.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -491,6 +488,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.77.0**
+
+- 🇨🇳 **Plugins no longer depend on GitHub alone in mainland China**: the library's packages have a copy on CNB, asked first by a computer set up for mainland China, and the library still opens with GitHub and its relays out of reach (#603).
+- 🧺 Screenshot and recording 1.1.67: **only what you send hangs on the clothesline** (`F4` or the hanger button; screenshots no longer hang by themselves by default); a capture key pressed by mistake in a game can **wait for a second press**; 🌐 Translate 2.8.0: **`tr` starts a screen translation**, and its pin shows the original beside the translation.
+- ⌨️ A global hotkey can be **`Shift` with a letter or a digit**; typing searches in Directory Opus's icon and thumbnail views (#621); memory **really goes back** while WinShun sits unused; the clothesline no longer comes and goes over and over (#620).
+
+See the [0.77.0 release notes](docs/release-notes/v0.77.0.md).
+
 **0.76.0**
 
 - 🧺 Screenshot and recording 1.1.66: pictures on the clothesline can be **dragged into order**, and the line can **wait for `Ctrl` or `Shift`**; a **Capture and copy shortcut** beside the one that goes on to the toolbar (#612).
@@ -513,18 +518,7 @@ See the [0.75.0 release notes](docs/release-notes/v0.75.0.md).
 - 🖱️ Mouse gestures 2.4.5: **the hook a hand makes on letting go is no stroke any more**, so gestures are read more surely; fixed: middle and side buttons ticked but not working (#604), the Search box action coming up over the taskbar (#605), selected-text gestures doing nothing in editors such as Notepad++ (#604).
 - 🧺 Screenshot and recording 1.1.64: the clothesline has **two styles, Glass thread and Twine and pegs**, and stays down while pictures are taken off one after another; the taskbar search box no longer lands over the tray icons now and then, and a quick `Alt+Tab` is no double `Alt` (#606).
 
-See the [0.74.0 release notes](docs/release-notes/v0.74.0.md).
-
-**0.73.0**
-
-- 📸 Screenshot and recording 1.1.63: **the toolbar's second row comes to the pointer**, the right end after dragging a selection to the right, the left end after dragging to the left (#586); 💾 **the settings backup holds the screenshot's settings** (hotkeys, toolbar layout and the rest), nothing to set again on a new computer.
-- 🖼️ A shortcut whose icon file is gone **is no longer a blank page** but shows the program it starts (#597); the first double tap of `Ctrl` after a start no longer goes unanswered.
-
-See the [0.73.0 release notes](docs/release-notes/v0.73.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
-
-
-
-
+See the [0.74.0 release notes](docs/release-notes/v0.74.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
