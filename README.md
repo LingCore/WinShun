@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.79.0**
+
+- ⭐ **收藏可以各设一个全局快捷键**（#619）：文件夹一按就打开在搜索框里，**最新的文件排最前**，再按一次收起；文件、应用、命令直接打开。
+- 📌 截图与录屏 1.1.69：**贴图在重启后还在**，位置、大小、分组都不变（#629，可关）；🎬 录屏的**按键提示可以选位置**（四角和上下边中间），出现时滑进来、不再跳（#628）。
+- 🛠️ Photoshop 等程序里“另存为”旁的搜索栏不再被它自己的面板盖住；鼠标手势 2.6.1 为排查“桌面右键不出菜单”加了日志（#588）。
+
+详见 [0.79.0 发布说明](docs/release-notes/v0.79.0.md)。
+
 **0.78.1**
 
 - 🛠️ 修复 0.78.0 里**打开过设置窗口后，结果行右侧的按钮全部叠在一起**的问题。
@@ -223,15 +231,7 @@ winget install LingCore.WinShun
 - 🧺 截图与录屏 1.1.67：晾衣绳上**只挂你送上去的图**（`F4` 或衣架按钮“挂到晾衣绳”，随手截的默认不再自己上绳）；玩游戏时误按截图键可以设成**再按一次才截**；🌐 翻译 2.8.0：**输入 `tr` 就能开始截图翻译**，译文贴图上能对照原文。
 - ⌨️ 全局快捷键可以用 **`Shift` 加一个字母或数字**；Directory Opus 的图标、缩略图视图里打字能搜索了（#621）；闲着时**确实把内存还回去**；晾衣绳不再反复出现、消失（#620）。
 
-详见 [0.77.0 发布说明](docs/release-notes/v0.77.0.md)。
-
-**0.76.0**
-
-- 🧺 截图与录屏 1.1.66：晾衣绳上的图可以**拖着排顺序**，也可以设成**按住 `Ctrl` 或 `Shift` 才放下**；新增**“截图并直接复制”快捷键**，一个键进工具条、另一个键直接进剪贴板（#612）。
-- 🖱️ 鼠标手势 2.5.0：可以**斜着画** ↗ ↘ ↙ ↖（#616）；🌐 翻译 2.7.0：**会思考的模型不再让你干等**（#611）。
-- 📋 剪贴板历史有**几万条时照样打开**（#609）；“按读音找到”不再把字拆开来凑（#615）；点“捐赠”不再卡一下。
-
-详见 [0.76.0 发布说明](docs/release-notes/v0.76.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.77.0 发布说明](docs/release-notes/v0.77.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.79.0**
+
+- ⭐ **A global hotkey for each favorite** (#619): a folder opens in the search box with its **newest files first**, the same key closes it; a file, app or command just opens.
+- 📌 Screenshot and recording 1.1.69: **pins come back after a restart**, same place, size and group (#629, can be turned off); 🎬 a recording's **keys can show at any corner or edge middle** and slide in instead of jumping (#628).
+- 🛠️ The bar beside Save As is no longer covered by a program's own panels (Photoshop); Mouse gestures 2.6.1 logs what is needed to find “no menu on a desktop right click” (#588).
+
+See the [0.79.0 release notes](docs/release-notes/v0.79.0.md).
+
 **0.78.1**
 
 - 🛠️ Fixes 0.78.0's **result-row buttons piling on top of each other once the settings window had been opened**.
@@ -506,15 +514,7 @@ See the [0.78.0 release notes](docs/release-notes/v0.78.0.md).
 - 🧺 Screenshot and recording 1.1.67: **only what you send hangs on the clothesline** (`F4` or the hanger button; screenshots no longer hang by themselves by default); a capture key pressed by mistake in a game can **wait for a second press**; 🌐 Translate 2.8.0: **`tr` starts a screen translation**, and its pin shows the original beside the translation.
 - ⌨️ A global hotkey can be **`Shift` with a letter or a digit**; typing searches in Directory Opus's icon and thumbnail views (#621); memory **really goes back** while WinShun sits unused; the clothesline no longer comes and goes over and over (#620).
 
-See the [0.77.0 release notes](docs/release-notes/v0.77.0.md).
-
-**0.76.0**
-
-- 🧺 Screenshot and recording 1.1.66: pictures on the clothesline can be **dragged into order**, and the line can **wait for `Ctrl` or `Shift`**; a **Capture and copy shortcut** beside the one that goes on to the toolbar (#612).
-- 🖱️ Mouse gestures 2.5.0: **slanted gestures** ↗ ↘ ↙ ↖ (#616); 🌐 Translate 2.7.0: **a model that reasons no longer keeps you waiting** (#611).
-- 📋 A clipboard history of **tens of thousands of entries opens as usual** (#609); names that sound alike are matched character by character (#615); Donate no longer hitches.
-
-See the [0.76.0 release notes](docs/release-notes/v0.76.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.77.0 release notes](docs/release-notes/v0.77.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
