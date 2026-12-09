@@ -10,7 +10,9 @@ import WinShun
 // into the launcher's search box, 网页搜索 into the default web search.
 // 翻译 (GitHub #191) puts their translation under them, the window taller
 // by that part: the translate plugin's, asked through Win顺; its ✕ closes
-// that part again. Esc or 关闭 closes the window; so does Ctrl+C with
+// that part again. All of these stand in one bar over the words, by which
+// the window is dragged; the window is as high as its words, three lines
+// at least. Esc or ✕ closes the window; so does Ctrl+C with
 // nothing selected, all the words copied (Ctrl+Enter: the selection, else all).
 //
 // Words read from a picture have it at their left (原图对照, the header's
@@ -41,9 +43,15 @@ Window {
     // is neither cramped nor a window too large to stand beside a capture.
     readonly property int pictureWidth: pictureShown
         ? Math.round(Math.max(240, Math.min(520, natural.width))) + 2 * pictureMargin : 0
-    readonly property int plainHeight: pictureShown
-        ? Math.max(360, Math.min(560, Math.round(natural.height) + 2 * pictureMargin + header.height)) : 360
-    readonly property int wordsWidth: Math.max(460, footer.width + 2 * padding) // the buttons in a row are wider in English
+    // As high as its words (three lines at least, then they scroll), or as the picture beside them.
+    readonly property int wordsMargin: 12
+    readonly property int wordsHeight: flick.visible
+        ? Math.max(84, Math.min(pictureShown ? 516 : 436, Math.ceil(words.contentHeight) + 2 * wordsMargin))
+        : window.ocr.needsPackage ? 132 : 84
+    readonly property int plainHeight: header.height
+        + Math.max(wordsHeight, pictureShown ? Math.min(516, Math.round(natural.height) + 2 * pictureMargin) : 0)
+    // The bar's buttons in a row (wider in English), and no narrower than a line of words reads well.
+    readonly property int wordsWidth: Math.max(400, actions.x + actions.width + 16 + tools.width + 8)
     // What is selected in the words, on the picture: its pixels, a box a line's part.
     property var marks: []
 
@@ -60,7 +68,7 @@ Window {
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: Theme.backdrop && SystemTheme.materials ? "transparent" : Theme.background
-    title: qsTr("识别文字") // Qt adds " - Win顺"
+    title: qsTr("识别结果") // Qt adds " - Win顺"
     width: wordsWidth + pictureWidth
     height: ocr.translationShown ? plainHeight + translationHeight : plainHeight
 
@@ -172,42 +180,109 @@ Window {
         }
     }
 
-    // ---- the header: what this is, close -------------------------------------------
+    // ---- the bar: what to do with the words, the picture, close (the window is dragged by it) ----
 
     Item {
         id: header
         width: parent.width
-        height: Theme.headerHeight
+        height: [44, 48, 52][Theme.step]
         Component.onCompleted: window.frame.addDragArea(header)
 
         Row {
-            x: window.padding
+            id: actions
+            x: window.wordsMargin // the first button's edge over the words' first letter
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 10
-            Text {
+            spacing: 6
+
+            Text { // only what is not read from a picture's words says what it is (二维码)
                 anchors.verticalCenter: parent.verticalCenter
-                text: window.ocr.title.length > 0 ? window.ocr.title : qsTr("识别文字")
+                visible: window.ocr.title.length > 0
+                leftPadding: 8
+                rightPadding: 4
+                text: window.ocr.title
                 color: Theme.text
-                font.pixelSize: Theme.uiTitle
+                font.pixelSize: Theme.uiBody
                 font.weight: Theme.fontStrong
             }
-            Row {
-                visible: window.copiedShown
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-                Glyph {
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconName: "check"
-                    size: 14
-                    color: Theme.success
+            FlatButton {
+                id: copyAllButton
+                dpr: window.dpr
+                objectName: "copyAllWords"
+                highlighted: window.ocr.link.length === 0
+                text: qsTr("复制全部")
+                enabled: !window.ocr.busy && words.text.length > 0
+                onClicked: {
+                    window.ocr.copyAll(words.text)
+                    window.flashCopied()
                 }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("已复制")
-                    color: Theme.success
-                    font.pixelSize: Theme.uiCaption
-                }
+                Component.onCompleted: window.frame.addControl(copyAllButton)
             }
+            FlatButton { // the words read stand as a table: tab between cells, so Excel and WPS paste them into cells
+                id: copyTableButton
+                dpr: window.dpr
+                objectName: "copyTable"
+                visible: window.ocr.table.length > 0
+                text: qsTr("复制为表格")
+                enabled: !window.ocr.busy
+                onClicked: {
+                    window.ocr.copyTable()
+                    window.flashCopied()
+                }
+                Component.onCompleted: window.frame.addControl(copyTableButton)
+            }
+            FlatButton { // a QR code that holds a web address: opened only by this click
+                id: openLinkButton
+                dpr: window.dpr
+                visible: window.ocr.link.length > 0
+                highlighted: true
+                text: qsTr("打开链接")
+                onClicked: window.ocr.openLink(window.ocr.link)
+                Component.onCompleted: window.frame.addControl(openLinkButton)
+            }
+            FlatButton { // the words' (the selected ones', else all) translation, under them
+                id: translateButton
+                dpr: window.dpr
+                objectName: "translateWords"
+                visible: window.ocr.link.length === 0
+                text: qsTr("翻译")
+                enabled: !window.ocr.busy && !window.ocr.translating && words.text.trim().length > 0
+                onClicked: window.ocr.translate(words.selectedText.length > 0 ? words.selectedText : words.text)
+                Component.onCompleted: window.frame.addControl(translateButton)
+            }
+            FlatButton {
+                id: searchButton
+                dpr: window.dpr
+                text: qsTr("用它搜索")
+                enabled: !window.ocr.busy && words.text.trim().length > 0
+                onClicked: window.ocr.search(words.selectedText.length > 0 ? words.selectedText : words.text)
+                Component.onCompleted: window.frame.addControl(searchButton)
+            }
+            FlatButton {
+                id: webButton
+                dpr: window.dpr
+                visible: window.ocr.link.length === 0
+                text: qsTr("网页搜索")
+                enabled: !window.ocr.busy && words.text.trim().length > 0
+                onClicked: window.ocr.webSearch(words.selectedText.length > 0 ? words.selectedText : words.text)
+                Component.onCompleted: window.frame.addControl(webButton)
+            }
+        }
+        // The picture's and the lines' buttons and the close, at the right: as wide as what is shown of them.
+        Item {
+            id: tools
+            anchors.right: parent.right
+            height: parent.height
+            width: parent.width - (mergeButton.visible ? mergeButton.x : scaleButton.visible ? scaleButton.x
+                : pictureButton.visible ? pictureButton.x : closeButton.x)
+        }
+        Glyph { // 已复制: said where the eye is, beside the button pressed
+            visible: window.copiedShown
+            x: actions.x + actions.width + 6
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: "check"
+            size: 14
+            color: Theme.success
+            Accessible.name: qsTr("已复制")
         }
         FlatButton { // the picture beside the words, or the words alone
             id: pictureButton
@@ -261,16 +336,16 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             height: 28
             flat: !window.linesMerged
-            fontSize: Theme.uiCaption
-            glyphSize: 14
+            width: 28
+            glyphSize: 16
             glyph: "ph:paragraph"
-            text: qsTr("合并换行")
             visible: !window.ocr.busy && window.ocr.link.length === 0
                      && (window.linesMerged || window.canMergeLines)
             Accessible.role: Accessible.Button
             Accessible.name: window.linesMerged ? qsTr("还原原始换行") : qsTr("合并段落内的换行")
             onClicked: window.toggleMergeLines()
             Component.onCompleted: window.frame.addControl(mergeButton)
+            HoverHandler { id: mergeButtonHover }
         }
         FlatButton {
             dpr: window.dpr
@@ -493,28 +568,16 @@ Window {
     Item {
         id: field
         anchors.top: header.bottom
-        anchors.topMargin: 12
         anchors.left: picturePart.right
-        anchors.leftMargin: window.padding
         anchors.right: parent.right
-        anchors.rightMargin: window.padding
         anchors.bottom: translated.top
 
-        Hook { // the style's input field (Theme.inputField)
-            id: fieldPart
-            anchors.fill: parent
-            part: Theme.inputField
-            focused: words.activeFocus
-            hovered: fieldHover.hovered
-            dpr: window.dpr
-        }
-        HoverHandler { id: fieldHover }
-
+        // No field drawn round them: the window is the words, under its bar.
         Flickable {
             id: flick
             anchors.fill: parent
-            anchors.margins: 10
-            anchors.rightMargin: 14 // room for the scroll bar
+            anchors.margins: window.wordsMargin
+            anchors.rightMargin: window.padding // room for the scroll bar
             clip: true
             contentWidth: width
             contentHeight: words.height
@@ -537,7 +600,7 @@ Window {
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 persistentSelection: true
-                color: fieldPart.out("textColor", Theme.text)
+                color: Theme.text
                 selectionColor: Theme.textSelection
                 selectedTextColor: Theme.text
                 font.pixelSize: Theme.uiBody
@@ -574,6 +637,7 @@ Window {
             flickable: flick
             visible: flick.visible && flick.contentHeight > flick.height
             anchors.right: parent.right
+            anchors.rightMargin: 2
             anchors.top: flick.top
             anchors.bottom: flick.bottom
         }
@@ -608,10 +672,22 @@ Window {
         id: translated
         objectName: "ocrTranslation"
         anchors.left: field.left
+        anchors.leftMargin: window.wordsMargin
         anchors.right: field.right
-        anchors.bottom: footer.top
-        height: window.ocr.translationShown ? window.translationHeight : 0
+        anchors.rightMargin: window.padding
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: window.ocr.translationShown ? window.wordsMargin : 0
+        height: window.ocr.translationShown ? window.translationHeight - window.wordsMargin : 0
         visible: window.ocr.translationShown
+
+        Hook { // the style's separator, between the words and their translation
+            x: -window.wordsMargin
+            width: parent.width + window.wordsMargin + window.padding
+            height: Theme.edge(window.dpr)
+            part: Theme.separator
+            orientation: Qt.Horizontal
+            dpr: window.dpr
+        }
 
         Item { // what the part below is, and its copy
             id: translatedCaption
@@ -670,21 +746,9 @@ Window {
             anchors.bottom: parent.bottom
             width: parent.width
 
-            Hook {
-                id: translatedPart
-                anchors.fill: parent
-                part: Theme.inputField
-                focused: translation.activeFocus
-                hovered: translatedHover.hovered
-                dpr: window.dpr
-            }
-            HoverHandler { id: translatedHover }
-
-            Flickable {
+            Flickable { // as the words over it: no field drawn round it
                 id: translatedFlick
                 anchors.fill: parent
-                anchors.margins: 10
-                anchors.rightMargin: 14 // room for the scroll bar
                 clip: true
                 contentWidth: width
                 contentHeight: translation.height
@@ -702,7 +766,7 @@ Window {
                     selectByMouse: true
                     persistentSelection: true
                     text: window.ocr.translation
-                    color: translatedPart.out("textColor", Theme.text)
+                    color: Theme.text
                     selectionColor: Theme.textSelection
                     selectedTextColor: Theme.text
                     font.pixelSize: Theme.uiBody
@@ -724,6 +788,7 @@ Window {
                 flickable: translatedFlick
                 visible: translatedFlick.visible && translatedFlick.contentHeight > translatedFlick.height
                 anchors.right: parent.right
+                anchors.rightMargin: 2 - window.padding
                 anchors.top: translatedFlick.top
                 anchors.bottom: translatedFlick.bottom
             }
@@ -755,78 +820,12 @@ Window {
         }
     }
 
-    // ---- what to do with it ------------------------------------------------------------
-
-    Row {
-        id: footer
-        anchors.right: parent.right
-        anchors.rightMargin: window.padding
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 12
-        topPadding: 12
-        spacing: 8
-
-        FlatButton {
-            dpr: window.dpr
-            text: qsTr("用它搜索")
-            enabled: !window.ocr.busy && words.text.trim().length > 0
-            onClicked: window.ocr.search(words.selectedText.length > 0 ? words.selectedText : words.text)
-        }
-        FlatButton { // a QR code that holds a web address: opened only by this click
-            dpr: window.dpr
-            visible: window.ocr.link.length > 0
-            highlighted: true
-            text: qsTr("打开链接")
-            onClicked: window.ocr.openLink(window.ocr.link)
-        }
-        FlatButton { // the words' (the selected ones', else all) translation, under them
-            dpr: window.dpr
-            objectName: "translateWords"
-            visible: window.ocr.link.length === 0
-            text: qsTr("翻译")
-            enabled: !window.ocr.busy && !window.ocr.translating && words.text.trim().length > 0
-            onClicked: window.ocr.translate(words.selectedText.length > 0 ? words.selectedText : words.text)
-        }
-        FlatButton {
-            dpr: window.dpr
-            visible: window.ocr.link.length === 0
-            text: qsTr("网页搜索")
-            enabled: !window.ocr.busy && words.text.trim().length > 0
-            onClicked: window.ocr.webSearch(words.selectedText.length > 0 ? words.selectedText : words.text)
-        }
-        FlatButton { // the words read stand as a table: tab between cells, so Excel and WPS paste them into cells
-            dpr: window.dpr
-            objectName: "copyTable"
-            visible: window.ocr.table.length > 0
-            text: qsTr("复制为表格")
-            enabled: !window.ocr.busy
-            onClicked: {
-                window.ocr.copyTable()
-                window.flashCopied()
-            }
-        }
-        FlatButton {
-            dpr: window.dpr
-            objectName: "copyAllWords"
-            highlighted: window.ocr.link.length === 0
-            text: qsTr("复制全部")
-            enabled: !window.ocr.busy && words.text.length > 0
-            onClicked: {
-                window.ocr.copyAll(words.text)
-                window.flashCopied()
-            }
-        }
-        FlatButton {
-            dpr: window.dpr
-            text: qsTr("关闭")
-            onClicked: window.ocr.close()
-        }
-    }
-
-    HoverTip { // the picture's two buttons say what they do
+    HoverTip { // the buttons that are an icon alone say what they do
         dpr: window.dpr
-        target: pictureButtonHover.hovered ? pictureButton : scaleButtonHover.hovered ? scaleButton : null
+        target: pictureButtonHover.hovered ? pictureButton : scaleButtonHover.hovered ? scaleButton
+            : mergeButtonHover.hovered ? mergeButton : null
         text: pictureButtonHover.hovered ? pictureButton.Accessible.name
+            : mergeButtonHover.hovered ? mergeButton.Accessible.name
             : scaleButtonHover.hovered ? scaleButton.Accessible.name + qsTr("（Ctrl+滚轮缩放）") : ""
     }
 

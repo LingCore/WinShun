@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace ws {
 
@@ -96,6 +97,48 @@ inline IgnoreReason doubleCtrlIgnoreReason(const ForegroundFacts& facts, const G
         && (facts.cursorConfined || facts.cursorCaptured || (facts.coversMonitor && !facts.cursorHiddenByTyping)))
         return IgnoreReason::MouseTaken;
     return IgnoreReason::None;
+}
+
+// A capture hotkey pressed in a game or over a full-screen program (截图设置
+// "游戏和全屏程序里按截图快捷键"): taken at once, only when pressed again
+// while the hint is up, or not at all. "In a game" is 双击 Ctrl's rule with
+// both of its switches on, so the two agree on what a game is.
+enum class GuardedKeys { Go = 0, Again = 1, Ignore = 2 };
+enum class KeyVerdict { Go, Hint, Ignore };
+
+struct KeyAgain {
+    int id = -1; // the key waited for
+    qint64 at = 0; // when it was first pressed (ms)
+};
+inline constexpr qint64 kKeyAgainMs = 1500; // as long as the hint stays: seen, it still counts
+
+inline bool shortcutGuarded(const ForegroundFacts& facts)
+{
+    return doubleCtrlIgnoreReason(facts, {true, true, {}}) != IgnoreReason::None;
+}
+
+// The same key a second time within kKeyAgainMs goes; another key, or one
+// later, starts over with its own hint. Mashing a key the game uses too
+// gets there as well: Ignore is for that.
+inline KeyVerdict guardedKeyPress(GuardedKeys mode, bool guarded, int id, qint64 now, KeyAgain& waited) noexcept
+{
+    const KeyAgain before = std::exchange(waited, {});
+    if (!guarded || mode == GuardedKeys::Go)
+        return KeyVerdict::Go;
+    if (mode == GuardedKeys::Ignore)
+        return KeyVerdict::Ignore;
+    if (before.id == id && now - before.at <= kKeyAgainMs)
+        return KeyVerdict::Go;
+    waited = {id, now};
+    return KeyVerdict::Hint;
+}
+
+// The hint cannot stand over a game in exclusive full screen: unseen on
+// Windows 10, and Windows 11 takes the game out of full screen for it (as
+// for the clipboard below, GitHub #452). There the second press goes unsaid.
+inline bool keyAgainHintShown(const ForegroundFacts& facts) noexcept
+{
+    return !facts.exclusiveFullScreen;
 }
 
 // The clipboard opens over the program in front without taking its focus,

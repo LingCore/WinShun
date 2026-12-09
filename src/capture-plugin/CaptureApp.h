@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CaptureSettings.h"
+#include "GameGuard.h"
 #include "PinHistory.h"
 #include "PrintScreen.h"
 #include "SmartRedact.h"
@@ -128,6 +129,7 @@ private:
     // 截图并直接复制 (#612): the same three ways in.
     void startCopyCapture();
     void startWholeCapture(bool window); // 截当前窗口 / 截当前屏幕, then what the settings say
+    void ocrPressed(const QImage& image, double dpr, const QRect& where);
     void readScreenText(const QImage& image, double dpr, const QRect& where);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
     void placeOcrBubble();
@@ -190,6 +192,9 @@ private:
     // ---- hotkeys, on a window of its own ----
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l);
     void hotkey(int id);
+    // "再按一次 … 截图" (KeyAgainHint.qml): a capture hotkey held back in a game until pressed again.
+    void showKeyAgainHint(int id);
+    bool hideKeyAgainHint(); // whether it was up
 
     Protocol& m_protocol;
     const QString m_appDir;
@@ -219,10 +224,17 @@ private:
     std::unique_ptr<WindowFrame> m_bubbleFrame;
     QPointer<QQuickWindow> m_bubbleWindow;
     std::unique_ptr<OcrBubbleWatch> m_bubbleWatch;
+    std::unique_ptr<WindowFrame> m_keyHintFrame;
+    QPointer<QQuickWindow> m_keyHintWindow;
+    QTimer m_keyHintTimer; // the hint goes when the second press no longer counts
+    KeyAgain m_keyAgain; // the capture hotkey waited for a second time (GameGuard.h)
     bool m_bubbleMoved = false;
     bool m_placingBubble = false;
     std::unique_ptr<WindowFrame> m_ocrFrame;
     QPointer<QQuickWindow> m_ocrWindow;
+    QRect m_ocrWhere; // the picture it stands beside
+    QPoint m_ocrPlaced; // where that put it: moved since, it stays
+    bool m_ocrPlacePending = false; // placed again once its words (its height) are read
     bool m_resumeOcr = false; // the original picture waits while the settings window installs OCR
     std::unique_ptr<capture::CaptureFormula> m_captureFormula;
     std::unique_ptr<WindowFrame> m_formulaFrame;

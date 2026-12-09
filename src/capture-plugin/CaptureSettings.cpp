@@ -11,6 +11,7 @@
 #include <QSettings>
 #include <QWindow>
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -153,7 +154,9 @@ CaptureOptions CaptureOptions::load(const QString& file)
     QSettings s(file, QSettings::IniFormat);
     o.hotkey = readOrDefault(s, u"Capture/Hotkey"_s, d.hotkey).trimmed();
     o.printScreen = readOrDefault(s, u"Capture/PrintScreen"_s, d.printScreen);
-    o.pauseInFullScreen = readOrDefault(s, u"Capture/PauseInFullScreen"_s, d.pauseInFullScreen);
+    o.guardedKeys = s.contains(u"Capture/GuardedKeys"_s)
+        ? std::clamp(readOrDefault(s, u"Capture/GuardedKeys"_s, d.guardedKeys), 0, 2)
+        : readOrDefault(s, u"Capture/PauseInFullScreen"_s, false) ? 2 : d.guardedKeys; // the switch it was
     o.printScreenBefore = readOrDefault(s, u"Capture/PrintScreenBefore"_s, d.printScreenBefore).trimmed();
     o.copyOnSelect = readOrDefault(s, u"Capture/CopyOnSelect"_s, d.copyOnSelect);
     o.keepTool = readOrDefault(s, u"Capture/KeepTool"_s, d.keepTool);
@@ -283,7 +286,8 @@ void CaptureOptions::writeTo(QSettings& s) const
 {
     s.setValue(u"Capture/Hotkey"_s, hotkey);
     s.setValue(u"Capture/PrintScreen"_s, printScreen);
-    s.setValue(u"Capture/PauseInFullScreen"_s, pauseInFullScreen);
+    s.setValue(u"Capture/GuardedKeys"_s, guardedKeys);
+    s.setValue(u"Capture/PauseInFullScreen"_s, guardedKeys == 2); // for a version before the three choices
     s.setValue(u"Capture/PrintScreenBefore"_s, printScreenBefore);
     s.setValue(u"Capture/CopyOnSelect"_s, copyOnSelect);
     s.setValue(u"Capture/KeepTool"_s, keepTool);
@@ -413,6 +417,12 @@ void CaptureSettings::setCaptureDelay(int seconds)
 {
     if (seconds == 3 || seconds == 5 || seconds == 10)
         change(m_options.delay, seconds);
+}
+
+void CaptureSettings::setCaptureGuardedKeys(int mode)
+{
+    if (mode >= 0 && mode <= 2)
+        change(m_options.guardedKeys, mode);
 }
 
 void CaptureSettings::setCaptureOcrBubbleSeconds(int seconds)

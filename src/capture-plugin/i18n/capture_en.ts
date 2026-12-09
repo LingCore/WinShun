@@ -1055,7 +1055,7 @@
         <translation>Join line breaks in recognized text</translation>
     </message>
     <message>
-        <source>一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别文字”窗口右上角的“合并换行”亮着，点一下看原来的换行</source>
+        <source>一段话被屏幕宽度拆成的几行接回一段再显示和复制，句末、列表项和空行处仍然断开。“识别结果”窗口右上角的“合并换行”亮着，点一下看原来的换行</source>
         <translation>Lines a paragraph was wrapped into are joined before the text is shown or copied; sentence ends, list items and empty lines still break. Merge lines in the text window is lit: a click on it shows the lines as read</translation>
     </message>
     <message>
@@ -1071,8 +1071,8 @@
         <translation>Show a card with the result</translation>
     </message>
     <message>
-        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制不弹窗口；没识别到文字时仍会提示</source>
-        <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card; you are still told when no text is found.</translation>
+        <source>识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制，不出卡片，点工具条和贴图菜单的“识别文字”也不再打开“识别结果”窗口；没识别到文字时仍会提示</source>
+        <translation>Shows a result card beside the region after quick OCR or pressing Shift+C on a screenshot or pin (with Edit and Pin). When off, text is copied with no card, and Read text on the toolbar and a pin&apos;s menu no longer opens its window; you are still told when no text is found.</translation>
     </message>
     <message>
         <source>结果卡片自动消失</source>
@@ -1673,12 +1673,24 @@
         <translation>Turn it off</translation>
     </message>
     <message>
-        <source>全屏时不响应截图快捷键</source>
-        <translation>Pause screenshot hotkeys in full screen</translation>
+        <source>游戏和全屏程序里按截图快捷键</source>
+        <translation>Capture hotkeys in games and full-screen apps</translation>
     </message>
     <message>
-        <source>其他程序全屏时，截图快捷键和 PrtScn 不弹出截图；仍能从菜单手动开始</source>
-        <translation>While another app is full screen, the screenshot hotkey and PrtScn do not start a capture. You can still start one from the menu.</translation>
+        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”什么都不发生。从菜单开始的截图不受影响</source>
+        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture (no hint over a game in exclusive full screen). Ignore: nothing happens. Captures started from the menus are not affected.</translation>
+    </message>
+    <message>
+        <source>直接截图</source>
+        <translation>Capture</translation>
+    </message>
+    <message>
+        <source>再按一次</source>
+        <translation>Press again</translation>
+    </message>
+    <message>
+        <source>不响应</source>
+        <translation>Ignore</translation>
     </message>
     <message>
         <source>开始截图</source>
@@ -2279,6 +2291,17 @@
     </message>
 </context>
 <context>
+    <name>KeyAgainHint</name>
+    <message>
+        <source>再按一次</source>
+        <translation>Press again</translation>
+    </message>
+    <message>
+        <source>再按一次 &lt;b&gt;%1&lt;/b&gt; %2</source>
+        <translation>Press &lt;b&gt;%1&lt;/b&gt; again: %2</translation>
+    </message>
+</context>
+<context>
     <name>OcrBubble</name>
     <message>
         <source>识别文字</source>
@@ -2352,8 +2375,8 @@
         <translation>Open link</translation>
     </message>
     <message>
-        <source>识别文字</source>
-        <translation>Read text</translation>
+        <source>识别结果</source>
+        <translation>Recognized text</translation>
     </message>
     <message>
         <source>正在识别…</source>
