@@ -152,16 +152,22 @@ Picture render(std::span<const Row> rows, const QFont& font, int unit)
     return picture;
 }
 
-std::vector<QPoint> place(const Picture& picture, QSize region, int unit, bool left)
+std::vector<QPoint> place(const Picture& picture, QSize region, int unit, Place where)
 {
     const int margin = marginFor(unit);
     const int gap = rowGapFor(unit);
+    const bool top = atTop(where);
     std::vector<QPoint> at(picture.rows.size());
-    int bottom = region.height() - margin;
+    int edge = top ? margin : region.height() - margin; // the next row's side toward the frame's edge
     for (size_t i = picture.rows.size(); i-- > 0;) {
         const QRect& row = picture.rows[i];
-        at[i] = QPoint(left ? margin : region.width() - margin - row.width(), bottom - row.height());
-        bottom -= row.height() + gap;
+        int x = margin;
+        if (where == Place::BottomCenter || where == Place::TopCenter)
+            x = (region.width() - row.width()) / 2;
+        else if (where == Place::BottomRight || where == Place::TopRight)
+            x = region.width() - margin - row.width();
+        at[i] = QPoint(x, top ? edge : edge - row.height());
+        edge += top ? row.height() + gap : -(row.height() + gap);
     }
     return at;
 }

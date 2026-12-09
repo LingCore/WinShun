@@ -14,9 +14,11 @@ Item {
     // line up in two columns, and in one.
     readonly property real labelWidth: Math.ceil(Math.max(qualityLabel.implicitWidth, pointerLabel.implicitWidth, folderLabel.implicitWidth,
                                                           rateLabel.implicitWidth, keysLabel.implicitWidth))
-    // One column where the panel is too narrow for two.
+    // One column where the panel is too narrow for two. The keys' place is
+    // counted while it is not shown: choosing to show keys moves no column.
     readonly property bool wide: Math.max(qualityRow.implicitWidth, pointerRow.implicitWidth) + grid.columnSpacing
-                                 + Math.max(rateRow.implicitWidth, keysRow.implicitWidth) <= width
+                                 + Math.max(rateRow.implicitWidth, keysRow.implicitWidth
+                                            + (keysPlace.visible ? 0 : keysPlace.implicitWidth + keysRow.spacing)) <= width
     implicitHeight: content.implicitHeight
 
     ColumnLayout {
@@ -191,6 +193,13 @@ Item {
                         onClicked: options.recorder.keys = Recorder.KeysAll
                     }
                 }
+                PlacePicker { // #628: where the keys and buttons pressed show in the frame
+                    id: keysPlace
+                    objectName: "recordingKeysPlace"
+                    visible: options.recorder.keys !== Recorder.KeysOff || options.recorder.mouseButtons
+                    place: options.recorder.keysPlace
+                    onPicked: (place) => options.recorder.keysPlace = place
+                }
             }
         }
         Text {
@@ -272,6 +281,77 @@ Item {
         Row {
             id: strip
             spacing: 2
+        }
+    }
+    // Where the keys show in the frame: the frame in small with its six
+    // places (the corners and the middles of the top and bottom edges), the
+    // chosen one marked as a row of keys in the accent colour.
+    component PlacePicker: Item {
+        id: picker
+
+        property int place: Recorder.KeysBottomRight
+        signal picked(int place)
+        // Left to right, the top edge then the bottom one.
+        readonly property var places: [
+            { place: Recorder.KeysTopLeft, name: qsTr("左上角"), id: "TopLeft" },
+            { place: Recorder.KeysTopCenter, name: qsTr("顶部中间"), id: "TopCenter" },
+            { place: Recorder.KeysTopRight, name: qsTr("右上角"), id: "TopRight" },
+            { place: Recorder.KeysBottomLeft, name: qsTr("左下角"), id: "BottomLeft" },
+            { place: Recorder.KeysBottomCenter, name: qsTr("底部中间"), id: "BottomCenter" },
+            { place: Recorder.KeysBottomRight, name: qsTr("右下角"), id: "BottomRight" }
+        ]
+        readonly property int inset: 2 // the frame's edge to the places
+        readonly property int cellWidth: 18
+        readonly property int cellHeight: 14
+
+        implicitWidth: 3 * cellWidth + 2 * inset
+        implicitHeight: 2 * cellHeight + 2 * inset
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("按键显示位置")
+
+        Rectangle { // the frame recorded
+            anchors.fill: parent
+            radius: Theme.controlRadius
+            color: "transparent"
+            border.width: Theme.edge(Screen.devicePixelRatio)
+            border.color: Theme.controlBorder
+        }
+        Grid {
+            x: picker.inset
+            y: picker.inset
+            columns: 3
+            Repeater {
+                model: picker.places
+                RecordingButton {
+                    id: cell
+                    required property var modelData
+                    required property int index
+                    readonly property int column: index % 3
+                    readonly property bool upper: index < 3
+
+                    objectName: "recordingKeysPlace" + modelData.id
+                    implicitWidth: picker.cellWidth
+                    implicitHeight: picker.cellHeight
+                    checkable: true
+                    autoExclusive: true
+                    selectionFill: false // the mark says which: a filled key would hide it
+                    checked: picker.place === modelData.place
+                    tip: qsTr("按键显示在%1").arg(modelData.name)
+                    tipsEnabled: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: tip
+                    onClicked: picker.picked(modelData.place)
+
+                    Rectangle { // a row of keys, where it would show
+                        width: 10
+                        height: 4
+                        radius: 2
+                        x: cell.column === 0 ? 3 : cell.column === 1 ? (cell.width - width) / 2 : cell.width - width - 3
+                        y: cell.upper ? 3 : cell.height - height - 3
+                        color: cell.checked ? Theme.accentFill : cell.hovered ? Theme.text : Theme.faint
+                    }
+                }
+            }
         }
     }
     component ChoiceButton: RecordingButton {

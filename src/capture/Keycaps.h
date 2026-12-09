@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace ws::capture::keycaps {
@@ -29,6 +30,16 @@ enum class Mode : std::uint8_t {
 };
 Mode modeFromName(QStringView name); // "off", "shortcuts", "all"; anything else is Off
 QString modeName(Mode mode);
+
+// Where the rows go in the frame ([Capture] RecordingKeysPlace, GitHub
+// #628): a corner, or the middle of the top or bottom edge. Kept by its name.
+enum class Place : std::uint8_t { BottomRight, BottomCenter, BottomLeft, TopLeft, TopCenter, TopRight };
+Place placeFromName(QStringView name); // "bottom-right", "bottom-center"…; anything else is BottomRight
+QString placeName(Place place);
+constexpr bool atTop(Place place) noexcept
+{
+    return place == Place::TopLeft || place == Place::TopCenter || place == Place::TopRight;
+}
 
 // The modifiers held as a key goes down.
 enum Modifier : std::uint8_t {
@@ -99,6 +110,7 @@ struct Key {
 struct Config {
     Mode mode = Mode::Off;
     bool mouse = false; // mouse buttons shown
+    Place place = Place::BottomRight;
     Words words;
     std::vector<Hotkey> own;
     qint64 doubleTap = 5'000'000; // between the taps of a modifier's double tap (100 ns)
@@ -114,7 +126,10 @@ struct Row {
     qint64 last = 0; // lingers from here: its last press or repeat
 };
 
-inline constexpr qint64 kFadeIn = 900'000; // 90 ms
+// A row comes in over a few frames, not in one: at 30 frames a second 90 ms
+// was two steps of opacity and read as a jump (GitHub #628).
+inline constexpr qint64 kFadeIn = 1'600'000; // 160 ms
+inline constexpr qint64 kSlide = 2'000'000; // 200 ms: a row moves into its place, the others make room
 inline constexpr qint64 kLinger = 25'000'000; // 2.5 s after the last press
 inline constexpr qint64 kFadeOut = 2'000'000; // 200 ms
 inline constexpr int kRows = 3; // the newest at the bottom
@@ -131,6 +146,12 @@ public:
     quint64 revision() const { return m_revision; } // changes with what the rows show
     const Config& config() const { return m_config; }
     static float opacity(const Row& row, qint64 time);
+    // How far the row at `index` (of `rows`, the oldest first) is from its
+    // place at `time`, in pixels along the stack: `rise` while it comes in
+    // from the frame's edge, and a `pitch` (a row and the gap) for each newer
+    // row still coming in, which it makes room for. Eased out to nothing in
+    // kSlide. Positive: toward the edge the stack stands on.
+    static int offset(std::span<const Row> rows, size_t index, qint64 time, int pitch, int rise);
 
 private:
     void mouse(const Key& key);
@@ -164,9 +185,10 @@ int unitFor(QSize region, double dpr, double outputScale);
 int marginFor(int unit);
 int rowGapFor(int unit);
 int rowsThatFit(QSize region, int unit);
-// The rows go to the bottom right corner, or to the bottom left while the
-// pointer is in the bottom right as they appear (they would cover what it
-// points at). `cursor` relative to the region.
-bool preferLeft(QPoint cursor, QSize region, int unit);
+int riseFor(int unit); // how far from its place a row starts coming in
+// The rows go where the user chose, or to the other end of that edge while
+// the pointer is at the chosen place as they appear (they would cover what
+// it points at); the middle of an edge stays. `cursor` relative to the region.
+Place clearOf(Place wanted, QPoint cursor, QSize region, int unit);
 
 } // namespace ws::capture::keycaps

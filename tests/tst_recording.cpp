@@ -1260,37 +1260,46 @@ private slots:
     }
 
     // GitHub #98: "Ctrl + S" at 100 ms in Shortcuts mode, through the GPU
-    // overlay and the encoder: there in the frames after it, gone 2.5 s
-    // (and a fade) later, and gone at once with a pause.
+    // overlay and the encoder: there in the frames after it (once it has
+    // come in, #628), gone 2.5 s (and a fade) later, and gone at once with a
+    // pause. At the place chosen (#628), and not at the usual one then.
     void keycapsInFrames_data()
     {
         QTest::addColumn<bool>("pause");
-        QTest::newRow("shown-then-gone") << false;
-        QTest::newRow("cleared-by-a-pause") << true;
+        QTest::addColumn<bool>("topLeft");
+        QTest::newRow("shown-then-gone") << false << false;
+        QTest::newRow("cleared-by-a-pause") << true << false;
+        QTest::newRow("at-the-top-left") << false << true;
     }
 
     void keycapsInFrames()
     {
         QFETCH(bool, pause);
+        QFETCH(bool, topLeft);
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());
         Options options;
         options.path = temporary.filePath(u"keys.mp4"_s);
         options.region = QRect(0, 0, 640, 360);
         options.keys.mode = ws::capture::keycaps::Mode::Shortcuts;
+        if (topLeft)
+            options.keys.place = ws::capture::keycaps::Place::TopLeft;
         options.keyFont = QGuiApplication::font();
         options.keyInput = std::make_shared<KeyStream>(); // the hook's queue, empty here
         // The row: 36 px high (unit), 18 px from the bottom right corner;
-        // its "S" keycap the 26 px before its 5 px padding.
-        const QRect spot(594, 312, 20, 22);
+        // its "S" keycap the 26 px before its 5 px padding. At the top left:
+        // 18 px from that corner, its "Ctrl" keycap after the padding.
+        const QRect usual(594, 312, 20, 22);
+        const QRect spot = topLeft ? QRect(24, 24, 20, 22) : usual;
         Control control;
         std::atomic<qint64> pausedAt {-1};
         Result result;
         HRESULT decoded = E_FAIL;
         QList<QPair<qint64, double>> frames; // time, the dark share of the spot
+        double elsewhere = 0; // the most the usual spot darkened while the rows are at another place
         std::jthread worker([&] {
-            result = sample(options, pause ? 1200 : 3200, control, [&](const Progress& progress) {
-                if (pause && pausedAt < 0 && progress.elapsedMs >= 250) {
+            result = sample(options, pause ? 1500 : 3200, control, [&](const Progress& progress) {
+                if (pause && pausedAt < 0 && progress.elapsedMs >= 450) {
                     pausedAt = progress.elapsedMs;
                     control.paused = true;
                 }
@@ -1309,6 +1318,17 @@ private slots:
                     }
                 }
                 frames.append({ms, double(dark) / (spot.width() * spot.height())});
+                if (topLeft) {
+                    int other = 0;
+                    for (int y = usual.top(); y <= usual.bottom(); ++y) {
+                        const unsigned char* row = top + qint64(y) * pitch;
+                        for (int x = usual.left(); x <= usual.right(); ++x) {
+                            const unsigned char* bgr = row + x * 4;
+                            if (bgr[0] + bgr[1] + bgr[2] < 3 * 120) ++other;
+                        }
+                    }
+                    elsewhere = std::max(elsewhere, double(other) / (usual.width() * usual.height()));
+                }
             });
         });
         if (pause) {
@@ -1332,7 +1352,7 @@ private slots:
         for (const auto& [ms, dark] : frames) {
             if (ms < 90) {
                 QVERIFY2(dark < 0.3, qPrintable(seen)); // nothing before the key (the sample's own text: ~0.13)
-            } else if (ms >= 190 && ms <= (pause ? 240 : 2500)) {
+            } else if (ms >= 310 && ms <= (pause ? 440 : 2500)) { // in its place 200 ms after the key
                 QVERIFY2(dark > 0.6, qPrintable(seen));
                 ++shown;
             } else if (pause ? ms > pausedAt + 40 : ms >= 2850) {
@@ -1342,6 +1362,7 @@ private slots:
         }
         QVERIFY2(shown >= (pause ? 1 : 60), qPrintable(seen));
         QVERIFY2(gone >= (pause ? 20 : 8), qPrintable(seen));
+        QVERIFY2(elsewhere < 0.3, qPrintable(QString::number(elsewhere)));
     }
 
     // The trail's line: smoothed through the pointer's places, young (wide,

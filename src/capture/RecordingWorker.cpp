@@ -261,6 +261,7 @@ Result recordIsolated(const WorkerProgram& program, const Options& options, Cont
         {u"pointerScale"_s, options.pointerScale},
         {u"outputScale"_s, options.outputScale}, {u"font"_s, options.keyFont.toString()},
         {u"keys"_s, int(options.keys.mode)}, {u"mouse"_s, options.keys.mouse},
+        {u"keysPlace"_s, keycaps::placeName(options.keys.place)},
         {u"doubleTap"_s, options.keys.doubleTap}, {u"hotkeys"_s, hotkeys},
         {u"words"_s, QJsonArray {w.space, w.left, w.right, w.middle, w.back, w.forward}}, {u"syntheticMs"_s, syntheticMs}};
     Result result;
@@ -335,6 +336,7 @@ static int runWorker()
     options.keyFont.fromString(request.value(u"font"_s).toString());
     options.keys.mode = keycaps::Mode(request.value(u"keys"_s).toInt());
     options.keys.mouse = request.value(u"mouse"_s).toBool();
+    options.keys.place = keycaps::placeFromName(request.value(u"keysPlace"_s).toString());
     options.keys.doubleTap = request.value(u"doubleTap"_s).toInteger(5'000'000);
     const auto words = request.value(u"words"_s).toArray();
     if (words.size() == 6) options.keys.words = {words[0].toString(), words[1].toString(), words[2].toString(),

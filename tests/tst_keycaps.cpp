@@ -21,6 +21,7 @@ using namespace ws::capture::keycaps;
 namespace {
 
 constexpr qint64 kMs = 10'000;
+constexpr qint64 kSecond = 1000 * kMs;
 
 Config config(Mode mode, bool mouse = false)
 {
@@ -517,13 +518,37 @@ private slots:
         QVERIFY2(white > 40, qPrintable(QString::number(white)));
         // The newest (the last) at the bottom right, the one before above it.
         const QSize region(1920, 1080);
-        const auto right = place(picture, region, unit, false);
+        const auto right = place(picture, region, unit, Place::BottomRight);
         QCOMPARE(right[1], QPoint(1920 - marginFor(unit) - picture.rows[1].width(), 1080 - marginFor(unit) - unit));
         QCOMPARE(right[0], QPoint(1920 - marginFor(unit) - picture.rows[0].width(), right[1].y() - rowGapFor(unit) - unit));
-        const auto left = place(picture, region, unit, true);
+        const auto left = place(picture, region, unit, Place::BottomLeft);
         QCOMPARE(left[0].x(), marginFor(unit));
         QCOMPARE(left[1].x(), marginFor(unit));
         QCOMPARE(left[1].y(), right[1].y());
+        // The other places (#628). At the top the newest is nearest the edge too: the one before it below.
+        const auto middle = place(picture, region, unit, Place::BottomCenter);
+        QCOMPARE(middle[1], QPoint((1920 - picture.rows[1].width()) / 2, right[1].y()));
+        QCOMPARE(middle[0], QPoint((1920 - picture.rows[0].width()) / 2, right[0].y()));
+        const auto topRight = place(picture, region, unit, Place::TopRight);
+        QCOMPARE(topRight[1], QPoint(right[1].x(), marginFor(unit)));
+        QCOMPARE(topRight[0], QPoint(right[0].x(), marginFor(unit) + unit + rowGapFor(unit)));
+        const auto topLeft = place(picture, region, unit, Place::TopLeft);
+        QCOMPARE(topLeft[1], QPoint(marginFor(unit), marginFor(unit)));
+        QCOMPARE(topLeft[0].y(), topRight[0].y());
+        QCOMPARE(place(picture, region, unit, Place::TopCenter)[1], QPoint(middle[1].x(), marginFor(unit)));
+        // Every place keeps every row inside the frame, a margin from its edges.
+        for (const Place where : {Place::BottomRight, Place::BottomCenter, Place::BottomLeft, Place::TopLeft, Place::TopCenter, Place::TopRight}) {
+            const auto at = place(picture, region, unit, where);
+            for (size_t i = 0; i < at.size(); ++i) {
+                const QRect row(at[i], picture.rows[i].size());
+                QVERIFY(QRect(QPoint(0, 0), region).adjusted(marginFor(unit), marginFor(unit), -marginFor(unit), -marginFor(unit)).contains(row));
+            }
+            QCOMPARE(placeFromName(placeName(where)), where);
+        }
+        QCOMPARE(placeName(Place::BottomRight), u"bottom-right"_s);
+        QCOMPARE(placeName(Place::TopCenter), u"top-center"_s);
+        QCOMPARE(placeFromName(u"nowhere"), Place::BottomRight);
+        QCOMPARE(placeFromName(u""), Place::BottomRight);
         QVERIFY(render({}, QGuiApplication::font(), unit).image.isNull());
         // A count adds to the row; a GIF's larger unit makes all of it larger.
         rows[0].count = 1;
@@ -676,13 +701,76 @@ private slots:
         QCOMPARE(rowsThatFit(QSize(100, 30), 20), 1);
         // Out of the pointer's way.
         const QSize region(1920, 1080);
-        QVERIFY(preferLeft(QPoint(1800, 1000), region, 54));
-        QVERIFY(preferLeft(QPoint(1920 - 9 * 54, 1080 - 243), region, 54));
-        QVERIFY(!preferLeft(QPoint(1919 - 9 * 54, 1000), region, 54));
-        QVERIFY(!preferLeft(QPoint(1800, 1080 - 244), region, 54));
-        QVERIFY(!preferLeft(QPoint(-5, -5), region, 54));
-        QVERIFY(preferLeft(QPoint(399, 299), QSize(400, 300), 54)); // half the region at most
-        QVERIFY(!preferLeft(QPoint(199, 299), QSize(400, 300), 54));
+        const auto dodges = [&](Place wanted, QPoint cursor, QSize frame = QSize(1920, 1080)) {
+            return clearOf(wanted, cursor, frame, 54) != wanted;
+        };
+        QVERIFY(dodges(Place::BottomRight, QPoint(1800, 1000)));
+        QCOMPARE(clearOf(Place::BottomRight, QPoint(1800, 1000), region, 54), Place::BottomLeft);
+        QVERIFY(dodges(Place::BottomRight, QPoint(1920 - 9 * 54, 1080 - 243)));
+        QVERIFY(!dodges(Place::BottomRight, QPoint(1919 - 9 * 54, 1000)));
+        QVERIFY(!dodges(Place::BottomRight, QPoint(1800, 1080 - 244)));
+        QVERIFY(!dodges(Place::BottomRight, QPoint(-5, -5)));
+        QVERIFY(dodges(Place::BottomRight, QPoint(399, 299), QSize(400, 300))); // half the region at most
+        QVERIFY(!dodges(Place::BottomRight, QPoint(199, 299), QSize(400, 300)));
+        // The place chosen (#628): to the other end of the same edge, and only from where the rows would be.
+        QCOMPARE(clearOf(Place::BottomLeft, QPoint(100, 1000), region, 54), Place::BottomRight);
+        QCOMPARE(clearOf(Place::BottomLeft, QPoint(1800, 1000), region, 54), Place::BottomLeft);
+        QCOMPARE(clearOf(Place::TopRight, QPoint(1800, 100), region, 54), Place::TopLeft);
+        QCOMPARE(clearOf(Place::TopRight, QPoint(1800, 1000), region, 54), Place::TopRight);
+        QCOMPARE(clearOf(Place::TopLeft, QPoint(100, 100), region, 54), Place::TopRight);
+        QCOMPARE(clearOf(Place::TopLeft, QPoint(100, 244), region, 54), Place::TopLeft);
+        // The middle of an edge stays: there is no other end to go to.
+        QCOMPARE(clearOf(Place::BottomCenter, QPoint(960, 1070), region, 54), Place::BottomCenter);
+        QCOMPARE(clearOf(Place::TopCenter, QPoint(960, 10), region, 54), Place::TopCenter);
+        QVERIFY(atTop(Place::TopLeft) && atTop(Place::TopCenter) && atTop(Place::TopRight));
+        QVERIFY(!atTop(Place::BottomLeft) && !atTop(Place::BottomCenter) && !atTop(Place::BottomRight));
+    }
+
+    // A row eases into its place and the others make room, over a few
+    // frames (#628): no row is where it will rest in one step.
+    void rowsMoveIntoPlace()
+    {
+        const int pitch = 60, rise = 20;
+        Row first;
+        first.shown = first.last = 0;
+        std::vector<Row> rows {first};
+        // Alone: from `rise` away to its place, never past it, slowing down.
+        QCOMPARE(Model::offset(rows, 0, 0, pitch, rise), rise);
+        QCOMPARE(Model::offset(rows, 0, kSlide, pitch, rise), 0);
+        QCOMPARE(Model::offset(rows, 0, kSlide * 5, pitch, rise), 0);
+        int before = rise, steps = 0;
+        for (qint64 t = 0; t <= kSlide; t += kSecond / 60) {
+            const int now = Model::offset(rows, 0, t, pitch, rise);
+            QVERIFY(now >= 0 && now <= before);
+            steps += now != before;
+            before = now;
+        }
+        QVERIFY2(steps >= 6, qPrintable(QString::number(steps)));
+        QVERIFY(Model::offset(rows, 0, kSlide / 2, pitch, rise) < rise / 4); // most of the way in the first half
+        // At 30 frames a second the fade and the move still take several frames each.
+        QVERIFY(kFadeIn >= 4 * kSecond / 30);
+        QVERIFY(kSlide >= 5 * kSecond / 30);
+
+        // A second row comes: the first starts where it was (a pitch toward
+        // the edge from its new place) and glides away; the new one rises.
+        Row second;
+        second.shown = second.last = kSecond;
+        rows.push_back(second);
+        QCOMPARE(Model::offset(rows, 0, kSecond, pitch, rise), pitch);
+        QCOMPARE(Model::offset(rows, 1, kSecond, pitch, rise), rise);
+        const int midway = Model::offset(rows, 0, kSecond + kSlide / 3, pitch, rise);
+        QVERIFY(midway > 0 && midway < pitch);
+        QCOMPARE(Model::offset(rows, 0, kSecond + kSlide, pitch, rise), 0);
+        QCOMPARE(Model::offset(rows, 1, kSecond + kSlide, pitch, rise), 0);
+        // Two more in quick succession: the moves add up, and all come to rest.
+        Row third;
+        third.shown = third.last = kSecond + kSlide / 4;
+        rows.push_back(third);
+        QVERIFY(Model::offset(rows, 0, kSecond + kSlide / 4, pitch, rise) > pitch);
+        QCOMPARE(Model::offset(rows, 0, kSecond + 2 * kSlide, pitch, rise), 0);
+        QCOMPARE(Model::offset(rows, 5, kSecond, pitch, rise), 0); // no such row
+        QCOMPARE(riseFor(54), 22);
+        QCOMPARE(riseFor(5), 4);
     }
 };
 

@@ -4264,8 +4264,22 @@ int runRecording(const QStringList& args)
     }
     // Resolve the current QML item each time: this exercises its hit area and
     // binding, including the pause button's change to Resume, not just slots.
-    const auto click = [&](const char* name) {
+    // By the items on the screen too: a Repeater's are not QObject children of the window.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> inItems = [&](QQuickItem* from, const QString& name) -> QQuickItem* {
+        if (from->objectName() == name)
+            return from;
+        for (QQuickItem* child : from->childItems()) {
+            if (QQuickItem* found = inItems(child, name))
+                return found;
+        }
+        return nullptr;
+    };
+    const auto named = [&](const char* name) {
         auto* item = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
+        return item ? item : inItems(panel->contentItem(), QString::fromLatin1(name));
+    };
+    const auto click = [&](const char* name) {
+        auto* item = named(name);
         if (!item || !item->isVisible() || !item->isEnabled()) {
             say(u"recording button unavailable: %1"_s.arg(QString::fromLatin1(name)));
             saved = false;
@@ -4498,6 +4512,41 @@ int runRecording(const QStringList& args)
     saved = saveGrab(panel, out.filePath(u"options-all-keys.png"_s)) && saved;
     click("recordingKeysShortcuts");
     saved = recorder->keys() == Recorder::KeysShortcuts && saved;
+    {
+        // Where the keys show (GitHub #628): the small frame is there while
+        // keys or buttons are shown, each of its six places can be chosen and
+        // is remembered, and showing or hiding it moves no column.
+        const auto* picker = panel->findChild<QQuickItem*>(u"recordingKeysPlace"_s);
+        const auto* content = panel->findChild<QQuickItem*>(u"recordingOptionsContent"_s);
+        bool places = picker && content && picker->isVisible();
+        const bool wide = content && content->property("wide").toBool();
+        const Recorder::KeyPlace original = recorder->keysPlace();
+        const std::pair<const char*, Recorder::KeyPlace> cells[] {
+            {"recordingKeysPlaceBottomLeft", Recorder::KeysBottomLeft}, {"recordingKeysPlaceBottomCenter", Recorder::KeysBottomCenter},
+            {"recordingKeysPlaceBottomRight", Recorder::KeysBottomRight}, {"recordingKeysPlaceTopRight", Recorder::KeysTopRight},
+            {"recordingKeysPlaceTopCenter", Recorder::KeysTopCenter}, {"recordingKeysPlaceTopLeft", Recorder::KeysTopLeft}};
+        for (const auto& [name, place] : cells) {
+            click(name);
+            const auto* cell = named(name);
+            places = places && recorder->keysPlace() == place && preferences.keysPlace == place && cell
+                && cell->property("checked").toBool();
+        }
+        settle(panel);
+        places = saveGrab(panel, out.filePath(u"options-keys-place.png"_s)) && places;
+        click(cells[original == Recorder::KeysBottomLeft ? 0 : original == Recorder::KeysBottomCenter ? 1
+            : original == Recorder::KeysBottomRight ? 2 : original == Recorder::KeysTopRight ? 3
+            : original == Recorder::KeysTopCenter ? 4 : 5].first);
+        places = places && recorder->keysPlace() == original;
+        click("recordingKeysOff");
+        settle(panel);
+        places = places && picker && !picker->isVisible() && content->property("wide").toBool() == wide;
+        click("recordingMouseButtons"); // buttons alone show there too
+        settle(panel);
+        places = places && picker && picker->isVisible();
+        click("recordingMouseButtons");
+        say(u"keys' place: chosen, remembered, hidden with nothing to show: %1"_s.arg(places));
+        saved = places && saved;
+    }
     click("recordingKeysOff");
     saved = recorder->clickHighlights() != originalClicks && saved;
     click("recordingClicks");

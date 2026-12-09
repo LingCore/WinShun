@@ -23,9 +23,10 @@ struct Picture {
 };
 Picture render(std::span<const Row> rows, const QFont& font, int unit);
 
-// Each row's top left in the frame (`region` the frame's size): the last
-// row (the newest) at the bottom, those before it above, to the right edge
-// or to the left one.
-std::vector<QPoint> place(const Picture& picture, QSize region, int unit, bool left);
+// Each row's top left in the frame (`region` the frame's size), at `where`.
+// The last row (the newest) is nearest the frame's edge: at the bottom the
+// ones before it are above it, at the top below it. To the left edge, to the
+// right one, or each row about the middle.
+std::vector<QPoint> place(const Picture& picture, QSize region, int unit, Place where);
 
 } // namespace ws::capture::keycaps

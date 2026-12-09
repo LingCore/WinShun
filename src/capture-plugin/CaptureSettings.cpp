@@ -252,6 +252,11 @@ CaptureOptions CaptureOptions::load(const QString& file)
     if (o.recordingKeys != u"shortcuts" && o.recordingKeys != u"all")
         o.recordingKeys = d.recordingKeys;
     o.recordingMouseButtons = readOrDefault(s, u"Capture/RecordingMouseButtons"_s, d.recordingMouseButtons);
+    // keycaps::placeName's names (said here again: this file is built without the recorder).
+    o.recordingKeysPlace = readOrDefault(s, u"Capture/RecordingKeysPlace"_s, d.recordingKeysPlace).trimmed().toLower();
+    if (!QStringList {u"bottom-right"_s, u"bottom-center"_s, u"bottom-left"_s, u"top-left"_s, u"top-center"_s, u"top-right"_s}
+             .contains(o.recordingKeysPlace))
+        o.recordingKeysPlace = d.recordingKeysPlace;
     o.recordingCursorTrail = readOrDefault(s, u"Capture/RecordingCursorTrail"_s, d.recordingCursorTrail);
     const QString action = readOrDefault(s, u"Capture/PinDoubleClick"_s, d.pinDoubleClick).trimmed().toLower();
     o.pinDoubleClick = action == u"close" || action == u"collapse" || action == u"none" ? action : u"reset"_s;
@@ -359,6 +364,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/RecordingFormat"_s, recordingFormat);
     s.setValue(u"Capture/RecordingKeys"_s, recordingKeys);
     s.setValue(u"Capture/RecordingMouseButtons"_s, recordingMouseButtons);
+    s.setValue(u"Capture/RecordingKeysPlace"_s, recordingKeysPlace);
     s.setValue(u"Capture/RecordingCursorTrail"_s, recordingCursorTrail);
     s.setValue(u"Capture/PinDoubleClick"_s, pinDoubleClick);
     s.setValue(u"Capture/PinAutoOcr"_s, pinAutoOcr);

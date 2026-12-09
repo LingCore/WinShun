@@ -1256,7 +1256,9 @@ Result run(const Options& options, Control& control, const std::function<void(co
         std::vector<QPoint> keyPlaces;
         std::vector<KeycapDraw> keyDraws;
         quint64 keysDrawn = keys.revision();
-        bool keysLeft = false;
+        keycaps::Place keysAt = options.keys.place;
+        const int keyPitch = keyUnit + keycaps::rowGapFor(keyUnit);
+        const int keyRise = keycaps::riseFor(keyUnit);
         qint64 syntheticKey = showKeys && syntheticMs >= 0 ? kSecond / 10 : -1;
         if (options.keyInput) options.keyInput->discardBefore(start);
         for (const auto& input : audio) input->start();
@@ -1366,21 +1368,28 @@ Result run(const Options& options, Control& control, const std::function<void(co
                     keys.advance(elapsed);
                     const auto& rows = keys.rows();
                     if (keyPicture.rows.empty() && !rows.empty() && syntheticMs < 0) {
-                        // A new stack: out of the pointer's way.
+                        // A new stack: where the user chose, out of the pointer's way.
                         POINT cursor {};
-                        keysLeft = ::GetPhysicalCursorPos(&cursor)
-                            && keycaps::preferLeft(QPoint(cursor.x, cursor.y) - options.region.topLeft(), options.region.size(), keyUnit);
+                        keysAt = ::GetPhysicalCursorPos(&cursor)
+                            ? keycaps::clearOf(options.keys.place, QPoint(cursor.x, cursor.y) - options.region.topLeft(),
+                                  options.region.size(), keyUnit)
+                            : options.keys.place;
                     }
                     if (keys.revision() != keysDrawn) {
                         keysDrawn = keys.revision();
                         keyPicture = keycaps::render(std::span(rows).last(std::min(rows.size(), keyRows)), options.keyFont, keyUnit);
-                        keyPlaces = keycaps::place(keyPicture, options.region.size(), keyUnit, keysLeft);
+                        keyPlaces = keycaps::place(keyPicture, options.region.size(), keyUnit, keysAt);
                         pointer->setKeycaps(keyPicture.image);
                     }
                     keyDraws.clear();
+                    // Each row eases into its place and makes room for the next (GitHub #628).
                     const size_t first = rows.size() - keyPicture.rows.size();
-                    for (size_t i = 0; i < keyPicture.rows.size(); ++i)
-                        keyDraws.push_back({keyPicture.rows[i], keyPlaces[i], keycaps::Model::opacity(rows[first + i], elapsed)});
+                    const int toEdge = keycaps::atTop(keysAt) ? -1 : 1;
+                    for (size_t i = 0; i < keyPicture.rows.size(); ++i) {
+                        const int away = keycaps::Model::offset(rows, first + i, elapsed, keyPitch, keyRise);
+                        keyDraws.push_back({keyPicture.rows[i], keyPlaces[i] + QPoint(0, toEdge * away),
+                            keycaps::Model::opacity(rows[first + i], elapsed)});
+                    }
                 }
                 ID3D11Texture2D* input = image;
                 if (pointer)

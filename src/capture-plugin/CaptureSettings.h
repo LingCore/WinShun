@@ -119,6 +119,8 @@ struct CaptureOptions {
     int recordingFormat = 0; // 0: MP4, 1: GIF
     QString recordingKeys = QStringLiteral("off");
     bool recordingMouseButtons = false;
+    // Where the keys and buttons pressed show in the frame (keycaps::placeName): a corner, or the middle of an edge.
+    QString recordingKeysPlace = QStringLiteral("bottom-right");
     bool recordingCursorTrail = false; // a line behind the pointer (Recorder::cursorTrail)
     QString pinDoubleClick = QStringLiteral("reset");
     // Quietly OCR pinned pictures in the background so text can be drag-selected directly.

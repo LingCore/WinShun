@@ -771,7 +771,8 @@ void CaptureApp::apply()
                 static_cast<capture::Recorder::Quality>(p.recordingQuality), p.recordingCursor, p.recordingCountdown,
                 p.recordingClicks, static_cast<capture::Recorder::Format>(p.recordingFormat),
                 static_cast<capture::Recorder::KeyDisplay>(capture::keycaps::modeFromName(p.recordingKeys)),
-                p.recordingMouseButtons, p.recordingFrameRate, p.recordingCursorTrail};
+                p.recordingMouseButtons, p.recordingFrameRate, p.recordingCursorTrail,
+                static_cast<capture::Recorder::KeyPlace>(capture::keycaps::placeFromName(p.recordingKeysPlace))};
         };
         callbacks.recording.remember = [this](const capture::Recorder::Preferences& prefs) {
             m_settings.update([&](CaptureOptions& next) {
@@ -786,6 +787,7 @@ void CaptureApp::apply()
                 next.recordingFormat = prefs.format;
                 next.recordingKeys = capture::keycaps::modeName(static_cast<capture::keycaps::Mode>(prefs.keys));
                 next.recordingMouseButtons = prefs.mouseButtons;
+                next.recordingKeysPlace = capture::keycaps::placeName(static_cast<capture::keycaps::Place>(prefs.keysPlace));
                 next.recordingCursorTrail = prefs.cursorTrail;
             });
         };

@@ -7,6 +7,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 
@@ -43,6 +44,31 @@ QString modeName(Mode mode)
         break;
     }
     return u"off"_s;
+}
+
+namespace {
+
+constexpr std::array<std::pair<Place, QStringView>, 6> kPlaceNames {{
+    {Place::BottomRight, u"bottom-right"},
+    {Place::BottomCenter, u"bottom-center"},
+    {Place::BottomLeft, u"bottom-left"},
+    {Place::TopLeft, u"top-left"},
+    {Place::TopCenter, u"top-center"},
+    {Place::TopRight, u"top-right"},
+}};
+
+} // namespace
+
+Place placeFromName(QStringView name)
+{
+    const auto found = std::ranges::find(kPlaceNames, name, [](const auto& entry) { return entry.second; });
+    return found == kPlaceNames.end() ? Place::BottomRight : found->first;
+}
+
+QString placeName(Place place)
+{
+    const auto found = std::ranges::find(kPlaceNames, place, [](const auto& entry) { return entry.first; });
+    return (found == kPlaceNames.end() ? kPlaceNames.front().second : found->second).toString();
 }
 
 bool hidden(std::uint32_t vk, std::uintptr_t extraInfo, std::uint32_t /*flags*/) noexcept
@@ -478,11 +504,42 @@ int rowsThatFit(QSize region, int unit)
     return std::clamp(room / (unit + rowGapFor(unit)), 1, kRows);
 }
 
-bool preferLeft(QPoint cursor, QSize region, int unit)
+int Model::offset(std::span<const Row> rows, size_t index, qint64 time, int pitch, int rise)
 {
+    if (index >= rows.size())
+        return 0;
+    // What is left of a move that began at `since`: all of it then, none after kSlide, slowing as it arrives.
+    const auto left = [time](qint64 since) {
+        const double t = std::clamp(double(time - since) / double(kSlide), 0.0, 1.0);
+        return (1 - t) * (1 - t) * (1 - t);
+    };
+    double away = rise * left(rows[index].shown);
+    for (size_t newer = index + 1; newer < rows.size(); ++newer)
+        away += pitch * left(rows[newer].shown);
+    return int(std::lround(away));
+}
+
+int riseFor(int unit)
+{
+    return std::max(4, int(std::lround(unit * 0.4)));
+}
+
+Place clearOf(Place wanted, QPoint cursor, QSize region, int unit)
+{
+    Place other = wanted;
+    switch (wanted) {
+    case Place::BottomRight: other = Place::BottomLeft; break;
+    case Place::BottomLeft: other = Place::BottomRight; break;
+    case Place::TopRight: other = Place::TopLeft; break;
+    case Place::TopLeft: other = Place::TopRight; break;
+    case Place::BottomCenter:
+    case Place::TopCenter: return wanted;
+    }
     const int width = std::min(region.width() / 2, 9 * unit);
     const int height = std::min(region.height() / 2, unit * 9 / 2);
-    return QRect(region.width() - width, region.height() - height, width, height).contains(cursor);
+    const bool right = wanted == Place::BottomRight || wanted == Place::TopRight;
+    const QRect corner(right ? region.width() - width : 0, atTop(wanted) ? 0 : region.height() - height, width, height);
+    return corner.contains(cursor) ? other : wanted;
 }
 
 } // namespace ws::capture::keycaps
