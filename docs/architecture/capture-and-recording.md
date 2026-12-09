@@ -81,6 +81,7 @@
 - 滚轮 / `+`/`-` 定点缩放（上限 `kZoomBudget = 24,000,000` 像素，整数倍最近邻），拖角自由缩放，支持无滤波 90° 旋转与翻转；收起为缩略小块（`Tile`）或顶边小条（`Edge`）并在后台 PNG 编码后释放大位图。
 - 穿透贴图仅在存在实例时由 `PinManager` 40 ms 轮询 `GetAsyncKeyState(VK_CONTROL)` + 指针位置，按住 `Ctrl` 临时移除 `WS_EX_TRANSPARENT`（不装键盘钩子）。支持剪贴板文本贴图（`PinImage::renderText`，留 256K 原文）与 `PinAutoOcr` 后台静默识字供直接拖选或按 `T` 框选复制。`PinFrame`（默认开）关掉或贴图菜单“边框和阴影”取消后，`pinFrame(dpr, false)` 的边框与阴影均为 0，窗口矩形即图片矩形（收起的小块、顶边标签始终带框）；`PinManager::setFramed` 只在设置值变化时改已有贴图，保留单张贴图的菜单选择。`OcrMergeLines`（默认关）让识别文字窗口、识别后直接复制和贴图“复制全部文字”先过 `ocrMergeLines`。
 
+- **重启后恢复（`pinkeep` / `[Capture] PinKeep`，默认开，#629）**：贴图只活在进程里，更新、重启或崩溃后全没了。`PinManager::setKeepFolder(<插件数据目录>\pins)` 之后，每张贴图的状态（`pinkeep::State`：展开时的原点、缩放与复位缩放、透明度、置顶、穿透、边框、分组、收起形态与顶边标签位置、来源文件、显示的是原文还是译文）和内容（原图 PNG、译文面、标注工程、复制的文字、译文文字）写进该目录：`PinWindow::Host::changed`（`present` / `moveTo` / 置顶 / 穿透处触发，很频繁）只启动一个 600 ms 的单次定时器，`syncKept` 逐张比对状态写 `index.json`（`QSaveFile`），内容只在 `revision()` 或是否有译文面变了才在单线程 `QThreadPool`（低优先级、空闲 10 秒退出）里重写为新一代文件 `pin-<贴图>-<序号>.*`，清单指向新文件后才删旧文件。用户关闭贴图（`closed`）即删它那一份；管理器析构（Win顺 退出、插件停用）时只落盘不删。`Store` 只删清单点名的、且文件名符合自己命名、直接位于该目录的普通文件（不跟链接、不进子目录），清单损坏或指向别处的条目直接丢弃。启动时 `CaptureApp::applyPinKeep` 只在清单里有贴图时才建 `PinManager`，`restoreKept` 在线程里解码后 `bringBack`：`PinWindow` 以 `Kept` 构造（不抢焦点、先不显示，收起/分组就位后 `SW_SHOWNA`），原显示器不在时 `pinkeep::reachable` 挪到最近的工作区；恢复的贴图第一次得到焦点或输入时才开始后台识字（`wake`），开机不为每张图跑 OCR。关掉开关：`Store::clear()` 立即删文件。“隐藏全部贴图”不保存，重启后贴图都显示。
 ### 3.4 图片编辑窗口（`EditWindow.qml` / `CaptureEditor` / `EditView`）
 
 - 首次使用时创建单个 `EditWindow` 并隐藏复用（绝不 `deleteLater`）。`EditView` 按设备像素算视口（100% Nearest、小于 100% Linear，超长图按短边适配防低于 25%）；支持多选、无损自由裁剪（`SetCrop` 保留原 `base.png`）、吸管（`I`）及贴图原地覆盖编辑。关闭时 `model.end()` → cloak → 画两空帧释瓦片 → 隐藏 → `releaseResources()` → `IdleTrim::poke()`。
@@ -166,7 +167,7 @@
 
 - **点击高亮（`RecordingPointer` / `RawClicks`）**：录制期间订阅鼠标 Raw Input，按物理坐标与消息时钟送 `ClickStream`（≤16 待处理、≤8 个 0.5 s 脉冲，滤除选区外与控制条），Direct2D 合成至独立 BGRA 纹理。`PointerOverlay` 自下而上合成：拖尾 → 点击脉冲 → 自绘指针 → 键帽。
 - **鼠标拖尾（`CursorTrail` / `CursorArt` / `PointerTrail`）**：仅在同时录指针时生效（面板里指针关着时拖尾显示为关，点开拖尾会一并打开录指针，不做置灰的死按钮）。工作进程每轮主循环（≥60 次/秒）取 `GetCursorInfo` + `GetPhysicalCursorPos`，移动 ≥0.5 px 才记采样，采样存活 0.5 s；以相邻采样中点为端点、采样为控制点的二次曲线平滑成折线，每点带 life（指针处 1）与 place（尾 0），宽度 = 指针尺寸 × 6/32 × life、不透明度 = life，停下后尾部先到期、整条线缩回指针。拖尾先以 `D2D1_PRIMITIVE_BLEND_COPY` 画进按需增长的透明中间位图（新段覆盖旧段，自交处不叠色，指针端平头），再叠到帧上。拖尾必须在指针之下：WGC 关 `IsCursorCaptureEnabled`（1903–1909 无该接口时指针仍在帧里，拖尾只能盖在其上：不再自绘，记一条日志）、GDI 源不画指针，由 `CursorShapes` 按 Windows 实际显示重画——标准指针（与 `LoadCursorW(IDC_*)` 句柄比对）按 `CursorBaseSize`（缺省 32）× 显示器缩放取尺寸（`GetIconInfo` 只给系统 DPI 的默认尺寸，放大指针时会小一截），自行解析 `HKCU\Control Panel\Cursors` 方案文件（`cursorFileFrames`）：.cur 取恰为该尺寸的那一帧原样（经 `CreateIconFromResourceEx` 按原尺寸解码，与 DWM 所画逐像素一致；`LoadImageW` 按尺寸加载会改从更大帧重采样，轮廓差约 1 px），无此尺寸取次大帧平滑缩小；.ani 按 `anih`/`rate`/`seq ` 步进各帧；解析失败才退回 `LoadImageW`，无文件则平滑缩放句柄图；程序自带指针保持原尺寸，动画经 user32 导出的 `GetCursorFrameInfo` 按帧时长步进；读不出的指针该帧不画，每个句柄记一条日志（每次录制至多 8 条）；单色/无 Alpha 指针按 AND/XOR 拆成覆盖图与反色掩码，反色部分用 `D2D1_COMPOSITE_MODE_MASK_INVERT`。颜色取自箭头指针的饱和色（按色相分桶，取最多的 ≤4 种，亮的在尾、指针端亮度夹在 0.11–0.29），黑白指针用中性灰。暂停时清空。
-- **按键提示（`KeyHook` / `keycaps::Model` / `KeycapRender`）**：仅于录制中、未暂停、前台非本进程窗口时在独立高优先级线程挂载 `WH_KEYBOARD_LL`/`WH_MOUSE_LL`（先 `CallNextHookEx`），避免与自身 Raw Input 冲突；250 ms 定时器对比 `GetLastInputInfo` 与回调时间戳超过 500 ms 时自动重装防 `LowLevelHooksTimeout` 静默卸载；`KeyBook` 用 `GetAsyncKeyState` 纠偏遗漏松开的修饰键。
+- **按键提示（`KeyHook` / `keycaps::Model` / `KeycapRender`）**：仅于录制中、未暂停、前台非本进程窗口时在独立高优先级线程挂载 `WH_KEYBOARD_LL`/`WH_MOUSE_LL`（先 `CallNextHookEx`），避免与自身 Raw Input 冲突；250 ms 定时器对比 `GetLastInputInfo` 与回调时间戳超过 500 ms 时自动重装防 `LowLevelHooksTimeout` 静默卸载；`KeyBook` 用 `GetAsyncKeyState` 纠偏遗漏松开的修饰键。位置（`[Capture] RecordingKeysPlace`，`keycaps::Place`，#628）：四角与上下边中点共六处，默认右下；面板“按键”行右侧的 `PlacePicker`（显示按键或鼠标按键时才出现，不显示时仍计入两列/一列的宽度判断，免得切换时版面跳动）。`keycaps::place` 让最新一行贴着所在的边（底部往上叠、顶部往下叠），`clearOf` 在一组键帽出现时若鼠标正在所选角上就换到同一条边的另一头（居中不换）。入场不是一步到位：不透明度 160 ms 线性淡入，`Model::offset` 按各行 `shown` 时刻无状态地算出离位距离（自身从边上 `riseFor` 处滑入，较新的行入场时让出一个行距，200 ms 三次缓出），30 帧下也有 5–6 帧过渡；最旧的行在远离边的一端，过期移除不牵动其他行。
 - **隐私硬约束**：按键只渲染进视频帧，绝不写入日志、诊断或磁盘；内存仅存屏幕上最多 3 行；录制一结束立刻清空队列（早于 GIF 导出）。
 
 ## 6. 演示与白板（`Presenter` / `PresenterHost` / `LaserTrail`）
@@ -181,7 +182,7 @@
 |---|---|
 | 截屏与状态机 | `tst_capture`、`tst_captureui`、`tst_capturekeys`、`tst_capturesettings`、`tst_printscreen`、`tst_numberhints` |
 | 标注与打码 | `tst_annotate`、`tst_annotmodel`、`tst_smartredact` |
-| 编辑、贴图与 UIA | `tst_editor`、`tst_pinwindow`、`tst_pinclipboard`、`tst_stage7` |
+| 编辑、贴图与 UIA | `tst_editor`、`tst_pinwindow`、`tst_pinclipboard`、`tst_stage7`、`tst_pinkeep`（重启后恢复：清单与文件删除边界、内容读写、离屏挪回、真实 `PinManager` 的保存与不抢焦点恢复） |
 | 晾衣绳 | `tst_clothesline`（几何、触发与收起、存储与文件删除边界）、`tst_capturesettings`（`lineOptions`） |
 | 长截图与录屏 | `tst_stitch`、`tst_scrollalignment`、`tst_recording`、`tst_keycaps` |
 | OCR、公式与演示 | `tst_ocr`、`tst_formula`、`tst_formulareader`、`tst_presenter`、`tst_lasertrail`、`tst_displaypulse`、`tst_graphicsloss` |

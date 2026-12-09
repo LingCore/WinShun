@@ -1075,6 +1075,14 @@
 <context>
     <name>CaptureOptions</name>
     <message>
+        <source>重启后恢复贴图</source>
+        <translation>Restore pins after a restart</translation>
+    </message>
+    <message>
+        <source>Win顺 更新、重新启动或电脑重启后，屏幕上的贴图回到原来的位置、大小和分组，标注还能再编辑；关掉的贴图不会回来。贴图的图片保存在本机的插件数据里，关闭后立即删除</source>
+        <translation>After WinShun updates or restarts, or the computer does, the pins on the screen are back at their places, sizes and groups, annotations still editable; a pin you closed does not come back. Their pictures are kept in the plugin&apos;s data on this PC; turning this off deletes them at once</translation>
+    </message>
+    <message>
         <source>贴图带边框和阴影</source>
         <translation>Border and shadow round pins</translation>
     </message>
@@ -2774,6 +2782,38 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>显示按键</source>
         <translation>Show keys</translation>
+    </message>
+    <message>
+        <source>按键显示位置</source>
+        <translation>Where the keys show</translation>
+    </message>
+    <message>
+        <source>按键显示在%1</source>
+        <translation>Keys show at the %1</translation>
+    </message>
+    <message>
+        <source>左上角</source>
+        <translation>top left</translation>
+    </message>
+    <message>
+        <source>顶部中间</source>
+        <translation>top middle</translation>
+    </message>
+    <message>
+        <source>右上角</source>
+        <translation>top right</translation>
+    </message>
+    <message>
+        <source>左下角</source>
+        <translation>bottom left</translation>
+    </message>
+    <message>
+        <source>底部中间</source>
+        <translation>bottom middle</translation>
+    </message>
+    <message>
+        <source>右下角</source>
+        <translation>bottom right</translation>
     </message>
     <message>
         <source>按键</source>
