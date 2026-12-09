@@ -436,10 +436,22 @@ bool isOpusLister(HWND root)
     return root && ::GetAncestor(root, GA_ROOT) == root && hasClass(root, L"dopus.lister");
 }
 
+namespace {
+
+// One of a tab's two windows for its files (isOpusFilesClass), in its tab.
+bool opusFilesWindow(HWND window)
+{
+    wchar_t name[64] {};
+    const int length = ::GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    return length > 0 && isOpusFilesClass({name, static_cast<std::size_t>(length)})
+        && hasClass(::GetParent(window), L"dopus.filedisplaycontainer");
+}
+
+} // namespace
+
 bool isOpusFileDisplay(HWND root, HWND focus)
 {
-    return isOpusLister(root) && focus && ::GetAncestor(focus, GA_ROOT) == root && hasClass(focus, L"dopus.filedisplay")
-        && hasClass(::GetParent(focus), L"dopus.filedisplaycontainer");
+    return isOpusLister(root) && focus && ::GetAncestor(focus, GA_ROOT) == root && opusFilesWindow(focus);
 }
 
 HWND opusTypingView(HWND root)
@@ -471,15 +483,14 @@ HWND opusTypingView(HWND root)
 
 RECT opusFileLists(HWND root)
 {
-    // dopus.lister > dopus.filedisplaycontainer > dopus.filedisplay, one per
+    // dopus.lister > dopus.filedisplaycontainer > its files' window, one per
     // side of a dual display (each tab its own; the hidden ones left out).
     RECT all {};
     if (!isOpusLister(root))
         return all;
     const auto add = [](HWND window, LPARAM param) -> BOOL {
         RECT bounds {};
-        if (hasClass(window, L"dopus.filedisplay") && hasClass(::GetParent(window), L"dopus.filedisplaycontainer")
-            && ::IsWindowVisible(window) && ::GetWindowRect(window, &bounds)) {
+        if (opusFilesWindow(window) && ::IsWindowVisible(window) && ::GetWindowRect(window, &bounds)) {
             RECT& all = *reinterpret_cast<RECT*>(param);
             ::UnionRect(&all, &all, &bounds);
         }

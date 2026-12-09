@@ -6,11 +6,15 @@ class OpusFocusTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // Opus has two windows for a folder's files in each tab, and the keyboard
+    // is in the one its view shows them in (measured on 13.25, GitHub #621):
+    // dopus.filedisplay for 详细信息 and 增强, dopus.iconfiledisplay for 列表,
+    // 小图标, 大图标, 平铺 and 缩略图.
     void onlyTheFileDisplay()
     {
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
         const wchar_t* classes[] {
-            L"dopus.lister", L"dopus.filedisplaycontainer", L"dopus.filedisplay", L"WinShun.Other"};
+            L"dopus.lister", L"dopus.filedisplaycontainer", L"dopus.filedisplay", L"dopus.iconfiledisplay", L"WinShun.Other"};
         for (const wchar_t* name : classes) {
             WNDCLASSW windowClass {};
             windowClass.lpfnWndProc = ::DefWindowProcW;
@@ -26,16 +30,25 @@ private slots:
         const HWND other = create(L"WinShun.Other");
         const HWND container = create(L"dopus.filedisplaycontainer", root);
         const HWND view = create(L"dopus.filedisplay", container);
+        const HWND icons = create(L"dopus.iconfiledisplay", container);
         const HWND rename = create(L"Edit", view);
+        const HWND iconRename = create(L"Edit", icons);
         const HWND address = create(L"Edit", container);
         const HWND fakeView = create(L"dopus.filedisplay", root); // wrong parent
-        QVERIFY(root && other && container && view && rename && address && fakeView);
+        const HWND fakeIcons = create(L"dopus.iconfiledisplay", root);
+        QVERIFY(root && other && container && view && icons && rename && iconRename && address && fakeView && fakeIcons);
         QVERIFY(ws::folderview::isOpusLister(root));
         QVERIFY(!ws::folderview::isOpusLister(other));
         QVERIFY(ws::folderview::isOpusFileDisplay(root, view));
-        for (const HWND focus : {root, container, rename, address, fakeView, HWND(nullptr)})
+        QVERIFY(ws::folderview::isOpusFileDisplay(root, icons));
+        for (const HWND focus : {root, container, rename, iconRename, address, fakeView, fakeIcons, HWND(nullptr)})
             QVERIFY(!ws::folderview::isOpusFileDisplay(root, focus));
         QVERIFY(!ws::folderview::isOpusFileDisplay(other, view));
+        QVERIFY(!ws::folderview::isOpusFileDisplay(other, icons));
+
+        static_assert(ws::folderview::isOpusFilesClass(L"dopus.filedisplay") && ws::folderview::isOpusFilesClass(L"dopus.iconfiledisplay"));
+        static_assert(!ws::folderview::isOpusFilesClass(L"dopus.filedisplaycontainer") && !ws::folderview::isOpusFilesClass(L"dopus.lister")
+            && !ws::folderview::isOpusFilesClass(L"") && !ws::folderview::isOpusFilesClass(L"Edit"));
         ::DestroyWindow(root); // all its children, without ever showing or activating them
         ::DestroyWindow(other);
         for (const wchar_t* name : classes)
@@ -49,8 +62,8 @@ private slots:
     void typingStopsWhileAMenuHoldsTheMouse()
     {
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
-        const wchar_t* classes[] {
-            L"dopus.lister", L"dopus.filedisplaycontainer", L"dopus.filedisplay", L"dopus.button.display.popup"};
+        const wchar_t* classes[] {L"dopus.lister", L"dopus.filedisplaycontainer", L"dopus.filedisplay", L"dopus.iconfiledisplay",
+            L"dopus.button.display.popup"};
         for (const wchar_t* name : classes) {
             WNDCLASSW windowClass {};
             windowClass.lpfnWndProc = ::DefWindowProcW;
@@ -66,9 +79,10 @@ private slots:
         const HWND root = create(L"dopus.lister");
         const HWND container = create(L"dopus.filedisplaycontainer", root);
         const HWND view = create(L"dopus.filedisplay", container);
+        const HWND icons = create(L"dopus.iconfiledisplay", container);
         const HWND rename = create(L"Edit", view);
         const HWND menu = create(L"dopus.button.display.popup");
-        QVERIFY(root && container && view && rename && menu);
+        QVERIFY(root && container && view && icons && rename && menu);
         QCOMPARE(ws::folderview::opusTypingView(nullptr), HWND(nullptr));
         QCOMPARE(ws::folderview::opusTypingView(root), HWND(nullptr)); // nothing focused yet
 
@@ -89,6 +103,13 @@ private slots:
         ::ReleaseCapture();
         ::SetFocus(rename); // a name being edited
         QCOMPARE(ws::folderview::opusTypingView(root), HWND(nullptr));
+
+        ::SetFocus(icons); // the view changed to 缩略图: the same, in the other window
+        QCOMPARE(ws::folderview::opusTypingView(root), icons);
+        ::SetCapture(menu);
+        QCOMPARE(ws::folderview::opusTypingView(root), HWND(nullptr));
+        ::ReleaseCapture();
+        QCOMPARE(ws::folderview::opusTypingView(root), icons);
 
         ::DestroyWindow(root);
         ::DestroyWindow(menu);

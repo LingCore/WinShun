@@ -1,4 +1,5 @@
 #include "KeyListener.h"
+#include "FolderViewHit.h" // folderview::isOpusFilesClass
 #include "KeyListenerProtocol.h"
 #include "OwnInput.h"
 #include "SearchTyping.h" // searchtyping::RawInputAside
@@ -252,9 +253,9 @@ std::string describeKey(const RAWKEYBOARD& key, std::uint32_t vk, bool up, bool 
 
 bool listsFilesClass(std::wstring_view name) noexcept
 {
-    constexpr std::array<std::wstring_view, 6> kLists {L"DirectUIHWND", L"SysListView32", L"SysTreeView32", L"LCLListBox",
-        L"TMyListBox", L"dopus.filedisplay"};
-    return std::ranges::find(kLists, name) != kLists.end();
+    constexpr std::array<std::wstring_view, 5> kLists {L"DirectUIHWND", L"SysListView32", L"SysTreeView32", L"LCLListBox",
+        L"TMyListBox"};
+    return std::ranges::find(kLists, name) != kLists.end() || folderview::isOpusFilesClass(name);
 }
 
 KeyListener::KeyListener(Callbacks callbacks)

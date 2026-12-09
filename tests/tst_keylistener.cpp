@@ -389,12 +389,13 @@ private slots:
     // The drop pie's key on a file held still (no drag yet) is the pie's only
     // where the press was on a list of files: File Explorer's and the file
     // dialogs', the desktop's, folder trees, Total Commander's panels, and
-    // Directory Opus's file display (its lists were left out: the key was
-    // typed into Opus and no pie came). Not what merely sits near a list.
+    // Directory Opus's file displays, the one for 详细信息 and the one for
+    // 图标 and 缩略图 (left out, the key was typed into Opus and no pie
+    // came). Not what merely sits near a list.
     void fileListsByClass()
     {
         for (const wchar_t* name : {L"DirectUIHWND", L"SysListView32", L"SysTreeView32", L"LCLListBox", L"TMyListBox",
-                 L"dopus.filedisplay"})
+                 L"dopus.filedisplay", L"dopus.iconfiledisplay"})
             QVERIFY2(listsFilesClass(name), qPrintable(QString::fromWCharArray(name)));
         for (const wchar_t* name : {L"", L"Edit", L"dopus.lister", L"dopus.filedisplaycontainer", L"dopus.button.display.popup",
                  L"TTOTAL_CMD", L"CabinetWClass", L"Chrome_WidgetWin_1"})

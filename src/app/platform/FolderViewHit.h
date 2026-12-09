@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 // Where a double click landed, for the folder menu (GitHub #22): on the blank
 // space of a File Explorer folder view or of the desktop, or elsewhere. And
@@ -76,6 +77,16 @@ Hit classifyWindow(HWND root);
 // has in front (GetForegroundWindow) and what has the keyboard (measured on
 // Clover 3.5.6). Class and style reads only: any thread.
 HWND frameOf(HWND window);
+
+// The windows Directory Opus shows a folder's files in, by class: each tab
+// (dopus.filedisplaycontainer) has two, and the keyboard and the mouse are
+// in the one its view uses (measured on 13.25, GitHub #621) —
+// dopus.filedisplay for 详细信息 and 增强, dopus.iconfiledisplay for 列表,
+// 小图标, 大图标, 平铺 and 缩略图. Whatever is about Opus's files asks here.
+constexpr bool isOpusFilesClass(std::wstring_view name) noexcept
+{
+    return name == L"dopus.filedisplay" || name == L"dopus.iconfiledisplay";
+}
 
 // Opus typing: exactly its file-display window, never an Edit/FAYT/path
 // field nested under it. Class queries only: safe on the keyboard hook.
