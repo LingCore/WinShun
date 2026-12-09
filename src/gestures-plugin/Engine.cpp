@@ -57,7 +57,6 @@ constexpr UINT_PTR kShortcutTimer = 4;
 constexpr UINT_PTR kHeldKeysTimer = 5;
 constexpr ULONGLONG kShortcutLetGoMs = 1000; // a shortcut's modifiers held longer: it acts all the same
 constexpr ULONGLONG kHeldKeysLetGoMs = 5000; // a gesture's keys held longer: it is dropped (it would press the wrong keys)
-constexpr int kBrightnessStep = 10; // 亮度加 and 亮度减: of the 100 it goes over
 constexpr DWORD kKeysHoldMs = 40; // a shortcut's keys held down this long before they are let go (sendKeys, #472)
 constexpr DWORD kClickHoldMs = 30; // a click this plugin sends: the button down this long before it is let go (sendButton, #588)
 
@@ -1910,8 +1909,8 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
     case Builtin::Mute: sendKeys({VK_VOLUME_MUTE}); break;
     case Builtin::VolumeUp: sendKeys({VK_VOLUME_UP}); break;
     case Builtin::VolumeDown: sendKeys({VK_VOLUME_DOWN}); break;
-    case Builtin::BrightnessUp: m_brightness.step(target.at, kBrightnessStep); break;
-    case Builtin::BrightnessDown: m_brightness.step(target.at, -kBrightnessStep); break;
+    case Builtin::BrightnessUp: m_brightness.step(target.at, clampBrightnessStep(shared()->settings.brightnessStep)); break;
+    case Builtin::BrightnessDown: m_brightness.step(target.at, -clampBrightnessStep(shared()->settings.brightnessStep)); break;
     case Builtin::PlayPause: sendKeys({VK_MEDIA_PLAY_PAUSE}); break;
     case Builtin::NextTrack: sendKeys({VK_MEDIA_NEXT_TRACK}); break;
     case Builtin::PrevTrack: sendKeys({VK_MEDIA_PREV_TRACK}); break;

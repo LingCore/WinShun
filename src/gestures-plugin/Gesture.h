@@ -443,6 +443,7 @@ struct Settings {
     std::vector<MouseButton> buttons = defaultTriggerButtons(); // enabled trigger buttons
     bool trail = true; // draw the trail and the hint
     bool fullScreen = false; // gestures, corners and edges over a full-screen window too
+    int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
 };
 
 // ---- mouse button & chord state machine (hook thread) ----

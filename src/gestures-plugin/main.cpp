@@ -102,6 +102,8 @@ gestures::Settings settingsFrom(const Json& s)
         out.trail = s["trail"].toBool();
     if (s["fullScreen"].isBool())
         out.fullScreen = s["fullScreen"].toBool();
+    if (s["brightnessStep"].isNumber())
+        out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
     return out;
 }
 
@@ -315,6 +317,7 @@ private:
         state.set("exclude", s["exclude"].toString());
         state.set("trail", g.trail);
         state.set("fullScreen", g.fullScreen);
+        state.set("brightnessStep", g.brightnessStep);
         state.set("paused", m_engine && m_engine->paused());
         state.set("appearance", appearance());
         {

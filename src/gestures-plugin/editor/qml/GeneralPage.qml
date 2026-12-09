@@ -78,6 +78,76 @@ Column {
             }
         }
         SettingRow {
+            title: qsTr("亮度调节步长")
+            description: qsTr("每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调")
+
+            Row {
+                spacing: 6
+
+                Repeater {
+                    model: [2, 5, 10]
+                    delegate: FlatButton {
+                        required property int modelData
+                        objectName: "brightnessPreset_" + modelData
+                        dpr: page.dpr
+                        implicitHeight: 28
+                        fontSize: Theme.fontCaption
+                        highlighted: page.editor.brightnessStep === modelData
+                        text: modelData + "%"
+                        onClicked: page.editor.brightnessStep = modelData
+                    }
+                }
+                Row {
+                    spacing: 2
+                    FlatButton {
+                        objectName: "brightnessStepMinus"
+                        dpr: page.dpr
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        glyph: "ph:minus"
+                        glyphSize: 13
+                        enabled: page.editor.brightnessStep > 1
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("减小亮度步长")
+                        onClicked: page.editor.brightnessStep = page.editor.brightnessStep - 1
+                    }
+                    Item {
+                        width: 44
+                        height: 28
+                        Text {
+                            anchors.centerIn: parent
+                            text: page.editor.brightnessStep + "%"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Theme.fontStrong
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            onWheel: (wheel) => {
+                                const delta = wheel.angleDelta.y > 0 ? 1 : wheel.angleDelta.y < 0 ? -1 : 0
+                                if (delta !== 0)
+                                    page.editor.brightnessStep = Math.max(1, Math.min(25, page.editor.brightnessStep + delta))
+                                wheel.accepted = true
+                            }
+                        }
+                    }
+                    FlatButton {
+                        objectName: "brightnessStepPlus"
+                        dpr: page.dpr
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        glyph: "ph:plus"
+                        glyphSize: 13
+                        enabled: page.editor.brightnessStep < 25
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("增大亮度步长")
+                        onClicked: page.editor.brightnessStep = page.editor.brightnessStep + 1
+                    }
+                }
+            }
+        }
+        SettingRow {
             title: qsTr("暂停鼠标手势")
             description: qsTr("暂停后鼠标按键、角落和屏幕边都和平常一样；在 Win顺 里输入“手势”也能暂停和恢复")
 

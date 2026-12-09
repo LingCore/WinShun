@@ -7,6 +7,8 @@
 // settings read into rules, the screen's corners pushed into and edges
 // rubbed along, and the programs left alone.
 
+#include "Brightness.h"
+#include "EditorWire.h"
 #include "Gesture.h"
 
 #include <QTest>
@@ -1559,6 +1561,44 @@ private slots:
             QVERIFY(mUp.swallow);
             QCOMPARE(mUp.event, SessionResult::Event::None);
         }
+    }
+
+    void brightnessStepClampDiscreteAndDdc()
+    {
+        QCOMPARE(kDefaultBrightnessStep, 5);
+        QCOMPARE(clampBrightnessStep(0), 1);
+        QCOMPARE(clampBrightnessStep(-5), 1);
+        QCOMPARE(clampBrightnessStep(5), 5);
+        QCOMPARE(clampBrightnessStep(25), 25);
+        QCOMPARE(clampBrightnessStep(99), 25);
+
+        // WMI panel with discrete 10% levels must not stall when custom step is 5% or 2%.
+        const std::array<int, 11> coarse {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+        QCOMPARE(nextDiscreteBrightness(50, 5, coarse), 60);
+        QCOMPARE(nextDiscreteBrightness(50, -5, coarse), 40);
+        QCOMPARE(nextDiscreteBrightness(50, 2, coarse), 60);
+        QCOMPARE(nextDiscreteBrightness(100, 5, coarse), 100);
+        QCOMPARE(nextDiscreteBrightness(0, -5, coarse), 0);
+
+        // Fine 0..100 panel follows custom step exactly.
+        std::vector<int> fine(101);
+        for (int i = 0; i <= 100; ++i)
+            fine[static_cast<std::size_t>(i)] = i;
+        QCOMPARE(nextDiscreteBrightness(50, 5, fine), 55);
+        QCOMPARE(nextDiscreteBrightness(50, -3, fine), 47);
+
+        // DDC/CI monitor with narrow range (0..50) must not stall on a 1% step.
+        QCOMPARE(nextMonitorValue(25, 0, 50, 1), DWORD(26));
+        QCOMPARE(nextMonitorValue(25, 0, 50, -1), DWORD(24));
+        QCOMPARE(nextMonitorValue(50, 0, 50, 1), DWORD(50));
+        QCOMPARE(nextMonitorValue(0, 0, 50, -1), DWORD(0));
+
+        // EditorWire passes brightnessStep through savedValues.
+        winshun::Json msg = winshun::Json::Object {{"type", "save"}, {"brightnessStep", 5}, {"ignored", 123}};
+        const winshun::Json out = savedValues(msg);
+        QVERIFY(out["brightnessStep"].isNumber());
+        QCOMPARE(out["brightnessStep"].toInt(), 5LL);
+        QVERIFY(out["ignored"].isNull());
     }
 };
 

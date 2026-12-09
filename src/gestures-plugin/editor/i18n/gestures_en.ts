@@ -234,6 +234,22 @@
         <translation>Pause mouse gestures</translation>
     </message>
     <message>
+        <source>亮度调节步长</source>
+        <translation>Brightness step</translation>
+    </message>
+    <message>
+        <source>每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调</source>
+        <translation>Percentage change per Brightness up or down action (1%–25%); scroll to fine-tune</translation>
+    </message>
+    <message>
+        <source>减小亮度步长</source>
+        <translation>Decrease brightness step</translation>
+    </message>
+    <message>
+        <source>增大亮度步长</source>
+        <translation>Increase brightness step</translation>
+    </message>
+    <message>
         <source>不用手势的程序</source>
         <translation>Programs left alone</translation>
     </message>

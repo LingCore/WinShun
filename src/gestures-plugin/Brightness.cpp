@@ -111,17 +111,33 @@ std::optional<int> stepPanel(int delta, Known& known)
     // What it is now, and the object that sets it, by the path WMI itself
     // names it with (written by hand, with the key in single quotes, WMI
     // does not find it: measured 2026-12-05).
-    const ComPtr<IWbemClassObject> state = firstOf(wmi.Get(), L"SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE");
+    const ComPtr<IWbemClassObject> state = firstOf(wmi.Get(), L"SELECT CurrentBrightness, Level FROM WmiMonitorBrightness WHERE Active = TRUE");
     const ComPtr<IWbemClassObject> setter = firstOf(wmi.Get(), L"SELECT * FROM WmiMonitorBrightnessMethods WHERE Active = TRUE");
     VARIANT current {};
+    VARIANT levelsVar {};
     VARIANT path {};
     std::optional<int> result;
     if (state && setter && SUCCEEDED(state->Get(L"CurrentBrightness", 0, &current, nullptr, nullptr))
         && SUCCEEDED(::VariantChangeType(&current, &current, 0, VT_I4)) && SUCCEEDED(setter->Get(L"__RELPATH", 0, &path, nullptr, nullptr))
         && path.vt == VT_BSTR && path.bstrVal) {
+        std::vector<int> levels;
+        if (SUCCEEDED(state->Get(L"Level", 0, &levelsVar, nullptr, nullptr))
+            && (levelsVar.vt == (VT_ARRAY | VT_UI1)) && levelsVar.parray) {
+            LONG lower = 0, upper = -1;
+            if (SUCCEEDED(::SafeArrayGetLBound(levelsVar.parray, 1, &lower))
+                && SUCCEEDED(::SafeArrayGetUBound(levelsVar.parray, 1, &upper)) && upper >= lower) {
+                const BYTE* data = nullptr;
+                if (SUCCEEDED(::SafeArrayAccessData(levelsVar.parray, reinterpret_cast<void**>(const_cast<BYTE**>(&data)))) && data) {
+                    levels.reserve(static_cast<std::size_t>(upper - lower + 1));
+                    for (LONG i = 0; i <= upper - lower; ++i)
+                        levels.push_back(static_cast<int>(data[i]));
+                    ::SafeArrayUnaccessData(levelsVar.parray);
+                }
+            }
+        }
         if (known.trusted())
             current.lVal = static_cast<LONG>(known.current);
-        const int next = brightnessAfter(static_cast<int>(current.lVal), delta);
+        const int next = nextDiscreteBrightness(static_cast<int>(current.lVal), delta, levels);
         ComPtr<IWbemClassObject> methods;
         ComPtr<IWbemClassObject> signature;
         ComPtr<IWbemClassObject> arguments;
@@ -145,6 +161,7 @@ std::optional<int> stepPanel(int delta, Known& known)
     known.current = static_cast<DWORD>(result.value_or(0));
     known.at = result ? ::GetTickCount64() : 0;
     ::VariantClear(&current);
+    ::VariantClear(&levelsVar);
     ::VariantClear(&path);
     return result;
 }
@@ -223,8 +240,8 @@ std::optional<int> stepMonitor(HMONITOR monitor, int delta, Known& known)
             && known.most > known.least)) {
         known.answered = true;
         const double range = static_cast<double>(known.most - known.least);
-        const int next = brightnessAfter(static_cast<int>(std::lround((known.current - known.least) * 100.0 / range)), delta);
-        const DWORD value = known.least + static_cast<DWORD>(std::lround(next * range / 100.0));
+        const DWORD value = nextMonitorValue(known.current, known.least, known.most, delta);
+        const int next = static_cast<int>(std::lround((value - known.least) * 100.0 / range));
         bool set = value == known.current;
         for (const PHYSICAL_MONITOR& m : physical.list) {
             if (value != known.current && again(true, [&] { return ::SetMonitorBrightness(m.hPhysicalMonitor, value) != FALSE; }))

@@ -32,6 +32,7 @@ class GestureEditor : public QObject {
     Q_PROPERTY(bool trail READ trail WRITE setTrail NOTIFY trailChanged)
     Q_PROPERTY(bool fullScreen READ fullScreen WRITE setFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // Enabled trigger mouse buttons ("right", "middle", "x1", "x2"), at least one.
     Q_PROPERTY(QStringList buttons READ buttons NOTIFY buttonsChanged)
     Q_PROPERTY(QStringList excluded READ excluded NOTIFY excludedChanged)
@@ -51,6 +52,7 @@ public:
     bool trail() const { return m_trail; }
     bool fullScreen() const { return m_fullScreen; }
     bool paused() const { return m_paused; }
+    int brightnessStep() const { return m_brightnessStep; }
     QStringList buttons() const;
     QStringList excluded() const { return m_excluded; }
     QVariantList programs() const { return m_programs; }
@@ -60,6 +62,7 @@ public:
     void setTrail(bool on);
     void setFullScreen(bool on);
     void setPaused(bool on);
+    void setBrightnessStep(int step);
     void setChinese(bool chinese);
     void setWindow(QWindow* window) { m_window = window; }
 
@@ -116,6 +119,7 @@ signals:
     void trailChanged();
     void fullScreenChanged();
     void pausedChanged();
+    void brightnessStepChanged();
     void buttonsChanged();
     void excludedChanged();
     void programsChanged();
@@ -144,6 +148,7 @@ private:
     bool m_trail = true;
     bool m_fullScreen = false;
     bool m_paused = false;
+    int m_brightnessStep = 5;
     std::vector<gestures::MouseButton> m_buttons = gestures::defaultTriggerButtons();
     QStringList m_excluded;
     QStringList m_added; // programs added here that have no rule yet
@@ -159,6 +164,7 @@ private:
     QStringList m_pendingTrail;
     QStringList m_pendingFullScreen;
     QStringList m_pendingPaused;
+    QStringList m_pendingBrightnessStep;
     // What the plugin said last, per setting: an answer that still says that carries a change of
     // another setting (the answers are of everything), not a change of this one.
     QString m_heardRules;
@@ -167,6 +173,7 @@ private:
     QString m_heardTrail;
     QString m_heardFullScreen;
     QString m_heardPaused;
+    QString m_heardBrightnessStep;
 };
 
 } // namespace ws::gestureseditor
