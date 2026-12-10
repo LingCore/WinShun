@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.81.0**
+
+- ⌨️ **剪贴板可以单独设一个双击键**：连按两下右 Ctrl、Caps Lock 或某个 F 键就打开剪贴板历史（默认不开）。
+- 🖱️ 鼠标手势 2.7.0：**管理员窗口里也能画手势**（Win顺 以管理员身份运行时）；任务栏自动隐藏时最大化的程序里不再失灵（#635）；笔记本“关闭屏幕”不再让电脑睡眠（#636）。
+- 🛠️ 修复“省内存”绘制下**截图编辑画面错乱**（#632）、**剪贴板分类滚不动**（#633）；荧光笔矩形可调圆角；退出 Win顺 后索引服务也跟着停。
+
+详见 [0.81.0 发布说明](docs/release-notes/v0.81.0.md)。
+
 **0.80.0**
 
 - 🔎 **想做什么，直接打**：搜索框里打 **录屏、长截图、贴图、识别文字、剪贴板**，回车就做；打 **帮助** 打开新的“功能一览”；插件打名字就能找到。
@@ -223,15 +231,7 @@ winget install LingCore.WinShun
 
 - 🛠️ 修复 0.78.0 里**打开过设置窗口后，结果行右侧的按钮全部叠在一起**的问题。
 
-详见 [0.78.1 发布说明](docs/release-notes/v0.78.1.md)。
-
-**0.78.0**
-
-- 📋 **剪贴板支持模拟键盘逐字输入**（#624），绕过禁止 `Ctrl+V` 的密码框、远程桌面或虚拟机；⌨️ **在文件夹里打 `>` 直接在当前目录运行命令**（#626）；🌐 网络共享支持**整台 SMB 服务器根索引与定时扫描时段**，并修复映射盘误判（#627）。
-- 🎨 截图与录屏 1.1.68：标注新增**实线/虚线/点线、矩形圆角、荧光笔不透明度**，支持直接**保存为 PDF**（超长图自动多页切片，#625）、OCR **复制为表格**与**找回穿透贴图**快捷键；🖱️ 鼠标手势 2.6.0：**亮度调节步长支持 1%–25% 自定义**（#623）。
-- ⚡ 多项**底层内存与界面懒加载优化**（共享图标纹理、独立设置引擎、按需线程池），桌面直接打字搜索更稳。
-
-详见 [0.78.0 发布说明](docs/release-notes/v0.78.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.78.1 发布说明](docs/release-notes/v0.78.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.81.0**
+
+- ⌨️ **A double tap of its own for the clipboard**: tap right Ctrl, Caps Lock or an F key twice to open the clipboard history (off by default).
+- 🖱️ Mouse gestures 2.7.0: **gestures in administrator windows** (when WinShun runs as administrator); they work again in maximized windows with an auto-hiding taskbar (#635); “screen off” no longer puts a laptop to sleep (#636).
+- 🛠️ Fixes **ghost pictures while editing a screenshot** in the memory-saving drawing mode (#632) and **clipboard categories out of reach** in a narrow window (#633); the highlighter's rectangle can round its corners; the index service stops when WinShun does.
+
+See the [0.81.0 release notes](docs/release-notes/v0.81.0.md).
+
 **0.80.0**
 
 - 🔎 **Type what you want to do**: `ocr`, `record screen`, `long screenshot` or `clipboard` in the search box and Enter does it; `help` opens the new **Features** page; a plugin is found by its name.
@@ -506,15 +514,7 @@ See the [0.79.0 release notes](docs/release-notes/v0.79.0.md).
 
 - 🛠️ Fixes 0.78.0's **result-row buttons piling on top of each other once the settings window had been opened**.
 
-See the [0.78.1 release notes](docs/release-notes/v0.78.1.md).
-
-**0.78.0**
-
-- 📋 **Clipboard simulated typing paste** (#624) for password boxes, remote desktops and VMs that block `Ctrl+V`; ⌨️ **type `>` in a folder to run commands right in that directory** (#626); 🌐 network shares support **whole SMB server indexing and scan schedules**, plus a mapped-drive probe fix (#627).
-- 🎨 Screenshot and recording 1.1.68: **solid/dashed/dotted lines, rectangle corner radius, highlighter opacity**, **Save as PDF** with auto-slicing for long captures (#625), OCR **Copy as table**, and a **Restore click-through pins** hotkey; 🖱️ Mouse gestures 2.6.0: **customizable brightness step (1%–25%)** (#623).
-- ⚡ Broad **memory and lazy-loading optimizations** (shared glyph textures, isolated Settings QML engine, demand-grown worker pools) and more reliable desktop type-to-search.
-
-See the [0.78.0 release notes](docs/release-notes/v0.78.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.78.1 release notes](docs/release-notes/v0.78.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
