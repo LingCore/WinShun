@@ -145,8 +145,14 @@ int imageListSize(int which)
     ComPtr<IImageList> list;
     int width = 0;
     int height = 0;
-    if (FAILED(::SHGetImageList(which, IID_PPV_ARGS(&list))) || FAILED(list->GetIconSize(&width, &height)))
+    if (const HRESULT hr = ::SHGetImageList(which, IID_PPV_ARGS(&list)); FAILED(hr)) {
+        missed("icon lists", hr);
         return 0;
+    }
+    if (const HRESULT hr = list->GetIconSize(&width, &height); FAILED(hr)) {
+        missed("icon list size", hr);
+        return 0;
+    }
     return width;
 }
 
@@ -154,9 +160,14 @@ QImage imageListIcon(int which, int index)
 {
     ComPtr<IImageList> list;
     HICON icon = nullptr;
-    if (FAILED(::SHGetImageList(which, IID_PPV_ARGS(&list))) || FAILED(list->GetIcon(index, ILD_TRANSPARENT, &icon))
-        || !icon)
+    if (const HRESULT hr = ::SHGetImageList(which, IID_PPV_ARGS(&list)); FAILED(hr)) {
+        missed("icon lists", hr);
         return {};
+    }
+    if (const HRESULT hr = list->GetIcon(index, ILD_TRANSPARENT, &icon); FAILED(hr) || !icon) {
+        missed("icon list", FAILED(hr) ? hr : E_POINTER);
+        return {};
+    }
     QImage image = QImage::fromHICON(icon);
     ::DestroyIcon(icon);
     if (!hasInk(image)) {
@@ -181,17 +192,49 @@ bool onlyInCorner(const QImage& image, int corner)
     return true;
 }
 
+// The first icon this process asks Windows for is asked for alone. A new list
+// asks for its icons together, on a few threads; while Windows sets up its
+// icon cache for the first of them it answers the others "not yet" or, worse,
+// "here" with the blank page every file without an icon gets (on Windows 10,
+// with nothing in it), and that was kept as the program's icon for the rest
+// of the run: started again, the same search lost the same icon (a 0.69.0
+// report: 网易云音乐's row; tst_commandicons, theFirstIconsAskedTogetherAreTheirOwn).
+// The others wait for the first one, a second at most: it may be the lookup
+// that never comes back. A shell item's icon and a type's from the icon
+// lists alike (shellItemIcon, shellIcon).
+std::atomic<bool> g_firstIconAsked {false}; // one for both kinds: not in the template, which is made once for each caller
+std::timed_mutex* const g_firstIcon = new std::timed_mutex; // never destroyed: a lookup may outlast the exit
+
+template <typename Ask> QImage firstAlone(Ask&& ask)
+{
+    std::atomic<bool>& ready = g_firstIconAsked;
+    std::timed_mutex* const first = g_firstIcon;
+    if (ready.load(std::memory_order_acquire))
+        return ask();
+    const bool mine = first->try_lock_for(std::chrono::seconds(1));
+    if (!mine) // the first one is not coming back: no one else waits for it
+        ready.store(true, std::memory_order_release);
+    QImage image = ask();
+    if (mine) {
+        ready.store(true, std::memory_order_release);
+        first->unlock();
+    }
+    return image;
+}
+
 // An icon from the system image lists, which hold one size each: the
 // smallest list at least `size` big, so the picture is only ever scaled down.
 // (Their sizes follow the system DPI: SHIL_SMALL is 16 px at 100 %, 24 at 150 %.)
-QImage shellIcon(const std::wstring& target, DWORD attributes, bool byAttributes, int size)
+QImage shellIconNow(const std::wstring& target, DWORD attributes, bool byAttributes, int size)
 {
     SHFILEINFOW info {};
     UINT flags = SHGFI_SYSICONINDEX;
     if (byAttributes)
         flags |= SHGFI_USEFILEATTRIBUTES;
-    if (!::SHGetFileInfoW(target.c_str(), attributes, &info, sizeof info, flags))
+    if (!::SHGetFileInfoW(target.c_str(), attributes, &info, sizeof info, flags)) {
+        missedEmpty("icon index");
         return {};
+    }
     for (const int which : {SHIL_SMALL, SHIL_LARGE, SHIL_EXTRALARGE, SHIL_JUMBO}) {
         if (which != SHIL_JUMBO && imageListSize(which) < size)
             continue;
@@ -201,6 +244,26 @@ QImage shellIcon(const std::wstring& target, DWORD attributes, bool byAttributes
         return fitTo(image, size);
     }
     return {};
+}
+
+QImage shellIcon(const std::wstring& target, DWORD attributes, bool byAttributes, int size)
+{
+    return firstAlone([&] {
+        QImage image = shellIconNow(target, attributes, byAttributes, size);
+        // A kind of file always has an icon (`byAttributes`: no file is
+        // looked at). None is Windows still setting its icon lists up for
+        // another thread, as for the first icons after a start: asked again,
+        // briefly. Taken as "none", 文档's .pdf showed as any file for the
+        // rest of the run, about every other start on one PC (and said so:
+        // "no picture for ext pdf at 32 px", with no reason given).
+        constexpr DWORD kLongestMs = 400;
+        for (DWORD pause = 2, waited = 0; byAttributes && image.isNull() && waited < kLongestMs;
+             waited += pause, pause = std::min<DWORD>(pause * 2, 64)) {
+            ::Sleep(pause);
+            image = shellIconNow(target, attributes, byAttributes, size);
+        }
+        return image;
+    });
 }
 
 // A 32-bit DIB from IShellItemImageFactory (fromShellPixels). `icon`: asked
@@ -239,30 +302,10 @@ QImage fromShellBitmap(HBITMAP bitmap, bool icon = false)
 // overlays such as the shortcut arrow.
 QImage shellItemIconNow(const std::wstring& parsingName, int size, const char* where);
 
-// The first icon this process asks Windows for is asked for alone. A new list
-// asks for its icons together, on a few threads; while Windows sets up its
-// icon cache for the first of them it answers the others "not yet" or, worse,
-// "here" with the blank page every file without an icon gets (on Windows 10,
-// with nothing in it), and that was kept as the program's icon for the rest
-// of the run: started again, the same search lost the same icon (a 0.69.0
-// report: 网易云音乐's row; tst_commandicons, theFirstIconsAskedTogetherAreTheirOwn).
-// The others wait for the first one, a second at most: it may be the lookup
-// that never comes back.
+// Alone when it is the first icon asked for (firstAlone).
 QImage shellItemIcon(const std::wstring& parsingName, int size, const char* where = "item")
 {
-    static std::atomic<bool> ready {false};
-    static std::timed_mutex* const first = new std::timed_mutex; // never destroyed: a lookup may outlast the exit
-    if (ready.load(std::memory_order_acquire))
-        return shellItemIconNow(parsingName, size, where);
-    const bool mine = first->try_lock_for(std::chrono::seconds(1));
-    if (!mine) // the first one is not coming back: no one else waits for it
-        ready.store(true, std::memory_order_release);
-    QImage image = shellItemIconNow(parsingName, size, where);
-    if (mine) {
-        ready.store(true, std::memory_order_release);
-        first->unlock();
-    }
-    return image;
+    return firstAlone([&] { return shellItemIconNow(parsingName, size, where); });
 }
 
 QImage shellItemIconNow(const std::wstring& parsingName, int size, const char* where)
