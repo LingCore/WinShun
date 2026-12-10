@@ -478,12 +478,15 @@ QSGNode* AnnotationCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         forgetLive();
         return nullptr;
     }
-    QSGNode* root = old ? old : new QSGNode;
+    // A transform node (left at identity), never a bare QSGNode: the software renderer keeps
+    // where a node lies only for the typed ones, and draws what is added to a bare one in a
+    // later frame at the window's corner, unclipped (#632: tiles over the editing window).
+    QSGNode* root = old ? old : new QSGTransformNode;
     m_nodes.resize(m_tiles.size(), nullptr);
     // Zoomed out on a long picture hundreds of tiles come into view at once, and all their
     // textures made in one frame took 50 ms: a limited canvas makes a few dozen a frame, those
     // nearest the middle first, and asks for the next frame.
-    // (The software renderer has no textures to upload, and shows nodes added in a later frame wrongly.)
+    // (The software renderer has no textures to upload.)
     const bool software = win->rendererInterface() && win->rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
     int made = 0;
     bool deferred = false;
@@ -586,7 +589,7 @@ void AnnotationCanvas::updateLive(QSGNode* root)
         m_liveShownColor = m_liveColor;
     }
     if (!m_liveRoot)
-        m_liveRoot = new QSGNode;
+        m_liveRoot = new QSGTransformNode; // as the root: chunks are added to it later
     if (root->lastChild() != m_liveRoot) { // tiles made since go beneath it
         if (m_liveRoot->parent())
             root->removeChildNode(m_liveRoot);

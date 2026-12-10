@@ -21,6 +21,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -3356,6 +3357,55 @@ private slots:
         got = grab();
         QCOMPARE(canvas.tilesShown(), 0);
         QCOMPARE(got.pixel(10, 10) | 0xff000000u, kMagenta);
+    }
+
+    // #632: in the editing window the picture lies away from the window's
+    // corner, inside a clip. A tile drawn again after the first frame has to
+    // show there too: the software scene graph drew such a tile at the
+    // window's corner, over the rest, and left its place bare.
+    void canvasAwayFromTheCorner()
+    {
+        const QSize size(600, 400);
+        const QPoint at(150, 90);
+        Rig rig(size);
+        AnnotationModel& m = rig.model;
+
+        QQuickWindow window;
+        window.setColor(QColor::fromRgb(kMagenta));
+        window.resize(QSize(900, 600));
+        QQuickItem view(window.contentItem());
+        view.setPosition(at);
+        view.setSize(QSizeF(size));
+        view.setClip(true);
+        AnnotationCanvas canvas(&view);
+        canvas.setSize(QSizeF(size));
+        canvas.setModel(&m);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto grab = [&window] { return window.grabWindow().convertToFormat(QImage::Format_RGB32); };
+        const auto expected = [&] {
+            QImage picture;
+            Compositor fresh;
+            fresh.render(m.document(), m.base(), m.sampleBounds(), QRect(QPoint(0, 0), size), &picture, m.skipped());
+            QImage whole(window.size(), QImage::Format_RGB32);
+            whole.fill(kMagenta);
+            QPainter(&whole).drawImage(at, picture);
+            return whole;
+        };
+        Diff d = compare(grab(), expected());
+        QVERIFY2(d.count == 0, describe(d).constData());
+
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(40, 40), QPoint(270, 200));
+        d = compare(grab(), expected());
+        QVERIFY2(d.count == 0, describe(d).constData());
+        m.setTool(toolIndex(Kind::Redact));
+        drag(m, QPoint(330, 230), QPoint(560, 380));
+        d = compare(grab(), expected());
+        QVERIFY2(d.count == 0, describe(d).constData());
+        m.undo();
+        d = compare(grab(), expected());
+        QVERIFY2(d.count == 0, describe(d).constData());
     }
 
     void textLiveEditBorderDragAndUndo()
