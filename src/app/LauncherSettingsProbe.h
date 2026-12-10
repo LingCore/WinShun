@@ -30,6 +30,15 @@ bool checkPanelFill(App& app, const QStringList& args, const QDir& output);
 // file); the user's own selection (Ctrl+A, Shift+Left) makes it the box's,
 // and so does having no row. Nothing is copied.
 bool checkCopyKey(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --drag-refresh-check --idle-open-index <files>
+// --renderer d3d11 (<files>: a folder of the caller's with a file named
+// dragprobe…, which is what it searches for): a result's
+// row dragged with the real mouse, and the rows replaced while the drag's
+// own loop runs. The row is deleted under the drag it started; the program
+// goes on (it ended there: "destroyed while one of its QML signal handlers
+// is in progress", three times in website feedback d2e51511's log). Let go
+// over the launcher itself: nothing is dropped anywhere.
+bool checkDragRefresh(App& app, const QStringList& args, const QDir& output);
 
 } // namespace preview
 } // namespace ws

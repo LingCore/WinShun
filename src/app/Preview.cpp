@@ -24096,6 +24096,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
                     || args.contains(u"--pin-typing-check"_s) || args.contains(u"--copy-key-check"_s)
+                    || args.contains(u"--drag-refresh-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
                     || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s))
@@ -24167,6 +24168,8 @@ int runRuntime(const QStringList& args)
             return checkLauncherOpen(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--pinned-stacking-check"_s))
             return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--drag-refresh-check"_s))
+            return checkDragRefresh(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--copy-key-check"_s))
             return checkCopyKey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--panel-fill-check"_s))

@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QImage>
+#include <QScopeGuard>
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -250,11 +251,22 @@ ComPtr<IDataObject> fileNamesObject(const QStringList& paths)
     return data;
 }
 
+namespace {
+int g_dragging = 0; // drag() calls in their loop (the GUI thread's own)
+}
+
+bool inProgress()
+{
+    return g_dragging > 0;
+}
+
 Outcome drag(const QStringList& paths, HWND source, bool allowLink, const QImage& picture, QPoint hotspot)
 {
     const ComPtr<IDataObject> data = dataObject(paths);
     if (!data)
         return Outcome::Failed;
+    ++g_dragging;
+    const auto ended = qScopeGuard([] { --g_dragging; });
     DWORD effect = DROPEFFECT_NONE;
     // The button the press that started it holds (this thread's state, as its messages said).
     const Button button = ::GetKeyState(VK_RBUTTON) < 0 && ::GetKeyState(VK_LBUTTON) >= 0 ? Button::Right : Button::Left;

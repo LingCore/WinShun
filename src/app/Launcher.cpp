@@ -6920,9 +6920,20 @@ void Launcher::dragOut(int row)
         flash(tr("连不上 %1（离线或不在同一网络）").arg(away));
     if (paths.isEmpty() || !m_window)
         return;
-    const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
-    const DragPicture picture = dragPicture(paths, m_window->devicePixelRatio());
-    dragout::drag(paths, hwnd, true, picture.image, picture.hotspot);
+    // From the event loop, not from here: this is called by the row's own
+    // signal handler, and the drag runs Windows' message loop until the
+    // button is let go. Rows replaced meanwhile (the file moved, another
+    // search, the launcher put away) delete that row under its handler, which
+    // Qt ends the program for ("destroyed while one of its QML signal
+    // handlers is in progress": three times in one user's log, website
+    // feedback d2e51511). The button is still down when the loop comes to it.
+    QMetaObject::invokeMethod(this, [this, paths] {
+        if (!m_window || dragout::inProgress())
+            return;
+        const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
+        const DragPicture picture = dragPicture(paths, m_window->devicePixelRatio());
+        dragout::drag(paths, hwnd, true, picture.image, picture.hotspot);
+    }, Qt::QueuedConnection);
 }
 
 void Launcher::toggleSelected(int row)

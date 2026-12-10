@@ -54,4 +54,8 @@ DWORD allowedEffects(Button button, bool allowLink);
 Outcome drag(const QStringList& paths, HWND source, bool allowLink = true, const QImage& picture = {},
              QPoint hotspot = {});
 
+// Whether drag() is in its loop now (on the GUI thread, which goes on with
+// its timers and posted events meanwhile).
+bool inProgress();
+
 } // namespace ws::dragout

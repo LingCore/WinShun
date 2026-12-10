@@ -2093,16 +2093,24 @@ void Clipboard::dragOut(int row)
             return;
         }
     }
-    const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
-    m_dragging = true;
+    m_dragging = true; // from here: nothing hides the window before the drag below has it
     emit focusNeeded(); // stop key routing so OLE receives Escape and Ctrl
-    const DragPicture picture = dragPicture(paths, m_window->devicePixelRatio());
-    const auto outcome = dragout::drag(paths, hwnd, !exported, picture.image, picture.hotspot); // a shortcut to an export would break
-    m_dragging = false;
-    if (outcome == dragout::Outcome::Failed)
-        flash(onlyImages ? tr("无法拖出图片") : tr("无法拖出这些内容"));
-    else if (outcome == dragout::Outcome::Dropped)
-        emit dismissRequested();
+    // From the event loop, not from here, the entry's own signal handler: the
+    // drag runs Windows' message loop, and an entry deleted meanwhile (a new
+    // copy moves the rows) under its handler ends the program (Launcher::dragOut).
+    QMetaObject::invokeMethod(this, [this, paths, exported, onlyImages] {
+        auto outcome = dragout::Outcome::Cancelled;
+        if (m_window) {
+            const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
+            const DragPicture picture = dragPicture(paths, m_window->devicePixelRatio());
+            outcome = dragout::drag(paths, hwnd, !exported, picture.image, picture.hotspot); // a shortcut to an export would break
+        }
+        m_dragging = false; // first: a drop dismisses the window, which a drag holds off
+        if (outcome == dragout::Outcome::Failed)
+            flash(onlyImages ? tr("无法拖出图片") : tr("无法拖出这些内容"));
+        else if (outcome == dragout::Outcome::Dropped)
+            emit dismissRequested();
+    }, Qt::QueuedConnection);
 }
 
 void Clipboard::saveAsFiles(int row, bool merged)

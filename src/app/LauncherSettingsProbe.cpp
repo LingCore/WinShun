@@ -7,6 +7,7 @@
 #include "Placement.h"
 #include "TriggerJournal.h"
 #include "WindowFrame.h"
+#include "platform/DragOut.h"
 #include "platform/WindowEffects.h"
 
 #include <QColor>
@@ -876,6 +877,109 @@ struct LauncherSettingsProbe {
         return finish();
     }
 
+    // --drag-refresh-check: see the header. The mouse is pressed and moved for
+    // real, on the launcher's own row and nowhere else, and let go over the
+    // launcher, which takes no drop: nothing is copied or moved.
+    static bool runDragRefresh(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonObject report;
+        const auto check = [&](const char* what, bool condition) {
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "drag-refresh: FAILED: %s\n", what);
+            }
+        };
+        const auto finish = [&] {
+            app.hideLauncher();
+            pump(350);
+            report.insert(u"passed"_s, ok);
+            QFile file(output.filePath(u"drag-refresh.json"_s));
+            const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+            std::fprintf(stderr, "drag-refresh: %s\n", ok ? "passed" : "FAILED");
+            return ok && saved;
+        };
+        const auto rows = [&] { return app.m_launcher->results()->rowCount(); };
+        const auto button = [](DWORD flags, LONG dx = 0) {
+            INPUT input {};
+            input.type = INPUT_MOUSE;
+            input.mi.dwFlags = flags;
+            input.mi.dx = dx;
+            ::SendInput(1, &input, sizeof(INPUT));
+        };
+
+        app.m_settings.clearOnOpen = false;
+        app.showLauncher(u"dragprobe"_s); // the caller's file (--idle-open-index <its folder>)
+        wait.restart();
+        while (rows() == 0 && wait.elapsed() < 15000)
+            pump(100);
+        pump(700);
+        check("the caller's dragprobe file is found (--idle-open-index <folder with it>)", rows() > 0);
+        if (!ok)
+            return finish();
+        const auto hwnd = reinterpret_cast<HWND>(app.m_window->winId());
+        QVariant under;
+        QMetaObject::invokeMethod(app.m_window, "rowPoint", Q_RETURN_ARG(QVariant, under), Q_ARG(QVariant, 0));
+        const QPointF icon = under.toPointF() * app.m_window->devicePixelRatio(); // under the row's icon, near its bottom
+        const POINT press {qRound(icon.x()) + 80, qRound(icon.y()) - 14};
+        report.insert(u"press_at"_s, u"%1,%2"_s.arg(press.x).arg(press.y));
+        check("the row is under the point to press (no press made)",
+            ok && windowShown(app.m_window) && ::GetAncestor(::WindowFromPoint(press), GA_ROOT) == hwnd);
+        if (!ok)
+            return finish();
+        // Not while the user is at the mouse or the keys.
+        wait.restart();
+        for (LASTINPUTINFO last {sizeof last}; wait.elapsed() < 60000;) {
+            ::GetLastInputInfo(&last);
+            if (::GetTickCount() - last.dwTime >= 1500)
+                break;
+            pump(200);
+        }
+
+        // While the drag's own loop runs: the rows go (another search), as a
+        // file moved or a list refreshed takes the row dragged from under it.
+        bool refreshedInDrag = false;
+        bool released = false;
+        QTimer::singleShot(900, app.m_launcher.get(), [&] {
+            refreshedInDrag = dragout::inProgress();
+            app.m_launcher->setQuery(u"zq9x7k2v5wq8j"_s);
+        });
+        QTimer::singleShot(1700, app.m_launcher.get(), [&] {
+            button(MOUSEEVENTF_LEFTUP); // over the launcher: no drop
+            released = true;
+        });
+        POINT was {};
+        ::GetCursorPos(&was);
+        ::SetCursorPos(press.x, press.y);
+        pump(150);
+        button(MOUSEEVENTF_LEFTDOWN);
+        pump(120);
+        for (int i = 0; i < 8; ++i) { // past the distance that starts a drag
+            button(MOUSEEVENTF_MOVE, 4);
+            pump(30);
+        }
+        wait.restart();
+        while (!released && wait.elapsed() < 6000)
+            pump(50);
+        if (!released)
+            button(MOUSEEVENTF_LEFTUP); // never left down
+        pump(600);
+        ::SetCursorPos(was.x, was.y);
+        report.insert(u"refreshed_in_drag"_s, refreshedInDrag);
+        report.insert(u"rows_after"_s, rows());
+        check("the rows were replaced while the drag's loop ran", refreshedInDrag);
+        check("the drag ended", released && !dragout::inProgress());
+        check("the row dragged went with the rows", rows() == 0);
+        // Still here: the row deleted under the drag did not end the program.
+        return finish();
+    }
+
     static bool runPanelFill(App& app, const QDir& output)
     {
         pump(1500); // let prewarm finish
@@ -1124,6 +1228,11 @@ struct LauncherSettingsProbe {
         return ok && saved;
     }
 };
+
+bool checkDragRefresh(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runDragRefresh(app, output);
+}
 
 bool checkCopyKey(App& app, const QStringList&, const QDir& output)
 {
