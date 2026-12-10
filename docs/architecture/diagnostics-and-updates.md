@@ -94,6 +94,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 | `index-save` | `IndexService::saveInBackground` | 运行中每次写成的整份保存：原因 `why`（`walked`/`garbage`/`journal`/`documents`，见 `core/SaveDue.h`）、距上次保存 `minutes_since`、期间 USN 日志量 `journal_kb` 与新读文档数 `documents`、耗时 `took_ms`（含压缩整理）；遇到遍历进行中而跳过的不记 |
 | `content-*` | `ContentIndexer` | 轮次起止、限速、直读/回退、30 秒吞吐、最久 8 项活动槽、>3 秒慢读（每轮前 8 次） |
 | `ui-font` / `screens` / `graphics` / `graphics-error` / `power` / `fonts-changed` / `font-database-changed` / `text-check` | `DisplayDiagnostics` / `TextCheck` | 字体、屏幕参数、显卡驱动、场景图错误、睡眠与字形自检 |
+| `launcher-lost-front` | `App::logLauncherLostFront` | 搜索框刚呼出（1.5 秒内）前台就被别的窗口拿走：拿走它的窗口类与程序、其间有无输入和按键，以及当时搜索框自己的窗口状态（可见 / 禁用 / 最小化 / 被隐藏 `window_cloaked`、是否在某块屏上、句柄是否还是呼出时那个、Qt 是否认为可见和已显示、鼠标是否在窗口内及鼠标下是哪类窗口、屏幕数）；每次运行至多 20 条 |
 | `screen-scale-reread` | `App`（`platform/ScreenScale`） | Qt 记的屏幕缩放与显示器实际缩放不符（睡眠时被记成 100%），已让 Qt 重读：`when`（`resumed` / `launcher` / `clipboard`）、`stale_screens`、`qt_told` |
 | `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔、`overlays_made`（遮罩没有预建好、在冻结画面后现建，首次截图慢的主因）、`graphics_made`（遮罩的显卡设备这次重建：10 分钟没截图后放掉了，约慢 0.2 s）；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
 | `capture-hotkey-held` | `CaptureApp::hotkey` | “全屏时暂停快捷键”拦下了一次截图类快捷键：键名与前台全屏程序名（“按了没反应”时与 `summary.json` 的 `hotkeys` 对照） |

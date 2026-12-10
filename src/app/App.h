@@ -904,6 +904,7 @@ private:
     bool m_strandedPress = false; // a button down, seen already
     std::uint32_t m_launcherFrontTick = 0;
     int m_launcherLostFrontLogged = 0;
+    HWND m_launcherShownHandle = nullptr; // its native window when last asked for: the same one still? (logLauncherLostFront)
     // When the launcher, and the clipboard, last came on the screen
     // (revealLauncher, uncloakClipboard; GetTickCount64), until hidden: a
     // press of their key before that moment did not see them (seenBy).

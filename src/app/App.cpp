@@ -7911,6 +7911,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     armLettersOnOpen();
     m_boxPressGrace.stop();
     m_launcherShown.start();
+    m_launcherShownHandle = reinterpret_cast<HWND>(m_window->winId());
     m_frontTakenBack = 0;
     m_pinnedStacking.inFront();
     applyLauncherPin(); // left not topmost by a pin of before, perhaps
@@ -9778,6 +9779,39 @@ void App::logLauncherLostFront(HWND front)
     }
     qWarning().noquote() << "Launcher: lost the front" << m_launcherShown.elapsed() << "ms after it was asked for, to"
                          << what << (input ? "- input since" : "- no input since") << typed << "- it goes";
+    // What its own window was at that moment: a launcher that comes and has
+    // the front taken back at once, again and again (website feedback
+    // 913dc470, after the displays changed five times in a minute: "it comes
+    // but nothing answers the mouse"), is there to be seen or is not, on a
+    // screen or off them all, under the pointer that clicked or not. The log
+    // line above says none of it.
+    const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
+    RECT rect {};
+    ::GetWindowRect(hwnd, &rect);
+    POINT pointer {};
+    ::GetCursorPos(&pointer);
+    DWORD cloaked = 0;
+    ::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    wchar_t under[128] {};
+    ::GetClassNameW(::GetAncestor(::WindowFromPoint(pointer), GA_ROOT), under, 128);
+    const bool button = (::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON) | ::GetAsyncKeyState(VK_MBUTTON)) & 0x8000;
+    diagnostics::record(u"launcher-lost-front"_s,
+        {{u"after_ms"_s, m_launcherShown.elapsed()},
+            {u"to"_s, what},
+            {u"input_since"_s, input},
+            {u"button_down"_s, button},
+            {u"window_visible"_s, ::IsWindowVisible(hwnd) != FALSE},
+            {u"window_enabled"_s, ::IsWindowEnabled(hwnd) != FALSE},
+            {u"window_minimized"_s, ::IsIconic(hwnd) != FALSE},
+            {u"window_cloaked"_s, static_cast<int>(cloaked)},
+            {u"window_on_a_screen"_s, ::MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr},
+            {u"window_size"_s, u"%1x%2"_s.arg(rect.right - rect.left).arg(rect.bottom - rect.top)},
+            {u"handle_as_shown"_s, hwnd == m_launcherShownHandle},
+            {u"qt_visible"_s, m_window->isVisible()},
+            {u"qt_exposed"_s, m_window->isExposed()},
+            {u"pointer_in_window"_s, ::PtInRect(&rect, pointer) != FALSE},
+            {u"window_under_pointer"_s, QString::fromWCharArray(under)},
+            {u"screens"_s, static_cast<int>(QGuiApplication::screens().size())}});
 }
 
 void App::hideLauncher()

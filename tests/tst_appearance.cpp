@@ -428,6 +428,7 @@ private slots:
             "            { action: 3, text: \"复制\", shortcut: \"Ctrl+C\" },\n"
             "            { action: 4, text: \"复制完整路径\", shortcut: \"Ctrl+Shift+C\" },\n"
             "            { action: 5, text: \"重命名\", shortcut: \"F2\" },\n"
+            "            { action: 7, text: \"识别文字\", shortcut: \"R\" },\n"
             "            { action: 6, text: \"移到回收站\", shortcut: \"Delete\", enabled: false },\n"
             "            { action: 8, text: \"更多选项\", shortcut: \"Shift+右键\" }\n"
             "        ], Qt.point(12000, 12000), false, false)\n"
@@ -476,6 +477,10 @@ private slots:
         QCOMPARE(picked(), QVariantList {705});
 
         QVERIFY(open());
+        QVERIFY(press(Qt::Key_R)); // a letter an entry is marked with (a plugin's action) is that entry, not typed
+        QCOMPARE(picked(), QVariantList {707});
+
+        QVERIFY(open());
         QVERIFY(press(Qt::Key_Return)); // the menu's own key: none highlighted, it only closes
         QVERIFY(picked().isEmpty());
         QVERIFY(!up());
@@ -502,6 +507,8 @@ private slots:
         QVERIFY(matches(u"Space"_s, Qt::Key_Space));
         QVERIFY(matches(u"F12"_s, Qt::Key_F12));
         QVERIFY(matches(u"alt+p"_s, Qt::Key_P, Qt::AltModifier));
+        QVERIFY(matches(u"E"_s, Qt::Key_E)); // a plugin's action marked with a letter alone (编辑 E, 识别文字 R)
+        QVERIFY(!matches(u"E"_s, Qt::Key_E, Qt::ControlModifier));
         QVERIFY(!matches(u"Ctrl+C"_s, Qt::Key_C, Qt::ControlModifier | Qt::AltModifier));
         QVERIFY(!matches(u"Ctrl+C"_s, Qt::Key_C));
         QVERIFY(!matches(u"Shift+右键"_s, Qt::Key_Shift, Qt::ShiftModifier)); // names no key
