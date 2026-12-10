@@ -583,7 +583,15 @@ private:
     // A selection drawn on monitor `screen` from `from` to `to` (its pixels,
     // `to` beyond its edges too): on it while the pointer is, else over the
     // desktop when the pointer is on another monitor.
-    Pick drawn(int screen, QPoint from, QPoint to) const;
+    // `ratio`: the shape it is held to (dragRatio); empty: as the two points span.
+    Pick drawn(int screen, QPoint from, QPoint to, QSize ratio) const;
+    // The shape a drag of the selection keeps: the one held (ratioLocked);
+    // else, while Shift is down, `withShift` (a square for a selection being
+    // drawn, its own shape for one whose edge or corner is dragged); else none.
+    QSize dragRatio(Qt::KeyboardModifiers modifiers, QSize withShift) const;
+    // Shift went down or up while the selection is drawn or resized: the
+    // shape follows at once, not at the next move of the mouse.
+    void shiftChanged(bool down);
     QImage pictureOf(int screen) const; // a monitor's frozen picture, or the desktop's
     void updateHover(int screen, QPoint p);
     void updateCursor(int screen, QPoint p);
@@ -682,6 +690,10 @@ private:
     QPoint m_cursorAt;
     bool m_cursorCovered = false; // over the toolbar, not the picture, since the last move
     bool m_shiftAlone = false; // Shift pressed, and no other key, button or wheel since
+    // The last move of the pointer as it came (pointerMove), for shiftChanged().
+    int m_moveScreen = -1;
+    QPoint m_moveAt;
+    Qt::KeyboardModifiers m_moveModifiers;
     // The hover: its monitor, the picks under the cursor smallest first
     // (hitChain), and how far out the wheel went.
     int m_hoverScreen = -1;

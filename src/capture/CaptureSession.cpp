@@ -818,15 +818,29 @@ CaptureSession::Pick CaptureSession::settled(const Pick& pick) const
     return pick.screen == kDesktop && !hasAnnotations() ? fromDesktop(pick.rect) : pick;
 }
 
-CaptureSession::Pick CaptureSession::drawn(int screen, QPoint from, QPoint to) const
+CaptureSession::Pick CaptureSession::drawn(int screen, QPoint from, QPoint to, QSize ratio) const
 {
     const CaptureScreen* s = screenAt(screen);
     if (const CaptureScreen* desktop = screenAt(kDesktop);
         desktop && !s->bounds().contains(to) && onMonitor(s->origin() + to)) {
         const QPoint shift = s->origin() - desktop->origin();
-        return fromDesktop(spanRatio(from + shift, clampTo(kDesktop, to + shift), m_ratio, desktop->bounds()));
+        return fromDesktop(spanRatio(from + shift, clampTo(kDesktop, to + shift), ratio, desktop->bounds()));
     }
-    return {screen, spanRatio(from, clampTo(screen, to), m_ratio, s->bounds())};
+    return {screen, spanRatio(from, clampTo(screen, to), ratio, s->bounds())};
+}
+
+QSize CaptureSession::dragRatio(Qt::KeyboardModifiers modifiers, QSize withShift) const
+{
+    if (!m_ratio.isEmpty())
+        return m_ratio;
+    return modifiers & Qt::ShiftModifier ? withShift : QSize();
+}
+
+void CaptureSession::shiftChanged(bool down)
+{
+    if ((m_phase != Phase::Dragging && m_phase != Phase::Adjusting) || !screenAt(m_moveScreen))
+        return;
+    pointerMove(m_moveScreen, m_moveAt, m_moveModifiers.setFlag(Qt::ShiftModifier, down));
 }
 
 QRect CaptureSession::hoverRect() const
@@ -1077,6 +1091,9 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
     if (m_pendingButton != Qt::NoButton
         && (screen != m_pendingScreen || (p - m_pendingAt).manhattanLength() > dragStart(screen)))
         m_pendingButton = Qt::NoButton; // moved before the release: not a click
+    m_moveScreen = screen;
+    m_moveAt = p;
+    m_moveModifiers = modifiers;
     m_cursorCovered = false;
     // Windows sends moves without a move too (a window shown, a timer):
     // only a real one counts as the user's input for the hints.
@@ -1105,14 +1122,16 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
         m_phase = Phase::Dragging;
         m_previous = {};
         dropParked();
-        m_selection = drawn(m_pressScreen, m_pressAt, here);
+        m_selection = drawn(m_pressScreen, m_pressAt, here, dragRatio(modifiers, QSize(1, 1)));
         emit selectionChanged();
         break;
     }
     case Phase::Dragging: {
         // Onto another monitor, it is over both (#409); back, on the one again.
         const QPoint here = p + screenAt(screen)->rect().topLeft() - screenAt(m_pressScreen)->rect().topLeft();
-        if (const Pick next = drawn(m_pressScreen, m_pressAt, here); next.screen != m_selection.screen) {
+        // Shift held: a square (ShareX's "proportional resizing", the shapes' own Shift).
+        if (const Pick next = drawn(m_pressScreen, m_pressAt, here, dragRatio(modifiers, QSize(1, 1)));
+            next.screen != m_selection.screen) {
             m_selection = next;
             emit selectionChanged();
         } else {
@@ -1125,16 +1144,18 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
         const QPoint delta = here - m_pressAt;
         const CaptureScreen* start = screenAt(m_startScreen);
         const CaptureScreen* desktop = screenAt(kDesktop);
+        // Shift held: the shape it had when the edge or corner was taken hold of.
+        const QSize ratio = dragRatio(modifiers, m_startRect.size());
         Pick next;
         if (!desktop || hasAnnotations()) {
             // Annotations stay on the picture they were drawn on: the selection too.
             const QRect bounds = start->bounds();
-            next = {m_startScreen, keepRatio(dragHandle(m_startRect, m_handle, delta, bounds), m_startRect, m_handle, m_ratio, bounds)};
+            next = {m_startScreen, keepRatio(dragHandle(m_startRect, m_handle, delta, bounds), m_startRect, m_handle, ratio, bounds)};
         } else {
             // An edge or the whole selection may go onto another monitor (#409).
             const QRect from = m_startRect.translated(start->origin() - desktop->origin());
             const QRect bounds = desktop->bounds();
-            next = fromDesktop(keepRatio(dragHandle(from, m_handle, delta, bounds), from, m_handle, m_ratio, bounds));
+            next = fromDesktop(keepRatio(dragHandle(from, m_handle, delta, bounds), from, m_handle, ratio, bounds));
             if (homeOf(next.screen, next.rect) < 0)
                 break; // all of it between monitors, on none: it stays where it was
         }
@@ -1533,7 +1554,10 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     const bool busy = m_phase == Phase::Pressed || m_phase == Phase::Dragging || m_phase == Phase::Adjusting
         || m_phase == Phase::Annotating;
     // Shift with no other modifier may be a Shift alone (keyReleased); any other key ends that.
-    m_shiftAlone = key == Qt::Key_Shift && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    // Nor is one held for a drag (the selection's square or kept shape, a shape's own).
+    m_shiftAlone = key == Qt::Key_Shift && !busy && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    if (key == Qt::Key_Shift)
+        shiftChanged(true);
     const bool plain = !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
     // ? (the / key, with Shift or not) and F1: the key hints, at any time.
     // F1 is often another screenshot tool's hotkey, so ? is the one shown.
@@ -2198,7 +2222,10 @@ void CaptureSession::keyReleased(int key)
 {
     // Shift alone, as in PixPin and Snipaste: the colour's next format (HEX,
     // RGB, HSL), kept for the next capture; only where the magnifier shows it.
-    if (!m_active || key != Qt::Key_Shift || !std::exchange(m_shiftAlone, false))
+    if (!m_active || key != Qt::Key_Shift)
+        return;
+    shiftChanged(false);
+    if (!std::exchange(m_shiftAlone, false))
         return;
     CaptureScreen* s = colorScreen();
     if ((m_phase != Phase::Hover && m_phase != Phase::Selected) || !s)

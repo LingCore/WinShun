@@ -2531,6 +2531,76 @@ private slots:
         QVERIFY(!s.ratioLocked());
     }
 
+    // Shift held while the selection is drawn: a square from the corner
+    // pressed; while an edge or corner is dragged: the shape it had. Pressed
+    // or let go of with the mouse still, the shape follows at once; let go
+    // of, the drag is free again. Such a Shift is not the "Shift alone" that
+    // changes the colour's format, and a shape held by the lock stays that one.
+    void shiftHoldsTheShapeWhileDragging()
+    {
+        Rig rig;
+        CaptureSession& s = rig.session;
+        rig.begin();
+        const ColorFormat format = s.colorFormat();
+        s.pointerMove(0, {100, 100});
+        s.pointerPress(0, {100, 100}, Qt::LeftButton);
+        s.pointerMove(0, {300, 160});
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 201, 61)); // free
+        s.pointerMove(0, {399, 160}, Qt::ShiftModifier);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 300, 300)); // the side dragged further leads
+        s.pointerMove(0, {399, 160});
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 300, 61));
+        s.key(Qt::Key_Shift, Qt::ShiftModifier); // the mouse still: a square at once
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 300, 300));
+        s.keyReleased(Qt::Key_Shift);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 300, 61));
+        s.pointerMove(0, {20, 60}, Qt::ShiftModifier); // up and left of the press: the corner pressed stays
+        QCOMPARE(s.selectionRect(), QRect(20, 20, 81, 81));
+        s.pointerMove(0, {959, 700}, Qt::ShiftModifier); // no larger than the screen has room for
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 700, 700));
+        s.pointerMove(0, {419, 279}, Qt::ShiftModifier);
+        s.pointerMove(0, {419, 279});
+        s.pointerRelease(0, {419, 279}, Qt::LeftButton);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 320, 180));
+        QVERIFY(!s.ratioLocked()); // held for the drag only
+        QCOMPARE(s.colorFormat(), format);
+
+        // The bottom right corner: free without Shift, 16 : 9 as it was with it.
+        s.pointerMove(0, {420, 280});
+        s.pointerPress(0, {420, 280}, Qt::LeftButton);
+        s.pointerMove(0, {580, 290});
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 480, 190));
+        s.key(Qt::Key_Shift, Qt::ShiftModifier);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 480, 270));
+        s.keyReleased(Qt::Key_Shift);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 480, 190));
+        s.pointerMove(0, {580, 290}, Qt::ShiftModifier);
+        s.pointerRelease(0, {580, 290}, Qt::LeftButton);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 480, 270));
+        QCOMPARE(s.colorFormat(), format);
+        // An edge: it leads, the other side grows about its middle.
+        s.pointerMove(0, {580, 235});
+        s.pointerPress(0, {580, 235}, Qt::LeftButton); // the right edge
+        s.pointerMove(0, {740, 235}, Qt::ShiftModifier);
+        s.pointerRelease(0, {740, 235}, Qt::LeftButton);
+        QCOMPARE(s.selectionRect(), QRect(100, 55, 640, 360));
+        // Moved with Shift: moved, the size as it is.
+        s.pointerMove(0, {400, 200});
+        s.pointerPress(0, {400, 200}, Qt::LeftButton);
+        s.pointerMove(0, {410, 230}, Qt::ShiftModifier);
+        s.pointerRelease(0, {410, 230}, Qt::LeftButton);
+        QCOMPARE(s.selectionRect(), QRect(110, 85, 640, 360));
+
+        // A shape held by the lock is the one kept, Shift or not.
+        s.lockRatio(4, 3);
+        s.pointerPress(0, {400, 200}, Qt::RightButton); // back to picking
+        s.pointerMove(0, {100, 100});
+        s.pointerPress(0, {100, 100}, Qt::LeftButton);
+        s.pointerMove(0, {499, 150}, Qt::ShiftModifier);
+        s.pointerRelease(0, {499, 150}, Qt::LeftButton);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 400, 300));
+    }
+
     void sizePresetsApplyAndAreKept()
     {
         Rig rig;

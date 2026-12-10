@@ -964,6 +964,14 @@
         <translation>Before you select: select at a preset size or ratio; after: type a size, lock the ratio, pick a preset</translation>
     </message>
     <message>
+        <source>拖动时按住 Shift</source>
+        <translation>Hold Shift while dragging</translation>
+    </message>
+    <message>
+        <source>框选时拖出正方形；拖选区的边或角时保持原来的比例</source>
+        <translation>Drawing the area: a square; dragging its edge or corner: keeps its shape</translation>
+    </message>
+    <message>
         <source>写完文字、放下工具、放弃标注；都没有就关闭截图</source>
         <translation>Finish the text, put the tool down, drop the annotations; with none of these, close the capture</translation>
     </message>
