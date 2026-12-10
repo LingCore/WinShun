@@ -52,11 +52,9 @@ Item {
             return launcher.scope === Launcher.Folders
         return launcher.scope === Launcher.Files && launcher.selectedFileTypes.includes(type)
     }
-    function chooseType(type) {
-        if (type < 0)
-            launcher.chooseFileType(type) // -1 不限, -2 Launcher.kFoldersChip
-        else
-            launcher.toggleFileType(type)
+    // A kind clicked: that one alone; with Ctrl, one more or one less (Launcher.pickFileType).
+    function chooseType(type, add) {
+        launcher.pickFileType(type, add === true) // -1 不限, -2 Launcher.kFoldersChip: as chooseFileType
     }
     readonly property var dateLabels: [qsTr("不限"), qsTr("今天"), qsTr("最近 7 天"), qsTr("最近 30 天"), qsTr("今年"), qsTr("自定义")]
     readonly property var sizeLabels: [qsTr("不限"), qsTr("小于 1 MB"), qsTr("1 MB – 100 MB"), qsTr("100 MB – 1 GB"), qsTr("大于 1 GB"), qsTr("自定义")]
@@ -327,7 +325,7 @@ Item {
         readonly property bool tipWanted: chipArea.containsMouse && tip.length > 0
         onTipWantedChanged: panel.offerTip(chip, tipWanted)
 
-        signal clicked()
+        signal clicked(int modifiers) // the keys held (Ctrl: one more kind); none from the keyboard
 
         // Where the words start: after the lamp's room where the part has one (tactile's 不限), else 10. An icon's container (16) is as far from the chip's left edge as from its top and bottom, the words 6 after it.
         readonly property real lead: chipSurface.out("leadingInset", 0) > 0 ? chipSurface.out("leadingInset", 0) : 10
@@ -342,8 +340,8 @@ Item {
         Accessible.name: text
         Accessible.checked: active
         activeFocusOnTab: true
-        Keys.onSpacePressed: chip.clicked()
-        Keys.onReturnPressed: chip.clicked()
+        Keys.onSpacePressed: chip.clicked(Qt.NoModifier)
+        Keys.onReturnPressed: chip.clicked(Qt.NoModifier)
 
         Hook { // the style's chip (role "filter"); the words are drawn here
             id: chipSurface
@@ -389,7 +387,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: chip.clicked()
+            onClicked: (mouse) => chip.clicked(mouse.modifiers)
         }
     }
 
@@ -421,7 +419,7 @@ Item {
         property bool multi: false
         readonly property bool tipWanted: rowArea.containsMouse && tip.length > 0
 
-        signal clicked()
+        signal clicked(int modifiers) // as a Chip's
 
         width: parent ? parent.width : 176
         height: Theme.labelRowHeight + 6
@@ -480,7 +478,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: row.clicked()
+            onClicked: (mouse) => row.clicked(mouse.modifiers)
         }
     }
 
@@ -609,7 +607,7 @@ Item {
                             glyph: modelData.glyph || ""
                             tip: modelData.tip || ""
                             active: panel.typeActive(modelData.type)
-                            onClicked: panel.chooseType(modelData.type)
+                            onClicked: (modifiers) => panel.chooseType(modelData.type, (modifiers & Qt.ControlModifier) !== 0)
                         }
                     }
                     Item {
@@ -885,7 +883,7 @@ Item {
                             iconName: glyph.length > 0 ? "" : modelData.type === -1 ? "squares-four" : modelData.type === -2 ? "folder" : "file"
                             tip: modelData.tip || ""
                             active: panel.typeActive(modelData.type)
-                            onClicked: panel.chooseType(modelData.type)
+                            onClicked: (modifiers) => panel.chooseType(modelData.type, (modifiers & Qt.ControlModifier) !== 0)
                         }
                     }
 

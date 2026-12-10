@@ -5908,6 +5908,20 @@ void Launcher::toggleFileType(int type)
     search();
 }
 
+void Launcher::pickFileType(int type, bool add)
+{
+    if (type < 0 || type >= m_fileTypes.size()) {
+        chooseFileType(type); // 不限, 文件夹: never one of several
+        return;
+    }
+    if (add) {
+        toggleFileType(type);
+        return;
+    }
+    const QList<int> chosen = m_scope == Content ? m_contentTypes : m_scope == Files ? selectedFileTypes() : QList<int>();
+    chooseFileType(chosen == QList<int> {type} ? -1 : type);
+}
+
 void Launcher::chooseFileType(int type)
 {
     m_keywordFrom.reset(); // a chip: the user's choice, as setScope

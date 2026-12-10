@@ -71,7 +71,8 @@ Item {
             const exts = types[i].extensions.split(" ")
             const listed = exts.includes("*") ? qsTr("所有文件，不含文件夹") : exts.slice(0, 10).map(e => "." + e).join(" ")
             list.push({ type: i, name: types[i].name, tip: (exts.length > 10 ? listed + " …" : listed)
-                        + (types[i].keyword.length > 0 ? " · :" + types[i].keyword : ""),
+                        + (types[i].keyword.length > 0 ? " · :" + types[i].keyword : "")
+                        + " · " + qsTr("Ctrl+点击可多选"),
                         glyph: typeGlyph(exts), hue: i, keyword: types[i].keyword })
         }
         list.splice(1 + Math.min(launcher.folderChipAt, types.length), 0,
@@ -645,13 +646,13 @@ Item {
                             enabled: chip.whole
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
+                            onClicked: (mouse) => {
                                 if (strip.apps)
                                     strip.launcher.appsView = chip.modelData.type
                                 else if (strip.folders)
                                     strip.launcher.chooseFolderChip(chip.modelData.type)
-                                else
-                                    strip.launcher.toggleFileType(chip.modelData.type)
+                                else // that kind alone; with Ctrl, one more (or one less)
+                                    strip.launcher.pickFileType(chip.modelData.type, (mouse.modifiers & Qt.ControlModifier) !== 0)
                             }
 
                             // Held and moved sideways past the drag distance: the chip goes

@@ -15709,7 +15709,7 @@ bool checkContentKinds(QQmlEngine* qml, const QDir& output)
     check(launcher.scope() == Launcher::Content && launcher.contentFileTypes() == QList<int> {0},
         "choosing a kind in 内容 left 内容 (GitHub #447)");
     check(names() == QStringList {u"牛蛙.txt"_s}, "内容 was not narrowed to 文本");
-    check(launcher.placeholder() == u"搜索文本中的文字", "the placeholder does not name the kind");
+    // (The strip's first chip says the kind; the box's placeholder is the same words everywhere since 0.78.)
     check(firstChip().value(u"kind"_s).toInt() == 0 && firstChip().value(u"type"_s).toString().startsWith(u"type:"),
         "the strip does not show the kind first");
     check(launcher.selectedFileTypes().isEmpty() && launcher.fileType() == -1, "文件's own kind was changed");
@@ -15731,7 +15731,6 @@ bool checkContentKinds(QQmlEngine* qml, const QDir& output)
     check(saveGrab(window, output.filePath(u"content-kinds.png"_s)), "the window did not render");
     check(run([&] { launcher.chooseFolderChip(firstChip().value(u"type"_s).toString()); }), "the chip did not search again");
     check(launcher.contentFileTypes() == QList<int> {1} && names() == QStringList {u"牛蛙.md"_s}, "the chip did not take 图片 off");
-    check(launcher.placeholder() == u"搜索笔记中的文字", "the placeholder does not name what is left");
 
     // Kept through 文件 and back; 不限 clears it; 文件夹 is 文件夹's scope.
     launcher.setScope(Launcher::Files);
@@ -15752,7 +15751,6 @@ bool checkContentKinds(QQmlEngine* qml, const QDir& output)
     check(searchedThere && launcher.folderChip() == u"pin:"_s + folder
             && launcher.contentFileTypes() == QList<int> {0} && names() == QStringList {u"牛蛙.txt"_s},
         "a folder with a kind did not search the kind there");
-    check(launcher.placeholder().contains(u"文本中的文字"_s), "the placeholder does not name the kind in a folder");
     check(run([&] { launcher.cycleFolderChip(1); }) && launcher.folderChip().isEmpty(), "Ctrl+Tab did not go to 不限");
     check(launcher.contentFileTypes() == QList<int> {0} && names() == QStringList {u"牛蛙.txt"_s},
         "Ctrl+Tab over the folders took the kind off");
@@ -16326,17 +16324,40 @@ bool checkTypeStripScroll(QQmlEngine* qml, const QDir& output)
         "the strip did not scroll to its last chip");
     agree("at the end");
     check(saveGrab(window, output.filePath(u"type-strip-end.png"_s)), "the window did not render");
-    // A whole chip still takes its click: the last kind off.
-    QQuickItem* last = chipOf(types.size() - 1);
-    const QPointF at = last->mapToScene(QPointF(last->width() / 2, last->height() / 2));
-    for (const auto& [type, buttons] : {std::pair {QEvent::MouseButtonPress, Qt::MouseButtons(Qt::LeftButton)},
-             {QEvent::MouseButtonRelease, Qt::MouseButtons()}}) {
-        QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, buttons, {});
-        QCoreApplication::sendEvent(window, &event);
-    }
-    settle(window);
-    check(!launcher.selectedFileTypes().contains(int(types.size() - 1)) && launcher.selectedFileTypes().size() == types.size() - 1,
-        "a click on a whole chip did not take its kind off");
+    // A whole chip still takes its click: that kind alone, whatever was
+    // chosen (website feedback 342db54d, 51bd44d5); again, any kind; with
+    // Ctrl, one more kind or one less.
+    const int lastType = static_cast<int>(types.size()) - 1;
+    const auto click = [&](int type, Qt::KeyboardModifiers modifiers) {
+        QQuickItem* last = chipOf(type);
+        check(last && last->property("whole").toBool(), "the chip is not there to be clicked");
+        if (!last)
+            return;
+        const QPointF at = last->mapToScene(QPointF(last->width() / 2, last->height() / 2));
+        for (const auto& [type, buttons] : {std::pair {QEvent::MouseButtonPress, Qt::MouseButtons(Qt::LeftButton)},
+                 {QEvent::MouseButtonRelease, Qt::MouseButtons()}}) {
+            QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, buttons, modifiers);
+            QCoreApplication::sendEvent(window, &event);
+        }
+        settle(window);
+    };
+    click(lastType, {});
+    check(launcher.selectedFileTypes() == QList<int> {lastType}, "a click on a chip did not leave its kind alone chosen");
+    click(lastType, {});
+    check(launcher.selectedFileTypes().isEmpty(), "a click on the only kind chosen did not go back to any kind");
+    // Back at the start of the strip, its first kinds whole: the Ctrl+clicks are on those.
+    click(0, Qt::ControlModifier);
+    check(launcher.selectedFileTypes() == QList<int> {0}, "Ctrl+click did not choose the kind");
+    click(1, Qt::ControlModifier);
+    check(launcher.selectedFileTypes().size() == 2 && launcher.selectedFileTypes().contains(0) && launcher.selectedFileTypes().contains(1),
+        "with Ctrl, a second kind did not join the first");
+    click(0, Qt::ControlModifier);
+    check(launcher.selectedFileTypes() == QList<int> {1}, "Ctrl+click on a kind chosen did not take it off");
+    click(0, Qt::ControlModifier);
+    click(0, {});
+    check(launcher.selectedFileTypes() == QList<int> {0}, "a click on one of two kinds chosen did not leave it alone chosen");
+    launcher.pickFileType(-1, false);
+    check(launcher.selectedFileTypes().isEmpty(), "不限 did not clear the kinds");
     check(loops == 0, "a binding loop while the chips scroll");
     window->hide();
     say(u"type strip scroll: cut-off chips hidden and not clickable, enabled and as wide (%1)"_s.arg(SystemTheme::uiStyle()));

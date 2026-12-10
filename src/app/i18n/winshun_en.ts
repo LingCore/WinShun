@@ -12467,6 +12467,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>%1, %2</translation>
     </message>
     <message>
+        <source>Ctrl+点击可多选</source>
+        <translation>Ctrl+click for several</translation>
+    </message>
+    <message>
         <source>常用</source>
         <translation>Most used</translation>
     </message>

@@ -940,6 +940,13 @@ public:
     int thumbnailSize() const { return m_thumbnailSize; }
     void setThumbnailSize(int size);
     Q_INVOKABLE void toggleFileType(int type);
+    // A chip clicked (the strip under the box, the panel's kinds): that kind
+    // alone, whatever was chosen before, since what is looked for is mostly
+    // of one kind (website feedback 342db54d, 51bd44d5: to go from 文档 to
+    // 视频, 文档 had to be clicked off first). Clicked again, the only one
+    // chosen: back to any kind. `add` (Ctrl held): another kind with those
+    // chosen, or one of them off (toggleFileType). 不限 and 文件夹 as chooseFileType.
+    Q_INVOKABLE void pickFileType(int type, bool add);
     QVariantList fileTypes() const;
     QVariantList fileTypeCounts() const { return m_fileTypeCounts; }
     void setTypeCounts(bool on); // Settings::typeCounts
