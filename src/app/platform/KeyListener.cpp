@@ -129,6 +129,7 @@ bool takes(KeyListener::Keys keys, Key key) noexcept
 {
     const KeyListener::Keys one = key == Key::Alt ? KeyListener::Keys::Alt
         : key == Key::Shift                       ? KeyListener::Keys::Shift
+        : key == Key::Other                       ? KeyListener::Keys::Other
                                                   : KeyListener::Keys::Ctrl;
     return (static_cast<std::uint8_t>(keys) & static_cast<std::uint8_t>(one)) != 0;
 }
@@ -203,7 +204,8 @@ bool keyLogWanted()
 std::string keysName(KeyListener::Keys keys)
 {
     std::string names;
-    for (const auto& [key, name] : {std::pair {Key::Ctrl, "Ctrl"}, std::pair {Key::Alt, "Alt"}, std::pair {Key::Shift, "Shift"}}) {
+    for (const auto& [key, name] : {std::pair {Key::Ctrl, "Ctrl"}, std::pair {Key::Alt, "Alt"}, std::pair {Key::Shift, "Shift"},
+             std::pair {Key::Other, "another key"}}) {
         if (takes(keys, key))
             names += (names.empty() ? "" : " and ") + std::string(name);
     }
@@ -248,7 +250,7 @@ bool listsFilesClass(std::wstring_view name) noexcept
 
 KeyListener::KeyListener(Callbacks callbacks)
     : m_callbacks(std::move(callbacks))
-    , m_detectors {detectorFor(Key::Ctrl), detectorFor(Key::Alt), detectorFor(Key::Shift)}
+    , m_detectors {detectorFor(Key::Ctrl), detectorFor(Key::Alt), detectorFor(Key::Shift), detectorFor(Key::Other)}
     , m_keyLog(m_callbacks.log && keyLogWanted())
 {
     std::latch ready(1);
@@ -481,6 +483,7 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             m_presses.down(vk, time);
     }
     const Keys keys = m_keys.load();
+    m_detectors[3].setOtherKey(m_other.load());
     const bool tapped
         = std::ranges::any_of(m_detectors, [&](const auto& d) { return takes(keys, d.key()) && d.isKey(vk); });
     POINT pt {};
@@ -512,19 +515,20 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             fire = false;
         }
         // While the UIAccess listener tells of the taps, this one's own word
-        // waits for its (holdBackup).
+        // waits for its (holdBackup). Not of the other key: that listener
+        // never tells of it.
         if (fire)
             tap = Tap {.sent = sentTrace(d.key()),
                 .key = vk,
                 .time = time,
                 .firstPress = d.firstPressTime(),
-                .from = m_usingService ? Tap::From::OwnBackup : Tap::From::Own,
+                .from = m_usingService && d.key() != Key::Other ? Tap::From::OwnBackup : Tap::From::Own,
                 .queuedMs = d.queuedMs()};
         const DoubleTapDetector::Miss miss = up ? d.takeMiss() : DoubleTapDetector::Miss {};
         if (miss.reason != DoubleTapDetector::MissReason::None)
             note({Note::Kind::NearMiss, vk, miss.reason, miss.ms, miss.by});
         if (m_keyLog)
-            states += std::format("; {} {}{}{}{}", d.key() == Key::Alt ? "Alt" : d.key() == Key::Shift ? "Shift" : "Ctrl", d.clean() ? "clean" : "not clean",
+            states += std::format("; {} {}{}{}{}", keysName(static_cast<Keys>(1u << static_cast<int>(d.key()))), d.clean() ? "clean" : "not clean",
                 d.armed() ? ", armed" : "", fire ? ", DOUBLE TAP" : "",
                 miss.reason != DoubleTapDetector::MissReason::None
                     ? std::format(", near miss: {} {} ms{}", DoubleTapDetector::name(miss.reason), miss.ms,
@@ -534,8 +538,9 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
                     : std::string());
     }
     if (m_keyLog)
-        log(std::format("{}, {} ms late; keys {}, side {}; service active {}, tells {}, used {}{}",
-            describeKey(key, vk, up, device, sent, time), late, keysName(keys), sideName(m_side.load()),
+        log(std::format("{}, {} ms late; keys {}, sides {}/{}/{}; service active {}, tells {}, used {}{}",
+            describeKey(key, vk, up, device, sent, time), late, keysName(keys), sideName(sideOf(Key::Ctrl)),
+            sideName(sideOf(Key::Alt)), sideName(sideOf(Key::Shift)),
             yesNo(serviceActive()), yesNo(serviceTells()), yesNo(m_usingService), states));
     // The UIAccess listener's word of it may be in already: a posted message
     // is taken before the input queued ahead of it. Then nothing is held for
@@ -594,12 +599,15 @@ bool KeyListener::keyHeld() const
 {
     const Keys keys = m_keys.load();
     return (takes(keys, Key::Ctrl) && held(VK_CONTROL)) || (takes(keys, Key::Alt) && held(VK_MENU))
-        || (takes(keys, Key::Shift) && held(VK_SHIFT));
+        || (takes(keys, Key::Shift) && held(VK_SHIFT))
+        || (takes(keys, Key::Other) && m_other.load() && held(static_cast<int>(m_other.load())));
 }
 
 // A double tap of the key and side set. The UIAccess listener tells of all.
 bool KeyListener::wanted(std::uint32_t key) const noexcept
 {
+    if (key && key == m_other.load())
+        return takes(m_keys.load(), Key::Other);
     const bool alt = key == VK_LMENU || key == VK_RMENU;
     const bool shift = key == VK_LSHIFT || key == VK_RSHIFT;
     const Key which = alt ? Key::Alt : shift ? Key::Shift : Key::Ctrl;
@@ -618,7 +626,7 @@ bool KeyListener::wanted(std::uint32_t key) const noexcept
 
 DoubleTapDetector::Side KeyListener::sideOf(DoubleTapDetector::Key key) const noexcept
 {
-    return takes(m_sided.load(), key) ? m_side.load() : DoubleTapDetector::Side::Both;
+    return key == DoubleTapDetector::Key::Other ? DoubleTapDetector::Side::Both : m_sides[static_cast<std::size_t>(key)].load();
 }
 
 // The UIAccess listener's word of a double tap: taken while that listener is
@@ -814,12 +822,14 @@ void KeyListener::log(const std::string& line) const
 // taps were all typed.
 std::string KeyListener::sentTrace(Key key) const
 {
-    const int left = key == Key::Alt ? 5 : key == Key::Shift ? 3 : 1; // its left one among the names, the right one next
+    // Its left one among the names, the right one next; the other key is "key".
+    const int left = key == Key::Alt ? 5 : key == Key::Shift ? 3 : key == Key::Other ? 9 : 1;
+    const int right = key == Key::Other ? left : left + 1;
     bool sent = false;
     int events = 0;
     for (std::size_t i = 0; i < m_recent.size() && events < 4; ++i) {
         const Recent& r = m_recent[(m_recentNext + m_recent.size() - 1 - i) % m_recent.size()];
-        if (r.key == left || r.key == left + 1) {
+        if (r.key == left || r.key == right) {
             ++events;
             sent = sent || r.sent;
         }

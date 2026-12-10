@@ -1801,6 +1801,30 @@
         <source>功能一览</source>
         <translation>Features</translation>
     </message>
+    <message>
+        <source>左 Ctrl</source>
+        <translation>Left Ctrl</translation>
+    </message>
+    <message>
+        <source>左 Alt</source>
+        <translation>Left Alt</translation>
+    </message>
+    <message>
+        <source>左 Shift</source>
+        <translation>Left Shift</translation>
+    </message>
+    <message>
+        <source>右 Ctrl</source>
+        <translation>Right Ctrl</translation>
+    </message>
+    <message>
+        <source>右 Alt</source>
+        <translation>Right Alt</translation>
+    </message>
+    <message>
+        <source>右 Shift</source>
+        <translation>Right Shift</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -8655,24 +8679,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open with a double tap</translation>
     </message>
     <message>
-        <source>双击;连按;呼出;剪切板;double tap;double ctrl;double alt;double shift</source>
-        <translation>double tap;double press;clipboard;double ctrl;double alt;double shift</translation>
-    </message>
-    <message>
-        <source>连按两下打开，再连按两下收起</source>
-        <translation>Tap it twice to open, twice again to close</translation>
-    </message>
-    <message>
         <source>双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键</source>
         <translation>Double %1 already opens it (set under Shortcuts); you can add another key here</translation>
-    </message>
-    <message>
-        <source>连按两下打开，再连按两下收起。双击 %1 留给搜索</source>
-        <translation>Tap it twice to open, twice again to close. Double %1 stays with search</translation>
-    </message>
-    <message>
-        <source>连按两下打开，再连按两下收起。双击 %1 已在“快捷键”里用掉</source>
-        <translation>Tap it twice to open, twice again to close. Double %1 is taken under Shortcuts</translation>
     </message>
     <message>
         <source>快捷键;热键;组合键;hotkey</source>
@@ -12330,6 +12338,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。</source>
         <translation>Pick a folder that syncs (OneDrive, Nutstore, or a WebDAV drive mounted with alist or RaiDrive) and the backups go to the cloud too.</translation>
+    </message>
+    <message>
+        <source>双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock</source>
+        <translation>double tap;double press;clipboard;custom;double ctrl;double alt;double shift;caps lock</translation>
+    </message>
+    <message>
+        <source>连按两下打开，再连按两下收起。可以用左右 Ctrl、Alt、Shift，Caps Lock 或 F 键</source>
+        <translation>Tap it twice to open, twice again to close. Left or right Ctrl, Alt or Shift, Caps Lock or an F key</translation>
+    </message>
+    <message>
+        <source>按一下想双击的键…</source>
+        <translation>Press the key to double tap…</translation>
+    </message>
+    <message>
+        <source>点击设置按键</source>
+        <translation>Click to set a key</translation>
     </message>
 </context>
 <context>
@@ -20875,6 +20899,42 @@ Content index: %5</translation>
     <message>
         <source>其他程序或 Win顺 已把它设为全局快捷键，按下时这里收不到</source>
         <translation>Another program or WinShun already registered this as a global hotkey, so the clipboard will not receive it</translation>
+    </message>
+    <message>
+        <source>左 %1</source>
+        <translation>Left %1</translation>
+    </message>
+    <message>
+        <source>右 %1</source>
+        <translation>Right %1</translation>
+    </message>
+    <message>
+        <source>现在不起作用：这个键已经在“快捷键”里用掉了，换一个</source>
+        <translation>Not working: this key is already used under Shortcuts. Pick another.</translation>
+    </message>
+    <message>
+        <source>PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来</source>
+        <translation>PowerToys' Find My Mouse uses this double tap too: both will come up.</translation>
+    </message>
+    <message>
+        <source>单按 Win 键会打开开始菜单，换一个</source>
+        <translation>Win on its own opens the Start menu. Pick another.</translation>
+    </message>
+    <message>
+        <source>这个键按下去会打字或移动光标，换一个</source>
+        <translation>This key types or moves the cursor. Pick another.</translation>
+    </message>
+    <message>
+        <source>双击 %1 已经在“快捷键”里用掉了（左右都算，那里可以改成只认一边）</source>
+        <translation>Double %1 is already used under Shortcuts (either side; it can be limited to one there).</translation>
+    </message>
+    <message>
+        <source>双击 %1 已经在“快捷键”里用掉了，换一个</source>
+        <translation>Double %1 is already used under Shortcuts. Pick another.</translation>
+    </message>
+    <message>
+        <source>%1 已经是别处的快捷键，双击会没反应，换一个</source>
+        <translation>%1 is already a shortcut, so a double tap of it would do nothing. Pick another.</translation>
     </message>
 </context>
 <context>

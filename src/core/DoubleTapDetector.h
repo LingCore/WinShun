@@ -40,6 +40,7 @@ public:
         Ctrl,
         Alt,
         Shift,
+        Other, // one without a pair, Config::other (Caps Lock, F8…)
     };
 
     enum class Side : std::uint8_t {
@@ -139,6 +140,7 @@ public:
         // release may have been lost, and for a key whose press was never
         // seen (hiddenKeyHeld); none: as the events say.
         bool (*isDown)(std::uint32_t vk) = nullptr;
+        std::uint32_t other = 0; // Key::Other: its virtual key; 0: none yet
     };
 
     DoubleTapDetector() = default;
@@ -154,14 +156,28 @@ public:
             return vk == kAlt || vk == kLeftAlt || vk == kRightAlt;
         case Key::Shift:
             return vk == kShift || vk == kLeftShift || vk == kRightShift;
+        case Key::Other:
+            return false; // which one is the detector's own (the member)
         case Key::Ctrl:
             break;
         }
         return vk == kCtrl || vk == kLeftCtrl || vk == kRightCtrl;
     }
     // Whether `vk` is the key tapped here, either one of its two.
-    bool isKey(std::uint32_t vk) const noexcept { return isKey(m_config.key, vk); }
+    bool isKey(std::uint32_t vk) const noexcept
+    {
+        return m_config.key == Key::Other ? vk != 0 && vk == m_config.other : isKey(m_config.key, vk);
+    }
     Key key() const noexcept { return m_config.key; }
+
+    // Key::Other's key; another one starts over.
+    void setOtherKey(std::uint32_t vk) noexcept
+    {
+        if (m_config.other == vk)
+            return;
+        m_config.other = vk;
+        reset();
+    }
 
     // Both return true when the event completes a double tap. `sent`: a
     // program's (SendInput), not a keyboard's. `lateMs`: how long after its
@@ -240,7 +256,7 @@ public:
     {
         if (const int m = modifierOf(vk); m >= 0) {
             m_modifierDown[m] = false;
-        } else if (!m_otherDown[vk & 0xFF]) {
+        } else if (!counts(vk) && !m_otherDown[vk & 0xFF]) {
             // Let go, never pressed: Windows kept the press to itself, as a
             // hotkey's (the Tab of Alt+Tab, the key of any RegisterHotKey;
             // Raw Input tells of the release alone). The key was used with
@@ -442,6 +458,8 @@ private:
     bool counts(std::uint32_t vk) const noexcept
     {
         const Key key = m_config.key;
+        if (key == Key::Other)
+            return isKey(vk);
         switch (m_config.side) {
         case Side::Left:
             return key == Key::Alt ? vk == kAlt || vk == kLeftAlt
@@ -463,7 +481,7 @@ private:
     bool modifierHeld(std::uint32_t timeMs) noexcept
     {
         static constexpr std::uint32_t kQueryKey[] {kShift, kCtrl, kAlt, 0x5B};
-        const int own = m_config.key == Key::Alt ? 2 : m_config.key == Key::Shift ? 0 : 1;
+        const int own = m_config.key == Key::Alt ? 2 : m_config.key == Key::Shift ? 0 : m_config.key == Key::Ctrl ? 1 : -1;
         bool held = false;
         for (int m = 0; m < 4; ++m) {
             if (m == own || !m_modifierDown[m])
@@ -494,7 +512,7 @@ private:
             return false;
         bool held = false;
         for (std::uint32_t vk = kFirstKey; vk <= kLastKey; ++vk) {
-            if (!heldAsKey(vk) || m_otherDown[vk] || !m_config.isDown(vk)) {
+            if (!heldAsKey(vk) || counts(vk) || m_otherDown[vk] || !m_config.isDown(vk)) {
                 m_hiddenDown.reset(vk);
                 continue;
             }

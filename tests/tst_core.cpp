@@ -15,6 +15,7 @@
 #include "MenuHotkey.h"
 #include "MissingFiles.h"
 #include "DoubleTapDetector.h"
+#include "TapKey.h"
 #include "Extract.h"
 #include "Render.h"
 #include "GameGuard.h"
@@ -19359,6 +19360,71 @@ private slots:
                 d.keyDown(alt, t, 0, 0);
             QVERIFY(!d.keyUp(alt, 4'010, 0, 0));
         }
+    }
+
+    // The clipboard's own double tap: which keys it can be (tapkey), and the
+    // detector for the ones without a pair (Caps Lock, an F key).
+    void clipboardTapKeys()
+    {
+        namespace tk = ws::tapkey;
+        QCOMPARE(tk::fromPress(Qt::Key_Control, 0x1D), u"lctrl"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_Control, 0x11D), u"rctrl"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_Alt, 0x38), u"lalt"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_AltGr, 0x138), u"ralt"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_Shift, 0x2A), u"lshift"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_Shift, 0x36), u"rshift"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_CapsLock, 0x3A), u"capslock"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_F8, 0x42), u"f8"_s);
+        QCOMPARE(tk::fromPress(Qt::Key_A, 0x1E), QString()); // types
+        QCOMPARE(tk::fromPress(Qt::Key_Space, 0x39), QString());
+        QCOMPARE(tk::fromPress(Qt::Key_Meta, 0x15B), QString()); // the Start menu
+        for (const char* key : {"ctrl", "alt", "shift", "lctrl", "ralt", "rshift", "capslock", "insert", "scrolllock", "f1", "f24"})
+            QVERIFY2(tk::valid(QString::fromLatin1(key)), key);
+        for (const char* key : {"", "a", "win", "xctrl", "f0", "f25", "f08", "fx"})
+            QVERIFY2(!tk::valid(QString::fromLatin1(key)), key);
+        QVERIFY(tk::matches(u"ctrl", 0xA2) && tk::matches(u"ctrl", 0xA3));
+        QVERIFY(tk::matches(u"rctrl", 0xA3) && !tk::matches(u"rctrl", 0xA2));
+        QVERIFY(tk::matches(u"lshift", 0xA0) && !tk::matches(u"lshift", 0xA1));
+        QVERIFY(tk::matches(u"capslock", 0x14) && tk::matches(u"f8", 0x77) && !tk::matches(u"f8", 0x78));
+        QVERIFY(!tk::matches(u"", 0) && !tk::matches(u"", 0xA2));
+        // Against the search's: the same key, unless each keeps to its own side.
+        QVERIFY(tk::overlaps(u"rctrl", u"ctrl", u"both"));
+        QVERIFY(tk::overlaps(u"ctrl", u"ctrl", u"left"));
+        QVERIFY(tk::overlaps(u"lctrl", u"ctrl", u"left"));
+        QVERIFY(!tk::overlaps(u"rctrl", u"ctrl", u"left"));
+        QVERIFY(!tk::overlaps(u"ralt", u"ctrl", u"both"));
+        QVERIFY(!tk::overlaps(u"capslock", u"ctrl", u"both"));
+
+        using Key = DoubleTapDetector::Key;
+        constexpr std::uint32_t caps = 0x14, shift = 0xA0, letter = 0x48;
+        const auto tap = [](DoubleTapDetector& d, std::uint32_t vk, std::uint32_t t, std::uint32_t press = 50) {
+            d.keyDown(vk, t, 0, 0);
+            return d.keyUp(vk, t + press, 0, 0);
+        };
+        DoubleTapDetector d({.key = Key::Other, .other = caps});
+        QVERIFY(d.isKey(caps) && !d.isKey(shift) && !d.isKey(letter));
+        QVERIFY(!tap(d, caps, 0));
+        QVERIFY(tap(d, caps, 150));
+        QVERIFY(!tap(d, caps, 1'000));
+        QVERIFY(!tap(d, letter, 1'100)); // typing between them
+        QVERIFY(!tap(d, caps, 1'200));
+        d.keyDown(shift, 2'000, 0, 0); // with a modifier held it is a chord
+        QVERIFY(!tap(d, caps, 2'050));
+        QVERIFY(!tap(d, caps, 2'200));
+        d.keyUp(shift, 2'300, 0, 0);
+        QVERIFY(!tap(d, caps, 4'000, 600)); // held, not tapped
+        QVERIFY(!tap(d, caps, 6'000));
+        QVERIFY(tap(d, caps, 6'150));
+        // Set to another key, it forgets the tap before.
+        QVERIFY(!tap(d, caps, 8'000));
+        d.setOtherKey(0x77);
+        QVERIFY(!tap(d, 0x77, 8'100));
+        QVERIFY(tap(d, 0x77, 8'250));
+        QVERIFY(!d.isKey(caps));
+        // No key set: nothing is one.
+        d.setOtherKey(0);
+        QVERIFY(!d.isKey(0));
+        QVERIFY(!tap(d, caps, 9'000) && !tap(d, caps, 9'150));
     }
 
     void doubleTapShift()

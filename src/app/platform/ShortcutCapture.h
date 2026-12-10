@@ -35,6 +35,7 @@ public:
         Qt::KeyboardModifiers modifiers; // held before the key: QKeyEvent turns a modifier's own bit round
         bool press;
         bool autoRepeat;
+        quint32 scanCode; // as QKeyEvent has it: 0x100 on an extended key (the right Ctrl, Alt)
     };
 
     // `onKey` runs on the capture thread; post to the GUI thread from it.

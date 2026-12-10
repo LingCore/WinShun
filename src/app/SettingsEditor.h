@@ -324,8 +324,13 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString winVState READ winVState NOTIFY winVStateChanged FINAL)
     Q_PROPERTY(bool canRestartExplorer READ canRestartExplorer NOTIFY winVStateChanged FINAL)
     Q_PROPERTY(QString clipboardHotkey READ clipboardHotkey WRITE setClipboardHotkey NOTIFY changed FINAL)
-    // The clipboard's own double tap in force: ctrl | alt | shift, empty none.
+    // The clipboard's own double tap: the key as set (tapkey), its name, why
+    // it does nothing or clashes (empty: it works), and the name of the one in
+    // force (empty: none).
     Q_PROPERTY(QString clipboardDoubleTap READ clipboardDoubleTap WRITE setClipboardDoubleTap NOTIFY changed FINAL)
+    Q_PROPERTY(QString clipboardDoubleTapName READ clipboardDoubleTapName NOTIFY changed FINAL)
+    Q_PROPERTY(QString clipboardDoubleTapProblem READ clipboardDoubleTapProblem NOTIFY changed FINAL)
+    Q_PROPERTY(QString clipboardTapInForce READ clipboardTapInForce NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardHotkeyError READ clipboardHotkeyError NOTIFY hotkeyErrorChanged FINAL)
     Q_PROPERTY(int clipboardMaxItems READ clipboardMaxItems WRITE setClipboardMaxItems NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardMaxDays READ clipboardMaxDays WRITE setClipboardMaxDays NOTIFY changed FINAL)
@@ -900,8 +905,16 @@ public:
     void setClipboardHotkey(const QString& hotkey);
     QString clipboardHotkeyError() const { return m_clipboardHotkeyError; }
     void setClipboardHotkeyError(const QString& error);
-    QString clipboardDoubleTap() const { return m_settings.clipboardTapKey(); }
+    QString clipboardDoubleTap() const { return m_settings.clipboardDoubleTap; }
     void setClipboardDoubleTap(const QString& key);
+    QString clipboardDoubleTapName() const { return tapKeyName(m_settings.clipboardDoubleTap); }
+    QString clipboardDoubleTapProblem() const;
+    QString clipboardTapInForce() const { return tapKeyName(m_settings.clipboardTapKey()); }
+    // A press in the row's recorder (Qt's key and scan code): set as the
+    // clipboard's double tap, or why that key cannot be.
+    Q_INVOKABLE QString recordClipboardDoubleTap(int key, int scanCode);
+    // "Ctrl", "右 Alt", "Caps Lock", "F8"; empty for none.
+    static QString tapKeyName(const QString& key);
     int clipboardMaxItems() const { return m_settings.clipboardMaxItems; }
     void setClipboardMaxItems(int items);
     int clipboardMaxDays() const { return m_settings.clipboardMaxDays; }

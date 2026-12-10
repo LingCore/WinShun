@@ -2403,14 +2403,15 @@ QString App::trayTooltip() const
 }
 
 // "双击 Ctrl", "双击左 Alt", "双击 Shift": the key as set. Without the
-// search's double tap, the clipboard's own (it has no side).
+// search's double tap, the clipboard's own.
 QString App::doubleCtrlName() const
 {
-    const QString set = m_settings.doubleCtrl ? m_settings.doubleTapKey : m_settings.clipboardTapKey();
-    const QString key = set == u"alt" ? u"Alt"_s : set == u"shift" ? u"Shift"_s : u"Ctrl"_s;
-    if (m_settings.doubleCtrl && m_settings.doubleCtrlKey == u"left")
+    if (!m_settings.doubleCtrl)
+        return tr("双击 %1").arg(SettingsEditor::tapKeyName(m_settings.clipboardTapKey()));
+    const QString key = m_settings.doubleTapKey == u"alt" ? u"Alt"_s : m_settings.doubleTapKey == u"shift" ? u"Shift"_s : u"Ctrl"_s;
+    if (m_settings.doubleCtrlKey == u"left")
         return tr("双击左 %1").arg(key);
-    if (m_settings.doubleCtrl && m_settings.doubleCtrlKey == u"right")
+    if (m_settings.doubleCtrlKey == u"right")
         return tr("双击右 %1").arg(key);
     return tr("双击 %1").arg(key);
 }
@@ -2492,19 +2493,32 @@ void App::applyKeyListener(bool force)
         }
     }
     if (m_keyListener) {
-        const auto keysOf = [](const QString& key) {
-            return key == u"ctrl"    ? KeyListener::Keys::Ctrl
-                : key == u"alt"      ? KeyListener::Keys::Alt
-                : key == u"shift"    ? KeyListener::Keys::Shift
-                                     : KeyListener::Keys::None;
+        using Keys = KeyListener::Keys;
+        using Side = DoubleTapDetector::Side;
+        const auto pairOf = [](QStringView key) {
+            return key == u"ctrl" ? Keys::Ctrl : key == u"alt" ? Keys::Alt : key == u"shift" ? Keys::Shift : Keys::None;
         };
-        // The search's key, with its side; the clipboard's own, either one.
-        const KeyListener::Keys search = m_settings.doubleCtrl ? keysOf(m_settings.doubleTapKey) : KeyListener::Keys::None;
-        m_keyListener->setKeys(search | keysOf(m_settings.clipboardTapKey()));
-        m_keyListener->setSide(m_settings.doubleCtrlKey == u"left" ? DoubleTapDetector::Side::Left
-                : m_settings.doubleCtrlKey == u"right"            ? DoubleTapDetector::Side::Right
-                                                                  : DoubleTapDetector::Side::Both,
-            search);
+        // The search's key and the clipboard's own: a pair with its side, or
+        // one without a pair.
+        const QString clipboard = m_settings.clipboardTapKey();
+        const Keys search = m_settings.doubleCtrl ? pairOf(m_settings.doubleTapKey) : Keys::None;
+        const Keys own = pairOf(tapkey::family(clipboard));
+        const std::uint32_t other = tapkey::virtualKey(clipboard);
+        m_keyListener->setOtherKey(other);
+        m_keyListener->setKeys(search | own | (other ? Keys::Other : Keys::None));
+        m_keyListener->setSide(Side::Both);
+        if (search != Keys::None)
+            m_keyListener->setSide(m_settings.doubleCtrlKey == u"left" ? Side::Left
+                    : m_settings.doubleCtrlKey == u"right"            ? Side::Right
+                                                                      : Side::Both,
+                search);
+        // Both on one pair: each keeps to its own side (onDoubleCtrl tells them apart).
+        if (own != Keys::None)
+            m_keyListener->setSide(own == search                    ? Side::Both
+                    : tapkey::side(clipboard) == u'l'             ? Side::Left
+                    : tapkey::side(clipboard) == u'r'             ? Side::Right
+                                                                  : Side::Both,
+                own);
     }
     // With double tap paused in games: whether a hidden pointer was Windows'
     // doing for typing, by the keys the listener saw (GameGuard, GitHub #111).
@@ -7422,10 +7436,7 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
     const IgnoreReason reason = doubleCtrlIgnoreReason(facts,
         {m_settings.doubleCtrlPauseInGames, m_settings.doubleCtrlPauseInFullScreen, m_settings.doubleCtrlExcludedApps});
     if (reason == IgnoreReason::None) {
-        const QStringView key = tap.key == VK_LMENU || tap.key == VK_RMENU ? u"alt"
-            : tap.key == VK_LSHIFT || tap.key == VK_RSHIFT                 ? u"shift"
-                                                                           : u"ctrl";
-        if (key == m_settings.clipboardTapKey() || m_settings.doubleTapAction == u"clipboard") {
+        if (tapkey::matches(m_settings.clipboardTapKey(), tap.key) || m_settings.doubleTapAction == u"clipboard") {
             toggleClipboard(tickTime(tap.firstPress.value_or(tap.time), now));
             return;
         }

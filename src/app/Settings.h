@@ -6,6 +6,7 @@
 #include "RowActions.h"
 #include "SearchTypes.h"
 #include "ShareIndexer.h"
+#include "TapKey.h"
 #include "UserApps.h"
 #include "WebShortcut.h"
 
@@ -100,10 +101,10 @@ struct Settings {
     QString doubleTapKey = QStringLiteral("ctrl"); // ctrl | alt | shift
     QString doubleTapAction = QStringLiteral("launcher"); // launcher | clipboard | plugin:<id>/<registered key>
     // The clipboard's own double tap in force (clipboardDoubleTap): empty
-    // without one, or when the one above has that key.
+    // without one, or when the one above has that key (and side).
     QString clipboardTapKey() const
     {
-        return doubleCtrl && clipboardDoubleTap == doubleTapKey ? QString() : clipboardDoubleTap;
+        return doubleCtrl && tapkey::overlaps(clipboardDoubleTap, doubleTapKey, doubleCtrlKey) ? QString() : clipboardDoubleTap;
     }
     bool anyDoubleTap() const { return doubleCtrl || !clipboardTapKey().isEmpty(); }
     QString doubleCtrlKey = QStringLiteral("both"); // both | left | right: which of the two is tapped (twice the same one)
@@ -672,7 +673,7 @@ struct Settings {
     bool clipboard = true; // keep a history of what is copied (Win+V page); at first as Windows' own clipboard history is
     bool clipboardWinV = false; // Win+V opens it, instead of Windows' clipboard history (see winv::)
     QString clipboardHotkey; // another shortcut for it; empty = none
-    QString clipboardDoubleTap; // a double tap of its own: ctrl | alt | shift; empty = none (clipboardTapKey)
+    QString clipboardDoubleTap; // a double tap of its own, a key as tapkey names it; empty = none (clipboardTapKey)
     // Anywhere: what the clipboard holds pasted as plain text into the window
     // in front, as PureText (GitHub #408); the clipboard keeps the plain text.
     // Works with the history off too. Empty = none (the default).

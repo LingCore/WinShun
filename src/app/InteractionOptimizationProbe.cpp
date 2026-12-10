@@ -143,6 +143,53 @@ bool checkDoubleTapSettings(QQuickWindow* window, SettingsEditor* editor, const 
     check(editor->doubleTapAction() == u"clipboard", u"keyboard selection uses the same save path"_s);
     check(picker->mapToItem(window->contentItem(), QPointF()).x() + picker->width() <= window->width(),
         u"destination control fits the settings width"_s);
+
+    // The clipboard's own double tap, set by pressing the key in its row.
+    editor->setDoubleTapAction(u"launcher"_s);
+    editor->setDoubleTapKey(u"ctrl"_s);
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"clipboard"_s), Q_ARG(QVariant, 1),
+        Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "双击按键打开")));
+    settle();
+    auto* recorder = find(window->contentItem(), u"clipboardDoubleTapRecorder"_s);
+    auto* problem = find(window->contentItem(), u"clipboardDoubleTapProblem"_s);
+    check(recorder && recorder->isVisible() && problem, u"the clipboard's double-tap key can be recorded"_s);
+    if (recorder && problem) {
+        const auto press = [&](int value, quint32 scanCode) {
+            recorder->forceActiveFocus();
+            settle();
+            QKeyEvent down(QEvent::KeyPress, value, Qt::NoModifier, scanCode, 0, 0);
+            QCoreApplication::sendEvent(recorder, &down);
+            settle();
+        };
+        press(Qt::Key_Shift, 0x36);
+        saved.load();
+        check(saved.clipboardDoubleTap == u"rshift" && !recorder->hasActiveFocus() && !problem->isVisible(),
+            u"the right Shift pressed is kept, and the recording ends"_s);
+        press(Qt::Key_A, 0x1E);
+        check(editor->clipboardDoubleTap() == u"rshift" && problem->isVisible() && recorder->hasActiveFocus(),
+            u"a letter is refused, with the reason, and the recording goes on"_s);
+        check(window->grabWindow().save(output.filePath(u"clipboard-double-tap-refused.png"_s)), u"capture the refusal"_s);
+        press(Qt::Key_Control, 0x1D);
+        check(editor->clipboardDoubleTap() == u"rshift" && problem->property("text").toString().contains(u"Ctrl"),
+            u"the search's Ctrl is refused by name"_s);
+        editor->setDoubleCtrlKey(u"left"_s);
+        press(Qt::Key_Control, 0x11D);
+        saved.load();
+        check(saved.clipboardDoubleTap == u"rctrl" && saved.clipboardTapKey() == u"rctrl",
+            u"with the search on the left Ctrl, the right one is the clipboard's"_s);
+        editor->setDoubleCtrlKey(u"both"_s);
+        settle();
+        saved.load();
+        check(saved.clipboardDoubleTap == u"rctrl" && saved.clipboardTapKey().isEmpty() && problem->isVisible(),
+            u"the search taking both sides again stops it, and says so"_s);
+        press(Qt::Key_CapsLock, 0x3A);
+        saved.load();
+        check(saved.clipboardDoubleTap == u"capslock" && saved.clipboardTapKey() == u"capslock", u"Caps Lock is kept"_s);
+        check(window->grabWindow().save(output.filePath(u"clipboard-double-tap.png"_s)), u"capture the key set"_s);
+        press(Qt::Key_Backspace, 0x0E);
+        saved.load();
+        check(saved.clipboardDoubleTap.isEmpty(), u"Backspace clears it"_s);
+    }
     check(!window->isActive(), u"settings validation never activates the window"_s);
     return check.save(output, u"double-tap-settings.json"_s);
 }

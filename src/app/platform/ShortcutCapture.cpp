@@ -187,7 +187,8 @@ bool ShortcutCapture::handle(WPARAM message, const KBDLLHOOKSTRUCT& event)
     const Qt::KeyboardModifiers held = modifiers();
     m_taken.set(vk, press);
     const QtKey key = qtKey(vk, held, (event.flags & LLKHF_EXTENDED) != 0);
-    m_onKey({key.key, key.keypad ? held | Qt::KeypadModifier : held, press, autoRepeat});
+    const quint32 scanCode = event.scanCode | (event.flags & LLKHF_EXTENDED ? 0x100u : 0u);
+    m_onKey({key.key, key.keypad ? held | Qt::KeypadModifier : held, press, autoRepeat, scanCode});
     return true;
 }
 

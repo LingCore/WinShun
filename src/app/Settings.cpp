@@ -1461,7 +1461,7 @@ void Settings::load()
     clipboardWinV = readOrDefault(s, u"Clipboard/WinV"_s, d.clipboardWinV);
     clipboardHotkey = readOrDefault(s, u"Clipboard/Hotkey"_s, d.clipboardHotkey);
     clipboardDoubleTap = readOrDefault(s, u"Clipboard/DoubleTap"_s, d.clipboardDoubleTap).trimmed().toLower();
-    if (clipboardDoubleTap != u"ctrl" && clipboardDoubleTap != u"alt" && clipboardDoubleTap != u"shift")
+    if (!tapkey::valid(clipboardDoubleTap))
         clipboardDoubleTap.clear();
     pastePlainHotkey = readOrDefault(s, u"Clipboard/PastePlainHotkey"_s, d.pastePlainHotkey).trimmed();
     clipboardMaxItems = readOrDefault(s, u"Clipboard/MaxItems"_s, d.clipboardMaxItems);

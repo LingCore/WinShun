@@ -146,8 +146,9 @@ public:
 
     // Whose double taps count: the keys set (the search's and the
     // clipboard's own), or all for the UIAccess listener, whose GUI keeps
-    // the ones set.
-    enum class Keys : std::uint8_t { None = 0, Ctrl = 1, Alt = 2, Shift = 4, All = 7 };
+    // the ones set. Other: the one without a pair (setOtherKey), which that
+    // listener does not tell of: this process's own Raw Input alone does.
+    enum class Keys : std::uint8_t { None = 0, Ctrl = 1, Alt = 2, Shift = 4, All = 7, Other = 8 };
     friend constexpr Keys operator|(Keys a, Keys b) noexcept
     {
         return static_cast<Keys>(static_cast<std::uint8_t>(a) | static_cast<std::uint8_t>(b));
@@ -180,13 +181,16 @@ public:
     void holdDragPages(bool on);
 
     // Which keys' double taps count, and which of a key's two (from any
-    // thread); the next press goes by them. `side` is for the keys `of`;
-    // either one counts for any other.
+    // thread); the next press goes by them. `side` is for the pairs `of`;
+    // the others keep theirs.
     void setKeys(Keys keys) noexcept { m_keys = keys; }
+    void setOtherKey(std::uint32_t vk) noexcept { m_other = vk; }
     void setSide(DoubleTapDetector::Side side, Keys of = Keys::All) noexcept
     {
-        m_side = side;
-        m_sided = of;
+        for (std::size_t pair = 0; pair < m_sides.size(); ++pair) {
+            if (static_cast<std::uint8_t>(of) & (1u << pair))
+                m_sides[pair] = side;
+        }
     }
 
     // The last press of a key other than a modifier at or before `time` (the
@@ -257,7 +261,8 @@ private:
     };
 
     Callbacks m_callbacks;
-    std::array<DoubleTapDetector, 3> m_detectors; // Ctrl's, Alt's, Shift's; only touched on the listener thread
+    // Ctrl's, Alt's, Shift's, the other key's; only touched on the listener thread
+    std::array<DoubleTapDetector, 4> m_detectors;
     DoubleClickDetector m_clicks; // likewise
     // The primary button held, and whether the pointer has left the drag
     // rectangle round the press (a drag has begun); listener thread only.
@@ -283,8 +288,8 @@ private:
     std::size_t m_recentNext = 0;
     std::atomic<bool> m_menuOpen {false};
     std::atomic<Keys> m_keys {Keys::Ctrl};
-    std::atomic<DoubleTapDetector::Side> m_side {DoubleTapDetector::Side::Both};
-    std::atomic<Keys> m_sided {Keys::All}; // the keys m_side is for
+    std::array<std::atomic<DoubleTapDetector::Side>, 3> m_sides {}; // Ctrl's, Alt's, Shift's: Both to begin with
+    std::atomic<std::uint32_t> m_other {0};
     std::atomic<HWND> m_window {nullptr};
     std::atomic<bool> m_active {false};
     std::atomic<DWORD> m_servicePid {0};

@@ -1080,11 +1080,21 @@ std::vector<Entry> buildCatalog()
     add(hotkey({"Clipboard/Hotkey", QT_TRANSLATE_NOOP("AiSettings", "另设快捷键"), "clipboard", 1,
                    "Another shortcut that opens the clipboard history, written like Ctrl+Alt+V. Empty: none."},
         &Settings::clipboardHotkey));
+    std::vector<Choice> tapKeys {{u""_s, u"none"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")},
+        {u"ctrl"_s, u"either Ctrl"_s, "Ctrl"}, {u"alt"_s, u"either Alt"_s, "Alt"}, {u"shift"_s, u"either Shift"_s, "Shift"},
+        {u"lctrl"_s, u"the left Ctrl only"_s, QT_TRANSLATE_NOOP("AiSettings", "左 Ctrl")},
+        {u"rctrl"_s, u"the right Ctrl only"_s, QT_TRANSLATE_NOOP("AiSettings", "右 Ctrl")},
+        {u"lalt"_s, u"the left Alt only"_s, QT_TRANSLATE_NOOP("AiSettings", "左 Alt")},
+        {u"ralt"_s, u"the right Alt only"_s, QT_TRANSLATE_NOOP("AiSettings", "右 Alt")},
+        {u"lshift"_s, u"the left Shift only"_s, QT_TRANSLATE_NOOP("AiSettings", "左 Shift")},
+        {u"rshift"_s, u"the right Shift only"_s, QT_TRANSLATE_NOOP("AiSettings", "右 Shift")},
+        {u"capslock"_s, u"Caps Lock"_s, "Caps Lock"}, {u"insert"_s, u"Insert"_s, "Insert"},
+        {u"scrolllock"_s, u"Scroll Lock"_s, "Scroll Lock"}};
+    for (const char* f : {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"})
+        tapKeys.push_back({QString::fromLatin1(f).toLower(), QString::fromLatin1(f), f});
     add(choice({"Clipboard/DoubleTap", QT_TRANSLATE_NOOP("AiSettings", "双击按键打开"), "clipboard", 1,
-                   "Tapping this key twice quickly opens the clipboard history, beside the double tap that opens the search window (Launcher/DoubleTapKey): while that one is on, its key stays its own and cannot be chosen here. Empty (the default): none."},
-        &Settings::clipboardDoubleTap,
-        {{u""_s, u"none"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")}, {u"ctrl"_s, u"the Ctrl key"_s, "Ctrl"},
-            {u"alt"_s, u"the Alt key"_s, "Alt"}, {u"shift"_s, u"the Shift key"_s, "Shift"}}));
+                   "Tapping this key twice quickly opens the clipboard history, beside the double tap that opens the search window (Launcher/DoubleTapKey): while that one is on, its key and side (Launcher/DoubleCtrlKey) stay its own and cannot be used here. An F key that is already a hotkey somewhere will not work. Empty (the default): none."},
+        &Settings::clipboardDoubleTap, std::move(tapKeys)));
     add(hotkey({"Clipboard/PastePlainHotkey", QT_TRANSLATE_NOOP("AiSettings", "粘贴为纯文本的快捷键"), "clipboard", 1,
                    "A shortcut that works in any program, as PureText: what the clipboard holds is pasted as plain text "
                    "(no fonts, colours or links) into the window in front, and the clipboard keeps that plain text. "

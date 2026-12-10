@@ -16,6 +16,10 @@ Rectangle {
     property string hotkey
     property bool previewShortcut: false
     property bool keyMode: false
+    // tapMode: one key to double tap, a modifier alone too. Every key but
+    // Tab goes to keyPressed (whoever takes it calls stop()); Esc cancels,
+    // Backspace clears.
+    property bool tapMode: false
     property int keyMinimumWidth: 140 // keyMode: the narrowest the box gets (a page lines its boxes up with it)
     property string prompt: qsTr("请按下组合键…")
     property string placeholder: qsTr("点击设置快捷键")
@@ -112,6 +116,19 @@ Rectangle {
     Keys.onPressed: (event) => {
         event.accepted = true
         const mods = modifierNames(event.modifiers)
+        if (tapMode) {
+            if (event.key === Qt.Key_Escape) {
+                stop()
+            } else if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) {
+                recorded("")
+                stop()
+            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                event.accepted = false // keep Tab for moving the focus
+            } else if (!event.isAutoRepeat) {
+                keyPressed(event.key, event.modifiers, event.nativeScanCode)
+            }
+            return
+        }
         switch (event.key) {
         case Qt.Key_Control:
         case Qt.Key_Alt:

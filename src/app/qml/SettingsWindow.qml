@@ -80,7 +80,7 @@ Window {
     readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // What opens the search box and the clipboard now, "" for nothing set (按键一览, 功能一览).
     readonly property string openKeys: [editor.doubleCtrl && editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(tapKey) : "", editor.hotkey, editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / ")
-    readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardDoubleTap ? qsTr("双击 %1").arg(keyName(editor.clipboardDoubleTap)) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
+    readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardTapInForce ? qsTr("双击 %1").arg(editor.clipboardTapInForce) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
     readonly property var shortcutSections: {
@@ -163,8 +163,8 @@ Window {
     function keyName(key) { return key === "alt" ? "Alt" : key === "shift" ? "Shift" : "Ctrl" }
     readonly property string tapKey: keyName(editor.doubleTapKey) // the key tapped twice to open Win顺
     // Every key double tapped, the clipboard's own too: what the pauses are for.
-    readonly property bool anyDoubleTap: editor.doubleCtrl || editor.clipboardDoubleTap.length > 0
-    readonly property string tapKeys: [editor.doubleCtrl ? tapKey : "", editor.clipboardDoubleTap ? keyName(editor.clipboardDoubleTap) : ""].filter(key => key.length > 0).join(" / ")
+    readonly property bool anyDoubleTap: editor.doubleCtrl || editor.clipboardTapInForce.length > 0
+    readonly property string tapKeys: [editor.doubleCtrl ? tapKey : "", editor.clipboardTapInForce].filter(key => key.length > 0).join(" / ")
     property int webEditing: -2
     property Item webReturnFocus: null
     function editWebShortcut(index, button) {
@@ -8097,11 +8097,13 @@ Window {
                         clipEntryHotkeysSection: clipEntryHotkeysSection
                     })
                     recordingHotkey: clipHotkeyRecorder.recording || pastePlainHotkeyRecorder.recording
-                                     || clipboardKeysSection.recording
+                                     || clipTapRecorder.recording || clipboardKeysSection.recording
                                      || clipEntryHotkeysSection.recordingId !== 0
                     onResetForReopen: {
                         clipHotkeyRecorder.stop()
                         pastePlainHotkeyRecorder.stop()
+                        clipTapRecorder.stop()
+                        clipboardDoubleTapRow.refused = ""
                         clipboardKeysSection.stopRecording()
                         clipEntryHotkeysSection.stopRecording()
                         appInput.clear()
@@ -8692,24 +8694,46 @@ Window {
 
                 SettingRow {
                     id: clipboardDoubleTapRow
-                    // The keys left over: the one that opens the search (or does what 快捷键 says) stays there.
-                    readonly property var free: ["ctrl", "alt", "shift"].filter(key => !(window.editor.doubleCtrl && key === window.editor.doubleTapKey))
+                    property string refused // why the key just pressed cannot be it
                     objectName: "clipboardDoubleTapRow"
                     title: qsTr("双击按键打开")
-                    keywords: qsTr("双击;连按;呼出;剪切板;double tap;double ctrl;double alt;double shift").split(";")
-                    description: !window.editor.doubleCtrl ? qsTr("连按两下打开，再连按两下收起")
-                                 : window.editor.doubleTapAction === "clipboard" ? qsTr("双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键").arg(window.tapKey)
-                                 : window.editor.doubleTapAction === "launcher" ? qsTr("连按两下打开，再连按两下收起。双击 %1 留给搜索").arg(window.tapKey)
-                                 : qsTr("连按两下打开，再连按两下收起。双击 %1 已在“快捷键”里用掉").arg(window.tapKey)
+                    keywords: qsTr("双击;连按;呼出;剪切板;自定义;double tap;double ctrl;double alt;double shift;caps lock").split(";")
+                    values: [window.editor.clipboardDoubleTapName]
+                    description: window.editor.doubleCtrl && window.editor.doubleTapAction === "clipboard"
+                                 ? qsTr("双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键").arg(window.tapKey)
+                                 : qsTr("连按两下打开，再连按两下收起。可以用左右 Ctrl、Alt、Shift，Caps Lock 或 F 键")
 
-                    ScopeTabs {
-                        objectName: "clipboardDoubleTapTabs"
-                        labels: clipboardDoubleTapRow.free.map(key => window.keyName(key)).concat([qsTr("关闭")])
-                        current: {
-                            const at = clipboardDoubleTapRow.free.indexOf(window.editor.clipboardDoubleTap)
-                            return at < 0 ? clipboardDoubleTapRow.free.length : at
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.clipboardDoubleTap.length > 0 && !clipTapRecorder.recording
+                        flat: true
+                        text: qsTr("清除")
+                        onClicked: window.editor.clipboardDoubleTap = ""
+                    }
+                    HotkeyRecorder {
+                        id: clipTapRecorder
+                        objectName: "clipboardDoubleTapRecorder"
+                        tapMode: true
+                        hotkey: window.editor.clipboardDoubleTapName
+                        prompt: qsTr("按一下想双击的键…")
+                        placeholder: qsTr("点击设置按键")
+                        onRecordingChanged: if (recording) clipboardDoubleTapRow.refused = ""
+                        onRecorded: window.editor.clipboardDoubleTap = "" // Backspace
+                        onKeyPressed: (key, modifiers, scanCode) => {
+                            clipboardDoubleTapRow.refused = window.editor.recordClipboardDoubleTap(key, scanCode)
+                            if (clipboardDoubleTapRow.refused.length === 0)
+                                stop()
                         }
-                        onActivated: (index) => window.editor.clipboardDoubleTap = index < clipboardDoubleTapRow.free.length ? clipboardDoubleTapRow.free[index] : ""
+                    }
+
+                    body: Text {
+                        objectName: "clipboardDoubleTapProblem"
+                        visible: text.length > 0
+                        width: parent.width
+                        text: clipboardDoubleTapRow.refused.length > 0 ? clipboardDoubleTapRow.refused : window.editor.clipboardDoubleTapProblem
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
                     }
                 }
 
