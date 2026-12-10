@@ -379,6 +379,7 @@ void clipboardRowsWheel(QQmlEngine* engine, const QDir& output, Checks& check)
     if (!window) return;
     window->create();
     frame.setWindow(window);
+    frame.setResizable(true); // as the app's: a sizing border along its sides
     clipboard.handleShown();
     showOffscreen(window);
     window->resize(window->minimumWidth(), window->height());
@@ -415,12 +416,23 @@ void clipboardRowsWheel(QQmlEngine* engine, const QDir& output, Checks& check)
         auto* end = item(window->contentItem(), name);
         return end && end->isVisible() ? end : nullptr;
     };
+    // As Windows takes a press in its middle: the window's own, not its sizing
+    // border (events sent to the window, as click() does, never ask).
+    const auto pressable = [&](QQuickItem* target) {
+        const auto hwnd = reinterpret_cast<HWND>(window->winId());
+        const QPointF middle = target->mapToScene({target->width() / 2, target->height() / 2}) * window->devicePixelRatio();
+        POINT at {qRound(middle.x()), qRound(middle.y())};
+        ::ClientToScreen(hwnd, &at);
+        return ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(at.x, at.y)) == HTCLIENT;
+    };
     check(room(tabs) > 1 && at(tabs) == 0,
         u"the narrowed window does not fit the categories (%1 px more than the row)"_s.arg(room(tabs)));
     check(caret(u"clipTabsViewForward"_s) && !caret(u"clipTabsViewBack"_s), u"at the start only the right caret says there is more"_s);
     check(window->grabWindow().save(output.filePath(u"clipboard-tabs-narrow.png"_s)), u"capture the narrow row"_s);
     if (auto* forward = caret(u"clipTabsViewForward"_s)) click(forward);
     check(at(tabs) > 60 && caret(u"clipTabsViewBack"_s), u"a click on it turns the row on, and the left caret comes (%1 px)"_s.arg(at(tabs)));
+    auto* back = caret(u"clipTabsViewBack"_s);
+    check(back && pressable(back), u"the left caret is not on the window's sizing border"_s);
     check(window->grabWindow().save(output.filePath(u"clipboard-tabs-middle.png"_s)), u"capture the row in the middle"_s);
     wheel(tabs, 20);
     wheel(tabs, -1);
@@ -448,9 +460,13 @@ void clipboardRowsWheel(QQmlEngine* engine, const QDir& output, Checks& check)
     settle(window);
     check(chips->isVisible() && room(chips) > 1, u"the programs do not fit either (%1 px more)"_s.arg(room(chips)));
     check(caret(u"clipSourceChipsForward"_s) && !caret(u"clipSourceChipsBack"_s), u"the programs' row says so the same way"_s);
+    auto* more = caret(u"clipSourceChipsForward"_s);
+    check(more && pressable(more), u"its right caret is not on the window's sizing border"_s);
     check(window->grabWindow().save(output.filePath(u"clipboard-sources-narrow.png"_s)), u"capture the programs narrow"_s);
     wheel(chips, -20);
     check(std::abs(at(chips) - room(chips)) < 1, u"the wheel reaches the last program (%1 of %2 px)"_s.arg(at(chips)).arg(room(chips)));
+    auto* less = caret(u"clipSourceChipsBack"_s);
+    check(less && pressable(less), u"nor is its left caret"_s);
     wheel(chips, 20);
     check(std::abs(at(chips)) < 1, u"and comes back to the first (%1 px)"_s.arg(at(chips)));
     window->hide();

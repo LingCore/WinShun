@@ -21,6 +21,7 @@ Item {
     property int nameLength: 40
     property string nameText // what the field starts with
     property real parentLeft // where the parent's left is in the window: to draw on whole device pixels
+    property real edge // the window's sizing border at its sides: a press there is Windows'
     // A note's colour (GitHub #398): picked beside the box, Clip::noteColor
     // (0 none, else Theme.noteColors[noteColor - 1]); Tab and Shift+Tab go
     // through them. Only while a note is typed (`colored`).
@@ -148,9 +149,11 @@ Item {
         id: flick
         objectName: "clipTabsView"
         anchors.fill: parent
-        anchors.leftMargin: 14
-        // Not all the tabs fit: room for the caret that says so (rowForward).
-        anchors.rightMargin: 14 + orderChip.width + (row.implicitWidth > tabs.width - 34 - orderChip.width ? 14 : 6)
+        // Not all the tabs fit: room for the carets that say so (RowEnd), the
+        // left one inside the window's sizing border.
+        readonly property bool crowded: row.implicitWidth > tabs.width - 34 - orderChip.width
+        anchors.leftMargin: crowded ? 14 + tabs.edge : 14
+        anchors.rightMargin: 14 + orderChip.width + (crowded ? 14 : 6)
         contentWidth: row.implicitWidth
         // While a name is typed the box at the end stays in sight: the row is laid out
         // a moment after the box grows, so this follows the width it comes to.
@@ -433,6 +436,7 @@ Item {
 
     RowEnd { // more tabs to the left: in the row's own margin
         wheel: rowWheel
+        x: tabs.edge
         height: parent.height
     }
     RowEnd { // more to the right, before the order button

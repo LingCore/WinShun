@@ -1246,6 +1246,7 @@ Item {
             y: page.placed(page.tabsFrom, height)
             width: parent.width
             parentLeft: page.x
+            edge: page.frame.resizeMargin(page.dpr)
             clipboard: page.clipboard
             onNameCommitted: (name) => page.commitName(name)
             onNameCancelled: {
@@ -1265,6 +1266,7 @@ Item {
             y: tabs.y
             width: parent.width
             height: tabs.height
+            edge: tabs.edge
             clipboard: page.clipboard
             onChosen: (word) => {
                 page.clipboard.chooseSource(word)
