@@ -37,6 +37,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -1065,6 +1066,9 @@ private:
     std::unique_ptr<BackgroundStatus> m_background; // what runs in the background, in words (after m_index, m_updater)
     std::unique_ptr<HealthMonitor> m_health; // the 运行状况 page's readings (after m_background, m_idleTrim)
     std::vector<std::wstring> m_sharesBuilding; // being read for the first time: told when done
+    // 双击键's excluded programs, for the listener's thread (keepLoneAltFrom); before m_keyListener.
+    std::mutex m_tapExceptionsMutex;
+    QStringList m_tapExceptions;
     std::unique_ptr<KeyListener> m_keyListener; // double Ctrl, double clicks for the folder menu
     std::unique_ptr<ServiceKeyListener> m_serviceKeyListener; // destroyed before its target KeyListener
     int m_keyListenerMode = 0; // 1 double Ctrl, 2 double clicks, 4 drop pie, 16 plain hotkeys relayed; -1 shutting down

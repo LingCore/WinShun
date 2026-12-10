@@ -3,6 +3,7 @@
 // --console service on WINSHUN_KEY_TEST_PIPE, without installing/replacing it.
 #include "KeyListener.h"
 #include "KeyListenerProtocol.h"
+#include "LoneAlt.h"
 #include "NumberKeys.h"
 #include "OwnInput.h"
 #include "PlainHotkeys.h"
@@ -304,6 +305,65 @@ private slots:
         ready(listener, pid);
         tap(listener, pid, VK_RCONTROL, ++time);
         QCOMPARE(told.size(), std::size_t {2});
+    }
+
+    // A browser takes the keyboard to its menu on a lone Alt and keeps it
+    // there: the listener asks about the window in front as an Alt whose
+    // double tap counts goes down, to mask it. The answer here is no, so
+    // nothing is sent. The keys come as a hook of Win顺's hands them over.
+    void loneAltAskedAboutAsItGoesDown()
+    {
+        QVERIFY(loneAltTakesKeyboard(L"Chrome_WidgetWin_1")); // Chrome, Edge and the like
+        QVERIFY(!loneAltTakesKeyboard(L"OpusApp")); // Word gives the keyboard back by itself
+        QVERIFY(!loneAltTakesKeyboard(L"Notepad"));
+        if (!::GetForegroundWindow())
+            QSKIP("no window in front");
+        std::atomic<int> asked {0};
+        KeyListener listener({.doubleCtrl = [](const KeyListener::Tap&) {},
+            .keepLoneAltFrom = [&](HWND) {
+                ++asked;
+                return false;
+            }});
+        QVERIFY(listener.isActive());
+        const KeyboardRawInputAside aside; // what the user types meanwhile stays out of it
+        const auto key = [](DWORD vk, bool up, ULONG_PTR extra = 0) {
+            KBDLLHOOKSTRUCT event {};
+            event.vkCode = vk;
+            event.scanCode = 0x38;
+            event.flags = (up ? LLKHF_UP : 0) | (vk == VK_RMENU ? LLKHF_EXTENDED : 0);
+            event.time = ::GetTickCount();
+            event.dwExtraInfo = extra;
+            KeyListener::hookedKey(event);
+        };
+        const auto press = [&](DWORD vk, ULONG_PTR extra = 0) {
+            key(vk, false, extra);
+            key(vk, true, extra);
+        };
+        // Each batch is read on the listener's thread, with the keys set then.
+        const auto askedAfter = [&] {
+            QTest::qWait(150);
+            return asked.exchange(0);
+        };
+        listener.setKeys(KeyListener::Keys::Ctrl);
+        press(VK_LMENU);
+        QCOMPARE(askedAfter(), 0); // Alt's double tap does not count
+        listener.setKeys(KeyListener::Keys::Alt);
+        press(VK_LMENU);
+        press(VK_RMENU);
+        QCOMPARE(askedAfter(), 2);
+        key(VK_LMENU, false);
+        key(VK_LMENU, false); // held: its repeats
+        key(VK_LMENU, false);
+        key(VK_LMENU, true);
+        QCOMPARE(askedAfter(), 1);
+        press(VK_LMENU, kOwnInput); // Win顺's own keys
+        press(VK_LMENU, kOwnMask);
+        QCOMPARE(askedAfter(), 0);
+        listener.setSide(DoubleTapDetector::Side::Right);
+        press(VK_LMENU);
+        QCOMPARE(askedAfter(), 0);
+        press(VK_RMENU);
+        QCOMPARE(askedAfter(), 1);
     }
 
     void recordingShortcutPausesRemoteTaps()

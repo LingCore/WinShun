@@ -44,6 +44,7 @@
 #include "KeyPresser.h"
 #include "Launcher.h"
 #include "LauncherNavigation.h"
+#include "LoneAlt.h"
 #include "McpServer.h"
 #include "McpTools.h"
 #include "MissingFiles.h"
@@ -2433,6 +2434,10 @@ void App::applyKeyListener(bool force)
     const bool doubleTap = m_settings.anyDoubleTap();
     const int listenTo = (doubleTap ? 1 : 0) | (doubleClicks ? 2 : 0) | (m_dropPie ? 4 : 0) | (middleClicks ? 8 : 0)
         | (plainKeys.empty() ? 0 : 16);
+    {
+        const std::scoped_lock lock(m_tapExceptionsMutex);
+        m_tapExceptions = m_settings.doubleCtrlExcludedApps;
+    }
     if (force || listenTo != m_keyListenerMode) {
         m_serviceKeyListener.reset();
         m_keyListener.reset(); // the process's one mouse registration goes with it first
@@ -2461,6 +2466,17 @@ void App::applyKeyListener(bool force)
                 };
             if (doubleTap) // an administrator's window keeps its keys from this listener (GitHub #606)
                 callbacks.keysUnseenIn = &integrity::higherThanOurs;
+            if (doubleTap) // a browser would take the keyboard to its menu on a double Alt's taps
+                callbacks.keepLoneAltFrom = [this](HWND window) {
+                    wchar_t name[64] {};
+                    const int length = ::GetClassNameW(window, name, static_cast<int>(std::size(name)));
+                    if (length <= 0 || !loneAltTakesKeyboard({name, static_cast<std::size_t>(length)}))
+                        return false;
+                    // Where the double tap does nothing, Alt stays the program's.
+                    const QString program = foreground::programOf(window);
+                    const std::scoped_lock lock(m_tapExceptionsMutex);
+                    return !m_tapExceptions.contains(program, Qt::CaseInsensitive);
+                };
             if (doubleTap) // a double tap that came to nothing, for the journal
                 callbacks.note = [this](const KeyListener::Note& note) {
                     QMetaObject::invokeMethod(this, [this, note] { journalTapNote(note); }, Qt::QueuedConnection);
@@ -8163,6 +8179,7 @@ void App::showClipboard()
         m_clipboard->setActive(true); // under the launcher's search box, it folds its rows away (Main.qml)
         m_clipboard->handleShown(); // the list alone again: its width as it opens
         const bool byCaret = m_settings.clipboardOpenAt == u"caret";
+        const char* placedBy = "field"; // for the journal
         if (field && byCaret) {
             // Dropping down under the field's box (the launcher's search bar,
             // the bar by a file dialog, a box in the settings window).
@@ -8182,10 +8199,14 @@ void App::showClipboard()
             if (m_settings.clipboardOpenAt == u"last") {
                 QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
                 m_clipPlacement->placeOn(screen ? screen : QGuiApplication::primaryScreen());
-            } else if (caret)
+                placedBy = "last";
+            } else if (caret) {
                 m_clipPlacement->attachNative(*caret);
-            else
+                placedBy = "caret";
+            } else {
                 m_clipPlacement->attach(QRect(QCursor::pos(), QSize(1, 0)));
+                placedBy = "pointer";
+            }
             // As Windows' own: that program stays in front, whatever closes
             // without the focus stays open there (VS Code's command palette,
             // a browser's suggestions), the caret stays where the paste goes.
@@ -8218,6 +8239,10 @@ void App::showClipboard()
                 avoidClipboardShellFlyout(front);
         }
         m_clipboard->handlePlaced(); // the preview, if left open: as wide as there is room for here
+        // For "it opens in the wrong place": by the pointer where the caret
+        // was asked for means that program told of none.
+        diagnostics::record(u"clipboard-placed"_s,
+            {{u"asked"_s, m_settings.clipboardOpenAt}, {u"by"_s, QLatin1StringView(placedBy)}, {u"over"_s, over.program}});
         // Draw as active from the first frame (ClipboardWindow.arriving) so Mica
         // does not fade in over 250 ms after activation.
         if (!keepFocus)

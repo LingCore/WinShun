@@ -472,6 +472,9 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
             log(describeKey(key, vk, up, device, sent, time) + ", passed over");
         return;
     }
+    // First: the program in front has this Alt already, and lets it go soon.
+    if (vk == VK_LMENU || vk == VK_RMENU)
+        maskLoneAlt(vk, up, key.ExtraInformation);
     followService();
     m_recent[m_recentNext] = {recentKey(vk), up, sent, time};
     m_recentNext = (m_recentNext + 1) % m_recent.size();
@@ -550,6 +553,29 @@ void KeyListener::onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t 
         holdBackup(std::move(*tap));
     else if (tap)
         deliver(std::move(*tap));
+}
+
+// Only an Alt whose double tap counts, going down with no other modifier: with
+// one it is a chord (and AltGr is a Ctrl with the right Alt). A key that means
+// nothing while it is held, and the program does not take it for pressed
+// alone; Alt+Tab, Alt+D and Alt+Shift go on as they were.
+void KeyListener::maskLoneAlt(std::uint32_t vk, bool up, ULONG extra)
+{
+    const bool repeat = std::exchange(m_altDown[vk == VK_RMENU], !up);
+    if (up || repeat || !m_callbacks.keepLoneAltFrom || isOwnInput(extra) || !wanted(vk) || held(VK_CONTROL)
+        || held(VK_SHIFT) || held(VK_LWIN) || held(VK_RWIN))
+        return;
+    const HWND front = ::GetForegroundWindow();
+    if (!front || !m_callbacks.keepLoneAltFrom(front))
+        return;
+    std::array<INPUT, 2> mask {};
+    for (INPUT& input : mask) {
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = kMaskKey;
+        input.ki.dwExtraInfo = kOwnMask; // passed over by this listener, and by the UIAccess one
+    }
+    mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    ::SendInput(static_cast<UINT>(mask.size()), mask.data(), sizeof(INPUT));
 }
 
 bool KeyListener::serviceActive() const noexcept

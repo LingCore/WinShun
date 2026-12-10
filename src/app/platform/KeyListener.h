@@ -100,6 +100,12 @@ public:
         // on the listener thread. None: every window's keys are seen (the
         // service's UIAccess listener).
         std::function<bool(HWND window)> keysUnseenIn;
+        // With doubleCtrl: whether `window`, the one in front, must not take
+        // a lone Alt (loneAltTakesKeyboard). Asked on the listener thread as
+        // an Alt whose double tap counts goes down by itself; true: a key
+        // that means nothing is sent while it is held. None: every program
+        // gets its Alt as pressed (the service's listener).
+        std::function<bool(HWND window)> keepLoneAltFrom;
         // A double click with no other button or modifier held: the window
         // under the pointer and where (physical pixels). None: the mouse only
         // around a press of the key.
@@ -214,6 +220,7 @@ private:
         DWORD thread, DWORD time);
     void onInput(HRAWINPUT input);
     void onKeyboard(const RAWKEYBOARD& key, bool device, std::uint32_t time, std::uint32_t late = 0);
+    void maskLoneAlt(std::uint32_t vk, bool up, ULONG extra); // Callbacks::keepLoneAltFrom
     void onServiceTap(std::uint32_t key, std::uint32_t time, std::uint32_t span, bool sent);
     void holdBackup(Tap tap);
     void onBackupTimer();
@@ -299,6 +306,7 @@ private:
     bool m_usingService = false; // listener thread only
     bool m_keyLog = false; // WINSHUN_KEYLOG=1
     bool m_oldServiceLogged = false; // listener thread only
+    std::array<bool, 2> m_altDown {}; // the left and the right Alt, so a repeat is no new press; listener thread only
     TapTeller m_teller; // which taps are told; listener thread only
     // While the UIAccess listener tells of the taps, this process's own word
     // of one, until that listener's word of it comes or kBackupMs pass
