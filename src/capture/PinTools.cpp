@@ -2,6 +2,8 @@
 
 #include "Geometry.h"
 
+#include <QColor>
+#include <QPainter>
 #include <QTransform>
 
 #include <algorithm>
@@ -21,6 +23,69 @@ QImage turnedImage(const QImage& image, bool clockwise)
 QImage flippedImage(const QImage& image, bool horizontal)
 {
     return image.mirrored(horizontal, !horizontal);
+}
+
+QImage pinPixels(const QImage& image)
+{
+    if (image.isNull())
+        return image;
+    if (!image.hasAlphaChannel())
+        return image.convertToFormat(QImage::Format_RGB32);
+    QImage pixels = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (pixels.isNull())
+        return pixels;
+    bool clear = false; // a place that lets what is under it show
+    bool drawn = false; // a place with something in it
+    for (int y = 0; y < pixels.height() && !(clear && drawn); ++y) {
+        const auto* row = reinterpret_cast<const QRgb*>(pixels.constScanLine(y));
+        for (int x = 0; x < pixels.width(); ++x) {
+            const int alpha = qAlpha(row[x]);
+            clear = clear || alpha < 255;
+            drawn = drawn || alpha > 0;
+        }
+    }
+    return clear && drawn ? pixels : image.convertToFormat(QImage::Format_RGB32);
+}
+
+QImage pinOnPage(const QImage& image)
+{
+    if (image.isNull() || !image.hasAlphaChannel())
+        return image;
+    const QImage pixels = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    // How light what is drawn is, by its coverage; a grid of samples is enough.
+    const int step = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(pixels.width()) * pixels.height() / 65536.0)));
+    quint64 light = 0;
+    quint64 coverage = 0;
+    for (int y = 0; y < pixels.height(); y += step) {
+        const auto* row = reinterpret_cast<const QRgb*>(pixels.constScanLine(y));
+        for (int x = 0; x < pixels.width(); x += step) {
+            light += static_cast<quint64>(qGray(row[x])); // premultiplied: already weighted by its alpha
+            coverage += static_cast<quint64>(qAlpha(row[x]));
+        }
+    }
+    const bool lightInk = coverage > 0 && light * 255 / coverage > 160;
+    QImage page(pixels.size(), QImage::Format_RGB32);
+    page.fill(lightInk ? QColor(0x20, 0x20, 0x20) : QColor(Qt::white));
+    QPainter painter(&page);
+    painter.drawImage(0, 0, pixels);
+    return page;
+}
+
+QImage pinOnChecker(const QImage& image, int cell)
+{
+    if (image.isNull() || !image.hasAlphaChannel())
+        return image;
+    cell = std::max(1, cell);
+    QImage board(image.size(), QImage::Format_RGB32);
+    board.fill(Qt::white);
+    QPainter painter(&board);
+    const QColor grey(0xD0, 0xD0, 0xD0);
+    for (int y = 0; y < board.height(); y += cell) {
+        for (int x = ((y / cell) % 2) * cell; x < board.width(); x += 2 * cell)
+            painter.fillRect(x, y, cell, cell, grey);
+    }
+    painter.drawImage(0, 0, image);
+    return board;
 }
 
 QPoint recenteredOrigin(const QRect& before, QSize after)

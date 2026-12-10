@@ -84,6 +84,32 @@ void copyOpaque(const QImage& picture, QImage& canvas, QPoint at)
     }
 }
 
+// A see-through picture's rows (premultiplied) into the canvas at `at`. Its
+// clear places get the faintest alpha there is, not none: Windows gives the
+// mouse to what is under a layered window wherever its alpha is 0, and the
+// whole rectangle is the pin (dragged, zoomed about the cursor, its corners
+// pulled, its close button in a corner). `least`: that alpha, more for a pin
+// shown faint (present() scales every alpha by the pin's opacity).
+void copySeeThrough(const QImage& picture, QImage& canvas, QPoint at, int least)
+{
+    const QRgb floor = static_cast<QRgb>(least) << 24;
+    const int w = std::min(picture.width(), canvas.width() - at.x());
+    for (int y = 0; y < picture.height() && at.y() + y < canvas.height(); ++y) {
+        const auto* in = reinterpret_cast<const QRgb*>(picture.constScanLine(y));
+        auto* out = reinterpret_cast<QRgb*>(canvas.scanLine(at.y() + y)) + at.x();
+        for (int x = 0; x < w; ++x)
+            out[x] = qAlpha(in[x]) >= least ? in[x] : (in[x] & 0x00FFFFFFu) | floor;
+    }
+}
+
+void copyPicture(const QImage& picture, QImage& canvas, QPoint at, int least)
+{
+    if (picture.hasAlphaChannel())
+        copySeeThrough(picture, canvas, at, least);
+    else
+        copyOpaque(picture, canvas, at);
+}
+
 // The key types "?" on the keyboard layout in use (Shift+/ on most, not on all).
 bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 {
@@ -102,10 +128,14 @@ bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
 PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout, bool framed,
     std::optional<Kept> kept)
     : m_host(std::move(host))
-    , m_image(image.convertToFormat(QImage::Format_RGB32))
+    , m_image(pinPixels(image))
     , m_imageSize(image.size())
     , m_origin(origin)
-    , m_framed(framed)
+    // A see-through picture starts as the picture alone: an edge and a shadow
+    // round its rectangle would box in what has no box. Its menu's 边框和阴影
+    // still gives them; one that comes back is as it was left.
+    , m_framed(framed && (kept || !m_image.hasAlphaChannel()))
+    , m_bareForSeeThrough(framed && !m_framed)
 {
     registerClass();
     // Per-monitor v2 whatever the thread's default: the picture must stay
@@ -175,7 +205,17 @@ QImage PinWindow::image() const
     QImage decoded;
     if (!decoded.loadFromData(m_png, "PNG"))
         return {};
-    return decoded.convertToFormat(QImage::Format_RGB32);
+    return pinPixels(decoded);
+}
+
+QImage PinWindow::readableImage() const
+{
+    return pinOnPage(image());
+}
+
+int PinWindow::leastAlpha() const
+{
+    return std::clamp(static_cast<int>(std::ceil(1.0 / m_opacity)), 1, 255);
 }
 
 const QImage& PinWindow::shownImage() const
@@ -201,6 +241,7 @@ void PinWindow::updateFrame()
 
 void PinWindow::setFramed(bool on)
 {
+    m_bareForSeeThrough = false; // asked for: it stays as asked
     if (m_framed == on)
         return;
     m_framed = on;
@@ -359,16 +400,16 @@ void PinWindow::render()
         copyOpaque(m_thumb, canvas, picture.topLeft());
     } else if (std::abs(m_zoom - 1.0) < 1e-9) {
         m_scaled = {};
-        copyOpaque(m_image, canvas, picture.topLeft()); // its pixels as they are
+        copyPicture(m_image, canvas, picture.topLeft(), leastAlpha()); // its pixels as they are
     } else {
         if (m_scaled.size() != picture.size()) {
             // Whole multiples as squares of pixels; other zooms smoothed
             // (QImage::scaled filters properly when shrinking).
             const bool whole = m_zoom > 1 && std::abs(m_zoom - std::round(m_zoom)) < 1e-9;
             m_scaled = m_image.scaled(picture.size(), Qt::IgnoreAspectRatio, whole ? Qt::FastTransformation : Qt::SmoothTransformation)
-                           .convertToFormat(QImage::Format_RGB32);
+                           .convertToFormat(m_image.format());
         }
-        copyOpaque(m_scaled, canvas, picture.topLeft());
+        copyPicture(m_scaled, canvas, picture.topLeft(), leastAlpha());
     }
     if (m_form == PinForm::Full
         && (!m_picked.isEmpty() || (m_picking && !m_pickDirect && !m_pickBand.isEmpty())))
@@ -719,12 +760,22 @@ void PinWindow::setPicture(const QImage& image, QByteArray project)
     if (m_form != PinForm::Full)
         expand();
     invalidateLines();
-    m_image = image.convertToFormat(QImage::Format_RGB32);
+    const bool wasSeeThrough = m_image.hasAlphaChannel();
+    m_image = pinPixels(image);
     m_imageSize = m_image.size();
     m_scaled = {};
     m_project = std::move(project);
     m_copiedText.clear(); // edited: a picture now, copied as one
     forgetOtherSide();
+    if (wasSeeThrough && !m_image.hasAlphaChannel()) {
+        // Edited on its page (pinOnPage): an ordinary picture from here on,
+        // said so, and framed again if only being see-through had left it bare.
+        if (std::exchange(m_bareForSeeThrough, false)) {
+            m_framed = true;
+            updateFrame();
+        }
+        showHint(QCoreApplication::translate("ws::capture::PinWindow", "编辑后不再是透明底"), kNoteHoldMs);
+    }
     render();
     maybeStartAutoOcr();
 }
@@ -904,7 +955,8 @@ void PinWindow::rotate(bool clockwise)
         return;
     invalidateLines();
     const QRect before = pictureRect();
-    m_image = turnedImage(m_image, clockwise);
+    const QImage::Format format = m_image.format();
+    m_image = turnedImage(m_image, clockwise).convertToFormat(format); // see-through or not, as it was
     m_imageSize = m_image.size();
     m_scaled = {};
     m_origin = recenteredOrigin(before, zoomedSize(m_imageSize, m_zoom));
@@ -945,14 +997,19 @@ void PinWindow::collapse(PinForm to)
     const QRect before = pictureRect();
     QRect tab;
     QImage thumb;
+    // A see-through picture's thumbnail on a checker: opaque, something to click.
+    const int checker = std::max(2, static_cast<int>(std::lround(4 * dpr())));
     if (to == PinForm::Tile) {
         const QSize size = tileThumbSize(m_imageSize, dpr());
-        thumb = m_image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+        thumb = pinOnChecker(m_image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), checker)
+                    .convertToFormat(QImage::Format_RGB32);
         tab = tileRect(before.topLeft(), size, work);
     } else {
         const QSize size = edgeTabSize(dpr());
         const QImage fitted = m_image.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        thumb = fitted.copy((fitted.width() - size.width()) / 2, (fitted.height() - size.height()) / 2, size.width(), size.height())
+        thumb = pinOnChecker(
+            fitted.copy((fitted.width() - size.width()) / 2, (fitted.height() - size.height()) / 2, size.width(), size.height()),
+            checker)
                     .convertToFormat(QImage::Format_RGB32);
         tab = edgeTabRect(before.center().x(), size, work, m_host.takenTabs ? m_host.takenTabs(this) : std::vector<QRect> {});
     }
@@ -1169,7 +1226,7 @@ void PinWindow::startReadLines(bool background)
     const std::weak_ptr<bool> alive = m_alive;
     const std::shared_ptr<std::atomic<bool>> cancel = m_scanCancel;
     m_host.readLines(
-        m_image, dpr(),
+        pinOnPage(m_image), dpr(),
         [this, alive, cancel](QList<RedactLine> lines) {
             const auto token = alive.lock();
             if (!token || !*token || cancel->load(std::memory_order_acquire) || m_scanCancel != cancel)
@@ -1667,8 +1724,12 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         if (steps == 0)
             return 0;
         if (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) {
+            const int least = leastAlpha();
             m_opacity = nextOpacity(m_opacity, steps);
-            present();
+            if (shownImage().hasAlphaChannel() && leastAlpha() != least)
+                render(); // its clear places stay the pin's at this opacity too (copySeeThrough)
+            else
+                present();
             if (m_form == PinForm::Full) {
                 showHint(QCoreApplication::translate("ws::capture::PinWindow", "透明度 %1%")
                              .arg(static_cast<int>(std::lround(m_opacity * 100))),

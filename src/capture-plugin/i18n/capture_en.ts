@@ -3890,6 +3890,10 @@ click here to cancel</translation>
         <source>透明度 %1%</source>
         <translation>Opacity %1%</translation>
     </message>
+    <message>
+        <source>编辑后不再是透明底</source>
+        <translation>No longer see-through after editing</translation>
+    </message>
 </context>
 <context>
     <name>ws::capture::Presenter</name>

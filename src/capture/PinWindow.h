@@ -137,6 +137,11 @@ public:
     HWND hwnd() const { return m_hwnd; }
     // The whole picture (decoded from its PNG bytes while collapsed: a copy).
     QImage image() const;
+    // Whether what is under it shows through the picture's clear places (透明底的 PNG;
+    // pinPixels). Known while it is in full; a collapsed pin's small form is opaque.
+    bool seeThrough() const { return m_image.hasAlphaChannel(); }
+    // The picture for what reads or edits it: a see-through one on a page (pinOnPage).
+    QImage readableImage() const;
     QRect pictureRect() const; // physical, virtual desktop, as shown (the tile's while collapsed)
     QSize imageSize() const { return fullSize(); } // the picture's own pixels, whatever the zoom or form
     // Where the full picture sits (or sat before collapsing), physical virtual desktop.
@@ -191,6 +196,7 @@ public:
     bool translationShown() const { return m_translationShown; }
     // The picture as it was taken, whichever side shows: what its words are read from.
     QImage originalImage() const { return m_translationShown && !m_other.isNull() ? m_other : image(); }
+    QImage readableOriginal() const { return pinOnPage(originalImage()); }
     // Its translation, whichever side shows; null: it has one side.
     QImage translatedImage() const { return m_other.isNull() ? QImage() : m_translationShown ? image() : m_other; }
     const QString& translatedWords() const { return m_translatedWords; }
@@ -303,6 +309,7 @@ private:
     QSize fullSize() const;
     const QImage& shownImage() const; // what the window draws at the zoom shown: the picture, or the thumbnail
     double shownZoom() const { return m_form == PinForm::Full ? m_zoom : 1.0; }
+    int leastAlpha() const; // of a see-through picture's clear places at m_opacity (copySeeThrough)
     QRect workArea() const; // of the monitor nearest to the picture
     QRect workAreaAt(QPoint point) const; // of the monitor nearest to a point
     QRect pillBounds() const; // work area for floating pills (monitor bounds if the picture sits outside rcWork)
@@ -341,7 +348,9 @@ private:
 
     HWND m_hwnd = nullptr;
     Host m_host;
-    QImage m_image; // Format_RGB32, alpha forced opaque when drawn; null while collapsed and packed
+    // pinPixels(): Format_RGB32, alpha forced opaque when drawn, or
+    // Format_ARGB32_Premultiplied for a see-through picture; null while collapsed and packed.
+    QImage m_image;
     QImage m_scaled; // the picture at m_zoom when that is not 1
     QSize m_imageSize; // the picture's size, whether or not m_image is there
     QPoint m_origin; // the picture's top left, physical (the tile's while collapsed)
@@ -351,6 +360,7 @@ private:
     UINT m_dpi = 96;
     PinFrame m_frame;
     bool m_framed = true;
+    bool m_bareForSeeThrough = false; // not framed only because its picture is see-through (the constructor)
     bool m_topmost = true;
     bool m_clickThrough = false;
     bool m_reachable = false; // click-through, but Ctrl is held over it

@@ -3,6 +3,7 @@
 #include "ClipImage.h"
 #include "ImageOrigin.h"
 #include "PictureFile.h"
+#include "PinTools.h"
 
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -288,7 +289,7 @@ Prepared prepare(QImage image, const Placement& placement)
 {
     if (image.isNull() || placement.work.isEmpty())
         return {};
-    image = image.convertToFormat(QImage::Format_RGB32);
+    image = capture::pinPixels(image); // opaque, or see-through where the picture is (透明底的 PNG)
     if (image.isNull())
         return {};
     // Its own pixels stay: the pin shows a picture larger than the screen

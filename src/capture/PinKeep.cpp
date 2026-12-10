@@ -1,6 +1,7 @@
 #include "PinKeep.h"
 
 #include "PinHistory.h"
+#include "PinTools.h"
 
 #include <QDir>
 #include <QFile>
@@ -359,12 +360,11 @@ bool write(const Files& files, const Content& content)
 Content read(const Files& files)
 {
     Content content;
-    // The pin's own format: opaque, as PinWindow keeps it.
+    // The pin's own format, as PinWindow keeps it: opaque, or see-through as it was written.
     const auto picture = [](const QString& path) {
         if (path.isEmpty())
             return QImage();
-        const QImage decoded = PinHistory::decodePng(readBytes(path, qint64 {1} << 31));
-        return decoded.isNull() ? decoded : decoded.convertToFormat(QImage::Format_RGB32);
+        return pinPixels(PinHistory::decodePng(readBytes(path, qint64 {1} << 31)));
     };
     content.picture = picture(files.picture);
     if (content.picture.isNull())

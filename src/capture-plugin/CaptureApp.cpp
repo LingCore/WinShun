@@ -1632,7 +1632,7 @@ constexpr qsizetype kOneByOne = 24;
 
 void CaptureApp::translatePin(capture::PinWindow* pin, bool own)
 {
-    const QImage image = pin->image();
+    const QImage image = pin->readableImage(); // a see-through picture on its page: the translation is drawn on that
     const double dpr = pin->dpr();
     const QRect where = pin->pictureRect();
     if (image.isNull())
@@ -2547,7 +2547,7 @@ void CaptureApp::editPin(capture::PinWindow* pin)
         return;
     // The pin is lent for as long as the window is open; it may be closed meanwhile.
     capture::CaptureEditor::PinTarget target;
-    target.image = pin->image();
+    target.image = pin->readableImage(); // a see-through picture is edited on its page
     target.project = pin->project();
     target.picture = pin->pictureRect();
     target.zoom = pin->zoom();

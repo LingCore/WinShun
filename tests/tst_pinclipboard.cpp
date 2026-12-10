@@ -1046,6 +1046,33 @@ private slots:
         const auto small = pin::prepare(m_image, {work.center(), work});
         QCOMPARE(small.image.size(), m_image.size());
         QCOMPARE(small.origin, work.center() - QPoint(m_image.width() / 2, m_image.height() / 2));
+        QCOMPARE(small.image.format(), QImage::Format_RGB32); // an alpha channel with nothing clear in it
+    }
+
+    // 透明底的 PNG: read from its file (Windows' codec) and made ready for a
+    // pin, its clear places are still clear and what is drawn in it is as it
+    // was; the pin shows what is under it there (tst_pinwindow).
+    void seeThroughFileStaysSeeThrough()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage logo(48, 32, QImage::Format_ARGB32);
+        logo.fill(Qt::transparent);
+        for (int y = 8; y < 24; ++y) {
+            for (int x = 12; x < 36; ++x)
+                logo.setPixel(x, y, qRgba(30, 120, 220, 255));
+        }
+        for (int x = 12; x < 36; ++x)
+            logo.setPixel(x, 26, qRgba(255, 255, 255, 128)); // half there
+        const QString file = QDir::toNativeSeparators(dir.filePath(u"logo.png"_s));
+        QVERIFY(logo.save(file, "PNG"));
+        const QRect work(0, 0, 1920, 1040);
+        const auto placed = pin::prepare(pin::readFile(file), {work.center(), work});
+        QCOMPARE(placed.image.size(), logo.size());
+        QCOMPARE(placed.image.format(), QImage::Format_ARGB32_Premultiplied);
+        QCOMPARE(qAlpha(placed.image.pixel(0, 0)), 0);
+        QCOMPARE(placed.image.pixel(20, 16), qRgba(30, 120, 220, 255));
+        QCOMPARE(qAlpha(placed.image.pixel(20, 26)), 128);
     }
 
     // Several pictures pinned at once (a 文件 entry of picture files, picked

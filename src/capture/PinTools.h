@@ -32,6 +32,22 @@ QImage flippedImage(const QImage& image, bool horizontal);
 // zero, so turning back (after -> before) undoes it to the pixel.
 QPoint recenteredOrigin(const QRect& before, QSize after);
 
+// ---- a picture with see-through places (透明底) -----------------------------------
+
+// The picture in the format a pin keeps it in. Format_ARGB32_Premultiplied
+// when it has see-through places: what is under the pin shows there. For
+// every other picture Format_RGB32, drawn opaque: one without an alpha
+// channel, one opaque everywhere, and one clear everywhere (alpha a program
+// never filled in, not a picture of nothing).
+QImage pinPixels(const QImage& image);
+// A see-through picture on a page, for what reads or edits it (the words,
+// the formula, the translation, the editor): white, or dark when what is
+// drawn in it is light. Any other picture as it is.
+QImage pinOnPage(const QImage& image);
+// A see-through picture on a checker of `cell` pixels, opaque: the small
+// forms a pin collapses to are something to click. Any other picture as it is.
+QImage pinOnChecker(const QImage& image, int cell);
+
 // ---- collapsing ------------------------------------------------------------------
 
 // A pin is shown in full, as a small tile (its thumbnail) or as a tab on the
