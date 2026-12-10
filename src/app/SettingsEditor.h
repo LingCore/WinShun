@@ -803,6 +803,9 @@ public:
     HealthMonitor* monitor() const { return m_monitor; }
     void setMonitor(HealthMonitor* monitor);
     Q_INVOKABLE void giveMemoryBack() { emit giveBackMemoryRequested(); }
+    // 功能一览's rows: "search", "content", "settings" (the search box, as the
+    // row says), "clipboard", or a plugin row's winshun:plugin/ link. App does it.
+    Q_INVOKABLE void tryFeature(const QString& what) { emit featureRequested(what); }
     // The window put pages away (SettingsWindow.putPagesAway): `open`, the ones
     // left behind while it is on show; closed a while, all but the first.
     Q_INVOKABLE void pagesPutAway(bool open) { emit pagesWentAway(open); }
@@ -1494,6 +1497,8 @@ signals:
     // A favorite that is a page or an option of these settings, tried here
     // (FavoritesSettings; GitHub #601): its command, "winshun:settings/…".
     void settingsPlaceRequested(const QString& command);
+    // 功能一览's 试一下 (tryFeature).
+    void featureRequested(const QString& what);
 
 private:
     friend class PluginSettings; // edits m_settings' plugin sections and commits

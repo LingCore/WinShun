@@ -376,6 +376,13 @@ open = winshun:clipboard
 keywords = 剪贴板; 剪切板; 粘贴历史; 复制历史; 复制记录; 打开剪贴板; clipboard; paste history
 icon = ph:clipboard-text
 
+# “功能一览”：不知道能做什么、怎么做时打“帮助”就到。
+[winshun-guide]
+name = Win顺 功能一览 | WinShun: what it can do
+open = winshun:settings/guide
+keywords = 帮助; 使用帮助; 怎么用; 功能一览; 使用说明; 教程; help; guide; tutorial
+icon = winshun
+
 # ---------------------------------------------------------------- 电源与会话
 # Win顺 直接执行（GitHub #428）：关机、重启、睡眠、休眠、注销均需二次确认，
 # 锁屏不丢失未保存内容可直接锁定；休眠与睡眠按本机电源能力自动过滤。

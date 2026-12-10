@@ -607,6 +607,7 @@ private:
     // ... where a winshun://settings link says, or a place of Win顺's own (GitHub #601): a plugin's
     // card, an option's row, a page; none of them, the window as it is.
     void showSettingsAt(const winshunuri::Request& request);
+    void tryFeature(const QString& what); // 功能一览's 试一下 (SettingsEditor::tryFeature)
     void applyHotkey();
     void applyDialogs(); // Ctrl+G, the bar and going by themselves in file dialogs
     void applyFolderMenu(); // the menu on a double click in File Explorer (GitHub #22)

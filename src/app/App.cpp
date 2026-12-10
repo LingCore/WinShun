@@ -278,6 +278,7 @@ enum TrayCommand {
     KeepAwakeCommand, // 保持唤醒（到 16:42）: only while it is on; ends it
     PluginUpdatesCommand, // N plugins have a newer version
     PauseContentIndexCommand, // 暂停建立内容索引: while it is built, or paused
+    GuideCommand, // 功能一览…
     PluginMenuCommand = 1000 // and up: the entries of the plugins' submenus (trayMenu)
 };
 
@@ -5678,6 +5679,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::explorerRestartRequested, this, &App::restartExplorer);
         connect(editor, &SettingsEditor::settingsPlaceRequested, this,
             [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); }, Qt::QueuedConnection);
+        connect(editor, &SettingsEditor::featureRequested, this, &App::tryFeature, Qt::QueuedConnection);
         connect(editor, &SettingsEditor::giveBackRequested, this, &App::giveBackWinKey);
         connect(editor, &SettingsEditor::autostartRequested, this, &App::setAutostart);
         // 打开时显示's list: the tabs as the window has them, groups renamed, added or removed too.
@@ -6652,6 +6654,24 @@ void App::showSettingsAt(const winshunuri::Request& request)
         });
     } else {
         showSettings();
+    }
+}
+
+void App::tryFeature(const QString& what)
+{
+    if (what == u"search") {
+        m_launcher->setScope(Launcher::All);
+        showLauncher();
+    } else if (what == u"content") {
+        m_launcher->setScope(Launcher::Content);
+        showLauncher();
+    } else if (what == u"settings") {
+        m_launcher->setScope(Launcher::All);
+        showLauncher(tr("蓝牙", "an example typed in the search box"));
+    } else if (what == u"clipboard") {
+        showClipboard();
+    } else {
+        m_launcher->performPluginLink(what); // the plugin gone or off since: its card instead
     }
 }
 
@@ -10162,6 +10182,7 @@ void App::showTrayMenu()
         {RebuildCommand, tr("重建索引")},
         shell::MenuItem::separator(),
         {AutostartCommand, tr("开机自动启动"), autostart::isEnabled()},
+        {GuideCommand, tr("功能一览…")},
         {SettingsCommand, tr("设置…")},
         {CheckUpdateCommand, tr("检查更新…") + u'\t' + QCoreApplication::applicationVersion()},
         shell::MenuItem::separator(),
@@ -10263,6 +10284,7 @@ void App::showTrayMenu()
         case AccessInfo: glyph = 0xE7BA; break;
         case RebuildCommand: glyph = 0xE895; break;
         case AutostartCommand: glyph = 0xE7E8; break;
+        case GuideCommand: glyph = 0xEA80; break;
         case SettingsCommand: glyph = 0xE713; break;
         case CheckUpdateCommand: case UpdateCommand: case PluginUpdatesCommand: glyph = 0xE896; break;
         case KeepAwakeCommand: glyph = 0xE823; break;
@@ -10310,6 +10332,9 @@ void App::showTrayMenu()
         break;
     case AutostartCommand:
         setAutostart(!autostart::isEnabled());
+        break;
+    case GuideCommand:
+        showSettingsAt(winshunuri::parse(u"winshun:settings/guide"_s));
         break;
     case SettingsCommand:
         showSettings();

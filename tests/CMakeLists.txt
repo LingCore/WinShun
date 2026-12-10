@@ -299,6 +299,11 @@ add_test(NAME tst_settingsclipboardscreenshots COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-clipboard-screenshots" --clipboard-screenshots --scale 1.5)
 set_tests_properties(tst_settingsclipboardscreenshots PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# 功能一览: its rows with the screenshot plugin there and not, and what each 试一下 asks App to try.
+add_test(NAME tst_settingsguide COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-guide" --guide-page --scale 1.5)
+set_tests_properties(tst_settingsguide PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # The settings window is kept briefly once made: closed, it hides and comes back
 # as new (first page, no search, no dialogs, no recording, nothing running while

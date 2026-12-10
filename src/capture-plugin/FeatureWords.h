@@ -25,7 +25,7 @@ inline constexpr std::array kFeatures {
     Feature {u"start", u"截图|截屏|屏幕截图|jietu|jieping|screenshot"},
     Feature {u"record", u"录屏|屏幕录制|录制屏幕|luping|screen recording|screen record|record screen"},
     Feature {u"long", u"长截图|滚动截图|截长图|changjietu|gundongjietu|long screenshot|scrolling screenshot"},
-    Feature {u"last", u"贴图|tietu"},
+    Feature {u"last", u"贴图|tietu|pin image|pin picture"},
     Feature {u"ocr", u"识别文字|文字识别|提取文字|图片转文字|识字|ocr|shibiewenzi|wenzishibie"},
     Feature {u"ocrTable", u"识别表格|表格识别|提取表格"},
     Feature {u"translate", u"截图翻译|屏幕翻译|jietufanyi|screen translate"},

@@ -3908,6 +3908,49 @@ int runSettings(const QStringList& args)
         return finish(window, ok);
     }
 
+    if (args.contains(u"--guide-page"_s)) {
+        // 功能一览 with the screenshot plugin there and not; each 试一下 row
+        // run, as a click runs it, and what it asks App to try checked.
+        window->resize(QSize(920, 1180));
+        QStringList asked;
+        QObject::connect(editor, &SettingsEditor::featureRequested, window, [&](const QString& what) { asked.append(what); });
+        const auto rows = [&] {
+            QList<QQuickItem*> found;
+            const auto look = [&](auto&& self, QQuickItem* item) -> void {
+                if (QByteArray(item->metaObject()->className()).startsWith("SettingsLinkRow") && item->isVisible())
+                    found.append(item);
+                for (QQuickItem* child : item->childItems())
+                    self(self, child);
+            };
+            look(look, window->contentItem());
+            return found;
+        };
+        bool ok = true;
+        const QString capture = u"winshun:plugin/winshun.capture/capture/"_s;
+        for (const bool installed : {true, false}) {
+            editor->setScreenshotPlugin(installed, installed, installed ? QStringList {u"F1"_s} : QStringList {});
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("guidePage")), Q_ARG(QVariant, QVariant(0)));
+            settle(window, 5);
+            ok = saveGrab(window, out.filePath(installed ? u"guide.png"_s : u"guide-no-capture.png"_s)) && ok;
+            asked.clear();
+            int shown = 0;
+            for (QQuickItem* row : rows()) {
+                ++shown;
+                if (row->property("destination").toString() == u"试一下"_s)
+                    QMetaObject::invokeMethod(row, "trigger");
+            }
+            settle(window, 2);
+            QStringList expected {u"search"_s, u"content"_s, u"settings"_s, u"clipboard"_s};
+            if (installed)
+                expected << capture + u"start"_s << capture + u"long"_s << capture + u"record"_s << capture + u"ocr"_s << capture + u"last"_s;
+            const bool good = asked == expected && shown == (installed ? 12 : 8);
+            say(u"guide-page (screenshot plugin %1): %2 rows, asked %3%4"_s.arg(installed ? u"on"_s : u"missing"_s).arg(shown)
+                    .arg(asked.join(u", "), good ? QString() : u" -- WRONG"_s));
+            ok = good && ok;
+        }
+        return finish(window, ok);
+    }
+
     if (args.contains(u"--clipboard-screenshots"_s)) {
         bool ok = true;
         const auto check = [&](bool condition, const char* message) {

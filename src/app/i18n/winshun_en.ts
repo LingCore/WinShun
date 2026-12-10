@@ -1785,6 +1785,10 @@
         <source>运行状况</source>
         <translation>Health</translation>
     </message>
+    <message>
+        <source>功能一览</source>
+        <translation>Features</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -3896,6 +3900,173 @@
     </message>
 </context>
 <context>
+    <name>GuidePage</name>
+    <message>
+        <source>试一下</source>
+        <translation>Try it</translation>
+    </message>
+    <message>
+        <source>已开启</source>
+        <translation>On</translation>
+    </message>
+    <message>
+        <source>去开启</source>
+        <translation>Turn on</translation>
+    </message>
+    <message>
+        <source>去安装</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>找东西、打开东西</source>
+        <translation>Find and open</translation>
+    </message>
+    <message>
+        <source>打开搜索框：%1。打开后直接打字。点下面任意一行就能试。</source>
+        <translation>To open the search box: %1. Then just type. Click any row below to try it.</translation>
+    </message>
+    <message>
+        <source>点托盘图标打开搜索框，直接打字。点下面任意一行就能试。</source>
+        <translation>Click the tray icon to open the search box and just type. Click any row below to try it.</translation>
+    </message>
+    <message>
+        <source>找文件和应用</source>
+        <translation>Find files and apps</translation>
+    </message>
+    <message>
+        <source>打名字里的几个字或拼音首字母就行，比如 ndbg 能找到“年度报告”</source>
+        <translation>A few letters of the name are enough, in any order of words</translation>
+    </message>
+    <message>
+        <source>找文件里写过的话</source>
+        <translation>Find words inside files</translation>
+    </message>
+    <message>
+        <source>在搜索框里按 Tab 切到“内容”，打记得的那句话</source>
+        <translation>Press Tab in the search box to switch to Content, then type the words you remember</translation>
+    </message>
+    <message>
+        <source>打开某个系统设置</source>
+        <translation>Open a Windows setting</translation>
+    </message>
+    <message>
+        <source>打“蓝牙”“网络”“卸载程序”，回车直接到那一页</source>
+        <translation>Type “bluetooth”, “network” or “uninstall” and press Enter to go straight there</translation>
+    </message>
+    <message>
+        <source>复制和粘贴</source>
+        <translation>Copy and paste</translation>
+    </message>
+    <message>
+        <source>找回复制过的东西</source>
+        <translation>Get back something you copied</translation>
+    </message>
+    <message>
+        <source>剪贴板历史没开。开了以后，复制过的文字、图片和文件都能再贴一次</source>
+        <translation>Clipboard history is off. Turn it on to paste again any text, picture or file you copied</translation>
+    </message>
+    <message>
+        <source>打开：%1。复制过的文字、图片和文件都在，选一个就贴上</source>
+        <translation>To open it: %1. The text, pictures and files you copied are all there; pick one to paste it</translation>
+    </message>
+    <message>
+        <source>在搜索框打“剪贴板”，复制过的文字、图片和文件都在，选一个就贴上</source>
+        <translation>Type “clipboard” in the search box: the text, pictures and files you copied are all there</translation>
+    </message>
+    <message>
+        <source>截图和录屏</source>
+        <translation>Screenshots and recording</translation>
+    </message>
+    <message>
+        <source>在搜索框打引号里的词，也能直接开始。</source>
+        <translation>Typing the quoted word in the search box starts it too.</translation>
+    </message>
+    <message>
+        <source>截图，画框、打码、写字</source>
+        <translation>Take a screenshot and mark it up</translation>
+    </message>
+    <message>
+        <source>快捷键 %1，或者打“截图”。拖一块区域，旁边就是标注工具</source>
+        <translation>Press %1, or type “screenshot”. Drag over an area and the drawing tools are right there</translation>
+    </message>
+    <message>
+        <source>打“截图”，拖一块区域，旁边就是标注工具</source>
+        <translation>Type “screenshot”, drag over an area, and the drawing tools are right there</translation>
+    </message>
+    <message>
+        <source>截比屏幕长的网页、聊天记录</source>
+        <translation>Capture a page or chat longer than the screen</translation>
+    </message>
+    <message>
+        <source>打“长截图”，框住要滚动的部分，边滚边拼成一张</source>
+        <translation>Type “long screenshot”, pick the part that scrolls, and it becomes one tall picture as you go</translation>
+    </message>
+    <message>
+        <source>把屏幕录下来</source>
+        <translation>Record the screen</translation>
+    </message>
+    <message>
+        <source>打“录屏”，框一块区域，录成视频或动图</source>
+        <translation>Type “record screen”, pick an area, and record it as a video or GIF</translation>
+    </message>
+    <message>
+        <source>把画面里的字复制出来</source>
+        <translation>Copy text off the screen</translation>
+    </message>
+    <message>
+        <source>打“识别文字”，框一下，图片、视频里的字就复制好了</source>
+        <translation>Type “ocr” and drag over words in a picture or video: they are copied</translation>
+    </message>
+    <message>
+        <source>把图钉在屏幕上对照着看</source>
+        <translation>Keep a picture on top while you work</translation>
+    </message>
+    <message>
+        <source>打“贴图”，剪贴板里的图或刚截的图就浮在最上面</source>
+        <translation>Type “pin image”: the picture on the clipboard, or your last screenshot, floats on top</translation>
+    </message>
+    <message>
+        <source>截图、长截图、录屏、识别文字</source>
+        <translation>Screenshots, recording and text recognition</translation>
+    </message>
+    <message>
+        <source>装上“截图与录屏”插件就能用</source>
+        <translation>These come with the Screenshot and recording plugin</translation>
+    </message>
+    <message>
+        <source>在别的软件里</source>
+        <translation>Inside other programs</translation>
+    </message>
+    <message>
+        <source>这几样不用打开搜索框。点一行去看它的开关。</source>
+        <translation>These work without opening the search box. Click a row to see its switch.</translation>
+    </message>
+    <message>
+        <source>保存文件时一下跳到要去的文件夹</source>
+        <translation>Jump to a folder while saving a file</translation>
+    </message>
+    <message>
+        <source>“打开”“另存为”窗口下面多一个搜索框，打文件夹名字，回车就过去</source>
+        <translation>A search box appears under Open and Save As windows: type a folder name and press Enter</translation>
+    </message>
+    <message>
+        <source>双击空白处，去常用的文件夹</source>
+        <translation>Double-click empty space for your usual folders</translation>
+    </message>
+    <message>
+        <source>在资源管理器或桌面的空白处双击，弹出文件夹菜单</source>
+        <translation>Double-click empty space in File Explorer or on the desktop to get a folder menu</translation>
+    </message>
+    <message>
+        <source>拖文件时按 ` 键，扔进收藏的文件夹</source>
+        <translation>Press ` while dragging a file to drop it into a favorite folder</translation>
+    </message>
+    <message>
+        <source>就是 Esc 下面那个键。弹出一圈文件夹，往哪个方向松手就放进哪个</source>
+        <translation>The key under Esc. Your folders appear in a ring; let go toward the one you want</translation>
+    </message>
+</context>
+<context>
     <name>HealthPage</name>
     <message>
         <source>%1 MB</source>
@@ -4623,8 +4794,8 @@
         <translation>Almost there</translation>
     </message>
     <message>
-        <source>设置已保存，之后可随时调整。</source>
-        <translation>Settings saved. You can change them anytime.</translation>
+        <source>设置已保存。还能做什么？在搜索框打“帮助”。</source>
+        <translation>Saved. What else can it do? Type “help” in the search box.</translation>
     </message>
     <message>
         <source>搜索已准备好，截图也可稍后安装。</source>
@@ -12064,6 +12235,14 @@ Double-click grip: expand/collapse search panel</translation>
         <source>全部恢复默认</source>
         <translation>Reset all</translation>
     </message>
+    <message>
+        <source>功能一览</source>
+        <translation>Features</translation>
+    </message>
+    <message>
+        <source>帮助;怎么用;使用说明;教程;上手;help;guide;tutorial</source>
+        <translation>help;guide;tutorial;how to;getting started</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -14196,6 +14375,15 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>这个快捷键读不了，请在“设置 › 收藏夹”里重新录制。</source>
         <translation>This shortcut can’t be read. Record it again in Settings › Favorites.</translation>
+    </message>
+    <message>
+        <source>功能一览…</source>
+        <translation>Features…</translation>
+    </message>
+    <message>
+        <source>蓝牙</source>
+        <comment>an example typed in the search box</comment>
+        <translation>bluetooth</translation>
     </message>
 </context>
 <context>

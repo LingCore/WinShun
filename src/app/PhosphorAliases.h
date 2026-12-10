@@ -119,6 +119,7 @@ inline constexpr auto kAliases = std::to_array<Alias>({
     {0xE9D5, "scroll", false}, // CheckList: scroll
     {0xE9D9, "pulse", false}, // Diagnostic: pulse
     {0xEA3A, "circle", false}, // CircleRing: circle
+    {0xEA80, "lightbulb", false}, // Lightbulb: lightbulb
     {0xEA86, "puzzle-piece", false}, // Puzzle: puzzle-piece
     {0xEB9F, "image", false}, // Picture: image
     {0xEC54, "microphone-slash", false}, // MicOff: microphone-slash

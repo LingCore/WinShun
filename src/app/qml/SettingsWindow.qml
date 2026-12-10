@@ -38,7 +38,8 @@ Window {
         { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
         { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
         { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
-        { id: "health", title: qsTr("运行状况"), glyph: "\uE9D9", group: true }, // Diagnostic: pulse
+        { id: "guide", title: qsTr("功能一览"), glyph: "ph:lightbulb", group: true }, // what Win顺 does and how (GuidePage)
+        { id: "health", title: qsTr("运行状况"), glyph: "\uE9D9" }, // Diagnostic: pulse
         { id: "gleaning", title: Gleaning.title, gleaning: true } // the author's works, set apart at the bottom of the list
     ]
     // Other names of each page, for the search; ";" between them. A word
@@ -54,6 +55,7 @@ Window {
         qsTr("剪切板;粘贴板;复制;粘贴;clipboard"),
         qsTr("扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module"),
         qsTr("MCP;人工智能;大模型;Claude;Cursor;ai"),
+        qsTr("帮助;怎么用;使用说明;教程;上手;help;guide;tutorial"),
         qsTr("资源;性能;走势;图表;进程;health;performance"),
         ""
     ]
@@ -71,17 +73,21 @@ Window {
         window.editor.plugins.developerMode ? [qsTr("已安装"), qsTr("插件库"), qsTr("开发者")] : [qsTr("已安装"), qsTr("插件库")], // 开发者: in developer mode only
         window.editor.mcp ? [qsTr("权限"), qsTr("连接客户端"), qsTr("隐私与记录")] : [], // the others: nothing while off
         [],
+        [],
         []
     ]
     readonly property int keysListTab: 1 // 快捷键 › 按键一览
     readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
+    // What opens the search box and the clipboard now, "" for nothing set (按键一览, 功能一览).
+    readonly property string openKeys: [editor.doubleCtrl && editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(tapKey) : "", editor.hotkey, editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / ")
+    readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
     readonly property var shortcutSections: {
         const context = {
             all: true,
-            openKeys: [window.editor.doubleCtrl && window.editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.hotkey, window.editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / "),
-            clipboardHotkey: [window.editor.doubleCtrl && window.editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.clipboardWinV ? "Win+V" : "", window.editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / "),
+            openKeys: window.openKeys,
+            clipboardHotkey: window.clipboardOpenKeys,
             folderMenuHotkey: window.editor.folderMenuHotkey,
             panelHotkey: window.editor.panelHotkey,
             settingsHotkey: window.editor.settingsHotkey,
@@ -149,6 +155,7 @@ Window {
     readonly property int clipboardPage: pageIndex("clipboard")
     readonly property int pluginsPage: pageIndex("plugins") // 插件: 已安装 (PluginsSection), 插件库 (PluginGallerySection), 开发者 (PluginDevSection)
     readonly property int aiPage: pageIndex("ai") // AI 助手: the MCP server and the command line (AiAccessSection, AiCommandLineSection, AiClientsSection, AiPrivacySection)
+    readonly property int guidePage: pageIndex("guide") // 功能一览 (GuidePage)
     readonly property int healthPage: pageIndex("health") // 运行状况 (HealthPage)
     readonly property int gleaningPage: pageIndex("gleaning")
     readonly property int advancedPage: generalPage // compatibility for preview clients: where the updates are
@@ -346,7 +353,7 @@ Window {
     // (fillFast); something typed makes the rest one per turn (fillNow).
     property bool allPagesLoaded: false
     readonly property list<PageSlot> pageSlots: [generalSlot, keysSlot, appearanceSlot, scopeSlot, resultsSlot, integrationSlot,
-        favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, healthSlot] // in the order of `pages`
+        favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, guideSlot, healthSlot] // in the order of `pages`
     // 按键一览's sections made so far (its Repeater's model, one element each).
     ListModel { id: shortcutModel }
     function makeShortcuts(count: int): void {
@@ -9418,6 +9425,19 @@ Window {
                 editor: window.editor
             }
             // </page ai>
+                } }
+            }
+
+            PageSlot {
+                id: guideSlot
+                index: window.guidePage
+                content: Component { GuidePage {
+                    host: settingsContext
+                    editor: window.editor
+                    pageIndex: window.guidePage
+                    searchKeys: window.openKeys
+                    clipboardKeys: window.clipboardOpenKeys
+                    onCaptureCardRequested: window.showCaptureCard()
                 } }
             }
 

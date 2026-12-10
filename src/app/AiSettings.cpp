@@ -1952,6 +1952,7 @@ const std::vector<Section>& otherPages()
     static const std::vector<Section> all {
         {u"plugins"_s, QT_TRANSLATE_NOOP("AiSettings", "插件"), u"plugins"_s},
         {u"ai"_s, QT_TRANSLATE_NOOP("AiSettings", "AI 助手"), u"ai"_s},
+        {u"guide"_s, QT_TRANSLATE_NOOP("AiSettings", "功能一览"), u"guide"_s},
         {u"health"_s, QT_TRANSLATE_NOOP("AiSettings", "运行状况"), u"health"_s},
     };
     return all;
@@ -1982,6 +1983,7 @@ PlaceList settingsPlaces(const QString& settings, const QString& icon)
         {u"paste_file", u"粘贴成文件 paste"},
         {u"plugins", u"扩展 插件库 plugins extensions"},
         {u"ai", u"MCP 人工智能 命令行 ai"},
+        {u"guide", u"帮助 怎么用 使用说明 教程 help guide"},
         {u"health", u"性能 内存 资源 占用 health performance memory"},
     };
     // What asks for the settings at all (SearchEngine's pluginSettingsQuery).

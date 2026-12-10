@@ -546,7 +546,7 @@ Window {
                 y: Theme.snap((36 - height) / 2, window.dpr)
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                text: window.setup.captureReady ? qsTr("设置已保存，之后可随时调整。")
+                text: window.setup.captureReady ? qsTr("设置已保存。还能做什么？在搜索框打“帮助”。")
                     : window.setup.committed ? qsTr("搜索已准备好，截图也可稍后安装。") : qsTr("之后都能在设置里改。")
             }
             Row {
