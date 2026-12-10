@@ -127,6 +127,7 @@ install and enable Web search from the plugin library. `zhihu 显卡`, `baidu �
 
 ## Plugins
 
+- **Find a plugin by its name**: no need to know its keyword. Type the whole name of what you want (`Translate`, `Always on top`, `Mouse gestures`, `LAN transfer`, `Bookmarks`, in Chinese too) and its entry comes up; `Enter` goes in.
 - **Keywords in every scope**. A plugin's or a site's keyword and a space (`fy hello`, `baidu weather`) typed in Files, Folders, a file kind, Contents or Apps runs in All for as long as it is there (the tabs show All › Translate); take the keyword out or clear the box and the scope and kind you had come back, and that is what the next start remembers. The keyword typed alone (`fy`) is still searched as a name there, with no plugin row. `Shift+Tab` quotes the keyword and searches the words in the scope you came from.
 - **Read guides in the app**. The plugin card opens bundled documentation inside settings, with scrolling and selectable text. Esc returns to settings.
 - **Review status and consent**. The library shows official, source-reviewed, unreviewed native or unknown status. Unreviewed community native packages require individual consent once, on installation; their updates come as any other plugin's. View source opens the publisher's page. Win顺's own plugins ask for no consent, on installation or when an update asks for more.
