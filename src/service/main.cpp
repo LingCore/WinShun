@@ -17,7 +17,8 @@
 // The file-dialog navigator and protected clipboard display can use the same
 // user-session UIAccess token. The main GUI, clipboard data and plugins stay normal.
 //
-//   WinShunService.exe                  as a service (the Service Control Manager starts it)
+//   WinShunService.exe                  as a service (Win顺 starts it as it starts; it stops by
+//                                       itself half a minute after the last Win顺 has gone)
 //   WinShunService.exe --install        registers and starts it (the installer; administrator)
 //   WinShunService.exe --installed-from PATH
 //                                       as a service, as registered by an --install that had to copy it
@@ -47,6 +48,9 @@
 #include "VolumeProtocol.h"
 
 #include <windows.h>
+
+#include <sddl.h>
+#include <tlhelp32.h>
 
 #include <cstdio>
 #include <cwchar>
@@ -108,13 +112,72 @@ DWORD WINAPI handler(DWORD control, DWORD eventType, void* eventData, void*)
     }
 }
 
-// Runs the server until `stop` is set, telling `running` once it listens.
-// The device watch takes its notifications from the service handle, or
-// from a window of its own. Returns the Win32 error that kept it from
-// listening, else 0.
+// As a service: stopped once no Win顺 has run for this long.
+constexpr DWORD kIdleStopMs = 30'000;
+constexpr wchar_t kAppName[] = L"WinShun.exe";
+
+struct RunningApp {
+    bool found = false;
+    HANDLE process = nullptr; // to wait for its end; the caller closes it
+};
+
+// A running `name`, not one this service started itself: those helpers go when
+// the Win顺 they serve does.
+RunningApp runningApp(const std::wstring& name)
+{
+    const HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return {true}; // cannot tell: taken to be running
+    RunningApp app;
+    PROCESSENTRY32W entry {sizeof entry};
+    for (BOOL more = ::Process32FirstW(snapshot, &entry); more && !app.process; more = ::Process32NextW(snapshot, &entry)) {
+        if (::_wcsicmp(entry.szExeFile, name.c_str()) != 0 || entry.th32ParentProcessID == ::GetCurrentProcessId())
+            continue;
+        app.found = true;
+        app.process = ::OpenProcess(SYNCHRONIZE, FALSE, entry.th32ProcessID);
+    }
+    ::CloseHandle(snapshot);
+    return app;
+}
+
+// Waits for `stop`. With `idleStopMs`, also returns once no `appName` has run
+// for that long and no client is connected, so that nothing is left behind
+// when Win顺 is closed; it starts the service again as it starts. While one
+// runs, this only waits for it to end.
+void waitForStopOrIdle(HANDLE stop, const Server& server, const std::wstring& appName, DWORD idleStopMs)
+{
+    if (!idleStopMs) {
+        ::WaitForSingleObject(stop, INFINITE);
+        return;
+    }
+    for (;;) {
+        if (const RunningApp app = runningApp(appName); app.process) {
+            const HANDLE either[] {stop, app.process};
+            const DWORD woke = ::WaitForMultipleObjects(2, either, FALSE, INFINITE);
+            ::CloseHandle(app.process);
+            if (woke == WAIT_OBJECT_0)
+                return;
+            continue;
+        }
+        if (::WaitForSingleObject(stop, idleStopMs) == WAIT_OBJECT_0)
+            return;
+        const RunningApp app = runningApp(appName);
+        if (app.process)
+            ::CloseHandle(app.process);
+        if (!app.found && server.connectionCount() == 0) {
+            ws::service::log::write(L"%ls is not running: stopping", appName.c_str());
+            return;
+        }
+    }
+}
+
+// Runs the server until `stop` is set (or, with `idleStopMs`, no `appName`
+// runs any more), telling `running` once it listens. The device watch takes
+// its notifications from the service handle, or from a window of its own.
+// Returns the Win32 error that kept it from listening, else 0.
 template <typename Running>
 DWORD serve(const std::wstring& pipeName, HANDLE stop, HANDLE recipient, DWORD recipientFlags, Running running,
-    bool bulkReads = true)
+    bool bulkReads = true, DWORD idleStopMs = 0, const std::wstring& appName = kAppName)
 {
     Server::Options options;
     options.pipeName = pipeName;
@@ -132,7 +195,7 @@ DWORD serve(const std::wstring& pipeName, HANDLE stop, HANDLE recipient, DWORD r
         return error ? error : ERROR_PIPE_BUSY;
     }
     running();
-    ::WaitForSingleObject(stop, INFINITE);
+    waitForStopOrIdle(stop, server, appName, idleStopMs);
     server.stop();
     g_deviceWatch = nullptr;
     return 0;
@@ -170,7 +233,7 @@ void WINAPI serviceMain(DWORD, wchar_t**)
     }
     // RUNNING only once the pipe is there; the start takes milliseconds.
     const DWORD error = serve(ws::volproto::kPipeName, g_stopEvent, g_statusHandle, DEVICE_NOTIFY_SERVICE_HANDLE,
-        [] { report(SERVICE_RUNNING); });
+        [] { report(SERVICE_RUNNING); }, true, kIdleStopMs);
     if (error)
         ws::service::log::toEventLog(L"WinShun index service: cannot listen on \\\\.\\pipe\\WinShun.Volumes (error "
             + std::to_wstring(error) + L")");
@@ -216,7 +279,7 @@ BOOL WINAPI onConsoleControl(DWORD)
     return TRUE;
 }
 
-int runConsole(const std::wstring& pipeName, bool noPrivileges, bool noBulk)
+int runConsole(const std::wstring& pipeName, bool noPrivileges, bool noBulk, DWORD idleStopMs, const std::wstring& appName)
 {
     ws::service::log::toConsole();
     if (!dropPrivileges(!noPrivileges)) {
@@ -233,7 +296,7 @@ int runConsole(const std::wstring& pipeName, bool noPrivileges, bool noBulk)
                 WINSHUN_VERSION, pipeName.c_str());
             std::fflush(stdout);
         },
-        !noBulk));
+        !noBulk, idleStopMs, appName));
 }
 
 // ---- --install / --uninstall ------------------------------------------------------
@@ -326,6 +389,9 @@ std::wstring registeredImagePath()
     return path;
 }
 
+constexpr wchar_t kStartRight[] = L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
+                                  L"(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
 // Registers (or re-points and reconfigures, if it already exists) the service
 // to run `exePath`, and starts it. `exePath` is the final, protected location.
 // `installedFrom`, when the service was copied there, is the WinShun.exe of
@@ -340,11 +406,10 @@ int registerService(const std::wstring& exePath, const std::wstring& installedFr
     if (!manager.value)
         return fail(L"OpenSCManager");
     // LocalSystem: a virtual service account is not an administrator and
-    // cannot open the volumes. Automatic start, not delayed: delayed would
-    // come up minutes after the user's Win顺, which would walk the disks
-    // meanwhile.
+    // cannot open the volumes. Started on demand: Win顺 starts it as it
+    // starts (kStartRight), and it stops once none runs (waitForStopOrIdle).
     ScHandle service {::CreateServiceW(manager.value, ws::volproto::kServiceName, kDisplayName, SERVICE_ALL_ACCESS,
-        SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, path.c_str(), nullptr, nullptr, nullptr,
+        SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, path.c_str(), nullptr, nullptr, nullptr,
         nullptr, nullptr)};
     if (!service.value) {
         if (::GetLastError() != ERROR_SERVICE_EXISTS)
@@ -354,10 +419,19 @@ int registerService(const std::wstring& exePath, const std::wstring& installedFr
             return fail(L"OpenService");
         // Installed before (an upgrade, or from another folder): the path and
         // start type are made ours again.
-        if (!::ChangeServiceConfigW(service.value, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+        if (!::ChangeServiceConfigW(service.value, SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
                 path.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, kDisplayName))
             return fail(L"ChangeServiceConfig");
     }
+    // Who may do what with it: as Windows has it for a service, and signed-in
+    // users may also start it (RP), which Win顺 does with their rights.
+    PSECURITY_DESCRIPTOR access = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(kStartRight, SDDL_REVISION_1, &access, nullptr))
+        return fail(L"ConvertStringSecurityDescriptor");
+    const bool allowed = ::SetServiceObjectSecurity(service.value, DACL_SECURITY_INFORMATION, access);
+    ::LocalFree(access);
+    if (!allowed)
+        return fail(L"SetServiceObjectSecurity");
     SERVICE_DESCRIPTIONW description {const_cast<wchar_t*>(kDescription)};
     ::ChangeServiceConfig2W(service.value, SERVICE_CONFIG_DESCRIPTION, &description);
     // Volume reads still use the DACL. The extra privileges only launch the
@@ -554,9 +628,15 @@ int wmain(int argc, wchar_t** argv)
             std::wstring pipe = ws::volproto::kPipeName;
             bool noPrivileges = false;
             bool noBulk = false;
+            DWORD idleStopMs = 0; // --idle-stop SECONDS: stop as the service does, for tests
+            std::wstring appName = kAppName; // --app-name: the program it waits for instead, for tests
             for (int i = 2; i < argc; ++i) {
                 if (std::wstring_view(argv[i]) == L"--pipe" && i + 1 < argc)
                     pipe = argv[++i];
+                else if (std::wstring_view(argv[i]) == L"--idle-stop" && i + 1 < argc)
+                    idleStopMs = std::wcstoul(argv[++i], nullptr, 10) * 1000;
+                else if (std::wstring_view(argv[i]) == L"--app-name" && i + 1 < argc)
+                    appName = argv[++i];
                 else if (std::wstring_view(argv[i]) == L"--installed-from" && i + 1 < argc)
                     g_installedFrom = argv[++i];
                 else if (std::wstring_view(argv[i]) == L"--no-privileges")
@@ -566,7 +646,7 @@ int wmain(int argc, wchar_t** argv)
                 else
                     return usage();
             }
-            return runConsole(pipe, noPrivileges, noBulk);
+            return runConsole(pipe, noPrivileges, noBulk, idleStopMs, appName);
         }
         if (option != L"--installed-from" || argc != 3)
             return usage();

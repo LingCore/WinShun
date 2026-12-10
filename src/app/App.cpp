@@ -702,6 +702,7 @@ bool App::start(const StartOptions& options)
 
     if (options.elevateAfterUpdate)
         elevateOnceUpdated();
+    ntfs::ServiceVolumeAccess::start(); // it stopped with the last Win顺
     if (!m_settings.onboardingComplete)
         return showOnboarding(options);
     return startRuntime(options, firstRun, clipboardIsNew);
@@ -10595,6 +10596,7 @@ void App::probeService()
     // Not on the GUI thread: connecting waits for an instance of the pipe
     // (2 s at most) when every one is taken.
     m_serviceProbe = std::jthread([this] {
+        ntfs::ServiceVolumeAccess::start(); // stopped meanwhile (updated, or by hand)
         auto service = std::make_shared<ntfs::ServiceVolumeAccess>();
         const ntfs::ServiceState state = ntfs::ServiceVolumeAccess::state(); // looked at each time: it may be installed or started meanwhile
         const bool reached = !serviceAbsent(state) && service->probe();
@@ -10935,7 +10937,7 @@ void App::installIndexService(bool install)
     m_serviceBusy = true;
     // Over an existing service, --install upgrades, repairs, re-enables and
     // starts it in place (stops it, copies the executable into the protected
-    // folder if needed, sets SERVICE_AUTO_START, and starts it).
+    // folder if needed, sets it to start on demand, and starts it).
     switch (action) {
     case ServiceAction::Update:
         m_serviceMessage = tr("正在更新索引服务…");

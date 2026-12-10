@@ -796,6 +796,26 @@ ServiceState ServiceVolumeAccess::state()
     return classify(0, startType, haveStatus ? status.dwCurrentState : 0);
 }
 
+void ServiceVolumeAccess::start()
+{
+    if (::GetEnvironmentVariableW(L"WINSHUN_SERVICE", nullptr, 0) > 0 || state() != ServiceState::Stopped)
+        return;
+    const SC_HANDLE manager = ::OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!manager)
+        return;
+    // Refused for one installed before it stopped by itself: that one starts with Windows.
+    if (const SC_HANDLE service = ::OpenServiceW(manager, kServiceName, SERVICE_START | SERVICE_QUERY_STATUS)) {
+        if (::StartServiceW(service, 0, nullptr)) {
+            // Its start takes milliseconds; two seconds at most.
+            SERVICE_STATUS status {};
+            for (int i = 0; i < 100 && ::QueryServiceStatus(service, &status) && status.dwCurrentState == SERVICE_START_PENDING; ++i)
+                ::Sleep(20);
+        }
+        ::CloseServiceHandle(service);
+    }
+    ::CloseServiceHandle(manager);
+}
+
 namespace {
 
 // The service's whole command line as registered; empty when it is not

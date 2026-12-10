@@ -56,6 +56,12 @@ public:
     // configuration is open to every user. WINSHUN_SERVICE=none|disabled|stopped
     // pretends (for testing on a computer that has the service).
     static ServiceState state();
+    // Starts the service when it is installed and stopped: it stops once no
+    // Win顺 runs, so each one starts it as it starts (signed-in users may,
+    // WinShunService.exe --install gave them that), and waits a moment for it.
+    // Nothing when it runs, is switched off or not installed, or with
+    // WINSHUN_SERVICE set.
+    static void start();
     // state() from what the SCM answered: the error of opening the service
     // (0 when it opened), its start type (0xFFFFFFFF when unknown) and its
     // current state (SERVICE_STOPPED ... ; 0 when unknown).

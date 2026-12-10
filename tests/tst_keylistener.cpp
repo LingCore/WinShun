@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
 
@@ -379,6 +380,38 @@ private slots:
         channel.close();
         server.kill(); // only the isolated child this test started
         QVERIFY(server.waitForFinished());
+    }
+
+    // The service goes when Win顺 does: with no program of its name running
+    // for a while, it stops. A copy of ping.exe stands in for Win顺.
+    void serviceStopsOnceNoAppRuns()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const QString name = u"wsidle-"_s + QUuid::createUuid().toString(QUuid::Id128).left(8) + u".exe"_s;
+        const QString app = folder.filePath(name);
+        QVERIFY(QFile::copy(qEnvironmentVariable("SystemRoot") + u"/System32/ping.exe"_s, app));
+        const auto start = [&](QProcess& server) {
+            server.start(QString::fromUtf8(WINSHUN_SERVICE_EXE),
+                {u"--console"_s, u"--pipe"_s, u"WinShun.Test.Idle."_s + QUuid::createUuid().toString(QUuid::Id128),
+                    u"--no-privileges"_s, u"--idle-stop"_s, u"1"_s, u"--app-name"_s, name});
+            return server.waitForStarted() && server.waitForReadyRead();
+        };
+        { // nobody there: gone after the wait
+            QProcess server;
+            QVERIFY(start(server));
+            QVERIFY(server.waitForFinished(8000));
+            QCOMPARE(server.exitCode(), 0);
+        }
+        QProcess running;
+        running.start(app, {u"-n"_s, u"6"_s, u"127.0.0.1"_s}); // about 5 s
+        QVERIFY(running.waitForStarted());
+        QProcess server;
+        QVERIFY(start(server));
+        QVERIFY(!server.waitForFinished(3000)); // it runs: the service stays
+        QVERIFY(running.waitForFinished(10000));
+        QVERIFY(server.waitForFinished(8000)); // gone: so is the service
+        QCOMPARE(server.exitCode(), 0);
     }
 
     void workerCannotBeStartedWithoutUiAccess()
