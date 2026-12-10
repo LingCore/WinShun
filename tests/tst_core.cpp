@@ -19222,6 +19222,17 @@ private slots:
             down = true;
             QVERIFY(!tapTwice(d, alt, 20'000));
         }
+        // Looked at as the listener starts (lookAtKeys), such a key is known
+        // by the first double tap already (End and Insert stuck down on a
+        // computer lost the first one after every start); and a reset (the
+        // service's listener come or gone) keeps what was seen.
+        {
+            DoubleTapDetector d({.key = Key::Alt, .isDown = [](std::uint32_t vk) { return vk == 0x23 || vk == 0x2D; }});
+            d.lookAtKeys(0);
+            QVERIFY(tapTwice(d, alt, 5'000));
+            d.reset();
+            QVERIFY(tapTwice(d, alt, 10'000));
+        }
         // GitHub #606: keys may have gone unseen (a window run as
         // administrator came to the front, KeyListener): what was seen
         // before does not make a double tap with what is seen after.

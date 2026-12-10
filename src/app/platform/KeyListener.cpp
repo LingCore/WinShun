@@ -276,6 +276,10 @@ KeyListener::KeyListener(Callbacks callbacks)
         // was made over the one in front now (quietSince).
         if (hwnd && m_callbacks.doubleCtrl) {
             t_listener = this;
+            // A key stuck down on this computer is known from the start, not
+            // only after the first double tap it spoiled.
+            for (DoubleTapDetector& d : m_detectors)
+                d.lookAtKeys(static_cast<std::uint32_t>(::GetTickCount()));
             m_foregroundAt = static_cast<std::uint32_t>(::GetTickCount());
             frontChanged(::GetForegroundWindow());
             m_foregroundHook = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,

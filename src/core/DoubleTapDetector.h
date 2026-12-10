@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <bitset>
 #include <cstdint>
 #include <utility>
@@ -361,7 +362,20 @@ public:
     void setMaxGap(std::uint32_t ms) noexcept { m_config.maxGapMs = ms; }
     void setSide(Side side) noexcept { m_config.side = side; }
 
-    void reset() noexcept { *this = DoubleTapDetector(m_config); }
+    // Notes which keys read as down now, no press of them seen, as down since
+    // `timeMs`. The listener looks as it starts, so that a key stuck down on
+    // this computer is known by the first double tap already; found only then,
+    // it makes that one a chord (hiddenKeyHeld).
+    void lookAtKeys(std::uint32_t timeMs) noexcept { hiddenKeyHeld(timeMs); }
+
+    // Forgets the gesture under way; not how long a key has read as down.
+    void reset() noexcept
+    {
+        DoubleTapDetector fresh(m_config);
+        fresh.m_hiddenDown = m_hiddenDown;
+        std::ranges::copy(m_hiddenSince, fresh.m_hiddenSince);
+        *this = fresh;
+    }
 
 private:
     static constexpr std::uint32_t kCtrl = 0x11, kLeftCtrl = 0xA2, kRightCtrl = 0xA3;
