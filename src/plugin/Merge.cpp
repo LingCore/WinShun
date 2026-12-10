@@ -287,13 +287,15 @@ int Merge::contentEnd() const
 void Merge::placeHint()
 {
     for (const Match& hint : m_catalog.hints(m_text)) {
-        const SearchResult row = hintRow(hint, hint.partial ? m_prefixHintText : m_hintText, m_locale);
+        // A keyword half typed, or a command's name: a row among the results.
+        const bool among = hint.partial || hint.byName;
+        const SearchResult row = hintRow(hint, among ? m_prefixHintText : m_hintText, m_locale);
         bool there = false;
         for (int i = 0; i < m_sink.count() && !there; ++i)
             there = m_sink.row(i).path == row.path;
         if (there)
             continue;
-        const int at = hint.partial ? placeFor(row.score) : 0;
+        const int at = among ? placeFor(row.score) : 0;
         // Put in above the keyboard's row, the list moves that row down:
         // the launcher brings the keyboard back to the first (betterFirstRow)
         // for the keyword typed in full. A partial one is a suggestion: the

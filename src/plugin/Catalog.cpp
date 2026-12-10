@@ -503,7 +503,35 @@ std::vector<Match> Catalog::hints(const QString& typed) const
     std::vector<Match> out;
     if (const std::optional<Match> exact = hint(typed))
         out.push_back(*exact);
-    const QString word = typed.trimmed().toLower();
+    // A command's whole name ("翻译", "窗口置顶"), or its plugin's for the
+    // first of its commands: nobody who has not read about it types the
+    // keyword. Not for one that answers the words itself by a trigger (截图).
+    const QString name = typed.trimmed();
+    if (name.size() >= 2 && !typed.endsWith(u' ')) {
+        const auto named = [&](const Text& text) {
+            return name.compare(text.zh, Qt::CaseInsensitive) == 0 || name.compare(text.en, Qt::CaseInsensitive) == 0;
+        };
+        for (const Entry& e : m_entries) {
+            if (!e.usable() || !enabled(e.id))
+                continue;
+            for (const Command& c : e.manifest->commands) {
+                if (!named(c.title) && !(&c == &e.manifest->commands.first() && named(e.manifest->name)))
+                    continue;
+                const QStringList keywords = keywordsOf(e.id, c.id);
+                if (keywords.isEmpty() || std::ranges::any_of(out, [&](const Match& m) { return m.command == &c; })
+                    || std::ranges::any_of(m_regexes, [&](const Compiled& r) { return r.command == &c && r.regex.match(name).hasMatch(); }))
+                    continue;
+                Match m;
+                m.entry = &e;
+                m.command = &c;
+                m.kind = Match::Kind::Keyword;
+                m.keyword = keywords.first();
+                m.byName = true;
+                out.push_back(std::move(m));
+            }
+        }
+    }
+    const QString word = name.toLower();
     if (word.size() < 2 || word.contains(u' ') || typed.endsWith(u' '))
         return out;
     // The keywords in use that begin so, as written (m_effective keeps the case).

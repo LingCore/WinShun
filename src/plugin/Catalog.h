@@ -71,6 +71,7 @@ struct Match {
     QStringList captures; // Regex: the groups
     int maxItems = 0; // Push: the trigger's cap
     bool partial = false; // hints(): the keyword only begins with what was typed
+    bool byName = false; // hints(): the command's (or its plugin's) whole name was typed, not its keyword
     // Keyword: an instant command's keyword with nothing after it, not even
     // a space ("pl"). Its rows lead the list, which stays the search's: the
     // names found for the word follow (Merge; GitHub #242).

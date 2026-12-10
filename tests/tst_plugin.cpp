@@ -2427,6 +2427,18 @@ private slots:
         QVERIFY(catalog.hints(u"k"_s).empty());
         QVERIFY(catalog.hints(u"kil "_s).empty()); // a space: a name with a word to come
         QVERIFY(catalog.hints(u"x"_s).empty());
+        // The command's whole name typed, which is what someone who has not
+        // read about it types: the same command, either language. Part of a
+        // name is a search for files.
+        for (const QString& typed : {u"结束进程"_s, u" 清空"_s}) {
+            hints = catalog.hints(typed);
+            QVERIFY2(hints.size() == 1 && hints[0].byName && !hints[0].partial, qPrintable(typed));
+        }
+        QCOMPARE(catalog.hints(u"结束进程"_s)[0].keyword, u"kill"_s);
+        QCOMPARE(catalog.hints(u"清空"_s)[0].command->id, u"empty"_s);
+        QVERIFY(catalog.hints(u"结束"_s).empty());
+        QVERIFY(catalog.hints(u"结束进程 "_s).empty());
+        QVERIFY(!catalog.hints(u"kill"_s)[0].byName); // "Kill" is its name too: the keyword's row, once
 
         // The hint row of the keyword typed alone: first, even before the
         // rows opened lately (its words promise Enter and Tab), and the
@@ -2480,6 +2492,22 @@ private slots:
         sink.assign({});
         merge.namesShown();
         QCOMPARE(sink.rows[0].plugin->autocomplete, u"empty"_s);
+        // By name: after what was opened lately and before the rest, the
+        // keyboard on it when it leads; Enter and Tab put the keyword in.
+        merge.begin(3, u"结束进程"_s);
+        sink.current = 0;
+        sink.assign({fileRow(u"结束进程.txt"_s, true), appRow(u"进程管理"_s, 60), fileRow(u"结束进程.log"_s)});
+        merge.namesShown();
+        QCOMPARE(sink.names(), (QStringList {u"结束进程.txt"_s, u"kill — 结束进程"_s, u"进程管理"_s, u"结束进程.log"_s}));
+        QCOMPARE(sink.rows[1].plugin->setQuery, u"kill "_s);
+        QCOMPARE(sink.rows[1].plugin->subtitle, u"按 Tab 补全"_s);
+        QVERIFY(!merge.takeBetterFirstRow());
+        merge.begin(3, u"结束进程"_s);
+        sink.current = 0;
+        sink.assign({fileRow(u"结束进程.log"_s)});
+        merge.namesShown();
+        QCOMPARE(sink.names(), (QStringList {u"kill — 结束进程"_s, u"结束进程.log"_s}));
+        QVERIFY(merge.takeBetterFirstRow());
         // Not for other words, nor in keyword mode.
         merge.begin(3, u"kix"_s);
         sink.assign({appRow(u"Killer"_s, 60)});
