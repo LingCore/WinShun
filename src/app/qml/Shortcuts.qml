@@ -64,6 +64,8 @@ QtObject {
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+Shift+Enter", text: qsTr("以管理员身份运行") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+C", text: qsTr("复制文件") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+Shift+C", text: qsTr("复制路径") },
+        { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+X", text: qsTr("剪切文件，到目标文件夹粘贴就移过去") },
+        { where: "launcher", group: qsTr("打开与操作"), keys: "Ctrl+A", text: qsTr("全选结果（搜索框里的字没全选时，先全选文字）") },
         { where: "launcher", group: qsTr("打开与操作"), keys: "Shift+F10", text: qsTr("右键菜单") },
         { where: "launcher", group: qsTr("窗口"), brief: true, keys: "Ctrl+E", text: qsTr("展开为搜索面板，或收回搜索框") },
         { where: "launcher", group: qsTr("窗口"), keys: "F11", text: qsTr("搜索面板铺满屏幕，再按一次还原") },

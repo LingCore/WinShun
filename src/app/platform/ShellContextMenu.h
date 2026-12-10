@@ -55,6 +55,13 @@ struct Offer {
 Offer offered(const QStringList& paths);
 bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift = false);
 
+// One of the menu's commands run as picked from it, the menu itself not
+// shown: with whatever windows the command shows (粘贴 in a folder: the
+// copy's progress, its "replace or skip?"), owned by `owner`. False when the
+// items' menu has no such verb, has it greyed, or the command failed. On the
+// GUI thread, as showMenu.
+bool invoke(const QStringList& paths, std::wstring_view verb, HWND owner);
+
 // From the keyboard, the shell's menu is Shift+Menu or Ctrl+Shift+F10, and
 // Win顺's own menu the Menu key or Shift+F10. Qt tells the launcher of the
 // Menu key and of Shift+F10 only as a context-menu event, which does not say

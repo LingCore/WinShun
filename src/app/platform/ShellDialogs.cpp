@@ -142,12 +142,16 @@ void copyText(const QString& text)
     QGuiApplication::clipboard()->setText(text);
 }
 
-void copyFiles(const QStringList& paths)
+namespace {
+
+// The files onto the clipboard, to be copied where they are pasted, or moved
+// there (`cut`).
+void putFiles(const QStringList& paths, bool cut)
 {
     // As Explorer copies files: the files only. Qt's way added the paths as
     // text and as file:// URLs, which WPS pasted instead of a copied picture
     // (GitHub #130); 复制完整路径 is there for the text.
-    const ComPtr<IDataObject> data = dragout::fileNamesObject(paths);
+    const ComPtr<IDataObject> data = dragout::fileNamesObject(paths, cut);
     if (!data)
         return;
     for (int attempt = 0; attempt < 5; ++attempt) {
@@ -157,7 +161,25 @@ void copyFiles(const QStringList& paths)
         }
         ::Sleep(20); // another program has the clipboard open for a moment
     }
-    qWarning("copyFiles: the clipboard stayed busy");
+    qWarning("%s: the clipboard stayed busy", cut ? "cutFiles" : "copyFiles");
+}
+
+} // namespace
+
+void copyFiles(const QStringList& paths)
+{
+    putFiles(paths, false);
+}
+
+void cutFiles(const QStringList& paths)
+{
+    putFiles(paths, true);
+}
+
+bool clipboardHasFiles()
+{
+    // Asked of Windows without opening the clipboard, nor making its owner hand the files over.
+    return ::IsClipboardFormatAvailable(CF_HDROP) != FALSE;
 }
 
 namespace {

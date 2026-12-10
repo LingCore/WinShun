@@ -1300,6 +1300,27 @@ Window {
             if (!ctrl || shift || !window.launcher.screenshotMode || !window.launcher.undoScreenshotRemoval())
                 return
             break
+        case Qt.Key_A:
+            // Ctrl+A: the words in the box first, as in any box; once they
+            // are all selected (or there are none, or rows are picked
+            // already), every row (website feedback ff46a6f0), as the
+            // clipboard's list has it.
+            if (!ctrl || shift || !rowsTakeSelectAll())
+                return
+            pointerKeys.keysMoved()
+            window.launcher.selectAllRows()
+            break
+        case Qt.Key_X:
+            // Ctrl+X cuts the text selected in the box; otherwise the file
+            // or the rows picked, to be moved where they are pasted. A row
+            // with nothing to cut (an app, a setting) leaves the key to the box.
+            if (!ctrl || shift || boxTakesCopy())
+                return
+            takePointerRow(false)
+            if (selectedCount === 0 && !window.launcher.canCutRow(view.currentIndex))
+                return
+            act(Launcher.CutItem)
+            break
         case Qt.Key_C:
             // Ctrl+C copies the text selected in the box; otherwise the file
             // itself (always the files, once rows have been picked).
@@ -1328,6 +1349,16 @@ Window {
         if (selectedCount > 0 || !searchBar.hasSelection)
             return false
         return searchBar.hasOwnSelection || view.count === 0 || view.currentIndex < 0
+    }
+
+    // Whether Ctrl+A is for the rows: not while the box has words that are
+    // not all selected yet (the first Ctrl+A selects those), nor on the row
+    // of apps or a hint, nor while an input method composes.
+    function rowsTakeSelectAll(): bool {
+        if (view.count === 0 || homeIndex >= 0 || hintIndex >= 0 || searchBar.composition.length > 0)
+            return false
+        const field = searchBar.field
+        return selectedCount > 0 || field.length === 0 || field.selectedText.length === field.length
     }
 
     // The keys for a row (Enter and its kin, Ctrl+C, F2, the menu keys,

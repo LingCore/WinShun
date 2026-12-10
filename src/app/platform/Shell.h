@@ -170,6 +170,10 @@ void rename(const QString& path, const QString& newName, HWND owner, std::functi
 
 void copyText(const QString& text);
 void copyFiles(const QStringList& paths); // the files, as Explorer copies them (no text)
+// As Explorer cuts them: pasted in a folder, they are moved there. They stay
+// where they are until then (nothing marks them: they are not Explorer's rows).
+void cutFiles(const QStringList& paths);
+bool clipboardHasFiles(); // files copied or cut, in any program: what a folder's 粘贴 takes
 
 bool canRunAsAdministrator(const QString& path);
 

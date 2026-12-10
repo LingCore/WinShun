@@ -2,6 +2,8 @@
 
 #include <QStringList>
 
+#include <functional>
+
 class QDir;
 namespace ws {
 class App;
@@ -95,6 +97,13 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output);
 // 收藏 (GitHub #505); then held still with the key, to take it out. See the .cpp.
 bool seedDropPieLive(const QString& dataDir, const QStringList& args); // before the App starts
 bool checkDropPieLive(App& app, const QStringList& args, const QDir& output);
+
+// For a probe that needs files on the real clipboard (a folder's 粘贴): the
+// clipboard as it is saved, `files` put on it as Explorer copies them and
+// marked so that no history records them (Windows' own, Win顺's that runs),
+// `during` run, and the clipboard put back as it was. False when it could
+// not be saved, set or put back.
+bool withFilesOnClipboard(const QStringList& files, const std::function<void()>& during);
 
 // --probe-runtime <folder> --field-focus-check: the clipboard opened by its
 // own hotkey over a text box of another process (no focus taken, the keys

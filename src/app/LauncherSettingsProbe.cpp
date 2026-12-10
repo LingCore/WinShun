@@ -3,6 +3,7 @@
 #include "App.h"
 #include "FilePreview.h"
 #include "Launcher.h"
+#include "PastePlainProbe.h"
 #include "PinnedStacking.h"
 #include "Placement.h"
 #include "TriggerJournal.h"
@@ -835,7 +836,9 @@ struct LauncherSettingsProbe {
             QCoreApplication::sendEvent(app.m_window, &up);
             pump(150);
         };
-        const auto comeBack = [&] { // closed and called again: its words still there, all selected
+        const auto picked = [&] { return app.m_launcher->results()->selectedCount(); };
+        const auto comeBack = [&] { // closed and called again: its words still there, all selected; no row picked
+            app.m_launcher->clearSelection();
             app.hideLauncher();
             pump(450);
             app.showLauncher();
@@ -854,14 +857,21 @@ struct LauncherSettingsProbe {
         check("back with its words all selected, for the user", selected() == words && given());
         check("Ctrl+C then is the row's, not the words'", !boxTakesCopy());
 
-        press(Qt::Key_A, Qt::ControlModifier); // moves no selection, yet is the user's own
-        check("Ctrl+A: the selection is the user's and Ctrl+C the box's", selected() == words && !given() && boxTakesCopy());
+        // Ctrl+A, the words all selected already: every row (website feedback
+        // ff46a6f0), and Ctrl+C is theirs.
+        press(Qt::Key_A, Qt::ControlModifier);
+        check("Ctrl+A with the words all selected picks every row", picked() == rows() && rows() > 0 && !boxTakesCopy());
 
         comeBack();
-        check("back again: the row's again", selected() == words && given() && !boxTakesCopy());
+        check("back again: no row picked, Ctrl+C the row's", picked() == 0 && selected() == words && given() && !boxTakesCopy());
         press(Qt::Key_Left, Qt::ShiftModifier); // a selection of their own making
         check("Shift+Left: the selection is the user's and Ctrl+C the box's",
             !selected().isEmpty() && selected() != words && !given() && boxTakesCopy());
+        // Ctrl+A, some of the words selected: the words first, as in any box; again, the rows.
+        press(Qt::Key_A, Qt::ControlModifier);
+        check("Ctrl+A with part of the words selected selects the words", selected() == words && picked() == 0 && boxTakesCopy());
+        press(Qt::Key_A, Qt::ControlModifier);
+        check("Ctrl+A again picks every row", picked() == rows() && !boxTakesCopy());
 
         // No row to copy: the words are all there is, whoever selected them.
         app.hideLauncher();
@@ -977,6 +987,148 @@ struct LauncherSettingsProbe {
         check("the drag ended", released && !dragout::inProgress());
         check("the row dragged went with the rows", rows() == 0);
         // Still here: the row deleted under the drag did not end the program.
+        return finish();
+    }
+
+    // --select-all-check: see the header.
+    static bool runSelectAll(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonObject report;
+        const auto check = [&](const char* what, bool condition) {
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "select-all: FAILED: %s\n", what);
+            }
+        };
+        const auto rows = [&] { return app.m_launcher->results()->rowCount(); };
+        const auto picked = [&] { return app.m_launcher->results()->selectedCount(); };
+        app.m_settings.clearOnOpen = false;
+        app.showLauncher(u"manyprobe"_s); // the caller's files (--idle-open-index <their folder>)
+        wait.restart();
+        while (rows() == 0 && wait.elapsed() < 20000)
+            pump(100);
+        pump(800);
+        const int first = rows();
+        report.insert(u"rows_first"_s, first);
+        report.insert(u"more_available"_s, app.m_launcher->moreAvailable());
+        check("the first page of the caller's manyprobe files, with more to list (--idle-open-index <folder of 300 or more>)",
+            first > 0 && app.m_launcher->moreAvailable());
+        if (ok) {
+            app.m_launcher->selectAllRows();
+            check("the rows listed are not picked at once", picked() == first);
+            wait.restart();
+            while ((app.m_launcher->moreAvailable() || app.m_launcher->busy() || picked() != rows()) && wait.elapsed() < 20000)
+                pump(50);
+            pump(300);
+            report.insert(u"rows_all"_s, rows());
+            report.insert(u"picked"_s, picked());
+            report.insert(u"waited_ms"_s, wait.elapsed());
+            check("the pages still to come were not listed and picked too", rows() > first && picked() == rows() && !app.m_launcher->moreAvailable());
+            // A choice of the user's own ends it: one row off, and it stays off.
+            app.m_launcher->toggleSelected(0);
+            pump(300);
+            check("a row taken off by hand was picked again", picked() == rows() - 1);
+        }
+        app.m_launcher->clearSelection();
+        app.hideLauncher();
+        pump(350);
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"select-all.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "select-all: %s\n", ok ? "passed" : "FAILED");
+        return ok && saved;
+    }
+
+    // --paste-folder-check: see the header.
+    static bool runPasteFolder(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonObject report;
+        const auto check = [&](const char* what, bool condition) {
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "paste-folder: FAILED: %s\n", what);
+            }
+        };
+        const auto finish = [&] {
+            app.hideLauncher();
+            pump(350);
+            report.insert(u"passed"_s, ok);
+            QFile file(output.filePath(u"paste-folder.json"_s));
+            const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+            std::fprintf(stderr, "paste-folder: %s\n", ok ? "passed" : "FAILED");
+            return ok && saved;
+        };
+        const auto rows = [&] { return app.m_launcher->results()->rowCount(); };
+        const auto entry = [&](int action) -> QVariantMap {
+            for (const QVariant& item : app.m_launcher->menuItems(0)) {
+                if (const QVariantMap map = item.toMap(); map.contains(u"action"_s) && map.value(u"action"_s).toInt() == action)
+                    return map;
+            }
+            return {};
+        };
+
+        // A file of the probe's own to paste, beside its report.
+        const QString source = output.filePath(u"pasteprobe-source.txt"_s);
+        {
+            QFile file(source);
+            check("the file to paste could not be written", file.open(QIODevice::WriteOnly) && file.write("WinShun paste probe\n") > 0);
+        }
+        app.m_settings.clearOnOpen = false;
+        app.showLauncher(u"pasteprobe-dest"_s); // the caller's folder (--idle-open-index <the folder it is in>)
+        wait.restart();
+        while (rows() == 0 && wait.elapsed() < 15000)
+            pump(100);
+        pump(600);
+        const QString folder = rows() > 0 ? app.m_launcher->results()->pathAt(0) : QString();
+        report.insert(u"rows"_s, rows());
+        check("the caller's pasteprobe-dest folder is found (--idle-open-index <folder it is in>)",
+            folder.endsWith(u"pasteprobe-dest"_s) && QFileInfo(folder).isDir());
+        check("the folder's menu has 粘贴", ok && !entry(Launcher::PasteInto).isEmpty());
+        if (!ok)
+            return finish();
+        const QString pasted = QDir(folder).filePath(u"pasteprobe-source.txt"_s);
+        QFile::remove(pasted); // a run before
+        bool offered = false;
+        bool arrived = false;
+        QString said;
+        const bool clipboardKept = withFilesOnClipboard({source}, [&] {
+            pump(150);
+            offered = entry(Launcher::PasteInto).value(u"enabled"_s, true).toBool(); // files on the clipboard: not greyed
+            app.m_launcher->trigger(0, Launcher::PasteInto);
+            wait.restart();
+            // The file there, and the launcher's word of it (said once Windows' paste has returned).
+            while ((!QFileInfo::exists(pasted) || app.m_launcher->statusText().isEmpty()) && wait.elapsed() < 10000)
+                pump(50);
+            arrived = QFileInfo::exists(pasted);
+            said = app.m_launcher->statusText();
+            report.insert(u"visible_after"_s, app.m_window->isVisible());
+            report.insert(u"waited_ms"_s, wait.elapsed());
+        });
+        report.insert(u"offered"_s, offered);
+        report.insert(u"arrived"_s, arrived);
+        report.insert(u"said"_s, said);
+        report.insert(u"clipboard_kept"_s, clipboardKept);
+        check("with files on the clipboard 粘贴 is greyed", offered);
+        check("the file did not arrive in the folder", arrived);
+        check("the file copied was taken from where it was", QFileInfo::exists(source));
+        check("the launcher went, or does not say it pasted", app.m_window->isVisible() && said.contains(u"pasteprobe-dest"_s));
+        check("the clipboard as it was could not be put back", clipboardKept);
+        QFile::remove(pasted);
+        QFile::remove(source);
         return finish();
     }
 
@@ -1228,6 +1380,16 @@ struct LauncherSettingsProbe {
         return ok && saved;
     }
 };
+
+bool checkSelectAll(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runSelectAll(app, output);
+}
+
+bool checkPasteFolder(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runPasteFolder(app, output);
+}
 
 bool checkDragRefresh(App& app, const QStringList&, const QDir& output)
 {

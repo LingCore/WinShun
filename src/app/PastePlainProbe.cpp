@@ -49,6 +49,7 @@
 #include <windows.h>
 #include <imm.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 
@@ -1249,6 +1250,31 @@ bool clickAt(HWND window, POINT at)
 }
 
 } // namespace
+
+bool withFilesOnClipboard(const QStringList& files, const std::function<void()>& during)
+{
+    bool saved = false;
+    const std::vector<Item> before = saveClipboard(saved);
+    if (!saved)
+        return false;
+    // As Explorer copies files: their names (CF_HDROP), to be copied where they are pasted.
+    QByteArray drop(sizeof(DROPFILES), '\0');
+    auto* header = reinterpret_cast<DROPFILES*>(drop.data());
+    header->pFiles = sizeof(DROPFILES);
+    header->fWide = TRUE;
+    for (const QString& file : files) {
+        const QString native = QDir::toNativeSeparators(file);
+        drop.append(reinterpret_cast<const char*>(native.utf16()), (native.size() + 1) * static_cast<qsizetype>(sizeof(char16_t)));
+    }
+    drop.append(2, '\0');
+    const DWORD copy = DROPEFFECT_COPY;
+    const bool put = putOnClipboard({{CF_HDROP, drop},
+        {::RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), QByteArray(reinterpret_cast<const char*>(&copy), sizeof copy)}});
+    if (put)
+        during();
+    const bool restored = putOnClipboard(before) || putOnClipboard(before);
+    return put && restored;
+}
 
 bool seedFieldFocus(const QString& clipboardFolder)
 {

@@ -39,6 +39,20 @@ bool checkCopyKey(App& app, const QStringList& args, const QDir& output);
 // is in progress", three times in website feedback d2e51511's log). Let go
 // over the launcher itself: nothing is dropped anywhere.
 bool checkDragRefresh(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --paste-folder-check --idle-open-index <files>
+// (<files>: a folder of the caller's with a folder named pasteprobe-dest in
+// it): a file of the probe's own put on the real clipboard (marked so that
+// no history records it, the clipboard put back after), and 粘贴 of the
+// folder's row run (website feedback 21191b3a): Windows' own paste puts the
+// file in the folder, the launcher stays and says so.
+bool checkPasteFolder(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --select-all-check --idle-open-index <files>
+// (<files>: a folder of the caller's with 300 or more files named
+// manyprobe…): Ctrl+A's selectAllRows with more results than one page lists
+// (website feedback ff46a6f0): the rows listed are picked at once, the
+// pages still to come are listed and picked as they come, and a row taken
+// off by hand ends it.
+bool checkSelectAll(App& app, const QStringList& args, const QDir& output);
 
 } // namespace preview
 } // namespace ws

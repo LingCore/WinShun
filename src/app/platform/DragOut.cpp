@@ -60,12 +60,13 @@ void putFileNames(IDataObject* data, const QStringList& paths)
     put(data, CF_HDROP, bytes.data(), bytes.size());
 }
 
-// Pasted or dropped, the files are copied, never moved.
-void preferCopy(IDataObject* data)
+// Pasted or dropped, the files are copied, never moved; unless they were cut
+// (`move`: the clipboard's, pasted in a folder as Explorer's cut files are).
+void preferCopy(IDataObject* data, bool move = false)
 {
     static const auto preferred = static_cast<CLIPFORMAT>(::RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT));
-    const DWORD copy = DROPEFFECT_COPY;
-    put(data, preferred, &copy, sizeof copy);
+    const DWORD effect = move ? DROPEFFECT_MOVE : DROPEFFECT_COPY;
+    put(data, preferred, &effect, sizeof effect);
 }
 
 // The picture that follows the pointer: a window of its own, not the
@@ -235,7 +236,7 @@ ComPtr<IDataObject> dataObject(const QStringList& paths)
     return data;
 }
 
-ComPtr<IDataObject> fileNamesObject(const QStringList& paths)
+ComPtr<IDataObject> fileNamesObject(const QStringList& paths, bool cut)
 {
     if (paths.isEmpty())
         return {};
@@ -247,7 +248,7 @@ ComPtr<IDataObject> fileNamesObject(const QStringList& paths)
     for (const QString& path : paths)
         native.append(QDir::toNativeSeparators(path));
     putFileNames(data.Get(), native);
-    preferCopy(data.Get());
+    preferCopy(data.Get(), cut);
     return data;
 }
 

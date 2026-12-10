@@ -12305,6 +12305,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Copy the file</translation>
     </message>
     <message>
+        <source>剪切文件，到目标文件夹粘贴就移过去</source>
+        <translation>Cut the file: paste in a folder to move it there</translation>
+    </message>
+    <message>
+        <source>全选结果（搜索框里的字没全选时，先全选文字）</source>
+        <translation>Select every result (first the words in the box, when not all of them are selected)</translation>
+    </message>
+    <message>
         <source>复制路径</source>
         <translation>Copy path</translation>
     </message>
@@ -17249,6 +17257,52 @@ Content index: %5</translation>
     <message>
         <source>已复制，可在资源管理器中粘贴</source>
         <translation>Copied, ready to paste in File Explorer</translation>
+    </message>
+    <message>
+        <source>剪切</source>
+        <translation>Cut</translation>
+    </message>
+    <message>
+        <source>粘贴到此文件夹</source>
+        <translation>Paste into this folder</translation>
+    </message>
+    <message>
+        <source>“%1”不能剪切</source>
+        <translation>“%1” cannot be cut</translation>
+    </message>
+    <message>
+        <source>已剪切，在目标文件夹里粘贴就移过去</source>
+        <translation>Cut: paste in a folder to move it there</translation>
+    </message>
+    <message numerus="yes">
+        <source>已剪切 %Ln 项，在目标文件夹里粘贴就移过去</source>
+        <translation>
+            <numerusform>Cut %Ln item: paste in a folder to move it there</numerusform>
+            <numerusform>Cut %Ln items: paste in a folder to move them there</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>选中的项目没有可以剪切的文件</source>
+        <translation>None of the selected items is a file that can be cut</translation>
+    </message>
+    <message>
+        <source>剪贴板里没有文件：先在别处复制或剪切文件</source>
+        <translation>No files on the clipboard: copy or cut some first</translation>
+    </message>
+    <message>
+        <source>已粘贴到“%1”</source>
+        <translation>Pasted into “%1”</translation>
+    </message>
+    <message>
+        <source>没能粘贴到“%1”</source>
+        <translation>Could not paste into “%1”</translation>
+    </message>
+    <message numerus="yes">
+        <source>已选中前 %Ln 项；结果太多，缩小范围后再全选</source>
+        <translation>
+            <numerusform>The first %Ln item is selected; there are more results than can be listed, narrow the search to take them all</numerusform>
+            <numerusform>The first %Ln items are selected; there are more results than can be listed, narrow the search to take them all</numerusform>
+        </translation>
     </message>
     <message>
         <source>“%1”不能以管理员身份运行</source>

@@ -7950,6 +7950,9 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             {.name = u"Installed.exe"_s, .expected = true, .app = AppKind::Desktop},
             {.name = u"StoreApp.exe"_s, .expected = false, .app = AppKind::Store},
         };
+        // Programs made up in the temporary folder: no icon of their own is
+        // what the log should say of them (madeUpProgramIcon), not a warning to count.
+        g_madeUpPrograms.append(temporary.path());
         for (const AdminCase& test : adminCases) {
             SearchResult result;
             result.name = test.name;
@@ -8117,6 +8120,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             SearchResult rNestedDir; rNestedDir.name = u"nested"_s; rNestedDir.path = dirNested; rNestedDir.isDir = true;
             SearchResult rNestedFile; rNestedFile.name = u"inner.txt"_s; rNestedFile.path = fileNested;
             SearchResult rB; rB.name = u"beta.txt"_s; rB.path = fileB;
+            g_madeUpPrograms.append(u"app \"Fake\""_s); // as the log names the made-up app below: no icon is expected of it
             SearchResult rApp; rApp.name = u"FakeApp"_s; rApp.path = u"shell:AppsFolder\\Fake"_s; rApp.app = AppKind::Desktop;
             SearchResult rRoot; rRoot.name = u"C:\\"_s; rRoot.path = u"C:\\"_s; rRoot.isDir = true;
             launcher.results()->assign({rA, rNestedDir, rNestedFile, rB, rApp, rRoot}, {});
@@ -11580,6 +11584,38 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         check(filesCopied == QStringList {picturePath, notePath} && textsCopied == QStringList {picturePath + u'\n' + notePath},
             "#448: a selection with a plugin's row of a file did not copy both files or both paths");
         launcher.clearSelection();
+
+        // 剪切 (website feedback ff46a6f0) and a folder's 粘贴 (21191b3a): a
+        // file's row offers 剪切 and no 粘贴, a folder's both; Ctrl+X cuts the
+        // row's file, or the files among the rows picked (a plugin's row is
+        // not one to move away); every row picked at once (Ctrl+A). The
+        // clipboard left alone: what would be cut is taken here.
+        QStringList filesCut;
+        launcher.setFileCutter([&](const QStringList& files) { filesCut.append(files); });
+        launcher.results()->assign({SearchResult {.name = u"说明.txt"_s, .path = notePath}}, {});
+        launcher.setCurrentRow(0);
+        check(offers(Launcher::CutItem) && !offers(Launcher::PasteInto) && launcher.canCutRow(0), "a file's row lacks 剪切, or offers 粘贴");
+        launcher.trigger(0, Launcher::CutItem);
+        check(filesCut == QStringList {notePath}
+                && launcher.statusText() == QCoreApplication::translate("ws::Launcher", "已剪切，在目标文件夹里粘贴就移过去"),
+            "Ctrl+X did not cut the row's file, or did not say so");
+        const QString folderPath = QDir::toNativeSeparators(temporary.filePath(u"归档"_s));
+        check(QDir().mkpath(folderPath), "the folder could not be made");
+        SearchResult folderRow {.name = u"归档"_s, .path = folderPath};
+        folderRow.isDir = true;
+        launcher.results()->assign({folderRow}, {});
+        launcher.setCurrentRow(0);
+        check(offers(Launcher::CutItem) && offers(Launcher::PasteInto), "a folder's row lacks 剪切 or 粘贴");
+        filesCut.clear();
+        launcher.results()->assign({ocrRow, SearchResult {.name = u"说明.txt"_s, .path = notePath}, folderRow}, {});
+        launcher.setCurrentRow(0);
+        check(!launcher.canCutRow(0) && launcher.canCutRow(1) && launcher.canCutRow(2), "a plugin's row is taken for a file to cut, or a file's is not");
+        launcher.selectAllRows();
+        check(launcher.results()->selectedCount() == 3, "Ctrl+A did not pick every row");
+        launcher.triggerSelection(Launcher::CutItem);
+        check(filesCut == QStringList {notePath, folderPath}, "the rows picked were not cut as the file and the folder among them");
+        launcher.clearSelection();
+        launcher.setFileCutter({});
         launcher.setFileCopier({});
         launcher.setTextCopier({});
     }
@@ -24206,7 +24242,8 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
                     || args.contains(u"--pin-typing-check"_s) || args.contains(u"--copy-key-check"_s)
-                    || args.contains(u"--drag-refresh-check"_s)
+                    || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--paste-folder-check"_s)
+                    || args.contains(u"--select-all-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
                     || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s))
@@ -24278,6 +24315,10 @@ int runRuntime(const QStringList& args)
             return checkLauncherOpen(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--pinned-stacking-check"_s))
             return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--select-all-check"_s))
+            return checkSelectAll(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--paste-folder-check"_s))
+            return checkPasteFolder(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--drag-refresh-check"_s))
             return checkDragRefresh(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--copy-key-check"_s))

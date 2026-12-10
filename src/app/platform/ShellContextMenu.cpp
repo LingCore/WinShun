@@ -245,7 +245,12 @@ Offer offered(const QStringList& paths)
     return offer;
 }
 
-bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift)
+namespace {
+
+// One of the menu's own commands, by its verb, without the menu on screen.
+// `quiet`: with no questions asked; else the command's own windows come as
+// from the menu (a copy's progress, "replace or skip?"), owned by `owner`.
+bool invokeVerb(const QStringList& paths, std::wstring_view verb, bool shift, bool quiet, HWND owner)
 {
     const MenuHandler resolved = handlerFor(paths);
     const HMENU popup = resolved.menu ? filled(resolved.menu.Get(), false) : nullptr;
@@ -256,10 +261,13 @@ bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift)
         const UINT id = ::GetMenuItemID(popup, i);
         if (id < kFirstId || id > kLastId || verbOf(resolved.menu.Get(), id - kFirstId) != verb)
             continue;
+        // Greyed in the menu (粘贴 with nothing to paste): not run.
+        if (!quiet && (::GetMenuState(popup, static_cast<UINT>(i), MF_BYPOSITION) & (MF_GRAYED | MF_DISABLED)))
+            break;
         CMINVOKECOMMANDINFOEX info {};
         info.cbSize = sizeof info;
-        info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_FLAG_NO_UI | (shift ? CMIC_MASK_SHIFT_DOWN : 0);
-        info.hwnd = dialogOwner();
+        info.fMask = CMIC_MASK_UNICODE | (quiet ? CMIC_MASK_FLAG_NO_UI : 0) | (shift ? CMIC_MASK_SHIFT_DOWN : 0);
+        info.hwnd = owner ? owner : dialogOwner();
         info.lpVerb = MAKEINTRESOURCEA(id - kFirstId);
         info.lpVerbW = MAKEINTRESOURCEW(id - kFirstId);
         info.nShow = SW_SHOWNORMAL;
@@ -268,6 +276,18 @@ bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift)
     }
     ::DestroyMenu(popup);
     return invoked;
+}
+
+} // namespace
+
+bool invokeQuietly(const QStringList& paths, std::wstring_view verb, bool shift)
+{
+    return invokeVerb(paths, verb, shift, true, nullptr);
+}
+
+bool invoke(const QStringList& paths, std::wstring_view verb, HWND owner)
+{
+    return invokeVerb(paths, verb, false, false, owner);
 }
 
 Choice showMenu(const QStringList& paths, HWND owner, POINT pos, bool extended,

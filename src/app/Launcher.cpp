@@ -627,7 +627,16 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     m_detailsTimer.setSingleShot(true);
     m_detailsTimer.setInterval(120ms); // as a once plugin's queries: not for each row the keys pass
     connect(&m_detailsTimer, &QTimer::timeout, this, &Launcher::askDetails);
-    connect(this, &Launcher::resultsReplaced, this, [this] { m_detailsFailed.clear(); });
+    connect(this, &Launcher::resultsReplaced, this, [this] {
+        m_detailsFailed.clear();
+        m_selectingAll = false; // another search: its rows were not asked for
+    });
+    // Ctrl+A with more to list (selectAllRows): each page taken as it comes,
+    // from the event loop (the status is said in the middle of a search's work).
+    connect(this, &Launcher::statusChanged, this, [this] {
+        if (m_selectingAll)
+            QMetaObject::invokeMethod(this, &Launcher::continueSelectAll, Qt::QueuedConnection);
+    });
     m_pluginWait.setSingleShot(true);
     m_pluginWait.setInterval(150ms); // a plugin that answers within it shows nothing of the wait
     connect(&m_pluginWait, &QTimer::timeout, this, [this] {
@@ -5654,6 +5663,47 @@ void Launcher::copyFiles(const QStringList& files)
         shell::copyFiles(files);
 }
 
+void Launcher::cutFiles(const QStringList& files)
+{
+    if (m_fileCutter)
+        m_fileCutter(files);
+    else
+        shell::cutFiles(files);
+}
+
+void Launcher::pasteInto(const SearchResult& folder)
+{
+    if (!folder.isDir || folder.isApp() || folder.missing || folder.offline || !m_window)
+        return;
+    if (!shell::clipboardHasFiles()) {
+        flash(tr("剪贴板里没有文件：先在别处复制或剪切文件"));
+        return;
+    }
+    dropServerWait(); // a server still being waited for no longer matters
+    const auto paste = [this, path = folder.path, name = folder.name] {
+        if (!m_window)
+            return;
+        const bool pasted = shellcontext::invoke({path}, L"paste", reinterpret_cast<HWND>(m_window->winId()));
+        flash(pasted ? tr("已粘贴到“%1”").arg(name) : tr("没能粘贴到“%1”").arg(name));
+    };
+    if (onServer(folder.path)) {
+        // Asked off the UI thread first, as before its menu (showSystemMenu):
+        // a share that does not answer would hold the shell up for long.
+        checkServersThen({folder.path}, [this, paste, path = folder.path, name = folder.name](const ServerFound& found) {
+            if (found.value(path, share::Reach::Unreachable) == share::Reach::There)
+                paste(); // from the event loop already
+            else if (const QString why = whyNot({path}, found); !why.isEmpty())
+                flash(why);
+            else
+                flash(tr("“%1” 已不存在").arg(name));
+        });
+        return;
+    }
+    // From the event loop, not from inside the menu's click: the paste may
+    // show windows of its own, and the rows may change under it meanwhile.
+    QMetaObject::invokeMethod(this, paste, Qt::QueuedConnection);
+}
+
 void Launcher::copyText(const QString& text)
 {
     if (m_textCopier)
@@ -6955,6 +7005,7 @@ void Launcher::toggleSelected(int row)
     const SearchResult* r = m_results.at(row);
     if (!r || drawsSwitch(*r)) // a switch's row is acted on alone: Enter switches it
         return;
+    m_selectingAll = false; // a choice of the user's own: no more rows are added to it
     QSet<QString> paths = m_results.selectedPaths();
     if (!paths.remove(r->path))
         paths.insert(r->path);
@@ -6963,6 +7014,7 @@ void Launcher::toggleSelected(int row)
 
 void Launcher::selectRange(int from, int to, bool add)
 {
+    m_selectingAll = false;
     QSet<QString> paths = add ? m_results.selectedPaths() : QSet<QString>();
     for (int row = std::max(0, std::min(from, to)); row <= std::max(from, to); ++row) {
         if (const SearchResult* r = m_results.at(row); r && !drawsSwitch(*r))
@@ -6973,7 +7025,49 @@ void Launcher::selectRange(int from, int to, bool add)
 
 void Launcher::clearSelection()
 {
+    m_selectingAll = false;
     m_results.setSelection({});
+}
+
+void Launcher::selectAllRows()
+{
+    if (m_results.count() == 0)
+        return;
+    m_selectingAll = true;
+    continueSelectAll();
+}
+
+void Launcher::continueSelectAll()
+{
+    if (!m_selectingAll)
+        return;
+    if (!m_window || !m_window->isVisible()) {
+        m_selectingAll = false; // put away meanwhile: what is picked stays, no more is fetched
+        return;
+    }
+    QSet<QString> paths;
+    for (int row = 0; row < m_results.count(); ++row) {
+        if (const SearchResult* r = m_results.at(row); r && !drawsSwitch(*r))
+            paths.insert(r->path);
+    }
+    m_results.setSelection(std::move(paths));
+    if (searching())
+        return; // a page on its way: taken when it is here (statusChanged)
+    if (moreAvailable()) {
+        loadMore();
+        return;
+    }
+    m_selectingAll = false;
+    // As many as are ever listed, and there are more: said, so that "all"
+    // is not taken for every match.
+    if (m_moreNames || m_moreContent)
+        flash(tr("已选中前 %Ln 项；结果太多，缩小范围后再全选", nullptr, m_results.selectedCount()));
+}
+
+bool Launcher::canCutRow(int row) const
+{
+    const SearchResult* r = m_results.at(row);
+    return r && recyclable(*r) && !r->isPlugin();
 }
 
 void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source)
@@ -7214,6 +7308,17 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         recycleFiles({r.path}, [this, r](bool ok) { onRecycled(r, ok); });
         break;
     }
+    case CutItem:
+        if (!recyclable(r)) { // what cannot be moved away: a drive, a share's root, a file gone
+            flash(tr("“%1”不能剪切").arg(r.name));
+            break;
+        }
+        cutFiles({r.path});
+        flash(tr("已剪切，在目标文件夹里粘贴就移过去"));
+        break;
+    case PasteInto:
+        pasteInto(r);
+        break;
     case EditWebShortcuts:
     case AddFavorite:
     case RemoveFavorite:
@@ -7788,6 +7893,27 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         flash(tr("已复制 %Ln 项，可在资源管理器中粘贴", nullptr, static_cast<int>(files.size())));
         break;
     }
+    case CutItem: {
+        // The files and folders among them that can be moved away, each once;
+        // apps, settings and what is gone are left out. On a server: not
+        // asked (as copying), the paste finds out.
+        QStringList files;
+        QSet<QString> seen;
+        for (const SearchResult& r : items) {
+            const QString key = pathtext::pathKey(r.path);
+            if (!recyclable(r) || r.isPlugin() || seen.contains(key) || !(onServer(r.path) || exists(r.path)))
+                continue;
+            seen.insert(key);
+            files.append(r.path);
+        }
+        if (files.isEmpty()) {
+            flash(tr("选中的项目没有可以剪切的文件"));
+            return;
+        }
+        cutFiles(files);
+        flash(tr("已剪切 %Ln 项，在目标文件夹里粘贴就移过去", nullptr, static_cast<int>(files.size())));
+        break;
+    }
     case CopyPath: {
         QStringList paths;
         for (const SearchResult& r : items) {
@@ -8255,6 +8381,8 @@ QVariantList Launcher::menuItems(int row) const
             items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
         fileCommandItems(items);
         items.append(separator);
+        if (any([](const SearchResult& r) { return recyclable(r) && !r.isPlugin(); }))
+            items.append(entry(CutItem, tr("剪切"), u"Ctrl+X"_s, u"ph:scissors"_s));
         if (any([](const SearchResult& r) { return !r.isApp() || r.hasCopyableTarget() || !plugin::fileOf(r).isEmpty(); }))
             items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
         items.append(entry(CopyPath, any([](const SearchResult& r) { return r.isWindow(); })
@@ -8496,7 +8624,19 @@ QVariantList Launcher::menuItems(int row) const
     if (aliasable(*r) && m_results.selectedCount() <= 1) // a program: found by a name of the user's, as an app
         items.append(entry(SetAlias, tr("设置别名"), QString(), u"\uE70F"_s));
     items.append(separator);
+    // As Explorer has them: cut, copy, and for a folder what is on the
+    // clipboard into it (website feedback 21191b3a: 粘贴 was two menus away,
+    // under 更多选项). 粘贴 is there for every folder, quiet when no files are
+    // copied: where it was the next time.
+    if (recyclable(*r))
+        items.append(entry(CutItem, tr("剪切"), u"Ctrl+X"_s, u"ph:scissors"_s));
     items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
+    if (r->isDir && !r->missing && !r->offline) {
+        QVariantMap paste = entry(PasteInto, tr("粘贴到此文件夹"), u"Ctrl+V"_s, u"ph:clipboard-text"_s);
+        if (!shell::clipboardHasFiles())
+            paste.insert(u"enabled"_s, false);
+        items.append(paste);
+    }
     items.append(entry(CopyPath, tr("复制完整路径"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
     items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
     favoriteItems();
