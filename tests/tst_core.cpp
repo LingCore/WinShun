@@ -14531,8 +14531,18 @@ private slots:
             {u"gj", u"winshun:power/shutdown", true},
             {u"guanji", u"winshun:power/shutdown", true},
             {u"关机", u"winshun:power/shutdown", true},
+            {u"shutdown", u"winshun:power/shutdown", true},
             {u"cq", u"winshun:power/restart", true},
             {u"cqdn", u"winshun:power/restart", true},
+            // 重 reads chong here; each command by its words, its pinyin and
+            // its English alike (website feedback e0182498).
+            {u"chongqi", u"winshun:power/restart", true},
+            {u"重启", u"winshun:power/restart", true},
+            {u"restart", u"winshun:power/restart", true},
+            {u"shuimian", u"winshun:power/sleep", true},
+            {u"xiumian", u"winshun:power/hibernate", true},
+            {u"zhuxiao", u"winshun:power/signout", true},
+            {u"suoping", u"winshun:power/lock", true},
             {u"sm", u"winshun:power/sleep", true},
             {u"zx", u"winshun:power/signout", true},
             {u"sp", u"winshun:power/lock", true},
@@ -14590,6 +14600,17 @@ private slots:
         QVERIFY2(listed.indexOf(u"重启电脑"_s) >= 0 && listed.indexOf(u"重启电脑"_s) <= 1, qPrintable(listed.join(u", ")));
         listed = order(u"guanji"_s);
         QVERIFY2(listed.indexOf(u"关机"_s) == 0, qPrintable(listed.join(u", ")));
+        // Each of the two by its words, its pinyin and its English alike
+        // (website feedback e0182498: 关机 said to come by pinyin only, 重启
+        // by English only).
+        for (const QString& words : {u"shutdown"_s, u"shut down"_s}) {
+            listed = order(words);
+            QVERIFY2(listed.indexOf(u"关机"_s) == 0, qPrintable(words + u": "_s + listed.join(u", ")));
+        }
+        for (const QString& words : {u"重启"_s, u"chongqi"_s, u"restart"_s, u"reboot"_s}) {
+            listed = order(words);
+            QVERIFY2(listed.indexOf(u"重启电脑"_s) == 0, qPrintable(words + u": "_s + listed.join(u", ")));
+        }
         listed = order(u"dy"_s);
         QVERIFY2(listed.indexOf(u"电影"_s) >= 0 && listed.indexOf(u"电影"_s) < listed.indexOf(u"关机"_s), qPrintable(listed.join(u", ")));
         listed = order(u"sp"_s);
