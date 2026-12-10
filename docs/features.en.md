@@ -381,7 +381,7 @@ Global shortcut recorders accept `Home`, `End`, `PgUp` and `PgDown` with `Ctrl`,
 
 | Key | Action |
 |---|---|
-| Ctrl twice | Open / close the search bar (Alt or Shift twice instead, or another shortcut such as `Alt+Space`, can be set) |
+| Ctrl twice | Open / close the search bar (Alt or Shift twice instead, or another shortcut such as `Alt+Space`, can be set; with Alt twice, a lone Alt no longer goes to the menu in Chrome, Edge, VS Code and the like: press `F10`) |
 | `Enter` / `Ctrl+Enter` / `Ctrl+Shift+Enter` | Open / show in folder / run as administrator |
 | `Ctrl+C` / `Ctrl+Shift+C` | Copy the file / copy its path |
 | `Ctrl+X` | Cut the file (paste in a folder to move it there) |
