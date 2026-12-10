@@ -310,6 +310,7 @@ QList<Language> languages()
         at(u"th", u"th_PP-OCRv5_rec_mobile.onnx", "de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e", 7915294),
         at(u"el", u"el_PP-OCRv5_rec_mobile.onnx", "b4368bccd557123c702b7549fee6cd1e94b581337d1c9b65310f109131542b7f", 7832350),
         at(u"devanagari", u"devanagari_PP-OCRv5_rec_mobile.onnx", "d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e", 7940361),
+        at(u"arabic", u"arabic_PP-OCRv5_rec_mobile.onnx", "c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295", 8023828),
     };
 }
 
@@ -374,6 +375,7 @@ QVariantList OcrModel::languages() const
         {u"th"_s, tr("泰文")},
         {u"el"_s, tr("希腊文")},
         {u"devanagari"_s, tr("印地文等（天城文）")},
+        {u"arabic"_s, tr("阿拉伯文、波斯文等")},
     };
     QVariantList list {QVariantMap {{u"value"_s, QString()}, {u"text"_s, tr("不用")}}};
     for (const ocr::Language& language : m_languages)

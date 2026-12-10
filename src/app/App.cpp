@@ -3522,11 +3522,14 @@ void App::setUpAppTools()
             done({model->state()});
         }});
     tools.push_back({u"show_ocr_setup"_s, plugin::Permission::Ui,
-        [this](const QString&, const QString&, const QJsonObject&, std::function<void(mcp::ToolResult)> done) {
-            showSettings([](QQuickWindow* window) {
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            // {"row": "language"}: the row where another language is picked.
+            const bool language = arguments.value(u"row"_s).toString() == u"language";
+            showSettings([language](QQuickWindow* window) {
                 QMetaObject::invokeMethod(window, "showSetting",
                     Q_ARG(QVariant, window->property("clipboardPage")), Q_ARG(QVariant, QVariant(0)),
-                    Q_ARG(QVariant, QVariant(QCoreApplication::translate("OcrPackageRow", "增强文字识别"))));
+                    Q_ARG(QVariant, QVariant(language ? QCoreApplication::translate("OcrLanguageRow", "识别其他语言")
+                                                      : QCoreApplication::translate("OcrPackageRow", "增强文字识别"))));
             });
             done({});
         }});

@@ -358,8 +358,8 @@ Window {
             id: tools
             anchors.right: parent.right
             height: parent.height
-            width: parent.width - (mergeButton.visible ? mergeButton.x : scaleButton.visible ? scaleButton.x
-                : pictureButton.visible ? pictureButton.x : closeButton.x)
+            width: parent.width - (languageButton.visible ? languageButton.x : mergeButton.visible ? mergeButton.x
+                : scaleButton.visible ? scaleButton.x : pictureButton.visible ? pictureButton.x : closeButton.x)
         }
         Glyph { // 已复制: said where the eye is, beside the button pressed
             visible: window.copiedShown
@@ -432,6 +432,28 @@ Window {
             onClicked: window.toggleMergeLines()
             Component.onCompleted: window.frame.addControl(mergeButton)
             HoverHandler { id: mergeButtonHover }
+        }
+        // Words in another language read wrongly: to where its reading model
+        // is picked (Win顺's settings, 识别其他语言).
+        FlatButton {
+            id: languageButton
+            objectName: "ocrLanguage"
+            dpr: window.dpr
+            anchors.right: mergeButton.visible ? mergeButton.left : scaleButton.visible ? scaleButton.left
+                : pictureButton.visible ? pictureButton.left : closeButton.left
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            height: 28
+            width: 28
+            flat: true
+            glyphSize: 16
+            glyph: "ph:globe"
+            visible: !window.ocr.busy && !window.ocr.needsPackage && window.ocr.link.length === 0
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("识别语言：认韩文、俄文、阿拉伯文等其他语言…")
+            onClicked: window.ocr.chooseLanguage()
+            Component.onCompleted: window.frame.addControl(languageButton)
+            HoverHandler { id: languageButtonHover }
         }
         FlatButton {
             dpr: window.dpr
@@ -925,8 +947,9 @@ Window {
     HoverTip { // the buttons that are an icon alone say what they do
         dpr: window.dpr
         target: pictureButtonHover.hovered ? pictureButton : scaleButtonHover.hovered ? scaleButton
-            : mergeButtonHover.hovered ? mergeButton : null
+            : mergeButtonHover.hovered ? mergeButton : languageButtonHover.hovered ? languageButton : null
         text: pictureButtonHover.hovered ? pictureButton.Accessible.name
+            : languageButtonHover.hovered ? languageButton.Accessible.name
             : mergeButtonHover.hovered ? mergeButton.Accessible.name
             : scaleButtonHover.hovered ? scaleButton.Accessible.name + qsTr("（Ctrl+滚轮缩放）") : ""
     }

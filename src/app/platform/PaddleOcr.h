@@ -69,6 +69,11 @@ struct OcrLaidLine {
     QList<QPair<int, int>> parts; // where in `text` a piece's text starts, and the piece's index in `pieces`
 };
 QList<OcrLaidLine> ocrLaidLines(const QList<OcrPiece>& pieces);
+// A line with Arabic writing in it, read as it stands from left to right,
+// put as it is said: the letters from the right end to the left, while
+// Latin words and numbers among them keep their own order. `places`: each
+// character's index in the line, moved with it. Other lines are left alone.
+void ocrSayRightToLeft(QString* text, QList<QPair<int, float>>* places = nullptr);
 
 class PaddleOcr {
 public:

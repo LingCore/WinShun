@@ -18092,6 +18092,10 @@ Content index: %5</translation>
         <translation>Hindi… (Devanagari)</translation>
     </message>
     <message>
+        <source>阿拉伯文、波斯文等</source>
+        <translation>Arabic, Persian…</translation>
+    </message>
+    <message>
         <source>不用</source>
         <translation>None</translation>
     </message>

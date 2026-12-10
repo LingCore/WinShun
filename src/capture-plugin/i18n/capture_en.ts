@@ -2499,6 +2499,10 @@
         <translation>Restore original line breaks</translation>
     </message>
     <message>
+        <source>识别语言：认韩文、俄文、阿拉伯文等其他语言…</source>
+        <translation>Recognition language: read Korean, Russian, Arabic and other languages…</translation>
+    </message>
+    <message>
         <source>合并段落内的换行</source>
         <translation>Merge line breaks within paragraphs</translation>
     </message>

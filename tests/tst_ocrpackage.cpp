@@ -1111,7 +1111,7 @@ private slots:
     void theLanguagesOfferedAreWhole()
     {
         const QList<ws::ocr::Language> languages = ws::ocr::languages();
-        QVERIFY(languages.size() >= 6);
+        QVERIFY(languages.size() >= 7);
         QSet<QString> ids;
         QSet<QString> files;
         for (const ws::ocr::Language& language : languages) {
@@ -1133,6 +1133,42 @@ private slots:
             QVERIFY2(offered[i].toMap().value(u"text"_s).toString() != languages[i - 1].id, qUtf8Printable(languages[i - 1].id));
     }
 
+    // A line with Arabic in it is read as it stands, from the left; it is
+    // given as it is said: letters from the right, Latin words and numbers
+    // (Arabic digits too) in their own order, each character's place with it.
+    void arabicIsGivenAsItIsSaid()
+    {
+        const auto standing = [](const QString& said) { // one Arabic stretch, as it stands
+            QString turned;
+            for (const QChar c : said)
+                turned.prepend(c);
+            return turned;
+        };
+        QString latin = u"Hello 2026 - 50%"_s;
+        ws::ocrSayRightToLeft(&latin);
+        QCOMPARE(latin, u"Hello 2026 - 50%"_s);
+        QString chinese = u"设置 Win 顺"_s;
+        ws::ocrSayRightToLeft(&chinese);
+        QCOMPARE(chinese, u"设置 Win 顺"_s);
+
+        const QString hello = u"مرحبا بالعالم"_s;
+        QString line = u"Win 2026 "_s + standing(hello);
+        ws::ocrSayRightToLeft(&line);
+        QCOMPARE(line, hello + u" Win 2026"_s);
+
+        const QString year = u"عام"_s;
+        QString digits = u"٢٠٢٦ "_s + standing(year);
+        ws::ocrSayRightToLeft(&digits);
+        QCOMPARE(digits, year + u" ٢٠٢٦"_s);
+
+        QString two = standing(u"أب"_s) + u" ok"_s;
+        QList<QPair<int, float>> places {{0, 0.1f}, {1, 0.3f}, {3, 0.7f}, {4, 0.9f}};
+        ws::ocrSayRightToLeft(&two, &places);
+        QCOMPARE(two, u"ok أب"_s);
+        const QList<QPair<int, float>> moved {{0, 0.7f}, {1, 0.9f}, {3, 0.3f}, {4, 0.1f}};
+        QCOMPARE(places, moved);
+    }
+
     // Each language offered reads its own writing, with English and digits,
     // once its model is in use: the real files, where the build folder has
     // them in ocr-languages\ (fetched by hand from ocr::languages()'s
@@ -1148,6 +1184,8 @@ private slots:
         QTest::newRow("th") << u"Leelawadee UI"_s << u"บันทึกการตั้งค่า Win 2026"_s << u"บันทึกการตั้งค่า"_s;
         QTest::newRow("el") << u"Segoe UI"_s << u"Αποθήκευση ρυθμίσεων Win 2026"_s << u"Αποθήκευση ρυθμίσεων"_s;
         QTest::newRow("devanagari") << u"Nirmala UI"_s << u"सेटिंग सहेजें Win 2026"_s << u"सेटिंग सहेज"_s; // the last word's dot above is lost at this size
+        // Arabic stands from the right; the words come out as they are said.
+        QTest::newRow("arabic") << u"Segoe UI"_s << u"مرحبا بالعالم Win 2026"_s << u"مرحبا بالعالم Win 2026"_s;
     }
     void eachLanguageReadsItsOwnWriting()
     {

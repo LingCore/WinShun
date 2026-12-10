@@ -1298,6 +1298,12 @@ capture::CaptureOcr& CaptureApp::captureOcr()
                 m_ocrWindow->hide(); // the topmost OCR window must not cover the installer in Settings
             m_protocol.tool(u"show_ocr_setup"_s, {});
         });
+        // The settings' 识别其他语言 row; a Win顺 before it opens 增强文字识别, the row above.
+        connect(m_captureOcr.get(), &capture::CaptureOcr::languageRequested, this, [this] {
+            if (m_ocrWindow && m_ocrWindow->isVisible())
+                m_ocrWindow->hide(); // topmost: it must not cover the settings
+            m_protocol.tool(u"show_ocr_setup"_s, {{u"row"_s, u"language"_s}});
+        });
         connect(m_captureOcr.get(), &capture::CaptureOcr::copyRequested, this, [this](const QString& text) {
             if (!text.isEmpty())
                 copyText(text);

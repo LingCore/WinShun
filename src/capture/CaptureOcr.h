@@ -119,6 +119,8 @@ public:
     void discardPending() { m_pendingImage = {}; }
     bool needsPackage() const { return !m_pendingImage.isNull(); }
     Q_INVOKABLE void setupRecognition() { emit setupRequested(); }
+    // 识别语言: where another language's reading model is picked, in Win顺's settings.
+    Q_INVOKABLE void chooseLanguage() { emit languageRequested(); }
 
     // The lines of `image` with their corners and characters' places, in its
     // own pixels (SmartRedact.h); queued independently of smart redaction so
@@ -222,6 +224,7 @@ signals:
     void closeRequested();
     void openLinkRequested(const QString& url);
     void setupRequested();
+    void languageRequested();
     // Emitted after the idle OCR reader is unloaded (~30 s) so the host can
     // return reclaimed pages to Windows.
     void modelUnloaded();

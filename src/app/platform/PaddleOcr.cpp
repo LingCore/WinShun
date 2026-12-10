@@ -1182,8 +1182,65 @@ void PaddleOcr::Impl::recognize(const std::vector<QImage>& lines, std::vector<st
         sums[part.line] += r.sum;
         kept[part.line] += r.kept;
     }
-    for (std::size_t i = 0; i < lines.size(); ++i)
+    for (std::size_t i = 0; i < lines.size(); ++i) {
         (*read)[i].second = kept[i] ? static_cast<float>(sums[i] / kept[i]) : 0.f;
+        ocrSayRightToLeft(&(*read)[i].first, places ? &(*places)[i] : nullptr);
+    }
+}
+
+void ocrSayRightToLeft(QString* text, QList<QPair<int, float>>* places)
+{
+    const auto arabic = [](QChar c) {
+        const char16_t u = c.unicode();
+        return (u >= 0x0600 && u <= 0x06FF) || (u >= 0x0750 && u <= 0x077F) || (u >= 0x08A0 && u <= 0x08FF)
+            || (u >= 0xFB50 && u <= 0xFDFF) || (u >= 0xFE70 && u <= 0xFEFF);
+    };
+    if (std::ranges::none_of(*text, arabic))
+        return;
+    // What keeps its order: Latin letters, digits (the Arabic ones too) and
+    // the signs written among them; a space only between two such.
+    const auto forward = [](QChar c) {
+        const char16_t u = c.unicode();
+        return (u < 128 && (c.isLetterOrNumber() || QStringView(u":*./%+-").contains(c)))
+            || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9);
+    };
+    const qsizetype size = text->size();
+    std::vector<bool> kept(static_cast<std::size_t>(size));
+    for (qsizetype i = 0; i < size; ++i)
+        kept[static_cast<std::size_t>(i)] = forward(text->at(i));
+    for (qsizetype i = 0; i < size; ++i) {
+        if (text->at(i) != u' ')
+            continue;
+        qsizetype end = i;
+        while (end < size && text->at(end) == u' ')
+            ++end;
+        const bool between = i > 0 && end < size && kept[static_cast<std::size_t>(i - 1)] && kept[static_cast<std::size_t>(end)];
+        for (qsizetype k = i; k < end; ++k)
+            kept[static_cast<std::size_t>(k)] = between;
+        i = end - 1;
+    }
+    // The runs from the last to the first, each in its own order.
+    QString said;
+    said.reserve(size);
+    std::vector<int> movedTo(static_cast<std::size_t>(size));
+    for (qsizetype end = size; end > 0;) {
+        qsizetype from = end - 1;
+        while (kept[static_cast<std::size_t>(from)] && from > 0 && kept[static_cast<std::size_t>(from - 1)])
+            --from;
+        for (qsizetype k = from; k < end; ++k) {
+            movedTo[static_cast<std::size_t>(k)] = static_cast<int>(said.size());
+            said += text->at(k);
+        }
+        end = from;
+    }
+    *text = said;
+    if (places) {
+        for (auto& [at, along] : *places) {
+            if (at >= 0 && at < size)
+                at = movedTo[static_cast<std::size_t>(at)];
+        }
+        std::ranges::sort(*places, {}, [](const QPair<int, float>& place) { return place.first; });
+    }
 }
 
 QList<QStringList> ocrTable(const QList<OcrPiece>& found)
