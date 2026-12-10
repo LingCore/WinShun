@@ -2411,6 +2411,14 @@
 <context>
     <name>OcrPanel</name>
     <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>复制选中的文字</source>
+        <translation>Copy the selected text</translation>
+    </message>
+    <message>
         <source>翻译</source>
         <translation>Translate</translation>
     </message>

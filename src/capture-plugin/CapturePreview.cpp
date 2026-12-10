@@ -1085,6 +1085,87 @@ int runOcr(const QStringList& args)
         }
         return finish(window, all);
     }
+    // --selection-copy: 复制 beside what is selected in the words. None with
+    // nothing selected or while the selection still moves; under the cursor's
+    // line after a selection made forwards, over it after one made backwards,
+    // under it again where there is no line above; inside the words; a click
+    // copies what is selected and says so. ocr-selection-copy[-done].png.
+    if (args.contains(u"--selection-copy"_s)) {
+        bool all = true;
+        const auto check = [&](bool passed, const QString& what) {
+            say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+            all = passed && all;
+        };
+        QString copied;
+        QObject::connect(&reader, &capture::CaptureOcr::copyRequested, &reader, [&](const QString& text) { copied = text; });
+        showOffScreen(window);
+        reader.showText(u"第一行：识别出的文字可以选中一部分\nSecond line: select a part of it and copy\n第三行在最下面，用来看按钮放在哪里"_s);
+        settle(window);
+        auto* words = window->findChild<QQuickItem*>(u"ocrWords"_s);
+        auto* chip = window->findChild<QQuickItem*>(u"copySelectedWords"_s);
+        if (!words || !chip) {
+            say(u"FAIL: the window's parts are missing"_s);
+            return finish(window, false);
+        }
+        const auto select = [&](const QString& part, bool backwards) {
+            const int from = static_cast<int>(words->property("text").toString().indexOf(part));
+            const int to = from + static_cast<int>(part.size());
+            QMetaObject::invokeMethod(words, "select", Q_ARG(int, backwards ? to : from), Q_ARG(int, backwards ? from : to));
+        };
+        const auto cursor = [&] { return words->property("cursorRectangle").toRectF(); };
+        // The button in the words' own coordinates (it stands beside their view, not in it).
+        const auto place = [&] { return QRectF(words->mapFromItem(chip, QPointF(0, 0)), chip->size()); };
+        // Beside the words, never wider than they are, and all of it in the window.
+        const auto inside = [&] {
+            const QRectF inWindow(chip->mapToScene(QPointF(0, 0)), chip->size());
+            return place().left() >= -0.01 && place().right() <= words->width() + 0.01
+                && QRectF(0, 0, window->width(), window->height()).contains(inWindow);
+        };
+        // What is selected, in the words: the button must leave all of it in sight.
+        const auto clearOfSelection = [&] {
+            const int from = words->property("selectionStart").toInt();
+            const int to = words->property("selectionEnd").toInt();
+            QRectF first, last;
+            QMetaObject::invokeMethod(words, "positionToRectangle", Q_RETURN_ARG(QRectF, first), Q_ARG(int, from));
+            QMetaObject::invokeMethod(words, "positionToRectangle", Q_RETURN_ARG(QRectF, last), Q_ARG(int, to));
+            return !place().intersects(first.united(last));
+        };
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, window->mapToGlobal(at), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+            pump(20);
+        };
+        check(!chip->isVisible(), u"nothing selected: no button"_s);
+        select(u"select a part"_s, false);
+        pump(60);
+        check(!chip->isVisible(), u"the selection just made: not yet"_s);
+        settle(window);
+        check(chip->isVisible() && place().top() >= cursor().bottom() && inside() && clearOfSelection(),
+            u"selected forwards: under the cursor's line (button %1,%2 %3x%4, cursor bottom %5)"_s.arg(place().x()).arg(place().y())
+                .arg(chip->width()).arg(chip->height()).arg(cursor().bottom()));
+        all = saveGrab(window, out.filePath(u"ocr-selection-copy.png"_s)) && all;
+        const QPointF at = chip->mapToScene(QPointF(chip->width() / 2, chip->height() / 2));
+        send(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        settle(window, 1);
+        check(copied == u"select a part" && chip->property("text").toString() == QCoreApplication::translate("OcrPanel", "已复制")
+                && chip->isVisible() && words->property("selectedText").toString() == u"select a part" && inside(),
+            u"a click copies what is selected, says so, and the selection stays (copied \"%1\")"_s.arg(copied));
+        all = saveGrab(window, out.filePath(u"ocr-selection-copy-done.png"_s)) && all;
+        select(u"select a part"_s, true);
+        settle(window);
+        check(chip->isVisible() && place().bottom() <= cursor().top() && inside() && clearOfSelection()
+                && chip->property("text").toString() == QCoreApplication::translate("OcrPanel", "复制"),
+            u"selected backwards: over the cursor's line, 复制 again"_s);
+        select(u"识别出的文字"_s, true);
+        settle(window);
+        check(chip->isVisible() && place().top() >= cursor().bottom() && inside() && clearOfSelection(), u"backwards in the first line: no room over it, under"_s);
+        QMetaObject::invokeMethod(words, "deselect");
+        pump(60);
+        check(!chip->isVisible(), u"the selection gone: the button too"_s);
+        return finish(window, all);
+    }
     // --picture: the picture beside its words, read for real. What is
     // selected in the words is marked where it stands in the picture; a drag,
     // a double click and Shift+click on the picture select the words there;

@@ -136,6 +136,92 @@ Window {
         onTriggered: window.copiedShown = false
     }
 
+    // 复制 beside what is selected in a text (the words, their translation):
+    // Ctrl+C does the same, which few find. It comes once the selection has
+    // rested a moment, just past the cursor: under its line after a drag
+    // down, over it after a drag up, the other way where that has no room.
+    // It stands beside the view, not in it, so that in a window of three
+    // lines it can reach into the margin round the text (`room`) and leave
+    // what is selected in sight; it scrolls with the text and goes with the
+    // selection; the keyboard stays in the text.
+    component SelectionCopy: FlatButton {
+        id: chip
+
+        required property TextEdit edit
+        required property Flickable scroller
+        required property CaptureOcr ocr
+        property real room: 0 // how far past the view's top and bottom it may stand
+        property bool rested: false
+        property bool copied: false
+        property point spot: Qt.point(0, 0) // where it stands, in the text
+        readonly property int gap: 4
+
+        function snapped(v) { return Math.round(v * dpr) / dpr }
+        function place() {
+            const cursor = edit.cursorRectangle
+            const under = cursor.y + cursor.height + gap
+            const over = cursor.y - height - gap
+            const top = chip.scroller.contentY - room
+            const bottom = chip.scroller.contentY + chip.scroller.height + room - height
+            let to = edit.cursorPosition >= edit.selectionEnd ? under : over
+            if (to > bottom)
+                to = over
+            if (to < top)
+                to = under
+            spot = Qt.point(Math.max(0, Math.min(cursor.x - width / 2, edit.width - width)), Math.max(top, Math.min(to, bottom)))
+        }
+        function selectionMoved() {
+            rested = false
+            copied = false
+            copiedBack.stop()
+            if (edit.selectedText.length > 0)
+                rest.restart()
+            else
+                rest.stop()
+        }
+
+        x: snapped(chip.scroller.x + spot.x)
+        y: snapped(chip.scroller.y + spot.y - chip.scroller.contentY)
+        height: 28
+        fontSize: Theme.uiCaption
+        glyphSize: 14
+        highlighted: true
+        keyboardActivation: false
+        // Scrolled out of sight with its line: gone until the selection is in sight again.
+        visible: rested && edit.selectedText.length > 0 && !ocr.busy && chip.scroller.visible
+            && y >= chip.scroller.y - room - 0.5 && y + height <= chip.scroller.y + chip.scroller.height + room + 0.5
+        glyph: copied ? "ph:check" : "ph:copy"
+        text: copied ? qsTr("已复制") : qsTr("复制")
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("复制选中的文字")
+        onClicked: {
+            ocr.copyAll(edit.selectedText)
+            copied = true
+            copiedBack.restart()
+        }
+        onWidthChanged: if (rested) place() // 已复制 is wider: still inside the text
+
+        Connections {
+            target: chip.edit
+            function onSelectionStartChanged() { chip.selectionMoved() }
+            function onSelectionEndChanged() { chip.selectionMoved() }
+            function onCursorPositionChanged() { chip.selectionMoved() } // the same words, from their other end
+        }
+        Timer {
+            id: rest
+            interval: 300
+            onTriggered: {
+                chip.place()
+                chip.rested = true
+            }
+        }
+        Timer {
+            id: copiedBack
+            interval: 1500
+            onTriggered: chip.copied = false
+        }
+    }
+
     // A new picture: its text replaces whatever was edited before.
     Connections {
         target: window.ocr
@@ -631,6 +717,14 @@ Window {
                 }
             }
         }
+        SelectionCopy {
+            objectName: "copySelectedWords"
+            dpr: window.dpr
+            ocr: window.ocr
+            edit: words
+            scroller: flick
+            room: window.wordsMargin - 2
+        }
 
         ListScrollBar {
             dpr: window.dpr
@@ -781,6 +875,14 @@ Window {
                         }
                     }
                 }
+            }
+            SelectionCopy {
+                objectName: "copySelectedTranslation"
+                dpr: window.dpr
+                ocr: window.ocr
+                edit: translation
+                scroller: translatedFlick
+                room: window.wordsMargin - 2
             }
 
             ListScrollBar {
