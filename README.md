@@ -53,7 +53,7 @@
 
 1. 到[官网下载页](https://lcstp.com/projects/winshun#downloads)（国内加速线路）、[CNB 镜像](https://cnb.cool/lcstp/WinShun/-/releases)（腾讯云，国内快）或 [GitHub Releases](https://github.com/LingCore/WinShun/releases/latest) 下载 `WinShun-版本号-x64-setup.exe`，双击安装。Windows 提示“已保护你的电脑”时，点 **更多信息 → 仍要运行**（还没有代码签名证书）。
 2. 第一次启动有两页简单设置：内容索引、剪贴板历史、截图要不要开，用哪个键打开 Win顺。选好点 **开始使用**；不想选就点 **稍后设置**，以后在设置里随时改。
-3. 连按两下 `Ctrl`，打字，按 `Enter` 打开。再按两下 `Ctrl` 或按 `Esc` 关掉。
+3. 连按两下 `Ctrl`，打字，按 `Enter` 打开。再按两下 `Ctrl` 或按 `Esc` 关掉。不知道还能做什么，打 `帮助`。
 
 不想安装，或者用 Scoop、WinGet 管理软件？见下面的[下载安装](#下载安装)。
 
@@ -203,6 +203,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.80.0**
+
+- 🔎 **想做什么，直接打**：搜索框里打 **录屏、长截图、贴图、识别文字、剪贴板**，回车就做；打 **帮助** 打开新的“功能一览”；插件打名字就能找到。
+- ✂️ 结果里 **`Ctrl+A` 全选、`Ctrl+X` 剪切**，也能粘贴到搜到的文件夹里；🌐 文字识别支持韩文、俄文、阿拉伯文等 **7 种其他语言**；📌 透明底的图片能透明地贴在屏幕上。
+- 🛠️ 设置页的长说明收进 ⓘ；修复拖文件时程序退出、休眠唤醒后界面变小、缩放不同的屏幕上窗口内容没铺满（#631）等问题。
+
+详见 [0.80.0 发布说明](docs/release-notes/v0.80.0.md)。
+
 **0.79.0**
 
 - ⭐ **收藏可以各设一个全局快捷键**（#619）：文件夹一按就打开在搜索框里，**最新的文件排最前**，再按一次收起；文件、应用、命令直接打开。
@@ -223,15 +231,7 @@ winget install LingCore.WinShun
 - 🎨 截图与录屏 1.1.68：标注新增**实线/虚线/点线、矩形圆角、荧光笔不透明度**，支持直接**保存为 PDF**（超长图自动多页切片，#625）、OCR **复制为表格**与**找回穿透贴图**快捷键；🖱️ 鼠标手势 2.6.0：**亮度调节步长支持 1%–25% 自定义**（#623）。
 - ⚡ 多项**底层内存与界面懒加载优化**（共享图标纹理、独立设置引擎、按需线程池），桌面直接打字搜索更稳。
 
-详见 [0.78.0 发布说明](docs/release-notes/v0.78.0.md)。
-
-**0.77.0**
-
-- 🇨🇳 **国内下载插件不再只靠 GitHub**：插件库的安装包在国内（CNB）有一份副本，中国大陆的电脑先从那里下载，GitHub 和中转都连不上时插件库照样打得开（#603）。
-- 🧺 截图与录屏 1.1.67：晾衣绳上**只挂你送上去的图**（`F4` 或衣架按钮“挂到晾衣绳”，随手截的默认不再自己上绳）；玩游戏时误按截图键可以设成**再按一次才截**；🌐 翻译 2.8.0：**输入 `tr` 就能开始截图翻译**，译文贴图上能对照原文。
-- ⌨️ 全局快捷键可以用 **`Shift` 加一个字母或数字**；Directory Opus 的图标、缩略图视图里打字能搜索了（#621）；闲着时**确实把内存还回去**；晾衣绳不再反复出现、消失（#620）。
-
-详见 [0.77.0 发布说明](docs/release-notes/v0.77.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.78.0 发布说明](docs/release-notes/v0.78.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -336,7 +336,7 @@ WinShun (Win顺, "Windows made smooth"): press `Ctrl` twice and a search box pop
 
 1. Download `WinShun-<version>-x64-setup.exe` from the [Releases page](https://github.com/LingCore/WinShun/releases/latest) (or, faster from mainland China, the [official site](https://lcstp.com/projects/winshun#downloads) or the [CNB mirror](https://cnb.cool/lcstp/WinShun/-/releases)) and run it. If Windows says “Windows protected your PC”, click **More info → Run anyway**: the app is not code-signed yet.
 2. The first start shows two short setup pages: the content index, clipboard history, screenshots, and the key that opens WinShun. Choose **Get started**, or **Set up later** and change anything in the settings whenever you like.
-3. Press `Ctrl` twice, type, press `Enter`. `Ctrl` twice again or `Esc` closes it.
+3. Press `Ctrl` twice, type, press `Enter`. `Ctrl` twice again or `Esc` closes it. Wondering what else it does? Type `help`.
 
 No installer, or Scoop and WinGet? See [Download and install](#download-and-install).
 
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.80.0**
+
+- 🔎 **Type what you want to do**: `ocr`, `record screen`, `long screenshot` or `clipboard` in the search box and Enter does it; `help` opens the new **Features** page; a plugin is found by its name.
+- ✂️ **`Ctrl+A` selects every result, `Ctrl+X` cuts**, and files can be pasted into a folder you found; 🌐 text recognition reads **7 more languages** (Korean, Russian, Arabic and others); 📌 see-through pictures pin see-through.
+- 🛠️ Long setting descriptions moved behind ⓘ; fixes a crash while dragging files out, a smaller interface after hibernation, and windows not filled on a screen of another scale (#631).
+
+See the [0.80.0 release notes](docs/release-notes/v0.80.0.md).
+
 **0.79.0**
 
 - ⭐ **A global hotkey for each favorite** (#619): a folder opens in the search box with its **newest files first**, the same key closes it; a file, app or command just opens.
@@ -506,15 +514,7 @@ See the [0.78.1 release notes](docs/release-notes/v0.78.1.md).
 - 🎨 Screenshot and recording 1.1.68: **solid/dashed/dotted lines, rectangle corner radius, highlighter opacity**, **Save as PDF** with auto-slicing for long captures (#625), OCR **Copy as table**, and a **Restore click-through pins** hotkey; 🖱️ Mouse gestures 2.6.0: **customizable brightness step (1%–25%)** (#623).
 - ⚡ Broad **memory and lazy-loading optimizations** (shared glyph textures, isolated Settings QML engine, demand-grown worker pools) and more reliable desktop type-to-search.
 
-See the [0.78.0 release notes](docs/release-notes/v0.78.0.md).
-
-**0.77.0**
-
-- 🇨🇳 **Plugins no longer depend on GitHub alone in mainland China**: the library's packages have a copy on CNB, asked first by a computer set up for mainland China, and the library still opens with GitHub and its relays out of reach (#603).
-- 🧺 Screenshot and recording 1.1.67: **only what you send hangs on the clothesline** (`F4` or the hanger button; screenshots no longer hang by themselves by default); a capture key pressed by mistake in a game can **wait for a second press**; 🌐 Translate 2.8.0: **`tr` starts a screen translation**, and its pin shows the original beside the translation.
-- ⌨️ A global hotkey can be **`Shift` with a letter or a digit**; typing searches in Directory Opus's icon and thumbnail views (#621); memory **really goes back** while WinShun sits unused; the clothesline no longer comes and goes over and over (#620).
-
-See the [0.77.0 release notes](docs/release-notes/v0.77.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.78.0 release notes](docs/release-notes/v0.78.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
