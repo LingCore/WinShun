@@ -401,7 +401,7 @@ Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's
 | `Ctrl+Enter` | Show in folder |
 | `Ctrl+Shift+Enter` | Run as administrator |
 | `Ctrl+1`…`Ctrl+9` | Open the nth row |
-| `Tab` | Switch scope: All / Files / Content |
+| `Tab` | Switch scope: All / Files / Content (and Apps when its tab is on) |
 | `Ctrl+E` | Expand to the search panel |
 | `Alt+P` | Preview |
 | `Ctrl+S` | Sort: best match / newest / oldest |
