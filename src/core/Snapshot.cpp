@@ -441,12 +441,17 @@ template <typename Rules, typename F> void forEachList(Rules& rules, std::uint32
 
 bool save(const FileIndex& index, const std::vector<VolumeInfo>& volumes,
     const std::vector<JournalPosition>& journals, const CrawlRules& rules, const QString& filePath,
-    const Attachment& attachment)
+    const Attachment& attachment, QString* whyNot)
 {
+    const auto failed = [whyNot](const QString& why) {
+        if (whyNot)
+            *whyNot = why;
+        return false;
+    };
     QDir().mkpath(QFileInfo(filePath).absolutePath());
     QSaveFile file(filePath); // atomic replace: a crash never leaves half a snapshot
     if (!file.open(QIODevice::WriteOnly))
-        return false;
+        return failed(QStringLiteral("its temporary file could not be made: ") + file.errorString());
 
     Writer w(file);
     w.bytes(kMagic, sizeof kMagic);
@@ -614,11 +619,19 @@ bool save(const FileIndex& index, const std::vector<VolumeInfo>& volumes,
 
     w.put(kEndMarker);
     // Every live entry reached from a root, each name listed once.
-    if (!w.finish() || next != index.liveCount() || next != entryCount || listed != nameCount) {
+    if (!w.finish()) {
+        const QString why = QStringLiteral("writing it failed: ") + file.errorString();
         file.cancelWriting();
-        return false;
+        return failed(why);
     }
-    return file.commit();
+    if (next != index.liveCount() || next != entryCount || listed != nameCount) {
+        file.cancelWriting();
+        return failed(QStringLiteral("the entries written (%1, %2 names) are not the index's (%3 live, %4 counted, %5 names)")
+                .arg(next).arg(listed).arg(index.liveCount()).arg(entryCount).arg(nameCount));
+    }
+    if (!file.commit())
+        return failed(QStringLiteral("it could not be put in place of the old one: ") + file.errorString());
+    return true;
 }
 
 std::optional<Contents> load(const QString& filePath)

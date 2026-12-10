@@ -3913,6 +3913,7 @@ IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<
     m_content->takeAdded();
     m_unsavedDocuments = 0;
     bool saved = false;
+    QString whyNot;
     {
         // Streams through a 1 MB buffer into the OS file cache; searches keep
         // running meanwhile (they only need the read lock too, and changes
@@ -3922,7 +3923,7 @@ IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<
         // refer to the entries saved with them.
         const auto lock = index->longReadLock();
         saved = snapshot::save(*index, volumes, journals, rules, path,
-            [&](const std::vector<EntryId>& newIds) { return m_content->serialize(newIds, segments); });
+            [&](const std::vector<EntryId>& newIds) { return m_content->serialize(newIds, segments); }, &whyNot);
     }
     if (saved) {
         // GitHub #52: beside it, and so with it. A volume that came to hold
@@ -3946,7 +3947,7 @@ IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<
         return Save::Written;
     }
     m_dirty = true;
-    qWarning("WinShun: cannot save the index to %ls", qUtf16Printable(QDir::toNativeSeparators(path)));
+    qWarning("WinShun: cannot save the index to %ls: %ls", qUtf16Printable(QDir::toNativeSeparators(path)), qUtf16Printable(whyNot));
     return Save::Failed;
 }
 

@@ -7233,6 +7233,26 @@ private slots:
         QCOMPARE(index.liveCount(), std::size_t {1});
     }
 
+    // An index that cannot be saved says at which step and why (a user's log
+    // had "cannot save the index" nine minutes running, and nothing more).
+    void snapshotSaysWhyItWasNotSaved()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        FileIndex index;
+        index.addRoot("C:");
+        // Where the file is to go, a file is in the way of its folder.
+        QFile inTheWay(dir.filePath(u"taken"_s));
+        QVERIFY(inTheWay.open(QIODevice::WriteOnly));
+        inTheWay.close();
+        QString why;
+        QVERIFY(!snapshot::save(index, {}, {}, {}, dir.filePath(u"taken/index.bin"_s), {}, &why));
+        QVERIFY2(why.startsWith(u"its temporary file could not be made: "_s) && why.size() > 40, qPrintable(why));
+        why.clear();
+        QVERIFY(snapshot::save(index, {}, {}, {}, dir.filePath(u"index.bin"_s), {}, &why));
+        QVERIFY(why.isEmpty());
+    }
+
     // While the index is saved (a long read), a writer waits at its gate, not
     // on the lock, where it would hold up the searches' read locks too.
     void longReadLetsReadersPastWriters()

@@ -22,10 +22,12 @@ using Attachment = std::function<std::vector<char>(const std::vector<EntryId>& n
 // Streams the index to disk, packed in blocks on other threads, and replaces
 // the file atomically. Caller holds index.readLock(). `journals` is parallel to
 // `volumes` (or empty): where each volume's change journal had been read to.
-// `rules` are the ones the index was built with.
+// `rules` are the ones the index was built with. Not saved: `whyNot`, if
+// given, says at which step and what the system said of it (the log had
+// "cannot save the index" nine minutes running and no reason).
 bool save(const FileIndex& index, const std::vector<VolumeInfo>& volumes,
     const std::vector<JournalPosition>& journals, const CrawlRules& rules, const QString& filePath,
-    const Attachment& attachment = {});
+    const Attachment& attachment = {}, QString* whyNot = nullptr);
 
 struct Contents {
     std::unique_ptr<FileIndex> index;

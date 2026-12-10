@@ -201,6 +201,9 @@ private:
     bool m_checkedThisRun = false;
     QString m_etag; // of this run's last answer from the service
     QString m_lastSaid; // the answer last written to the journal (update-check)
+    // How the last check failed (its status and error), empty once one is
+    // answered: said in the log once, not every few minutes of an evening offline.
+    QString m_failedHow;
     bool m_chinese = true;
     QString m_problem;
     QDateTime m_lastChecked;
