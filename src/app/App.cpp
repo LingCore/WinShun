@@ -2402,13 +2402,15 @@ QString App::trayTooltip() const
     return tip;
 }
 
-// "双击 Ctrl", "双击左 Alt", "双击 Shift": the key as set.
+// "双击 Ctrl", "双击左 Alt", "双击 Shift": the key as set. Without the
+// search's double tap, the clipboard's own (it has no side).
 QString App::doubleCtrlName() const
 {
-    const QString key = m_settings.doubleTapKey == u"alt" ? u"Alt"_s : m_settings.doubleTapKey == u"shift" ? u"Shift"_s : u"Ctrl"_s;
-    if (m_settings.doubleCtrlKey == u"left")
+    const QString set = m_settings.doubleCtrl ? m_settings.doubleTapKey : m_settings.clipboardTapKey();
+    const QString key = set == u"alt" ? u"Alt"_s : set == u"shift" ? u"Shift"_s : u"Ctrl"_s;
+    if (m_settings.doubleCtrl && m_settings.doubleCtrlKey == u"left")
         return tr("双击左 %1").arg(key);
-    if (m_settings.doubleCtrlKey == u"right")
+    if (m_settings.doubleCtrl && m_settings.doubleCtrlKey == u"right")
         return tr("双击右 %1").arg(key);
     return tr("双击 %1").arg(key);
 }
@@ -2426,7 +2428,8 @@ void App::applyKeyListener(bool force)
     // service's UIAccess listener holds them back over administrators'
     // windows and tells this one (GitHub #243), double tap or not.
     const std::vector<std::uint32_t> plainKeys = plainkeys::relayed();
-    const int listenTo = (m_settings.doubleCtrl ? 1 : 0) | (doubleClicks ? 2 : 0) | (m_dropPie ? 4 : 0) | (middleClicks ? 8 : 0)
+    const bool doubleTap = m_settings.anyDoubleTap();
+    const int listenTo = (doubleTap ? 1 : 0) | (doubleClicks ? 2 : 0) | (m_dropPie ? 4 : 0) | (middleClicks ? 8 : 0)
         | (plainKeys.empty() ? 0 : 16);
     if (force || listenTo != m_keyListenerMode) {
         m_serviceKeyListener.reset();
@@ -2435,7 +2438,7 @@ void App::applyKeyListener(bool force)
         if (listenTo != 0) {
             // Called on the listener thread: hop to the GUI thread.
             KeyListener::Callbacks callbacks;
-            if (m_settings.doubleCtrl)
+            if (doubleTap)
                 callbacks.doubleCtrl = [this](const KeyListener::Tap& tap) {
                     // A program made the taps: which keys came, for "it opens by itself".
                     // A few times a run (a key remapped to Ctrl makes every one).
@@ -2454,9 +2457,9 @@ void App::applyKeyListener(bool force)
                     // seen before it (GitHub #111).
                     QMetaObject::invokeMethod(this, [this, tap] { onDoubleCtrl(tap); }, Qt::QueuedConnection);
                 };
-            if (m_settings.doubleCtrl) // an administrator's window keeps its keys from this listener (GitHub #606)
+            if (doubleTap) // an administrator's window keeps its keys from this listener (GitHub #606)
                 callbacks.keysUnseenIn = &integrity::higherThanOurs;
-            if (m_settings.doubleCtrl) // a double tap that came to nothing, for the journal
+            if (doubleTap) // a double tap that came to nothing, for the journal
                 callbacks.note = [this](const KeyListener::Note& note) {
                     QMetaObject::invokeMethod(this, [this, note] { journalTapNote(note); }, Qt::QueuedConnection);
                 };
@@ -2483,22 +2486,29 @@ void App::applyKeyListener(bool force)
             callbacks.log = [](const std::string& line) { qWarning().noquote() << QString::fromStdString(line); };
             m_keyListener = std::make_unique<KeyListener>(std::move(callbacks));
             m_keyListenerMade.start();
-            if ((m_settings.doubleCtrl || !plainKeys.empty()) && m_keyListener->isActive())
+            if ((doubleTap || !plainKeys.empty()) && m_keyListener->isActive())
                 m_serviceKeyListener = std::make_unique<ServiceKeyListener>(m_keyListener->window(),
                     [listener = m_keyListener.get()](DWORD pid) { listener->setServiceProcess(pid); }, plainKeys);
         }
     }
     if (m_keyListener) {
-        m_keyListener->setKeys(m_settings.doubleTapKey == u"alt"     ? KeyListener::Keys::Alt
-                : m_settings.doubleTapKey == u"shift"                ? KeyListener::Keys::Shift
-                                                                      : KeyListener::Keys::Ctrl);
+        const auto keysOf = [](const QString& key) {
+            return key == u"ctrl"    ? KeyListener::Keys::Ctrl
+                : key == u"alt"      ? KeyListener::Keys::Alt
+                : key == u"shift"    ? KeyListener::Keys::Shift
+                                     : KeyListener::Keys::None;
+        };
+        // The search's key, with its side; the clipboard's own, either one.
+        const KeyListener::Keys search = m_settings.doubleCtrl ? keysOf(m_settings.doubleTapKey) : KeyListener::Keys::None;
+        m_keyListener->setKeys(search | keysOf(m_settings.clipboardTapKey()));
         m_keyListener->setSide(m_settings.doubleCtrlKey == u"left" ? DoubleTapDetector::Side::Left
                 : m_settings.doubleCtrlKey == u"right"            ? DoubleTapDetector::Side::Right
-                                                                  : DoubleTapDetector::Side::Both);
+                                                                  : DoubleTapDetector::Side::Both,
+            search);
     }
     // With double tap paused in games: whether a hidden pointer was Windows'
     // doing for typing, by the keys the listener saw (GameGuard, GitHub #111).
-    if (m_keyListener && m_settings.doubleCtrl && m_settings.doubleCtrlPauseInGames) {
+    if (m_keyListener && doubleTap && m_settings.doubleCtrlPauseInGames) {
         if (!m_pointerWatch)
             m_pointerWatch = std::make_unique<PointerWatch>([this](std::uint32_t atOrBefore) {
                 return m_keyListener ? m_keyListener->keyDownAtOrBefore(atOrBefore) : std::nullopt;
@@ -7412,7 +7422,10 @@ void App::onDoubleCtrl(const KeyListener::Tap& tap)
     const IgnoreReason reason = doubleCtrlIgnoreReason(facts,
         {m_settings.doubleCtrlPauseInGames, m_settings.doubleCtrlPauseInFullScreen, m_settings.doubleCtrlExcludedApps});
     if (reason == IgnoreReason::None) {
-        if (m_settings.doubleTapAction == u"clipboard") {
+        const QStringView key = tap.key == VK_LMENU || tap.key == VK_RMENU ? u"alt"
+            : tap.key == VK_LSHIFT || tap.key == VK_RSHIFT                 ? u"shift"
+                                                                           : u"ctrl";
+        if (key == m_settings.clipboardTapKey() || m_settings.doubleTapAction == u"clipboard") {
             toggleClipboard(tickTime(tap.firstPress.value_or(tap.time), now));
             return;
         }
@@ -7862,7 +7875,7 @@ void App::checkStrandedLauncher()
 // (another window of ours took it), unknown (Windows could not say).
 const char* App::rawInputState() const
 {
-    if (!m_keyListener || !m_settings.doubleCtrl)
+    if (!m_keyListener || !m_settings.anyDoubleTap())
         return "off";
     const KeyboardRawInput raw = keyboardRawInput();
     if (raw.error)
@@ -9524,7 +9537,7 @@ QString programTitle(HWND window, const std::shared_ptr<const AppList>& apps)
 // hears every key), or said already.
 void App::adminTapFront(HWND window)
 {
-    if (!m_settings.doubleCtrl || m_adminTapShownThisRun || integrity::processElevated()
+    if (!m_settings.anyDoubleTap() || m_adminTapShownThisRun || integrity::processElevated()
         || m_settings.adminTapHinted.size() >= admintap::kMostPrograms) {
         m_adminTapDwell.stop();
         return;
@@ -9544,7 +9557,7 @@ void App::adminTapCheck()
     if (f.level != kAdministratorLevel)
         return; // the usual case: not even logged
     f.elevated = integrity::elevated(front);
-    f.doubleTap = m_settings.doubleCtrl && m_keyListener->isActive();
+    f.doubleTap = m_settings.anyDoubleTap() && m_keyListener->isActive();
     // Who hears the tap there: the service's UIAccess listener for this key;
     // an old one (from before double Alt or Shift); a service that runs and
     // has not answered yet; one stopped or disabled; none.
@@ -9574,7 +9587,7 @@ void App::adminTapCheck()
     const bool shipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
     const bool canInstall = userIsAdministrator() && shipped
         && (f.listener != Listener::Old || !Settings::portableFolder().isEmpty());
-    const Advice advice = advise(m_settings.doubleTapAction == u"launcher" && m_hotkeyOverAdmin,
+    const Advice advice = advise(m_settings.doubleCtrl && m_settings.doubleTapAction == u"launcher" && m_hotkeyOverAdmin,
         fixFor(f.listener, canInstall));
     // Each program and verdict once a run, in the log and the journal.
     if (const QString seen = f.program.toLower() + u' ' + QLatin1StringView(name(verdict)); !m_adminTapLogged.contains(seen)) {

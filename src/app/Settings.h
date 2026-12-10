@@ -99,6 +99,13 @@ struct Settings {
     bool doubleCtrl = true; // enable the Ctrl/Alt/Shift gesture (doubleTapKey), routed by doubleTapAction
     QString doubleTapKey = QStringLiteral("ctrl"); // ctrl | alt | shift
     QString doubleTapAction = QStringLiteral("launcher"); // launcher | clipboard | plugin:<id>/<registered key>
+    // The clipboard's own double tap in force (clipboardDoubleTap): empty
+    // without one, or when the one above has that key.
+    QString clipboardTapKey() const
+    {
+        return doubleCtrl && clipboardDoubleTap == doubleTapKey ? QString() : clipboardDoubleTap;
+    }
+    bool anyDoubleTap() const { return doubleCtrl || !clipboardTapKey().isEmpty(); }
     QString doubleCtrlKey = QStringLiteral("both"); // both | left | right: which of the two is tapped (twice the same one)
     bool doubleCtrlPauseInGames = true; // not while a game has the mouse or exclusive full screen (GameGuard)
     bool doubleCtrlPauseInFullScreen = false; // not over any full-screen window
@@ -665,6 +672,7 @@ struct Settings {
     bool clipboard = true; // keep a history of what is copied (Win+V page); at first as Windows' own clipboard history is
     bool clipboardWinV = false; // Win+V opens it, instead of Windows' clipboard history (see winv::)
     QString clipboardHotkey; // another shortcut for it; empty = none
+    QString clipboardDoubleTap; // a double tap of its own: ctrl | alt | shift; empty = none (clipboardTapKey)
     // Anywhere: what the clipboard holds pasted as plain text into the window
     // in front, as PureText (GitHub #408); the clipboard keeps the plain text.
     // Works with the history off too. Empty = none (the default).

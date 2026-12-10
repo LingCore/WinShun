@@ -80,7 +80,7 @@ Window {
     readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // What opens the search box and the clipboard now, "" for nothing set (按键一览, 功能一览).
     readonly property string openKeys: [editor.doubleCtrl && editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(tapKey) : "", editor.hotkey, editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / ")
-    readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
+    readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardDoubleTap ? qsTr("双击 %1").arg(keyName(editor.clipboardDoubleTap)) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
     readonly property var shortcutSections: {
@@ -160,7 +160,11 @@ Window {
     readonly property int gleaningPage: pageIndex("gleaning")
     readonly property int advancedPage: generalPage // compatibility for preview clients: where the updates are
     readonly property int webPage: pluginsPage // compatibility for preview clients
-    readonly property string tapKey: editor.doubleTapKey === "alt" ? "Alt" : editor.doubleTapKey === "shift" ? "Shift" : "Ctrl" // the key tapped twice to open Win顺
+    function keyName(key) { return key === "alt" ? "Alt" : key === "shift" ? "Shift" : "Ctrl" }
+    readonly property string tapKey: keyName(editor.doubleTapKey) // the key tapped twice to open Win顺
+    // Every key double tapped, the clipboard's own too: what the pauses are for.
+    readonly property bool anyDoubleTap: editor.doubleCtrl || editor.clipboardDoubleTap.length > 0
+    readonly property string tapKeys: [editor.doubleCtrl ? tapKey : "", editor.clipboardDoubleTap ? keyName(editor.clipboardDoubleTap) : ""].filter(key => key.length > 0).join(" / ")
     property int webEditing: -2
     property Item webReturnFocus: null
     function editWebShortcut(index, button) {
@@ -3189,11 +3193,11 @@ Window {
                 SettingRow {
                     id: gamesRow
                     sub: true
-                    shown: window.editor.doubleCtrl
-                    title: qsTr("玩游戏时不响应双击 %1").arg(window.tapKey)
+                    shown: window.anyDoubleTap
+                    title: qsTr("玩游戏时不响应双击 %1").arg(window.tapKeys)
                     keywords: qsTr("游戏;蹲下;误触;game").split(";")
-                    description: window.tapKey !== "Ctrl" ? qsTr("游戏全屏或藏起鼠标时不打开，免得误触")
-                                                         : qsTr("游戏全屏或藏起鼠标时不打开，免得蹲下时误触")
+                    description: window.tapKeys.indexOf("Ctrl") < 0 ? qsTr("游戏全屏或藏起鼠标时不打开，免得误触")
+                                                                    : qsTr("游戏全屏或藏起鼠标时不打开，免得蹲下时误触")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -3205,8 +3209,8 @@ Window {
                 SettingRow {
                     id: fullScreenRow
                     sub: true
-                    shown: window.editor.doubleCtrl
-                    title: qsTr("任何程序全屏时都不响应双击 %1").arg(window.tapKey)
+                    shown: window.anyDoubleTap
+                    title: qsTr("任何程序全屏时都不响应双击 %1").arg(window.tapKeys)
                     keywords: qsTr("全屏;视频;幻灯片;误触;fullscreen").split(";")
                     description: qsTr("看视频、放幻灯片时也不打开")
 
@@ -3220,8 +3224,8 @@ Window {
                 SettingRow {
                     id: doubleCtrlAppsRow
                     sub: true
-                    shown: window.editor.doubleCtrl
-                    title: qsTr("在这些程序里不响应双击 %1").arg(window.tapKey)
+                    shown: window.anyDoubleTap
+                    title: qsTr("在这些程序里不响应双击 %1").arg(window.tapKeys)
                     keywords: qsTr("排除;程序;游戏;exe").split(";")
                     values: window.editor.doubleCtrlExcludedApps
                     description: qsTr("没被认出来的游戏，可以加在这里")
@@ -3406,8 +3410,7 @@ Window {
                     iconName: "clipboard-text"
                     title: qsTr("剪贴板快捷键")
                     description: {
-                        const openKeys = [window.editor.clipboardWinV ? "Win+V" : "", window.editor.clipboardHotkey]
-                            .filter(keys => keys.length > 0).join(" / ")
+                        const openKeys = window.clipboardOpenKeys
                         const plain = window.editor.pastePlainHotkey
                         if (openKeys.length > 0 && plain.length > 0)
                             return qsTr("打开剪贴板：%1 · 粘贴为纯文本：%2").arg(openKeys).arg(plain)
@@ -8684,6 +8687,29 @@ Window {
                         color: Theme.danger
                         font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: clipboardDoubleTapRow
+                    // The keys left over: the one that opens the search (or does what 快捷键 says) stays there.
+                    readonly property var free: ["ctrl", "alt", "shift"].filter(key => !(window.editor.doubleCtrl && key === window.editor.doubleTapKey))
+                    objectName: "clipboardDoubleTapRow"
+                    title: qsTr("双击按键打开")
+                    keywords: qsTr("双击;连按;呼出;剪切板;double tap;double ctrl;double alt;double shift").split(";")
+                    description: !window.editor.doubleCtrl ? qsTr("连按两下打开，再连按两下收起")
+                                 : window.editor.doubleTapAction === "clipboard" ? qsTr("双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键").arg(window.tapKey)
+                                 : window.editor.doubleTapAction === "launcher" ? qsTr("连按两下打开，再连按两下收起。双击 %1 留给搜索").arg(window.tapKey)
+                                 : qsTr("连按两下打开，再连按两下收起。双击 %1 已在“快捷键”里用掉").arg(window.tapKey)
+
+                    ScopeTabs {
+                        objectName: "clipboardDoubleTapTabs"
+                        labels: clipboardDoubleTapRow.free.map(key => window.keyName(key)).concat([qsTr("关闭")])
+                        current: {
+                            const at = clipboardDoubleTapRow.free.indexOf(window.editor.clipboardDoubleTap)
+                            return at < 0 ? clipboardDoubleTapRow.free.length : at
+                        }
+                        onActivated: (index) => window.editor.clipboardDoubleTap = index < clipboardDoubleTapRow.free.length ? clipboardDoubleTapRow.free[index] : ""
                     }
                 }
 

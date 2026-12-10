@@ -144,9 +144,14 @@ public:
         std::function<void(std::uint32_t vk, bool sent)> plainHotkey;
     };
 
-    // Whose double taps count: the key set, or all for the UIAccess
-    // listener, whose GUI keeps the one set.
-    enum class Keys : std::uint8_t { Ctrl, Alt, Shift, All };
+    // Whose double taps count: the keys set (the search's and the
+    // clipboard's own), or all for the UIAccess listener, whose GUI keeps
+    // the ones set.
+    enum class Keys : std::uint8_t { None = 0, Ctrl = 1, Alt = 2, Shift = 4, All = 7 };
+    friend constexpr Keys operator|(Keys a, Keys b) noexcept
+    {
+        return static_cast<Keys>(static_cast<std::uint8_t>(a) | static_cast<std::uint8_t>(b));
+    }
 
     // The callbacks run on the listener thread: post to the GUI thread from them.
     explicit KeyListener(Callbacks callbacks);
@@ -174,10 +179,15 @@ public:
     // of its window), so this only asks. From any thread.
     void holdDragPages(bool on);
 
-    // Which key's double tap counts, and which of its two (from any thread);
-    // the next press goes by them.
+    // Which keys' double taps count, and which of a key's two (from any
+    // thread); the next press goes by them. `side` is for the keys `of`;
+    // either one counts for any other.
     void setKeys(Keys keys) noexcept { m_keys = keys; }
-    void setSide(DoubleTapDetector::Side side) noexcept { m_side = side; }
+    void setSide(DoubleTapDetector::Side side, Keys of = Keys::All) noexcept
+    {
+        m_side = side;
+        m_sided = of;
+    }
 
     // The last press of a key other than a modifier at or before `time` (the
     // input's clock), as this process's Raw Input saw it: a key's first, not
@@ -231,6 +241,7 @@ private:
     void frontChanged(HWND front);
     bool keyHeld() const;
     bool wanted(std::uint32_t key) const noexcept;
+    DoubleTapDetector::Side sideOf(DoubleTapDetector::Key key) const noexcept;
     std::string sentTrace(DoubleTapDetector::Key key) const;
     std::string recentTrace() const;
     void deliver(Tap tap);
@@ -273,6 +284,7 @@ private:
     std::atomic<bool> m_menuOpen {false};
     std::atomic<Keys> m_keys {Keys::Ctrl};
     std::atomic<DoubleTapDetector::Side> m_side {DoubleTapDetector::Side::Both};
+    std::atomic<Keys> m_sided {Keys::All}; // the keys m_side is for
     std::atomic<HWND> m_window {nullptr};
     std::atomic<bool> m_active {false};
     std::atomic<DWORD> m_servicePid {0};

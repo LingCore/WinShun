@@ -1080,6 +1080,11 @@ std::vector<Entry> buildCatalog()
     add(hotkey({"Clipboard/Hotkey", QT_TRANSLATE_NOOP("AiSettings", "另设快捷键"), "clipboard", 1,
                    "Another shortcut that opens the clipboard history, written like Ctrl+Alt+V. Empty: none."},
         &Settings::clipboardHotkey));
+    add(choice({"Clipboard/DoubleTap", QT_TRANSLATE_NOOP("AiSettings", "双击按键打开"), "clipboard", 1,
+                   "Tapping this key twice quickly opens the clipboard history, beside the double tap that opens the search window (Launcher/DoubleTapKey): while that one is on, its key stays its own and cannot be chosen here. Empty (the default): none."},
+        &Settings::clipboardDoubleTap,
+        {{u""_s, u"none"_s, QT_TRANSLATE_NOOP("AiSettings", "关闭")}, {u"ctrl"_s, u"the Ctrl key"_s, "Ctrl"},
+            {u"alt"_s, u"the Alt key"_s, "Alt"}, {u"shift"_s, u"the Shift key"_s, "Shift"}}));
     add(hotkey({"Clipboard/PastePlainHotkey", QT_TRANSLATE_NOOP("AiSettings", "粘贴为纯文本的快捷键"), "clipboard", 1,
                    "A shortcut that works in any program, as PureText: what the clipboard holds is pasted as plain text "
                    "(no fonts, colours or links) into the window in front, and the clipboard keeps that plain text. "

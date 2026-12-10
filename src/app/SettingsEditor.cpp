@@ -996,6 +996,14 @@ void SettingsEditor::setDoubleTapKey(const QString& key)
     refreshDoubleCtrlClash();
 }
 
+void SettingsEditor::setClipboardDoubleTap(const QString& key)
+{
+    if (m_settings.clipboardDoubleTap == key || (!key.isEmpty() && key != u"ctrl" && key != u"alt" && key != u"shift"))
+        return;
+    m_settings.clipboardDoubleTap = key;
+    commit();
+}
+
 QVariantList SettingsEditor::doubleTapActions() const
 {
     QVariantList actions {

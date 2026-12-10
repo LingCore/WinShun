@@ -1431,6 +1431,10 @@
         <translation>Another shortcut</translation>
     </message>
     <message>
+        <source>双击按键打开</source>
+        <translation>Open with a double tap</translation>
+    </message>
+    <message>
         <source>按住连按快捷键，松开粘贴</source>
         <translation>Hold and press again, release to paste</translation>
     </message>
@@ -8645,6 +8649,30 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>另设快捷键</source>
         <translation>Another shortcut</translation>
+    </message>
+    <message>
+        <source>双击按键打开</source>
+        <translation>Open with a double tap</translation>
+    </message>
+    <message>
+        <source>双击;连按;呼出;剪切板;double tap;double ctrl;double alt;double shift</source>
+        <translation>double tap;double press;clipboard;double ctrl;double alt;double shift</translation>
+    </message>
+    <message>
+        <source>连按两下打开，再连按两下收起</source>
+        <translation>Tap it twice to open, twice again to close</translation>
+    </message>
+    <message>
+        <source>双击 %1 已经能打开（在“快捷键”里设的），这里可以再加一个键</source>
+        <translation>Double %1 already opens it (set under Shortcuts); you can add another key here</translation>
+    </message>
+    <message>
+        <source>连按两下打开，再连按两下收起。双击 %1 留给搜索</source>
+        <translation>Tap it twice to open, twice again to close. Double %1 stays with search</translation>
+    </message>
+    <message>
+        <source>连按两下打开，再连按两下收起。双击 %1 已在“快捷键”里用掉</source>
+        <translation>Tap it twice to open, twice again to close. Double %1 is taken under Shortcuts</translation>
     </message>
     <message>
         <source>快捷键;热键;组合键;hotkey</source>

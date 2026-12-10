@@ -324,6 +324,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString winVState READ winVState NOTIFY winVStateChanged FINAL)
     Q_PROPERTY(bool canRestartExplorer READ canRestartExplorer NOTIFY winVStateChanged FINAL)
     Q_PROPERTY(QString clipboardHotkey READ clipboardHotkey WRITE setClipboardHotkey NOTIFY changed FINAL)
+    // The clipboard's own double tap in force: ctrl | alt | shift, empty none.
+    Q_PROPERTY(QString clipboardDoubleTap READ clipboardDoubleTap WRITE setClipboardDoubleTap NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardHotkeyError READ clipboardHotkeyError NOTIFY hotkeyErrorChanged FINAL)
     Q_PROPERTY(int clipboardMaxItems READ clipboardMaxItems WRITE setClipboardMaxItems NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardMaxDays READ clipboardMaxDays WRITE setClipboardMaxDays NOTIFY changed FINAL)
@@ -898,6 +900,8 @@ public:
     void setClipboardHotkey(const QString& hotkey);
     QString clipboardHotkeyError() const { return m_clipboardHotkeyError; }
     void setClipboardHotkeyError(const QString& error);
+    QString clipboardDoubleTap() const { return m_settings.clipboardTapKey(); }
+    void setClipboardDoubleTap(const QString& key);
     int clipboardMaxItems() const { return m_settings.clipboardMaxItems; }
     void setClipboardMaxItems(int items);
     int clipboardMaxDays() const { return m_settings.clipboardMaxDays; }

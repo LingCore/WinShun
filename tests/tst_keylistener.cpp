@@ -277,6 +277,34 @@ private slots:
         QCOMPARE(count.load(), 3);
     }
 
+    // The search's key and the clipboard's own: both told, the side being
+    // the search's alone.
+    void twoKeys()
+    {
+        std::vector<std::uint32_t> told; // the listener's thread adds them while the test waits in SendMessage
+        KeyListener listener({.doubleCtrl = [&](const KeyListener::Tap& tap) { told.push_back(tap.key); }});
+        QVERIFY(listener.isActive());
+        constexpr DWORD pid = 12345;
+        DWORD time = ::GetTickCount() - 100;
+        ready(listener, pid);
+        listener.setKeys(KeyListener::Keys::Ctrl | KeyListener::Keys::Shift);
+        listener.setSide(DoubleTapDetector::Side::Right, KeyListener::Keys::Ctrl);
+        tap(listener, pid, VK_LCONTROL, ++time); // not its side
+        tap(listener, pid, VK_LMENU, ++time); // not a key set
+        tap(listener, pid, VK_RCONTROL, ++time);
+        tap(listener, pid, VK_LSHIFT, ++time); // either of its two
+        QCOMPARE(told, (std::vector<std::uint32_t> {VK_RCONTROL, VK_LSHIFT}));
+        // A service from before double Shift does not tell of one of them:
+        // both are left to this process's own Raw Input.
+        ready(listener, pid, keyproto::kReportsAlt);
+        tap(listener, pid, VK_RCONTROL, ++time);
+        QCOMPARE(told.size(), std::size_t {2});
+        listener.setKeys(KeyListener::Keys::None);
+        ready(listener, pid);
+        tap(listener, pid, VK_RCONTROL, ++time);
+        QCOMPARE(told.size(), std::size_t {2});
+    }
+
     void recordingShortcutPausesRemoteTaps()
     {
         std::atomic<int> count {0};
