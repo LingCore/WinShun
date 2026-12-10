@@ -285,6 +285,8 @@ public:
     HWND textPillHwnd() const { return m_textPill.hwnd(); }
     // The close button shown while the cursor is on it (physical, virtual desktop); empty: none now.
     QRect closeButton() const;
+    // The ⋯ button beside it, which opens the menu the right button does; empty: none now.
+    QRect menuButton() const;
 
 private:
     enum class ReadState { Unread, Reading, Ready };
@@ -402,6 +404,10 @@ private:
     Corner m_closeCorner = Corner::None;
     bool m_closeHot = false;
     bool m_closePressed = false;
+    // The ⋯ button beside it: lit and pressed as the close button is.
+    void drawMenuButton(QImage& canvas, const QRect& button);
+    bool m_menuHot = false;
+    bool m_menuPressed = false;
     // Dragging a corner: which, and the picture as it was at the press.
     Corner m_corner = Corner::None;
     QRect m_resizeStart;

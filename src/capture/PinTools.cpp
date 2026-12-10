@@ -205,6 +205,16 @@ QRect closeButtonRect(const QRect& picture, Corner corner, double dpr)
     return {x, y, size, size};
 }
 
+QRect menuButtonRect(const QRect& picture, Corner corner, double dpr)
+{
+    const QRect close = closeButtonRect(picture, corner, dpr);
+    if (close.isEmpty() || picture.width() < 5 * close.width())
+        return {};
+    const int step = close.width() + static_cast<int>(std::lround(4 * dpr));
+    const bool left = corner == Corner::TopLeft || corner == Corner::BottomLeft;
+    return close.translated(left ? step : -step, 0);
+}
+
 Resized resizeFromCorner(Corner corner, const QRect& start, QSize image, QPoint cursor, double minZoom, double maxZoom)
 {
     Resized out {start.topLeft(), 1.0};

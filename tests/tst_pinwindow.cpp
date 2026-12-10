@@ -597,6 +597,96 @@ private slots:
         }
     }
 
+    // The ⋯ button beside the close button: there with it, on its side
+    // towards the middle, drawn on the picture; a click opens the owner's
+    // menu under it (the right button's menu, for whoever does not think of
+    // the right button) and leaves the pin as it is; pressed and let go of
+    // elsewhere, nothing; none on a picture too narrow for the two, in the
+    // text pick, or for an owner with no menu.
+    void menuButtonBesideTheCloseButton()
+    {
+        const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto restore = qScopeGuard([was] { ::SetThreadDpiAwarenessContext(was); });
+        QCOMPARE(menuButtonRect(QRect(0, 0, 400, 300), Corner::TopLeft, 1.0), QRect(36, 8, 24, 24));
+        QCOMPARE(menuButtonRect(QRect(0, 0, 400, 300), Corner::BottomRight, 1.0), QRect(340, 268, 24, 24));
+        QCOMPARE(menuButtonRect(QRect(0, 0, 400, 300), Corner::TopRight, 1.5), QRect(310, 12, 36, 36));
+        QVERIFY(!closeButtonRect(QRect(0, 0, 100, 100), Corner::TopLeft, 1.0).isEmpty());
+        QVERIFY(menuButtonRect(QRect(0, 0, 100, 100), Corner::TopLeft, 1.0).isEmpty()); // room for the close button alone
+        QVERIFY(menuButtonRect(QRect(0, 0, 400, 300), Corner::None, 1.0).isEmpty());
+
+        QImage image(400, 300, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPoint cursor(-30000, -30000); // the test's own: no mouse is moved
+        int menus = 0;
+        POINT menuAt {};
+        bool closed = false;
+        PinWindow::Host host;
+        host.cursor = [&cursor] { return cursor; };
+        host.menu = [&](PinWindow*, POINT at) {
+            ++menus;
+            menuAt = at;
+        };
+        host.closed = [&](PinWindow*) { closed = true; };
+        PinWindow pin(image, QPoint(200, 200), host, std::nullopt, false);
+        QVERIFY(pin.hwnd());
+        const QRect picture = pin.pictureRect();
+        QVERIFY(pin.menuButton().isEmpty()); // none before the cursor comes
+        cursor = picture.topLeft() + QPoint(100, 60); // in by the upper left
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, 0, 0);
+        const QRect close = pin.closeButton();
+        const QRect menu = pin.menuButton();
+        QVERIFY(!close.isEmpty() && !menu.isEmpty());
+        QCOMPARE(menu, menuButtonRect(picture, Corner::TopLeft, pin.dpr()));
+        QVERIFY(menu.left() > close.right() && menu.top() == close.top() && picture.contains(menu));
+        // Drawn: its dark disc on the white picture, a white dot in its middle; darker under the cursor.
+        const QImage shot = composed(pin);
+        if (shot.isNull())
+            QSKIP("PrintWindow gives no picture of a layered window here");
+        const QPoint middle = menu.center() - pin.windowRect().topLeft();
+        const QPoint disc = middle + QPoint(0, menu.height() / 3);
+        const int resting = qRed(shot.pixel(disc));
+        QVERIFY2(resting > 60 && resting < 140, qPrintable(QString::number(resting))); // black at 150 of 255 over white
+        QVERIFY(qRed(shot.pixel(middle)) > 200);
+        cursor = menu.center();
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, 0, 0);
+        QVERIFY(qRed(composed(pin).pixel(disc)) < resting - 30);
+
+        // Pressed on it and let go of elsewhere: nothing, and the pin did not move.
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        cursor = picture.center();
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(menus, 0);
+        QCOMPARE(pin.pictureRect(), picture);
+        // A click: the menu, under the button; the pin stays.
+        cursor = menu.center();
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, 0, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        QCOMPARE(menus, 0); // on the button up
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(menus, 1);
+        QCOMPARE(menuAt.x, LONG(menu.left()));
+        QVERIFY(menuAt.y > menu.bottom());
+        QVERIFY(!closed && pin.hwnd());
+        QCOMPARE(pin.pictureRect(), picture);
+        // A second click at once (a double click's): the button again, not the picture's double click.
+        ::SendMessageW(pin.hwnd(), WM_MOUSEMOVE, 0, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONDBLCLK, MK_LBUTTON, 0);
+        ::SendMessageW(pin.hwnd(), WM_LBUTTONUP, 0, 0);
+        QCOMPARE(menus, 2);
+        QCOMPARE(pin.pictureRect(), picture);
+        // Gone with the cursor, and with the close button in the text pick.
+        ::SendMessageW(pin.hwnd(), WM_MOUSELEAVE, 0, 0);
+        QVERIFY(pin.menuButton().isEmpty());
+
+        PinWindow::Host bare; // an owner with no menu: the close button alone
+        bare.cursor = [&cursor] { return cursor; };
+        PinWindow plain(image, QPoint(200, 200), bare, std::nullopt, false);
+        cursor = plain.pictureRect().topLeft() + QPoint(100, 60);
+        ::SendMessageW(plain.hwnd(), WM_MOUSEMOVE, 0, 0);
+        QVERIFY(!plain.closeButton().isEmpty() && plain.menuButton().isEmpty());
+    }
+
     // 截图翻译 (GitHub #191): the translation over the original, the original its other side.
     void translationAndItsOtherSide()
     {

@@ -416,6 +416,8 @@ void PinWindow::render()
         drawTextLayer(canvas, picture);
     if (const QRect button = closeButton(); !button.isEmpty())
         drawCloseButton(canvas, button.translated(-window.topLeft()));
+    if (const QRect button = menuButton(); !button.isEmpty())
+        drawMenuButton(canvas, button.translated(-window.topLeft()));
     paintBorder();
     syncPills();
 }
@@ -447,6 +449,31 @@ void PinWindow::drawCloseButton(QImage& canvas, const QRect& button)
     painter.drawLine(QPointF(c.x() + half, c.y() - half), QPointF(c.x() - half, c.y() + half));
 }
 
+QRect PinWindow::menuButton() const
+{
+    if (!m_host.menu || closeButton().isEmpty())
+        return {};
+    return menuButtonRect(pictureRect(), m_closeCorner, dpr());
+}
+
+void PinWindow::drawMenuButton(QImage& canvas, const QRect& button)
+{
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(Qt::NoPen);
+    // The close button's dark disc; darker under the cursor, not a colour: it ends nothing.
+    painter.setBrush(QColor(0, 0, 0, m_menuHot ? (m_menuPressed ? 240 : 215) : 150));
+    painter.drawEllipse(QRectF(button));
+    // Phosphor's dots-three: three dots on the middle line, 68 of its 256
+    // grid apart, in a 16 px box; as heavy as the X's 1.5 px line.
+    const QPointF c = QRectF(button).center();
+    const double apart = 16 * dpr() * (68.0 / 256.0);
+    const double r = 1.0 * dpr();
+    painter.setBrush(Qt::white);
+    for (const int i : {-1, 0, 1})
+        painter.drawEllipse(QPointF(c.x() + i * apart, c.y()), r, r);
+}
+
 void PinWindow::updateCloseHover(QPoint cursor)
 {
     if (!m_hwnd)
@@ -460,9 +487,12 @@ void PinWindow::updateCloseHover(QPoint cursor)
     const bool changed = corner != m_closeCorner;
     m_closeCorner = corner;
     const QRect button = closeButton();
-    const bool hot = !button.isEmpty() && button.contains(cursor) && (!m_dragging || m_closePressed);
-    if (changed || hot != m_closeHot) {
+    const bool hot = !button.isEmpty() && button.contains(cursor) && (!m_dragging || m_closePressed) && !m_menuPressed;
+    const QRect menu = menuButton();
+    const bool menuHot = !menu.isEmpty() && menu.contains(cursor) && (!m_dragging || m_menuPressed) && !m_closePressed;
+    if (changed || hot != m_closeHot || menuHot != m_menuHot) {
         m_closeHot = hot;
+        m_menuHot = menuHot;
         render();
     }
 }
@@ -632,7 +662,7 @@ void PinWindow::syncPills()
     const double scale = dpr();
     const int gap = std::max(2, static_cast<int>(std::lround(6 * scale)));
     const int inset = std::max(4, static_cast<int>(std::lround(8 * scale)));
-    const QRect close = closeButton();
+    const QRect close = closeButton().united(menuButton()); // what a pill inside the picture keeps clear of
     const PinPill::Look look {
         m_host.accent ? m_host.accent() : QColor(0x0F, 0x6C, 0xBD),
         std::max(0.0, m_host.pillRadius ? m_host.pillRadius() : 4.0),
@@ -1471,7 +1501,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             shape = IDC_HAND;
         } else if (m_textMode) {
             shape = m_readState == ReadState::Ready ? IDC_IBEAM : IDC_ARROW;
-        } else if (m_closePressed || (m_corner == Corner::None && closeButton().contains(at))) {
+        } else if (m_closePressed || m_menuPressed
+            || (m_corner == Corner::None && (closeButton().contains(at) || menuButton().contains(at)))) {
             shape = IDC_ARROW;
         } else if (m_picking) {
             shape = IDC_IBEAM;
@@ -1515,6 +1546,13 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             ::SetCapture(hwnd);
             return 0;
         }
+        if (menuButton().contains(at)) { // its menu on the button up, if still on it
+            m_menuPressed = true;
+            m_menuHot = true;
+            render();
+            ::SetCapture(hwnd);
+            return 0;
+        }
         if (m_form == PinForm::Full) {
             m_corner = cornerAt(pictureRect(), at, reach);
             if (m_corner == Corner::None && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at)) {
@@ -1544,8 +1582,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     }
     case WM_MOUSEMOVE:
         updateCloseHover(cursorNow());
-        if (m_closePressed) {
-            // The button stays down on the close button; nothing moves.
+        if (m_closePressed || m_menuPressed) {
+            // The button stays down on the close or the menu button; nothing moves.
         } else if (m_picking && ::GetCapture() == hwnd) {
             const QPoint at = cursorNow();
             if (m_pickDirect) {
@@ -1601,6 +1639,20 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             render();
             return 0;
         }
+        if (m_menuPressed) {
+            const QRect button = menuButton();
+            const bool on = button.contains(cursorNow());
+            m_menuPressed = false;
+            m_menuHot = false; // the menu takes the mouse: lit again when it comes back
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            if (!m_tracking)
+                m_closeCorner = Corner::None;
+            render();
+            if (on && m_host.menu) // under the button, as a menu drops from what opened it; the pin may be closed by it
+                m_host.menu(this, POINT {button.left(), button.bottom() + 1 + static_cast<int>(std::lround(4 * dpr()))});
+            return 0;
+        }
         if (m_picking) {
             const bool direct = m_pickDirect;
             const bool dragged = m_pickDragged;
@@ -1651,16 +1703,19 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOUSELEAVE:
         m_tracking = false;
-        if (m_closeCorner != Corner::None && !m_closePressed) {
+        if (m_closeCorner != Corner::None && !m_closePressed && !m_menuPressed) {
             m_closeCorner = Corner::None;
             m_closeHot = false;
+            m_menuHot = false;
             render();
         }
         return 0;
     case WM_CAPTURECHANGED:
-        if (m_closePressed) {
+        if (m_closePressed || m_menuPressed) {
             m_closePressed = false;
             m_closeHot = false;
+            m_menuPressed = false;
+            m_menuHot = false;
             render();
         }
         m_dragging = false;
@@ -1678,6 +1733,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         // A tile double-clicked opened on the first click: that is all it does.
         if (m_form != PinForm::Full || m_clickOpened)
             return 0;
+        if (menuButton().contains(cursorNow())) // clicked again at once: its button, not the picture's double click
+            return handle(WM_LBUTTONDOWN, wParam, lParam);
         if (m_textMode) {
             if (m_readState == ReadState::Ready) {
                 if (const auto line = pickedLineAt(m_lines, toImageF(cursorNow()), textHitPadding())) {

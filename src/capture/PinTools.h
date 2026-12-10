@@ -99,6 +99,11 @@ Corner entryCorner(const QRect& picture, QPoint p);
 // `dpr`), a little in from the corner point so the very corner still resizes;
 // empty for None or a picture too small to carry it.
 QRect closeButtonRect(const QRect& picture, Corner corner, double dpr);
+// The round menu button beside it, on its side towards the picture's middle
+// (⋯: what the right button's menu holds, for whoever does not think of the
+// right button). Empty where there is no close button, or the picture is too
+// narrow for the two and room between them.
+QRect menuButtonRect(const QRect& picture, Corner corner, double dpr);
 
 // ---- picking text --------------------------------------------------------------
 
