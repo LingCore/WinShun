@@ -24196,6 +24196,9 @@ int runRuntime(const QStringList& args)
         // The screenshot's copy made unreadable on purpose (verify-onboarding.ps1, included-broken): the library instead.
         if (args.contains(u"--copy-fallback"_s))
             expectedWarnings += logged.count("WARNING: Onboarding: screenshot not installed from");
+        // The settings file blocked on purpose, to see the guide say it could not save.
+        if (report.value(u"checks"_s).toObject().contains(u"blocked_settings_fixture"_s))
+            expectedWarnings += logged.count("WARNING: Could not write WinShun.ini status");
         report.insert(u"warnings"_s, g_warnings);
         report.insert(u"expected_warnings"_s, static_cast<int>(expectedWarnings));
         const int unexpected = std::max(0, g_warnings - static_cast<int>(expectedWarnings));
