@@ -256,6 +256,7 @@ install and enable Web search from the plugin library. `zhihu 显卡`, `baidu �
 
 ## Screenshots and recording
 
+- **Type what you want to do** (Screenshot and recording 1.1.70): in the search box, `ocr`, `screenshot`, `record screen`, `long screenshot` or `whiteboard` (in Chinese or pinyin too) brings up that function, and `Enter` does it, with its hotkey written under it. Only the whole word counts, so a file search such as `screenshot notes` is unaffected; `cap` still lists every command. Record screen and Long screenshot can be started this way and from the tray menu: pick the area and they begin. `clipboard` brings up Clipboard history the same way.
 - **Keys on a pin** (Screenshot and recording 1.1.14): after a click on it, `E` edits, `O` reads its text, `Shift+C` copies all its words (1.1.31), `Shift+F` reads a formula in it (1.1.40), `U` sends it to the top edge and back; changeable under Keys › Pin window. A tab on the top edge can be dragged left and right along that edge when it is in the way (0.46.0, #456); it stops at the ends of the screen and, let go over another pin's tab, goes beside it; a click still opens it.
 - **Pin from File Explorer** (0.29.0): right-click a picture file › Pin to screen (WinShun); see In File Explorer.
 
