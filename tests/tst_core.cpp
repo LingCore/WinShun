@@ -2763,6 +2763,22 @@ private slots:
         QCOMPARE(release::summary(u"No Chinese at all."_s, true), u"No Chinese at all."_s);
     }
 
+    // The update dialog shows the notes as Markdown, and Qt draws a `code`
+    // span in the system's fixed font (Courier New): the span comes without
+    // its backticks, and what was in it stays as written.
+    void releaseNotesCodeSpans()
+    {
+        const QString notes = u"按 `Ctrl+A` 全选。\n"
+                              u"\n"
+                              u"## 新功能 · What's new\n"
+                              u"\n"
+                              u"- **打 `cap`** 找 `*.ts`，``a`b`` 和单个 ` 照旧。\n"
+                              u"  Type `cap`.\n"_s;
+        QCOMPARE(release::summary(notes, true), u"按 Ctrl\\+A 全选。"_s);
+        QCOMPARE(release::highlights(notes, true).value(0).text, u"**打 cap** 找 \\*\\.ts，a\\`b 和单个 ` 照旧。"_s);
+        QCOMPARE(release::highlights(notes, false).value(0).text, u"Type cap."_s);
+    }
+
     void wtf8RoundTrip()
     {
         const std::u16string samples[]

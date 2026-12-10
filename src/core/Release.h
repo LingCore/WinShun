@@ -103,6 +103,7 @@ inline constexpr auto kProjectPage = "https://lcstp.com/projects/winshun";
 // What the update dialog shows from the release notes. Their format: an
 // opening paragraph, Chinese first, then English; under "## 新功能 · What's
 // new" one line "- emoji 中文" per item, then an indented line of English.
+// The words come as Markdown, a `code` span without its backticks.
 struct Highlight {
     QString symbol; // the leading emoji, or empty
     QString text;

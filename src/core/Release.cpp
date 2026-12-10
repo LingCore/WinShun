@@ -67,6 +67,29 @@ std::optional<std::pair<QString, QString>> splitLanguages(const QString& text)
     return std::nullopt;
 }
 
+// Qt's Markdown draws a `code` span in the system's fixed font, which is
+// Courier New: thin and out of place among the update dialog's words. The
+// span's text comes without its backticks, its punctuation escaped so that
+// `*.ts` stays as written.
+QString withoutCodeSpans(const QString& text)
+{
+    static const QRegularExpression span(u"(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)"_s);
+    QString out;
+    qsizetype done = 0;
+    for (auto matches = span.globalMatch(text); matches.hasNext();) {
+        const QRegularExpressionMatch match = matches.next();
+        out += QStringView(text).mid(done, match.capturedStart() - done);
+        for (const QChar c : match.capturedView(2).trimmed()) {
+            if (c.unicode() < 128 && !c.isLetterOrNumber() && !c.isSpace())
+                out += u'\\';
+            out += c;
+        }
+        done = match.capturedEnd();
+    }
+    out += QStringView(text).mid(done);
+    return out;
+}
+
 } // namespace
 
 QString normalized(const QString& tag)
@@ -225,8 +248,8 @@ QString summary(const QString& notes, bool chinese)
     const QString text = paragraph.join(u' ');
     const auto halves = splitLanguages(text);
     if (!halves)
-        return text;
-    return chinese ? halves->first : halves->second;
+        return withoutCodeSpans(text);
+    return withoutCodeSpans(chinese ? halves->first : halves->second);
 }
 
 QList<Highlight> highlights(const QString& notes, bool chinese)
@@ -268,7 +291,7 @@ QList<Highlight> highlights(const QString& notes, bool chinese)
             h.symbol = zh.left(space);
             zh = zh.mid(space + 1);
         }
-        h.text = chinese || item.en.isEmpty() ? zh : item.en.join(u' ');
+        h.text = withoutCodeSpans(chinese || item.en.isEmpty() ? zh : item.en.join(u' '));
         result.append(h);
     }
     return result;
