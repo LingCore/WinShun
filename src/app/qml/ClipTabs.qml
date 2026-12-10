@@ -146,9 +146,11 @@ Item {
 
     Flickable {
         id: flick
+        objectName: "clipTabsView"
         anchors.fill: parent
         anchors.leftMargin: 14
-        anchors.rightMargin: 14 + orderChip.width + 6
+        // Not all the tabs fit: room for the caret that says so (rowForward).
+        anchors.rightMargin: 14 + orderChip.width + (row.implicitWidth > tabs.width - 34 - orderChip.width ? 14 : 6)
         contentWidth: row.implicitWidth
         // While a name is typed the box at the end stays in sight: the row is laid out
         // a moment after the box grows, so this follows the width it comes to.
@@ -158,6 +160,11 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         interactive: !tabs.dragging
         clip: true
+
+        RowWheel {
+            id: rowWheel
+            view: flick
+        }
 
         Row {
             id: row
@@ -422,6 +429,17 @@ Item {
                 }
             }
         }
+    }
+
+    RowEnd { // more tabs to the left: in the row's own margin
+        wheel: rowWheel
+        height: parent.height
+    }
+    RowEnd { // more to the right, before the order button
+        wheel: rowWheel
+        forward: true
+        x: flick.x + flick.width
+        height: parent.height
     }
 
     ClipTabChip { // the tab in hand: follows the pointer along the row

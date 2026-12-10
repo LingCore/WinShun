@@ -341,6 +341,121 @@ void clipboardSources(QQmlEngine* engine, const QDir& output, Checks& check)
     window->hide();
 }
 
+// GitHub #633: the clipboard narrowed until its row of categories (and the
+// programs after "@") does not fit: the mouse's wheel, which only turns up and
+// down, takes the row to its last chip and back to its first.
+void clipboardRowsWheel(QQmlEngine* engine, const QDir& output, Checks& check)
+{
+    QTemporaryDir profile;
+    ClipStore store(profile.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) {
+        check(false, u"open isolated clipboard database for the rows' wheel"_s);
+        return;
+    }
+    for (const QString& name : {u"工作资料"_s, u"常用回复"_s, u"代码片段"_s, u"收货地址"_s})
+        store.addGroup(name);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QStringList programs {u"微信"_s, u"记事本"_s, u"文件资源管理器"_s, u"Visual Studio Code"_s, u"Google Chrome"_s, u"企业微信"_s};
+    for (qsizetype i = 0; i < programs.size(); ++i) {
+        ClipCapture capture;
+        capture.kind = ClipKind::Text;
+        capture.text = u"第 %1 条"_s.arg(i + 1);
+        capture.source = programs[i];
+        store.add(capture, now + i);
+    }
+    ClipboardWatcher watcher({.record = false}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setState(true, false, u"Win+V"_s);
+    clipboard.setActive(true);
+    Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"clipboard"_s, QVariant::fromValue(&clipboard)}, {u"placement"_s, QVariant::fromValue(&placement)},
+        {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    check(window != nullptr, u"clipboard window loads for the rows' wheel: "_s + component.errorString());
+    if (!window) return;
+    window->create();
+    frame.setWindow(window);
+    clipboard.handleShown();
+    showOffscreen(window);
+    window->resize(window->minimumWidth(), window->height());
+    settle(window);
+    auto* field = item(window->contentItem(), u"clipboardSearchField"_s);
+    auto* tabs = item(window->contentItem(), u"clipTabsView"_s);
+    auto* chips = item(window->contentItem(), u"clipSourceChips"_s);
+    check(field && tabs && chips, u"the two rows exist"_s);
+    if (!field || !tabs || !chips) return;
+
+    const auto wheel = [&](QQuickItem* over, int notches) { // down (towards the user): negative
+        const QPointF at = over->mapToScene({over->width() / 2, over->height() / 2});
+        for (int i = 0; i < std::abs(notches); ++i) {
+            QWheelEvent turn(at, window->mapToGlobal(at), {}, QPoint(0, notches > 0 ? 120 : -120), Qt::NoButton,
+                Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &turn);
+            QCoreApplication::processEvents();
+        }
+        settle(window);
+    };
+    const auto at = [](QQuickItem* row) { return row->property("contentX").toReal() - row->property("originX").toReal(); };
+    const auto room = [](QQuickItem* row) { return row->property("contentWidth").toReal() - row->width(); };
+    const auto click = [&](QQuickItem* target) {
+        const QPointF to = target->mapToScene({target->width() / 2, target->height() / 2});
+        QMouseEvent press(QEvent::MouseButtonPress, to, window->mapToGlobal(to), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, to, window->mapToGlobal(to), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+
+    const int last = int(clipboard.categories().size()) - 1;
+    const auto caret = [&](const QString& name) {
+        auto* end = item(window->contentItem(), name);
+        return end && end->isVisible() ? end : nullptr;
+    };
+    check(room(tabs) > 1 && at(tabs) == 0,
+        u"the narrowed window does not fit the categories (%1 px more than the row)"_s.arg(room(tabs)));
+    check(caret(u"clipTabsViewForward"_s) && !caret(u"clipTabsViewBack"_s), u"at the start only the right caret says there is more"_s);
+    check(window->grabWindow().save(output.filePath(u"clipboard-tabs-narrow.png"_s)), u"capture the narrow row"_s);
+    if (auto* forward = caret(u"clipTabsViewForward"_s)) click(forward);
+    check(at(tabs) > 60 && caret(u"clipTabsViewBack"_s), u"a click on it turns the row on, and the left caret comes (%1 px)"_s.arg(at(tabs)));
+    check(window->grabWindow().save(output.filePath(u"clipboard-tabs-middle.png"_s)), u"capture the row in the middle"_s);
+    wheel(tabs, 20);
+    wheel(tabs, -1);
+    check(at(tabs) > 0 && at(tabs) < room(tabs), u"one notch down moves the categories along, a step (%1 px)"_s.arg(at(tabs)));
+    wheel(tabs, -20);
+    check(std::abs(at(tabs) - room(tabs)) < 1, u"more notches reach the end and stop there (%1 of %2 px)"_s.arg(at(tabs)).arg(room(tabs)));
+    check(window->grabWindow().save(output.filePath(u"clipboard-tabs-scrolled.png"_s)), u"capture the row at its end"_s);
+    check(caret(u"clipTabsViewBack"_s) && !caret(u"clipTabsViewForward"_s), u"at the end only the left caret stays"_s);
+    auto* lastChip = item(window->contentItem(), u"clipTab%1"_s.arg(last));
+    if (lastChip) click(lastChip);
+    check(lastChip && clipboard.category() == last, u"the last group can be clicked"_s);
+    wheel(tabs, 20);
+    check(std::abs(at(tabs)) < 1, u"the wheel up goes back to the start (%1 px)"_s.arg(at(tabs)));
+    auto* all = item(window->contentItem(), u"clipTab0"_s);
+    if (all) click(all);
+    check(all && clipboard.category() == 0, u"全部 can be clicked again"_s);
+    const int narrow = window->width();
+    window->resize(900, window->height());
+    settle(window);
+    check(room(tabs) <= 0 && !caret(u"clipTabsViewForward"_s) && !caret(u"clipTabsViewBack"_s), u"widened until all fit: no caret"_s);
+    window->resize(narrow, window->height());
+    settle(window);
+
+    field->setProperty("text", u"@"_s);
+    settle(window);
+    check(chips->isVisible() && room(chips) > 1, u"the programs do not fit either (%1 px more)"_s.arg(room(chips)));
+    check(caret(u"clipSourceChipsForward"_s) && !caret(u"clipSourceChipsBack"_s), u"the programs' row says so the same way"_s);
+    check(window->grabWindow().save(output.filePath(u"clipboard-sources-narrow.png"_s)), u"capture the programs narrow"_s);
+    wheel(chips, -20);
+    check(std::abs(at(chips) - room(chips)) < 1, u"the wheel reaches the last program (%1 of %2 px)"_s.arg(at(chips)).arg(room(chips)));
+    wheel(chips, 20);
+    check(std::abs(at(chips)) < 1, u"and comes back to the first (%1 px)"_s.arg(at(chips)));
+    window->hide();
+}
+
 // GitHub #599: with Settings::typeKeywordSpace, a space typed in the search
 // box right after a keyword puts its colon in; a second space takes it back.
 void keywordSpace(QQmlEngine* engine, Checks& check)
@@ -947,6 +1062,7 @@ bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output, bool flipp
     QObject::connect(engine, &QQmlEngine::warnings, &context, [&](const QList<QQmlError>& errors) { warnings += errors.size(); });
     clipboardGroups(engine, output, flipped, check);
     clipboardSources(engine, output, check);
+    clipboardRowsWheel(engine, output, check);
     keywordSpace(engine, check);
     displayGroups(check);
     panelSidebar(engine, output, check);

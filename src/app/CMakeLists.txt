@@ -228,6 +228,8 @@ set(qml_files
     qml/ClipTabs.qml
     qml/ClipTabChip.qml
     qml/ClipSources.qml
+    qml/RowWheel.qml
+    qml/RowEnd.qml
     qml/ClipRow.qml
     qml/ClipPreview.qml
     qml/ClipFilePreview.qml

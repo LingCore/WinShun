@@ -86,6 +86,7 @@ Item {
             }
         }
         ListView {
+            id: sheetRow
             Layout.fillWidth: true
             Layout.preferredHeight: 28
             Layout.leftMargin: 10; Layout.rightMargin: 10
@@ -94,6 +95,7 @@ Item {
             clip: true
             reuseItems: true
             spacing: 4
+            RowWheel { view: sheetRow }
             header: ContentChip {
                 text: qsTr("全部工作表")
                 checked: root.pane.sheet === -1

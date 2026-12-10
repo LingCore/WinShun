@@ -6612,6 +6612,17 @@ Send suggestions and problems on our website</translation>
     </message>
 </context>
 <context>
+    <name>RowEnd</name>
+    <message>
+        <source>向右查看更多</source>
+        <translation>More to the right</translation>
+    </message>
+    <message>
+        <source>向左查看更多</source>
+        <translation>More to the left</translation>
+    </message>
+</context>
+<context>
     <name>RowActionsEditor</name>
     <message>
         <source>管理员运行</source>

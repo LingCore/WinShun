@@ -32,6 +32,11 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: strip.clipboard.sourceChoices
 
+        RowWheel {
+            id: rowWheel
+            view: list
+        }
+
         delegate: Item {
             id: chip
 
@@ -74,6 +79,17 @@ Item {
         }
 
         property Item pointed: null // the chip under the pointer
+    }
+
+    RowEnd {
+        wheel: rowWheel
+        height: parent.height
+    }
+    RowEnd {
+        wheel: rowWheel
+        forward: true
+        anchors.right: parent.right
+        height: parent.height
     }
 
     Text { // letters typed that no program's name has
