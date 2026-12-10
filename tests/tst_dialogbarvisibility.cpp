@@ -1,10 +1,13 @@
 #include "DialogBarVisibility.h"
 #include "DialogBarPlacement.h"
 #include "platform/DialogOwner.h"
+#include "platform/WindowEffects.h"
 
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QQuickItem>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QTest>
 
@@ -732,6 +735,29 @@ private slots:
         QTRY_VERIFY(visibility.isRevealed());
         QVERIFY(::GetForegroundWindow() != handle(window));
         QVERIFY(visibility.isRevealed());
+    }
+
+    // GitHub #631. Hidden on a 150% screen and put by a dialog on a 100% one,
+    // the bar was told its size by Qt in the scale of the screen it had left
+    // (Windows sizes a window before it tells of the other scale): its content
+    // two thirds of the window, the window's edge drawn across the bar, until
+    // the list opened. The size it is told is the one it has.
+    void contentFillsTheWindowToldASizeInAnotherScale()
+    {
+        QQuickWindow window;
+        prepare(window);
+        ws::win::styleFramelessWindow(&window);
+        window.resize(500, 50);
+        QTRY_COMPARE(window.contentItem()->size(), QSizeF(500, 50));
+        const QSize real = window.size();
+        for (const qreal scale : {1 / 1.5, 1.5}) {
+            QResizeEvent told((QSizeF(real) * scale).toSize(), real);
+            QCoreApplication::sendEvent(&window, &told);
+            QCOMPARE(window.size(), real);
+            QCOMPARE(window.contentItem()->size(), QSizeF(real));
+        }
+        window.resize(540, 62); // and a size it does get
+        QTRY_COMPARE(window.contentItem()->size(), QSizeF(540, 62));
     }
 
     void timeoutShowsWindowWithoutFrameSignal()

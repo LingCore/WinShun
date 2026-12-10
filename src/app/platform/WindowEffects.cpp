@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPlatformSurfaceEvent>
+#include <QResizeEvent>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QOperatingSystemVersion>
@@ -381,6 +382,24 @@ protected:
             if (appIcon && !applying && m_window->handle()) {
                 if (const HWND native = reinterpret_cast<HWND>(m_window->winId()))
                     applyAppIconToHwnd(m_window, native);
+            }
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() == QEvent::Resize) {
+            // Sent by its geometry to a screen of another scale, a window is
+            // sized by Windows before it hears of that scale, and Qt (6.12)
+            // works the size it tells out in the scale of the screen left:
+            // two thirds of the window from 150% to 100%, for good, as nothing
+            // follows until the size changes again. The content was laid out
+            // in that, our edge drawn across the window (#631). The window's
+            // own size is read from Windows in the scale it has now: that one
+            // is told instead.
+            const auto* told = static_cast<QResizeEvent*>(event);
+            const QSize real = m_window->size();
+            if (m_window->handle() && told->size() != real) {
+                QResizeEvent right(real, told->oldSize());
+                QCoreApplication::sendEvent(m_window, &right);
+                return true;
             }
             return QObject::eventFilter(watched, event);
         }
