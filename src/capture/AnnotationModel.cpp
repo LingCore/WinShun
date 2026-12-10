@@ -1836,12 +1836,14 @@ annot::Item AnnotationModel::shapeTo(QPoint p, bool constrain) const
         return constrain ? fitLine(start, made, room) : made;
     }
     annot::Item made = start;
-    // A Number goes where the mouse is; with Shift it stays where it was put
-    // down and points at where the mouse is (annot::numberLeader()).
+    // A Number stays where it was put down and, dragged, points at where the
+    // mouse is with an arrow drawn out of it (annot::numberLeader(); GitHub
+    // #639); Shift turns that in steps of 15°, as an arrow's.
+    const QPointF from = start.points.value(0);
+    QPointF tip = annot::pixelCentre(QPointF(to));
     if (constrain)
-        made.points = {start.points.value(0), annot::pixelCentre(QPointF(to))};
-    else
-        made.points = {annot::pixelCentre(QPointF(to))};
+        tip = annot::pixelCentre(clampToSelection(annot::pixelAt(annot::snapAngle(from, tip))));
+    made.points = {from, tip};
     return made;
 }
 
@@ -2102,8 +2104,11 @@ void AnnotationModel::finishGesture()
             touched(add->revert(m_document));
             return;
         }
-        if (annot::isBrush(item) || annot::isLasso(item)) {
-            const QList<QPointF> simple = annot::simplifyStroke(item.points);
+        // A drag that ended on the number, or barely off it, drew no arrow:
+        // a number alone, which has no end to drag.
+        const bool noArrow = item.kind == Kind::Number && item.points.size() > 1 && !annot::numberLeader(item, geometryOf(item));
+        if (annot::isBrush(item) || annot::isLasso(item) || noArrow) {
+            const QList<QPointF> simple = noArrow ? item.points.first(1) : annot::simplifyStroke(item.points);
             if (simple != item.points) {
                 annot::Change change = add->revert(m_document);
                 item.points = simple;

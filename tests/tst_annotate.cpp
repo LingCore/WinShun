@@ -2361,6 +2361,28 @@ private slots:
         QCOMPARE(numbers(lone).value(stray), 1);
     }
 
+    // The words by a number are on its right, except where its arrow goes off
+    // that way (GitHub #639): above it then, below when the arrow goes up.
+    void numberWordsKeepClearOfItsArrow()
+    {
+        const QPointF centre(200.5, 200.5);
+        Item number = numberItem(centre, 1, kRed, 27);
+        number.text = u"第一步"_s;
+        const NumberGeometry plain = numberGeometry(number, 1, 1.0);
+        QVERIFY(plain.wordsBox.left() > plain.disc.right());
+        number.points.append(centre);
+        const auto towards = [&](QPointF way) {
+            number.points[1] = centre + way;
+            return numberGeometry(number, 1, 1.0);
+        };
+        const NumberGeometry downRight = towards({120, 20});
+        QVERIFY(downRight.wordsBox.bottom() < downRight.disc.top());
+        const NumberGeometry upRight = towards({120, -20});
+        QVERIFY(upRight.wordsBox.top() > upRight.disc.bottom());
+        for (const QPointF way : {QPointF(-120, 0), QPointF(20, 120), QPointF(20, -120), QPointF(100, 90)})
+            QCOMPARE(towards(way).wordsOrigin, plain.wordsOrigin);
+    }
+
     // A number that points at something: its second point, an arrow from the
     // disc's edge to it in the number's colour, under the disc.
     void numberPointsAtItsSecondPoint()

@@ -1446,9 +1446,19 @@ NumberGeometry numberGeometry(const Item& item, int number, qreal dpr, NumberFor
         g.ring = std::max(2.0, std::round(f / 9.0)); // a hollow disc: no dark outline needed, the digits carry the colour
     else if (brightness(item.style.color) >= kWhitish)
         g.outline = std::max(1, qRound(dpr));
-    // The words: their first baseline on the digits'.
+    // The words: to the right, their first baseline on the digits'. Not where
+    // its arrow goes off that way (within about 35° of level): above the disc
+    // then, or below it when the arrow goes up.
     const TextMetrics words = textMetrics(item.text, f, false);
-    g.wordsOrigin = QPoint(qCeil(g.disc.right()) + std::max(3, qRound(0.35 * f)), baseline - words.ascent);
+    const int gap = std::max(3, qRound(0.35 * f));
+    g.wordsOrigin = QPoint(qCeil(g.disc.right()) + gap, baseline - words.ascent);
+    if (item.points.size() > 1) {
+        const QPointF way = item.points[1] - c;
+        if (way.x() > g.disc.width() / 2 && std::abs(way.y()) < 0.7 * way.x()) {
+            g.wordsOrigin = QPoint(qFloor(g.disc.left()),
+                way.y() >= 0 ? qFloor(g.disc.top()) - gap - words.size.height() : qCeil(g.disc.bottom()) + gap);
+        }
+    }
     if (!item.text.trimmed().isEmpty()) {
         g.wordsBox = QRect(g.wordsOrigin, words.size);
         g.wordsInk = words.ink.translated(QPointF(g.wordsOrigin));
@@ -1477,7 +1487,9 @@ std::optional<Item> numberLeader(const Item& item, const NumberGeometry& g)
     leader.style.color = item.style.color;
     leader.style.width = std::clamp(qRound(item.style.fontPx * 0.22), 2, 16);
     leader.points = {centre + unit * std::max(0.0, edge - 1), item.points[1]};
-    if (QLineF(leader.points[0], leader.points[1]).length() < 1)
+    // Shorter than twice its width it is a blob on the disc's edge, not an
+    // arrow: a click that moved a little puts down a number alone.
+    if (length < edge + 2 * leader.style.width)
         return std::nullopt;
     return leader;
 }
