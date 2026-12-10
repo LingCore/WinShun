@@ -50,7 +50,7 @@ cmake --build build\<配置> --target WinShunMemReport
 1. 先看 `report.txt`，确认任务管理器“内存”列显示的数字（专用工作集）到底来自哪个进程。
 2. 用户离开时主程序仍然很高：在 `app/diagnostics/events*.jsonl` 里找 `idle-trim`。
    - `waiting`：Win顺 正忙（`loading`、`catching up`、`reading content`、`moving`）。机械硬盘上内容索引读得很慢，`reading content` 可能持续很久。
-   - `held`：电脑唤醒后暂缓归还，要等用户用一次 Win顺 才恢复。
+   - `held`：电脑唤醒后暂缓归还，到下次使用 Win顺、或醒着满 10 分钟为止。
    - 都没有：看 `samples.jsonl` 里前台是不是一直停着 Win顺 的窗口，或 `tool-events.jsonl` 里的可见窗口（剪贴板窗口、固定的搜索框、对话框路径条都算“正在用”）。
 3. 归还测试后降到几 MB、并且一直保持低位：内存是能还的，只是 Win顺 自己没有还，按第 2 步找原因。很快又涨回去：是后台工作在用这些内存。找同一时段 `samples.jsonl` 里 `read_kb`、`cpu_ms` 的增长，以及日志里的 `content-*` 事件。
 4. 提交量一直上涨，或者出现了 `growth-N`：对比前后两次的 memmap，看是哪一档私有分配在涨。

@@ -15,7 +15,7 @@ themes/
 
 ## 1. 怎么加载
 
-- 各风格目录都编进 WinShun 模块（以及截图录屏、图片文字搜索两个插件各自的 WinShun 模块），资源路径
+- 各风格目录都编进 WinShun 模块（以及截图录屏、图片文字搜索、开发工具、鼠标手势四个插件各自的 WinShun 模块），资源路径
   `qrc:/qt/qml/WinShun/themes/<style>/`。CMake 用 glob 收 `themes/*/*.qml`（`CONFIGURE_DEPENDS`，新加文件重新配置时自动收进来），
   并设 `QT_QML_SKIP_QMLDIR_ENTRY` + 模块的 `NO_GENERATE_EXTRA_QMLDIRS`：它们**不是模块的类型**，所以各风格目录里同名的部件不冲突。
 - **目录里不要放 qmldir**，也不要 `import WinShun.Themes.Xxx`。同一目录的文件按类型名互相引用（隐式目录导入）。
@@ -86,9 +86,9 @@ Hook {
 }
 ```
 
-- `Hook` 用 `createObject` 造出部件、`anchors.fill` 自己，再对**部件确实声明了的**状态名逐个用 `Qt.binding` 赋值；
+- `Hook` 继承 C++ 的 `StyleHook`：造出部件、铺满自己，只把**部件确实声明了的**状态转发过去（QML 里只留 `out()` / `call()`）；
   部件没声明的状态不传（不报警告）。风格切换（`Theme.look` 变了）时自动重建。
-- **造一个部件比画它贵得多**（Hook 里 `createObject` 加绑定，约是直接写一个同样部件的 5–10 倍）。列表行里的 Hook
+- **造一个部件比画它贵得多**（Hook 要造部件、转发状态，约是直接写一个同样部件的 5–10 倍）。列表行里的 Hook
   （行的按钮、悬停底、提示框、只有一行有的分隔线）写 `lazy: true`：第一次显示时才造，之后只隐藏不销毁，造出来之前
   `out()`/`call()` 给宿主自己的值。要随状态出现/消失的部件用 Hook 的 `visible`，**不要**放进 `Loader { active: … }`：
   滚动时鼠标不动，行从它下面经过，每过一行就造一次、毁一次（剪贴板 brand 滚动 12 s 造了 142 次，最长一次 4.6 ms，240 Hz 下一帧只有 4.2 ms；见 `docs/pitfalls/ui-qml-and-windows.md`）。
@@ -125,7 +125,7 @@ Hook {
 
 ### 3.1 role 和 extra
 - 纯图标分段选择传 `iconOnly: true`，选中图标用当前风格的 `accent`，配中性选中底面，不画文字标签式下划线。不能按 `role: "switch"` 推断是否纯图标：录屏的文字选项也用这个 role。宿主同时传悬停、按下状态。
-- `keySurface.current` 表示入口对应的预览／菜单仍打开。三套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮和胶囊（`keySurface` 的 `highlighted`/`danger`/`checked`、`chipSurface` 的非 `isAll` `checked`）必须由部件自身同时提供白色 `foreground` 与 `iconColor`，不依赖宿主碰巧选对颜色。
+- `keySurface.current` 表示入口对应的预览／菜单仍打开。各套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮和胶囊（`keySurface` 的 `highlighted`/`danger`/`checked`、`chipSurface` 的非 `isAll` `checked`）必须由部件自身同时提供白色 `foreground` 与 `iconColor`，不依赖宿主碰巧选对颜色。
 - `role`（字符串）告诉部件它在哪：keySurface `"rowAction"|"fieldKey"|"toolbar"|"footer"|"dialog"`；segmented `"scope"|"sort"|"tabs"|"switch"`；
   rowHighlight `"list"|"menu"|"panel"`；chipSurface `"type"|"group"|"filter"`。Hook 还派生旧名：raised（rowAction）、inField（scope/fieldKey）、
   bar（不是 menu）、inMenu、keyed（scope）、checkbox（kind "check"）。部件不要把这些名字声明成 readonly（Hook 要赋值）。
@@ -153,7 +153,7 @@ Hook {
 `Theme.fieldKeyInsetIn(框高, dpr)`（框里键的缩进）：行矮（“密集”44、文件夹窗口）时先让留白，框至少 `fieldLeast`（28）、键至少 `fieldKeyLeast`（20），
 左右仍是 `fieldInset`（#480：触感风格在密集下范围键只剩 10 高，字被裁掉）。风格不用为密集另给数值。
 
-需要新钩子或新 token：写进交付说明，由 A 统一加到 fluent/Look.qml 和 Hook.qml，不要自己改共用文件。
+需要新钩子或新 token：加到 `fluent/Look.qml`；部件要新的状态，加到 `src/app/StyleHook.h` / `.cpp`。
 
 ## 4. 窗口外框：永远是 Windows 自己的（DWM）
 

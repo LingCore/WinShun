@@ -12,7 +12,7 @@ ShunSync v1 是 **Mac顺（MacShun）** 与 **Win顺（WinShun）** 共用的跨
 
 ## 1. 身份与群组模型
 
-每台设备本地持久化一份身份文件（macOS 存于 `~/Library/Application Support/MacShun/Sync/identity.json`，权限 `0600`；Windows 建议存于 `%LOCALAPPDATA%\WinShun\Sync\identity.json`）：
+每台设备本地持久化一份身份文件（macOS 存于 `~/Library/Application Support/MacShun/Sync/identity.json`，权限 `0600`；Win顺 存于 `%LOCALAPPDATA%\WinShun\plugins\winshun.sync.data\identity.json`）：
 
 - `deviceId`：小写 UUID 字符串（不含大括号，如 `"550e8400-e29b-41d4-a716-446655440000"`；Qt 侧须使用 `QUuid::toString(QUuid::WithoutBraces)`），每台电脑首次启用时随机生成。
 - `groupKey`：32 字节随机根密钥（AES-256 级熵），同一同步组内的所有 Windows 与 Mac 共用。
@@ -36,7 +36,7 @@ shunsync://join?k=<base64url_nopad(groupKey)>[&p=<percent_encoded(host:port)>]
 
 三轨并行，任何一轨命中即可建连：
 
-1. **mDNS / Bonjour（`_shunsync._tcp`）**
+1. **mDNS / Bonjour（`_shunsync._tcp`）**（Win顺 目前没有实现这一种）
    - TXT 记录键：`v="1"`、`id=<deviceId>`、`gid=<groupId>`、`name=<deviceName>`、`os="macos"|"windows"`、`port=<tcpPort>`、`pair="0"|"1"`。
 2. **UDP 局域网广播信标（端口 `37220`）**
    - 每 5 秒向活跃物理 IPv4 网卡的广播地址（跳过回环、WSL/Docker/utun/vEthernet 等虚拟网卡）发送 UTF-8 JSON：

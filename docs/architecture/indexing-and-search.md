@@ -16,7 +16,7 @@
 
 ### 1.2 `Snapshot` 持久化与索引位置
 
-- **分列压缩格式**：`ws::snapshot::save` / `load` 当前版本 `kVersion = 10`（兼容读 v2–v10，缺时间列的旧快照立即可搜并后台补读 MFT）。先序遍历写出：去重名表 → 按 `kGroup = 65536` 分列存放父偏移、标志、名字号、修改时间差、大小、创建时间差 → zigzag 差分 `RecordTable` → 扫描规则（v10 含 `keptPaths`）→ 内容索引文档表附件。
+- **分列压缩格式**：`ws::snapshot::save` / `load` 当前版本 `kVersion = 11`（11 起给链接文件夹打标志，格式同 10；兼容读 v2–v11，缺时间列的旧快照立即可搜并后台补读 MFT）。先序遍历写出：去重名表 → 按 `kGroup = 65536` 分列存放父偏移、标志、名字号、修改时间差、大小、创建时间差 → zigzag 差分 `RecordTable` → 扫描规则（v10 含 `keptPaths`）→ 内容索引文档表附件。
 - **并行压缩与保存节律**：主体按 1 MB 块用 Windows Compression API（XPRESS + Huffman）并行压／解压并附字节校验和（魔数 `QFINDEZX`），经 `QSaveFile` 原子替换 `index.bin`。退出时有改动必存；运行中的保存只为意外结束（闪退、断电）准备，按“丢了这次保存、下次启动要补多少”决定（`core/SaveDue.h` 的 `savedue::reason`，最多每 30 分钟一次）：只有重新遍历才补得回的改动（遍历、网络共享、文件夹监视、规则与范围）到 30 分钟就存；USN 日志能补回的改动攒到日志累计 8 MB 或新读文档满 100 份才存，否则一直等；内容索引滞留旧段达 32 MB 立即保存，有滞留即到 30 分钟保存。每次后台保存记一条 `index-save`。普通用户遍历模式的范围与核对状态独立存于 `scope.json`。
 - **自定义索引位置与 HDD 预热**：`[Index] Folder` 经 `indexfolder::onExternalDisk` 仅接受本机盘（拒绝非系统盘的可移动盘、USB/SD/MMC/1394 总线及控制器可热拔的外置盒；Windows 系统盘所在物理盘经 `isSystemDiskVolume` 豁免，支持 Windows To Go）。`IndexService::moveTo` 后台复制刷盘并切换段文件，失败自动回退。机械硬盘上的内容索引段文件由 `IndexService::prewarmSoon` 在启动 90 秒、搬迁后、休眠唤醒 30 秒或单次查询超 50 ms 后以 `IoPriorityHintLow` 分片预读（不进 `THREAD_MODE_BACKGROUND_BEGIN` 避免内存页被优先回收）。
 
@@ -38,7 +38,7 @@
 
 ### 2.2 `VolumeProtocol` 协议与能力协商
 
-- `ws::volproto`（无 Qt）当前版本 `kMajor = 1`、`kMinor = 10`。每操作一条管道连接，服务端按 `GetNamedPipeClientProcessId` 认证（每进程 ≤16 连接、单卷同时仅 1 次 MFT 读取，帧载荷 ≤4 MiB）。
+- `ws::volproto`（无 Qt）当前版本 `kMajor = 1`、`kMinor = 11`。每操作一条管道连接，服务端按 `GetNamedPipeClientProcessId` 认证（每进程 ≤16 连接、单卷同时仅 1 次 MFT 读取，帧载荷 ≤4 MiB）。
 - **直读字节走共享内存环（minor 10）**：两端都 ≥10 时，`OpenBulkRead::ring` 请求后服务为该会话建 8 MB 页面文件区段，`DuplicateHandle` 只以 `FILE_MAP_READ` 交给客户端进程（先开进程句柄、再确认管道仍连着，防 PID 复用），`BulkReady` 带回 `BulkRingReady`。文件按位置顺序写入、不跨环尾；管道只传 `BulkRing` 位置通知（约 1 MB 或 256 个文件一批）和客户端逐帧的 `BulkRingFree` 回执，服务等回执腾出空间，未回执帧过多（>64）也先收回执，越界回执按协议错误断开。服务只写不读环，客户端改它只影响自己的副本。超过环一半的文件、老版本任一端或建环失败仍走 `BulkData` 帧；`WINSHUN_BULK_RING=0` 强制帧路径以便对比，服务日志记“经环多少 MB”。
 - **能力位分层**：`kCapabilityBulkRead`（内容直读）；`kCapabilityKeyListener`（UIAccess 双击监听，仅回传心跳与修饰键双击）；`kCapabilityDialogNav` / `DialogNavName` / `HotkeyRelay` / `PasteRelay`（仅授予同目录或 `--installed-from` 匹配的同会话 `WinShun.exe`）；`kCapabilityClipboardDisplay`（仅授予同目录受保护 `WinShun.exe`）。UIAccess 助手均以非提权用户令牌（`TokenIsElevated=0`）+ uiAccess + 高完整性在净化环境中运行。
 - **访问模式与重连**：`Index/Access=auto|service|direct|walk`。开机服务晚到时含快照卷最多等 30 秒（超时记告警），探测按 `ntfs::serviceRetryDelay` 阶梯重试（SCM 报 `Starting` 始终 2 秒，其余前 30 秒 2 秒、3 分钟内 10 秒、之后 5 分钟），连上无缝接续 USN；`ServiceVolumeAccess` 的握手后管道断线、MFT 流中断与日志重连超时均记入 `lastError()` 供下轮探测自动替换恢复。服务空闲零卷句柄；日志断线后在 30 秒窗口内从同一 USN 重连，服务重启/升级不触发 MFT 重扫。开发测试支持 `WinShunService.exe --console --pipe NAME [--no-privileges] [--no-bulk]` 配 `WINSHUN_PIPE=NAME`。
