@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QFileSystemWatcher>
 #include <QString>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
@@ -54,6 +55,18 @@ QString removePrecise();
 // copied in whole. Empty, or why not in words for the user.
 QString installOwn(const QString& file, const QString& programFolder, const std::atomic_bool& cancelled);
 QString removeOwn();
+
+// Reading models for other writing (PP-OCRv5's, where RapidOCR publishes
+// them beside the larger one): each reads its language with English and
+// digits, and no Chinese. One is fetched, checked by size and hash, and taken
+// as installOwn takes a file of the user's, under its file's name: in use
+// before the larger and the tiny one, and known again by that name.
+struct Language {
+    QString id; // "korean"
+    Model model;
+};
+QList<Language> languages();
+QString fileName(const Model& model); // the last part of its address
 }
 
 // The larger reading model in the settings: fetched, installed and removed.
@@ -70,17 +83,35 @@ class OcrModel : public QObject {
     Q_PROPERTY(QString link READ link CONSTANT FINAL)
     // The user's own reading model in use, by its file's name; else empty.
     Q_PROPERTY(QString ownName READ ownName NOTIFY changed FINAL)
+    // 识别其他语言: what can be picked ({value, text}; the first is none),
+    // the one in use (its id, else empty), and its download's own progress,
+    // message and, once a download failed, address to fetch it by hand.
+    Q_PROPERTY(QVariantList languages READ languages CONSTANT FINAL)
+    Q_PROPERTY(QString language READ language NOTIFY changed FINAL)
+    Q_PROPERTY(bool languageBusy READ languageBusy NOTIFY changed FINAL)
+    Q_PROPERTY(QString languageStatus READ languageStatus NOTIFY changed FINAL)
+    Q_PROPERTY(QString languageLink READ languageLink NOTIFY changed FINAL)
+    Q_PROPERTY(bool working READ working NOTIFY changed FINAL) // at either: nothing else can start
 
 public:
     explicit OcrModel(QObject* parent = nullptr, download::Fetcher fetcher = {}, ocr::Model spec = ocr::preciseSpec(),
         const QString& programFolder = {});
     ~OcrModel() override;
     bool installed() const { return m_installed; }
-    bool busy() const { return m_busy; }
+    bool busy() const { return m_busy && !m_languageTask; }
     double progress() const { return m_progress; }
     QString status() const { return m_status; } // of the last download or removal; empty before any
     QString downloadSize() const;
     QString link() const { return m_spec.url; } // the model file's address, for 复制下载地址
+    QVariantList languages() const;
+    QString language() const { return m_language; }
+    bool languageBusy() const { return m_busy && m_languageTask; }
+    QString languageStatus() const { return m_languageStatus; }
+    QString languageLink() const { return m_languageLink; }
+    bool working() const { return m_busy; }
+    // Fetched, checked, tried and in use; empty: back to the models above.
+    Q_INVOKABLE void useLanguage(const QString& id);
+    void setLanguages(QList<ocr::Language> languages) { m_languages = std::move(languages); } // tests and previews
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void installLocal();
@@ -103,6 +134,11 @@ private:
     ocr::Model m_spec;
     QString m_programFolder;
     QString m_ownName;
+    QList<ocr::Language> m_languages = ocr::languages();
+    QString m_language;
+    QString m_languageStatus;
+    QString m_languageLink;
+    bool m_languageTask = false; // what is busy is a language's download
     bool m_installed = false;
     bool m_busy = false;
     double m_progress = 0;

@@ -345,6 +345,7 @@ set(qml_files
     qml/PluginsSection.qml
     qml/OcrPackageRow.qml
     qml/OcrModelRow.qml
+    qml/OcrLanguageRow.qml
     qml/FormulaModelRow.qml
     qml/CopyLinkButton.qml
     qml/PluginCard.qml

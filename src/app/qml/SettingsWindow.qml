@@ -8155,7 +8155,13 @@ Window {
                 }
 
                 OcrModelRow {
-                    shown: window.editor.ocrPackage.available
+                    ready: window.editor.ocrPackage.available
+                    ocrModel: window.editor.ocrPackage.preciseModel
+                    onCopyRequested: (text) => window.editor.copyText(text)
+                }
+
+                OcrLanguageRow {
+                    ready: window.editor.ocrPackage.available
                     ocrModel: window.editor.ocrPackage.preciseModel
                     onCopyRequested: (text) => window.editor.copyText(text)
                 }

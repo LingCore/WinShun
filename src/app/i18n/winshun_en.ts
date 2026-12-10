@@ -4349,7 +4349,50 @@
     </message>
 </context>
 <context>
+    <name>OcrLanguageRow</name>
+    <message>
+        <source>识别其他语言</source>
+        <translation>Read other languages</translation>
+    </message>
+    <message>
+        <source>语言;小语种;外语;识字;OCR;韩文;韩语;俄文;俄语;乌克兰;法文;法语;德文;德语;西班牙;泰文;泰语;希腊;印地;language;Korean;Russian;French;German;Spanish;Thai;Greek;Hindi</source>
+        <translation>language;languages;foreign;OCR;recognition;Korean;Russian;Ukrainian;Belarusian;French;German;Spanish;Latin;Thai;Greek;Hindi;Devanagari</translation>
+    </message>
+    <message>
+        <source>先安装上面的“增强文字识别”，再在这里选语言。</source>
+        <translation>Install “Enhanced text recognition” above first, then pick a language here.</translation>
+    </message>
+    <message>
+        <source>现在按“%1”来认：截图识别、剪贴板图片和图片搜索都用它，英文和数字照常；中文、日文认不出，选“不用”就换回来。</source>
+        <translation>Reading as “%1” now, for screenshot recognition, clipboard pictures and picture search. English and digits are read as before; Chinese and Japanese are not. Pick “None” to go back.</translation>
+    </message>
+    <message>
+        <source>正在使用你自己的模型（见上一行）；在这里选一种语言会换掉它。</source>
+        <translation>Using your own model (see the row above); picking a language here replaces it.</translation>
+    </message>
+    <message>
+        <source>要认韩文、俄文、泰文等，在这里选一种，下载约 8–14 MB。选了以后中文、日文认不出，随时可以换回来；日文和繁体字用上一行的高精度识别模型。</source>
+        <translation>To read Korean, Russian, Thai and others, pick one here (a download of about 8–14 MB). While one is picked, Chinese and Japanese are not read; you can go back at any time. For Japanese and traditional Chinese use the high-accuracy model in the row above.</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点上一行的“用自己下载的模型…”选它。</source>
+        <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Use a model I downloaded…” in the row above.</translation>
+    </message>
+</context>
+<context>
     <name>OcrModelRow</name>
+    <message>
+        <source>先安装上面的“增强文字识别”。装好后可以在这里加装能认日文、繁体字的较大模型。</source>
+        <translation>Install “Enhanced text recognition” above first. After that you can add the larger model here, which reads Japanese and traditional Chinese.</translation>
+    </message>
+    <message>
+        <source>已安装。现在按下一行选的语言来认；那里选“不用”后就用它。</source>
+        <translation>Installed. Reading now follows the language picked in the next row; pick “None” there to use this model.</translation>
+    </message>
     <message>
         <source>这台电脑连不上网时：在能上网的电脑上打开这个地址下载，把文件拷过来，再点“从本地安装模型文件”选它。</source>
         <translation>For a computer that cannot go online: open this address on a computer that is online, bring the downloaded file over, then choose it with “Install a local model file…”.</translation>
@@ -18024,6 +18067,50 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::OcrModel</name>
+    <message>
+        <source>韩文</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>俄文、乌克兰文、白俄罗斯文</source>
+        <translation>Russian, Ukrainian, Belarusian</translation>
+    </message>
+    <message>
+        <source>法文、德文、西班牙文等（拉丁字母）</source>
+        <translation>French, German, Spanish… (Latin script)</translation>
+    </message>
+    <message>
+        <source>泰文</source>
+        <translation>Thai</translation>
+    </message>
+    <message>
+        <source>希腊文</source>
+        <translation>Greek</translation>
+    </message>
+    <message>
+        <source>印地文等（天城文）</source>
+        <translation>Hindi… (Devanagari)</translation>
+    </message>
+    <message>
+        <source>不用</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>正在下载这种语言的识别模型…</source>
+        <translation>Downloading this language&apos;s model…</translation>
+    </message>
+    <message>
+        <source>下载没有完成，请检查网络后重试。这台电脑连不上网时，点下面的“复制下载地址”。</source>
+        <translation>The download did not finish. Check the network and try again. If this computer cannot go online, click “Copy download address” below.</translation>
+    </message>
+    <message>
+        <source>无法保存这个模型，请检查磁盘空间。</source>
+        <translation>Could not save this model. Check the free disk space.</translation>
+    </message>
+    <message>
+        <source>已取消。</source>
+        <translation>Cancelled.</translation>
+    </message>
     <message>
         <source>正在检查这个模型…</source>
         <translation>Checking this model…</translation>

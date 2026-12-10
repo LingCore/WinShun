@@ -14,9 +14,14 @@ SettingRow {
     sub: true
     title: qsTr("高精度识别模型")
     keywords: qsTr("识字;OCR;日语;日文;假名;繁体;生僻字;高精度;模型;下载;Japanese;traditional;model").split(";")
-    readonly property bool own: ocrModel.ownName.length > 0
-    description: ocrModel.status.length > 0 ? ocrModel.status
+    property bool ready: true // 增强文字识别 is installed: shown without it too, saying what comes first
+    // A language picked in the row below is read with as a model of the
+    // user's is, and is that row's to show and take away.
+    readonly property bool own: ocrModel.ownName.length > 0 && ocrModel.language.length === 0
+    description: !ready ? qsTr("先安装上面的“增强文字识别”。装好后可以在这里加装能认日文、繁体字的较大模型。")
+        : ocrModel.status.length > 0 ? ocrModel.status
         : own ? qsTr("正在使用你自己的模型 %1：截图识别、剪贴板图片和图片搜索都用它。移除后回到原来的模型。").arg(ocrModel.ownName)
+        : ocrModel.installed && ocrModel.language.length > 0 ? qsTr("已安装。现在按下一行选的语言来认；那里选“不用”后就用它。")
         : ocrModel.installed ? qsTr("已安装并在使用：截图识别、剪贴板图片和图片搜索都用它，剪贴板里的图片会重新识别一遍。")
         : qsTr("能认日文、繁体字和更多生僻字，中英文小字也更准；每张图多花约 0.2 秒。需下载%1，可随时移除。").arg(ocrModel.downloadSize)
 
@@ -24,7 +29,7 @@ SettingRow {
         dpr: row.dpr
         objectName: "preciseOcrButton"
         text: row.own ? qsTr("移除自己的模型") : row.ocrModel.installed ? qsTr("移除") : row.ocrModel.busy ? qsTr("取消") : qsTr("下载并安装")
-        enabled: !row.ocrModel.busy || (!row.own && !row.ocrModel.installed)
+        enabled: row.ready && !row.ocrModel.languageBusy && (!row.ocrModel.busy || (!row.own && !row.ocrModel.installed))
         onClicked: row.own ? row.ocrModel.removeOwn() : row.ocrModel.installed ? row.ocrModel.remove()
                  : row.ocrModel.busy ? row.ocrModel.cancel() : row.ocrModel.download()
     }
@@ -51,7 +56,7 @@ SettingRow {
                 objectName: "installLocalPreciseOcr"
                 visible: !row.ocrModel.installed && !row.own
                 text: qsTr("从本地安装模型文件…")
-                enabled: !row.ocrModel.busy
+                enabled: row.ready && !row.ocrModel.working
                 onClicked: row.ocrModel.installLocal()
             }
             FlatButton {
@@ -59,7 +64,7 @@ SettingRow {
                 id: ownButton
                 objectName: "chooseOwnOcrModel"
                 text: row.own ? qsTr("换一个自己的模型…") : qsTr("用自己下载的模型…")
-                enabled: !row.ocrModel.busy
+                enabled: row.ready && !row.ocrModel.working
                 onClicked: row.ocrModel.chooseOwn()
                 // What can be picked, said where it is asked for.
                 HoverTip {

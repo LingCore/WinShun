@@ -24492,7 +24492,7 @@ int runRuntime(const QStringList& args)
                     OcrModel* larger = model->preciseModel();
                     if (!preciseRow || !preciseButton)
                         return 4;
-                    report.insert(u"precise_shown_with_package"_s, preciseRow->isVisible() == model->available());
+                    report.insert(u"precise_shown"_s, preciseRow->isVisible()); // without the package too: it says what comes first
                     QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(preciseRow)));
                     settle(window, 3);
                     report.insert(u"precise_offer"_s, preciseRow->property("description").toString());
@@ -24549,6 +24549,56 @@ int runRuntime(const QStringList& args)
                     QMetaObject::invokeMethod(preciseButton, "clicked");
                     settle(window, 3);
                     report.insert(u"own_removed"_s, larger->ownName().isEmpty() && ocr::ownModel().file.isEmpty());
+                }
+                // --ocr-language <a language's reading model>: its row is there
+                // with or without the package; the file stands for the download
+                // of the first language, which is then in use and named in the
+                // row, and 不用 takes it away again.
+                if (const QString language = valueAfter(args, u"--ocr-language"); !language.isEmpty()) {
+                    auto* languageRow = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"ocrLanguageRow"_s));
+                    auto* picker = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"ocrLanguagePicker"_s));
+                    OcrModel* larger = model->preciseModel();
+                    QFile file(language);
+                    if (!languageRow || !picker || !file.open(QIODevice::ReadOnly))
+                        return 4;
+                    const QByteArray bytes = file.readAll();
+                    QList<ocr::Language> languages = ocr::languages();
+                    // Under the first language's file name, as its download would be.
+                    const QString named = out.filePath(ocr::fileName(languages[0].model));
+                    QFile::remove(named);
+                    if (!QFile::copy(language, named))
+                        return 4;
+                    languages[0].model = {named, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex(), bytes.size()};
+                    larger->setLanguages(languages);
+                    QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(languageRow)));
+                    settle(window, 3);
+                    report.insert(u"language_row_shown"_s, languageRow->isVisible());
+                    report.insert(u"language_picker_enabled"_s, picker->isEnabled());
+                    report.insert(u"language_offer"_s, languageRow->property("description").toString());
+                    report.insert(u"language_offer_pick"_s, picker->property("currentText").toString());
+                    if (!saveGrab(window, out.filePath(u"ocr-language-offer.png"_s)))
+                        return 4;
+                    QElapsedTimer waiting;
+                    waiting.start();
+                    larger->useLanguage(languages[0].id);
+                    while (larger->working() && waiting.elapsed() < 60000)
+                        pump(20);
+                    settle(window, 3);
+                    const QRectF inRow = picker->mapRectToItem(languageRow, QRectF(QPointF(), picker->size()));
+                    report.insert(u"language_in_use"_s, larger->language());
+                    report.insert(u"language_status"_s, larger->languageStatus());
+                    report.insert(u"language_text"_s, languageRow->property("description").toString());
+                    report.insert(u"language_pick"_s, picker->property("currentText").toString());
+                    report.insert(u"language_picker_inside_row"_s, QRectF(QPointF(-1, -1), languageRow->size() + QSizeF(2, 2)).contains(inRow));
+                    if (auto* preciseRow = visualNamed(window->contentItem(), u"preciseOcrRow"_s))
+                        report.insert(u"language_precise_text"_s, preciseRow->property("description").toString());
+                    if (!saveGrab(window, out.filePath(u"ocr-language-used.png"_s)))
+                        return 4;
+                    larger->useLanguage({});
+                    settle(window, 3);
+                    report.insert(u"language_removed"_s, larger->language().isEmpty() && ocr::ownModel().file.isEmpty());
+                    report.insert(u"language_removed_pick"_s, picker->property("currentText").toString());
+                    QFile::remove(named);
                 }
                 report.insert(u"ocr_attempts"_s, attempts);
             } else {

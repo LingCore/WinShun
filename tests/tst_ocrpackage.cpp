@@ -24,6 +24,8 @@
 
 #include <miniz.h>
 
+#include <cstdio>
+
 #include "TestJunction.h"
 
 using namespace Qt::StringLiterals;
@@ -193,6 +195,36 @@ int readJapanese(const QString& root)
     if (reader->precise())
         return kana && text.contains(u"2026") ? 0 : 6;
     return kana ? 7 : 10;
+}
+
+// A line of another language's words drawn and read by what `root` has
+// installed: 30 read by the user's own model (a language's is one) with
+// `expected` in it, 36 by it without, 31 by another model, 2 no reading.
+int readWords(const QString& root, const QString& fontFamily, const QString& words, const QString& expected)
+{
+    ws::ocr::setComponentsRoot(root);
+    QImage image(900, 100, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        QFont font(fontFamily);
+        font.setPixelSize(30);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(12, 60, words);
+    }
+    QString error;
+    const std::unique_ptr<ws::PaddleOcr> reader = ws::PaddleOcr::load(root + u"/no-bundled-copy"_s, 2, &error);
+    QStringList lines;
+    if (!reader || !reader->read(image, &lines, &error)) {
+        qInfo().noquote() << "reading failed:" << error;
+        return 2;
+    }
+    const QString text = lines.join(u' ');
+    std::fputs(text.toUtf8().constData(), stdout); // for the test's log, as UTF-8
+    if (!reader->own())
+        return 31;
+    return QString(text).remove(u' ').contains(QString(expected).remove(u' ')) ? 30 : 36;
 }
 }
 
@@ -987,6 +1019,167 @@ private slots:
         QCOMPARE(read(), 10);
     }
 
+    // 识别其他语言: a download that is not the language's model is refused,
+    // with its address to fetch by hand; the model is tried, in use under
+    // its file's name and known by it (to another object, and when the user
+    // picked that file themselves); 不用 goes back; the larger model's own
+    // row is not busy with it.
+    void aLanguageIsDownloadedUsedAndTakenAway()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"用户 组件"_s));
+        const QString build = QCoreApplication::applicationDirPath();
+        // A model that reads, standing for the language's: the larger one.
+        QFile real(build + u"/ocr-precise/"_s + QString(ws::ocr::kPreciseModel));
+        QVERIFY(real.open(QIODevice::ReadOnly));
+        const QByteArray model = real.readAll();
+        const ws::ocr::Language korean {u"korean"_s,
+            {u"https://models.example/rec/korean_rec.onnx"_s, QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex(), model.size()}};
+        QCOMPARE(ws::ocr::fileName(korean.model), u"korean_rec.onnx"_s);
+        QByteArray served(4096, 'x');
+        QStringList asked;
+        QMutex mutex;
+        const ws::download::Fetcher web = [&](const QString& url, qint64, const ws::download::Progress& progress) {
+            const QMutexLocker lock(&mutex);
+            asked.append(url);
+            if (progress)
+                progress(served.size());
+            return ws::download::Fetched {200, served, 0};
+        };
+        ws::OcrModel row(nullptr, web, ws::ocr::preciseSpec(), build);
+        ws::OcrModel other(nullptr, web, ws::ocr::preciseSpec(), build);
+        row.setLanguages({korean});
+        other.setLanguages({korean});
+        const QVariantList offered = row.languages();
+        QCOMPARE(offered.size(), 2);
+        QCOMPARE(offered[0].toMap().value(u"value"_s).toString(), QString()); // 不用
+        QCOMPARE(offered[1].toMap().value(u"value"_s).toString(), u"korean"_s);
+        QVERIFY(!offered[1].toMap().value(u"text"_s).toString().isEmpty());
+        QVERIFY(row.language().isEmpty());
+        row.useLanguage(u"nothing-such"_s);
+        QVERIFY(!row.working());
+
+        row.useLanguage(u"korean"_s);
+        QVERIFY(row.languageBusy());
+        QVERIFY(row.working());
+        QVERIFY(!row.busy()); // the larger model's row shows no progress of this
+        QTRY_VERIFY_WITH_TIMEOUT(!row.working(), 30000);
+        QVERIFY(row.language().isEmpty());
+        QVERIFY(!row.languageStatus().isEmpty());
+        QCOMPARE(row.languageLink(), korean.model.url);
+        QVERIFY(row.status().isEmpty()); // said in its own row
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        {
+            const QMutexLocker lock(&mutex);
+            QCOMPARE(asked, QStringList {korean.model.url});
+            served = model;
+        }
+        row.useLanguage(u"korean"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(!row.working(), 60000);
+        QVERIFY2(row.languageStatus().isEmpty(), qUtf8Printable(row.languageStatus()));
+        QCOMPARE(row.language(), u"korean"_s);
+        QVERIFY(row.languageLink().isEmpty());
+        QCOMPARE(row.ownName(), u"korean_rec.onnx"_s);
+        QCOMPARE(ws::ocr::ownModel().name, u"korean_rec.onnx"_s);
+        QVERIFY(!row.installed()); // the larger model is another matter
+        QTRY_COMPARE_WITH_TIMEOUT(other.language(), u"korean"_s, 5000); // by the folder's change
+        row.useLanguage(u"korean"_s); // in use: nothing to do
+        QVERIFY(!row.working());
+
+        row.useLanguage({});
+        QVERIFY(row.language().isEmpty());
+        QVERIFY2(row.languageStatus().isEmpty(), qUtf8Printable(row.languageStatus()));
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(other.language().isEmpty(), 5000);
+
+        // The same file fetched by hand and picked as a model of the user's own.
+        const QString byHand = temporary.filePath(u"korean_rec.onnx"_s);
+        QVERIFY(QFile::copy(real.fileName(), byHand));
+        row.useOwnFile(byHand);
+        QTRY_VERIFY_WITH_TIMEOUT(!row.working(), 60000);
+        QVERIFY2(row.status().isEmpty(), qUtf8Printable(row.status()));
+        QCOMPARE(row.language(), u"korean"_s);
+        row.useLanguage({});
+        QVERIFY(row.ownName().isEmpty());
+    }
+
+    // What is offered for real: each language once, a file of its own name
+    // at the address the larger model comes from, with a size and a hash.
+    void theLanguagesOfferedAreWhole()
+    {
+        const QList<ws::ocr::Language> languages = ws::ocr::languages();
+        QVERIFY(languages.size() >= 6);
+        QSet<QString> ids;
+        QSet<QString> files;
+        for (const ws::ocr::Language& language : languages) {
+            QVERIFY2(!ids.contains(language.id), qUtf8Printable(language.id));
+            ids.insert(language.id);
+            const QString file = ws::ocr::fileName(language.model);
+            QVERIFY2(file.startsWith(language.id + u'_') && file.endsWith(u".onnx"), qUtf8Printable(file));
+            QVERIFY(!files.contains(file));
+            files.insert(file);
+            QVERIFY(language.model.url.startsWith(u"https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/"));
+            QCOMPARE(language.model.sha256.size(), 64);
+            QVERIFY(language.model.size > (4 << 20) && language.model.size < (32 << 20));
+        }
+        // Each has a name of its own in the row, in words.
+        ws::OcrModel row;
+        const QVariantList offered = row.languages();
+        QCOMPARE(offered.size(), languages.size() + 1);
+        for (qsizetype i = 1; i < offered.size(); ++i)
+            QVERIFY2(offered[i].toMap().value(u"text"_s).toString() != languages[i - 1].id, qUtf8Printable(languages[i - 1].id));
+    }
+
+    // Each language offered reads its own writing, with English and digits,
+    // once its model is in use: the real files, where the build folder has
+    // them in ocr-languages\ (fetched by hand from ocr::languages()'s
+    // addresses; 54 MB, not fetched by the build).
+    void eachLanguageReadsItsOwnWriting_data()
+    {
+        QTest::addColumn<QString>("font");
+        QTest::addColumn<QString>("words");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("korean") << u"Malgun Gothic"_s << u"설정을 저장하시겠습니까 Win 2026"_s << u"설정을 저장하시겠습니까"_s;
+        QTest::newRow("eslav") << u"Segoe UI"_s << u"Сохранить настройки Win 2026"_s << u"Сохранить настройки"_s;
+        QTest::newRow("latin") << u"Segoe UI"_s << u"Paramètres enregistrés über señor 2026"_s << u"Paramètres enregistrés über señor"_s;
+        QTest::newRow("th") << u"Leelawadee UI"_s << u"บันทึกการตั้งค่า Win 2026"_s << u"บันทึกการตั้งค่า"_s;
+        QTest::newRow("el") << u"Segoe UI"_s << u"Αποθήκευση ρυθμίσεων Win 2026"_s << u"Αποθήκευση ρυθμίσεων"_s;
+        QTest::newRow("devanagari") << u"Nirmala UI"_s << u"सेटिंग सहेजें Win 2026"_s << u"सेटिंग सहेज"_s; // the last word's dot above is lost at this size
+    }
+    void eachLanguageReadsItsOwnWriting()
+    {
+        QFETCH(QString, font);
+        QFETCH(QString, words);
+        QFETCH(QString, expected);
+        const QString id = QString::fromLatin1(QTest::currentDataTag());
+        const QList<ws::ocr::Language> languages = ws::ocr::languages();
+        const auto language = std::ranges::find(languages, id, &ws::ocr::Language::id);
+        QVERIFY(language != languages.end());
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString model = build + u"/ocr-languages/"_s + ws::ocr::fileName(language->model);
+        if (!QFileInfo::exists(model))
+            QSKIP("this language's model is not in the build folder's ocr-languages");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        const QString root = temporary.filePath(u"组件"_s);
+        ws::ocr::setComponentsRoot(root);
+        std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::installOwn(model, build, cancelled), QString());
+        QVERIFY(ws::ocr::ownModel().dictionary.isEmpty()); // its characters are in it
+        QCOMPARE(ws::ocr::install(archive(realFiles()), root, ws::ocr::package(), cancelled), QString()); // for the child
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {u"--read-words"_s, root, font, words, expected});
+        QVERIFY(child.waitForFinished(30000));
+        const QString read = QString::fromUtf8(child.readAllStandardOutput());
+        QVERIFY2(child.exitCode() == 30, qUtf8Printable(u"exit %1, drawn \"%2\", read \"%3\""_s.arg(child.exitCode()).arg(words, read)));
+        QCOMPARE(ws::ocr::removeOwn(), QString());
+    }
+
     // A model without its characters (PaddleOCR's own exports): refused with
     // the dictionary's wanted name while there is none beside it, and with a
     // dictionary of another length; read with once the right one is there.
@@ -1037,6 +1230,8 @@ int main(int argc, char** argv)
         return readComponent(args.value(index + 1));
     if (const int index = args.indexOf(u"--read-japanese"_s); index >= 0)
         return readJapanese(args.value(index + 1));
+    if (const int index = args.indexOf(u"--read-words"_s); index >= 0)
+        return readWords(args.value(index + 1), args.value(index + 2), args.value(index + 3), args.value(index + 4));
     TestOcrPackage test;
     return QTest::qExec(&test, argc, argv);
 }

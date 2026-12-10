@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -295,6 +296,28 @@ QString removeOwn()
     return {};
 }
 
+QList<Language> languages()
+{
+    // Sizes and hashes as ModelScope lists them for RapidOCR v3.10.0.
+    const auto at = [](const char16_t* id, const char16_t* file, const char* sha256, qint64 size) {
+        return Language {QString(id),
+            {u"https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/"_s + QString(file), sha256, size}};
+    };
+    return {
+        at(u"korean", u"korean_PP-OCRv5_rec_mobile.onnx", "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b", 13488748),
+        at(u"eslav", u"eslav_PP-OCRv5_rec_mobile.onnx", "08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab", 7911802),
+        at(u"latin", u"latin_PP-OCRv5_rec_mobile.onnx", "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a", 7904513),
+        at(u"th", u"th_PP-OCRv5_rec_mobile.onnx", "de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e", 7915294),
+        at(u"el", u"el_PP-OCRv5_rec_mobile.onnx", "b4368bccd557123c702b7549fee6cd1e94b581337d1c9b65310f109131542b7f", 7832350),
+        at(u"devanagari", u"devanagari_PP-OCRv5_rec_mobile.onnx", "d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e", 7940361),
+    };
+}
+
+QString fileName(const Model& model)
+{
+    return QString(model.url).replace(u'\\', u'/').section(u'/', -1);
+}
+
 } // namespace ocr
 
 OcrModel::OcrModel(QObject* parent, download::Fetcher fetcher, ocr::Model spec, const QString& programFolder)
@@ -329,10 +352,110 @@ void OcrModel::refresh()
     if (m_installed != installed || m_ownName != ownName) {
         m_installed = installed;
         m_ownName = ownName;
-        if (!m_busy)
+        // A language's model is known by its file's name, picked by hand too.
+        const auto found = std::ranges::find_if(m_languages, [&](const ocr::Language& language) { return ocr::fileName(language.model) == ownName; });
+        m_language = found == m_languages.end() ? QString() : found->id;
+        if (!m_busy) {
             m_status.clear();
+            m_languageStatus.clear();
+            m_languageLink.clear();
+        }
         emit changed();
     }
+}
+
+QVariantList OcrModel::languages() const
+{
+    // By the ids of ocr::languages(); one not named here shows by its id.
+    const QHash<QString, QString> names {
+        {u"korean"_s, tr("韩文")},
+        {u"eslav"_s, tr("俄文、乌克兰文、白俄罗斯文")},
+        {u"latin"_s, tr("法文、德文、西班牙文等（拉丁字母）")},
+        {u"th"_s, tr("泰文")},
+        {u"el"_s, tr("希腊文")},
+        {u"devanagari"_s, tr("印地文等（天城文）")},
+    };
+    QVariantList list {QVariantMap {{u"value"_s, QString()}, {u"text"_s, tr("不用")}}};
+    for (const ocr::Language& language : m_languages)
+        list.append(QVariantMap {{u"value"_s, language.id}, {u"text"_s, names.value(language.id, language.id)}});
+    return list;
+}
+
+void OcrModel::useLanguage(const QString& id)
+{
+    if (m_busy || id == m_language)
+        return;
+    m_languageLink.clear();
+    if (id.isEmpty()) {
+        const QString error = ocr::removeOwn();
+        refresh();
+        m_languageStatus = error;
+        emit changed();
+        return;
+    }
+    const auto found = std::ranges::find(m_languages, id, &ocr::Language::id);
+    if (found == m_languages.end())
+        return;
+    m_busy = true;
+    m_languageTask = true;
+    m_progress = 0;
+    m_languageStatus = tr("正在下载这种语言的识别模型…");
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    emit changed();
+    m_worker = std::jthread([self = QPointer(this), spec = found->model, folder = m_programFolder, cancel = m_cancel, fetcher = m_fetcher] {
+        const auto progress = [self, cancel, spec](qint64 received) {
+            if (cancel->load())
+                return false;
+            if (self)
+                QMetaObject::invokeMethod(self, [self, received, spec] {
+                    if (self) {
+                        self->m_progress = std::min(0.99, static_cast<double>(received) / std::max<qint64>(1, spec.size));
+                        emit self->changed();
+                    }
+                }, Qt::QueuedConnection);
+            return true;
+        };
+        const download::Fetcher web = fetcher ? fetcher : [](const QString& url, qint64 maxBytes, const download::Progress& onProgress) {
+            http::Response response = http::get(url, {}, 15000, maxBytes, http::Session::Own, onProgress);
+            return download::Fetched {response.status, std::move(response.body), response.error};
+        };
+        const auto genuine = [&](const QByteArray& content) {
+            return content.size() == spec.size && QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() == spec.sha256;
+        };
+        const download::Fetched fetched = download::fetch(spec.url, spec.size, web, progress, genuine);
+        recordDownload(u"ocr-language"_s, spec.url, fetched, *cancel);
+        QString error;
+        QString link; // to fetch it by hand, where this computer could not
+        if (fetched.status != 200 || !genuine(fetched.body)) {
+            error = tr("下载没有完成，请检查网络后重试。这台电脑连不上网时，点下面的“复制下载地址”。");
+            link = spec.url;
+        } else {
+            // Under its own name: what the receipt keeps and refresh() knows it by.
+            QTemporaryDir fetchedTo;
+            const QString file = fetchedTo.filePath(ocr::fileName(spec));
+            QSaveFile saved(file);
+            if (!fetchedTo.isValid() || !saved.open(QIODevice::WriteOnly) || saved.write(fetched.body) != fetched.body.size() || !saved.commit())
+                error = tr("无法保存这个模型，请检查磁盘空间。");
+            else
+                error = ocr::installOwn(file, folder, *cancel);
+        }
+        if (cancel->load()) {
+            error = tr("已取消。");
+            link.clear();
+        }
+        if (self)
+            QMetaObject::invokeMethod(self, [self, error, link] {
+                if (!self)
+                    return;
+                self->m_busy = false;
+                self->m_languageTask = false;
+                self->refresh();
+                self->m_languageStatus = error;
+                self->m_languageLink = link;
+                self->m_progress = error.isEmpty() ? 1 : 0;
+                emit self->changed();
+            }, Qt::QueuedConnection);
+    });
 }
 
 void OcrModel::chooseOwn()
@@ -383,7 +506,7 @@ void OcrModel::cancel()
 {
     if (m_cancel && m_busy) {
         m_cancel->store(true);
-        m_status = tr("正在取消…");
+        (m_languageTask ? m_languageStatus : m_status) = tr("正在取消…");
         emit changed();
     }
 }

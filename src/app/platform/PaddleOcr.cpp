@@ -748,6 +748,10 @@ std::unique_ptr<PaddleOcr> PaddleOcr::load(const QString& programFolder, int thr
             QStringList characters;
             if (const Ort::AllocatedStringPtr keys = session.GetModelMetadata().LookupCustomMetadataMapAllocated("character", allocator)) {
                 characters = QString::fromUtf8(keys.get()).split(u'\n');
+                // RapidOCR's PP-OCRv5 language models end the list with a
+                // line break: one class too many, and the model refused.
+                if (!characters.isEmpty() && characters.constLast().isEmpty())
+                    characters.removeLast();
             } else {
                 QFile words(dictionary);
                 if (dictionary.isEmpty() || !words.open(QIODevice::ReadOnly))
