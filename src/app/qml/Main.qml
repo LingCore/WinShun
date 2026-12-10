@@ -1301,9 +1301,9 @@ Window {
                 return
             break
         case Qt.Key_C:
-            // Ctrl+C copies selected text in the box; otherwise the file itself
-            // (always the files, once rows have been picked).
-            if (!ctrl || (!shift && searchBar.hasSelection && selectedCount === 0))
+            // Ctrl+C copies the text selected in the box; otherwise the file
+            // itself (always the files, once rows have been picked).
+            if (!ctrl || (!shift && boxTakesCopy()))
                 return
             if (!shift && detailEdit.selectedText.length > 0) { // picked in the long text under the rows
                 detailEdit.copy()
@@ -1317,6 +1317,17 @@ Window {
             return
         }
         event.accepted = true
+    }
+
+    // Whether Ctrl+C is for the words selected in the box, and not for the
+    // row's file. The words the user selected are (no rows picked); the
+    // words the box came up with, all selected for them to type over
+    // (SearchBar.selectionGiven), only when there is no row to copy: with
+    // one, Ctrl+C copied the old words and no file (website feedback d2e51511).
+    function boxTakesCopy(): bool {
+        if (selectedCount > 0 || !searchBar.hasSelection)
+            return false
+        return searchBar.hasOwnSelection || view.count === 0 || view.currentIndex < 0
     }
 
     // The keys for a row (Enter and its kin, Ctrl+C, F2, the menu keys,

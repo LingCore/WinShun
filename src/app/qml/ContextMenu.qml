@@ -155,12 +155,39 @@ Window {
         highlighted = index
     }
 
+    // The entry whose chord, shown beside it, is this key; -1 for none. One
+    // that cannot be picked has none.
+    function entryForKey(event) {
+        for (let i = 0; i < entries.length; ++i) {
+            const entry = entries[i]
+            if (entry.shortcut && !entry.separator && !entry.heading && entry.enabled !== false
+                    && SearchKeys.chordMatches(entry.shortcut, event.key, event.modifiers))
+                return i
+        }
+        return -1
+    }
+
     // Returns true when the key was for the menu.
     function handleKey(event) {
         if (event.key === Qt.Key_O && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
             if (highlighted < 0)
                 moveHighlight(step(-1, 1))
             return true
+        }
+        // Ctrl, Shift or Alt going down: the first half of a chord an entry
+        // shows, perhaps, so the menu stays for the second.
+        if ([Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
+            return false
+        // A chord shown beside an entry does what the entry does, for the
+        // menu's row (website feedback d2e51511: it only closed the menu).
+        // Before the menu's own keys, so Ctrl+Enter is the entry that shows
+        // it and not Enter on the one highlighted.
+        if ((event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) {
+            const chord = entryForKey(event)
+            if (chord >= 0) {
+                activate(chord)
+                return true
+            }
         }
         switch (event.key) {
         case Qt.Key_Down: moveHighlight(step(highlighted, 1)); return true
@@ -184,9 +211,15 @@ Window {
         case Qt.Key_PageUp:
         case Qt.Key_PageDown:
             return true
-        default:
+        default: {
+            const single = entryForKey(event) // F2, Delete: a key alone that the menu has no use of its own for
+            if (single >= 0) {
+                activate(single)
+                return true
+            }
             dismiss() // typing goes on in the search box
             return false
+        }
         }
     }
 

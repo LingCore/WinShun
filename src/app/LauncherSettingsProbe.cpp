@@ -783,6 +783,99 @@ struct LauncherSettingsProbe {
     // then puts it back at its own size (GitHub #560: opened so it was at its
     // own size while counted as filling, so the first F11 only "restored" it
     // and the choice was forgotten).
+    // --copy-key-check: see the header. No Ctrl+C is pressed and nothing is
+    // copied: the launcher is asked whose Ctrl+C would be (Main.qml,
+    // boxTakesCopy). The keys that select go to the window as Qt's events.
+    static bool runCopyKey(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonArray steps;
+        auto* bar = app.m_window->property("searchBar").value<QQuickItem*>();
+        auto* field = bar ? bar->property("field").value<QQuickItem*>() : nullptr;
+        const auto rows = [&] { return app.m_launcher->results()->rowCount(); };
+        const auto selected = [&] { return field->property("selectedText").toString(); };
+        const auto given = [&] { return bar->property("selectionGiven").toBool(); };
+        const auto boxTakesCopy = [&] {
+            bool box = false;
+            QMetaObject::invokeMethod(app.m_window, "boxTakesCopy", Q_RETURN_ARG(bool, box));
+            return box;
+        };
+        const auto check = [&](const char* what, bool condition) {
+            steps.append(QJsonObject {{u"what"_s, QString::fromUtf8(what)}, {u"ok"_s, condition}, {u"rows"_s, rows()},
+                {u"selected"_s, field ? selected() : QString()}, {u"given"_s, bar && given()}, {u"box_takes_copy"_s, bar && boxTakesCopy()}});
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "copy-key: FAILED: %s\n", what);
+            }
+        };
+        const auto finish = [&] {
+            app.hideLauncher();
+            pump(350);
+            QFile file(output.filePath(u"copy-key.json"_s));
+            const bool saved = file.open(QIODevice::WriteOnly)
+                && file.write(QJsonDocument(QJsonObject {{u"passed"_s, ok}, {u"steps"_s, steps}}).toJson()) > 0;
+            std::fprintf(stderr, "copy-key: %s (%d checks)\n", ok ? "passed" : "FAILED", int(steps.size()));
+            return ok && saved;
+        };
+        if (!bar || !field) {
+            ok = false;
+            std::fprintf(stderr, "copy-key: FAILED: the launcher has no search field\n");
+            return finish();
+        }
+        const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers) {
+            QKeyEvent down(QEvent::KeyPress, key, modifiers), up(QEvent::KeyRelease, key, modifiers);
+            QCoreApplication::sendEvent(app.m_window, &down);
+            QCoreApplication::sendEvent(app.m_window, &up);
+            pump(150);
+        };
+        const auto comeBack = [&] { // closed and called again: its words still there, all selected
+            app.hideLauncher();
+            pump(450);
+            app.showLauncher();
+            pump(900);
+        };
+        const QString words = u"notepad"_s; // 记事本: every Windows has it
+        app.m_settings.clearOnOpen = false;
+        app.showLauncher(words);
+        wait.restart();
+        while (rows() == 0 && wait.elapsed() < 8000)
+            pump(100);
+        pump(500);
+        check("the words find a row", rows() > 0);
+
+        comeBack();
+        check("back with its words all selected, for the user", selected() == words && given());
+        check("Ctrl+C then is the row's, not the words'", !boxTakesCopy());
+
+        press(Qt::Key_A, Qt::ControlModifier); // moves no selection, yet is the user's own
+        check("Ctrl+A: the selection is the user's and Ctrl+C the box's", selected() == words && !given() && boxTakesCopy());
+
+        comeBack();
+        check("back again: the row's again", selected() == words && given() && !boxTakesCopy());
+        press(Qt::Key_Left, Qt::ShiftModifier); // a selection of their own making
+        check("Shift+Left: the selection is the user's and Ctrl+C the box's",
+            !selected().isEmpty() && selected() != words && !given() && boxTakesCopy());
+
+        // No row to copy: the words are all there is, whoever selected them.
+        app.hideLauncher();
+        pump(450);
+        app.showLauncher(u"zq9x7k2v5wq8j"_s);
+        pump(1500);
+        if (rows() == 0) {
+            comeBack();
+            check("no row: Ctrl+C is the box's", rows() == 0 && given() && boxTakesCopy());
+        } else {
+            steps.append(QJsonObject {{u"what"_s, u"no row: not checked, this profile lists a row for any words"_s}, {u"rows"_s, rows()}});
+        }
+        return finish();
+    }
+
     static bool runPanelFill(App& app, const QDir& output)
     {
         pump(1500); // let prewarm finish
@@ -1031,6 +1124,11 @@ struct LauncherSettingsProbe {
         return ok && saved;
     }
 };
+
+bool checkCopyKey(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runCopyKey(app, output);
+}
 
 bool checkPinnedStacking(App& app, const QStringList&, const QDir& output)
 {

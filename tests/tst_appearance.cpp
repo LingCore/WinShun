@@ -58,6 +58,19 @@ QUrl qmlFolder()
     return folder;
 }
 
+// What a window of its own (a tip, a menu) is made of, beside qmlFolder()'s (once).
+void popupTypes()
+{
+    static const bool registered = [] {
+        qmlFolder();
+        qmlRegisterType<PopupReveal>("WinShun", 1, 0, "PopupReveal");
+        qmlRegisterSingletonType<FileFacts>("WinShun", 1, 0, "FileFacts",
+            [](QQmlEngine*, QJSEngine*) -> QObject* { return new FileFacts; });
+        return true;
+    }();
+    Q_UNUSED(registered)
+}
+
 // What the system icon font draws of a Glyph (GlyphFont.qml, made by the
 // Glyph where PhosphorGlyph.fontDrawn); empty when there is no such part, or
 // the font has no such glyph.
@@ -319,14 +332,7 @@ private slots:
         });
         SystemTheme::setHoverTips(true);
         SystemTheme::setHoverTipKinds(true, true, true);
-        static const bool registered = [] {
-            qmlFolder();
-            qmlRegisterType<PopupReveal>("WinShun", 1, 0, "PopupReveal");
-            qmlRegisterSingletonType<FileFacts>("WinShun", 1, 0, "FileFacts",
-                [](QQmlEngine*, QJSEngine*) -> QObject* { return new FileFacts; });
-            return true;
-        }();
-        Q_UNUSED(registered)
+        popupTypes();
         QQmlEngine engine;
         QQmlComponent component(&engine);
         component.setData(
@@ -385,6 +391,122 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
         SystemTheme::setHoverTipKinds(true, true, false); // unticked while up
         QVERIFY(!up());
+    }
+
+    // A chord shown beside a menu's entry does what the entry does while the
+    // menu is up, for the menu's row (website feedback d2e51511: Ctrl+C there
+    // only closed the menu). Ctrl going down for it leaves the menu up; a
+    // letter typed closes it for the box, as ever.
+    void menuChordsPickTheirEntries()
+    {
+        popupTypes();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    id: root\n"
+            "    x: 12000; y: 12000; width: 200; height: 100; visible: true\n" // off the screen: nothing of it is seen
+            "    property alias menu: contextMenu\n"
+            "    property var picked: []\n"
+            "    QtObject {\n"
+            "        id: stubHost\n"
+            "        function screenArea(at) { return Qt.rect(0, 0, 0, 0) }\n"
+            "        function prepareMenuWindow(window) {}\n"
+            "    }\n"
+            "    ContextMenu {\n"
+            "        id: contextMenu\n"
+            "        host: stubHost\n"
+            "        onTriggered: (row, action) => root.picked = root.picked.concat([row * 100 + action])\n"
+            "    }\n"
+            "    function open() {\n"
+            "        contextMenu.popup(7, \"row\", [\n"
+            "            { action: 1, text: \"打开\", shortcut: \"Enter\" },\n"
+            "            { action: 2, text: \"打开所在位置\", shortcut: \"Ctrl+Enter\" },\n"
+            "            { separator: true },\n"
+            "            { action: 3, text: \"复制\", shortcut: \"Ctrl+C\" },\n"
+            "            { action: 4, text: \"复制完整路径\", shortcut: \"Ctrl+Shift+C\" },\n"
+            "            { action: 5, text: \"重命名\", shortcut: \"F2\" },\n"
+            "            { action: 6, text: \"移到回收站\", shortcut: \"Delete\", enabled: false },\n"
+            "            { action: 8, text: \"更多选项\", shortcut: \"Shift+右键\" }\n"
+            "        ], Qt.point(12000, 12000), false, false)\n"
+            "    }\n"
+            "    function press(key: int, modifiers: int): bool { return contextMenu.handleKey({ key: key, modifiers: modifiers }) }\n"
+            "    function matches(text: string, key: int, modifiers: int): bool { return SearchKeys.chordMatches(text, key, modifiers) }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"MenuChordTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* menu = window->property("menu").value<QObject*>();
+        QVERIFY(menu);
+        const auto up = [menu] { return menu->property("visible").toBool(); };
+        const auto open = [&] {
+            window->setProperty("picked", QVariantList {});
+            QMetaObject::invokeMethod(window.get(), "open");
+            return QTest::qWaitFor(up, 3000);
+        };
+        const auto press = [&window](int key, Qt::KeyboardModifiers modifiers = {}) {
+            bool taken = false;
+            QMetaObject::invokeMethod(window.get(), "press", Q_RETURN_ARG(bool, taken), Q_ARG(int, key), Q_ARG(int, int(modifiers)));
+            return taken;
+        };
+        const auto picked = [&window] { return window->property("picked").toList(); };
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+
+        QVERIFY(open());
+        QVERIFY(!press(Qt::Key_Control, Qt::ControlModifier)); // the first half of a chord
+        QVERIFY(up());
+        QVERIFY(press(Qt::Key_C, Qt::ControlModifier));
+        QCOMPARE(picked(), QVariantList {703}); // the menu's row, the entry's action
+        QVERIFY(!up());
+
+        QVERIFY(open());
+        QVERIFY(!press(Qt::Key_Shift, ctrlShift));
+        QVERIFY(press(Qt::Key_C, ctrlShift));
+        QCOMPARE(picked(), QVariantList {704});
+
+        QVERIFY(open());
+        QVERIFY(press(Qt::Key_Down)); // an entry highlighted: Ctrl+Enter is still its own entry's
+        QVERIFY(press(Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier));
+        QCOMPARE(picked(), QVariantList {702});
+
+        QVERIFY(open());
+        QVERIFY(press(Qt::Key_F2));
+        QCOMPARE(picked(), QVariantList {705});
+
+        QVERIFY(open());
+        QVERIFY(press(Qt::Key_Return)); // the menu's own key: none highlighted, it only closes
+        QVERIFY(picked().isEmpty());
+        QVERIFY(!up());
+
+        QVERIFY(open());
+        QVERIFY(!press(Qt::Key_Delete)); // an entry that cannot be picked has no key
+        QVERIFY(picked().isEmpty());
+        QVERIFY(!up());
+
+        QVERIFY(open());
+        QVERIFY(!press(Qt::Key_A)); // typed: the box's
+        QVERIFY(picked().isEmpty());
+        QVERIFY(!up());
+
+        const auto matches = [&window](const QString& text, int key, Qt::KeyboardModifiers modifiers = {}) {
+            bool same = false;
+            QMetaObject::invokeMethod(window.get(), "matches", Q_RETURN_ARG(bool, same), Q_ARG(QString, text), Q_ARG(int, key),
+                Q_ARG(int, int(modifiers)));
+            return same;
+        };
+        QVERIFY(matches(u"Ctrl+↑"_s, Qt::Key_Up, Qt::ControlModifier));
+        QVERIFY(matches(u"Ctrl++"_s, Qt::Key_Plus, Qt::ControlModifier));
+        QVERIFY(matches(u"Ctrl+Shift+1"_s, Qt::Key_Exclam, ctrlShift)); // as Windows hands the key over
+        QVERIFY(matches(u"Space"_s, Qt::Key_Space));
+        QVERIFY(matches(u"F12"_s, Qt::Key_F12));
+        QVERIFY(matches(u"alt+p"_s, Qt::Key_P, Qt::AltModifier));
+        QVERIFY(!matches(u"Ctrl+C"_s, Qt::Key_C, Qt::ControlModifier | Qt::AltModifier));
+        QVERIFY(!matches(u"Ctrl+C"_s, Qt::Key_C));
+        QVERIFY(!matches(u"Shift+右键"_s, Qt::Key_Shift, Qt::ShiftModifier)); // names no key
+        QVERIFY(!matches(u"右键"_s, Qt::Key_A));
+        QVERIFY(!matches(QString(), Qt::Key_A));
     }
 
     void glassAppearance()

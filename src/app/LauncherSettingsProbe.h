@@ -24,6 +24,12 @@ bool checkPinnedStacking(App& app, const QStringList& args, const QDir& output);
 // the screen (F11) fills it again however it is opened next, and one F11
 // puts it back at its own size (GitHub #560).
 bool checkPanelFill(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --copy-key-check: whose Ctrl+C is in the search
+// box. Called again with its words, all selected for the user to type over,
+// it is the row's (website feedback d2e51511: it copied the old words, no
+// file); the user's own selection (Ctrl+A, Shift+Left) makes it the box's,
+// and so does having no row. Nothing is copied.
+bool checkCopyKey(App& app, const QStringList& args, const QDir& output);
 
 } // namespace preview
 } // namespace ws

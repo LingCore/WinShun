@@ -858,36 +858,6 @@ Item {
         event.accepted = true
     }
 
-    // Folds US shifted symbols back to their unshifted base key, matching ClipboardKeys::normalized.
-    function unshiftedKey(key: int, modifiers: int): int {
-        if (key === Qt.Key_Enter)
-            return Qt.Key_Return
-        if ((modifiers & Qt.ShiftModifier) === 0)
-            return key
-        switch (key) {
-        case Qt.Key_Exclam: return Qt.Key_1
-        case Qt.Key_At: return Qt.Key_2
-        case Qt.Key_NumberSign: return Qt.Key_3
-        case Qt.Key_Dollar: return Qt.Key_4
-        case Qt.Key_Percent: return Qt.Key_5
-        case Qt.Key_AsciiCircum: return Qt.Key_6
-        case Qt.Key_Ampersand: return Qt.Key_7
-        case Qt.Key_Asterisk: return Qt.Key_8
-        case Qt.Key_ParenLeft: return Qt.Key_9
-        case Qt.Key_ParenRight: return Qt.Key_0
-        case Qt.Key_AsciiTilde: return Qt.Key_QuoteLeft
-        case Qt.Key_Less: return Qt.Key_Comma
-        case Qt.Key_Greater: return Qt.Key_Period
-        case Qt.Key_Question: return Qt.Key_Slash
-        case Qt.Key_Colon: return Qt.Key_Semicolon
-        case Qt.Key_QuoteDbl: return Qt.Key_Apostrophe
-        case Qt.Key_BraceLeft: return Qt.Key_BracketLeft
-        case Qt.Key_BraceRight: return Qt.Key_BracketRight
-        case Qt.Key_Bar: return Qt.Key_Backslash
-        default: return key
-        }
-    }
-
     function actionKeyText(id: string): string {
         return clipboard.actionKeys?.[id]?.text ?? ""
     }
@@ -897,7 +867,7 @@ Item {
         if (!entry || !entry.key)
             return false
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
-        return entry.modifiers === mods && entry.key === unshiftedKey(event.key, mods)
+        return entry.modifiers === mods && entry.key === SearchKeys.unshiftedKey(event.key, mods)
     }
 
     // Customizable entry shortcuts (#530, #379): PinImage (F3), Pin (Ctrl+P),

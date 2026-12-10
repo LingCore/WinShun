@@ -24165,6 +24165,8 @@ int runRuntime(const QStringList& args)
             return checkLauncherOpen(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--pinned-stacking-check"_s))
             return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--copy-key-check"_s))
+            return checkCopyKey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--panel-fill-check"_s))
             return checkPanelFill(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--search-shadow-check"_s))

@@ -10,6 +10,13 @@ Item {
     required property WindowFrame frame
     property alias text: input.text
     readonly property bool hasSelection: input.selectedText.length > 0
+    // All the words selected for the user each time the box comes up
+    // (focusAndSelect: there to be typed over), and left so since. Not theirs
+    // to copy: Ctrl+C is then for the row, as when nothing is selected
+    // (website feedback d2e51511: no file copied from a box that came back
+    // with its words). Selecting anything oneself, Ctrl+A included, ends it.
+    property bool selectionGiven: false
+    readonly property bool hasOwnSelection: hasSelection && !selectionGiven
     readonly property string composition: input.preeditText // an input method's, not typed yet
     readonly property bool inputMethodComposing: input.inputMethodComposing
     readonly property Item field: input // what the clipboard pastes into
@@ -125,7 +132,7 @@ Item {
                     case SearchBar.Cut: if (bar.hasSelection) input.cut(); break
                     case SearchBar.Copy: if (bar.hasSelection) input.copy(); break
                     case SearchBar.Paste: if (bar.launcher.clipboardHasText()) input.paste(); break
-                    case SearchBar.SelectAll: input.selectAll(); break
+                    case SearchBar.SelectAll: input.selectAll(); bar.selectionGiven = false; break
                     case SearchBar.PickFolder: bar.launcher.pickFolderFilter(); break
                     case SearchBar.ClearFolder: bar.launcher.setFolderFilter(""); break
                     }
@@ -236,6 +243,7 @@ Item {
     function focusAndSelect() {
         input.forceActiveFocus()
         input.selectAll()
+        selectionGiven = hasSelection // after selectAll: the selection moving below says it is the user's
     }
     // The keyboard back in the field, the caret after the words (from the
     // panel's filters; the other bar on expanding or collapsing).
@@ -265,6 +273,9 @@ Item {
         return true
     }
     function handleKey(event) {
+        // Ctrl+A over words already all selected moves no selection, yet is the user's own.
+        if (event.key === Qt.Key_A && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier)
+            selectionGiven = false
         if (input.preeditText.length === 0 && historyPicker.handleKey(event)) { event.accepted = true; return }
         if (completeKeyword(event)) {
             historyPicker.close()
@@ -521,8 +532,8 @@ Item {
         onTextEdited: { historyPicker.close(); bar.typed() }
         onPreeditTextChanged: bar.reportField()
         onCursorPositionChanged: bar.reportField()
-        onSelectionStartChanged: bar.reportField()
-        onSelectionEndChanged: bar.reportField()
+        onSelectionStartChanged: { bar.selectionGiven = false; bar.reportField() }
+        onSelectionEndChanged: { bar.selectionGiven = false; bar.reportField() }
         Keys.onPressed: (event) => bar.handleKey(event)
         Keys.onReleased: (event) => bar.keyReleased(event)
 
