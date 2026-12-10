@@ -127,6 +127,17 @@ private slots:
         QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 9200, waited), KeyVerdict::Hint);
     }
 
+    // 不响应: a key held as a hotkey never reaches the game, whatever is done
+    // with the press. In a game the keys are let go of, and only for 不响应:
+    // 再按一次 needs the first press, 直接截图 every one.
+    void ignoredKeysAreLetGoInAGame()
+    {
+        QVERIFY(guardedKeysLetGo(GuardedKeys::Ignore, true));
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Ignore, false));
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Again, true));
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Go, true));
+    }
+
     // GitHub #83: the recording's options and the folders, defaults and a round trip.
     void recordingAndFolders()
     {

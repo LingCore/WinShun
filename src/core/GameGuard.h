@@ -133,6 +133,19 @@ inline KeyVerdict guardedKeyPress(GuardedKeys mode, bool guarded, int id, qint64
     return KeyVerdict::Hint;
 }
 
+// 不响应 has to give the key up, not only leave the press unanswered: Windows
+// keeps a key registered as a hotkey from the program in front whatever is
+// done with it, so the game lost a key it uses too (reported 2026-12-10;
+// ShareX and Flow Launcher ignore the press and have the same complaint).
+// Sent again it is an injected key, which games reading raw input do not
+// take, and a keyboard hook in front of a game costs it time on every key.
+// So while a game is in front those hotkeys are not registered at all, and
+// are again once it is not. Not for 再按一次, which needs the first press.
+constexpr bool guardedKeysLetGo(GuardedKeys mode, bool guarded) noexcept
+{
+    return mode == GuardedKeys::Ignore && guarded;
+}
+
 // The hint cannot stand over a game in exclusive full screen: unseen on
 // Windows 10, and Windows 11 takes the game out of full screen for it (as
 // for the clipboard below, GitHub #452). There the second press goes unsaid.

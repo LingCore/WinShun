@@ -99,6 +99,14 @@ enum Hotkey : int {
     ProbeKey = 0x0BFF,
 };
 
+// The keys 游戏和全屏程序里按截图快捷键 is about: those that start a capture
+// (CaptureApp::hotkey). The pins' and the presenter's work in a game as anywhere.
+constexpr bool heldBackInGames(int id) noexcept
+{
+    return id == CaptureKey || id == PrintScreenKey || id == OcrKey || id == OcrTableKey || id == TranslateKey
+        || id == PinCaptureKey || id == CopyCaptureKey;
+}
+
 bool isDarkMode()
 {
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
@@ -274,6 +282,17 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     connect(&m_applyLater, &QTimer::timeout, this, &CaptureApp::apply);
     connect(&m_settings, &CaptureSettings::changed, &m_applyLater, qOverload<>(&QTimer::start));
     connect(&m_settings, &CaptureSettings::recordingHotkeyChanged, this, &CaptureApp::applyHotkeys);
+    m_guardWatch.setInterval(250);
+    m_guardWatch.setTimerType(Qt::CoarseTimer);
+    connect(&m_guardWatch, &QTimer::timeout, this, [this] {
+        const ForegroundFacts facts = foreground::facts();
+        const bool letGo = shortcutGuarded(facts);
+        if (letGo == m_keysLetGo)
+            return;
+        m_keysLetGo = letGo;
+        diagnostics::record(u"capture-hotkeys-let-go"_s, {{u"let_go"_s, letGo}, {u"program"_s, facts.program}});
+        applyHotkeys();
+    });
     // A key for the capture or a pin that a global hotkey holds would never
     // reach them: asked by taking it for a moment (the plugin's own are let
     // go of while a key box records, and compared by name first).
@@ -597,6 +616,7 @@ void CaptureApp::hostClipboardWrite(const QJsonObject& params)
 void CaptureApp::shutdown()
 {
     ++m_hotkeyRevision;
+    m_guardWatch.stop();
     if (m_hostHotkeys)
         m_protocol.tool(u"register_hotkeys"_s, {{u"keys"_s, QJsonArray()}});
     if (m_presenter)
@@ -988,17 +1008,35 @@ void CaptureApp::applyHotkeys()
             m_protocol.tool(u"register_hotkeys"_s, {{u"keys"_s, QJsonArray()}});
         return; // the keys being pressed must reach the settings window (Win顺 is told nothing: a moment)
     }
+    // 不响应, in a game: the keys it holds back are not held at all there, or
+    // the game would not get them either (GameGuard.h's guardedKeysLetGo).
+    // Looked at four times a second while that is the choice, and by nothing
+    // else: what makes a game (full screen, the pointer hidden and kept) changes
+    // without the window in front changing.
+    const bool watched = m_capture && static_cast<GuardedKeys>(m_settings.options().guardedKeys) == GuardedKeys::Ignore;
+    if (!watched) {
+        m_guardWatch.stop();
+        m_keysLetGo = false;
+    } else if (!m_guardWatch.isActive()) {
+        m_keysLetGo = shortcutGuarded(foreground::facts());
+        m_guardWatch.start();
+    }
+    QStringList declared; // ours, held now or not: Win顺 leaves them alone
     QStringList wanted;
     bool failed = false;
     CaptureSettings::Problems problems;
     if (m_capture) {
         const CaptureOptions& o = m_settings.options();
-        const auto take = [this, &wanted, &failed](int id, const QString& hotkey) -> QString {
+        const auto take = [this, &declared, &wanted, &failed](int id, const QString& hotkey) -> QString {
             UINT modifiers = 0;
             UINT vk = 0;
             if (hotkey.isEmpty())
                 return {};
             const bool valid = hotkeys::parse(hotkey, &modifiers, &vk);
+            if (valid)
+                declared.append(hotkey);
+            if (valid && m_keysLetGo && heldBackInGames(id))
+                return {};
             if (valid)
                 wanted.append(hotkey);
             if (valid && (m_hostHotkeys || ::RegisterHotKey(m_window, id, modifiers, vk)))
@@ -1041,9 +1079,9 @@ void CaptureApp::applyHotkeys()
     // taskbar search's second key, and its quick paste's digits. One it held
     // is free a moment after it is told: tried once more then, and the
     // problems said after that.
-    if (wanted != m_reportedHotkeys) {
-        m_reportedHotkeys = wanted;
-        m_protocol.notify(u"winshun/hotkeys"_s, {{u"keys"_s, QJsonArray::fromStringList(wanted)}});
+    if (declared != m_reportedHotkeys) {
+        m_reportedHotkeys = declared;
+        m_protocol.notify(u"winshun/hotkeys"_s, {{u"keys"_s, QJsonArray::fromStringList(declared)}});
         if (failed) {
             QTimer::singleShot(300, this, &CaptureApp::applyHotkeys);
             return;

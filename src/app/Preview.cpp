@@ -22691,6 +22691,33 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     fire(rebound, u"rebound"_s);
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
     check(wait([&] { return freeKey(rebound); }), u"final_release"_s);
+    // 不响应: over a program in full screen the key is not held at all (that
+    // program gets it), and is again once it no longer fills the screen. No
+    // key is sent: whether another may register it tells who holds it.
+    {
+        QSettings config(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
+        config.setValue(u"Capture/GuardedKeys"_s, 2); config.sync();
+    }
+    editor->plugins()->setEnabled(u"winshun.capture"_s, true);
+    ::SetForegroundWindow(fixture);
+    check(wait([&] { return captureWindow() && !freeKey(rebound); }), u"ignore_holds_key_over_a_window"_s);
+    MONITORINFO monitor {sizeof monitor};
+    ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT& all = monitor.rcMonitor;
+    ::ShowWindow(fixture, SW_RESTORE);
+    ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    ::SetWindowPos(fixture, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top,
+        SWP_NOZORDER | SWP_FRAMECHANGED);
+    ::SetForegroundWindow(fixture);
+    pump(100);
+    if (check(::GetForegroundWindow() == fixture, u"full_screen_fixture_in_front"_s)) {
+        check(wait([&] { return freeKey(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
+        ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
+        check(wait([&] { return !freeKey(rebound); }), u"ignore_holds_key_again"_s);
+    }
+    editor->plugins()->setEnabled(u"winshun.capture"_s, false);
+    check(wait([&] { return freeKey(rebound); }), u"ignore_final_release"_s);
     report.insert(u"capture_hotkey_checks"_s, checks);
     report.insert(u"capture_hotkeys_passed"_s, passed);
     QFile pluginLog(Settings::profile() + u"/plugins.log"_s);

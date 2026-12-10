@@ -1729,8 +1729,8 @@
         <translation>Capture hotkeys in games and full-screen apps</translation>
     </message>
     <message>
-        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”什么都不发生。从菜单开始的截图不受影响</source>
-        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture (no hint over a game in exclusive full screen). Ignore: nothing happens. Captures started from the menus are not affected.</translation>
+        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”不截图，按键照常交给游戏。从菜单开始的截图不受影响</source>
+        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture (no hint over a game in exclusive full screen). Ignore: no capture, and the game gets the key as usual. Captures started from the menus are not affected.</translation>
     </message>
     <message>
         <source>直接截图</source>
