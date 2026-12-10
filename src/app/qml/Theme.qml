@@ -163,7 +163,10 @@ QtObject {
     // 界面大小 (Settings uiSize): the launcher, search panel, settings,
     // menus and dialog bar scale together cleanly (the clipboard has a step of
     // its own, see UiScale). Even pixel sizes land on whole device pixels at 150 %.
-    readonly property UiScale metrics: UiScale { size: SystemTheme.uiSize }
+    // Made on its own and pointed at: written `metrics: UiScale {}`, a file no
+    // longer compiles once a second engine has loaded UiScale (docs/pitfalls).
+    readonly property QtObject ownMetrics: UiScale { id: sized; size: SystemTheme.uiSize }
+    readonly property UiScale metrics: sized
     readonly property int step: metrics.level < 2 ? 0 : metrics.level > 2 ? 2 : 1 // 紧凑 and 密集: 0, 标准: 1, 宽松: 2
     readonly property int fontDisplay: [24, 28, 32][step] // settings window title
     readonly property int fontSearch: [20, 24, 28][step] // search box

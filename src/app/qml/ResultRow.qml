@@ -229,8 +229,8 @@ Item {
     }
     // Taken for another switch, the new one is there from the first frame: nothing slides between two.
     onSwitchIdChanged: {
-        const toggle = switchControl.item as ToggleSwitch
-        const level = levelControl.item as SwitchLevel
+        const toggle = switchControl.item // no `as`: null with a second engine (docs/pitfalls)
+        const level = levelControl.item
         if (toggle)
             toggle.animated = false
         if (level)
@@ -246,7 +246,7 @@ Item {
         target: row.results
         function onSwitchNudged(id: string) {
             if (id === row.switchId)
-                (switchControl.item as ToggleSwitch)?.pulse()
+                switchControl.item?.pulse()
         }
     }
     onPathChanged: { // delegate reused for another result

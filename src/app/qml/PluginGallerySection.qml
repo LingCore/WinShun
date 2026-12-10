@@ -193,7 +193,7 @@ SettingsSection {
                             required property var reportActions
 
                             readonly property bool chosen: pluginId === gallerySection.detailPluginId
-                            readonly property PluginCard cardItem: cardLoader.item as PluginCard
+                            readonly property PluginCard cardItem: cardLoader.item
 
                             onChosenChanged: detailHost.refreshActiveCard()
                             onCardItemChanged: detailHost.refreshActiveCard()

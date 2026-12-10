@@ -34,7 +34,7 @@ Window {
         panelLoader.asynchronous = false
         panelLoader.active = true
     }
-    readonly property Panel panelPage: panelLoader.item as Panel
+    readonly property Panel panelPage: panelLoader.item
     readonly property bool columnMenuOpen: panelPage !== null && panelPage.columnMenuOpen
     readonly property var view: panel && panelPage ? panelPage.view : appsMode ? appsGrid : boxList
     readonly property int gridColumns: panel && panelPage ? panelPage.gridColumns : appsMode ? appsGrid.columns : 1
@@ -301,7 +301,7 @@ Window {
         nameTip.dismiss()
         menuLoader.active = true
         homeMenuIndex = index
-        const menu = menuLoader.item as ContextMenu
+        const menu = menuLoader.item
         menu.popup(-1, homeMenuKey, launcher.homeMenuItems(index), globalPos, fromKeyboard)
     }
     Connections { // other apps in the row: the keyboard stays on one, a menu for one of them goes
@@ -832,7 +832,7 @@ Window {
             window.launcher.trigger(view.currentIndex, action)
     }
 
-    readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
+    readonly property ContextMenu contextMenu: menuLoader.item
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
 
     // `globalPos` is where the mouse was; without it (Menu key, Shift+F10)
@@ -854,7 +854,7 @@ Window {
         nameTip.dismiss()
         menuLoader.active = true
         // Not a line starting with "(": it would continue the line above, "true(...)".
-        const menu = menuLoader.item as ContextMenu
+        const menu = menuLoader.item
         menu.popup(index, launcher.results.pathAt(index), launcher.menuItems(index), globalPos, fromKeyboard)
     }
 
@@ -1584,7 +1584,7 @@ Window {
             else if (window.preloadPanel)
                 active = true
         }
-        onLoaded: (item as Panel).searchBar.syncQuery()
+        onLoaded: item.searchBar.syncQuery()
         sourceComponent: Panel {
             showTypeKeywords: typeStrip.showKeywords
             fileChips: typeStrip.fileChips

@@ -16,7 +16,7 @@ Rectangle {
     property string where
     property var context: ({})
 
-    readonly property bool open: tipLoader.item !== null && (tipLoader.item as ShortcutTip).visible
+    readonly property bool open: tipLoader.item !== null && tipLoader.item.visible // no `as`: docs/pitfalls
 
     width: 32
     height: 32
@@ -29,7 +29,7 @@ Rectangle {
 
     function close() {
         if (tipLoader.item)
-            (tipLoader.item as ShortcutTip).visible = false
+            tipLoader.item.visible = false
     }
 
     onVisibleChanged: if (!visible) close()
@@ -65,7 +65,7 @@ Rectangle {
                 return
             }
             tipLoader.active = true
-            const tip = tipLoader.item as ShortcutTip
+            const tip = tipLoader.item
             tip.rows = Shortcuts.entries(info.where, info.context, true)
             tip.page = "keys"
             tip.syntaxOffered = info.where === "launcher"

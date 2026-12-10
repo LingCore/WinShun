@@ -25,7 +25,7 @@ Window {
     // What is above or below the box: the list (and optional group pills), or the line that asks.
     readonly property int extraHeight: (listHeight + groupStripHeight) > 0 ? listHeight + groupStripHeight : asking ? bar.askHeight : 0
     readonly property bool typed: bar.query.trim().length > 0
-    readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
+    readonly property ContextMenu contextMenu: menuLoader.item
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
 
     // Native ownership follows the file dialog, including its Z-order band.
@@ -150,7 +150,7 @@ Window {
         }
         menuLoader.active = true
         // Not a line starting with "(": it would continue the line above.
-        const menu = menuLoader.item as ContextMenu
+        const menu = menuLoader.item
         menu.popup(index, index >= 0 ? window.bar.results.pathAt(index) : "", window.bar.menuItems(index), globalPos,
                    fromKeyboard)
     }

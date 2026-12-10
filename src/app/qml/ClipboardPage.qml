@@ -32,8 +32,8 @@ Item {
     property bool previewOpen: false
     property bool previewMade: false
     onPreviewOpenChanged: if (previewOpen) previewMade = true
-    readonly property ClipPreview preview: previewLoader.item as ClipPreview
-    readonly property ClipTextEditor textEditor: textEditorLoader.item as ClipTextEditor
+    readonly property ClipPreview preview: previewLoader.item // no `as`: null with a second engine (docs/pitfalls)
+    readonly property ClipTextEditor textEditor: textEditorLoader.item
     property bool above: false // over the caret or box it opens by (ClipboardWindow: Placement.above)
 
     property int previewWidth: 400 // as the window has it (ClipboardWindow.qml)
@@ -100,7 +100,12 @@ Item {
 
     // The window's, read once here and passed down (GitHub #111).
     readonly property real dpr: Screen.devicePixelRatio
-    readonly property UiScale metrics: UiScale { size: page.clipboard.uiSize } // its own 界面大小 (Settings 剪贴板大小)
+    // Its own 界面大小 (Settings 剪贴板大小). Made on its own and pointed at:
+    // written `metrics: UiScale {}`, this file did not compile once the settings
+    // window's engine had loaded UiScale, and the clipboard window never came
+    // (docs/pitfalls).
+    UiScale { id: ownScale; size: page.clipboard.uiSize }
+    readonly property UiScale metrics: ownScale
     readonly property int rowHeight: page.metrics.rowHeight // what the window's height is counted in
     // A picture's row: its thumbnail larger (ClipRow), larger still with "large";
     // with "small" a row like any other.
@@ -536,7 +541,7 @@ Item {
         }
     }
 
-    readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
+    readonly property ContextMenu contextMenu: menuLoader.item
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
     property int menuCategory: -1 // >= 0: the menu is a category tab's
 
@@ -558,7 +563,7 @@ Item {
         }
         menuCategory = -1
         menuLoader.active = true
-        const menu = menuLoader.item as ContextMenu
+        const menu = menuLoader.item
         menu.popup(index, clipboard.items.idAt(index), clipboard.menuItems(index), globalPos, fromKeyboard,
                    fromKeyboard && flipped)
     }
@@ -569,7 +574,7 @@ Item {
             return
         menuCategory = category
         menuLoader.active = true
-        const menu = menuLoader.item as ContextMenu
+        const menu = menuLoader.item
         menu.popup(category, -1, entries, globalPos, false)
     }
     function closeContextMenu() {

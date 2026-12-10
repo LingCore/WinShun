@@ -23,11 +23,11 @@ Item {
         if (slot.incubator) {
             slot.incubator.forceCompletion()
             if (!slot.item && slot.incubator && slot.incubator.status === Component.Ready)
-                slot.item = slot.incubator.object as SettingsPage
+                slot.item = slot.incubator.object
             slot.incubator = null
         }
         if (!slot.item) {
-            const made = slot.content.createObject(slot) as SettingsPage
+            const made = slot.content.createObject(slot) // no `as`: null with a second engine (docs/pitfalls)
             if (!made)
                 console.warn("settings page", slot.index, "could not be made:", slot.content.errorString())
             slot.item = made
@@ -47,7 +47,7 @@ Item {
             return
         }
         if (incubator.status === Component.Ready) {
-            slot.item = incubator.object as SettingsPage
+            slot.item = incubator.object
             if (done)
                 done()
             return
@@ -57,7 +57,7 @@ Item {
             if (slot.incubator !== incubator)
                 return
             if (status === Component.Ready)
-                slot.item = incubator.object as SettingsPage
+                slot.item = incubator.object
             else if (status === Component.Error)
                 console.warn("settings page", slot.index, "could not be made:", slot.content.errorString())
             if (status !== Component.Loading) {
@@ -77,7 +77,7 @@ Item {
         if (pending) { // being made: finished first, an incubator cannot be called off from here
             pending.forceCompletion()
             if (!slot.item && pending.status === Component.Ready)
-                slot.item = pending.object as SettingsPage
+                slot.item = pending.object
         }
         const page = slot.item
         if (!page)
