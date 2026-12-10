@@ -27,9 +27,13 @@
 #ifdef TestInstall
   #define AppExe "WsSetupTest.exe"
   #define AppGuid "7B1F5E0A-3C1D-4E55-9B7A-57E5740A0001"
+  ; Its "desktop" is a folder of its own: the one shortcut it makes, for the
+  ; rule about a shortcut the user removed (DesktopIconWanted).
+  #define DesktopLink "{app}\test-desktop\" + AppName
 #else
   #define AppExe "WinShun.exe"
   #define AppGuid "C582F95C-EAF2-4AF2-961D-E35C4506652A"
+  #define DesktopLink "{autodesktop}\" + AppName
 #endif
 #define Repository "https://github.com/LingCore/WinShun"
 
@@ -185,6 +189,16 @@ chinesesimplified.WsCommand=添加 ws 命令（在命令行里搜索文件）
 english.WsNewTerminal=To use the ws command, type ws in a newly opened terminal. Terminals that are already open do not see the change (restart VS Code for its terminal).
 chinesesimplified.WsNewTerminal=要用 ws 命令，请在新打开的终端里输入 ws。已经开着的终端看不到这个变化（VS Code 的终端要重开 VS Code）。
 
+#ifdef TestInstall
+[Tasks]
+; Ticked without asking, as UsePreviousTasks ticks it on every update of a copy
+; first installed with it (the test build keeps no record to read it from).
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
+
+[Icons]
+Name: "{#DesktopLink}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: DesktopIconWanted
+#endif
+
 #ifndef TestInstall
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -246,7 +260,8 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 ; The taskbar button. Its AppUserModelID, the one WinShunSearch.exe sets for
 ; itself, lets it ask Windows to be pinned (settings -> 打开 Win顺 -> 固定).
 Name: "{autoprograms}\{cm:SearchShortcut}"; Filename: "{app}\WinShunSearch.exe"; AppUserModelID: "LingCore.WinShun.Search"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+; Not again on an update once the user removed it (DesktopIconWanted).
+Name: "{#DesktopLink}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: DesktopIconWanted
 
 [Run]
 ; The index service (GitHub #21): registered as the service "WinShun"
@@ -1545,6 +1560,30 @@ begin
   StringChangeEx(Result, '· ', '', True);
 end;
 
+// ---- A desktop shortcut the user removed stays removed ------------------------
+// UsePreviousTasks ticks the desktop shortcut again on every update of a copy
+// first installed with it, so the shortcut a user had thrown away came back
+// with each version (website feedback 3855668c). A silent Setup over an
+// installed copy is an update (the in-app one, winget, Scoop): it makes the
+// shortcut only where it still is, or where the command line asks for it by
+// name (/TASKS=, /MERGETASKS=). A first install makes it as asked, and so does
+// the wizard, where the box is there to be unticked.
+var
+  UpdatingSilently, DesktopLinkThere: Boolean; // as Setup found them, before it wrote anything
+
+procedure NoteDesktopLink();
+begin
+  UpdatingSilently := WizardSilent() and FileExists(ExpandConstant('{app}\{#AppExe}'));
+  DesktopLinkThere := FileExists(ExpandConstant('{#DesktopLink}.lnk'));
+  if UpdatingSilently and not DesktopLinkThere then
+    Log('No desktop shortcut now: an update makes none unless asked for by name.');
+end;
+
+function DesktopIconWanted(): Boolean;
+begin
+  Result := not UpdatingSilently or DesktopLinkThere or (Pos('desktopicon', Lowercase(GetCmdTail())) > 0);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Tools, Holders, Programs: String;
@@ -1552,6 +1591,7 @@ var
   Since, Waited, Allowed: DWORD;
   Held, Left: TStringList;
 begin
+  NoteDesktopLink(); // first: before a file of the new version is there
   // AI tools using Win顺 are asked about before anything is closed (GitHub
   // #97). A silent Setup (an update run by a script) goes on, as before.
   Tools := AiTools();
