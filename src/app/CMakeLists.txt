@@ -441,6 +441,7 @@ qt_add_qml_module(WinShun
         ClipFiles.cpp ClipFiles.h
         PictureEdits.cpp PictureEdits.h
         ClipImport.cpp ClipImport.h
+        CopyQFiles.cpp CopyQFiles.h
         ClipImportJob.cpp ClipImportJob.h
         ClipModel.cpp ClipModel.h
         Clipboard.cpp Clipboard.h

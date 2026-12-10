@@ -1325,6 +1325,7 @@ public:
     Q_INVOKABLE QString pickClipboardImportFile();
     Q_INVOKABLE bool clipboardImportAsksSplit(const QString& path) const; // a plain text file
     Q_INVOKABLE QString dittoDatabase() const; // Ditto's own database, "" if there is none
+    Q_INVOKABLE QString copyqData() const; // the folder of CopyQ's tabs, "" if there is none
     Q_INVOKABLE void importClipboard(const QString& path, int split);
     Q_INVOKABLE void cancelClipboardImport() { emit clipboardImportCancelled(); }
     bool clipboardImporting() const { return m_clipboardImporting; }

@@ -8113,7 +8113,10 @@ Window {
                         clipImport.split = 1
                         clearClipboardButton.confirming = false
                     }
-                    onOpened: clipImport.ditto = window.editor.dittoDatabase()
+                    onOpened: {
+                        clipImport.ditto = window.editor.dittoDatabase()
+                        clipImport.copyq = window.editor.copyqData()
+                    }
             // <page clipboard>
             SettingsSection {
                 page: window.clipboardPage
@@ -9217,6 +9220,7 @@ Window {
                     property string path
                     property int split: 1 // 0 a line each, 1 paragraphs, 2 the whole file
                     property string ditto: ""
+                    property string copyq: "" // the folder of CopyQ's tabs
 
                     function pick() {
                         const picked = window.editor.pickClipboardImportFile()
@@ -9235,16 +9239,32 @@ Window {
                         window.editor.importClipboard(picked, split)
                     }
 
-                    Component.onCompleted: ditto = window.editor.dittoDatabase()
+                    Component.onCompleted: {
+                        ditto = window.editor.dittoDatabase()
+                        copyq = window.editor.copyqData()
+                    }
                 }
 
                 SettingRow {
+                    objectName: "clipboardImportRow"
                     title: qsTr("导入剪贴板历史")
-                    keywords: qsTr("Ditto;导入;迁移;文本;表格;txt;csv;import").split(";")
+                    keywords: qsTr("CopyQ;Ditto;导入;迁移;分组;文本;表格;txt;csv;import").split(";")
                     description: window.editor.clipboardImportMessage.length > 0
                                  ? window.editor.clipboardImportMessage
-                                 : qsTr("从 Ditto、文本文件（.txt）或表格文件（.csv）导入，放进一个新分组里，不会被自动删除")
+                                 : qsTr("从 CopyQ、Ditto、文本文件（.txt）或表格文件（.csv）导入，放进分组里，不会被自动删除")
 
+                    FlatButton {
+                        objectName: "clipboardImportCopyQButton"
+                        dpr: window.dpr
+                        visible: clipImport.copyq.length > 0
+                        enabled: !window.editor.clipboardImporting && !window.editor.clipboardBackupBusy
+                        text: qsTr("从 CopyQ 导入")
+                        glyph: "\uE8B5" // Import
+                        onClicked: {
+                            clipImport.path = ""
+                            window.editor.importClipboard(clipImport.copyq, 1)
+                        }
+                    }
                     FlatButton {
                         dpr: window.dpr
                         visible: clipImport.ditto.length > 0

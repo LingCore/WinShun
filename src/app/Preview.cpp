@@ -4027,6 +4027,44 @@ int runSettings(const QStringList& args)
         return finish(window, ok);
     }
 
+    // 从 CopyQ 导入 (设置 › 剪贴板 › 数据): the button is there when this computer
+    // has CopyQ's data (the run points LOCALAPPDATA at a folder with some),
+    // asks for that folder, and the row says how it went.
+    if (args.contains(u"--clipboard-import"_s)) {
+        bool ok = true;
+        const auto check = [&](bool condition, const char* message) {
+            if (!condition) {
+                qWarning("clipboard import: %s", message);
+                ok = false;
+            }
+        };
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("clipboardPage")), Q_ARG(QVariant, QVariant(2)));
+        settle(window, 3);
+        auto* button = visualNamed(window->contentItem(), u"clipboardImportCopyQButton"_s);
+        if (!button)
+            return finish(window, false);
+        check(button->isVisible(), "no CopyQ button although CopyQ's data is there");
+        ok = saveGrab(window, out.filePath(u"clipboard-import.png"_s)) && ok;
+        QString asked;
+        const auto heard = QObject::connect(editor, &SettingsEditor::clipboardImportRequested, window,
+            [&](const QString& path, int) { asked = path; });
+        const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window, 3);
+        QObject::disconnect(heard);
+        check(!asked.isEmpty() && asked == editor->copyqData(), "the button did not ask for CopyQ's folder");
+        clipimport::Report report;
+        report.added = 326;
+        report.duplicates = 4;
+        report.encrypted = {u"私密"_s};
+        editor->setClipboardImportDone(report, u"CopyQ 导入"_s);
+        settle(window, 3);
+        ok = saveGrab(window, out.filePath(u"clipboard-import-done.png"_s)) && ok;
+        return finish(window, ok);
+    }
+
     if (args.contains(u"--backup-settings"_s)) {
         bool ok = true;
         const auto check = [&](bool condition, const char* message) {

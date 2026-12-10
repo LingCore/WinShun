@@ -5,3 +5,4 @@
 *.mp3 binary
 /tests/data/signed-index/* -text
 /tests/fixtures/archives/* -text
+/tests/data/copyq/** -text

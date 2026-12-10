@@ -1,12 +1,14 @@
-// Importing clipboard history: Ditto's database, text and CSV files, and the
-// store's batch import under them. Also ClipImage, which they share with the
-// watcher: the picture of a metafile.
+// Importing clipboard history: CopyQ's tabs, Ditto's database, text and CSV
+// files, and the store's batch import under them. Also ClipImage, which they
+// share with the watcher: the picture of a metafile.
 #include "ClipImage.h"
 #include "ClipImport.h"
 #include "ClipImportJob.h"
 #include "ClipStore.h"
+#include "CopyQFiles.h"
 
 #include <QBuffer>
+#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -158,6 +160,79 @@ QString write(const QTemporaryDir& dir, const QString& name, const QByteArray& b
     return path;
 }
 
+// data/copyq: written by CopyQ 17.0.0 itself (tabs/ its tab files with the
+// large items' files beside them, export.cpq its 导出 of the same). The tab
+// files name the large items by where they were made, which is not here: they
+// are found under items/ beside them, as after a copy to another computer.
+bool copyFolder(const QString& from, const QString& to)
+{
+    if (!QDir().mkpath(to))
+        return false;
+    for (const QFileInfo& info : QDir(from).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString target = to + u'/' + info.fileName();
+        if (info.isDir() ? !copyFolder(info.filePath(), target) : !QFile::copy(info.filePath(), target))
+            return false;
+    }
+    return true;
+}
+
+QStringList groupNames(const ClipStore& store)
+{
+    QStringList names;
+    for (const ClipGroup& g : store.groups()) {
+        if (g.id != ClipStore::kPinned)
+            names.append(g.name);
+    }
+    return names;
+}
+
+const Clip* clipIn(const ClipStore& store, const QString& group, int row)
+{
+    const auto order = store.groupOrder(groupNamed(store, group));
+    return row < static_cast<int>(order.size()) ? store.clip(order[static_cast<std::size_t>(row)]) : nullptr;
+}
+
+// What the fixture holds, in the history after an import.
+void checkCopyQ(const ClipStore& store)
+{
+    QCOMPARE(groupNames(store), (QStringList {u"CopyQ 剪贴板"_s, u"常用回复"_s, u"工作/代码"_s, u"图片"_s, u"同名内容"_s, u"备忘"_s}));
+    QCOMPARE(textsIn(store, groupNamed(store, u"CopyQ 剪贴板"_s)), (QStringList {u"历史里的第一条"_s, u"历史里的第二条"_s}));
+    QCOMPARE(textsIn(store, groupNamed(store, u"常用回复"_s)),
+        (QStringList {u"第一条：您好，很高兴为您服务"_s, u"第二条：收到，明天给你"_s, u"第三条：祝好"_s}));
+    QCOMPARE(clipIn(store, u"常用回复"_s, 0)->note, u"开场白"_s);
+    QCOMPARE(clipIn(store, u"常用回复"_s, 1)->note, QString());
+    // The same words in a second tab are in both.
+    QCOMPARE(textsIn(store, groupNamed(store, u"同名内容"_s)), QStringList {u"第三条：祝好"_s});
+
+    const Clip* code = clipIn(store, u"工作/代码"_s, 0);
+    QCOMPARE(code->text, u"SELECT *\r\nFROM users\r\nWHERE id = 1;"_s);
+    const Clip* bold = clipIn(store, u"工作/代码"_s, 1);
+    QCOMPARE(bold->text, u"bold word"_s);
+    // The HTML as Windows' "HTML Format", its places right.
+    const QByteArray html = store.payload(bold->id).html;
+    QVERIFY(html.startsWith("Version:0.9\r\nStartHTML:"));
+    const auto place = [&html](const char* name) {
+        const qsizetype at = html.indexOf(name) + qstrlen(name);
+        return html.mid(at, 10).toLongLong();
+    };
+    QCOMPARE(html.mid(place("StartFragment:"), place("EndFragment:") - place("StartFragment:")), QByteArray("<b>bold</b> word"));
+    QCOMPARE(place("EndHTML:"), html.size());
+    const Clip* files = clipIn(store, u"工作/代码"_s, 2);
+    QCOMPARE(files->kind, ClipKind::Files);
+    QCOMPARE(files->text, u"C:\\Windows\\win.ini\nC:\\Windows\\中文 name.txt"_s);
+
+    // The long text and the larger picture are in files of their own.
+    const Clip* longText = clipIn(store, u"图片"_s, 0);
+    QVERIFY(longText->text.startsWith(u"很长的一段文字0 "_s));
+    QVERIFY(store.payload(longText->id).text.endsWith(u"很长的一段文字149 "_s));
+    const Clip* big = clipIn(store, u"图片"_s, 1);
+    QCOMPARE(big->kind, ClipKind::Image);
+    QCOMPARE(QSize(big->width, big->height), QSize(60, 40));
+    QCOMPARE(QImage(store.imagePath(big->id)).size(), QSize(60, 40));
+    const Clip* small = clipIn(store, u"图片"_s, 2);
+    QCOMPARE(QSize(small->width, small->height), QSize(24, 16));
+}
+
 } // namespace
 
 class ClipImportTest : public QObject {
@@ -209,6 +284,149 @@ private slots:
         QCOMPARE(again.clips().size(), store.clips().size());
         QCOMPARE(textsIn(again, groupNamed(again, u"新来的"_s)), (QStringList {u"甲"_s, u"乙"_s}));
         QCOMPARE(again.clip(store.groupOrder(fresh).front())->created, kStart);
+    }
+
+    void copyqTabs()
+    {
+        QTemporaryDir dir;
+        const QString tabs = dir.filePath(u"copyq"_s);
+        QVERIFY(copyFolder(QStringLiteral(WINSHUN_TEST_DATA "/copyq/tabs"), tabs));
+        QCOMPARE(sourceOf(tabs), Source::CopyQ);
+        QCOMPARE(copyq::dataFolderIn({dir.filePath(u"nothing"_s), tabs}), QDir::toNativeSeparators(tabs));
+
+        ClipStore store(dir.filePath(u"history"_s));
+        QVERIFY(store.open(kStart));
+        const Report report = runImport(store, tabs);
+        QCOMPARE(report.error, Error::None);
+        QCOMPARE(report.added, 13);
+        QCOMPARE(report.duplicates, 0);
+        QCOMPARE(report.skipped, 0);
+        QVERIFY(report.encrypted.isEmpty() && report.unread.isEmpty());
+        store.flush();
+        checkCopyQ(store);
+
+        // Again: all there already, nothing twice.
+        const Report again = runImport(store, tabs);
+        QCOMPARE(again.added, 0);
+        QCOMPARE(again.duplicates, 13);
+
+        // On disk the same, the notes too.
+        store.flush();
+        ClipStore reopened(dir.filePath(u"history"_s));
+        QVERIFY(reopened.open(kStart));
+        checkCopyQ(reopened);
+    }
+
+    void copyqExport()
+    {
+        QTemporaryDir dir;
+        const QString file = QStringLiteral(WINSHUN_TEST_DATA "/copyq/export.cpq");
+        QCOMPARE(sourceOf(file), Source::CopyQ);
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const Report report = runImport(store, file);
+        QCOMPARE(report.error, Error::None);
+        QCOMPARE(report.added, 13);
+        store.flush();
+        checkCopyQ(store);
+    }
+
+    // What the history had before is still put into the tab it is in.
+    void copyqTabsKeepWhatTheHistoryHasAlready()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        for (const QString& text : {u"第三条：祝好"_s, u"历史里的第一条"_s}) {
+            ClipCapture own;
+            own.kind = ClipKind::Text;
+            own.text = text;
+            QVERIFY(store.add(own, kStart) != 0);
+        }
+        const Report report = runImport(store, QStringLiteral(WINSHUN_TEST_DATA "/copyq/export.cpq"));
+        // CopyQ's own history is not taken twice; its tabs are whole.
+        QCOMPARE(report.duplicates, 1);
+        QCOMPARE(report.added, 12);
+        QCOMPARE(textsIn(store, groupNamed(store, u"常用回复"_s)).size(), 3);
+        QCOMPARE(textsIn(store, groupNamed(store, u"同名内容"_s)), QStringList {u"第三条：祝好"_s});
+    }
+
+    void copyqOneTabFile()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const QString file = QStringLiteral(WINSHUN_TEST_DATA "/copyq/tabs/copyq_tab_5bi455So5Zue5aSN.dat");
+        QCOMPARE(runImport(store, file).added, 3);
+        QCOMPARE(groupNames(store), QStringList {u"常用回复"_s});
+    }
+
+    // A tab with a password, one cut short, an export with a password.
+    void copyqLockedAndDamaged()
+    {
+        QTemporaryDir dir;
+        const QString tabs = dir.filePath(u"copyq"_s);
+        QVERIFY(copyFolder(QStringLiteral(WINSHUN_TEST_DATA "/copyq/tabs"), tabs));
+        const auto tabFile = [&](const QString& name) {
+            QByteArray base64 = name.toUtf8().toBase64();
+            return tabs + u"/copyq_tab_"_s + QString::fromLatin1(base64.replace('/', '-')) + u".dat"_s;
+        };
+        {
+            QFile locked(tabFile(u"私密"_s));
+            QVERIFY(locked.open(QIODevice::WriteOnly));
+            QDataStream out(&locked);
+            out.setVersion(QDataStream::Qt_4_7);
+            out << u"CopyQ_encrypted_tab v2"_s << QByteArray("sealed");
+            QFile cut(tabFile(u"坏的"_s));
+            QVERIFY(cut.open(QIODevice::WriteOnly));
+            QDataStream half(&cut);
+            half.setVersion(QDataStream::Qt_4_7);
+            half << qint32(5) << qint32(-2) << qint32(1) << u"4"_s << false << QByteArray("whole one");
+        }
+        ClipStore store(dir.filePath(u"history"_s));
+        QVERIFY(store.open(kStart));
+        const Report report = runImport(store, tabs);
+        QCOMPARE(report.error, Error::None);
+        QCOMPARE(report.encrypted, QStringList {u"私密"_s});
+        QCOMPARE(report.unread, QStringList {u"坏的"_s});
+        QCOMPARE(report.added, 14); // the others whole, and what the cut one had
+
+        const auto exported = [&](const char* header) {
+            QByteArray bytes;
+            QDataStream out(&bytes, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_4_7);
+            out << QByteArray(header);
+            return write(dir, QString::fromLatin1(header) + u".cpq"_s, bytes);
+        };
+        QCOMPARE(runImport(store, exported("CopyQ v5")).error, Error::CopyQPassword);
+        QCOMPARE(runImport(store, exported("CopyQ v9")).error, Error::NotCopyQ);
+    }
+
+    void copyqNames()
+    {
+        QCOMPARE(copyq::shownName(u"&clipboard"_s), u"clipboard"_s);
+        QCOMPARE(copyq::shownName(u"剪贴板(&C)"_s), u"剪贴板"_s);
+        QCOMPARE(copyq::shownName(u"A && B"_s), u"A & B"_s);
+        QCOMPARE(copyq::shownName(u"工作/代码"_s), u"工作/代码"_s);
+    }
+
+    // The CopyQ of a computer that has one: WINSHUN_TEST_COPYQ=<its folder>,
+    // or "auto" to find it as the settings' 从 CopyQ 导入 does.
+    void realCopyQ()
+    {
+        QString folder = qEnvironmentVariable("WINSHUN_TEST_COPYQ");
+        if (folder.isEmpty())
+            QSKIP("WINSHUN_TEST_COPYQ not set");
+        if (folder == u"auto")
+            folder = copyq::dataFolder();
+        qInfo() << "CopyQ's folder:" << folder;
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const Report report = runImport(store, folder);
+        qInfo() << "added" << report.added << "duplicates" << report.duplicates << "skipped" << report.skipped << "groups"
+                << groupNames(store) << "encrypted" << report.encrypted << "unread" << report.unread;
+        QCOMPARE(report.error, Error::None);
     }
 
     void dittoProtectedEntries()

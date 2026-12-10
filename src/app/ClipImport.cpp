@@ -2,6 +2,7 @@
 
 #include "ClipImage.h"
 #include "ContentScanner.h"
+#include "CopyQFiles.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -14,6 +15,7 @@
 #include <QSqlQuery>
 #include <QStringDecoder>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include <windows.h>
 
@@ -516,12 +518,211 @@ Report importDitto(const QString& path, const Hooks& hooks)
     return report;
 }
 
+// ---- CopyQ ----------------------------------------------------------------------
+
+constexpr qsizetype kMaxNote = 2000;
+
+// CopyQ keeps a copy's HTML by itself; Windows' "HTML Format", which the
+// history keeps, puts a header before it saying where, in bytes, the page and
+// the part copied begin and end.
+QByteArray htmlFormat(const QByteArray& html)
+{
+    if (html.startsWith("Version:"))
+        return html;
+    QByteArray part = decodeText(html).toUtf8();
+    part.replace("<!--StartFragment-->", "").replace("<!--EndFragment-->", "");
+    const QByteArray before = "<html><body>\r\n<!--StartFragment-->";
+    const QByteArray after = "<!--EndFragment-->\r\n</body></html>";
+    const auto header = [](qsizetype start, qsizetype end, qsizetype from, qsizetype to) {
+        const auto place = [](qsizetype n) { return QByteArray::number(n).rightJustified(10, '0'); };
+        return "Version:0.9\r\nStartHTML:" + place(start) + "\r\nEndHTML:" + place(end) + "\r\nStartFragment:" + place(from)
+            + "\r\nEndFragment:" + place(to) + "\r\n";
+    };
+    const qsizetype start = header(0, 0, 0, 0).size();
+    const qsizetype from = start + before.size();
+    const qsizetype to = from + part.size();
+    return header(start, to + after.size(), from, to) + before + part + after;
+}
+
+// The words of a copy that came as HTML only.
+QString wordsOfHtml(QString html)
+{
+    static const QRegularExpression unseen(u"<(style|script|head)\\b.*?</\\1\\s*>"_s,
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression breaks(u"<br\\s*/?>|</(p|div|li|tr|h[1-6])\\s*>"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression tags(u"<[^>]*>"_s);
+    html.remove(unseen);
+    html.replace(breaks, u"\n"_s);
+    html.remove(tags);
+    html.replace(u"&nbsp;"_s, u" "_s).replace(u"&lt;"_s, u"<"_s).replace(u"&gt;"_s, u">"_s);
+    html.replace(u"&quot;"_s, u"\""_s).replace(u"&amp;"_s, u"&"_s);
+    return trimBlankLines(html);
+}
+
+// One of CopyQ's items as an entry; false when there is nothing the history keeps.
+bool fromCopyQ(const copyq::Item& data, ClipImportItem& item)
+{
+    item.note = QString::fromUtf8(data.value(u"application/x-copyq-item-notes"_s)).trimmed().left(kMaxNote);
+    const auto asText = [&item](const QString& text) {
+        item.kind = kindOfText(text);
+        item.text = text;
+        item.hash = clipHash(item.kind, text);
+    };
+    // The same order the watcher reads in: files, text, a picture.
+    QStringList files;
+    const QStringList lines = QString::fromUtf8(data.value(u"text/uri-list"_s)).split(u'\n', Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        const QString address = line.trimmed();
+        if (address.isEmpty() || address.startsWith(u'#'))
+            continue;
+        const QUrl url(address);
+        if (!url.isLocalFile()) { // links: they are text
+            files.clear();
+            break;
+        }
+        files.append(QDir::toNativeSeparators(url.toLocalFile()));
+    }
+    if (!files.isEmpty()) {
+        item.kind = ClipKind::Files;
+        item.text = files.join(u'\n');
+        item.hash = clipHash(item.kind, item.text);
+        return true;
+    }
+    QString text = QString::fromUtf8(data.value(u"text/plain;charset=utf-8"_s));
+    if (text.isEmpty())
+        text = QString::fromUtf8(data.value(u"text/plain"_s));
+    if (text.isEmpty())
+        text = QString::fromUtf8(data.value(u"text/uri-list"_s)).trimmed();
+    if (const qsizetype nul = text.indexOf(QChar(0)); nul >= 0)
+        text.truncate(nul);
+    const QByteArray html = data.value(u"text/html"_s);
+    const bool htmlFits = !html.isEmpty() && html.size() <= kMaxFormatBytes;
+    if (!text.trimmed().isEmpty()) {
+        if (text.size() > kMaxText)
+            return false;
+        asText(text);
+        if (text.size() <= kFormattedUpTo) {
+            if (htmlFits)
+                item.html = htmlFormat(html);
+            for (const QString& type : {u"text/richtext"_s, u"application/rtf"_s, u"text/rtf"_s,
+                     u"application/x-qt-windows-mime;value=\"Rich Text Format\""_s}) {
+                if (const QByteArray rtf = data.value(type); !rtf.isEmpty() && rtf.size() <= kMaxFormatBytes) {
+                    item.rtf = withoutTrailingNuls(rtf);
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+    for (const QString& type : {u"image/png"_s, u"image/gif"_s, u"image/webp"_s, u"image/jpeg"_s, u"image/bmp"_s, u"image/tiff"_s}) {
+        const QByteArray bytes = data.value(type);
+        if (bytes.isEmpty() || bytes.size() > kMaxImageBytes)
+            continue;
+        DecodedClipImage picture = decodeClipImage(bytes);
+        if (picture.firstFrame.isNull())
+            continue;
+        item.kind = ClipKind::Image;
+        item.imageData = std::move(picture.data);
+        item.imageFormat = picture.format;
+        item.animated = picture.animated;
+        item.width = picture.firstFrame.width();
+        item.height = picture.firstFrame.height();
+        item.hash = std::move(picture.hash);
+        return true;
+    }
+    if (!htmlFits)
+        return false;
+    const QString words = wordsOfHtml(decodeText(html));
+    if (words.isEmpty() || words.size() > kMaxText)
+        return false;
+    asText(words);
+    item.html = htmlFormat(html);
+    return true;
+}
+
+Report importCopyQ(const QString& path, const Options& options, const Hooks& hooks)
+{
+    Report report;
+    std::vector<copyq::Tab> tabs;
+    switch (copyq::tabs(path, tabs)) {
+    case copyq::Open::NotCopyQ:
+        report.error = Error::NotCopyQ;
+        return report;
+    case copyq::Open::Password:
+        report.error = Error::CopyQPassword;
+        return report;
+    case copyq::Open::Ok:
+        break;
+    }
+    // A running CopyQ has its newest only in memory: its own export of all it
+    // has is read instead of its files. Not with a locked tab, which it would
+    // ask a password for.
+    if (QFileInfo(path).isDir()) {
+        if (const QString program = copyq::runningFor(path); !program.isEmpty()) {
+            QTemporaryDir temp;
+            const QString file = temp.filePath(u"copyq.cpq"_s);
+            std::vector<copyq::Tab> live;
+            if (temp.isValid() && std::ranges::none_of(tabs, &copyq::Tab::locked) && copyq::exportAll(program, file)
+                && copyq::tabs(file, live) == copyq::Open::Ok)
+                tabs = std::move(live);
+            else
+                report.stale = true;
+        }
+    }
+    int total = 0;
+    for (const copyq::Tab& tab : tabs)
+        total += tab.items;
+    Feeder feeder(hooks, report, total);
+    const qint64 now = options.now > 0 ? options.now : QDateTime::currentMSecsSinceEpoch();
+    for (const copyq::Tab& tab : tabs) {
+        if (feeder.cancelled())
+            break;
+        // CopyQ's first tab is its history; the others hold what its user put there.
+        const bool history = tab.name == u"&clipboard";
+        const QString group = history ? QCoreApplication::translate("ClipImport", "CopyQ 剪贴板") : copyq::shownName(tab.name);
+        if (tab.locked) {
+            report.encrypted.append(group);
+            continue;
+        }
+        // CopyQ keeps no times: the top of a tab is as new as its file.
+        qint64 time = tab.changed > 0 ? tab.changed : now;
+        int locked = 0;
+        const bool whole = copyq::read(
+            tab,
+            [&](copyq::Item&& data) {
+                if (feeder.cancelled())
+                    return false;
+                feeder.looked();
+                ClipImportItem item;
+                if (!fromCopyQ(data, item)) {
+                    ++report.skipped;
+                    return true;
+                }
+                item.group = group;
+                item.perGroup = !history;
+                item.created = item.used = time;
+                time -= 1000;
+                feeder.add(std::move(item));
+                return true;
+            },
+            &locked);
+        if (locked > 0)
+            report.encrypted.append(group);
+        if (!whole)
+            report.unread.append(group);
+    }
+    feeder.flush();
+    return report;
+}
+
 } // namespace
 
 // --- public -----------------------------------------------------------------
 
 Source sourceOf(const QString& path)
 {
+    if (copyq::isCopyQ(path))
+        return Source::CopyQ;
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == u"csv"_s)
         return Source::Csv;
@@ -533,8 +734,11 @@ Source sourceOf(const QString& path)
 
 QString groupName(const QString& path)
 {
-    if (sourceOf(path) == Source::Ditto)
+    const Source source = sourceOf(path);
+    if (source == Source::Ditto)
         return QCoreApplication::translate("ClipImport", "Ditto 导入");
+    if (source == Source::CopyQ)
+        return QCoreApplication::translate("ClipImport", "CopyQ 导入");
     return QCoreApplication::translate("ClipImport", "%1 导入").arg(QFileInfo(path).completeBaseName());
 }
 
@@ -662,6 +866,8 @@ Report importFile(const QString& path, const Options& options, const Hooks& hook
     switch (sourceOf(path)) {
     case Source::Ditto:
         return importDitto(path, hooks);
+    case Source::CopyQ:
+        return importCopyQ(path, options, hooks);
     case Source::Csv:
         return importPlainText(path, options, hooks, true);
     case Source::Text:

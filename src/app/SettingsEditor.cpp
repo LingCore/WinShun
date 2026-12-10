@@ -13,6 +13,7 @@
 
 #include "ClipBackupFiles.h"
 #include "ClipImport.h"
+#include "CopyQFiles.h"
 #include "CliSetup.h"
 #include "ScoopInstall.h"
 #include "CommandLine.h"
@@ -3093,8 +3094,8 @@ QString SettingsEditor::pickClipboardImportFile()
         return {};
     const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     const QString path = shell::pickFile(owner, tr("导入剪贴板历史"),
-        {{tr("支持的文件"), u"*.db;*.txt;*.csv"_s}, {tr("Ditto 数据库"), u"*.db"_s}, {tr("文本"), u"*.txt"_s},
-            {tr("表格"), u"*.csv"_s}, {tr("所有文件"), u"*.*"_s}});
+        {{tr("支持的文件"), u"*.cpq;*.db;*.txt;*.csv"_s}, {tr("CopyQ 导出的文件"), u"*.cpq"_s}, {tr("Ditto 数据库"), u"*.db"_s},
+            {tr("文本"), u"*.txt"_s}, {tr("表格"), u"*.csv"_s}, {tr("所有文件"), u"*.*"_s}});
     return QDir::toNativeSeparators(path);
 }
 
@@ -3110,6 +3111,11 @@ QString SettingsEditor::dittoDatabase() const
         return {};
     const QString path = appData + u"/Ditto/Ditto.db"_s;
     return QFileInfo::exists(path) ? QDir::toNativeSeparators(path) : QString();
+}
+
+QString SettingsEditor::copyqData() const
+{
+    return copyq::dataFolder();
 }
 
 void SettingsEditor::importClipboard(const QString& path, int split)
@@ -3149,6 +3155,12 @@ void SettingsEditor::setClipboardImportDone(const clipimport::Report& report, co
         case Error::CannotCopy:
             why = tr("复制不了 Ditto 的数据库（磁盘空间不够，或被占用）");
             break;
+        case Error::NotCopyQ:
+            why = tr("读不出 CopyQ 的内容，文件可能已损坏");
+            break;
+        case Error::CopyQPassword:
+            why = tr("这个导出文件设了密码；在 CopyQ 里不勾选加密，重新导出一份");
+            break;
         case Error::NoHistory:
             why = tr("剪贴板历史没有打开");
             break;
@@ -3174,6 +3186,12 @@ void SettingsEditor::setClipboardImportDone(const clipimport::Report& report, co
             m_clipboardImportMessage += report.ownGroupUsed && !group.isEmpty()
                 ? tr("。放在分组“%1”里，不会被自动删除").arg(group)
                 : tr("。放在分组里，不会被自动删除");
+        if (!report.encrypted.isEmpty())
+            m_clipboardImportMessage += tr("。加密的内容没导入：%1").arg(report.encrypted.join(tr("、")));
+        if (!report.unread.isEmpty())
+            m_clipboardImportMessage += tr("。这些分组没读全：%1").arg(report.unread.join(tr("、")));
+        if (report.stale)
+            m_clipboardImportMessage += tr("。CopyQ 开着，最近几分钟的内容可能没带过来：退出 CopyQ 后再导一次，不会重复");
     }
     emit clipboardImportChanged();
 }

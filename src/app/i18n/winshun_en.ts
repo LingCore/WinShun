@@ -1916,6 +1916,14 @@
         <translation>Ditto import</translation>
     </message>
     <message>
+        <source>CopyQ 导入</source>
+        <translation>CopyQ import</translation>
+    </message>
+    <message>
+        <source>CopyQ 剪贴板</source>
+        <translation>CopyQ clipboard</translation>
+    </message>
+    <message>
         <source>%1 导入</source>
         <translation>%1 import</translation>
     </message>
@@ -9649,12 +9657,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Import clipboard history</translation>
     </message>
     <message>
-        <source>Ditto;导入;迁移;文本;表格;txt;csv;import</source>
-        <translation>Ditto;import;migrate;text;table;spreadsheet;txt;csv</translation>
+        <source>CopyQ;Ditto;导入;迁移;分组;文本;表格;txt;csv;import</source>
+        <translation>CopyQ;Ditto;import;migrate;groups;tabs;text;table;spreadsheet;txt;csv</translation>
     </message>
     <message>
-        <source>从 Ditto、文本文件（.txt）或表格文件（.csv）导入，放进一个新分组里，不会被自动删除</source>
-        <translation>Import from Ditto, a text file (.txt) or a table (.csv) into a new group; they are never deleted automatically</translation>
+        <source>从 CopyQ、Ditto、文本文件（.txt）或表格文件（.csv）导入，放进分组里，不会被自动删除</source>
+        <translation>Import from CopyQ, Ditto, a text file (.txt) or a table (.csv) into groups; they are never deleted automatically</translation>
+    </message>
+    <message>
+        <source>从 CopyQ 导入</source>
+        <translation>Import from CopyQ</translation>
     </message>
     <message>
         <source>从 Ditto 导入</source>
@@ -20156,6 +20168,30 @@ Content index: %5</translation>
     <message>
         <source>复制不了 Ditto 的数据库（磁盘空间不够，或被占用）</source>
         <translation>Cannot copy Ditto&apos;s database (not enough disk space, or it is locked)</translation>
+    </message>
+    <message>
+        <source>CopyQ 导出的文件</source>
+        <translation>CopyQ export</translation>
+    </message>
+    <message>
+        <source>读不出 CopyQ 的内容，文件可能已损坏</source>
+        <translation>CopyQ&apos;s data cannot be read; the file may be damaged</translation>
+    </message>
+    <message>
+        <source>这个导出文件设了密码；在 CopyQ 里不勾选加密，重新导出一份</source>
+        <translation>This export has a password; export it again from CopyQ without encryption</translation>
+    </message>
+    <message>
+        <source>。加密的内容没导入：%1</source>
+        <translation>. Not imported, encrypted: %1</translation>
+    </message>
+    <message>
+        <source>。这些分组没读全：%1</source>
+        <translation>. These groups could not be read to the end: %1</translation>
+    </message>
+    <message>
+        <source>。CopyQ 开着，最近几分钟的内容可能没带过来：退出 CopyQ 后再导一次，不会重复</source>
+        <translation>. CopyQ is running, so what it copied in the last few minutes may be missing: quit CopyQ and import again (nothing is doubled)</translation>
     </message>
     <message>
         <source>剪贴板历史没有打开</source>

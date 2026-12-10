@@ -10,10 +10,11 @@
 
 namespace ws::clipimport {
 
-enum class Source { Ditto, Text, Csv };
+enum class Source { Ditto, CopyQ, Text, Csv };
 
-// What a file is, by its name and its first bytes: Ditto's database (a
-// SQLite file), a CSV table, or plain text.
+// What a file is, by its name and its first bytes: CopyQ's (its data folder,
+// a tab file or an export; CopyQFiles.h), Ditto's database (a SQLite file),
+// a CSV table, or plain text.
 Source sourceOf(const QString& path);
 
 // The base name of the group an import goes in: "Ditto 导入", "notes 导入".
@@ -46,6 +47,8 @@ enum class Error : std::uint8_t {
     TooLarge, // a text or CSV file over 1 GB
     NotDitto, // a database, but not Ditto's (or protected, or damaged)
     CannotCopy, // Ditto's database could not be copied to read (space, or locked)
+    NotCopyQ, // nothing of CopyQ's that can be read
+    CopyQPassword, // a file CopyQ exported with a password
     NoHistory, // the clipboard history is not open
     Busy, // another import is running
 };
@@ -58,6 +61,11 @@ struct Report {
     bool ownGroupUsed = false; // entries went into the group named after the file
     bool cancelled = false;
     Error error = Error::None;
+    QStringList encrypted; // groups (CopyQ's tabs) left out, or partly, for their password
+    QStringList unread; // groups whose file could not be read to the end
+    // CopyQ is running and could not be asked for what it has: what it has
+    // not written to its files yet is missing.
+    bool stale = false;
 };
 
 // Reads the file and hands its entries to hooks.sink. Any thread; nothing of

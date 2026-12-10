@@ -1654,13 +1654,17 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
     fresh.reserve(items.size());
     QSet<QByteArray> known;
     known.reserve(static_cast<qsizetype>(m_clips.size() + items.size()));
-    for (const Clip& c : m_clips)
+    QSet<std::pair<qint64, QByteArray>> inGroups; // group, hash: for entries that are per group
+    for (const Clip& c : m_clips) {
         known.insert(c.hash);
+        if (c.group != 0)
+            inGroups.insert({c.group, c.hash});
+    }
     QHash<QString, qint64> groupIds; // by name, for this batch
     QHash<qint64, qint64> nextRank; // per group: after what it has
     for (ClipImportItem& item : items) {
         const QByteArray hash = item.hash.isEmpty() ? clipHash(item.kind, item.text) : item.hash;
-        if (known.contains(hash)) {
+        if (!item.perGroup && known.contains(hash)) {
             ++result.duplicates;
             continue;
         }
@@ -1675,6 +1679,11 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
             }
             groupIds.insert(name, groupId);
         }
+        if (item.perGroup && inGroups.contains({groupId, hash})) {
+            ++result.duplicates;
+            continue;
+        }
+        inGroups.insert({groupId, hash});
         if (!nextRank.contains(groupId)) {
             qint64 next = 0;
             for (const Clip& c : m_clips) {
@@ -1695,6 +1704,7 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
         clip.created = item.created;
         clip.used = std::max(item.used, item.created);
         clip.source = item.source;
+        clip.note = item.note;
         clip.group = groupId;
         clip.rank = nextRank[groupId]++;
         clip.width = item.width;
@@ -1737,8 +1747,8 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
         db.transaction();
         QSqlQuery query(db);
         query.prepare(u"INSERT INTO clips (id, kind, text, length, html, rtf, hash, created, used, source, sourcePath, "
-                      u"groupId, rank, width, height, bytes, imageFormat, animated) "
-                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)"_s);
+                      u"groupId, rank, width, height, bytes, imageFormat, animated, note) "
+                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)"_s);
         for (const Prepared& p : fresh) {
             const Clip& c = p.clip;
             query.addBindValue(c.id);
@@ -1758,6 +1768,7 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
             query.addBindValue(c.bytes);
             query.addBindValue(static_cast<int>(c.imageFormat));
             query.addBindValue(c.animated ? 1 : 0);
+            query.addBindValue(text(c.note));
             bool ok = run(query, "Importing an entry");
             if (c.kind == ClipKind::Image) {
                 QSaveFile file(imagePath(c.id, c.imageFormat));

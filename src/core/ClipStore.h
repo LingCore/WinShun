@@ -222,6 +222,10 @@ struct ClipImportItem {
     // empty: the import's own group. Their order in a batch is their order in it.
     QString group;
     bool keepForever = false; // source's explicit protection: import into the built-in Fixed group (#56)
+    QString note; // as Clip::note
+    // Its user put it in this group (CopyQ's tabs): left out only when the
+    // group has it already, not when it is somewhere else in the history.
+    bool perGroup = false;
 };
 
 struct ClipImportResult {
