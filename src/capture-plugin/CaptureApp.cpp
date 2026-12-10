@@ -403,6 +403,9 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             QJsonObject item {{u"id"_s, itemId}, {u"title"_s, title}, {u"subtitle"_s, subtitle}, {u"icon"_s, u"glyph:U+"_s + glyph}};
             if (byName)
                 item.insert(u"score"_s, 100);
+            // What Enter does, for the footer to say: a row with no action named says 复制.
+            const QString verb = itemId == u"settings" ? tr("打开") : itemId.startsWith(u"pinGroup:") ? tr("切换") : tr("开始");
+            item.insert(u"actions"_s, QJsonArray {QJsonObject {{u"id"_s, u"default"_s}, {u"title"_s, verb}}});
             // Can be kept in Win顺's favorites (a click on its icon, no hotkey to
             // remember): each a function that stays, not a pin group that may go.
             if (!itemId.startsWith(u"pinGroup:") || itemId == u"pinGroup:*")
@@ -482,7 +485,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 if (probe.createGroup(newName, &err)) {
                     items.append(QJsonObject {{u"id"_s, u"pinGroupCreate:"_s + newName},
                         {u"title"_s, tr("新建并切换到贴图分组「%1」").arg(newName)},
-                        {u"subtitle"_s, tr("创建新分组并设为当前贴图分组")}, {u"icon"_s, u"glyph:U+E710"_s}});
+                        {u"subtitle"_s, tr("创建新分组并设为当前贴图分组")}, {u"icon"_s, u"glyph:U+E710"_s},
+                        {u"actions"_s, QJsonArray {QJsonObject {{u"id"_s, u"default"_s}, {u"title"_s, tr("新建")}}}}});
                 }
             }
         }

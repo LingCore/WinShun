@@ -381,7 +381,7 @@ icon = ph:clipboard-text
 name = Win顺 功能一览 | WinShun: what it can do
 open = winshun:settings/guide
 keywords = 帮助; 使用帮助; 怎么用; 功能一览; 使用说明; 教程; help; guide; tutorial
-icon = winshun
+icon = ph:lightbulb
 
 # ---------------------------------------------------------------- 电源与会话
 # Win顺 直接执行（GitHub #428）：关机、重启、睡眠、休眠、注销均需二次确认，

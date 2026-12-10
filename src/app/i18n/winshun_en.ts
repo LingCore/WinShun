@@ -19742,6 +19742,14 @@ Content index: %5</translation>
         <source>快捷键 · %1</source>
         <translation>Shortcut · %1</translation>
     </message>
+    <message>
+        <source>复制过的文字、图片和文件</source>
+        <translation>Text, pictures and files you copied</translation>
+    </message>
+    <message>
+        <source>能做什么、怎么做，点一下就试</source>
+        <translation>What it can do and how, with a click to try</translation>
+    </message>
 </context>
 <context>
     <name>ws::Settings</name>

@@ -73,6 +73,7 @@ bool userIsAdministrator();
 inline constexpr QStringView kRestartElevatedCommand = u"winshun:restart-as-administrator";
 // The place "剪贴板历史": Win顺's own window, opened by the launcher.
 inline constexpr QStringView kClipboardCommand = u"winshun:clipboard";
+inline constexpr QStringView kGuideCommand = u"winshun:settings/guide"; // 功能一览
 
 // Windows power and session actions in places.txt (GitHub #428):
 // "winshun:power/shutdown", "restart", "sleep", "hibernate", "lock", "signout".
