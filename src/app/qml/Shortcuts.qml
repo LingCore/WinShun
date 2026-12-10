@@ -37,6 +37,7 @@ QtObject {
         { where: "global", group: qsTr("打开"), keys: c => c.clipboardHotkey, text: qsTr("打开剪贴板"), setting: { page: "clipboard", tab: 1, part: "clipboardWinVRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.folderMenuHotkey ?? "", text: qsTr("弹出文件夹快捷菜单"), setting: { page: "integration", tab: 2, part: "folderMenuHotkeyRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.captureKeys, text: qsTr("截图"), setting: { page: "plugins", tab: 0, capture: true } },
+        { where: "global", group: qsTr("打开"), keys: c => c.spacePreviewKey ?? "", text: qsTr("在资源管理器、桌面里预览选中的文件"), setting: { page: "integration", tab: 1, part: "spacePreviewRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.pastePlainHotkey ?? "", text: qsTr("在任何程序里粘贴为纯文本"), setting: { page: "clipboard", tab: 1, part: "pastePlainHotkeyRow" } },
         // the search box
         { where: "launcher", group: qsTr("移动"), brief: true, keys: "↑ ↓", text: qsTr("上下移动，PgUp PgDn 翻页") },

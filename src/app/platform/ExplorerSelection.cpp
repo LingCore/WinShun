@@ -1,0 +1,142 @@
+#include "ExplorerSelection.h"
+
+#include "ComCallLimit.h"
+
+#include <ole2.h> // before exdisp.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
+
+#include <exdisp.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
+
+#include <chrono>
+
+using Microsoft::WRL::ComPtr;
+
+namespace ws::explorerselection {
+
+namespace {
+
+// Explorer answers in a few milliseconds; one that is busy (a network folder,
+// a slow extension) is not waited for.
+constexpr auto kAnswerLimit = std::chrono::milliseconds(500);
+
+ComPtr<IShellBrowser> browserIn(IDispatch* window)
+{
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    if (FAILED(window->QueryInterface(IID_PPV_ARGS(&services)))
+        || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser))))
+        return nullptr;
+    return browser;
+}
+
+// The shell's browser of the Explorer tab, or of the desktop (no tab).
+ComPtr<IShellBrowser> browserOf(HWND tab, const ComCallLimit& limit)
+{
+    ComPtr<IShellWindows> windows;
+    if (FAILED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))))
+        return nullptr;
+    if (!tab) {
+        VARIANT desktop {};
+        desktop.vt = VT_I4;
+        desktop.lVal = CSIDL_DESKTOP;
+        VARIANT none {};
+        long hwnd = 0;
+        ComPtr<IDispatch> found;
+        if (windows->FindWindowSW(&desktop, &none, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &found) != S_OK || !found)
+            return nullptr;
+        return browserIn(found.Get());
+    }
+    long count = 0;
+    if (FAILED(windows->get_Count(&count)))
+        return nullptr;
+    for (long i = 0; i < count && !limit.passed(); ++i) {
+        VARIANT index {};
+        index.vt = VT_I4;
+        index.lVal = i;
+        ComPtr<IDispatch> window;
+        if (windows->Item(index, &window) != S_OK || !window)
+            continue;
+        ComPtr<IShellBrowser> browser = browserIn(window.Get());
+        HWND shown = nullptr;
+        if (browser && SUCCEEDED(browser->GetWindow(&shown)) && shown == tab)
+            return browser;
+    }
+    return nullptr;
+}
+
+std::wstring nameOf(IShellItem* item, SIGDN kind)
+{
+    PWSTR text = nullptr;
+    if (FAILED(item->GetDisplayName(kind, &text)) || !text)
+        return {};
+    std::wstring name = text;
+    ::CoTaskMemFree(text);
+    return name;
+}
+
+// The item with the focus rectangle when it is one of those selected (the one
+// last clicked or moved to), else the first selected.
+ComPtr<IShellItem> chosenIn(IFolderView2* view)
+{
+    ComPtr<IShellItem> item;
+    int focused = -1;
+    if (SUCCEEDED(view->GetFocusedItem(&focused)) && focused >= 0) {
+        PITEMID_CHILD child = nullptr;
+        if (SUCCEEDED(view->Item(focused, &child)) && child) {
+            DWORD state = 0;
+            if (SUCCEEDED(view->GetSelectionState(child, &state)) && (state & SVSI_SELECT))
+                view->GetItem(focused, IID_PPV_ARGS(&item));
+            ::CoTaskMemFree(child);
+        }
+    }
+    if (!item) {
+        ComPtr<IShellItemArray> selected;
+        if (view->GetSelection(FALSE, &selected) == S_OK && selected)
+            selected->GetItemAt(0, &item);
+    }
+    return item;
+}
+
+} // namespace
+
+struct Reader::Found {
+    HWND tab = nullptr;
+    ComPtr<IShellBrowser> browser;
+};
+
+Reader::Reader() : m_found(std::make_unique<Found>()) {}
+
+Reader::~Reader() = default;
+
+void Reader::clear()
+{
+    *m_found = {};
+}
+
+std::optional<Item> Reader::read(HWND tab)
+{
+    const ComCallLimit limit(kAnswerLimit);
+    if (!m_found->browser || m_found->tab != tab)
+        *m_found = {tab, browserOf(tab, limit)};
+    ComPtr<IShellView> shellView;
+    ComPtr<IFolderView2> view;
+    if (!m_found->browser || FAILED(m_found->browser->QueryActiveShellView(&shellView)) || !shellView
+        || FAILED(shellView.As(&view))) {
+        clear(); // Explorer started again, the tab closed: found anew next time
+        return std::nullopt;
+    }
+    const ComPtr<IShellItem> chosen = chosenIn(view.Get());
+    if (!chosen)
+        return std::nullopt;
+    Item item;
+    item.path = nameOf(chosen.Get(), SIGDN_FILESYSPATH);
+    item.name = nameOf(chosen.Get(), SIGDN_NORMALDISPLAY);
+    SFGAOF attributes = 0;
+    if (SUCCEEDED(chosen->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attributes)))
+        item.folder = (attributes & SFGAO_FOLDER) && !(attributes & SFGAO_STREAM);
+    return item;
+}
+
+} // namespace ws::explorerselection

@@ -34,6 +34,10 @@ enum class Engine { QuickLook, Seer };
 // The one running now, QuickLook first; none when neither is (or the one
 // running was passed over).
 std::optional<Engine> running();
+// QuickLook or Seer runs, whatever Win顺 would hand them (a Seer passed over
+// too): each takes Space in Explorer by itself, so 空格预览 leaves it to them.
+// Any thread.
+bool othersRunning();
 // Shows what it is asked to, as far as can be told beforehand: QuickLook,
 // and a Seer that tells its version (4.x; 2.8 does not, and shows nothing).
 // The others are checked a moment later (answered).

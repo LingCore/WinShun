@@ -1,0 +1,37 @@
+#pragma once
+
+#include <windows.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace ws::explorerselection {
+
+struct Item {
+    std::wstring path; // on disk; empty for what is not (a phone's files, the inside of a zip, 此电脑 on the desktop)
+    std::wstring name; // as Explorer shows it
+    bool folder = false; // a folder, not a zip file that opens like one
+};
+
+// What is selected in an Explorer tab, or (no tab) on the desktop: the item
+// with the focus when several are. Holds on to the window it found, so that
+// asking again while a preview is up costs a few calls into Explorer. For one
+// thread in a single-threaded apartment, and to be cleared on it.
+class Reader {
+public:
+    Reader();
+    ~Reader();
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+
+    // Nothing selected, or Explorer does not answer: none.
+    std::optional<Item> read(HWND tab);
+    void clear();
+
+private:
+    struct Found;
+    std::unique_ptr<Found> m_found;
+};
+
+} // namespace ws::explorerselection

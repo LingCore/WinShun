@@ -1,5 +1,6 @@
 #include "TypeToSearch.h"
 
+#include "ExternalPreview.h"
 #include "FolderViewHit.h"
 #include "Foreground.h"
 #include "Integrity.h"
@@ -419,7 +420,7 @@ void TypeToSearch::watchFocusProcess(DWORD process)
 // classes alone; whether it is elevated is asked here, once, not at every key.
 bool TypeToSearch::watchedExplorer(HWND window) const
 {
-    return (m_surfaces.explorer || m_surfaces.pasteFile) && window
+    return (m_surfaces.explorer || m_surfaces.pasteFile || m_surfaces.preview) && window
         && folderview::classifyWindow(window).surface == folderview::Surface::Explorer
         && !integrity::higherThanOurs(window);
 }
@@ -478,6 +479,7 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     m_desktop = nullptr;
     m_desktopAttached = false;
     m_pasteTaken = false; // V's release goes where the front went
+    m_previewKeys.frontChanged();
     m_elsewhereAt.reset(); // OneCommander / attached desktop cooldown: not after the front moved
     DWORD process = 0;
     if (window)
@@ -493,7 +495,7 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
             m_explorerBehind = named; // behind another window, Explorer's own too
         else if (behind && behind != window && activeBehind(behind))
             m_explorerBehind = behind;
-        if (m_surfaces.pasteFile || m_surfaces.desktop) {
+        if (m_surfaces.pasteFile || m_surfaces.desktop || m_surfaces.preview) {
             const folderview::DesktopHost host = folderview::desktopHostOf(window);
             if (host == folderview::DesktopHost::Shell && !integrity::higherThanOurs(window)) {
                 m_desktop = window;
@@ -668,10 +670,66 @@ bool TypeToSearch::handlePaste(bool press)
     return true;
 }
 
+// The desktop can come to the front with no event to tell of it: after Win+D
+// from a folder window the keys were still taken for that window's, and the
+// desktop's (typing there, Ctrl+V, 空格预览) did nothing. Seen as a key comes,
+// by the window's class alone.
+void TypeToSearch::lookForDesktop()
+{
+    if (!m_surfaces.desktop && !m_surfaces.pasteFile && !m_surfaces.preview)
+        return;
+    const HWND front = ::GetForegroundWindow();
+    if (front && front != m_desktop && front != m_explorer
+        && folderview::desktopHostOf(front) == folderview::DesktopHost::Shell)
+        foregroundChanged(front, nullptr);
+}
+
+// 空格预览: whether the files have the keyboard is asked only for a press
+// that could mean something here (a release goes with its press). Not while a
+// window of Win顺's takes its keys over the folder: they are its.
+bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
+{
+    const unsigned state = m_previewState.load();
+    spacepreview::Context now;
+    now.showing = (state & kPreviewShowing) != 0;
+    HWND root = nullptr;
+    HWND tab = nullptr;
+    if (press && m_routed.load() == 0 && !m_startInFront) {
+        HWND focus = nullptr;
+        if (explorerInFront() && explorerFocused(tab))
+            root = m_explorer;
+        else if (!m_desktopAttached && desktopFocus(focus) == folderview::DesktopFocus::Shell)
+            root = m_desktop;
+    }
+    if (root) {
+        now.files = true;
+        now.ctrl = held(VK_CONTROL);
+        now.shift = held(VK_SHIFT);
+        now.altOrWin = held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) || m_capsLockHeld;
+        now.dragging = held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON);
+        now.others = vk == VK_SPACE && !now.showing && extpreview::othersRunning();
+        now.textPicked = (state & kPreviewTextPicked) != 0;
+        now.holdsFile = (state & kPreviewHoldsFile) != 0;
+    }
+    const spacepreview::Decision decision = m_previewKeys.key(vk, press, now, ::GetTickCount());
+    if (decision.act != spacepreview::Act::None) {
+        // At once, not once App has caught up: a second Space right after closes.
+        if (decision.act == spacepreview::Act::Show)
+            m_previewState |= kPreviewShowing;
+        else if (decision.act == spacepreview::Act::Close || decision.act == spacepreview::Act::Release)
+            m_previewState = 0;
+        if (m_callbacks.preview)
+            m_callbacks.preview(decision.act, root, tab, vk);
+    }
+    return decision.take;
+}
+
 bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
 {
     const UINT vk = event.vkCode;
     const bool press = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+    if (press && !m_hold.holding())
+        lookForDesktop();
     // Ours too: the clipboard panel's paste, an entry picked with a folder in
     // front, is a paste into it all the same. Not while the launcher's keys
     // are routed to it over the folder: Ctrl+V pastes into its search box;
@@ -692,6 +750,8 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
         return false;
     if (vk == VK_CAPITAL)
         m_capsLockHeld = press;
+    if (m_surfaces.preview && !m_hold.holding() && spacepreview::concerns(vk) && handlePreviewKey(vk, press))
+        return true;
     if (!m_hold.holding() && !startsHold(vk, press))
         return false;
     switch (m_hold.key(keyEvent(message, event), &altGrChars)) {

@@ -527,10 +527,13 @@ void FilePreview::show(const Item& item)
 
 void FilePreview::setSelection(int fromRow, int fromPos, int toRow, int toPos)
 {
+    const bool had = hasSelection();
     m_selFromRow = fromRow;
     m_selFromPos = fromPos;
     m_selToRow = toRow;
     m_selToPos = toPos;
+    if (hasSelection() != had)
+        emit selectionChanged();
 }
 
 QString FilePreview::selectedText() const
@@ -597,6 +600,8 @@ void FilePreview::close()
         return;
     m_open = false;
     m_side = PreviewSide::None;
+    m_draggedTo.reset(); // the next one opens in the middle again
+    m_placed = {};
     ++m_generation;
     m_slowTimer.stop();
     m_externalCheck.stop();
@@ -1054,9 +1059,11 @@ void FilePreview::showWindow(QSize wanted)
         connect(m_window, &QWindow::xChanged, this, &FilePreview::placeHandler);
         connect(m_window, &QWindow::yChanged, this, &FilePreview::placeHandler);
     }
-    const QRect place = placeBeside(wanted);
+    const QRect place = m_standalone ? placeCentred(wanted) : placeBeside(wanted);
     if (place.isValid() && m_window->geometry() != place)
         m_window->setGeometry(place);
+    if (m_standalone)
+        m_placed = m_window->geometry();
     if (!m_window->isVisible()) {
         // Not activated: the launcher keeps the focus (and so stays open).
         m_window->setProperty("_q_showWithoutActivating", true);
@@ -1161,6 +1168,70 @@ QRect FilePreview::placeBeside(QSize wanted)
 
     const QSize document = QSize(820, tallest * 85 / 100).boundedTo(QSize(area.width() - 2 * kGap, tallest));
     return placed(placePreview(area, launcher, m_side, document, fit));
+}
+
+void FilePreview::setStandalone(QScreen* screen)
+{
+    m_standalone = true;
+    m_builtInOnly = true;
+    if (m_screen != screen) { // another monitor: its middle, not where it was dragged on the last
+        m_draggedTo.reset();
+        m_placed = {};
+    }
+    m_screen = screen;
+}
+
+// 空格预览's window: in the middle of the screen the folder is on (where its
+// user dragged it, once they have), as large as the file is worth looking at.
+QRect FilePreview::placeCentred(QSize wanted)
+{
+    QScreen* screen = m_screen ? m_screen.data() : QGuiApplication::primaryScreen();
+    if (!screen)
+        return {};
+    const QRect area = screen->availableGeometry();
+    if (m_window && m_window->isVisible() && m_placed.isValid() && m_window->geometry() != m_placed)
+        m_draggedTo = m_window->geometry().center();
+    if (m_enlarged)
+        return enlargedPreview(area, {});
+    using previewplacement::kGap;
+    const int chrome = 64 + m_footerHeight; // the header row, and what is under the content
+    constexpr int kPad = 32;
+    const QSize most(area.width() * 80 / 100, area.height() - 2 * kGap - area.height() / 20);
+    if (!m_userSize.isEmpty())
+        return centredPreview(area, chosenPreview(m_userSize, area.size()), m_draggedTo);
+    const qreal dpr = screen->devicePixelRatio();
+    QSize want(640, 480); // a folder, a file's facts, a reason there is nothing
+    switch (m_kind) {
+    case Picture:
+    case Video: {
+        // Its own size, scaled down to fit; a small one is not blown up. A
+        // video no larger than 1280 × 800 (a 4K one is not a wall).
+        QSizeF content = wanted.isEmpty() ? QSizeF(960, 540) : QSizeF(wanted) / dpr;
+        QSizeF room(most.width() - kPad, most.height() - kPad - chrome);
+        if (m_kind == Video)
+            room = room.boundedTo(QSizeF(1280, 800));
+        const qreal scale = std::min({1.0, room.width() / content.width(), room.height() / content.height()});
+        content *= scale;
+        want = QSize(std::max(480, qCeil(content.width()) + kPad), std::max(360, qCeil(content.height()) + kPad + chrome));
+        break;
+    }
+    case Text: {
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
+        want = QSize(960, std::clamp(chrome + kPad + m_textRows * line, 360, most.height()));
+        break;
+    }
+    case Handler:
+        want = QSize(1040, most.height());
+        break;
+    case Loading:
+        if (m_window && m_window->isVisible())
+            return m_window->geometry(); // as it is until it is known what comes
+        break;
+    default:
+        break;
+    }
+    return centredPreview(area, want.boundedTo(most), m_draggedTo);
 }
 
 bool FilePreview::screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const

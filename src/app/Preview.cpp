@@ -3953,7 +3953,7 @@ int runSettings(const QStringList& args)
             QStringList expected {u"search"_s, u"content"_s, u"settings"_s, u"clipboard"_s};
             if (installed)
                 expected << capture + u"start"_s << capture + u"long"_s << capture + u"record"_s << capture + u"ocr"_s << capture + u"last"_s;
-            const bool good = asked == expected && shown == (installed ? 12 : 8);
+            const bool good = asked == expected && shown == (installed ? 13 : 9);
             say(u"guide-page (screenshot plugin %1): %2 rows, asked %3%4"_s.arg(installed ? u"on"_s : u"missing"_s).arg(shown)
                     .arg(asked.join(u", "), good ? QString() : u" -- WRONG"_s));
             ok = good && ok;

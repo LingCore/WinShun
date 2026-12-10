@@ -2105,6 +2105,14 @@ void SettingsEditor::setDesktopTyping(bool on)
     commit();
 }
 
+void SettingsEditor::setSpacePreview(bool on)
+{
+    if (m_settings.spacePreview == on)
+        return;
+    m_settings.spacePreview = on;
+    commit();
+}
+
 void SettingsEditor::setOpusTyping(bool on)
 {
     if (m_settings.opusTyping == on)

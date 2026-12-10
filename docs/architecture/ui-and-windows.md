@@ -50,6 +50,14 @@
 - **调度**：`PreviewWith=auto` 优先调用运行中的 QuickLook（命名管道）或 Seer（`WM_COPYDATA` + 200 ms 节流），否则启内置无焦点工具窗 `PreviewWindow.qml`（`PreviewPlacement.h` 优先左右空侧）。标题栏的放大键或双击标题栏切换 `FilePreview::enlarged`（存 `state.ini` 的 `Launcher/PreviewEnlarged`）：放大后不看文件想要的尺寸，`enlargedPreview` 取工作区整高，从搜索框宽度 40% 处（文件名列之后）盖到屏幕右缘，左侧更宽时改放左侧不遮挡；键盘仍归搜索框，换文件尺寸不变。窗口带系统缩放边框（`WindowFrame::setResizable`）：拖边得到的大小由 `SavedWindowSize` 的 owner-placed 模式存 `state.ini` 的 `[Preview] Width/Height`（整个窗口大小，逻辑像素；受“记住窗口大小”控制），经 `FilePreview::setUserSize` 成为之后每个文件的大小（`chosenPreview`：不超过所在空位、不小于 360×280），位置仍由 `placePreview` 贴着搜索框；双击边缘清除，回到按文件定大小；放大盖在它上面，还原回到它。换文件时已画出的文本/图片/文件信息保留到新文件读完或 250 ms（`reading()`；`kind`/`name`/`path` 说的是屏幕上那份，`isShowing` 说的是要的那份），不先清成空白；`Handler` 类文件读完即显示缩略图占位（只取系统已有的缩略图，否则图标），行停稳（`kFollowedHandlerWait`）后才启动预览程序，其弹窗画好后盖住占位。读取走 `ComWorker` 通道池（单文件阻塞 >2 s 切新线程，最多 4 条）。
 - **隔离 STA 预览宿主（`platform/PreviewHost`）**：严格以 `CLSCTX_LOCAL_SERVER` 进程外加载系统 `IPreviewHandler`（防崩溃拖垮主进程），独占 STA 线程建无父无属主 `WS_EX_NOACTIVATE` 弹出浮层叠在预览区上；GUI 仅异步操作；10 s 卡死则丢弃线程并本轮拉黑该处理器；对 `Zone.Identifier` ZoneId 3/4 网传文件拒交 `IPreviewHandler`。
 
+### 2.6 空格预览（`QuickLook`，#637）
+
+资源管理器和桌面里选中文件按空格预览（`Launcher/SpacePreview`，默认开）。
+
+- **按键归属**（`core/SpacePreview.h`，纯逻辑，`tst_spacepreview`）：由 `TypeToSearch` 的低级键盘钩子询问 `spacepreview::Keys`，只在文件列表有键盘焦点时（`explorerFocused` / 原生桌面）介入。空格带修饰键、鼠标按着、正在连续打字定位文件名（距上一个字符 1 s 内）、开着 QuickLook/Seer（`extpreview::othersRunning`）时放行。预览开着时：`Esc` 关、`Enter` 放行并关、方向键放行并让预览跟随、选了字时 `Ctrl+C` 复制文字、视频或文档预览占着文件时 `Delete`/`F2` 先关预览 250 ms 后补发。空格按住 ≥ 600 ms 松开即关。
+- **控制器**（`QuickLook`）：独立 STA `ComWorker` 经 `explorerselection::Reader` 读选中项（`IShellWindows` → `IFolderView2`，缓存 `IShellBrowser`，`ComCallLimit` 500 ms）。开着时每 150 ms 复查前台窗口与选中项（鼠标点别的文件也跟随）；前台换到别的窗口、资源管理器最小化或关闭时收起；点进文档预览导致前台落到预览浮层时把前台还给资源管理器（否则按键收不到：进程占着键盘 Raw Input 时自己的窗口在前台钩子不被调用）。
+- **窗口**：复用 `FilePreview` + `PreviewWindow.qml`（独立实例，图片 provider `quicklook`），`setStandalone` 后用 `placeCentred`/`centredPreview` 居中于该文件夹所在屏（拖动过则以拖到的位置为中心），尺寸单独存 `state.ini [QuickLook]`。不抢焦点。前 3 次显示带“关掉空格预览”的提示条。
+
 ## 3. 收藏夹、自定义命令、网页搜索与设置
 
 - **系统位置收藏**在收藏夹设置页添加，以 `Favorite::Kind::Place` 保存 `places.txt` 中「此电脑」和「回收站」的稳定标识。启动器和文件夹菜单从系统入口清单解析同一目标，文件夹菜单按「系统位置」类型过滤。
@@ -107,5 +115,5 @@
 
 ## 6. 相关测试与预览入口
 
-- **单元测试**：`tst_displaygeometry`、`tst_filedialog`、`tst_dialogrules`、`tst_pathbox`、`tst_dialognav`、`tst_piegeometry`、`tst_pielabels`、`tst_pastefile`、`tst_foldermenu`、`tst_core`（打字搜索、网页搜索与建议）、`tst_taskbarroom`、`tst_favorites`、`tst_explorerview`、`tst_siteicon`（含 `SvgIcon`）、`tst_contentdetails`、`tst_shelllaunch`、`tst_settings`。
+- **单元测试**：`tst_displaygeometry`、`tst_filedialog`、`tst_dialogrules`、`tst_pathbox`、`tst_dialognav`、`tst_piegeometry`、`tst_pielabels`、`tst_pastefile`、`tst_foldermenu`、`tst_core`（打字搜索、网页搜索与建议）、`tst_taskbarroom`、`tst_favorites`、`tst_explorerview`、`tst_siteicon`（含 `SvgIcon`）、`tst_contentdetails`、`tst_shelllaunch`、`tst_settings`、`tst_spacepreview`、`tst_previewplacement`。
 - **离屏预览与探针**：`WinShun.exe --preview-settings`、`--preview-results`（含 `--file-gallery`、`--content-pane`、`--drop-pie-pages`、`--style-buttons`、`--search-logo`、`--dialog-rule-settings`、`--home-apps`）、`--probe-runtime`（含 `--onboarding-probe`、`--settings-motion-check`），均应带 `--renderer d3d11`。

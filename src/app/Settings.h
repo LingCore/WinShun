@@ -470,6 +470,11 @@ struct Settings {
     // Win顺's own preview window; builtin: always that.
     QString previewWith = QStringLiteral("auto");
     QString previewHotkey = QStringLiteral("Alt+P"); // local; empty disables keyboard preview
+    // 空格预览 (GitHub #637): Space on a file selected in File Explorer or on
+    // the desktop shows it (QuickLook). On: Space does nothing worth keeping
+    // there, it is left to a name being typed or renamed, and to QuickLook or
+    // Seer while one runs.
+    bool spacePreview = true;
     // A second key that opens the result as Enter does (GitHub #293); local,
     // empty: none. Never Space, nor the preview's (previewkeys::normalizedOpen).
     QString openHotkey;

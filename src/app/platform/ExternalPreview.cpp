@@ -235,6 +235,11 @@ std::optional<Engine> running()
     return std::nullopt;
 }
 
+bool othersRunning()
+{
+    return quickLookRunning() || seerWindow() != nullptr;
+}
+
 bool knownToShow(Engine engine)
 {
     switch (engine) {

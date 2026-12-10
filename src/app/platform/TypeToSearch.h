@@ -4,6 +4,7 @@
 #include "KeyListener.h" // KeyboardRawInputAside
 #include "KeyRouter.h" // KeyRouter::Key
 #include "SearchTyping.h"
+#include "SpacePreview.h"
 
 #include <windows.h>
 
@@ -96,6 +97,11 @@ namespace ws {
 // started to make the file there (pastedInto). The clipboard panel's own
 // Ctrl+V counts as well. With files on the clipboard, or anything else having
 // the focus, Ctrl+V stays Explorer's.
+//
+// 空格预览 (a setting, on by default, GitHub #637) takes Space from the files
+// of an Explorer folder window or the desktop's icons to show the selected one
+// (QuickLook, App), and while that preview is up, the keys that close it or act
+// on it; which ones, and when, is spacepreview::Keys' (core/SpacePreview.h).
 class TypeToSearch {
 public:
     using RequestId = std::uint64_t;
@@ -106,6 +112,7 @@ public:
         bool oneCommander = false; // ... and for OneCommander
         bool desktop = false; // typing with the desktop's icons focused opens the launcher
         bool pasteFile = false; // Ctrl+V pastes the clipboard as a file
+        bool preview = false; // Space on a file shows it
         bool operator==(const Surfaces&) const = default;
     };
     struct Callbacks {
@@ -127,6 +134,10 @@ public:
         // Ctrl+V was taken in `view`: the Explorer tab, or the desktop's
         // window (Progman or WorkerW). On the hook's thread.
         std::function<void(HWND view)> pastedInto;
+        // A key of 空格预览's: `root` the Explorer window or the desktop it
+        // was typed in, `tab` the Explorer tab (null on the desktop); both
+        // null for a key let go. On the hook's thread.
+        std::function<void(spacepreview::Act act, HWND root, HWND tab, unsigned vk)> preview;
         // The keys held for the launcher, handed over (handOver): as
         // KeyRouter routes keys, in order. On the hook's thread.
         std::function<void(std::vector<KeyRouter::Key> keys)> handedOver;
@@ -167,6 +178,14 @@ public:
         else
             m_routed.fetch_and(~bit);
     }
+    // How 空格预览 stands, as App tells: up or not, text picked in it, the
+    // file still open in it. The hook takes Space as showing it from the
+    // press on, until told otherwise. Any thread.
+    void setPreview(bool showing, bool textPicked, bool holdsFile) noexcept
+    {
+        m_previewState = (showing ? kPreviewShowing : 0u) | (textPicked ? kPreviewTextPicked : 0u)
+            | (holdsFile ? kPreviewHoldsFile : 0u);
+    }
     // A delayed folder query belongs only to the hold that asked for it,
     // even after a timeout or a settings change made a new hook instance.
     bool pending(RequestId request) const noexcept { return request && m_pendingRequest.load() == request; }
@@ -189,6 +208,8 @@ private:
     bool startsHold(UINT vk, bool press);
     void passedOn(WPARAM message, const KBDLLHOOKSTRUCT& event, bool delivered); // delivered: no hook after took it
     bool handlePaste(bool press); // V with Ctrl alone held, or let go; true: taken
+    bool handlePreviewKey(UINT vk, bool press); // 空格预览's; true: taken
+    void lookForDesktop(); // in front with no foreground event to say so
     bool explorerInFront(); // m_explorer or m_explorerBehind is in front, m_explorer then
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
@@ -213,6 +234,8 @@ private:
     std::atomic<DWORD> m_threadId = 0;
     std::atomic<RequestId> m_pendingRequest = 0;
     std::atomic<unsigned> m_routed = 0; // Router bits
+    static constexpr unsigned kPreviewShowing = 1, kPreviewTextPicked = 2, kPreviewHoldsFile = 4;
+    std::atomic<unsigned> m_previewState = 0; // setPreview
     // timing(): steady_clock ticks, written on the hook's thread.
     std::atomic<std::chrono::steady_clock::rep> m_firstKeyAt = 0;
     std::atomic<std::chrono::steady_clock::rep> m_sentAt = 0;
@@ -242,6 +265,7 @@ private:
     HWND m_desktop = nullptr; // the desktop host in front, when typing or pasting there counts
     bool m_desktopAttached = false; // m_desktop itself is a third-party window anchored to Progman/WorkerW
     bool m_pasteTaken = false; // Ctrl+V taken, V not let go yet: its repeats and release are taken too
+    spacepreview::Keys m_previewKeys;
     bool m_windowsSearch = false; // Left Alt in the Start menu: its own search this time
     bool m_capsLockHeld = false; // Caps Lock down, seen going by here: a chord, as CapsLock+ has it
     // The keys held back for the launcher (or the file display they were
