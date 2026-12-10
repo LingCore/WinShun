@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Win顺 截图晾衣绳 · 4 套风格</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --accent: #0078D4; --danger: #C42B1C;
+  --page: #F3F3F3; --ink: #1A1A1A; --ink2: #5F5F5F; --rule: #D6D6D6; --panel: #FFFFFF;
+  --card: #F9F9F9; --edge: #B4B4B4; --text: #1A1A1A; --sub: #6B6B6B; --success: #0F7B0F;
+  --rope: #6E6E6E; --rope-halo: rgba(255,255,255,.55);
+}
+body[data-theme="dark"] {
+  --page: #1C1C1C; --ink: #F2F2F2; --ink2: #A6A6A6; --rule: #3A3A3A; --panel: #262626;
+  --card: #2C2C2C; --edge: #6A6A6A; --text: #FFFFFF; --sub: #A0A0A0; --success: #6CCB5F;
+  --rope: #B4B4B4; --rope-halo: rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+header { position: sticky; top: 0; z-index: 50; background: var(--page); border-bottom: 1px solid var(--rule); padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+header h1 { font-size: 16px; font-weight: 600; margin: 0 12px 0 0; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.seg button, .btn { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 0; padding: 5px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button.on { background: var(--accent); color: #fff; }
+.btn { border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+.btn:hover, .seg button:not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); }
+.lab { color: var(--ink2); font-size: 13px; margin-right: 6px; }
+.tip { color: var(--ink2); font-size: 13px; flex-basis: 100%; }
+main { padding: 8px 24px 48px; max-width: 1480px; margin: 0 auto; }
+section { margin-top: 24px; }
+section h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+section h2 span { color: var(--ink2); font-weight: 400; margin-left: 8px; }
+section p { margin: 0 0 10px; color: var(--ink2); font-size: 13px; }
+
+/* ---- the screen's top, and what is under the line ---- */
+.stage { position: relative; height: 300px; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; user-select: none; }
+.under { position: absolute; inset: 0; }
+body[data-bg="light"] .under { background: #fff; }
+body[data-bg="dark"] .under { background: #1F1F1F; }
+body[data-bg="wall"] .under { background: linear-gradient(120deg, #2B5876 0%, #4E4376 55%, #B06AB3 100%); }
+.under .tabs { height: 38px; display: flex; align-items: flex-end; gap: 2px; padding: 0 12px; }
+.under .tab { width: 190px; height: 30px; border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 12px; }
+.under .tab i { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.under .bar { height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.under .url { flex: 1; height: 26px; border-radius: 13px; }
+.under .dot { width: 18px; height: 18px; border-radius: 50%; }
+.under .body { padding: 22px 15%; display: grid; gap: 12px; }
+.under .ln { height: 10px; border-radius: 5px; }
+body[data-bg="light"] .tabs { background: #DEE1E6; } body[data-bg="light"] .tab { color: #5F6368; } body[data-bg="light"] .tab.on { background: #fff; color: #202124; }
+body[data-bg="light"] .bar { background: #fff; border-bottom: 1px solid #E4E4E4; } body[data-bg="light"] .url { background: #F1F3F4; } body[data-bg="light"] .dot, body[data-bg="light"] .ln { background: #E3E5E8; }
+body[data-bg="dark"] .tabs { background: #181818; } body[data-bg="dark"] .tab { color: #9A9A9A; } body[data-bg="dark"] .tab.on { background: #2B2B2B; color: #EDEDED; }
+body[data-bg="dark"] .bar { background: #2B2B2B; border-bottom: 1px solid #111; } body[data-bg="dark"] .url { background: #1B1B1B; } body[data-bg="dark"] .dot, body[data-bg="dark"] .ln { background: #3A3A3A; }
+body[data-bg="wall"] .tabs, body[data-bg="wall"] .bar, body[data-bg="wall"] .body { visibility: hidden; }
+
+/* ---- the line ---- */
+.line { position: absolute; inset: 0; transition: transform 200ms cubic-bezier(0, 0, 0, 1); pointer-events: none; }
+.line.up { transform: translateY(-100%); transition: transform 140ms cubic-bezier(.3, 0, 1, 1); }
+.line svg.rope { position: absolute; left: 0; top: 0; overflow: visible; }
+.card { position: absolute; pointer-events: auto; transition: left 180ms cubic-bezier(.22, 1, .36, 1), top 180ms cubic-bezier(.22, 1, .36, 1), opacity 140ms linear; }
+.card.leaving { opacity: 0; pointer-events: none; }
+.card:hover { z-index: 5; }
+.swing { position: absolute; inset: 0; }
+.paper { position: absolute; inset: 0; background: var(--card); display: grid; place-items: center; cursor: default; }
+.pic { display: block; }
+.pic svg { display: block; width: 100%; height: 100%; }
+.x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--edge); background: var(--card); color: var(--text); padding: 0; display: none; place-items: center; cursor: default; }
+.x svg { width: 12px; height: 12px; }
+.card:hover .x { display: grid; }
+.x:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.cap { position: absolute; left: 50%; transform: translateX(-50%); height: 24px; padding: 0 8px; border-radius: 4px; background: var(--card); border: 1px solid var(--edge); color: var(--text); font-size: 12px; line-height: 22px; white-space: nowrap; display: none; align-items: center; gap: 4px; pointer-events: none; }
+.cap svg { width: 14px; height: 14px; color: var(--success); }
+.card:hover .cap, .card.copied .cap { display: flex; }
+.hint { position: absolute; left: 50%; transform: translateX(-50%); top: 54px; height: 32px; padding: 0 12px; border-radius: 4px; background: var(--card); border: 1px solid var(--edge); color: var(--sub); font-size: 12px; line-height: 30px; display: none; }
+.line.empty .hint { display: block; }
+
+@keyframes arrive { 0% { transform: translateY(-36px) rotate(9deg); } 29% { transform: translateY(0) rotate(-3deg); } 38% { transform: rotate(-5deg); } 70% { transform: rotate(2.5deg); } 100% { transform: none; } }
+@keyframes nudge { 0% { transform: none; } 22% { transform: rotate(3deg); } 63% { transform: rotate(-1.5deg); } 100% { transform: none; } }
+.card.arrive .swing { animation: arrive 680ms ease-in-out; }
+.card.nudge .swing { animation: nudge 410ms ease-in-out; }
+
+/* 1 细线图钉 */
+.s-wire .swing { transform-origin: 50% -3px; }
+.s-wire .paper { border-radius: 7px; overflow: hidden; box-shadow: 0 0 0 1px rgba(128,128,128,.26), 0 6px 20px rgba(0,0,0,.2); transition: box-shadow 120ms; }
+.s-wire .card:hover .paper { box-shadow: 0 0 0 1px rgba(128,128,128,.45), 0 10px 28px rgba(0,0,0,.32); }
+.s-wire .pin { position: absolute; left: 50%; top: -8px; width: 6px; height: 14px; margin-left: -3px; border-radius: 3px; z-index: 2; background: rgba(255,255,255,.88); box-shadow: 0 0 0 .5px rgba(0,0,0,.2); }
+.s-wire .kept .pin { background: var(--accent); box-shadow: none; }
+.s-wire .cap, .s-wire .hint { background: rgba(24,24,24,.72); border: 0; color: #fff; border-radius: 12px; padding: 0 10px; line-height: 24px; }
+.s-wire .hint { border-radius: 16px; padding: 0 14px; line-height: 32px; }
+.s-wire .cap svg { color: #6CCB5F; }
+.s-wire .x { background: rgba(24,24,24,.6); border-color: transparent; color: #fff; }
+.s-wire .x:hover { background: var(--danger); }
+
+/* 2 麻绳木夹 */
+.s-twine .swing { transform-origin: 50% -8px; }
+.s-twine .paper { border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--edge) 70%, transparent), 0 1px 1px rgba(0,0,0,.12), 0 6px 14px rgba(40,25,5,.26); transition: box-shadow 120ms; }
+.s-twine .card:hover .paper { box-shadow: 0 0 0 1px var(--edge), 0 1px 1px rgba(0,0,0,.12), 0 10px 22px rgba(40,25,5,.36); }
+.s-twine .pin { position: absolute; left: 50%; top: -17px; width: 12px; height: 24px; margin-left: -6px; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+.s-twine .pin::before { content: ""; position: absolute; inset: 0; clip-path: polygon(0 0, 100% 0, 100% 78%, 72% 100%, 28% 100%, 0 78%); border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, #E9CB96 0, #DDB678 30% 46%, #A87C42 46% 54%, #DDB678 54% 75%, #C79C5C 100%); }
+.s-twine .pin::after { content: ""; position: absolute; left: -1px; right: -1px; top: 8px; height: 3px; border-radius: 1.5px; background: linear-gradient(#D5D9DE, #8B9097 55%); }
+.s-twine .kept .pin::before { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 78%, #fff) 0, var(--accent) 30% 46%, color-mix(in srgb, var(--accent) 65%, #000) 46% 54%, var(--accent) 54% 75%, color-mix(in srgb, var(--accent) 85%, #000) 100%); }
+
+/* 3 纸胶带 */
+.s-tape .swing { transform-origin: 50% -6px; }
+.s-tape .paper { border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--edge) 70%, transparent), 0 5px 14px rgba(0,0,0,.24); transition: box-shadow 120ms; }
+.s-tape .card:hover .paper { box-shadow: 0 0 0 1px var(--edge), 0 9px 22px rgba(0,0,0,.34); }
+.s-tape .pin { position: absolute; left: 50%; top: -14px; width: 40px; height: 20px; margin-left: -20px; z-index: 2; background: var(--tape); opacity: .9; transform: rotate(var(--turn));
+  clip-path: polygon(0 0, 100% 0, 96% 17%, 100% 33%, 96% 50%, 100% 67%, 96% 83%, 100% 100%, 0 100%, 4% 83%, 0 67%, 4% 50%, 0 33%, 4% 17%); }
+.s-tape .kept .pin { background: var(--accent); opacity: .95; }
+
+/* 4 胶片 */
+.s-film .strip { position: absolute; top: 8px; transition: left 180ms cubic-bezier(.22, 1, .36, 1), width 180ms cubic-bezier(.22, 1, .36, 1); pointer-events: auto;
+  filter: drop-shadow(0 0 .6px rgba(255,255,255,.75)) drop-shadow(0 6px 10px rgba(0,0,0,.4)); }
+.s-film .strip::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(#2B2B2B, #1A1A1A);
+  -webkit-mask: repeating-linear-gradient(90deg, transparent 0 6px, #000 6px 14px, transparent 14px 20px) 0 6px / 100% 7px no-repeat, repeating-linear-gradient(90deg, transparent 0 6px, #000 6px 14px, transparent 14px 20px) 0 calc(100% - 6px) / 100% 7px no-repeat, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude; }
+.s-film .paper { background: #000; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.16); transition: box-shadow 120ms; }
+.s-film .card:hover .paper { box-shadow: 0 0 0 1px rgba(255,255,255,.55); }
+.s-film .pin { position: absolute; left: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; display: none; place-items: center; z-index: 2; }
+.s-film .pin svg { width: 11px; height: 11px; }
+.s-film .kept .pin { display: grid; }
+@keyframes trayIn { 0% { transform: translateY(-14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes trayTap { 0% { transform: none; } 35% { transform: translateY(2px); } 100% { transform: none; } }
+.s-film .card.arrive .swing { animation: trayIn 220ms cubic-bezier(0, 0, 0, 1); }
+.s-film .card.nudge .swing { animation: trayTap 200ms ease-out; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 28px; }
+.notes div { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--ink2); }
+.notes b { color: var(--ink); display: block; margin-bottom: 4px; font-weight: 600; }
+</style>
+</head>
+<body data-theme="light" data-bg="light">
+<header>
+  <h1>截图晾衣绳 · 4 套风格</h1>
+  <span><span class="lab">Win顺 主题</span><span class="seg" data-set="theme"><button data-v="light" class="on">浅色</button><button data-v="dark">深色</button></span></span>
+  <span><span class="lab">绳子下面是</span><span class="seg" data-set="bg"><button data-v="light" class="on">浅色窗口</button><button data-v="dark">深色窗口</button><button data-v="wall">壁纸</button></span></span>
+  <button class="btn" id="shot">新截图</button>
+  <button class="btn" id="replay">重新放下</button>
+  <button class="btn" id="reset">重置</button>
+  <div class="tip">都能直接操作：悬停看尺寸和时间 · 单击复制 · 右上角 × 取下（下一张会滑到鼠标下面，可以连着点）· 右键固定 / 取消固定。尺寸、间距与现在的实现一致（卡片最大 152 × 104）。</div>
+</header>
+<main id="main"></main>
+
+<script>
+const STYLES = [
+  { id: 'wire', name: '玻璃丝', tag: '简洁 · 沉浸', inset: 0, below: 3, sag: true,
+    desc: '尽量不打扰桌面：一根透明的玻璃丝，两端淡出到屏幕边；一枚扁平的小白夹把图片别住，固定的夹子是强调色。图片不加相框，说明和取下按钮是半透明深色，不带边框。' },
+  { id: 'twine', name: '麻绳木夹', tag: '有设计感 · 暖', inset: 5, below: 8, sag: true,
+    desc: '带一点拧股纹的麻绳，带弹簧的小木夹，图片像洗出来的相片带一圈白边；固定的夹子刷成强调色。' },
+  { id: 'tape', name: '纸胶带', tag: '有设计感 · 轻', inset: 5, below: 6, sag: true,
+    desc: '细线上用彩色纸胶带把相片粘住，胶带略微歪一点、四种颜色轮着来；固定的换成强调色胶带。只多了一小块色彩，画法很简单。' },
+  { id: 'film', name: '胶片', tag: '有设计感 · 酷', inset: 0, below: 26, sag: false, strip: true,
+    desc: '不要绳子：图片排在一条带齿孔的胶片里，深色底把每张图衬得很干净；固定的左上角有个强调色图钉。新图滑入，不摆动。' },
+];
+const T = { w: 152, h: 104, fw: 56, fh: 40, pitch: 184, side: 48, ropeTop: 10 };
+const SHOTS = [
+  { kind: 'code', w: 2560, h: 1440, when: '14:02', kept: false },
+  { kind: 'web', w: 1280, h: 800, when: '14:10', kept: true },
+  { kind: 'phone', w: 300, h: 900, when: '14:21', kept: false },
+  { kind: 'strip', w: 1600, h: 300, when: '14:32', kept: false },
+  { kind: 'chart', w: 800, h: 600, when: '14:40', kept: false },
+  { kind: 'tiny', w: 40, h: 30, when: '14:41', kept: false },
+];
+const MORE = [{ kind: 'doc', w: 1200, h: 800 }, { kind: 'photo', w: 1920, h: 1080 }, { kind: 'web', w: 1100, h: 1400 }, { kind: 'chart', w: 640, h: 360 }];
+const ICON = {
+  x: '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pin: '<svg viewBox="0 0 12 12"><path d="M7.2 1.2l3.6 3.6-1 .6-1.7 1.7.2 2.4-1 1L4.9 8.1 2 11l-.9.1L1.2 10 4 7.1 1.6 4.7l1-1 2.4.2 1.7-1.7z" fill="currentColor"/></svg>',
+};
+
+// ---- pictures to hang: drawn here, nothing loaded ----
+function rnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function art(kind, w, h) {
+  const r = rnd(kind.length * 7919 + w);
+  let b = '';
+  const rect = (x, y, ww, hh, f, rx = 0) => b += `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" fill="${f}" rx="${rx}"/>`;
+  if (kind === 'code') {
+    rect(0, 0, w, h, '#1E1F22'); rect(0, 0, w * .17, h, '#2B2D30'); rect(0, 0, w, h * .045, '#3C3F41');
+    for (let i = 0; i < 9; i++) rect(w * .02, h * (.09 + i * .055), w * (.06 + r() * .07), h * .016, '#6F737A', 4);
+    const cols = ['#CF8E6D', '#6AAB73', '#56A8F5', '#BCBEC4', '#C77DBB'];
+    for (let i = 0; i < 17; i++) { let x = w * (.2 + (i % 4 ? .03 * (i % 3) : 0)); for (let k = 0; k < 2 + (i % 3); k++) { const ww = w * (.04 + r() * .11); rect(x, h * (.09 + i * .05), ww, h * .018, cols[(i + k) % 5], 4); x += ww + w * .012; } }
+  } else if (kind === 'web') {
+    rect(0, 0, w, h, '#FFFFFF'); rect(0, 0, w, h * .08, '#F6F8FA'); rect(w * .04, h * .028, w * .1, h * .026, '#24292F', 4);
+    for (let i = 0; i < 4; i++) rect(w * (.6 + i * .09), h * .03, w * .06, h * .02, '#8C959F', 4);
+    rect(w * .04, h * .13, w * .92, h * .3, '#0969DA', 12); rect(w * .09, h * .2, w * .4, h * .045, '#FFFFFF', 6); rect(w * .09, h * .28, w * .28, h * .025, '#B6D7FF', 6);
+    for (let i = 0; i < 3; i++) { rect(w * (.04 + i * .315), h * .48, w * .29, h * .22, '#EAEEF2', 10); rect(w * (.06 + i * .315), h * .74, w * .2, h * .02, '#57606A', 4); rect(w * (.06 + i * .315), h * .79, w * .25, h * .016, '#AFB8C1', 4); }
+    for (let i = 0; i < 3; i++) rect(w * .04, h * (.86 + i * .04), w * (.5 + r() * .4), h * .014, '#D0D7DE', 4);
+  } else if (kind === 'phone') {
+    rect(0, 0, w, h, '#EDEDED'); rect(0, 0, w, h * .07, '#F7F7F7');
+    for (let i = 0; i < 9; i++) { const me = i % 3 === 1; const ww = w * (.35 + r() * .3); rect(me ? w * .93 - ww : w * .07, h * (.1 + i * .092), ww, h * .06, me ? '#95EC69' : '#FFFFFF', 14); }
+    rect(0, h * .94, w, h * .06, '#F7F7F7');
+  } else if (kind === 'strip') {
+    rect(0, 0, w, h, '#FFFFFF'); rect(0, 0, w, h * .26, '#217346');
+    for (let i = 0; i < 7; i++) rect(w * (.02 + i * .14), h * .09, w * .09, h * .08, '#CFE8D8', 4);
+    for (let j = 0; j < 3; j++) { rect(0, h * (.26 + j * .25), w, 2, '#D9D9D9'); for (let i = 0; i < 7; i++) rect(w * (.02 + i * .14), h * (.34 + j * .25), w * (.04 + r() * .07), h * .07, j === 0 ? '#3B3B3B' : '#8A8A8A', 4); }
+  } else if (kind === 'chart') {
+    rect(0, 0, w, h, '#FFFFFF'); rect(w * .06, h * .07, w * .3, h * .04, '#1F2328', 4); rect(w * .06, h * .14, w * .18, h * .025, '#9AA1A9', 4);
+    for (let i = 0; i < 4; i++) rect(w * .06, h * (.3 + i * .16), w * .88, 2, '#E6E8EB');
+    const vals = [.3, .46, .38, .6, .52, .74, .66];
+    vals.forEach((v, i) => rect(w * (.1 + i * .12), h * (.86 - v * .6), w * .07, h * v * .6, i === 5 ? '#0078D4' : '#9CCBF0', 5));
+    rect(w * .06, h * .86, w * .88, 3, '#57606A');
+  } else if (kind === 'tiny') {
+    rect(0, 0, w, h, '#FFF4E5'); rect(w * .25, h * .2, w * .5, h * .6, '#F7630C', 6);
+  } else if (kind === 'doc') {
+    rect(0, 0, w, h, '#E9EBEE'); rect(w * .14, h * .06, w * .72, h * .94, '#FFFFFF'); rect(w * .2, h * .14, w * .36, h * .04, '#1F2328', 4);
+    for (let i = 0; i < 12; i++) rect(w * .2, h * (.24 + i * .055), w * (i % 5 === 4 ? .3 : .52 + r() * .08), h * .018, '#8C959F', 4);
+  } else {
+    b += `<defs><linearGradient id="sky${w}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A7BD5"/><stop offset=".6" stop-color="#F6C56B"/><stop offset="1" stop-color="#F29E4C"/></linearGradient></defs>`;
+    rect(0, 0, w, h, `url(#sky${w})`); b += `<circle cx="${w * .68}" cy="${h * .52}" r="${h * .09}" fill="#FFF3C4"/>`;
+    b += `<path d="M0 ${h * .72} L${w * .22} ${h * .5} L${w * .42} ${h * .7} L${w * .6} ${h * .56} L${w} ${h * .78} L${w} ${h} L0 ${h}Z" fill="#2F4858"/>`;
+    b += `<path d="M0 ${h * .86} Q${w * .3} ${h * .74} ${w * .6} ${h * .86} T${w} ${h * .84} L${w} ${h} L0 ${h}Z" fill="#1B2B34"/>`;
+  }
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${b}</svg>`;
+}
+
+// ---- the geometry, as Clothesline.cpp has it ----
+function shown(w, h) { if (w <= T.w && h <= T.h) return [w, h]; const k = Math.min(T.w / w, T.h / h); return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))]; }
+function centres(n, width) {
+  if (n <= 0) return [];
+  const card = T.w + 8, room = Math.max(0, width - 2 * T.side - card);
+  const step = n > 1 ? Math.min(T.pitch, room / (n - 1)) : 0, first = width / 2 - step * (n - 1) / 2;
+  return Array.from({ length: n }, (_, i) => first + step * i);
+}
+const sag = width => Math.min(28, width * .016);
+function ropeY(x, width) { const f = Math.min(1, Math.max(0, x / width)); return T.ropeTop + 4 * sag(width) * f * (1 - f); }
+
+const stages = [];
+let nextId = 1, extra = 0;
+
+function build() {
+  const main = document.getElementById('main');
+  STYLES.forEach((style, n) => {
+    const sec = document.createElement('section');
+    sec.innerHTML = `<h2>${n + 1}　${style.name}<span>${style.tag}</span></h2><p>${style.desc}</p>
+      <div class="stage s-${style.id}">
+        <div class="under"><div class="tabs"><div class="tab"><i style="background:#EA4335"></i>收件箱</div><div class="tab on"><i style="background:#4285F4"></i>项目周报 - 文档</div><div class="tab"><i style="background:#34A853"></i>数据看板</div></div>
+          <div class="bar"><div class="dot"></div><div class="dot"></div><div class="url"></div><div class="dot"></div></div>
+          <div class="body">${[70, 100, 92, 96, 60, 100, 88, 40].map(p => `<div class="ln" style="width:${p}%"></div>`).join('')}</div></div>
+        <div class="line">${style.sag ? '<svg class="rope"></svg>' : ''}${style.strip ? '<div class="strip"></div>' : ''}<div class="hint">截图后会挂在这里</div></div>
+      </div>`;
+    main.appendChild(sec);
+    const st = { style, stage: sec.querySelector('.stage'), line: sec.querySelector('.line'), cards: [], places: null };
+    st.stage.addEventListener('mouseleave', () => { if (st.places) { st.places = null; layout(st); } }); // gone up: about the middle the next time
+    stages.push(st);
+  });
+  const notes = document.createElement('div');
+  notes.className = 'notes';
+  notes.innerHTML = `
+    <div><b>四套共用的部分</b>卡片大小、间距、悬停说明、× 取下、单击“已复制”、固定用强调色，都和现在一样；换风格只换绳子、夹子、卡片边框和阴影的画法（都在 LineWindow 的 QPainter 里）。</div>
+    <div><b>取下后的行为（已改）</b>取下一张后其余卡片不再重新居中，下一张滑到原位（取下最右一张时前一张滑过来）；鼠标没动就不算离开，绳子不会收。鼠标移开后收起，下次放下时再居中。</div>
+    <div><b>实现代价</b>1、2、3 只改绳子、夹子和卡片边框的画法；4 去掉绳子，多画一条带齿孔的深色底（齿孔是透明的），图片在其中上下居中。胶片在浅色、深色主题下都是深色。</div>`;
+  main.appendChild(notes);
+}
+
+function makeCard(st, shot, fresh) {
+  const s = st.style, [pw, ph] = shown(shot.w, shot.h);
+  const bw = s.strip ? T.w : Math.max(pw, T.fw) + 2 * s.inset, bh = s.strip ? T.h : Math.max(ph, T.fh) + 2 * s.inset; // the film's frames are all one size
+  const el = document.createElement('div');
+  el.className = 'card' + (shot.kept ? ' kept' : '') + (fresh ? ' arrive' : '');
+  el.style.width = bw + 'px'; el.style.height = bh + 'px';
+  let hang = '<div class="pin">' + (s.strip ? ICON.pin : '') + '</div>';
+  if (s.id === 'tape') {
+    const n = nextId;
+    el.style.setProperty('--tape', ['#F4C95D', '#8FD3B6', '#F5A6A0', '#9CC7EE'][n % 4]);
+    el.style.setProperty('--turn', [-5, 4, -3, 6][n % 4] + 'deg');
+  }
+  el.innerHTML = `<div class="swing">${hang}<div class="paper"><div class="pic" style="width:${pw}px;height:${ph}px">${art(shot.kind, shot.w, shot.h)}</div><button class="x" title="取下">${ICON.x}</button></div></div><div class="cap"></div>`;
+  const card = { id: nextId++, shot: { ...shot }, el, bw, bh, x: -1 };
+  const cap = el.querySelector('.cap');
+  const say = () => cap.innerHTML = el.classList.contains('copied') ? ICON.check + '已复制' : `${shot.w} × ${shot.h} · ${shot.when}`;
+  say();
+  el.addEventListener('animationend', () => el.classList.remove('arrive', 'nudge'));
+  el.querySelector('.x').addEventListener('click', e => { e.stopPropagation(); take(st, card); });
+  el.addEventListener('click', () => {
+    el.classList.add('copied'); say();
+    if (!el.classList.contains('arrive')) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); }
+    clearTimeout(card.timer); card.timer = setTimeout(() => { el.classList.remove('copied'); say(); }, 1200);
+  });
+  el.addEventListener('contextmenu', e => { e.preventDefault(); card.shot.kept = !card.shot.kept; el.classList.toggle('kept', card.shot.kept); });
+  st.line.appendChild(el);
+  return card;
+}
+
+// One taken down while the line is down: the others keep to the places there were, the next comes under the pointer.
+function take(st, card) {
+  const i = st.cards.indexOf(card);
+  if (i < 0 || card.el.classList.contains('leaving')) return;
+  card.el.classList.add('leaving');
+  setTimeout(() => {
+    const xs = st.cards.map(c => c.x), at = st.cards.indexOf(card);
+    st.cards.splice(at, 1); card.el.remove();
+    st.places = at < xs.length - 1 ? xs.slice(0, -1) : xs.slice(1);
+    layout(st);
+  }, 150);
+}
+
+function layout(st, jump) {
+  const s = st.style, width = st.stage.clientWidth, n = st.cards.length;
+  const xs = st.places && st.places.length === n ? st.places : centres(n, width);
+  st.line.classList.toggle('empty', n === 0);
+  const rope = st.line.querySelector('.rope');
+  if (rope) {
+    const top = T.ropeTop, low = T.ropeTop + sag(width), d = `M-20 ${top} Q${width / 2} ${2 * low - top} ${width + 20} ${top}`;
+    rope.setAttribute('width', width); rope.setAttribute('height', 60);
+    rope.innerHTML = s.id === 'twine'
+      ? `<path d="${d}" transform="translate(0 1)" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="3"/><path d="${d}" fill="none" stroke="#B8935A" stroke-width="3"/>
+         <path d="${d}" fill="none" stroke="#8A6A3B" stroke-width="3" stroke-dasharray="1.2 6.8" opacity=".38"/><path d="${d}" transform="translate(0 -.9)" fill="none" stroke="#EBD6AC" stroke-width=".8" opacity=".6"/>`
+      : s.id === 'wire' ? `<defs><linearGradient id="wireFade" gradientUnits="userSpaceOnUse" x1="0" x2="${width}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset=".14" stop-color="#fff"/><stop offset=".86" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+           <mask id="wireMask" maskUnits="userSpaceOnUse" x="-20" y="0" width="${width + 40}" height="60"><rect x="-20" y="0" width="${width + 40}" height="60" fill="url(#wireFade)"/></mask></defs>
+         <g mask="url(#wireMask)"><path d="${d}" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2.6"/><path d="${d}" transform="translate(0 -.9)" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width=".8"/><path d="${d}" transform="translate(0 .9)" fill="none" stroke="#000" stroke-opacity=".3" stroke-width=".8"/></g>`
+      : `<path d="${d}" fill="none" stroke="var(--rope-halo)" stroke-width="3.5"/><path d="${d}" fill="none" stroke="var(--rope)" stroke-width="1.25"/>`;
+  }
+  st.cards.forEach((c, i) => {
+    c.x = xs[i];
+    let top = s.sag ? ropeY(c.x, width) + s.below : s.below;
+    if (s.strip) top = s.below + (T.h - c.bh) / 2; // in the middle of the film's row
+    if (jump) c.el.style.transition = 'none';
+    c.el.style.left = Math.round(c.x - c.bw / 2) + 'px';
+    c.el.style.top = Math.round(top) + 'px';
+    c.el.querySelector('.cap').style.top = (s.strip ? s.below + T.h + 24 - Math.round(top) : c.bh + 6) + 'px';
+    if (jump) { void c.el.offsetWidth; c.el.style.transition = ''; }
+  });
+  const tray = st.line.querySelector('.strip');
+  if (tray) {
+    const left = n ? st.cards[0].x - st.cards[0].bw / 2 - 16 : width / 2 - 110, right = n ? st.cards[n - 1].x + st.cards[n - 1].bw / 2 + 16 : width / 2 + 110;
+    if (jump) tray.style.transition = 'none';
+    tray.style.left = Math.round(left) + 'px'; tray.style.width = Math.round(right - left) + 'px';
+    tray.style.height = (T.h + 36) + 'px'; tray.style.display = n ? '' : 'none';
+    if (jump) { void tray.offsetWidth; tray.style.transition = ''; }
+  }
+}
+
+function fill() {
+  stages.forEach(st => {
+    st.cards.forEach(c => c.el.remove());
+    st.cards = SHOTS.map(shot => makeCard(st, shot, false));
+    st.places = null;
+    layout(st, true);
+  });
+}
+function comeDown() {
+  stages.forEach(st => { st.line.classList.add('up'); void st.line.offsetWidth; });
+  setTimeout(() => stages.forEach(st => st.line.classList.remove('up')), 220);
+}
+
+build(); fill(); comeDown();
+window.addEventListener('resize', () => stages.forEach(st => { st.places = null; layout(st, true); }));
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  document.body.dataset[seg.dataset.set] = b.dataset.v;
+}));
+document.getElementById('reset').addEventListener('click', () => { extra = 0; fill(); });
+document.getElementById('replay').addEventListener('click', comeDown);
+document.getElementById('shot').addEventListener('click', () => {
+  const m = MORE[extra % MORE.length], minute = 42 + extra++;
+  const shot = { ...m, when: `14:${String(minute % 60).padStart(2, '0')}`, kept: false };
+  stages.forEach(st => {
+    if (st.cards.length >= 8) { const old = st.cards.find(c => !c.shot.kept); if (old) { st.cards.splice(st.cards.indexOf(old), 1); old.el.remove(); } }
+    st.cards.push(makeCard(st, shot, true));
+    st.places = null;
+    layout(st);
+    const fresh = st.cards[st.cards.length - 1]; // where it hangs at once: only the others move over
+    fresh.el.style.transition = 'none'; void fresh.el.offsetWidth; fresh.el.style.transition = '';
+  });
+});
+</script>
+</body>
+</html>
