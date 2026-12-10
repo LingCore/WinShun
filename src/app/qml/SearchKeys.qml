@@ -77,7 +77,7 @@ QtObject {
         mp3: "audio", wav: "audio", flac: "audio", aac: "audio", m4a: "audio", ogg: "audio", opus: "audio", wma: "audio",
         ape: "audio", aiff: "audio", mid: "audio", midi: "audio", amr: "audio",
         mp4: "video", mkv: "video", avi: "video", mov: "video", wmv: "video", flv: "video", webm: "video", m4v: "video",
-        mpg: "video", mpeg: "video", m2ts: "video", "3gp": "video", rm: "video", rmvb: "video", vob: "video",
+        mpg: "video", mpeg: "video", m2ts: "video", mts: "video", "3gp": "video", rm: "video", rmvb: "video", vob: "video",
         epub: "ebook", mobi: "ebook", azw: "ebook", azw3: "ebook", fb2: "ebook", djvu: "ebook", chm: "ebook",
         txt: "text", log: "text", ini: "text", cfg: "text", conf: "text",
         exe: "", msi: "", msix: "", appx: "", lnk: "", url: "", bat: "", cmd: "", com: "", scr: "", ps1: "", vbs: ""

@@ -370,7 +370,8 @@ constexpr BuiltInFileType kBuiltInFileTypes[] {
     {"pictures", QT_TRANSLATE_NOOP("ws::Settings", "图片"),
         "jpg jpeg jfif png gif bmp webp heic heif avif tif tiff ico svg psd ai raw cr2 cr3 nef arw dng orf rw2"},
     {"videos", QT_TRANSLATE_NOOP("ws::Settings", "视频"),
-        "mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts 3gp rm rmvb vob"},
+        // No ts: far more of those are TypeScript than recordings (代码 has it).
+        "mp4 mkv avi mov wmv flv webm m4v mpg mpeg m2ts mts 3gp rm rmvb vob"},
     {"audio", QT_TRANSLATE_NOOP("ws::Settings", "音频"),
         "mp3 wav flac aac m4a ogg opus wma ape aiff alac mid midi amr"},
     {"archives", QT_TRANSLATE_NOOP("ws::Settings", "压缩包"), "zip rar 7z tar gz tgz bz2 xz zst iso cab lzh arj"},
@@ -380,6 +381,20 @@ constexpr BuiltInFileType kBuiltInFileTypes[] {
         "c h cpp hpp cc cxx cs java kt py js mjs ts jsx tsx go rs swift rb php lua html htm css scss json xml yaml "
         "yml toml ini sql sh ps1 qml vue"},
 };
+
+// A built-in kind's extensions as an earlier version wrote them: the kinds
+// go into everyone's file on its first run (readFileTypes), so a default put
+// right reaches nobody unless a list still exactly as written then, never
+// edited, follows it.
+constexpr BuiltInFileType kEarlierFileTypes[] {
+    // Up to 0.79.0: ts, and 视频 full of TypeScript sources.
+    {"videos", nullptr, "mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts 3gp rm rmvb vob"},
+};
+
+QStringList extensionsOf(const BuiltInFileType& type)
+{
+    return QString::fromLatin1(type.extensions).split(u' ', Qt::SkipEmptyParts);
+}
 
 void writeFileTypes(QSettings& s, const FileTypes& types)
 {
@@ -462,9 +477,13 @@ FileTypes readFileTypes(QSettings& s, const FileTypes& fallback)
         type.id = s.value(u"Id"_s).toString().trimmed();
         type.name = s.value(u"Name"_s).toString().trimmed();
         type.extensions = Settings::fileTypeExtensions(s.value(u"Extensions"_s).toString());
-        const bool builtIn = std::ranges::any_of(kBuiltInFileTypes, [&](const BuiltInFileType& b) { return type.id == QLatin1StringView(b.id); });
+        const auto sameKind = [&](const BuiltInFileType& b) { return type.id == QLatin1StringView(b.id); };
+        const auto current = std::ranges::find_if(kBuiltInFileTypes, sameKind);
+        const bool builtIn = current != std::ranges::end(kBuiltInFileTypes);
         if (!builtIn)
             type.id.clear();
+        else if (std::ranges::any_of(kEarlierFileTypes, [&](const BuiltInFileType& b) { return sameKind(b) && type.extensions == extensionsOf(b); }))
+            type.extensions = extensionsOf(*current);
         type.keyword = normalizedTypeKeyword(s.value(u"Keyword"_s, type.id).toString()).value_or(QString());
         type.folder = pathtext::pathFromText(s.value(u"Folder"_s).toString());
         if ((type.name.isEmpty() && !builtIn) || type.extensions.isEmpty())
@@ -827,7 +846,7 @@ FileTypes Settings::defaultFileTypes()
 {
     FileTypes types;
     for (const BuiltInFileType& b : kBuiltInFileTypes)
-        types.append({{}, QString::fromLatin1(b.extensions).split(u' ', Qt::SkipEmptyParts), QString::fromLatin1(b.id), QString::fromLatin1(b.id)});
+        types.append({{}, extensionsOf(b), QString::fromLatin1(b.id), QString::fromLatin1(b.id)});
     return types;
 }
 

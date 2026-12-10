@@ -2071,6 +2071,44 @@ private slots:
         QVERIFY(loaded.showModifiedTime);
     }
 
+    // .ts is TypeScript far more often than a recording, so 视频 no longer
+    // has it (website feedback 3c098fef: 视频 full of sources). Everyone's
+    // file holds the kinds since its first run: a list still exactly as it
+    // was written then follows the defaults, one edited since stays as it is.
+    void videoKindLeavesTypeScriptToCode()
+    {
+        const auto extensionsOf = [](const ws::Settings& s, QStringView id) {
+            for (const ws::FileType& type : s.fileTypes) {
+                if (type.id == id)
+                    return type.extensions;
+            }
+            return QStringList();
+        };
+        const ws::Settings defaults = ws::Settings::defaults();
+        QVERIFY(!extensionsOf(defaults, u"videos").contains(u"ts"_s));
+        QVERIFY(extensionsOf(defaults, u"videos").contains(u"m2ts"_s));
+        QVERIFY(extensionsOf(defaults, u"code").contains(u"ts"_s));
+
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings::defaults().save();
+        const QString written = u"mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts 3gp rm rmvb vob"_s; // up to 0.79.0
+        const auto store = [](const QString& extensions) {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(ini.value(u"FileTypes/3/Id"_s).toString(), u"videos"_s);
+            ini.setValue(u"FileTypes/3/Extensions"_s, extensions);
+        };
+        store(written);
+        ws::Settings untouched;
+        untouched.load();
+        QCOMPARE(extensionsOf(untouched, u"videos"), extensionsOf(defaults, u"videos"));
+        store(written + u" mxf"_s);
+        ws::Settings edited;
+        edited.load();
+        QCOMPARE(extensionsOf(edited, u"videos"), (written + u" mxf"_s).split(u' '));
+    }
+
     // The strip's order after 不限: 文件夹 among the kinds (folderChipAt), any of
     // them moved anywhere, the kinds' own order with it; saved, and kept
     // inside the list when the file says otherwise.
