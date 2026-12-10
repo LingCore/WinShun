@@ -901,6 +901,18 @@ set_tests_properties(tst_contextmenuguard PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
 
+# Qt's record of a screen's scale, stale after a sleep (platform/ScreenScale):
+# the comparison, and that Qt still has the window that is told to look again
+# (its name is Qt's own: a new Qt that renames it fails here, not at a user's).
+# On the real platform, with no scale set by hand.
+qt_add_executable(tst_screenscale tst_screenscale.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/ScreenScale.cpp)
+target_include_directories(tst_screenscale PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_screenscale PRIVATE winshun_options Qt6::Gui Qt6::Test shcore user32 gdi32)
+set_target_properties(tst_screenscale PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_screenscale COMMAND tst_screenscale -o -,txt)
+set_tests_properties(tst_screenscale PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
+
 qt_add_executable(tst_scrollalignment tst_scrollalignment.cpp)
 target_compile_definitions(tst_scrollalignment PRIVATE WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
 target_link_libraries(tst_scrollalignment PRIVATE Qt6::Quick Qt6::Test Qt6::QuickTest)

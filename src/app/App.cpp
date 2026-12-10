@@ -112,6 +112,7 @@
 #include "platform/Paster.h"
 #include "platform/PointerWatch.h"
 #include "platform/Power.h"
+#include "platform/ScreenScale.h"
 #include "platform/SelectedText.h"
 #include "CaptureSurfaceProtocol.h"
 #include "platform/ServiceCaptureSurface.h"
@@ -227,6 +228,26 @@ QScreen* screenOf(HMONITOR monitor)
             return screen;
     }
     return QGuiApplication::primaryScreen();
+}
+
+// Qt's screens at the scale Windows has for them (platform/ScreenScale.h:
+// after a sleep or hibernation Qt may have every monitor at 100%, and the
+// windows a size too small). Before a window is shown and a while after
+// waking; said in the log when it had to be put right, with `when`. Not
+// asked again within ten seconds: a monitor still dark stays unread.
+void reconcileScreenScale(const char* when)
+{
+    static QElapsedTimer told;
+    if (told.isValid() && told.elapsed() < 10'000)
+        return;
+    const int stale = screenscale::reconcile();
+    if (stale == 0)
+        return;
+    told.start();
+    diagnostics::record(u"screen-scale-reread"_s,
+        {{u"when"_s, QString::fromLatin1(when)}, {u"stale_screens"_s, std::max(stale, 0)}, {u"qt_told"_s, stale > 0}});
+    qWarning("Screens: Qt has %d screen(s) at a scale that is not the monitor's (%s); %s", std::max(stale, 0), when,
+        stale > 0 ? "told to read the monitors again" : "its observer of display changes was not found");
 }
 
 // The favorites' keywords (keyword, name), which the plugins' give way to.
@@ -1558,6 +1579,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         // every program read its own back (GitHub #111). The clipboard's too:
         // the first hotkey after a while away may be its.
         m_idleTrim->resumed();
+        // Before the prewarm below draws at it, and again once the displays
+        // have had time to come back.
+        for (const auto after : {2s, 12s, 40s})
+            QTimer::singleShot(after, this, [] { reconcileScreenScale("resumed"); });
         QTimer::singleShot(5s, this, [this] {
             if (!launcherShown())
                 prewarmLauncher();
@@ -7854,6 +7879,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     if (!m_window)
         return;
     m_pendingSettings.reset();
+    reconcileScreenScale("launcher");
     // Opened for nothing in particular just after a copy (GitHub #171): the
     // copy is what is searched, selected so that typing replaces it.
     const bool mayFill = asked.isEmpty() && !avoid && !asPanel && !(m_launcher->pinned() && launcherShown());
@@ -8041,6 +8067,7 @@ void App::showClipboard()
     m_pendingSettings.reset();
     if (!m_clipWindow && !createClipWindow())
         return;
+    reconcileScreenScale("clipboard");
     m_idleTrim->used(); // it never takes the focus, which would tell IdleTrim
     // Digits that are Win顺's own shortcuts stay so (KeyRouter passes them
     // on): their rows show the chord struck through.

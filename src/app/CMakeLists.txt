@@ -159,6 +159,7 @@ qt_add_executable(WinShun WIN32
     platform/Paster.cpp platform/Paster.h
     platform/PointerWatch.cpp platform/PointerWatch.h
     platform/Power.cpp platform/Power.h
+    platform/ScreenScale.cpp platform/ScreenScale.h
     platform/ScintillaText.cpp platform/ScintillaText.h
     platform/SelectedText.cpp platform/SelectedText.h
     platform/SelectionMark.cpp platform/SelectionMark.h platform/SelectionMarkPicture.h
