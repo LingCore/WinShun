@@ -1585,6 +1585,168 @@ bool checkPinnedEscLive(App&, const QStringList&, const QDir& output)
     return finish();
 }
 
+// --probe-runtime <folder> --pin-typing-check --renderer d3d11
+// The production App beside the Win顺 that runs, its clipboard's hotkey
+// Ctrl+Alt+Shift+F21 and two entries in its history (seedFieldFocus). A text
+// box of another process is brought to the front and the chord pressed for
+// real: the clipboard opens over it, not pinned, its keys routed. Ctrl+T,
+// pressed for real, pins it, and the keys stay: a letter typed next is its
+// search (website feedback d1704914: pinning gave the keys back, and nothing
+// typed reached the search until it was unpinned). Then its keys given back
+// as a paste gives them (Clipboard::dismiss) and its search field clicked for
+// real: the keys are its own again, and a letter typed is its search, in
+// place of the last one. The box keeps the front throughout; every key is sent only while it has it.
+// Nothing is pasted, nothing copied. Into pin-typing.json.
+bool checkPinTyping(App&, const QStringList&, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "pin typing: FAILED: %s\n", what);
+        }
+    };
+    const auto finish = [&] {
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"pin-typing.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "pin typing: %s\n", ok ? "passed" : "FAILED");
+        return ok && saved;
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(50);
+        return done();
+    };
+    pump(1500); // started, its hotkeys registered
+    const bool ours = chordOurs(kActivationKey);
+    report.insert(u"hotkey_registered"_s, ours);
+    check(ours, "the clipboard's hotkey is not registered");
+    if (!ok)
+        return finish();
+
+    const QString scriptPath = output.filePath(u"target.ps1"_s);
+    {
+        QFile script(scriptPath);
+        check(script.open(QIODevice::WriteOnly) && script.write(kTargetScript) > 0, "the target's script not written");
+    }
+    const auto scriptGone = qScopeGuard([&] { QFile::remove(scriptPath); });
+    qint64 pid = 0;
+    const bool started = ok && QProcess::startDetached(u"powershell.exe"_s,
+        {u"-NoProfile"_s, u"-STA"_s, u"-ExecutionPolicy"_s, u"Bypass"_s, u"-File"_s, QDir::toNativeSeparators(scriptPath),
+            QDir::toNativeSeparators(output.filePath(u"target.json"_s))}, {}, &pid);
+    check(started, "the target did not start");
+    const auto targetGone = qScopeGuard([&] {
+        if (pid <= 0)
+            return;
+        if (const HANDLE process = ::OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
+            ::TerminateProcess(process, 0);
+            ::CloseHandle(process);
+        }
+    });
+    HWND target = nullptr;
+    QElapsedTimer limit;
+    limit.start();
+    while (started && !(target = findTarget(pid)) && limit.elapsed() < 20'000)
+        pump(100);
+    check(target, "the target's window never came");
+    if (!ok)
+        return finish();
+
+    waitForQuietInput();
+    bringToFront(target);
+    pump(600);
+    QQuickWindow* window = nullptr;
+    Clipboard* clipboard = nullptr;
+    const auto shown = [&] {
+        for (QWindow* candidate : QGuiApplication::topLevelWindows()) {
+            if (candidate->isVisible() && QByteArray(candidate->metaObject()->className()).startsWith("ClipboardWindow_"))
+                window = qobject_cast<QQuickWindow*>(candidate);
+        }
+        clipboard = window ? qobject_cast<Clipboard*>(window->property("clipboard").value<QObject*>()) : nullptr;
+        return window && window->isVisible() && clipboard;
+    };
+    // A key only while the box is in front: it goes to nothing else.
+    const auto press = [&](const auto& send, const char* what) {
+        check(inFront(target), what);
+        if (ok)
+            send();
+        return ok;
+    };
+
+    if (press([] { pressChord(kActivationKey); }, "the target lost the front (no chord sent)")) {
+        check(waitFor([&] { return shown() && clipboard->keysRouted(); }, 4000), "the clipboard did not open with its keys routed");
+        pump(900); // there to be seen
+    }
+    if (ok) {
+        report.insert(u"opened_pinned"_s, clipboard->pinned());
+        check(!clipboard->pinned(), "the clipboard opened pinned (the profile's 打开时钉住 is off)");
+    }
+    // Pinned by its key: the keys stay, and typing is the search.
+    if (ok && press([] { pressCtrl('T'); }, "the target lost the front (no Ctrl+T sent)")) {
+        const bool pinned = waitFor([&] { return clipboard->pinned(); }, 3000);
+        pump(400); // what pinning does to the keys, done
+        report.insert(u"pinned_by_key"_s, pinned);
+        report.insert(u"keys_routed_after_pin"_s, clipboard->keysRouted());
+        check(pinned, "Ctrl+T did not pin the clipboard");
+        check(clipboard->keysRouted() && inFront(target), "pinning took the keys from the clipboard, or the front from the box");
+    }
+    if (ok && press([] { pressKey('W'); }, "the target lost the front (no letter sent)")) {
+        const bool searched = waitFor([&] { return clipboard->query() == u"w"; }, 3000);
+        report.insert(u"query_after_pin"_s, clipboard->query());
+        check(searched, "a letter typed after pinning is not the search");
+        window->grabWindow().save(output.filePath(u"pin-typed.png"_s));
+    }
+    // Its keys given back as a paste gives them: up still, pinned; a click on
+    // the search field takes them again.
+    if (ok) {
+        clipboard->dismiss();
+        const bool released = waitFor([&] { return !clipboard->keysRouted(); }, 3000);
+        report.insert(u"keys_given_back"_s, released);
+        check(released && window->isVisible() && clipboard->pinned() && inFront(target),
+            "giving the keys back did not leave it up, pinned, the box in front");
+        pump(400);
+    }
+    if (ok) {
+        auto* field = window->findChild<QQuickItem*>(u"clipboardSearchField"_s);
+        check(field, "the clipboard has no search field");
+        if (ok) {
+            const auto hwnd = reinterpret_cast<HWND>(window->winId());
+            const QPointF middle = field->mapToScene(QPointF(field->width() / 2, field->height() / 2)) * window->devicePixelRatio();
+            POINT at {qRound(middle.x()), qRound(middle.y())};
+            ::ClientToScreen(hwnd, &at);
+            {
+                // Should the click not be made: the window found there instead. The target's, under the software
+                // renderer, which leaves the pinned window's backdrop see-through to the pointer (pitfalls, "Mica
+                // 启用条件"): run with --renderer d3d11.
+                wchar_t name[128] {};
+                ::GetClassNameW(::GetAncestor(::WindowFromPoint(at), GA_ROOT), name, 128);
+                report.insert(u"window_at_field"_s, QString::fromWCharArray(name));
+            }
+            check(clickAt(hwnd, at), "the search field is not under the pointer (no click made)");
+            const bool taken = waitFor([&] { return clipboard->keysRouted() || ::GetForegroundWindow() == hwnd; }, 3000);
+            report.insert(u"keys_routed_after_click"_s, clipboard->keysRouted());
+            report.insert(u"window_in_front_after_click"_s, ::GetForegroundWindow() == hwnd);
+            check(taken, "a click on the search field of the pinned clipboard did not take the keys");
+            pump(300);
+            // To the box while it has the front (the keys routed from it), or to the clipboard's own window: nothing else.
+            if (ok && (inFront(target) || ::GetForegroundWindow() == hwnd)) {
+                pressKey('S');
+                // Its keys back: what is typed replaces the last search (ClipboardPage, onKeysRoutedChanged).
+                const bool searched = waitFor([&] { return clipboard->query() == u"s"; }, 3000);
+                report.insert(u"query_after_click"_s, clipboard->query());
+                check(searched, "a letter typed after the click is not the search");
+            }
+        }
+    }
+    if (window && window->isVisible() && clipboard)
+        clipboard->close(); // pinned: not left up
+    return finish();
+}
+
 // --probe-runtime <folder> --full-screen-game-check <window> (WINSHUN_TEST_NO_CLIP_HISTORY set)
 // The production App beside the Win顺 that runs, its clipboard's hotkey
 // Ctrl+Alt+Shift+F21 and two entries in its history (seedFieldFocus).

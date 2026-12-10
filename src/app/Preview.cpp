@@ -23942,7 +23942,8 @@ int runRuntime(const QStringList& args)
     const bool activationPaste = args.contains(u"--activation-paste-check"_s);
     const bool gameCheck = args.contains(u"--full-screen-game-check"_s); // GitHub #452
     const bool pinnedEsc = args.contains(u"--pinned-esc-check"_s); // 打开时钉住: Esc closes it
-    const bool fieldFocus = gameCheck || pinnedEsc || args.contains(u"--field-focus-check"_s);
+    const bool pinTyping = args.contains(u"--pin-typing-check"_s); // pinned by Ctrl+T: typing still searches
+    const bool fieldFocus = gameCheck || pinnedEsc || pinTyping || args.contains(u"--field-focus-check"_s);
     settings.clipboardKeepPinned = pinnedEsc;
     if (activationPaste || fieldFocus) { // GitHub #432: the clipboard's own chord, nobody else's
         if (!activationPasteChordFree()) {
@@ -24094,6 +24095,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
+                    || args.contains(u"--pin-typing-check"_s) || args.contains(u"--copy-key-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
                     || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s))
@@ -24181,6 +24183,8 @@ int runRuntime(const QStringList& args)
             return checkFieldFocus(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--pinned-esc-check"_s))
             return checkPinnedEscLive(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--pin-typing-check"_s))
+            return checkPinTyping(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--entry-hotkey-check"_s))
             return checkEntryHotkey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--command-hotkey-check"_s))

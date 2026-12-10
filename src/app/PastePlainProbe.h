@@ -111,6 +111,13 @@ bool checkFieldFocus(App& app, const QStringList& args, const QDir& output);
 // history as for --field-focus-check. See the .cpp.
 bool checkPinnedEscLive(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --pin-typing-check: the clipboard opened by its own
+// hotkey over a text box of another process and pinned by Ctrl+T pressed for
+// real: a letter typed next is still its search; after its keys are given
+// back, a real click on its search field takes them again. The chord and
+// history as for --field-focus-check. See the .cpp.
+bool checkPinTyping(App& app, const QStringList& args, const QDir& output);
+
 // --probe-runtime <folder> --full-screen-game-check <window>: the clipboard
 // opened by its own hotkey over <window>, a game in Direct3D's exclusive full
 // screen (GitHub #452): it takes the focus, stays as the game leaves full

@@ -65,7 +65,7 @@
 ### 3.2 无焦点路由（`KeyRouter`）与钉住
 
 - **`KeyRouter`**：外部打开用 `_q_showWithoutActivating` + `WindowFrame::setNoActivate`（`WS_EX_NOACTIVATE`/`MA_NOACTIVATE`/`SC_MOVE`）保宿主焦点。开窗期独立线程挂 `WH_KEYBOARD_LL` 与鼠标观察，先 `CallNextHookEx` 让位改键工具，再经 `ToUnicodeEx`（标志 4）派给 `scopedFocusItem`（中文单按 `Shift` 触发 `shiftTapped`）。剪贴板面板内快捷键（`ClipboardKeys`，`Clipboard/Keys/<id>`，涵盖钉住窗口、预览、查找分组、贴到屏幕、固定、编辑、保存、备注、遮住内容）支持在 设置 › 剪贴板 › 快捷键 自定义；`App::startKeyRouting` 将生效的虚拟键组合表传入 `KeyRouter::customChords`，改键或清除后旧默认键自动放行回宿主窗口，界面按钮提示、右键菜单与 UIAccess 显示进程同步刷新。
-- **掩码与钉住**：放行 `Win`/`Alt+Tab`/媒体键/`kOwnInput`；截留组合或单松 `Shift`/`Alt` 前补 `vkE8`（`Ctrl` 不补），收起留钩 ≤ 2 s 吞抬起；仅需 IME、开外部目标、Shell 弹出层或装钩失败才激活。钉住（`Clipboard::pinned`）置顶常驻，粘贴、点别处、接管时再按热键（`Clipboard::dismiss`）都只转 `releaseClipboard` 停 `KeyRouter`、窗口留着，双击实时取前台作 `m_target`，热键/点框经 `engageClipboard` 临时接管，不存盘；`Esc`、`Alt+F4` 走 `Clipboard::close`（先取消钉住再 `dismiss`），钉不钉住都关闭，“打开时钉住”（`Settings::clipboardKeepPinned`）下次打开再钉上。`tst_clipboardpinnedesc` 守这条。
+- **掩码与钉住**：放行 `Win`/`Alt+Tab`/媒体键/`kOwnInput`；截留组合或单松 `Shift`/`Alt` 前补 `vkE8`（`Ctrl` 不补），收起留钩 ≤ 2 s 吞抬起；仅需 IME、开外部目标、Shell 弹出层或装钩失败才激活。钉住（`Clipboard::pinned`）置顶常驻；钉上这一下不动键盘（`App::clipboardPinnedChanged`：键留在原处，接着打字仍是搜索，和“打开时钉住”打开时一样，`--pin-typing-check` 守这条），粘贴、点别处、接管时再按热键（`Clipboard::dismiss`）才转 `releaseClipboard` 停 `KeyRouter`、窗口留着，双击实时取前台作 `m_target`，热键/点框经 `engageClipboard` 临时接管，不存盘；`Esc`、`Alt+F4` 走 `Clipboard::close`（先取消钉住再 `dismiss`），钉不钉住都关闭，“打开时钉住”（`Settings::clipboardKeepPinned`）下次打开再钉上。`tst_clipboardpinnedesc` 守这条。
 
 ### 3.3 UIAccess 独立显示进程（`ClipboardDisplay`）
 

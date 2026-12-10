@@ -8960,9 +8960,12 @@ void App::clipboardPinnedChanged()
     if (!m_clipWindow || !m_clipWindow->isVisible() || !m_clipboard->active() || m_clipPrewarming.load()
         || m_clipboard->closing()) // unpinned to go: no keys taken back for a moment
         return;
-    if (m_clipboard->pinned())
-        releaseClipboard(false); // the keys back to the program in front; the window stays
-    else
+    // Pinned: it stays up, and the keys stay where they are. Typing goes on
+    // searching it, as in one opened pinned (打开时钉住), until a paste or a
+    // click elsewhere turns to the program (Clipboard::dismiss, hideClipboard).
+    // Given back at the pin itself, the search went dead the moment the
+    // window was told to stay (website feedback d1704914).
+    if (!m_clipboard->pinned())
         engageClipboard(); // a menu again: clicking elsewhere hides it
 }
 
