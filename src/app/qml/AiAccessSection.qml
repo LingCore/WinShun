@@ -15,12 +15,13 @@ SettingsSection {
     // Rows on other tabs shown only while AI may connect (AiPrivacySection.lockedRows).
     property var lockedElsewhere: []
 
-    note: qsTr("Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，就能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。默认只读，不改动任何文件。")
+    note: qsTr("让 Claude、Cursor 这类 AI 助手帮你搜文件。默认只读，不改动任何文件。")
 
     SettingRow {
         id: enableRow
 
         title: qsTr("允许 AI 助手和命令行连接")
+        tip: qsTr("Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。")
         keywords: qsTr("MCP;AI;Claude;Cursor;智能;助手;大模型;人工智能;命令行;终端;ws;command line;cli;terminal;shell;powershell;cmd").split(";")
         description: !aiSection.editor.mcp ? qsTr("关着时 AI 客户端和命令行 ws 都连不上 Win顺")
                    : aiSection.editor.mcpStatus.length > 0 ? aiSection.editor.mcpStatus

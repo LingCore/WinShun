@@ -45,7 +45,8 @@ SettingsSection {
         title: qsTr("快捷筛选")
         keywords: qsTr("筛选器;过滤;排除;条件;保存;常用;回收站;面板;侧栏;filter;exclude;saved search").split(";")
         values: section.editor.quickFilters.map(f => f.name + " " + f.query + " :" + f.keyword)
-        description: qsTr("把常用的搜索条件存起来，在搜索面板的侧栏点一下就套用，再点一下取消；同时开几个就要全部满足。条件和搜索框里的写法一样：%1 排除回收站里的东西，%2 排除这类文件夹，%3 只看大 PDF。填了搜索前缀（例如 nobin），在搜索框里输入“:nobin 报告”也能套用，不用展开面板。还能给它定个排序，比如“大文件”按大的在前，开着它时列表就这样排。").arg("!$RECYCLE.BIN\\").arg("!node_modules\\").arg("ext:pdf size:>10mb")
+        tip: qsTr("再点一下取消；同时开几个就要全部满足。条件和搜索框里的写法一样：%1 排除回收站里的东西，%2 排除这类文件夹，%3 只看大 PDF。填了搜索前缀（例如 nobin），在搜索框里输入“:nobin 报告”也能套用，不用展开面板。还能给它定个排序，比如“大文件”按大的在前，开着它时列表就这样排。").arg("!$RECYCLE.BIN\\").arg("!node_modules\\").arg("ext:pdf size:>10mb")
+        description: qsTr("把常用的搜索条件存起来，在搜索面板的侧栏点一下就套用")
 
         body: [
             Row {

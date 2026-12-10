@@ -2415,7 +2415,7 @@ Window {
                 width: parent.width
                 title: qsTr("更新")
                 glyph: "\uE895"
-                note: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。匿名统计每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本，用来统计用户数。不发送文件、剪贴板或任何个人信息。")
+                note: qsTr("检查更新和匿名统计都不发送文件、剪贴板或任何个人信息。")
 
                 SettingRow {
                     title: qsTr("版本 %1").arg(window.updater.currentVersion)
@@ -2446,6 +2446,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("自动检查更新")
+                    tip: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。")
                     keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
                     description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示")
 
@@ -2471,6 +2472,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("发送匿名统计")
+                    tip: qsTr("每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本。")
                     keywords: qsTr("统计;用户数;隐私;联网;usage;statistics;privacy;telemetry").split(";")
                     description: qsTr("每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数")
 
@@ -2506,7 +2508,7 @@ Window {
                 width: parent.width
                 title: qsTr("备份")
                 glyph: "\uE8F1"
-                note: qsTr("备份设置、收藏夹和添加的插件，不含索引和历史记录。选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。")
+                note: qsTr("备份设置、收藏夹和添加的插件，不含索引和历史记录。")
 
                 SettingRow {
                     objectName: "backupExportRow"
@@ -2541,6 +2543,7 @@ Window {
                     readonly property bool on: window.editor.backupFolder.length > 0
 
                     title: qsTr("自动备份设置")
+                    tip: qsTr("选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。")
                     keywords: qsTr("备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync").split(";")
                     description: !on ? qsTr("设置有变化时自动备份到你选的文件夹，保留最近 10 份")
                                : (window.backup.busy ? qsTr("正在备份…")
@@ -2854,7 +2857,8 @@ Window {
 
                     title: qsTr("网络代理")
                     keywords: qsTr("代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout").split(";")
-                    description: qsTr("插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址")
+                    tip: qsTr("“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址")
+                    description: qsTr("插件库、检查更新等联网都走这里，一般选“跟随系统”就行")
                     bodyShown: manual
 
                     ScopeTabs {
@@ -3016,7 +3020,8 @@ Window {
                 SettingRow {
                     title: qsTr("诊断日志")
                     keywords: qsTr("诊断;日志;索引慢;排查;反馈;显示;字体;错字;乱码;截图;光标;指针;卡顿;diagnostics;log;capture;cursor").split(";")
-                    description: qsTr("导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份")
+                    tip: qsTr("导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份")
+                    description: qsTr("导出一个压缩包发给开发者，用来查问题")
                                  + (window.editor.diagnosticsStatus.length > 0 ? "\n" + window.editor.diagnosticsStatus : "")
 
                     FlatButton {
@@ -5741,7 +5746,8 @@ Window {
                     title: qsTr("优先显示的文件类型")
                     keywords: qsTr("可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary").split(";")
                     values: [window.editor.preferredTypes]
-                    description: qsTr("按“最匹配”排序时，名字差不多的结果里这些类型排在前面，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先")
+                    tip: qsTr("按“最匹配”排序时生效，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先")
+                    description: qsTr("名字差不多时，这些类型排在前面，比如 curl.exe 排在同名文件夹前")
 
                     FlatButton {
                         dpr: window.dpr
@@ -6164,7 +6170,8 @@ Window {
                     objectName: "favoriteFolderTab"
                     title: qsTr("选中收藏文件夹时按 Tab")
                     keywords: qsTr("Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard").split(";")
-                    description: qsTr("在“全部”范围中，列表自动选中的收藏文件夹（如第一行）默认切换搜索范围，也可改为进入它继续搜索。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。")
+                    tip: qsTr("只管“全部”范围里列表自动选中的收藏文件夹（如第一行）。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。")
+                    description: qsTr("收藏的文件夹排在第一行时按 Tab：切换搜索范围，还是进到文件夹里搜")
 
                     ScopeTabs {
                         objectName: "favoriteFolderTabChoice"
@@ -6232,7 +6239,8 @@ Window {
                     title: qsTr("预览快捷键")
                     keywords: qsTr("预览;快捷键;空格;Space;Alt+P;QuickLook;preview;shortcut").split(";")
                     values: [window.editor.previewHotkey]
-                    description: qsTr("仅在搜索结果中生效，再按一次关闭，鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
+                    tip: qsTr("鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
+                    description: qsTr("在搜索结果里按它预览选中的文件，再按一次关闭")
 
                     FlatButton {
                         dpr: window.dpr
@@ -6363,7 +6371,8 @@ Window {
                 SettingRow {
                     title: qsTr("打开时填入刚复制的文字")
                     keywords: qsTr("剪贴板;复制;自动;填入;粘贴;网址;clipboard;paste").split(";")
-                    description: qsTr("刚在别的程序里复制了一行文字，在这么多秒内打开搜索框，就直接搜它（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它")
+                    tip: qsTr("在这么多秒内打开才填（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它")
+                    description: qsTr("刚复制了一行文字就打开搜索框时，直接搜它")
 
                     ScopeTabs {
                         labels: [qsTr("关闭"), qsTr("3 秒"), qsTr("5 秒"), qsTr("10 秒")]
@@ -6377,7 +6386,8 @@ Window {
                     title: qsTr("打开结果的备用键")
                     keywords: qsTr("打开;回车;Enter;备用;左手;快捷键;空格;open;shortcut").split(";")
                     values: [window.editor.openHotkey]
-                    description: qsTr("和 Enter 一样打开选中的结果，Enter 照常可用。录一个左手顺手的键，比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。")
+                    tip: qsTr("和 Enter 一样打开选中的结果，Enter 照常可用。比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。")
+                    description: qsTr("除了 Enter，再设一个打开结果的键，比如左手够得着的 Alt+Q")
 
                     HotkeyRecorder {
                         id: openHotkeyRecorder
@@ -6482,7 +6492,8 @@ Window {
                     title: qsTr("字母直达")
                     unlocks: [letterJumpKeyRow, letterJumpKeysRow, letterJumpLauncherOnOpenRow, letterJumpClipboardOnOpenRow,
                         letterJumpDialogBarOnOpenRow, letterJumpOnOpenDelayRow, resultNumberHintsRow]
-                    description: qsTr("轻按一下下面选的键再松开，每一行前面出现一个字母，按字母直接打开这一行（剪贴板里是粘贴），第九行以后也有。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
+                    tip: qsTr("剪贴板里按字母是粘贴，第九行以后也有字母。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
+                    description: qsTr("轻按一下下面选的键，每行前面出现一个字母，按字母直接打开那一行")
                     keywords: qsTr("快捷键;字母;单手;vim;vi;提示;跳转;直达;hint").split(";")
 
                     ToggleSwitch {

@@ -63,8 +63,8 @@
         <translation>open;folder;show;reveal;AI</translation>
     </message>
     <message>
-        <source>Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，就能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。默认只读，不改动任何文件。</source>
-        <translation>AI assistants such as Claude, Cursor and VS Code connect to WinShun through MCP (Model Context Protocol) and can then search file names, the text inside files and the files changed lately, as fast as you do from the search box, pinyin included. Assistants that can run commands, and you, can also use the command line ws in a terminal. Read-only by default: nothing is changed.</translation>
+        <source>让 Claude、Cursor 这类 AI 助手帮你搜文件。默认只读，不改动任何文件。</source>
+        <translation>Lets AI assistants such as Claude and Cursor search your files. Read-only by default: nothing is changed.</translation>
     </message>
     <message>
         <source>允许 AI 助手和命令行连接</source>
@@ -189,6 +189,10 @@
     <message>
         <source>允许 AI 执行结束进程、复制等具有实际副作用的插件动作</source>
         <translation>Allow AI to run plugin actions with side effects, such as ending processes or copying</translation>
+    </message>
+    <message>
+        <source>Claude、Cursor、VS Code 等 AI 助手通过 MCP（Model Context Protocol）连接 Win顺，能搜文件名、文件里的文字和最近改过的文件：和你在搜索框里一样快，拼音也行。能运行命令的 AI 助手和你自己也可以在终端里用命令行 ws。</source>
+        <translation>AI assistants such as Claude, Cursor and VS Code connect to WinShun through MCP (Model Context Protocol) and can then search file names, the text inside files and the files changed lately, as fast as you do from the search box, pinyin included. Assistants that can run commands, and you, can also use the command line ws in a terminal.</translation>
     </message>
 </context>
 <context>
@@ -325,8 +329,8 @@
         <translation>Command line</translation>
     </message>
     <message>
-        <source>在终端里输入 ws，就能搜文件名、搜文件里的文字、读出 Word 和 PDF 的文字。能运行命令的 AI 助手（Claude Code 这类）用它比 MCP 更省上下文。和 MCP 共用上面的开关。</source>
-        <translation>Type ws in a terminal to search file names, search the text inside files, and read out the text of Word and PDF files. AI assistants that can run commands (Claude Code and the like) use it with less context than MCP. It shares the switch above with MCP.</translation>
+        <source>在终端里输入 ws 就能搜文件。和 MCP 共用上面的开关。</source>
+        <translation>Type ws in a terminal to search files. It shares the switch above with MCP.</translation>
     </message>
     <message>
         <source>ws 命令</source>
@@ -379,6 +383,10 @@
     <message>
         <source>还没有调用；在终端里用一次 ws，这里就会显示</source>
         <translation>No calls yet; run ws once in a terminal and it shows here</translation>
+    </message>
+    <message>
+        <source>ws 能搜文件名、搜文件里的文字、读出 Word 和 PDF 的文字。能运行命令的 AI 助手（Claude Code 这类）用它比 MCP 更省上下文。</source>
+        <translation>ws searches file names and the text inside files, and reads out the text of Word and PDF files. AI assistants that can run commands (Claude Code and the like) use it with less context than MCP.</translation>
     </message>
 </context>
 <context>
@@ -3446,8 +3454,12 @@
         <translation>type;extension;suffix;filter;prefix;shortcut;search scope;directory;order;sort;drag;all files;files only;folder</translation>
     </message>
     <message>
-        <source>扩展名填 * 表示所有文件（不含文件夹），只想分文件和文件夹时用。前缀不区分大小写，留空停用。点文件夹图标可绑定一个文件夹（含子文件夹）；例如 cw + csv，输入“cw:”直接列出该范围的 CSV。拖动左边的把手调整顺序（文件夹也能移动），搜索框下的类型条上按住类型左右拖动也可以。Ctrl+Tab 按这个顺序切换。</source>
-        <translation>An extension of * means every file (not folders), for telling files and folders apart and nothing more. Prefixes are case-insensitive; leave blank to disable. Click the folder icon to bind a folder and its subfolders. For example, cw + csv lets “cw:” list CSV files in that scope. Drag a row by its handle on the left to change the order (Folders moves too), or hold a type in the strip under the search box and drag it sideways. Ctrl+Tab follows this order.</translation>
+        <source>搜索框下面类型条上的分类。拖左边的把手调整顺序</source>
+        <translation>The kinds in the strip under the search box. Drag a row by the handle on its left to reorder them</translation>
+    </message>
+    <message>
+        <source>扩展名填 * 表示所有文件（不含文件夹），只想分文件和文件夹时用。前缀不区分大小写，留空停用。点文件夹图标可绑定一个文件夹（含子文件夹）；例如 cw + csv，输入“cw:”直接列出该范围的 CSV。文件夹也能移动；在搜索框下的类型条上按住类型左右拖动也能调整顺序。Ctrl+Tab 按这个顺序切换。</source>
+        <translation>An extension of * means every file (not folders), for telling files and folders apart and nothing more. Prefixes are case-insensitive; leave blank to disable. Click the folder icon to bind a folder and its subfolders. For example, cw + csv lets “cw:” list CSV files in that scope. Folders moves too; holding a type in the strip under the search box and dragging it sideways reorders them as well. Ctrl+Tab follows this order.</translation>
     </message>
     <message>
         <source>恢复默认</source>
@@ -6349,8 +6361,12 @@ Send suggestions and problems on our website</translation>
         <translation>Most opened</translation>
     </message>
     <message>
-        <source>把常用的搜索条件存起来，在搜索面板的侧栏点一下就套用，再点一下取消；同时开几个就要全部满足。条件和搜索框里的写法一样：%1 排除回收站里的东西，%2 排除这类文件夹，%3 只看大 PDF。填了搜索前缀（例如 nobin），在搜索框里输入“:nobin 报告”也能套用，不用展开面板。还能给它定个排序，比如“大文件”按大的在前，开着它时列表就这样排。</source>
-        <translation>Save searches you use often: a click in the search panel&apos;s side bar applies one, another click removes it, and with several on a file must fit them all. Written as in the search box: %1 leaves out what is in the Recycle Bin, %2 such folders, %3 shows large PDFs only. Give one a search prefix (say nobin) and &quot;:nobin report&quot; in the search box applies it too, without the panel. It can have a sort of its own too, say largest first for &quot;Big files&quot;: the list is in that order while it is on.</translation>
+        <source>把常用的搜索条件存起来，在搜索面板的侧栏点一下就套用</source>
+        <translation>Save searches you use often, and apply one with a click in the search panel&apos;s side bar</translation>
+    </message>
+    <message>
+        <source>再点一下取消；同时开几个就要全部满足。条件和搜索框里的写法一样：%1 排除回收站里的东西，%2 排除这类文件夹，%3 只看大 PDF。填了搜索前缀（例如 nobin），在搜索框里输入“:nobin 报告”也能套用，不用展开面板。还能给它定个排序，比如“大文件”按大的在前，开着它时列表就这样排。</source>
+        <translation>Another click removes it, and with several on a file must fit them all. Written as in the search box: %1 leaves out what is in the Recycle Bin, %2 such folders, %3 shows large PDFs only. Give one a search prefix (say nobin) and &quot;:nobin report&quot; in the search box applies it too, without the panel. It can have a sort of its own too, say largest first for &quot;Big files&quot;: the list is in that order while it is on.</translation>
     </message>
     <message>
         <source>条件</source>
@@ -7369,8 +7385,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>clipboard;copy;automatic;fill;paste;address;url</translation>
     </message>
     <message>
-        <source>刚在别的程序里复制了一行文字，在这么多秒内打开搜索框，就直接搜它（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它</source>
-        <translation>One line of text copied in another program at most this many seconds before the search box opens is searched at once (all selected: typing replaces it); not after that time, nor for several lines or files. With the Web search plugin, a copied address has the row that opens it first</translation>
+        <source>刚复制了一行文字就打开搜索框时，直接搜它</source>
+        <translation>Open the search box right after copying a line of text and it is searched at once</translation>
+    </message>
+    <message>
+        <source>在这么多秒内打开才填（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它</source>
+        <translation>Only within this many seconds of copying (all selected: typing replaces it); not for several lines or files. With the Web search plugin, a copied address has the row that opens it first</translation>
     </message>
     <message>
         <source>3 秒</source>
@@ -7393,8 +7413,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>open;enter;Enter;second;left hand;shortcut;hotkey;space</translation>
     </message>
     <message>
-        <source>和 Enter 一样打开选中的结果，Enter 照常可用。录一个左手顺手的键，比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。</source>
-        <translation>Opens the selected result as Enter does; Enter keeps working. Record a key your left hand reaches, such as Alt+Q or F1; not Space, which separates the words of a search. Backspace clears, Esc cancels.</translation>
+        <source>除了 Enter，再设一个打开结果的键，比如左手够得着的 Alt+Q</source>
+        <translation>A second key that opens the result besides Enter, such as Alt+Q under the left hand</translation>
+    </message>
+    <message>
+        <source>和 Enter 一样打开选中的结果，Enter 照常可用。比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。</source>
+        <translation>Opens the selected result as Enter does; Enter keeps working. Alt+Q or F1, say; not Space, which separates the words of a search. Backspace clears, Esc cancels.</translation>
     </message>
     <message>
         <source>未设置</source>
@@ -7539,8 +7563,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Tab;Shift+Tab;favorite;folder;scope;keyboard</translation>
     </message>
     <message>
-        <source>在“全部”范围中，列表自动选中的收藏文件夹（如第一行）默认切换搜索范围，也可改为进入它继续搜索。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。</source>
-        <translation>In All, Tab on a favorite folder the list selected by itself (such as the first row) switches search scopes by default; you can have it browse that folder instead. A folder you chose with ↑ ↓ or a click is always browsed. Shift+Tab still switches scopes backward.</translation>
+        <source>收藏的文件夹排在第一行时按 Tab：切换搜索范围，还是进到文件夹里搜</source>
+        <translation>Tab on a favorite folder in the first row: switch search scopes, or search inside the folder</translation>
+    </message>
+    <message>
+        <source>只管“全部”范围里列表自动选中的收藏文件夹（如第一行）。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。</source>
+        <translation>Only for a favorite folder the list selected by itself (such as the first row), in All. A folder you chose with ↑ ↓ or a click is always browsed. Shift+Tab still switches scopes backward.</translation>
     </message>
     <message>
         <source>切换范围</source>
@@ -7875,8 +7903,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Runs in that folder; write {query} where the folder path goes as an argument. With no command, Command Prompt opens</translation>
     </message>
     <message>
-        <source>轻按一下下面选的键再松开，每一行前面出现一个字母，按字母直接打开这一行（剪贴板里是粘贴），第九行以后也有。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用</source>
-        <translation>Tap the key chosen below and let go: a letter appears in front of every row, and pressing it opens that row (pastes it, in the clipboard), also past the ninth row. In the search box, Shift+letter selects the row and puts letters on its buttons (open file location, open in Terminal, copy, copy path, delete); pressing a letter clicks that button, and delete takes two presses. In the clipboard and the search bar beside a dialog, Shift+letter selects that entry; in the clipboard several can be selected and pasted together. Tap the key again or press Esc to leave. Shared by the launcher and clipboard</translation>
+        <source>轻按一下下面选的键，每行前面出现一个字母，按字母直接打开那一行</source>
+        <translation>Tap the key chosen below: a letter appears in front of every row, and pressing it opens that row</translation>
+    </message>
+    <message>
+        <source>剪贴板里按字母是粘贴，第九行以后也有字母。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用</source>
+        <translation>In the clipboard the letter pastes; rows past the ninth have one too. In the search box, Shift+letter selects the row and puts letters on its buttons (open file location, open in Terminal, copy, copy path, delete); pressing a letter clicks that button, and delete takes two presses. In the clipboard and the search bar beside a dialog, Shift+letter selects that entry; in the clipboard several can be selected and pasted together. Tap the key again or press Esc to leave. Shared by the launcher and clipboard</translation>
     </message>
     <message>
         <source>图标和标签</source>
@@ -9182,8 +9214,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>executable;program;script;prefer;priority;first;extension;exe;bat;cmd;ps1;msi;Listary</translation>
     </message>
     <message>
-        <source>按“最匹配”排序时，名字差不多的结果里这些类型排在前面，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先</source>
-        <translation>Sorted by best match, files of these types go before others that match about as well: searching for curl lists curl.exe before the folder curl and curl.h. Separate them with semicolons or commas; leave it empty to prefer none</translation>
+        <source>名字差不多时，这些类型排在前面，比如 curl.exe 排在同名文件夹前</source>
+        <translation>Among names that match as well, these types come first: curl.exe before the folder curl</translation>
+    </message>
+    <message>
+        <source>按“最匹配”排序时生效，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先</source>
+        <translation>Applies when sorted by best match: searching for curl lists curl.exe before the folder curl and curl.h. Separate them with semicolons or commas; leave it empty to prefer none</translation>
     </message>
     <message>
         <source>例如 exe; bat; cmd</source>
@@ -9618,8 +9654,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Updates</translation>
     </message>
     <message>
-        <source>检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。匿名统计每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本，用来统计用户数。不发送文件、剪贴板或任何个人信息。</source>
-        <translation>Checking for WinShun updates contacts lcstp.com and sends only the Windows version and the kind of install; checking for plugin updates downloads the plugin library list from GitHub or a mirror. Anonymous statistics go at most once a day and send only a one-way hash of the computer ID (it cannot be reversed), the version and the Windows version, to count the users. No files, clipboard or personal information are sent.</translation>
+        <source>检查更新和匿名统计都不发送文件、剪贴板或任何个人信息。</source>
+        <translation>Neither update checks nor the anonymous statistics send files, the clipboard or any personal information.</translation>
     </message>
     <message>
         <source>版本 %1</source>
@@ -9666,8 +9702,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Backup</translation>
     </message>
     <message>
-        <source>备份设置、收藏夹和添加的插件，不含索引和历史记录。选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。</source>
-        <translation>Backs up the settings, favorites and added plugins, not the indexes or histories. Pick a folder that syncs (OneDrive, Nutstore, or a WebDAV drive mounted with alist or RaiDrive) and the backups go to the cloud too.</translation>
+        <source>备份设置、收藏夹和添加的插件，不含索引和历史记录。</source>
+        <translation>Backs up the settings, favorites and added plugins, not the indexes or histories.</translation>
     </message>
     <message>
         <source>自动备份设置</source>
@@ -10282,6 +10318,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>diagnostics;log;slow indexing;troubleshooting;feedback;display;font;wrong characters;garbled text;screenshot;cursor;pointer;stutter;capture;lag</translation>
     </message>
     <message>
+        <source>导出一个压缩包发给开发者，用来查问题</source>
+        <translation>Export an archive to send to the developer when something is wrong</translation>
+    </message>
+    <message>
         <source>导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份</source>
         <translation>Export opens the folder: send WinShun-diagnostics.zip to the developer. It includes indexing times and errors, how long screenshots take and where they stutter, mouse pointer settings, and the state of the display and fonts, and may contain file paths. Settings, clipboard and document text are excluded. If something on screen looks wrong, export before restarting: a restart clears what shows the cause. Diagnostic records are capped at 3 MB; files untouched for 7 days are removed. Only the latest archive is kept</translation>
     </message>
@@ -10817,8 +10857,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Click to preview</translation>
     </message>
     <message>
-        <source>仅在搜索结果中生效，再按一次关闭，鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
-        <translation>Works only in search results; press again to turn it off, or middle-click a row. You can record Space itself: right after typing, Space types a space as usual, and it toggles the preview only after you have selected a result or opened the preview; Shift+Space always types a space. Backspace clears, Esc cancels.</translation>
+        <source>在搜索结果里按它预览选中的文件，再按一次关闭</source>
+        <translation>In the search results, press it to preview the selected file, and again to close</translation>
+    </message>
+    <message>
+        <source>鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。</source>
+        <translation>Middle-clicking a row does it too. You can record Space itself: right after typing, Space types a space as usual, and it toggles the preview only after you have selected a result or opened the preview; Shift+Space always types a space. Backspace clears, Esc cancels.</translation>
     </message>
     <message>
         <source>回到上次的位置</source>
@@ -11204,8 +11248,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>proxy;vpn;clash;v2ray;github;cannot connect;timeout;plugin library;update;network</translation>
     </message>
     <message>
-        <source>插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址</source>
-        <translation>The plugin library, update checks and the rest of WinShun&apos;s network use go through this. &quot;Follow system&quot; uses the proxy in Windows settings (automatic detection and PAC scripts included); with a proxy program, turn on its &quot;system proxy&quot;, or enter the address by hand</translation>
+        <source>插件库、检查更新等联网都走这里，一般选“跟随系统”就行</source>
+        <translation>Used by the plugin library, update checks and the like; &quot;Follow system&quot; is usually right</translation>
+    </message>
+    <message>
+        <source>“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址</source>
+        <translation>&quot;Follow system&quot; uses the proxy in Windows settings (automatic detection and PAC scripts included); with a proxy program, turn on its &quot;system proxy&quot;, or enter the address by hand</translation>
     </message>
     <message>
         <source>不使用代理</source>
@@ -12242,6 +12290,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>帮助;怎么用;使用说明;教程;上手;help;guide;tutorial</source>
         <translation>help;guide;tutorial;how to;getting started</translation>
+    </message>
+    <message>
+        <source>检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。</source>
+        <translation>Checking for WinShun updates contacts lcstp.com and sends only the Windows version and the kind of install; checking for plugin updates downloads the plugin library list from GitHub or a mirror.</translation>
+    </message>
+    <message>
+        <source>每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本。</source>
+        <translation>At most once a day, it sends only a one-way hash of the computer ID (it cannot be reversed), the version and the Windows version.</translation>
+    </message>
+    <message>
+        <source>选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。</source>
+        <translation>Pick a folder that syncs (OneDrive, Nutstore, or a WebDAV drive mounted with alist or RaiDrive) and the backups go to the cloud too.</translation>
     </message>
 </context>
 <context>
