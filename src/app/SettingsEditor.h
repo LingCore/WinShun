@@ -450,6 +450,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool autoUpdate READ autoUpdate WRITE setAutoUpdate NOTIFY changed FINAL)
     Q_PROPERTY(bool pluginAutoUpdate READ pluginAutoUpdate WRITE setPluginAutoUpdate NOTIFY changed FINAL)
     Q_PROPERTY(bool usageReport READ usageReport WRITE setUsageReport NOTIFY changed FINAL)
+    Q_PROPERTY(bool settingsSync READ settingsSync WRITE setSettingsSync NOTIFY changed FINAL) // 多台电脑同步 (see SettingsSync)
     Q_PROPERTY(QString backupFolder READ backupFolder NOTIFY changed FINAL) // empty: no backups (see Backup)
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY changed FINAL)
     Q_PROPERTY(bool isDefault READ isDefault NOTIFY changed FINAL)
@@ -862,6 +863,8 @@ public:
     bool autoUpdate() const { return m_settings.autoUpdate; }
     bool pluginAutoUpdate() const { return m_settings.pluginAutoUpdate; }
     bool usageReport() const { return m_settings.usageReport; }
+    bool settingsSync() const { return m_settings.settingsSync; }
+    void setSettingsSync(bool on);
     QString backupFolder() const { return QDir::toNativeSeparators(m_settings.backupFolder); }
     void setAutoUpdate(bool on);
     void setPluginAutoUpdate(bool on);

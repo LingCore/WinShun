@@ -13,6 +13,8 @@
 #include "AppCatalog.h"
 #include "UserAppsSettings.h"
 #include "Backup.h"
+#include "BackupFiles.h"
+#include "SettingsSync.h"
 #include "Grabber.h" // take_screenshot (MCP)
 #include "CliSetup.h"
 #include "ClipBackupFiles.h"
@@ -883,6 +885,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         applyScreenshots(); // a favorite given the word takes it
         applyMenuCommands();
         applyFavoriteHotkeys(); // one given a shortcut, or gone with its own
+        if (m_sync)
+            m_sync->soon();
     });
     applyMenuCommands();
     // Sites' icons: fetched when a row of theirs is first shown, not before.
@@ -1411,6 +1415,13 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
                 Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QCoreApplication::translate("SettingsWindow", "恢复设置"))));
         });
     });
+    m_sync = std::make_unique<SettingsSync>(SettingsSync::Host {Settings::filePath(), Settings::dataDir(), m_favorites.get(),
+                                                [this] { // another computer's settings are in the file: applied as an edit of it
+                                                    reloadSettings();
+                                                    m_backup->soon();
+                                                }},
+        backupfiles::computerName());
+    connect(m_sync.get(), &SettingsSync::stateChanged, this, [this] { m_backup->setSync(m_sync->state()); });
     m_updater->setChinese(m_language == u"zh");
     connect(m_updater.get(), &Updater::changed, this, [this] {
         // Where the tray's badge is, the footer's word is too: the one place
@@ -2628,6 +2639,15 @@ void App::applySettings(bool initial)
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }
     m_backup->setFolder(m_settings.backupFolder);
+    if (m_sync) {
+        // Besides the backup folder, settings sync can go through the cloud
+        // backup plugin once it is on and has an address.
+        const PluginConfig* cloud = m_settings.plugin(u"winshun.cloudbackup");
+        const bool throughCloud = cloud && cloud->enabled && std::ranges::any_of(cloud->settings, [](const auto& setting) {
+            return (setting.first == u"webdavUrl" || setting.first == u"githubRepo") && !setting.second.trimmed().isEmpty();
+        });
+        m_sync->configure(m_settings.settingsSync, m_settings.backupFolder, throughCloud);
+    }
     m_launcher->setRecordHistory(m_settings.recordHistory);
     m_launcher->setRememberAdmin(m_settings.rememberAdmin);
     m_launcher->setMergeFileScope(m_settings.mergeFileScope);
@@ -3605,6 +3625,23 @@ void App::setUpAppTools()
             const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(pluginId) : nullptr;
             const QString from = e && e->manifest ? e->manifest->name.pick(m_language) : pluginId;
             m_backup->restoreTool(dataDir, arguments, from, backupTool(std::move(done)));
+        }});
+    // 多台电脑同步 through the cloud (the cloud backup plugin 1.3.0): this
+    // computer's file for it to upload, and the others' it downloaded
+    // (SettingsSync.h).
+    tools.push_back({u"sync_export"_s, plugin::Permission::WinshunBackup,
+        [this, backupTool](const QString&, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (m_sync)
+                m_sync->exportTool(dataDir, arguments, backupTool(std::move(done)));
+            else
+                done(toolError(u"Win顺 is still starting"_s));
+        }});
+    tools.push_back({u"sync_merge"_s, plugin::Permission::WinshunBackup,
+        [this, backupTool](const QString&, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (m_sync)
+                m_sync->mergeTool(dataDir, arguments, backupTool(std::move(done)));
+            else
+                done(toolError(u"Win顺 is still starting"_s));
         }});
     // UIAccess Band-2 DWM mirror surface for winshun.capture over full-screen
     // Band-8 Store apps (e.g. Media Player): the plugin stays ordinary
@@ -5552,6 +5589,8 @@ void App::settingsEdited(const Settings& edited)
     if (m_onboardingEditor)
         m_onboardingEditor->setSettings(m_settings);
     m_backup->soon();
+    if (m_sync)
+        m_sync->soon();
     if (accessChanged)
         applyIndexAccess();
 }

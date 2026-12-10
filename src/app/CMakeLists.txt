@@ -500,6 +500,7 @@ qt_add_qml_module(WinShun
         UiSize.h
         Updater.cpp Updater.h UpdatePackage.cpp UpdatePackage.h UpdateDelta.cpp UpdateDelta.h UninstallCleanup.cpp UninstallCleanup.h
         Backup.cpp Backup.h BackupFiles.cpp BackupFiles.h BackupSecrets.cpp BackupSecrets.h
+        SettingsSync.cpp SettingsSync.h SettingsSyncFiles.cpp SettingsSyncFiles.h # 多台电脑同步
         ClipBackupFiles.cpp ClipBackupFiles.h
         WindowFrame.cpp WindowFrame.h
         WindowPlacer.cpp WindowPlacer.h # moved and sized in one go; resized, off the screen until drawn so (GitHub #414)

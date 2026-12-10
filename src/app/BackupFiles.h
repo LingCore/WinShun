@@ -6,6 +6,8 @@
 #include <QList>
 #include <QString>
 
+#include <optional>
+
 // What a backup of the settings holds and how it is written (GitHub #17):
 // one zip a backup, "WinShun-2026-10-13-194700.zip", in a folder the user
 // chose. Inside, "WinShun.ini" (the settings), "data/…" (files of the data
@@ -59,8 +61,9 @@ struct Packed {
 // `sealedSecrets` (BackupSecrets.h), when there are any, go in as
 // "secrets.bin", and the backup is then of format 2: a Win顺 from before
 // 0.54.0 says it is too old for it instead of calling it damaged.
+// `computer`: whose it is, empty for this one (the tests make others').
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer = false,
-    const QByteArray& sealedSecrets = {});
+    const QByteArray& sealedSecrets = {}, const QString& computer = {});
 
 struct Found {
     QString path;
@@ -70,13 +73,21 @@ struct Found {
 QList<Found> list(const QString& folder);
 // The hash the backup at `path` was written with; empty when it is no backup of ours.
 QString hashOf(const QString& path);
+// The computer that made the backup at `path`; empty when it does not say.
+QString computerOf(const QString& path);
+// The newest backup in `folder` that `computer` made: two computers may back
+// up into one synced folder.
+std::optional<Found> newestOf(const QString& folder, const QString& computer);
 // "WinShun-2026-10-13-194700.zip"
 QString fileName(const QDateTime& when);
 
 // Writes `packed` atomically into `folder` as the backup of `when`, using
 // the next free second on a name collision, then removes all but the newest
-// kKept. Empty on success, else why.
+// kKept of each computer. Empty on success, else why.
 QString write(const QString& folder, const Packed& packed, const QDateTime& when);
+
+// `path` is a file inside `folder` (a plugin's data folder).
+bool insideFolder(const QString& path, const QString& folder);
 
 // A single, user-named export, saved atomically without pruning its folder.
 QString exportTo(const QString& path, const Packed& packed);

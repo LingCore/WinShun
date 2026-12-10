@@ -18,6 +18,7 @@ Win顺 在读取任何设置之前按以下优先级确定目录：
 | `state.ini` | `%LOCALAPPDATA%\WinShun\` | 窗口几何与易失状态（`Placement`、`SavedWindowSize`、上次范围/预览展开等） |
 | `favorites.json` | `%LOCALAPPDATA%\WinShun\` | 收藏夹（启动器与对话框共用）；损坏时旁存 `favorites.json.bad` |
 | `dialogs.json` | `%LOCALAPPDATA%\WinShun\` | 自绘文件对话框规则（`DialogRuleStore`），监听变更热重载 |
+| `sync\state.json` | `%LOCALAPPDATA%\WinShun\sync\` | 多台电脑同步的账本（`SettingsSync`/`SettingsSyncFiles`）：每个设置项、收藏、分组的值与最后改动时间。共享处每台电脑只写自己的 `WinShun-sync-<设备>.json`，按项合并（后改的赢；刚开启时的值让给任何改动和更早开启的电脑）。新增设置项默认跟着同步，**只属于本机的键要加进 `SettingsSyncFiles.cpp` 的 `kLocalSections`/`kLocalKeys`**。同步盘文件夹（即备份文件夹）由本体读写，WebDAV/GitHub 由云备份插件经 `sync_export`/`sync_merge` 搬运（握手能力 `settingsSync`）；关掉开关即清空账本。 |
 | `update.ini` | `%LOCALAPPDATA%\WinShun\` | 更新检查时间、跳过版本、`RolloutSlot`、`PendingVersion`、`Usage/LastReport`；`[PluginUpdates]`：插件列表的 `Checked`/`CheckedBy`（检查时按哪个 Win顺 版本判断）及各插件的 `Staged*`、`Failed*`、`Updated*`、`Dismissed`、`Widened`、`Notified` |
 | `index.bin` 与 `content\` | 默认在数据目录，可由 `[Index] Folder` 迁移 | 文件名索引快照、`content\*.grams`（内容索引段）与 `content\*.texts`（文档正文） |
 | `clipboard\` | `%LOCALAPPDATA%\WinShun\clipboard\` | `clipboard.db`、`images\`、`projects\`、OCR 崩溃哨兵文件 `reading-picture`；手动备份为单个 ZIP（`ClipBackupFiles`），还原时先解到旁边的 `clipboard.restore\`，下次启动在打开历史前整体换入 |

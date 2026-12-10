@@ -1237,6 +1237,7 @@ std::vector<Entry> buildCatalog()
              "Launcher/FolderMenuOpusBefore", "Launcher/FolderMenuOpusMiddleBefore",
              "Launcher/FolderMenuOpusSingleMiddleBefore", "Mcp/Enabled", "Mcp/AllowOpen", "Mcp/Clipboard", "Mcp/Screenshot",
              "Mcp/ExcludedPaths", "Mcp/Plugins", "Mcp/PluginActions", "Mcp/Settings", "Plugins/DeveloperMode",
+             "Sync/Enabled", // what it sends to other computers, and takes from them
              "Proxy/Mode", "Proxy/Address"}) // where every request goes: not for AI to turn
         add(hidden(key));
     // Where the 捐赠 button stands: the user's to move, after the author's word that comes with it.

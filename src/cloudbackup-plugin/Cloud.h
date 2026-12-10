@@ -53,8 +53,13 @@ std::optional<Name> parseName(const std::string& name);
 struct Remote {
     std::string name;
     long long size = -1; // bytes; -1: not told
-    std::string sha; // GitHub: what a deletion has to name
+    std::string sha; // GitHub: what a deletion or a new version has to name
+    std::string stamp; // other when the content is: GitHub's sha, WebDAV's ETag and time; empty: not told
 };
+
+// A computer's settings sync file (多台电脑同步), beside the backups:
+// "WinShun-sync-<32 hex digits>.json", made and read by Win顺.
+bool isSyncName(const std::string& name);
 
 struct Outcome {
     std::string error; // empty: fine; else a sentence for the user
@@ -68,9 +73,11 @@ public:
     virtual std::string label() const = 0; // "WebDAV" | "GitHub"
     // Which place: another one has none of the backups this one was given.
     virtual std::string id() const = 0;
-    // The backups there, newest first (the folder is made when missing).
-    virtual Outcome list(std::vector<Remote>& out) = 0;
-    virtual Outcome upload(const std::string& name, const std::string& bytes) = 0;
+    // The backups there, newest first (the folder is made when missing); in
+    // `syncFiles`, when asked for, the sync files.
+    virtual Outcome list(std::vector<Remote>& out, std::vector<Remote>* syncFiles = nullptr) = 0;
+    // `replacing`: the sha of the file of that name there (GitHub asks for it).
+    virtual Outcome upload(const std::string& name, const std::string& bytes, const std::string& replacing = {}) = 0;
     virtual Outcome download(const Remote& backup, std::string& bytes) = 0;
     virtual Outcome remove(const Remote& backup) = 0;
 };
@@ -80,8 +87,9 @@ public:
 std::unique_ptr<Target> webdavTarget(const Settings& settings, bool chinese, const std::atomic_bool* canceled);
 std::unique_ptr<Target> githubTarget(const Settings& settings, bool chinese, const std::atomic_bool* canceled);
 
-// A PROPFIND answer's backups (other files and folders are not ours).
-std::vector<Remote> webdavListing(const std::string& xml);
+// A PROPFIND answer's backups, and its sync files into `syncFiles` (other
+// files and folders are not ours).
+std::vector<Remote> webdavListing(const std::string& xml, std::vector<Remote>* syncFiles = nullptr);
 struct Repo {
     std::string owner;
     std::string name;

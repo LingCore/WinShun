@@ -233,6 +233,7 @@ private slots:
                  "Mcp/Plugins", "Mcp/PluginActions", "Mcp/Settings", "Plugin.winshun.tools/Enabled", "Plugin.x/Setting.token",
                  "Plugin.winshun.gestures/Setting.layout", // a hidden setting (0.41.0) is no more AI's than a shown one
                  "Plugins/DeveloperMode", "Launcher/FileManagerOpenCommand", "Launcher/FileManagerRevealCommand", "Backup/Folder",
+                 "Sync/Enabled",
                  "Index/Folder", "Shares/size", "Shares/1\\Path", "Capture/PrintScreenBefore", "Launcher/FolderMenuOpusBefore",
                  "Launcher/FolderMenuOpusMiddleBefore", "Launcher/FolderMenuOpusSingleMiddleBefore",
                  "Launcher/DialogAutoJumpAsked", "Network/Threads", "Proxy/Mode", "Proxy/Address"})

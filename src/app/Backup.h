@@ -49,6 +49,8 @@ class Backup : public QObject {
     // confirmation did nothing).
     Q_PROPERTY(QVariantMap pending READ pending NOTIFY pendingChanged FINAL)
     Q_PROPERTY(bool sealing READ sealing NOTIFY sealingChanged FINAL) // a backup password is set
+    // 多台电脑同步, on the same part of the settings page: SettingsSync::state().
+    Q_PROPERTY(QVariantMap sync READ sync NOTIFY syncChanged FINAL)
 
 public:
     explicit Backup(QObject* parent = nullptr);
@@ -61,6 +63,14 @@ public:
     QString message() const { return m_message; }
     QVariantMap pending() const { return m_pending; }
     bool sealing() const { return m_sealing; }
+    QVariantMap sync() const { return m_sync; }
+    void setSync(const QVariantMap& state)
+    {
+        if (state == m_sync)
+            return;
+        m_sync = state;
+        emit syncChanged();
+    }
 
     void soon(); // the settings changed: a backup in a minute
     Q_INVOKABLE void backUpNow();
@@ -112,6 +122,7 @@ signals:
     void changed();
     void pendingChanged();
     void sealingChanged();
+    void syncChanged();
     void restartRequested();
     // A plugin's backup waits on the settings page: it is to be shown.
     void restoreOffered();
@@ -136,6 +147,7 @@ private:
     QString m_problem;
     QString m_message;
     QVariantMap m_pending;
+    QVariantMap m_sync;
     QTimer m_timer;
 };
 

@@ -1358,6 +1358,7 @@ void Settings::load()
     usageReport = readOrDefault(s, u"Update/UsageReport"_s, d.usageReport);
     // Picked folders some program garbled before they were kept (#346): as they were.
     backupFolder = ungarbledPath(readOrDefault(s, u"Backup/Folder"_s, d.backupFolder));
+    settingsSync = readOrDefault(s, u"Sync/Enabled"_s, d.settingsSync);
 
     portableFolders.clear();
     for (const QString& folder : readOrDefault(s, u"Apps/PortableFolders"_s, d.portableFolders)) {
@@ -1857,6 +1858,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Update/Plugins"_s, pluginAutoUpdate);
     s.setValue(u"Update/UsageReport"_s, usageReport);
     s.setValue(u"Backup/Folder"_s, backupFolder);
+    s.setValue(u"Sync/Enabled"_s, settingsSync);
     s.setValue(u"Results/HomeApps"_s, homeApps);
     for (const auto& [key, list] : {std::pair {u"Apps/PortableFolders"_s, &portableFolders}, std::pair {u"Apps/Hidden"_s, &hiddenApps},
              std::pair {u"Results/HomeAppsHidden"_s, &homeAppsHidden}}) {

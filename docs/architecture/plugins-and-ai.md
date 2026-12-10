@@ -78,7 +78,7 @@
 | `winshun.bookmarks` | `src/bookmarks-plugin` | `WinShunBookmarks.exe`（无 Qt） | 插件库 · `once` | Chrome/Edge/Firefox 书签与浏览历史（`bm`/`bh`），查完即退无常驻 |
 | `winshun.localsend` | `src/localsend-plugin` | `WinShunLocalSend.exe`（无 Qt） | 插件库 · `resident`（`eager`/`normal`） | 局域网传输（LocalSend v2）：Schannel 自签证书 + CNG 持久密钥、组播 `224.0.0.167:53317` + `/24` 发现、`.wspart` 落盘与 MOTW |
 | `winshun.sync` | `src/sync-plugin` | `WinShunSync.exe`（无 Qt） | 插件库 · `resident`（`eager`/`normal`） | 跨设备剪贴板同步（ShunSync v1，与 Mac顺 互通），详见 [shunsync-protocol.md](../shunsync-protocol.md) |
-| `winshun.cloudbackup` | `src/cloudbackup-plugin` | `WinShunCloudBackup.exe`（无 Qt） | 插件库 · `resident`（`eager`） | 设置云备份（`winshun:backup`）：WebDAV 或私有 GitHub 仓库（拒传公开库）；恢复交给 Win顺 的设置页选部分，插件只见到用备份密码加密的密钥 |
+| `winshun.cloudbackup` | `src/cloudbackup-plugin` | `WinShunCloudBackup.exe`（无 Qt） | 插件库 · `resident`（`eager`） | 设置云备份（`winshun:backup`）：WebDAV 或私有 GitHub 仓库（拒传公开库）；恢复交给 Win顺 的设置页选部分，插件只见到用备份密码加密的密钥；1.3.0 起也搬运多台电脑同步的文件（`sync_export`/`sync_merge`，合并在本体） |
 | `winshun.break` | `src/break-plugin` | `WinShunBreak.exe`（无 Qt） | 插件库 · `resident`（`eager`/`normal`） | 休息提醒：纯时钟调度、空闲/锁屏/全屏/勿扰感知、独立线程 Direct2D 分层窗口 |
 | `winshun.gestures` | `src/gestures-plugin` | `WinShunGestures.exe` + `*Editor.dll` | 插件库 · `resident`（`eager`/`normal`） | 鼠标手势、触发角/摩擦边与划词动作（常驻无 Qt，编辑器共享宿主 Qt），详见 [design-gestures.md](../design-gestures.md) |
 | `winshun.expander` | `src/expander-plugin` | `WinShunExpander.exe`（无 Qt） | 插件库 · `resident`（`eager`/`normal`） | 缩写展开：`WH_KEYBOARD_LL`/`WH_MOUSE_LL` + `ToUnicodeEx` + 输入法中文状态检测 + `SendInput` 替换 |

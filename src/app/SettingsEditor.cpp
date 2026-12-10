@@ -2471,6 +2471,14 @@ void SettingsEditor::setUsageReport(bool on)
     commit();
 }
 
+void SettingsEditor::setSettingsSync(bool on)
+{
+    if (m_settings.settingsSync == on)
+        return;
+    m_settings.settingsSync = on;
+    commit();
+}
+
 void SettingsEditor::setClipboard(bool on)
 {
     if (m_settings.clipboard == on)
@@ -4870,6 +4878,7 @@ bool SettingsEditor::isDefault() const
 {
     Settings defaults = Settings::defaults();
     defaults.backupFolder = m_settings.backupFolder; // kept by restoreDefaults()
+    defaults.settingsSync = m_settings.settingsSync; // no change of a preference; restoreDefaults() turns it off
     // The known folders taken for good (Settings::chooseDefaultIndexFolders) are still the defaults.
     defaults.indexFoldersChosen = m_settings.indexFoldersChosen;
     return m_settings == defaults;

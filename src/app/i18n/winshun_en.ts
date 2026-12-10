@@ -9769,6 +9769,46 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Back up settings automatically</translation>
     </message>
     <message>
+        <source>多台电脑同步</source>
+        <translation>Sync between computers</translation>
+    </message>
+    <message>
+        <source>同步收藏、快捷键、外观等设置和插件里的选项。不同步：搜哪些盘和文件夹、代理、界面大小、剪贴板历史、装了哪些插件和开没开、截图插件自己的设置。别的电脑的改动合进来之前，这台电脑原来的设置先存一份到数据文件夹的 backups 里。</source>
+        <translation>Syncs favorites, settings such as shortcuts and appearance, and the plugins' options. Not synced: the drives and folders searched, the proxy, the interface size, clipboard history, which plugins are installed and on, and the screenshot plugin's own settings. Before another computer's changes are merged in, this computer's settings are saved to backups in the data folder.</translation>
+    </message>
+    <message>
+        <source>同步;多台电脑;公司电脑;家里;换电脑;云;sync</source>
+        <translation>sync;computers;office;home;new PC;cloud</translation>
+    </message>
+    <message>
+        <source>几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变</source>
+        <translation>Keeps favorites and settings the same on your computers: change one, and the others follow within minutes</translation>
+    </message>
+    <message>
+        <source>没有同步成功：%1</source>
+        <translation>Not synced: %1</translation>
+    </message>
+    <message>
+        <source>还没有能同步的地方：打开“自动备份设置”选一个同步盘里的文件夹，或在“云备份”插件里填 GitHub / WebDAV</source>
+        <translation>Nowhere to sync through yet: turn on automatic backup with a folder in a synced drive, or enter GitHub or WebDAV in the Cloud Backup plugin</translation>
+    </message>
+    <message>
+        <source>已开启。在另一台电脑上连到同一个文件夹或云端，打开这个开关</source>
+        <translation>On. Connect your other computer to the same folder or cloud and turn this on there</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+    <message>
+        <source>和 %1 同步中 · 上次收到改动：%2</source>
+        <translation>Syncing with %1 · last change received %2</translation>
+    </message>
+    <message>
+        <source>和 %1 同步中</source>
+        <translation>Syncing with %1</translation>
+    </message>
+    <message>
         <source>备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync</source>
         <translation>backup;sync;cloud;WebDAV;Nutstore;OneDrive;export;save settings</translation>
     </message>
@@ -19824,6 +19864,29 @@ Content index: %5</translation>
     <message>
         <source>能做什么、怎么做，点一下就试</source>
         <translation>What it can do and how, with a click to try</translation>
+    </message>
+</context>
+<context>
+    <name>ws::SettingsSync</name>
+    <message>
+        <source>打不开 %1</source>
+        <translation>Cannot open %1</translation>
+    </message>
+    <message>
+        <source>写不进 %1</source>
+        <translation>Cannot write %1</translation>
+    </message>
+    <message>
+        <source>收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步</source>
+        <translation>The favorites were saved by a newer Win顺; update this computer to sync</translation>
+    </message>
+    <message>
+        <source>设置文件读不出来</source>
+        <translation>The settings file cannot be read</translation>
+    </message>
+    <message>
+        <source>云备份插件还不支持同步，请到插件库把它更新到 1.3.0 或更新版</source>
+        <translation>The Cloud Backup plugin cannot sync yet; update it to 1.3.0 or later in the plugin library</translation>
     </message>
 </context>
 <context>

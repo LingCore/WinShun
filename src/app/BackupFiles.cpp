@@ -6,6 +6,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -39,7 +40,7 @@ const QString kChosen = u"restore"_s; // in the staged backup.json: the parts ch
 constexpr const char16_t* kPlaceKeys[] {u"Index/Scope", u"Index/Folders", u"Index/Drives", u"Index/Folder",
     u"Index/ExcludedPaths", u"Index/IncludeRemovableDrives", u"Apps/PortableFolders"};
 constexpr const char16_t* kLocalSettings[] {
-    u"Backup/Folder", u"Index/Folder", u"Index/Drives", u"Launcher/FolderMenuOpusBefore",
+    u"Backup/Folder", u"Sync/Enabled", u"Index/Folder", u"Index/Drives", u"Launcher/FolderMenuOpusBefore",
     u"Launcher/FolderMenuOpusMiddleBefore", u"Launcher/FolderMenuOpusSingleMiddleBefore", u"Capture/PrintScreenBefore"};
 
 QString tr(const char* text)
@@ -125,6 +126,18 @@ QJsonObject manifestOf(Zip& zip)
         = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(data), static_cast<qsizetype>(size))).object();
     mz_free(data);
     return o.value(u"app"_s).toString() == u"WinShun" ? o : QJsonObject();
+}
+
+// The manifest of the backup at `path`; empty when it is no backup of ours.
+QJsonObject manifestAt(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxZipBytes)
+        return {};
+    const QByteArray bytes = file.readAll();
+    Zip zip;
+    zip.reading = mz_zip_reader_init_mem(&zip.archive, bytes.constData(), static_cast<size_t>(bytes.size()), 0);
+    return zip.reading ? manifestOf(zip) : QJsonObject();
 }
 
 bool payloadName(const QString& name)
@@ -319,7 +332,7 @@ QList<File> collect(const QString& settingsFile, const QString& dataFolder)
 }
 
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer,
-    const QByteArray& sealedSecrets)
+    const QByteArray& sealedSecrets, const QString& computer)
 {
     if (std::none_of(files.begin(), files.end(), [](const File& file) { return file.name == kSettingsName; }))
         return {};
@@ -386,7 +399,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
                                                   {u"format"_s, ownSettings ? 3 : secrets ? 2 : 1},
                                                   {u"version"_s, version},
                                                   {u"created"_s, when.toString(Qt::ISODate)},
-                                                  {u"computer"_s, computerName()},
+                                                  {u"computer"_s, computer.isEmpty() ? computerName() : computer},
                                                   {u"hash"_s, packed.hash},
                                                   {u"portable"_s, forTransfer},
                                               })
@@ -429,13 +442,30 @@ QList<Found> list(const QString& folder)
 
 QString hashOf(const QString& path)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxZipBytes)
-        return {};
-    const QByteArray bytes = file.readAll();
-    Zip zip;
-    zip.reading = mz_zip_reader_init_mem(&zip.archive, bytes.constData(), static_cast<size_t>(bytes.size()), 0);
-    return zip.reading ? manifestOf(zip).value(u"hash"_s).toString() : QString();
+    return manifestAt(path).value(u"hash"_s).toString();
+}
+
+QString computerOf(const QString& path)
+{
+    return manifestAt(path).value(u"computer"_s).toString();
+}
+
+std::optional<Found> newestOf(const QString& folder, const QString& computer)
+{
+    for (const Found& found : list(folder)) {
+        if (computerOf(found.path).compare(computer, Qt::CaseInsensitive) == 0)
+            return found;
+    }
+    return std::nullopt;
+}
+
+bool insideFolder(const QString& path, const QString& folder)
+{
+    if (path.isEmpty() || folder.isEmpty() || !QFileInfo(path).isAbsolute())
+        return false;
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    const QString base = QDir::cleanPath(QDir::fromNativeSeparators(folder)) + u'/';
+    return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
 }
 
 QString write(const QString& folder, const Packed& packed, const QDateTime& when)
@@ -452,10 +482,13 @@ QString write(const QString& folder, const Packed& packed, const QDateTime& when
     const QString problem = exportTo(target, packed);
     if (!problem.isEmpty())
         return problem;
-    // Only the newest kept; and no ".part" left over by one cut short.
-    const QList<Found> all = list(folder);
-    for (qsizetype i = kKept; i < all.size(); ++i)
-        QFile::remove(all[i].path);
+    // Only the newest kept, of each computer's (two may share the folder);
+    // and no ".part" left over by one cut short.
+    QHash<QString, int> kept;
+    for (const Found& found : list(folder)) {
+        if (++kept[computerOf(found.path).toLower()] > kKept)
+            QFile::remove(found.path);
+    }
     for (const QFileInfo& info : dir.entryInfoList({kPrefix + u"*.zip.part"_s}, QDir::Files))
         QFile::remove(info.filePath());
     return {};

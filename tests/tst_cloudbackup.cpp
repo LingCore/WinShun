@@ -102,7 +102,8 @@ private:
                                  "</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>";
                 for (auto it = dav.cbegin(); it != dav.cend(); ++it)
                     xml += "<d:response><d:href>/dav/WinShun/" + it.key().toPercentEncoding() + "</d:href><d:propstat><d:prop>"
-                        "<d:getcontentlength>" + QByteArray::number(it.value().size()) + "</d:getcontentlength></d:prop>"
+                        "<d:getcontentlength>" + QByteArray::number(it.value().size()) + "</d:getcontentlength>"
+                        "<d:getetag>&quot;" + sha(it.value()) + "&quot;</d:getetag></d:prop>"
                         "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>";
                 return reply(socket, 207, xml + "</d:multistatus>", "application/xml");
             }
@@ -137,7 +138,8 @@ private:
             const QByteArray name = QByteArray::fromPercentEncoding(rest.mid(18));
             const QJsonObject sent = QJsonDocument::fromJson(body).object();
             if (method == "PUT") {
-                if (hub.contains(name))
+                // A file there is replaced only when its sha is named.
+                if (hub.contains(name) && sent.value(u"sha"_s).toString().toLatin1() != sha(hub.value(name)))
                     return reply(socket, 422, R"({"message":"sha was not supplied"})");
                 hub[name] = QByteArray::fromBase64(sent.value(u"content"_s).toString().toLatin1());
                 return reply(socket, 201, "{}");
@@ -640,6 +642,131 @@ private slots:
         QCOMPARE(rows.toArray().at(0)["open"]["url"].toString(), std::string("winshun:settings"));
         QVERIFY(p.call("shutdown", Json::Object {}).isObject());
         QTRY_COMPARE(p.process.state(), QProcess::NotRunning); // gone by itself
+    }
+
+    // 多台电脑同步 (1.3.0): the test as Win顺 makes this computer's file and
+    // takes the others'; the plugin carries them to and from both places.
+    void carriesSettingsSync()
+    {
+        FakeCloud cloud;
+        QVERIFY(cloud.ok());
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QByteArray own = "WinShun-sync-" + QByteArray(32, 'a') + ".json";
+        const QByteArray other = "WinShun-sync-" + QByteArray(32, 'b') + ".json";
+        QVERIFY(cb::isSyncName(own.toStdString()));
+        QVERIFY(!cb::isSyncName("WinShun-sync-conflicted copy.json"));
+        cloud.davFolder = true;
+        cloud.dav[other] = "the office's, on dav";
+        cloud.hub[other] = "the office's, on github";
+        Process p;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"WINSHUN_TEST_SYNC_CHECK_MS"_s, u"200"_s);
+        p.process.setProcessEnvironment(environment);
+        QVERIFY(p.start(data.path(), Json::Object {{"webdavUrl", cloud.base() + "/dav/WinShun"}, {"webdavUser", "user"},
+                            {"webdavPassword", "secret"}, {"githubRepo", "me/backups"}, {"githubToken", "token"},
+                            {"githubApi", cloud.base()}, {"automatic", false}},
+            Json::Object {{"settingsSync", true}}));
+
+        std::string unless;
+        std::string problem;
+        // The next look: Win顺 is on, with `bytes` as this computer's file.
+        const auto looked = [&](const std::string& hash, const QByteArray& bytes) {
+            return p.tool("sync_export", [&](const Json& arguments) {
+                unless = arguments["unless"].toString();
+                problem = arguments["problem"].toString();
+                const bool write = unless != hash;
+                if (write) {
+                    QFile file(QString::fromStdString(arguments["file"].toString()));
+                    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
+                        return Json(Json::Object {{"error", Json::Object {{"code", -1}, {"message", "not written"}}}});
+                }
+                return Json(Json::Object {{"enabled", true}, {"hash", hash}, {"name", own.toStdString()}, {"written", write}});
+            });
+        };
+
+        // Just on: the others' are fetched and handed to Win顺, then this
+        // computer's goes up.
+        QVERIFY(looked("h1", "mine v1"));
+        QByteArrayList taken;
+        QVERIFY(p.tool("sync_merge", [&](const Json& arguments) {
+            for (const Json& path : arguments["files"].toArray()) {
+                QFile file(QString::fromStdString(path.toString()));
+                if (file.open(QIODevice::ReadOnly))
+                    taken.append(file.readAll());
+            }
+            return Json(Json::Object {{"merged", 2}});
+        }));
+        std::sort(taken.begin(), taken.end());
+        QCOMPARE(taken, (QByteArrayList {"the office's, on dav", "the office's, on github"}));
+        QVERIFY(looked("h2", "mine v2")); // with what it took in it
+        QTRY_COMPARE_WITH_TIMEOUT(cloud.hub.value(own), QByteArray("mine v2"), 15000);
+        QCOMPARE(cloud.dav.value(own), QByteArray("mine v2"));
+
+        // Nothing changed: only Win顺 is asked, the cloud is left alone.
+        const qsizetype requests = cloud.requests.size();
+        QVERIFY(looked("h2", {}));
+        QCOMPARE(unless, std::string("h2"));
+        QVERIFY(looked("h2", {}));
+        QCOMPARE(cloud.requests.size(), requests);
+
+        // Changed here: up at once, over the one there (GitHub wants its sha).
+        // The others' are as they were: not fetched again.
+        QVERIFY(looked("h3", "mine v3"));
+        QVERIFY(looked("h3", "mine v3"));
+        QTRY_COMPARE_WITH_TIMEOUT(cloud.hub.value(own), QByteArray("mine v3"), 15000);
+        QCOMPARE(cloud.dav.value(own), QByteArray("mine v3"));
+        QCOMPARE(cloud.hub.size(), 2);
+
+        // A place that fails: told to Win顺 the next time it is asked.
+        cloud.hubPrivate = false;
+        QVERIFY(looked("h4", "mine v4"));
+        QVERIFY(looked("h4", "mine v4"));
+        QVERIFY(looked("h4", "mine v4"));
+        QVERIFY2(QString::fromStdString(problem).contains(u"公开仓库"_s), problem.c_str());
+        QCOMPARE(cloud.hub.value(own), QByteArray("mine v3"));
+        QCOMPARE(cloud.dav.value(own), QByteArray("mine v4"));
+
+        // Switched off in Win顺: nothing more goes anywhere.
+        QVERIFY(p.tool("sync_export", [](const Json&) { return Json(Json::Object {{"enabled", false}}); }));
+        const qsizetype after = cloud.requests.size();
+        QVERIFY(p.tool("sync_export", [](const Json&) { return Json(Json::Object {{"enabled", false}}); }));
+        QCOMPARE(cloud.requests.size(), after);
+        // The sync files are not backups.
+        QVERIFY(!rowOf(p.rows(), "backup:").isObject());
+        QVERIFY(p.call("shutdown", Json::Object {}).isObject());
+        QTRY_COMPARE(p.process.state(), QProcess::NotRunning);
+    }
+
+    // Two computers backing up to one place: each removes only its own old ones.
+    void leavesAnotherComputersBackups()
+    {
+        FakeCloud cloud;
+        QVERIFY(cloud.ok());
+        cloud.davFolder = true;
+        const QByteArray theirs = "WinShun-2020-01-01-000000-OTHERPC.zip";
+        cloud.dav[theirs] = "the office's";
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Process p;
+        QVERIFY(p.start(data.path(), Json::Object {{"webdavUrl", cloud.base() + "/dav/WinShun"}, {"webdavUser", "user"},
+            {"webdavPassword", "secret"}, {"automatic", false}, {"keep", 1}}));
+        for (const std::string hash : {"h1", "h2"}) {
+            p.notices.clear();
+            QVERIFY(p.act(idleRow(p, "status:webdav")).has("effects"));
+            QVERIFY(p.tool("backup_export", [&](const Json& arguments) {
+                QFile file(QString::fromStdString(arguments["file"].toString()));
+                if (file.open(QIODevice::WriteOnly))
+                    file.write(hash.c_str());
+                return Json(Json::Object {{"hash", hash}, {"when", ""}, {"written", true}});
+            }));
+            QVERIFY(QTest::qWaitFor([&] { return !p.notices.empty(); }, 15000));
+        }
+        QCOMPARE(cloud.dav.size(), 2);
+        QCOMPARE(cloud.dav.value(theirs), QByteArray("the office's"));
+        QVERIFY(cloud.dav.values().contains(QByteArray("h2")));
+        QVERIFY(p.call("shutdown", Json::Object {}).isObject());
+        QTRY_COMPARE(p.process.state(), QProcess::NotRunning);
     }
 
     // GitHub #495: the card's line (winshun/status) says whether each place

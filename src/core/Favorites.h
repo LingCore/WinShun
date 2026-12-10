@@ -295,6 +295,15 @@ public:
     bool sortDescending() const noexcept { return m_order.descending; }
     bool hasManualOrder() const noexcept { return !m_order.manual.isEmpty(); }
 
+    // All of it, and all of it replaced, for settings sync (多台电脑同步).
+    FavoritesFile contents() const { return {m_items, m_order, m_groups}; }
+    void replaceAll(const FavoritesFile& file);
+    // A newer Win顺's file, shown as none and left alone.
+    bool readOnly() const noexcept { return m_readOnly; }
+    // load() could not read the file and set it aside: what is listed since
+    // is not what its user had, and no one removed the rest.
+    bool lostFile() const noexcept { return m_lostFile; }
+
 signals:
     void changed();
 
@@ -309,6 +318,7 @@ private:
     FavoriteGroupList m_groups;
     FavoritesOrder m_order;
     bool m_readOnly = false; // a newer Win顺's file
+    bool m_lostFile = false; // see lostFile()
 };
 
 } // namespace ws

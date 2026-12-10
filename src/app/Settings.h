@@ -567,6 +567,10 @@ struct Settings {
     // [Backup]
     QString backupFolder; // where the settings are backed up (see Backup); empty: not
 
+    // [Sync] Enabled=: 多台电脑同步, the settings and favorites kept the same
+    // with other computers' (see SettingsSync).
+    bool settingsSync = false;
+
     // [Apps] (#505): PortableFolders=: folders whose programs are listed as
     // apps (green software, unpacked and run where it lies); Hidden=: apps
     // left out, by launch path; [AppNames]: what the user calls apps (Path=,

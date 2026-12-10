@@ -811,6 +811,7 @@ void Favorites::load()
             QFile::remove(bad);
             if (!QFile::rename(m_filePath, bad))
                 m_readOnly = true;
+            m_lostFile = true;
             qWarning("WinShun: the favorites could not be read, kept as %ls", qUtf16Printable(bad));
         }
     } else if (!QFileInfo::exists(m_filePath) && !m_pinsFile.isEmpty() && QFileInfo::exists(m_pinsFile)) {
@@ -1140,6 +1141,17 @@ bool Favorites::restoreOrder()
     save();
     emit changed();
     return true;
+}
+
+void Favorites::replaceAll(const FavoritesFile& file)
+{
+    if (m_readOnly)
+        return;
+    m_items = file.favorites;
+    m_groups = file.groups;
+    m_order = file.order;
+    save();
+    emit changed();
 }
 
 void Favorites::save()

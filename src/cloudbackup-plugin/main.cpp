@@ -8,7 +8,9 @@
 // Win顺 makes the backup and restores it (the tools backup_export and
 // backup_restore, the winshun:backup permission: since 0.54.0 the restore
 // waits on Win顺's settings page, where the user chooses what of it to take);
-// this plugin only carries the file. Where it goes and how is in Cloud.cpp,
+// this plugin only carries the file. It carries the settings sync files too
+// (多台电脑同步, 1.3.0: the tools sync_export and sync_merge, a Win顺 with
+// the capability settingsSync). Where they go and how is in Cloud.cpp,
 // the requests in Http.cpp. All of the network runs on one worker thread; the
 // protocol thread answers queries from what the worker last learned.
 
@@ -42,6 +44,8 @@ constexpr auto kEvery = 30min;
 constexpr auto kAfterSettings = 8s; // an address or a password being typed makes one try
 constexpr auto kListingFor = 60s; // how long a listing answers the launcher
 constexpr auto kAskingFor = 45s; // how long "remove this one?" stays in place of the list
+constexpr auto kSyncCheck = 20s; // Win顺 asked what changed here (it answers at once)
+constexpr auto kSyncPoll = 3min; // the other computers' files looked for
 constexpr std::size_t kMaxRows = 40;
 
 // What is known of one place ("webdav", "github").
@@ -59,6 +63,15 @@ struct Wanted {
     std::string place;
     std::string name;
     std::string sha;
+};
+
+// How settings sync stands.
+struct Syncing {
+    bool on = false; // the switch in Win顺, as last asked
+    std::string problem; // why the last look at the cloud failed
+    Clock::time_point pollAt; // the next one
+    std::map<std::string, std::string> uploaded; // a place's id -> the hash of this computer's file there
+    std::map<std::string, std::string> taken; // a place's id and a file there -> its stamp when Win顺 took it
 };
 
 std::string readFile(const std::string& path)
@@ -103,6 +116,15 @@ std::string sizeText(long long bytes)
     else
         std::snprintf(text, sizeof text, "%lld KB", std::max(1ll, bytes / 1024));
     return text;
+}
+
+// A time the tests shorten: milliseconds in `variable`, else `usual`.
+Clock::duration testable(const wchar_t* variable, Clock::duration usual)
+{
+    wchar_t text[16] {};
+    const DWORD length = ::GetEnvironmentVariableW(variable, text, 16);
+    const int ms = length > 0 && length < 16 ? _wtoi(text) : 0;
+    return ms > 0 ? Clock::duration(std::chrono::milliseconds(ms)) : usual;
 }
 
 // tests/tst_cloudbackup: a folder of the test's own, and no File Explorer window.
@@ -165,6 +187,10 @@ protected:
             m_zh = chinese();
             loadState();
             m_nextAuto = Clock::now() + kFirst;
+            m_canSync = capabilities()["settingsSync"].toBool();
+            m_syncCheck = testable(L"WINSHUN_TEST_SYNC_CHECK_MS", kSyncCheck);
+            m_syncPoll = testable(L"WINSHUN_TEST_SYNC_POLL_MS", kSyncPoll);
+            m_nextSync = Clock::now() + m_syncCheck;
         }
         publishStatus();
         m_worker = std::thread([this] { work(); });
@@ -182,6 +208,8 @@ protected:
                 place.error.clear(); // of the address or the password before
             }
             m_nextAuto = Clock::now() + kAfterSettings;
+            m_resetSync = true; // another place, perhaps: nothing is there yet
+            m_nextSync = Clock::now() + std::min<Clock::duration>(kAfterSettings, m_syncCheck);
             m_cv.notify_all();
         }
         publishStatus();
@@ -426,9 +454,9 @@ private:
         const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         std::unique_lock lock(m_mutex);
         for (;;) {
-            m_cv.wait_until(lock, m_nextAuto, [this] {
-                return m_stop || m_restore || m_save || m_remove || m_wantNow || m_wantList || Clock::now() >= m_nextAuto;
-            });
+            const auto syncDue = [this] { return syncs() && Clock::now() >= m_nextSync; };
+            while (!(m_stop || m_restore || m_save || m_remove || m_wantNow || m_wantList || Clock::now() >= m_nextAuto || syncDue()))
+                m_cv.wait_until(lock, syncs() ? std::min(m_nextAuto, m_nextSync) : m_nextAuto);
             if (m_stop)
                 break;
             const cb::Settings config = m_config;
@@ -460,7 +488,17 @@ private:
                 m_wantList = false; // a backup lists as well
                 m_working = true;
                 lock.unlock();
-                sync(config, zh, manual);
+                backUp(config, zh, manual);
+            } else if (syncDue()) {
+                // Quietly: the launcher's rows are about backups.
+                m_nextSync = Clock::now() + m_syncCheck;
+                const bool reset = std::exchange(m_resetSync, false);
+                lock.unlock();
+                if (reset)
+                    m_sync = {};
+                syncSettings(config, zh);
+                lock.lock();
+                continue;
             } else {
                 m_wantList = false;
                 m_working = true;
@@ -595,7 +633,148 @@ private:
         m_places[target.key()].error = error;
     }
 
-    void sync(const cb::Settings& config, bool zh, bool manual)
+    // ---- 多台电脑同步 --------------------------------------------------------------
+
+    bool syncs() const { return m_canSync && (m_config.webdav() || m_config.github()); } // m_mutex held
+
+    // Win顺 makes this computer's file and takes the others'; this carries
+    // them. Win顺 is asked often (it says whether the switch is on, and
+    // writes the file when something changed here); the cloud when something
+    // did, and every few minutes for the others' changes.
+    void syncSettings(const cb::Settings& config, bool zh)
+    {
+        const auto all = targets(config, zh);
+        if (all.empty())
+            return;
+        std::string everywhere; // the hash of what every place has, if one
+        for (const auto& target : all) {
+            const std::string hash = m_sync.uploaded[target->id()];
+            if (hash.empty() || (!everywhere.empty() && hash != everywhere)) {
+                everywhere.clear();
+                break;
+            }
+            everywhere = hash;
+        }
+        const std::string up = dataDir() + "\\sync-up.json";
+        const auto exported = [&](const std::string& unless) {
+            return tool("sync_export", Json::Object {{"file", up}, {"unless", unless}, {"problem", m_sync.problem}}, &m_stop);
+        };
+        Json mine = exported(everywhere);
+        if (m_stop)
+            return;
+        if (mine.has("error") || !mine["enabled"].toBool()) {
+            removeFile(up);
+            m_sync = {};
+            return;
+        }
+        const bool turnedOn = !std::exchange(m_sync.on, true);
+        const bool changed = mine["written"].toBool() && m_sync.problem.empty(); // after a failure: at the next poll
+        if (!turnedOn && !changed && Clock::now() < m_sync.pollAt) {
+            removeFile(up);
+            return;
+        }
+        m_sync.pollAt = Clock::now() + m_syncPoll;
+
+        const std::string own = mine["name"].toString();
+        std::string problem;
+        const auto wrong = [&](const cb::Target& target, const std::string& why) {
+            problem = target.label() + (zh ? "：" : ": ") + why;
+        };
+        Json::Array files; // the others', downloaded
+        std::vector<std::pair<std::string, std::string>> fetched; // their keys in m_sync.taken, and stamps
+        std::vector<std::pair<cb::Target*, std::optional<cb::Remote>>> reached; // each place, and this computer's file there
+        for (const auto& target : all) {
+            std::vector<cb::Remote> backups;
+            std::vector<cb::Remote> theirs;
+            const cb::Outcome listed = target->list(backups, &theirs);
+            if (m_stop)
+                return;
+            if (!listed.ok()) {
+                wrong(*target, listed.error);
+                continue;
+            }
+            std::optional<cb::Remote> there;
+            for (const cb::Remote& file : theirs) {
+                if (file.name == own) {
+                    there = file;
+                    continue;
+                }
+                const std::string key = target->id() + "/" + file.name;
+                if (!file.stamp.empty() && m_sync.taken[key] == file.stamp)
+                    continue;
+                std::string bytes;
+                const cb::Outcome got = target->download(file, bytes);
+                if (m_stop)
+                    return;
+                const std::string path = dataDir() + "\\sync-in-" + std::to_string(files.size()) + ".json";
+                if (!got.ok())
+                    wrong(*target, got.error);
+                else if (writeFile(path, bytes)) {
+                    files.emplace_back(path);
+                    fetched.emplace_back(key, file.stamp);
+                }
+            }
+            reached.emplace_back(target.get(), there);
+        }
+        if (!files.empty()) {
+            const Json merged = tool("sync_merge", Json::Object {{"files", files}}, &m_stop);
+            for (const Json& path : files)
+                removeFile(path.toString());
+            if (m_stop)
+                return;
+            if (merged.has("error"))
+                problem = merged["error"]["message"].toString();
+            else {
+                for (const auto& [key, stamp] : fetched)
+                    m_sync.taken[key] = stamp;
+            }
+        }
+        // This computer's file, with what it took from the others in it.
+        mine = exported({});
+        if (m_stop)
+            return;
+        const std::string bytes = mine["written"].toBool() ? readFile(up) : std::string();
+        removeFile(up);
+        const std::string hash = mine["hash"].toString();
+        for (const auto& [target, there] : reached) {
+            if (bytes.empty() || (there && m_sync.uploaded[target->id()] == hash))
+                continue;
+            const cb::Outcome sent = target->upload(own, bytes, there ? there->sha : std::string());
+            if (m_stop)
+                return;
+            if (sent.ok())
+                m_sync.uploaded[target->id()] = hash;
+            else
+                wrong(*target, sent.error);
+        }
+        m_sync.problem = problem; // told to Win顺 at the next look
+    }
+
+    // ---- backups ----------------------------------------------------------------------
+
+    // Only the newest kept, of this computer's: another's in the same place
+    // are its own to count.
+    void prune(cb::Target& target, std::vector<cb::Remote>& backups, const std::string& newest, int keep)
+    {
+        const auto computer = [](const std::string& name) {
+            const auto parsed = cb::parseName(name);
+            return parsed ? parsed->computer : std::string();
+        };
+        const std::string own = computer(newest);
+        int count = 0;
+        std::vector<cb::Remote> left;
+        for (const cb::Remote& backup : backups) {
+            if (computer(backup.name) == own && ++count > keep && backup.name != newest) {
+                if (!m_stop)
+                    target.remove(backup);
+                continue;
+            }
+            left.push_back(backup);
+        }
+        backups = std::move(left);
+    }
+
+    void backUp(const cb::Settings& config, bool zh, bool manual)
     {
         const auto all = targets(config, zh);
         if (all.empty())
@@ -690,12 +869,7 @@ private:
                 // Only the newest kept, as in a backup folder on this computer.
                 std::vector<cb::Remote> backups;
                 if (l.target->list(backups).ok()) {
-                    for (std::size_t i = static_cast<std::size_t>(config.keep); i < backups.size(); ++i) {
-                        if (backups[i].name != name && !m_stop)
-                            l.target->remove(backups[i]);
-                    }
-                    if (backups.size() > static_cast<std::size_t>(config.keep))
-                        backups.resize(static_cast<std::size_t>(config.keep));
+                    prune(*l.target, backups, name, config.keep);
                 } else {
                     backups = l.backups;
                     backups.insert(backups.begin(), cb::Remote {name, static_cast<long long>(bytes.size()), {}});
@@ -854,6 +1028,12 @@ private:
     bool m_zh = true;
     std::map<std::string, Place> m_places;
     Clock::time_point m_nextAuto = Clock::now() + kFirst;
+    bool m_canSync = false; // this Win顺 has settings sync
+    bool m_resetSync = false; // the settings changed: what is known of the places goes
+    Clock::time_point m_nextSync; // the next look
+    Clock::duration m_syncCheck = kSyncCheck;
+    Clock::duration m_syncPoll = kSyncPoll;
+    Syncing m_sync; // the worker's alone
     bool m_wantNow = false; // the user asked for a backup
     bool m_wantList = false; // the launcher shows a listing that is old
     std::optional<Wanted> m_restore;

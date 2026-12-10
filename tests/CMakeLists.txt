@@ -2116,6 +2116,18 @@ add_test(NAME tst_backupservice COMMAND tst_backupservice)
 set_tests_properties(tst_backupservice PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# 多台电脑同步 (src/app/SettingsSync): two profiles in temporary folders, with
+# real settings and favorites, through a shared folder and the plugin's tools.
+qt_add_executable(tst_settingssync tst_settingssync.cpp ${PROJECT_SOURCE_DIR}/src/app/SettingsSync.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/SettingsSyncFiles.cpp ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
+target_include_directories(tst_settingssync PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_settingssync PRIVATE wscore miniz Qt6::Gui Qt6::Test)
+set_target_properties(tst_settingssync PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_settingssync COMMAND tst_settingssync)
+set_tests_properties(tst_settingssync PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # winshun.cloudbackup (src/cloudbackup-plugin, GitHub #276), built in again:
 # the backups' names, WebDAV and GitHub against a local server that keeps the
 # files in memory, and WinShunCloudBackup.exe over its protocol with the test

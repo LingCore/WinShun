@@ -7,13 +7,17 @@
 ## 怎么用
 
 1. 打开插件卡片，填 WebDAV 或 GitHub（见下），没填之前不联网。卡片上有一行状态和两个按钮：“立即备份”，和“测试连接”（只读取云端的备份列表、不上传，连不上直接写明原因：地址不对、密码错、仓库不是私有等）。连上后状态写着每处有几份备份、最新的是什么时候，“测试连接”换成“查看备份”。
-2. 之后不用管：Win顺 启动两分钟后检查一次，以后每半小时一次，设置变了才上传。每个地方保留最近 10 份（可改），更旧的自动删掉。关掉“自动备份”就只在你点“立即备份”时备份。
+2. 之后不用管：Win顺 启动两分钟后检查一次，以后每半小时一次，设置变了才上传。每个地方为每台电脑保留最近 10 份（可改），更旧的自动删掉。关掉“自动备份”就只在你点“立即备份”时备份。
 3. 在搜索框输入 `cloud`（或 `云备份`）加空格：最上面是每个云端的状态和备份份数，Enter 立即备份；下面是云端已有的备份，写着时间和来自哪台电脑：
    - **Enter 恢复**：下载后打开 Win顺 的 **设置 › 常规 › 备份**，选恢复哪些内容——设置、搜索的位置、收藏、插件、密码和密钥（要输入备份密码）。别的电脑的备份默认不恢复“搜索的位置”，免得换上那台电脑的盘和文件夹。点“恢复并重启”，Win顺 先把现在的设置在本机存一份（数据文件夹的 `backups`），然后重启换上选中的部分。
    - **Ctrl+Enter 存到本机**：存进「下载」文件夹并在资源管理器里选中，想长期留着或以后用“从备份恢复”都行。
    - **Shift+Enter 删除**：再按一次 Enter 确认才从云端删掉，按到“不删除”就回到列表。
 
 自动备份失败时会弹一条通知，同一个原因只提醒一次。
+
+## 多台电脑同步
+
+1.3.0 起（要带“多台电脑同步”的 Win顺），几台电脑的收藏和设置可以通过同一个云端保持一致：每台电脑都装这个插件、填同一个 WebDAV 或 GitHub 仓库，再打开 **设置 › 常规 › 备份 › 多台电脑同步**。本机有改动大约半分钟内传上去，别的电脑的改动每 3 分钟取一次。合并在 Win顺 里做，插件只负责传文件（云端多出的 `WinShun-sync-….json`，每台电脑一个）。和“自动备份”开关无关。
 
 ## WebDAV
 
@@ -34,7 +38,11 @@ Install from Settings → Plugins → Plugin library (1.2.0 needs Win顺 0.54.0 
 
 A backup holds what Settings › General › Backup › Export holds: the settings, favorites, dialog pins, web shortcut pictures and the plugins you added. No indexes, no clipboard or search history. The plugins' passwords and API keys stay in Windows Credential Manager, unless you switch on "Back up the plugins' passwords and keys" under Settings › General › Backup and set a backup password: then they go into the backup encrypted with it, and this plugin only ever sees the encrypted bytes.
 
-Fill in the plugin's card; nothing is sent before that. Its card has a status line with Back up now and Test connection (which only reads the list); once reached, it says how many backups each place has and the newest, and Test connection turns into Show backups. Win顺 then checks two minutes after start and every half hour, and uploads only when the settings changed. The newest 10 backups are kept at each place. Type `cloud` and a space: the first rows show each place and how many backups it has (Enter backs up now), the rows below are the backups there with their time and computer:
+Fill in the plugin's card; nothing is sent before that. Its card has a status line with Back up now and Test connection (which only reads the list); once reached, it says how many backups each place has and the newest, and Test connection turns into Show backups. Win顺 then checks two minutes after start and every half hour, and uploads only when the settings changed. The newest 10 backups of each computer are kept at each place.
+
+Since 1.3.0 it also carries settings sync between your computers (a Win顺 with "Sync between computers"): install it on each, fill in the same WebDAV folder or GitHub repository, and turn on Settings › General › Backup › Sync between computers. A change goes up within about half a minute, the others' are fetched every 3 minutes. Win顺 does the merging; the plugin only moves one `WinShun-sync-….json` per computer.
+
+Type `cloud` and a space: the first rows show each place and how many backups it has (Enter backs up now), the rows below are the backups there with their time and computer:
 
 - Enter restores: the backup is downloaded and Settings › General › Backup asks what of it to restore (the settings, the places searched, favorites, plugins, passwords and keys with the backup password; the places are off for a backup of another computer). "Restore and restart" saves the present settings on this computer first (`backups` in the data folder).
 - Ctrl+Enter saves it into Downloads and selects it in File Explorer.

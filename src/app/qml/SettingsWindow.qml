@@ -2582,6 +2582,44 @@ Window {
                 }
 
                 SettingRow {
+                    id: syncRow
+                    objectName: "settingsSyncRow"
+
+                    readonly property var sync: window.backup.sync
+                    readonly property var others: sync.others ?? []
+
+                    title: qsTr("多台电脑同步")
+                    tip: qsTr("同步收藏、快捷键、外观等设置和插件里的选项。不同步：搜哪些盘和文件夹、代理、界面大小、剪贴板历史、装了哪些插件和开没开、截图插件自己的设置。别的电脑的改动合进来之前，这台电脑原来的设置先存一份到数据文件夹的 backups 里。")
+                    keywords: qsTr("同步;多台电脑;公司电脑;家里;换电脑;云;sync").split(";")
+                    description: {
+                        if (!window.editor.settingsSync)
+                            return qsTr("几台电脑的收藏和设置保持一致，改一台，另一台几分钟内跟着变")
+                        if ((sync.problem ?? "").length > 0)
+                            return qsTr("没有同步成功：%1").arg(sync.problem)
+                        if (!sync.place)
+                            return qsTr("还没有能同步的地方：打开“自动备份设置”选一个同步盘里的文件夹，或在“云备份”插件里填 GitHub / WebDAV")
+                        if (others.length === 0)
+                            return qsTr("已开启。在另一台电脑上连到同一个文件夹或云端，打开这个开关")
+                        const names = others.join(qsTr("、"))
+                        const received = sync.received
+                        return received && !isNaN(received.getTime())
+                               ? qsTr("和 %1 同步中 · 上次收到改动：%2").arg(names).arg(window.sinceText(received))
+                               : qsTr("和 %1 同步中").arg(names)
+                    }
+
+                    ToggleSwitch {
+                        objectName: "settingsSyncSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.settingsSync
+                        // With nowhere to sync through yet, a folder is asked for first.
+                        onToggled: (on) => {
+                            if (!on || syncRow.sync.place || window.editor.chooseBackupFolder())
+                                window.editor.settingsSync = on
+                        }
+                    }
+                }
+
+                SettingRow {
                     id: restoreRow
                     objectName: "backupRestoreRow"
 

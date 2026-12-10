@@ -46,16 +46,6 @@ QString stagedFolder()
     return QDir(Settings::dataDir()).filePath(u"restore"_s);
 }
 
-// `path` is a file inside `folder` (a plugin's data folder).
-bool insideFolder(const QString& path, const QString& folder)
-{
-    if (path.isEmpty() || folder.isEmpty() || !QFileInfo(path).isAbsolute())
-        return false;
-    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
-    const QString base = QDir::cleanPath(QDir::fromNativeSeparators(folder)) + u'/';
-    return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
-}
-
 // The parts as the settings page names them.
 constexpr std::pair<const char16_t*, backupfiles::Part> kPartNames[] {{u"settings", backupfiles::Part::Settings},
     {u"places", backupfiles::Part::Places}, {u"favorites", backupfiles::Part::Favorites},
@@ -263,7 +253,7 @@ QString Backup::setPassword(const QString& password)
 void Backup::exportTool(const QString& dataDir, const QJsonObject& arguments, ToolDone done)
 {
     const QString file = arguments.value(u"file"_s).toString();
-    if (!insideFolder(file, dataDir)) {
+    if (!backupfiles::insideFolder(file, dataDir)) {
         done({}, u"file must be a file in the plugin's data folder"_s);
         return;
     }
@@ -278,7 +268,7 @@ void Backup::exportTool(const QString& dataDir, const QJsonObject& arguments, To
 void Backup::restoreTool(const QString& dataDir, const QJsonObject& arguments, const QString& from, ToolDone done)
 {
     const QString file = arguments.value(u"file"_s).toString();
-    if (!insideFolder(file, dataDir)) {
+    if (!backupfiles::insideFolder(file, dataDir)) {
         done({}, u"file must be a file in the plugin's data folder"_s);
         return;
     }
@@ -333,7 +323,8 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
                                                            : Backup::tr("备份密码不对");
             }
         }
-        // Nothing written when nothing changed since the newest backup.
+        // Nothing written when nothing changed since the newest backup this
+        // computer made (another's in the same folder is no change here).
         const QDateTime now = QDateTime::currentDateTime();
         if (problem.isEmpty()) {
             const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now,
@@ -344,8 +335,8 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
                 problem = backupfiles::exportTo(exporting, packed);
                 message = Backup::tr("备份已导出：%1").arg(QDir::toNativeSeparators(exporting));
             } else {
-                const QList<backupfiles::Found> existing = backupfiles::list(folder);
-                if (existing.isEmpty() || backupfiles::hashOf(existing.first().path) != packed.hash)
+                const auto newest = backupfiles::newestOf(folder, backupfiles::computerName());
+                if (!newest || backupfiles::hashOf(newest->path) != packed.hash)
                     problem = backupfiles::write(folder, packed, now);
                 message = Backup::tr("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
             }
@@ -366,9 +357,8 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
             }
             restart = problem.isEmpty();
         }
-        const QList<backupfiles::Found> found
-            = exporting.isEmpty() ? backupfiles::list(folder) : QList<backupfiles::Found>();
-        const QDateTime last = found.isEmpty() ? QDateTime() : found.first().when;
+        const auto found = exporting.isEmpty() ? backupfiles::newestOf(folder, backupfiles::computerName()) : std::nullopt;
+        const QDateTime last = found ? found->when : QDateTime();
         QMetaObject::invokeMethod(
             qApp, [self, folder, problem, message, restart, last, restoring = restoring.has_value(), exported = !exporting.isEmpty()] {
                 if (!self)
@@ -407,8 +397,8 @@ void Backup::readLast()
     if (m_folder.isEmpty())
         return;
     QThreadPool::globalInstance()->start([self = QPointer(this), folder = m_folder] {
-        const QList<backupfiles::Found> found = backupfiles::list(folder);
-        const QDateTime last = found.isEmpty() ? QDateTime() : found.first().when;
+        const auto found = backupfiles::newestOf(folder, backupfiles::computerName());
+        const QDateTime last = found ? found->when : QDateTime();
         QMetaObject::invokeMethod(qApp, [self, folder, last] {
             if (!self || self->m_folder != folder || self->m_last == last)
                 return;

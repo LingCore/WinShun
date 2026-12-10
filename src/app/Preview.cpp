@@ -55,6 +55,7 @@
 #include "Settings.h"
 #include "SettingsCommand.h"
 #include "SettingsEditor.h"
+#include "SettingsSyncFiles.h"
 #include "SystemTheme.h"
 #include "Switches.h"
 #include "Updater.h"
@@ -4081,6 +4082,7 @@ int runSettings(const QStringList& args)
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(row)));
         settings.save(); // this preview's isolated profile, never the user's
+        ws::ini::flush(Settings::filePath(), std::chrono::seconds(5)); // written before it is backed up
         const auto waitForBackup = [&] {
             QElapsedTimer timeout;
             timeout.start();
@@ -4119,6 +4121,49 @@ int runSettings(const QStringList& args)
             "failure was hidden with automatic backups off");
         check(button->isEnabled(), "export did not become available after failure");
         saved = saveGrab(window, out.filePath(u"backup-failure.png"_s)) && saved;
+
+        // 多台电脑同步: the switch, and what its row says in each state
+        // (SettingsSync::state(), set here by hand).
+        auto* syncRow = window->findChild<QQuickItem*>(u"settingsSyncRow"_s);
+        auto* syncSwitch = window->findChild<QQuickItem*>(u"settingsSyncSwitch"_s);
+        if (!syncRow || !syncSwitch)
+            return finish(window, false);
+        QStringList said;
+        const auto syncShown = [&](const QVariantMap& state, const QString& picture) {
+            backup.setSync(state);
+            settle(window, 3);
+            QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(syncRow)));
+            settle(window, 3);
+            const QString text = syncRow->property("description").toString();
+            check(!text.isEmpty() && !said.contains(text), "two states of settings sync read the same");
+            said.append(text);
+            saved = saveGrab(window, out.filePath(picture)) && saved;
+        };
+        const auto clickSync = [&] {
+            const QPointF at = syncSwitch->mapToScene(QPointF(syncSwitch->width() / 2, syncSwitch->height() / 2));
+            systemMouse(window, QEvent::MouseButtonPress, at);
+            systemMouse(window, QEvent::MouseButtonRelease, at);
+            settle(window, 3);
+        };
+        syncShown({{u"place"_s, true}}, u"sync-off.png"_s);
+        clickSync();
+        check(editor->settingsSync(), "the switch did not turn sync on");
+        {
+            Settings persisted;
+            persisted.load();
+            check(persisted.settingsSync, "sync on was not kept");
+        }
+        syncShown({{u"on"_s, true}, {u"place"_s, true}}, u"sync-waiting.png"_s);
+        syncShown({{u"on"_s, true}, {u"place"_s, true}, {u"others"_s, QStringList {u"OFFICE-PC"_s}},
+                      {u"received"_s, QDateTime::currentDateTime().addSecs(-180)}},
+            u"sync-working.png"_s);
+        syncShown({{u"on"_s, true}, {u"place"_s, true}, {u"problem"_s, u"GitHub：GitHub 令牌不对，或已经过期"_s}}, u"sync-problem.png"_s);
+        syncShown({{u"on"_s, true}, {u"place"_s, false}}, u"sync-nowhere.png"_s);
+        backup.setSync({{u"place"_s, true}});
+        settle(window, 3);
+        clickSync();
+        check(!editor->settingsSync(), "the switch did not turn sync off");
+        backup.setSync({});
 
         // GitHub #502. A backup password (this preview's entry), then a backup
         // whose keys are sealed with another one offered: what it is, a switch
@@ -23931,6 +23976,60 @@ int runWindowMemory(const QStringList& args)
     return ok ? 0 : 4;
 }
 
+// --probe-runtime <folder> --settings-sync-check: 多台电脑同步 in the real App.
+// Before it starts, another computer's file is put into the shared folder: as
+// this profile's settings, but dark and with more rows, and a favorite.
+bool seedSettingsSync(Settings& settings, const QString& dataDir)
+{
+    const QString shared = dataDir + u"/shared"_s;
+    if (!QDir().mkpath(shared))
+        return false;
+    Settings office = settings;
+    office.theme = u"dark"_s;
+    office.maxRows = 13;
+    const QString ini = dataDir + u"/office.ini"_s;
+    {
+        QSettings file(ini, QSettings::IniFormat);
+        office.writeTo(file);
+    }
+    settingssync::Values values = settingssync::settingsValues(ini);
+    values.insert(settingssync::favoriteValues({{favoriteForPath(u"D:\\OfficeProjects", true)}, {}, {}}));
+    settingssync::Ledger ledger {QString(32, u'b')};
+    settingssync::note(ledger, values, QDateTime::currentMSecsSinceEpoch() - 3'600'000, QCoreApplication::applicationVersion());
+    QFile file(shared + u'/' + settingssync::fileName(ledger.device));
+    if (!file.open(QIODevice::WriteOnly) || file.write(settingssync::pack(ledger, u"OFFICE-PC"_s)) < 0)
+        return false;
+    settings.theme = u"light"_s;
+    settings.maxRows = 8;
+    settings.settingsSync = true;
+    settings.backupFolder = shared;
+    return true;
+}
+
+// The running App takes it by itself, with no restart, and writes its own.
+bool probeSettingsSync()
+{
+    const QString shared = Settings::dataDir() + u"/shared"_s;
+    const auto taken = [&] {
+        Settings now;
+        now.load();
+        QFile favorites(Settings::dataDir() + u"/favorites.json"_s);
+        return now.theme == u"dark" && now.maxRows == 13 && favorites.open(QIODevice::ReadOnly)
+            && favorites.readAll().contains("OfficeProjects")
+            && QDir(shared).entryList({u"WinShun-sync-*.json"_s}, QDir::Files).size() == 2;
+    };
+    QElapsedTimer since;
+    since.start();
+    bool ok = false;
+    while (!ok && since.elapsed() < 60000) {
+        pump(500);
+        ok = taken();
+    }
+    say(u"settings sync: the other computer's settings %1 after %2 s"_s.arg(ok ? u"applied"_s : u"NOT applied"_s).arg(since.elapsed() / 1000));
+    pump(3000); // what the App saves from its own memory afterwards must not undo it
+    return ok && taken();
+}
+
 int runRuntime(const QStringList& args)
 {
     if (args.contains(u"--window-memory"_s))
@@ -24215,6 +24314,9 @@ int runRuntime(const QStringList& args)
     const bool dropPieLive = args.contains(u"--drop-pie-live-check"_s);
     if (dropPieLive && !seedDropPieLive(Settings::dataDir(), args))
         return 4;
+    const bool syncCheck = args.contains(u"--settings-sync-check"_s);
+    if (syncCheck && !seedSettingsSync(settings, Settings::dataDir()))
+        return 4;
     settings.save(); // prepared profiles normally skip onboarding
     if (entryHotkey && !seedEntryHotkey(Settings::dataDir() + u"/clipboard"_s))
         return 4;
@@ -24304,6 +24406,20 @@ int runRuntime(const QStringList& args)
         else
             return 4;
         return passed && saved ? std::min(unexpected, 100) : 4;
+    }
+    if (syncCheck) {
+        bool passed = false;
+        {
+            App app;
+            passed = app.start({.background = true}) && probeSettingsSync();
+        }
+        const int warnings = g_warnings; // the App's end included
+        const QFileInfo profile(Settings::profile());
+        if (profile.fileName().startsWith(u"WinShun-preview-")
+            && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
+            QDir(profile.absoluteFilePath()).removeRecursively();
+        say(u"settings sync check: %1, %2 warning(s)"_s.arg(passed ? u"passed"_s : u"FAILED"_s).arg(warnings));
+        return passed ? std::min(warnings, 100) : 4;
     }
     if (args.contains(u"--ws-plugin-check"_s)) { // a check of its own: none of the startup probe's other measurements
         bool passed = wsPluginFixture(out);

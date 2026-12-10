@@ -242,6 +242,31 @@ private slots:
         QVERIFY(QFile::exists(folder + u"/notes.txt"_s));
     }
 
+    // Two computers backing up into one synced folder: each keeps its own
+    // newest, and one writing often does not push the other's out.
+    void keepsEachComputersOwn()
+    {
+        const QString folder = m_tmp.filePath(u"shared"_s);
+        const QDateTime start(QDate(2026, 10, 14), QTime(8, 0, 0));
+        const QList<File> files = collect(m_ini, m_data);
+        const Packed other = pack(files, u"0.7.3"_s, start, false, {}, u"OFFICE-PC"_s);
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(write(folder, other, start.addSecs(i * 60)), QString());
+        const Packed mine = pack(files, u"0.7.3"_s, start);
+        for (int i = 0; i < kKept + 2; ++i)
+            QCOMPARE(write(folder, mine, start.addSecs(3600 + i * 60)), QString());
+        int others = 0;
+        int own = 0;
+        for (const Found& found : list(folder))
+            (computerOf(found.path) == u"OFFICE-PC" ? others : own) += 1;
+        QCOMPARE(others, 3);
+        QCOMPARE(own, kKept);
+        const std::optional<Found> newest = newestOf(folder, u"OFFICE-PC"_s);
+        QVERIFY(newest.has_value());
+        QCOMPARE(newest->when, start.addSecs(120));
+        QVERIFY(!newestOf(folder, u"NOWHERE"_s).has_value());
+    }
+
     void restores()
     {
         const QString folder = m_tmp.filePath(u"backups"_s);

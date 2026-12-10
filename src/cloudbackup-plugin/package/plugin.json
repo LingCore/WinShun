@@ -2,8 +2,8 @@
   "manifest": 1,
   "id": "winshun.cloudbackup",
   "name": {"zh": "云备份", "en": "Cloud Backup"},
-  "version": "1.2.0",
-  "description": {"zh": "把 Win顺 的设置备份自动传到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库；输入 cloud 查看云端的备份，选内容恢复、存到本机或删除", "en": "Keeps Win顺's settings backup on a WebDAV server or in a private GitHub repository; type cloud to see the backups there, restore what you choose of one, save one to this PC or remove it"},
+  "version": "1.3.0",
+  "description": {"zh": "把 Win顺 的设置备份自动传到 WebDAV（坚果云、NAS 等）或 GitHub 私有仓库，几台电脑的收藏和设置也能通过它保持同步；输入 cloud 查看云端的备份，选内容恢复、存到本机或删除", "en": "Keeps Win顺's settings backup on a WebDAV server or in a private GitHub repository, and carries settings sync between your computers; type cloud to see the backups there, restore what you choose of one, save one to this PC or remove it"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
@@ -26,6 +26,6 @@
     {"key": "githubToken", "type": "password", "title": {"zh": "GitHub 令牌", "en": "GitHub token"}, "hint": {"zh": "细粒度令牌只选这一个仓库，给 Contents 读写权限。存在 Windows 凭据管理器里", "en": "A fine-grained token for this repository only, with Contents: read and write. Kept in Windows Credential Manager"}},
     {"key": "githubApi", "type": "text", "title": {"zh": "GitHub API 地址", "en": "GitHub API address"}, "hint": {"zh": "一般留空；GitHub Enterprise 填 https://你的服务器/api/v3", "en": "Usually empty; GitHub Enterprise: https://your-server/api/v3"}, "default": ""},
     {"key": "automatic", "type": "bool", "title": {"zh": "自动备份", "en": "Back up automatically"}, "hint": {"zh": "启动两分钟后检查一次，之后每半小时一次；设置没变就不上传。关掉后只在输入 cloud 按 Enter 时备份", "en": "Checked two minutes after start and every half hour; nothing is uploaded while the settings are the same. Off: only when you type cloud and press Enter"}, "default": true},
-    {"key": "keep", "type": "number", "title": {"zh": "云端保留几份", "en": "Backups kept in the cloud"}, "hint": {"zh": "超出的旧备份会从云端删掉", "en": "Older ones are removed from the cloud"}, "default": 10}
+    {"key": "keep", "type": "number", "title": {"zh": "云端保留几份", "en": "Backups kept in the cloud"}, "hint": {"zh": "每台电脑各留这么多份，超出的旧备份会从云端删掉", "en": "For each computer; older ones are removed from the cloud"}, "default": 10}
   ]
 }

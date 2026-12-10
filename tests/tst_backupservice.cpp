@@ -190,6 +190,31 @@ private slots:
         QVERIFY(!QFileInfo::exists(Settings::dataDir() + u"/backups"_s));
     }
 
+    // Two computers backing up into one synced folder. Another's backup,
+    // newer and unlike this one's, is no change here: nothing is written
+    // again (it used to be, every half hour, each computer in turn, until
+    // the older backups of both were gone).
+    void writesOnlyWhenItsOwnChanged()
+    {
+        const QString folder = m_tmp.filePath(u"one-folder"_s);
+        Backup backup;
+        backup.setFolder(folder);
+        const auto backedUp = [&] {
+            backup.backUpNow();
+            return QTest::qWaitFor([&] { return !backup.busy(); });
+        };
+        QVERIFY(backedUp());
+        QCOMPARE(backupfiles::list(folder).size(), 1);
+        const QString theirIni = m_tmp.filePath(u"office/WinShun.ini"_s);
+        writeFile(theirIni, "[Launcher]\nHotkey=Ctrl+Space\n");
+        const QDateTime later = QDateTime::currentDateTime().addSecs(60);
+        const backupfiles::Packed theirs = backupfiles::pack(
+            {{u"WinShun.ini"_s, theirIni}}, u"0.81.0"_s, later, false, {}, u"OFFICE-PC"_s);
+        QCOMPARE(backupfiles::write(folder, theirs, later), QString());
+        QVERIFY(backedUp());
+        QCOMPARE(backupfiles::list(folder).size(), 2);
+    }
+
     // backup_export and backup_restore as a plugin calls them: only files in
     // its own data folder, and the answers it reads.
     void toolsKeepToTheDataFolder()

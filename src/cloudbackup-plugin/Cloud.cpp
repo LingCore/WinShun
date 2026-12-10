@@ -63,15 +63,18 @@ public:
     std::string label() const override { return "WebDAV"; }
     std::string id() const override { return m_url + "|" + m_user; }
 
-    Outcome list(std::vector<Remote>& out) override
+    Outcome list(std::vector<Remote>& out, std::vector<Remote>* syncFiles) override
     {
         out.clear();
+        if (syncFiles)
+            syncFiles->clear();
         if (!startsWith(lower(m_url), "http://") && !startsWith(lower(m_url), "https://"))
             return {m_zh ? "WebDAV 地址要以 https:// 或 http:// 开头" : "The WebDAV address must start with https:// or http://"};
         Request q = request("PROPFIND", m_url, kQuickMs);
         q.headers["Depth"] = "1";
         q.headers["Content-Type"] = "application/xml; charset=utf-8";
-        q.body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:getcontentlength/></d:prop></d:propfind>";
+        q.body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:getcontentlength/>"
+                 "<d:getetag/><d:getlastmodified/></d:prop></d:propfind>";
         const Response r = send(q);
         if (r.error)
             return {networkError(r, m_zh)};
@@ -89,14 +92,14 @@ public:
         }
         if (r.status != 207 && r.status != 200)
             return failed(r);
-        out = webdavListing(r.body);
+        out = webdavListing(r.body, syncFiles);
         return {};
     }
 
-    Outcome upload(const std::string& name, const std::string& bytes) override
+    Outcome upload(const std::string& name, const std::string& bytes, const std::string&) override
     {
         Request q = request("PUT", m_url + urlEncode(name), kTransferMs);
-        q.headers["Content-Type"] = "application/zip";
+        q.headers["Content-Type"] = isSyncName(name) ? "application/json" : "application/zip";
         q.body = bytes;
         const Response r = send(q);
         if (r.error)
@@ -183,9 +186,11 @@ public:
     std::string label() const override { return "GitHub"; }
     std::string id() const override { return m_api + "|" + m_repo.owner + "/" + m_repo.name; }
 
-    Outcome list(std::vector<Remote>& out) override
+    Outcome list(std::vector<Remote>& out, std::vector<Remote>* syncFiles) override
     {
         out.clear();
+        if (syncFiles)
+            syncFiles->clear();
         if (!m_valid)
             return {m_zh ? "GitHub 仓库要写成“用户名/仓库名”，或直接贴仓库的网址" : "Write the GitHub repository as owner/name, or paste its address"};
         // A backup holds the settings and the favorites: never into a
@@ -212,22 +217,30 @@ public:
         if (!listing || !listing->isArray())
             return {m_zh ? "GitHub 的回答看不懂" : "GitHub's answer could not be read"};
         for (const Json& entry : listing->toArray()) {
-            if (entry["type"].toString() != "file" || !parseName(entry["name"].toString()))
+            if (entry["type"].toString() != "file")
                 continue;
-            out.push_back({entry["name"].toString(), entry["size"].toInt(-1), entry["sha"].toString()});
+            const std::string name = entry["name"].toString();
+            const std::string sha = entry["sha"].toString();
+            if (parseName(name))
+                out.push_back({name, entry["size"].toInt(-1), sha, sha});
+            else if (syncFiles && isSyncName(name))
+                syncFiles->push_back({name, entry["size"].toInt(-1), sha, sha});
         }
         newestFirst(out);
         return {};
     }
 
-    Outcome upload(const std::string& name, const std::string& bytes) override
+    Outcome upload(const std::string& name, const std::string& bytes, const std::string& replacing) override
     {
         if (bytes.size() > kMaxGithub)
             return {m_zh ? "备份有 " + megabytes(bytes.size()) + "，GitHub 这样传最多 50 MB：删掉用不着的插件，或改用 WebDAV"
                          : "The backup is " + megabytes(bytes.size()) + "; GitHub takes at most 50 MB this way: remove plugins you do not use, or use WebDAV"};
         Request q = request("PUT", folderUrl() + "/" + urlEncode(name), kTransferMs);
         q.headers["Content-Type"] = "application/json";
-        q.body = Json(Json::Object {{"message", "Win顺 backup " + name}, {"content", base64(bytes)}}).dump();
+        Json::Object body {{"message", (isSyncName(name) ? "Win顺 settings sync " : "Win顺 backup ") + name}, {"content", base64(bytes)}};
+        if (!replacing.empty())
+            body["sha"] = replacing;
+        q.body = Json(std::move(body)).dump();
         const Response r = send(q);
         if (r.error)
             return {networkError(r, m_zh)};
@@ -487,7 +500,15 @@ std::unique_ptr<Target> githubTarget(const Settings& settings, bool chinese, con
     return std::make_unique<GitHub>(settings, parseRepo(settings.githubRepo), chinese, canceled);
 }
 
-std::vector<Remote> webdavListing(const std::string& xml)
+bool isSyncName(const std::string& name)
+{
+    static const char kStart[] = "WinShun-sync-";
+    const std::size_t start = sizeof kStart - 1;
+    return name.size() == start + 32 + 5 && name.compare(0, start, kStart) == 0 && name.compare(start + 32, 5, ".json") == 0
+        && name.substr(start, 32).find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::vector<Remote> webdavListing(const std::string& xml, std::vector<Remote>* syncFiles)
 {
     std::vector<Remote> found;
     Remote current;
@@ -511,10 +532,12 @@ std::vector<Remote> webdavListing(const std::string& xml)
                 inside = false;
                 if (parseName(current.name))
                     found.push_back(current);
+                else if (syncFiles && isSyncName(current.name))
+                    syncFiles->push_back(current);
             }
             continue;
         }
-        if (closing || !inside || (name != "href" && name != "getcontentlength"))
+        if (closing || !inside || (name != "href" && name != "getcontentlength" && name != "getetag" && name != "getlastmodified"))
             continue;
         const std::size_t close = xml.find('<', end + 1);
         if (close == std::string::npos)
@@ -528,6 +551,9 @@ std::vector<Remote> webdavListing(const std::string& xml)
                 path.pop_back();
             const std::size_t slash = path.rfind('/');
             current.name = urlDecode(slash == std::string::npos ? path : path.substr(slash + 1));
+        } else if (name == "getetag" || name == "getlastmodified") {
+            if (!text.empty()) // a server that has none: the file is fetched each time
+                current.stamp += text + ";";
         } else if (!text.empty() && text.find_first_not_of("0123456789") == std::string::npos)
             current.size = std::atoll(text.c_str());
     }
