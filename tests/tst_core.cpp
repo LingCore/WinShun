@@ -14221,6 +14221,31 @@ private slots:
         QCOMPARE(english[0].switchId, u"theme"_s);
     }
 
+    // 剪贴板 typed in the search box opens Win顺's clipboard history, not only
+    // the page of Windows' settings that has the same words.
+    void clipboardPlaceLeads()
+    {
+        PlaceList places = switchPlaces();
+        PlaceInfo windows;
+        windows.name = u"剪贴板设置"_s;
+        windows.key = u"windows-clipboard"_s;
+        windows.command = u"ms-settings:clipboard"_s;
+        windows.kind = AppKind::Setting;
+        windows.page = true;
+        windows.keywords = {u"剪贴板"_s, u"clipboard"_s};
+        windows.ownKeywords = {u"剪贴板"_s, u"剪切板"_s, u"剪贴板历史"_s, u"粘贴历史"_s};
+        windows.prepare();
+        places.insert(places.begin(), windows); // Windows' own come first in the list, as in the catalog
+        for (const QString& typed : {u"剪贴板"_s, u"剪切板"_s, u"剪贴板历史"_s, u"jtb"_s, u"jiantieban"_s}) {
+            const ParsedQuery query = ws::parseQuery(typed);
+            const NameMatcher matcher(query);
+            const std::vector<PlaceHit> hits = searchPlaces(places, query, matcher, {});
+            QVERIFY2(!hits.empty(), qPrintable(typed));
+            QVERIFY2(places[hits.front().index].command == kClipboardCommand,
+                qPrintable(typed + u" → "_s + places[hits.front().index].name));
+        }
+    }
+
     void switchPlacesShipped()
     {
         const PlaceList places = switchPlaces();

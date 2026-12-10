@@ -1129,6 +1129,15 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_launcher.get(), &Launcher::settingsPlaceRequested, this,
         [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); });
     connect(m_launcher.get(), &Launcher::elevatedRestartRequested, this, [this] { restart({}, Elevation::Elevated); });
+    // 剪贴板历史 picked in the search box. The front goes back to the window
+    // the box was opened over first: the clipboard pastes into what has it.
+    connect(m_launcher.get(), &Launcher::clipboardRequested, this, [this] {
+        if (m_launcherTarget && ::IsWindow(m_launcherTarget) && m_window && m_window->isActive())
+            ::SetForegroundWindow(m_launcherTarget);
+        if (!m_launcher->pinned())
+            hideLauncher();
+        QTimer::singleShot(100ms, this, &App::showClipboard);
+    });
     // The 内容 strip's switch: as the settings' 建立内容索引 (built or cleared a second later).
     connect(m_launcher.get(), &Launcher::contentIndexRequested, this, [this](bool on) {
         if (m_settings.contentIndex == on)

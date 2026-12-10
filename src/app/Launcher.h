@@ -1194,6 +1194,9 @@ signals:
     void settingsPlaceRequested(const QString& command);
     // The place "以管理员身份重新启动 Win顺" (GitHub #288).
     void elevatedRestartRequested();
+    // The place "剪贴板历史": the box goes, and the clipboard comes up over
+    // the window the box was opened over.
+    void clipboardRequested();
     void currentRowChanged();
     void pointedRowChanged();
     void keyHintsChanged();

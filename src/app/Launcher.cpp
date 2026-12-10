@@ -7418,11 +7418,17 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
     if (fromSearch && !place.switchId.isEmpty() && performSwitch(place, action))
         return;
     const bool own = ws::isOwnCommand(place.target); // Win顺's settings, or a plugin's (GitHub #389, #390)
-    if (own && (action == Alternate || action == Reveal))
+    const bool clipboard = place.target == ws::kClipboardCommand;
+    if ((own || clipboard) && (action == Alternate || action == Reveal))
         action = Open; // where else would it go
     switch (action) {
     case Open:
     case RunAsAdmin:
+        if (clipboard) {
+            remember(place.path, fromSearch ? m_shownText : QString());
+            emit clipboardRequested(); // App takes the box away first
+            return;
+        }
         if (place.target == ws::kRestartElevatedCommand) { // Win顺's own: nothing for the shell
             emit dismissRequested();
             emit elevatedRestartRequested();
@@ -7472,7 +7478,7 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
         break;
     case CopyItem:
     case CopyPath:
-        if (place.target == ws::kRestartElevatedCommand || ws::isPowerCommand(place.target)) {
+        if (clipboard || place.target == ws::kRestartElevatedCommand || ws::isPowerCommand(place.target)) {
             flash(tr("“%1”没有可复制的命令").arg(place.name));
             break;
         }
@@ -7827,8 +7833,9 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
                 continue; // not remembered (see performWeb)
             }
             if (r.isPlace()) {
-                if (admin || drawsSwitch(r) || ws::isPowerCommand(r.target) || r.target == ws::kRestartElevatedCommand)
-                    continue; // switches and power/elevation actions are never batch-opened with others
+                if (admin || drawsSwitch(r) || ws::isPowerCommand(r.target) || r.target == ws::kRestartElevatedCommand
+                    || r.target == ws::kClipboardCommand)
+                    continue; // switches, power/elevation actions and the clipboard are never batch-opened with others
                 if (ws::isOwnCommand(r.target)) // Win顺's own (GitHub #389, #390, #601): never the shell
                     openOwnPlace(r.target);
                 else

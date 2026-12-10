@@ -71,6 +71,8 @@ bool userIsAdministrator();
 // #288): no program, the launcher carries it out. Listed only where it does
 // something: an administrator's account, Win顺 running with normal rights.
 inline constexpr QStringView kRestartElevatedCommand = u"winshun:restart-as-administrator";
+// The place "剪贴板历史": Win顺's own window, opened by the launcher.
+inline constexpr QStringView kClipboardCommand = u"winshun:clipboard";
 
 // Windows power and session actions in places.txt (GitHub #428):
 // "winshun:power/shutdown", "restart", "sleep", "hibernate", "lock", "signout".
