@@ -9,11 +9,15 @@ import WinShun
 // taking the focus from it: the keys stay there, Alt+P or the × closes this,
 // ↑ ↓ show the next row's file here. Its edges size it (GitHub #186): that
 // size is then every file's, until an edge is double clicked.
+//
+// 空格预览's window too (QuickLook, `quickLook` set): in the middle of the
+// screen, over File Explorer, which keeps the keys the same way.
 Window {
     id: window
 
     required property FilePreview preview
     required property WindowFrame frame
+    property QuickLook quickLook: null
 
     readonly property int padding: 16
     readonly property real dpr: Screen.devicePixelRatio
@@ -137,10 +141,70 @@ Window {
         anchors.top: header.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: hintBar.top
         preview: window.preview
         dpr: window.dpr
         padding: window.padding
+    }
+
+    // ---- how 空格预览 works, under its first few previews ----------------------------
+
+    Item {
+        id: hintBar
+        objectName: "previewHint"
+        visible: window.quickLook !== null && window.quickLook.hint
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? offButton.height + 12 : 0
+        onHeightChanged: window.preview.setFooterHeight(height)
+        Component.onCompleted: window.preview.setFooterHeight(height)
+
+        Hook {
+            width: parent.width
+            height: Theme.edge(window.dpr)
+            part: Theme.separator
+            dpr: window.dpr
+        }
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: window.padding
+            anchors.right: hintButtons.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("再按空格或 Esc 关闭，方向键看别的文件")
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+        }
+        Row {
+            id: hintButtons
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            FlatButton {
+                id: offButton
+                objectName: "previewHintOff"
+                dpr: window.dpr
+                flat: true
+                height: 32
+                text: qsTr("关掉空格预览")
+                onClicked: window.quickLook.turnOff()
+                Component.onCompleted: window.frame.addControl(offButton)
+            }
+            FlatButton {
+                id: gotItButton
+                objectName: "previewHintDone"
+                dpr: window.dpr
+                height: 32
+                text: qsTr("知道了")
+                onClicked: window.quickLook.dismissHint()
+                Component.onCompleted: window.frame.addControl(gotItButton)
+            }
+        }
     }
 
     WindowEdge {

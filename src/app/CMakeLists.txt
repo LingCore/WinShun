@@ -114,6 +114,7 @@ qt_add_executable(WinShun WIN32
     platform/DialogJump.cpp platform/DialogJump.h platform/JumpTargets.h
     platform/DragOut.cpp platform/DragOut.h
     platform/ExternalPreview.cpp platform/ExternalPreview.h
+    platform/ExplorerSelection.cpp platform/ExplorerSelection.h # the file selected, for 空格预览 (GitHub #637)
     platform/FileDialog.cpp platform/FileDialog.h
     platform/DialogRules.cpp platform/DialogRules.h
     DialogRuleStore.cpp DialogRuleStore.h
@@ -454,6 +455,7 @@ qt_add_qml_module(WinShun
         FileFacts.cpp FileFacts.h
         KeyPresser.cpp KeyPresser.h
         FilePreview.cpp FilePreview.h
+        QuickLook.cpp QuickLook.h # 空格预览 over File Explorer and the desktop
         VideoView.cpp VideoView.h # a video in the preview, by Windows' media engine
         LineHighlighter.cpp LineHighlighter.h
         TextLineSpacing.cpp TextLineSpacing.h # a TextEdit's lines spaced as a Text's lineHeight

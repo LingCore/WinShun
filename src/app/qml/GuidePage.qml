@@ -150,6 +150,15 @@ SettingsPage {
         note: qsTr("这几样不用打开搜索框。点一行去看它的开关。")
 
         SettingsLinkRow {
+            iconName: "eye"
+            title: qsTr("选中文件按空格，看一眼里面是什么")
+            description: qsTr("资源管理器和桌面里都行：图片、文档、代码、视频直接看，再按一次空格关掉")
+            destination: guide.switchText(guide.editor.spacePreview)
+            targetPage: "integration"
+            targetPart: "spacePreviewRow"
+        }
+
+        SettingsLinkRow {
             iconName: "folder-open"
             title: qsTr("保存文件时一下跳到要去的文件夹")
             description: qsTr("“打开”“另存为”窗口下面多一个搜索框，打文件夹名字，回车就过去")

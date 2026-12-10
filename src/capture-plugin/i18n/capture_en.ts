@@ -524,8 +524,16 @@
         <translation>Hold Shift while drawing</translation>
     </message>
     <message>
-        <source>正方形、正圆；线吸附 15°；画笔、荧光笔画直线；序号拖出一个指向别处的箭头</source>
-        <translation>Squares and circles; lines snap to 15°; the pen and highlighter draw straight; a number dragged gets an arrow to where you let go</translation>
+        <source>正方形、正圆；线和箭头吸附 15°；画笔、荧光笔画直线</source>
+        <translation>Squares and circles; lines and arrows snap to 15°; the pen and highlighter draw straight</translation>
+    </message>
+    <message>
+        <source>用序号时拖动</source>
+        <translation>Dragging with the number tool</translation>
+    </message>
+    <message>
+        <source>序号放在按下的地方，拉出一个箭头指到松手处</source>
+        <translation>The number goes where you press, with an arrow to where you let go</translation>
     </message>
     <message>
         <source>画线、箭头时按住 Ctrl</source>

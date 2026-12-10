@@ -435,6 +435,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>按空格预览文件</source>
+        <translation>Preview a file with Space</translation>
+    </message>
+    <message>
         <source>自动遮住密钥和令牌</source>
         <translation>Hide keys and tokens automatically</translation>
     </message>
@@ -3950,6 +3954,14 @@
 <context>
     <name>GuidePage</name>
     <message>
+        <source>选中文件按空格，看一眼里面是什么</source>
+        <translation>Select a file and press Space to see what is in it</translation>
+    </message>
+    <message>
+        <source>资源管理器和桌面里都行：图片、文档、代码、视频直接看，再按一次空格关掉</source>
+        <translation>In File Explorer and on the desktop: pictures, documents, code and videos; Space again closes it</translation>
+    </message>
+    <message>
         <source>试一下</source>
         <translation>Try it</translation>
     </message>
@@ -6287,6 +6299,18 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PreviewWindow</name>
     <message>
+        <source>再按空格或 Esc 关闭，方向键看别的文件</source>
+        <translation>Space or Esc closes it; the arrows show other files</translation>
+    </message>
+    <message>
+        <source>关掉空格预览</source>
+        <translation>Turn this off</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>Got it</translation>
+    </message>
+    <message>
         <source>预览</source>
         <translation>Preview</translation>
     </message>
@@ -7195,6 +7219,42 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>SettingsWindow</name>
+    <message>
+        <source>空格</source>
+        <translation>Space</translation>
+    </message>
+    <message>
+        <source>按空格预览文件</source>
+        <translation>Preview a file with Space</translation>
+    </message>
+    <message>
+        <source>空格;预览;快速预览;看一眼;资源管理器;桌面;QuickLook;Seer;Quick Look;preview;space;peek</source>
+        <translation>space;preview;quick look;peek;QuickLook;Seer;explorer;desktop</translation>
+    </message>
+    <message>
+        <source>在资源管理器或桌面选中文件按空格，不打开就能看内容</source>
+        <translation>Select a file in File Explorer or on the desktop and press Space to see it without opening it</translation>
+    </message>
+    <message>
+        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
+        <translation>Space or Esc closes it, the arrows go to the next file; hold Space to peek and let go to close. Space types as usual while renaming, in the address bar and while typing a name to jump to it. With QuickLook or Seer running, they preview instead</translation>
+    </message>
+    <message>
+        <source>在资源管理器里按空格预览</source>
+        <translation>Preview with Space in File Explorer</translation>
+    </message>
+    <message>
+        <source>不用打开搜索框：在资源管理器或桌面选中文件按空格</source>
+        <translation>Without the search box: select a file in File Explorer or on the desktop and press Space</translation>
+    </message>
+    <message>
+        <source>已开启</source>
+        <translation>On</translation>
+    </message>
+    <message>
+        <source>去开启</source>
+        <translation>Turn on</translation>
+    </message>
     <message>
         <source>列出已打开的窗口</source>
         <translation>List open windows</translation>
@@ -12590,6 +12650,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>Shortcuts</name>
     <message>
+        <source>在资源管理器、桌面里预览选中的文件</source>
+        <translation>Preview the selected file in File Explorer or on the desktop</translation>
+    </message>
+    <message>
         <source>放大、缩小或恢复界面大小</source>
         <translation>Enlarge, shrink, or reset interface size</translation>
     </message>
@@ -13399,6 +13463,14 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>ws::App</name>
+    <message>
+        <source>空格预览已关掉</source>
+        <translation>Preview with Space is off</translation>
+    </message>
+    <message>
+        <source>想要时在 设置 › 系统整合 › 文件管理器 里重新打开。</source>
+        <translation>Turn it on again in Settings › Integration › File managers.</translation>
+    </message>
     <message>
         <source>%1 已用于收藏夹里的一项，请换一个。</source>
         <translation>%1 is a favorite&apos;s hotkey. Choose another.</translation>
@@ -21703,6 +21775,13 @@ Content index: %5</translation>
     <message>
         <source>执行电源操作时出错</source>
         <translation>Could not carry out the power action</translation>
+    </message>
+</context>
+<context>
+    <name>ws::QuickLook</name>
+    <message>
+        <source>“%1”不是电脑上的文件，没法预览</source>
+        <translation>“%1” is not a file on this PC, so it cannot be previewed</translation>
     </message>
 </context>
 </TS>

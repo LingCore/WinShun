@@ -281,6 +281,25 @@ private slots:
         const QRect area(0, 0, 1920, 1040);
         QCOMPARE(enlargedPreview(area, QRect()), area.adjusted(8, 8, -8, -8));
     }
+
+    // 空格预览: in the middle of its screen, or where it was dragged, all of
+    // it on the screen either way.
+    void centredOnItsScreen()
+    {
+        // A second monitor to the right, its taskbar at the bottom.
+        const QRect area(1920, 0, 1920, 1040);
+        const QRect middle = centredPreview(area, QSize(960, 600));
+        QCOMPARE(middle.size(), QSize(960, 600));
+        QCOMPARE(middle.center(), area.adjusted(8, 8, -8, -8).center());
+        const QRect dragged = centredPreview(area, QSize(600, 400), QPoint(2500, 300));
+        QCOMPARE(dragged.center(), QPoint(2500, 300));
+        // Dragged to a corner, then a larger file: pushed back on.
+        const QRect corner = centredPreview(area, QSize(960, 600), QPoint(3830, 1030));
+        QVERIFY(area.adjusted(8, 8, -8, -8).contains(corner));
+        QCOMPARE(corner.size(), QSize(960, 600));
+        // Larger than the screen: as much as there is room for.
+        QCOMPARE(centredPreview(area, QSize(4000, 3000)), area.adjusted(8, 8, -8, -8));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestPreviewPlacement)

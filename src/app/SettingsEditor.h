@@ -98,6 +98,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool explorerTyping READ explorerTyping WRITE setExplorerTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerTypingFrame READ explorerTypingFrame WRITE setExplorerTypingFrame NOTIFY changed FINAL)
     Q_PROPERTY(bool desktopTyping READ desktopTyping WRITE setDesktopTyping NOTIFY changed FINAL)
+    Q_PROPERTY(bool spacePreview READ spacePreview WRITE setSpacePreview NOTIFY changed FINAL)
     Q_PROPERTY(bool opusTyping READ opusTyping WRITE setOpusTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool oneCommanderTyping READ oneCommanderTyping WRITE setOneCommanderTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool everythingCompat READ everythingCompat WRITE setEverythingCompat NOTIFY changed FINAL)
@@ -593,6 +594,8 @@ public:
     void setExplorerTypingFrame(bool on);
     bool desktopTyping() const { return m_settings.desktopTyping; }
     void setDesktopTyping(bool on);
+    bool spacePreview() const { return m_settings.spacePreview; }
+    void setSpacePreview(bool on);
     bool opusTyping() const { return m_settings.opusTyping; }
     void setOpusTyping(bool on);
     bool oneCommanderTyping() const { return m_settings.oneCommanderTyping; }

@@ -41,7 +41,8 @@ class QFont;
 //   Text                   the top left of the text itself (whole numbers);
 //                          its coloured box (Style::boxed) reaches further out
 //   Number                 the centre of its disc, a pixel centre; its
-//                          label (Item::text, may be empty) stands to the right.
+//                          label (Item::text, may be empty) stands to the right
+//                          (above or below where the arrow goes that way).
 //                          A second point, when there is one, is what the
 //                          number points at: an arrow from the disc to it
 //                          (numberLeader())

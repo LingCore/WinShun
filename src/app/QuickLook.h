@@ -1,0 +1,91 @@
+#pragma once
+
+#include "SpacePreview.h"
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+#include <memory>
+#include <optional>
+
+using HWND = struct HWND__*;
+
+namespace ws {
+
+class ComWorker;
+class FilePreview;
+namespace explorerselection {
+class Reader;
+struct Item;
+}
+
+// 空格预览 (GitHub #637): Space on a file in File Explorer or on the desktop
+// shows it in a preview window of its own, as macOS's Quick Look does. The
+// keyboard hook decides which keys are its (TypeToSearch, spacepreview::Keys);
+// this asks Explorer what is selected (on a thread of its own) and shows that
+// (FilePreview, centred on the folder's screen). The window never takes the
+// focus, so the arrows go on moving through the files, and the preview follows
+// the selection; it closes when another window comes to the front.
+class QuickLook : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the application")
+    // A line under the first few previews: how to close it, and a way to turn
+    // 空格预览 off for whoever did not want it.
+    Q_PROPERTY(bool hint READ hint NOTIFY hintChanged FINAL)
+
+public:
+    // `stateFile`: state.ini, where 放大 and the hint are kept.
+    explicit QuickLook(QString stateFile, QObject* parent = nullptr);
+    ~QuickLook() override;
+
+    FilePreview* preview() const { return m_preview.get(); }
+
+    // A key of the preview's, from the hook, on the GUI thread. `root`: the
+    // Explorer window or the desktop it was typed in; `tab`: the Explorer tab
+    // (null on the desktop).
+    void key(spacepreview::Act act, HWND root, HWND tab, unsigned vk);
+    // The files of `root` shown: as Space there would.
+    void open(HWND root, HWND tab);
+    void close();
+
+    bool isShowing() const; // up, or about to be
+    bool hasTextPicked() const;
+    bool holdsFile() const; // a video or a document: the file is still open
+
+    bool hint() const { return m_hint; }
+    Q_INVOKABLE void dismissHint();
+    Q_INVOKABLE void turnOff();
+
+signals:
+    void stateChanged(); // isShowing, hasTextPicked or holdsFile
+    void hintChanged();
+    void turnOffRequested();
+    void openRequested(const QString& path); // 打开 in the window
+
+private:
+    void look(); // asks what is selected now
+    void looked(quint64 session, std::optional<explorerselection::Item> item);
+    void watch(); // while open: what is in front, what is selected
+    void typeAfterClosing(unsigned vk);
+    void countForHint();
+
+    const QString m_stateFile;
+    std::unique_ptr<FilePreview> m_preview;
+    QTimer m_watch;
+    HWND m_root = nullptr;
+    HWND m_tab = nullptr;
+    quint64 m_session = 0; // an answer for a preview closed meanwhile goes unused
+    bool m_waiting = false; // opened, not yet told what is selected
+    bool m_looking = false; // asked, no answer yet
+    bool m_lookAgain = false;
+    bool m_hint = false;
+    // Used and let go on the worker's thread. The worker last: its thread is
+    // joined before anything it reports to goes.
+    std::shared_ptr<explorerselection::Reader> m_reader;
+    std::unique_ptr<ComWorker> m_worker;
+};
+
+} // namespace ws

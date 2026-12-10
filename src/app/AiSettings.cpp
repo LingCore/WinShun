@@ -314,7 +314,11 @@ std::vector<Entry> buildCatalog()
                     "Typing with the desktop in front (its icons focused) opens Win顺 to search the whole PC, instead of the "
                     "desktop's jump to an icon by its first letters. Off by default."},
         &Settings::desktopTyping));
-    add(boolean({"Launcher/OpusTyping", QT_TRANSLATE_NOOP("AiSettings", "在 Directory Opus 里直接打字搜索"),
+    add(boolean({"Launcher/SpacePreview", QT_TRANSLATE_NOOP("AiSettings", "按空格预览文件"), "files_and_dialogs", 1,
+                    "Space on a file selected in File Explorer or on the desktop shows it in a preview window (as macOS Quick Look); "
+                    "Space or Esc closes it, the arrows move through the files. Left to QuickLook or Seer while one runs. On by default."},
+        &Settings::spacePreview));
+    add(boolean({"Launcher/OpusTyping",QT_TRANSLATE_NOOP("AiSettings", "在 Directory Opus 里直接打字搜索"),
                     "files_and_dialogs", 1,
                     "In a Directory Opus file display, letters and digits open Win顺 to search that tab's folder. "
                     "Off by default and independent of Explorer typing. Punctuation, shortcuts, menus and edit fields "

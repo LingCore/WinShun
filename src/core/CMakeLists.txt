@@ -79,6 +79,7 @@ qt_add_library(wscore STATIC
     Snapshot.cpp Snapshot.h
     RenameCheck.h
     SearchTyping.h
+    SpacePreview.h
     SwitchCommand.cpp SwitchCommand.h SwitchIntent.h
     TapTeller.h
     SystemCatalog.cpp SystemCatalog.h

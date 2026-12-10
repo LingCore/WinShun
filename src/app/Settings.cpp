@@ -1139,6 +1139,7 @@ void Settings::load()
     explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, firstRun ? d.explorerTyping : false);
     explorerTypingFrame = readOrDefault(s, u"Launcher/ExplorerTypingFrame"_s, d.explorerTypingFrame);
     desktopTyping = readOrDefault(s, u"Launcher/DesktopTyping"_s, d.desktopTyping);
+    spacePreview = readOrDefault(s, u"Launcher/SpacePreview"_s, d.spacePreview);
     opusTyping = readOrDefault(s, u"Launcher/OpusTyping"_s, d.opusTyping);
     oneCommanderTyping = readOrDefault(s, u"Launcher/OneCommanderTyping"_s, d.oneCommanderTyping);
     everythingCompat = readOrDefault(s, u"Launcher/EverythingCompat"_s, d.everythingCompat);
@@ -1732,6 +1733,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/ExplorerTyping"_s, explorerTyping);
     s.setValue(u"Launcher/ExplorerTypingFrame"_s, explorerTypingFrame);
     s.setValue(u"Launcher/DesktopTyping"_s, desktopTyping);
+    s.setValue(u"Launcher/SpacePreview"_s, spacePreview);
     s.setValue(u"Launcher/OpusTyping"_s, opusTyping);
     s.setValue(u"Launcher/OneCommanderTyping"_s, oneCommanderTyping);
     s.setValue(u"Launcher/EverythingCompat"_s, everythingCompat);

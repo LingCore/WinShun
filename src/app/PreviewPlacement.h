@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <concepts>
+#include <optional>
 
 namespace ws {
 
@@ -103,6 +104,20 @@ inline QRect enlargedPreview(const QRect& area, const QRect& launcher)
     QRect beside = inner;
     beside.setRight(launcher.left() - 1 - kGap);
     return beside.width() > over.width() ? beside : over;
+}
+
+// With no launcher to go by (空格预览, over File Explorer): `size` centred on
+// `centre` (the work area's middle when none: where its user last dragged it
+// otherwise), as much of it as there is room for, and all of it on the screen.
+inline QRect centredPreview(const QRect& area, QSize size, std::optional<QPoint> centre = std::nullopt)
+{
+    using namespace previewplacement;
+    const QRect inner = area.adjusted(kGap, kGap, -kGap, -kGap);
+    QRect rect(QPoint(), size.boundedTo(inner.size()));
+    rect.moveCenter(centre.value_or(inner.center()));
+    rect.moveLeft(std::clamp(rect.left(), inner.left(), inner.left() + inner.width() - rect.width()));
+    rect.moveTop(std::clamp(rect.top(), inner.top(), inner.top() + inner.height() - rect.height()));
+    return rect;
 }
 
 // The window's place: on `side` when one was chosen and it still has room

@@ -473,6 +473,14 @@ add_test(NAME tst_previewplacement COMMAND tst_previewplacement -o -,txt)
 set_tests_properties(tst_previewplacement PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+qt_add_executable(tst_spacepreview tst_spacepreview.cpp) # 空格预览's keys (GitHub #637)
+target_include_directories(tst_spacepreview PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_spacepreview PRIVATE Qt6::Core Qt6::Test)
+set_target_properties(tst_spacepreview PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_spacepreview COMMAND tst_spacepreview -o -,txt)
+set_tests_properties(tst_spacepreview PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_pinnedstacking tst_pinnedstacking.cpp)
 target_include_directories(tst_pinnedstacking PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_pinnedstacking PRIVATE Qt6::Core Qt6::Test)

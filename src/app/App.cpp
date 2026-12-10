@@ -31,6 +31,7 @@
 #include "FavoritesSettings.h"
 #include "FileIconProvider.h"
 #include "FilePreview.h"
+#include "QuickLook.h"
 #include "ThumbnailProvider.h"
 #include "ClipThumbnailProvider.h"
 #include "DropPie.h"
@@ -2017,12 +2018,31 @@ bool App::createClipWindow()
 // is every file's from then on; FilePreview still places it by the launcher.
 QQuickWindow* App::createPreviewWindow()
 {
-    m_previewFrame = std::make_unique<WindowFrame>(false);
+    return makePreviewWindow(*m_preview, nullptr, m_previewFrame, u"Preview"_s);
+}
+
+// 空格预览's, the same window in the middle of the screen, with a size of its
+// own (state.ini [QuickLook]).
+QQuickWindow* App::createQuickLookWindow()
+{
+    // Its pictures from the preview there is now (turned off and on, a new one).
+    m_qml->removeImageProvider(u"quicklook"_s);
+    m_qml->addImageProvider(u"quicklook"_s, m_quickLook->preview()->imageProvider());
+    return makePreviewWindow(*m_quickLook->preview(), m_quickLook.get(), m_quickLookFrame, u"QuickLook"_s);
+}
+
+QQuickWindow* App::makePreviewWindow(
+    FilePreview& preview, QuickLook* quickLook, std::unique_ptr<WindowFrame>& frame, const QString& sizeGroup)
+{
+    frame = std::make_unique<WindowFrame>(false);
     QQmlComponent component(m_qml.get(), u"WinShun"_s, u"PreviewWindow"_s);
-    QObject* object = component.createWithInitialProperties({
-        {u"preview"_s, QVariant::fromValue(m_preview.get())},
-        {u"frame"_s, QVariant::fromValue(m_previewFrame.get())},
-    });
+    QVariantMap properties {
+        {u"preview"_s, QVariant::fromValue(&preview)},
+        {u"frame"_s, QVariant::fromValue(frame.get())},
+    };
+    if (quickLook)
+        properties.insert(u"quickLook"_s, QVariant::fromValue(quickLook));
+    QObject* object = component.createWithInitialProperties(properties);
     auto* window = qobject_cast<QQuickWindow*>(object);
     if (!window) {
         qWarning().noquote() << component.errorString();
@@ -2033,14 +2053,14 @@ QQuickWindow* App::createPreviewWindow()
     window->create();
     styleWindow(window, SystemTheme::backdropAvailable());
     win::setDarkFrame(window, isDarkMode());
-    m_previewFrame->setWindow(window);
-    m_previewFrame->setNoActivate(true); // the launcher keeps the keyboard; Mica drawn as active all the same
-    m_previewFrame->setResizable(true);
-    auto* size = new SavedWindowSize(statePath(), u"Preview"_s, window);
+    frame->setWindow(window);
+    frame->setNoActivate(true); // the launcher (or Explorer) keeps the keyboard; Mica drawn as active all the same
+    frame->setResizable(true);
+    auto* size = new SavedWindowSize(statePath(), sizeGroup, window);
     size->setOwnerPlaced(true);
     size->setWindow(window);
-    connect(size, &SavedWindowSize::chosenChanged, m_preview.get(), [this, size] { m_preview->setUserSize(size->chosen()); });
-    m_preview->setUserSize(size->chosen());
+    connect(size, &SavedWindowSize::chosenChanged, &preview, [&preview, size] { preview.setUserSize(size->chosen()); });
+    preview.setUserSize(size->chosen());
     win::attachIdleGraphics(window, 3s, 60s, [this] {
         if (m_qml)
             m_qml->collectGarbage();
@@ -2240,6 +2260,11 @@ void App::applyTheme()
         styleWindow(preview, SystemTheme::backdropAvailable());
     if (m_preview)
         m_preview->setDark(dark);
+    if (m_quickLook) {
+        if (QQuickWindow* preview = m_quickLook->preview()->window())
+            styleWindow(preview, SystemTheme::backdropAvailable());
+        m_quickLook->preview()->setDark(dark);
+    }
     if (m_settingsWindow)
         styleWindow(m_settingsWindow, SystemTheme::backdropAvailable());
     if (m_pluginUi)
@@ -2697,6 +2722,8 @@ void App::applySettings(bool initial)
         m_launcher->setPinned(m_settings.keepPinned);
     applyLauncherPin();
     m_preview->setTextExtensions(m_settings.contentExtensions);
+    if (m_quickLook)
+        m_quickLook->preview()->setTextExtensions(m_settings.contentExtensions);
     m_clipboard->filePreview()->setTextExtensions(m_settings.contentExtensions);
     m_clipboard->setNumberKeys(m_settings.clipboardNumberKeys);
     const bool clipKeysChanged = m_clipboard->keys() != m_settings.clipboardKeys;
@@ -4434,14 +4461,63 @@ void App::applyTaskbar(bool initial)
     applySearchBox();
 }
 
+// 空格预览 (GitHub #637): there while the setting is on. Its window is made the
+// first time Space wants it.
+void App::applyQuickLook()
+{
+    if (!m_settings.spacePreview) {
+        if (m_quickLook) {
+            m_quickLook->close();
+            delete m_quickLook->preview()->window(); // before what it shows goes
+            m_quickLook.reset();
+            m_quickLookFrame.reset();
+        }
+        return;
+    }
+    if (m_quickLook)
+        return;
+    m_quickLook = std::make_unique<QuickLook>(statePath());
+    FilePreview* preview = m_quickLook->preview();
+    preview->setWindowFactory([this] { return createQuickLookWindow(); });
+    preview->setDark(isDarkMode());
+    preview->setTextExtensions(m_settings.contentExtensions);
+    connect(m_quickLook.get(), &QuickLook::stateChanged, this, &App::tellTypingPreview);
+    connect(m_quickLook.get(), &QuickLook::openRequested, this, [](const QString& path) { shell::open(path); });
+    // Queued: turning it off deletes the object that asks.
+    connect(m_quickLook.get(), &QuickLook::turnOffRequested, this, &App::turnOffSpacePreview, Qt::QueuedConnection);
+}
+
+void App::tellTypingPreview()
+{
+    if (m_typing)
+        m_typing->setPreview(m_quickLook && m_quickLook->isShowing(), m_quickLook && m_quickLook->hasTextPicked(),
+            m_quickLook && m_quickLook->holdsFile());
+}
+
+// 关掉空格预览, pressed under a preview.
+void App::turnOffSpacePreview()
+{
+    m_settings.spacePreview = false;
+    m_settings.save();
+    if (m_settingsEditor)
+        m_settingsEditor->setSettings(m_settings);
+    if (m_backup)
+        m_backup->soon();
+    applyTypeToSearch();
+    if (m_messages && m_messages->trayVisible())
+        m_messages->showNotification(tr("空格预览已关掉"), tr("想要时在 设置 › 系统整合 › 文件管理器 里重新打开。"));
+}
+
 void App::applyTypeToSearch()
 {
+    applyQuickLook();
     const TypeToSearch::Surfaces wanted {.startMenu = m_settings.taskbarStartTyping,
         .explorer = m_settings.explorerTyping,
         .opus = m_settings.opusTyping,
         .oneCommander = m_settings.oneCommanderTyping,
         .desktop = m_settings.desktopTyping,
-        .pasteFile = m_settings.pasteFileEnabled && m_settings.pasteFileCtrlV};
+        .pasteFile = m_settings.pasteFileEnabled && m_settings.pasteFileCtrlV,
+        .preview = m_settings.spacePreview};
     if (m_typing && m_typing->surfaces() == wanted)
         return;
     m_typing.reset();
@@ -4496,6 +4572,12 @@ void App::applyTypeToSearch()
     callbacks.pastedInto = [this](HWND view) {
         QMetaObject::invokeMethod(this, [this, view] { pasteAsFile(view); }, Qt::QueuedConnection);
     };
+    callbacks.preview = [this](spacepreview::Act act, HWND root, HWND tab, unsigned vk) {
+        QMetaObject::invokeMethod(this, [this, act, root, tab, vk] {
+            if (m_quickLook)
+                m_quickLook->key(act, root, tab, vk);
+        }, Qt::QueuedConnection);
+    };
     // The keys held for a launcher whose keys are routed to it (GitHub
     // #203): into it as the router's would go, ahead of those, which come
     // after them from the router's thread. Gone meanwhile: to no one.
@@ -4509,6 +4591,7 @@ void App::applyTypeToSearch()
     m_typing->setRouted(TypeToSearch::Router::Launcher, launcherRouted());
     m_typing->setRouted(TypeToSearch::Router::Clipboard, m_keyRouter != nullptr);
     m_typing->setRouted(TypeToSearch::Router::FolderMenu, m_folderMenu && m_folderMenu->isOpen());
+    tellTypingPreview();
 }
 
 void App::pasteAsFile(HWND view)
