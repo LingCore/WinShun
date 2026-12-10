@@ -532,7 +532,7 @@ void Updater::openDownloads()
     shell::openUrl(QString::fromLatin1(kDownloadsPage));
 }
 
-void Updater::showFailedForPreview(const QString& version, const QString& notes, bool blocked)
+void Updater::showFoundForPreview(const QString& version, const QString& notes)
 {
     release::Info info;
     info.version = version;
@@ -540,6 +540,11 @@ void Updater::showFailedForPreview(const QString& version, const QString& notes,
     m_release = info;
     m_kind = update::Kind::AllUsers;
     emit changed();
+}
+
+void Updater::showFailedForPreview(const QString& version, const QString& notes, bool blocked)
+{
+    showFoundForPreview(version, notes);
     if (blocked)
         failBlocked();
     else

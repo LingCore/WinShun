@@ -3318,6 +3318,8 @@ bool checkUpdateFailed(QQuickWindow* window, Updater* updater, const QDir& outpu
             QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
         settle(window);
     };
+    QMetaObject::invokeMethod(window, "showUpdateDialog"); // its card is made when first shown
+    wait(400);
     QQuickItem* root = window->contentItem();
     auto* card = item(root, u"updateCard"_s);
     auto* text = item(root, u"updateText"_s);

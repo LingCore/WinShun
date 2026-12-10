@@ -3514,6 +3514,16 @@ int runSettings(const QStringList& args)
         return finish(window, checkDonatePlace(window, editor, out));
     if (args.contains(u"--update-failed"_s)) // the update dialog after a failed install
         return finish(window, checkUpdateFailed(window, updater, out));
+    if (args.contains(u"--update-notes"_s)) { // <release-notes.md>: the update dialog as it shows that version
+        QFile notes(valueAfter(args, u"--update-notes"));
+        if (!notes.open(QIODevice::ReadOnly))
+            return finish(window, false);
+        updater->showFoundForPreview(u"9.9.0"_s, QString::fromUtf8(notes.readAll()));
+        QMetaObject::invokeMethod(window, "showUpdateDialog");
+        pump(400); // past the dialog's fade
+        settle(window);
+        return finish(window, window->grabWindow().save(out.filePath(u"update-notes.png"_s)));
+    }
 
     // The three tables, side by side: a page without a keyword entry or a
     // tabs entry would read undefined.
