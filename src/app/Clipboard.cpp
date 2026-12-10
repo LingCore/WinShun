@@ -2600,6 +2600,24 @@ void Clipboard::removeListed()
     flash(tr("已删除 %Ln 条，按 Ctrl+Z 撤销", nullptr, static_cast<int>(ids.size())));
 }
 
+int Clipboard::clearable() const
+{
+    return static_cast<int>(std::ranges::count_if(m_store->clips(), [](const Clip& c) { return c.group == 0; }));
+}
+
+void Clipboard::clearHistory()
+{
+    std::vector<qint64> ids;
+    for (const Clip& c : m_store->clips()) {
+        if (c.group == 0)
+            ids.push_back(c.id);
+    }
+    if (ids.empty())
+        return;
+    removeEntries(ids);
+    flash(tr("已清空 %Ln 条，按 Ctrl+Z 撤销", nullptr, static_cast<int>(ids.size())));
+}
+
 void Clipboard::close()
 {
     const QScopedValueRollback closing(m_closing, true);

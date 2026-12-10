@@ -165,6 +165,8 @@ class Clipboard : public QObject {
     Q_PROPERTY(QVariantList sourceChoices READ sourceChoices NOTIFY sourceChoicesChanged FINAL)
     Q_PROPERTY(ws::ClipModel* items READ items CONSTANT FINAL)
     Q_PROPERTY(int total READ total NOTIFY listChanged FINAL) // entries in the history
+    // Of them, in no group: what 清空 takes. With the groups' sizes, which every change of the history tells of.
+    Q_PROPERTY(int clearable READ clearable NOTIFY categoriesChanged FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
     // statusText is a passing message for now (a paste that could not be made, Ctrl+Z to undo).
     Q_PROPERTY(bool flashing READ flashing NOTIFY statusChanged FINAL)
@@ -485,6 +487,12 @@ public:
     // how many it picked; removeListed() can be undone as any delete.
     Q_INVOKABLE int selectAll();
     void removeListed();
+    // The footer's 清空 key, as Windows' own history has one (website feedback
+    // 1a9469e2: grown messy, it could only be emptied in the settings): every
+    // entry in no group goes, whatever tab or search is up; 固定 and the
+    // groups stay. Undone by Ctrl+Z as any delete, so nothing is asked.
+    Q_INVOKABLE void clearHistory();
+    int clearable() const; // how many clearHistory() would take
     Q_INVOKABLE void cycleCategory(int delta);
     // The tabs' own order and which built-in ones are put away (the state's
     // "tabs"): dragged over another tab, a built-in one hidden or shown

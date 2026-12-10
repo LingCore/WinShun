@@ -14541,6 +14541,93 @@ bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&)
     return ok;
 }
 
+// --clipboard-clear: the footer's 清空 key, after the count (website feedback
+// 1a9469e2: a history grown messy could only be emptied in the settings). A
+// click takes every entry in no group, whatever tab is up, and leaves 固定
+// and the groups; Ctrl+Z brings them back; with nothing to clear, or a
+// message on the line, the key is not there. A temporary history; nothing
+// is copied or pasted.
+bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard clear regression: %s", reason);
+    };
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!store.open(now)) { check(false, "temporary history could not open"); return false; }
+    std::vector<qint64> ids;
+    for (int i = 4; i >= 0; --i)
+        ids.push_back(store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第 %1 条"_s.arg(i + 1), .source = u"记事本"_s}, now - 1000 * i));
+    const qint64 group = store.addGroup(u"常用"_s);
+    store.setGroup(std::array {ids[0]}, ClipStore::kPinned);
+    store.setGroup(std::array {ids[1]}, group);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard clear regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    settle(window);
+    QQuickItem* key = visualNamed(window->contentItem(), u"clipClearKey"_s);
+    QQuickItem* footer = visualNamed(window->contentItem(), u"clipboardFooter"_s);
+    if (!key || !footer) { check(false, "the footer has no 清空 key"); return false; }
+    check(group != 0 && store.clips().size() == 5 && clipboard.clearable() == 3 && key->property("able").toBool() && key->isVisible(),
+        "three entries in no group are not what the key would take");
+    // Whole in the footer, in its left half after the count; the tabs' row as it was (its + is not pushed out).
+    const QRectF where = key->mapRectToItem(footer, QRectF(0, 0, key->width(), key->height()));
+    check(where.left() > 18 + 20 && where.right() < footer->width() / 2 && where.top() >= 0 && where.bottom() <= footer->height(),
+        "the key is not whole after the count in the footer");
+    check(saveGrab(window, output.filePath(u"clipboard-clear.png"_s)), "the window did not render");
+    const auto click = [&] {
+        const QPointF at = key->mapToScene(QPointF(key->width() / 2, key->height() / 2));
+        for (const auto& [type, buttons] : {std::pair {QEvent::MouseButtonPress, Qt::MouseButtons(Qt::LeftButton)},
+                 {QEvent::MouseButtonRelease, Qt::MouseButtons()}}) {
+            QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, buttons, {});
+            QCoreApplication::sendEvent(window, &event);
+        }
+        settle(window);
+    };
+    const auto left = [&] {
+        QList<qint64> groups;
+        for (const Clip& c : store.clips())
+            groups.append(c.group);
+        std::ranges::sort(groups);
+        return groups;
+    };
+    // In another tab (文本): the same key takes the same entries.
+    clipboard.cycleCategory(1);
+    settle(window);
+    click();
+    check(left() == (QList<qint64> {ClipStore::kPinned, group}), "the click did not leave 固定's and the group's entries alone");
+    check(clipboard.clearable() == 0 && !key->property("able").toBool() && !key->isVisible() && clipboard.canUndo(),
+        "with nothing more to clear the key is still there");
+    check(clipboard.statusText().contains(u"3"_s) && clipboard.statusText().contains(u"Ctrl+Z"_s),
+        "nothing says how many went and how to bring them back");
+    clipboard.undo();
+    settle(window);
+    check(store.clips().size() == 5 && clipboard.clearable() == 3 && key->property("able").toBool(), "Ctrl+Z did not bring the three back");
+    // A message has the line to itself ("已恢复 3 条"): the key is back with the count.
+    check(clipboard.flashing() && !key->isVisible(), "the key stands beside a message");
+
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard clear: the key takes what is in no group from any tab, leaves 固定 and the groups, and Ctrl+Z brings it back"_s);
+    return ok;
+}
+
 // --list-row-names: what a screen reader (UI Automation, through
 // QAccessible) is told of the clipboard's rows and the launcher's results.
 // Each row a list item named by its words, plain (a clipboard entry's note
@@ -19913,6 +20000,8 @@ int runResults(const QStringList& args)
         return checkClipboardHoldPick(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-pinned-esc"_s))
         return checkClipboardPinnedEsc(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-clear"_s))
+        return checkClipboardClear(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--list-row-names"_s))
         return checkListRowNames(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-entry-hotkey"_s))

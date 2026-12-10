@@ -37,7 +37,7 @@ QVariant call(Clipboard* object, const QString& name, const QVariantList& values
         u"selectAll"_s, u"cycleCategory"_s, u"moveTab"_s, u"cycleSeparator"_s, u"close"_s, u"wantKeys"_s, u"wantFocus"_s,
         u"turnOn"_s, u"preview"_s, u"menuItems"_s, u"categoryMenuItems"_s, u"trigger"_s,
         u"triggerCategory"_s, u"groupNameRequested"_s, u"pasteText"_s, u"setNote"_s, u"setText"_s,
-        u"adjustUiSize"_s, u"chooseSource"_s};
+        u"adjustUiSize"_s, u"chooseSource"_s, u"clearHistory"_s};
     ok = false;
     if (!allowed.contains(name) || values.size() > 3)
         return {};

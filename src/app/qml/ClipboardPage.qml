@@ -1758,6 +1758,7 @@ Item {
             Component.onCompleted: {
                 page.frame.addDragArea(footer)
                 page.frame.addControl(separatorChip)
+                page.frame.addControl(clearKey)
             }
 
             Hook { // on its inner edge
@@ -1775,7 +1776,7 @@ Item {
                 anchors.right: holdNote.visible ? holdNote.left
                              : pinyinNote.visible ? pinyinNote.left
                              : hints.shown ? hints.left : infoButton.left
-                anchors.rightMargin: holdNote.visible || pinyinNote.visible || hints.shown ? 12 : 8
+                anchors.rightMargin: (holdNote.visible || pinyinNote.visible || hints.shown ? 12 : 8) + clearKey.room
                 anchors.verticalCenter: parent.verticalCenter
                 // Beside the hold's note only if it fits whole: the note says what letting go does.
                 visible: page.selectedCount === 0
@@ -1785,6 +1786,57 @@ Item {
                 color: Theme.subtext
                 font.pixelSize: page.metrics.uiBody
                 elide: Text.ElideRight
+            }
+
+            // 清空, right after the count it empties (Clipboard.clearHistory; website
+            // feedback 1a9469e2: a history grown messy could only be emptied in
+            // the settings): every entry in no group goes, 固定 and the groups
+            // stay, and Ctrl+Z brings them back, so nothing is asked. Beside the
+            // count only: a message has the line to itself, picked rows and a
+            // held hotkey say their own; gone when there is nothing to clear.
+            Item {
+                id: clearKey
+                objectName: "clipClearKey"
+
+                readonly property bool able: page.clipboard.clearable > 0
+                readonly property real room: visible ? width + 2 : 0 // what the count leaves it, and the hints
+
+                visible: able && page.selectedCount === 0 && !page.clipboard.flashing && page.clipboard.recording
+                         && !holdNote.visible && !pinyinNote.visible
+                x: Theme.snap(statusLabel.x + Math.min(statusLabel.implicitWidth, statusLabel.width) + 2, page.dpr)
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 28
+                Accessible.role: Accessible.Button
+                Accessible.name: clearTip.text
+                Accessible.onPressAction: page.clipboard.clearHistory()
+
+                Hook {
+                    id: clearSurface
+                    anchors.fill: parent
+                    part: Theme.keySurface
+                    hovered: clearArea.containsMouse
+                    pressed: clearArea.pressed
+                    flat: true
+                    corner: Theme.chipRadius
+                    role: "toolbar"
+                    dpr: page.dpr
+                }
+                Glyph {
+                    x: Theme.snap((parent.width - width) / 2, page.dpr)
+                    y: Theme.snap((parent.height - height) / 2, page.dpr)
+                    glyph: "ph:broom"
+                    size: 18 // as the info key at the other end
+                    color: clearSurface.out("foreground", clearArea.containsMouse ? Theme.text : Theme.subtext)
+                    inkScale: clearSurface.out("contentScale", 1)
+                }
+                MouseArea {
+                    id: clearArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.clipboard.clearHistory()
+                }
             }
 
             Row { // picked: how many (some may be out of the list), and joined by what
@@ -1856,7 +1908,7 @@ Item {
                 // what several are joined with) takes it.
                 readonly property bool roomy: page.selectedCount === 0 || page.previewOpen
                 // Beside the hints: the status's margin and gap, the info button.
-                readonly property real reserved: 18 + 12 + 8 + infoButton.width + infoButton.anchors.rightMargin
+                readonly property real reserved: 18 + 12 + 8 + infoButton.width + infoButton.anchors.rightMargin + clearKey.room
                 // Out of the way of a message too long to share the line with
                 // them ("已删除 1 条，按 Ctrl+Z 撤销"), while it shows.
                 // Pinned without the keys: no key does anything here; the
@@ -1964,6 +2016,14 @@ Item {
     HoverTip {
         target: separatorArea.containsMouse ? separatorChip : null
         text: qsTr("点一下换一种：换行、空格、逗号、Tab、不分隔")
+    }
+
+    HoverTip {
+        id: clearTip
+        target: clearArea.containsMouse ? clearKey : null
+        text: page.clipboard.clearable < page.clipboard.total
+              ? qsTr("清空 %Ln 条，固定和分组里的保留（Ctrl+Z 可撤销）", "", page.clipboard.clearable)
+              : qsTr("清空全部 %Ln 条（Ctrl+Z 可撤销）", "", page.clipboard.clearable)
     }
 
     HoverTip {

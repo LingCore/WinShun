@@ -2161,6 +2161,20 @@
         <source>备注，搜它也能找到这一条</source>
         <translation>A note; searching for it finds this entry too</translation>
     </message>
+    <message numerus="yes">
+        <source>清空 %Ln 条，固定和分组里的保留（Ctrl+Z 可撤销）</source>
+        <translation>
+            <numerusform>Clear %Ln entry; pinned entries and groups are kept (Ctrl+Z undoes)</numerusform>
+            <numerusform>Clear %Ln entries; pinned entries and groups are kept (Ctrl+Z undoes)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>清空全部 %Ln 条（Ctrl+Z 可撤销）</source>
+        <translation>
+            <numerusform>Clear the %Ln entry (Ctrl+Z undoes)</numerusform>
+            <numerusform>Clear all %Ln entries (Ctrl+Z undoes)</numerusform>
+        </translation>
+    </message>
     <message>
         <source>分组名称</source>
         <translation>Group name</translation>
@@ -14663,6 +14677,13 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>
             <numerusform>Deleted %Ln entry; Ctrl+Z undoes</numerusform>
             <numerusform>Deleted %Ln entries; Ctrl+Z undoes</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>已清空 %Ln 条，按 Ctrl+Z 撤销</source>
+        <translation>
+            <numerusform>Cleared %Ln entry; Ctrl+Z undoes</numerusform>
+            <numerusform>Cleared %Ln entries; Ctrl+Z undoes</numerusform>
         </translation>
     </message>
     <message>
