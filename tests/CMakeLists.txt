@@ -1959,9 +1959,10 @@ set_tests_properties(tst_explorertabs PROPERTIES
 # the directions and circles a drag draws, the actions as written, the
 # rules kept as JSON and which holds where, 1.0's settings read in, the
 # corners and edges of the screen, the programs left alone.
-qt_add_executable(tst_gestures tst_gestures.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp)
+qt_add_executable(tst_gestures tst_gestures.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/BlackScreen.cpp)
 target_include_directories(tst_gestures PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(tst_gestures PRIVATE winshun_options Qt6::Test)
+target_link_libraries(tst_gestures PRIVATE winshun_options Qt6::Gui Qt6::Test user32 gdi32 powrprof)
 set_target_properties(tst_gestures PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_gestures COMMAND tst_gestures)
 set_tests_properties(tst_gestures PROPERTIES
@@ -1971,13 +1972,13 @@ set_tests_properties(tst_gestures PROPERTIES
 # again as a hand clicks (GitHub #588). It moves the pointer onto a window of
 # its own and skips itself while someone is using the PC.
 qt_add_executable(tst_gestureclick tst_gestureclick.cpp)
-target_sources(tst_gestureclick PRIVATE
+target_sources(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin/BlackScreen.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Brightness.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Cards.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/EdgeMark.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Engine.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Selection.cpp)
 target_include_directories(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(tst_gestureclick PRIVATE winshun_options Qt6::Test
-    user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi dxva2 wbemuuid)
+    user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi dxva2 wbemuuid powrprof)
 set_target_properties(tst_gestureclick PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_gestureclick COMMAND tst_gestureclick)
 set_tests_properties(tst_gestureclick PROPERTIES

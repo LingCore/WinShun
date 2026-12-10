@@ -885,6 +885,7 @@ void Engine::windowThread(std::promise<bool>* ready)
     }
     m_cards.destroy();
     m_edgeMark.destroy();
+    m_black.close();
     if (m_memory)
         ::DeleteDC(m_memory);
     if (m_bitmap)
@@ -945,7 +946,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             }
         } else if (wParam == kScreenOffTimer) {
             ::KillTimer(window, kScreenOffTimer);
-            ::DefWindowProcW(window, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+            screenOff();
         } else if (wParam == kShortcutTimer) {
             shortcutLetGo();
         } else if (wParam == kHeldKeysTimer) {
@@ -1980,6 +1981,33 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         askFirst(builtin, target);
         break;
     }
+}
+
+// The display off. On a computer with Modern Standby that is the computer
+// going to sleep, what it plays with it (GitHub #636): the screens go black
+// there instead.
+void Engine::screenOff()
+{
+    if (!BlackScreen::displayOffSleeps()) {
+        ::DefWindowProcW(m_window, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        return;
+    }
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const RECT all {left, top, left + ::GetSystemMetrics(SM_CXVIRTUALSCREEN), top + ::GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    POINT at {};
+    ::GetCursorPos(&at);
+    const HMONITOR monitor = ::MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info {sizeof info};
+    UINT dpi = USER_DEFAULT_SCREEN_DPI;
+    UINT unused = 0;
+    ::GetMonitorInfoW(monitor, &info);
+    ::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &unused);
+    const bool zh = shared()->look.chinese;
+    if (m_black.show(all, info.rcMonitor,
+            zh ? L"这台电脑一关屏幕就会睡眠，所以改为黑屏，播放不会停" : L"This PC sleeps when its screen is turned off, so it goes black instead",
+            zh ? L"动一下鼠标或按任意键恢复" : L"Move the mouse or press a key to come back", dpi / static_cast<double>(USER_DEFAULT_SCREEN_DPI)))
+        bringToFront(m_black.window()); // the key that brings it back stays here
 }
 
 // Searched, found or translated: the words selected where the gesture was

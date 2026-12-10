@@ -25,6 +25,7 @@
 
 #include "Brightness.h"
 #include "Cards.h"
+#include "BlackScreen.h"
 #include "EdgeMark.h"
 #include "Gesture.h"
 #include "Look.h"
@@ -163,6 +164,7 @@ private:
     void perform(const Rule& rule, const Target& target);
     void performBuiltin(Builtin builtin, const Target& target);
     void textAction(Builtin builtin, const Target& target);
+    void screenOff(); // 关闭屏幕: the display off, or black where that would sleep the PC
     void askFirst(Builtin builtin, const Target& target);
     void triggered(std::string_view on, POINT at);
     void markEdge(int edge, POINT at);
@@ -260,6 +262,7 @@ private:
     ULONG_PTR m_gdiplus = 0;
     Cards m_cards;
     EdgeMark m_edgeMark;
+    BlackScreen m_black;
     Brightness m_brightness; // after the windows it tells: gone before them
 };
 

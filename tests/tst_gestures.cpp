@@ -7,10 +7,12 @@
 // settings read into rules, the screen's corners pushed into and edges
 // rubbed along, and the programs left alone.
 
+#include "BlackScreen.h"
 #include "Brightness.h"
 #include "EditorWire.h"
 #include "Gesture.h"
 
+#include <QImage>
 #include <QTest>
 
 #include <cmath>
@@ -20,6 +22,40 @@
 #include <windows.h>
 
 using namespace gestures;
+
+namespace {
+
+// What `window` paints, taken from the window itself.
+QImage printed(HWND window)
+{
+    RECT client {};
+    ::GetClientRect(window, &client);
+    BITMAPINFO info {};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), client.right, -client.bottom, 1, 32, BI_RGB};
+    void* bits = nullptr;
+    const HDC dc = ::CreateCompatibleDC(nullptr);
+    const HBITMAP bitmap = ::CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    const HGDIOBJ before = ::SelectObject(dc, bitmap);
+    ::SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+    ::GdiFlush();
+    const QImage image = QImage(static_cast<const uchar*>(bits), client.right, client.bottom, QImage::Format_RGB32).copy();
+    ::SelectObject(dc, before);
+    ::DeleteObject(bitmap);
+    ::DeleteDC(dc);
+    return image;
+}
+
+int litPixels(const QImage& image)
+{
+    int lit = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x)
+            lit += qGray(image.pixel(x, y)) > 40 ? 1 : 0;
+    }
+    return lit;
+}
+
+} // namespace
 
 class GesturesTest : public QObject {
     Q_OBJECT
@@ -1599,6 +1635,56 @@ private slots:
         QVERIFY(out["brightnessStep"].isNumber());
         QCOMPARE(out["brightnessStep"].toInt(), 5LL);
         QVERIFY(out["ignored"].isNull());
+    }
+
+    // 关闭屏幕 where the display off would put the PC to sleep (GitHub #636):
+    // black, a few words for a moment, back at a key, a click, the wheel or
+    // the mouse moved -- not at what ends the gesture that asked for it. The
+    // window here is nowhere on the desktop and never gets the keyboard.
+    void blackScreenInPlaceOfTheDisplayOff()
+    {
+        BlackScreen black;
+        const RECT area {-32000, -32000, -31200, -31400};
+        const auto show = [&] {
+            return black.show(area, area, L"这台电脑一关屏幕就会睡眠，所以改为黑屏，播放不会停", L"动一下鼠标或按任意键恢复", 1.0);
+        };
+        const auto send = [&](UINT message, int x = 0, int y = 0) {
+            if (black.window())
+                ::SendMessageW(black.window(), message, 0, MAKELPARAM(x, y));
+        };
+        QVERIFY(show());
+        QVERIFY(::IsWindowVisible(black.window()));
+        const QImage first = printed(black.window());
+        QCOMPARE(first.size(), QSize(800, 600));
+        QCOMPARE(first.pixel(2, 2), qRgb(0, 0, 0));
+        QVERIFY(litPixels(first) > 200); // the words
+        if (const QString to = qEnvironmentVariable("WINSHUN_TEST_PICTURE"); !to.isEmpty())
+            QVERIFY(first.save(to));
+
+        // The button let go, the hand still moving: nothing yet.
+        send(WM_RBUTTONDOWN);
+        send(WM_KEYDOWN);
+        send(WM_MOUSEMOVE, 100, 100);
+        send(WM_MOUSEMOVE, 300, 100);
+        QVERIFY(black.window());
+        QTest::qWait(static_cast<int>(BlackScreen::kSettleMs) + 50);
+        send(WM_MOUSEMOVE, 305, 104); // a mouse that trembles
+        QVERIFY(black.window());
+        send(WM_MOUSEMOVE, 340, 100);
+        QVERIFY(!black.window());
+
+        for (const UINT press : {UINT(WM_KEYDOWN), UINT(WM_SYSKEYDOWN), UINT(WM_LBUTTONDOWN), UINT(WM_MOUSEWHEEL), UINT(WM_CLOSE)}) {
+            QVERIFY(show());
+            QTest::qWait(static_cast<int>(BlackScreen::kSettleMs) + 50);
+            send(press);
+            QVERIFY2(!black.window(), QByteArray::number(press).constData());
+        }
+
+        // Left alone, the words go and it stays black.
+        QVERIFY(show());
+        QTest::qWait(static_cast<int>(BlackScreen::kWordsMs) + 300);
+        QVERIFY(black.window());
+        QCOMPARE(litPixels(printed(black.window())), 0);
     }
 };
 

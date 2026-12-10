@@ -51,6 +51,8 @@
   | Win顺 | 打开搜索框 `search` |
   | 系统 | 静音 `mute`、音量加 `volumeup`、音量减 `volumedown`、亮度加 `brightnessup`、亮度减 `brightnessdown`、播放/暂停 `playpause`、下一首 `nexttrack`、上一首 `prevtrack`、锁屏 `lock`、关闭屏幕 `screenoff`、睡眠 `sleep`、关机 `shutdown`、重启 `restart`、注销 `signout` |
 
+`screenoff` 在支持现代待机（`SystemPowerCapabilities.AoAc`）的电脑上不发 `SC_MONITORPOWER`：那里关显示器就是整机进待机，媒体随之停止（#636）。改为铺一层全黑窗口（`BlackScreen`），前 0.7 秒忽略手势收尾的动作，之后按键、点击、滚轮、鼠标移动超过 12 逻辑像素或别的窗口抢走前台都关掉它；不改亮度、不加电源请求。
+
 - 按键（`keys`）：`Ctrl+Shift+T`、`Win+D`、`F5`。
 - 打开（`open`）：程序、快捷方式、文件、文件夹、网址。
 - 输入文字（`type`）：把一段字打到光标处。
