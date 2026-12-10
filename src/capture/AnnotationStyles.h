@@ -74,7 +74,7 @@ public:
         NumberFormat format = NumberFormat::Arabic; // Number: the last format chosen
         LineMode lineMode = LineMode::Straight;
         LineStyle lineStyle = LineStyle::Solid;
-        int cornerRadius = 0; // Rect: logical px (0 = sharp)
+        int cornerRadius = 0; // Rect, Marker rectangle: logical px (0 = sharp)
         bool hollowArrow = false;
         bool endBars = false; // Line: the dimension line's bars
         MarkerMode markerMode = MarkerMode::Freehand;

@@ -198,7 +198,7 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
                 style.lineStyle = *ls;
                 any = true;
             }
-        } else if (key == u"cornerRadius" && kind == Kind::Rect) {
+        } else if (key == u"cornerRadius" && (kind == Kind::Rect || kind == Kind::Marker)) {
             const double v = value.toDouble();
             if (std::isfinite(v)) {
                 const int logical = std::clamp(int(std::lround(v)), 0, 64);
@@ -869,7 +869,7 @@ QVariantMap AnnotationModel::panel() const
         m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
     if (usesLineStyle(kind))
         m[u"lineStyle"_s] = annot::lineStyleName(t.lineStyle);
-    if (kind == Kind::Rect) {
+    if (kind == Kind::Rect || (kind == Kind::Marker && markerMode == annot::MarkerMode::Rectangle)) {
         m[u"cornerRadius"_s] = t.cornerRadius;
         m[u"cornerRadii"_s] = variantList(annot::cornerRadiusPresets());
     }

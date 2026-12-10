@@ -70,7 +70,7 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"lineMode"_s] = lineModeName(s.lineMode);
     if ((box || isLine(kind)) && s.lineStyle != LineStyle::Solid)
         o[u"lineStyle"_s] = lineStyleName(s.lineStyle);
-    if (kind == Kind::Rect && s.cornerRadius > 0)
+    if ((kind == Kind::Rect || (kind == Kind::Marker && s.markerMode == MarkerMode::Rectangle)) && s.cornerRadius > 0)
         o[u"cornerRadius"_s] = s.cornerRadius;
     if (kind == Kind::Arrow && s.hollowArrow)
         o[u"hollowArrow"_s] = true;
@@ -116,7 +116,7 @@ Style styleFrom(Kind kind, const QJsonObject& o)
     s.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
     if (kind == Kind::Rect || kind == Kind::Ellipse || isLine(kind))
         s.lineStyle = lineStyleFromName(o.value(u"lineStyle"_s).toString()).value_or(LineStyle::Solid);
-    if (kind == Kind::Rect) {
+    if (kind == Kind::Rect || kind == Kind::Marker) {
         if (const auto radius = wholeFrom(o.value(u"cornerRadius"_s), 0, kMaxCornerRadius))
             s.cornerRadius = int(*radius);
     }

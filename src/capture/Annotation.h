@@ -93,7 +93,7 @@ struct Style {
     int cell = 18; // mosaic cell, image px
     LineMode lineMode = LineMode::Straight;
     LineStyle lineStyle = LineStyle::Solid; // Rect, Ellipse, Line, Arrow
-    int cornerRadius = 0; // Rect: corner radius, image px (0 = sharp corners)
+    int cornerRadius = 0; // Rect, Marker rectangle: corner radius, image px (0 = sharp corners)
     bool hollowArrow = false;
     bool endBars = false; // Line: a dimension line, a short bar across each end
     MarkerMode markerMode = MarkerMode::Freehand;

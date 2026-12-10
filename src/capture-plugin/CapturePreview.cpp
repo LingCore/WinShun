@@ -4173,6 +4173,12 @@ int runCaptureTools(const QStringList& args)
     model.setPanel({{u"markerMode"_s, u"rectangle"_s}, {u"color"_s, u"#FFFF00"_s}});
     drag({36, 75}, {755, 108});
     grab(u"marker-rectangle");
+    model.escape(false); // nothing selected: the panel sets the next rectangle
+    model.setPanel({{u"cornerRadius"_s, 12}});
+    drag({36, 130}, {420, 180});
+    grab(u"marker-rounded");
+    model.escape(false);
+    model.setPanel({{u"cornerRadius"_s, 0}});
     model.setPanel({{u"markerMode"_s, u"line"_s}});
     drag({410, 330}, {760, 330});
     grab(u"marker-line");

@@ -38,7 +38,7 @@ struct Fields {
     bool width = false;
     bool fill = false;
     bool lineStyle = false; // Rect, Ellipse, Line, Arrow
-    bool cornerRadius = false; // Rect
+    bool cornerRadius = false; // Rect, and the Marker's rectangle
     bool size = false;
     bool bold = false;
     bool boxed = false;
@@ -77,6 +77,7 @@ Fields fieldsOf(Kind kind)
     case Kind::Marker:
         f.width = true;
         f.markerOpacity = true;
+        f.cornerRadius = true;
         break;
     case Kind::Text:
         f.size = true;

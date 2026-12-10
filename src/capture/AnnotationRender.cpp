@@ -534,9 +534,14 @@ std::shared_ptr<const Recipe> buildRecipe(const Item& item, qreal dpr, int numbe
         const QList<QPointF> points = alignedPoints(translated(item, -anchor));
         const bool dot = std::all_of(points.cbegin(), points.cend(), [&](QPointF p) { return same(p, points[0]); });
         QPainterPath path;
-        if (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Rectangle)
-            path.addRect(QRectF(itemBox(translated(item, -anchor))));
-        else if (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Line)
+        if (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Rectangle) {
+            const QRectF box(itemBox(translated(item, -anchor)));
+            const qreal radius = std::clamp<qreal>(item.style.cornerRadius, 0.0, std::min(box.width(), box.height()) / 2.0);
+            if (radius > 0.0)
+                path.addRoundedRect(box, radius, radius);
+            else
+                path.addRect(box);
+        } else if (item.kind == Kind::Marker && item.style.markerMode == MarkerMode::Line)
             path = strokeOf(linePath(translated(item, -anchor)), w);
         else if (dot)
             path.addEllipse(points[0], w / 2.0, w / 2.0);
