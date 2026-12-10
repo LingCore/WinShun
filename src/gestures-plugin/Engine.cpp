@@ -301,8 +301,11 @@ bool fullScreen(HWND root)
     MONITORINFO monitor {sizeof monitor};
     if (!::GetMonitorInfoW(::MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST), &monitor))
         return false;
-    return window.left <= monitor.rcMonitor.left && window.top <= monitor.rcMonitor.top
-        && window.right >= monitor.rcMonitor.right && window.bottom >= monitor.rcMonitor.bottom;
+    const LONG_PTR style = ::GetWindowLongPtrW(root, GWL_STYLE);
+    const bool framed = (style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) != 0;
+    const RECT& screen = monitor.rcMonitor;
+    return coversAsFullScreen({window.left, window.top, window.right, window.bottom},
+        {screen.left, screen.top, screen.right, screen.bottom}, (style & WS_MAXIMIZE) != 0 && framed);
 }
 
 bool anyButtonDown()

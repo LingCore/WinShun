@@ -1637,6 +1637,24 @@ private slots:
         QVERIFY(out["ignored"].isNull());
     }
 
+    // GitHub #635: where the taskbar hides itself, or on a second screen
+    // without one, a maximized window covers the whole screen; it is no
+    // full-screen program, and gestures go on in it.
+    void maximizedIsNotFullScreen()
+    {
+        const Rect screen {0, 0, 2560, 1440};
+        const Rect maximized {-8, -8, 2568, 1448}; // its sizing border past the edges
+        QVERIFY(!coversAsFullScreen(maximized, screen, true));
+        // A game, a video, a slide show: the screen's size, no frame left.
+        QVERIFY(coversAsFullScreen(screen, screen, false));
+        // Not covering it: the taskbar below, or any ordinary window.
+        QVERIFY(!coversAsFullScreen({-8, -8, 2568, 1400}, screen, true));
+        QVERIFY(!coversAsFullScreen({100, 100, 900, 700}, screen, false));
+        // A second screen to the left of the first.
+        QVERIFY(coversAsFullScreen({-1920, 0, 0, 1080}, {-1920, 0, 0, 1080}, false));
+        QVERIFY(!coversAsFullScreen({-1928, -8, 8, 1088}, {-1920, 0, 0, 1080}, true));
+    }
+
     // 关闭屏幕 where the display off would put the PC to sleep (GitHub #636):
     // black, a few words for a moment, back at a key, a click, the wheel or
     // the mouse moved -- not at what ends the gesture that asked for it. The

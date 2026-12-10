@@ -540,6 +540,17 @@ struct Rect {
     int bottom = 0;
 };
 
+// Whether a window covers its screen as a full-screen program does (a game, a
+// slide show, a video), where gestures are off. A maximized window that keeps
+// its title bar or sizing border is not one, though it covers the screen too
+// where the taskbar hides itself or on a screen without one: gestures did
+// nothing in any program maximized there (GitHub #635).
+constexpr bool coversAsFullScreen(const Rect& window, const Rect& screen, bool maximizedWithFrame)
+{
+    return !maximizedWithFrame && window.left <= screen.left && window.top <= screen.top && window.right >= screen.right
+        && window.bottom >= screen.bottom;
+}
+
 // The screen the pointer is on and which of its sides end the desktop
 // there (no other screen beyond them, where the pointer is): only those
 // stop the pointer, so only those have corners and edges.
