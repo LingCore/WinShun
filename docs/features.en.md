@@ -4,6 +4,8 @@ Everything WinShun does, area by area. Back to the [README](../README.md#english
 
 On a fresh install the search bar beside Open / Save dialogs, the folder menu and typing to search in File Explorer start switched on, as Listary has them (0.36.0; an upgrade keeps what you had), each a card under Settings › Plugins › Installed › Built-in features where it can be turned off. Some built-in feature cards (typing in Directory Opus, typing in OneCommander, the drop pie) have a More settings link that jumps to the related settings. Some extras start switched off: Paste as file, the clipboard history taking over `Win+V`, the taskbar search box and the system switches. Plugins described as in the plugin library are installed from Settings › Plugins › Plugin library.
 
+**Not sure what it can do?** Type `help` in the search box, or right-click the tray icon › Features: the common things, by what you want to do, each with your current keys and a click to try it (a feature that is off takes you to its switch).
+
 ## File search
 
 - **An empty search panel** (0.28.0): "List all files in the empty search panel" under Settings › Appearance › Size and layout (on by default) can be turned off, so the panel lists nothing until something is typed.
