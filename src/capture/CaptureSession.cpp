@@ -1997,6 +1997,10 @@ std::optional<CaptureSession::Action> CaptureSession::quickAction() const
         return Action::Pin;
     case QuickMode::Copy:
         return Action::Copy;
+    case QuickMode::Record:
+        return Action::Record;
+    case QuickMode::Long:
+        return Action::Long;
     case QuickMode::None:
         break;
     }
@@ -2035,6 +2039,24 @@ void CaptureSession::finish(Action action)
         pick = m_selection.screen >= 0 ? m_selection : hovered();
     if (action != Action::Cancel && action != Action::Delay && (pick.screen < 0 || pick.rect.isEmpty()))
         action = Action::Cancel;
+    // 长截图 and 录屏 follow one window, on one monitor, and need some room.
+    if (action == Action::Long || action == Action::Record) {
+        const bool record = action == Action::Record;
+        const bool spans = pick.screen == kDesktop;
+        if (spans || pick.rect.width() < kLongMinimum || pick.rect.height() < kLongMinimum) {
+            if (quickPicking()) { // picked for this alone, with no toolbar to go on with: pick again
+                m_selection = {};
+                m_phase = Phase::Hover;
+                if (m_cursorScreen >= 0)
+                    updateHover(m_cursorScreen, m_cursorAt);
+                emit selectionChanged();
+                publish();
+            }
+            showNotice(spans ? (record ? tr("选区跨了多个屏幕，不能录屏") : tr("选区跨了多个屏幕，不能长截图"))
+                             : (record ? tr("选区太小，不能录屏") : tr("选区太小，不能长截图")));
+            return;
+        }
+    }
     // Save / SavePdf first ask for a destination. The controller remembers its region
     // only once the picker is accepted; cancelling keeps this capture intact.
     if (const CaptureScreen* s = screenAt(pick.screen); s && action != Action::Cancel && action != Action::Delay
@@ -2250,22 +2272,10 @@ void CaptureSession::act(int action)
 {
     if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::SavePdf))
         return;
-    if (action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) {
-        // Its picture is the screen's, scrolled: annotations would be lost.
-        if (hasAnnotations()) {
-            showNotice(tr("先完成或放弃标注"));
-            return;
-        }
-        const Pick pick = m_selection.screen >= 0 ? m_selection : hovered();
-        if (pick.screen == kDesktop) { // they follow one window, on one monitor
-            showNotice(action == static_cast<int>(Action::Record) ? tr("选区跨了多个屏幕，不能录屏")
-                                                                  : tr("选区跨了多个屏幕，不能长截图"));
-            return;
-        }
-        if (pick.screen >= 0 && (pick.rect.width() < kLongMinimum || pick.rect.height() < kLongMinimum)) {
-            showNotice(action == static_cast<int>(Action::Record) ? tr("选区太小，不能录屏") : tr("选区太小，不能长截图"));
-            return;
-        }
+    // 长截图 and 录屏: their picture is the screen's, so annotations would be lost.
+    if ((action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) && hasAnnotations()) {
+        showNotice(tr("先完成或放弃标注"));
+        return;
     }
     finish(static_cast<Action>(action));
 }

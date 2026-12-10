@@ -777,6 +777,22 @@ void Capture::triggerCopy()
     triggerQuick(QuickPurpose::Copy);
 }
 
+void Capture::triggerRecord()
+{
+    if (m_recorder && m_recorder->active())
+        m_recorder->finish(); // asked again while it records: it stops, as by the hotkey
+    else
+        triggerQuick(QuickPurpose::Record);
+}
+
+void Capture::triggerLong()
+{
+    if (m_long && m_long->running())
+        m_long->finish();
+    else
+        triggerQuick(QuickPurpose::Long);
+}
+
 CaptureSession::QuickMode Capture::quickMode(QuickPurpose purpose)
 {
     switch (purpose) {
@@ -788,6 +804,10 @@ CaptureSession::QuickMode Capture::quickMode(QuickPurpose purpose)
         return CaptureSession::QuickMode::Pin;
     case QuickPurpose::Copy:
         return CaptureSession::QuickMode::Copy;
+    case QuickPurpose::Record:
+        return CaptureSession::QuickMode::Record;
+    case QuickPurpose::Long:
+        return CaptureSession::QuickMode::Long;
     case QuickPurpose::None:
         break;
     }
@@ -801,6 +821,10 @@ std::optional<CaptureSession::Action> Capture::pictureAction(QuickPurpose purpos
         return CaptureSession::Action::Pin;
     case QuickPurpose::Copy:
         return CaptureSession::Action::Copy;
+    case QuickPurpose::Record:
+        return CaptureSession::Action::Record;
+    case QuickPurpose::Long:
+        return CaptureSession::Action::Long;
     case QuickPurpose::None:
     case QuickPurpose::ReadText:
     case QuickPurpose::ReadTable:
@@ -883,6 +907,10 @@ QString Capture::quickNotice() const
         return tr("截图并贴图：拖选区域，或单击窗口 · Esc 取消");
     case QuickPurpose::Copy:
         return tr("截图并复制：拖选区域，或单击窗口 · Esc 取消");
+    case QuickPurpose::Record:
+        return tr("录屏：拖选要录的区域，或单击窗口 · Esc 取消");
+    case QuickPurpose::Long:
+        return tr("长截图：拖选要滚动的区域，或单击窗口 · Esc 取消");
     case QuickPurpose::None:
         break;
     }

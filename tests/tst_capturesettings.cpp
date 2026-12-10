@@ -4,12 +4,17 @@
 // and its keys, so that the settings moved over read as they were.
 
 #include "CaptureSettings.h"
+#include "FeatureWords.h"
 #include "GameGuard.h"
 #include "OcrBubbleWatch.h"
 #include "ToolbarLayout.h"
 #include "platform/IniStore.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -63,6 +68,41 @@ class CaptureSettingsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // The screenshot's functions found in the search box by their own words
+    // (FeatureWords.h): Win顺 asks the plugin only when plugin.json's regex
+    // matches, so it lists the same words as the plugin answers to.
+    void featureWords()
+    {
+        QFile file(QFINDTESTDATA("../src/capture-plugin/package/plugin.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject command = QJsonDocument::fromJson(file.readAll()).object().value(u"commands"_s).toArray().first().toObject();
+        const QJsonObject trigger = command.value(u"triggers"_s).toArray().first().toObject();
+        const QString pattern = trigger.value(u"regex"_s).toString();
+        QCOMPARE(pattern, ws::featurewords::pattern());
+
+        const QRegularExpression regex(pattern);
+        QVERIFY2(regex.isValid(), qPrintable(regex.errorString()));
+        QSet<QString> seen;
+        for (const auto& feature : ws::featurewords::kFeatures) {
+            for (const QStringView word : feature.words.split(u'|')) {
+                const QString asked = word.toString();
+                QVERIFY2(!seen.contains(asked), qPrintable(asked)); // one word, one function
+                seen.insert(asked);
+                QVERIFY2(regex.match(asked).hasMatch(), qPrintable(asked));
+                QVERIFY2(regex.match(asked.toUpper()).hasMatch(), qPrintable(asked));
+                QCOMPARE(ws::featurewords::itemFor(asked.toUpper()), feature.item.toString());
+                QVERIFY2(asked.size() >= trigger.value(u"minLength"_s).toInt() && asked.size() <= trigger.value(u"maxLength"_s).toInt(),
+                    qPrintable(asked));
+            }
+        }
+        QCOMPARE(ws::featurewords::itemFor(u" 录屏 "), u"record"_s);
+        // Only a word typed whole: the rest are searches for files.
+        for (const QString& other : {u"截图汇总"_s, u"我的录屏"_s, u"贴图素材"_s, u"ocr.py"_s, u"cap"_s, u"截"_s, u""_s}) {
+            QVERIFY2(!regex.match(other).hasMatch(), qPrintable(other));
+            QVERIFY2(ws::featurewords::itemFor(other).isEmpty(), qPrintable(other));
+        }
+    }
+
     void pauseHotkeysInFullScreen()
     {
         QTemporaryDir dir;

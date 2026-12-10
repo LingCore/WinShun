@@ -259,6 +259,11 @@ public:
     // the capture's own, which goes on to the toolbar. Again, during a
     // capture and during another picking: as triggerPin().
     void triggerCopy();
+    // 录屏 and 长截图 by name (the search box, the tray): the same picking, and
+    // the region picked goes straight to the recording bar or starts the long
+    // screenshot, as those buttons of the toolbar do.
+    void triggerRecord();
+    void triggerLong();
     // 截当前窗口, 截当前屏幕: a capture that begins with its selection made,
     // the window in front (as the picture has it) or the monitor the pointer
     // is on, and then does `after` by itself: "copy", "save", "pin", or
@@ -329,12 +334,12 @@ private:
         int closingFrames = 0; // frames to draw without the picture, shrunk, before hiding
     };
 
-    enum class QuickPurpose { None, ReadText, ReadTable, Translate, Pin, Copy };
+    enum class QuickPurpose { None, ReadText, ReadTable, Translate, Pin, Copy, Record, Long };
     // The picking a purpose is in the session.
     static CaptureSession::QuickMode quickMode(QuickPurpose purpose);
-    // What a purpose that takes the picture as it is (Pin, Copy) does with
-    // it, a selection made in a capture before its key too; none for those
-    // that read words.
+    // What a purpose that takes the region as it is (Pin, Copy, Record, Long)
+    // does with it, a selection made in a capture before it too; none for
+    // those that read words.
     static std::optional<CaptureSession::Action> pictureAction(QuickPurpose purpose);
 
     Grabber& grabber();

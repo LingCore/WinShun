@@ -3161,6 +3161,14 @@ The unfinished recording is kept at: %1</translation>
         <translation>Capture &amp; copy: drag over an area, or click a window · Esc cancels</translation>
     </message>
     <message>
+        <source>录屏：拖选要录的区域，或单击窗口 · Esc 取消</source>
+        <translation>Record: drag over the area to record, or click a window · Esc cancels</translation>
+    </message>
+    <message>
+        <source>长截图：拖选要滚动的区域，或单击窗口 · Esc 取消</source>
+        <translation>Long screenshot: drag over the area that scrolls, or click a window · Esc cancels</translation>
+    </message>
+    <message>
         <source>没有保存之前的画面，可在设置 › 截图里打开</source>
         <translation>Earlier pictures are not being kept; turn this on in Settings › Screenshot</translation>
     </message>
@@ -4068,6 +4076,18 @@ Original video kept at: %2</translation>
     <message>
         <source>截当前屏幕</source>
         <translation>Capture current screen</translation>
+    </message>
+    <message>
+        <source>录屏</source>
+        <translation>Record screen</translation>
+    </message>
+    <message>
+        <source>框选要滚动的区域，一边滚一边拼成长图</source>
+        <translation>Pick the area that scrolls; it is stitched into one tall picture as you go</translation>
+    </message>
+    <message>
+        <source>框选区域录成 MP4 或 GIF</source>
+        <translation>Pick an area and record it as MP4 or GIF</translation>
     </message>
     <message>
         <source>截下来直接复制</source>

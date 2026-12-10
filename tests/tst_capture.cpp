@@ -1728,6 +1728,54 @@ private slots:
         }
     }
 
+    // 录屏 and 长截图 by name (the search box, the tray): the region picked goes
+    // straight on, with no toolbar. One too small for either is said so, and
+    // picked again: the picking has nothing else to go on with.
+    void recordAndLongOnlyCaptures()
+    {
+        using Action = CaptureSession::Action;
+        using QuickMode = CaptureSession::QuickMode;
+        const auto actionOf = [](const QList<QVariant>& call) { return call[0].value<Action>(); };
+        for (const auto& [mode, action] : {std::pair {QuickMode::Record, Action::Record}, std::pair {QuickMode::Long, Action::Long}}) {
+            {
+                Rig rig;
+                rig.session.setQuickMode(mode);
+                rig.begin();
+                QVERIFY(rig.session.quickPicking());
+                QCOMPARE(rig.session.keyHintRows(), (QStringList {u"wheel"_s, u"tab"_s, u"wasd"_s, u"quit"_s}));
+                QSignalSpy finished(&rig.session, &CaptureSession::finished);
+                rig.drag({100, 100}, {399, 299});
+                QCOMPARE(finished.count(), 1);
+                QCOMPARE(actionOf(finished[0]), action);
+                QCOMPARE(finished[0][2].toRect(), QRect(100, 100, 300, 200));
+            }
+            {
+                Rig rig;
+                rig.session.setQuickMode(mode);
+                rig.begin();
+                QSignalSpy finished(&rig.session, &CaptureSession::finished);
+                const int tooShort = CaptureSession::kLongMinimum - 8;
+                rig.drag({100, 100}, {100 + tooShort, 100 + tooShort});
+                QCOMPARE(finished.count(), 0);
+                QVERIFY(!rig.session.hasSelection());
+                QVERIFY(rig.session.quickPicking());
+                rig.drag({100, 100}, {399, 299}); // again, large enough
+                QCOMPARE(finished.count(), 1);
+                QCOMPARE(actionOf(finished[0]), action);
+            }
+            {
+                Rig rig;
+                rig.session.setQuickMode(mode);
+                rig.begin();
+                QSignalSpy finished(&rig.session, &CaptureSession::finished);
+                rig.session.pointerMove(0, {200, 200});
+                rig.session.key(Qt::Key_Escape, Qt::NoModifier);
+                QCOMPARE(finished.count(), 1);
+                QCOMPARE(actionOf(finished[0]), Action::Cancel);
+            }
+        }
+    }
+
     // GitHub #589: 选好就复制 turned on and then "no toolbar ever comes". The
     // key hints say first what letting go of the mouse does, before a
     // selection is made (after it there is no capture left to say it in);

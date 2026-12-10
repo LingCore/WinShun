@@ -4,6 +4,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
+#include "FeatureWords.h"
 #include "FileClip.h"
 #include "LineHost.h"
 #include "OcrBubbleWatch.h"
@@ -390,11 +391,18 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             m_protocol.respond(id, QJsonObject {{u"items"_s, items}});
             return;
         }
+        // A function's own word typed in the search box, without "cap"
+        // (FeatureWords.h): that one row, among the search's, near the top.
+        const bool byName = params.value(u"trigger"_s).toString() == u"regex";
+        const QString named = byName ? featurewords::itemFor(text) : QString();
         // aliases: other words that find the item (the title still does), space separated, either language.
         const auto add = [&](const QString& itemId, const QString& title, const QString& subtitle, const QString& glyph, const QString& aliases = {}) {
-            if (!text.isEmpty() && !title.contains(text, Qt::CaseInsensitive) && !aliases.contains(text, Qt::CaseInsensitive))
+            if (byName ? itemId != named
+                       : !text.isEmpty() && !title.contains(text, Qt::CaseInsensitive) && !aliases.contains(text, Qt::CaseInsensitive))
                 return;
             QJsonObject item {{u"id"_s, itemId}, {u"title"_s, title}, {u"subtitle"_s, subtitle}, {u"icon"_s, u"glyph:U+"_s + glyph}};
+            if (byName)
+                item.insert(u"score"_s, 100);
             // Can be kept in Win顺's favorites (a click on its icon, no hotkey to
             // remember): each a function that stays, not a pin group that may go.
             if (!itemId.startsWith(u"pinGroup:") || itemId == u"pinGroup:*")
@@ -423,6 +431,10 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
             u"窗口截图 截窗口 当前窗口 活动窗口 window active capture"_s);
         add(u"captureScreen"_s, tr("截当前屏幕"), afterWords(m_settings.options().screenAction), u"E722"_s,
             u"全屏截图 截全屏 整个屏幕 当前屏幕 显示器 fullscreen screen monitor capture"_s);
+        add(u"long"_s, tr("长截图"), tr("框选要滚动的区域，一边滚一边拼成长图"), u"EC8F"_s,
+            u"长截图 滚动截图 长图 网页 聊天记录 scroll scrolling long screenshot"_s);
+        add(u"record"_s, tr("录屏"), tr("框选区域录成 MP4 或 GIF"), u"E714"_s,
+            u"录屏 录制 录像 屏幕录制 视频 动图 gif mp4 record recording video"_s);
         add(u"ocr"_s, tr("识别屏幕文字"),
             m_settings.options().ocrHotkey.isEmpty() ? tr("框选一块屏幕，识别出的文字直接复制") : tr("快捷键 %1").arg(m_settings.options().ocrHotkey),
             u"E8D2"_s, u"取字 识别 文字 提取文字 复制文字 ocr text recognize extract"_s);
@@ -518,6 +530,10 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 startCopyCapture();
             else if (item == u"captureWindow" || item == u"captureScreen")
                 startWholeCapture(item == u"captureWindow");
+            else if (m_capture && item == u"long")
+                m_capture->triggerLong();
+            else if (m_capture && item == u"record")
+                m_capture->triggerRecord();
             else if (m_capture)
                 m_capture->trigger();
         });
@@ -3281,6 +3297,8 @@ QJsonArray CaptureApp::trayMenu() const
         items.append(menuItem(u"captureCopy"_s, withKey(tr("截图并复制"), o.copyCaptureHotkey)));
         items.append(menuItem(u"captureWindow"_s, tr("截当前窗口")));
         items.append(menuItem(u"captureScreen"_s, tr("截当前屏幕")));
+        items.append(menuItem(u"long"_s, tr("长截图")));
+        items.append(menuItem(u"record"_s, tr("录屏")));
         items.append(menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)));
         items.append(menuItem(u"ocrTable"_s, withKey(tr("识别屏幕表格"), o.ocrTableHotkey)));
         items.append(menuItem(u"translate"_s, withKey(tr("截图翻译"), o.translateHotkey)));
@@ -3342,6 +3360,11 @@ void CaptureApp::menuChosen(const QString& id)
         QTimer::singleShot(200ms, this, [this] { startCopyCapture(); });
     } else if (id == u"captureWindow" || id == u"captureScreen") {
         QTimer::singleShot(200ms, this, [this, window = id == u"captureWindow"] { startWholeCapture(window); });
+    } else if (id == u"long" || id == u"record") {
+        QTimer::singleShot(200ms, this, [this, record = id == u"record"] {
+            if (m_capture)
+                record ? m_capture->triggerRecord() : m_capture->triggerLong();
+        });
     } else if (id == u"ocr") {
         QTimer::singleShot(200ms, this, [this] { startOcr(OcrMode::Read); }); // once the menu is gone from the screen
     } else if (id == u"ocrTable") {
