@@ -1081,16 +1081,6 @@ Item {
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
                         activeFocusOnTab: host.tabFocus
-                        Keys.onPressed: (event) => {
-                            if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && host.node.tabMovesFocus) {
-                                taLiveTimer.stop()
-                                host.controller.setValue(host.nodeId, text, true, "change")
-                                const next = nextItemInFocusChain(event.key === Qt.Key_Tab)
-                                if (next)
-                                    next.forceActiveFocus()
-                                event.accepted = true
-                            }
-                        }
                         readOnly: Boolean(host.node.readOnly)
                         color: taField.out("textColor", Theme.text)
                         selectionColor: Theme.textSelection
@@ -1129,9 +1119,13 @@ Item {
                                 return
                             if (taWrap.isMono && !readOnly && event.key === Qt.Key_Tab && !(event.modifiers & Qt.ControlModifier))
                                 return
-                            const next = taEdit.nextItemInFocusChain(event.key === Qt.Key_Tab)
+                            const forward = event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)
+                            taLiveTimer.stop()
+                            if (host.nodeId.length > 0)
+                                host.controller.setValue(host.nodeId, text, true, "change")
+                            const next = taEdit.nextItemInFocusChain(forward)
                             if (next && next !== taEdit)
-                                next.forceActiveFocus(event.key === Qt.Key_Tab ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                                next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
                             event.accepted = true
                         }
                         onTextChanged: {
