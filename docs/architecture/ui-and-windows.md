@@ -48,7 +48,7 @@
 ### 2.5 文件预览（`Alt+P`、`FilePreview`、`PreviewHost`）
 
 - **调度**：`PreviewWith=auto` 优先调用运行中的 QuickLook（命名管道）或 Seer（`WM_COPYDATA` + 200 ms 节流），否则启内置无焦点工具窗 `PreviewWindow.qml`（`PreviewPlacement.h` 优先左右空侧）。标题栏的放大键或双击标题栏切换 `FilePreview::enlarged`（存 `state.ini` 的 `Launcher/PreviewEnlarged`）：放大后不看文件想要的尺寸，`enlargedPreview` 取工作区整高，从搜索框宽度 40% 处（文件名列之后）盖到屏幕右缘，左侧更宽时改放左侧不遮挡；键盘仍归搜索框，换文件尺寸不变。窗口带系统缩放边框（`WindowFrame::setResizable`）：拖边得到的大小由 `SavedWindowSize` 的 owner-placed 模式存 `state.ini` 的 `[Preview] Width/Height`（整个窗口大小，逻辑像素；受“记住窗口大小”控制），经 `FilePreview::setUserSize` 成为之后每个文件的大小（`chosenPreview`：不超过所在空位、不小于 360×280），位置仍由 `placePreview` 贴着搜索框；双击边缘清除，回到按文件定大小；放大盖在它上面，还原回到它。换文件时已画出的文本/图片/文件信息保留到新文件读完或 250 ms（`reading()`；`kind`/`name`/`path` 说的是屏幕上那份，`isShowing` 说的是要的那份），不先清成空白；`Handler` 类文件读完即显示缩略图占位（只取系统已有的缩略图，否则图标），行停稳（`kFollowedHandlerWait`）后才启动预览程序，其弹窗画好后盖住占位。读取走 `ComWorker` 通道池（单文件阻塞 >2 s 切新线程，最多 4 条）。
-- **隔离 STA 预览宿主（`platform/PreviewHost`）**：严格以 `CLSCTX_LOCAL_SERVER` 进程外加载系统 `IPreviewHandler`（防崩溃拖垮主进程），独占 STA 线程建无父无属主 `WS_EX_NOACTIVATE` 弹出浮层叠在预览区上；GUI 仅异步操作；10 s 卡死则丢弃线程并本轮拉黑该处理器；对 `Zone.Identifier` ZoneId 3/4 网传文件拒交 `IPreviewHandler`。
+- **隔离 STA 预览宿主（`platform/PreviewHost`）**：严格以 `CLSCTX_LOCAL_SERVER` 进程外加载系统 `IPreviewHandler`（防崩溃拖垮主进程），独占 STA 线程建无父无属主 `WS_EX_NOACTIVATE` 弹出浮层叠在预览区上；GUI 仅异步操作；10 s 卡死则丢弃线程，同一处理器连着两次超时（中间成功一次就清零）才本轮不再用它——只超时一次可能只是 Word 在慢盘上第一次启动；对 `Zone.Identifier` ZoneId 3/4 网传文件拒交 `IPreviewHandler`。没按原样显示时 `FilePreview::plain` 说明原因（没有处理器 / 处理器没打开 / 网上下载 / 解除锁定失败），`PreviewBody.qml` 在底部写出来并给“重试”或“解除锁定”（删掉文件的 `Zone.Identifier` 流；Office 的处理器自己也拒绝带这个标记的文件，只放行不删标记没有用）。
 
 ### 2.6 空格预览（`QuickLook`，#637）
 

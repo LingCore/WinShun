@@ -300,6 +300,7 @@ struct FilePreview::Loaded {
     int rows = 0; // Text: lines as shown, long ones wrapped (about)
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
+    Plain plain = Formatted;
 };
 
 // A file is read on its thread, one after another. `since` and `step` say
@@ -575,6 +576,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_shown = {};
         m_reading = false;
         m_kind = Message;
+        m_plain = Formatted;
         m_message = tr("这一行没有可预览的文件");
         m_summary.clear();
         m_slowTimer.stop();
@@ -617,6 +619,7 @@ void FilePreview::close()
     m_shown = {};
     m_reading = false;
     m_kind = Loading;
+    m_plain = Formatted;
     m_summary.clear();
     m_facts.clear();
     m_message.clear();
@@ -942,6 +945,16 @@ void FilePreview::load(const Item& item, bool followed)
                     done = true;
                 }
             }
+            // Not drawn by a handler, though it has one or is a document that
+            // should: why, said under it.
+            if (!done && !isDir && !cloudOnly) {
+                if (noHandler || PreviewHost::gaveUpOn(item.path))
+                    loaded->plain = HandlerFailed;
+                else if (const bool has = PreviewHost::handlerFor(item.path).has_value(); has && fromInternet)
+                    loaded->plain = FromInternet;
+                else if (!has && isDocumentPath(native))
+                    loaded->plain = NoHandler;
+            }
             // A document nothing here shows (no Office, only WPS; its handler
             // failed; or it came from the internet): its text, read in the
             // document reader's locked-down process.
@@ -973,13 +986,7 @@ void FilePreview::load(const Item& item, bool followed)
                 fact(QCoreApplication::translate("ws::FilePreview", "位置"), QFileInfo(item.path).absolutePath().replace(u'/', u'\\'));
                 if (cloudOnly)
                     fact(QCoreApplication::translate("ws::FilePreview", "状态"), QCoreApplication::translate("ws::FilePreview", "仅在云端，未下载到这台电脑"));
-                else if (noHandler)
-                    fact(QCoreApplication::translate("ws::FilePreview", "说明"),
-                        QCoreApplication::translate("ws::FilePreview", "预览程序没能显示这个文件"));
-                else if (fromInternet && PreviewHost::handlerFor(item.path))
-                    fact(QCoreApplication::translate("ws::FilePreview", "说明"),
-                        QCoreApplication::translate("ws::FilePreview", "从网上下载的文件，为安全起见不预览内容（资源管理器也是这样）"));
-                else if (!stale()) {
+                else if (loaded->plain == Formatted && !stale()) {
                     step("its thumbnail (the shell)");
                     loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx);
                 }
@@ -1003,6 +1010,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_reading = false;
     m_shown = m_item;
     m_kind = loaded->kind;
+    m_plain = loaded->plain;
     m_summary = loaded->summary;
     m_facts = loaded->facts;
     m_message = loaded->message;
@@ -1036,6 +1044,7 @@ void FilePreview::showReading()
 {
     m_shown = m_item;
     m_kind = Loading;
+    m_plain = Formatted;
     m_message.clear();
     m_summary.clear();
     m_facts.clear();
@@ -1315,6 +1324,29 @@ void FilePreview::handlerFailed(quint64 generation)
     if (generation != m_generation.load() || !m_open || m_external)
         return;
     m_noHandlerFor = m_item.path;
+    load(m_item);
+}
+
+void FilePreview::showFormatted()
+{
+    if (!m_open || m_external || m_reading)
+        return;
+    if (m_plain == FromInternet) {
+        // As 解除锁定 in the file's properties does: its mark of the web goes.
+        // (Office's handlers refuse a marked file whoever asks.)
+        const std::wstring mark = QString(m_item.path).replace(u'/', u'\\').toStdWString() + L":Zone.Identifier";
+        if (!::DeleteFileW(mark.c_str())) {
+            m_plain = StaysLocked;
+            emit contentChanged();
+            return;
+        }
+    } else if (m_plain == HandlerFailed) {
+        m_noHandlerFor.clear();
+        PreviewHost::tryAgain(m_item.path);
+    } else {
+        return;
+    }
+    m_handlerNotBefore = {};
     load(m_item);
 }
 

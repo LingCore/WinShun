@@ -6288,6 +6288,34 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PreviewBody</name>
     <message>
+        <source>网上下载的文件，解除锁定后才能按原样显示</source>
+        <translation>Downloaded from the internet: unblock it to see it with its formatting</translation>
+    </message>
+    <message>
+        <source>没能解除锁定：文件是只读的，或者没有权限修改它</source>
+        <translation>Could not unblock it: the file is read-only, or you may not change it</translation>
+    </message>
+    <message>
+        <source>预览程序没能打开它</source>
+        <translation>The preview handler could not open it</translation>
+    </message>
+    <message>
+        <source>电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office）</source>
+        <translation>No preview handler for it on this PC, so no formatting (Word, Excel and PowerPoint files need Microsoft Office)</translation>
+    </message>
+    <message>
+        <source>解除锁定</source>
+        <translation>Unblock</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Try again</translation>
+    </message>
+    <message>
+        <source>正在打开预览…</source>
+        <translation>Opening the preview…</translation>
+    </message>
+    <message>
         <source>正在读取…</source>
         <translation>Reading…</translation>
     </message>
@@ -16678,18 +16706,6 @@ Content index: %5</translation>
     <message>
         <source>仅在云端，未下载到这台电脑</source>
         <translation>Online only, not downloaded to this PC</translation>
-    </message>
-    <message>
-        <source>说明</source>
-        <translation>Note</translation>
-    </message>
-    <message>
-        <source>预览程序没能显示这个文件</source>
-        <translation>The preview handler could not show this file</translation>
-    </message>
-    <message>
-        <source>从网上下载的文件，为安全起见不预览内容（资源管理器也是这样）</source>
-        <translation>Downloaded from the internet: its content is not previewed, for safety (as in File Explorer)</translation>
     </message>
 </context>
 <context>

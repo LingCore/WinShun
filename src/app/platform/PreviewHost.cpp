@@ -15,7 +15,6 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <thread>
 
 using Microsoft::WRL::ComPtr;
@@ -40,10 +39,41 @@ constexpr int kWaitChildTimes = 60; // 3 s: then shown as it is
 constexpr UINT kIdleMs = 60'000;
 constexpr wchar_t kClass[] = L"WinShun.PreviewHost";
 
-// Handlers that hung once: not tried again while Win顺 runs (the MAPI mail
-// handler without Outlook never returns from CreateInstance).
+// How many times a handler did not answer in time since it last did. Given up
+// on after twice, for as long as Win顺 runs (the MAPI mail handler without
+// Outlook never returns from CreateInstance); not after once, which Word
+// starting for the first time on a slow disk can be.
+constexpr int kGiveUpAfter = 2;
 std::mutex g_hungMutex;
-std::set<QUuid> g_hung;
+std::map<QUuid, int> g_hung;
+
+// IPreviewHandler's shellex key as Explorer finds it: the type's ProgID (the
+// user's choice) first, then the extension, its perceived type,
+// SystemFileAssociations, the user's own handlers (HKCU) among them.
+std::optional<QUuid> registeredHandler(const QString& path)
+{
+    const qsizetype dot = path.lastIndexOf(u'.');
+    if (dot < 0 || path.indexOf(u'\\', dot) >= 0 || path.indexOf(u'/', dot) >= 0)
+        return std::nullopt;
+    const std::wstring extension = path.mid(dot).toStdWString();
+    wchar_t clsid[64] {};
+    DWORD length = 64;
+    if (::AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, extension.c_str(),
+            L"{8895b1c6-b41f-4c1c-a562-0d564250836f}", clsid, &length)
+        != S_OK)
+        return std::nullopt;
+    GUID guid;
+    if (FAILED(::CLSIDFromString(clsid, &guid)))
+        return std::nullopt;
+    return QUuid(guid);
+}
+
+bool givenUp(const QUuid& handler)
+{
+    std::lock_guard lock(g_hungMutex);
+    const auto it = g_hung.find(handler);
+    return it != g_hung.end() && it->second >= kGiveUpAfter;
+}
 
 // The host's side of the handler (IPreviewHandlerFrame), what Word asks for:
 // no accelerators of ours (the keys stay in the launcher anyway: the popup
@@ -189,8 +219,12 @@ struct PreviewHost::Worker {
                 return;
             to->m_watchdog.stop();
             to->m_waiting = 0;
-            if (!ok)
+            if (ok) { // it answers: an earlier time-out is forgotten
+                std::lock_guard lock(g_hungMutex);
+                g_hung.erase(to->m_handler);
+            } else {
                 emit to->failed(ticket);
+            }
         }, Qt::QueuedConnection);
     }
 
@@ -524,7 +558,7 @@ PreviewHost::PreviewHost()
         }
         if (!m_handler.isNull()) {
             std::lock_guard lock(g_hungMutex);
-            g_hung.insert(m_handler);
+            ++g_hung[m_handler];
         }
         if (ticket)
             emit failed(ticket);
@@ -558,27 +592,22 @@ std::shared_ptr<PreviewHost::Worker> PreviewHost::worker()
 
 std::optional<QUuid> PreviewHost::handlerFor(const QString& path)
 {
-    const qsizetype dot = path.lastIndexOf(u'.');
-    if (dot < 0 || path.indexOf(u'\\', dot) >= 0 || path.indexOf(u'/', dot) >= 0)
-        return std::nullopt;
-    const std::wstring extension = path.mid(dot).toStdWString();
-    wchar_t clsid[64] {};
-    DWORD length = 64;
-    // IPreviewHandler's shellex key as Explorer finds it: the type's ProgID
-    // (the user's choice) first, then the extension, its perceived type,
-    // SystemFileAssociations, the user's own handlers (HKCU) among them.
-    if (::AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, extension.c_str(),
-            L"{8895b1c6-b41f-4c1c-a562-0d564250836f}", clsid, &length)
-        != S_OK)
-        return std::nullopt;
-    GUID guid;
-    if (FAILED(::CLSIDFromString(clsid, &guid)))
-        return std::nullopt;
-    const QUuid handler(guid);
-    std::lock_guard lock(g_hungMutex);
-    if (g_hung.contains(handler))
-        return std::nullopt;
-    return handler;
+    const std::optional<QUuid> handler = registeredHandler(path);
+    return handler && !givenUp(*handler) ? handler : std::nullopt;
+}
+
+bool PreviewHost::gaveUpOn(const QString& path)
+{
+    const std::optional<QUuid> handler = registeredHandler(path);
+    return handler && givenUp(*handler);
+}
+
+void PreviewHost::tryAgain(const QString& path)
+{
+    if (const std::optional<QUuid> handler = registeredHandler(path)) {
+        std::lock_guard lock(g_hungMutex);
+        g_hung.erase(*handler);
+    }
 }
 
 void PreviewHost::show(quint64 ticket, const QString& path, const QUuid& handler, int left, int top, int right,

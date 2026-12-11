@@ -90,10 +90,19 @@ class FilePreview : public QObject {
     // click on the header. Kept from one file to the next, and by whoever
     // owns it from one run to the next.
     Q_PROPERTY(bool enlarged READ enlarged WRITE setEnlarged NOTIFY enlargedChanged FINAL)
+    // A document shown without its formatting (its text, or only what is
+    // known of it): why, which PreviewBody says under it.
+    Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
 
 public:
     enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video };
     Q_ENUM(Kind)
+    // Formatted: nothing to say. NoHandler: nothing on this PC draws its
+    // kind. HandlerFailed: what does would not, this time. FromInternet:
+    // downloaded, so not handed to it until unblocked (showFormatted).
+    // StaysLocked: it could not be unblocked.
+    enum Plain { Formatted, NoHandler, HandlerFailed, FromInternet, StaysLocked };
+    Q_ENUM(Plain)
 
     struct Item {
         QString path; // the file; a plugin's row with none of its own: that row's (winshun-plugin:…)
@@ -211,6 +220,10 @@ public:
     QSize userSize() const { return m_userSize; }
 
     Q_INVOKABLE void openFile(); // 打开 in the header: as Enter on the row
+    Plain plain() const { return m_plain; }
+    // The button under it: the downloaded file unblocked and drawn, or the
+    // handler that failed asked once more.
+    Q_INVOKABLE void showFormatted();
     // The content area, where a preview handler draws (PreviewBody.qml).
     Q_INVOKABLE void setHandlerArea(QQuickItem* area);
     // The window holding the area moved: the handler's window goes along.
@@ -280,6 +293,7 @@ private:
     std::shared_ptr<Images> m_images;
 
     Kind m_kind = Loading;
+    Plain m_plain = Formatted;
     QString m_summary;
     QString m_imageUrl;
     QSize m_imageSize;

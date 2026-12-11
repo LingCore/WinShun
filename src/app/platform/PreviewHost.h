@@ -37,8 +37,10 @@ public:
     ~PreviewHost() override;
 
     // The preview handler registered for the file's type, if any (the
-    // registry; any thread).
+    // registry; any thread); none once it was given up on for not answering.
     static std::optional<QUuid> handlerFor(const QString& path);
+    static bool gaveUpOn(const QString& path); // ... which is why there is none
+    static void tryAgain(const QString& path); // 重试: it is asked once more
 
     // `ticket` names the request in failed(). The rectangle is in physical
     // pixels on the screen; `window`: the preview window, which the popup

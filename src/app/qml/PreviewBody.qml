@@ -139,7 +139,7 @@ Item {
         visible: shown
         anchors.fill: parent
         anchors.topMargin: 8
-        anchors.bottomMargin: 8
+        anchors.bottomMargin: why.visible ? why.height : 8
         clip: true
         model: shown ? body.preview.lines : null
         boundsBehavior: Flickable.StopAtBounds
@@ -353,13 +353,14 @@ Item {
         readonly property bool shown: body.preview.kind === FilePreview.Facts || opening
         visible: shown
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: -why.height / 2
         width: Math.min(parent.width - 2 * body.padding, 520)
         spacing: 16
 
         Image {
             id: thumbnail
             anchors.horizontalCenter: parent.horizontalCenter
-            readonly property real side: Math.min(256, body.height - factsTable.height - 3 * body.padding)
+            readonly property real side: Math.min(256, body.height - why.height - factsTable.height - 3 * body.padding)
             width: Math.max(0, Math.min(side, implicitWidth / body.dpr))
             height: implicitWidth > 0 ? width * implicitHeight / implicitWidth : 0
             visible: status === Image.Ready && implicitWidth > 0
@@ -401,6 +402,53 @@ Item {
                     elide: Text.ElideRight
                 }
             }
+        }
+    }
+
+    // A document shown without its formatting: why (FilePreview.plain), and
+    // what can be done about it here.
+    Item {
+        id: why
+        objectName: "previewWhyPlain"
+        visible: body.preview.plain !== FilePreview.Formatted
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? Math.max(44, reason.implicitHeight + 16) : 0
+
+        Hook {
+            width: parent.width
+            height: Theme.edge(body.dpr)
+            part: Theme.separator
+            dpr: body.dpr
+        }
+        Text {
+            id: reason
+            anchors.left: parent.left
+            anchors.leftMargin: body.padding
+            anchors.right: formatButton.visible ? formatButton.left : parent.right
+            anchors.rightMargin: formatButton.visible ? 12 : body.padding
+            anchors.verticalCenter: parent.verticalCenter
+            text: body.preview.plain === FilePreview.FromInternet ? qsTr("网上下载的文件，解除锁定后才能按原样显示")
+                : body.preview.plain === FilePreview.StaysLocked ? qsTr("没能解除锁定：文件是只读的，或者没有权限修改它")
+                : body.preview.plain === FilePreview.HandlerFailed ? qsTr("预览程序没能打开它")
+                : qsTr("电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office）")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+        }
+        FlatButton {
+            id: formatButton
+            objectName: "previewShowFormatted"
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            visible: body.preview.plain === FilePreview.FromInternet || body.preview.plain === FilePreview.HandlerFailed
+            dpr: body.dpr
+            height: 32
+            text: body.preview.plain === FilePreview.FromInternet ? qsTr("解除锁定") : qsTr("重试")
+            onClicked: body.preview.showFormatted()
         }
     }
 
