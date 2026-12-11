@@ -501,6 +501,19 @@ add_test(NAME tst_previewplacement COMMAND tst_previewplacement -o -,txt)
 set_tests_properties(tst_previewplacement PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# A preview handler whose program has gone (Word closed behind Win顺's back) is
+# started again: a handler of the test's own, served by a second process.
+qt_add_executable(tst_previewhost tst_previewhost.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/PreviewHost.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/PreviewHost.h
+    ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp)
+target_include_directories(tst_previewhost PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_previewhost PRIVATE winshun_options Qt6::Gui Qt6::Test comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32)
+set_target_properties(tst_previewhost PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_previewhost COMMAND tst_previewhost -o -,txt)
+set_tests_properties(tst_previewhost PROPERTIES TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_spacepreview tst_spacepreview.cpp) # 空格预览's keys (GitHub #637)
 target_include_directories(tst_spacepreview PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(tst_spacepreview PRIVATE Qt6::Core Qt6::Test)

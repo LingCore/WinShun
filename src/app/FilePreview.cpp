@@ -574,6 +574,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_host->hide();
         m_item = {};
         m_shown = {};
+        m_noHandlerFor.clear();
         m_reading = false;
         m_kind = Message;
         m_plain = Formatted;
@@ -617,6 +618,7 @@ void FilePreview::close()
         m_window->hide();
     m_item = {};
     m_shown = {};
+    m_noHandlerFor.clear();
     m_reading = false;
     m_kind = Loading;
     m_plain = Formatted;
@@ -738,8 +740,12 @@ void FilePreview::load(const Item& item, bool followed)
         showReading();
 
     const QStringList textTypes = m_textExtensions;
-    // A handler failed on it a moment ago: what is known instead.
-    const bool noHandler = m_noHandlerFor.compare(item.path, Qt::CaseInsensitive) == 0;
+    // Its handler failed: what is known instead, for as long as it is the
+    // file shown. Left for another, or closed, it is asked again: what was in
+    // the way (the file held by another program, say) may be over.
+    if (m_noHandlerFor.compare(item.path, Qt::CaseInsensitive) != 0)
+        m_noHandlerFor.clear();
+    const bool noHandler = !m_noHandlerFor.isEmpty();
     QPointer<FilePreview> self(this);
     const auto stale = [self, generation] { return !self || self->m_generation.load() != generation; };
     // Text as rows: a line a row, long ones in pieces (never splitting a

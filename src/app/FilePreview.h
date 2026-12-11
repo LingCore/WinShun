@@ -323,7 +323,7 @@ private:
     QTimer m_slowTimer; // Loading: slow after a moment, stalled after seconds
     QTimer m_relayout; // the launcher moved or changed size: placed again
     QTimer m_externalCheck; // Seer asked: did it show anything? (GitHub #131)
-    QString m_noHandlerFor; // a handler failed on it: shown as facts instead
+    QString m_noHandlerFor; // the file shown, its handler having failed: its text or facts instead
 };
 
 } // namespace ws

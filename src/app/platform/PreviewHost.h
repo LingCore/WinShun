@@ -29,6 +29,7 @@ namespace ws {
 // never waited for, and that handler is not tried again while Win顺 runs.
 // The class factories stay (locked) while previews come, so Word or Excel
 // starts once, not for every file; a minute without a preview lets them go.
+// One whose program has gone meanwhile is started again, the file still shown.
 class PreviewHost : public QObject {
     Q_OBJECT
 

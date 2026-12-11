@@ -3,6 +3,7 @@
 #include "WindowEffects.h"
 
 #include <QPointer>
+#include <QScopeGuard>
 
 #include <windows.h>
 #include <objbase.h>
@@ -144,6 +145,14 @@ QString serverProgram(const QUuid& handler)
         command.truncate(exe + 4);
     command = command.mid(command.lastIndexOf(u'\\') + 1);
     return command.trimmed().toLower();
+}
+
+// The call did not reach the handler's program, or it went while in it.
+bool programGone(HRESULT hr)
+{
+    return hr == HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE) || hr == HRESULT_FROM_WIN32(RPC_S_CALL_FAILED)
+        || hr == HRESULT_FROM_WIN32(RPC_S_CALL_FAILED_DNE) || hr == RPC_E_DISCONNECTED || hr == RPC_E_SERVER_DIED
+        || hr == RPC_E_SERVER_DIED_DNE || hr == CO_E_OBJNOTCONNECTED || hr == CO_E_SERVER_STOPPING;
 }
 
 QString programOf(HWND window)
@@ -302,60 +311,88 @@ struct PreviewHost::Worker {
         report(std::exchange(shownTicket, 0), true);
     }
 
-    ComPtr<IClassFactory> factory(const GUID& clsid)
+    // The class factory kept for the handler, else one from its program,
+    // started if need be.
+    HRESULT factory(const GUID& clsid, ComPtr<IClassFactory>& out)
     {
         const QUuid key(clsid);
-        if (const auto at = factories.find(key); at != factories.end())
-            return at->second;
+        if (const auto at = factories.find(key); at != factories.end()) {
+            out = at->second;
+            return S_OK;
+        }
         // Out of process, as Explorer has them: in the surrogate the handler's
         // AppID names (prevhost.exe), or the program that serves it (WINWORD.EXE);
         // never inside Win顺, where one that crashes would take it along.
-        ComPtr<IClassFactory> made;
-        if (FAILED(::CoGetClassObject(clsid, CLSCTX_LOCAL_SERVER, nullptr, IID_PPV_ARGS(&made))))
-            return nullptr;
-        made->LockServer(TRUE);
-        factories.emplace(key, made);
-        return made;
+        const HRESULT hr = ::CoGetClassObject(clsid, CLSCTX_LOCAL_SERVER, nullptr, IID_PPV_ARGS(&out));
+        if (FAILED(hr))
+            return hr;
+        out->LockServer(TRUE);
+        factories.emplace(key, out);
+        return S_OK;
     }
 
+    void forgetFactory(const GUID& clsid)
+    {
+        if (const auto at = factories.find(QUuid(clsid)); at != factories.end()) {
+            busy = true;
+            at->second->LockServer(FALSE); // nothing, to a program that has gone
+            factories.erase(at);
+            busy = false;
+        }
+    }
+
+    // The file shown by its handler, or not. A factory kept from an earlier
+    // file may be of a program that has gone since (Word closed, crashed or
+    // updated; prevhost.exe ended): every call to it fails from then on, so
+    // it is let go and the program started afresh, once.
     bool start(const Request& r, HWND hwnd)
     {
-        busy = true;
-        const ComPtr<IClassFactory> source = factory(r.handler);
-        ComPtr<IPreviewHandler> made;
-        if (!source || FAILED(source->CreateInstance(nullptr, IID_PPV_ARGS(&made)))) {
-            busy = false;
-            return false;
+        const bool kept = factories.contains(QUuid(r.handler));
+        const char* step = "";
+        HRESULT hr = open(r, hwnd, step);
+        if (FAILED(hr) && (kept || programGone(hr))) {
+            qInfo("Preview: asking %s again, afresh (%s failed, 0x%08lX)",
+                qUtf8Printable(serverProgram(QUuid(r.handler))), step, static_cast<unsigned long>(hr));
+            unload();
+            forgetFactory(r.handler);
+            hr = open(r, hwnd, step);
         }
+        if (FAILED(hr)) {
+            // The kind of file, never its name.
+            const QString path = QString::fromStdWString(r.path);
+            qWarning("Preview: %s could not show a .%s file (%s, 0x%08lX)",
+                qUtf8Printable(serverProgram(QUuid(r.handler))),
+                qUtf8Printable(path.mid(path.lastIndexOf(u'.') + 1).toLower()), step, static_cast<unsigned long>(hr));
+        }
+        return SUCCEEDED(hr);
+    }
+
+    // One try: the handler made, given the file and told to draw it. `step`:
+    // where it stopped, for the log.
+    HRESULT open(const Request& r, HWND hwnd, const char*& step)
+    {
+        busy = true;
+        const auto done = qScopeGuard([this] { busy = false; });
+        step = "starting it";
+        ComPtr<IClassFactory> source;
+        HRESULT hr = factory(r.handler, source);
+        if (FAILED(hr))
+            return hr;
+        step = "making the handler";
+        ComPtr<IPreviewHandler> made;
+        hr = source->CreateInstance(nullptr, IID_PPV_ARGS(&made));
+        if (FAILED(hr))
+            return hr;
         if (!frame)
             frame.Attach(new Frame);
         if (ComPtr<IObjectWithSite> site; SUCCEEDED(made.As(&site)))
             site->SetSite(frame.Get());
-        // Stream, file, item: whichever it takes (Word, Excel, PowerPoint and
-        // Edge's PDF handler a path, the text and Adobe's PDF handlers a stream).
-        bool initialized = false;
-        if (ComPtr<IInitializeWithStream> init; SUCCEEDED(made.As(&init))) {
-            ComPtr<IStream> stream;
-            if (SUCCEEDED(::SHCreateStreamOnFileEx(r.path.c_str(), STGM_READ | STGM_SHARE_DENY_NONE | STGM_FAILIFTHERE,
-                    FILE_ATTRIBUTE_NORMAL, FALSE, nullptr, &stream)))
-                initialized = SUCCEEDED(init->Initialize(stream.Get(), STGM_READ));
-        }
-        if (!initialized) {
-            if (ComPtr<IInitializeWithFile> init; SUCCEEDED(made.As(&init)))
-                initialized = SUCCEEDED(init->Initialize(r.path.c_str(), STGM_READ));
-        }
-        if (!initialized) {
-            if (ComPtr<IInitializeWithItem> init; SUCCEEDED(made.As(&init))) {
-                ComPtr<IShellItem> item;
-                if (SUCCEEDED(::SHCreateItemFromParsingName(r.path.c_str(), nullptr, IID_PPV_ARGS(&item))))
-                    initialized = SUCCEEDED(init->Initialize(item.Get(), STGM_READ));
-            }
-        }
-        if (!initialized) {
+        step = "giving it the file";
+        hr = initialize(made, r.path);
+        if (FAILED(hr)) {
             if (ComPtr<IObjectWithSite> site; SUCCEEDED(made.As(&site)))
                 site->SetSite(nullptr);
-            busy = false;
-            return false;
+            return hr;
         }
         // The theme's colours, for the few that take them (PowerPoint's);
         // the popup's own background is the theme's too.
@@ -369,7 +406,8 @@ struct PreviewHost::Worker {
         // Physical pixels, the popup's client area; never empty (PowerToys'
         // handlers put off DoPreview until it is not).
         RECT client {0, 0, std::max(1L, r.rect.right - r.rect.left), std::max(1L, r.rect.bottom - r.rect.top)};
-        HRESULT hr = handler->SetWindow(hwnd, &client);
+        step = "drawing it";
+        hr = handler->SetWindow(hwnd, &client);
         if (SUCCEEDED(hr))
             hr = handler->DoPreview();
         // Word's handler, started as another goes that showed the file at its
@@ -383,8 +421,34 @@ struct PreviewHost::Worker {
             handler->SetRect(&other);
             handler->SetRect(&client);
         }
-        busy = false;
-        return SUCCEEDED(hr);
+        return hr;
+    }
+
+    // Stream, file, item: whichever it takes (Word, Excel, PowerPoint and
+    // Edge's PDF handler a path, the text and Adobe's PDF handlers a stream).
+    static HRESULT initialize(const ComPtr<IPreviewHandler>& made, const std::wstring& path)
+    {
+        HRESULT hr = E_NOINTERFACE;
+        if (ComPtr<IInitializeWithStream> init; SUCCEEDED(made.As(&init))) {
+            ComPtr<IStream> stream;
+            hr = ::SHCreateStreamOnFileEx(path.c_str(), STGM_READ | STGM_SHARE_DENY_NONE | STGM_FAILIFTHERE,
+                FILE_ATTRIBUTE_NORMAL, FALSE, nullptr, &stream);
+            if (SUCCEEDED(hr))
+                hr = init->Initialize(stream.Get(), STGM_READ);
+        }
+        if (FAILED(hr)) {
+            if (ComPtr<IInitializeWithFile> init; SUCCEEDED(made.As(&init)))
+                hr = init->Initialize(path.c_str(), STGM_READ);
+        }
+        if (FAILED(hr)) {
+            if (ComPtr<IInitializeWithItem> init; SUCCEEDED(made.As(&init))) {
+                ComPtr<IShellItem> item;
+                hr = ::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+                if (SUCCEEDED(hr))
+                    hr = init->Initialize(item.Get(), STGM_READ);
+            }
+        }
+        return hr;
     }
 
     // Over the preview window's content area, just above it (and so under
@@ -557,6 +621,8 @@ PreviewHost::PreviewHost()
             m_worker.reset();
         }
         if (!m_handler.isNull()) {
+            qWarning("Preview: %s did not answer in %lld s", qUtf8Printable(m_server),
+                static_cast<long long>(kTimeout.count()));
             std::lock_guard lock(g_hungMutex);
             ++g_hung[m_handler];
         }
