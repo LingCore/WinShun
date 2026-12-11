@@ -119,6 +119,35 @@ private slots:
         // The window that showed it (behind the one in front) was closed since.
         QCOMPARE(jumptargets::next({kTc, kTab}, kExplorer, {kExplorer, kTc}), kTc);
     }
+
+    void goesByItself_data()
+    {
+        QTest::addColumn<bool>("first");
+        QTest::addColumn<bool>("fromManager");
+        QTest::addColumn<bool>("atOpen");
+        QTest::addColumn<bool>("ownBox");
+        QTest::addColumn<bool>("goes");
+        QTest::newRow("a dialog comes up") << true << false << true << false << true;
+        QTest::newRow("comes up, only on the way back") << true << false << false << false << false;
+        QTest::newRow("comes up from the file manager") << true << true << false << false << true;
+        QTest::newRow("back from the file manager") << false << true << true << false << true;
+        QTest::newRow("back, only on the way back") << false << true << false << false << true;
+        QTest::newRow("back from another program") << false << false << true << false << false;
+        // GitHub #644: "extract to" and an installer's folder come up filled in.
+        QTest::newRow("own box comes up") << true << false << true << true << false;
+        QTest::newRow("own box comes up from the file manager") << true << true << true << true << false;
+        QTest::newRow("own box, back from the file manager") << false << true << true << true << true;
+    }
+
+    void goesByItself()
+    {
+        QFETCH(bool, first);
+        QFETCH(bool, fromManager);
+        QFETCH(bool, atOpen);
+        QFETCH(bool, ownBox);
+        QFETCH(bool, goes);
+        QCOMPARE(jumptargets::goesByItself(first, fromManager, atOpen, ownBox), goes);
+    }
 };
 
 QTEST_APPLESS_MAIN(JumpTargetsTest)

@@ -10,7 +10,9 @@
 //    CBN_EDITCHANGE; OK answers with the box's text.
 //  - SevenZipDialog: 7-Zip's "Extract" by ExtractDialogRes.h. OK answers with
 //    the list's selected entry if there is one, else with the text
-//    (ExtractDialog.cpp, OnOK).
+//    (ExtractDialog.cpp, OnOK). Also its "Add to Archive" (CompressDialogRes.h),
+//    which numbers the first controls the same. Both layouts checked against
+//    the dialog templates inside 7-Zip 26.06 and 7-Zip ZS 26.05 (2026-12-11).
 //  - WinRarDialog: "Extraction path and options" as Listary's plugin finds
 //    it: tabs (0x3020), the first page with the path box (0x65) and the
 //    "Display" button (0x66), which takes the tree to the box's folder.
@@ -137,17 +139,34 @@ private:
 
 class SevenZipDialog : public Host {
 public:
-    SevenZipDialog()
+    enum Window {
+        Extract,
+        ExtractZs, // 7-Zip ZS adds a check box, "Open target folder", at 104
+        AddToArchive, // the same first four numbers, and the box is the archive's name
+    };
+
+    explicit SevenZipDialog(Window window = Extract)
     {
         m_path = make(L"ComboBox", handle(), CBS_DROPDOWN | CBS_AUTOHSCROLL, 100);
-        for (const wchar_t* earlier : {L"C:\\extracted before\\", L"D:\\another\\"})
+        const wchar_t* first = window == AddToArchive ? L"Jh.7z" : L"C:\\extracted before\\";
+        for (const wchar_t* earlier : {first, L"D:\\another\\"})
             ::SendMessageW(m_path, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(earlier));
-        ::SendMessageW(m_path, CB_SETCURSEL, 0, 0); // as 7-Zip opens: the folder used last, selected
+        ::SendMessageW(m_path, CB_SETCURSEL, 0, 0); // as 7-Zip opens: the folder (or name) used last, selected
         make(L"Button", handle(), 0, 101, L"...");
-        make(L"ComboBox", handle(), CBS_DROPDOWNLIST, 102);
-        make(L"ComboBox", handle(), CBS_DROPDOWNLIST, 103);
+        make(L"ComboBox", handle(), CBS_DROPDOWNLIST, 102); // path mode; compression level
+        make(L"ComboBox", handle(), CBS_DROPDOWNLIST, 103); // overwrite mode; update mode
+        if (window == ExtractZs)
+            make(L"Button", handle(), BS_AUTOCHECKBOX, 104, L"Open target folder");
+        if (window == AddToArchive) {
+            for (const int list : {104, 106, 107, 108}) // format, method, dictionary, word size
+                make(L"ComboBox", handle(), CBS_DROPDOWNLIST, list);
+            make(L"Edit", handle(), ES_AUTOHSCROLL, 111); // parameters
+            make(L"Static", handle(), 0, 130); // the folder the archive goes to
+            make(L"Edit", handle(), ES_PASSWORD | ES_AUTOHSCROLL, 121);
+        } else {
+            make(L"Edit", handle(), ES_AUTOHSCROLL, 130);
+        }
         make(L"Edit", handle(), ES_PASSWORD | ES_AUTOHSCROLL, 120);
-        make(L"Edit", handle(), ES_AUTOHSCROLL, 130);
         make(L"Button", handle(), BS_DEFPUSHBUTTON, IDOK, L"OK");
         make(L"Button", handle(), 0, IDCANCEL, L"Cancel");
     }

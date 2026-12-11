@@ -452,12 +452,12 @@ void DialogJump::setDialog(HWND dialog, bool fromManager)
     if (m_callbacks.dialogChanged)
         m_callbacks.dialogChanged(dialog);
 
-    if (dialog && m_autoJump && canFollow(dialog)) {
+    if (dialog && m_autoJump && canFollow(dialog) && !(m_callbacks.keptOut && m_callbacks.keptOut(dialog))) {
         std::erase_if(m_seen, [dialog](HWND seen) { return seen != dialog && (!::IsWindow(seen) || !::IsWindowVisible(seen)); });
         const bool first = std::ranges::find(m_seen, dialog) == m_seen.end();
         if (first)
             m_seen.push_back(dialog);
-        if (fromManager || (first && m_atOpen)) {
+        if (jumptargets::goesByItself(first, fromManager, m_atOpen, first && filedialog::hasFolderBox(dialog))) {
             m_worker.post([this, dialog, first = first && !fromManager, told = watchTold(&m_recheck, "auto"_L1, dialog)] {
                 autoJump(dialog, first, *told);
             });

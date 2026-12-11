@@ -47,6 +47,10 @@ public:
         // moved or sized by the user. Each move of a window beside it costs
         // the dialog's own drag ~2 ms (docs/pitfalls.md, #222).
         std::function<void(bool dragged)> dialogDragged;
+        // Whether the user keeps Win顺 out of this program's dialogs (the
+        // bar's 在 … 中不再显示): none of them goes by itself then. Ctrl+G,
+        // asked for, still works. Unset: no program is kept out.
+        std::function<bool(HWND dialog)> keptOut;
         // The dialog went to the file manager's folder by itself (setAutoJump), from
         // `from` (empty: no folder on disk). Called on another thread.
         std::function<void(HWND dialog, std::wstring from)> autoJumped;
@@ -70,7 +74,8 @@ public:
     // when it comes up (`atOpen`), and each time the user comes back to it
     // from the file manager, unless that folder is the one it was sent to
     // last (the file manager only looked at). Not at open: it opens where
-    // Windows left it, and goes when the user comes back.
+    // Windows left it, and goes when the user comes back. A window with a
+    // path box of its own goes only on the way back (jumptargets::goesByItself).
     void setAutoJump(bool on, bool atOpen = true)
     {
         m_autoJump = on;

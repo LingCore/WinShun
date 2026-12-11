@@ -20,7 +20,8 @@
 //  - 7-Zip's "Extract" (7zG.exe, 7zFM.exe), by the control IDs of its source
 //    (CPP/7zip/UI/GUI/ExtractDialogRes.h). Its OK reads the list's selected
 //    entry before the text, so the selection is cleared first, as its own
-//    "..." button does.
+//    "..." button does. Not its "Add to Archive", which has the same first
+//    IDs and takes a file name in that box (GitHub #644).
 //  - WinRAR's "Extraction path and options", as Listary's open plugin for it
 //    drives it (Listary.FileAppPlugin.WinRAR): the path box on the first
 //    page, then its "Display" button, which takes the tree there.

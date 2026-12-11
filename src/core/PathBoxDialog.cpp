@@ -14,11 +14,16 @@ namespace {
 
 constexpr int kBrowseTree = 0x3741; // SHBrowseForFolder's tree, old style: DialogNav's and FileDialog's Browse kind
 
-// 7-Zip's "Extract" (ExtractDialogRes.h).
+// 7-Zip's "Extract" (ExtractDialogRes.h). Its "Add to Archive" numbers the
+// first four controls the same (CompressDialogRes.h: the archive's name,
+// "...", level, update mode), so those do not tell the two apart. The format
+// list at 104 does: "Extract" has nothing there, or a check box (7-Zip ZS's
+// "Open target folder").
 constexpr int kSevenZipPath = 100; // IDC_EXTRACT_PATH
 constexpr int kSevenZipBrowse = 101; // IDB_EXTRACT_SET_PATH
 constexpr int kSevenZipPathMode = 102; // IDC_EXTRACT_PATH_MODE
 constexpr int kSevenZipOverwrite = 103; // IDC_EXTRACT_OVERWRITE_MODE
+constexpr int kSevenZipArchiveFormat = 104; // IDC_COMPRESS_FORMAT
 
 // WinRAR's "Extraction path and options" (Listary.FileAppPlugin.WinRAR).
 constexpr int kWinRarTabs = 0x3020;
@@ -117,6 +122,7 @@ Box sevenZipBox(HWND dialog)
     const HWND edit = comboEdit(combo);
     if (!edit || !usable(combo) || !hasClass(::GetDlgItem(dialog, kSevenZipBrowse), L"Button")
         || !dropDownList(::GetDlgItem(dialog, kSevenZipPathMode)) || !dropDownList(::GetDlgItem(dialog, kSevenZipOverwrite))
+        || dropDownList(::GetDlgItem(dialog, kSevenZipArchiveFormat))
         || !::GetDlgItem(dialog, IDOK) || !programIs(dialog, {L"7zG.exe", L"7zFM.exe"}))
         return {};
     return {.edit = edit, .combo = combo};

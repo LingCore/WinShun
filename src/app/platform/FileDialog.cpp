@@ -895,6 +895,11 @@ bool byRule(HWND hwnd)
     return dialogrules::any() && knownKind(hwnd) == Kind::None && dialogrules::isOne(hwnd);
 }
 
+bool hasFolderBox(HWND hwnd)
+{
+    return static_cast<bool>(folderBox(hwnd));
+}
+
 bool isPulsePicker(HWND hwnd)
 {
     // The replacement can live in pulse.exe or in the application that

@@ -506,8 +506,9 @@ std::vector<Entry> buildCatalog()
         &Settings::dialogAutoJumpWhen,
         {{u"open"_s, u"as soon as the dialog comes up"_s, QT_TRANSLATE_NOOP("AiSettings", "打开时")},
             {u"back"_s, u"when the user comes back to the dialog from the file manager"_s, QT_TRANSLATE_NOOP("AiSettings", "切回来时")}}));
-    add(list({"Launcher/DialogBarExcludedApps", QT_TRANSLATE_NOOP("AiSettings", "不在这些程序的对话框下显示搜索框"), "files_and_dialogs", 3,
-                 "Program files (like notepad.exe) whose file dialogs go without the search bar."},
+    add(list({"Launcher/DialogBarExcludedApps", QT_TRANSLATE_NOOP("AiSettings", "在这些程序的对话框里停用"), "files_and_dialogs", 3,
+                 "Program files (like notepad.exe) whose file dialogs are left alone: no search bar under them, and they do "
+                 "not go to a folder by themselves (Ctrl+G still works)."},
         &Settings::dialogBarExcludedApps, ListKind::Programs));
 
     // ---- 常规: 开机启动; 结果列表: 使用记录 ----

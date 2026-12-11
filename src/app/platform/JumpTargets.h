@@ -49,6 +49,21 @@ std::vector<Folder> ordered(const Folder& usedLast, const std::vector<Folder>& o
     return folders;
 }
 
+// Whether a dialog that is in front now goes to the file manager's folder by
+// itself. `first`: it has just come up. `fromManager`: its user has come to
+// it from a file manager. `atOpen`: the setting is 打开时, not only on the way
+// back. `ownBox`: it takes its folder in a box of its own (pathbox), which
+// the program filled in itself — where an archive is about to be extracted,
+// an installer's destination. That proposal is left alone as the window comes
+// up, also when it came up from a file manager (its right-click menu): a
+// folder written over it went unnoticed and was what OK took (GitHub #644).
+constexpr bool goesByItself(bool first, bool fromManager, bool atOpen, bool ownBox)
+{
+    if (first && ownBox)
+        return false;
+    return fromManager || (first && atOpen);
+}
+
 // Where a dialog was last sent, by Ctrl+G or by itself: the folder, and the
 // first of the folders then (the one in front in the file manager).
 struct Sent {

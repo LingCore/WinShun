@@ -819,8 +819,8 @@
         <translation>When you come back</translation>
     </message>
     <message>
-        <source>不在这些程序的对话框下显示搜索框</source>
-        <translation>No search bar under these programs’ dialogs</translation>
+        <source>在这些程序的对话框里停用</source>
+        <translation>Off in these programs’ dialogs</translation>
     </message>
     <message>
         <source>开机时自动启动</source>
@@ -8210,8 +8210,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Right</translation>
     </message>
     <message>
-        <source>排除;程序;对话框;exe</source>
-        <translation>exclude;programs;dialog;exe</translation>
+        <source>排除;黑名单;程序;对话框;exe</source>
+        <translation>exclude;blacklist;programs;dialog;exe</translation>
     </message>
     <message>
         <source>开机时自动启动</source>
@@ -8386,8 +8386,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Clipboard</translation>
     </message>
     <message>
-        <source>不在这些程序的对话框下显示搜索框</source>
-        <translation>No search bar under these programs’ dialogs</translation>
+        <source>在这些程序的对话框里停用</source>
+        <translation>Off in these programs’ dialogs</translation>
     </message>
     <message>
         <source>浅色</source>
@@ -10267,8 +10267,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Press Tab or Shift+Tab in the search box to switch between All, Files and Content; Ctrl+Tab switches the type of file in Files, the folder in Content.</translation>
     </message>
     <message>
-        <source>在搜索框的“更多”菜单里添加</source>
-        <translation>Added from the search bar’s “More” menu</translation>
+        <source>不显示搜索框，也不自动转过去；Ctrl+G 照常可用。在搜索框的“更多”菜单里添加</source>
+        <translation>No search bar, and no switching folders by itself; Ctrl+G still works. Added from the search bar’s “More” menu</translation>
     </message>
     <message>
         <source>密码;隐私;排除;程序;截图;exe;KeePass</source>

@@ -7267,6 +7267,9 @@ void App::applyDialogs()
             if (m_dialogBar)
                 m_dialogBar->dialogDragged(dragged);
         };
+        callbacks.keptOut = [this](HWND dialog) {
+            return m_settings.dialogBarExcludedApps.contains(foreground::programOf(dialog), Qt::CaseInsensitive);
+        };
         callbacks.autoJumped = [this](HWND dialog, std::wstring from) { // on DialogJump's thread
             QMetaObject::invokeMethod(this, [this, dialog, from = QString::fromStdWString(from)] {
                 if (m_dialogBar)

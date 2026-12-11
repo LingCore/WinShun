@@ -227,9 +227,17 @@ private slots:
 
     // 7-Zip's OK answers with the list's selected entry before the text: after
     // setFolder it answers with the folder. Only in 7zG.exe / 7zFM.exe.
+    void sevenZip_data()
+    {
+        QTest::addColumn<bool>("zs");
+        QTest::newRow("7-Zip") << false;
+        QTest::newRow("7-Zip ZS") << true;
+    }
+
     void sevenZip()
     {
-        SevenZipDialog dialog;
+        QFETCH(bool, zs);
+        SevenZipDialog dialog(zs ? SevenZipDialog::ExtractZs : SevenZipDialog::Extract);
         const std::wstring before = dialog.answer();
         QCOMPARE(before, std::wstring(L"C:\\extracted before\\"));
         const pb::Box box = pb::find(dialog.handle(), true);
@@ -250,6 +258,17 @@ private slots:
         // Not the Extract window: one of its lists missing.
         ::DestroyWindow(::GetDlgItem(dialog.handle(), 103));
         QVERIFY(!pb::find(dialog.handle(), true));
+    }
+
+    // "Add to Archive" numbers its first controls as "Extract" does, but its
+    // box is the archive's name: a folder written there renamed the archive
+    // to the folder (GitHub #644). Left alone, in 7-Zip as anywhere.
+    void sevenZipAddToArchive()
+    {
+        SevenZipDialog dialog(SevenZipDialog::AddToArchive);
+        QVERIFY(!pb::find(dialog.handle()));
+        QVERIFY(!pb::find(dialog.handle(), true));
+        QCOMPARE(dialog.answer(), std::wstring(L"Jh.7z"));
     }
 
     // WinRAR's: the box on the first page, then "Display" pressed for the
@@ -282,6 +301,76 @@ private slots:
         QCOMPARE(dialog.answers(), 0);
         ::EnableWindow(dialog.path(), FALSE);
         QVERIFY(!pb::find(dialog.handle()));
+    }
+
+    // The real 7-Zip or 7-Zip ZS, on files made here:
+    // WINSHUN_TEST_7ZIP=<the folder 7zG.exe and 7z.exe are in>. Its "Add to
+    // Archive" is left alone; its "Extract" takes the folder, and its own OK
+    // then extracts there.
+    void realSevenZip()
+    {
+        const QString home = qEnvironmentVariable("WINSHUN_TEST_7ZIP");
+        if (home.isEmpty())
+            QSKIP("Set WINSHUN_TEST_7ZIP to the folder of 7zG.exe to drive the real windows");
+        const QString gui = QDir(home).filePath(QStringLiteral("7zG.exe"));
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+        const QDir dir(work.path());
+        QVERIFY(dir.mkpath(QStringLiteral("Jh")));
+        QVERIFY(dir.mkpath(QStringLiteral("目标 文件夹")));
+        {
+            QFile file(dir.filePath(QStringLiteral("Jh/inside.txt")));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("winshun") == 7);
+        }
+        const auto native = [&dir](const QString& name) { return QDir::toNativeSeparators(dir.filePath(name)); };
+        const auto stop = [](QProcess& process) {
+            if (process.state() != QProcess::NotRunning) {
+                process.kill();
+                process.waitForFinished(5000);
+            }
+        };
+        // The window with the box (100), once it holds its text.
+        const auto windowOf = [](const QProcess& process) -> HWND {
+            const HWND window = visibleWindowOf(static_cast<DWORD>(process.processId()));
+            const HWND combo = window ? ::GetDlgItem(window, 100) : nullptr;
+            return combo && ::GetWindowTextLengthW(combo) > 0 ? window : nullptr;
+        };
+
+        QProcess add;
+        const auto stopAdd = qScopeGuard([&] { stop(add); });
+        add.start(gui, {QStringLiteral("a"), QStringLiteral("-ad"), native(QStringLiteral("Jh.7z")), native(QStringLiteral("Jh"))});
+        QVERIFY(add.waitForStarted(10000));
+        HWND dialog = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((dialog = windowOf(add)), 15000);
+        QVERIFY(::GetDlgItem(dialog, 103)); // the numbers "Extract" has as well
+        QVERIFY(!pb::find(dialog));
+        QVERIFY(!pb::find(dialog, true));
+        stop(add);
+
+        QProcess pack;
+        pack.setWorkingDirectory(native(QStringLiteral("Jh")));
+        pack.start(QDir(home).filePath(QStringLiteral("7z.exe")),
+            {QStringLiteral("a"), native(QStringLiteral("probe.7z")), QStringLiteral("inside.txt")});
+        QVERIFY(pack.waitForFinished(20000) && pack.exitCode() == 0);
+
+        QProcess extract;
+        const auto stopExtract = qScopeGuard([&] { stop(extract); });
+        extract.start(gui, {QStringLiteral("x"), QStringLiteral("-ad"), native(QStringLiteral("probe.7z")),
+            QStringLiteral("-o") + QDir::toNativeSeparators(work.path())});
+        QVERIFY(extract.waitForStarted(10000));
+        pb::Box box;
+        QTRY_VERIFY_WITH_TIMEOUT((dialog = windowOf(extract)) && (box = pb::find(dialog)), 15000);
+        QVERIFY(box.combo);
+        const std::wstring target = native(QStringLiteral("目标 文件夹")).toStdWString();
+        QVERIFY(pb::setFolder(box, target));
+        QCOMPARE(pb::folder(box), target);
+        QVERIFY(::IsWindow(dialog)); // not confirmed for the user
+        ::PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(::GetDlgItem(dialog, IDOK)));
+        // Into the folder written, or the folder named after the archive in it
+        // (the window's own "name" box).
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(dir.filePath(QStringLiteral("目标 文件夹/inside.txt")))
+            || QFile::exists(dir.filePath(QStringLiteral("目标 文件夹/probe/inside.txt"))), 20000);
+        QVERIFY(extract.waitForFinished(20000));
     }
 
     // The real Bandizip, started here on an archive made here, extracting

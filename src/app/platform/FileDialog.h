@@ -44,6 +44,11 @@ Kind kind(HWND hwnd);
 // a folder is typed and confirmed there (goTo).
 bool byRule(HWND hwnd);
 
+// A window that takes a folder in a box of its own (pathbox: an archive's
+// "extract to", an installer's destination), which the program fills in
+// itself. kind() says Folder for these.
+bool hasFolderBox(HWND hwnd);
+
 // Pulse's replacement picker can also be hosted in the calling process.
 // Its address can be changed at the same integrity level.
 bool isPulsePicker(HWND hwnd);

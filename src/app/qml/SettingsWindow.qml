@@ -8100,10 +8100,10 @@ Window {
                 SettingRow {
                     id: dialogBarAppsRow
                     shown: window.editor.dialogBarExcludedApps.length > 0
-                    title: qsTr("不在这些程序的对话框下显示搜索框")
-                    keywords: qsTr("排除;程序;对话框;exe").split(";")
+                    title: qsTr("在这些程序的对话框里停用")
+                    keywords: qsTr("排除;黑名单;程序;对话框;exe").split(";")
                     values: window.editor.dialogBarExcludedApps
-                    description: qsTr("在搜索框的“更多”菜单里添加")
+                    description: qsTr("不显示搜索框，也不自动转过去；Ctrl+G 照常可用。在搜索框的“更多”菜单里添加")
 
                     body: Flow {
                         width: parent.width
