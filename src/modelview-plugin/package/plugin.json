@@ -7,7 +7,7 @@
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
-  "minWinShun": "0.0.0",
+  "minWinShun": "0.22.0",
   "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "lazy", "idleExitSec": 0, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
   "permissions": ["ui", {"files:read": ["你打开预览的 FBX 模型 / FBX models you open here"]}],
   "commands": [{
