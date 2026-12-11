@@ -2,6 +2,7 @@
 #include "App.h"
 #include "ClipboardDisplay.h"
 #include "ContextMenuGuard.h"
+#include "DiagnosticLog.h"
 #include "Diagnostics.h"
 #include "FileIconProvider.h"
 #include "DisplayDiagnostics.h"
@@ -535,6 +536,7 @@ int main(int argc, char* argv[])
         // (a teardown stuck inside it would keep it).
         exitWatch.arm(std::chrono::seconds(30), [&] {
             ws::ini::flush(std::chrono::seconds(5));
+            ws::diagnostics::flush();
             if (instanceMutex)
                 ::CloseHandle(instanceMutex);
             if (restart) {
@@ -553,6 +555,7 @@ int main(int argc, char* argv[])
     // someone else keeps would hold Setup up, which waits for this to end.
     if (!ws::ini::flush(std::chrono::seconds(10)))
         qWarning("Settings: not all written at the end (an INI file's lock still held)");
+    ws::diagnostics::flush(); // the journal too, before a new copy writes to it
     if (instanceMutex)
         ::CloseHandle(instanceMutex);
     // Only now, or the new copy would find the mutex taken and just hand us a

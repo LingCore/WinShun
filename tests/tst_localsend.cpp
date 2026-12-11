@@ -1091,6 +1091,53 @@ private slots:
         QCOMPARE(discovery.devices().size(), std::size_t(3));
     }
 
+    // A user's phone was never found and the log had nothing of the search:
+    // what each search saw is written down, and every adapter is described.
+    void searchSaysWhatItSaw()
+    {
+        Discovery discovery(*m_client);
+        Interface link; // no such adapter: nothing is heard or sent on it
+        link.index = 999999;
+        link.name = "test";
+        link.ip = "10.255.255.1";
+        link.address = parseIpv4(link.ip);
+        link.prefix = 24;
+        DeviceInfo self;
+        self.alias = "self";
+        self.fingerprint = std::string(64, 'C');
+        discovery.setSelf(self);
+        discovery.setNetworks({{link, false}});
+        QVERIFY(discovery.lastReport().empty());
+        discovery.search();
+        QTRY_VERIFY_WITH_TIMEOUT(!discovery.lastReport().empty(), 20'000);
+        const QString report = qs8(discovery.lastReport());
+        QVERIFY2(report.startsWith(u"search on 1 network(s): 0 announcement(s) heard, 0 device(s) came to us"_s), qPrintable(report));
+        QVERIFY2(report.contains(u"253 addresses tried, 0 with port 53317 open"_s), qPrintable(report));
+        QVERIFY2(report.endsWith(u"0 device(s) listed"_s), qPrintable(report));
+    }
+
+    void adaptersAndTheHint()
+    {
+        Interface i;
+        i.name = "以太网";
+        i.ip = "192.168.1.20";
+        i.address = parseIpv4(i.ip);
+        i.prefix = 24;
+        i.type = 6; // IF_TYPE_ETHERNET_CSMACD
+        i.hardware = true;
+        i.category = Interface::Category::Private;
+        QCOMPARE(qs8(describe(i, true)), u"\"以太网\" 192.168.1.20/24, wired, private: used, receiving"_s);
+        i.category = Interface::Category::Public;
+        QCOMPARE(qs8(describe(i, false)), u"\"以太网\" 192.168.1.20/24, wired, public: used, not receiving"_s);
+        i.hardware = false; // a Hyper-V switch, a VPN
+        QCOMPARE(qs8(describe(i, false)), u"\"以太网\" 192.168.1.20/24, virtual, public: not used"_s);
+
+        QCOMPARE(qs8(nearbyHint({"192.168.1.20"}, true)), u"对方要装好并打开 LocalSend，和这台电脑连同一个网络（本机 192.168.1.20）"_s);
+        QCOMPARE(qs8(nearbyHint({"192.168.1.20", "10.0.0.5", "10.0.1.5"}, false)),
+            u"They need the LocalSend app open, on the same network as this PC (192.168.1.20, 10.0.0.5)"_s);
+        QCOMPARE(qs8(nearbyHint({}, true)), u"对方要装好并打开 LocalSend，和这台电脑连同一个网络"_s);
+    }
+
     // ---- what the rows say (Rows.h) -------------------------------------
 
     void lastReceived()

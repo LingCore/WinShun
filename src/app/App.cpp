@@ -6013,6 +6013,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             const auto access = m_index->volumeAccessKind();
             context[u"index_access"_s] = access == ntfs::VolumeAccess::Kind::Direct ? u"direct"_s
                 : access == ntfs::VolumeAccess::Kind::Service ? u"service"_s : u"directory-walk"_s;
+            // As set (索引方式): a PC that walks with the service running chose to.
+            context[u"index_access_setting"_s] = m_settings.indexAccess;
             // 索引哪些地方 (GitHub #52): in effect, as set, and each chosen folder's
             // last walk (no paths: they name the user).
             context[u"index_scope"_s] = m_foldersInEffect ? u"folders"_s : u"whole-disks"_s;
@@ -9743,7 +9745,10 @@ void App::adminTapCheck()
     // Both a portable copy and an all-users installed copy with WinShunService.exe
     // beside it offer to install the service from the row under 索引方式; only a
     // portable copy's own service offers an in-place update from there.
-    const bool shipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
+    // Looked for once a run (it does not come or go under a running copy):
+    // this is on the GUI thread, every time an administrator's window takes
+    // the front, and a disk once took 39 s to answer.
+    static const bool shipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
     const bool canInstall = userIsAdministrator() && shipped
         && (f.listener != Listener::Old || !Settings::portableFolder().isEmpty());
     const Advice advice = advise(m_settings.doubleCtrl && m_settings.doubleTapAction == u"launcher" && m_hotkeyOverAdmin,

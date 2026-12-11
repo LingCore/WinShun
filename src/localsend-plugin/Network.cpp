@@ -104,6 +104,17 @@ bool receiveAllowed(const Interface& i, ReceiveNetworks networks, const std::set
     return !i.networkId.empty() && allowedNetworks.count(i.networkId) > 0;
 }
 
+std::string describe(const Interface& i, bool receiving)
+{
+    const char* kind = hotspot(i) ? "hotspot" : !i.hardware ? "virtual" : i.type == kWifiType ? "Wi-Fi" : "wired";
+    const char* category = i.category == Interface::Category::Private ? "private"
+        : i.category == Interface::Category::Public                   ? "public"
+        : i.category == Interface::Category::Domain                   ? "domain"
+                                                                      : "unknown";
+    const char* use = !usable(i) ? "not used" : receiving ? "used, receiving" : "used, not receiving";
+    return "\"" + i.name + "\" " + i.ip + "/" + std::to_string(i.prefix) + ", " + kind + ", " + category + ": " + use;
+}
+
 bool sameSubnet(std::uint32_t a, std::uint32_t b, int prefix) noexcept
 {
     if (prefix <= 0)

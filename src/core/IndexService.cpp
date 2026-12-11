@@ -281,6 +281,15 @@ int crawlThreads()
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 2, 8);
 }
 
+// A walk again, behind an index that is already there to search: nobody is
+// waiting for it, so a few folders at a time. With crawlThreads() (8 on a
+// 12-thread PC) a walk of 4.9 million files kept 6 cores busy for 3 minutes
+// after every start, and the PC felt it (a user's diagnostics).
+int rewalkThreads()
+{
+    return std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 4, 2, 4);
+}
+
 bool contains(const std::vector<std::wstring>& list, std::wstring_view s)
 {
     return std::any_of(list.begin(), list.end(), [&](const std::wstring& x) { return win32::equalsIgnoreCase(x, s); });
@@ -2505,7 +2514,7 @@ bool IndexService::walkFolders(std::stop_token stop, FileIndex& index, const Cra
             if (r == root)
                 return n;
         }
-        const int n = placementOf(root).seeks ? 2 : crawlThreads();
+        const int n = placementOf(root).seeks ? 2 : rewalkThreads();
         threadsOn.emplace_back(std::wstring(root), n);
         return n;
     };
@@ -2778,7 +2787,8 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
         // The directory links the walk passes by, as the MFT's (GitHub #364).
         Crawler::SyncStats walkStats;
         walkStats.trackContent = m_watchWrites.load() && !firstBuild;
-        completed = crawler->sync(*index, std::move(walks), crawlThreads(), !firstBuild, stop, {}, nullptr, &walkStats);
+        completed = crawler->sync(*index, std::move(walks), firstBuild ? crawlThreads() : rewalkThreads(), !firstBuild, stop,
+            {}, nullptr, &walkStats);
         for (const std::wstring& root : walked)
             setReading(root, false);
         if (!walkStats.changedFiles.empty() || !walkStats.addedFiles.empty()) {

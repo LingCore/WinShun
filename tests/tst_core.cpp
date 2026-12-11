@@ -4759,6 +4759,7 @@ private slots:
             service.shutdown();
         }
         {
+            QVERIFY(ws::diagnostics::flush());
             QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
             QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
             const QByteArray text = events.readAll();
@@ -4852,6 +4853,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, later + u"\\later.txt"_s), 30'000);
         service.shutdown();
 
+        QVERIFY(ws::diagnostics::flush());
         QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
         QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
         const QByteArray text = events.readAll();
@@ -4992,6 +4994,7 @@ private slots:
             service.shutdown();
         }
 
+        QVERIFY(ws::diagnostics::flush());
         QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
         QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
         const QByteArray text = events.readAll();

@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace localsend {
 
@@ -43,6 +44,10 @@ std::string folderWords(const std::wstring& folder, const std::wstring& download
 // What kind of device, and its model unless that only says the kind again
 // (the LocalSend CLI is "headless", model "CLI"): "手机 · Pixel 8", "命令行工具".
 std::string deviceWords(const DeviceInfo& device, bool chinese);
+// Under 正在找… and 没找到设备: what the other side needs, and this PC's own
+// address to compare with the phone's (a phone on another network is never
+// found).
+std::string nearbyHint(const std::vector<std::string>& ownAddresses, bool chinese);
 
 // The 收到了 row: the last transfer that left files here. One that left
 // none (declined, unanswered, no space, cancelled before a file was whole)

@@ -418,6 +418,7 @@ private:
     Background<bool> m_folderCheck {[this] { refresh(); }}; // can files go where they are saved
 
     // The house thread: networks, the firewall, the receiver's clock.
+    std::string m_adaptersLogged; // its own
     std::thread m_house;
     std::mutex m_houseMutex;
     std::condition_variable m_houseWake;
@@ -554,8 +555,14 @@ void LocalSendPlugin::houseLoop()
                         || facts.blocked != m_firewall.blocked;
                     m_firewall = facts;
                 }
-                if (changed)
+                if (changed) {
+                    logInfo(!facts.known ? "Windows Firewall: could not be asked"
+                            : !facts.on  ? "Windows Firewall: off"
+                            : facts.blocked ? "Windows Firewall: on, this program blocked"
+                            : facts.allowed ? "Windows Firewall: on, this program allowed"
+                                            : "Windows Firewall: on, no rule for this program");
                     refresh(); // the firewall's hint came or went
+                }
             }
         });
         lock.lock();
@@ -607,13 +614,23 @@ void LocalSendPlugin::evaluate()
     NetState s;
     s.evaluated = true;
     std::vector<ListenAddress> listen;
+    std::string adapters; // all of them, the unused too: "why is my phone not found"
     for (const Interface& i : all) {
+        const bool receiving = o.receive && receiveAllowed(i, o.networks, allowed);
+        if (!i.loopback)
+            adapters += describe(i, receiving) + '\n';
         if (!usable(i))
             continue;
-        const bool receiving = o.receive && receiveAllowed(i, o.networks, allowed);
         s.networks.push_back({i, receiving});
         if (receiving)
             listen.push_back({i.ip, i.address, i.prefix});
+    }
+    if (adapters != m_adaptersLogged) {
+        m_adaptersLogged = adapters;
+        if (adapters.empty())
+            logInfo("no network adapter is up");
+        for (std::size_t at = 0, end = 0; (end = adapters.find('\n', at)) != std::string::npos; at = end + 1)
+            logInfo("adapter " + adapters.substr(at, end - at));
     }
     s.anyNetwork = !s.networks.empty();
     const std::vector<std::string> before = m_receiver->addresses();
@@ -1362,11 +1379,14 @@ Items LocalSendPlugin::rows(const std::string& words)
     for (const Device& d : devices)
         deviceRows.push_back(deviceRow(d, p, clipText, job.has_value()));
     // No device yet: Enter looks again (during a search too: it starts anew).
-    Item none = searching ? Item("search", t("正在找附近的设备…", "Looking for devices nearby…"),
-                                t("对方要打开 LocalSend，并且和这台电脑连着同一个网络 · Enter 再找一次",
-                                    "They need LocalSend open, on the same network as this PC · Enter looks again"))
-                          : Item("search", t("附近没找到设备", "No devices found nearby"),
-                                t("对方打开 LocalSend、连上同一个 Wi-Fi 以后，按 Enter 再找一次", "Open LocalSend there, on the same Wi-Fi, then Enter looks again"));
+    std::vector<std::string> ownAddresses;
+    {
+        const std::lock_guard lock(m_mutex);
+        for (const DiscoveryNetwork& n : m_net.networks)
+            ownAddresses.push_back(n.link.ip);
+    }
+    Item none("search", searching ? t("正在找附近的设备…", "Looking for devices nearby…") : t("附近没找到设备", "No devices found nearby"),
+        nearbyHint(ownAddresses, chinese()));
     none.withIcon("glyph:U+E721").withActions({{"search", t("再找一次", "Look again"), "Enter"}});
     if (p.source != Payload::Source::None) {
         if (deviceRows.empty()) {

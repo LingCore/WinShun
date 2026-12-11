@@ -6,6 +6,7 @@
 #include "Wtf8.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -71,7 +72,36 @@ QMap<QString, QByteArray> unpack(const QString& path)
 class DiagnosticsTest : public QObject {
     Q_OBJECT
 private slots:
-    void cleanup() { diagnostics::initialize({}); }
+    void cleanup()
+    {
+        diagnostics::setBeforeWriteForTest({});
+        diagnostics::initialize({});
+    }
+    // A disk that takes seconds to answer: whoever records an event is not
+    // held up (a user's search window stood still for 49 s making the
+    // journal's folder), and nothing is lost or put out of order.
+    void recordDoesNotWaitForTheDisk()
+    {
+        QTemporaryDir dir;
+        diagnostics::initialize(dir.path());
+        std::atomic<bool> answers = false;
+        diagnostics::setBeforeWriteForTest([&] {
+            for (int i = 0; i < 200 && !answers; ++i) // 2 s at most
+                ::Sleep(10);
+        });
+        QElapsedTimer called;
+        called.start();
+        for (int i = 0; i < 3; ++i)
+            diagnostics::record(u"slow-disk"_s, {{u"number"_s, i}});
+        const qint64 took = called.elapsed();
+        answers = true;
+        QVERIFY2(took < 500, qPrintable(u"record() took %1 ms"_s.arg(took)));
+        // What was recorded is in the very next export, in order.
+        const auto records = events(diagnostics::current()->snapshot());
+        QCOMPARE(records.size(), 3);
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(records[i].value(u"details"_s).toObject().value(u"number"_s).toInt(-1), i);
+    }
     void boundedRotationAndUnicode()
     {
         QTemporaryDir dir;

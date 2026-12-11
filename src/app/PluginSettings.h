@@ -15,6 +15,7 @@
 #include "PluginInstalled.h"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -376,7 +377,14 @@ private:
     friend class PluginGallery; // reads the host, the language and the cards (their icons)
     struct Preview;
     void rebuild(); // the cards from the host and the settings
+    void updateCards(); // as rebuild(), with what is on disk as last looked
     PluginListModel::Card cardFor(const QString& id) const;
+    // What a card says that only the disk knows.
+    struct OnDisk {
+        bool readme = false;
+        bool data = false; // the plugin has kept data
+    };
+    mutable QHash<QString, OnDisk> m_onDisk; // by plugin id
     void setMessage(const QString& message);
     void readMemory(); // the resident processes' working sets, into the status lines
     PluginInstalled finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall = false, bool allow = false,
