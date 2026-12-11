@@ -3460,6 +3460,10 @@ The unfinished recording is kept at: %1</translation>
         <translation>Annotations given up · Ctrl+Z brings them back</translation>
     </message>
     <message>
+        <source>已取消选区 · 再点一次右键退出截图</source>
+        <translation>Selection cleared · right-click again to leave the screenshot</translation>
+    </message>
+    <message>
         <source>截图晾衣绳已关闭，在截图设置里打开后才能挂</source>
         <translation>The screenshot clothesline is off; turn it on in the capture settings to hang pictures</translation>
     </message>

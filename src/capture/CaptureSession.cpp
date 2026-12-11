@@ -1974,6 +1974,11 @@ void CaptureSession::back(bool leave)
         } else {
             m_selection = {};
             m_phase = Phase::Hover;
+            // Picking again, a maximized window under the pointer lights its whole
+            // monitor, as before the capture, while another stays dark: taken
+            // for gone, with that one left behind. Only the right button comes
+            // here (Esc leaves).
+            showNotice(tr("已取消选区 · 再点一次右键退出截图"));
         }
         if (m_cursorScreen >= 0)
             updateHover(m_cursorScreen, m_cursorAt);

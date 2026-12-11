@@ -1132,6 +1132,9 @@ private slots:
         QVERIFY(!rig.session.hasSelection());
         QVERIFY(rig.screen.dimmed()); // back to hover: outside the prospective selection stays dim
         QCOMPARE(finished.count(), 0);
+        // With a maximized window under the pointer this screen looks as before
+        // the capture, another monitor still dark: said that it goes on.
+        QCOMPARE(rig.screen.notice(), u"已取消选区 · 再点一次右键退出截图"_s);
         rig.session.pointerPress(0, {50, 50}, Qt::RightButton);
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Cancel);
