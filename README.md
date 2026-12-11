@@ -153,7 +153,7 @@
 | 下载哪个 | 适合谁 |
 |---|---|
 | **安装版** `WinShun-版本号-x64-setup.exe` | 大多数人。“为所有用户安装”带索引服务，最快；“只为我安装”不要管理员权限，只索引你选的文件夹 |
-| **便携版** `WinShun-版本号-x64-portable.zip` | 不想安装。解压后运行 `WinShun.exe`，设置和索引都在旁边的 `data` 文件夹，可以整个带走 |
+| **便携版** `WinShun-版本号-x64-portable.zip` | 不想安装。解压后运行 `WinShun.exe`，设置和索引都在旁边的 `data` 文件夹，可以整个带走；不要了就在设置 › 常规里点“清理并退出”，再删文件夹 |
 | **离线安装版** `WinShun-版本号-x64-offline-setup.exe` | 没网的电脑。自带增强文字识别组件 |
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`，再 `scoop install winshun` |
 | **WinGet** | `winget install LingCore.WinShun` |

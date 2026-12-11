@@ -3076,6 +3076,39 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #643
+                    objectName: "removePortableRow"
+                    shown: window.editor.removedByDeleting
+                    title: qsTr("删除便携版")
+                    keywords: qsTr("卸载;删除;清理;残留;注册表;右键菜单;绿色版;uninstall;remove;clean;registry;context menu;portable").split(";")
+                    description: qsTr("删掉文件夹之前点一下，把右键菜单、开机启动等从系统里清掉")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        id: removePortableButton
+
+                        property bool confirming: false
+
+                        objectName: "removePortableButton"
+                        text: confirming ? qsTr("会退出 Win顺，再点一次") : qsTr("清理并退出")
+                        onClicked: {
+                            if (confirming) {
+                                confirming = false
+                                window.editor.cleanUpAndQuit()
+                            } else {
+                                confirming = true
+                                removePortableTimer.restart()
+                            }
+                        }
+
+                        Timer {
+                            id: removePortableTimer
+                            interval: 4000
+                            onTriggered: removePortableButton.confirming = false
+                        }
+                    }
+                }
+
                 SettingRow {
                     title: qsTr("恢复默认设置")
                     keywords: qsTr("重置;默认;reset").split(";")

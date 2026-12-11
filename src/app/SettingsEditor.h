@@ -95,6 +95,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool explorerPinPicture READ explorerPinPicture WRITE setExplorerPinPicture NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerHangPicture READ explorerHangPicture WRITE setExplorerHangPicture NOTIFY changed FINAL)
     Q_PROPERTY(bool uriProtocol READ uriProtocol WRITE setUriProtocol NOTIFY changed FINAL)
+    Q_PROPERTY(bool removedByDeleting READ removedByDeleting CONSTANT FINAL) // a portable copy: 清理并退出 is there
     Q_PROPERTY(bool explorerTyping READ explorerTyping WRITE setExplorerTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerTypingFrame READ explorerTypingFrame WRITE setExplorerTypingFrame NOTIFY changed FINAL)
     Q_PROPERTY(bool desktopTyping READ desktopTyping WRITE setDesktopTyping NOTIFY changed FINAL)
@@ -1370,6 +1371,10 @@ public:
     Q_INVOKABLE void resetIndexFolder() { setIndexFolder({}); } // back to the default place
     Q_INVOKABLE void openIndexFolder();
     Q_INVOKABLE void restart() { emit restartRequested(); } // after changing the renderer
+    bool removedByDeleting() const { return Settings::removedByDeleting(); }
+    // 删除便携版 › 清理并退出 (GitHub #643): takes back what this copy added to
+    // Windows and quits, saying so in a box (UninstallCleanup.h).
+    Q_INVOKABLE void cleanUpAndQuit();
 
     // 拾穗计划 page
     Q_INVOKABLE void openUrl(const QString& url);

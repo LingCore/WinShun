@@ -15,6 +15,7 @@
 #include "Preview.h"
 #include "QmlRuntime.h"
 #include "RepeatFilter.h"
+#include "ScoopInstall.h"
 #include "Settings.h"
 #include "StartupAccess.h"
 #include "platform/ClipboardTextMime.h"
@@ -38,6 +39,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -264,8 +266,12 @@ int main(int argc, char* argv[])
     if (ws::Settings::profile().isEmpty()) {
         const QString folder = ws::Settings::portableFolder();
         portable = !folder.isEmpty();
-        if (portable)
+        if (portable) {
             ws::Settings::useProfile(folder);
+            // Scoop's has a data folder too, but its uninstall cleans up.
+            ws::Settings::setRemovedByDeleting(
+                !ws::scoop::detect(QFileInfo(QDir::fromNativeSeparators(folder)).absolutePath()));
+        }
     }
     const bool preview = ws::preview::wanted(wideArgs);
     const bool pieHelper = wideArgs.contains(u"--drop-pie-helper"_s);
@@ -382,14 +388,17 @@ int main(int argc, char* argv[])
     // a welcome guide still to come waits for Finish (App::showOnboarding).
     QCommandLineOption setupPage(u"setup-page"_s, u"With --background: started by Setup before its last page closes."_s);
     setupPage.setFlags(QCommandLineOption::HiddenFromHelp);
+    // With --uninstall-cleanup, from the settings' 清理并退出: how it went, in a box.
+    QCommandLineOption showResult(u"show-result"_s, u"With --uninstall-cleanup: say how it went in a message box."_s);
+    showResult.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOptions({background, toggle, query, quit, settings, settingsAt, takeAutostart, hadAutostart, uninstallCleanup, profile,
-        dump, unelevatedOnce, setupPage});
+        dump, unelevatedOnce, setupPage, showResult});
     parser.process(app);
 
     // Before the instance check: it ends this copy itself and must not hand
     // anything to another copy that runs (the mutex is the same for all).
     if (parser.isSet(uninstallCleanup))
-        return ws::uninstall::cleanup();
+        return ws::uninstall::cleanup(parser.isSet(showResult));
 
     // The installer, once it has installed this copy: an autostart set up by
     // a portable copy (or the version before) now starts it. Through the

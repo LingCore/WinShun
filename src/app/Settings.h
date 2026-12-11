@@ -996,7 +996,13 @@ struct Settings {
     // folder exists, else empty. Used as the profile; works before
     // QCoreApplication exists.
     static QString portableFolder();
-    static bool windowsClipboardHistory(); // Windows' own clipboard history is on (Settings > System > Clipboard)
+    // A portable copy that is removed by deleting its folder (not Scoop's,
+    // whose uninstall cleans up). A new one adds nothing to Windows unless
+    // asked: no right-click entries, no winshun:// (GitHub #643); and the
+    // settings offer 清理并退出. Told once at start, before anything loads.
+    static void setRemovedByDeleting(bool on);
+    static bool removedByDeleting();
+    static bool windowsClipboardHistory();// Windows' own clipboard history is on (Settings > System > Clipboard)
     static bool hasClipboardSettings(); // the file has a [Clipboard] section: written by a version with the clipboard history
     static QString resolveLanguage(const QString& language); // "system" -> zh with a Chinese Windows, else en
     // What is typed or written for a share, as it is kept: "\\host" (all SMB

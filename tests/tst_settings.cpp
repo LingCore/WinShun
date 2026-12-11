@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -1559,6 +1560,53 @@ private slots:
         ws::Settings read;
         read.load();
         QVERIFY(!read.uriProtocol);
+    }
+
+    // GitHub #643: a portable copy is removed by deleting its folder, so a new
+    // one adds nothing to Windows unless asked.
+    void newPortableCopyAddsNothingToWindows()
+    {
+        const auto adds = [](const ws::Settings& s) {
+            return QList<bool> {s.explorerMenu, s.explorerPinPicture, s.explorerHangPicture, s.uriProtocol};
+        };
+        const QList<bool> none {false, false, false, false};
+        const QList<bool> all {true, true, true, true};
+        const auto portable = qScopeGuard([] { ws::Settings::setRemovedByDeleting(false); });
+        ws::Settings::setRemovedByDeleting(true);
+
+        QTemporaryDir fresh;
+        QVERIFY(fresh.isValid());
+        ws::Settings::useProfile(fresh.path());
+        ws::Settings first;
+        first.load();
+        QCOMPARE(adds(first), none);
+        QCOMPARE(adds(ws::Settings::defaults()), none); // 恢复默认设置 too
+        ws::Settings second; // nothing saved in between: loading alone has written to the ini by now
+        second.load();
+        QCOMPARE(adds(second), none);
+        second.explorerMenu = true; // asked for: it stays
+        QVERIFY(second.saveChecked());
+        ws::Settings asked;
+        asked.load();
+        QVERIFY(asked.explorerMenu);
+
+        // A copy used before, whose ini does not say: it had them, it keeps them.
+        QTemporaryDir used;
+        QVERIFY(used.isValid());
+        ws::Settings::useProfile(used.path());
+        QSettings(ws::Settings::filePath(), QSettings::IniFormat).setValue(u"Setup/Completed"_s, true);
+        ws::Settings old;
+        old.load();
+        QCOMPARE(adds(old), all);
+
+        // Installed (and Scoop, which cleans up when uninstalled): as before.
+        ws::Settings::setRemovedByDeleting(false);
+        QTemporaryDir installed;
+        QVERIFY(installed.isValid());
+        ws::Settings::useProfile(installed.path());
+        ws::Settings usual;
+        usual.load();
+        QCOMPARE(adds(usual), all);
     }
 
     // GitHub #351: with the Everything compatibility on, the folders excluded

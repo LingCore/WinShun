@@ -11,6 +11,7 @@
 #include "platform/SettingBroadcast.h"
 #include "platform/Shell.h"
 #include "platform/ShellMenu.h"
+#include "platform/TaskbarSearch.h"
 #include "platform/WinV.h"
 
 #include <PathText.h>
@@ -40,11 +41,13 @@ namespace ws::uninstall {
 namespace {
 
 bool g_chinese = true;
+QStringList g_said; // for the message box (--show-result)
 
 // What was done, one line each, to standard output as UTF-8. Started from a
 // terminal the program has no stdout of its own: then the parent's console.
 void say(const QString& zh, const QString& en)
 {
+    g_said << (g_chinese ? zh : en);
     static HANDLE out = [] {
         HANDLE handle = ::GetStdHandle(STD_OUTPUT_HANDLE);
         if (!handle || handle == INVALID_HANDLE_VALUE) {
@@ -55,7 +58,7 @@ void say(const QString& zh, const QString& en)
     }();
     if (!out || out == INVALID_HANDLE_VALUE)
         return;
-    const QByteArray line = (g_chinese ? zh : en).toUtf8() + "\r\n";
+    const QByteArray line = g_said.constLast().toUtf8() + "\r\n";
     DWORD written = 0;
     ::WriteFile(out, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
 }
@@ -190,12 +193,8 @@ bool removeService(const QString& appDir, bool* touched)
     return code == 0;
 }
 
-} // namespace
-
-int cleanup()
+int takeBack(const QString& appDir)
 {
-    g_chinese = QLocale::system().language() == QLocale::Chinese;
-    const QString appDir = QDir::fromNativeSeparators(QCoreApplication::applicationDirPath());
     bool failed = false;
 
     if (!endThisCopy(appDir)) {
@@ -223,6 +222,9 @@ int cleanup()
     shellmenu::applyUriProtocol(false);
     say(u"已清除资源管理器右键菜单和 winshun:// 链接里属于这份的项。"_s,
         u"Explorer menu entries and the winshun:// link entry of this copy removed."_s);
+
+    if (taskbar::removeButtonShortcut(QDir::toNativeSeparators(appDir + u"/WinShunSearch.exe"_s).toStdWString()))
+        say(u"已删掉开始菜单里的任务栏搜索按钮快捷方式。"_s, u"The Start menu shortcut of the taskbar button was removed."_s);
 
     const DWORD pathError = cli::removeFromUserPath(cli::binFolder());
     if (pathError == 0) {
@@ -286,6 +288,30 @@ int cleanup()
     say(failed ? u"清理没有全部完成。"_s : u"清理完成，设置和数据没动。"_s,
         failed ? u"Cleanup did not finish everything."_s : u"Cleanup done; settings and data were left alone."_s);
     return failed ? 1 : 0;
+}
+
+} // namespace
+
+int cleanup(bool showResult)
+{
+    g_chinese = QLocale::system().language() == QLocale::Chinese;
+    if (showResult) { // in Win顺's own language, as the button that asked
+        Settings settings;
+        settings.load();
+        g_chinese = Settings::resolveLanguage(settings.language) == u"zh";
+    }
+    const QString appDir = QDir::fromNativeSeparators(QCoreApplication::applicationDirPath());
+    const int code = takeBack(appDir);
+    if (showResult) {
+        QString text = g_said.join(u'\n');
+        if (code == 0) {
+            text += (g_chinese ? u"\n\n现在可以删掉这个文件夹了：\n"_s : u"\n\nYou can delete this folder now:\n"_s)
+                + QDir::toNativeSeparators(appDir);
+        }
+        ::MessageBoxW(nullptr, reinterpret_cast<const wchar_t*>(text.utf16()), g_chinese ? L"Win顺" : L"WinShun",
+            MB_OK | MB_SETFOREGROUND | (code == 0 ? MB_ICONINFORMATION : MB_ICONWARNING));
+    }
+    return code;
 }
 
 } // namespace ws::uninstall

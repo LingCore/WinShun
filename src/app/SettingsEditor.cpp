@@ -5066,6 +5066,14 @@ void SettingsEditor::openDataFolder()
     shell::open(Settings::dataDir());
 }
 
+void SettingsEditor::cleanUpAndQuit()
+{
+    // A process of its own: it asks this one to quit first, so that nothing
+    // is written again behind it.
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), {u"--uninstall-cleanup"_s, u"--show-result"_s}))
+        qWarning() << "Cleanup: could not start";
+}
+
 void SettingsEditor::exportDiagnostics()
 {
     if (m_diagnosticsBusy)

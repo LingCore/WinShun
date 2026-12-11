@@ -86,5 +86,9 @@ inline constexpr wchar_t kButtonAppId[] = L"LingCore.WinShun.Search";
 std::wstring buttonShortcut(const std::wstring& button, const std::wstring& name);
 // A shortcut to `button` is pinned to the taskbar. COM must be initialised.
 bool buttonPinned(const std::wstring& button);
+// Deletes the shortcut to `button` in the user's own Start menu (the one
+// buttonShortcut made; an installer for all users has its own, elsewhere).
+// Whether there was one and it went. COM must be initialised.
+bool removeButtonShortcut(const std::wstring& button);
 
 } // namespace ws::taskbar

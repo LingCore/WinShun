@@ -300,6 +300,18 @@ std::wstring buttonShortcut(const std::wstring& button, const std::wstring& name
     return link;
 }
 
+bool removeButtonShortcut(const std::wstring& button)
+{
+    const std::wstring programs = knownFolder(FOLDERID_Programs);
+    if (programs.empty())
+        return false;
+    const std::wstring link = findShortcut(programs, button);
+    if (link.empty() || !::DeleteFileW(link.c_str()))
+        return false;
+    ::SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, link.c_str(), nullptr);
+    return true;
+}
+
 bool buttonPinned(const std::wstring& button)
 {
     const std::wstring data = knownFolder(FOLDERID_RoamingAppData);

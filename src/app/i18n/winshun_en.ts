@@ -10037,6 +10037,26 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Open</translation>
     </message>
     <message>
+        <source>删除便携版</source>
+        <translation>Remove this portable copy</translation>
+    </message>
+    <message>
+        <source>卸载;删除;清理;残留;注册表;右键菜单;绿色版;uninstall;remove;clean;registry;context menu;portable</source>
+        <translation>uninstall;remove;delete;clean;leftovers;registry;context menu;right-click;portable</translation>
+    </message>
+    <message>
+        <source>删掉文件夹之前点一下，把右键菜单、开机启动等从系统里清掉</source>
+        <translation>Click before deleting the folder: takes the right-click entries, autostart and the like out of Windows</translation>
+    </message>
+    <message>
+        <source>会退出 Win顺，再点一次</source>
+        <translation>WinShun will quit: click again</translation>
+    </message>
+    <message>
+        <source>清理并退出</source>
+        <translation>Clean up and quit</translation>
+    </message>
+    <message>
         <source>恢复默认设置</source>
         <translation>Restore defaults</translation>
     </message>

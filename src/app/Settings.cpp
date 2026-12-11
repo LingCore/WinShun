@@ -46,6 +46,7 @@ namespace ws {
 namespace {
 
 QString g_profile; // see Settings::useProfile()
+bool g_removedByDeleting = false; // see Settings::setRemovedByDeleting()
 // Settings::filePath(), asked of QSettings once: a QSettings of the file made
 // on the GUI thread waits on the file's mutex while the writer has it.
 QMutex g_filePathMutex;
@@ -808,6 +809,16 @@ QString Settings::portableFolder()
     return QFileInfo(folder).isDir() ? QDir::toNativeSeparators(folder) : QString();
 }
 
+void Settings::setRemovedByDeleting(bool on)
+{
+    g_removedByDeleting = on;
+}
+
+bool Settings::removedByDeleting()
+{
+    return g_removedByDeleting;
+}
+
 QString Settings::dataDir()
 {
     if (!g_profile.isEmpty())
@@ -1030,6 +1041,8 @@ Settings Settings::defaults()
     d.renderer = defaultRenderer();
     d.transparency = lowMemory() ? u"off"_s : u"on"_s;
     d.corners = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11 ? u"round"_s : u"square"_s;
+    if (removedByDeleting())
+        d.explorerMenu = d.explorerPinPicture = d.explorerHangPicture = d.uriProtocol = false;
     return d;
 }
 
@@ -1131,10 +1144,24 @@ void Settings::load()
         fileManager = d.fileManager;
     fileManagerOpenCommand = readOrDefault(s, u"Launcher/FileManagerOpenCommand"_s, d.fileManagerOpenCommand).trimmed();
     fileManagerRevealCommand = readOrDefault(s, u"Launcher/FileManagerRevealCommand"_s, d.fileManagerRevealCommand).trimmed();
-    explorerMenu = readOrDefault(s, u"Launcher/ExplorerMenu"_s, d.explorerMenu);
-    explorerPinPicture = readOrDefault(s, u"Launcher/ExplorerPinPicture"_s, d.explorerPinPicture);
-    explorerHangPicture = readOrDefault(s, u"Launcher/ExplorerHangPicture"_s, d.explorerHangPicture);
-    uriProtocol = readOrDefault(s, u"Launcher/UriProtocol"_s, d.uriProtocol);
+    // What Win顺 adds to Windows. An ini with other things in it but not these
+    // is an earlier version's, which had them on. A new copy removed by
+    // deleting its folder has them off, written at once: loading writes to the
+    // ini too (below), so the next load is not a first run.
+    const struct {
+        bool Settings::* on;
+        QString key;
+    } added[] = {
+        {&Settings::explorerMenu, u"Launcher/ExplorerMenu"_s},
+        {&Settings::explorerPinPicture, u"Launcher/ExplorerPinPicture"_s},
+        {&Settings::explorerHangPicture, u"Launcher/ExplorerHangPicture"_s},
+        {&Settings::uriProtocol, u"Launcher/UriProtocol"_s},
+    };
+    for (const auto& a : added) {
+        this->*a.on = readOrDefault(s, a.key, !firstRun || d.*a.on);
+        if (firstRun && removedByDeleting())
+            s.setValue(a.key, this->*a.on);
+    }
     // On for new installs; an ini from before without the key had it off.
     explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, firstRun ? d.explorerTyping : false);
     explorerTypingFrame = readOrDefault(s, u"Launcher/ExplorerTypingFrame"_s, d.explorerTypingFrame);
