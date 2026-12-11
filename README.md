@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.85.0**
+
+- 🎯 **截图能框住窗口里的元素**：浏览器、VS Code、微信、QQ 里的按钮、图片、聊天气泡，鼠标指到就框住。
+- 🧊 **新插件“模型预览”**：打开 FBX 模型旋转、缩放着看（感谢 @csdjk）。
+- 🖱️ **鼠标手势能运行命令、生成二维码、截图**；修复 7-Zip 压缩时名字被改掉（#644）。
+
+详见 [0.85.0 发布说明](docs/release-notes/v0.85.0.md)。
+
 **0.84.0**
 
 - 📋 **剪贴板点一下就能复制**：设置 › 剪贴板里“单击一条时”可以选预览、复制或粘贴。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 🔄 **多台电脑同步**设置和收藏（同步盘文件夹或云备份插件）；📋 **从 CopyQ 导入**，标签页变成分组；🔢 序号工具直接拖出箭头（#639）。
 - 🛠️ 修复在设置里点更新后**剪贴板呼不出来**、Chrome 里双击 Alt 开错位置、Win+D 回到桌面后打字没反应。
 
-详见 [0.82.0 发布说明](docs/release-notes/v0.82.0.md)。
-
-**0.81.0**
-
-- ⌨️ **剪贴板可以单独设一个双击键**：连按两下右 Ctrl、Caps Lock 或某个 F 键就打开剪贴板历史（默认不开）。
-- 🖱️ 鼠标手势 2.7.0：**管理员窗口里也能画手势**（Win顺 以管理员身份运行时）；任务栏自动隐藏时最大化的程序里不再失灵（#635）；笔记本“关闭屏幕”不再让电脑睡眠（#636）。
-- 🛠️ 修复“省内存”绘制下**截图编辑画面错乱**（#632）、**剪贴板分类滚不动**（#633）；荧光笔矩形可调圆角；退出 Win顺 后索引服务也跟着停。
-
-详见 [0.81.0 发布说明](docs/release-notes/v0.81.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.82.0 发布说明](docs/release-notes/v0.82.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.85.0**
+
+- 🎯 **Screenshots pick elements inside windows**: buttons, pictures and message bubbles in browsers, VS Code and chat apps.
+- 🧊 **New plugin, Model preview**: turn and zoom an FBX model (thanks to @csdjk).
+- 🖱️ **Gestures run commands, show QR codes and take screenshots**; 7-Zip's archive name is left alone (#644).
+
+See the [0.85.0 release notes](docs/release-notes/v0.85.0.md).
+
 **0.84.0**
 
 - 📋 **One click can copy**: a clicked clipboard entry can be previewed, copied or pasted, your choice.
@@ -514,15 +522,7 @@ See the [0.83.0 release notes](docs/release-notes/v0.83.0.md).
 - 🔄 **Settings and favorites synced between computers** (a synced folder or the Cloud backup plugin); 📋 **import from CopyQ**, tabs becoming groups; 🔢 drag with the number tool to point with an arrow (#639).
 - 🛠️ Fixes **no clipboard after updating** from the settings window, double Alt opening in the wrong place in Chrome, and nothing happening on the desktop after Win+D.
 
-See the [0.82.0 release notes](docs/release-notes/v0.82.0.md).
-
-**0.81.0**
-
-- ⌨️ **A double tap of its own for the clipboard**: tap right Ctrl, Caps Lock or an F key twice to open the clipboard history (off by default).
-- 🖱️ Mouse gestures 2.7.0: **gestures in administrator windows** (when WinShun runs as administrator); they work again in maximized windows with an auto-hiding taskbar (#635); “screen off” no longer puts a laptop to sleep (#636).
-- 🛠️ Fixes **ghost pictures while editing a screenshot** in the memory-saving drawing mode (#632) and **clipboard categories out of reach** in a narrow window (#633); the highlighter's rectangle can round its corners; the index service stops when WinShun does.
-
-See the [0.81.0 release notes](docs/release-notes/v0.81.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.82.0 release notes](docs/release-notes/v0.82.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
