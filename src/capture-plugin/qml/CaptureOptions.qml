@@ -663,9 +663,10 @@ Column {
                         }
                     }
                     ToggleRow {
+                        visible: !card.editor.captureWindowsOnly // nothing inside a window is looked for then
                         key: "captureControlsUia"
-                        title: qsTr("识别 WinUI 等程序里的控件")
-                        description: qsTr("自动框选设置、计算器等程序中的按钮和侧栏。Chrome、Edge、VS Code 这类 Chromium 程序不问（一问它们就打开屏幕阅读器模式），只框子窗口或整个窗口，可手动框选；管理员权限程序中的控件可能不可用。")
+                        title: qsTr("识别窗口里的元素")
+                        description: qsTr("鼠标指到哪，就框出那里的按钮、图片、卡片或一段文字，浏览器、VS Code、微信里也行；滚轮向上框得更大。关闭后只框窗口和系统控件。")
                     }
                     ToggleRow {
                         key: "captureGridLines"

@@ -887,7 +887,7 @@ void CaptureApp::apply()
     m_capture->setToolbarOrder(o.toolbarOrder);
     m_capture->setIncludeCursor(o.cursor);
     m_capture->setHdrFile(o.hdrFile);
-    m_capture->setControlDetection(o.controlsUia);
+    m_capture->setElementDetection(o.controlsUia);
     m_capture->setWindowsOnly(o.windowsOnly);
     m_capture->setDelay(o.delay);
     m_capture->setHistory(QDir(m_dataDir).filePath(u"capture-history"_s), o.historyCount);

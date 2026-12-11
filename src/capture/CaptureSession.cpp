@@ -1,4 +1,5 @@
 #include "CaptureSession.h"
+#include "PictureElements.h"
 #include "ToolbarLayout.h"
 
 #include <QColor>
@@ -892,15 +893,22 @@ void CaptureSession::updateHover(int screen, QPoint p)
         return list;
     };
     // 只检测窗口 (#360): the window itself and the screen; its child windows are
-    // not listed, and UI Automation is not asked.
+    // not listed, UI Automation is not asked and the picture is not read.
     std::vector<QRect> chain = m_windowsOnly ? hitChain(tops, {}, p, s->bounds()) : hitChain(tops, children, p, s->bounds());
-    // The window the point is in: UI Automation may know more of it than its child windows.
-    if (m_windows.probe && m_phase == Phase::Hover && !m_windowsOnly) {
-        for (std::size_t i = above; i < tops.size(); ++i) {
-            if (tops[i].intersected(s->bounds()).contains(p)) {
+    if (!m_windowsOnly) {
+        const auto window = std::ranges::find_if(tops, [&](const QRect& r) { return r.intersected(s->bounds()).contains(p); });
+        // UI Automation may know more of the window than its child windows.
+        if (m_windows.probe && m_phase == Phase::Hover && window != tops.end()) {
+            if (const auto i = static_cast<std::size_t>(window - tops.begin()); i >= above)
                 m_windows.probe(i - above, origin + p);
-                break;
-            }
+        }
+        // And the picture shows what neither of them lists.
+        if (m_windows.elements) {
+            const QRect area = window != tops.end() ? window->intersected(s->bounds()) : s->bounds();
+            std::vector<QRect> seen = m_windows.elements(area.translated(origin), origin + p);
+            for (QRect& r : seen)
+                r.translate(-origin);
+            chain = withElements(std::move(chain), seen, s->dpr());
         }
     }
     // Stepped out with the wheel: stays out while that pick is still there.

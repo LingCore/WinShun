@@ -1048,6 +1048,14 @@ add_test(NAME tst_capturesettings COMMAND tst_capturesettings)
 set_tests_properties(tst_capturesettings PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# What the frozen picture shows as elements to pick (src/capture/PictureElements).
+qt_add_executable(tst_pictureelements tst_pictureelements.cpp)
+target_link_libraries(tst_pictureelements PRIVATE wscapture Qt6::Gui Qt6::Test)
+set_target_properties(tst_pictureelements PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_pictureelements COMMAND tst_pictureelements)
+set_tests_properties(tst_pictureelements PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The screen capture's geometry, HDR mapping and state machine (src/capture),
 # without windows.
 qt_add_executable(tst_capture tst_capture.cpp ${PROJECT_SOURCE_DIR}/src/capture/CaptureSession.cpp

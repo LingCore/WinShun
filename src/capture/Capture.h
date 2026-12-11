@@ -11,6 +11,7 @@
 #include "Grabber.h"
 #include "GraphicsLoss.h"
 #include "LongCapture.h"
+#include "PictureElements.h"
 #include "PinManager.h"
 #include "Recorder.h"
 #include "SizePresets.h"
@@ -210,8 +211,9 @@ public:
     // On an HDR monitor, saving writes an HDR file (.jxr) beside the PNG too
     // ([Capture] HdrFile, GitHub #133); copies and pins stay as they are.
     void setHdrFile(bool on) { m_hdrFile = on; }
-    // UI Automation for the controls that are not child windows ([Capture] ControlsUia).
-    void setControlDetection(bool on) { m_uiaEnabled = on; }
+    // The hover picks the elements inside a window too ([Capture] ControlsUia):
+    // UI Automation's controls and what the frozen picture shows.
+    void setElementDetection(bool on) { m_detectElements = on; }
     // The hover picks whole windows only, not their controls ([Capture] WindowsOnly, #360).
     void setWindowsOnly(bool on) { m_session.setWindowsOnly(on); }
     void setColorFormat(ColorFormat format) { m_session.setColorFormat(format); }
@@ -370,6 +372,8 @@ private:
     void drawCursorInShots(); // [Capture] IncludeCursor
     void askUia(std::size_t window, QPoint point); // the hover is in top-level window `window`
     void uiaAnswered(const UiaProbe::Answer& answer);
+    // CaptureSession::Windows::elements, from the picture shown on the monitor there.
+    std::vector<QRect> elementsAt(const QRect& area, QPoint point);
     // Diagnostics (CaptureDiagnostics.h): a tick every 50 ms while the overlay
     // shows tells how long the GUI thread was held up and whether the pointer
     // over the overlay is hidden; recordCapture() writes the capture's summary.
@@ -416,7 +420,8 @@ private:
     QElapsedTimer m_clock; // since the hotkey
     bool m_includeCursor = false;
     bool m_hdrFile = false;
-    bool m_uiaEnabled = true;
+    bool m_detectElements = true;
+    std::unique_ptr<ElementReader> m_elements; // made with the first question of a capture
     std::unique_ptr<UiaProbe> m_uia; // made with the first question of a capture
     UiaGate m_uiaGate;
     int m_uiaLogged = 0;

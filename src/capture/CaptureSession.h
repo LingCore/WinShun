@@ -301,6 +301,11 @@ public:
         // (UiaProbe); what it finds is joined to children(i) and refreshHover()
         // called. Optional.
         std::function<void(std::size_t i, QPoint point)> probe;
+        // What the frozen picture shows at `point` within `area` (the window
+        // there, or the monitor), the innermost first (PictureElements); all
+        // physical, virtual desktop. Empty while it is being read, and
+        // refreshHover() is called once it has been. Optional.
+        std::function<std::vector<QRect>(const QRect& area, QPoint point)> elements;
     };
 
 

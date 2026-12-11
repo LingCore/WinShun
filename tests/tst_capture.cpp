@@ -3818,6 +3818,50 @@ private slots:
         QCOMPARE(rig.session.selectionRect(), QRect(300, 300, 100, 100));
     }
 
+    // What the picture shows inside a window (a browser's, which cannot be
+    // asked for its controls) is picked like a control: the innermost first,
+    // the wheel out from it to the window. Not with whole windows only.
+    void elementsSeenInThePictureAreHovered()
+    {
+        Rig rig;
+        const QRect window(100, 100, 600, 500);
+        const QRect card(150, 200, 300, 200);
+        const QRect picture(170, 220, 120, 90);
+        QList<QRect> areas;
+        std::vector<QRect> seen; // nothing until the picture has been read
+        CaptureSession::Windows windows;
+        windows.tops = {window};
+        windows.elements = [&](const QRect& area, QPoint) {
+            areas.append(area);
+            return seen;
+        };
+        rig.session.begin({&rig.screen}, std::move(windows));
+        rig.session.pointerMove(0, {200, 250});
+        QCOMPARE(rig.screen.hover(), window);
+        QCOMPARE(areas.constLast(), window); // asked about the window's part of the picture
+        seen = {picture, card};
+        rig.session.refreshHover();
+        QCOMPARE(rig.screen.hover(), picture);
+        rig.session.wheel(0, {200, 250}, 1);
+        QCOMPARE(rig.screen.hover(), card);
+        rig.session.wheel(0, {200, 250}, 1);
+        QCOMPARE(rig.screen.hover(), window);
+        QVERIFY(rig.session.keyPressed(Qt::Key_Tab, Qt::NoModifier));
+        areas.clear();
+        rig.session.pointerMove(0, {201, 251});
+        QCOMPARE(rig.screen.hover(), window);
+        QVERIFY(areas.isEmpty()); // the picture is not read then
+        QVERIFY(rig.session.keyPressed(Qt::Key_Tab, Qt::NoModifier));
+        QCOMPARE(rig.screen.hover(), picture);
+        // Off every window, the monitor's picture is asked about.
+        seen = {};
+        rig.session.pointerMove(0, {900, 700});
+        QCOMPARE(areas.constLast(), QRect(0, 0, 1000, 800));
+        seen = {picture, card};
+        rig.click({201, 251});
+        QCOMPARE(rig.session.selectionRect(), picture);
+    }
+
     void hoverDimsEveryMonitorWithoutMakingASelection()
     {
         Rig rig;

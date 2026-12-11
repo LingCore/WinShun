@@ -4001,8 +4001,66 @@ int runSpan(const QStringList& args)
     return ok ? std::min(g_warnings, 100) : 1;
 }
 
+// --elements "x,y;x,y…": one real capture of the screens as they are, the
+// pointer taken to each point (physical pixels of the virtual desktop) and
+// what is framed there printed, the innermost first and then each level the
+// wheel gives, with a picture of the overlay (elements-<n>.png). Nothing is
+// copied or saved. For looking at what is found in a real program's window.
+int runElements(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QDir(valueAfter(args, u"--app-dir")).filePath(u"qml"_s));
+    Capture capture(&engine, {});
+    capture.trigger();
+    pump(1500);
+    const QStringList points = valueAfter(args, u"--elements").split(u';', Qt::SkipEmptyParts);
+    CaptureSession* session = nullptr;
+    int found = 0;
+    for (qsizetype n = 0; n < points.size(); ++n) {
+        const QPoint point(points[n].section(u',', 0, 0).toInt(), points[n].section(u',', 1, 1).toInt());
+        QQuickWindow* overlay = nullptr;
+        CaptureScreen* screen = nullptr;
+        for (QWindow* window : QGuiApplication::topLevelWindows()) {
+            auto* model = window->property("screenModel").value<CaptureScreen*>();
+            if (model && model->rect().contains(point)) {
+                overlay = qobject_cast<QQuickWindow*>(window);
+                screen = model;
+                session = window->property("session").value<CaptureSession*>();
+            }
+        }
+        if (!overlay || !session || !session->active()) {
+            say(u"no capture overlay at %1"_s.arg(points[n]));
+            return 3;
+        }
+        const QPoint at = point - screen->origin();
+        session->pointerMove(screen->index(), at);
+        pump(600); // UI Automation answers, the picture is read
+        session->pointerMove(screen->index(), at);
+        pump(100);
+        saveGrab(overlay, out.filePath(u"elements-%1.png"_s.arg(n + 1)));
+        QStringList levels;
+        for (QRect last; session->hoverRect() != last; session->wheel(screen->index(), at, 1)) {
+            last = session->hoverRect();
+            const QRect r = last.translated(screen->origin());
+            levels.append(u"[%1,%2 %3x%4]"_s.arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
+        }
+        say(u"at %1: %2"_s.arg(points[n], levels.join(u' ')));
+        session->wheel(screen->index(), at, -static_cast<int>(levels.size())); // the wheel's level would stay
+        found += levels.size() > 1; // something inside the screen
+    }
+    if (session)
+        session->keyPressed(Qt::Key_Escape, Qt::NoModifier);
+    pump(500);
+    return found == points.size() && found > 0 ? 0 : 1;
+}
+
 int runCaptureTools(const QStringList& args)
 {
+    if (args.contains(u"--elements"_s))
+        return runElements(args);
     if (args.contains(u"--span"_s))
         return runSpan(args);
     if (args.contains(u"--edit-window"_s) && args.contains(u"--pin"_s))
