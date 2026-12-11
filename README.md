@@ -204,6 +204,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.83.0**
+
+- 📋 修复“复制为表格”**粘进 WPS 时第一行多出一串乱码**（截图与录屏 1.1.73）。
+- 👀 文档预览只显示文字时**写明原因**：网上下载的文件点“解除锁定”按原样看，预览程序没打开点“重试”。
+- 🛠️ 修复**磁盘忙时界面卡住几十秒**；开机后的后台扫描少占 CPU；局域网传输找不到设备时显示本机 IP。
+
+详见 [0.83.0 发布说明](docs/release-notes/v0.83.0.md)。
+
 **0.82.0**
 
 - 👀 **按空格预览文件**（#637）：在资源管理器或桌面选中文件按空格，不打开就能看；再按一次关掉，方向键换下一个。
@@ -226,15 +234,7 @@ winget install LingCore.WinShun
 - ✂️ 结果里 **`Ctrl+A` 全选、`Ctrl+X` 剪切**，也能粘贴到搜到的文件夹里；🌐 文字识别支持韩文、俄文、阿拉伯文等 **7 种其他语言**；📌 透明底的图片能透明地贴在屏幕上。
 - 🛠️ 设置页的长说明收进 ⓘ；修复拖文件时程序退出、休眠唤醒后界面变小、缩放不同的屏幕上窗口内容没铺满（#631）等问题。
 
-详见 [0.80.0 发布说明](docs/release-notes/v0.80.0.md)。
-
-**0.79.0**
-
-- ⭐ **收藏可以各设一个全局快捷键**（#619）：文件夹一按就打开在搜索框里，**最新的文件排最前**，再按一次收起；文件、应用、命令直接打开。
-- 📌 截图与录屏 1.1.69：**贴图在重启后还在**，位置、大小、分组都不变（#629，可关）；🎬 录屏的**按键提示可以选位置**（四角和上下边中间），出现时滑进来、不再跳（#628）。
-- 🛠️ Photoshop 等程序里“另存为”旁的搜索栏不再被它自己的面板盖住；鼠标手势 2.6.1 为排查“桌面右键不出菜单”加了日志（#588）。
-
-详见 [0.79.0 发布说明](docs/release-notes/v0.79.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.80.0 发布说明](docs/release-notes/v0.80.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -490,6 +490,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.83.0**
+
+- 📋 Fixes **a stray line above tables pasted into WPS** (Screenshot and recording 1.1.73).
+- 👀 A document previewed as text now **says why**: a downloaded file offers Unblock, a preview handler that failed offers Try again.
+- 🛠️ Fixes **the window freezing for tens of seconds while the disk was busy**; the rescan after a start uses less CPU; LAN transfer shows this PC's IP when it finds nobody.
+
+See the [0.83.0 release notes](docs/release-notes/v0.83.0.md).
+
 **0.82.0**
 
 - 👀 **Preview with Space** (#637): select a file in File Explorer or on the desktop and press Space to see it without opening it; Space again closes it, the arrows move on.
@@ -512,15 +520,7 @@ See the [0.81.0 release notes](docs/release-notes/v0.81.0.md).
 - ✂️ **`Ctrl+A` selects every result, `Ctrl+X` cuts**, and files can be pasted into a folder you found; 🌐 text recognition reads **7 more languages** (Korean, Russian, Arabic and others); 📌 see-through pictures pin see-through.
 - 🛠️ Long setting descriptions moved behind ⓘ; fixes a crash while dragging files out, a smaller interface after hibernation, and windows not filled on a screen of another scale (#631).
 
-See the [0.80.0 release notes](docs/release-notes/v0.80.0.md).
-
-**0.79.0**
-
-- ⭐ **A global hotkey for each favorite** (#619): a folder opens in the search box with its **newest files first**, the same key closes it; a file, app or command just opens.
-- 📌 Screenshot and recording 1.1.69: **pins come back after a restart**, same place, size and group (#629, can be turned off); 🎬 a recording's **keys can show at any corner or edge middle** and slide in instead of jumping (#628).
-- 🛠️ The bar beside Save As is no longer covered by a program's own panels (Photoshop); Mouse gestures 2.6.1 logs what is needed to find “no menu on a desktop right click” (#588).
-
-See the [0.79.0 release notes](docs/release-notes/v0.79.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.80.0 release notes](docs/release-notes/v0.80.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
