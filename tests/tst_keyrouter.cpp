@@ -1,3 +1,4 @@
+#include "platform/Foreground.h"
 #include "platform/HoldWatch.h"
 #include "platform/KeyRouter.h"
 #include "platform/QtKeys.h"
@@ -53,7 +54,10 @@ LRESULT CALLBACK receiverProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPa
     return ::DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-int receiver(bool shellCompanion = false)
+// `inDesktop`: the window that takes the keys is put into another as a
+// desktop organiser puts its own into the desktop, given a parent and left
+// without WS_CHILD. The one around it has the desktop's class name.
+int receiver(bool shellCompanion = false, bool inDesktop = false)
 {
     const HINSTANCE instance = ::GetModuleHandleW(nullptr);
     WNDCLASSW type {};
@@ -63,9 +67,22 @@ int receiver(bool shellCompanion = false)
     if (!::RegisterClassW(&type))
         return 1;
     const HWND window = ::CreateWindowW(type.lpszClassName, L"WinShun keyboard routing test (temporary)",
-        WS_OVERLAPPEDWINDOW, 100, 100, 520, 220, nullptr, nullptr, instance, nullptr);
+        inDesktop ? WS_POPUP | WS_BORDER : WS_OVERLAPPEDWINDOW, 100, 100, 520, 220, nullptr, nullptr, instance, nullptr);
     if (!window)
         return 2;
+    if (inDesktop) {
+        WNDCLASSW desktop {};
+        desktop.lpfnWndProc = ::DefWindowProcW;
+        desktop.hInstance = instance;
+        desktop.lpszClassName = L"WorkerW";
+        if (!::RegisterClassW(&desktop))
+            return 3;
+        const HWND around = ::CreateWindowExW(WS_EX_TOOLWINDOW, desktop.lpszClassName, L"", WS_POPUP, 100, 100, 640, 320,
+            nullptr, nullptr, instance, nullptr);
+        if (!around || !::SetParent(window, around))
+            return 4;
+        ::ShowWindow(around, SW_SHOWNORMAL);
+    }
     int shellLeft = 0, shellHeight = 0;
     if (shellCompanion) {
         shellLeft = ::GetSystemMetrics(SM_CXSCREEN) / 2 - 260;
@@ -104,10 +121,10 @@ struct Receiver {
     HWND window = nullptr;
     QByteArray output;
 
-    bool start()
+    bool start(const QString& kind = u"--key-receiver"_s)
     {
         process.setProcessChannelMode(QProcess::MergedChannels);
-        process.start(QCoreApplication::applicationFilePath(), {u"--key-receiver"_s});
+        process.start(QCoreApplication::applicationFilePath(), {kind});
         if (!process.waitForStarted(5000))
             return false;
         if (!QTest::qWaitFor([&] { return read().contains("window:"); }, 5000))
@@ -621,6 +638,58 @@ private slots:
         QCOMPARE(status.value(u"other_foreground"_s).toInteger(), 2);
     }
 
+    // A window given a parent and left without WS_CHILD is what Windows has
+    // in front, while the clipboard and the launcher name their target by the
+    // top-level window around it: a desktop organiser's window over the
+    // desktop (酷呆桌面, website feedback 04d7373a), File Explorer's own in a
+    // Clover tab. Taken for another program's, the clipboard went 15-90 ms
+    // after it came, at every try.
+    void liveWindowPutIntoAnotherIsStillTheTarget()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start(u"--desktop-receiver"_s));
+        const HWND around = ::GetAncestor(receiver.window, GA_ROOT);
+        QVERIFY(around && around != receiver.window);
+        PassiveWindow passive;
+        QVERIFY(passive.hwnd);
+        ::ShowWindow(passive.hwnd, SW_SHOWNOACTIVATE);
+
+        // Named either way: by the window around it (the clipboard, the
+        // launcher) or by itself (the folder menu).
+        for (const HWND target : {around, receiver.window}) {
+            std::atomic<int> presses {0};
+            std::atomic<int> releases {0};
+            std::atomic<int> elsewhere {0};
+            KeyRouter router(target, passive.hwnd, {.key = [&](const KeyRouter::Key& key) { ++(key.press ? presses : releases); },
+                .foregroundChanged = [&](HWND window) {
+                    if (window != target)
+                        ++elsewhere;
+                }});
+            QVERIFY(router.isActive());
+            QTest::qWait(100);
+            QCOMPARE(router.diagnosticStatus().value(u"foreground_missed"_s).toInteger(), 0);
+            QCOMPARE(elsewhere.load(), 0);
+            QVERIFY(send(receiver.window, 'A', false) && send(receiver.window, 'A', true));
+            QTRY_COMPARE_WITH_TIMEOUT(releases.load(), 1, 2000);
+            QCOMPARE(presses.load(), 1);
+        }
+        QVERIFY2(!receiver.read().contains("down:"), receiver.output.constData());
+    }
+
+    // Such a window in the desktop is the desktop's: no program over the whole
+    // screen, whose shortcuts 全屏时不响应 and the games' rules hold back.
+    void liveWindowPutIntoTheDesktopIsTheDesktop()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start(u"--desktop-receiver"_s));
+        QCOMPARE(foreground::takerOf(receiver.window, nullptr), FrontTaker::Shell);
+        QCOMPARE(foreground::facts().program, QString());
+    }
+
     // An answer that comes too late for Windows (the router's thread held
     // up for more than a second): that press is the program's, whatever the
     // hook says then. Its release must be too, or the key stays down for
@@ -765,6 +834,8 @@ int main(int argc, char** argv)
         return receiver();
     if (argc > 1 && qstrcmp(argv[1], "--shell-receiver") == 0)
         return receiver(true);
+    if (argc > 1 && qstrcmp(argv[1], "--desktop-receiver") == 0)
+        return receiver(false, true);
     QCoreApplication app(argc, argv);
     KeyRouterTest test;
     return QTest::qExec(&test, argc, argv);

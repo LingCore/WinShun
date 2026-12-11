@@ -163,6 +163,13 @@ private:
     LRESULT handleKey(int code, WPARAM message, LPARAM lParam); // the hook's answer: nonzero, taken
     void handleModifier(bool press, const KBDLLHOOKSTRUCT& event);
     void handleMouse(WPARAM message, const MSLLHOOKSTRUCT& event);
+    // Whether `front`, the window Windows has in front, is the target or a
+    // part of it. The owner names its target one of two ways: the top-level
+    // window (GA_ROOT: the clipboard, the launcher) or the window as one of
+    // its own (folderview::frameOf: the folder menu). They differ for a
+    // window given a parent and left without WS_CHILD (a desktop organiser's
+    // over the desktop, File Explorer's in a Clover tab): either one counts.
+    bool isTargets(HWND front) const;
     enum class Availability { Ready, OtherForeground, Hidden, Hung };
     Availability availability() const;
     bool taking() const { return availability() == Availability::Ready; }

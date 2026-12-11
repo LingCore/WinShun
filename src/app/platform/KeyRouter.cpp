@@ -530,12 +530,16 @@ bool KeyRouter::hooksDropped()
     LASTINPUTINFO last {sizeof last, 0};
     if (!::GetLastInputInfo(&last) || !inputWentPast(last.dwTime, m_calledAt))
         return false;
-    const HWND front = ::GetForegroundWindow();
-    if (!front || folderview::frameOf(front) != m_target) {
+    if (!isTargets(::GetForegroundWindow())) {
         m_calledAt = last.dwTime;
         return false;
     }
     return true;
+}
+
+bool KeyRouter::isTargets(HWND front) const
+{
+    return front && m_target && (folderview::frameOf(front) == m_target || ::GetAncestor(front, GA_ROOT) == m_target);
 }
 
 void CALLBACK KeyRouter::foregroundProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD)
@@ -551,7 +555,7 @@ void CALLBACK KeyRouter::foregroundProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, L
         return;
     }
     if (hwnd && t_router->m_callbacks.foregroundChanged)
-        t_router->m_callbacks.foregroundChanged(folderview::frameOf(hwnd));
+        t_router->m_callbacks.foregroundChanged(t_router->isTargets(hwnd) ? t_router->m_target : folderview::frameOf(hwnd));
 }
 
 // A window other than the target is in front, and the window still shows:
@@ -565,7 +569,7 @@ void KeyRouter::tellOtherForeground(bool starting)
         return;
     const HWND front = ::GetForegroundWindow();
     const HWND root = front ? folderview::frameOf(front) : nullptr;
-    if (!root || root == m_target || root == m_toldFront || (!starting && !::IsWindowVisible(m_window)))
+    if (!root || isTargets(front) || root == m_toldFront || (!starting && !::IsWindowVisible(m_window)))
         return;
     m_toldFront = root;
     count(ForegroundMissed);
@@ -576,8 +580,7 @@ KeyRouter::Availability KeyRouter::availability() const
 {
     // Not while the window is gone or hung (its thread has not answered for
     // five seconds): the keys would be lost.
-    const HWND front = ::GetForegroundWindow();
-    if (!front || folderview::frameOf(front) != m_target)
+    if (!isTargets(::GetForegroundWindow()))
         return Availability::OtherForeground;
     if (!::IsWindowVisible(m_window))
         return Availability::Hidden;

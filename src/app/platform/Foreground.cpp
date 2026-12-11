@@ -26,11 +26,19 @@ bool isShellFlyout(QStringView program)
 
 namespace {
 
-bool isDesktop(HWND hwnd)
+bool isDesktopHost(HWND hwnd)
 {
     wchar_t className[32] {};
     ::GetClassNameW(hwnd, className, static_cast<int>(std::size(className)));
     return hwnd == ::GetShellWindow() || ::wcscmp(className, L"Progman") == 0 || ::wcscmp(className, L"WorkerW") == 0;
+}
+
+// The desktop's own window, or one put into it: a desktop organiser's over the
+// whole screen (酷呆桌面) is part of the desktop, no full-screen program
+// (website feedback 04d7373a).
+bool isDesktop(HWND hwnd)
+{
+    return isDesktopHost(hwnd) || isDesktopHost(::GetAncestor(hwnd, GA_ROOT));
 }
 
 // All of its monitor, as a full-screen program covers it. Not a maximized
