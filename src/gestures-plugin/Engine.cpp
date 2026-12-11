@@ -913,6 +913,10 @@ void Engine::offerBar()
     // The words are in the window in front, where the press brought it.
     if (!root || root != ::GetAncestor(::GetForegroundWindow(), GA_ROOT))
         return;
+    // Run with higher rights than this plugin: nothing it sends arrives there
+    // (#588), so no button could do anything with the words.
+    if (aboveInFront())
+        return;
     DWORD pid = 0;
     ::GetWindowThreadProcessId(root, &pid);
     if (pid == 0 || pid == ::GetCurrentProcessId() || pid == m_ownProcess)
