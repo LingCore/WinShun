@@ -8,6 +8,7 @@
 #include "Launcher.h"
 #include "Placement.h"
 #include "Preview.h"
+#include "QuickLook.h"
 #include "SearchEngine.h"
 #include "SystemCatalog.h"
 #include "SystemTheme.h"
@@ -312,6 +313,49 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
     launcher.setScope(Launcher::Content);
     check(!filePreview.isOpen() && launcher.contentPane()->tab() == ContentPane::PreviewTab,
         u"entering content details still hands the floating preview to its embedded tab"_s);
+    // 空格预览's 打开, pressed in its window: the preview closes, and the file
+    // it showed is what gets opened.
+    {
+        const QString file = QDir::toNativeSeparators(profile.filePath(u"打开 me.txt"_s));
+        QFile made(file);
+        check(made.open(QIODevice::WriteOnly) && made.write("text") == 4, u"a file to preview"_s);
+        made.close();
+        QuickLook quickLook(profile.filePath(u"quicklook-state.ini"_s));
+        FilePreview* look = quickLook.preview();
+        look->setBuiltInOnly(true);
+        engine->addImageProvider(u"quicklook"_s, look->imageProvider());
+        WindowFrame lookFrame(false);
+        QQmlComponent lookComponent(engine, u"WinShun"_s, u"PreviewWindow"_s);
+        std::unique_ptr<QObject> lookRoot(lookComponent.createWithInitialProperties({
+            {u"preview"_s, QVariant::fromValue(look)}, {u"frame"_s, QVariant::fromValue(&lookFrame)},
+            {u"quickLook"_s, QVariant::fromValue(&quickLook)}}));
+        auto* lookWindow = qobject_cast<QQuickWindow*>(lookRoot.get());
+        check(lookWindow, u"空格预览's window loads: "_s + lookComponent.errorString());
+        if (!lookWindow) return false;
+        look->setWindowFactory([lookWindow] { return lookWindow; });
+        QStringList opened;
+        QObject::connect(&quickLook, &QuickLook::openRequested, &quickLook,
+            [&](const QString& path) { opened.append(path); });
+        look->show({.path = file, .name = u"打开 me.txt"_s});
+        for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
+            wait(20);
+        wait(50);
+        lookWindow->grabWindow();
+        auto* button = named(lookWindow->contentItem(), u"previewOpen");
+        check(button && button->isVisible(), u"it has an 打开 button"_s);
+        if (button) {
+            const QPointF at = button->mapToScene({button->width() / 2, button->height() / 2});
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, at, lookWindow->mapToGlobal(at), Qt::LeftButton,
+                    type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+                QCoreApplication::sendEvent(lookWindow, &click);
+            }
+            wait(20);
+        }
+        check(opened == QStringList {file}, u"打开 asks for the file shown, got: "_s + opened.join(u'|'));
+        check(!look->isOpen(), u"and closes the preview"_s);
+        look->setWindowFactory({});
+    }
     QFile report(output.filePath(u"preview-interactions.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;
     report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"platform"_s, QGuiApplication::platformName()},

@@ -92,6 +92,7 @@ Window {
             FlatButton {
                 dpr: window.dpr
                 id: openButton
+                objectName: "previewOpen"
                 visible: window.preview.path.length > 0
                 flat: true
                 height: 32

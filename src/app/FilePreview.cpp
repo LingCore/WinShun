@@ -703,8 +703,11 @@ void FilePreview::placeAgain()
 
 void FilePreview::openFile() // the file in the header, which is the one drawn
 {
-    if (!m_shown.path.isEmpty())
-        emit openRequested(m_shown.path);
+    // A copy: who opens it closes the preview first (QuickLook), which empties
+    // m_shown. By reference, the path was gone before it was used, and 打开 in
+    // 空格预览 closed the window and opened nothing.
+    if (const QString path = m_shown.path; !path.isEmpty())
+        emit openRequested(path);
 }
 
 void FilePreview::setWaiting(bool slow, bool stalled)
