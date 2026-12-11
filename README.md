@@ -97,7 +97,7 @@
 | 局域网传输 | `传`，和开着 [LocalSend](https://localsend.org) 的手机、电脑互传文件 | 插件库 |
 | [剪贴板同步](src/sync-plugin/package/README.md) | 在自己的几台 Windows 电脑和 Mac（[Mac顺](https://github.com/LingCore/MacShun)）之间同步剪贴板：这边复制，那边直接粘贴文字、图片、文件；端到端加密，不用账号；`同步` 看设备、加新设备 | 插件库 |
 | 休息提醒 | 定时提醒休息，`休息` 看还有多久 | 插件库 |
-| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
+| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译，也可以让它在选中后弹出工具条；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
 | 缩写展开 | 在任何地方打 `cmd` 再按空格就换成 `command`，缩写和内容自己设，紧接着按退格撤回；`缩写` 列出、暂停 | 插件库 |
 | 资源管理器标签页 | 新开的资源管理器窗口并成标签页，`Ctrl+Shift+T` 找回刚关掉的标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
 | 窗口置顶 | `Win+Ctrl+T` 让当前窗口一直显示在其他窗口上面，再按一次取消；打 `置顶` 从打开的窗口里挑一个 | 插件库 |
@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.86.0**
+
+- 🛠️ 修复**按截图键整个屏幕变黑**（显示器拔插过或休眠唤醒后）。
+- 📋 修复装了酷呆桌面这类软件时**在桌面上呼不出剪贴板**，以及开着鼠标手势时**右键偶尔没反应**（#588）。
+- 🖱️ **划词工具条**：选中文字，旁边弹出复制、搜索、翻译、二维码（鼠标手势 2.9.0，默认关）。
+
+详见 [0.86.0 发布说明](docs/release-notes/v0.86.0.md)。
+
 **0.85.0**
 
 - 🎯 **截图能框住窗口里的元素**：浏览器、VS Code、微信、QQ 里的按钮、图片、聊天气泡，鼠标指到就框住。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 👀 文档预览只显示文字时**写明原因**：网上下载的文件点“解除锁定”按原样看，预览程序没打开点“重试”。
 - 🛠️ 修复**磁盘忙时界面卡住几十秒**；开机后的后台扫描少占 CPU；局域网传输找不到设备时显示本机 IP。
 
-详见 [0.83.0 发布说明](docs/release-notes/v0.83.0.md)。
-
-**0.82.0**
-
-- 👀 **按空格预览文件**（#637）：在资源管理器或桌面选中文件按空格，不打开就能看；再按一次关掉，方向键换下一个。
-- 🔄 **多台电脑同步**设置和收藏（同步盘文件夹或云备份插件）；📋 **从 CopyQ 导入**，标签页变成分组；🔢 序号工具直接拖出箭头（#639）。
-- 🛠️ 修复在设置里点更新后**剪贴板呼不出来**、Chrome 里双击 Alt 开错位置、Win+D 回到桌面后打字没反应。
-
-详见 [0.82.0 发布说明](docs/release-notes/v0.82.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.83.0 发布说明](docs/release-notes/v0.83.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -384,7 +384,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | LAN transfer | `ls ` to send files to and from phones and PCs running [LocalSend](https://localsend.org) | Plugin library |
 | [Clipboard sync](src/sync-plugin/package/README.md) | Copy on one of your Windows PCs or Macs ([Mac顺](https://github.com/LingCore/MacShun)), paste on another: text, pictures, files; end to end encrypted, no account; `sync` lists the devices and lets a new one in | Plugin library |
 | Break reminder | Reminds you to take breaks; `break` shows the time left | Plugin library |
-| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
+| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate, or have a toolbar come up beside it; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
 | Text expander | Type `cmd` and a space anywhere and it becomes `command`, with abbreviations of your own; Backspace right after takes it back; `expander` lists and pauses them | Plugin library |
 | Explorer tabs | New File Explorer windows open as tabs, `Ctrl+Shift+T` brings back the tab just closed, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
 | Always on top | `Win+Ctrl+T` keeps the window in front above the others and takes it off again; `top` lists the open windows to pick one | Plugin library |
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.86.0**
+
+- 🛠️ Fixes **the screen going black on a screenshot** after a monitor was unplugged or asleep.
+- 📋 Fixes **the clipboard not opening from the desktop** with a desktop organiser installed, and **right clicks lost** with mouse gestures on (#588).
+- 🖱️ **Selection toolbar**: select words and Copy, Search, Translate and QR code appear beside them (Mouse gestures 2.9.0, off by default).
+
+See the [0.86.0 release notes](docs/release-notes/v0.86.0.md).
+
 **0.85.0**
 
 - 🎯 **Screenshots pick elements inside windows**: buttons, pictures and message bubbles in browsers, VS Code and chat apps.
@@ -514,15 +522,7 @@ See the [0.84.0 release notes](docs/release-notes/v0.84.0.md).
 - 👀 A document previewed as text now **says why**: a downloaded file offers Unblock, a preview handler that failed offers Try again.
 - 🛠️ Fixes **the window freezing for tens of seconds while the disk was busy**; the rescan after a start uses less CPU; LAN transfer shows this PC's IP when it finds nobody.
 
-See the [0.83.0 release notes](docs/release-notes/v0.83.0.md).
-
-**0.82.0**
-
-- 👀 **Preview with Space** (#637): select a file in File Explorer or on the desktop and press Space to see it without opening it; Space again closes it, the arrows move on.
-- 🔄 **Settings and favorites synced between computers** (a synced folder or the Cloud backup plugin); 📋 **import from CopyQ**, tabs becoming groups; 🔢 drag with the number tool to point with an arrow (#639).
-- 🛠️ Fixes **no clipboard after updating** from the settings window, double Alt opening in the wrong place in Chrome, and nothing happening on the desktop after Win+D.
-
-See the [0.82.0 release notes](docs/release-notes/v0.82.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.83.0 release notes](docs/release-notes/v0.83.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
