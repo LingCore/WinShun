@@ -2218,21 +2218,32 @@ bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, con
     executable.close();
     const auto request = [&] { editor->plugins()->installFrom(candidate, u"probe.native"_s, u"Native"_s, false, true); settle(window); };
     request();
-    auto* warning = item(window->contentItem(), u"unreviewedPluginWarning"_s);
-    auto* accept = item(window->contentItem(), u"pluginDialogAccept"_s);
-    auto* card = item(window->contentItem(), u"pluginDialogCard"_s);
-    check(warning && warning->isVisible() && accept && card, u"first install shows the real risk confirmation"_s);
-    if (!warning || !accept || !card) return false;
-    auto* source = item(window->contentItem(), u"pluginInstallSource"_s);
-    check(source && source->isVisible(), u"the confirmation provides an explicit web-source action"_s);
+    // The dialog's parts, looked for each time: closing it destroys them
+    // (PluginDialog.qml's Loader), and one kept from before is gone.
+    const auto part = [&](const QString& name) { return item(window->contentItem(), name); };
+    const auto shown = [&](const QString& name) {
+        const QQuickItem* found = part(name);
+        return found && found->isVisible();
+    };
+    const auto escape = [&] {
+        if (QQuickItem* card = part(u"pluginDialogCard"_s))
+            key(card, Qt::Key_Escape);
+        settle(window);
+    };
+    const auto accept = [&] {
+        if (QQuickItem* button = part(u"pluginDialogAccept"_s))
+            QMetaObject::invokeMethod(button, "clicked");
+        settle(window);
+    };
+    check(shown(u"unreviewedPluginWarning"_s) && part(u"pluginDialogAccept"_s) && part(u"pluginDialogCard"_s),
+        u"first install shows the real risk confirmation"_s);
+    check(shown(u"pluginInstallSource"_s), u"the confirmation provides an explicit web-source action"_s);
     check(!host.catalog().find(u"probe.native"_s), u"nothing installed before confirmation"_s);
     check(window->grabWindow().save(output.filePath(u"native-confirm.png"_s)), u"capture native installation warning"_s);
-    key(card, Qt::Key_Escape);
-    settle(window);
-    check(!warning->isVisible() && !host.catalog().find(u"probe.native"_s), u"Escape cancels without installing"_s);
+    escape();
+    check(!shown(u"unreviewedPluginWarning"_s) && !host.catalog().find(u"probe.native"_s), u"Escape cancels without installing"_s);
     request();
-    QMetaObject::invokeMethod(accept, "clicked");
-    settle(window);
+    accept();
     const auto installedVersion = [&] {
         const auto* entry = host.catalog().find(u"probe.native"_s);
         return entry && entry->manifest ? entry->manifest->version : QString();
@@ -2243,13 +2254,12 @@ bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, con
     // Confirmed once, when installed: an update is no unreviewed install (as the library asks it).
     const auto update = [&] { editor->plugins()->installFrom(candidate, u"probe.native"_s, u"Native"_s, false, false); settle(window); };
     update();
-    check(accept->isVisible() && !warning->isVisible() && installedVersion() == u"1.0.0", u"an update asks to replace, without the unreviewed warning"_s);
-    key(card, Qt::Key_Escape);
-    settle(window);
+    check(shown(u"pluginDialogAccept"_s) && !shown(u"unreviewedPluginWarning"_s) && installedVersion() == u"1.0.0",
+        u"an update asks to replace, without the unreviewed warning"_s);
+    escape();
     check(installedVersion() == u"1.0.0", u"rejecting an update preserves the old version"_s);
     update();
-    QMetaObject::invokeMethod(accept, "clicked");
-    settle(window);
+    accept();
     check(installedVersion() == u"1.1.0", u"confirmed update reaches the installed catalog"_s);
     // Read a local index through the production gallery. Preview sample rows
     // cannot prove that new model roles reach the actual delegate.

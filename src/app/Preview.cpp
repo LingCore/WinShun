@@ -2365,7 +2365,7 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         check(madePages(w) == twoMade && !evaluateIn(w, u"fillTimer.running"_s).toBool() && g_warnings == warned,
             u"refreshAfterOpen: does not eagerly build unused pages"_s);
         QMetaObject::invokeMethod(w, "fillInBackground"); // explicit background filling (e.g. search focus)
-        pump(250);
+        pump(120); // some pages in; at 250 ms a quick PC had made them all
         const QList<int> partly = madePages(w);
         w->hide();
         pump(600);
