@@ -167,6 +167,7 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
 #include <QStandardPaths>
@@ -3580,6 +3581,53 @@ void App::setUpAppTools()
     tools.push_back({u"selected_text"_s, plugin::Permission::SelectionRead,
         [](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             selection::run(arguments, std::move(done));
+        }});
+    // A command set on a mouse gesture (processes; the gestures plugin 2.8):
+    // `line` as the Run box runs it, with the user's normal rights, or as
+    // administrator (`admin`, UAC asks); `hidden` with no window; `query`, the
+    // text selected, where the line has {query}. `state`: ok, failed, or words
+    // (cmd.exe would read some of them as its own, so nothing was run).
+    tools.push_back({u"run_line"_s, plugin::Permission::Processes,
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString line = arguments.value(u"line"_s).toString().trimmed();
+            if (line.isEmpty() || line.size() > 8000) {
+                done(toolError(u"line must be 1 to 8000 characters"_s));
+                return;
+            }
+            shell::runCommandLine(line, arguments.value(u"query"_s).toString().left(4000), arguments.value(u"hidden"_s).toBool(),
+                arguments.value(u"admin"_s).toBool(), [this, done = std::move(done)](shell::LineResult result) {
+                    const QString state = result == shell::LineResult::Started ? u"ok"_s
+                        : result == shell::LineResult::WordsRefused         ? u"words"_s
+                                                                            : u"failed"_s;
+                    QMetaObject::invokeMethod(this, [done, state] { done({QJsonObject {{u"state"_s, state}}}); }, Qt::QueuedConnection);
+                });
+        }});
+    // A function of the screenshot plugin for a mouse gesture (winshun:open;
+    // the gestures plugin 2.8): `item` as its `cap` list names it ("start"
+    // 开始截图, "last" 贴图, "ocr" 识别屏幕文字), done as Enter on its row.
+    // `state`: ok, or missing / off with the settings opened where that is put
+    // right.
+    tools.push_back({u"screenshot"_s, plugin::Permission::WinshunOpen,
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString item = arguments.value(u"item"_s).toString();
+            static const QRegularExpression name(u"^[A-Za-z]{1,32}$"_s);
+            if (!name.match(item).hasMatch()) {
+                done(toolError(u"item must name a screenshot function, like start, last or ocr"_s));
+                return;
+            }
+            const QString id = kScreenshotPlugin.toString();
+            if (!m_pluginHost || !m_pluginHost->catalog().find(id)) {
+                showSettings([id](QQuickWindow* window) {
+                    QMetaObject::invokeMethod(window, "showPluginLibrary", Q_ARG(QVariant, QVariant(id)));
+                });
+                done({QJsonObject {{u"state"_s, u"missing"_s}}});
+            } else if (!m_pluginHost->catalog().enabled(id)) {
+                showPluginSettings(id);
+                done({QJsonObject {{u"state"_s, u"off"_s}}});
+            } else {
+                m_launcher->performPluginLink(u"winshun:plugin/%1/capture/%2"_s.arg(id, item));
+                done({QJsonObject {{u"state"_s, u"ok"_s}}});
+            }
         }});
     // GitHub #225: open_item opens files and folders only, so a link the
     // screenshot plugin read (a QR code) did nothing. Web and mail links,

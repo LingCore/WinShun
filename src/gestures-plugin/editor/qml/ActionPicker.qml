@@ -4,14 +4,15 @@ import WinShun
 
 // What a rule does, chosen in one panel: the categories of built-in actions
 // on the left, the chosen one's actions on the right; under them the other
-// kinds (keys to press, a program or file or address to open, words to
-// type, nothing). Keys are recorded here, in the window; Win+… and the like
-// that Windows keeps for itself can be written instead.
+// kinds (keys to press, a folder or program or address to open, a command to
+// run, words to type, nothing). Keys are recorded here, in the window; Win+…
+// and the like that Windows keeps for itself can be written instead.
 //
 // ask() opens it for a button: `choose(kind, value, name)` gets what was
-// chosen (kind "builtin" with the action's id, "keys", "open", "type",
-// "nothing") and the words of 提示文字 under it, `cancel()` runs when it is
-// closed without a choice. With `rename(name)`, 提示文字 is there: the rule's
+// chosen (kind "builtin" with the action's id, "keys", "open", "run" — with
+// " hidden" and " admin" after it for those switches —, "type", "nothing")
+// and the words of 提示文字 under it, `cancel()` runs when it is closed
+// without a choice. With `rename(name)`, 提示文字 is there: the rule's
 // own words for the hint in place of the action's title (GitHub #472), kept
 // when it closes with a choice, with Enter in it, or with a click elsewhere;
 // Esc drops them.
@@ -21,8 +22,10 @@ PickerPanel {
     required property GestureEditor editor
     // What the rule does now ({kind, id}, as RulesModel's roles give it), to mark it.
     property var current: ({ kind: "none", id: "" })
-    property string stage: "menu" // menu | keys | open | url | type
+    property string stage: "menu" // menu | keys | open | url | run | type
     property int category: 0
+    property bool runHidden: false // the two switches of 运行命令
+    property bool runAdmin: false
     property var chooseHandler: null
     property var cancelHandler: null
     property var renameHandler: null
@@ -33,15 +36,15 @@ PickerPanel {
     property bool typedTaken: false
 
     readonly property int leftWidth: 192
-    readonly property int rightWidth: 312
+    readonly property int rightWidth: 336 // the five places side by side (Chinese)
     readonly property int pad: Theme.menuPadding
     // As many rows as the longest category has (系统 has 14; GitHub #610: with
     // 12 written here its last ones ran over 提示文字 and out of the box), and
     // as the left column needs: the categories, the line (less than a row),
-    // the five other kinds. Not more than the window has room for, with a gap
+    // the six other kinds. Not more than the window has room for, with a gap
     // of 8 above and below: a column too long for that scrolls.
     readonly property int longest: editor.categories.reduce((most, c) => Math.max(most, c.items.length), 0)
-    readonly property int leftRows: editor.categories.length + 6
+    readonly property int leftRows: editor.categories.length + 7
     readonly property int roomRows: parent
         ? Math.floor((parent.height - 16 - 2 * pad - footerHeight) / Theme.menuItemHeight) : longest
     readonly property int rows: Math.max(4, Math.min(Math.max(leftRows, longest), roomRows))
@@ -63,6 +66,12 @@ PickerPanel {
         current = now ?? ({ kind: "none", id: "" })
         nameStart = current.name ?? ""
         nameInput.text = nameStart
+        const flags = (current.flags ?? "").split(" ")
+        runHidden = current.kind === "run" && flags.includes("hidden")
+        runAdmin = current.kind === "run" && flags.includes("admin")
+        runInput.text = current.kind === "run" ? current.id : ""
+        pathInput.text = current.kind === "open" && !isAddress(current.id) && !isPlace(current.id) ? current.id : ""
+        urlInput.text = current.kind === "open" && isAddress(current.id) ? current.id : ""
         anchor = button
         stage = "menu"
         keysProblem = ""
@@ -80,6 +89,21 @@ PickerPanel {
             handler(kind, value, name)
     }
 
+    function isAddress(target: string): bool {
+        return target.indexOf("://") >= 0
+    }
+
+    // One of the places offered by a button ("shell:Downloads").
+    function isPlace(target: string): bool {
+        return editor.places.some(p => p.target.toLowerCase() === target.toLowerCase())
+    }
+
+    function chooseRun() {
+        const line = runInput.text.trim()
+        if (line.length > 0)
+            choose("run" + (runHidden ? " hidden" : "") + (runAdmin ? " admin" : ""), line)
+    }
+
     function stageFor(next: string) {
         stage = next
         keysProblem = ""
@@ -89,6 +113,8 @@ PickerPanel {
             Qt.callLater(() => pathInput.takeFocus())
         } else if (next === "url") {
             Qt.callLater(() => urlInput.takeFocus())
+        } else if (next === "run") {
+            Qt.callLater(() => runInput.takeFocus())
         }
     }
 
@@ -179,9 +205,9 @@ PickerPanel {
             }
             PickRow {
                 width: left.width
-                icon: "ph:arrow-square-out"
-                text: qsTr("打开程序或文件…")
-                marked: picker.current.kind === "open" && picker.current.id.indexOf("://") < 0
+                icon: "ph:folder-open"
+                text: qsTr("打开文件夹或程序…")
+                marked: picker.current.kind === "open" && !picker.isAddress(picker.current.id)
                 active: picker.stage === "open"
                 onClicked: picker.stageFor("open")
             }
@@ -189,9 +215,17 @@ PickerPanel {
                 width: left.width
                 icon: "ph:globe-simple"
                 text: qsTr("打开网址…")
-                marked: picker.current.kind === "open" && picker.current.id.indexOf("://") >= 0
+                marked: picker.current.kind === "open" && picker.isAddress(picker.current.id)
                 active: picker.stage === "url"
                 onClicked: picker.stageFor("url")
+            }
+            PickRow {
+                width: left.width
+                icon: "ph:terminal-window"
+                text: qsTr("运行命令…")
+                marked: picker.current.kind === "run"
+                active: picker.stage === "run"
+                onClicked: picker.stageFor("run")
             }
             PickRow {
                 width: left.width
@@ -363,7 +397,7 @@ PickerPanel {
         }
     }
 
-    Column { // a program, a shortcut, a file or a folder
+    Column { // a folder, a program, a shortcut or a file
         x: picker.rightX + 12
         y: picker.pad + 6
         width: picker.rightWidth - 24
@@ -372,7 +406,34 @@ PickerPanel {
 
         Text {
             width: parent.width
-            text: qsTr("写下它的位置，或者点“浏览”选一个")
+            text: qsTr("常用位置，点一下就选好")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
+        }
+        Flow {
+            width: parent.width
+            spacing: 6
+
+            Repeater {
+                model: picker.editor.places
+
+                delegate: FlatButton {
+                    required property var modelData
+
+                    objectName: "pickerPlace"
+                    implicitHeight: 28
+                    fontSize: Theme.fontCaption
+                    text: modelData.title
+                    highlighted: picker.current.kind === "open" && picker.current.id.toLowerCase() === modelData.target.toLowerCase()
+                    onClicked: picker.choose("open", modelData.target)
+                }
+            }
+        }
+        Text {
+            width: parent.width
+            topPadding: 6
+            text: qsTr("其他的写在下面，或者选一个")
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap
@@ -382,7 +443,6 @@ PickerPanel {
             width: parent.width
             height: 32
             placeholder: qsTr("例如 notepad.exe，或完整的位置")
-            text: picker.current.kind === "open" && picker.current.id.indexOf("://") < 0 ? picker.current.id : ""
             onAccepted: if (text.trim().length > 0) picker.choose("open", text.trim())
         }
         Row {
@@ -390,10 +450,19 @@ PickerPanel {
 
             FlatButton {
                 height: 32
-                text: qsTr("浏览…")
-                glyph: "ph:folder-open"
+                text: qsTr("选文件…")
                 onClicked: {
                     const path = picker.editor.browseFile(qsTr("选择程序或文件"))
+                    if (path.length > 0)
+                        pathInput.text = path
+                    pathInput.takeFocus()
+                }
+            }
+            FlatButton {
+                height: 32
+                text: qsTr("选文件夹…")
+                onClicked: {
+                    const path = picker.editor.browseFolder(qsTr("选择文件夹"))
                     if (path.length > 0)
                         pathInput.text = path
                     pathInput.takeFocus()
@@ -428,10 +497,9 @@ PickerPanel {
             width: parent.width
             height: 32
             placeholder: "https://"
-            text: picker.current.kind === "open" && picker.current.id.indexOf("://") >= 0 ? picker.current.id : ""
             function address(): string {
                 const t = text.trim()
-                return t.length === 0 ? "" : t.indexOf("://") >= 0 ? t : "https://" + t
+                return t.length === 0 ? "" : picker.isAddress(t) ? t : "https://" + t
             }
             onAccepted: if (address().length > 0) picker.choose("open", address())
         }
@@ -441,6 +509,101 @@ PickerPanel {
             highlighted: true
             enabled: urlInput.text.trim().length > 0
             onClicked: picker.choose("open", urlInput.address())
+        }
+        Text {
+            width: parent.width
+            topPadding: 6
+            // %1 is {query}, kept out of the translated words.
+            text: qsTr("地址里写 %1 的地方会换成选中的文字，比如在 B 站搜它：").arg("{query}")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
+        }
+        FlatButton {
+            implicitHeight: 28
+            fontSize: Theme.fontCaption
+            text: "search.bilibili.com/all?keyword={query}"
+            onClicked: {
+                urlInput.text = "https://search.bilibili.com/all?keyword={query}"
+                urlInput.takeFocus()
+            }
+        }
+    }
+
+    Column { // a command, as the Run box takes it
+        x: picker.rightX + 12
+        y: picker.pad + 6
+        width: picker.rightWidth - 24
+        spacing: 8
+        visible: picker.stage === "run"
+
+        Text {
+            width: parent.width
+            text: qsTr("和在“运行”框（Win+R）里输入一样：程序、脚本或一条命令，可以带参数")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
+        }
+        InputBox {
+            id: runInput
+            objectName: "pickerRunInput"
+            width: parent.width
+            height: 32
+            placeholder: qsTr("例如 ipconfig /all")
+            onAccepted: picker.chooseRun()
+            Accessible.name: qsTr("要运行的命令")
+        }
+        Repeater {
+            model: [
+                { text: qsTr("不显示窗口"), hidden: true },
+                { text: qsTr("以管理员身份运行"), hidden: false },
+            ]
+
+            delegate: Item {
+                id: option
+
+                required property var modelData
+
+                width: picker.rightWidth - 24
+                height: 28
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: option.modelData.text
+                    color: Theme.text
+                    font.pixelSize: Theme.menuCaptionSize
+                }
+                ToggleSwitch {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    objectName: option.modelData.hidden ? "pickerRunHidden" : "pickerRunAdmin"
+                    word: false
+                    dpr: picker.dpr
+                    checked: option.modelData.hidden ? picker.runHidden : picker.runAdmin
+                    onToggled: (on) => {
+                        if (option.modelData.hidden)
+                            picker.runHidden = on
+                        else
+                            picker.runAdmin = on
+                    }
+                    Accessible.name: option.modelData.text
+                }
+            }
+        }
+        FlatButton {
+            height: 32
+            text: qsTr("确定")
+            highlighted: true
+            enabled: runInput.text.trim().length > 0
+            onClicked: picker.chooseRun()
+        }
+        Text {
+            width: parent.width
+            topPadding: 6
+            text: qsTr("命令里写 %1 的地方会换成选中的文字，比如 ping %1").arg("{query}")
+            color: Theme.subtext
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
         }
     }
 

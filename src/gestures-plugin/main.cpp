@@ -136,7 +136,12 @@ protected:
         gestures::EngineOptions o;
         o.log = [this](const std::string& text) { log("info", text); };
         o.showSearch = [this] { showSearch(); };
-        o.open = [this](const std::wstring& target) { open(target); };
+        o.screenshot = [this](const std::string& item) { screenshot(item); };        o.open = [this](const std::wstring& target) { open(target); };
+        o.run = [this](const std::wstring& line, const std::wstring& words, bool hidden, bool admin) {
+            std::thread([this, line = winshun::utf8(line), words = winshun::utf8(words), hidden, admin] {
+                runLine(line, words, hidden, admin);
+            }).detach();
+        };
         o.findInWinShun = [this](const std::wstring& words) { askHost("show_launcher", Json::Object {{"text", winshun::utf8(words)}}); };
         o.webSearch = [this](const std::wstring& words) { askHost("web_search", Json::Object {{"text", winshun::utf8(words)}}); };
         o.translate = [this](const std::wstring& words, std::function<void(gestures::Translation)> done) {
@@ -453,19 +458,60 @@ private:
     // process bring a window to the front: Win顺 is given that.
     void showSearch()
     {
+        letWinShunToTheFront();
+        askHost("show_launcher", Json::Object {{"text", ""}, {"toggle", true}});
+    }
+
+    void letWinShunToTheFront()
+    {
         DWORD pid = 0;
         if (const HWND window = ::FindWindowW(kMessageWindow, nullptr))
             ::GetWindowThreadProcessId(window, &pid);
         ::AllowSetForegroundWindow(pid ? pid : ASFW_ANY);
-        askHost("show_launcher", Json::Object {{"text", ""}, {"toggle", true}});
+    }
+
+    // 截图, 贴图, 识别文字: the screenshot plugin's, started by Win顺 (which
+    // hands it the front). Without that plugin, or with it off, Win顺 opens
+    // its card, and why is said.
+    void screenshot(const std::string& item)
+    {
+        letWinShunToTheFront();
+        std::thread([this, item] {
+            const Json answer = tool("screenshot", Json::Object {{"item", item}}, &m_stopping);
+            const bool zh = chinese();
+            if (answer.has("error")) {
+                const std::string message = answer["error"]["message"].toString();
+                log("warning", "screenshot " + item + ": " + message);
+                notifyUser(message.rfind("Unknown tool", 0) == 0 ? needsNewerWinShun(zh)
+                        : zh ? std::string("鼠标手势没能打开截图")
+                             : std::string("The gesture could not start the screenshot"));
+            } else if (answer["state"].toString() == "missing") {
+                notifyUser(zh ? "这个动作要用“截图与录屏”插件，在这里装上" : "This action needs the Screenshot plugin: install it here");
+            } else if (answer["state"].toString() == "off") {
+                notifyUser(zh ? "“截图与录屏”插件没有打开" : "The Screenshot plugin is off");
+            }
+        }).detach();
+    }
+
+    static std::string needsNewerWinShun(bool zh)
+    {
+        return zh ? "这个手势动作需要 Win顺 0.85.0 或更新版本" : "This gesture action needs WinShun 0.85.0 or later";
     }
 
     // A program, shortcut, file, folder or web address, opened by Win顺 (with
-    // the user's rights, outside this plugin's job).
+    // the user's rights, outside this plugin's job). A full path or a web
+    // address by Win顺's tools for them; anything else ("shell:Downloads",
+    // "notepad.exe", "ms-settings:display") as the Run box opens it, which a
+    // Win顺 before 0.85.0 cannot.
     void open(const std::wstring& target)
     {
         std::thread([this, t = winshun::utf8(target)] {
-            const bool web = t.rfind("http://", 0) == 0 || t.rfind("https://", 0) == 0;
+            const bool web = gestures::isWebAddress(winshun::wide(t));
+            const bool fullPath = (t.size() >= 3 && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0;
+            if (!web && !fullPath) {
+                runLine(t.find(' ') == std::string::npos ? t : '"' + t + '"', {}, false, false);
+                return;
+            }
             const Json answer = web ? tool("open_url", Json::Object {{"url", t}}, &m_stopping)
                                     : tool("open_item", Json::Object {{"path", t}}, &m_stopping);
             if (answer.has("error")) {
@@ -473,6 +519,34 @@ private:
                 notifyUser((chinese() ? "鼠标手势没能打开 " : "The gesture could not open ") + t);
             }
         }).detach();
+    }
+
+    // A command line run by Win顺 (run_line); waits for its answer, so on a
+    // thread of the caller's. What did not run is said.
+    void runLine(const std::string& line, const std::string& words, bool hidden, bool admin)
+    {
+        Json arguments = Json::Object {{"line", line}};
+        if (!words.empty())
+            arguments.set("query", words);
+        if (hidden)
+            arguments.set("hidden", true);
+        if (admin)
+            arguments.set("admin", true);
+        const Json answer = tool("run_line", std::move(arguments), &m_stopping);
+        const bool zh = chinese();
+        if (answer.has("error")) {
+            const std::string message = answer["error"]["message"].toString();
+            log("warning", "run_line: " + message);
+            if (message.rfind("Unknown tool", 0) == 0)
+                notifyUser(needsNewerWinShun(zh));
+            else
+                notifyUser((zh ? "鼠标手势没能运行 " : "The gesture could not run ") + line);
+        } else if (answer["state"].toString() == "words") {
+            notifyUser(zh ? "没有运行：选中的文字里有 & | < > % 这样的符号，命令提示符会把它们当成命令"
+                          : "Not run: the selected text has & | < > % and the like, which the command prompt would obey");
+        } else if (answer["state"].toString() != "ok") {
+            notifyUser((zh ? "鼠标手势没能运行 " : "The gesture could not run ") + line);
+        }
     }
 
     std::unique_ptr<gestures::Engine> m_engine;

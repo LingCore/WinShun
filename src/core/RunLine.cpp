@@ -1,5 +1,6 @@
 #include "RunLine.h"
 
+#include "Favorites.h"
 #include "PathText.h"
 #include "SystemCatalog.h"
 
@@ -102,7 +103,7 @@ SearchResult row(const QString& line, const QString& workingDirectory)
     return r;
 }
 
-Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory)
+Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory, bool keepOpen)
 {
     const QString whole = line.trimmed();
     const auto [file, arguments] = splitCommand(whole); // environment variables expanded
@@ -111,13 +112,14 @@ Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString&
     const QString base = workingDirectory.isEmpty() ? QDir::homePath() : QDir::toNativeSeparators(workingDirectory.trimmed());
     const auto inPrompt = [&] {
         // /s: exactly the outer pair of quotes is taken off, whatever the line holds.
+        const QString mode = keepOpen ? u"/s /k \""_s : u"/s /c \""_s;
         if (base.startsWith(u"\\\\"_s)) {
             QString target = base;
             while (target.endsWith(u'\\'))
                 target.chop(1);
-            return Plan {tools.cmd, u"/s /k \"pushd \""_s + target + u"\" & "_s + whole + u'"', true};
+            return Plan {tools.cmd, mode + u"pushd \""_s + target + u"\" & "_s + whole + u'"', true};
         }
-        return Plan {tools.cmd, u"/s /k \""_s + whole + u'"', true};
+        return Plan {tools.cmd, mode + whole + u'"', true};
     };
     if (hasScheme(file))
         return {file, {}, false};
@@ -137,12 +139,26 @@ Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString&
         return inPrompt();
     case commandlaunch::Kind::PowerShell:
         return {tools.powershell,
-            u"-NoExit -ExecutionPolicy Bypass -File \""_s + program + u'"' + (arguments.isEmpty() ? QString() : u' ' + arguments), true};
+            (keepOpen ? u"-NoExit"_s : u"-NoProfile -NonInteractive"_s) + u" -ExecutionPolicy Bypass -File \""_s + program + u'"'
+                + (arguments.isEmpty() ? QString() : u' ' + arguments),
+            true};
     case commandlaunch::Kind::Gui:
     case commandlaunch::Kind::Other:
         break;
     }
     return {program, arguments, false};
+}
+
+bool putWords(Plan& plan, const QString& words, const commandlaunch::Tools& tools)
+{
+    const bool wanted = plan.file.contains(u"{query}") || plan.arguments.contains(u"{query}");
+    if (!wanted)
+        return true;
+    if (plan.file.compare(tools.cmd, Qt::CaseInsensitive) == 0 && !commandlaunch::safeForCmd(words))
+        return false;
+    plan.arguments = commandArguments(plan.arguments, words);
+    plan.file.replace(u"{query}"_s, words);
+    return true;
 }
 
 } // namespace ws::runline

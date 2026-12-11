@@ -61,7 +61,16 @@ struct Plan {
 // says so when it cannot; a .ps1 to PowerShell -NoExit.
 // `workingDirectory`: resolved relative programs/scripts against this folder
 // first (defaulting to the user's home folder), and uses pushd for UNC shares
-// when launching cmd.exe.
-Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory = {});
+// when launching cmd.exe. Not `keepOpen` (a command that runs with no window):
+// the prompt ends with what it ran, and PowerShell asks nothing.
+Plan plan(const QString& line, const commandlaunch::Tools& tools, const QString& workingDirectory = {},
+    bool keepOpen = true);
+
+// Puts `words` (the text selected, for the gestures' 运行命令) where a plan has
+// {query}: in the arguments as one argument, quoted as a command's keyword
+// passes them (commandArguments), in a file or address as they are. False, the
+// plan then not to be run, when it goes to cmd.exe and cmd would read some of
+// the words as its own (safeForCmd).
+bool putWords(Plan& plan, const QString& words, const commandlaunch::Tools& tools);
 
 } // namespace ws::runline

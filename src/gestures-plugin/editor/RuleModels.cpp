@@ -102,6 +102,8 @@ gestures::Action makeAction(const QString& kind, const QString& value)
         return gestures::openAction(wstr(value));
     if (kind == u"type")
         return gestures::typeAction(wstr(value));
+    if (const QStringList words = kind.split(u' '); words.first() == u"run")
+        return gestures::runAction(wstr(value), words.contains(u"hidden"_s), words.contains(u"admin"_s));
     return {};
 }
 
@@ -113,6 +115,7 @@ QString kindName(gestures::Action::Kind kind)
     case gestures::Action::Kind::Keys: return u"keys"_s;
     case gestures::Action::Kind::Open: return u"open"_s;
     case gestures::Action::Kind::Type: return u"type"_s;
+    case gestures::Action::Kind::Run: return u"run"_s;
     case gestures::Action::Kind::Invalid: return u"invalid"_s;
     }
     return u"nothing"_s;
@@ -123,10 +126,18 @@ QString actionIcon(const gestures::Action& action)
     switch (action.kind) {
     case gestures::Action::Kind::Nothing: return u"ph:prohibit"_s;
     case gestures::Action::Kind::Keys: return u"ph:keyboard"_s;
-    case gestures::Action::Kind::Open: return u"ph:arrow-square-out"_s;
+    case gestures::Action::Kind::Open:
+        return gestures::placeFor(action.target) ? u"ph:folder-open"_s : u"ph:arrow-square-out"_s;
     case gestures::Action::Kind::Type: return u"ph:text-t"_s;
+    case gestures::Action::Kind::Run: return u"ph:terminal-window"_s;
     case gestures::Action::Kind::Invalid: return u"ph:warning"_s;
     case gestures::Action::Kind::Builtin:
+        switch (action.builtin) { // those of a category whose icon says little about them
+        case gestures::Builtin::Screenshot: return u"ph:camera"_s;
+        case gestures::Builtin::PinPicture: return u"ph:push-pin"_s;
+        case gestures::Builtin::ReadText: return u"ph:scan"_s;
+        default: break;
+        }
         switch (gestures::info(action.builtin).category) {
         case gestures::Category::Page: return u"ph:globe"_s;
         case gestures::Category::Tabs: return u"ph:browsers"_s;
@@ -137,6 +148,19 @@ QString actionIcon(const gestures::Action& action)
         }
     }
     return u"ph:prohibit"_s;
+}
+
+QString builtinNote(gestures::Builtin builtin)
+{
+    if (gestures::takesSelection(builtin))
+        return Text::tr("用选中的文字");
+    if (gestures::asksFirst(builtin))
+        return Text::tr("会先倒数 5 秒，可取消");
+    if (builtin == gestures::Builtin::PinPicture)
+        return Text::tr("把复制的图钉在屏幕上");
+    if (builtin == gestures::Builtin::ReadText)
+        return Text::tr("框一下就复制文字");
+    return {};
 }
 
 // ---- RulesModel ------------------------------------------------------------------------
@@ -159,7 +183,7 @@ QHash<int, QByteArray> RulesModel::roleNames() const
         {TriggerButtonRole, "triggerButton"}, {TriggerButtonTitleRole, "triggerButtonTitle"}, {TriggerButtonDisabledRole, "triggerButtonDisabled"},
         {SelectionRole, "selection"}, {AppsRole, "apps"},
         {KindRole, "kind"}, {ActionTitleRole, "actionTitle"}, {ActionNoteRole, "actionNote"}, {ActionIconRole, "actionIcon"},
-        {ActionIdRole, "actionId"}, {ProvisionalRole, "provisional"}, {NameRole, "name"},
+        {ActionIdRole, "actionId"}, {ActionFlagsRole, "actionFlags"}, {ProvisionalRole, "provisional"}, {NameRole, "name"},
     };
 }
 
@@ -170,7 +194,7 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
     const gestures::Rule& rule = m_rules[static_cast<std::size_t>(index.row())];
     const gestures::Action& action = rule.action;
     const bool key = gestures::triggerKind(rule.on) == gestures::TriggerKind::Key;
-    const bool takesWords = action.kind == gestures::Action::Kind::Builtin && gestures::takesSelection(action.builtin);
+    const bool takesWords = gestures::needsWords(action);
     const gestures::MouseButton trigBtn = rule.triggerButton();
     const bool trigDisabled = trigBtn != gestures::MouseButton::Any && !gestures::hasTriggerButton(m_buttons, trigBtn);
     switch (role) {
@@ -206,18 +230,28 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
     case KindRole: return kindName(action.kind);
     case ActionTitleRole: return qstr(gestures::actionTitle(action, m_chinese));
     case ActionNoteRole:
-        if (action.kind == gestures::Action::Kind::Builtin) {
-            if (takesWords)
-                return key ? QString() : Text::tr("用选中的文字");
-            if (gestures::asksFirst(action.builtin))
-                return Text::tr("会先倒数 5 秒，可取消");
-        }
+        if (takesWords)
+            return key ? QString() : Text::tr("用选中的文字");
+        if (action.kind == gestures::Action::Kind::Builtin)
+            return builtinNote(action.builtin);
+        if (action.kind == gestures::Action::Kind::Run && (action.hidden || action.admin))
+            return action.hidden && action.admin ? Text::tr("不显示窗口，管理员身份")
+                : action.hidden                  ? Text::tr("不显示窗口")
+                                                 : Text::tr("管理员身份");
         return QString();
     case ActionIconRole: return actionIcon(action);
     case ActionIdRole:
         return action.kind == gestures::Action::Kind::Builtin ? QString::fromLatin1(gestures::info(action.builtin).id)
             : action.kind == gestures::Action::Kind::Type     ? qstr(action.target)
                                                               : qstr(action.text);
+    case ActionFlagsRole: {
+        QStringList flags;
+        if (action.hidden)
+            flags << u"hidden"_s;
+        if (action.admin)
+            flags << u"admin"_s;
+        return flags.join(u' ');
+    }
     case ProvisionalRole: return index.row() == m_provisional;
     case NameRole: return qstr(rule.name);
     default: return {};

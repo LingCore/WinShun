@@ -826,6 +826,33 @@ private slots:
         QCOMPARE(missingStarted.load(), 0);
     }
 
+    // A mouse gesture's 运行命令 (the run_line tool): run hidden, the prompt
+    // ends by itself, and the text selected arrives where {query} was; words
+    // cmd.exe would read as its own run nothing.
+    void gestureCommandRunsHiddenWithTheWords()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString out = QDir::toNativeSeparators(dir.filePath(u"gesture run.txt"_s));
+        std::atomic<int> result {-1};
+        const auto done = [&](ws::shell::LineResult r) { result = static_cast<int>(r); };
+        ws::shell::runCommandLine(u"echo {query}> \"%1\""_s.arg(out), u"ws-gesture"_s, true, false, done);
+        QTRY_VERIFY_WITH_TIMEOUT(result.load() >= 0, 15'000);
+        QCOMPARE(result.load(), static_cast<int>(ws::shell::LineResult::Started));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(out).size() > 0, 15'000);
+        QFile file(out);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().trimmed(), QByteArray("ws-gesture"));
+        file.close();
+
+        const QString never = QDir::toNativeSeparators(dir.filePath(u"never.txt"_s));
+        result = -1;
+        ws::shell::runCommandLine(u"echo {query}> \"%1\""_s.arg(never), u"a & echo b"_s, true, false, done);
+        QTRY_VERIFY_WITH_TIMEOUT(result.load() >= 0, 15'000);
+        QCOMPARE(result.load(), static_cast<int>(ws::shell::LineResult::WordsRefused));
+        QVERIFY(!QFileInfo::exists(never));
+    }
+
     // GitHub #568: a file manager that takes folders over without
     // administrator rights registers its COM class under HKCU alone, which
     // Windows keeps from elevated processes. Told by the registry, on a class

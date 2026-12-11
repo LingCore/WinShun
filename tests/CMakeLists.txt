@@ -2013,6 +2013,16 @@ add_test(NAME tst_gestures COMMAND tst_gestures)
 set_tests_properties(tst_gestures PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The gestures' 生成二维码: every version of code it makes, read back by zxing.
+qt_add_executable(tst_qrencode tst_qrencode.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/QrEncode.cpp
+    ${PROJECT_SOURCE_DIR}/src/capture/QrCode.cpp)
+target_include_directories(tst_qrencode PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/capture)
+target_link_libraries(tst_qrencode PRIVATE winshun_options Qt6::Gui Qt6::Test ZXing)
+set_target_properties(tst_qrencode PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_qrencode COMMAND tst_qrencode)
+set_tests_properties(tst_qrencode PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The gestures' engine with the real mouse hook: a click held back is sent
 # again as a hand clicks (GitHub #588). It moves the pointer onto a window of
 # its own and skips itself while someone is using the PC.
@@ -2020,10 +2030,14 @@ qt_add_executable(tst_gestureclick tst_gestureclick.cpp)
 target_sources(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin/BlackScreen.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Brightness.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Cards.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/EdgeMark.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Engine.cpp
-    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Selection.cpp)
-target_include_directories(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(tst_gestureclick PRIVATE winshun_options Qt6::Test
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/QrEncode.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Selection.cpp ${PROJECT_SOURCE_DIR}/src/capture/QrCode.cpp)
+target_include_directories(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk
+    ${PROJECT_SOURCE_DIR}/src/capture)
+target_link_libraries(tst_gestureclick PRIVATE winshun_options Qt6::Gui Qt6::Test ZXing
     user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi dxva2 wbemuuid powrprof)
+# The icons the engine's cards draw, as the plugin's exe has them.
+target_sources(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/resources/WinShunGestures.rc)
 set_target_properties(tst_gestureclick PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_gestureclick COMMAND tst_gestureclick)
 set_tests_properties(tst_gestureclick PROPERTIES

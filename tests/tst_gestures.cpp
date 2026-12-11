@@ -458,6 +458,108 @@ private slots:
     }
 
     // GitHub #472: a rule's own words for the hint, in place of its action's.
+    // 运行命令: kept with its switches, read back as written; a rule without a
+    // line does nothing.
+    void commandsRun()
+    {
+        // Written as moc can read it (no raw string with quotes in it).
+        const auto read = parseRules("{\"version\": 2, \"rules\": ["
+                                     "{\"on\": \"9\", \"run\": \" ipconfig /all \"},"
+                                     "{\"on\": \"3\", \"run\": \"backup.bat \\\"D:\\\\my files\\\"\", \"hidden\": true, \"admin\": true},"
+                                     "{\"on\": \"1\", \"run\": \"   \"},"
+                                     "{\"on\": \"7\", \"do\": \"qrcode\"}]}");
+        QVERIFY(read);
+        QCOMPARE(read->size(), 4u);
+        QCOMPARE((*read)[0].action, runAction(L"ipconfig /all"));
+        QCOMPARE((*read)[1].action, runAction(L"backup.bat \"D:\\my files\"", true, true));
+        QCOMPARE((*read)[2].action.kind, Action::Kind::Nothing);
+        QCOMPARE((*read)[3].action, builtinAction(Builtin::QrCode));
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+        // A switch off is not written.
+        const std::string json = rulesJson({(*read)[0]});
+        QVERIFY2(json.find("hidden") == std::string::npos && json.find("admin") == std::string::npos, json.c_str());
+
+        QCOMPARE(actionTitle((*read)[0].action, true), std::wstring(L"运行 ipconfig /all"));
+        // A long command is cut for the hint.
+        QCOMPARE(actionTitle(runAction(L"powershell -NoProfile -Command Get-Process"), false),
+            std::wstring(L"Run powershell -NoProfile -C…"));
+        QCOMPARE(actionTitle((*read)[3].action, true), std::wstring(L"生成二维码"));
+    }
+
+    // 截图, 贴图, 识别文字: kept by name, and each the screenshot plugin's own
+    // item (its `cap` list's ids, which Win顺's screenshot tool takes).
+    void screenshotActions()
+    {
+        const auto read = parseRules("{\"version\": 2, \"rules\": [{\"on\": \"DRUL\", \"do\": \"screenshot\"},"
+                                     "{\"on\": \"9\", \"do\": \"pin\"}, {\"on\": \"corner:tl\", \"do\": \"ocr\"}]}");
+        QVERIFY(read);
+        QCOMPARE(read->size(), 3u);
+        QCOMPARE((*read)[0].action, builtinAction(Builtin::Screenshot));
+        QCOMPARE((*read)[1].action, builtinAction(Builtin::PinPicture));
+        QCOMPARE((*read)[2].action, builtinAction(Builtin::ReadText));
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+
+        QCOMPARE(std::string(screenshotItem(Builtin::Screenshot)), std::string("start"));
+        QCOMPARE(std::string(screenshotItem(Builtin::PinPicture)), std::string("last"));
+        QCOMPARE(std::string(screenshotItem(Builtin::ReadText)), std::string("ocr"));
+        int pictures = 0;
+        for (const BuiltinInfo& b : builtins()) {
+            if (screenshotItem(b.builtin)) {
+                ++pictures;
+                QCOMPARE(b.category, Category::WinShun);
+                // Nothing selected is needed, and nothing is asked first.
+                QVERIFY(!takesSelection(b.builtin) && !asksFirst(b.builtin));
+            }
+        }
+        QCOMPARE(pictures, 3);
+        QCOMPARE(actionTitle(builtinAction(Builtin::ReadText), true), std::wstring(L"识别文字"));
+        // As someone may have written it in 1.0's "more".
+        QCOMPARE(parseAction(L"截图"), builtinAction(Builtin::Screenshot));
+    }
+
+    // The places offered by name, and a folder by its path.
+    void placesAndFolders()
+    {
+        QCOMPARE(actionTitle(openAction(L"shell:Downloads"), true), std::wstring(L"打开下载文件夹"));
+        QCOMPARE(actionTitle(openAction(L"SHELL:downloads"), false), std::wstring(L"Open Downloads"));
+        QCOMPARE(actionTitle(openAction(L"shell:RecycleBinFolder"), true), std::wstring(L"打开回收站"));
+        QVERIFY(placeFor(L"shell:startup") == nullptr);
+        for (const Place& place : places()) {
+            QCOMPARE(placeFor(place.target), &place);
+            const Action a = openAction(place.target);
+            QCOMPARE(a.kind, Action::Kind::Open);
+        }
+        // A folder's path ending in a backslash still has a name; a drive is itself.
+        QCOMPARE(actionTitle(openAction(L"D:\\Work\\Reports\\"), true), std::wstring(L"打开 Reports"));
+        QCOMPARE(actionTitle(openAction(L"D:\\"), true), std::wstring(L"打开 D:\\"));
+    }
+
+    // {query}: where the words selected go, in an address or a command.
+    void wordsInAnAddressOrACommand()
+    {
+        QVERIFY(needsWords(builtinAction(Builtin::QrCode)));
+        QVERIFY(needsWords(builtinAction(Builtin::Translate)));
+        QVERIFY(needsWords(openAction(L"https://example.com/?q={query}")));
+        QVERIFY(needsWords(runAction(L"ping {query}")));
+        QVERIFY(!needsWords(builtinAction(Builtin::Copy))); // presses Ctrl+C: reads nothing
+        QVERIFY(!needsWords(openAction(L"https://example.com/")));
+        QVERIFY(!needsWords(runAction(L"ipconfig")));
+        QVERIFY(!needsWords(typeAction(L"{query}"))); // typed as it is
+        QVERIFY(!needsWords(keysAction(L"Ctrl+C")));
+
+        QCOMPARE(addressWithWords(L"https://a.b/s?q={query}&again={query}", L"  C++ 手势\r\n  & 50% "),
+            std::wstring(L"https://a.b/s?q=C%2B%2B%20%E6%89%8B%E5%8A%BF%20%26%2050%25"
+                         L"&again=C%2B%2B%20%E6%89%8B%E5%8A%BF%20%26%2050%25"));
+        QCOMPARE(addressWithWords(L"https://a.b/", L"unused"), std::wstring(L"https://a.b/"));
+        // Words that spell {query} themselves stay words.
+        QCOMPARE(pathWithWords(L"D:\\notes\\{query}.txt", L"{query}"), std::wstring(L"D:\\notes\\{query}.txt"));
+
+        QVERIFY(isWebAddress(L"HTTPS://a.b"));
+        QVERIFY(!isWebAddress(L"shell:Downloads"));
+        QCOMPARE(actionTitle(openAction(L"https://search.bilibili.com/all?keyword={query}"), true),
+            std::wstring(L"在 search.bilibili.com 搜索"));
+    }
+
     void rulesNamedForTheHint()
     {
         QCOMPARE(cleanName(L"  上移段落 \t"), std::wstring(L"上移段落"));

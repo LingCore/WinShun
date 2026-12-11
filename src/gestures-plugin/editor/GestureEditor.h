@@ -40,6 +40,8 @@ class GestureEditor : public QObject {
     Q_PROPERTY(QVariantList programs READ programs NOTIFY programsChanged)
     // The builtin actions by category ({title, icon, items: [{id, title, note}]}), for the picker.
     Q_PROPERTY(QVariantList categories READ categories NOTIFY chineseChanged)
+    // The places in Windows 打开 offers by name ({target, title}).
+    Q_PROPERTY(QVariantList places READ places NOTIFY chineseChanged)
     // The rules' shortcuts another program holds, as the rules write them ("key:Ctrl+Alt+T").
     Q_PROPERTY(QStringList taken READ taken NOTIFY takenChanged)
 
@@ -57,6 +59,7 @@ public:
     QStringList excluded() const { return m_excluded; }
     QVariantList programs() const { return m_programs; }
     QVariantList categories() const;
+    QVariantList places() const;
     QStringList taken() const { return m_taken; }
 
     void setTrail(bool on);
@@ -101,6 +104,7 @@ public:
     // The programs of the windows open now (file names, lower case), the window's own left out.
     Q_INVOKABLE QStringList visiblePrograms() const;
     Q_INVOKABLE QString browseFile(const QString& title);
+    Q_INVOKABLE QString browseFolder(const QString& title);
     // A key pressed in the window, as the action's keys read it ("Ctrl+Shift+T"); "" when it cannot be one.
     Q_INVOKABLE QString keyText(int key, int modifiers, quint32 scanCode) const;
     Q_INVOKABLE bool keysValid(const QString& text) const;

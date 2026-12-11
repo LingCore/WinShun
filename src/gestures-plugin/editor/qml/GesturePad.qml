@@ -135,16 +135,17 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: pad.message.length > 0 ? pad.message : qsTr("按住手势键画方向，或点另一个键组合，松开选动作")
+                // The shapes there are, said here: slants that nothing named looked unsupported.
+                text: pad.message.length > 0 ? pad.message : qsTr("按住手势键画一下，松开选动作：横、竖、斜线 ↗ ↘、画圈 ↻ 都行")
                 color: pad.message.length > 0 ? Theme.danger : Theme.subtext
                 font.pixelSize: Theme.fontCaption
             }
-            Text { // the keys make gestures of their own: said quietly, once nothing else is
+            Text { // combos and keys make gestures of their own: said quietly, once nothing else is
                 width: parent.width
                 visible: pad.message.length === 0
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: qsTr("同时按住 Ctrl、Alt 或 Shift 画，是另一个手势")
+                text: qsTr("再点另一个鼠标键，或按住 Ctrl、Alt、Shift 画，是另一个手势")
                 color: Theme.faint
                 font.pixelSize: Theme.fontCaption
             }
@@ -183,7 +184,8 @@ Item {
                 visible: reader.arrows.length > 0
                 text: reader.arrows
                 color: Theme.text
-                font.pixelSize: reader.arrows.length <= 3 ? 36 : 26
+                font.family: "Segoe UI Symbol" // as the list's (RuleRow)
+                font.pixelSize: reader.arrows.length <= 3 ? 40 : 28
                 font.weight: Theme.fontStrong
             }
             Text {

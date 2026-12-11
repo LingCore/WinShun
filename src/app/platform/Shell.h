@@ -147,6 +147,17 @@ void runCustom(const QString& command, const QString& directory, const QString& 
 // or as administrator (UAC asks; declined, nothing is reported).
 void runLine(const QString& line, bool administrator, std::function<void(bool)> done = {},
     const QString& workingDirectory = {});
+// A command set on a mouse gesture (the run_line tool): as runLine runs it in
+// the user's home folder, with `words` where it has {query} (runline::putWords).
+// `hidden`: what would run in a command prompt runs with no window, and the
+// prompt does not stay open. `done` on the worker thread.
+enum class LineResult {
+    Started,
+    Failed,
+    WordsRefused, // cmd.exe would read some of the words as its own: nothing run
+};
+void runCommandLine(const QString& line, const QString& words, bool hidden, bool administrator,
+    std::function<void(LineResult)> done);
 // The elevated half of a command run as administrator through Win顺 itself
 // (silent, or a script that keeps its window): when this process was started
 // as "WinShun.exe --run-hidden <command line>" (or --run-shown), creates that

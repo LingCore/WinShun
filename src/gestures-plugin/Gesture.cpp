@@ -65,7 +65,11 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::WebSearch, "websearch", Category::Text, L"网页搜索", L"Search the web"},
     {Builtin::FindInWinShun, "findwinshun", Category::Text, L"用 Win顺 搜", L"Find with WinShun"},
     {Builtin::Translate, "translate", Category::Text, L"翻译", L"Translate"},
+    {Builtin::QrCode, "qrcode", Category::Text, L"生成二维码", L"Show a QR code"},
     {Builtin::Search, "search", Category::WinShun, L"Win顺 搜索框", L"WinShun search"},
+    {Builtin::Screenshot, "screenshot", Category::WinShun, L"截图", L"Screenshot"},
+    {Builtin::PinPicture, "pin", Category::WinShun, L"贴图", L"Pin a picture"},
+    {Builtin::ReadText, "ocr", Category::WinShun, L"识别文字", L"Read text on screen"},
     {Builtin::Mute, "mute", Category::System, L"静音", L"Mute"},
     {Builtin::VolumeUp, "volumeup", Category::System, L"音量加", L"Volume up"},
     {Builtin::VolumeDown, "volumedown", Category::System, L"音量减", L"Volume down"},
@@ -585,7 +589,18 @@ const wchar_t* categoryTitle(Category category, bool chinese)
 
 bool takesSelection(Builtin builtin)
 {
-    return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate;
+    return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate
+        || builtin == Builtin::QrCode;
+}
+
+const char* screenshotItem(Builtin builtin)
+{
+    switch (builtin) {
+    case Builtin::Screenshot: return "start";
+    case Builtin::PinPicture: return "last";
+    case Builtin::ReadText: return "ocr";
+    default: return nullptr;
+    }
 }
 
 bool asksFirst(Builtin builtin)
@@ -662,6 +677,136 @@ Action parseAction(std::wstring_view written)
     return a;
 }
 
+Action runAction(std::wstring_view line, bool hidden, bool admin)
+{
+    Action a;
+    a.text = trimmed(line);
+    if (a.text.empty())
+        return a;
+    a.kind = Action::Kind::Run;
+    a.target = a.text;
+    a.hidden = hidden;
+    a.admin = admin;
+    return a;
+}
+
+namespace {
+
+// `words` on one line and cut to `most` characters (never inside a surrogate
+// pair), with "…" when cut.
+std::wstring shortened(std::wstring_view words, std::size_t most)
+{
+    std::wstring out;
+    for (const wchar_t c : words) {
+        if (out.size() >= most) {
+            if (!out.empty() && IS_HIGH_SURROGATE(out.back()))
+                out.pop_back();
+            out += L"…";
+            break;
+        }
+        out += c == L'\r' || c == L'\n' || c == L'\t' ? L' ' : c;
+    }
+    return out;
+}
+
+// The words selected as one line: every run of spaces and line breaks one
+// space, none at the ends.
+std::wstring oneLine(std::wstring_view words)
+{
+    std::wstring out;
+    bool space = false;
+    for (const wchar_t c : words) {
+        if (c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' || c == 0x3000) {
+            space = !out.empty();
+            continue;
+        }
+        if (space)
+            out += L' ';
+        space = false;
+        out += c;
+    }
+    return out;
+}
+
+std::wstring replaced(std::wstring_view text, std::wstring_view what, std::wstring_view with)
+{
+    std::wstring out;
+    std::size_t from = 0;
+    for (std::size_t at = text.find(what); at != std::wstring_view::npos; at = text.find(what, from)) {
+        out += text.substr(from, at - from);
+        out += with;
+        from = at + what.size();
+    }
+    out += text.substr(from);
+    return out;
+}
+
+} // namespace
+
+bool isWebAddress(std::wstring_view target)
+{
+    const std::wstring low = lowered(std::wstring(target.substr(0, 8)));
+    return low.starts_with(L"http://") || low.starts_with(L"https://");
+}
+
+bool needsWords(const Action& action)
+{
+    switch (action.kind) {
+    case Action::Kind::Builtin:
+        return takesSelection(action.builtin);
+    case Action::Kind::Open:
+    case Action::Kind::Run:
+        return action.target.find(kQueryMark) != std::wstring::npos;
+    default:
+        return false;
+    }
+}
+
+std::wstring addressWithWords(std::wstring_view address, std::wstring_view words)
+{
+    std::wstring encoded;
+    for (const char c : winshun::utf8(oneLine(words))) {
+        const auto byte = static_cast<unsigned char>(c);
+        if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-'
+            || byte == '_' || byte == '.' || byte == '~') {
+            encoded += static_cast<wchar_t>(byte);
+        } else {
+            constexpr wchar_t kHex[] = L"0123456789ABCDEF";
+            encoded += L'%';
+            encoded += kHex[byte >> 4];
+            encoded += kHex[byte & 15];
+        }
+    }
+    return replaced(address, kQueryMark, encoded);
+}
+
+std::wstring pathWithWords(std::wstring_view path, std::wstring_view words)
+{
+    return replaced(path, kQueryMark, oneLine(words));
+}
+
+const std::vector<Place>& places()
+{
+    static const std::vector<Place> all {
+        {L"shell:Downloads", L"下载", L"Downloads", L"打开下载文件夹", L"Open Downloads"},
+        {L"shell:Desktop", L"桌面", L"Desktop", L"打开桌面文件夹", L"Open the Desktop folder"},
+        {L"shell:Personal", L"文档", L"Documents", L"打开文档文件夹", L"Open Documents"},
+        {L"shell:MyComputerFolder", L"此电脑", L"This PC", L"打开此电脑", L"Open This PC"},
+        {L"shell:RecycleBinFolder", L"回收站", L"Recycle Bin", L"打开回收站", L"Open the Recycle Bin"},
+    };
+    return all;
+}
+
+const Place* placeFor(std::wstring_view target)
+{
+    const std::wstring low = lowered(std::wstring(target));
+    for (const Place& place : places()) {
+        if (low == lowered(place.target))
+            return &place;
+    }
+    return nullptr;
+}
+
 std::wstring actionTitle(const Action& action, bool chinese)
 {
     switch (action.kind) {
@@ -672,21 +817,31 @@ std::wstring actionTitle(const Action& action, bool chinese)
     case Action::Kind::Keys:
         return action.text;
     case Action::Kind::Open: {
-        const std::size_t slash = action.target.find_last_of(L"\\/");
-        const bool web = action.target.find(L"://") != std::wstring::npos;
-        return (chinese ? L"打开 " : L"Open ") + (slash == std::wstring::npos || web ? action.target : action.target.substr(slash + 1));
+        if (const Place* place = placeFor(action.target))
+            return chinese ? place->zhTitle : place->enTitle;
+        if (isWebAddress(action.target)) {
+            // An address that takes the words is a search on that site.
+            if (needsWords(action)) {
+                const std::size_t from = action.target.find(L"://") + 3;
+                const std::wstring site = action.target.substr(from, action.target.find_first_of(L"/?#", from) - from);
+                return chinese ? L"在 " + site + L" 搜索" : L"Search " + site;
+            }
+            return (chinese ? L"打开 " : L"Open ") + action.target;
+        }
+        // A file or folder by its own name (a folder's path may end in \).
+        std::wstring path = action.target;
+        while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/'))
+            path.pop_back();
+        const std::size_t slash = path.find_last_of(L"\\/");
+        const bool named = slash != std::wstring::npos && slash + 1 < path.size();
+        return (chinese ? L"打开 " : L"Open ") + (named && path.find(L"://") == std::wstring::npos ? path.substr(slash + 1) : path);
     }
     case Action::Kind::Type: {
-        std::wstring words;
-        for (const wchar_t c : action.target) {
-            if (words.size() >= 12) {
-                words += L"…";
-                break;
-            }
-            words += c == L'\r' || c == L'\n' || c == L'\t' ? L' ' : c;
-        }
+        const std::wstring words = shortened(action.target, 12);
         return chinese ? L"输入「" + words + L"」" : L"Type “" + words + L"”";
     }
+    case Action::Kind::Run:
+        return (chinese ? L"运行 " : L"Run ") + shortened(action.target, 24);
     case Action::Kind::Invalid:
         return (chinese ? L"看不懂：" : L"Not understood: ") + action.text;
     }
@@ -1391,6 +1546,13 @@ std::string rulesJson(const std::vector<Rule>& rules)
         case Action::Kind::Type:
             o.set("type", winshun::utf8(r.action.target));
             break;
+        case Action::Kind::Run:
+            o.set("run", winshun::utf8(r.action.target));
+            if (r.action.hidden)
+                o.set("hidden", true);
+            if (r.action.admin)
+                o.set("admin", true);
+            break;
         case Action::Kind::Invalid:
             o.set("do", winshun::utf8(r.action.text)); // kept as written, shown as not understood
             break;
@@ -1449,6 +1611,8 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
             r.action = openAction(winshun::wide(o["open"].toString()));
         } else if (o["type"].isString()) {
             r.action = typeAction(winshun::wide(o["type"].toString()));
+        } else if (o["run"].isString()) {
+            r.action = runAction(winshun::wide(o["run"].toString()), o["hidden"].toBool(), o["admin"].toBool());
         }
         if (o["name"].isString())
             r.name = cleanName(winshun::wide(o["name"].toString()));

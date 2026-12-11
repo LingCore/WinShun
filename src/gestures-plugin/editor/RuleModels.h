@@ -24,6 +24,8 @@ gestures::Action makeAction(const QString& kind, const QString& value);
 QString kindName(gestures::Action::Kind kind);
 // The Phosphor icon that stands for an action ("ph:globe": its category's), as Glyph names it.
 QString actionIcon(const gestures::Action& action);
+// What is said beside a built-in action, in the picker and on its row; empty for most.
+QString builtinNote(gestures::Builtin builtin);
 
 class RulesModel : public QAbstractListModel {
     Q_OBJECT
@@ -47,7 +49,8 @@ public:
         ActionTitleRole,
         ActionNoteRole, // "用选中的文字", "会先倒数 5 秒，可取消"
         ActionIconRole,
-        ActionIdRole, // the builtin's id, or the text of a keys / open / type action
+        ActionIdRole, // the builtin's id, or the text of a keys / open / type / run action
+        ActionFlagsRole, // a command's switches: "hidden", "admin", both with a space between
         ProvisionalRole, // added from the pad, not kept until it has an action
         NameRole, // its own words for the hint ("上移段落"); empty for none (GitHub #472)
     };

@@ -11,9 +11,11 @@
 // It moves the pointer, so it is skipped while someone is using the PC.
 
 #include "Engine.h"
+#include "QrCode.h" // the reader (src/capture), for the card 生成二维码 shows
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QTest>
@@ -95,6 +97,59 @@ DWORD quietFor()
 {
     LASTINPUTINFO last {sizeof last};
     return ::GetLastInputInfo(&last) ? ::GetTickCount() - last.dwTime : 0;
+}
+
+// The pointer moved as a mouse moves it, a few pixels every few milliseconds.
+struct Pointer {
+    POINT at {};
+
+    void moveTo(int x, int y)
+    {
+        const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+        const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+        INPUT in {};
+        in.type = INPUT_MOUSE;
+        in.mi.dx = static_cast<LONG>(std::lround((x - left) * 65535.0 / (::GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1)));
+        in.mi.dy = static_cast<LONG>(std::lround((y - top) * 65535.0 / (::GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1)));
+        in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        in.mi.dwExtraInfo = kHand;
+        ::SendInput(1, &in, sizeof in);
+        at = {x, y};
+    }
+
+    void stroke(int dx, int dy)
+    {
+        const POINT from = at;
+        const int steps = std::max(1, std::max(std::abs(dx), std::abs(dy)) / 8);
+        for (int i = 1; i <= steps; ++i) {
+            moveTo(from.x + dx * i / steps, from.y + dy * i / steps);
+            QTest::qWait(4);
+        }
+    }
+};
+
+// What a window of this process shows.
+QImage pictureOf(HWND window)
+{
+    RECT box {};
+    ::GetClientRect(window, &box);
+    QImage image(box.right, box.bottom, QImage::Format_RGB32);
+    BITMAPINFO info {};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), image.width(), -image.height(), 1, 32, BI_RGB};
+    void* bits = nullptr;
+    const HDC screen = ::GetDC(nullptr);
+    const HDC memory = ::CreateCompatibleDC(screen);
+    const HBITMAP bitmap = ::CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    const HGDIOBJ old = ::SelectObject(memory, bitmap);
+    if (bitmap && ::PrintWindow(window, memory, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */))
+        std::memcpy(image.bits(), bits, static_cast<std::size_t>(image.sizeInBytes()));
+    else
+        image.fill(Qt::red);
+    ::SelectObject(memory, old);
+    ::DeleteObject(bitmap);
+    ::DeleteDC(memory);
+    ::ReleaseDC(nullptr, screen);
+    return image;
 }
 
 } // namespace
@@ -309,6 +364,128 @@ private slots:
         QCOMPARE(draw({{0, 240}, {64, 0}}), u"down-right"_s);
         // ↓→↓ is not set, and nothing near it is: nothing is done.
         QCOMPARE(draw({{0, 150}, {150, 0}, {0, 150}}), QString());
+    }
+
+    // Through the real hook, slanted: 运行命令; an address with {query} and a
+    // gesture only for words selected, both in a window that does not tell
+    // them while it is drawn (as a browser: they are copied once the button
+    // is up); and 生成二维码, read back from the card on the screen.
+    void commandsAndWordsSelected()
+    {
+        if (m_someoneThere)
+            QSKIP("someone is using the mouse or the keyboard");
+
+        QProcess target;
+        target.start(QCoreApplication::applicationFilePath(), {u"--window"_s});
+        const auto closeTarget = qScopeGuard([&] {
+            target.kill();
+            target.waitForFinished(3000);
+        });
+        QVERIFY(target.waitForStarted(5000));
+        QVERIFY(target.waitForReadyRead(5000));
+        const QByteArray ready = target.readAllStandardOutput();
+        QVERIFY2(ready.startsWith("ready "), ready.constData());
+        const HWND window = reinterpret_cast<HWND>(static_cast<quintptr>(ready.mid(6).trimmed().toULongLong()));
+        // In the middle of the screen: strokes go every way from it.
+        RECT work {};
+        ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const POINT middle {(work.left + work.right) / 2, (work.top + work.bottom) / 2};
+        QVERIFY(::SetWindowPos(window, HWND_TOPMOST, middle.x - 80, middle.y - 60, 160, 120, SWP_NOACTIVATE));
+
+        const QString words = u"手势 QR code https://example.com/a?b=1"_s;
+        std::mutex mutex;
+        QStringList done; // what was asked of Win顺, on the engine's threads
+        const auto note = [&](const QString& what) {
+            const std::scoped_lock lock(mutex);
+            done << what;
+        };
+        EngineOptions options;
+        options.log = [](const std::string&) {};
+        options.run = [&](const std::wstring& line, const std::wstring& with, bool hidden, bool admin) {
+            note(u"run %1 [%2] %3%4"_s.arg(QString::fromStdWString(line), QString::fromStdWString(with))
+                     .arg(hidden ? 1 : 0).arg(admin ? 1 : 0));
+        };
+        options.open = [&](const std::wstring& name) { note(u"open "_s + QString::fromStdWString(name)); };
+        options.screenshot = [&](const std::string& item) { note(u"screenshot "_s + QString::fromStdString(item)); };
+        options.selectedText = [&](HWND, bool copy) -> Selected {
+            if (!copy)
+                return {{}, false};
+            note(u"copy"_s);
+            return {words.toStdWString(), true};
+        };
+        options.handInput = kHand;
+        Engine engine(std::move(options));
+        Settings settings;
+        const auto rule = [&](const char* on, Action action, bool selection = false) {
+            Rule r;
+            r.on = on;
+            r.action = std::move(action);
+            r.selection = selection;
+            settings.rules.push_back(r);
+        };
+        rule("9", runAction(L"ipconfig /all", true));
+        rule("1", openAction(L"https://example.com/?q={query}"));
+        rule("7", openAction(L"https://example.com/only-with-words"), true);
+        rule("3", builtinAction(Builtin::QrCode));
+        rule("R", builtinAction(Builtin::ReadText));
+        engine.configure(std::move(settings), Look {});
+        engine.start();
+        const auto stopEngine = qScopeGuard([&] { engine.stop(); });
+
+        POINT before {};
+        ::GetCursorPos(&before);
+        const auto pointerBack = qScopeGuard([&] { ::SetCursorPos(before.x, before.y); });
+        const HWND front = ::GetForegroundWindow();
+        const auto frontBack = qScopeGuard([&] {
+            if (front)
+                ::SetForegroundWindow(front);
+        });
+        Pointer pointer;
+        pointer.moveTo(middle.x, middle.y); // this process's input last: it may bring a window to the front
+        ::SetForegroundWindow(window);
+        QTest::qWait(150);
+        if (::GetForegroundWindow() != window || ::WindowFromPoint(middle) != window)
+            QSKIP("the test's window could not be brought to the front");
+
+        const auto draw = [&](int dx, int dy) {
+            {
+                const std::scoped_lock lock(mutex);
+                done.clear();
+            }
+            pointer.moveTo(middle.x, middle.y);
+            QTest::qWait(60);
+            rightButton(true);
+            const auto letGo = qScopeGuard([] { rightButton(false); });
+            QTest::qWait(60);
+            pointer.stroke(dx, dy);
+            QTest::qWait(60);
+        };
+        const auto asked = [&] {
+            QTest::qWait(500);
+            const std::scoped_lock lock(mutex);
+            return done.join(u" | "_s);
+        };
+
+        draw(180, 0); // →: 识别文字, which takes nothing selected
+        QCOMPARE(asked(), u"screenshot ocr"_s);
+
+        draw(180, -180); // ↗
+        QCOMPARE(asked(), u"run ipconfig /all [] 10"_s);
+
+        draw(-180, 180); // ↙: the words copied after the button is up, then in the address
+        QCOMPARE(asked(), u"copy | open https://example.com/?q="_s + QString::fromLatin1(words.toUtf8().toPercentEncoding()));
+
+        draw(-180, -180); // ↖: a rule for words selected holds where they can only be copied
+        QCOMPARE(asked(), u"copy | open https://example.com/only-with-words"_s);
+
+        draw(180, 180); // ↘: the code of them on a card
+        QCOMPARE(asked(), u"copy"_s);
+        const HWND card = ::FindWindowW(L"WinShun.Gestures.Bubble", nullptr);
+        QVERIFY2(card && ::IsWindowVisible(card), "no card came up");
+        const QImage picture = pictureOf(card);
+        if (const QString keep = qEnvironmentVariable("WS_TEST_PICTURE"); !keep.isEmpty())
+            picture.save(keep);
+        QCOMPARE(ws::capture::readQrCodes(picture), QStringList {words});
     }
 };
 

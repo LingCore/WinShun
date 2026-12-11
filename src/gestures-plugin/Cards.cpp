@@ -553,6 +553,7 @@ enum class Icon : wchar_t {
     SignOut = 0xE42A,
     Moon = 0xE330,
     Translate = 0xE4A2,
+    QrCode = 0xE3E6,
     Check = 0xE182,
     Info = 0xE2CE,
     Up = 0xE08E,
@@ -647,7 +648,7 @@ Icon iconOf(NoteIcon icon)
 
 // What a bubble is showing: waiting for the translation (until update() says
 // more), or one of the states update() gives it.
-enum class BubbleKind { Waiting, Result, NoService, NoPlugin, Failed };
+enum class BubbleKind { Waiting, Result, NoService, NoPlugin, Failed, Code };
 
 BubbleKind kindOf(BubbleState state)
 {
@@ -904,6 +905,9 @@ struct Cards::Impl {
         int lineStep = 0;
         int indent = 0; // the icon of a message, before its lines
         int waitWidth = 0; // "正在翻译", before the dots
+        QrCode code; // BubbleKind::Code: what it shows, `text` its words
+        int module = 0; // a module's side
+        RECT plate {}; // the white square the code is on
         int dotsY = 0;
         ULONGLONG dotsStart = 0;
         bool hover = false;
@@ -934,11 +938,13 @@ struct Cards::Impl {
     void setCardHover(Button button);
     LRESULT onCard(HWND window, UINT message, WPARAM w, LPARAM l);
 
-    void openBubble(POINT at, std::function<void()> clicked);
+    // A translation to wait for, or with `code` its QR code and `words`.
+    void openBubble(POINT at, std::function<void()> clicked, const QrCode* code = nullptr, const std::wstring& words = {});
     void updateBubble(BubbleState state, const std::wstring& text);
     void closeBubble();
     void layoutBubble();
     void drawBubble();
+    void drawCode(Gdiplus::Graphics& g, Probe& probe, const Gdiplus::Font& font);
     void setBubbleHover(bool hover);
     void keepDots();
     LRESULT onBubble(HWND window, UINT message, WPARAM w, LPARAM l);
@@ -1497,7 +1503,7 @@ LRESULT Cards::Impl::onCard(HWND window, UINT message, WPARAM w, LPARAM l)
 
 // ---- the bubble ----
 
-void Cards::Impl::openBubble(POINT at, std::function<void()> clicked)
+void Cards::Impl::openBubble(POINT at, std::function<void()> clicked, const QrCode* code, const std::wstring& words)
 {
     if (!created)
         return;
@@ -1507,8 +1513,9 @@ void Cards::Impl::openBubble(POINT at, std::function<void()> clicked)
     bubble.active = true;
     ++bubble.generation;
     bubble.anchor = at;
-    bubble.kind = BubbleKind::Waiting;
-    bubble.text.clear();
+    bubble.kind = code ? BubbleKind::Code : BubbleKind::Waiting;
+    bubble.code = code ? *code : QrCode {};
+    bubble.text = words;
     bubble.clicked = std::move(clicked);
     bubble.hover = bubble.pressed = false;
     bubble.screen = screenAt(at);
@@ -1528,7 +1535,7 @@ void Cards::Impl::openBubble(POINT at, std::function<void()> clicked)
 
 void Cards::Impl::updateBubble(BubbleState state, const std::wstring& text)
 {
-    if (!created || !bubble.active)
+    if (!created || !bubble.active || bubble.kind == BubbleKind::Code) // a translation that came after the code replaced it
         return;
     bubble.kind = kindOf(state);
     bubble.text = text;
@@ -1602,6 +1609,10 @@ void Cards::Impl::layoutBubble()
     case BubbleKind::Failed:
         bubble.hint = zh ? L"点击关闭" : L"Click to close";
         break;
+    case BubbleKind::Code:
+        bubble.header = zh ? L"二维码" : L"QR code";
+        bubble.hint = zh ? L"点击复制图片" : L"Click to copy the picture";
+        break;
     }
 
     const int padX = px(16, s);
@@ -1612,6 +1623,28 @@ void Cards::Impl::layoutBubble()
     bubble.textTop = px(14, s) + iconSize + px(8, s); // under the header (14 above, 8 below)
 
     Probe probe;
+    const int headerNeed = padX + iconSize + px(8, s) + probe.width(bubble.header, *captionStrong) + px(16, s)
+        + (bubble.hint.empty() ? 0 : probe.width(bubble.hint, *captionFont)) + padX;
+    if (bubble.kind == BubbleKind::Code) {
+        // About 232 pixels, each module the same whole number of them; a code
+        // of many words grows past that (two pixels a module at least, for a
+        // phone to read it), but never past the screen.
+        const int cells = bubble.code.size + 2 * kQrQuiet;
+        const int room = std::min(static_cast<int>(work.right - work.left) - 4 * padX,
+            static_cast<int>(work.bottom - work.top) - px(160, s));
+        const int module = std::max(1, std::min(std::max(px(232, s) / cells, px(2, s)), room / cells));
+        const int side = module * cells;
+        const int width = std::max({side + 2 * padX, headerNeed, px(220, s)});
+        bubble.module = module;
+        bubble.plate = {(width - side) / 2, bubble.textTop, (width - side) / 2 + side, bubble.textTop + side};
+        bubble.lineStep = px(12 * 1.5, s);
+        bubble.lines = wrapLines(probe, bubble.text, *captionFont, fl(width - 2 * padX), 2);
+        const int height = bubble.plate.bottom + px(8, s) + static_cast<int>(bubble.lines.size()) * bubble.lineStep + px(12, s);
+        const RECT box = place(bubble.anchor, width, height, px(16, s), work);
+        bubble.origin = {box.left, box.top};
+        bubble.size = {width, height};
+        return;
+    }
     std::wstring body = bubble.text;
     if (bubble.kind == BubbleKind::Waiting)
         body = zh ? L"正在翻译" : L"Translating"; // and the dots
@@ -1623,8 +1656,6 @@ void Cards::Impl::layoutBubble()
     bubble.waitWidth = bubble.kind == BubbleKind::Waiting ? textW : 0;
     const int dotsW = bubble.kind == BubbleKind::Waiting ? px(8, s) + 3 * px(4, s) + 2 * px(4, s) : 0;
 
-    const int headerNeed = padX + iconSize + px(8, s) + probe.width(bubble.header, *captionStrong) + px(16, s)
-        + (bubble.hint.empty() ? 0 : probe.width(bubble.hint, *captionFont)) + padX;
     int width = std::max({2 * padX + bubble.indent + textW + dotsW, headerNeed, px(220, s)});
     width = std::min(width, widest);
     const int height = bubble.textTop + static_cast<int>(bubble.lines.size()) * bubble.lineStep + px(16, s);
@@ -1656,13 +1687,20 @@ void Cards::Impl::drawBubble()
 
         // The header: the icon and what it is, and on the right what a click does.
         const float rowCentre = fl(px(14, s)) + fl(iconSize) / 2;
-        icons.draw(g, Icon::Translate, iconSize, fl(padX) + fl(iconSize) / 2, rowCentre, look.accent);
+        const bool isCode = bubble.kind == BubbleKind::Code;
+        icons.draw(g, isCode ? Icon::QrCode : Icon::Translate, iconSize, fl(padX) + fl(iconSize) / 2, rowCentre, look.accent);
         const TextSize caption = probe.measure(bubble.header, *captionStrong, kTall, kTall, false);
         const float captionTop = std::round(rowCentre - inkCentre(*captionStrong, zh, caption.h));
         drawText(g, bubble.header, *captionStrong, fl(padX + iconSize + px(8, s)), captionTop, fl(width), caption.h, look.subtext, false, false);
         if (!bubble.hint.empty()) {
             const int hintW = probe.width(bubble.hint, *captionFont);
             drawText(g, bubble.hint, *captionFont, fl(width - padX - hintW), captionTop, fl(hintW) + 2, caption.h, bubble.hover ? look.text : look.subtext, false, false);
+        }
+        if (isCode) {
+            drawCode(g, probe, *captionFont);
+            if (!bubble.nativeBorder)
+                drawWindowEdge(g, width, bubble.size.cy, s, look.edge);
+            return;
         }
 
         // The words.
@@ -1695,6 +1733,42 @@ void Cards::Impl::drawBubble()
         }
         if (!bubble.nativeBorder)
             drawWindowEdge(g, width, bubble.size.cy, s, look.edge);
+    }
+}
+
+// The code, black on white whatever the theme (a phone reads it so), and
+// under it the start of what it holds.
+void Cards::Impl::drawCode(Gdiplus::Graphics& g, Probe& probe, const Gdiplus::Font& font)
+{
+    const double s = bubble.screen.scale;
+    fillRound(g, bubble.plate, fl(px(look.controlRadius, s)), 0xffffffff);
+    {
+        const Gdiplus::SolidBrush ink(Gdiplus::Color(255, 0, 0, 0));
+        const Gdiplus::SmoothingMode before = g.GetSmoothingMode();
+        g.SetSmoothingMode(Gdiplus::SmoothingModeNone); // whole pixels: sharp edges
+        const int m = bubble.module;
+        const int left = bubble.plate.left + kQrQuiet * m;
+        const int top = bubble.plate.top + kQrQuiet * m;
+        for (int y = 0; y < bubble.code.size; ++y) {
+            for (int x = 0; x < bubble.code.size; ++x) {
+                if (!bubble.code.dark(x, y))
+                    continue;
+                int run = 1;
+                while (x + run < bubble.code.size && bubble.code.dark(x + run, y))
+                    ++run;
+                g.FillRectangle(&ink, left + x * m, top + y * m, run * m, m);
+                x += run;
+            }
+        }
+        g.SetSmoothingMode(before);
+    }
+    const TextSize one = probe.measure(L"A", font, kTall, kTall, false);
+    const float centre = inkCentre(font, bubble.cjk, one.h);
+    for (std::size_t i = 0; i < bubble.lines.size(); ++i) {
+        const int w = probe.width(bubble.lines[i], font);
+        const float y = fl(bubble.plate.bottom + px(8, s) + static_cast<int>(i) * bubble.lineStep)
+            + std::round(fl(bubble.lineStep) / 2 - centre);
+        drawText(g, bubble.lines[i], font, fl((bubble.size.cx - w) / 2), y, fl(w) + 2, std::ceil(one.h), look.subtext, false, false);
     }
 }
 
@@ -1831,6 +1905,14 @@ void Cards::flash(POINT at, NoteIcon icon, const std::wstring& lead, const std::
     }
 }
 
+void Cards::hideNote()
+{
+    try {
+        d->hideNote();
+    } catch (...) {
+    }
+}
+
 void Cards::confirm(POINT at, ConfirmIcon icon, const std::wstring& title, const std::wstring& now, int seconds, std::function<void(bool)> done)
 {
     try {
@@ -1856,6 +1938,19 @@ void Cards::bubble(POINT at, std::function<void()> clicked)
     try {
         const DpiScope dpi;
         d->openBubble(at, std::move(clicked));
+    } catch (...) {
+        try {
+            d->closeBubble();
+        } catch (...) {
+        }
+    }
+}
+
+void Cards::qr(POINT at, const QrCode& code, const std::wstring& words, std::function<void()> clicked)
+{
+    try {
+        const DpiScope dpi;
+        d->openBubble(at, std::move(clicked), &code, words);
     } catch (...) {
         try {
             d->closeBubble();

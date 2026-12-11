@@ -135,9 +135,9 @@ enum class Builtin {
     // 窗口
     Close, Minimize, Maximize, Topmost, Desktop, TaskView, LastWindow,
     // 文字
-    Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate,
+    Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode,
     // Win顺
-    Search,
+    Search, Screenshot, PinPicture, ReadText,
     // 系统
     Mute, VolumeUp, VolumeDown, BrightnessUp, BrightnessDown, PlayPause, NextTrack, PrevTrack, Lock, ScreenOff, Sleep, Shutdown, Restart,
     SignOut,
@@ -162,6 +162,10 @@ const wchar_t* categoryTitle(Category category, bool chinese);
 bool takesSelection(Builtin builtin);
 // Asked first, with a few seconds to change one's mind: 关机 重启 注销 睡眠.
 bool asksFirst(Builtin builtin);
+// Done by the screenshot plugin: the id its `cap` list has for it ("start",
+// 开始截图; "last", 贴图; "ocr", 识别屏幕文字), which Win顺's screenshot tool
+// takes. Null for the others.
+const char* screenshotItem(Builtin builtin);
 
 struct Action {
     enum class Kind {
@@ -170,13 +174,16 @@ struct Action {
         Keys, // pressed in order, let go in reverse
         Open, // a program, shortcut, file, folder or web address
         Type, // these words typed where the caret is
+        Run, // a command line, as the Run box or a command prompt takes it
         Invalid, // none of these: shown as such in the hint
     };
     Kind kind = Kind::Nothing;
     Builtin builtin = Builtin::Back;
     std::vector<std::uint16_t> keys; // virtual keys, modifiers first
-    std::wstring target; // Open: the path or address, quotes taken off; Type: the words
-    std::wstring text; // Keys and Open as written, trimmed; Invalid: what was not understood
+    std::wstring target; // Open: the path or address, quotes taken off; Type: the words; Run: the line
+    std::wstring text; // Keys, Open and Run as written, trimmed; Invalid: what was not understood
+    bool hidden = false; // Run: no window
+    bool admin = false; // Run: as administrator (Windows asks first)
     bool operator==(const Action&) const = default;
 };
 
@@ -190,11 +197,42 @@ Action parseAction(std::wstring_view text);
 Action keysAction(std::wstring_view keys); // Invalid when they do not read
 Action openAction(std::wstring_view target);
 Action typeAction(std::wstring_view words);
+Action runAction(std::wstring_view line, bool hidden = false, bool admin = false);
 Action builtinAction(Builtin builtin);
 
 // Its title in the hint and the settings: the builtin's name in the
 // language, the keys or the target as written. Empty for Nothing.
 std::wstring actionTitle(const Action& action, bool chinese);
+
+// ---- the words selected, in an address or a command ----
+
+// In an address or a command line: where the words selected go.
+inline constexpr std::wstring_view kQueryMark = L"{query}";
+// An http or https address.
+bool isWebAddress(std::wstring_view target);
+// Whether doing it takes the words selected: a built-in that works on them, or
+// an address or command with {query} in it.
+bool needsWords(const Action& action);
+// `address` with every {query} replaced by `words` as an address carries them:
+// on one line, UTF-8, percent-encoded.
+std::wstring addressWithWords(std::wstring_view address, std::wstring_view words);
+// The same, as they are (on one line): a path with {query} in it.
+std::wstring pathWithWords(std::wstring_view path, std::wstring_view words);
+
+// ---- places in Windows ----
+
+// A folder of Windows' own that 打开 offers by name, kept in the rule as the
+// shell writes it (Win顺 opens it as the Run box does).
+struct Place {
+    const wchar_t* target; // "shell:Downloads"
+    const wchar_t* zh; // the button: 下载
+    const wchar_t* en;
+    const wchar_t* zhTitle; // the hint: 打开下载文件夹
+    const wchar_t* enTitle;
+};
+const std::vector<Place>& places();
+// The place a target means (in any case), or null.
+const Place* placeFor(std::wstring_view target);
 
 // A shortcut's keys as they are pressed (the engine's sendKeys): `first`,
 // then, when `held`, a pause, then `then`. With Ctrl, Alt, Shift or Win the
@@ -428,10 +466,11 @@ bool anyFor(const std::vector<Rule>& rules, TriggerKind kind);
 // The rules kept in the setting "rules":
 // {"version": 2, "rules": [{"on": "DR", "do": "close"}, {"on": "cw", "where": "br", "do": "shutdown"},
 //  {"on": "D", "selection": true, "do": "copy"}, {"on": "L", "apps": ["photoshop.exe"], "keys": "Ctrl+Z"},
-//  {"on": "corner:tl", "open": "C:\\…"}, {"on": "edge:top", "type": "…"}, {"on": "R", "apps": [...]}]}
+//  {"on": "corner:tl", "open": "C:\\…"}, {"on": "edge:top", "type": "…"}, {"on": "R", "apps": [...]},
+//  {"on": "9", "run": "ipconfig /all"}, {"on": "3", "run": "backup.bat", "hidden": true, "admin": true}]}
 // A rule may have a "name" ({"on": "ctrl:U", "keys": "Ctrl+Up", "name": "上移段落"}), shown by the hints.
-// A rule with no "do", "keys", "open" or "type" does nothing. Rules that do
-// not read are left out.
+// A rule with no "do", "keys", "open", "type" or "run" does nothing. Rules that
+// do not read are left out.
 std::string rulesJson(const std::vector<Rule>& rules);
 // Null when the text is not this JSON at all (then the defaults hold).
 std::optional<std::vector<Rule>> parseRules(std::string_view json);
