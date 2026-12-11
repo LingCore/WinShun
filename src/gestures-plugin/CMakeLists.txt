@@ -55,7 +55,7 @@ foreach(name IN LISTS editor_shared_qml)
 endforeach()
 list(APPEND editor_qml "${PROJECT_SOURCE_DIR}/src/capture-plugin/qml/SettingsSearch.qml")
 foreach(name IN ITEMS GesturesWindow GestureList GesturePad RuleRow ShortcutRow SlotRow ActionPicker ActionButton ZoneButton TriggerButton PickerPanel
-                      PickRow CornersPage ProgramsPage GeneralPage ProgramPicker)
+                      PickRow CornersPage ProgramsPage GeneralPage ProgramPicker BarRow)
     list(APPEND editor_qml "${editor_dir}/qml/${name}.qml")
 endforeach()
 set_source_files_properties("${app_dir}/qml/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

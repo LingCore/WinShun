@@ -257,6 +257,62 @@ void GestureEditor::setFullScreen(bool on)
     emit saveRequested({{u"fullScreen"_s, on}});
 }
 
+void GestureEditor::setBar(bool on)
+{
+    if (m_bar == on)
+        return;
+    m_bar = on;
+    remember(m_pendingBar, onOff(on));
+    const bool none = std::ranges::none_of(m_rules.saved(), [](const gestures::Rule& r) { return gestures::barNumber(r.on) != 0; });
+    if (on && none) {
+        for (gestures::Rule& rule : gestures::defaultBarRules())
+            m_rules.add(std::move(rule), false);
+        m_saveLater.stop();
+        saveRules();
+    }
+    emit barChanged();
+    emit saveRequested({{u"bar"_s, on}});
+}
+
+int GestureEditor::addBarButton()
+{
+    m_rules.discardProvisional();
+    const auto count = std::ranges::count_if(m_rules.rules(), [](const gestures::Rule& r) { return gestures::barNumber(r.on) != 0; });
+    if (count >= gestures::kMaxBarButtons)
+        return -1;
+    m_rules.renumberBar();
+    gestures::Rule rule;
+    rule.on = gestures::barTrigger(static_cast<int>(count) + 1);
+    return m_rules.add(std::move(rule), true);
+}
+
+void GestureEditor::moveBarButton(int row, int by)
+{
+    const auto& rules = m_rules.rules();
+    std::vector<int> rows; // the bar's, in order
+    for (std::size_t i = 0; i < rules.size(); ++i) {
+        if (gestures::barNumber(rules[i].on) && static_cast<int>(i) != m_rules.provisionalRow())
+            rows.push_back(static_cast<int>(i));
+    }
+    const auto at = std::ranges::find(rows, row);
+    if (at == rows.end())
+        return;
+    const auto to = (at - rows.begin()) + by;
+    if (to < 0 || to >= static_cast<std::ptrdiff_t>(rows.size()))
+        return;
+    const int other = rows[static_cast<std::size_t>(to)];
+    const gestures::Rule mine = rules[static_cast<std::size_t>(row)];
+    const gestures::Rule theirs = rules[static_cast<std::size_t>(other)];
+    m_rules.setAction(row, theirs.action, theirs.name);
+    m_rules.setAction(other, mine.action, mine.name);
+}
+
+void GestureEditor::removeBarButton(int row)
+{
+    m_rules.removeAt(row);
+    m_rules.renumberBar();
+}
+
 void GestureEditor::setPaused(bool on)
 {
     if (m_paused == on)
@@ -357,6 +413,7 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     };
     flag("trail", m_trail, m_pendingTrail, m_heardTrail, &GestureEditor::trailChanged);
     flag("fullScreen", m_fullScreen, m_pendingFullScreen, m_heardFullScreen, &GestureEditor::fullScreenChanged);
+    flag("bar", m_bar, m_pendingBar, m_heardBar, &GestureEditor::barChanged);
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);
     if (state.value(u"brightnessStep"_s).isDouble()) {
         const int incoming = std::clamp(state.value(u"brightnessStep"_s).toInt(5), 1, 25);
@@ -428,6 +485,10 @@ void GestureEditor::useSample()
         rule.action = gestures::builtinAction(builtin);
         rules.push_back(std::move(rule));
     }
+    for (gestures::Rule& rule : gestures::defaultBarRules())
+        rules.push_back(std::move(rule));
+    m_bar = true;
+    emit barChanged();
     m_taken = {u"key:Ctrl+Alt+G"_s}; // as if another program held it
     emit takenChanged();
     m_buttons = {gestures::MouseButton::Right, gestures::MouseButton::X1};
@@ -786,7 +847,12 @@ void GestureEditor::removeExcluded(const QString& program)
 
 void GestureEditor::restoreDefaults()
 {
-    m_rules.setRules(gestures::defaultRules());
+    std::vector<gestures::Rule> rules = gestures::defaultRules();
+    if (m_bar) { // on, it has its usual buttons
+        for (gestures::Rule& rule : gestures::defaultBarRules())
+            rules.push_back(std::move(rule));
+    }
+    m_rules.setRules(std::move(rules));
     m_added.clear();
     ++m_revision;
     emit revisionChanged();

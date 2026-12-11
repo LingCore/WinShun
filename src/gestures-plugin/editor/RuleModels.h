@@ -83,6 +83,8 @@ public:
     // What sets it off ("key:Ctrl+Alt+T"); the caller has made sure no other rule is for it.
     void setTrigger(int row, const std::string& on);
     void removeAt(int row);
+    // The bar's buttons numbered 1, 2 … as they stand.
+    void renumberBar();
     // A rule for several programs, shown under `app`: split, the one for `app` alone put right
     // after the rest. Its row; `row` itself when it was for `app` alone.
     int isolate(int row, const std::wstring& app);
@@ -108,7 +110,7 @@ private:
 };
 
 // The rows a page shows: mode 0 the gestures drawn anywhere, 1 those with words selected, 2 a program's,
-// 3 the shortcuts (for all programs).
+// 3 the shortcuts (for all programs), 4 the selection bar's buttons.
 class RulesFilter : public QSortFilterProxyModel {
     Q_OBJECT
     QML_ELEMENT

@@ -1806,6 +1806,91 @@ private slots:
         QVERIFY(black.window());
         QCOMPARE(litPixels(printed(black.window())), 0);
     }
+
+    // The selection bar comes up after a drag, a double click or a Shift+click
+    // with the pointer for text, and after nothing else.
+    void selectingIsToldByDragOrDoubleClickOverText()
+    {
+        const SelectWatch::Limits limits;
+        SelectWatch watch;
+        const auto press = [&](int x, int y, std::int64_t ms, bool text, bool shift = false) { watch.down(x, y, ms, text, shift, limits); };
+
+        press(100, 100, 1000, true);
+        const auto drag = watch.up(180, 102, true, limits);
+        QVERIFY(drag.has_value());
+        QCOMPARE(drag->fromX, 100);
+        QCOMPARE(drag->toX, 180);
+
+        // A plain click, and a hand that trembles.
+        press(100, 100, 5000, true);
+        QVERIFY(!watch.up(100, 100, true, limits));
+        press(300, 100, 9000, true);
+        QVERIFY(!watch.up(303, 101, true, limits));
+
+        // A window dragged by its title, a rubber band on the desktop: the arrow.
+        press(100, 100, 13000, false);
+        QVERIFY(!watch.up(300, 200, false, limits));
+        // Begun in a margin (the arrow), ended on words.
+        press(10, 100, 15000, false);
+        QVERIFY(watch.up(200, 100, true, limits).has_value());
+
+        // A double click: the second release.
+        press(50, 50, 20000, true);
+        QVERIFY(!watch.up(50, 50, true, limits));
+        press(51, 50, 20200, true);
+        QVERIFY(watch.up(51, 50, true, limits).has_value());
+        // Too late, or too far away, to be one.
+        press(50, 50, 30000, true);
+        QVERIFY(!watch.up(50, 50, true, limits));
+        press(50, 50, 30900, true);
+        QVERIFY(!watch.up(50, 50, true, limits));
+        press(90, 50, 31000, true);
+        QVERIFY(!watch.up(90, 50, true, limits));
+        // A click right after a drag is no double click.
+        press(200, 200, 40000, true);
+        QVERIFY(watch.up(260, 200, true, limits).has_value());
+        press(200, 200, 40100, true);
+        QVERIFY(!watch.up(200, 200, true, limits));
+
+        // Shift+click carries the selection on.
+        press(400, 100, 50000, true, true);
+        QVERIFY(watch.up(400, 100, true, limits).has_value());
+        // A release whose press was not seen.
+        watch.reset();
+        QVERIFY(!watch.up(500, 100, true, limits));
+    }
+
+    void barButtonsAreRulesInTheirOrder()
+    {
+        QCOMPARE(triggerKind("bar:1"), TriggerKind::Bar);
+        QCOMPARE(triggerKind("bar:8"), TriggerKind::Bar);
+        for (const char* no : {"bar:0", "bar:9", "bar:", "bar:x", "bar:01"})
+            QCOMPARE(triggerKind(no), TriggerKind::Unknown);
+
+        const std::vector<Rule> usual = defaultBarRules();
+        QCOMPARE(usual.size(), 4u);
+        QCOMPARE(usual[3].on, std::string("bar:4"));
+        QVERIFY(usual[3].action == builtinAction(Builtin::QrCode));
+
+        // Kept with the other rules and read back; shown by their numbers, those that do nothing left out.
+        // (Not a raw string: moc takes the // of an address in one for a comment.)
+        const auto read = parseRules("{\"version\": 2, \"rules\": ["
+            "{\"on\": \"bar:3\", \"open\": \"https://example.com/?q={query}\", \"name\": \"查一下\"},"
+            "{\"on\": \"D\", \"do\": \"bottom\"}, {\"on\": \"bar:1\", \"do\": \"qrcode\"}, {\"on\": \"bar:2\"}]}");
+        QVERIFY(read.has_value());
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+        const std::vector<Rule> shown = barButtons(*read);
+        QCOMPARE(shown.size(), 2u);
+        QCOMPARE(shown[0].on, std::string("bar:1"));
+        QCOMPARE(shown[1].name, std::wstring(L"查一下"));
+        QVERIFY(needsWords(shown[1].action));
+
+        // A button is no gesture: nothing that is drawn means it.
+        QVERIFY(!match(*read, "D", Context {.selection = true})->on.starts_with("bar:"));
+        // Not there for who never turned it on.
+        QVERIFY(barButtons(defaultRules()).empty());
+        QVERIFY(!Settings {}.bar);
+    }
 };
 
 QTEST_GUILESS_MAIN(GesturesTest)

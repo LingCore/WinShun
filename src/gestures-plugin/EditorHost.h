@@ -6,7 +6,7 @@
 //                      "trail":true, "fullScreen":false, "paused":false, "taken":["key:Ctrl+Alt+T"], "appearance":{…}}
 //                     {"type":"appearance", "appearance":{…}}   {"type":"show"}   {"type":"quit"}
 //                     ("taken": the rules' shortcuts another program holds)
-//   window -> plugin  {"type":"save", "rules":"…"} / {"buttons":"…"} / {"exclude":"…"} / {"trail":true} / {"fullScreen":false}
+//   window -> plugin  {"type":"save", "rules":"…"} / {"buttons":"…"} / {"exclude":"…"} / {"trail":true} / {"fullScreen":false} / {"bar":true}
 //                     (any of them in one line, EditorWire.h)   {"type":"pause", "paused":true}
 //                     {"type":"recording", "recording":true}: a key is being recorded (the shortcuts let go)
 // The window saves each change at once; there is no OK or Cancel. Its
