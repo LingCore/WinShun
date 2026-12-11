@@ -110,6 +110,18 @@ std::string deviceWords(const DeviceInfo& device, bool chinese)
     return words + " · " + model;
 }
 
+std::string nearbyHint(const std::vector<std::string>& ownAddresses, bool chinese)
+{
+    std::string mine;
+    for (std::size_t i = 0; i < ownAddresses.size() && i < 2; ++i)
+        mine += (i ? pick(chinese, "、", ", ") : std::string()) + ownAddresses[i];
+    std::string hint = pick(chinese, "对方要装好并打开 LocalSend，和这台电脑连同一个网络",
+        "They need the LocalSend app open, on the same network as this PC");
+    if (!mine.empty())
+        hint += chinese ? "（本机 " + mine + "）" : " (" + mine + ")";
+    return hint;
+}
+
 void LastReceived::finished(const ReceiveOutcome& outcome, Clock::time_point now)
 {
     if (outcome.saved.empty())

@@ -86,6 +86,9 @@ public:
     std::vector<Device> devices() const; // in the order they were found
     std::optional<Device> device(const std::string& fingerprint) const;
     bool searching() const; // a search's first seconds, or a scan
+    // What the last search to end saw, as written to the log: why nobody was
+    // found is then in the next diagnostics. "" before one ended.
+    std::string lastReport() const;
     // How to reach `device` now: its address on an interface we still have.
     std::optional<Target> target(const Device& device) const;
 
@@ -110,6 +113,19 @@ private:
     void answerLoop();
     void answer(DeviceInfo info, std::string ip, std::uint32_t localAddress, unsigned long interfaceIndex);
     void scan();
+    void report();
+
+    // Counted since the search began, for report().
+    struct Seen {
+        int announcements = 0; // from other devices
+        int registrations = 0; // devices that came to our server
+        int unsent = 0; // of our announcements, those Windows would not send
+        int sendError = 0;
+        std::size_t scanned = 0; // addresses tried
+        int open = 0; // of them, with the port open
+        int found = 0; // of those, LocalSend
+        std::string failed; // the first with the port open that was not
+    };
 
     Client& m_client;
     const std::function<void()> m_changed;
@@ -126,6 +142,8 @@ private:
     Clock::time_point m_searchUntil;
     Clock::time_point m_lastScan;
     bool m_heardSinceSearch = false;
+    Seen m_seen;
+    std::string m_report;
     std::atomic<bool> m_scanning {false};
     bool m_stopping = false;
 

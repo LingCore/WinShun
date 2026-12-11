@@ -248,6 +248,7 @@ void Discovery::onAnnouncement(Group* group, const std::string& text, std::uint3
         const std::lock_guard lock(m_mutex);
         if (equalsNoCase(info->fingerprint, m_self.fingerprint))
             return; // ours, back through another interface
+        ++m_seen.announcements;
     }
     Device d;
     d.info = *info;
@@ -286,7 +287,10 @@ void Discovery::announce(bool onlyReceiving, bool flag, std::uint32_t onlyLocal)
     for (const auto& g : m_groups) {
         if ((onlyReceiving && !g->network.receiving) || (onlyLocal && g->network.link.address != onlyLocal))
             continue;
-        ::sendto(g->socket, text.data(), static_cast<int>(text.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+        if (::sendto(g->socket, text.data(), static_cast<int>(text.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to) == SOCKET_ERROR) {
+            ++m_seen.unsent;
+            m_seen.sendError = ::WSAGetLastError();
+        }
     }
 }
 
@@ -420,6 +424,7 @@ void Discovery::heard(const DeviceInfo& info, const std::string& ip, bool verifi
             return;
         d.interfaceIndex = n->link.index;
         d.localAddress = n->link.address;
+        ++m_seen.registrations;
     }
     d.info = info;
     d.ip = ip;
@@ -490,13 +495,16 @@ void Discovery::search()
         m_searchStarted = now;
         m_searchUntil = now + kSearchTime;
         m_heardSinceSearch = false;
+        m_seen = {};
     }
     announce(false, true);
     for (const auto delay : kBursts)
         at(now + delay, [this] { announce(false, true); });
     at(now + kSearchTime + 100ms, [this] {
-        if (!searching())
+        if (!searching()) {
+            report();
             tellChanged(); // "正在找…" is over (a scan under way tells when it ends)
+        }
     });
     at(now + kScanAfter, [this] {
         bool start = false;
@@ -524,8 +532,10 @@ void Discovery::search()
                 m_scanner = std::thread([this] {
                     guarded("a scan", [&] { scan(); });
                     m_scanning = false;
-                    if (!searching())
+                    if (!searching()) {
+                        report();
                         tellChanged(); // the search's last part
+                    }
                 });
         } catch (const std::system_error&) {
             stopped = true; // no thread: no scan
@@ -650,6 +660,14 @@ void Discovery::scan()
         self = m_self.fingerprint;
     }
     std::atomic<std::size_t> next {0};
+    std::atomic<int> open {0};
+    std::atomic<int> found {0};
+    // A port that was open and then was not LocalSend: the first, for the log.
+    const auto notLocalSend = [&](const std::string& ip, const std::string& why) {
+        const std::lock_guard lock(m_mutex);
+        if (m_seen.failed.empty())
+            m_seen.failed = ip + ": " + why;
+    };
     const auto work = [&] {
         for (;;) {
             const std::size_t i = next++;
@@ -662,13 +680,24 @@ void Discovery::scan()
             t.localAddress = addresses[i].local;
             t.interfaceIndex = addresses[i].index;
             const Reply r = m_client.request(t, "POST", kRegister, body, 2s, &m_scanCutter, 600ms);
-            if (r.status != 200)
+            // Nobody there, or nothing listening: the usual case.
+            if (r.status == 0
+                && (r.error.starts_with("connect") || r.error.starts_with("bind") || r.error.starts_with("socket")
+                    || r.error.starts_with("select") || r.error == "cancelled"))
                 continue;
+            ++open;
+            if (r.status != 200) {
+                notLocalSend(t.ip, r.status ? "status " + std::to_string(r.status) : r.error);
+                continue;
+            }
             const std::optional<Json> json = parsePeerJson(r.body, kMaxDeviceValues);
             std::optional<DeviceInfo> info = json ? deviceFromJson(*json) : std::nullopt;
             // Its certificate must be the one its info names: nothing pinned it.
-            if (!info || !equalsNoCase(info->fingerprint, r.peerFingerprint) || equalsNoCase(info->fingerprint, self))
+            if (!info || !equalsNoCase(info->fingerprint, r.peerFingerprint) || equalsNoCase(info->fingerprint, self)) {
+                notLocalSend(t.ip, info ? "its certificate is not the one it names" : "not a device's answer");
                 continue;
+            }
+            ++found;
             info->port = kPort;
             info->protocol = "https";
             Device d;
@@ -692,6 +721,43 @@ void Discovery::scan()
     }
     for (std::thread& w : workers)
         w.join();
+    const std::lock_guard lock(m_mutex);
+    m_seen.scanned = std::min<std::size_t>(next, addresses.size());
+    m_seen.open = open;
+    m_seen.found = found;
+}
+
+void Discovery::report()
+{
+    std::string line;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_stopping)
+            return;
+        const Clock::time_point now = Clock::now();
+        const auto listed = std::count_if(m_devices.begin(), m_devices.end(),
+            [&](const auto& entry) { return now - entry.second.seen <= kForgetAfter; });
+        line = "search on " + std::to_string(m_networks.size()) + " network(s): " + std::to_string(m_seen.announcements)
+            + " announcement(s) heard, " + std::to_string(m_seen.registrations) + " device(s) came to us";
+        if (m_seen.scanned)
+            line += "; " + std::to_string(m_seen.scanned) + " addresses tried, " + std::to_string(m_seen.open) + " with port "
+                + std::to_string(kPort) + " open, " + std::to_string(m_seen.found) + " of them LocalSend";
+        if (!m_seen.failed.empty())
+            line += " (" + m_seen.failed + ")";
+        if (m_seen.unsent)
+            line += "; " + std::to_string(m_seen.unsent) + " announcement(s) not sent (error " + std::to_string(m_seen.sendError) + ")";
+        line += "; " + std::to_string(listed) + " device(s) listed";
+        if (line == m_report)
+            return; // said already
+        m_report = line;
+    }
+    logInfo(line);
+}
+
+std::string Discovery::lastReport() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_report;
 }
 
 } // namespace localsend

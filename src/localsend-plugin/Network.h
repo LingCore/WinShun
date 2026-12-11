@@ -42,6 +42,8 @@ bool receiveAllowed(const Interface& i, ReceiveNetworks networks, const std::set
 bool sameSubnet(std::uint32_t a, std::uint32_t b, int prefix) noexcept;
 std::uint32_t parseIpv4(const std::string& text); // 0 when it is not one
 std::string ipv4Text(std::uint32_t address);
+// For the log: "以太网" 192.168.1.20/24, wired, private: used, receiving
+std::string describe(const Interface& i, bool receiving);
 
 // Up, with IPv4, as Windows has them now; categories and network ids
 // from the Network List Manager (COM: call on a thread that initialized it).
