@@ -180,8 +180,8 @@ namespace ws::preview {
 // (Clipboard::startPaste), let go before its timer could write it or press
 // a key: the native clipboard untouched.
 struct PasteWriteProbe {
-    // Keeps every write for takeWrite(). Left to its 10 ms timer, it
-    // reached the real clipboard while a check was still settling.
+    // Keeps every write for takeWrite() or written(). Left to its 10 ms timer,
+    // it reached the real clipboard while a check was still settling.
     static void hold(Clipboard& clipboard) { clipboard.m_keysTimer.setInterval(std::chrono::hours(1)); }
     static ClipWrite takeWrite(Clipboard& clipboard)
     {
@@ -191,6 +191,14 @@ struct PasteWriteProbe {
         return std::exchange(clipboard.m_write, {});
     }
     static bool pending(const Clipboard& clipboard) { return !clipboard.m_write.empty(); } // a paste on its way
+    // The write done, as the clipboard's thread would say it (a copy only: a paste would go on to press keys).
+    static QString written(Clipboard& clipboard)
+    {
+        clipboard.m_keysTimer.stop();
+        const ClipWrite write = std::exchange(clipboard.m_write, {});
+        clipboard.onWritten(DWORD {1});
+        return write.text;
+    }
 };
 
 namespace {
@@ -7773,7 +7781,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             QDateTime::currentMSecsSinceEpoch() + i);
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
     Placement clipPlacement(temporary.filePath(u"clipboard.ini"_s), u"Clipboard"_s);
     WindowFrame frame(false);
@@ -8351,7 +8359,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         const Step steps[] = {{"dense", 32}, {"compact", 52}, {"standard", 60}, {"roomy", 68}};
         for (const Step& step : steps) {
             const QString name = QString::fromLatin1(step.size);
-            clipboard.setRowOptions(false, u"standard"_s, name);
+            clipboard.setRowOptions(u"select"_s, u"standard"_s, name);
             settle(window);
             pump(200);
             QQuickItem* row = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
@@ -12981,7 +12989,7 @@ bool checkClipboardInteractions(
         .text = QDir::toNativeSeparators(temporary.filePath(u"不存在的演示文件.txt"_s))}, QDateTime::currentMSecsSinceEpoch());
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setPreviewOpen(false);
     clipboard.setActive(true);
     clipboard.handleShown();
@@ -13272,7 +13280,7 @@ bool checkClipboardInteractions(
                 "simple: short words stay one line");
             check(pictureTitle && !pictureTitle->isVisible(), "simple: a picture must show without its name");
             check(saveGrab(window, output.filePath(u"clipboard-simple.png"_s)), "the simple look did not render");
-            clipboard.setRowOptions(false, u"small"_s, SystemTheme::uiSize());
+            clipboard.setRowOptions(u"select"_s, u"small"_s, SystemTheme::uiSize());
             settle(window);
             QQuickItem* pictureRow = visualNamed(window->contentItem(), u"clipboardRow-2"_s);
             QQuickItem* wordsRow = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
@@ -13280,7 +13288,7 @@ bool checkClipboardInteractions(
             check(pictureRow && wordsRow && pictureRow->height() == wordsRow->height(), "simple + small: a picture's row as high as words'");
             check(thumbnail && thumbnail->height() > 32, "simple + small: the thumbnail as high as its row allows, not an icon's");
             check(saveGrab(window, output.filePath(u"clipboard-simple-small.png"_s)), "the simple look with small pictures did not render");
-            clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+            clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
             // Something said: the footer comes for it, its room taken from the list.
             const qreal listQuiet = list ? list->height() : 0;
             clipboard.setPinnedFirst(!clipboard.pinnedFirst());
@@ -13857,7 +13865,7 @@ bool checkClipboardFilePreview(QQmlEngine* engine, const QDir& output)
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -13994,7 +14002,7 @@ bool checkClipboardPinFiles(QQmlEngine* engine, const QDir& output)
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -14165,7 +14173,7 @@ bool checkClipboardEntryHotkey(QQmlEngine* engine, const QDir& output, bool post
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -14346,7 +14354,7 @@ bool checkClipboardPastePlain(QQmlEngine* engine, const QDir& output)
     Clipboard clipboard(&store, &watcher);
     PasteWriteProbe::hold(clipboard);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -14448,9 +14456,9 @@ bool checkClipboardPastePlain(QQmlEngine* engine, const QDir& output)
     // What the window says.
     clipboard.setPinned(true);
     check(clipboard.statusText().endsWith(u"双击粘贴纯文本"_s), "on: the pinned status line does not say a double click pastes plain text");
-    clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"paste"_s, u"standard"_s, SystemTheme::uiSize());
     check(clipboard.statusText().endsWith(u"单击粘贴纯文本"_s), "on: the pinned status line does not say a click pastes plain text");
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setPinned(false);
     texts = shortcutTexts();
     check(texts.contains(u"保留格式粘贴"_s) && texts.contains(u"第几条保留格式粘贴"_s) && !texts.contains(u"粘贴为纯文本"_s),
@@ -14503,7 +14511,7 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     Clipboard clipboard(&store, &watcher);
     PasteWriteProbe::hold(clipboard);
     clipboard.setNumberKeys(u"ctrl"_s);
-    clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
+    clipboard.setRowOptions(u"paste"_s, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -14627,9 +14635,32 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     clipboard.endSteps();
     clipboard.setNumberKeys(u"ctrl"_s);
 
+    // 单击一条时 = 复制: a click copies the row, and the window goes once it is
+    // on the clipboard; pinned, it stays, says so and gives the keys back.
+    clipboard.setRowOptions(u"copy"_s, u"standard"_s, SystemTheme::uiSize());
+    settle(window);
+    int dismissed = 0;
+    int released = 0;
+    QObject::connect(&clipboard, &Clipboard::dismissRequested, &clipboard, [&dismissed] { ++dismissed; });
+    QObject::connect(&clipboard, &Clipboard::keysReleased, &clipboard, [&released] { ++released; });
+    check(click(1, {}) && pasting() && dismissed == 0, "set to copy, a click did not write the row, or went before it was written");
+    check(PasteWriteProbe::written(clipboard) == words[1] && dismissed == 1 && clipboard.statusText() == u"已复制"_s,
+        "set to copy, the window did not go once the clicked row was on the clipboard");
+    check(click(2, Qt::ControlModifier) && !pasting() && clipboard.items()->selectedCount() == 1,
+        "set to copy, Ctrl+click copied instead of picking the row");
+    clipboard.clearSelection();
+    clipboard.setPinned(true);
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"copy"_s, u"standard"_s, SystemTheme::uiSize());
+    settle(window);
+    check(click(3, {}) && PasteWriteProbe::written(clipboard) == words[3] && dismissed == 1 && released == 1,
+        "set to copy and pinned, a click did not copy, closed the window, or kept the keys");
+    check(saveGrab(window, output.filePath(u"clipboard-click-copy.png"_s)), "the window did not render");
+    clipboard.setPinned(false);
+
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
-    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them, Ctrl+3 also with the number keys Alt's or off; Ctrl+2 unheld pastes at once; native clipboard untouched"_s);
+    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them, Ctrl+3 also with the number keys Alt's or off; Ctrl+2 unheld pastes at once; set to copy, a click copies and the window goes (pinned: stays); native clipboard untouched"_s);
     return ok;
 }
 
@@ -14902,7 +14933,7 @@ bool checkListRowNames(QQmlEngine* engine, const QDir& output)
         ClipboardWatcher watcher({}, {});
         Clipboard clipboard(&store, &watcher);
         PasteWriteProbe::hold(clipboard);
-        clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setRowOptions(u"paste"_s, u"standard"_s, SystemTheme::uiSize());
         clipboard.setActive(true);
         clipboard.handleShown();
         Placement placement(temporary.filePath(u"clipboard-state.ini"_s), u"Clipboard"_s);
@@ -15082,7 +15113,7 @@ bool checkClipboardPictureView(QQmlEngine* engine, const QDir& output, const QSt
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -15407,7 +15438,7 @@ bool checkClipboardTextSelection(QQmlEngine* engine, const QDir& output)
     store.add(ClipCapture {.kind = ClipKind::Text, .text = text, .source = u"记事本"_s}, now);
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -15564,7 +15595,7 @@ bool checkClipboardLinkPage(QQmlEngine* engine, const QDir& output, const QStrin
             return linkpage::Page {title, summary};
         });
     }
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setPreviewOpen(false);
     clipboard.setActive(true);
     clipboard.handleShown();
@@ -15751,7 +15782,7 @@ bool checkClipboardHoverCopy(QQmlEngine* engine, const QDir& output)
     store.add(ClipCapture {.kind = ClipKind::Text, .text = u"另一段文字"_s, .source = u"记事本"_s}, now);
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setPreviewOpen(false);
     clipboard.setActive(true);
     clipboard.handleShown();

@@ -278,7 +278,7 @@ bool checkMenuFirstFrame(QQmlEngine* engine, const QDir& output)
     // window has been drawn ahead itself (App::finishClipPrewarm), then
     // right-clicked with the window shown; and kept as the window goes.
     store.add(ClipCapture {.kind = ClipKind::Text, .text = u"菜单实测"_s, .source = u"记事本"_s}, QDateTime::currentMSecsSinceEpoch());
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
     clipboard.handleShown();
     Placement clipPlacement(profile.filePath(u"clipboard-state.ini"_s), u"Clipboard"_s);

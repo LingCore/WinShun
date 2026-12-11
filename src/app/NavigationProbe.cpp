@@ -143,7 +143,7 @@ void clipboardGroups(QQmlEngine* engine, const QDir& output, bool flipped, Check
     store.setGroup(std::span(&privateEntry, 1), personal);
     ClipboardWatcher watcher({.record = false}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setState(true, false, u"Win+V"_s);
     clipboard.setActive(true);
     Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -242,7 +242,7 @@ void clipboardSources(QQmlEngine* engine, const QDir& output, Checks& check)
     add(u"周报 已发"_s, u"微信"_s, {}, 4);
     ClipboardWatcher watcher({.record = false}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setState(true, false, u"Win+V"_s);
     clipboard.setActive(true);
     Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -365,7 +365,7 @@ void clipboardRowsWheel(QQmlEngine* engine, const QDir& output, Checks& check)
     }
     ClipboardWatcher watcher({.record = false}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setState(true, false, u"Win+V"_s);
     clipboard.setActive(true);
     Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -1453,7 +1453,7 @@ bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output)
             ids.prepend(store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第 %1 段文字"_s.arg(4 - i), .source = u"记事本"_s}, now + i));
         ClipboardWatcher watcher({.record = false}, {});
         Clipboard clipboard(&store, &watcher);
-        clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
         clipboard.setState(true, false, u"Win+V"_s);
         clipboard.setActive(true);
         Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
@@ -1567,7 +1567,7 @@ bool checkClipboardAlignment(QQmlEngine* engine, const QDir& output, bool flippe
     }
     ClipboardWatcher watcher({.record = false}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
     clipboard.setNumberHints(u"always"_s);
     clipboard.setState(true, false, u"Win+V"_s);
     clipboard.setActive(true);
@@ -1629,7 +1629,7 @@ bool checkClipboardAlignment(QQmlEngine* engine, const QDir& output, bool flippe
     check(laterIcon && laterIcon->x() == leading - 28, u"turning number hints off releases the gutter consistently"_s);
     window->setMaximumHeight(screenHeight);
     clipboard.setWindowHeight(640);
-    clipboard.setRowOptions(false, u"large"_s, SystemTheme::uiSize());
+    clipboard.setRowOptions(u"select"_s, u"large"_s, SystemTheme::uiSize());
     at(0);
     picture = at(1);
     slot = picture ? item(picture, u"clipboardIconSlot"_s) : nullptr;
@@ -4265,7 +4265,7 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             store.add(ClipCapture {.kind = ClipKind::Text, .text = u"letter jump %1"_s.arg(i)}, now + i);
         ClipboardWatcher watcher({.record = false}, {});
         Clipboard clipboard(&store, &watcher);
-        clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setRowOptions(u"select"_s, u"standard"_s, SystemTheme::uiSize());
         clipboard.setState(true, false, u"Win+V"_s);
         clipboard.setActive(true);
         clipboard.setLetterJump(true, u"alt"_s, Settings::defaultJumpKeys());

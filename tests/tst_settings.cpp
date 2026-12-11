@@ -2911,6 +2911,50 @@ private slots:
         }
     }
 
+    // 单击一条时: a choice of three. The 单击粘贴 switch it was, left on, is "paste".
+    void clipboardClickActionAndTheOldSwitch()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings fresh;
+        fresh.load();
+        QCOMPARE(fresh.clipboardClickAction, u"select"_s);
+        for (const QString& action : {u"copy"_s, u"paste"_s, u"select"_s}) {
+            fresh.clipboardClickAction = action;
+            QVERIFY(fresh.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.clipboardClickAction, action);
+        }
+        const auto write = [](const std::optional<bool>& oldSwitch, const QString& action = {}) {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.remove(u"Clipboard/ClickAction"_s);
+            raw.remove(u"Clipboard/ClickToPaste"_s);
+            if (oldSwitch)
+                raw.setValue(u"Clipboard/ClickToPaste"_s, *oldSwitch);
+            if (!action.isEmpty())
+                raw.setValue(u"Clipboard/ClickAction"_s, action);
+            raw.sync();
+        };
+        const auto loaded = [] {
+            ws::Settings s;
+            s.load();
+            return s;
+        };
+        write(true);
+        ws::Settings upgraded = loaded();
+        QCOMPARE(upgraded.clipboardClickAction, u"paste"_s);
+        QVERIFY(upgraded.saveChecked());
+        QVERIFY(!QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).contains(u"Clipboard/ClickToPaste"_s));
+        write(false);
+        QCOMPARE(loaded().clipboardClickAction, u"select"_s);
+        write(true, u"copy"_s); // the new key wins over a left-over switch
+        QCOMPARE(loaded().clipboardClickAction, u"copy"_s);
+        write(std::nullopt, u"bogus"_s);
+        QCOMPARE(loaded().clipboardClickAction, u"select"_s);
+    }
+
     void clipboardScreenshotsPreferenceAndPolicy()
     {
         QTemporaryDir profile;

@@ -5,8 +5,9 @@ import WinShun
 // icon, a colour's swatch, or a sign for text and links), its first line
 // (or where the query matched), where it came from and when. A click
 // shows it in the preview; its paste button or a double click pastes it
-// (ClipboardPage.qml). With clickToPaste a click pastes it, as in Windows'
-// own history, and that button shows the preview instead. The first nine have a separate number column that
+// (ClipboardPage.qml). Set to, a click copies it instead (clickAction
+// "copy"), or pastes it ("paste", as in Windows' own history), and that
+// button then shows the preview. The first nine have a separate number column that
 // pastes them (Alt+1…); picked rows show the order they will be pasted in;
 // the current and the hovered row show buttons: paste, pin, delete.
 Item {
@@ -47,7 +48,8 @@ Item {
     property string pasteTip: qsTr("粘贴") // where the paste button pastes ("粘贴到搜索框")
     property string previewShortcut: "Alt+P"
     property string pinShortcut: "Ctrl+P"
-    property bool clickToPaste: false // a click pastes (Clipboard::clickToPaste)
+    property string clickAction: "select" // what a click does (Clipboard::clickAction)
+    readonly property bool clickToPaste: clickAction === "paste"
     property string pictureSize: "standard" // a picture's thumbnail: "small", "standard", "large" (Clipboard::pictureSize)
     // 简洁样式 (Clipboard::simple), as Windows' own history: what was copied
     // alone. Words and links without their sign, on up to two lines (picked
@@ -601,9 +603,9 @@ Item {
         onDoubleClicked: (mouse) => {
             if (draggedOut)
                 return
-            // With clickToPaste the first click pasted it already.
+            // Where a click copies or pastes, the first of the two did it already.
             if (mouse.button === Qt.LeftButton && (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
-                && !row.clickToPaste)
+                && row.clickAction === "select")
                 row.pasteRequested(row.index)
             else if (mouse.button === Qt.MiddleButton)
                 row.previewRequested(row.index)

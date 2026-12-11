@@ -700,7 +700,9 @@ struct Settings {
     QStringList clipboardExcludedApps; // program files whose copies are not kept, "KeePass.exe"
     QString clipboardNumberKeys = QStringLiteral("alt"); // alt | ctrl | off: Alt+1…9 pastes the nth row
     QString clipboardQuickPaste = QStringLiteral("off"); // off | ctrl | alt: the first nine of All, without opening the window
-    bool clipboardClickToPaste = false; // a click pastes the row (Windows' way); off: picks it, a double click pastes
+    // What a click on a row does: select (picks and previews it, a double click
+    // pastes) | copy (onto the clipboard, and the window goes) | paste (Windows' way).
+    QString clipboardClickAction = QStringLiteral("select");
     // The usual paste of words (a click, Enter, Alt+1…9, the quick paste keys) drops their formatting;
     // Shift+Enter and 保留格式粘贴 keep it. Off: the other way round. Files and pictures go as they are.
     bool clipboardPlainByDefault = false;

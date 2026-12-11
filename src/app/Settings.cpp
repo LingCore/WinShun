@@ -1479,7 +1479,11 @@ void Settings::load()
     clipboardScreenshots = readOrDefault(s, u"Clipboard/Screenshots"_s, screenshotDefault).trimmed().toLower();
     if (clipboardScreenshots != u"all" && clipboardScreenshots != u"copied" && clipboardScreenshots != u"off")
         clipboardScreenshots = screenshotDefault;
-    clipboardClickToPaste = readOrDefault(s, u"Clipboard/ClickToPaste"_s, d.clipboardClickToPaste);
+    // Clipboard/ClickToPaste was a switch until 0.83: on is "paste".
+    clipboardClickAction = readOrDefault(s, u"Clipboard/ClickAction"_s,
+        s.value(u"Clipboard/ClickToPaste"_s, false).toBool() ? u"paste"_s : d.clipboardClickAction).trimmed().toLower();
+    if (clipboardClickAction != u"select" && clipboardClickAction != u"copy" && clipboardClickAction != u"paste")
+        clipboardClickAction = d.clipboardClickAction;
     clipboardPlainByDefault = readOrDefault(s, u"Clipboard/PlainByDefault"_s, d.clipboardPlainByDefault);
     clipboardTypeTextPaste = readOrDefault(s, u"Clipboard/TypeTextPaste"_s, d.clipboardTypeTextPaste);
     clipboardUiSize = readOrDefault(s, u"Clipboard/UiSize"_s, d.clipboardUiSize).trimmed().toLower();
@@ -1911,7 +1915,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/MissingFiles"_s, clipboardMissingFiles);
     s.setValue(u"Clipboard/Images"_s, clipboardImages);
     s.setValue(u"Clipboard/Screenshots"_s, clipboardScreenshots);
-    s.setValue(u"Clipboard/ClickToPaste"_s, clipboardClickToPaste);
+    s.setValue(u"Clipboard/ClickAction"_s, clipboardClickAction);
+    s.remove(u"Clipboard/ClickToPaste"_s); // said by ClickAction now
     s.setValue(u"Clipboard/PlainByDefault"_s, clipboardPlainByDefault);
     s.setValue(u"Clipboard/TypeTextPaste"_s, clipboardTypeTextPaste);
     s.setValue(u"Clipboard/UiSize"_s, clipboardUiSize);

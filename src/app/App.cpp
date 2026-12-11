@@ -2313,7 +2313,7 @@ void App::applyAppearance()
         if (m_placement)
             m_placement->resized();
         if (m_clipboard && m_settings.clipboardUiSize == u"follow")
-            m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, m_settings.uiSize);
+            m_clipboard->setRowOptions(m_settings.clipboardClickAction, m_settings.clipboardPictureSize, m_settings.uiSize);
         if (m_clipPlacement)
             m_clipPlacement->resized();
         if (m_dropPieHelper)
@@ -2404,7 +2404,7 @@ void App::stepClipboardUiSize(int delta)
             if (m_settingsEditor)
                 m_settingsEditor->setSettings(m_settings);
             if (m_clipboard)
-                m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, m_settings.uiSize);
+                m_clipboard->setRowOptions(m_settings.clipboardClickAction, m_settings.clipboardPictureSize, m_settings.uiSize);
             if (m_clipPlacement)
                 m_clipPlacement->resized();
         }
@@ -2419,7 +2419,7 @@ void App::stepClipboardUiSize(int delta)
         if (m_settingsEditor)
             m_settingsEditor->setSettings(m_settings);
         if (m_clipboard)
-            m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, m_settings.clipboardUiSize);
+            m_clipboard->setRowOptions(m_settings.clipboardClickAction, m_settings.clipboardPictureSize, m_settings.clipboardUiSize);
         if (m_clipPlacement)
             m_clipPlacement->resized();
     }
@@ -2752,7 +2752,7 @@ void App::applySettings(bool initial)
     m_clipboard->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
     const QString clipboardSize = m_settings.clipboardUiSize == u"follow" ? m_settings.uiSize : m_settings.clipboardUiSize;
     const bool clipboardResized = clipboardSize != m_clipboard->uiSize();
-    m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, clipboardSize);
+    m_clipboard->setRowOptions(m_settings.clipboardClickAction, m_settings.clipboardPictureSize, clipboardSize);
     m_clipboard->setPastePlain(m_settings.clipboardPlainByDefault);
     m_clipboard->setTypeTextPaste(m_settings.clipboardTypeTextPaste);
     if (clipboardResized && m_clipPlacement)

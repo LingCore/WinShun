@@ -110,10 +110,11 @@ class Clipboard : public QObject {
     // Customizable window and entry shortcuts inside the clipboard panel (#530):
     // keyed by clipkeys::ActionInfo::id -> {text, key, modifiers}.
     Q_PROPERTY(QVariantMap actionKeys READ actionKeys NOTIFY actionKeysChanged FINAL)
-    // A click pastes the row, as Windows' own history does (forum #137: the
-    // PC driven from a phone, where a double click is hard to hit); off, it
-    // picks the row and a double click pastes (Settings::clipboardClickToPaste).
-    Q_PROPERTY(bool clickToPaste READ clickToPaste NOTIFY rowOptionsChanged FINAL)
+    // What a click on a row does (Settings::clipboardClickAction): "select"
+    // picks and previews it, a double click pastes; "copy" puts it on the
+    // clipboard (copyAndGo); "paste" pastes it, as Windows' own history does
+    // (forum #137: the PC driven from a phone, where a double click is hard to hit).
+    Q_PROPERTY(QString clickAction READ clickAction NOTIFY rowOptionsChanged FINAL)
     // The usual paste (Enter, a click, the number keys) drops the words'
     // formatting and Shift+Enter keeps it; off, the other way round
     // (Settings::clipboardPlainByDefault). Files and pictures go as they are.
@@ -249,10 +250,10 @@ public:
     QVariantMap actionKeys() const;
     const ClipboardKeys& keys() const { return m_keys; }
     void setActionKeys(const ClipboardKeys& keys);
-    bool clickToPaste() const { return m_clickToPaste; }
+    QString clickAction() const { return m_clickAction; }
     QString pictureSize() const { return m_pictureSize; }
     QString uiSize() const { return m_uiSize; }
-    void setRowOptions(bool clickToPaste, const QString& pictureSize, const QString& uiSize);
+    void setRowOptions(const QString& clickAction, const QString& pictureSize, const QString& uiSize);
     bool pastePlain() const { return m_pastePlain; }
     void setPastePlain(bool plain);
     bool typeTextPaste() const { return m_typeTextPaste; }
@@ -399,6 +400,9 @@ public:
     // the entry would be, as plain text; the history keeps the entry whole.
     Q_INVOKABLE void pasteText(const QString& text);
     Q_INVOKABLE void copy(int row);
+    // A click that copies (clickAction "copy"): as copy(), then the window
+    // goes, ready for the Ctrl+V; pinned, it stays and gives the keys back.
+    Q_INVOKABLE void copyAndGo(int row);
     // Dragged out as files (clipfiles::plan): pictures as they were copied,
     // words made files, files and folders as they are. The entries stay.
     Q_INVOKABLE void dragOut(int row);
@@ -608,9 +612,11 @@ private:
         ClipFilter::Category kind;
         qint64 group = 0;
     };
-    // Where a paste goes: only onto the clipboard (a copy), into the program
-    // that was in front, into a field of Win顺's own, or typed keystroke-by-keystroke.
-    enum class Into { Clipboard, Program, Field, CurrentProgram, TypeProgram };
+    // Where a paste goes: only onto the clipboard (a copy; ClipboardThenGo:
+    // and the window goes), into the program that was in front, into a field
+    // of Win顺's own, or typed keystroke-by-keystroke.
+    enum class Into { Clipboard, ClipboardThenGo, Program, Field, CurrentProgram, TypeProgram };
+    void copyRows(int row, Into into);
     // A field of Win顺's own, as it was when the window opened.
     struct Field {
         QPointer<QQuickItem> item;
@@ -758,7 +764,7 @@ private:
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     unsigned m_numberKeysLeft = 0;
     ClipboardKeys m_keys;
-    bool m_clickToPaste = false;
+    QString m_clickAction = QStringLiteral("select");
     bool m_pastePlain = false;
     bool m_typeTextPaste = false;
     QString m_pictureSize = QStringLiteral("standard");

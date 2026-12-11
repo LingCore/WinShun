@@ -1456,7 +1456,7 @@ Item {
                         pasteTip: page.pasteLabel
                         previewShortcut: page.actionKeyText("TogglePreview")
                         pinShortcut: page.actionKeyText("Pin")
-                        clickToPaste: page.clipboard.clickToPaste
+                        clickAction: page.clipboard.clickAction
                         pictureSize: page.clipboard.pictureSize
                         simple: page.simple
                         searching: page.clipboard.query.length > 0
@@ -1498,12 +1498,15 @@ Item {
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
-                            } else if (page.clipboard.clickToPaste) {
-                                // As Enter: a picked row pastes all the picked ones; another, just itself.
+                            } else if (page.clipboard.clickAction !== "select") {
+                                // As Enter: a picked row takes all the picked ones; another, just itself.
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
-                                page.clipboard.paste(index, false)
+                                if (page.clipboard.clickAction === "copy")
+                                    page.clipboard.copyAndGo(index)
+                                else
+                                    page.clipboard.paste(index, false)
                             } else {
                                 page.requestRowPreview(index)
                             }
