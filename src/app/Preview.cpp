@@ -180,6 +180,9 @@ namespace ws::preview {
 // (Clipboard::startPaste), let go before its timer could write it or press
 // a key: the native clipboard untouched.
 struct PasteWriteProbe {
+    // Keeps every write for takeWrite(). Left to its 10 ms timer, it
+    // reached the real clipboard while a check was still settling.
+    static void hold(Clipboard& clipboard) { clipboard.m_keysTimer.setInterval(std::chrono::hours(1)); }
     static ClipWrite takeWrite(Clipboard& clipboard)
     {
         clipboard.m_keysTimer.stop();
@@ -14341,6 +14344,7 @@ bool checkClipboardPastePlain(QQmlEngine* engine, const QDir& output)
 
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
+    PasteWriteProbe::hold(clipboard);
     engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
     clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
     clipboard.setActive(true);
@@ -14497,6 +14501,7 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
 
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
+    PasteWriteProbe::hold(clipboard);
     clipboard.setNumberKeys(u"ctrl"_s);
     clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
     clipboard.setActive(true);
@@ -14896,6 +14901,7 @@ bool checkListRowNames(QQmlEngine* engine, const QDir& output)
     {
         ClipboardWatcher watcher({}, {});
         Clipboard clipboard(&store, &watcher);
+        PasteWriteProbe::hold(clipboard);
         clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
         clipboard.setActive(true);
         clipboard.handleShown();
