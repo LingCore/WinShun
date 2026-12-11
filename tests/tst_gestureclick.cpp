@@ -14,19 +14,26 @@
 #include "QrCode.h" // the reader (src/capture), for the card 生成二维码 shows
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QImage>
+#include <QLibraryInfo>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QTest>
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
 
 #include <windows.h>
+
+#include <shellapi.h>
+#include <shlobj.h>
 
 using namespace gestures;
 using namespace Qt::StringLiterals;
@@ -127,6 +134,40 @@ struct Pointer {
         }
     }
 };
+
+// The helper run as administrator: brings a window of its own to the front
+// and right clicks at (x, y), as a hand there. Its exit code says whether its
+// window was still in front as it clicked (0), or the click was not made (1).
+int adminHand(int x, int y)
+{
+    const HWND window = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"WinShun gesture test (administrator)",
+        WS_POPUP | WS_VISIBLE | WS_BORDER, x + 200, y, 220, 80, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!window)
+        return 1;
+    const auto pump = [](DWORD ms) {
+        const ULONGLONG until = ::GetTickCount64() + ms;
+        MSG msg;
+        while (::GetTickCount64() < until) {
+            while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+                ::DispatchMessageW(&msg);
+            ::Sleep(5);
+        }
+    };
+    ::keybd_event(0xE8, 0, 0, 0); // a key of no meaning: this process's input last, so it may take the front
+    ::keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+    ::SetForegroundWindow(window);
+    pump(300);
+    if (::GetForegroundWindow() != window)
+        return 2;
+    Pointer pointer;
+    pointer.moveTo(x, y);
+    pump(100);
+    rightButton(true);
+    pump(80);
+    rightButton(false);
+    pump(500);
+    return ::GetForegroundWindow() == window ? 0 : 3;
+}
 
 // What a window of this process shows.
 QImage pictureOf(HWND window)
@@ -231,6 +272,84 @@ private slots:
         QVERIFY2(down >= 0 && up >= 0, qPrintable(u"the click was not sent again (%1)"_s.arg(log.join(u"; "_s))));
         // Windows stamps input with a clock of about 16 ms a step: the two apart at all is a step or more.
         QVERIFY2(up - down >= 10, qPrintable(u"the release came %1 ms after the press"_s.arg(up - down)));
+    }
+
+    // A window run as administrator in front, the engine with normal rights:
+    // Windows drops whatever it sends then, wherever the pointer is, saying it
+    // was sent. A press held back could not be given back, so the right click
+    // was lost over the desktop and the taskbar (GitHub #588). It must reach
+    // the window under the pointer.
+    void aClickIsNotLostWhileAnAdministratorsWindowIsInFront()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_ELEVATED_TEST") != 1)
+            QSKIP("Opt-in: starts a helper as administrator (only where Windows asks nothing for it).");
+        if (m_someoneThere)
+            QSKIP("someone is using the mouse or the keyboard");
+        if (::IsUserAnAdmin())
+            QSKIP("run with normal rights");
+
+        QProcess target;
+        target.start(QCoreApplication::applicationFilePath(), {u"--window"_s});
+        const auto closeTarget = qScopeGuard([&] {
+            target.kill();
+            target.waitForFinished(3000);
+        });
+        QVERIFY(target.waitForStarted(5000));
+        QVERIFY(target.waitForReadyRead(5000));
+        QByteArray said = target.readAllStandardOutput();
+        QVERIFY2(said.startsWith("ready "), said.constData());
+        const HWND window = reinterpret_cast<HWND>(static_cast<quintptr>(said.mid(6).trimmed().toULongLong()));
+        RECT box {};
+        QVERIFY(::GetWindowRect(window, &box));
+        const POINT middle {(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+
+        std::mutex mutex;
+        QStringList log;
+        EngineOptions options;
+        options.log = [&](const std::string& words) {
+            const std::scoped_lock lock(mutex);
+            log << QString::fromStdString(words);
+        };
+        options.handInput = kHand;
+        Engine engine(std::move(options));
+        Settings settings;
+        settings.rules = defaultRules();
+        engine.configure(std::move(settings), Look {});
+        engine.start();
+        const auto stopEngine = qScopeGuard([&] { engine.stop(); });
+        POINT before {};
+        ::GetCursorPos(&before);
+        const auto pointerBack = qScopeGuard([&] { ::SetCursorPos(before.x, before.y); });
+        QTest::qWait(200);
+
+        const std::wstring program = QCoreApplication::applicationFilePath().replace(u'/', u'\\').toStdWString();
+        const std::wstring arguments = L"--admin-hand " + std::to_wstring(middle.x) + L" " + std::to_wstring(middle.y);
+        // Run as administrator it gets the system's environment, not this
+        // process's PATH: started in Qt's folder it finds the DLLs there.
+        // Without that Windows put up "找不到 Qt6Test.dll" on the screen.
+        const std::wstring libraries = QDir::toNativeSeparators(QLibraryInfo::path(QLibraryInfo::BinariesPath)).toStdWString();
+        QVERIFY(QFileInfo::exists(QString::fromStdWString(libraries) + u"/Qt6Core.dll"_s));
+        SHELLEXECUTEINFOW start {sizeof start};
+        start.fMask = SEE_MASK_NOCLOSEPROCESS;
+        start.lpVerb = L"runas";
+        start.lpFile = program.c_str();
+        start.lpParameters = arguments.c_str();
+        start.lpDirectory = libraries.c_str();
+        start.nShow = SW_SHOWNORMAL;
+        QVERIFY(::ShellExecuteExW(&start) && start.hProcess);
+        const auto closeHelper = qScopeGuard([&] { ::CloseHandle(start.hProcess); });
+        QTRY_VERIFY_WITH_TIMEOUT(::WaitForSingleObject(start.hProcess, 0) == WAIT_OBJECT_0, 15000);
+        DWORD code = 1;
+        QVERIFY(::GetExitCodeProcess(start.hProcess, &code));
+        if (code != 0)
+            QSKIP(qPrintable(u"the helper's window was not in front (step %1)"_s.arg(code)));
+
+        QTest::qWait(500);
+        target.waitForReadyRead(200);
+        said = target.readAllStandardOutput();
+        const std::scoped_lock lock(mutex);
+        QVERIFY2(said.contains("down ") && said.contains("up "),
+            qPrintable(u"the click did not reach the window: \"%1\" (%2)"_s.arg(QString::fromUtf8(said), log.join(u"; "_s))));
     }
 
     // Gestures drawn as a hand in a hurry draws them, through the hook, the
@@ -494,6 +613,8 @@ int main(int argc, char** argv)
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc > 1 && std::strcmp(argv[1], "--window") == 0)
         return targetWindow();
+    if (argc > 3 && std::strcmp(argv[1], "--admin-hand") == 0)
+        return adminHand(std::atoi(argv[2]), std::atoi(argv[3]));
     QCoreApplication app(argc, argv);
     GestureClickTest test;
     return QTest::qExec(&test, argc, argv);

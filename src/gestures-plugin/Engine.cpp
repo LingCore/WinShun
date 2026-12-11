@@ -218,6 +218,20 @@ bool aboveUs(HANDLE process)
     return !level || *level > ownLevel();
 }
 
+// The process of the window in front when it runs above this one, else 0.
+DWORD aboveInFront()
+{
+    DWORD pid = 0;
+    const HWND front = ::GetForegroundWindow();
+    if (!front || !::GetWindowThreadProcessId(front, &pid) || pid == 0)
+        return 0;
+    const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    const bool above = aboveUs(process);
+    if (process)
+        ::CloseHandle(process);
+    return above ? pid : 0;
+}
+
 // The program's file name in lower case, as the rules name programs.
 std::wstring programOf(HANDLE process)
 {
@@ -607,6 +621,16 @@ bool Engine::eligible(POINT pt, MouseButton button, HWND& under, std::wstring& p
         post([this, pid] { m_options.log("press left alone: pid " + std::to_string(pid) + " runs with higher rights than this plugin"); });
     if (above || (!s->settings.excluded.empty() && listed(s->settings.excluded, program)))
         return false;
+    // The window in front counts too, wherever the pointer is: while one run
+    // with higher rights is there (an administrator's, Task Manager), Windows
+    // drops what this plugin sends and says it was sent. A press held back
+    // could not be given back: right clicks on the desktop and the taskbar
+    // were lost (GitHub #588).
+    if (const DWORD front = aboveInFront()) {
+        if (std::exchange(m_aboveSaid, front) != front)
+            post([this, front] { m_options.log("press left alone: pid " + std::to_string(front) + ", in front, runs with higher rights than this plugin"); });
+        return false;
+    }
     if (!s->settings.fullScreen && root == ::GetForegroundWindow() && fullScreen(root))
         return false;
     return modifiers == 0 || modifiersMatter(s->settings.rules, modifiers, button, program);
