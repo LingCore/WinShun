@@ -174,7 +174,6 @@ Item {
         width: root.boxWidth
         height: Math.min(32, root.height)
         dpr: root.dpr
-        tabFocus: true
         horizontalAlignment: TextInput.AlignHCenter
         text: root.shown(slider.value)
         validator: DoubleValidator { notation: DoubleValidator.StandardNotation; decimals: root.decimals }

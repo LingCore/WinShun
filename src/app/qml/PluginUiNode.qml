@@ -16,6 +16,7 @@ Item {
     property bool inToolbar: false
     property bool inFooter: false
     property real availableWidth: 0
+    readonly property bool isPluginUiNode: true // PluginUiWindow.revealFocus looks for it
 
     readonly property string nodeType: node && node.type ? String(node.type) : ""
     readonly property string nodeId: node && node.id ? String(node.id) : ""
@@ -1104,6 +1105,19 @@ Item {
                                 taFlick.contentY = cursorRectangle.y
                             else if (cursorRectangle.y + cursorRectangle.height > taFlick.contentY + taFlick.height)
                                 taFlick.contentY = cursorRectangle.y + cursorRectangle.height - taFlick.height
+                        }
+                        // Tab goes on to the next control, as from any field
+                        // of a form (GitHub #640). A mono one is for code:
+                        // Tab is typed there, and Ctrl+Tab goes on.
+                        Keys.onPressed: (event) => {
+                            if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab)
+                                return
+                            if (taWrap.isMono && !readOnly && event.key === Qt.Key_Tab && !(event.modifiers & Qt.ControlModifier))
+                                return
+                            const next = taEdit.nextItemInFocusChain(event.key === Qt.Key_Tab)
+                            if (next && next !== taEdit)
+                                next.forceActiveFocus(event.key === Qt.Key_Tab ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                            event.accepted = true
                         }
                         onTextChanged: {
                             if (host.nodeId.length === 0) return

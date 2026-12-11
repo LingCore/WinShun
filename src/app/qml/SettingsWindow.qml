@@ -5050,7 +5050,6 @@ Window {
                                 dpr: window.dpr
                                 id: globalScanStart
                                 objectName: "globalScanFrom"
-                                tabFocus: true
                                 width: 82
                                 text: window.editor.networkScanFrom
                                 maximumLength: 5
@@ -5073,7 +5072,6 @@ Window {
                                 dpr: window.dpr
                                 id: globalScanEnd
                                 objectName: "globalScanUntil"
-                                tabFocus: true
                                 width: 82
                                 text: window.editor.networkScanUntil
                                 maximumLength: 5

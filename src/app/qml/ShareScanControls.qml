@@ -113,7 +113,6 @@ Column {
                 dpr: controls.pixelRatio
                 id: scanStart
                 objectName: "scanFrom"
-                tabFocus: true
                 width: 82
                 text: controls.scanFrom
                 maximumLength: 5
@@ -135,7 +134,6 @@ Column {
             InputBox {
                 dpr: controls.pixelRatio
                 id: scanEnd
-                tabFocus: true
                 width: 82
                 objectName: "scanUntil"
                 text: controls.scanUntil
@@ -171,7 +169,6 @@ Column {
             InputBox {
                 dpr: controls.pixelRatio
                 id: depthField
-                tabFocus: true
                 width: 72
                 objectName: "scanDepth"
                 text: String(controls.scanDepth)

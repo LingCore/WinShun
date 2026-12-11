@@ -11,6 +11,9 @@ Rectangle {
     property alias echoMode: input.echoMode // TextInput.Password for a plugin's password setting
     property alias readOnly: input.readOnly // shown to be copied (selectable still)
     property alias maximumLength: input.maximumLength // 32767 characters unless raised
+    // Tab and Shift+Tab come here and go on from here, as with any field.
+    // false for a box that takes Tab itself (Keys.onTabPressed on it: with
+    // this on, the field would handle the key before the box hears of it).
     property alias tabFocus: input.activeFocusOnTab
     property string placeholder
     readonly property bool inputFocused: input.activeFocus
@@ -69,6 +72,7 @@ Rectangle {
         anchors.leftMargin: 10
         anchors.rightMargin: clearButton.visible ? clearButton.width + 4 : 10
         verticalAlignment: TextInput.AlignVCenter
+        activeFocusOnTab: true
         clip: true
         color: field.out("textColor", Theme.text)
         font.pixelSize: Theme.fontBody

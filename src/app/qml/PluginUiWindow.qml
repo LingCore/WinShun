@@ -89,6 +89,31 @@ Window {
         }
     }
 
+    // A control Tab reaches below (or above) what is in view is scrolled to,
+    // in every scrolling area around it: typing is never done out of sight.
+    onActiveFocusItemChanged: Qt.callLater(window.revealFocus)
+    function revealFocus() {
+        let node = null // the focused control's whole node: its label with it
+        for (let at = window.activeFocusItem; at; at = at.parent) {
+            if (!node) {
+                if (at.isPluginUiNode)
+                    node = at
+            } else if (at instanceof Flickable && at.contentHeight > at.height) {
+                const top = node.mapToItem(at.contentItem, 0, 0).y
+                const bottom = top + node.height
+                const last = at.contentHeight - at.height
+                if (node.height + 16 > at.height) { // taller than the view: only when none of it shows
+                    if (bottom <= at.contentY || top >= at.contentY + at.height)
+                        at.contentY = Math.max(0, Math.min(last, top - 8))
+                } else if (top - 8 < at.contentY) {
+                    at.contentY = Math.max(0, top - 8)
+                } else if (bottom + 8 > at.contentY + at.height) {
+                    at.contentY = Math.min(last, bottom + 8 - at.height)
+                }
+            }
+        }
+    }
+
     Shortcut {
         sequence: "Escape"
         enabled: window.controller.closeOnEscape

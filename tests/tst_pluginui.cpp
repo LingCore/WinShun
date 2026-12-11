@@ -380,6 +380,112 @@ private slots:
         QCOMPARE(manager.openWindowCount(), 0);
     }
 
+    // GitHub #640: Tab goes from one control to the next in the order the
+    // plugin wrote them, a textarea included; Shift+Tab goes back.
+    void tabGoesThroughTheControlsInTheOrderWritten()
+    {
+        QQmlApplicationEngine engine;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
+        opts.offscreen = true;
+        opts.sendEvent = [](const QString&, const QJsonObject&) {};
+        opts.pluginDisplayName = [](const QString&) { return u"表单"_s; };
+        PluginUiManager manager(std::move(opts));
+
+        const auto control = [](const QString& type, const QString& id) {
+            return QJsonObject {{u"type"_s, type}, {u"id"_s, id}};
+        };
+        QJsonObject code = control(u"textarea"_s, u"code"_s);
+        code.insert(u"mono"_s, true);
+        QJsonObject kind = control(u"choice"_s, u"kind"_s);
+        kind.insert(u"options"_s, QJsonArray {u"a"_s, u"b"_s});
+        QString err;
+        QVERIFY2(!manager.openWindow(u"me.tab"_s, {}, QJsonObject {
+            {u"title"_s, u"表单"_s},
+            {u"height"_s, 360}, // not all of it in view: what Tab reaches is scrolled to
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"card"_s}, {u"children"_s, QJsonArray {
+                    control(u"input"_s, u"title"_s), control(u"textarea"_s, u"note"_s)}}},
+                control(u"checkbox"_s, u"done"_s),
+                control(u"file"_s, u"attach"_s),
+                control(u"input"_s, u"owner"_s),
+                code,
+                control(u"input"_s, u"last"_s),
+                kind,
+                control(u"toggle"_s, u"on"_s),
+            }},
+            {u"focus"_s, u"title"_s},
+        }, &err).isEmpty(), qUtf8Printable(err));
+        QQuickWindow* win = manager.windowFor(u"me.tab"_s, u"main"_s);
+        PluginUiController* ctrl = manager.controllerFor(u"me.tab"_s, u"main"_s);
+        QVERIFY(win && ctrl);
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+
+        // The control with the keyboard: the nearest item the node named.
+        const auto focused = [win] {
+            for (QQuickItem* at = win->activeFocusItem(); at; at = at->parentItem())
+                if (at->objectName().startsWith(u"pluginUi") && !at->objectName().startsWith(u"pluginUiNode_"))
+                    return at->objectName();
+            return QString();
+        };
+        const auto tab = [win] { QTest::keyClick(win, Qt::Key_Tab); };
+        const auto back = [win] { QTest::keyClick(win, Qt::Key_Backtab, Qt::ShiftModifier); };
+        const auto inView = [win](const QString& name) {
+            QQuickItem* item = findVisual(win->contentItem(), name);
+            if (!item)
+                return false;
+            const QRectF at = item->mapRectToScene(item->boundingRect());
+            return at.top() >= 0 && at.bottom() <= win->height();
+        };
+
+        QTRY_COMPARE(focused(), u"pluginUiInput_title"_s);
+        QVERIFY(!inView(u"pluginUiToggle_on"_s)); // so the checks below say something
+        tab();
+        QCOMPARE(focused(), u"pluginUiTextarea_note"_s);
+        tab();
+        QCOMPARE(focused(), u"pluginUiCheckbox_done"_s);
+        QCOMPARE(ctrl->valueOf(u"note"_s).toString(), QString()); // no tab character typed
+        tab();
+        QCOMPARE(focused(), u"pluginUiFile_attach"_s);
+        tab(); // its 选择… button
+        tab();
+        QCOMPARE(focused(), u"pluginUiInput_owner"_s);
+        QTRY_VERIFY(inView(u"pluginUiInput_owner"_s));
+        tab();
+        QCOMPARE(focused(), u"pluginUiTextarea_code"_s);
+        // A mono textarea is for code: Tab is typed there, Ctrl+Tab goes on.
+        tab();
+        QCOMPARE(focused(), u"pluginUiTextarea_code"_s);
+        QCOMPARE(ctrl->valueOf(u"code"_s).toString(), u"\t"_s);
+        QTest::keyClick(win, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(focused(), u"pluginUiInput_last"_s);
+        QTRY_VERIFY(inView(u"pluginUiInput_last"_s));
+        tab();
+        QCOMPARE(focused(), u"pluginUiChoice_kind"_s);
+        tab();
+        QCOMPARE(focused(), u"pluginUiToggle_on"_s);
+        QTRY_VERIFY(inView(u"pluginUiToggle_on"_s));
+        back();
+        back();
+        QCOMPARE(focused(), u"pluginUiInput_last"_s);
+
+        back();
+        QCOMPARE(focused(), u"pluginUiTextarea_code"_s);
+        back();
+        QCOMPARE(focused(), u"pluginUiInput_owner"_s);
+        back(); // 选择…
+        back();
+        back();
+        QCOMPARE(focused(), u"pluginUiCheckbox_done"_s);
+        back();
+        QCOMPARE(focused(), u"pluginUiTextarea_note"_s);
+        back();
+        QCOMPARE(focused(), u"pluginUiInput_title"_s);
+        QTRY_VERIFY(inView(u"pluginUiInput_title"_s));
+        manager.closeAll();
+    }
+
     void endToEndPythonPluginDrivesHostUi()
     {
         const QString python = QStandardPaths::findExecutable(u"python"_s);

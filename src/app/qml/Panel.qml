@@ -399,6 +399,7 @@ Item {
         property Item next
         implicitHeight: Theme.chipHeight + 4
         implicitWidth: 110
+        tabFocus: false // taken below
         onAccepted: panel.searchBar.focusAtEnd()
         Keys.onEscapePressed: panel.searchBar.focusAtEnd()
         Keys.onTabPressed: if (next) next.takeFocus(); else panel.searchBar.focusAtEnd()
