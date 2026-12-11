@@ -8,6 +8,7 @@
 #pragma once
 
 #include "Look.h"
+#include "QrEncode.h"
 
 #include <windows.h>
 
@@ -62,6 +63,10 @@ public:
     // on it: clicked(), then it closes; what a click does is the caller's. Esc or
     // a press anywhere else (pressedAt) closes it.
     void bubble(POINT at, std::function<void()> clicked);
+    // The bubble as a QR code: `code` black on white, the start of `words`
+    // (what it holds) under it. A click: clicked() (the engine copies the
+    // picture), then it closes; Esc or a press elsewhere closes it too.
+    void qr(POINT at, const QrCode& code, const std::wstring& words, std::function<void()> clicked);
     void update(BubbleState state, const std::wstring& text);
     bool bubbleShown() const;
     void closeBubble();

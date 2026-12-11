@@ -22,6 +22,7 @@ Item {
     required property string actionNote
     required property string actionIcon
     required property string actionId
+    required property string actionFlags // a command's: "hidden admin"
     required property string name // its own words for the hint; empty for none
 
     required property GestureEditor editor
@@ -33,7 +34,7 @@ Item {
     property string problem // what was wrong with the keys pressed last
 
     function askAction() {
-        row.picker.ask(actionButton, { kind: row.kind, id: row.actionId, name: row.name },
+        row.picker.ask(actionButton, { kind: row.kind, id: row.actionId, flags: row.actionFlags, name: row.name },
             (kind, value, name) => row.editor.setAction(row.sourceRow, kind, value, "", name), () => {},
             (name) => row.editor.setName(row.sourceRow, name, ""))
     }

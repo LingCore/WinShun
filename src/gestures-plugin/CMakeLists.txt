@@ -4,8 +4,8 @@
 # draw, push into a corner, rub an edge (docs/design-gestures.md). No Qt,
 # the C runtime linked in. The rules (Gesture) are plain C++ that
 # tests/tst_gestures.cpp builds in again; Engine hooks the mouse and draws
-# the trail with GDI+, Cards the notes, the card that asks first and the
-# translation; EdgeMark the bar on an edge where the wheel is taken,
+# the trail with GDI+, Cards the notes, the card that asks first, the
+# translation and the QR code (QrEncode); EdgeMark the bar on an edge where the wheel is taken,
 # Brightness sets a screen's; BlackScreen stands in for 关闭屏幕 where the
 # display off would put the PC to sleep; Selection reads the words selected
 # with UI Automation.
@@ -22,6 +22,7 @@ add_executable(WinShunGestures
     Engine.cpp Engine.h
     Gesture.cpp Gesture.h
     Look.h
+    QrEncode.cpp QrEncode.h
     Selection.cpp Selection.h
     ${PROJECT_SOURCE_DIR}/resources/WinShunGestures.rc
     ${PROJECT_SOURCE_DIR}/resources/plugin.manifest

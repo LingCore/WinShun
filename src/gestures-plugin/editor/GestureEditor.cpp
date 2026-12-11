@@ -13,8 +13,9 @@
 using namespace Qt::StringLiterals;
 
 namespace ws::shell {
-// src/app/platform/ShellDialogs.cpp: the standard "open file" dialog (modal); empty when cancelled.
+// src/app/platform/ShellDialogs.cpp: the standard "open file" and "choose a folder" dialogs (modal); empty when cancelled.
 QString pickFile(HWND owner, const QString& title, const std::vector<std::pair<QString, QString>>& filters);
+QString pickFolder(HWND owner, const QString& title, const QString& start);
 }
 
 namespace ws::gestureseditor {
@@ -223,6 +224,14 @@ QVariantList GestureEditor::categories() const
     return out;
 }
 
+QVariantList GestureEditor::places() const
+{
+    QVariantList out;
+    for (const gestures::Place& place : gestures::places())
+        out.append(QVariantMap {{u"target"_s, qstr(place.target)}, {u"title"_s, qstr(m_chinese ? place.zh : place.en)}});
+    return out;
+}
+
 void GestureEditor::setChinese(bool chinese)
 {
     if (m_chinese == chinese)
@@ -399,6 +408,9 @@ void GestureEditor::useSample()
     add("x1:U", gestures::builtinAction(gestures::Builtin::NewTab));
     add("shift:L", gestures::builtinAction(gestures::Builtin::PrevTab));
     add("shift:R", gestures::builtinAction(gestures::Builtin::NextTab));
+    add("9", gestures::openAction(L"shell:Downloads")); // a slant (GitHub #616)
+    add("3", gestures::runAction(L"ipconfig /all"));
+    add("7", gestures::builtinAction(gestures::Builtin::QrCode));
     add("ctrl:U", gestures::keysAction(L"Ctrl+Up"));
     rules.back().name = L"上移段落"; // its own words for the hint (GitHub #472)
     add("cw", gestures::builtinAction(gestures::Builtin::Shutdown), {}, gestures::Zone::BottomRight);
@@ -665,12 +677,12 @@ QVariantMap GestureEditor::slot(const QString& on, const QString& app) const
     const int row = slotRow(on, app);
     if (row < 0)
         return {{u"has"_s, false}, {u"kind"_s, u"none"_s}, {u"title"_s, QString()}, {u"icon"_s, u"ph:plus"_s}, {u"note"_s, QString()},
-            {u"id"_s, QString()}, {u"name"_s, QString()}};
+            {u"id"_s, QString()}, {u"flags"_s, QString()}, {u"name"_s, QString()}};
     const QModelIndex index = m_rules.index(row);
     return {{u"has"_s, true}, {u"kind"_s, m_rules.data(index, RulesModel::KindRole)},
         {u"title"_s, m_rules.data(index, RulesModel::ActionTitleRole)}, {u"icon"_s, m_rules.data(index, RulesModel::ActionIconRole)},
         {u"note"_s, m_rules.data(index, RulesModel::ActionNoteRole)}, {u"id"_s, m_rules.data(index, RulesModel::ActionIdRole)},
-        {u"name"_s, m_rules.data(index, RulesModel::NameRole)}};
+        {u"flags"_s, m_rules.data(index, RulesModel::ActionFlagsRole)}, {u"name"_s, m_rules.data(index, RulesModel::NameRole)}};
 }
 
 void GestureEditor::setSlot(const QString& on, const QString& app, const QString& kind, const QString& value,
@@ -797,6 +809,12 @@ QString GestureEditor::browseFile(const QString& title)
 {
     const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     return ws::shell::pickFile(owner, title, {{Text::tr("所有文件"), u"*.*"_s}});
+}
+
+QString GestureEditor::browseFolder(const QString& title)
+{
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    return ws::shell::pickFolder(owner, title, QString());
 }
 
 QString GestureEditor::keyText(int key, int modifiers, quint32 scanCode) const

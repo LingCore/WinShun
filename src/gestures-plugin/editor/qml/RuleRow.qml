@@ -25,6 +25,7 @@ Item {
     required property string actionNote
     required property string actionIcon
     required property string actionId
+    required property string actionFlags // a command's: "hidden admin"
     required property bool provisional
     required property string name // its own words for the hint; empty for none
 
@@ -39,7 +40,8 @@ Item {
 
     // Asks what it does: its picker opens under the action. A gesture just drawn, not given one, is dropped if the picker closes without a choice.
     function askAction() {
-        row.picker.ask(actionButton, { kind: row.provisional ? "none" : row.kind, id: row.actionId, name: row.name },
+        row.picker.ask(actionButton,
+            { kind: row.provisional ? "none" : row.kind, id: row.actionId, flags: row.actionFlags, name: row.name },
             (kind, value, name) => row.editor.setAction(row.sourceRow, kind, value, row.app, name),
             () => { if (row.provisional) row.editor.discardProvisional() },
             (name) => row.editor.setName(row.sourceRow, name, row.app))
@@ -122,7 +124,11 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: row.arrows
                 color: Theme.text
-                font.pixelSize: row.arrows.length <= 2 ? 18 : 14
+                // One font for all eight arrows, as the trail's hint has them:
+                // the default draws ↗ from one and ↘ ↖ from another.
+                font.family: "Segoe UI Symbol"
+                // Its arrows are small in their size; under the keys held they take less.
+                font.pixelSize: row.arrows.length > 2 ? 16 : row.keys.length > 0 ? 18 : 24
                 font.weight: Theme.fontStrong
                 fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: 10

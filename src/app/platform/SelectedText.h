@@ -51,8 +51,9 @@ CopyPlan planCopyFallback(bool allowCopy, bool hasText, bool readable, bool know
 // within 400 ms). On a thread of its own; `done` is called once, on the
 // calling thread.
 //
-// `arguments.copy` (0.42.0; a shortcut the user pressed, never a gesture):
-// whenever UI Automation yields no selected text on a non-terminal window
+// `arguments.copy` (0.42.0; the user just asked for something to be done with
+// the selection: a shortcut pressed, or a gesture let go; never while one is
+// still drawn): whenever UI Automation yields no selected text on a non-terminal window
 // (not in a Scintilla editor that said nothing is selected: Ctrl+C there
 // copies the caret's line)
 // (browsers, Firefox, custom controls, or chat windows like QQ where focus stays

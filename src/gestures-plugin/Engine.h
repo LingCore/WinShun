@@ -58,6 +58,9 @@ struct EngineOptions {
     std::function<void(const std::string&)> log;
     std::function<void()> showSearch; // Win顺's search box, shown or hidden
     std::function<void(const std::wstring& target)> open;
+    // A command line run by Win顺 as the Run box runs it, with the user's
+    // normal rights; `words` go where the line has {query}.
+    std::function<void(const std::wstring& line, const std::wstring& words, bool hidden, bool admin)> run;
     std::function<void(const std::wstring& words)> findInWinShun; // the search box with these words
     std::function<void(const std::wstring& words)> webSearch; // Win顺's web search
     // On a thread of its own; `done` may be called on any thread.
@@ -66,8 +69,8 @@ struct EngineOptions {
     std::function<void(const std::wstring& words)> copy;
     // The words selected in `root` when it is the window in front, asked of
     // Win顺 (SelectionReader); on the reader's thread, waiting for the answer.
-    // `copy`: Win顺 may press Ctrl+C there and put the clipboard back (a
-    // shortcut pressed, never a gesture).
+    // `copy`: Win顺 may press Ctrl+C there and put the clipboard back (an
+    // action on the words about to be done, never while a gesture is drawn).
     std::function<Selected(HWND root, bool copy)> selectedText;
     // The shortcuts of the rules were registered (on the window thread):
     // those another program holds, as the rules write them ("key:Ctrl+Alt+T").
@@ -125,6 +128,8 @@ private:
         POINT at {}; // where it ended
         Context context;
         std::wstring words; // the words selected there, for an action on them
+        bool wordsRead = false; // asked for with a copy allowed already: none means none
+        bool onlyWithWords = false; // its rule is for words selected, not seen yet (ruleFor)
     };
 
     // The hook thread.
@@ -159,11 +164,19 @@ private:
         bool known = false; // an action that does something
     };
     Hint hintFor(const std::string& gesture) const;
+    // The rule of `s` (which the caller holds: it points into it) that
+    // `gesture` means here. `forWords`: one for words selected, in a window
+    // that does not tell them while the gesture is drawn (a browser): it holds
+    // once they turn out to be there (readWords).
+    const Rule* ruleFor(const Shared& s, const std::string& gesture, bool* forWords = nullptr) const;
     void finish(const std::string& gesture, POINT end);
     void heldKeysLetGo();
     void perform(const Rule& rule, const Target& target);
+    void readWords(const Rule& rule, const Target& target);
+    void noWords(POINT at, bool readable);
     void performBuiltin(Builtin builtin, const Target& target);
     void textAction(Builtin builtin, const Target& target);
+    void showQrCode(const Target& target);
     void screenOff(); // 关闭屏幕: the display off, or black where that would sleep the PC
     void askFirst(Builtin builtin, const Target& target);
     void triggered(std::string_view on, POINT at);
@@ -172,7 +185,6 @@ private:
     void registerShortcuts();
     void shortcutLetGo();
     void shortcutPressed(const std::string& on);
-    void performWithWords(const Rule& rule, const Target& target);
     void post(std::function<void()> work);
     bool bringToFront(HWND root);
     void keysTo(HWND root, const std::vector<std::uint16_t>& keys);
@@ -243,6 +255,7 @@ private:
     int m_ask = 0; // which gesture the answer is for
     bool m_selectionAsked = false;
     bool m_selectionKnown = false;
+    bool m_selectionUnread = false; // the window does not tell them (a browser): not known whether there are any
     std::wstring m_selection;
     std::string m_pendingGesture; // let go before the answer came: done once it does
     std::string m_pendingLoose;
