@@ -2946,6 +2946,14 @@ QString SettingsEditor::clipboardKeyConflict(QKeyCombination key, bool askSystem
             if (!hk.isEmpty() && hotkeys::normalized(hk) == normal)
                 return tr("和剪贴板单条内容的快捷键相同，按下时会先被它用掉");
         }
+    }
+    // A key without Ctrl or Alt is the open panel's before any global hotkey
+    // hears it (KeyRouter::heldAsHotkey), so a plugin's or another program's
+    // takes only one with them first. F3 both here and as the screenshot
+    // plugin's 贴图 works: the row while the panel is open, else the plugin.
+    if (!ctrl && !alt)
+        return {};
+    if (!normal.isEmpty()) {
         for (const Settings::CommandHotkey& cmd : m_settings.commandHotkeys()) {
             if (!cmd.keys.isEmpty() && hotkeys::normalized(cmd.keys) == normal)
                 return tr("和插件的全局快捷键相同，按下时会先被它用掉");
