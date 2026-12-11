@@ -12,6 +12,7 @@
 #include "FileText.h"
 #include "platform/ComWorker.h"
 #include "platform/ExternalPreview.h"
+#include "platform/FileTypeName.h"
 #include "platform/PreviewHost.h"
 #include "platform/WindowEffects.h"
 #include "VideoView.h"
@@ -217,17 +218,6 @@ QString timeText(const FILETIME& time)
         return {};
     const qint64 ms = static_cast<qint64>((t.QuadPart - 116444736000000000ULL) / 10000);
     return QDateTime::fromMSecsSinceEpoch(ms).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
-}
-
-QString typeName(const QString& path, bool isDir)
-{
-    SHFILEINFOW info {};
-    const DWORD attributes = isDir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-    // By the name alone (SHGFI_USEFILEATTRIBUTES): never touches the file.
-    if (::SHGetFileInfoW(reinterpret_cast<const wchar_t*>(path.utf16()), attributes, &info, sizeof info,
-            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES))
-        return QString::fromWCharArray(info.szTypeName);
-    return {};
 }
 
 // The file's Zone.Identifier stream says it came from the internet (or an
@@ -837,7 +827,7 @@ void FilePreview::load(const Item& item, bool followed)
             const qint64 bytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
             const QString suffix = isDir ? QString() : QFileInfo(item.path).suffix().toLower();
             step("the name of its type (the shell)");
-            const QString type = typeName(item.path, isDir);
+            const QString type = fileTypeName(item.path, isDir);
             const QString modified = timeText(data.ftLastWriteTime);
             QStringList summary {type};
             if (!isDir)

@@ -116,6 +116,7 @@ qt_add_executable(WinShun WIN32
     platform/ExternalPreview.cpp platform/ExternalPreview.h
     platform/ExplorerSelection.cpp platform/ExplorerSelection.h # the file selected, for 空格预览 (GitHub #637)
     platform/FileDialog.cpp platform/FileDialog.h
+    platform/FileTypeName.cpp platform/FileTypeName.h
     platform/DialogRules.cpp platform/DialogRules.h
     DialogRuleStore.cpp DialogRuleStore.h
     platform/BlenderFileDialog.cpp platform/BlenderFileDialog.h

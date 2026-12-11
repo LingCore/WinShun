@@ -501,6 +501,17 @@ add_test(NAME tst_previewplacement COMMAND tst_previewplacement -o -,txt)
 set_tests_properties(tst_previewplacement PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The preview's name for a kind of file, a type left behind by a removed
+# program among them (types of the test's own under HKCU, taken out again).
+qt_add_executable(tst_filetypename tst_filetypename.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/FileTypeName.cpp)
+target_include_directories(tst_filetypename PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_filetypename PRIVATE winshun_options Qt6::Core Qt6::Test advapi32 ole32 shell32)
+set_target_properties(tst_filetypename PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_filetypename COMMAND tst_filetypename -o -,txt)
+set_tests_properties(tst_filetypename PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # A preview handler whose program has gone (Word closed behind Win顺's back) is
 # started again: a handler of the test's own, served by a second process.
 qt_add_executable(tst_previewhost tst_previewhost.cpp

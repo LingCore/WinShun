@@ -16658,6 +16658,10 @@ Content index: %5</translation>
 <context>
     <name>ws::FilePreview</name>
     <message>
+        <source>%1 文件</source>
+        <translation>%1 File</translation>
+    </message>
+    <message>
         <source>这一行没有可预览的文件</source>
         <translation>Nothing to preview on this row</translation>
     </message>
