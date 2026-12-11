@@ -204,6 +204,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.84.0**
+
+- 📋 **剪贴板点一下就能复制**：设置 › 剪贴板里“单击一条时”可以选预览、复制或粘贴。
+- 👀 **Directory Opus 里按空格也能预览**；修复空格预览里的“打开”点了没反应。
+- 🛠️ 设置和插件窗口里**能按 Tab 换输入框**（#640）；框选后第一下右键会提示再点一次才退出截图。
+
+详见 [0.84.0 发布说明](docs/release-notes/v0.84.0.md)。
+
 **0.83.0**
 
 - 📋 修复“复制为表格”**粘进 WPS 时第一行多出一串乱码**（截图与录屏 1.1.73）。
@@ -226,15 +234,7 @@ winget install LingCore.WinShun
 - 🖱️ 鼠标手势 2.7.0：**管理员窗口里也能画手势**（Win顺 以管理员身份运行时）；任务栏自动隐藏时最大化的程序里不再失灵（#635）；笔记本“关闭屏幕”不再让电脑睡眠（#636）。
 - 🛠️ 修复“省内存”绘制下**截图编辑画面错乱**（#632）、**剪贴板分类滚不动**（#633）；荧光笔矩形可调圆角；退出 Win顺 后索引服务也跟着停。
 
-详见 [0.81.0 发布说明](docs/release-notes/v0.81.0.md)。
-
-**0.80.0**
-
-- 🔎 **想做什么，直接打**：搜索框里打 **录屏、长截图、贴图、识别文字、剪贴板**，回车就做；打 **帮助** 打开新的“功能一览”；插件打名字就能找到。
-- ✂️ 结果里 **`Ctrl+A` 全选、`Ctrl+X` 剪切**，也能粘贴到搜到的文件夹里；🌐 文字识别支持韩文、俄文、阿拉伯文等 **7 种其他语言**；📌 透明底的图片能透明地贴在屏幕上。
-- 🛠️ 设置页的长说明收进 ⓘ；修复拖文件时程序退出、休眠唤醒后界面变小、缩放不同的屏幕上窗口内容没铺满（#631）等问题。
-
-详见 [0.80.0 发布说明](docs/release-notes/v0.80.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.81.0 发布说明](docs/release-notes/v0.81.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -490,6 +490,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.84.0**
+
+- 📋 **One click can copy**: a clicked clipboard entry can be previewed, copied or pasted, your choice.
+- 👀 **Preview with Space in Directory Opus** too; Open in that preview works again.
+- 🛠️ **Tab moves between fields** in the settings and plugin windows (#640); the right button on a screenshot selection says to click once more to leave.
+
+See the [0.84.0 release notes](docs/release-notes/v0.84.0.md).
+
 **0.83.0**
 
 - 📋 Fixes **a stray line above tables pasted into WPS** (Screenshot and recording 1.1.73).
@@ -512,15 +520,7 @@ See the [0.82.0 release notes](docs/release-notes/v0.82.0.md).
 - 🖱️ Mouse gestures 2.7.0: **gestures in administrator windows** (when WinShun runs as administrator); they work again in maximized windows with an auto-hiding taskbar (#635); “screen off” no longer puts a laptop to sleep (#636).
 - 🛠️ Fixes **ghost pictures while editing a screenshot** in the memory-saving drawing mode (#632) and **clipboard categories out of reach** in a narrow window (#633); the highlighter's rectangle can round its corners; the index service stops when WinShun does.
 
-See the [0.81.0 release notes](docs/release-notes/v0.81.0.md).
-
-**0.80.0**
-
-- 🔎 **Type what you want to do**: `ocr`, `record screen`, `long screenshot` or `clipboard` in the search box and Enter does it; `help` opens the new **Features** page; a plugin is found by its name.
-- ✂️ **`Ctrl+A` selects every result, `Ctrl+X` cuts**, and files can be pasted into a folder you found; 🌐 text recognition reads **7 more languages** (Korean, Russian, Arabic and others); 📌 see-through pictures pin see-through.
-- 🛠️ Long setting descriptions moved behind ⓘ; fixes a crash while dragging files out, a smaller interface after hibernation, and windows not filled on a screen of another scale (#631).
-
-See the [0.80.0 release notes](docs/release-notes/v0.80.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.81.0 release notes](docs/release-notes/v0.81.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
