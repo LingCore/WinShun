@@ -23,7 +23,7 @@
 - **独立热键与 PrtScn 接管**：`CaptureApp` 持有独立消息窗口管理全局热键。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
 - **运行期健康与内存策略**：
   - **按需初始化与段堆（`resources/plugin.manifest`）**：插件启动时仅建立协议与热键监听（全局 `QThreadPool` 限 2–4 线程、15 s 过期）；启动 3 秒后（`Capture::prewarm`）在屏幕外不可见地加载 UI 字体（`Alibaba PuHuiTi` / `Phosphor`）、以 **16×16 占位图与 16×16 窗口**预建各屏遮罩并完成 QML/着色器预热（启动时不抓整屏位图、不建整屏交换链、不初始化 WGC 设备）；预建遇到截图或录屏进行中会顺延。截图结束后遮罩保留窗口与 QML，不留整屏缓冲：
-    - **缩小**（`shrinkOverlay`）：预建与每次截图结束的收尾帧都在 cloak 状态下把窗口缩成 16×16 再画，交换链的两块后台缓冲和深度缓冲随之缩小；下次 `show()` 用 `placeOverlay` 放回整屏，第一帧前 Qt 已拿到新尺寸，交换链只做 `ResizeBuffers`（几毫秒）。
+    - **缩小**（`shrinkOverlay`）：预建与每次截图结束的收尾帧都在 cloak 状态下把窗口缩成 16×16 再画，交换链的两块后台缓冲和深度缓冲随之缩小。结束截图时先把**所有屏**的遮罩一起 cloak（`Capture::finish`），各自画完一帧后才缩（`frameDrawn`），不在 cloak 的同一轮里改尺寸；下次 `show()` 用 `placeOverlay` 放回整屏，第一帧前 Qt 已拿到新尺寸，交换链只做 `ResizeBuffers`（几毫秒）。
     - **交还驱动缓存**（`trimOverlayGraphics`）：遮罩隐藏 1.5 秒后（期间再次截图则跳过），对每个遮罩的 D3D11 设备做 `ClearState()` + `Flush()` + `IDXGIDevice3::Trim()`。Qt 释放的冻结图纹理和整屏缓冲原本留在驱动的缓存里：两屏（4K + 2.5K，NVIDIA）实测截图后专用显存从 263 MB 降到约 25 MB、共享从 53 MB 降到约 2 MB、提交内存降约 185 MB。遮罩隐藏后渲染线程空闲（`hide()` 已等它处理完），故在 GUI 线程调用。
     - **闲置释放设备**（`releaseOverlayGraphics`）：未曾截图的启动预热在 `trimOverlayGraphics` 后 **15 秒**即释放；真实截图后默认 **2 分钟**（`setGraphicsKeptFor` 可自定义）无新截图时，关闭 `persistentGraphics` / `persistentSceneGraph`、调 `releaseResources()` 并重置 `m_grabber`（连同 HDR WGC 设备），释放全部设备、交换链与场景图并回调 `reclaimMemory()`（同步执行 QML GC、`trimComponentCache()`、`PhosphorGlyph::clearMaskCache()`、`QPixmapCache::clear()` 与 `IdleTrim::freed()`）；下次截图重建设备约 0.35 s，`show()` 重新设为常驻。
     - 可执行桩嵌入 `SegmentHeap` 清单（同 `WinShunOcrSearch` / `WinShunDevTools` / `WinShunGestures`），释放大块图像/OCR/QML 内存后可归还提交内存。
