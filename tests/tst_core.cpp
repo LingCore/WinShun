@@ -13898,6 +13898,50 @@ private slots:
         QVERIFY(choosePageUri(u"SettingsPageX"_s, QString()).isEmpty());
     }
 
+    // A mouse gesture's 运行命令 (the run_line tool): run hidden, the prompt
+    // ends with its command; the text selected goes where the line has {query}.
+    void runLinesWithWords()
+    {
+        using namespace ws::runline;
+        const commandlaunch::Tools tools = commandlaunch::systemTools();
+        Plan p = plan(u"ipconfig /all"_s, tools, {}, false);
+        QVERIFY(p.terminal);
+        QCOMPARE(p.arguments, u"/s /c \"ipconfig /all\""_s);
+
+        // A program's argument: one argument, quoted as it needs.
+        p = plan(u"regedit {query}"_s, tools);
+        QVERIFY(putWords(p, u"two words"_s, tools));
+        QCOMPARE(p.arguments, u"\"two words\""_s);
+
+        // Through cmd: plain words pass; what cmd would obey refuses the run.
+        p = plan(u"ping {query}"_s, tools);
+        QVERIFY(putWords(p, u"example.com"_s, tools));
+        QCOMPARE(p.arguments, u"/s /k \"ping example.com\""_s);
+        for (const QString& words : {u"a & del *"_s, u"a|b"_s, u"%PATH%"_s, u"x\ny"_s, u"\" & calc"_s}) {
+            p = plan(u"ping {query}"_s, tools);
+            QVERIFY2(!putWords(p, words, tools), qPrintable(words));
+        }
+        // The user's own quotes round {query} are not doubled.
+        p = plan(u"ping \"{query}\""_s, tools, {}, false);
+        QVERIFY(putWords(p, u"example.com"_s, tools));
+        QCOMPARE(p.arguments, u"/s /c \"ping example.com\""_s);
+        // No {query}: the words are not used, whatever they hold.
+        p = plan(u"ipconfig"_s, tools);
+        QVERIFY(putWords(p, u"a & b"_s, tools));
+        QCOMPARE(p.arguments, u"/s /k \"ipconfig\""_s);
+
+        // A script of PowerShell's, hidden: no window kept, nothing asked.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString script = QDir::toNativeSeparators(dir.filePath(u"a.ps1"_s));
+        QFile file(script);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        p = plan(script, tools, {}, false);
+        QCOMPARE(p.file, tools.powershell);
+        QCOMPARE(p.arguments, u"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%1\""_s.arg(script));
+    }
+
     // GitHub #582: a line typed after ">" is run as the Run box or a command
     // prompt would run it. Only with the sign: words typed for a file never
     // become a program's row ("sort list": sort.exe is on every PC).

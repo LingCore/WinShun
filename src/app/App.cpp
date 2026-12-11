@@ -3581,6 +3581,26 @@ void App::setUpAppTools()
         [](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
             selection::run(arguments, std::move(done));
         }});
+    // A command set on a mouse gesture (processes; the gestures plugin 2.8):
+    // `line` as the Run box runs it, with the user's normal rights, or as
+    // administrator (`admin`, UAC asks); `hidden` with no window; `query`, the
+    // text selected, where the line has {query}. `state`: ok, failed, or words
+    // (cmd.exe would read some of them as its own, so nothing was run).
+    tools.push_back({u"run_line"_s, plugin::Permission::Processes,
+        [this](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            const QString line = arguments.value(u"line"_s).toString().trimmed();
+            if (line.isEmpty() || line.size() > 8000) {
+                done(toolError(u"line must be 1 to 8000 characters"_s));
+                return;
+            }
+            shell::runCommandLine(line, arguments.value(u"query"_s).toString().left(4000), arguments.value(u"hidden"_s).toBool(),
+                arguments.value(u"admin"_s).toBool(), [this, done = std::move(done)](shell::LineResult result) {
+                    const QString state = result == shell::LineResult::Started ? u"ok"_s
+                        : result == shell::LineResult::WordsRefused         ? u"words"_s
+                                                                            : u"failed"_s;
+                    QMetaObject::invokeMethod(this, [done, state] { done({QJsonObject {{u"state"_s, state}}}); }, Qt::QueuedConnection);
+                });
+        }});
     // GitHub #225: open_item opens files and folders only, so a link the
     // screenshot plugin read (a QR code) did nothing. Web and mail links,
     // as a plugin row's open allows them, with the user's normal rights.
