@@ -489,6 +489,11 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
     connect(qApp, &QGuiApplication::screenRemoved, this, &Capture::screensChanged);
 }
 
+HMONITOR Capture::Overlay::monitor() const
+{
+    return monitorOf(screen);
+}
+
 Capture::~Capture()
 {
     stopSurface();
@@ -563,7 +568,6 @@ void Capture::buildOverlays(bool warmWithGrab)
         connect(screen, &QScreen::logicalDotsPerInchChanged, this, &Capture::screensChanged, Qt::UniqueConnection);
         Overlay overlay;
         overlay.screen = screen;
-        overlay.monitor = monitorOf(screen);
         overlay.model = new CaptureScreen(i, this);
         QQmlComponent component(m_engine, u"WinShun"_s, u"CaptureOverlay"_s);
         QObject* object = component.createWithInitialProperties({
@@ -583,8 +587,11 @@ void Capture::buildOverlays(bool warmWithGrab)
         window->setScreen(screen);
         window->setGeometry(warmWithGrab ? QRect(screen->geometry().topLeft(), QSize(16, 16)) : screen->geometry());
         CaptureScreen* model = overlay.model;
-        const auto follow = [model, window, monitor = overlay.monitor] {
-            model->setGeometry(monitorRect(monitor), window->devicePixelRatio(), window->size());
+        const auto follow = [model, window, screen = QPointer<QScreen>(screen)] {
+            // No rectangle (the monitor on its way out): what it had is kept,
+            // an empty one would put the picture nowhere.
+            if (const QRect monitor = monitorRect(monitorOf(screen)); !monitor.isEmpty())
+                model->setGeometry(monitor, window->devicePixelRatio(), window->size());
         };
         connect(window, &QWindow::widthChanged, model, follow);
         connect(window, &QWindow::heightChanged, model, follow);
@@ -655,7 +662,7 @@ void Capture::shrinkOverlay(const Overlay& overlay)
     constexpr int kShrunk = 16; // pixels
     if (!overlay.window)
         return;
-    const QRect monitor = monitorRect(overlay.monitor);
+    const QRect monitor = monitorRect(overlay.monitor());
     ::SetWindowPos(reinterpret_cast<HWND>(overlay.window->winId()), nullptr, monitor.x(), monitor.y(), kShrunk, kShrunk,
         SWP_NOACTIVATE | SWP_NOZORDER | (monitor.isEmpty() ? SWP_NOMOVE : 0));
 }
@@ -995,13 +1002,14 @@ void Capture::start(QuickPurpose purpose)
 
     std::vector<CaptureScreen*> screens;
     for (Overlay& overlay : m_overlays) {
-        const auto shot = std::ranges::find(m_shots, overlay.monitor, &Grabber::Shot::monitor);
+        const HMONITOR monitor = overlay.monitor();
+        const auto shot = std::ranges::find(m_shots, monitor, &Grabber::Shot::monitor);
         if (shot == m_shots.end() || !overlay.window) {
             overlay.model->setImage({});
             continue;
         }
         overlay.model->setGeometry(shot->rect, overlay.window->devicePixelRatio(), overlay.window->size());
-        overlay.model->setWorkArea(workRect(overlay.monitor)); // the taskbar may have moved since the last capture
+        overlay.model->setWorkArea(workRect(monitor)); // the taskbar may have moved since the last capture
         overlay.model->setImage(shot->image);
         screens.push_back(overlay.model);
     }
@@ -1128,7 +1136,7 @@ void Capture::start(QuickPurpose purpose)
                 const QRect rect = overlay.model->rect();
                 if (rect.contains(cursor.x, cursor.y))
                     cursorTarget = idx;
-                if (overlay.monitor == fsMon)
+                if (overlay.monitor() == fsMon)
                     fsTarget = idx;
                 targets.push_back({overlay.window, rect, overlay.model->dpr()});
             }
@@ -1851,9 +1859,9 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 continue;
             const QRect region(overlay.model->rect().topLeft() + rect.topLeft(), rect.size());
             if (action == CaptureSession::Action::Record)
-                m_recordRegion = LongRegion {region, overlay.monitor, overlay.model->dpr()};
+                m_recordRegion = LongRegion {region, overlay.monitor(), overlay.model->dpr()};
             else
-                m_longRegion = LongRegion {region, overlay.monitor, overlay.model->dpr()};
+                m_longRegion = LongRegion {region, overlay.monitor(), overlay.model->dpr()};
             // The window the region shows goes in front now, while the overlay has the
             // foreground: when the overlay goes, Windows gives it to the window before it,
             // which need not be this one, and the keys and the scrolling are for this one.
@@ -1877,7 +1885,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 picture = overlay.model->image().copy(rect);
                 origin = overlay.model->rect().topLeft() + rect.topLeft();
                 dpr = overlay.model->dpr();
-                const auto shot = std::ranges::find(m_shots, overlay.monitor, &Grabber::Shot::monitor);
+                const auto shot = std::ranges::find(m_shots, overlay.monitor(), &Grabber::Shot::monitor);
                 if ((action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
                     && !isPdfExtension(savePath) && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
                     if (HdrPixels region = shot->hdrPixels->copy(rect); !region.isNull())
@@ -2198,7 +2206,7 @@ void Capture::restoreLive()
     for (const Overlay& overlay : m_overlays) {
         if (!overlay.model->hasImage())
             continue;
-        if (const auto shot = std::ranges::find(m_shots, overlay.monitor, &Grabber::Shot::monitor); shot != m_shots.end())
+        if (const auto shot = std::ranges::find(m_shots, overlay.monitor(), &Grabber::Shot::monitor); shot != m_shots.end())
             overlay.model->setImage(shot->image);
     }
     m_historyAt = -1;

@@ -84,6 +84,10 @@ public:
     // refresh() wait behind it, so it must end before either is needed.
     std::unique_ptr<Stream> stream(const QRect& region);
 
+    // A test's: the handles of the monitors listed so far gone old, as after
+    // a monitor that went and came back.
+    void forgetMonitorsForTest();
+
 private:
     struct Worker;
     std::unique_ptr<Worker> m_worker;

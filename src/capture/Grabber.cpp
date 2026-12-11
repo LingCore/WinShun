@@ -410,8 +410,38 @@ struct Grabber::Worker {
         return image;
     }
 
+    // Whether the monitors listed are the ones Windows has now: the same
+    // handles at the same places. A monitor that went and came back (asleep,
+    // a cable, a remote session) can have a new handle with nothing to say
+    // so, Qt only updating its own, so no one asks for a new list.
+    bool monitorsCurrent() const
+    {
+        std::vector<std::pair<HMONITOR, QRect>> now;
+        ::EnumDisplayMonitors(nullptr, nullptr,
+            [](HMONITOR handle, HDC, LPRECT, LPARAM param) -> BOOL {
+                MONITORINFO info {sizeof info};
+                if (::GetMonitorInfoW(handle, &info))
+                    reinterpret_cast<std::vector<std::pair<HMONITOR, QRect>>*>(param)->emplace_back(handle, toRect(info.rcMonitor));
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&now));
+        return std::ranges::equal(now, monitors, [](const std::pair<HMONITOR, QRect>& n, const Monitor& m) {
+            return n.first == m.handle && n.second == m.rect;
+        });
+    }
+
+    void keepCurrent()
+    {
+        if (monitorsCurrent())
+            return;
+        qInfo() << "Screen capture: the monitors changed with no word of it; listed again";
+        releaseDevice(); // its items were the old list's
+        prepare();
+    }
+
     std::vector<Shot> grabAll(QString* report, bool keepHdr)
     {
+        keepCurrent();
         QElapsedTimer clock;
         clock.start();
         std::vector<Shot> shots(monitors.size());
@@ -545,6 +575,7 @@ struct Grabber::Worker {
             if (!hasHdrMonitor())
                 releaseDevice();
         });
+        keepCurrent();
         const Monitor* m = nullptr;
         for (const Monitor& candidate : monitors)
             if (candidate.rect.contains(s->region))
@@ -684,6 +715,18 @@ void Grabber::refresh()
     Worker* worker = m_worker.get();
     worker->post([worker] {
         worker->prepare();
+    });
+}
+
+void Grabber::forgetMonitorsForTest()
+{
+    Worker* worker = m_worker.get();
+    worker->post([worker] {
+        std::intptr_t gone = 0x7fff0001; // no monitor's
+        for (Worker::Monitor& m : worker->monitors) {
+            m.handle = reinterpret_cast<HMONITOR>(gone++);
+            m.item = nullptr;
+        }
     });
 }
 

@@ -323,7 +323,12 @@ private:
     enum class State { Idle, Waiting, Showing, ChoosingSave, Closing };
     struct Overlay {
         QPointer<QScreen> screen;
-        HMONITOR monitor = nullptr;
+        // Its monitor's handle as it is now: asked each time, never kept. A
+        // monitor that went and came back can have a new one at the same
+        // place and size with no signal from Qt, and the old one tells
+        // nothing: the screen showed black and every selection came out one
+        // pixel (website feedback da227800).
+        HMONITOR monitor() const;
         CaptureScreen* model = nullptr;
         QPointer<QQuickWindow> window;
         bool cloaked = false; // shown cloaked until its first frame is drawn

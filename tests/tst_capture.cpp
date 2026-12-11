@@ -9,6 +9,7 @@
 #include "CaptureHistory.h"
 #include "CaptureSession.h"
 #include "Geometry.h"
+#include "Grabber.h"
 #include "Hdr.h"
 #include "PrintScreen.h"
 #include "TranslateOverlay.h"
@@ -245,6 +246,29 @@ private slots:
     {
         qRegisterMetaType<CaptureSession::Action>();
         qRegisterMetaType<ColorFormat>("ws::capture::ColorFormat");
+    }
+
+    // ---- grabbing --------------------------------------------------------
+
+    // A monitor that went and came back has a new handle at the same place
+    // and size, and nothing tells of it. A picture taken under the old one
+    // matches no overlay: the screen showed black and every selection came
+    // out one pixel, until the screenshot was started again (website
+    // feedback da227800).
+    void picturesNameTheMonitorsAsTheyAreNow()
+    {
+        Grabber grabber;
+        const std::vector<Grabber::Shot> before = grabber.grab();
+        if (before.empty() || before.front().image.isNull())
+            QSKIP("no screen to take a picture of");
+        grabber.forgetMonitorsForTest();
+        const std::vector<Grabber::Shot> after = grabber.grab();
+        QCOMPARE(after.size(), before.size());
+        for (const Grabber::Shot& shot : after) {
+            MONITORINFO info {sizeof info};
+            QVERIFY2(::GetMonitorInfoW(shot.monitor, &info), "a picture under a handle that is no monitor's");
+            QCOMPARE(shot.image.size(), QSize(info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top));
+        }
     }
 
     // ---- geometry --------------------------------------------------------
