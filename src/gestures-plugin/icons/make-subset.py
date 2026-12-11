@@ -45,6 +45,15 @@ ICONS = [
     "arrow-down-left",
     "arrow-down-right",
     "cursor",  # any other trigger
+    "clipboard",  # the selection bar's buttons: 粘贴
+    "arrow-counter-clockwise",  # 撤销
+    "selection-all",
+    "file-magnifying-glass",  # 用 Win顺 搜
+    "keyboard",  # keys
+    "arrow-square-out",  # open
+    "text-t",  # type words
+    "terminal-window",  # run a command
+    "lightning",  # any other action
 ]
 
 ROOT = Path(__file__).resolve().parents[3]

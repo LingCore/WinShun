@@ -129,6 +129,25 @@
     </message>
 </context>
 <context>
+    <name>BarRow</name>
+    <message>
+        <source>选一个动作</source>
+        <translation>Choose an action</translation>
+    </message>
+    <message>
+        <source>往前移</source>
+        <translation>Move earlier</translation>
+    </message>
+    <message>
+        <source>往后移</source>
+        <translation>Move later</translation>
+    </message>
+    <message>
+        <source>删除这个按钮</source>
+        <translation>Remove this button</translation>
+    </message>
+</context>
+<context>
     <name>CornersPage</name>
     <message>
         <source>左上角：把鼠标推到这个角，停一下</source>
@@ -340,6 +359,22 @@
 </context>
 <context>
     <name>GestureList</name>
+    <message>
+        <source>划词工具条</source>
+        <translation>Selection toolbar</translation>
+    </message>
+    <message>
+        <source>选中文字后弹出工具条</source>
+        <translation>A toolbar when you select words</translation>
+    </message>
+    <message>
+        <source>拖选或双击一段文字，旁边弹出一排按钮，点一下就用这段字，浏览器里也能用。点别处或按任意键收起</source>
+        <translation>Drag over or double-click some words and a row of buttons comes up beside them; browsers too. A click elsewhere or any key puts it away</translation>
+    </message>
+    <message>
+        <source>添加按钮</source>
+        <translation>Add a button</translation>
+    </message>
     <message>
         <source>画一个新手势</source>
         <translation>Draw a new gesture</translation>

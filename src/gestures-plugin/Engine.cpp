@@ -42,7 +42,9 @@ enum : UINT {
     kWheeledDown, // l: new WheelPayload
     kTrigger, // w: point, l: 0-3 a corner (kCorners), 4-7 an edge (kEdges), 8-15 the wheel at an edge (kEdgeWheels)
     kEdgeMark, // w: point, l: 1-4 the edge the pointer is pushed against (kEdges, one more), 0 none
-    kPressed, // w: point: a button pressed anywhere while the bubble is up
+    kPressed, // w: point: a button pressed anywhere while the bubble or the bar is up
+    kBarOffer, // l: new SelectWatch::Span: the left button looks to have just selected words
+    kBarGone, // the wheel turned while the bar is up
     // Within the window thread, or from other threads.
     kSelected, // w: which gesture, l: new std::wstring, the words selected
     kRun, // l: new std::function<void()>
@@ -57,6 +59,11 @@ constexpr UINT_PTR kPendingTimer = 2;
 constexpr UINT_PTR kScreenOffTimer = 3;
 constexpr UINT_PTR kShortcutTimer = 4;
 constexpr UINT_PTR kHeldKeysTimer = 5;
+constexpr UINT_PTR kBarOfferTimer = 6; // the program is given a moment to take the release in
+constexpr UINT_PTR kBarWatchTimer = 7; // while the bar is up: still the same window in front
+constexpr UINT kBarOfferMs = 40;
+constexpr UINT kBarWatchMs = 200;
+constexpr int kSelectDrag = 6; // logical pixels dragged for words to have been selected
 constexpr ULONGLONG kShortcutLetGoMs = 1000; // a shortcut's modifiers held longer: it acts all the same
 constexpr ULONGLONG kHeldKeysLetGoMs = 5000; // a gesture's keys held longer: it is dropped (it would press the wrong keys)
 constexpr DWORD kKeysHoldMs = 40; // a shortcut's keys held down this long before they are let go (sendKeys, #472)
@@ -176,6 +183,66 @@ bool shellWindow(HWND root)
 {
     const std::wstring c = className(root);
     return c == L"Progman" || c == L"WorkerW" || c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd";
+}
+
+// Whether the pointer is the one for text, the I-beam: over words in nearly
+// every program, browsers among them.
+bool textPointer()
+{
+    CURSORINFO info {sizeof info};
+    return ::GetCursorInfo(&info) && info.hCursor == ::LoadCursorW(nullptr, MAKEINTRESOURCEW(32513)); // IDC_IBEAM
+}
+
+// Whether `window` is an edit box that says nothing is selected in it (a drag
+// in the empty space of a text file in Notepad). Others are not asked.
+bool nothingSelected(HWND window)
+{
+    const std::wstring name = className(window);
+    if (name != L"Edit" && !name.starts_with(L"RichEdit") && !name.starts_with(L"RICHEDIT"))
+        return false;
+    DWORD_PTR result = 0;
+    if (!::SendMessageTimeoutW(window, EM_GETSEL, 0, 0, SMTO_ABORTIFHUNG, 100, &result))
+        return false;
+    // -1: past 65535 characters, not told. Both 0: its very start, or a program that would not say.
+    const auto both = static_cast<DWORD>(result);
+    return both != 0xFFFFFFFF && LOWORD(both) == HIWORD(both) && HIWORD(both) != 0;
+}
+
+// The icon of a button of the bar, and its name there: short, as there is a row of them.
+BarButton barButton(const Rule& rule, bool chinese)
+{
+    BarButton button;
+    button.title = ruleTitle(rule, chinese);
+    switch (rule.action.kind) {
+    case Action::Kind::Keys: button.icon = BarIcon::Keys; break;
+    case Action::Kind::Open: button.icon = BarIcon::Open; break;
+    case Action::Kind::Type: button.icon = BarIcon::Type; break;
+    case Action::Kind::Run: button.icon = BarIcon::Run; break;
+    case Action::Kind::Nothing:
+    case Action::Kind::Invalid: break;
+    case Action::Kind::Builtin: {
+        const auto set = [&](BarIcon icon, const wchar_t* zh = nullptr, const wchar_t* en = nullptr) {
+            button.icon = icon;
+            if (zh && rule.name.empty())
+                button.title = chinese ? zh : en;
+        };
+        switch (rule.action.builtin) {
+        case Builtin::Copy: set(BarIcon::Copy); break;
+        case Builtin::Cut: set(BarIcon::Cut); break;
+        case Builtin::Paste: set(BarIcon::Paste); break;
+        case Builtin::Undo: set(BarIcon::Undo); break;
+        case Builtin::Redo: set(BarIcon::Redo); break;
+        case Builtin::SelectAll: set(BarIcon::SelectAll); break;
+        case Builtin::WebSearch: set(BarIcon::Search, L"搜索", L"Search"); break;
+        case Builtin::FindInWinShun: set(BarIcon::Find, L"找文件", L"Find"); break;
+        case Builtin::Translate: set(BarIcon::Translate); break;
+        case Builtin::QrCode: set(BarIcon::QrCode, L"二维码", L"QR code"); break;
+        default: break;
+        }
+        break;
+    }
+    }
+    return button;
 }
 
 std::optional<DWORD> levelOf(HANDLE token)
@@ -486,6 +553,7 @@ void Engine::configure(Settings settings, Look look)
     next->corners = anyFor(settings.rules, TriggerKind::Corner);
     next->edges = anyFor(settings.rules, TriggerKind::Edge);
     next->wheel = anyFor(settings.rules, TriggerKind::Wheel);
+    next->bar = settings.bar && !barButtons(settings.rules).empty();
     for (std::size_t i = 0; i < next->edgeWheelOn.size(); ++i) {
         const Rule* rule = match(settings.rules, kEdgeWheels[i], Context {});
         next->edgeWheelOn[i] = rule && rule->action.kind != Action::Kind::Nothing;
@@ -506,8 +574,11 @@ void Engine::configure(Settings settings, Look look)
 void Engine::setPaused(bool paused)
 {
     m_paused = paused;
-    if (m_window)
+    if (m_window) {
         ::PostMessageW(m_window, kShortcuts, 0, 0);
+        if (paused)
+            ::PostMessageW(m_window, kBarGone, 0, 0);
+    }
 }
 
 void Engine::setRecording(bool recording)
@@ -725,10 +796,18 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
         std::fflush(stderr);
     }
     const bool asHand = m_options.handInput != 0 && info.dwExtraInfo == m_options.handInput;
+    // The words scroll away from under the bar whoever turned the wheel: a
+    // remote desktop's or a smooth scrolling program's counts too.
+    if (m_barShown && (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL))
+        ::PostMessageW(m_window, kBarGone, 0, 0);
     if ((sent && !asHand) || (info.dwExtraInfo & kTouchMask) == kTouchSignature)
         return false;
-    if (m_bubbleShown && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN))
+    if ((m_bubbleShown || m_barShown)
+        && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN))
         ::PostMessageW(m_window, kPressed, packPoint(info.pt), 0);
+    // The left button on its own (with a trigger button held it is that gesture's).
+    if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && m_session.state() == GestureSession::State::Idle)
+        watchSelect(message == WM_LBUTTONDOWN, info);
 
     bool isDown = false;
     if (const auto btn = mouseButtonOf(message, info, &isDown)) {
@@ -794,6 +873,73 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
 void Engine::onHoldTimer()
 {
     applySessionResult(m_session.onHoldTimer(), {});
+}
+
+// The hook thread: whether this press and release selected words (the bar's
+// turn then). Cheap, and only while the bar is turned on.
+void Engine::watchSelect(bool down, const MSLLHOOKSTRUCT& info)
+{
+    if (!shared()->bar || m_paused) {
+        m_select.reset();
+        return;
+    }
+    SelectWatch::Limits limits;
+    limits.drag = static_cast<int>(std::lround(kSelectDrag * scaleAt(info.pt)));
+    limits.doubleX = ::GetSystemMetrics(SM_CXDOUBLECLK);
+    limits.doubleY = ::GetSystemMetrics(SM_CYDOUBLECLK);
+    limits.doubleMs = ::GetDoubleClickTime();
+    if (down) {
+        m_select.down(info.pt.x, info.pt.y, info.time, textPointer(), keyDown(VK_SHIFT), limits);
+        return;
+    }
+    if (const auto span = m_select.up(info.pt.x, info.pt.y, textPointer(), limits)) {
+        auto* payload = new SelectWatch::Span(*span);
+        if (!::PostMessageW(m_window, kBarOffer, 0, reinterpret_cast<LPARAM>(payload)))
+            delete payload;
+    }
+}
+
+// The window thread, a moment after the release: the bar by the words, unless
+// this is a window that gets none.
+void Engine::offerBar()
+{
+    const std::shared_ptr<const Shared> s = shared();
+    if (!s->bar || m_paused || m_recording || m_drawing || m_cards.confirming())
+        return;
+    const POINT from {m_span.fromX, m_span.fromY};
+    const POINT to {m_span.toX, m_span.toY};
+    const HWND under = ::WindowFromPoint(from);
+    const HWND root = under ? ::GetAncestor(under, GA_ROOT) : nullptr;
+    // The words are in the window in front, where the press brought it.
+    if (!root || root != ::GetAncestor(::GetForegroundWindow(), GA_ROOT))
+        return;
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(root, &pid);
+    if (pid == 0 || pid == ::GetCurrentProcessId() || pid == m_ownProcess)
+        return;
+    const std::wstring program = programOfWindow(root);
+    if ((!s->settings.excluded.empty() && listed(s->settings.excluded, program)) || (!s->settings.fullScreen && fullScreen(root))
+        || nothingSelected(under))
+        return;
+    std::vector<Rule> rules = barButtons(s->settings.rules);
+    std::vector<BarButton> buttons;
+    buttons.reserve(rules.size());
+    for (const Rule& rule : rules)
+        buttons.push_back(barButton(rule, s->look.chinese));
+    Target target;
+    target.under = under;
+    target.root = root;
+    target.at = to;
+    target.context.program = program;
+    target.context.selection = true;
+    m_cards.bar(from, to, std::move(buttons), [this, rules = std::move(rules), target](int chosen) {
+        if (chosen >= 0 && chosen < static_cast<int>(rules.size()))
+            perform(rules[static_cast<std::size_t>(chosen)], target); // its words are read now, not before
+    });
+    m_barRoot = root;
+    m_barShown = m_cards.barShown();
+    if (m_barShown)
+        ::SetTimer(m_window, kBarWatchTimer, kBarWatchMs, nullptr);
 }
 
 // The pointer moved with no button held for a gesture: into a corner, along
@@ -931,8 +1077,13 @@ void Engine::windowThread(std::promise<bool>* ready)
     ::RegisterClassExW(&wc);
     m_window = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, wc.hInstance, this);
-    if (m_window && m_cards.create())
+    if (m_window && m_cards.create()) {
         m_cards.setLook(shared()->look);
+        m_cards.onBarClosed([this] {
+            m_barShown = false;
+            ::KillTimer(m_window, kBarWatchTimer);
+        });
+    }
     ready->set_value(m_window != nullptr);
     if (m_window) {
         registerShortcuts(); // the rules configured before the start
@@ -1008,7 +1159,25 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
             shortcutLetGo();
         } else if (wParam == kHeldKeysTimer) {
             heldKeysLetGo();
+        } else if (wParam == kBarOfferTimer) {
+            ::KillTimer(window, kBarOfferTimer);
+            offerBar();
+        } else if (wParam == kBarWatchTimer) {
+            // Alt+Tab by the taskbar, a window that came up by itself: the words are gone from sight.
+            if (::GetAncestor(::GetForegroundWindow(), GA_ROOT) != m_barRoot)
+                m_cards.closeBar();
         }
+        return 0;
+    case kBarOffer: {
+        const std::unique_ptr<SelectWatch::Span> span(reinterpret_cast<SelectWatch::Span*>(lParam));
+        if (span) {
+            m_span = *span;
+            ::SetTimer(window, kBarOfferTimer, kBarOfferMs, nullptr);
+        }
+        return 0;
+    }
+    case kBarGone:
+        m_cards.closeBar();
         return 0;
     case kEnd: {
         hideTrail();
@@ -1084,7 +1253,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         return 0;
     }
     case kLook:
-        m_cards.setLook(shared()->look);
+        m_cards.setLook(shared()->look); // takes the bar away: its buttons may have changed too
         return 0;
     case kShortcuts:
         registerShortcuts();
@@ -1133,6 +1302,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
 // the hint can say what will happen before the button is let go.
 void Engine::began(POINT down, HWND under, MouseButton button, Modifiers modifiers)
 {
+    m_cards.closeBar(); // a gesture now
     const std::shared_ptr<const Shared> s = shared();
     m_target = {};
     m_target.under = under;

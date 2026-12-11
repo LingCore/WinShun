@@ -136,6 +136,17 @@ QString actionIcon(const gestures::Action& action)
         case gestures::Builtin::Screenshot: return u"ph:camera"_s;
         case gestures::Builtin::PinPicture: return u"ph:push-pin"_s;
         case gestures::Builtin::ReadText: return u"ph:scan"_s;
+        // What is done with words: each its own, as on the selection bar.
+        case gestures::Builtin::Copy: return u"ph:copy"_s;
+        case gestures::Builtin::Cut: return u"ph:scissors"_s;
+        case gestures::Builtin::Paste: return u"ph:clipboard"_s;
+        case gestures::Builtin::Undo: return u"ph:arrow-counter-clockwise"_s;
+        case gestures::Builtin::Redo: return u"ph:arrow-clockwise"_s;
+        case gestures::Builtin::SelectAll: return u"ph:selection-all"_s;
+        case gestures::Builtin::WebSearch: return u"ph:magnifying-glass"_s;
+        case gestures::Builtin::FindInWinShun: return u"ph:file-magnifying-glass"_s;
+        case gestures::Builtin::Translate: return u"ph:translate"_s;
+        case gestures::Builtin::QrCode: return u"ph:qr-code"_s;
         default: break;
         }
         switch (gestures::info(action.builtin).category) {
@@ -427,6 +438,24 @@ void RulesModel::removeAt(int row)
         emit edited();
 }
 
+void RulesModel::renumberBar()
+{
+    int number = 0;
+    bool any = false;
+    for (std::size_t i = 0; i < m_rules.size(); ++i) {
+        if (!gestures::barNumber(m_rules[i].on))
+            continue;
+        const std::string on = gestures::barTrigger(++number);
+        if (m_rules[i].on == on)
+            continue;
+        m_rules[i].on = on;
+        changed(static_cast<int>(i));
+        any = true;
+    }
+    if (any)
+        emit edited();
+}
+
 int RulesModel::isolate(int row, const std::wstring& app)
 {
     if (row < 0 || row >= static_cast<int>(m_rules.size()))
@@ -509,6 +538,8 @@ bool RulesFilter::filterAcceptsRow(int sourceRow, const QModelIndex&) const
     const gestures::TriggerKind kind = gestures::triggerKind(rule.on);
     if (m_mode == 3)
         return kind == gestures::TriggerKind::Key && rule.apps.empty();
+    if (m_mode == 4)
+        return kind == gestures::TriggerKind::Bar;
     if (kind != gestures::TriggerKind::Gesture)
         return false;
     switch (m_mode) {

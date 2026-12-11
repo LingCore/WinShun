@@ -343,8 +343,9 @@ std::string formatWheelTrigger(MouseButton trigger, bool up);
 // along an edge ("edge:top" …), the wheel turned with the pointer pushed
 // against an edge ("edgewheel:left:up" …, GitHub #570), the wheel turned with
 // a trigger button held ("wheel:up" / "wheel:down" or "<btn>:wheel:up|down"),
-// or a shortcut pressed ("key:Ctrl+Alt+T").
-enum class TriggerKind { Gesture, Corner, Edge, EdgeWheel, Wheel, Key, Unknown };
+// a shortcut pressed ("key:Ctrl+Alt+T"), or a button of the bar that comes up
+// by words just selected ("bar:1" …, in the order of their numbers).
+enum class TriggerKind { Gesture, Corner, Edge, EdgeWheel, Wheel, Key, Bar, Unknown };
 TriggerKind triggerKind(std::string_view on);
 inline constexpr std::string_view kCorners[] = {"corner:tl", "corner:tr", "corner:bl", "corner:br"};
 inline constexpr std::string_view kEdges[] = {"edge:top", "edge:bottom", "edge:left", "edge:right"};
@@ -365,6 +366,10 @@ std::optional<ParsedEdgeWheel> parseEdgeWheelTrigger(std::string_view on);
 inline constexpr std::string_view kWheelUp = "wheel:up";
 inline constexpr std::string_view kWheelDown = "wheel:down";
 inline constexpr std::string_view kKeyPrefix = "key:";
+inline constexpr std::string_view kBarPrefix = "bar:";
+inline constexpr int kMaxBarButtons = 8;
+std::string barTrigger(int number); // 3 -> "bar:3"
+int barNumber(std::string_view on); // "bar:3" -> 3; 0 when it is no button of the bar
 // "↓→", "↓+左", "左上角", "上边", "贴着左边向上滚", "按住手势键向上滚", "Ctrl+Alt+T" …: the trigger as the hint and the settings name it.
 std::wstring triggerTitle(std::string_view on, bool chinese);
 // A shortcut as a trigger: "ctrl + alt+t" -> "key:Ctrl+Alt+T" (the modifiers
@@ -476,6 +481,11 @@ std::string rulesJson(const std::vector<Rule>& rules);
 std::optional<std::vector<Rule>> parseRules(std::string_view json);
 std::vector<Rule> defaultRules();
 
+// The bar's buttons that do something, in their order.
+std::vector<Rule> barButtons(const std::vector<Rule>& rules);
+// What the bar holds when it is first turned on: 复制, 网页搜索, 翻译, 二维码.
+std::vector<Rule> defaultBarRules();
+
 struct Settings {
     std::vector<Rule> rules;
     std::vector<std::wstring> excluded; // programs whose windows keep trigger buttons
@@ -483,6 +493,7 @@ struct Settings {
     bool trail = true; // draw the trail and the hint
     bool fullScreen = false; // gestures, corners and edges over a full-screen window too
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
+    bool bar = false; // the bar of buttons by words just selected (划词工具条)
 };
 
 // ---- mouse button & chord state machine (hook thread) ----
@@ -663,6 +674,40 @@ int edgeTouched(int x, int y, const Screen& screen);
 // screen's last pixels there, centred on the pointer along the edge and kept
 // within the screen. Screen pixels; `edge` an index into kEdges.
 Rect edgeMarkRect(int edge, int x, int y, const Screen& screen);
+
+// Whether the left button just selected words, as far as can be told without
+// asking the program: dragged some way, double-clicked, or Shift+clicked,
+// with the pointer for text (the I-beam) at one end of it. The bar of buttons
+// comes up then. Nothing is read to find this out: asked for their selection,
+// browsers would turn their accessibility on (docs/pitfalls.md).
+class SelectWatch {
+public:
+    struct Limits {
+        int drag = 6; // pixels moved for a drag
+        int doubleX = 4; // how far apart the two presses of a double click may be
+        int doubleY = 4;
+        std::int64_t doubleMs = 500;
+    };
+    struct Span {
+        int fromX = 0; // where the button went down
+        int fromY = 0;
+        int toX = 0; // and came up
+        int toY = 0;
+    };
+    void down(int x, int y, std::int64_t ms, bool textPointer, bool shift, const Limits& limits);
+    // The button let go: the span selected over, when it looks like one was.
+    std::optional<Span> up(int x, int y, bool textPointer, const Limits& limits);
+    void reset();
+
+private:
+    bool m_pressed = false;
+    bool m_text = false; // the I-beam when it went down
+    bool m_again = false; // a second press of a double click, or one with Shift
+    bool m_before = false; // there was a press before, for a double click
+    int m_x = 0;
+    int m_y = 0;
+    std::int64_t m_ms = 0;
+};
 
 // Whole notches of a wheel that may turn in parts (a touchpad, a wheel
 // without steps): add() gives those reached with this turn, positive up.

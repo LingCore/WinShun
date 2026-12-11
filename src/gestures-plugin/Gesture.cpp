@@ -1252,7 +1252,67 @@ TriggerKind triggerKind(std::string_view on)
         return TriggerKind::Wheel;
     if (on.starts_with(kKeyPrefix)) // only as keyTrigger writes it
         return keyTrigger(winshun::wide(std::string(on.substr(kKeyPrefix.size())))) == on ? TriggerKind::Key : TriggerKind::Unknown;
+    if (on.starts_with(kBarPrefix))
+        return barNumber(on) ? TriggerKind::Bar : TriggerKind::Unknown;
     return parseGestureTrigger(on).has_value() ? TriggerKind::Gesture : TriggerKind::Unknown;
+}
+
+std::string barTrigger(int number)
+{
+    return std::string(kBarPrefix) + std::to_string(number);
+}
+
+int barNumber(std::string_view on)
+{
+    for (int n = 1; n <= kMaxBarButtons; ++n) {
+        if (on == barTrigger(n))
+            return n;
+    }
+    return 0;
+}
+
+std::vector<Rule> barButtons(const std::vector<Rule>& rules)
+{
+    std::vector<Rule> buttons;
+    for (int n = 1; n <= kMaxBarButtons; ++n) {
+        const std::string on = barTrigger(n);
+        const auto it = std::ranges::find_if(rules, [&](const Rule& r) {
+            return r.on == on && r.action.kind != Action::Kind::Nothing && r.action.kind != Action::Kind::Invalid;
+        });
+        if (it != rules.end())
+            buttons.push_back(*it);
+    }
+    return buttons;
+}
+
+void SelectWatch::down(int x, int y, std::int64_t ms, bool textPointer, bool shift, const Limits& limits)
+{
+    const bool twice = m_before && ms - m_ms <= limits.doubleMs && std::abs(x - m_x) <= limits.doubleX
+        && std::abs(y - m_y) <= limits.doubleY;
+    m_again = twice || shift;
+    m_pressed = m_before = true;
+    m_text = textPointer;
+    m_x = x;
+    m_y = y;
+    m_ms = ms;
+}
+
+std::optional<SelectWatch::Span> SelectWatch::up(int x, int y, bool textPointer, const Limits& limits)
+{
+    if (!m_pressed)
+        return std::nullopt;
+    m_pressed = false;
+    const bool dragged = std::abs(x - m_x) >= limits.drag || std::abs(y - m_y) >= limits.drag;
+    if (dragged)
+        m_before = false; // a drag is no first press of a double click
+    if ((!dragged && !m_again) || (!m_text && !textPointer))
+        return std::nullopt;
+    return Span {m_x, m_y, x, y};
+}
+
+void SelectWatch::reset()
+{
+    m_pressed = m_before = false;
 }
 
 std::string keyTrigger(std::wstring_view keys)
@@ -1346,6 +1406,8 @@ std::wstring triggerTitle(std::string_view on, bool chinese)
     }
     if (on.starts_with(kKeyPrefix))
         return winshun::wide(std::string(on.substr(kKeyPrefix.size())));
+    if (barNumber(on))
+        return chinese ? L"划词工具条" : L"Selection bar";
     return gestureBadge(on, chinese);
 }
 
@@ -1620,6 +1682,14 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
         std::erase_if(rules, [&](const Rule& other) { return other.sameCase(r); });
         rules.push_back(std::move(r));
     }
+    return rules;
+}
+
+std::vector<Rule> defaultBarRules()
+{
+    std::vector<Rule> rules;
+    for (const Builtin b : {Builtin::Copy, Builtin::WebSearch, Builtin::Translate, Builtin::QrCode})
+        rules.push_back(plainRule(barTrigger(static_cast<int>(rules.size()) + 1), builtinAction(b)));
     return rules;
 }
 
