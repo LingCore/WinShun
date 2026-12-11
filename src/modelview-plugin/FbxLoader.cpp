@@ -219,6 +219,10 @@ void addNode(const ufbx_node* node, ModelScene& scene, Catalog& catalog)
 
     std::vector<quint32> tri;
     tri.resize(size_t(mesh->max_face_triangles) * 3);
+    // A face of the same material can come after one of another (A, B, A):
+    // its triangles are gathered into the A run as well, so that every submesh
+    // is one unbroken run of indices and nothing is drawn twice or left out.
+    std::vector<std::vector<size_t>> facesOf;
     std::unordered_map<int, size_t> submeshOf;
     for (size_t fi = 0; fi < mesh->num_faces; ++fi) {
         const ufbx_face& face = mesh->faces.data[fi];
@@ -239,15 +243,23 @@ void addNode(const ufbx_node* node, ModelScene& scene, Catalog& catalog)
             submesh = found->second;
         } else {
             submesh = part.submeshes.size();
-            part.submeshes.push_back(Submesh {material, quint32(part.indices.size()), 0});
+            part.submeshes.push_back(Submesh {material, 0, 0});
+            facesOf.emplace_back();
             submeshOf.emplace(material, submesh);
         }
-        const uint32_t triangles = ufbx_triangulate_face(tri.data(), tri.size(), mesh, face);
-        if (triangles == 0)
-            continue;
-        const size_t written = size_t(triangles) * 3;
-        part.indices.insert(part.indices.end(), tri.begin(), tri.begin() + written);
-        part.submeshes[submesh].indexCount += quint32(written);
+        facesOf[submesh].push_back(fi);
+    }
+    for (size_t s = 0; s < part.submeshes.size(); ++s) {
+        Submesh& submesh = part.submeshes[s];
+        submesh.firstIndex = quint32(part.indices.size());
+        for (const size_t fi : facesOf[s]) {
+            const uint32_t triangles = ufbx_triangulate_face(tri.data(), tri.size(), mesh, mesh->faces.data[fi]);
+            if (triangles == 0)
+                continue;
+            const size_t written = size_t(triangles) * 3;
+            part.indices.insert(part.indices.end(), tri.begin(), tri.begin() + written);
+            submesh.indexCount += quint32(written);
+        }
     }
     if (part.indices.empty())
         return;

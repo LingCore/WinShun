@@ -28,7 +28,7 @@ GlobalSettings:  {
 }
 Definitions:  {
 	Version: 100
-	Count: 3
+	Count: 4
 	ObjectType: "Geometry" {
 		Count: 1
 	}
@@ -36,7 +36,7 @@ Definitions:  {
 		Count: 1
 	}
 	ObjectType: "Material" {
-		Count: 1
+		Count: 2
 	}
 }
 Objects:  {
@@ -51,10 +51,10 @@ Objects:  {
 		LayerElementMaterial: 0 {
 			Version: 101
 			Name: ""
-			MappingInformationType: "AllSame"
+			MappingInformationType: "ByPolygon"
 			ReferenceInformationType: "IndexToDirect"
-			Materials: *1 {
-				a: 0
+			Materials: *6 {
+				a: 0,1,0,1,0,1
 			}
 		}
 		Layer: 0 {
@@ -75,12 +75,20 @@ Objects:  {
 		Shading: T
 		Culling: "CullingOff"
 	}
-	Material: 300000, "Material::Gray", "" {
+	Material: 300000, "Material::Red", "" {
 		Version: 102
 		ShadingModel: "phong"
 		MultiLayer: 0
 		Properties70:  {
-			P: "DiffuseColor", "Color", "", "A",0.65,0.65,0.65
+			P: "DiffuseColor", "Color", "", "A",0.65,0.2,0.2
+		}
+	}
+	Material: 300001, "Material::Blue", "" {
+		Version: 102
+		ShadingModel: "phong"
+		MultiLayer: 0
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",0.2,0.2,0.65
 		}
 	}
 }
@@ -88,4 +96,5 @@ Connections:  {
 	C: "OO",200000,0
 	C: "OO",100000,200000
 	C: "OO",300000,200000
+	C: "OO",300001,200000
 }
