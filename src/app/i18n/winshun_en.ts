@@ -1347,8 +1347,20 @@
         <translation>Off</translation>
     </message>
     <message>
-        <source>单击粘贴</source>
-        <translation>Click to paste</translation>
+        <source>单击一条时</source>
+        <translation>When an entry is clicked</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>粘贴</source>
+        <translation>Paste</translation>
     </message>
     <message>
         <source>默认粘贴为纯文本</source>
@@ -9581,8 +9593,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Type “%1” and a space in the search box to list existing screenshots (“Keep screenshots” is off, so new ones are not added); Enter copies and pastes, Ctrl+Enter pins to the screen, Delete removes</translation>
     </message>
     <message>
-        <source>单击粘贴</source>
-        <translation>Click to paste</translation>
+        <source>单击一条时</source>
+        <translation>When an entry is clicked</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>粘贴</source>
+        <translation>Paste</translation>
     </message>
     <message>
         <source>默认粘贴为纯文本</source>
@@ -9617,12 +9637,20 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Pressing Esc or switching windows stops typing at once and leaves the system clipboard untouched; cannot type into programs run as administrator</translation>
     </message>
     <message>
-        <source>单击;点击;点一下;直接粘贴;双击;远程;手机;触屏</source>
-        <translation>click;single click;one click;paste directly;double click;remote;phone;touch</translation>
+        <source>单击;点击;点一下;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
+        <translation>click;single click;one click;click to copy;click to paste;copy only;paste directly;double click;remote;phone;touch</translation>
     </message>
     <message>
-        <source>点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击仍是多选；关掉时单击选中、双击粘贴</source>
-        <translation>One click pastes, as in Windows&apos; own clipboard history, which also helps when you control the PC from a phone. Ctrl+click and Shift+click still pick several; off, a click selects and a double click pastes</translation>
+        <source>点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选</source>
+        <translation>One click copies and closes the clipboard; press Ctrl+V where you need it. Ctrl+click and Shift+click pick several</translation>
+    </message>
+    <message>
+        <source>点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选</source>
+        <translation>One click pastes, as in Windows&apos; own clipboard history, which also helps when you control the PC from a phone. Ctrl+click and Shift+click pick several</translation>
+    </message>
+    <message>
+        <source>点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
+        <translation>A click previews; a double click or Enter pastes. Ctrl+click and Shift+click pick several</translation>
     </message>
     <message>
         <source>粘贴后保持位置</source>
@@ -15052,6 +15080,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>%1 · 单击粘贴</source>
         <translation>%1 · click to paste</translation>
+    </message>
+    <message>
+        <source>%1 · 单击复制</source>
+        <translation>%1 · click to copy</translation>
     </message>
     <message>
         <source>%1 · 单击粘贴纯文本</source>

@@ -730,7 +730,7 @@ private slots:
         QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"copied"_s), env).askAlways());
         QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"off"_s), env).askAlways());
         // A switch that shows nothing more is not asked.
-        QVERIFY(!makePlan(state, one(u"Clipboard/ClickToPaste"_s, !state.settings.clipboardClickToPaste), env).askAlways());
+        QVERIFY(!makePlan(state, one(u"Clipboard/ClickAction"_s, u"copy"_s), env).askAlways());
         // The model is told which ones ask.
         Query q;
         q.keys = {u"Clipboard/Enabled"_s};

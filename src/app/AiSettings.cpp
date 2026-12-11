@@ -998,9 +998,14 @@ std::vector<Entry> buildCatalog()
             {u"off"_s, u"Win顺 screenshots are not recorded in clipboard history (copying still writes the system clipboard)"_s,
                 QT_TRANSLATE_NOOP("AiSettings", "不记录")}},
         Effect::Now, Widens::More));
-    add(boolean({"Clipboard/ClickToPaste", QT_TRANSLATE_NOOP("AiSettings", "单击粘贴"), "clipboard", 0,
-                    "A click pastes the row (Windows' way); off: a click picks it and a double click pastes."},
-        &Settings::clipboardClickToPaste));
+    add(choice({"Clipboard/ClickAction", QT_TRANSLATE_NOOP("AiSettings", "单击一条时"), "clipboard", 0,
+                   "What a click on a row of the clipboard history does."},
+        &Settings::clipboardClickAction,
+        {{u"select"_s, u"picks the row and previews it; a double click or Enter pastes"_s, QT_TRANSLATE_NOOP("AiSettings", "预览")},
+            {u"copy"_s, u"copies it to the clipboard and closes the window, without pasting"_s,
+                QT_TRANSLATE_NOOP("AiSettings", "复制")},
+            {u"paste"_s, u"pastes it at once, as Windows' own clipboard history does"_s,
+                QT_TRANSLATE_NOOP("AiSettings", "粘贴")}}));
     add(boolean({"Clipboard/PlainByDefault", QT_TRANSLATE_NOOP("AiSettings", "默认粘贴为纯文本"), "clipboard", 0,
                     "Pasting words from the history (a click, Enter, Alt+1-9, the quick paste keys) drops their formatting; "
                     "Shift+Enter or the menu's keep-formatting entry keeps it. Files and pictures paste as they are."},

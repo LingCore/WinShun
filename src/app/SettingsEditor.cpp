@@ -2751,11 +2751,11 @@ void SettingsEditor::setClipboardMissingFiles(const QString& mode)
     commit();
 }
 
-void SettingsEditor::setClipboardClickToPaste(bool on)
+void SettingsEditor::setClipboardClickAction(const QString& action)
 {
-    if (m_settings.clipboardClickToPaste == on)
+    if (m_settings.clipboardClickAction == action || (action != u"select" && action != u"copy" && action != u"paste"))
         return;
-    m_settings.clipboardClickToPaste = on;
+    m_settings.clipboardClickAction = action;
     commit();
 }
 
