@@ -1692,12 +1692,10 @@ void Capture::frameDrawn(QQuickWindow* window)
         return;
     }
     if (m_state == State::Closing) {
-        if (overlay->closingFrames > 0 && --overlay->closingFrames > 0) {
-            shrinkOverlay(*overlay); // a frame after the cloak, never with it (finish)
+        if (overlay->closingFrames > 0 && --overlay->closingFrames > 0)
             window->update();
-        } else if (std::ranges::none_of(m_overlays, [](const Overlay& o) { return o.closingFrames > 0; })) {
+        else if (std::ranges::none_of(m_overlays, [](const Overlay& o) { return o.closingFrames > 0; }))
             hideAll();
-        }
         return;
     }
     overlay->cloaked = false;
@@ -1960,22 +1958,15 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         m_callbacks.lastToolChanged(m_session.lastTool());
     m_state = State::Closing;
     m_session.end();
-    // Every monitor's overlay off the screen together: all cloaked before
-    // anything else is done to any of them. Then each is drawn without its
-    // picture (the textures go), shrunk with its buffers and drawn again
-    // (frameDrawn), and hidden (hideAll). Not shrunk here, in the turn that
-    // cloaks it, so the desktop is repainted over the overlay's whole size:
-    // reported on two monitors, the one without the pointer was left dark
-    // until the pointer went there (not reproducible with one).
-    for (Overlay& overlay : m_overlays) {
-        if (overlay.window && overlay.window->isVisible()) {
-            overlay.cloaked = true;
-            win::setCloaked(overlay.window, true);
-        }
-    }
+    // Cloaked at once (gone from the screen), drawn once more without the
+    // pictures so their textures go and shrunk with their buffers, then
+    // hidden (hideAll).
     for (Overlay& overlay : m_overlays) {
         overlay.model->setImage({});
         if (overlay.window && overlay.window->isVisible()) {
+            overlay.cloaked = true;
+            win::setCloaked(overlay.window, true);
+            shrinkOverlay(overlay);
             // Two frames: one may have been under way with the picture still in it.
             overlay.closingFrames = 2;
             overlay.window->update();
