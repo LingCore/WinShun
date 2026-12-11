@@ -1,0 +1,24 @@
+{
+  "manifest": 1,
+  "id": "winshun.models",
+  "name": {"zh": "模型预览", "en": "Model preview"},
+  "version": "1.0.0",
+  "description": {"zh": "打开 FBX 模型看看：左键旋转、右键平移、滚轮缩放，多个模型各开一个标签页。第一次用过后，在资源管理器里双击 .fbx 就能直接打开；也可以右键 .fbx 选「预览模型」。", "en": "Open an FBX model and look at it: drag to turn it, right-drag to move it, the wheel to zoom; each model opens in its own tab. After the first use, double-clicking a .fbx in Explorer opens it; right-click one for Preview model."},
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.0.0",
+  "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "lazy", "idleExitSec": 0, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
+  "permissions": ["ui", {"files:read": ["你打开预览的 FBX 模型 / FBX models you open here"]}],
+  "commands": [{
+    "id": "models",
+    "keyword": ["模型", "fbx", "model"],
+    "title": {"zh": "模型预览", "en": "Model preview"},
+    "description": {"zh": "打开 FBX 模型，旋转、平移、缩放查看", "en": "Open an FBX model; turn it, move it, zoom in"},
+    "hint": {"zh": "Enter 选一个 FBX 文件", "en": "Enter to pick an FBX file"},
+    "icon": "ph:cube",
+    "triggers": [
+      {"files": {"kind": "file", "max": 8, "extensions": ["fbx"], "title": {"zh": "预览模型", "en": "Preview model"}}}
+    ]
+  }]
+}
