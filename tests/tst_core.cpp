@@ -1783,6 +1783,39 @@ private slots:
         QVERIFY(!pathtext::opusAnswered({}));
     }
 
+    // What a Directory Opus tab has selected, for 空格预览 there.
+    void opusSelectionText()
+    {
+        // As Opus 13.25 answers /info <file>,listsel,<tab>.
+        const QByteArray xml = QByteArray("\xEF\xBB\xBF") + R"(<?xml version="1.0" encoding="UTF-8"?>
+<results command="listsel,0x600a00" result="1">
+    <items display_path="C:\用户\me" lister="0x480a5e" path="C:\Users\me" tab="0x600a00">
+        <item id="3" name="子文件夹" path="C:\Users\me\子文件夹" type="1" />
+        <item id="1" name="a &amp; b.txt" path="C:\Users\me\a &amp; b.txt" type="0" />
+    </items>
+</results>)";
+        const QList<pathtext::OpusItem> items = pathtext::opusSelection(xml);
+        QCOMPARE(items.size(), 2);
+        QCOMPARE(items[0].name, u"子文件夹"_s);
+        QCOMPARE(items[1].path, u"C:\\Users\\me\\a & b.txt"_s);
+        QVERIFY(pathtext::opusSelection("<results result=\"1\"><items path=\"此电脑\"/></results>").isEmpty());
+        QVERIFY(pathtext::opusSelection("not xml").isEmpty());
+
+        // Which of several to show (Opus does not say which has the focus).
+        const QList<pathtext::OpusItem> three {{u"C:\\a"_s, u"a"_s}, {u"C:\\b"_s, u"b"_s}, {u"C:\\c"_s, u"c"_s}};
+        QCOMPARE(pathtext::opusPick({}, {}, {}), -1);
+        QCOMPARE(pathtext::opusPick(three, {}, {}), 0); // opened with several selected
+        // Shift+↓ added one: that one.
+        QCOMPARE(pathtext::opusPick(three, {u"C:\\a"_s, u"C:\\b"_s}, u"C:\\b"_s), 2);
+        // ↓ moved the selection: the new one.
+        QCOMPARE(pathtext::opusPick({three[1]}, {u"C:\\a"_s}, u"C:\\a"_s), 0);
+        // Nothing new, or many at once (Ctrl+A): the one shown stays.
+        QCOMPARE(pathtext::opusPick(three, {u"C:\\a"_s, u"C:\\b"_s, u"C:\\c"_s}, u"C:\\b"_s), 1);
+        QCOMPARE(pathtext::opusPick(three, {u"C:\\b"_s}, u"C:\\b"_s), 1);
+        // The one shown deselected: the first.
+        QCOMPARE(pathtext::opusPick({three[0], three[2]}, {u"C:\\a"_s, u"C:\\b"_s, u"C:\\c"_s}, u"C:\\b"_s), 0);
+    }
+
     // What XYplorer answers (filemanager::), and what goes into its scripts.
     void xyplorerText()
     {

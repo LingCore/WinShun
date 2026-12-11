@@ -99,7 +99,8 @@ namespace ws {
 // the focus, Ctrl+V stays Explorer's.
 //
 // 空格预览 (a setting, on by default, GitHub #637) takes Space from the files
-// of an Explorer folder window or the desktop's icons to show the selected one
+// of an Explorer folder window, a Directory Opus file display (its own switch
+// for typing aside) or the desktop's icons to show the selected one
 // (QuickLook, App), and while that preview is up, the keys that close it or act
 // on it; which ones, and when, is spacepreview::Keys' (core/SpacePreview.h).
 class TypeToSearch {
@@ -249,7 +250,7 @@ private:
     // gets there later with no event (a click), the key checks; kept through
     // later events while it is still its thread's active window (activeBehind)
     HWND m_explorerBehind = nullptr;
-    HWND m_opus = nullptr; // the Opus lister in front, if opted in
+    HWND m_opus = nullptr; // the Opus lister in front, while typing or Space there is wanted
     HWND m_oneCommander = nullptr; // OneCommander's main window in front, if opted in
     DWORD m_focusProcess = 0; // process whose focus events m_focusHook watches (OneCommander or attached desktop)
     HWINEVENTHOOK m_focusHook = nullptr;

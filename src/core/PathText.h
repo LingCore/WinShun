@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -118,6 +119,19 @@ QList<OpusTab> opusTabs(const QByteArray& xml);
 // That answer is one (`<results ... result="1">`), whatever it lists: a tab
 // that shows no path (This PC) is left out of it (Opus 13.25, GitHub #82).
 bool opusAnswered(const QByteArray& xml);
+
+// What a tab of Directory Opus has selected, as `dopusrt /info
+// <file>,listsel,<tab>` lists it, in the order shown. `path` is Opus's name
+// for it, not always a file on disk (inside a zip, on a phone).
+struct OpusItem {
+    QString path;
+    QString name;
+};
+QList<OpusItem> opusSelection(const QByteArray& xml);
+// Of several selected, the one to preview (Opus does not say which has the
+// focus): the one added since `before` (Shift+↓, Ctrl+click); else `shown`
+// while it is still among them; else the first. -1 when nothing is.
+qsizetype opusPick(const QList<OpusItem>& selected, const QSet<QString>& before, const QString& shown);
 
 // A folder tab of XYplorer, from what its window answers when asked which
 // folders it shows (filemanager::, a script sent by WM_COPYDATA): a first

@@ -1,8 +1,9 @@
 #pragma once
 
-// 空格预览 (GitHub #637): which keys typed over the files of File Explorer or
-// the desktop are the preview's. No Win32 calls, so that the rules are tested
-// on their own (tst_spacepreview); the keyboard hook (TypeToSearch) asks.
+// 空格预览 (GitHub #637): which keys typed over the files of File Explorer,
+// Directory Opus or the desktop are the preview's. No Win32 calls, so that the
+// rules are tested on their own (tst_spacepreview); the keyboard hook
+// (TypeToSearch) asks.
 //
 // A space is also an ordinary key, so it is taken only where it does nothing
 // else: with the file list having the keyboard (never a name being renamed,

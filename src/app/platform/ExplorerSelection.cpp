@@ -1,6 +1,8 @@
 #include "ExplorerSelection.h"
 
 #include "ComCallLimit.h"
+#include "FileManagers.h"
+#include "FolderViewHit.h"
 
 #include <ole2.h> // before exdisp.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
 
@@ -104,6 +106,9 @@ ComPtr<IShellItem> chosenIn(IFolderView2* view)
 struct Reader::Found {
     HWND tab = nullptr;
     ComPtr<IShellBrowser> browser;
+    // Opus: what was selected the last time it was asked, and the one shown.
+    QSet<QString> opusSelected;
+    QString opusShown;
 };
 
 Reader::Reader() : m_found(std::make_unique<Found>()) {}
@@ -115,11 +120,37 @@ void Reader::clear()
     *m_found = {};
 }
 
+std::optional<Item> Reader::readOpus(HWND view)
+{
+    const auto selected = filemanager::opusSelection(view);
+    if (!selected)
+        return std::nullopt;
+    const qsizetype at = pathtext::opusPick(*selected, m_found->opusSelected, m_found->opusShown);
+    m_found->opusSelected.clear();
+    for (const pathtext::OpusItem& one : *selected)
+        m_found->opusSelected.insert(one.path);
+    if (at < 0)
+        return std::nullopt;
+    m_found->opusShown = selected->at(at).path;
+    Item item;
+    item.name = selected->at(at).name.toStdWString();
+    // Inside a zip, on a phone, on an FTP site Opus names what the disk does
+    // not have. A zip file itself is a file, as it is on the disk.
+    const std::wstring path = m_found->opusShown.toStdWString();
+    if (const DWORD attributes = ::GetFileAttributesW(path.c_str()); attributes != INVALID_FILE_ATTRIBUTES) {
+        item.path = path;
+        item.folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+    return item;
+}
+
 std::optional<Item> Reader::read(HWND tab)
 {
+    if (tab && folderview::isOpusFileDisplay(::GetAncestor(tab, GA_ROOT), tab))
+        return readOpus(tab);
     const ComCallLimit limit(kAnswerLimit);
     if (!m_found->browser || m_found->tab != tab)
-        *m_found = {tab, browserOf(tab, limit)};
+        *m_found = {tab, browserOf(tab, limit), {}, {}};
     ComPtr<IShellView> shellView;
     ComPtr<IFolderView2> view;
     if (!m_found->browser || FAILED(m_found->browser->QueryActiveShellView(&shellView)) || !shellView

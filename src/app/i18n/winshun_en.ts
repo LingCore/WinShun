@@ -7256,12 +7256,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Preview a file with Space</translation>
     </message>
     <message>
-        <source>空格;预览;快速预览;看一眼;资源管理器;桌面;QuickLook;Seer;Quick Look;preview;space;peek</source>
-        <translation>space;preview;quick look;peek;QuickLook;Seer;explorer;desktop</translation>
+        <source>空格;预览;快速预览;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
+        <translation>space;preview;quick look;peek;QuickLook;Seer;explorer;desktop;Directory Opus;DOpus</translation>
     </message>
     <message>
-        <source>在资源管理器或桌面选中文件按空格，不打开就能看内容</source>
-        <translation>Select a file in File Explorer or on the desktop and press Space to see it without opening it</translation>
+        <source>在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容</source>
+        <translation>Select a file in File Explorer, Directory Opus or on the desktop and press Space to see it without opening it</translation>
     </message>
     <message>
         <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
@@ -7272,8 +7272,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Preview with Space in File Explorer</translation>
     </message>
     <message>
-        <source>不用打开搜索框：在资源管理器或桌面选中文件按空格</source>
-        <translation>Without the search box: select a file in File Explorer or on the desktop and press Space</translation>
+        <source>不用打开搜索框：在资源管理器、Directory Opus 或桌面选中文件按空格</source>
+        <translation>Without the search box: select a file in File Explorer, Directory Opus or on the desktop and press Space</translation>
     </message>
     <message>
         <source>已开启</source>

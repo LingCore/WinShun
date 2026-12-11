@@ -6308,7 +6308,7 @@ Window {
 
                 SettingsLinkRow { // GitHub #637
                     title: qsTr("在资源管理器里按空格预览")
-                    description: qsTr("不用打开搜索框：在资源管理器或桌面选中文件按空格")
+                    description: qsTr("不用打开搜索框：在资源管理器、Directory Opus 或桌面选中文件按空格")
                     destination: window.editor.spacePreview ? qsTr("已开启") : qsTr("去开启")
                     targetPage: "integration"
                     targetPart: "spacePreviewRow"
@@ -7349,8 +7349,8 @@ Window {
                 SettingRow { // GitHub #637
                     id: spacePreviewRow
                     title: qsTr("按空格预览文件")
-                    keywords: qsTr("空格;预览;快速预览;看一眼;资源管理器;桌面;QuickLook;Seer;Quick Look;preview;space;peek").split(";")
-                    description: qsTr("在资源管理器或桌面选中文件按空格，不打开就能看内容")
+                    keywords: qsTr("空格;预览;快速预览;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek").split(";")
+                    description: qsTr("在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容")
                     tip: qsTr("再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览")
 
                     ToggleSwitch {

@@ -52,10 +52,11 @@
 
 ### 2.6 空格预览（`QuickLook`，#637）
 
-资源管理器和桌面里选中文件按空格预览（`Launcher/SpacePreview`，默认开）。
+资源管理器、Directory Opus 和桌面里选中文件按空格预览（`Launcher/SpacePreview`，默认开）。
 
-- **按键归属**（`core/SpacePreview.h`，纯逻辑，`tst_spacepreview`）：由 `TypeToSearch` 的低级键盘钩子询问 `spacepreview::Keys`，只在文件列表有键盘焦点时（`explorerFocused` / 原生桌面）介入。空格带修饰键、鼠标按着、正在连续打字定位文件名（距上一个字符 1 s 内）、开着 QuickLook/Seer（`extpreview::othersRunning`）时放行。预览开着时：`Esc` 关、`Enter` 放行并关、方向键放行并让预览跟随、选了字时 `Ctrl+C` 复制文字、视频或文档预览占着文件时 `Delete`/`F2` 先关预览 250 ms 后补发。空格按住 ≥ 600 ms 松开即关。
+- **按键归属**（`core/SpacePreview.h`，纯逻辑，`tst_spacepreview`）：由 `TypeToSearch` 的低级键盘钩子询问 `spacepreview::Keys`，只在文件列表有键盘焦点时（`explorerFocused` / `opusFocused` / 原生桌面）介入；Opus 的钩子不依赖它“打字即搜”的开关。空格带修饰键、鼠标按着、正在连续打字定位文件名（距上一个字符 1 s 内）、开着 QuickLook/Seer（`extpreview::othersRunning`）时放行。预览开着时：`Esc` 关、`Enter` 放行并关、方向键放行并让预览跟随、选了字时 `Ctrl+C` 复制文字、视频或文档预览占着文件时 `Delete`/`F2` 先关预览 250 ms 后补发。空格按住 ≥ 600 ms 松开即关。
 - **控制器**（`QuickLook`）：独立 STA `ComWorker` 经 `explorerselection::Reader` 读选中项（`IShellWindows` → `IFolderView2`，缓存 `IShellBrowser`，`ComCallLimit` 500 ms）。开着时每 150 ms 复查前台窗口与选中项（鼠标点别的文件也跟随）；前台换到别的窗口、资源管理器最小化或关闭时收起；点进文档预览导致前台落到预览浮层时把前台还给资源管理器（否则按键收不到：进程占着键盘 Raw Input 时自己的窗口在前台钩子不被调用）。
+- **Directory Opus**：选中项用 `dopusrt /info <文件>,listsel,<tab>` 问（`tab` 是文件列表的父窗口 `dopus.filedisplaycontainer`，约 30 ms，解析在 `pathtext::opusSelection`）。每问一次起一个进程，所以**不按定时器轮询**：只在钩子报方向键等、鼠标点击松开后、焦点换到另一栏/标签页时问（`QuickLook::watchOpus`）。Opus 不说多选里哪个有焦点：取刚加进选择的那个，没有就保持正在看的（`pathtext::opusPick`）。zip 内部、手机、FTP 项磁盘上没有对应文件，提示没法预览。Opus 默认下空格对已选中项不做任何事（13.25 实测），所以不另给开关。
 - **窗口**：复用 `FilePreview` + `PreviewWindow.qml`（独立实例，图片 provider `quicklook`），`setStandalone` 后用 `placeCentred`/`centredPreview` 居中于该文件夹所在屏（拖动过则以拖到的位置为中心），尺寸单独存 `state.ini [QuickLook]`。不抢焦点。前 3 次显示带“关掉空格预览”的提示条。
 
 ## 3. 收藏夹、自定义命令、网页搜索与设置

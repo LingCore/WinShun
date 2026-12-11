@@ -485,7 +485,8 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     if (window)
         ::GetWindowThreadProcessId(window, &process);
     if (!m_startInFront) {
-        if (m_surfaces.opus && folderview::isOpusLister(window) && !integrity::higherThanOurs(window))
+        if ((m_surfaces.opus || m_surfaces.preview) && folderview::isOpusLister(window)
+            && !integrity::higherThanOurs(window))
             m_opus = window;
         if (m_surfaces.oneCommander && isOneCommander(window) && !integrity::higherThanOurs(window))
             m_oneCommander = window;
@@ -698,6 +699,8 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
         HWND focus = nullptr;
         if (explorerInFront() && explorerFocused(tab))
             root = m_explorer;
+        else if (opusFocused(tab))
+            root = m_opus;
         else if (!m_desktopAttached && desktopFocus(focus) == folderview::DesktopFocus::Shell)
             root = m_desktop;
     }
@@ -813,7 +816,7 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
     if (m_startInFront) {
         if (m_windowsSearch || !searchtyping::startsTyping(vk))
             return false;
-    } else if (m_opus && ::GetForegroundWindow() == m_opus) {
+    } else if (m_surfaces.opus && m_opus && ::GetForegroundWindow() == m_opus) {
         if (!searchtyping::opusStarts(vk, press, combination, held(VK_SHIFT), searchtyping::Focus::ItemsView, false)
             || !opusFocused(tab))
             return false;

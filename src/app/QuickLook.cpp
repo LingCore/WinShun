@@ -117,6 +117,7 @@ void QuickLook::open(HWND root, HWND tab)
     m_tab = tab;
     m_waiting = true;
     m_lookAgain = false;
+    m_buttonWasDown = false;
     // The desktop spans every monitor: the one the pointer is on.
     QScreen* screen = tab ? screenOfWindow(root) : QGuiApplication::screenAt(QCursor::pos());
     m_preview->setStandalone(screen ? screen : QGuiApplication::primaryScreen());
@@ -205,10 +206,29 @@ void QuickLook::watch()
             return;
         }
     }
+    if (folderview::isOpusLister(m_root)) {
+        watchOpus();
+        return;
+    }
     if (m_tab) // another tab of the window brought up: its selection from now on
         if (const HWND active = ::FindWindowExW(m_root, nullptr, L"ShellTabWindowClass", nullptr))
             m_tab = active;
     look();
+}
+
+// Opus is asked by starting its dopusrt.exe, so not at every tick as Explorer
+// is: when the other pane or another tab has the keyboard, and after a click
+// (a key that moves the selection comes from the hook).
+void QuickLook::watchOpus()
+{
+    const bool down = ((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8001) != 0; // or since asked last
+    const bool clicked = std::exchange(m_buttonWasDown, down) && !down;
+    const HWND view = folderview::opusTypingView(m_root); // none during a menu or a drag
+    const bool moved = view && view != m_tab;
+    if (moved)
+        m_tab = view;
+    if (moved || clicked)
+        look();
 }
 
 // Delete or F2 with a video or a document open: Explorer would say the file

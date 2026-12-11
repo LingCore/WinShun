@@ -377,6 +377,39 @@ bool opusAnswered(const QByteArray& xml)
     return reader.readNextStartElement() && reader.name() == u"results" && reader.attributes().value(u"result") == u"1";
 }
 
+QList<OpusItem> opusSelection(const QByteArray& xml)
+{
+    QList<OpusItem> items;
+    QXmlStreamReader reader(xml);
+    while (!reader.atEnd()) {
+        if (reader.readNext() != QXmlStreamReader::StartElement || reader.name() != u"item")
+            continue;
+        const QXmlStreamAttributes attributes = reader.attributes();
+        OpusItem item {attributes.value(u"path").toString(), attributes.value(u"name").toString()};
+        if (!item.path.isEmpty())
+            items.append(std::move(item));
+    }
+    return items;
+}
+
+qsizetype opusPick(const QList<OpusItem>& selected, const QSet<QString>& before, const QString& shown)
+{
+    qsizetype added = -1, addedCount = 0, kept = -1;
+    for (qsizetype i = 0; i < selected.size(); ++i) {
+        if (!before.isEmpty() && !before.contains(selected[i].path)) {
+            added = i;
+            ++addedCount;
+        }
+        if (selected[i].path == shown)
+            kept = i;
+    }
+    if (addedCount == 1)
+        return added;
+    if (kept >= 0)
+        return kept;
+    return selected.isEmpty() ? -1 : 0;
+}
+
 namespace {
 
 QString cleanXYplorerPath(QString path)

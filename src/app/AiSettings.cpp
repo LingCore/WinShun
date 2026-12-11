@@ -315,7 +315,7 @@ std::vector<Entry> buildCatalog()
                     "desktop's jump to an icon by its first letters. Off by default."},
         &Settings::desktopTyping));
     add(boolean({"Launcher/SpacePreview", QT_TRANSLATE_NOOP("AiSettings", "按空格预览文件"), "files_and_dialogs", 1,
-                    "Space on a file selected in File Explorer or on the desktop shows it in a preview window (as macOS Quick Look); "
+                    "Space on a file selected in File Explorer, Directory Opus or on the desktop shows it in a preview window (as macOS Quick Look); "
                     "Space or Esc closes it, the arrows move through the files. Left to QuickLook or Seer while one runs. On by default."},
         &Settings::spacePreview));
     add(boolean({"Launcher/OpusTyping",QT_TRANSLATE_NOOP("AiSettings", "在 Directory Opus 里直接打字搜索"),

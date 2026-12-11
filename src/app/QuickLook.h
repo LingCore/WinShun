@@ -21,13 +21,14 @@ class Reader;
 struct Item;
 }
 
-// 空格预览 (GitHub #637): Space on a file in File Explorer or on the desktop
-// shows it in a preview window of its own, as macOS's Quick Look does. The
-// keyboard hook decides which keys are its (TypeToSearch, spacepreview::Keys);
-// this asks Explorer what is selected (on a thread of its own) and shows that
-// (FilePreview, centred on the folder's screen). The window never takes the
-// focus, so the arrows go on moving through the files, and the preview follows
-// the selection; it closes when another window comes to the front.
+// 空格预览 (GitHub #637): Space on a file in File Explorer, Directory Opus or
+// on the desktop shows it in a preview window of its own, as macOS's Quick
+// Look does. The keyboard hook decides which keys are its (TypeToSearch,
+// spacepreview::Keys); this asks the file manager what is selected (on a
+// thread of its own) and shows that (FilePreview, centred on the folder's
+// screen). The window never takes the focus, so the arrows go on moving
+// through the files, and the preview follows the selection; it closes when
+// another window comes to the front.
 class QuickLook : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -44,8 +45,8 @@ public:
     FilePreview* preview() const { return m_preview.get(); }
 
     // A key of the preview's, from the hook, on the GUI thread. `root`: the
-    // Explorer window or the desktop it was typed in; `tab`: the Explorer tab
-    // (null on the desktop).
+    // Explorer window, the Opus lister or the desktop it was typed in; `tab`:
+    // the Explorer tab or the Opus file display (null on the desktop).
     void key(spacepreview::Act act, HWND root, HWND tab, unsigned vk);
     // The files of `root` shown: as Space there would.
     void open(HWND root, HWND tab);
@@ -69,6 +70,7 @@ private:
     void look(); // asks what is selected now
     void looked(quint64 session, std::optional<explorerselection::Item> item);
     void watch(); // while open: what is in front, what is selected
+    void watchOpus(); // ... in Directory Opus
     void typeAfterClosing(unsigned vk);
     void countForHint();
 
@@ -81,6 +83,7 @@ private:
     bool m_waiting = false; // opened, not yet told what is selected
     bool m_looking = false; // asked, no answer yet
     bool m_lookAgain = false;
+    bool m_buttonWasDown = false; // watchOpus: a click, once the button is up
     bool m_hint = false;
     // Used and let go on the worker's thread. The worker last: its thread is
     // joined before anything it reports to goes.

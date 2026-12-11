@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include "PathText.h"
+
 #include <QByteArray>
 #include <QString>
 
@@ -146,6 +148,9 @@ bool revealInExplorerTab(const std::wstring& folder, const std::vector<std::wstr
 // PC, a library, a collection, FTP, inside an archive: GitHub #82); nothing
 // when Opus did not answer or the window is no Opus file display.
 std::optional<std::wstring> opusPlace(HWND tab);
+// What that file display has selected (空格预览 there); nothing when Opus did
+// not answer. Starts dopusrt.exe (some 30 ms): not on the GUI thread.
+std::optional<QList<pathtext::OpusItem>> opusSelection(HWND tab);
 // Typing in OneCommander's main window `window` (TypeToSearch): its file list
 // has the keyboard (onecommander::typingFocus, by UI Automation): the folder of
 // its active pane (empty: none on disk, This PC) and where that list is on the
