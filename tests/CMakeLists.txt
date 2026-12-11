@@ -125,6 +125,17 @@ set_target_properties(tst_devtools PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODU
 add_test(NAME tst_devtools COMMAND tst_devtools -o -,txt)
 set_tests_properties(tst_devtools PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# winshun.models: the FBX loader (a cube fixture with no normals), the
+# camera, and what the renderer draws for it.
+qt_add_executable(tst_modelview tst_modelview.cpp)
+target_link_libraries(tst_modelview PRIVATE wsmodelview Qt6::Test)
+target_compile_definitions(tst_modelview PRIVATE
+    WS_MODELVIEW_FIXTURE="${PROJECT_SOURCE_DIR}/src/modelview-plugin/tests/data/cube.fbx")
+set_target_properties(tst_modelview PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_modelview COMMAND tst_modelview -o -,txt)
+set_tests_properties(tst_modelview PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_ocrsearch tst_ocrsearch.cpp)
 target_link_libraries(tst_ocrsearch PRIVATE wsocrsearch wsplugin miniz Qt6::Test)
 target_compile_definitions(tst_ocrsearch PRIVATE WINSHUN_OCR_MANIFEST="${OCR_PLUGIN_MANIFEST}"

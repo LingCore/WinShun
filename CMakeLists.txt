@@ -83,6 +83,7 @@ add_subdirectory(src/capture)
 add_subdirectory(src/capture-plugin)
 add_subdirectory(src/ocr-search-plugin)
 add_subdirectory(src/devtools-plugin)
+add_subdirectory(src/modelview-plugin)
 add_subdirectory(src/app)
 add_subdirectory(src/stub)
 add_subdirectory(src/service)
@@ -146,6 +147,14 @@ file(READ "${devtools_plugin_source}" devtools_plugin_manifest)
 string(JSON devtools_plugin_manifest SET "${devtools_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
 set(DEVTOOLS_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/devtools-plugin.json")
 file(GENERATE OUTPUT "${DEVTOOLS_PLUGIN_MANIFEST}" CONTENT "${devtools_plugin_manifest}\n")
+# The FBX preview's window is Qt Quick on Win顺's own Qt, too, so it needs
+# at least this version of Win顺.
+set(models_plugin_source "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package/plugin.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${models_plugin_source}")
+file(READ "${models_plugin_source}" models_plugin_manifest)
+string(JSON models_plugin_manifest SET "${models_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
+set(MODELS_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/models-plugin.json")
+file(GENERATE OUTPUT "${MODELS_PLUGIN_MANIFEST}" CONTENT "${models_plugin_manifest}\n")
 # list_files (the plugins' tool the archive search lists the archives with)
 # is not in 0.46.0: it needs at least the version it is built with.
 set(archive_plugin_source "${PROJECT_SOURCE_DIR}/src/archive-plugin/package/plugin.json")
@@ -170,6 +179,12 @@ add_custom_target(library_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DEVTOOLS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.devtools/plugin.json"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunDevTools>" "${library_plugins_dir}/winshun.devtools/WinShunDevTools.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunDevToolsApp>" "${library_plugins_dir}/winshun.devtools/WinShunDevToolsApp.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package" "${library_plugins_dir}/winshun.models"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MODELS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.models/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunModels>" "${library_plugins_dir}/winshun.models/WinShunModels.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunModelsApp>" "${library_plugins_dir}/winshun.models/WinShunModelsApp.dll"
+    # What is linked into WinShunModelsApp.dll: ufbx, the FBX reader.
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/ufbx/LICENSE" "${library_plugins_dir}/winshun.models/licenses/ufbx.txt"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/semantic-plugin/package" "${library_plugins_dir}/winshun.semantic"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSemantic>" "${library_plugins_dir}/winshun.semantic/WinShunSemantic.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/localsend-plugin/package" "${library_plugins_dir}/winshun.localsend"
@@ -223,7 +238,7 @@ add_custom_target(library_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${WS_TABLE_MODEL}" "${library_plugins_dir}/winshun.capture/table/slanet-plus.onnx"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/paddleocr.txt"
     DEPENDS WinShunSemantic WinShunLocalSend WinShunSync WinShunBreak WinShunExplorerTabs WinShunGestures WinShunGesturesEditor WinShunExpander WinShunTopmost WinShunArchive WinShunBookmarks WinShunTranslate WinShunLocalModel WinShunCloudBackup WinShunCapture WinShunCaptureApp WinShunOcrSearch WinShunOcrSearchApp
-        WinShunDevTools WinShunDevToolsApp
+        WinShunDevTools WinShunDevToolsApp WinShunModels WinShunModelsApp
     COMMENT "Staging the library plugins into ${library_plugins_dir}"
     VERBATIM)
 install(DIRECTORY "${library_plugins_dir}/winshun.capture" DESTINATION library-plugins)
