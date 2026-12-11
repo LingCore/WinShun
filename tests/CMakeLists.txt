@@ -125,12 +125,29 @@ set_target_properties(tst_devtools PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODU
 add_test(NAME tst_devtools COMMAND tst_devtools -o -,txt)
 set_tests_properties(tst_devtools PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# winshun.models: the FBX loader (a cube fixture with no normals), the
-# camera, and what the renderer draws for it.
-qt_add_executable(tst_modelview tst_modelview.cpp)
-target_link_libraries(tst_modelview PRIVATE wsmodelview Qt6::Test)
+# winshun.models: the FBX loader (variants of a cube fixture), the camera,
+# what the renderer draws, the tabs, the .fbx switch -- and the built window
+# itself, started from a deployed Qt folder as it would be from Win顺's.
+set(models_app_dir "${CMAKE_CURRENT_BINARY_DIR}/models-app")
+add_custom_command(OUTPUT "${models_app_dir}/deployed.stamp"
+    COMMAND Qt6::windeployqt --dir "${models_app_dir}" --qmldir "${PROJECT_SOURCE_DIR}/src/modelview-plugin/qml"
+        --qmldir "${PROJECT_SOURCE_DIR}/src/app/qml" # the shared controls and 界面风格
+        --no-translations --no-compiler-runtime --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw
+        --skip-plugin-types qmltooling,generic,networkinformation,tls,iconengines,sqldrivers
+        $<IF:$<CONFIG:Debug>,--debug,--release> "$<TARGET_FILE:WinShunModelsApp>"
+    COMMAND ${CMAKE_COMMAND} -E touch "${models_app_dir}/deployed.stamp"
+    DEPENDS WinShunModelsApp "${PROJECT_SOURCE_DIR}/src/modelview-plugin/qml/ModelWindow.qml"
+    COMMENT "Deploying Qt for the model preview's window test into ${models_app_dir}"
+    VERBATIM)
+add_custom_target(tst_modelview_app DEPENDS "${models_app_dir}/deployed.stamp")
+qt_add_executable(tst_modelview tst_modelview.cpp
+    ${PROJECT_SOURCE_DIR}/src/modelview-plugin/ModelTool.cpp ${PROJECT_SOURCE_DIR}/src/modelview-plugin/ModelTool.h)
+target_link_libraries(tst_modelview PRIVATE wsmodelview wsplugin Qt6::QmlIntegration Qt6::Test advapi32)
+add_dependencies(tst_modelview tst_modelview_app WinShunModels)
 target_compile_definitions(tst_modelview PRIVATE
-    WS_MODELVIEW_FIXTURE="${PROJECT_SOURCE_DIR}/src/modelview-plugin/tests/data/cube.fbx")
+    WS_MODELVIEW_FIXTURE="${PROJECT_SOURCE_DIR}/src/modelview-plugin/tests/data/cube.fbx"
+    WS_MODELS_EXE="$<TARGET_FILE:WinShunModels>" WS_MODELS_APP_DIR="${models_app_dir}"
+    WS_MODELS_MANIFEST="${MODELS_PLUGIN_MANIFEST}")
 set_target_properties(tst_modelview PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME tst_modelview COMMAND tst_modelview -o -,txt)
 set_tests_properties(tst_modelview PROPERTIES

@@ -1,7 +1,8 @@
-// winshun.models: FBX preview. Resident in Win顺 (搜索框输入“模型”), and a
-// program of its own for double-clicking a .fbx in Explorer: the file's
-// handler is registered under HKCU the first time the plugin runs, and a
+// winshun.models: FBX preview. Resident in Win顺 (搜索框输入“模型”, a .fbx's
+// 预览模型), and a program of its own when a double-clicked .fbx starts it
+// (only once the user has asked for that in the window: Association.h). A
 // second launch hands its files to the window already open.
+#include "Association.h"
 #include "ModelTool.h"
 
 #include "../capture/IdleGraphics.h"
@@ -12,11 +13,13 @@
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/IdleTrim.h"
+#include "platform/Shell.h"
 #include "platform/WindowEffects.h"
 
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -26,6 +29,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLocale>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickImageProvider>
@@ -36,14 +40,16 @@
 #include <QStyleHints>
 #include <QTimer>
 #include <QTranslator>
+#include <QWinEventNotifier>
 
 #include <algorithm>
 #include <memory>
 #include <optional>
 
+#include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <windows.h>
+#include <tlhelp32.h>
 
 using namespace Qt::StringLiterals;
 using namespace ws::modelview;
@@ -51,11 +57,10 @@ using namespace ws::modelview;
 namespace {
 
 struct Text {
-    Q_DECLARE_TR_FUNCTIONS(ModelView)
+    Q_DECLARE_TR_FUNCTIONS(ModelsMain)
 };
 
-constexpr auto kServerName = "winshun.models.v1";
-constexpr auto kProgId = L"WinShun.FbxModel";
+const QString kServerName = u"winshun.models.v1"_s;
 constexpr auto kUninstallKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
                                L"{C582F95C-EAF2-4AF2-961D-E35C4506652A}_is1"; // installer/WinShun.iss
 
@@ -122,97 +127,108 @@ QString installLocation()
     return {};
 }
 
-bool setValue(HKEY root, const QString& subkey, const wchar_t* name, const std::wstring& value)
-{
-    HKEY key = nullptr;
-    if (::RegCreateKeyExW(root, reinterpret_cast<LPCWSTR>(subkey.utf16()), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr)
-        != ERROR_SUCCESS)
-        return false;
-    const LSTATUS status = ::RegSetValueExW(key, name, 0, REG_SZ,
-        reinterpret_cast<const BYTE*>(value.c_str()), DWORD((value.size() + 1) * sizeof(wchar_t)));
-    ::RegCloseKey(key);
-    return status == ERROR_SUCCESS;
-}
-
-bool setEmpty(HKEY root, const QString& subkey, const wchar_t* name)
-{
-    HKEY key = nullptr;
-    if (::RegCreateKeyExW(root, reinterpret_cast<LPCWSTR>(subkey.utf16()), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr)
-        != ERROR_SUCCESS)
-        return false;
-    const LSTATUS status = ::RegSetValueExW(key, name, 0, REG_NONE, nullptr, 0);
-    ::RegCloseKey(key);
-    return status == ERROR_SUCCESS;
-}
-
 QString quoted(const QString& path)
 {
-    return u"\""_s + path + u"\""_s;
+    return u'"' + QDir::toNativeSeparators(path) + u'"';
 }
 
-// .fbx -> WinShun.FbxModel and an Applications entry, both per-user. Windows
-// still asks which app opens .fbx the first time (Windows 10/11 keep the
-// default choice the user's to make); after that double-clicking a model
-// opens this window.
-void registerFbxAssociation(const QString& appDir, const QString& dataDir)
-{
-    const QString exe = modulePath();
-    if (exe.isEmpty() || appDir.isEmpty())
-        return;
-    QString command = quoted(exe) + u" --app-dir "_s + quoted(appDir);
-    if (!dataDir.isEmpty())
-        command += u" --data-dir "_s + quoted(dataDir);
-    command += u" \"%1\""_s;
-    const std::wstring wide = command.toStdWString();
-    const std::wstring exeWide = exe.toStdWString();
-    const QString classes = u"Software\\Classes\\"_s;
-
-    setValue(HKEY_CURRENT_USER, classes + u"WinShun.FbxModel", nullptr, u"Win顺 模型预览"_s.toStdWString());
-    setValue(HKEY_CURRENT_USER, classes + u"WinShun.FbxModel\\DefaultIcon", nullptr, (quoted(exe) + u",0"_s).toStdWString());
-    setValue(HKEY_CURRENT_USER, classes + u"WinShun.FbxModel\\shell\\open\\command", nullptr, wide);
-    setEmpty(HKEY_CURRENT_USER, classes + u".fbx\\OpenWithProgids", kProgId);
-
-    const QString app = classes + u"Applications\\WinShunModels.exe"_s;
-    setValue(HKEY_CURRENT_USER, app, L"FriendlyAppName", u"Win顺 模型预览"_s.toStdWString());
-    setValue(HKEY_CURRENT_USER, app + u"\\DefaultIcon"_s, nullptr, (quoted(exe) + u",0"_s).toStdWString());
-    setValue(HKEY_CURRENT_USER, app + u"\\shell\\open\\command"_s, nullptr, wide);
-    setEmpty(HKEY_CURRENT_USER, app + u"\\SupportedTypes"_s, L".fbx");
-}
-
+// The files a launch names: every argument that is a file and not an
+// option's value.
 QStringList filesFromArguments(const QStringList& arguments)
 {
+    static const QStringList withValue {u"--app-dir"_s, u"--data-dir"_s, u"--theme"_s, u"--locale"_s, u"--style"_s,
+        u"--input"_s, u"--output"_s, u"--width"_s, u"--height"_s};
     QStringList files;
-    for (int i = 0; i < arguments.size(); ++i) {
-        const QString argument = arguments[i];
-        if (argument == u"--app-dir"_s || argument == u"--data-dir"_s || argument == u"--theme"_s
-            || argument == u"--locale"_s || argument == u"--style"_s || argument == u"--input"_s
-            || argument == u"--output"_s || argument == u"--width"_s || argument == u"--height"_s) {
+    for (qsizetype i = 0; i < arguments.size(); ++i) {
+        if (withValue.contains(arguments[i])) {
             ++i;
             continue;
         }
-        if (argument.startsWith(u'-'))
-            continue;
-        const QFileInfo info(argument);
-        if (info.isFile())
+        const QFileInfo info(arguments[i]);
+        if (!arguments[i].startsWith(u'-') && info.isFile())
             files << QDir::cleanPath(info.absoluteFilePath());
     }
     return files;
 }
 
+// One line a file, then an empty one: "show yourself".
 bool forwardToRunning(const QStringList& files)
 {
     QLocalSocket socket;
-    socket.connectToServer(QString::fromLatin1(kServerName));
+    socket.connectToServer(kServerName);
     if (!socket.waitForConnected(300))
         return false;
+    // This launch is the user's click: its right to come to the front goes to
+    // the window that is open.
+    ::AllowSetForegroundWindow(ASFW_ANY);
     for (const QString& file : files)
         socket.write(file.toUtf8() + '\n');
-    if (files.isEmpty())
-        socket.write("\n");
-    socket.flush();
+    socket.write("\n");
     socket.waitForBytesWritten(2000);
     socket.disconnectFromServer();
     return true;
+}
+
+// Win顺's look as it last told it, for the launches that do not come from it.
+QString appearanceFile(const QString& dataDir)
+{
+    return QDir(dataDir).filePath(u"appearance.json"_s);
+}
+
+void rememberAppearance(const QString& dataDir, const QJsonObject& look)
+{
+    if (dataDir.isEmpty() || look.isEmpty())
+        return;
+    QDir().mkpath(dataDir);
+    QFile file(appearanceFile(dataDir));
+    if (file.open(QIODevice::WriteOnly))
+        file.write(QJsonDocument(look).toJson(QJsonDocument::Compact));
+}
+
+QJsonObject rememberedAppearance(const QString& dataDir)
+{
+    QFile file(appearanceFile(dataDir));
+    if (!dataDir.isEmpty() && file.open(QIODevice::ReadOnly)) {
+        const QJsonObject look = QJsonDocument::fromJson(file.readAll()).object();
+        if (!look.isEmpty())
+            return look;
+    }
+    return {{u"locale"_s, QLocale::system().language() == QLocale::Chinese ? u"zh"_s : u"en"_s}};
+}
+
+// A viewer started on its own runs on Win顺's Qt libraries, and an update
+// cannot replace them while it does: it leaves when Win顺 leaves.
+void quitWith(const QString& appDir, QObject* context)
+{
+    const QString wanted = QDir::toNativeSeparators(QDir(appDir).filePath(u"WinShun.exe"_s));
+    const HANDLE processes = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (processes == INVALID_HANDLE_VALUE)
+        return;
+    PROCESSENTRY32W entry {};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = ::Process32FirstW(processes, &entry); more; more = ::Process32NextW(processes, &entry)) {
+        if (::_wcsicmp(entry.szExeFile, L"WinShun.exe") != 0)
+            continue;
+        const HANDLE process
+            = ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        if (!process)
+            continue;
+        wchar_t path[32768];
+        DWORD length = ARRAYSIZE(path);
+        if (::QueryFullProcessImageNameW(process, 0, path, &length)
+            && QString::fromWCharArray(path, int(length)).compare(wanted, Qt::CaseInsensitive) == 0) {
+            auto* ended = new QWinEventNotifier(process, context); // the handle lasts as long as the process does
+            QObject::connect(ended, &QWinEventNotifier::activated, qApp, &QCoreApplication::quit);
+            break;
+        }
+        ::CloseHandle(process);
+    }
+    ::CloseHandle(processes);
+}
+
+QJsonObject hideSearch()
+{
+    return {{u"effects"_s, QJsonArray {QJsonObject {{u"type"_s, u"hide"_s}}}}};
 }
 
 } // namespace
@@ -225,8 +241,6 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         appDir = qEnvironmentVariable("WS_APP_DIR");
     if (appDir.isEmpty())
         appDir = installLocation();
-    if (appDir.isEmpty())
-        appDir = QDir::cleanPath(QDir(QFileInfo(modulePath()).absolutePath()).filePath(u"../.."_s));
     qInstallMessageHandler(logToStderrAsUtf8);
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
 
@@ -238,23 +252,34 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         ::LocalFree(wide);
     }
     const auto option = [&](const QString& name) {
-        const int index = arguments.indexOf(name);
+        const qsizetype index = arguments.indexOf(name);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : QString();
     };
+    const QStringList launchFiles = filesFromArguments(arguments);
 
+    // Win顺 starts it bare and speaks JSON-RPC over stdin; a double-click
+    // starts it with the file, and nobody on the other end.
     QByteArray pending;
     std::optional<QJsonObject> first;
-    if (!preview) {
+    if (!preview && launchFiles.isEmpty()) {
         first = ws::captureplugin::Protocol::readFirst(&pending);
         if (first && first->value(u"method"_s).toString() != u"initialize"_s)
             return 2;
     }
-    const bool hostMode = first && !preview;
+    const bool hosted = first.has_value();
+    const bool alone = !preview && !hosted;
     const QJsonObject params = first ? first->value(u"params"_s).toObject() : QJsonObject {};
+    const QString dataDir = hosted ? params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"))
+                                   : option(u"--data-dir"_s);
     QJsonObject appearance = params.value(u"appearance"_s).toObject();
     if (preview)
         appearance = {{u"themeSetting"_s, option(u"--theme"_s)}, {u"locale"_s, option(u"--locale"_s)},
             {u"uiStyle"_s, option(u"--style"_s)}};
+    else if (alone)
+        appearance = rememberedAppearance(dataDir);
+    else
+        rememberAppearance(dataDir, appearance);
+
     const bool software
         = appearance.value(u"renderer"_s).toString() == u"software" || arguments.contains(u"--software"_s);
     qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
@@ -267,9 +292,11 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
+    if (alone && forwardToRunning(launchFiles))
+        return 0;
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-    QImageReader::setAllocationLimit(64);
+    QImageReader::setAllocationLimit(256); // an 8192 × 8192 texture
     ws::SystemTheme::setBackdropAvailable(false);
     ws::phosphor::loadFonts();
     const auto families = QFontDatabase::applicationFontFamilies(
@@ -280,16 +307,13 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         QGuiApplication::setFont(f);
     }
 
-    const QString dataDir = preview ? option(u"--data-dir"_s)
-        : hostMode ? params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"))
-                   : option(u"--data-dir"_s);
     QTranslator translator;
     ModelTool tool;
+    const QString exe = modulePath();
 
     QQmlApplicationEngine engine;
     engine.addImportPath(appDir + u"/qml"_s);
-    const QString exePath = modulePath();
-    engine.addImageProvider(u"modelappicon"_s, new AppIcon(exePath));
+    engine.addImageProvider(u"modelappicon"_s, new AppIcon(exe));
     ws::WindowFrame::setIcon(u"image://modelappicon/app"_s);
     QQuickWindow* window = nullptr;
     const auto applyAppearance = [&](const QJsonObject& look) {
@@ -315,7 +339,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
     ws::WindowFrame frame(true);
     const QString geometryFile = dataDir.isEmpty() ? QString() : QDir(dataDir).filePath(u"window.ini"_s);
     std::unique_ptr<ws::IdleTrim> idleTrim;
-    if (!preview) {
+    if (hosted) {
         idleTrim = std::make_unique<ws::IdleTrim>([]() -> const char* { return nullptr; },
             [&window] { return window && window->isVisible(); });
         idleTrim->setTrimAbove(std::size_t {4} << 20);
@@ -330,6 +354,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         if (!maximized)
             kept.setValue(u"size"_s, window->size());
     };
+    // On the screen with the pointer, in its middle, at the size it had.
     const auto place = [&] {
         QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
         if (!screen)
@@ -361,12 +386,16 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
                 delete object;
                 return false;
             }
-            if (!preview) {
+            if (hosted) {
                 ws::capture::releaseIdleGraphics(window, std::chrono::seconds(20), [&engine, &idleTrim] {
                     engine.collectGarbage();
-                    if (idleTrim)
-                        idleTrim->freed();
+                    idleTrim->freed();
                 });
+            }
+            if (preview) {
+                // Drawn for the picture only: nothing on the user's screen.
+                window->setOpacity(0);
+                window->setFlag(Qt::WindowDoesNotAcceptFocus);
             }
             window->create();
             frame.setWindow(window);
@@ -375,133 +404,143 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
             QObject::connect(window, &QQuickWindow::visibleChanged, &app, [&] {
                 if (window->isVisible())
                     return;
-                if (preview || !hostMode) {
+                if (preview) {
                     app.quit();
                     return;
                 }
                 saveGeometry();
-                if (idleTrim)
-                    idleTrim->poke();
+                if (alone) {
+                    app.quit();
+                    return;
+                }
+                tool.closeAll(); // a closed window keeps no model in memory
+                idleTrim->poke();
             });
         }
         if (!window->isVisible())
             place();
-        window->show();
-        window->raise();
-        window->requestActivate();
+        window->show(); // Qt's word that it is open: what hangs on closing it works only then
+        if (!preview)
+            ws::win::bringToFront(window);
         return true;
     };
 
-    // Double-clicks while this process runs come here: each path opens a tab
-    // in the window, and a bare line brings it forward.
-    std::unique_ptr<QLocalServer> server;
-    const auto serve = [&](QLocalServer* listening) {
-        while (QLocalSocket* socket = listening->nextPendingConnection()) {
-            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
-            QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, &tool, &showWindow] {
-                const QList<QByteArray> lines = socket->readAll().split('\n');
-                for (const QByteArray& line : lines) {
-                    if (!line.isEmpty())
-                        tool.openPath(QString::fromUtf8(line));
-                }
-                showWindow();
-            });
-            if (socket->bytesAvailable() > 0) {
-                const QList<QByteArray> lines = socket->readAll().split('\n');
-                for (const QByteArray& line : lines) {
-                    if (!line.isEmpty())
-                        tool.openPath(QString::fromUtf8(line));
-                }
-                showWindow();
-            }
-        }
-    };
-    const auto startServer = [&] {
-        auto listening = std::make_unique<QLocalServer>();
-        QObject::connect(listening.get(), &QLocalServer::newConnection, &app, [&, srv = listening.get()] {
-            serve(srv);
-        });
-        if (!listening->listen(QString::fromLatin1(kServerName))) {
-            if (listening->serverError() != QAbstractSocket::AddressInUseError)
-                return;
-            QLocalServer::removeServer(QString::fromLatin1(kServerName));
-            listening = std::make_unique<QLocalServer>();
-            QObject::connect(listening.get(), &QLocalServer::newConnection, &app, [&, srv = listening.get()] {
-                serve(srv);
-            });
-            if (!listening->listen(QString::fromLatin1(kServerName)))
-                return;
-        }
-        server = std::move(listening);
-    };
+    // Asked for from the window or the search box. Queued: Win顺 has had its
+    // answer before the dialog waits for the user, however long they take.
+    bool picking = false;
+    QObject::connect(&tool, &ModelTool::openRequested, &app, [&] {
+        if (picking || !showWindow())
+            return;
+        picking = true;
+        const QString file = ws::shell::pickFile(reinterpret_cast<HWND>(window->winId()), Text::tr("打开 FBX 模型"),
+            {{Text::tr("FBX 模型"), u"*.fbx"_s}, {Text::tr("所有文件"), u"*.*"_s}});
+        picking = false;
+        tool.openPath(file);
+    }, Qt::QueuedConnection);
 
-    const QStringList launchFiles = filesFromArguments(arguments);
+    // Double-clicks while this process runs come here: each path opens a tab,
+    // and the empty line brings the window forward.
+    QLocalServer server;
     if (!preview) {
-        if (!hostMode && !launchFiles.isEmpty() && forwardToRunning(launchFiles))
-            return 0;
-        registerFbxAssociation(appDir, dataDir);
-        startServer();
+        server.setSocketOptions(QLocalServer::UserAccessOption);
+        QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
+            while (QLocalSocket* socket = server.nextPendingConnection()) {
+                const auto take = [socket, &tool, &showWindow] {
+                    while (socket->canReadLine()) {
+                        const QByteArray line = socket->readLine().chopped(1);
+                        if (line.isEmpty())
+                            showWindow();
+                        else
+                            tool.openPath(QString::fromUtf8(line));
+                    }
+                };
+                QObject::connect(socket, &QLocalSocket::readyRead, socket, take);
+                QObject::connect(socket, &QLocalSocket::disconnected, socket, [socket, take] {
+                    take();
+                    socket->deleteLater();
+                });
+                take();
+            }
+        });
+        if (!server.listen(kServerName))
+            qWarning().noquote() << "Cannot listen for further files:" << server.errorString();
+    }
+
+    // The switch "double-click a .fbx to open it here".
+    const Association association(exe);
+    const QString linkArguments = u"--app-dir "_s + quoted(appDir)
+        + (dataDir.isEmpty() ? QString() : u" --data-dir "_s + quoted(dataDir));
+    if (!preview) {
+        association.refresh(linkArguments);
+        tool.showOpensFbx(association.isSet());
+        QObject::connect(&tool, &ModelTool::opensFbxRequested, &app, [&](bool on) {
+            if (on)
+                association.set(linkArguments);
+            else
+                association.clear();
+            tool.showOpensFbx(association.isSet());
+            if (!window)
+                return;
+            const QString said = !on ? Text::tr("已取消：双击 .fbx 不再用这里打开")
+                : association.isSet()
+                ? Text::tr("好了。双击 .fbx 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终")
+                : Text::tr("没能登记到 Windows");
+            QMetaObject::invokeMethod(window, "say", Q_ARG(QVariant, said));
+        });
     }
 
     std::unique_ptr<ws::captureplugin::Protocol> protocol;
-    if (hostMode) {
+    if (hosted) {
         protocol = std::make_unique<ws::captureplugin::Protocol>(pending);
         QObject::connect(protocol.get(), &ws::captureplugin::Protocol::closed, &app, &QCoreApplication::quit);
         QObject::connect(protocol.get(), &ws::captureplugin::Protocol::notified, &app,
             [&](const QString& method, const QJsonObject& p) {
-                if (method == u"appearance"_s)
+                if (method == u"appearance"_s) {
                     applyAppearance(p);
+                    rememberAppearance(dataDir, p);
+                }
             });
         QObject::connect(protocol.get(), &ws::captureplugin::Protocol::requested, &app,
             [&](const QJsonValue& id, const QString& method, const QJsonObject& p) {
-                if (method == u"query"_s) {
-                    QJsonArray items;
-                    const QString typed = p.value(u"text"_s).toString().trimmed();
-                    items.append(QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Text::tr("打开 FBX 模型…")},
-                        {u"subtitle"_s, Text::tr("选择一个 .fbx 文件，旋转、移动、缩放着看")}, {u"icon"_s, u"ph:cube"_s}});
-                    if (!typed.isEmpty() && QFileInfo(typed).isFile()) {
-                        items.append(QJsonObject {{u"id"_s, u"path"_s}, {u"title"_s, QFileInfo(typed).fileName()},
-                            {u"subtitle"_s, QDir::toNativeSeparators(typed)}, {u"icon"_s, u"ph:cube"_s},
-                            {u"data"_s, QJsonObject {{u"path"_s, QDir::cleanPath(QFileInfo(typed).absoluteFilePath())}}}});
-                    }
-                    protocol->respond(id, QJsonObject {{u"items"_s, items}});
-                } else if (method == u"action"_s) {
-                    const QJsonObject item = p.value(u"item"_s).toObject();
-                    const QString trigger = p.value(u"trigger"_s).toString();
-                    if (trigger == u"files"_s) {
-                        const QJsonArray files = p.value(u"files"_s).toArray();
-                        for (const QJsonValue& file : files)
-                            tool.openPath(file.toString());
-                        if (showWindow()) {
-                            protocol->respond(id, QJsonObject {{u"effects"_s, QJsonArray {
-                                QJsonObject {{u"type"_s, u"hide"_s}}}}});
-                        } else
-                            protocol->respondError(id, -32002, u"Cannot open the plugin window"_s);
-                        return;
-                    }
-                    const QString path = item.value(u"data"_s).toObject().value(u"path"_s).toString();
-                    if (!path.isEmpty()) {
-                        tool.openPath(path);
-                    } else {
-                        const int before = int(tool.tabs().size());
-                        tool.openDialog();
-                        if (int(tool.tabs().size()) == before) {
-                            protocol->respond(id, QJsonObject {{u"effects"_s, QJsonArray {
-                                QJsonObject {{u"type"_s, u"hide"_s}}}}});
-                            return;
-                        }
-                    }
-                    if (!showWindow()) {
-                        protocol->respondError(id, -32002, u"Cannot open the plugin window"_s);
-                        return;
-                    }
-                    protocol->respond(id, QJsonObject {{u"effects"_s, QJsonArray {
-                        QJsonObject {{u"type"_s, u"hide"_s}}}}});
-                } else if (method == u"showSettings"_s) {
+                const auto opened = [&](const QJsonObject& result) {
                     if (showWindow())
-                        protocol->respond(id, QJsonObject {});
+                        protocol->respond(id, result);
                     else
                         protocol->respondError(id, -32002, u"Cannot open the plugin window"_s);
+                    return window != nullptr;
+                };
+                if (method == u"query"_s) {
+                    QString typed = p.value(u"text"_s).toString().trimmed();
+                    if (typed.size() > 1 && typed.startsWith(u'"') && typed.endsWith(u'"')) // 复制为路径
+                        typed = typed.mid(1, typed.size() - 2);
+                    QJsonArray items;
+                    const QFileInfo file(typed);
+                    if (file.isAbsolute() && file.isFile() && file.suffix().compare(u"fbx", Qt::CaseInsensitive) == 0) {
+                        items.append(QJsonObject {{u"id"_s, u"path"_s}, {u"title"_s, file.fileName()},
+                            {u"subtitle"_s, QDir::toNativeSeparators(file.absoluteFilePath())}, {u"icon"_s, u"ph:cube"_s},
+                            {u"data"_s, QJsonObject {{u"path"_s, file.absoluteFilePath()}}}});
+                    }
+                    items.append(QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Text::tr("打开 FBX 模型…")},
+                        {u"subtitle"_s, Text::tr("选择一个 .fbx 文件，旋转、移动、缩放着看")}, {u"icon"_s, u"ph:cube"_s}});
+                    protocol->respond(id, QJsonObject {{u"items"_s, items}});
+                } else if (method == u"action"_s) {
+                    QStringList files;
+                    if (p.value(u"trigger"_s).toString() == u"files"_s) {
+                        for (const QJsonValue file : p.value(u"files"_s).toArray())
+                            files << file.toString();
+                    } else {
+                        const QString path = p.value(u"item"_s).toObject().value(u"data"_s).toObject().value(u"path"_s).toString();
+                        if (!path.isEmpty())
+                            files << path;
+                    }
+                    if (!opened(hideSearch()))
+                        return;
+                    for (const QString& file : std::as_const(files))
+                        tool.openPath(file);
+                    if (files.isEmpty())
+                        tool.openDialog();
+                } else if (method == u"showSettings"_s) {
+                    opened({});
                 } else if (method == u"shutdown"_s) {
                     saveGeometry();
                     protocol->respond(id, QJsonObject {});
@@ -511,81 +550,78 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
             });
         protocol->respond(first->value(u"id"_s),
             QJsonObject {{u"protocolVersion"_s, u"1"_s}, {u"name"_s, u"winshun.models"_s}});
+    } else if (alone) {
+        quitWith(appDir, &app);
+        if (!showWindow())
+            return 4;
+        for (const QString& file : launchFiles)
+            tool.openPath(file);
     } else {
-        // --preview-models: --input <fbx>, --output <folder>, --width/--height,
-        // --wireframe/--no-grid/--no-axes/--no-textures: window.png and
-        // report.json there; a launch from Explorer brings its files.
-        if (preview) {
-            if (!option(u"--input"_s).isEmpty())
-                tool.openPath(option(u"--input"_s));
-            if (!showWindow())
-                return 4;
-            if (option(u"--width"_s).toInt() > 0 || option(u"--height"_s).toInt() > 0) {
-                window->setWindowStates(Qt::WindowNoState);
-                window->resize(qMax(window->minimumWidth(), option(u"--width"_s).toInt() > 0 ? option(u"--width"_s).toInt() : window->width()),
-                    qMax(window->minimumHeight(), option(u"--height"_s).toInt() > 0 ? option(u"--height"_s).toInt() : window->height()));
-            }
-            if (arguments.contains(u"--wireframe"_s))
-                window->setProperty("wireframe", true);
-            if (arguments.contains(u"--no-grid"_s))
-                window->setProperty("grid", false);
-            if (arguments.contains(u"--no-axes"_s))
-                window->setProperty("axes", false);
-            if (arguments.contains(u"--no-textures"_s))
-                window->setProperty("textures", false);
-            const QString output = option(u"--output"_s);
-            if (!output.isEmpty()) {
-                QDir().mkpath(output);
-                bool taken = false;
-                const auto shot = [&, output] {
-                    if (taken)
-                        return;
-                    taken = true;
-                    const bool saved = window->grabWindow().save(QDir(output).filePath(u"window.png"_s));
-                    QJsonObject controls;
-                    for (const auto& name : {u"modelToolbar"_s, u"modelTabs"_s, u"modelView"_s, u"modelFooter"_s,
-                             u"modelEmpty"_s, u"modelError"_s}) {
-                        if (auto* item = window->findChild<QQuickItem*>(name)) {
-                            const QRectF bounds = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-                            controls.insert(name, QJsonObject {{u"x"_s, bounds.x()}, {u"y"_s, bounds.y()},
-                                                      {u"width"_s, bounds.width()}, {u"height"_s, bounds.height()}});
-                        }
+        // --preview-models: --input <fbx> (more than once for tabs),
+        // --output <folder>, --width/--height, --wireframe/--no-grid/
+        // --no-axes/--no-textures/--linked: window.png and report.json there.
+        for (qsizetype i = 0; i + 1 < arguments.size(); ++i) {
+            if (arguments[i] == u"--input"_s)
+                tool.openPath(arguments[i + 1]);
+        }
+        tool.showOpensFbx(arguments.contains(u"--linked"_s));
+        if (!showWindow())
+            return 4;
+        if (option(u"--width"_s).toInt() > 0 || option(u"--height"_s).toInt() > 0) {
+            window->setWindowStates(Qt::WindowNoState);
+            window->resize(qMax(window->minimumWidth(), option(u"--width"_s).toInt() > 0 ? option(u"--width"_s).toInt() : window->width()),
+                qMax(window->minimumHeight(), option(u"--height"_s).toInt() > 0 ? option(u"--height"_s).toInt() : window->height()));
+        }
+        for (const char* off : {"grid", "axes", "textures"}) {
+            if (arguments.contains(u"--no-"_s + QLatin1String(off)))
+                window->setProperty(off, false);
+        }
+        if (arguments.contains(u"--wireframe"_s))
+            window->setProperty("wireframe", true);
+        const QString output = option(u"--output"_s);
+        if (!output.isEmpty()) {
+            QDir().mkpath(output);
+            const auto shot = [&, output] {
+                const bool saved = window->grabWindow().save(QDir(output).filePath(u"window.png"_s));
+                const QObject* view = window->findChild<QObject*>(u"modelRender"_s);
+                QJsonObject controls;
+                for (const auto& name : {u"modelToolbar"_s, u"modelTabs"_s, u"modelView"_s, u"modelFooter"_s,
+                         u"modelEmpty"_s, u"modelError"_s}) {
+                    if (auto* item = window->findChild<QQuickItem*>(name); item && item->isVisible()) {
+                        const QRectF bounds = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                        controls.insert(name, QJsonObject {{u"x"_s, bounds.x()}, {u"y"_s, bounds.y()},
+                                                  {u"width"_s, bounds.width()}, {u"height"_s, bounds.height()}});
                     }
-                    QJsonArray tabs;
-                    for (const QVariant& tab : tool.tabs())
-                        tabs.append(QJsonObject::fromVariantMap(tab.toMap()));
-                    QFile report(QDir(output).filePath(u"report.json"_s));
-                    if (report.open(QIODevice::WriteOnly))
-                        report.write(QJsonDocument(QJsonObject {{u"screenshot"_s, saved},
-                                                       {u"devicePixelRatio"_s, window->devicePixelRatio()},
-                                                       {u"width"_s, window->width()}, {u"height"_s, window->height()},
-                                                       {u"hasModel"_s, tool.hasModel()}, {u"loading"_s, tool.loading()},
-                                                       {u"error"_s, tool.error()}, {u"summary"_s, tool.summary()},
-                                                       {u"tabs"_s, tabs}, {u"controls"_s, controls}})
-                                         .toJson());
-                    if (!arguments.contains(u"--keep-open"_s))
-                        app.exit(saved ? 0 : 5);
-                };
-                // The file is read on a worker: the picture is taken when it
-                // is there, not before.
-                auto* poll = new QTimer(&app);
-                poll->setInterval(100);
-                QObject::connect(poll, &QTimer::timeout, &app, [&, poll, shot] {
-                    if (taken)
-                        return;
-                    if (!tool.loading()) {
-                        poll->stop();
-                        QTimer::singleShot(250, &app, shot);
-                    }
-                });
-                poll->start();
-                QTimer::singleShot(20000, &app, shot);
-            }
-        } else {
-            for (const QString& file : launchFiles)
-                tool.openPath(file);
-            if (!showWindow())
-                return 4;
+                }
+                QJsonArray tabs;
+                for (const QVariant& tab : tool.tabs())
+                    tabs.append(QJsonObject::fromVariantMap(tab.toMap()));
+                QFile report(QDir(output).filePath(u"report.json"_s));
+                if (report.open(QIODevice::WriteOnly))
+                    report.write(QJsonDocument(QJsonObject {{u"screenshot"_s, saved},
+                                                   {u"devicePixelRatio"_s, window->devicePixelRatio()},
+                                                   {u"width"_s, window->width()}, {u"height"_s, window->height()},
+                                                   {u"hasModel"_s, tool.hasModel()}, {u"loading"_s, tool.loading()},
+                                                   {u"error"_s, tool.error()}, {u"summary"_s, tool.summary()},
+                                                   {u"warning"_s, tool.warning()},
+                                                   {u"renderFailure"_s, view ? view->property("failure").toString() : u"no view"_s},
+                                                   {u"tabs"_s, tabs}, {u"controls"_s, controls}})
+                                     .toJson());
+                if (!arguments.contains(u"--keep-open"_s))
+                    app.exit(saved ? 0 : 5);
+            };
+            // The file is read on a worker: the picture is taken when it is
+            // there, not before.
+            auto* poll = new QTimer(&app);
+            poll->setInterval(100);
+            QObject::connect(poll, &QTimer::timeout, &app, [&, poll, shot] {
+                if (tool.loading())
+                    return;
+                poll->stop();
+                QTimer::singleShot(500, &app, shot);
+            });
+            poll->start();
+            QTimer::singleShot(60000, &app, [&] { app.exit(9); });
         }
     }
     const int result = app.exec();

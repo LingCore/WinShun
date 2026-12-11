@@ -19,51 +19,36 @@
         <source>文件里没有可显示的模型</source>
         <translation>The file has no model to show</translation>
     </message>
+    <message>
+        <source>模型太大，内存放不下</source>
+        <translation>The model is too big for the memory available</translation>
+    </message>
 </context>
 <context>
     <name>ModelTool</name>
     <message>
-        <source>FBX 模型 (*.fbx)</source>
-        <translation>FBX models (*.fbx)</translation>
-    </message>
-    <message>
-        <source>所有文件 (*.*)</source>
-        <translation>All files (*.*)</translation>
-    </message>
-    <message>
         <source>%1 个顶点</source>
-        <translation>%1 vertices</translation>
+        <translation>Vertices: %1</translation>
     </message>
     <message>
         <source>%1 个三角面</source>
-        <translation>%1 triangles</translation>
+        <translation>Triangles: %1</translation>
     </message>
     <message>
         <source>%1 个网格</source>
-        <translation>%1 meshes</translation>
+        <translation>Meshes: %1</translation>
     </message>
     <message>
         <source>%1 个材质</source>
-        <translation>%1 materials</translation>
+        <translation>Materials: %1</translation>
     </message>
     <message>
         <source>%1 张贴图</source>
-        <translation>%1 textures</translation>
+        <translation>Textures: %1</translation>
     </message>
     <message>
-        <source>载入 %1 ms</source>
-        <translation>loaded in %1 ms</translation>
-    </message>
-</context>
-<context>
-    <name>ModelView</name>
-    <message>
-        <source>打开 FBX 模型…</source>
-        <translation>Open an FBX model…</translation>
-    </message>
-    <message>
-        <source>选择一个 .fbx 文件，旋转、移动、缩放着看</source>
-        <translation>Pick a .fbx file to turn, move and zoom</translation>
+        <source>%1 张贴图没找到：把贴图和模型放在同一个文件夹里</source>
+        <translation>Textures not found: %1 (put them in the model's folder)</translation>
     </message>
 </context>
 <context>
@@ -85,12 +70,12 @@
         <translation>Back to the opening angle (Home)</translation>
     </message>
     <message>
-        <source>线框：只看边，不看面</source>
-        <translation>Wireframe: edges only</translation>
+        <source>显示实体</source>
+        <translation>Show solid faces</translation>
     </message>
     <message>
-        <source>以线框显示模型</source>
-        <translation>Show the model as wireframe</translation>
+        <source>线框：只看边，不看面</source>
+        <translation>Wireframe: edges only</translation>
     </message>
     <message>
         <source>隐藏地面网格</source>
@@ -115,6 +100,10 @@
     <message>
         <source>显示材质贴图</source>
         <translation>Show the textures</translation>
+    </message>
+    <message>
+        <source>双击 .fbx 在这里打开</source>
+        <translation>Open .fbx files here</translation>
     </message>
 </context>
 <context>
@@ -148,12 +137,62 @@
         <translation>Reading %1…</translation>
     </message>
     <message>
-        <source>左键旋转 · 右键平移 · 滚轮缩放 · 双击回到初始角度</source>
-        <translation>Drag to turn · right-drag to move · wheel to zoom · double-click for the opening angle</translation>
+        <source>左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</source>
+        <translation>Drag: turn · right-drag: move · wheel: zoom · double-click: reset</translation>
+    </message>
+</context>
+<context>
+    <name>ModelsMain</name>
+    <message>
+        <source>打开 FBX 模型</source>
+        <translation>Open an FBX model</translation>
     </message>
     <message>
-        <source>把 FBX 文件拖进窗口，或点「打开」</source>
-        <translation>Drop an FBX file here, or click Open</translation>
+        <source>FBX 模型</source>
+        <translation>FBX models</translation>
+    </message>
+    <message>
+        <source>所有文件</source>
+        <translation>All files</translation>
+    </message>
+    <message>
+        <source>已取消：双击 .fbx 不再用这里打开</source>
+        <translation>Turned off: double-clicking a .fbx no longer opens it here</translation>
+    </message>
+    <message>
+        <source>好了。双击 .fbx 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
+        <translation>Done. If a double-click still opens another app: right-click → Open with → Win顺 模型预览 → Always</translation>
+    </message>
+    <message>
+        <source>没能登记到 Windows</source>
+        <translation>Windows did not take the registration</translation>
+    </message>
+    <message>
+        <source>打开 FBX 模型…</source>
+        <translation>Open an FBX model…</translation>
+    </message>
+    <message>
+        <source>选择一个 .fbx 文件，旋转、移动、缩放着看</source>
+        <translation>Pick a .fbx file to turn, move and zoom</translation>
+    </message>
+</context>
+<context>
+    <name>Renderer</name>
+    <message>
+        <source>无法创建 Direct3D 设备</source>
+        <translation>Cannot create a Direct3D device</translation>
+    </message>
+    <message>
+        <source>着色器编译失败</source>
+        <translation>A shader failed to compile</translation>
+    </message>
+    <message>
+        <source>读回渲染结果失败</source>
+        <translation>Could not read the picture back from the graphics card</translation>
+    </message>
+    <message>
+        <source>显卡内存不够，画不出这个模型</source>
+        <translation>Not enough graphics memory to draw this model</translation>
     </message>
 </context>
 </TS>

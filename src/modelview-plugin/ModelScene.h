@@ -1,8 +1,6 @@
 #pragma once
 
 #include <QImage>
-#include <QString>
-#include <QStringList>
 #include <QVector2D>
 #include <QVector3D>
 
@@ -11,17 +9,18 @@
 
 namespace ws::models {
 
+// Eight floats and no padding: the graphics card's vertex, and compared byte
+// for byte when the corners that agree are merged.
 struct Vertex {
     QVector3D position;
     QVector3D normal;
     QVector2D uv;
 };
+static_assert(sizeof(Vertex) == 8 * sizeof(float));
 
 struct Material {
-    QString name;
-    QVector3D baseColor {0.8f, 0.8f, 0.8f};
+    QVector3D baseColor {0.8f, 0.8f, 0.8f}; // what shows without a texture
     float opacity = 1.0f;
-    bool doubleSided = false;
     int texture = -1; // index into ModelScene::textures
 };
 
@@ -40,15 +39,15 @@ struct MeshPart {
 
 struct SceneStats {
     int meshes = 0;
-    int vertices = 0;
+    int vertices = 0; // as modelling programs count them, not the card's
     int triangles = 0;
     int materials = 0;
     int textures = 0;
-    int animations = 0;
+    int missingTextures = 0; // named by the file; not found, or not readable
 };
 
-// What the viewer draws: every mesh instance with its world transform applied,
-// materials and decoded textures, and the bounds the camera fits.
+// What the viewer draws: every mesh instance with its world transform applied
+// (Y up), materials and decoded textures, and the bounds the camera fits.
 struct ModelScene {
     std::vector<MeshPart> parts;
     std::vector<Material> materials;
@@ -56,11 +55,10 @@ struct ModelScene {
     QVector3D boundsMin;
     QVector3D boundsMax;
     SceneStats stats;
-    QStringList warnings;
 
     bool empty() const { return parts.empty(); }
-    float radius() const;
-    QVector3D center() const;
+    QVector3D center() const { return (boundsMin + boundsMax) * 0.5f; }
+    float radius() const { return (boundsMax - boundsMin).length() * 0.5f; }
 };
 
 using ScenePtr = std::shared_ptr<const ModelScene>;

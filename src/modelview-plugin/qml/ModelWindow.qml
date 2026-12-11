@@ -15,21 +15,32 @@ Window {
     property bool grid: true
     property bool axes: true
     property bool textures: true
+    property string said // a passing word in the footer: what a switch just did
 
     objectName: "modelWindow"
     width: 1080
     height: 720
-    minimumWidth: 560
-    minimumHeight: 400
+    minimumWidth: 640
+    minimumHeight: 420
     color: Theme.page
     flags: Qt.Window | Qt.FramelessWindowHint
     title: window.tool.fileName.length > 0 ? window.tool.fileName + " - " + qsTr("模型预览") : qsTr("模型预览")
 
+    function say(words) {
+        window.said = words
+        saidTimer.restart()
+    }
     function closeCurrent() {
         if (window.tool.tabs.length > 1)
             window.tool.closeTab(window.tool.currentIndex)
         else
             window.close()
+    }
+
+    Timer {
+        id: saidTimer
+        interval: 12000
+        onTriggered: window.said = ""
     }
 
     Shortcut {
@@ -39,6 +50,10 @@ Window {
     Shortcut {
         sequences: [StandardKey.Close]
         onActivated: window.closeCurrent()
+    }
+    Shortcut {
+        sequence: "Esc"
+        onActivated: window.close()
     }
     Shortcut {
         sequence: "Ctrl+Tab"
@@ -97,6 +112,13 @@ Window {
 
         ListView {
             id: tabList
+
+            // The shown tab stays in sight when there are more than fit.
+            function showCurrent() {
+                if (window.tool.currentIndex >= 0)
+                    tabList.positionViewAtIndex(window.tool.currentIndex, ListView.Contain)
+            }
+
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 8
@@ -105,15 +127,21 @@ Window {
             clip: true
             model: window.tool.tabs
             boundsBehavior: Flickable.StopAtBounds
+            onCountChanged: Qt.callLater(tabList.showCurrent)
+            Connections {
+                target: window.tool
+                function onCurrentIndexChanged() { Qt.callLater(tabList.showCurrent) }
+            }
             delegate: Rectangle {
                 id: chip
                 required property int index
                 required property var modelData
-                width: Math.min(240, label.implicitWidth + (modelData.failed ? 46 : 34))
+                readonly property bool current: chip.index === window.tool.currentIndex
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                width: Math.min(240, label.implicitWidth + (chip.modelData.failed ? 54 : 38))
                 height: 28
                 radius: Theme.chipRadius
-                color: index === window.tool.currentIndex ? Theme.chipActive
-                    : hover.hovered ? Theme.chipHover : Theme.chipRest
+                color: chip.current ? Theme.chipActive : hover.hovered ? Theme.chipHover : Theme.chipRest
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
@@ -124,26 +152,26 @@ Window {
                             window.tool.currentIndex = chip.index
                     }
                 }
+                Glyph {
+                    visible: chip.modelData.failed
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "ph:warning-circle"
+                    size: 14
+                    color: Theme.danger
+                }
                 Text {
                     id: label
                     anchors.left: parent.left
                     anchors.leftMargin: chip.modelData.failed ? 26 : 10
                     anchors.right: closeGlyph.left
-                    anchors.rightMargin: 4
+                    anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     text: chip.modelData.title
                     elide: Text.ElideMiddle
                     font.pixelSize: Theme.fontCaption
-                    color: index === window.tool.currentIndex ? Theme.text : Theme.subtext
-                }
-                Glyph {
-                    visible: chip.modelData.failed
-                    anchors.left: parent.left
-                    anchors.leftMargin: 9
-                    anchors.verticalCenter: parent.verticalCenter
-                    glyph: "ph:warning-circle"
-                    size: 14
-                    color: Theme.danger
+                    color: chip.current ? Theme.text : Theme.subtext
                 }
                 Glyph {
                     id: closeGlyph
@@ -157,10 +185,12 @@ Window {
                         id: closeArea
                         anchors.fill: parent
                         anchors.margins: -6
+                        hoverEnabled: true
                         onClicked: window.tool.closeTab(chip.index)
                     }
                 }
                 HoverHandler { id: hover }
+                HoverTip { target: hover.hovered ? chip : null; text: chip.modelData.path; dpr: window.dpr; maxWidth: 560 }
             }
         }
         Hook {
@@ -176,13 +206,14 @@ Window {
     Item {
         id: viewport
         objectName: "modelView"
-        anchors.top: tabs.bottom
+        anchors.top: tabs.visible ? tabs.bottom : toolbarSeam.bottom
         anchors.bottom: footer.top
         anchors.left: parent.left
         anchors.right: parent.right
 
         ModelView {
             id: view
+            objectName: "modelRender"
             anchors.fill: parent
             tool: window.tool
             background: Theme.page
@@ -204,7 +235,7 @@ Window {
             objectName: "modelEmpty"
             anchors.centerIn: parent
             spacing: 12
-            visible: !window.tool.hasModel && !window.tool.loading && window.tool.error.length === 0
+            visible: window.tool.tabs.length === 0
             Glyph {
                 anchors.horizontalCenter: parent.horizontalCenter
                 glyph: "ph:cube-transparent"
@@ -233,12 +264,15 @@ Window {
             }
         }
 
+        // The file could not be read, or read but not drawn.
         Column {
+            id: problem
+            readonly property string why: window.tool.error.length > 0 ? window.tool.error : view.failure
             objectName: "modelError"
             anchors.centerIn: parent
             spacing: 10
             width: Math.min(parent.width - 96, 460)
-            visible: window.tool.error.length > 0
+            visible: problem.why.length > 0
             Glyph {
                 anchors.horizontalCenter: parent.horizontalCenter
                 glyph: "ph:warning-circle"
@@ -246,7 +280,6 @@ Window {
                 color: Theme.danger
             }
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: window.tool.fileName
@@ -256,10 +289,9 @@ Window {
                 elide: Text.ElideMiddle
             }
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: window.tool.error
+                text: problem.why
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontCaption
                 color: Theme.subtext
@@ -294,18 +326,33 @@ Window {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: 8
+            Glyph {
+                visible: window.said.length === 0 && window.tool.warning.length > 0
+                glyph: "ph:warning-circle"
+                size: 14
+                color: Theme.caution
+            }
             Text {
                 id: status
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 font.pixelSize: Theme.uiCaption
-                color: window.tool.error.length > 0 ? Theme.danger : Theme.subtext
-                text: window.tool.loading ? qsTr("正在读取 %1…").arg(window.tool.fileName)
-                    : window.tool.error.length > 0 ? window.tool.error
-                    : window.tool.hasModel ? [window.tool.summary, qsTr("左键旋转 · 右键平移 · 滚轮缩放 · 双击回到初始角度")].join(" · ")
-                    : qsTr("把 FBX 文件拖进窗口，或点「打开」")
+                color: window.said.length > 0 ? Theme.text : Theme.subtext
+                text: window.said.length > 0 ? window.said
+                    : window.tool.loading ? qsTr("正在读取 %1…").arg(window.tool.fileName)
+                    : window.tool.warning.length > 0 ? window.tool.warning + " · " + window.tool.summary
+                    : window.tool.summary
                 HoverHandler { id: statusHover }
                 HoverTip { target: statusHover.hovered && status.truncated ? status : null; text: status.text; dpr: window.dpr; maxWidth: 560 }
+            }
+            // The mouse's three jobs, where there is room beside the counts.
+            Text {
+                id: mouseHint
+                visible: window.tool.hasModel && window.said.length === 0
+                    && status.implicitWidth + mouseHint.implicitWidth + 64 < footer.width
+                text: qsTr("左键旋转 · 右键平移 · 滚轮缩放 · 双击复位")
+                font.pixelSize: Theme.uiCaption
+                color: Theme.faint
             }
         }
     }

@@ -2,10 +2,9 @@
 
 #include "ModelTool.h"
 
-#include <QCursor>
 #include <QMouseEvent>
+#include <QQuickWindow>
 #include <QSGSimpleTextureNode>
-#include <QTimer>
 #include <QWheelEvent>
 
 using namespace ws::models;
@@ -27,7 +26,6 @@ ModelView::ModelView(QQuickItem* parent)
 {
     setFlag(QQuickItem::ItemHasContents);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
-    setAcceptHoverEvents(true);
 }
 
 void ModelView::setTool(ModelTool* tool)
@@ -37,120 +35,42 @@ void ModelView::setTool(ModelTool* tool)
     if (m_tool)
         m_tool->disconnect(this);
     m_tool = tool;
-    if (m_tool) {
-        connect(m_tool, &ModelTool::sceneChanged, this, [this] {
-            frameScene();
-            scheduleRender();
-        });
-    }
-    frameScene();
+    if (m_tool)
+        connect(m_tool, &ModelTool::sceneChanged, this, &QQuickItem::polish);
     emit toolChanged();
-    scheduleRender();
-}
-
-void ModelView::setBackground(const QColor& color)
-{
-    if (m_options.background == color)
-        return;
-    m_options.background = color;
-    emit appearanceChanged();
-    scheduleRender();
-}
-
-void ModelView::setWireframe(bool on)
-{
-    if (m_options.wireframe == on)
-        return;
-    m_options.wireframe = on;
-    emit appearanceChanged();
-    scheduleRender();
-}
-
-void ModelView::setGrid(bool on)
-{
-    if (m_options.grid == on)
-        return;
-    m_options.grid = on;
-    emit appearanceChanged();
-    scheduleRender();
-}
-
-void ModelView::setAxes(bool on)
-{
-    if (m_options.axes == on)
-        return;
-    m_options.axes = on;
-    emit appearanceChanged();
-    scheduleRender();
-}
-
-void ModelView::setTextures(bool on)
-{
-    if (m_options.textures == on)
-        return;
-    m_options.textures = on;
-    emit appearanceChanged();
-    scheduleRender();
-}
-
-void ModelView::frameScene()
-{
-    const ScenePtr scene = m_tool ? m_tool->scene() : ScenePtr();
-    if (scene && !scene->empty())
-        m_camera.frame(*scene);
+    polish();
 }
 
 void ModelView::resetView()
 {
-    const ScenePtr scene = m_tool ? m_tool->scene() : ScenePtr();
-    if (scene && !scene->empty())
-        m_camera.frame(*scene);
-    scheduleRender();
-}
-
-QSize ModelView::pixelSize() const
-{
-    const qreal ratio = window() ? window()->devicePixelRatio() : 1.0;
-    const QSize pixels(qRound(width() * ratio), qRound(height() * ratio));
-    return pixels.expandedTo(QSize(1, 1)).boundedTo(QSize(4096, 4096));
-}
-
-void ModelView::scheduleRender()
-{
-    if (m_pending)
-        return;
-    m_pending = true;
-    QTimer::singleShot(0, this, [this] {
-        m_pending = false;
-        renderNow();
-    });
-}
-
-void ModelView::renderNow()
-{
-    const ScenePtr scene = m_tool ? m_tool->scene() : ScenePtr();
-    if (!scene || scene->empty()) {
-        if (!m_image.isNull()) {
-            m_image = QImage();
-            m_imageNew = true;
-            update();
-        }
-        return;
+    if (Camera* camera = m_tool ? m_tool->camera() : nullptr) {
+        camera->reset();
+        polish();
     }
-    if (width() <= 0 || height() <= 0)
-        return;
-    const QImage image = m_renderer.render(scene, m_camera, pixelSize(), m_options);
-    if (image.isNull())
-        return; // the last picture stays; lastError would only be seen in a log
-    m_image = image;
-    m_imageNew = true;
-    m_dirty = false;
-    update();
 }
 
-void ModelView::render()
+void ModelView::updatePolish()
 {
-    scheduleRender();
+    Camera* camera = m_tool ? m_tool->camera() : nullptr;
+    QString failure;
+    if (!camera) {
+        m_image = QImage();
+        m_renderer.release(); // nothing to show: nothing held on the card
+    } else {
+        const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+        const QSize pixels = QSize(qRound(width() * ratio), qRound(height() * ratio)).boundedTo(QSize(8192, 8192));
+        if (pixels.isEmpty())
+            return;
+        m_image = m_renderer.render(m_tool->scene(), *camera, pixels, m_options);
+        if (m_image.isNull())
+            failure = m_renderer.lastError();
+    }
+    m_imageNew = true;
+    if (m_failure != failure) {
+        m_failure = failure;
+        emit failureChanged();
+    }
+    update();
 }
 
 QSGNode* ModelView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
@@ -175,68 +95,87 @@ QSGNode* ModelView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     return node;
 }
 
-void ModelView::mousePressEvent(QMouseEvent* event)
+void ModelView::itemChange(ItemChange change, const ItemChangeData& data)
 {
-    m_lastPos = event->position();
-    m_drag = event->button() == Qt::LeftButton ? 1 : 2;
-    setCursor(Qt::ClosedHandCursor);
-    event->accept();
-}
-
-void ModelView::mouseMoveEvent(QMouseEvent* event)
-{
-    if (m_drag == 0) {
-        event->ignore();
-        return;
+    if (change == ItemSceneChange && data.window) {
+        connect(data.window, &QWindow::visibleChanged, this, [this](bool visible) {
+            if (visible) {
+                polish();
+            } else {
+                m_renderer.release();
+                m_image = QImage();
+            }
+        });
+    } else if (change == ItemDevicePixelRatioHasChanged) {
+        polish(); // moved to a screen with another scaling: sharp again
     }
-    const QPointF delta = event->position() - m_lastPos;
-    m_lastPos = event->position();
-    if (m_drag == 1)
-        m_camera.orbit(float(delta.x()), float(delta.y()));
-    else
-        m_camera.pan(float(delta.x()), float(delta.y()), int(width()), int(height()));
-    scheduleRender();
-    event->accept();
-}
-
-void ModelView::mouseReleaseEvent(QMouseEvent* event)
-{
-    if (m_drag != 0) {
-        m_drag = 0;
-        unsetCursor();
-        event->accept();
-        return;
-    }
-    event->ignore();
-}
-
-void ModelView::mouseDoubleClickEvent(QMouseEvent* event)
-{
-    if (event->button() == Qt::LeftButton) {
-        resetView();
-        event->accept();
-        return;
-    }
-    event->ignore();
-}
-
-void ModelView::wheelEvent(QWheelEvent* event)
-{
-    const QPoint angle = event->angleDelta();
-    if (angle.y() == 0) {
-        event->ignore();
-        return;
-    }
-    m_camera.zoom(float(angle.y()) / 120.0f);
-    scheduleRender();
-    event->accept();
+    QQuickItem::itemChange(change, data);
 }
 
 void ModelView::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
 {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (newGeometry.size() != oldGeometry.size())
-        scheduleRender();
+        polish();
+}
+
+void ModelView::mousePressEvent(QMouseEvent* event)
+{
+    if (!m_tool || !m_tool->camera()) {
+        event->ignore();
+        return;
+    }
+    m_lastPos = event->position();
+    m_drag = event->button();
+    setCursor(Qt::ClosedHandCursor);
+}
+
+void ModelView::mouseMoveEvent(QMouseEvent* event)
+{
+    Camera* camera = m_tool ? m_tool->camera() : nullptr;
+    if (m_drag == Qt::NoButton || !camera) {
+        event->ignore();
+        return;
+    }
+    const QPointF delta = event->position() - m_lastPos;
+    m_lastPos = event->position();
+    if (m_drag == Qt::LeftButton)
+        camera->orbit(float(delta.x()), float(delta.y()));
+    else
+        camera->pan(float(delta.x()), float(delta.y()), float(height()));
+    polish();
+}
+
+void ModelView::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == m_drag)
+        mouseUngrabEvent();
+}
+
+void ModelView::mouseUngrabEvent()
+{
+    m_drag = Qt::NoButton;
+    unsetCursor();
+}
+
+void ModelView::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton)
+        resetView();
+    else
+        event->ignore();
+}
+
+void ModelView::wheelEvent(QWheelEvent* event)
+{
+    Camera* camera = m_tool ? m_tool->camera() : nullptr;
+    const int angle = event->angleDelta().y();
+    if (!camera || angle == 0) {
+        event->ignore();
+        return;
+    }
+    camera->zoom(float(angle) / 120.0f);
+    polish();
 }
 
 } // namespace ws::modelview

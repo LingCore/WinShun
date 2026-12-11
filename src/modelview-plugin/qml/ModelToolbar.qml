@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import WinShun
 
 // 打开 a model, 重置视图; whether the model is drawn as 线框, with the
-// 网格 and 坐标轴, and with its 贴图.
+// 网格 and 坐标轴, and with its 贴图. At the right, whether a double-click
+// on a .fbx opens it here.
 Item {
     id: bar
 
@@ -30,14 +31,32 @@ Item {
         flat: true
         role: "toolbar"
         Layout.preferredHeight: 32
+        Accessible.name: toolButton.text.length > 0 ? toolButton.text : toolButton.tip
         HoverHandler { id: hover }
         HoverTip { target: hover.hovered && toolButton.tip.length > 0 ? toolButton : null; text: toolButton.tip; dpr: bar.dpr }
+    }
+
+    // An icon that stays down while what it names is on: tinted, not filled
+    // like a button that does something.
+    component Switched: ToolButton {
+        id: switched
+        property bool active
+        Layout.preferredWidth: 34
+        Accessible.checkable: true
+        Accessible.checked: switched.active
+        Rectangle {
+            z: -1
+            anchors.fill: parent
+            radius: Theme.chipRadius
+            color: Theme.chipActive
+            visible: switched.active && switched.enabled
+        }
     }
 
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        anchors.rightMargin: 16
         spacing: 2
 
         ToolButton {
@@ -60,34 +79,47 @@ Item {
             Layout.rightMargin: 6
             color: Theme.divider
         }
-        ToolButton {
+        Switched {
             glyph: "ph:cube-transparent"
-            highlighted: bar.wireframe
+            active: bar.wireframe
             enabled: bar.tool.hasModel
-            tip: bar.wireframe ? qsTr("线框：只看边，不看面") : qsTr("以线框显示模型")
+            tip: bar.wireframe ? qsTr("显示实体") : qsTr("线框：只看边，不看面")
             onClicked: bar.wireframeToggled()
         }
-        ToolButton {
+        Switched {
             glyph: "ph:grid-four"
-            highlighted: bar.grid
+            active: bar.grid
             enabled: bar.tool.hasModel
             tip: bar.grid ? qsTr("隐藏地面网格") : qsTr("显示地面网格")
             onClicked: bar.gridToggled()
         }
-        ToolButton {
+        Switched {
             glyph: "ph:arrows-out-cardinal"
-            highlighted: bar.axes
+            active: bar.axes
             enabled: bar.tool.hasModel
             tip: bar.axes ? qsTr("隐藏坐标轴") : qsTr("显示坐标轴")
             onClicked: bar.axesToggled()
         }
-        ToolButton {
+        Switched {
             glyph: "ph:image"
-            highlighted: bar.textures
+            active: bar.textures
             enabled: bar.tool.hasModel
             tip: bar.textures ? qsTr("不显示材质贴图") : qsTr("显示材质贴图")
             onClicked: bar.texturesToggled()
         }
         Item { Layout.fillWidth: true }
+        Text {
+            text: qsTr("双击 .fbx 在这里打开")
+            font.pixelSize: Theme.fontCaption
+            color: Theme.subtext
+            Layout.rightMargin: 8
+        }
+        ToggleSwitch {
+            dpr: bar.dpr
+            word: false
+            checked: bar.tool.opensFbx
+            Accessible.name: qsTr("双击 .fbx 在这里打开")
+            onToggled: (on) => bar.tool.setOpensFbx(on)
+        }
     }
 }
