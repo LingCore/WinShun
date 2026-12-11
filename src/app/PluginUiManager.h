@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -45,6 +46,16 @@ class PluginUiController : public QObject {
     Q_PROPERTY(QString iconGlyph READ iconGlyph NOTIFY chromeChanged FINAL)
     Q_PROPERTY(bool resizable READ resizable NOTIFY chromeChanged FINAL)
     Q_PROPERTY(bool closeOnEscape READ closeOnEscape NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool closeOnCtrlD READ closeOnCtrlD NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool closeButton READ closeButton NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool showSourceBadge READ showSourceBadge NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool collapsible READ collapsible NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool collapsed READ collapsed NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(bool toggleTopmostOnCtrlT READ toggleTopmostOnCtrlT NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(int collapsedHeight READ collapsedHeight NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(QVariantList titleBarActions READ titleBarActions NOTIFY chromeChanged FINAL)
+    Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY chromeChanged FINAL)
     Q_PROPERTY(bool scrollable READ scrollable NOTIFY chromeChanged FINAL)
     Q_PROPERTY(int padding READ padding NOTIFY chromeChanged FINAL)
     Q_PROPERTY(QVariantList toolbar READ toolbar NOTIFY treeChanged FINAL)
@@ -65,6 +76,7 @@ public:
         std::function<void()> closeWindow;
         std::function<void(const QString& text)> copyText;
         std::function<void(const QString& url)> openUrl;
+        std::function<void(bool)> setAlwaysOnTop;
         std::function<QString(const QString& title, const QStringList& extensions)> pickFile;
         std::function<QString(const QString& title)> pickFolder;
     };
@@ -82,6 +94,16 @@ public:
     QString iconGlyph() const { return m_spec.iconGlyph; }
     bool resizable() const { return m_spec.resizable; }
     bool closeOnEscape() const { return m_spec.closeOnEscape; }
+    bool closeOnCtrlD() const { return m_spec.closeOnCtrlD; }
+    bool closeButton() const { return m_spec.closeButton; }
+    bool showSourceBadge() const { return m_spec.showSourceBadge; }
+    bool collapsible() const { return m_spec.collapsible; }
+    bool collapsed() const { return m_spec.collapsed; }
+    bool alwaysOnTop() const { return m_spec.alwaysOnTop; }
+    bool toggleTopmostOnCtrlT() const { return m_spec.toggleTopmostOnCtrlT; }
+    int collapsedHeight() const { return m_spec.collapsedHeight; }
+    QVariantList titleBarActions() const { return m_titleBarActions; }
+    QVariantList shortcuts() const { return m_shortcuts; }
     bool scrollable() const { return m_spec.scrollable; }
     int padding() const { return m_spec.padding; }
     QVariantList toolbar() const { return m_toolbar; }
@@ -109,6 +131,9 @@ public:
     Q_INVOKABLE QVariant valueOf(const QString& id, const QVariant& fallback = {}) const;
     Q_INVOKABLE void setValue(const QString& id, const QVariant& value, bool emitEvent = true, const QString& eventType = QStringLiteral("change"));
     Q_INVOKABLE void clickButton(const QString& id, const QString& copy, const QString& copyFrom, const QString& openUrl, bool closeAfter);
+    Q_INVOKABLE void chromeAction(const QString& id);
+    Q_INVOKABLE void shortcutEvent(const QString& id);
+    Q_INVOKABLE void toggleTopmost();
     Q_INVOKABLE void listEvent(const QString& id, const QString& type, const QString& itemId, const QVariant& itemData, const QString& actionId = {});
     Q_INVOKABLE void tabChanged(const QString& id, const QString& tabId);
     Q_INVOKABLE void pickFile(const QString& id, const QString& dialogTitle, const QStringList& extensions);
@@ -142,6 +167,8 @@ private:
     QVariantList m_body;
     QVariantMap m_footer;
     QVariantMap m_values;
+    QVariantList m_titleBarActions;
+    QVariantList m_shortcuts;
     QVariantMap m_patches; // nodeId -> QVariantMap of patched properties
     int m_patchSeq = 0;
 
@@ -211,6 +238,9 @@ private:
         QPointer<WindowFrame> frame;
         QPointer<SavedWindowSize> savedSize;
         QString dataDir;
+        QSize expandedSize {plugin::ui::kDefaultWidth, plugin::ui::kDefaultHeight};
+        bool collapsed = false;
+        int expandedMaxHeight = 0;
         bool closingProgrammatically = false;
     };
 

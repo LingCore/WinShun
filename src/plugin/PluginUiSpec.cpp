@@ -5,7 +5,9 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QKeySequence>
 #include <QRegularExpression>
+#include <QSet>
 #include <QUrl>
 
 #include <algorithm>
@@ -340,6 +342,7 @@ std::optional<QJsonObject> parseButtonNode(const QJsonObject& o, const QString& 
     node.insert(u"variant"_s, pickEnum(o.value(u"variant"_s), {u"default", u"primary", u"danger", u"subtle"}, u"default"));
     node.insert(u"disabled"_s, o.value(u"disabled"_s).toBool(false));
     node.insert(u"visible"_s, o.value(u"visible"_s).toBool(true));
+    node.insert(u"tabFocus"_s, o.value(u"tabFocus"_s).toBool(true));
     node.insert(u"fill"_s, o.value(u"fill"_s).toBool(false));
     node.insert(u"tooltip"_s, cleanOneLine(o.value(u"tooltip"_s).toString(), 200));
     if (o.contains(u"copy"_s) && o.value(u"copy"_s).isString())
@@ -415,6 +418,7 @@ std::optional<QJsonObject> parseNode(const QJsonValue& raw, int depth, ParseStat
     if (!id.isEmpty())
         node.insert(u"id"_s, id);
     node.insert(u"visible"_s, o.value(u"visible"_s).toBool(true));
+    node.insert(u"tabFocus"_s, o.value(u"tabFocus"_s).toBool(true));
     node.insert(u"fill"_s, o.value(u"fill"_s).toBool(false));
     if (o.contains(u"width"_s))
         node.insert(u"width"_s, clampInt(o.value(u"width"_s), 0, 24, kMaxWindowWidth));
@@ -646,6 +650,7 @@ std::optional<QJsonObject> parseNode(const QJsonValue& raw, int depth, ParseStat
         node.insert(u"placeholder"_s, cleanOneLine(o.value(u"placeholder"_s).toString(), kMaxShortTextChars));
         node.insert(u"mono"_s, o.value(u"mono"_s).toBool(false));
         node.insert(u"readOnly"_s, o.value(u"readOnly"_s).toBool(false));
+        node.insert(u"tabMovesFocus"_s, o.value(u"tabMovesFocus"_s).toBool(false));
         node.insert(u"minLines"_s, clampInt(o.value(u"minLines"_s), 4, 2, 30));
         node.insert(u"maxLines"_s, clampInt(o.value(u"maxLines"_s), 12, node.value(u"minLines"_s).toInt(), 60));
         node.insert(u"live"_s, o.value(u"live"_s).toBool(false));
@@ -1177,8 +1182,91 @@ std::optional<WindowSpec> parseOpen(const QJsonObject& arguments, const Context&
     spec.resizable = arguments.value(u"resizable"_s).toBool(true);
     spec.rememberSize = arguments.value(u"rememberSize"_s).toBool(true);
     spec.closeOnEscape = arguments.value(u"closeOnEscape"_s).toBool(true);
+    spec.closeOnCtrlD = arguments.value(u"closeOnCtrlD"_s).toBool(false);
+    spec.closeButton = arguments.value(u"closeButton"_s).toBool(true);
+    spec.showSourceBadge = arguments.value(u"showSourceBadge"_s).toBool(true);
+    spec.collapsible = arguments.value(u"collapsible"_s).toBool(false);
+    spec.collapsed = spec.collapsible && arguments.value(u"collapsed"_s).toBool(false);
+    spec.hasAlwaysOnTop = arguments.contains(u"alwaysOnTop"_s);
+    spec.alwaysOnTop = arguments.value(u"alwaysOnTop"_s).toBool(false);
+    spec.toggleTopmostOnCtrlT = arguments.value(u"toggleTopmostOnCtrlT"_s).toBool(false);
+    if (spec.collapsible) {
+        spec.collapsedHeight = clampInt(arguments.value(u"collapsedHeight"_s), 48, kMinCollapsedWindowHeight, 96);
+    }
     spec.scrollable = arguments.value(u"scrollable"_s).toBool(true);
     spec.padding = clampInt(arguments.value(u"padding"_s), 16, 0, 32);
+
+    if (arguments.contains(u"titleBarActions"_s)) {
+        const QJsonValue rawActions = arguments.value(u"titleBarActions"_s);
+        if (!rawActions.isArray() || rawActions.toArray().size() > kMaxTitleBarActions) {
+            fail(error, u"titleBarActions 必须是最多 %1 个按钮的数组"_s.arg(kMaxTitleBarActions));
+            return std::nullopt;
+        }
+        QJsonArray actions;
+        for (qsizetype i = 0; i < rawActions.toArray().size(); ++i) {
+            const QJsonValue rawAction = rawActions.toArray().at(i);
+            if (!rawAction.isObject()) {
+                fail(error, u"titleBarActions[%1] 必须是按钮对象"_s.arg(i));
+                return std::nullopt;
+            }
+            const QJsonObject action = rawAction.toObject();
+            const QString actionId = action.value(u"id"_s).toString().trimmed();
+            const QString icon = normalizeIconGlyph(action.value(u"icon"_s));
+            const QString text = cleanOneLine(action.value(u"text"_s).toString(), 80);
+            if (!isValidId(actionId) || (icon.isEmpty() && text.isEmpty())) {
+                fail(error, u"titleBarActions[%1] 需要合法 id 和 text 或 icon"_s.arg(i));
+                return std::nullopt;
+            }
+            actions.append(QJsonObject {
+                {u"id"_s, actionId},
+                {u"icon"_s, icon},
+                {u"text"_s, text},
+                {u"tooltip"_s, cleanOneLine(action.value(u"tooltip"_s).toString(), 200)},
+            });
+        }
+        spec.titleBarActions = actions;
+    }
+
+    spec.closeOnTitleBarMiddleClick = arguments.value(u"closeOnTitleBarMiddleClick"_s).toBool(false);
+    if (arguments.contains(u"titleBarDoubleClickAction"_s)) {
+        const QString actionId = arguments.value(u"titleBarDoubleClickAction"_s).toString();
+        if (!isValidId(actionId) || std::none_of(spec.titleBarActions.cbegin(), spec.titleBarActions.cend(), [&](const QJsonValue& action) {
+                return action.toObject().value(u"id"_s).toString() == actionId;
+            })) {
+            fail(error, u"titleBarDoubleClickAction 必须引用已声明的标题栏动作"_s);
+            return std::nullopt;
+        }
+        spec.titleBarDoubleClickAction = actionId;
+    }
+
+    if (arguments.contains(u"shortcuts"_s)) {
+        const QJsonValue rawShortcuts = arguments.value(u"shortcuts"_s);
+        if (!rawShortcuts.isArray() || rawShortcuts.toArray().size() > kMaxShortcuts) {
+            fail(error, u"shortcuts 必须是最多 %1 项的数组"_s.arg(kMaxShortcuts));
+            return std::nullopt;
+        }
+        QSet<QString> sequences;
+        QSet<QString> ids;
+        for (qsizetype i = 0; i < rawShortcuts.toArray().size(); ++i) {
+            const QJsonValue rawShortcut = rawShortcuts.toArray().at(i);
+            if (!rawShortcut.isObject()) {
+                fail(error, u"shortcuts[%1] 必须是对象"_s.arg(i));
+                return std::nullopt;
+            }
+            const QJsonObject shortcut = rawShortcut.toObject();
+            const QString shortcutId = shortcut.value(u"id"_s).toString().trimmed();
+            const QString sequence = cleanOneLine(shortcut.value(u"sequence"_s).toString(), 40);
+            const QKeySequence parsedSequence = QKeySequence::fromString(sequence, QKeySequence::PortableText);
+            if (!isValidId(shortcutId) || sequence.isEmpty() || parsedSequence.isEmpty()
+                || ids.contains(shortcutId) || sequences.contains(sequence)) {
+                fail(error, u"shortcuts[%1] 需要唯一且合法的 id 和 sequence"_s.arg(i));
+                return std::nullopt;
+            }
+            ids.insert(shortcutId);
+            sequences.insert(sequence);
+            spec.shortcuts.append(QJsonObject {{u"id"_s, shortcutId}, {u"sequence"_s, sequence}});
+        }
+    }
 
     ParseState state {0, ctx};
     if (arguments.contains(u"toolbar"_s) && !arguments.value(u"toolbar"_s).isNull()) {
@@ -1245,6 +1333,10 @@ std::optional<UpdateSpec> parseUpdate(const QJsonObject& arguments, const Contex
         u.hasIcon = true;
         parseWindowIcon(arguments.value(u"icon"_s).toString(), ctx, u.iconSource, u.iconGlyph);
     }
+    if (arguments.contains(u"collapsed"_s))
+        u.collapsed = arguments.value(u"collapsed"_s).toBool(false);
+    if (arguments.contains(u"alwaysOnTop"_s))
+        u.alwaysOnTop = arguments.value(u"alwaysOnTop"_s).toBool(false);
 
     ParseState state {0, ctx};
     if (arguments.contains(u"toolbar"_s)) {
@@ -1315,6 +1407,10 @@ std::optional<UpdateSpec> parseUpdate(const QJsonObject& arguments, const Contex
 
 bool applyUpdate(WindowSpec& spec, const UpdateSpec& update, const Context& ctx, bool* structureChanged, QString* error)
 {
+    if (update.collapsed.has_value() && !spec.collapsible) {
+        fail(error, u"此窗口未启用折叠"_s);
+        return false;
+    }
     bool changed = false;
     if (update.title)
         spec.title = *update.title;
@@ -1323,6 +1419,12 @@ bool applyUpdate(WindowSpec& spec, const UpdateSpec& update, const Context& ctx,
     if (update.hasIcon) {
         spec.iconSource = update.iconSource;
         spec.iconGlyph = update.iconGlyph;
+    }
+    if (update.collapsed)
+        spec.collapsed = *update.collapsed;
+    if (update.alwaysOnTop) {
+        spec.alwaysOnTop = *update.alwaysOnTop;
+        spec.hasAlwaysOnTop = true;
     }
     if (update.toolbar) {
         spec.toolbar = *update.toolbar;

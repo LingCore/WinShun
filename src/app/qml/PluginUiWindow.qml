@@ -39,7 +39,8 @@ Window {
     readonly property var toolbarItems: asList(controller.toolbar)
     readonly property bool hasToolbar: toolbarItems.length > 0
     readonly property bool toolbarHasFiller: toolbarItems.some(n => Boolean(n && (n.fill || (n.type === "spacer" && n.size === undefined))))
-    readonly property bool hasFooter: activeNoticeText.length > 0 || footerText.length > 0 || footerActions.length > 0
+    readonly property bool hasFooter: !controller.collapsed
+                                      && (activeNoticeText.length > 0 || footerText.length > 0 || footerActions.length > 0)
 
     function toneColor(tone) {
         if (tone === "ok") return Theme.success
@@ -116,8 +117,33 @@ Window {
 
     Shortcut {
         sequence: "Escape"
+        autoRepeat: false
         enabled: window.controller.closeOnEscape
         onActivated: window.close()
+    }
+    Repeater {
+        model: window.controller.shortcuts
+        delegate: Item {
+            id: shortcutEntry
+            required property var modelData
+            Shortcut {
+                autoRepeat: false
+                sequence: String(shortcutEntry.modelData.sequence)
+                onActivated: window.controller.shortcutEvent(String(shortcutEntry.modelData.id))
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+D"
+        autoRepeat: false
+        enabled: window.controller.closeOnCtrlD
+        onActivated: window.close()
+    }
+    Shortcut {
+        sequence: "Ctrl+T"
+        autoRepeat: false
+        enabled: window.controller.toggleTopmostOnCtrlT
+        onActivated: window.controller.toggleTopmost()
     }
 
     Component {
@@ -138,30 +164,61 @@ Window {
         title: window.title
         iconSource: window.controller.iconSource
         iconGlyph: window.controller.iconGlyph
-        maximizable: window.controller.resizable
+        maximizable: window.controller.resizable && !window.controller.collapsed
+        closeable: window.controller.closeButton
         leadingTools: [
-            Tag {
-                id: sourceTag
-                objectName: "pluginUiSourceTag"
-                dpr: window.dpr
-                text: window.controller.official
-                      ? window.controller.pluginName
-                      : qsTr("插件 · %1").arg(window.controller.pluginName)
-                HoverHandler { id: sourceHover }
-                HoverTip {
-                    target: sourceHover.hovered ? sourceTag : null
-                    text: window.controller.pluginId
+            Item {
+                width: window.controller.showSourceBadge ? sourceTag.width : 0
+                height: window.controller.showSourceBadge ? sourceTag.height : 0
+
+                Tag {
+                    id: sourceTag
+                    objectName: "pluginUiSourceTag"
+                    visible: window.controller.showSourceBadge
                     dpr: window.dpr
+                    text: window.controller.official
+                          ? window.controller.pluginName
+                          : qsTr("插件 · %1").arg(window.controller.pluginName)
+                    HoverHandler { id: sourceHover }
+                    HoverTip {
+                        target: sourceHover.hovered ? sourceTag : null
+                        text: window.controller.pluginId
+                        dpr: window.dpr
+                    }
                 }
             }
         ]
+        tools: Row {
+            spacing: 2
+            Repeater {
+                model: window.controller.titleBarActions
+                delegate: FlatButton {
+                    id: titleAction
+                    required property var modelData
+                    objectName: "pluginUiChromeAction_" + String(modelData.id)
+                    dpr: window.dpr
+                    text: String(modelData.text || "")
+                    glyph: String(modelData.icon || "")
+                    flat: true
+                    role: "toolbar"
+                    Accessible.name: text || String(modelData.tooltip || modelData.id)
+                    onClicked: window.controller.chromeAction(String(modelData.id || ""))
+                    HoverHandler { id: titleActionHover }
+                    HoverTip {
+                        target: titleActionHover.hovered && text.length > 0 ? titleAction : null
+                        text: String(titleAction.modelData.tooltip || "")
+                        dpr: window.dpr
+                    }
+                }
+            }
+        }
     }
 
     // Optional pinned toolbar under title bar.
     Item {
         id: toolbarArea
         objectName: "pluginUiToolbar"
-        visible: window.hasToolbar
+        visible: !window.controller.collapsed && window.hasToolbar
         anchors.top: titleBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -203,7 +260,7 @@ Window {
 
     Hook {
         id: toolbarSeam
-        visible: window.hasToolbar
+        visible: !window.controller.collapsed && window.hasToolbar
         anchors.top: toolbarArea.bottom
         width: parent.width
         height: visible ? toolbarSeam.out("thickness", Theme.edge(window.dpr)) : 0
@@ -215,6 +272,7 @@ Window {
     Item {
         id: bodyHost
         objectName: "pluginUiBody"
+        visible: !window.controller.collapsed
         anchors.top: window.hasToolbar ? toolbarSeam.bottom : titleBar.bottom
         anchors.bottom: window.hasFooter ? footerBar.top : parent.bottom
         anchors.left: parent.left

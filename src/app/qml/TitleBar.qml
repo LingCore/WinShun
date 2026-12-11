@@ -21,6 +21,7 @@ Item {
     property bool closeIntercepted: false
     // false: a window of one size (WindowFrame.setFixedSize) has no maximise button.
     property bool maximizable: true
+    property bool closeable: true
     // false: only the caption buttons, over a window that shows its own name (the first-run setup).
     property bool labelled: true
     // The window's own buttons, left of the caption buttons (the settings' 捐赠): clicks, not the drag area.
@@ -43,8 +44,7 @@ Item {
         frame.addControl(buttons)
         frame.addControl(toolRow)
         frame.addControl(leadingToolRow)
-        if (maximizable)
-            frame.setMaximizeButton(maximize)
+        frame.setMaximizeButton(maximize)
     }
 
     Image {
@@ -111,7 +111,7 @@ Item {
 
         signal clicked()
 
-        width: 46
+        width: visible ? 46 : 0
         height: bar.height
         color: red ? (pressed ? Theme.closePressed : Theme.closeHover)
              : pressed ? Qt.alpha(bar.foreground, 0.04)
@@ -163,6 +163,7 @@ Item {
         }
         CaptionButton {
             glyph: "" // ChromeClose
+            visible: bar.closeable
             closes: true
             onClicked: bar.closeIntercepted ? bar.closeRequested() : bar.Window.window.close()
         }

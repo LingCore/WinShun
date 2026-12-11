@@ -329,9 +329,12 @@ def on_ui_event(ev, plugin):
 - **键盘**（0.84.0 起，#640）：`Tab` / `Shift+Tab` 按节点书写顺序在控件间移动，要去的控件不在可见范围时自动滚过去。`textarea` 里按 `Tab` 同样跳到下一个控件；`mono: true`（用来写代码）时 `Tab` 输入制表符，`Ctrl+Tab` 跳走。
 - **零往返本地按钮动作**：`button` 支持 `copy`（复制固定文本）、`copyFrom`（复制窗口内指定 `id` 控件的当前值或 `code`/`text` 内容）、`openUrl`（打开 `http`/`https`/`mailto` 链接）和 `close: true`（关闭当前窗口），点击由主程序立即执行；若同时给了 `id`，仍会照常通知插件。
 - **原位更新（不丢滚动与焦点）**：推荐用 `ui_update` 的 `patch`（`{"节点id": {"text": …, "disabled": …, "items": …, "visible": …}}`）和 `values`（`{"控件id": 新值}`）更新界面，只在界面结构变化时传 `body` / `toolbar`。`notice` 可在底栏短暂显示 `{"text", "tone", "durationMs"}` 提示。
+- **键盘导航**：按钮、单行输入、多行输入和复选框可用 `tabFocus: false` 跳过 Tab 导航。多行输入设为 `tabMovesFocus: true` 时，Tab 和 Shift+Tab 分别移向下一个和上一个控件，不插入制表符。
+- **标题栏手势**：在 `ui_open` 中，`titleBarDoubleClickAction` 可引用一个已声明的 `titleBarActions` 动作 ID。双击标题栏拖动区会发出同一个 `chromeAction` 事件，取代系统最大化手势。`closeOnTitleBarMiddleClick: true` 允许中键点击拖动区关闭窗口。标题栏按钮不受这两个手势影响。
+- **来源标签**：`ui_open` 的 `showSourceBadge` 默认为 `true`，标题栏显示插件来源标签。紧凑工具窗或固定笔记可设置为 `false`，隐藏标签并释放其占用的标题栏空间。
 - **事件通知（`ui/event`）**：用户交互经单向通知 `ui/event` 发给插件，格式为 `{"windowId", "type", "id", "value", "values", ...}`，其中 `values` 是当前窗口全部具名控件的实时值快照。`type` 包括：`click`（按钮）、`change`（控件值变化）、`submit`（输入框回车）、`select` / `activate` / `rowAction`（列表单击、双击/回车、行内按钮，附 `item` 与 `action`）、`tab`（切换页签）、`closed`（用户关闭窗口）。
 - **安全边界与生命周期**：
-  - 窗口标题栏固定带有不可隐藏的插件来源徽章（第三方插件标为「插件 · 名称」，悬停显示插件 ID），防止冒充主程序对话框。
+  - 默认显示插件来源徽章（第三方插件标为「插件 · 名称」，悬停显示插件 ID）；插件可通过 `showSourceBadge: false` 隐藏此标签。窗口本身仍是独立的宿主原生窗口。
   - 每个插件最多同时打开 4 个窗口、全宿主最多 16 个；组件树深度 ≤ 12、节点总数 ≤ 500、列表项 ≤ 2000、KV ≤ 100、下拉选项 ≤ 200、页签 ≤ 12。
   - `image` 只允许插件目录或 `<id>.data` 内的常规无链接栅格图片（≤ 8 MiB）或经校验的 `data:image/(png|jpeg|webp|gif);base64,…`（≤ 512 KiB），拒绝 SVG、UNC 与外链；`openUrl` 仅允许 `http` / `https` / `mailto`；文字统一按纯文本渲染并清理控制/双向字符。
   - 仅在用户近期刚触发该插件（`action`、`showSettings`、`menu`、`picture`、`hotkey` 或窗口交互）时允许激活到前台；有宿主窗口打开期间插件不会因空闲退出、常驻淘汰或后台静默更新被中断；插件停用、退出或崩溃时宿主自动关闭其全部窗口。
@@ -371,8 +374,8 @@ def on_ui_event(ev, plugin):
 
 | 工具 | 权限 | 参数 | 做什么 |
 |---|---|---|---|
-| `ui_open` | `ui` | `id`（默认 `"main"`）、`title`、`body`，可选 `subtitle`、`icon`、`width`、`height`、`minWidth`、`minHeight`、`resizable`、`scrollable`、`padding`、`closeOnEscape`、`toolbar`、`footer`、`focus` | 打开或替换由 Win顺 主程序直接渲染的原生窗口（见下面“使用主程序原生界面”），返回 `{windowId, open}` |
-| `ui_update` | `ui` | `id`（默认 `"main"`），可选 `patch`、`values`、`title`、`subtitle`、`icon`、`toolbar`、`body`、`footer`、`notice`、`focus`、`activate` | 原位更新已打开的宿主界面窗口：`patch`（按节点 `id` 局部更新属性）与 `values` 不重建界面树、不打断滚动和焦点；`notice` 在底栏短暂提示 |
+| `ui_open` | `ui` | `id`（默认 `"main"`）、`title`、`body`，可选 `subtitle`、`icon`、`width`、`height`、`minWidth`、`minHeight`、`resizable`、`scrollable`、`padding`、`closeOnEscape`、`closeOnCtrlD`、`closeButton`、`showSourceBadge`（默认 `true`）、`collapsible`、`collapsed`、`collapsedHeight`、`alwaysOnTop`、`toggleTopmostOnCtrlT`、`titleBarActions`、`titleBarDoubleClickAction`、`closeOnTitleBarMiddleClick`、`shortcuts`、`toolbar`、`footer`、`focus` | 打开或替换由 Win顺 主程序直接渲染的原生窗口（见下面“使用主程序原生界面”），返回 `{windowId, open}`。可折叠窗口用 `ui_update` 的 `collapsed` 切换状态；标题栏动作通过 `ui/event` 发送 `chromeAction` 事件。`shortcuts` 是 `{id, sequence}` 数组，按下后发送 `shortcut` 事件。`showSourceBadge` 控制标题栏中的插件来源标签。 |
+| `ui_update` | `ui` | `id`（默认 `"main"`），可选 `patch`、`values`、`title`、`subtitle`、`icon`、`collapsed`、`alwaysOnTop`、`toolbar`、`body`、`footer`、`notice`、`focus`、`activate` | 原位更新已打开的宿主界面窗口：`patch`（按节点 `id` 局部更新属性）与 `values` 不重建界面树、不打断滚动和焦点；常规内容更新保留窗口尺寸；折叠/展开切换时恢复展开尺寸；`notice` 在底栏短暂提示 |
 | `ui_close` | `ui` | `id`（默认 `"main"`）或 `all: true` | 关闭指定或全部本插件的宿主界面窗口，返回 `{closed}` |
 | `register_hotkeys` | `ui` | `keys` | 代注册本插件的全局快捷键；支持录制器接受的组合及 PrintScreen，返回逐键的注册错误 |
 | `picture_edit` | `ui` | `file`、`project`（可选）、`result`（可选）、`resultProject`（可选） | 0.76.0 起（`capabilities.pictureEdit`）。把插件数据文件夹里的一张图交给 Win顺 的标注编辑器（要截图插件 1.1.66 以上并开着）：`file` 是现在的图，`project` 是它的标注工程（`.wsedit`，有就接着改）。这两个文件只读、不删。马上回 `{session}`。用户点“完成”（或 `Enter`、`Ctrl+S`）后，Win顺 把成品图写到 `result`（`.png` / `.jpg` / `.jpeg` / `.bmp`；不写就是 `file` 本身，`file` 是别的格式时必须写）、把标注工程写到 `resultProject`（不写就是 `project`；两个都没有就不写工程），然后发 `pictureEdited` 通知：`{session, saved: true, file, project, width, height}`；没点完成就关了（`Esc`、关窗口、又打开了别的图、截图插件退出）是 `{session, saved: false}`。不管图改没改，“完成”都会交回，工程也总是完整的一份（底图 + 标注，没画东西时标注为空）。四个路径都必须在插件自己的数据文件夹里；全程不经过剪贴板，也不进剪贴板历史。同一时间编辑器只开一张图，再调一次会顶掉上一张（上一张收到 `saved: false`）。`winshun.py` 里是 `plugin.edit_picture(file, project=None, result=None, result_project=None)` 和 `serve(..., on_picture_edited=...)`；`winshun.h` 是 `editPicture(spec)` 和虚函数 `pictureEdited(result)`；`WinShun.psm1` 是 `-OnPictureEdited`写不出结果时通知是 `{session, saved: false, error}`；工程没写出时通知里没有 `project`。 |

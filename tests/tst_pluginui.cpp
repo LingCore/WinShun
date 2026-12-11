@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -21,6 +22,7 @@
 #include <QUrl>
 
 #include <memory>
+#include <windows.h>
 
 using namespace Qt::StringLiterals;
 using namespace ws;
@@ -238,6 +240,232 @@ private slots:
         QCOMPARE(spec->body.at(2).toObject().value(u"value"_s).toDouble(), 0.8);
     }
 
+    void windowChromeOptionsAndCollapseTransitions()
+    {
+        const Context ctx;
+        QString err;
+        auto spec = parseOpen({
+            {u"title"_s, u"Pinned note"_s},
+            {u"collapsible"_s, true},
+            {u"collapsed"_s, true},
+            {u"collapsedHeight"_s, 52},
+            {u"closeButton"_s, false},
+            {u"closeOnCtrlD"_s, true},
+            {u"toggleTopmostOnCtrlT"_s, true},
+            {u"titleBarActions"_s, QJsonArray {QJsonObject {{u"id"_s, u"fold"_s}, {u"icon"_s, u"ph:arrows-in-line-vertical"_s}}}},
+            {u"shortcuts"_s, QJsonArray {QJsonObject {{u"id"_s, u"save"_s}, {u"sequence"_s, u"Ctrl+S"_s}}}},
+            {u"body"_s, QJsonArray {QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"title"_s}, {u"value"_s, u"kept"_s}}}},
+        }, ctx, &err);
+        QVERIFY2(spec.has_value(), qUtf8Printable(err));
+        QVERIFY(spec->collapsible);
+        QVERIFY(spec->collapsed);
+        QCOMPARE(spec->collapsedHeight, 52);
+        QVERIFY(!spec->closeButton);
+        QVERIFY(spec->closeOnCtrlD);
+        QVERIFY(spec->toggleTopmostOnCtrlT);
+        QCOMPARE(spec->titleBarActions.size(), 1);
+        QCOMPARE(spec->shortcuts.size(), 1);
+
+        QList<QJsonObject> delivered;
+        PluginUiController::Hooks hooks;
+        hooks.emitEvent = [&](const QJsonObject& event) { delivered.append(event); };
+        PluginUiController controller(u"me.test"_s, u"Test"_s, false, {}, *spec, std::move(hooks));
+        controller.shortcutEvent(u"unregistered"_s);
+        QCOMPARE(delivered.size(), 0);
+        controller.shortcutEvent(u"save"_s);
+        QCOMPARE(delivered.size(), 1);
+        QCOMPARE(delivered.constFirst().value(u"id"_s).toString(), u"save"_s);
+
+        const auto ordinaryUpdate = parseUpdate({
+            {u"title"_s, u"Renamed"_s},
+            {u"values"_s, QJsonObject {{u"title"_s, u"edited"_s}}},
+        }, ctx, &err);
+        QVERIFY(ordinaryUpdate.has_value());
+        QVERIFY(applyUpdate(*spec, *ordinaryUpdate, ctx, nullptr, &err));
+        QVERIFY(spec->collapsed);
+
+        const auto expand = parseUpdate({{u"collapsed"_s, false}}, ctx, &err);
+        QVERIFY(expand.has_value());
+        QVERIFY(applyUpdate(*spec, *expand, ctx, nullptr, &err));
+        QVERIFY(!spec->collapsed);
+        QCOMPARE(spec->values.value(u"title"_s).toString(), u"edited"_s);
+
+        QVERIFY(!parseOpen({
+            {u"title"_s, u"Bad shortcuts"_s},
+            {u"shortcuts"_s, QJsonArray {
+                QJsonObject {{u"id"_s, u"one"_s}, {u"sequence"_s, u"Ctrl+S"_s}},
+                QJsonObject {{u"id"_s, u"two"_s}, {u"sequence"_s, u"Ctrl+S"_s}},
+            }},
+            {u"body"_s, QJsonArray {}},
+        }, ctx, &err).has_value());
+    }
+
+    void textareaTabMovesFocusWithoutEditingTab()
+    {
+        QQmlApplicationEngine engine;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
+        opts.offscreen = true;
+        PluginUiManager manager(std::move(opts));
+        QString error;
+        QVERIFY2(!manager.openWindow(u"me.tabs"_s, {}, QJsonObject {
+            {u"title"_s, u"Tab order"_s},
+            {u"body"_s, QJsonArray {
+                QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"before"_s}},
+                QJsonObject {{u"type"_s, u"textarea"_s}, {u"id"_s, u"editor"_s}, {u"tabMovesFocus"_s, true}},
+                QJsonObject {{u"type"_s, u"button"_s}, {u"id"_s, u"after"_s}, {u"text"_s, u"Next"_s}},
+            }},
+        }, &error).isEmpty(), qUtf8Printable(error));
+        QQuickWindow* window = manager.windowFor(u"me.tabs"_s);
+        QVERIFY(window);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        QQuickItem* editor = findVisual(window->contentItem(), u"pluginUiTextarea_editor"_s);
+        QQuickItem* next = findVisual(window->contentItem(), u"pluginUiButton_after"_s);
+        QVERIFY(editor);
+        QVERIFY(next);
+        auto* before = findVisual(window->contentItem(), u"pluginUiInput_before"_s);
+        QVERIFY(before);
+        QVERIFY(QMetaObject::invokeMethod(before, "takeFocus"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QCOMPARE(window->activeFocusItem(), editor);
+        QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QVERIFY(QCoreApplication::sendEvent(window, &tab));
+        QCOMPARE(window->activeFocusItem(), next);
+        auto* ring = next->property("focusRing").value<QQuickItem*>();
+        QVERIFY(ring && ring->isVisible());
+        QVERIFY(next->boundingRect().contains(ring->mapRectToItem(next, ring->boundingRect())));
+        editor->forceActiveFocus();
+        QKeyEvent backtab(QEvent::KeyPress, Qt::Key_Backtab, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(window, &backtab);
+        QVERIFY(before->property("inputFocused").toBool());
+        QVERIFY(editor->property("text").toString().isEmpty());
+        manager.closeAll();
+    }
+
+    void sourceBadgeVisibility()
+    {
+        QQmlApplicationEngine engine;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return &engine; };
+        opts.offscreen = true;
+        PluginUiManager manager(std::move(opts));
+        const QString plugin = u"me.badge"_s;
+        QJsonObject spec {
+            {u"title"_s, u"Project notes"_s},
+            {u"width"_s, 380},
+            {u"height"_s, 340},
+            {u"collapsible"_s, true},
+            {u"body"_s, QJsonArray {}},
+        };
+        QString error;
+        QVERIFY2(!manager.openWindow(plugin, {}, spec, &error).isEmpty(), qUtf8Printable(error));
+        auto* window = manager.windowFor(plugin);
+        QVERIFY(window);
+        auto* badge = findVisual(window->contentItem(), u"pluginUiSourceTag"_s);
+        QVERIFY(badge && badge->isVisible());
+        QTRY_VERIFY(badge->parentItem()->width() > 0);
+
+        spec.insert(u"showSourceBadge"_s, false);
+        QVERIFY2(!manager.openWindow(plugin, {}, spec, &error).isEmpty(), qUtf8Printable(error));
+        QVERIFY(!badge->isVisible());
+        QTRY_COMPARE(badge->parentItem()->width(), 0);
+        QVERIFY(!manager.updateWindow(plugin, {}, {{u"collapsed"_s, true}}, &error).isEmpty());
+        QVERIFY(!badge->isVisible());
+        QVERIFY(!manager.updateWindow(plugin, {}, {{u"collapsed"_s, false}}, &error).isEmpty());
+        QVERIFY(!badge->isVisible());
+
+        spec.remove(u"showSourceBadge"_s);
+        QVERIFY2(!manager.openWindow(plugin, {}, spec, &error).isEmpty(), qUtf8Printable(error));
+        QVERIFY(badge->isVisible());
+        QTRY_VERIFY(badge->parentItem()->width() > 0);
+    }
+
+    void initiallyCollapsedWindowKeepsEditorAndChrome()
+    {
+        QQmlApplicationEngine engine;
+        QList<QJsonObject> events;
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return &engine; };
+        opts.offscreen = true;
+        opts.sendEvent = [&](const QString&, const QJsonObject& event) { events.append(event); };
+        PluginUiManager manager(std::move(opts));
+        const QString plugin = u"me.chrome"_s;
+        const QJsonObject spec {
+            {u"title"_s, u"Foldable"_s}, {u"width"_s, 380}, {u"height"_s, 340},
+            {u"collapsible"_s, true}, {u"collapsed"_s, true}, {u"closeButton"_s, false},
+            {u"closeOnCtrlD"_s, true}, {u"toggleTopmostOnCtrlT"_s, true},
+            {u"titleBarDoubleClickAction"_s, u"fold"_s}, {u"closeOnTitleBarMiddleClick"_s, true},
+            {u"shortcuts"_s, QJsonArray {QJsonObject {{u"id"_s, u"save"_s}, {u"sequence"_s, u"Ctrl+S"_s}}}},
+            {u"titleBarActions"_s, QJsonArray {QJsonObject {{u"id"_s, u"fold"_s}, {u"text"_s, u"Fold"_s}}}},
+            {u"body"_s, QJsonArray {QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"editor"_s}, {u"value"_s, u"draft"_s}}}},
+        };
+        QString error;
+        QVERIFY2(!manager.openWindow(plugin, {}, spec, &error).isEmpty(), qUtf8Printable(error));
+        auto* window = manager.windowFor(plugin);
+        auto* controller = manager.controllerFor(plugin);
+        QVERIFY(window && controller);
+        QCOMPARE(window->size(), QSize(380, 48));
+        auto* bar = findVisual(window->contentItem(), u"pluginUiTitleBar"_s);
+        auto* editor = findVisual(window->contentItem(), u"pluginUiInput_editor"_s);
+        auto* fold = findVisual(window->contentItem(), u"pluginUiChromeAction_fold"_s);
+        QVERIFY(bar && editor && fold);
+        QVERIFY(!bar->property("closeable").toBool());
+        QVERIFY(!editor->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(fold, "clicked"));
+        QCOMPARE(events.last().value(u"type"_s).toString(), u"chromeAction"_s);
+        QCOMPARE(events.last().value(u"values"_s).toObject().value(u"editor"_s).toString(), u"draft"_s);
+        QVERIFY(!manager.updateWindow(plugin, {}, {{u"collapsed"_s, false}}, &error).isEmpty());
+        QCOMPARE(window->size(), QSize(380, 340));
+        QCOMPARE(findVisual(window->contentItem(), u"pluginUiInput_editor"_s), editor);
+        window->show();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(events.last().value(u"type"_s).toString(), u"shortcut"_s);
+        QCOMPARE(events.last().value(u"id"_s).toString(), u"save"_s);
+        QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
+        QVERIFY(controller->alwaysOnTop());
+        QVERIFY(!manager.updateWindow(plugin, {}, {{u"alwaysOnTop"_s, false}}, &error).isEmpty());
+        QVERIFY(!controller->alwaysOnTop());
+        QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(manager.openWindowCount(plugin), 0);
+        QCOMPARE(events.last().value(u"type"_s).toString(), u"close"_s);
+
+        QVERIFY(!manager.openWindow(plugin, {}, spec, &error).isEmpty());
+        window = manager.windowFor(plugin);
+        QVERIFY(window);
+        window->show();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+        POINT caption {30, 24};
+        QVERIFY(::ClientToScreen(hwnd, &caption));
+        const LPARAM point = MAKELPARAM(caption.x, caption.y);
+        QCOMPARE(::SendMessageW(hwnd, WM_NCHITTEST, 0, point), LRESULT(HTCAPTION));
+        ::SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, point);
+        QTRY_COMPARE(events.last().value(u"type"_s).toString(), u"chromeAction"_s);
+        QCOMPARE(events.last().value(u"id"_s).toString(), u"fold"_s);
+        QVERIFY(!manager.updateWindow(plugin, {}, {{u"collapsed"_s, false}}, &error).isEmpty());
+        const qsizetype eventCount = events.size();
+        ::SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, point);
+        QTRY_COMPARE(events.size(), eventCount + 1);
+        QCOMPARE(events.last().value(u"id"_s).toString(), u"fold"_s);
+        QVERIFY(!window->windowStates().testFlag(Qt::WindowMaximized));
+        ::SendMessageW(hwnd, WM_NCMBUTTONDOWN, HTCAPTION, point);
+        ::SendMessageW(hwnd, WM_NCMBUTTONUP, HTCAPTION, point);
+        QTRY_COMPARE(manager.openWindowCount(plugin), 0);
+        QCOMPARE(events.last().value(u"type"_s).toString(), u"close"_s);
+
+        QVERIFY(!manager.openWindow(plugin, {}, spec, &error).isEmpty());
+        window = manager.windowFor(plugin);
+        QVERIFY(window);
+        window->show();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(manager.openWindowCount(plugin), 0);
+    }
+
     void managerLifecycleInteractionsAndLimits()
     {
         QQmlApplicationEngine engine;
@@ -261,6 +489,7 @@ private slots:
         QString err;
         const QJsonObject res = manager.openWindow(u"me.test"_s, {}, QJsonObject {
             {u"title"_s, u"工具窗"_s},
+            {u"collapsible"_s, true},
             {u"body"_s, QJsonArray {
                 QJsonObject {{u"type"_s, u"input"_s}, {u"id"_s, u"src"_s}, {u"value"_s, u"abc"_s}},
                 QJsonObject {{u"type"_s, u"code"_s}, {u"id"_s, u"out"_s}, {u"text"_s, u"ABC"_s}},
@@ -287,6 +516,8 @@ private slots:
         QVERIFY(findVisual(win->contentItem(), u"pluginUiButton_go"_s) != nullptr);
         QVERIFY(findVisual(win->contentItem(), u"pluginUiInput_src"_s) != nullptr);
         QVERIFY(findVisual(win->contentItem(), u"pluginUiList_lst"_s) != nullptr);
+        win->resize(740, 570);
+        const QSize originalSize = win->size();
 
         // Value update and button click deliver complete values snapshot.
         ctrl->setValue(u"src"_s, u"hello"_s, true, u"change"_s);
@@ -309,6 +540,7 @@ private slots:
         QCOMPARE(treeSpy.count(), 0);
         QCOMPARE(patchSpy.count(), 1);
         QCOMPARE(ctrl->noticeText(), u"已转换"_s);
+        QCOMPARE(win->size(), originalSize); // Content patches must not reset window size.
 
         // Local copyFrom reads the patched text!
         ctrl->clickButton({}, {}, u"out"_s, {}, false);
@@ -328,6 +560,25 @@ private slots:
         ctrl->listEvent(u"lst"_s, u"activate"_s, u"row1"_s, QVariantMap {{u"n"_s, 1}});
         QCOMPARE(events.last().value(u"type"_s).toString(), u"activate"_s);
         QCOMPARE(events.last().value(u"item"_s).toObject().value(u"data"_s).toObject().value(u"n"_s).toInt(), 1);
+
+        QVERIFY(!manager.updateWindow(u"me.test"_s, {}, QJsonObject {{u"collapsed"_s, true}}, &err).isEmpty());
+        QCOMPARE(win->height(), kMinCollapsedWindowHeight);
+        QCOMPARE(win->maximumHeight(), kMinCollapsedWindowHeight);
+        QVERIFY(!manager.updateWindow(u"me.test"_s, {}, QJsonObject {
+            {u"collapsed"_s, false},
+            {u"values"_s, QJsonObject {{u"src"_s, u"restored"_s}}},
+        }, &err).isEmpty());
+        QCOMPARE(win->size(), originalSize);
+        QCOMPARE(ctrl->valueOf(u"src"_s).toString(), u"restored"_s);
+
+        // Replacing a collapsed window with a non-collapsible spec restores its
+        // prior expanded size, rather than leaving the new content clipped.
+        QVERIFY(!manager.updateWindow(u"me.test"_s, {}, QJsonObject {{u"collapsed"_s, true}}, &err).isEmpty());
+        QVERIFY(!manager.openWindow(u"me.test"_s, {}, QJsonObject {
+            {u"title"_s, u"Replaced"_s},
+            {u"body"_s, QJsonArray {QJsonObject {{u"type"_s, u"text"_s}, {u"text"_s, u"Expanded"_s}}}},
+        }, &err).isEmpty());
+        QCOMPARE(win->size(), originalSize);
 
         // Enforce per-plugin window limit (kMaxWindowsPerPlugin = 4).
         for (int i = 2; i <= kMaxWindowsPerPlugin; ++i) {

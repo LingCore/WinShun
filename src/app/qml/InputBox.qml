@@ -15,6 +15,7 @@ Rectangle {
     // false for a box that takes Tab itself (Keys.onTabPressed on it: with
     // this on, the field would handle the key before the box hears of it).
     property alias tabFocus: input.activeFocusOnTab
+    property bool tabMovesFocus: false
     property string placeholder
     readonly property bool inputFocused: input.activeFocus
     readonly property real textInset: input.anchors.leftMargin // from the box's left edge to its text
@@ -68,6 +69,17 @@ Rectangle {
 
     TextInput {
         id: input
+        Keys.onPressed: event => {
+            if (!box.tabMovesFocus || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab)
+                    || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+                return
+            const forward = event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)
+            const next = input.nextItemInFocusChain(forward)
+            if (next && next !== input) {
+                next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                event.accepted = true
+            }
+        }
         anchors.fill: parent
         anchors.leftMargin: 10
         anchors.rightMargin: clearButton.visible ? clearButton.width + 4 : 10

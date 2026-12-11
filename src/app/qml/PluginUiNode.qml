@@ -21,6 +21,7 @@ Item {
     readonly property string nodeType: node && node.type ? String(node.type) : ""
     readonly property string nodeId: node && node.id ? String(node.id) : ""
     readonly property bool nodeVisible: Boolean(controller && controller.patchSeq >= 0 ? controller.nodeProp(node, "visible", true) : true)
+    readonly property bool tabFocus: Boolean(prop("tabFocus", true))
     readonly property bool nodeFill: Boolean(node && node.fill)
     readonly property int explicitW: node && node.width ? Number(node.width) : 0
     readonly property int explicitH: node && node.height ? Number(node.height) : 0
@@ -852,6 +853,7 @@ Item {
             }
 
             objectName: host.nodeId.length > 0 ? ("pluginUiButton_" + host.nodeId) : ""
+            insetFocusRing: true
             dpr: host.dpr
             text: String(host.prop("text", ""))
             glyph: String(host.prop("icon", ""))
@@ -864,6 +866,7 @@ Item {
             enabled: !Boolean(host.prop("disabled", false))
             Accessible.role: Accessible.Button
             Accessible.name: text.length > 0 ? text : tipText
+            activeFocusOnTab: host.tabFocus
 
             onClicked: host.controller.clickButton(
                 host.nodeId,
@@ -929,6 +932,8 @@ Item {
                 error: Boolean(host.prop("error", false)) || inpWrap.errMsg.length > 0
                 maximumLength: Number(host.node.maxLength || 4096)
                 Accessible.name: inpWrap.lbl.length > 0 ? inpWrap.lbl : placeholder
+                tabFocus: host.tabFocus
+                tabMovesFocus: host.tabFocus
 
                 Component.onCompleted: {
                     text = inpWrap.curVal
@@ -1075,7 +1080,17 @@ Item {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
-                        activeFocusOnTab: true
+                        activeFocusOnTab: host.tabFocus
+                        Keys.onPressed: (event) => {
+                            if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && host.node.tabMovesFocus) {
+                                taLiveTimer.stop()
+                                host.controller.setValue(host.nodeId, text, true, "change")
+                                const next = nextItemInFocusChain(event.key === Qt.Key_Tab)
+                                if (next)
+                                    next.forceActiveFocus()
+                                event.accepted = true
+                            }
+                        }
                         readOnly: Boolean(host.node.readOnly)
                         color: taField.out("textColor", Theme.text)
                         selectionColor: Theme.textSelection
@@ -1224,7 +1239,7 @@ Item {
             objectName: host.nodeId.length > 0 ? ("pluginUiCheckbox_" + host.nodeId) : ""
             enabled: !Boolean(host.prop("disabled", false))
             opacity: enabled ? 1 : 0.45
-            activeFocusOnTab: true
+            activeFocusOnTab: host.tabFocus
             implicitWidth: chkRow.implicitWidth
             implicitHeight: Math.max(28, chkRow.implicitHeight)
             Accessible.role: Accessible.CheckBox
