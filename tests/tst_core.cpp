@@ -19788,30 +19788,19 @@ private slots:
         QCOMPARE(focusOf(0x01, true), Focus::ItemsView); // a caret blinking says nothing of menus
         QVERIFY(!starts('R', true, false, focusOf(0x14, true))); // 属性(R) goes to the menu
         QVERIFY(starts('R', true, false, focusOf(0, true))); // the menu closed (Esc): typing searches again
-        // Which Explorer window a key counts in: the one really in front. A
-        // window opened in the background said it came forward and got to
-        // the front later with no event (a click on it): it counts once it
-        // is in front, not before; the window seen at the last event no
-        // longer does once another is in front.
-        QCOMPARE(typingWindow(1, 1, 0), 1); // in front at the event, still
-        QCOMPARE(typingWindow(2, 0, 2), 2); // opened behind, clicked to the front since
-        QCOMPARE(typingWindow(3, 0, 2), 0); // opened behind, still behind (Chrome in front)
-        QCOMPARE(typingWindow(2, 1, 2), 2); // opened behind another Explorer window, clicked forward
-        QCOMPARE(typingWindow(1, 1, 2), 1); // ... that one still in front
-        QCOMPARE(typingWindow(3, 1, 0), 0); // another window came forward silently
-        QCOMPARE(typingWindow(0, 1, 2), 0); // nothing in front (switching)
-        QCOMPARE(typingWindow(0, 0, 0), 0); // no Explorer window: the hook is not there
-        // ... and one opened behind before Win顺 started (its event unseen),
-        // kept as `behind` at the start: the topmost not in front that is
-        // still the active window of its own thread.
-        using Folders = std::vector<OpenFolder<int>>;
-        QCOMPARE(openedBehind(9, Folders {}), 0); // no folder window open
-        QCOMPARE(openedBehind(9, Folders {{1, false}, {2, false}}), 0); // switched away from: they come back with an event
-        QCOMPARE(openedBehind(9, Folders {{1, false}, {2, true}}), 2); // opened behind Notepad (9)
-        QCOMPARE(openedBehind(2, Folders {{2, true}}), 0); // in front itself: the first look takes it as `seen`
-        QCOMPARE(openedBehind(1, Folders {{1, true}, {2, true}}), 2); // behind the folder window in front
-        QCOMPARE(openedBehind(9, Folders {{3, true}, {2, true}}), 3); // two: the topmost (only one is kept)
-        QCOMPARE(openedBehind(0, Folders {{2, true}}), 2); // nothing in front (switching): kept, the key looks
+        // A window that may come to the front with no event to say so keeps
+        // the hook there: a folder window opened in the background, the
+        // desktop after it was asked to select a file while another window
+        // was in front (GitHub #648).
+        using Waiting = std::vector<Behind<int>>;
+        QCOMPARE(waitingBehind(9, Waiting {}), 0); // nothing whose keys count
+        QCOMPARE(waitingBehind(9, Waiting {{1, false}, {2, false}}), 0); // switched away from: they come back with an event
+        QCOMPARE(waitingBehind(9, Waiting {{0, true}}), 0); // named by the event, but its keys do not count
+        QCOMPARE(waitingBehind(9, Waiting {{1, false}, {2, true}}), 2); // opened behind Notepad (9)
+        QCOMPARE(waitingBehind(2, Waiting {{2, true}}), 0); // it is in front: nothing to wait for
+        QCOMPARE(waitingBehind(1, Waiting {{1, true}, {2, true}}), 2); // behind the folder window in front
+        QCOMPARE(waitingBehind(9, Waiting {{3, true}, {2, true}}), 3); // two: the first, one is enough
+        QCOMPARE(waitingBehind(0, Waiting {{2, true}}), 2); // nothing in front (switching): kept, the key looks
         // The keys typed again go by first; the ones typed meanwhile wait
         // behind the last of them (GitHub #39: "qz" came out "zq").
         Retyped retyped;

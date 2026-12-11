@@ -70,6 +70,15 @@ bool isOneCommander(HWND window)
         && foreground::programOf(window).compare(u"OneCommander.exe", Qt::CaseInsensitive) == 0;
 }
 
+// The active window of the thread `window` is of, in front or not; read
+// without sending that thread anything.
+HWND activeWindowOf(HWND window)
+{
+    const DWORD thread = window ? ::GetWindowThreadProcessId(window, nullptr) : 0;
+    GUITHREADINFO info {sizeof info};
+    return thread && ::GetGUIThreadInfo(thread, &info) ? info.hwndActive : nullptr;
+}
+
 // Keys typed in OneCommander outside its file lists go straight to it for
 // this long after the last of them, its focus not having moved meanwhile.
 constexpr DWORD kElsewhereMs = 2000;
@@ -263,16 +272,15 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
         const HWINEVENTHOOK foreground = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
             &TypeToSearch::foregroundProc, 0, 0, WINEVENT_OUTOFCONTEXT);
         ready.count_down();
-        // Open already. A folder window that opened behind another before
-        // this started raised its event unseen: kept as one seen behind is,
-        // foregroundChanged keeping it while it is still the active window
-        // of its own thread.
+        // Open already. One that came to wait behind another before this
+        // started (at sign-in, or a restart after an update) did so unseen:
+        // kept as one seen is.
         const HWND inFront = ::GetForegroundWindow();
-        m_explorerBehind = openedBehind(inFront);
+        m_behind = openedBehind(inFront);
         foregroundChanged(inFront, nullptr);
-        if (m_explorerBehind)
-            logLine(false, std::format("folder window {:#x} opened behind another before the start: kept",
-                reinterpret_cast<std::uintptr_t>(m_explorerBehind)));
+        if (m_behind)
+            logLine(false, std::format("window {:#x} waits behind another at the start: kept",
+                reinterpret_cast<std::uintptr_t>(m_behind)));
         // The hook and the events are called from inside GetMessage.
         while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
             if (msg.hwnd == nullptr && msg.message == kDeliverMessage)
@@ -417,105 +425,103 @@ void TypeToSearch::watchFocusProcess(DWORD process)
             process, 0, WINEVENT_OUTOFCONTEXT);
 }
 
-// An Explorer folder window typing or pasting can count in: told by its
-// classes alone; whether it is elevated is asked here, once, not at every key.
-bool TypeToSearch::watchedExplorer(HWND window) const
+// Told by its classes alone; whether it runs with more rights than Win顺
+// (Windows would show the hook none of its keys) is asked here, as the front
+// changes, not at every key.
+TypeToSearch::Place TypeToSearch::placeOf(HWND window) const
 {
-    return (m_surfaces.explorer || m_surfaces.pasteFile || m_surfaces.preview) && window
-        && folderview::classifyWindow(window).surface == folderview::Surface::Explorer
-        && !integrity::higherThanOurs(window);
+    if (!window)
+        return Place::None;
+    const auto reachable = [window](Place place) { return integrity::higherThanOurs(window) ? Place::None : place; };
+    if ((m_surfaces.explorer || m_surfaces.pasteFile || m_surfaces.preview)
+        && folderview::classifyWindow(window).surface == folderview::Surface::Explorer)
+        return reachable(Place::Explorer);
+    if ((m_surfaces.opus || m_surfaces.preview) && folderview::isOpusLister(window)) {
+        const Place place = reachable(Place::Opus);
+        if (place == Place::None) { // in the log once, for whoever finds Space dead there (#642)
+            static std::once_flag said;
+            std::call_once(said, [] {
+                qInfo("TypeToSearch: Directory Opus runs with more rights than WinShun: Space and typing there are not heard");
+            });
+        }
+        return place;
+    }
+    if (m_surfaces.oneCommander && isOneCommander(window))
+        return reachable(Place::OneCommander);
+    if (m_surfaces.pasteFile || m_surfaces.desktop || m_surfaces.preview) {
+        const folderview::DesktopHost host = folderview::desktopHostOf(window);
+        if (host == folderview::DesktopHost::Shell)
+            return reachable(Place::Desktop);
+        if (host == folderview::DesktopHost::Attached && m_surfaces.desktop) {
+            DWORD process = 0;
+            ::GetWindowThreadProcessId(window, &process);
+            if (process != ::GetCurrentProcessId())
+                return reachable(Place::AttachedDesktop);
+        }
+    }
+    return Place::None;
 }
 
 // Still the active window of its thread while not in front: brought forward
 // now, it comes with no foreground event. No message sent.
 bool TypeToSearch::activeBehind(HWND window)
 {
-    GUITHREADINFO info {sizeof info};
-    const DWORD thread = ::GetWindowThreadProcessId(window, nullptr);
-    return thread && ::GetGUIThreadInfo(thread, &info) && info.hwndActive == window;
+    return window && activeWindowOf(window) == window;
 }
 
-// The folder window to keep apart as the hook starts (searchtyping::openedBehind):
-// the top-level windows looked at by their classes and their threads' state
-// alone, as at the events, with no message sent to Explorer. EnumWindows lists
+// The window to keep apart as the hook starts (searchtyping::waitingBehind):
+// the top-level windows looked at by their threads' state and their classes
+// alone, as at the events, with no message sent to them. EnumWindows lists
 // them top down and calls back on this thread, from inside the call.
 HWND TypeToSearch::openedBehind(HWND front) const
 {
     struct Search {
         const TypeToSearch* typing;
-        std::vector<searchtyping::OpenFolder<HWND>> folders;
+        std::vector<searchtyping::Behind<HWND>> windows;
     } search {this, {}};
     ::EnumWindows(
         [](HWND window, LPARAM data) -> BOOL {
             auto& search = *reinterpret_cast<Search*>(data);
-            if (search.typing->watchedExplorer(window))
-                search.folders.push_back({window, activeBehind(window)});
+            if (activeBehind(window) && search.typing->placeOf(window) != Place::None)
+                search.windows.push_back({window, true});
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&search));
-    return searchtyping::openedBehind(front, search.folders);
+    return searchtyping::waitingBehind(front, search.windows);
 }
 
 void TypeToSearch::foregroundChanged(HWND window, HWND named)
 {
+    m_front = window;
     m_startInFront = m_surfaces.startMenu && isStartMenu(window);
     if (!m_startInFront)
         m_windowsSearch = false; // Left Alt counts for one opening
     // Explorer raises this event when it goes to another folder too
     // (docs/pitfalls.md), so a window that was something else (Home) and now
     // shows a folder is seen as often as needed; which folder is asked only
-    // when typed in. A window that raises it while another stays in front
-    // (opened by a program that may not take the front) is kept apart: it
-    // comes to the front later, when clicked, with no event (measured), so
-    // the hook stays and the key looks at what is in front then
-    // (searchtyping::typingWindow). It stays kept through later events
-    // (the launcher up and away, another program) while it is still the
-    // active window of its own thread: that is what makes its coming to
-    // the front silent, and it ends when it really comes forward or closes.
-    const HWND behind = m_explorerBehind;
-    m_explorer = nullptr;
-    m_explorerBehind = nullptr;
-    m_opus = nullptr;
-    m_oneCommander = nullptr;
-    m_desktop = nullptr;
-    m_desktopAttached = false;
+    // when typed in.
+    const Place place = m_startInFront ? Place::None : placeOf(window);
+    m_explorer = place == Place::Explorer ? window : nullptr;
+    m_opus = place == Place::Opus ? window : nullptr;
+    m_oneCommander = place == Place::OneCommander ? window : nullptr;
+    m_desktopAttached = place == Place::AttachedDesktop;
+    m_desktop = place == Place::Desktop || m_desktopAttached ? window : nullptr;
+    // One that may come to the front later with no event: the one the event
+    // names while another stays in front (or before GetForegroundWindow says
+    // so), the one kept from before, and the desktop, each while it can.
+    const auto counted = [this, window](HWND other) {
+        return other != window && placeOf(other) != Place::None ? other : nullptr;
+    };
+    const HWND kept = m_behind;
+    const HWND desktop = activeWindowOf(::GetShellWindow());
+    m_behind = searchtyping::waitingBehind<HWND>(
+        window, {{counted(named), true}, {counted(kept), activeBehind(kept)}, {counted(desktop), true}});
     m_pasteTaken = false; // V's release goes where the front went
     m_previewKeys.frontChanged();
     m_elsewhereAt.reset(); // OneCommander / attached desktop cooldown: not after the front moved
     DWORD process = 0;
     if (window)
         ::GetWindowThreadProcessId(window, &process);
-    if (!m_startInFront) {
-        if ((m_surfaces.opus || m_surfaces.preview) && folderview::isOpusLister(window)) {
-            if (!integrity::higherThanOurs(window)) {
-                m_opus = window;
-            } else { // Windows keeps its keys from us: in the log once, for whoever finds Space dead there (#642)
-                static std::once_flag said;
-                std::call_once(said, [] {
-                    qInfo("TypeToSearch: Directory Opus runs with more rights than WinShun: Space and typing there are not heard");
-                });
-            }
-        }
-        if (m_surfaces.oneCommander && isOneCommander(window) && !integrity::higherThanOurs(window))
-            m_oneCommander = window;
-        if (watchedExplorer(window))
-            m_explorer = window;
-        if (named != window && watchedExplorer(named))
-            m_explorerBehind = named; // behind another window, Explorer's own too
-        else if (behind && behind != window && activeBehind(behind))
-            m_explorerBehind = behind;
-        if (m_surfaces.pasteFile || m_surfaces.desktop || m_surfaces.preview) {
-            const folderview::DesktopHost host = folderview::desktopHostOf(window);
-            if (host == folderview::DesktopHost::Shell && !integrity::higherThanOurs(window)) {
-                m_desktop = window;
-                m_desktopAttached = false;
-            } else if (host == folderview::DesktopHost::Attached && m_surfaces.desktop
-                && process != ::GetCurrentProcessId() && !integrity::higherThanOurs(window)) {
-                m_desktop = window;
-                m_desktopAttached = true;
-            }
-        }
-    }
     // Focus events while OneCommander or a desktop-attached organizer is in front
     // (counted from its popups too: rename and search fields).
     if (m_oneCommander || (m_desktop && m_desktopAttached))
@@ -534,8 +540,7 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
 
 bool TypeToSearch::wantsHook() const
 {
-    return m_startInFront || m_explorer || m_explorerBehind || m_opus || m_oneCommander || m_desktop
-        || m_hold.holding();
+    return m_startInFront || m_explorer || m_opus || m_oneCommander || m_desktop || m_behind || m_hold.holding();
 }
 
 void TypeToSearch::setHooked(bool hooked)
@@ -553,15 +558,16 @@ void TypeToSearch::setHooked(bool hooked)
     }
 }
 
-// Whether the files and folders shown in m_explorer have the keyboard focus
-// (not a name being renamed, the address bar, the search box, the navigation
-// pane), with no menu of the window's open over them (GitHub #37), and which
-// tab they are. GetGUIThreadInfo reads the other thread's state without
-// sending it anything: safe inside the hook, microseconds.
+// Whether m_explorer is in front and the files and folders it shows have the
+// keyboard focus (not a name being renamed, the address bar, the search box,
+// the navigation pane), with no menu of the window's open over them (GitHub
+// #37), and which tab they are. GetGUIThreadInfo reads the other thread's
+// state without sending it anything: safe inside the hook, microseconds.
 bool TypeToSearch::explorerFocused(HWND& tab) const
 {
     GUITHREADINFO info {sizeof info};
-    if (!::GetGUIThreadInfo(::GetWindowThreadProcessId(m_explorer, nullptr), &info) || !info.hwndFocus)
+    if (!m_explorer || ::GetForegroundWindow() != m_explorer
+        || !::GetGUIThreadInfo(::GetWindowThreadProcessId(m_explorer, nullptr), &info) || !info.hwndFocus)
         return false;
     const folderview::Hit hit = folderview::classify(info.hwndFocus, {});
     const bool itemsView = hit.surface == folderview::Surface::Explorer && hit.root == m_explorer;
@@ -638,18 +644,14 @@ folderview::DesktopFocus TypeToSearch::desktopFocus(HWND& focusWindow)
     return kind;
 }
 
-// Whichever Explorer window seen is really in front, made m_explorer (the
-// one left behind may have come forward with no event).
-bool TypeToSearch::explorerInFront()
+// A window can come to the front with no foreground event to say so
+// (m_behind; the desktop after Win+D from a folder window too, whose keys
+// were then still taken for that window's): seen as a key comes.
+void TypeToSearch::lookAtFront()
 {
-    if (!m_explorer && !m_explorerBehind)
-        return false;
-    const HWND front = searchtyping::typingWindow(::GetForegroundWindow(), m_explorer, m_explorerBehind);
-    if (!front)
-        return false;
-    if (front != m_explorer)
-        std::swap(m_explorer, m_explorerBehind); // the one left behind is in front now, the other may come back
-    return true;
+    const HWND front = ::GetForegroundWindow();
+    if (front && front != m_front)
+        foregroundChanged(front, nullptr);
 }
 
 // Ctrl+V on the files of an Explorer folder or the desktop's icons, with words
@@ -667,7 +669,7 @@ bool TypeToSearch::handlePaste(bool press)
     HWND view = nullptr;
     HWND tab = nullptr;
     HWND desktopFocusWnd = nullptr;
-    if (explorerInFront() && explorerFocused(tab))
+    if (explorerFocused(tab))
         view = tab;
     else if (desktopFocus(desktopFocusWnd) == folderview::DesktopFocus::Shell)
         view = m_desktop;
@@ -677,20 +679,6 @@ bool TypeToSearch::handlePaste(bool press)
     if (m_callbacks.pastedInto)
         m_callbacks.pastedInto(view);
     return true;
-}
-
-// The desktop can come to the front with no event to tell of it: after Win+D
-// from a folder window the keys were still taken for that window's, and the
-// desktop's (typing there, Ctrl+V, 空格预览) did nothing. Seen as a key comes,
-// by the window's class alone.
-void TypeToSearch::lookForDesktop()
-{
-    if (!m_surfaces.desktop && !m_surfaces.pasteFile && !m_surfaces.preview)
-        return;
-    const HWND front = ::GetForegroundWindow();
-    if (front && front != m_desktop && front != m_explorer
-        && folderview::desktopHostOf(front) == folderview::DesktopHost::Shell)
-        foregroundChanged(front, nullptr);
 }
 
 // 空格预览: whether the files have the keyboard is asked only for a press
@@ -705,7 +693,7 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
     HWND tab = nullptr;
     if (press && m_routed.load() == 0 && !m_startInFront) {
         HWND focus = nullptr;
-        if (explorerInFront() && explorerFocused(tab))
+        if (explorerFocused(tab))
             root = m_explorer;
         else if (opusFocused(tab))
             root = m_opus;
@@ -740,7 +728,7 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
     const UINT vk = event.vkCode;
     const bool press = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
     if (press && !m_hold.holding())
-        lookForDesktop();
+        lookAtFront();
     // Ours too: the clipboard panel's paste, an entry picked with a folder in
     // front, is a paste into it all the same. Not while the launcher's keys
     // are routed to it over the folder: Ctrl+V pastes into its search box;
@@ -858,12 +846,12 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
         }
         source = m_desktop;
         desktop = true;
-    } else if (m_surfaces.explorer && (m_explorer || m_explorerBehind)) {
-        // The key alone first; what is in front and what has the focus
-        // are asked only for one that would start a search.
+    } else if (m_surfaces.explorer && m_explorer) {
+        // The key alone first; what has the focus is asked only for one that
+        // would start a search.
         if (!searchtyping::explorerStarts(vk, press, combination, searchtyping::Focus::ItemsView, false))
             return false;
-        if (!explorerInFront() || !explorerFocused(tab))
+        if (!explorerFocused(tab))
             return false;
         source = m_explorer;
     } else {

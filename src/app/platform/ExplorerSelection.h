@@ -35,6 +35,7 @@ private:
     struct Found;
     std::optional<Item> readOpus(HWND view);
     std::unique_ptr<Found> m_found;
+    bool m_unanswered = false; // Explorer would not hand out its view: in the log already
 };
 
 } // namespace ws::explorerselection

@@ -67,12 +67,14 @@ namespace ws {
 //
 // A low-level keyboard hook, which every key press in the system waits on
 // (see KeyListener for why that matters): installed only while the Start
-// menu, Windows' search or an opted-in file manager window is in front, as an
-// out-of-context event on the foreground tells (or an Explorer window raised
-// that event from behind: opened in the background, it comes to the front
-// later with no event, so the key checks what is in front), and while keys are held
-// back; on a thread of its own, deciding at once from the key and the
-// window with the focus alone (core/TypeToSearch.h; no messages sent). Win,
+// menu, Windows' search, the desktop or an opted-in file manager window is in
+// front, as an out-of-context event on the foreground tells, and while keys are
+// held back. Also while one of those waits behind another window and can come
+// to the front with no event (a folder window opened in the background; the
+// desktop after it was asked to select a file there, GitHub #648): each key
+// then looks at what really is in front (searchtyping::waitingBehind). On a
+// thread of its own, deciding at once from the key and the window with the
+// focus alone (core/TypeToSearch.h; no messages sent). Win,
 // Ctrl and Alt combinations stay Windows'. Left Alt pressed in the Start
 // menu leaves its search alone until it closes: a way to Windows' own search
 // when it is wanted. An elevated Explorer is left alone: Windows would show
@@ -210,8 +212,7 @@ private:
     void passedOn(WPARAM message, const KBDLLHOOKSTRUCT& event, bool delivered); // delivered: no hook after took it
     bool handlePaste(bool press); // V with Ctrl alone held, or let go; true: taken
     bool handlePreviewKey(UINT vk, bool press); // 空格预览's; true: taken
-    void lookForDesktop(); // in front with no foreground event to say so
-    bool explorerInFront(); // m_explorer or m_explorerBehind is in front, m_explorer then
+    void lookAtFront(); // at a key: another window in front than the one last seen, with no event to say so
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
     bool oneCommanderFocused(); // its main window in front, no menu, not known to be typed in elsewhere
@@ -219,10 +220,13 @@ private:
     bool sourceFocused() const; // keys returned only to their original file display
     folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
-    bool watchedExplorer(HWND window) const; // an Explorer folder window, typing or pasting there on, not elevated
+    // What a window is for the keys typed over it: None when they do not
+    // count (what for is not switched on, or Windows would not show them to us).
+    enum class Place { None, Explorer, Opus, OneCommander, Desktop, AttachedDesktop };
+    Place placeOf(HWND window) const;
     static bool activeBehind(HWND window); // the active window of its thread (not in front: it comes silently)
-    HWND openedBehind(HWND front) const; // a folder window that opened behind another before the start, or none
-    bool wantsHook() const; // something is in front whose keys count, or keys are held
+    HWND openedBehind(HWND front) const; // one that came to wait behind another before the start, or none
+    bool wantsHook() const; // something in front or waiting behind whose keys count, or keys are held
     void setHooked(bool hooked);
     searchtyping::Hold::Front front() const;
     void apply(searchtyping::Hold::Step step);
@@ -244,12 +248,12 @@ private:
 
     // The hook's thread only.
     HHOOK m_hook = nullptr;
+    HWND m_front = nullptr; // the window in front as last seen (foregroundChanged), whose the state below is
+    // One whose keys count that may come to the front with no event
+    // (searchtyping::waitingBehind): the hook stays, the key looks (lookAtFront).
+    HWND m_behind = nullptr;
     bool m_startInFront = false;
     HWND m_explorer = nullptr; // the Explorer folder window in front, when typing there counts
-    // ... one that said it came forward while another stayed in front: it
-    // gets there later with no event (a click), the key checks; kept through
-    // later events while it is still its thread's active window (activeBehind)
-    HWND m_explorerBehind = nullptr;
     HWND m_opus = nullptr; // the Opus lister in front, while typing or Space there is wanted
     HWND m_oneCommander = nullptr; // OneCommander's main window in front, if opted in
     DWORD m_focusProcess = 0; // process whose focus events m_focusHook watches (OneCommander or attached desktop)

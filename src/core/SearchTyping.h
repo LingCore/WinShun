@@ -265,44 +265,32 @@ inline constexpr bool opusStarts(
     return press && !combination && !elevated && focus == Focus::ItemsView && text;
 }
 
-// The File Explorer window a key typed now counts in, or none: `front` is the
-// window really in front at the key (GetForegroundWindow), `seen` the Explorer
-// folder window that was in front at the last foreground event, `behind` one
-// that raised that event while another window stayed in front. A folder window
-// opened by a program that may not take the front (a tool in the background,
-// a script) does that: it says it came forward, stays behind, and when a click
-// on it or on its taskbar button brings it to the front later, no event comes
-// at all (measured 2026-10-24, docs/pitfalls.md). So the key decides by what is
-// in front then; that also keeps a key from counting for `seen` should another
-// window have come forward the same silent way. Window: HWND, or a number in
-// the tests.
+// A window can come to the front with no foreground event to say so: one that
+// is the active window of its own thread while another window is in front. A
+// folder window opened by a program that may not take the front is like that
+// (it raises the event, stays behind, and a click brings it forward later in
+// silence, measured 2026-10-24); so is the desktop once something has asked it
+// to select a file while another window was in front: Win+D then brought it up
+// in silence, and Space, typing and Ctrl+V there were not heard (GitHub #648,
+// docs/pitfalls.md). While a window whose keys count waits like that, the
+// keyboard hook stays, and each key looks at what is in front then. A window
+// switched away from normally is not one (Windows clears its thread's active
+// window), and comes back with an event.
 template <class Window>
-constexpr Window typingWindow(Window front, Window seen, Window behind) noexcept
-{
-    return front && (front == seen || front == behind) ? front : Window {};
-}
-
-// The same kind of folder window, opened behind another before Win顺 started
-// (at sign-in, or a restart after an update): the event it raised then went by
-// unseen, and it comes to the front later with no event, so its first keys went
-// into Explorer. Kept as `behind` when TypeToSearch starts all the same: the
-// topmost of `folders` (the Explorer folder windows typing counts in, top down
-// as EnumWindows lists them) that is not in front and is still the active
-// window of its own thread (GetGUIThreadInfo). A window switched away from
-// normally is not (Windows clears it), and comes back with an event (measured,
-// docs/pitfalls.md). Only one is kept, as at the events.
-template <class Window>
-struct OpenFolder {
-    Window window {};
-    bool activeInItsThread = false;
+struct Behind {
+    Window window {}; // one whose keys count, or none
+    bool maySlipForward = false; // just said it came forward, or is still its thread's active window
 };
 
+// The first of `candidates` waiting behind `front`, or none. One is enough: it
+// keeps the hook, which then sees whichever window comes forward. Window: HWND,
+// or a number in the tests.
 template <class Window>
-constexpr Window openedBehind(Window front, const std::vector<OpenFolder<Window>>& folders) noexcept
+constexpr Window waitingBehind(Window front, const std::vector<Behind<Window>>& candidates) noexcept
 {
-    for (const OpenFolder<Window>& folder : folders) {
-        if (folder.window && folder.window != front && folder.activeInItsThread)
-            return folder.window;
+    for (const Behind<Window>& candidate : candidates) {
+        if (candidate.window && candidate.window != front && candidate.maySlipForward)
+            return candidate.window;
     }
     return Window {};
 }

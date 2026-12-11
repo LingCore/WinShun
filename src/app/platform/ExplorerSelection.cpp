@@ -11,7 +11,10 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <QtLogging>
+
 #include <chrono>
+#include <utility>
 
 using Microsoft::WRL::ComPtr;
 
@@ -155,9 +158,14 @@ std::optional<Item> Reader::read(HWND tab)
     ComPtr<IFolderView2> view;
     if (!m_found->browser || FAILED(m_found->browser->QueryActiveShellView(&shellView)) || !shellView
         || FAILED(shellView.As(&view))) {
+        // For whoever finds Space dead there: said once, until it answers again.
+        if (!std::exchange(m_unanswered, true))
+            qInfo("ExplorerSelection: Explorer did not hand out the view of %s (%s): nothing to preview",
+                tab ? "a folder window" : "the desktop", m_found->browser ? "no active view" : "not found among its windows");
         clear(); // Explorer started again, the tab closed: found anew next time
         return std::nullopt;
     }
+    m_unanswered = false;
     const ComPtr<IShellItem> chosen = chosenIn(view.Get());
     if (!chosen)
         return std::nullopt;
