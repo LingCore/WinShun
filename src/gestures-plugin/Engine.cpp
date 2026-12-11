@@ -1803,10 +1803,12 @@ void Engine::triggered(std::string_view on, POINT at)
     const Rule* rule = match(s->settings.rules, on, t.context);
     if (!rule || rule->action.kind == Action::Kind::Nothing)
         return;
-    const bool asks = rule->action.kind == Action::Kind::Builtin && asksFirst(rule->action.builtin);
+    const bool builtin = rule->action.kind == Action::Kind::Builtin;
+    const bool asks = builtin && asksFirst(rule->action.builtin);
+    const bool pictures = builtin && screenshotItem(rule->action.builtin); // the note would be in the picture
     // The wheel at an edge says nothing each notch: the mark on the edge
     // shows it is taken there, and what it does is seen (the volume, the tab).
-    if (!asks && triggerKind(on) != TriggerKind::EdgeWheel)
+    if (!asks && !pictures && triggerKind(on) != TriggerKind::EdgeWheel)
         note(at, triggerIcon(on), ruleTitle(*rule, s->look.chinese), triggerTitle(on, s->look.chinese) + L" · ");
     perform(*rule, t);
 }
@@ -2049,6 +2051,13 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         break;
     case Builtin::QrCode: showQrCode(target); break;
     case Builtin::Search: m_options.showSearch(); break;
+    case Builtin::Screenshot:
+    case Builtin::PinPicture:
+    case Builtin::ReadText:
+        m_cards.hideNote(); // nothing of this plugin's in the picture
+        m_edgeMark.hide();
+        m_options.screenshot(screenshotItem(builtin));
+        break;
     case Builtin::Mute: sendKeys({VK_VOLUME_MUTE}); break;
     case Builtin::VolumeUp: sendKeys({VK_VOLUME_UP}); break;
     case Builtin::VolumeDown: sendKeys({VK_VOLUME_DOWN}); break;

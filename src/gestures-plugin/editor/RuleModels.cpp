@@ -132,6 +132,12 @@ QString actionIcon(const gestures::Action& action)
     case gestures::Action::Kind::Run: return u"ph:terminal-window"_s;
     case gestures::Action::Kind::Invalid: return u"ph:warning"_s;
     case gestures::Action::Kind::Builtin:
+        switch (action.builtin) { // those of a category whose icon says little about them
+        case gestures::Builtin::Screenshot: return u"ph:camera"_s;
+        case gestures::Builtin::PinPicture: return u"ph:push-pin"_s;
+        case gestures::Builtin::ReadText: return u"ph:scan"_s;
+        default: break;
+        }
         switch (gestures::info(action.builtin).category) {
         case gestures::Category::Page: return u"ph:globe"_s;
         case gestures::Category::Tabs: return u"ph:browsers"_s;
@@ -142,6 +148,19 @@ QString actionIcon(const gestures::Action& action)
         }
     }
     return u"ph:prohibit"_s;
+}
+
+QString builtinNote(gestures::Builtin builtin)
+{
+    if (gestures::takesSelection(builtin))
+        return Text::tr("用选中的文字");
+    if (gestures::asksFirst(builtin))
+        return Text::tr("会先倒数 5 秒，可取消");
+    if (builtin == gestures::Builtin::PinPicture)
+        return Text::tr("把复制的图钉在屏幕上");
+    if (builtin == gestures::Builtin::ReadText)
+        return Text::tr("框一下就复制文字");
+    return {};
 }
 
 // ---- RulesModel ------------------------------------------------------------------------
@@ -213,8 +232,8 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
     case ActionNoteRole:
         if (takesWords)
             return key ? QString() : Text::tr("用选中的文字");
-        if (action.kind == gestures::Action::Kind::Builtin && gestures::asksFirst(action.builtin))
-            return Text::tr("会先倒数 5 秒，可取消");
+        if (action.kind == gestures::Action::Kind::Builtin)
+            return builtinNote(action.builtin);
         if (action.kind == gestures::Action::Kind::Run && (action.hidden || action.admin))
             return action.hidden && action.admin ? Text::tr("不显示窗口，管理员身份")
                 : action.hidden                  ? Text::tr("不显示窗口")

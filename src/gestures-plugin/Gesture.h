@@ -137,7 +137,7 @@ enum class Builtin {
     // 文字
     Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode,
     // Win顺
-    Search,
+    Search, Screenshot, PinPicture, ReadText,
     // 系统
     Mute, VolumeUp, VolumeDown, BrightnessUp, BrightnessDown, PlayPause, NextTrack, PrevTrack, Lock, ScreenOff, Sleep, Shutdown, Restart,
     SignOut,
@@ -162,6 +162,10 @@ const wchar_t* categoryTitle(Category category, bool chinese);
 bool takesSelection(Builtin builtin);
 // Asked first, with a few seconds to change one's mind: 关机 重启 注销 睡眠.
 bool asksFirst(Builtin builtin);
+// Done by the screenshot plugin: the id its `cap` list has for it ("start",
+// 开始截图; "last", 贴图; "ocr", 识别屏幕文字), which Win顺's screenshot tool
+// takes. Null for the others.
+const char* screenshotItem(Builtin builtin);
 
 struct Action {
     enum class Kind {

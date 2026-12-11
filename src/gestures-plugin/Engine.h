@@ -61,6 +61,9 @@ struct EngineOptions {
     // A command line run by Win顺 as the Run box runs it, with the user's
     // normal rights; `words` go where the line has {query}.
     std::function<void(const std::wstring& line, const std::wstring& words, bool hidden, bool admin)> run;
+    // 截图, 贴图, 识别文字: a function of the screenshot plugin (screenshotItem),
+    // started by Win顺.
+    std::function<void(const std::string& item)> screenshot;
     std::function<void(const std::wstring& words)> findInWinShun; // the search box with these words
     std::function<void(const std::wstring& words)> webSearch; // Win顺's web search
     // On a thread of its own; `done` may be called on any thread.

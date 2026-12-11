@@ -24,6 +24,8 @@ gestures::Action makeAction(const QString& kind, const QString& value);
 QString kindName(gestures::Action::Kind kind);
 // The Phosphor icon that stands for an action ("ph:globe": its category's), as Glyph names it.
 QString actionIcon(const gestures::Action& action);
+// What is said beside a built-in action, in the picker and on its row; empty for most.
+QString builtinNote(gestures::Builtin builtin);
 
 class RulesModel : public QAbstractListModel {
     Q_OBJECT

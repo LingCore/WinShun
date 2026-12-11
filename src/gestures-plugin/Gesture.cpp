@@ -67,6 +67,9 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::Translate, "translate", Category::Text, L"翻译", L"Translate"},
     {Builtin::QrCode, "qrcode", Category::Text, L"生成二维码", L"Show a QR code"},
     {Builtin::Search, "search", Category::WinShun, L"Win顺 搜索框", L"WinShun search"},
+    {Builtin::Screenshot, "screenshot", Category::WinShun, L"截图", L"Screenshot"},
+    {Builtin::PinPicture, "pin", Category::WinShun, L"贴图", L"Pin a picture"},
+    {Builtin::ReadText, "ocr", Category::WinShun, L"识别文字", L"Read text on screen"},
     {Builtin::Mute, "mute", Category::System, L"静音", L"Mute"},
     {Builtin::VolumeUp, "volumeup", Category::System, L"音量加", L"Volume up"},
     {Builtin::VolumeDown, "volumedown", Category::System, L"音量减", L"Volume down"},
@@ -588,6 +591,16 @@ bool takesSelection(Builtin builtin)
 {
     return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate
         || builtin == Builtin::QrCode;
+}
+
+const char* screenshotItem(Builtin builtin)
+{
+    switch (builtin) {
+    case Builtin::Screenshot: return "start";
+    case Builtin::PinPicture: return "last";
+    case Builtin::ReadText: return "ocr";
+    default: return nullptr;
+    }
 }
 
 bool asksFirst(Builtin builtin)

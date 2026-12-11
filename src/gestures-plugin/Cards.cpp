@@ -1905,6 +1905,14 @@ void Cards::flash(POINT at, NoteIcon icon, const std::wstring& lead, const std::
     }
 }
 
+void Cards::hideNote()
+{
+    try {
+        d->hideNote();
+    } catch (...) {
+    }
+}
+
 void Cards::confirm(POINT at, ConfirmIcon icon, const std::wstring& title, const std::wstring& now, int seconds, std::function<void(bool)> done)
 {
     try {

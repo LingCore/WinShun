@@ -212,12 +212,8 @@ QVariantList GestureEditor::categories() const
             const gestures::Action action = gestures::builtinAction(b.builtin);
             if (icon.isEmpty())
                 icon = actionIcon(action);
-            QString note;
-            if (gestures::takesSelection(b.builtin))
-                note = Text::tr("用选中的文字");
-            else if (gestures::asksFirst(b.builtin))
-                note = Text::tr("会先倒数 5 秒，可取消");
-            items.append(QVariantMap {{u"id"_s, QString::fromLatin1(b.id)}, {u"title"_s, qstr(m_chinese ? b.zh : b.en)}, {u"note"_s, note}});
+            items.append(QVariantMap {{u"id"_s, QString::fromLatin1(b.id)}, {u"title"_s, qstr(m_chinese ? b.zh : b.en)},
+                {u"note"_s, builtinNote(b.builtin)}});
         }
         out.append(QVariantMap {{u"title"_s, qstr(gestures::categoryTitle(category, m_chinese))}, {u"icon"_s, icon}, {u"items"_s, items}});
     }
@@ -411,6 +407,9 @@ void GestureEditor::useSample()
     add("9", gestures::openAction(L"shell:Downloads")); // a slant (GitHub #616)
     add("3", gestures::runAction(L"ipconfig /all"));
     add("7", gestures::builtinAction(gestures::Builtin::QrCode));
+    add("1", gestures::builtinAction(gestures::Builtin::Screenshot));
+    add("DRUL", gestures::builtinAction(gestures::Builtin::ReadText)); // a square
+    add("DLUR", gestures::builtinAction(gestures::Builtin::PinPicture));
     add("ctrl:U", gestures::keysAction(L"Ctrl+Up"));
     rules.back().name = L"上移段落"; // its own words for the hint (GitHub #472)
     add("cw", gestures::builtinAction(gestures::Builtin::Shutdown), {}, gestures::Zone::BottomRight);

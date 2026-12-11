@@ -486,6 +486,37 @@ private slots:
         QCOMPARE(actionTitle((*read)[3].action, true), std::wstring(L"生成二维码"));
     }
 
+    // 截图, 贴图, 识别文字: kept by name, and each the screenshot plugin's own
+    // item (its `cap` list's ids, which Win顺's screenshot tool takes).
+    void screenshotActions()
+    {
+        const auto read = parseRules("{\"version\": 2, \"rules\": [{\"on\": \"DRUL\", \"do\": \"screenshot\"},"
+                                     "{\"on\": \"9\", \"do\": \"pin\"}, {\"on\": \"corner:tl\", \"do\": \"ocr\"}]}");
+        QVERIFY(read);
+        QCOMPARE(read->size(), 3u);
+        QCOMPARE((*read)[0].action, builtinAction(Builtin::Screenshot));
+        QCOMPARE((*read)[1].action, builtinAction(Builtin::PinPicture));
+        QCOMPARE((*read)[2].action, builtinAction(Builtin::ReadText));
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+
+        QCOMPARE(std::string(screenshotItem(Builtin::Screenshot)), std::string("start"));
+        QCOMPARE(std::string(screenshotItem(Builtin::PinPicture)), std::string("last"));
+        QCOMPARE(std::string(screenshotItem(Builtin::ReadText)), std::string("ocr"));
+        int pictures = 0;
+        for (const BuiltinInfo& b : builtins()) {
+            if (screenshotItem(b.builtin)) {
+                ++pictures;
+                QCOMPARE(b.category, Category::WinShun);
+                // Nothing selected is needed, and nothing is asked first.
+                QVERIFY(!takesSelection(b.builtin) && !asksFirst(b.builtin));
+            }
+        }
+        QCOMPARE(pictures, 3);
+        QCOMPARE(actionTitle(builtinAction(Builtin::ReadText), true), std::wstring(L"识别文字"));
+        // As someone may have written it in 1.0's "more".
+        QCOMPARE(parseAction(L"截图"), builtinAction(Builtin::Screenshot));
+    }
+
     // The places offered by name, and a folder by its path.
     void placesAndFolders()
     {

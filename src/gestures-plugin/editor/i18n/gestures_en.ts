@@ -358,7 +358,7 @@
     </message>
     <message>
         <source>先选中一段文字，再按住手势键画：只在有选中文字时生效，没选中时还是上一页的手势。浏览器、VS Code、微信里画的时候看不到选中的字：上一页也设了的手势按上一页的做，只在这一页设的松手后照样生效</source>
-        <translation>Select some text, then hold a trigger button and draw: these apply only with text selected, else the gestures of the first page. In browsers, VS Code and WeChat the selection can't be seen while drawing: a gesture also set on the first page does that one, one set only here still works on release</translation>
+        <translation>Select some text, then hold a trigger button and draw: these apply only with text selected, else the gestures of the first page. In browsers, VS Code and WeChat the selection can&apos;t be seen while drawing: a gesture also set on the first page does that one, one set only here still works on release</translation>
     </message>
     <message>
         <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
@@ -581,6 +581,14 @@
     <message>
         <source>%1（未启用）</source>
         <translation>%1 (not enabled)</translation>
+    </message>
+    <message>
+        <source>把复制的图钉在屏幕上</source>
+        <translation>The copied picture, kept on screen</translation>
+    </message>
+    <message>
+        <source>框一下就复制文字</source>
+        <translation>Box some text to copy it</translation>
     </message>
     <message>
         <source>不用选中文字</source>

@@ -48,6 +48,7 @@ public:
     // which is said strongly: "左上角 · " then "任务视图". A new one replaces
     // the last.
     void flash(POINT at, NoteIcon icon, const std::wstring& lead, const std::wstring& text, int ms = 900);
+    void hideNote(); // gone at once (before a screenshot)
 
     // Asks first, in the middle of the screen `at` is on: `title` ("关机"),
     // a line counting down from `seconds` ("5 秒后关机"), the buttons 取消

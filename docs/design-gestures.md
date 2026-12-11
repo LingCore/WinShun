@@ -48,7 +48,7 @@
   | 标签页 | 新建 `newtab`、关闭 `closetab`、重新打开关掉的 `reopentab`、上一个 `prevtab`、下一个 `nexttab` |
   | 窗口 | 关闭 `close`、最小化 `minimize`、最大化/还原 `maximize`、置顶/取消置顶 `topmost`、显示桌面 `desktop`、任务视图 `taskview`、切到上一个窗口 `lastwindow` |
   | 文字 | 复制 `copy`、剪切 `cut`、粘贴 `paste`、撤销 `undo`、重做 `redo`、全选 `selectall`、网页搜索 `websearch`、用 Win顺 搜 `findwinshun`、翻译 `translate`、生成二维码 `qrcode` |
-  | Win顺 | 打开搜索框 `search` |
+  | Win顺 | 打开搜索框 `search`、截图 `screenshot`、贴图 `pin`、识别文字 `ocr` |
   | 系统 | 静音 `mute`、音量加 `volumeup`、音量减 `volumedown`、亮度加 `brightnessup`、亮度减 `brightnessdown`、播放/暂停 `playpause`、下一首 `nexttrack`、上一首 `prevtrack`、锁屏 `lock`、关闭屏幕 `screenoff`、睡眠 `sleep`、关机 `shutdown`、重启 `restart`、注销 `signout` |
 
 `screenoff` 在支持现代待机（`SystemPowerCapabilities.AoAc`）的电脑上不发 `SC_MONITORPOWER`：那里关显示器就是整机进待机，媒体随之停止（#636）。改为铺一层全黑窗口（`BlackScreen`），前 0.7 秒忽略手势收尾的动作，之后按键、点击、滚轮、鼠标移动超过 12 逻辑像素或别的窗口抢走前台都关掉它；不改亮度、不加电源请求。
@@ -60,6 +60,8 @@
 - 都不写：什么也不做。
 
 `open` 的网址和 `run` 的命令里 `{query}` 换成选中的文字（`needsWords`）：网址里按 UTF-8 百分号编码，命令里作为一个参数（和自定义命令的 `commandArguments` 一样）；要经过 cmd.exe 而文字里有它会当成命令的符号（`safeForCmd`）时不运行。环境变量只展开规则里写的，不展开选中文字里的。
+
+**截图、贴图、识别文字**：截图插件的事，手势插件只请主程序做（工具 `screenshot`，权限 `winshun:open`），参数是 `cap` 列表里那一项的 id（`start`、`last`、`ocr`，见 `screenshotItem`），主程序像在那一行上按 Enter 一样执行；没装就打开插件库里它那一项，停用就打开它的卡片，并说明原因。画面里不能有手势自己的东西：轨迹松手时已收起，截图插件收到后等 200 毫秒才抓屏，触发角、摩擦边平时那张“左上角 · …”提示卡对这三个动作不出。
 
 **生成二维码**：插件自己编码（`QrEncode`，只有字节模式，纠错 M，放不下才用 L，最多 2953 字节），画在气泡那个窗口里（白底黑块，不随主题变），点一下把图片放上剪贴板（`CF_DIB`）。不用 zxing 自带的编码器：它带着各种字符集的表，而且和插件静态链接的 C 运行库对不上；`tst_qrencode` 用 zxing 的解码器把 40 个版本都读回一遍。
 

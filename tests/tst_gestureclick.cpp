@@ -406,6 +406,7 @@ private slots:
                      .arg(hidden ? 1 : 0).arg(admin ? 1 : 0));
         };
         options.open = [&](const std::wstring& name) { note(u"open "_s + QString::fromStdWString(name)); };
+        options.screenshot = [&](const std::string& item) { note(u"screenshot "_s + QString::fromStdString(item)); };
         options.selectedText = [&](HWND, bool copy) -> Selected {
             if (!copy)
                 return {{}, false};
@@ -426,6 +427,7 @@ private slots:
         rule("1", openAction(L"https://example.com/?q={query}"));
         rule("7", openAction(L"https://example.com/only-with-words"), true);
         rule("3", builtinAction(Builtin::QrCode));
+        rule("R", builtinAction(Builtin::ReadText));
         engine.configure(std::move(settings), Look {});
         engine.start();
         const auto stopEngine = qScopeGuard([&] { engine.stop(); });
@@ -463,6 +465,9 @@ private slots:
             const std::scoped_lock lock(mutex);
             return done.join(u" | "_s);
         };
+
+        draw(180, 0); // →: 识别文字, which takes nothing selected
+        QCOMPARE(asked(), u"screenshot ocr"_s);
 
         draw(180, -180); // ↗
         QCOMPARE(asked(), u"run ipconfig /all [] 10"_s);
