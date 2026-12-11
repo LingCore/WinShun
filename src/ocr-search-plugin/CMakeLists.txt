@@ -66,12 +66,18 @@ qt_add_resources(WinShunOcrSearchApp "ocr_search_icons" PREFIX /fonts BASE "${PR
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf" "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
 qt_add_lupdate(WinShunOcrSearchApp LUPDATE_TARGET ocr_search_lupdate
-    TS_FILES i18n/ocr-search_en.ts SOURCES OcrSource.cpp OcrWorker.cpp OcrStore.cpp)
+    TS_FILES i18n/ocr-search_en.ts i18n/ocr-search_ru.ts SOURCES OcrSource.cpp OcrWorker.cpp OcrStore.cpp)
 set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/ocr-search_en.qm")
 file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
 add_custom_command(OUTPUT "${qm_file}"
     COMMAND Qt6::lrelease i18n/ocr-search_en.ts -qm "${qm_relative}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/ocr-search_en.ts"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/ocr-search_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease i18n/ocr-search_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/ocr-search_ru.ts"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 qt_add_resources(WinShunOcrSearchApp "ocr_search_translation" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}")
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}" "${qm_ru_file}")

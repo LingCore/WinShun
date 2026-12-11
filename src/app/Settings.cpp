@@ -837,10 +837,14 @@ QString Settings::indexDir() const
 
 QString Settings::resolveLanguage(const QString& language)
 {
-    if (language == u"zh" || language == u"en")
+    if (language == u"zh" || language == u"en" || language == u"ru")
         return language;
     // The language Windows itself is shown in (core/ExplorerLanguage.h).
-    return explorerlang::windowsIsChinese() ? u"zh"_s : u"en"_s;
+    if (explorerlang::windowsIsChinese())
+        return u"zh"_s;
+    if (explorerlang::windowsIsRussian())
+        return u"ru"_s;
+    return u"en"_s;
 }
 
 QString Settings::quickFilterProblem(const QString& query)
@@ -1348,7 +1352,7 @@ void Settings::load()
     if (theme != u"light" && theme != u"dark")
         theme = d.theme;
     language = readOrDefault(s, u"Appearance/Language"_s, d.language).trimmed().toLower();
-    if (language != u"zh" && language != u"en")
+    if (language != u"zh" && language != u"en" && language != u"ru")
         language = d.language;
     transparency = readOrDefault(s, u"Appearance/Transparency"_s, d.transparency).trimmed().toLower();
     const auto glassPercent = [&s](const QString& key, int fallback) {

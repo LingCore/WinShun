@@ -33,5 +33,12 @@ add_custom_command(OUTPUT "${qm_file}"
     DEPENDS ${app_dir}/i18n/winshun_en.ts
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/winshun_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease -silent ../app/i18n/winshun_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS ${app_dir}/i18n/winshun_ru.ts
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    VERBATIM)
 qt_add_resources(WinShunSwitchesApp "switch_translations" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}")
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}" "${qm_ru_file}")

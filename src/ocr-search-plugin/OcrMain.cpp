@@ -128,7 +128,10 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ws::ocr::setComponentsRoot(qEnvironmentVariable("WS_COMPONENTS_DIR"));
     if (worker) {
         QTranslator workerTranslator;
-        if (qEnvironmentVariable("WS_LOCALE") == u"en" && workerTranslator.load(u":/i18n/ocr-search_en.qm"_s))
+        const QString workerLoc = qEnvironmentVariable("WS_LOCALE");
+        if (workerLoc == u"ru" && workerTranslator.load(u":/i18n/ocr-search_ru.qm"_s))
+            QCoreApplication::installTranslator(&workerTranslator);
+        else if (workerLoc == u"en" && workerTranslator.load(u":/i18n/ocr-search_en.qm"_s))
             QCoreApplication::installTranslator(&workerTranslator);
         ::SetPriorityClass(::GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
         return workerMain(appDir);
@@ -159,7 +162,10 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ::SetEnvironmentVariableW(L"TEMP", native.c_str());
     }
     QTranslator translator;
-    if (appearance.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
+    const QString initLoc = appearance.value(u"locale"_s).toString();
+    if (initLoc == u"ru" && translator.load(u":/i18n/ocr-search_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (initLoc == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
     Controller editor(appDir, dataDir);
     QQmlApplicationEngine engine;
@@ -181,7 +187,10 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true)); // 外观 › 悬停提示
         ws::SavedWindowSize::setRemembering(look.value(u"rememberWindowSize"_s).toBool(true)); // 外观 › 记住窗口大小
         QCoreApplication::removeTranslator(&translator);
-        if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
+        const QString loc = look.value(u"locale"_s).toString();
+        if (loc == u"ru" && translator.load(u":/i18n/ocr-search_ru.qm"_s))
+            QCoreApplication::installTranslator(&translator);
+        else if (loc == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
             QCoreApplication::installTranslator(&translator);
         engine.retranslate();
         if (window)

@@ -204,7 +204,7 @@ constexpr const wchar_t* kProtocolKey = L"Software\\Classes\\winshun";
 // written again whenever it differs, so a changed Windows language follows.
 void apply(bool on)
 {
-    setVerbs(kSearchHereKeys, on, explorerlang::searchHereTitle(explorerlang::windowsIsEnglish()),
+    setVerbs(kSearchHereKeys, on, explorerlang::searchHereTitleForSystem(),
         L"--search-here \"%V\"");
 }
 
@@ -242,19 +242,19 @@ void applyPasteFile(bool on)
 {
     // No --en any more: the stub reads the language of Windows itself. An older
     // verb that has it differs, so it is written again without.
-    setVerbs(kPasteFileKeys, on, explorerlang::pasteFileTitle(explorerlang::windowsIsEnglish()),
+    setVerbs(kPasteFileKeys, on, explorerlang::pasteFileTitleForSystem(),
         L"--paste-file \"%V\"");
 }
 
 void applyPinPicture(bool on)
 {
-    setVerbs(pictureKeys(L"WinShun.PinPicture"), on, explorerlang::pinPictureTitle(explorerlang::windowsIsEnglish()),
+    setVerbs(pictureKeys(L"WinShun.PinPicture"), on, explorerlang::pinPictureTitleForSystem(),
         L"--pin-picture \"%1\"", true, kLegacyPinPictureKeys);
 }
 
 void applyHangPicture(bool on)
 {
-    setVerbs(pictureKeys(L"WinShun.PinPictureLine"), on, explorerlang::hangPictureTitle(explorerlang::windowsIsEnglish()),
+    setVerbs(pictureKeys(L"WinShun.PinPictureLine"), on, explorerlang::hangPictureTitleForSystem(),
         L"--hang-picture \"%1\"", true);
 }
 
@@ -264,7 +264,7 @@ void applyCommands(const QList<MenuCommand>& commands)
     const bool on = !commands.isEmpty();
     if (on && ::GetFileAttributesW(stub.path.c_str()) == INVALID_FILE_ATTRIBUTES)
         return; // a build without it (run from the build folder)
-    const std::wstring title(explorerlang::commandsTitle(explorerlang::windowsIsEnglish()));
+    const std::wstring title(explorerlang::commandsTitleForSystem());
     // All that is written, in one line: compared with what was, so that a start
     // with the same commands writes nothing and tells Explorer nothing.
     std::wstring state = stub.path + L'|' + title;

@@ -146,7 +146,7 @@ set_target_properties(WinShunCaptureApp PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--o
 # into ":/i18n/capture_en.qm". After changing the capture's words:
 # cmake --build --preset release --target update_translations.
 qt_add_lupdate(WinShunCaptureApp LUPDATE_TARGET capture_lupdate
-    TS_FILES i18n/capture_en.ts
+    TS_FILES i18n/capture_en.ts i18n/capture_ru.ts
     SOURCES ${PROJECT_SOURCE_DIR}/src/capture/AnnotationCommands.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationFormat.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationStyles.cpp
@@ -165,10 +165,17 @@ add_custom_command(OUTPUT "${qm_file}"
     DEPENDS i18n/capture_en.ts
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/capture_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease -silent i18n/capture_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS i18n/capture_ru.ts
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM)
 qt_add_resources(WinShunCaptureApp "capture_translations"
     PREFIX /i18n
     BASE "${CMAKE_CURRENT_BINARY_DIR}"
-    FILES "${qm_file}")
+    FILES "${qm_file}" "${qm_ru_file}")
 
 # The icons (Phosphor, see Phosphor.h): in WinShun.exe's resources there, so here too.
 qt_add_resources(WinShunCaptureApp "capture_phosphor"

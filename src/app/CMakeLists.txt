@@ -516,7 +516,7 @@ qt_add_qml_module(WinShun
 # then translate the new entries in the .ts file (Qt Linguist or by hand).
 # The screenshot's words are the plugin's (src/capture-plugin/i18n/capture_en.ts).
 qt_add_lupdate(WinShun
-    TS_FILES i18n/winshun_en.ts
+    TS_FILES i18n/winshun_en.ts i18n/winshun_ru.ts
     SOURCES
         ../switches-plugin/platform/SwitchAudio.h ../switches-plugin/platform/SwitchAudio.cpp
         ../switches-plugin/platform/SwitchExplorer.h ../switches-plugin/platform/SwitchExplorer.cpp
@@ -534,10 +534,17 @@ add_custom_command(OUTPUT "${qm_file}"
     DEPENDS i18n/winshun_en.ts
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/winshun_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease -silent i18n/winshun_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS i18n/winshun_ru.ts
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM)
 qt_add_resources(WinShun "translations"
     PREFIX /i18n
     BASE "${CMAKE_CURRENT_BINARY_DIR}"
-    FILES "${qm_file}")
+    FILES "${qm_file}" "${qm_ru_file}")
 # The plugin SDK (src/plugins-sdk), copied into a new plugin's folder by
 # "新建插件…" (PluginSettings::createFromTemplate): one source of truth.
 qt_add_resources(WinShun "plugins_sdk"

@@ -34,17 +34,20 @@ int serve(HANDLE in, HANDLE out, HANDLE err)
         if (const HANDLE handle = g_err.load())
             ::WriteFile(handle, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
     });
-    QTranslator english;
-    if (first->value(u"params"_s).toObject().value(u"locale"_s).toString().startsWith(u"en")
-        && english.load(u":/i18n/winshun_en.qm"_s))
-        app.installTranslator(&english);
+    QTranslator translator;
+    const auto loadLocale = [&](const QString& loc) {
+        app.removeTranslator(&translator);
+        if (loc.startsWith(u"ru") && translator.load(u":/i18n/winshun_ru.qm"_s))
+            app.installTranslator(&translator);
+        else if (loc.startsWith(u"en") && translator.load(u":/i18n/winshun_en.qm"_s))
+            app.installTranslator(&translator);
+    };
+    loadLocale(first->value(u"params"_s).toObject().value(u"locale"_s).toString());
     ws::switchplugin::Service* service = nullptr;
     ws::switchplugin::Protocol protocol(in, out, std::move(pending),
         [&](const QJsonValue& id, const QString& method, const QJsonObject& params) {
             if (method == u"appearance") {
-                app.removeTranslator(&english);
-                if (params.value(u"locale"_s).toString().startsWith(u"en") && english.load(u":/i18n/winshun_en.qm"_s))
-                    app.installTranslator(&english);
+                loadLocale(params.value(u"locale"_s).toString());
             } else if (service)
                 service->request(id, method, params);
         }, [&] { app.quit(); });

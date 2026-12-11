@@ -20,7 +20,7 @@ Window {
     readonly property real dpr: Screen.devicePixelRatio
 
     readonly property var renderers: ["software", "d3d11"]
-    readonly property var languages: ["system", "zh", "en"]
+    readonly property var languages: ["system", "zh", "en", "ru"]
     readonly property var transparencies: ["off", "on"]
     readonly property var dialogBarPlaces: ["auto", "below", "left", "right"]
     // The categories, in the order listed. Each one's place is its index
@@ -4081,7 +4081,7 @@ Window {
                     description: qsTr("“跟随系统”时按 Windows 的语言显示中文或英文")
 
                     ScopeTabs { // each language in its own words
-                        labels: [qsTr("跟随系统"), "简体中文", "English"]
+                        labels: [qsTr("跟随系统"), "简体中文", "English", "Русский"]
                         current: Math.max(0, window.languages.indexOf(window.editor.language))
                         onActivated: (index) => {
                             if (index !== current)

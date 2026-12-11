@@ -111,7 +111,7 @@ qt_add_resources(WinShunGesturesEditor "gestures_icons" PREFIX /fonts BASE "${PR
 # into ":/i18n/gestures_en.qm". After changing the window's words:
 # cmake --build --preset release --target gestures_lupdate
 qt_add_lupdate(WinShunGesturesEditor LUPDATE_TARGET gestures_lupdate
-    TS_FILES editor/i18n/gestures_en.ts
+    TS_FILES editor/i18n/gestures_en.ts editor/i18n/gestures_ru.ts
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
 set(editor_qm "${CMAKE_CURRENT_BINARY_DIR}/gestures_en.qm")
 file(RELATIVE_PATH editor_qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${editor_qm}")
@@ -120,5 +120,12 @@ add_custom_command(OUTPUT "${editor_qm}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/editor/i18n/gestures_en.ts"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     VERBATIM)
+set(editor_qm_ru "${CMAKE_CURRENT_BINARY_DIR}/gestures_ru.qm")
+file(RELATIVE_PATH editor_qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${editor_qm_ru}")
+add_custom_command(OUTPUT "${editor_qm_ru}"
+    COMMAND Qt6::lrelease -silent editor/i18n/gestures_ru.ts -qm "${editor_qm_ru_relative}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/editor/i18n/gestures_ru.ts"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM)
 qt_add_resources(WinShunGesturesEditor "gestures_translation" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${editor_qm}")
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${editor_qm}" "${editor_qm_ru}")

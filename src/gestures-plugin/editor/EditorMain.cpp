@@ -289,12 +289,16 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
         QCoreApplication::removeTranslator(&translator);
-        const bool english = locale == u"en";
-        if (english && translator.load(u":/i18n/gestures_en.qm"_s))
+        const bool chinese = locale == u"zh";
+        if (locale == u"ru" && translator.load(u":/i18n/gestures_ru.qm"_s))
             QCoreApplication::installTranslator(&translator);
-        QLocale::setDefault(english ? QLocale(QLocale::English, QLocale::UnitedStates) : QLocale(QLocale::Chinese, QLocale::China));
-        QGuiApplication::setApplicationDisplayName(english ? u"WinShun"_s : u"Win顺"_s);
-        editor.setChinese(!english);
+        else if (locale == u"en" && translator.load(u":/i18n/gestures_en.qm"_s))
+            QCoreApplication::installTranslator(&translator);
+        QLocale::setDefault(locale == u"en" ? QLocale(QLocale::English, QLocale::UnitedStates)
+                : locale == u"ru"           ? QLocale(QLocale::Russian, QLocale::Russia)
+                                            : QLocale(QLocale::Chinese, QLocale::China));
+        QGuiApplication::setApplicationDisplayName(chinese ? u"Win顺"_s : u"WinShun"_s);
+        editor.setChinese(chinese);
         engine.retranslate();
         if (window && !preview)
             ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);

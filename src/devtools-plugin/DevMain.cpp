@@ -250,7 +250,10 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
         QCoreApplication::removeTranslator(&translator);
-        if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/devtools_en.qm"_s))
+        const QString loc = look.value(u"locale"_s).toString();
+        if (loc == u"ru" && translator.load(u":/i18n/devtools_ru.qm"_s))
+            QCoreApplication::installTranslator(&translator);
+        else if (loc == u"en" && translator.load(u":/i18n/devtools_en.qm"_s))
             QCoreApplication::installTranslator(&translator);
         engine.retranslate();
         if (window)

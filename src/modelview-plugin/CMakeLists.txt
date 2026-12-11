@@ -70,7 +70,7 @@ qt_add_resources(WinShunModelsApp "models_icons" PREFIX /fonts BASE "${PROJECT_S
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf" "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
 qt_add_lupdate(WinShunModelsApp LUPDATE_TARGET models_lupdate
-    TS_FILES i18n/models_en.ts
+    TS_FILES i18n/models_en.ts i18n/models_ru.ts
     SOURCES ModelsMain.cpp ModelTool.cpp FbxLoader.cpp Renderer.cpp qml/ModelWindow.qml qml/ModelToolbar.qml)
 set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/models_en.qm")
 file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
@@ -78,5 +78,11 @@ add_custom_command(OUTPUT "${qm_file}"
     COMMAND Qt6::lrelease i18n/models_en.ts -qm "${qm_relative}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/models_en.ts"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/models_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease i18n/models_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/models_ru.ts"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 qt_add_resources(WinShunModelsApp "models_translation" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}")
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}" "${qm_ru_file}")

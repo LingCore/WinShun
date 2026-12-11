@@ -624,7 +624,8 @@ std::vector<Entry> buildCatalog()
         &Settings::language,
         {{u"system"_s, u"the language Windows is shown in"_s, QT_TRANSLATE_NOOP("AiSettings", "跟随系统")},
             {u"zh"_s, u"Simplified Chinese"_s, "简体中文"},
-            {u"en"_s, u"English"_s, "English"}}));
+            {u"en"_s, u"English"_s, "English"},
+            {u"ru"_s, u"Russian"_s, "Русский"}}));
 
     // ---- 搜索范围 ----
     {

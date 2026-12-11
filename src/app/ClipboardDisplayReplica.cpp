@@ -265,7 +265,9 @@ void DisplayReplica::applyState(const QJsonObject& object)
     if (m_language != language) {
         m_language = language;
         QCoreApplication::removeTranslator(&m_translator);
-        if (language.startsWith(u"en") && m_translator.load(u":/i18n/winshun_en.qm"_s))
+        if (language.startsWith(u"ru") && m_translator.load(u":/i18n/winshun_ru.qm"_s))
+            QCoreApplication::installTranslator(&m_translator);
+        else if (language.startsWith(u"en") && m_translator.load(u":/i18n/winshun_en.qm"_s))
             QCoreApplication::installTranslator(&m_translator);
         QLocale::setDefault(QLocale(language));
         m_engine->retranslate();

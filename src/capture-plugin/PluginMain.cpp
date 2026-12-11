@@ -145,7 +145,9 @@ extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirN
     const QLocale locale(qEnvironmentVariable("WINSHUN_RECORDING_LOCALE", u"zh_CN"_s));
     QLocale::setDefault(locale);
     QTranslator translation;
-    if (locale.language() == QLocale::English && translation.load(u":/i18n/capture_en.qm"_s))
+    if (locale.language() == QLocale::Russian && translation.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translation);
+    else if (locale.language() == QLocale::English && translation.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translation);
     return ws::capture::recording::recordingWorkerMain();
 }

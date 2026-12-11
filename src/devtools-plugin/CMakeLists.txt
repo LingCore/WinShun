@@ -58,12 +58,18 @@ qt_add_resources(WinShunDevToolsApp "devtools_icons" PREFIX /fonts BASE "${PROJE
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf" "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
 qt_add_lupdate(WinShunDevToolsApp LUPDATE_TARGET devtools_lupdate
-    TS_FILES i18n/devtools_en.ts SOURCES Json.cpp Launcher.cpp)
+    TS_FILES i18n/devtools_en.ts i18n/devtools_ru.ts SOURCES Json.cpp Launcher.cpp)
 set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/devtools_en.qm")
 file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
 add_custom_command(OUTPUT "${qm_file}"
     COMMAND Qt6::lrelease i18n/devtools_en.ts -qm "${qm_relative}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/devtools_en.ts"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+set(qm_ru_file "${CMAKE_CURRENT_BINARY_DIR}/devtools_ru.qm")
+file(RELATIVE_PATH qm_ru_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_ru_file}")
+add_custom_command(OUTPUT "${qm_ru_file}"
+    COMMAND Qt6::lrelease i18n/devtools_ru.ts -qm "${qm_ru_relative}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/i18n/devtools_ru.ts"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 qt_add_resources(WinShunDevToolsApp "devtools_translation" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}")
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}" "${qm_ru_file}")

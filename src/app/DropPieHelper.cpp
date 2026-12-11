@@ -401,8 +401,11 @@ int runDropPieHelper(const QStringList& arguments)
     QTranslator translation;
     Settings settings;
     settings.load();
-    const bool english = settings.language == u"en" || (settings.language == u"system" && QLocale().language() != QLocale::Chinese);
-    if (english && translation.load(u":/i18n/winshun_en.qm"_s)) QCoreApplication::installTranslator(&translation);
+    const QString resolvedLang = Settings::resolveLanguage(settings.language);
+    if (resolvedLang == u"ru" && translation.load(u":/i18n/winshun_ru.qm"_s))
+        QCoreApplication::installTranslator(&translation);
+    else if (resolvedLang == u"en" && translation.load(u":/i18n/winshun_en.qm"_s))
+        QCoreApplication::installTranslator(&translation);
     const auto appearance = [&] {
         settings.load();
         QGuiApplication::styleHints()->setColorScheme(settings.theme == u"dark" ? Qt::ColorScheme::Dark

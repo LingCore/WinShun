@@ -2335,14 +2335,18 @@ void App::applyAppearance()
     }
     m_language = language;
     QCoreApplication::removeTranslator(&m_translator);
-    if (language == u"en") {
-        if (m_translator.load(u":/i18n/winshun_en.qm"_s))
+    if (language != u"zh") {
+        // Optional user override in <dataDir>/i18n/winshun_<lang>.qm before bundled resource.
+        const QString externalQm = Settings::dataDir() + u"/i18n/winshun_"_s + language + u".qm"_s;
+        const QString resourceQm = u":/i18n/winshun_"_s + language + u".qm"_s;
+        if (m_translator.load(externalQm) || m_translator.load(resourceQm))
             QCoreApplication::installTranslator(&m_translator);
         else
-            qWarning() << "No English translation in the resources";
+            qWarning() << "No translation in the resources for" << language;
     }
     // Numbers and sizes ("1,234", "172 MB") the language's way.
     QLocale::setDefault(language == u"en" ? QLocale(QLocale::English, QLocale::UnitedStates)
+            : language == u"ru"           ? QLocale(QLocale::Russian, QLocale::Russia)
                                           : QLocale(QLocale::Chinese, QLocale::China));
     QGuiApplication::setApplicationDisplayName(tr("Win顺"));
     if (m_updater)
