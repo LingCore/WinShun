@@ -25,6 +25,7 @@
 #include <cwchar>
 #include <format>
 #include <latch>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -485,9 +486,16 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     if (window)
         ::GetWindowThreadProcessId(window, &process);
     if (!m_startInFront) {
-        if ((m_surfaces.opus || m_surfaces.preview) && folderview::isOpusLister(window)
-            && !integrity::higherThanOurs(window))
-            m_opus = window;
+        if ((m_surfaces.opus || m_surfaces.preview) && folderview::isOpusLister(window)) {
+            if (!integrity::higherThanOurs(window)) {
+                m_opus = window;
+            } else { // Windows keeps its keys from us: in the log once, for whoever finds Space dead there (#642)
+                static std::once_flag said;
+                std::call_once(said, [] {
+                    qInfo("TypeToSearch: Directory Opus runs with more rights than WinShun: Space and typing there are not heard");
+                });
+            }
+        }
         if (m_surfaces.oneCommander && isOneCommander(window) && !integrity::higherThanOurs(window))
             m_oneCommander = window;
         if (watchedExplorer(window))
