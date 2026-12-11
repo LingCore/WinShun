@@ -1,6 +1,7 @@
 // The words in pictures (PaddleOcr): the models and onnxruntime.dll the
 // build put next to this test, on text drawn as a screenshot shows it.
 
+#include "CfHtml.h"
 #include "Geometry.h"
 #include "OcrTable.h"
 #include "PaddleOcr.h"
@@ -931,6 +932,30 @@ private slots:
         lines.rows = {{u"第一行"_s, {}}, {u"第二行"_s, {}}, {u"第三行"_s, u"旁边"_s}};
         QVERIFY(!lines.standsAsTable());
         QVERIFY(!ws::OcrTable().standsAsTable());
+    }
+
+    // How it goes on the clipboard: a whole page as browsers put theirs, with
+    // every offset true. Given a bare <table>, WPS pasted the header too.
+    void tableOnTheClipboard()
+    {
+        ws::OcrTable table;
+        table.rows = {{u"姓名"_s, u"工号"_s}, {u"张三"_s, u"007"_s}};
+        const QByteArray part = table.html().toUtf8();
+        const QByteArray bytes = ws::cfhtml::make(part);
+        const auto offset = [&bytes](QByteArrayView key) {
+            const qsizetype at = bytes.indexOf(key);
+            return at < 0 ? -1 : bytes.mid(at + key.size(), 10).toInt();
+        };
+        QVERIFY(bytes.startsWith("Version:0.9\r\nStartHTML:"));
+        const int start = offset("StartHTML:");
+        const int from = offset("StartFragment:");
+        const int to = offset("EndFragment:");
+        QCOMPARE(offset("EndHTML:"), int(bytes.size()));
+        QVERIFY(bytes.mid(start).startsWith("<html><body>"));
+        QCOMPARE(bytes.mid(from, to - from), part);
+        QVERIFY(bytes.left(from).endsWith("<!--StartFragment-->"));
+        QVERIFY(bytes.mid(to).startsWith("<!--EndFragment-->"));
+        QVERIFY(bytes.endsWith("</body></html>"));
     }
 
     // A table drawn and read for real: its cells come back in place.

@@ -10,6 +10,7 @@ qt_add_library(wscore STATIC
     RunLine.cpp RunLine.h
     ClipStore.cpp ClipStore.h
     LinkPage.cpp LinkPage.h
+    CfHtml.h
     ContentIndex.cpp ContentIndex.h
     ContentIndexer.cpp ContentIndexer.h
     ContentPattern.cpp ContentPattern.h

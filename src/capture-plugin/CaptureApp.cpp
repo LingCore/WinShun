@@ -15,6 +15,7 @@
 #include "CaptureFormula.h"
 #include "CaptureHistory.h"
 #include "CaptureOcr.h"
+#include "CfHtml.h"
 #include "DiagnosticLog.h"
 #include "FontFile.h"
 #include "Geometry.h"
@@ -1873,8 +1874,8 @@ void CaptureApp::copyTable(const QString& text, const QString& html)
         return;
     auto* data = new QMimeData;
     data->setText(text);
-    if (!html.isEmpty())
-        data->setHtml(html);
+    if (!html.isEmpty()) // not setHtml: WPS pasted the header Qt writes (CfHtml.h)
+        data->setData(QString::fromUtf16(cfhtml::kMimeType), cfhtml::make(html.toUtf8()));
     QGuiApplication::clipboard()->setMimeData(data);
 }
 

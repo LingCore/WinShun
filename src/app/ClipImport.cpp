@@ -1,5 +1,6 @@
 #include "ClipImport.h"
 
+#include "CfHtml.h"
 #include "ClipImage.h"
 #include "ContentScanner.h"
 #include "CopyQFiles.h"
@@ -522,26 +523,15 @@ Report importDitto(const QString& path, const Hooks& hooks)
 
 constexpr qsizetype kMaxNote = 2000;
 
-// CopyQ keeps a copy's HTML by itself; Windows' "HTML Format", which the
-// history keeps, puts a header before it saying where, in bytes, the page and
-// the part copied begin and end.
+// CopyQ keeps a copy's HTML by itself; the history keeps Windows' "HTML
+// Format" (CfHtml.h).
 QByteArray htmlFormat(const QByteArray& html)
 {
     if (html.startsWith("Version:"))
         return html;
     QByteArray part = decodeText(html).toUtf8();
     part.replace("<!--StartFragment-->", "").replace("<!--EndFragment-->", "");
-    const QByteArray before = "<html><body>\r\n<!--StartFragment-->";
-    const QByteArray after = "<!--EndFragment-->\r\n</body></html>";
-    const auto header = [](qsizetype start, qsizetype end, qsizetype from, qsizetype to) {
-        const auto place = [](qsizetype n) { return QByteArray::number(n).rightJustified(10, '0'); };
-        return "Version:0.9\r\nStartHTML:" + place(start) + "\r\nEndHTML:" + place(end) + "\r\nStartFragment:" + place(from)
-            + "\r\nEndFragment:" + place(to) + "\r\n";
-    };
-    const qsizetype start = header(0, 0, 0, 0).size();
-    const qsizetype from = start + before.size();
-    const qsizetype to = from + part.size();
-    return header(start, to + after.size(), from, to) + before + part + after;
+    return cfhtml::make(part);
 }
 
 // The words of a copy that came as HTML only.
