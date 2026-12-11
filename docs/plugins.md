@@ -174,6 +174,7 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 | `mode` | `list`（默认）或 `instant`：单独输入关键字、不用加空格，就向插件发 `query`，它返回的结果排在列表最前面，后面照常是按这个词找到的文件和程序（关键字后面加了空格，列表才只剩这个命令的结果；GitHub #242）。打开窗口、改东西这类动作仍然放在 `action` 里（用户按 Enter 时）：`query` 在用户打字时就会来，他可能只是想找名字里有这几个字母的文件 |
 | `contentSearch` | `true`：作为内容检索提供者，必须有 `runtime`；收到 `trigger: "content"`，见下面“内容检索提供者” |
 | `history` | `false`：关键字后面输入的字不记入用户的搜索历史，给常有人输入密码、令牌的命令用（官方小工具的 `md5`、`b64` 就是）。不写就记入（0.39.0 起；之前的版本插件命令都不记） |
+| `shortcutRuns` | 一个条目的 id：用户在插件卡片上给这个命令录的快捷键，按下去直接执行这一条（等于在它那一行按 Enter），不打开搜索框；需要 `runtime`。适合“按一下就做事”的命令（截图插件写的是 `start`）。不写时快捷键打开搜索框并填好关键字；旧版 Win顺 不认这个字段，也是如此 |
 | `actions` | `[{"id": "kill", "title": "结束", "key": "Enter"}, …]`：顺序决定 Enter / Ctrl+Enter / Shift+Enter；右键菜单列全部；不写就只有一个 `default` |
 | `run` | 零代码专用：`url`（`%s` 是输入的文字，按网址规则编码；`home` 是单独输入关键字时开的）、`program`（`%VAR%` 会展开；`args` 里 `%s`；`suggest`: `files | folders | paths` 时按输入的词找路径给它选）、`folder`、`search`（`{"query": "ext:pdf %s", "scope": "all | files | folders | content"}`）、`items`（item 数组，`open.path` 里的 `%VAR%` 会展开） |
 | `cache` | `{"seconds": 60}`：同一命令同一文字的结果缓存多久 |

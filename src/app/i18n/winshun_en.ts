@@ -5206,6 +5206,10 @@
         <translation>Not set</translation>
     </message>
     <message>
+        <source>关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，不经过搜索框（录制时按 Backspace 清除）</source>
+        <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, starts it at once, without the search box (Backspace while recording clears it)</translation>
+    </message>
+    <message>
         <source>关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字（录制时按 Backspace 清除）</source>
         <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, opens the search box with the keyword typed (Backspace while recording clears it)</translation>
     </message>

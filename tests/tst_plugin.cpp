@@ -7723,6 +7723,29 @@ private slots:
         QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // UI alone does not grant child processes
     }
 
+    // GitHub #647: the shortcut recorded beside 截图 on the plugin's card
+    // opened the search box with "cap " typed. A command may now say which of
+    // its items that shortcut runs at once; the screenshot's starts a capture.
+    void commandShortcutRunsAnItem()
+    {
+        QString error;
+        const auto capture = Manifest::load(
+            QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/capture-plugin/package/plugin.json"_s), &error);
+        QVERIFY2(capture, qPrintable(error));
+        QCOMPARE(capture->commands.first().id, u"capture"_s);
+        QCOMPARE(capture->commands.first().shortcutRuns, u"start"_s);
+
+        // Not said: the shortcut opens the search box, as before.
+        const auto plain = Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(plain && plain->commands.first().shortcutRuns.isEmpty(), qPrintable(error));
+        // Running an item takes a plugin process to run it.
+        QVERIFY(!Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","shortcutRuns":"go","run":{"folder":"C:\\"}}]})",
+            &error));
+        QVERIFY2(error.contains(u"commands[0].shortcutRuns 需要插件进程"_s), qPrintable(error));
+    }
+
     void captureManifestAllowsRecordingWorker()
     {
         QFile file(QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/capture-plugin/package/plugin.json"_s));

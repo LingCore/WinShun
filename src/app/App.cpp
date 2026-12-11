@@ -2985,6 +2985,17 @@ namespace {
 
 constexpr QStringView kScreenshotPlugin = u"winshun.capture";
 
+// The item a plugin command's own shortcut runs (Command::shortcutRuns);
+// empty: it opens the search box.
+QString shortcutRuns(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId)
+{
+    const plugin::Entry* entry = catalog.find(pluginId);
+    if (!entry || !entry->manifest)
+        return {};
+    const auto command = std::ranges::find(entry->manifest->commands, commandId, &plugin::Command::id);
+    return command == entry->manifest->commands.end() ? QString() : command->shortcutRuns;
+}
+
 // A picture the screenshot plugin hands over (clipboard_add_image): its
 // pixels behind a small header (writeClipboardImageFile), so neither side
 // encodes a PNG for the other. Null if it is not one.
@@ -3119,8 +3130,14 @@ void App::updateScreenshotPlugin()
     if (!m_settingsEditor || !m_pluginHost)
         return;
     const auto keys = m_pluginHotkeys.find(kScreenshotPlugin.toString());
+    QStringList shortcuts = keys == m_pluginHotkeys.end() ? QStringList() : keys->second;
+    // And one recorded on its card beside a command, which captures too (#647).
+    for (const Settings::CommandHotkey& h : std::as_const(m_commandHotkeys)) {
+        if (h.plugin == kScreenshotPlugin && !shortcutRuns(m_pluginHost->catalog(), h.plugin, h.command).isEmpty())
+            shortcuts.append(h.keys);
+    }
     m_settingsEditor->setScreenshotPlugin(m_pluginHost->catalog().find(kScreenshotPlugin) != nullptr,
-                                          screenshotPluginOn(), keys == m_pluginHotkeys.end() ? QStringList() : keys->second);
+                                          screenshotPluginOn(), shortcuts);
 }
 
 // 贴到屏幕 and 编辑 go to the plugin that does them (`picture`), with the
@@ -4191,7 +4208,7 @@ void App::applyCommandHotkeys()
             const QString row = h.plugin + u'/' + h.command;
             const QString keys = normalizedKeys(h);
             const qsizetype holder = std::ranges::find(wanted, keys, normalizedKeys) - wanted.begin();
-            if (catalog.keywordsOf(h.plugin, h.command).isEmpty())
+            if (command->shortcutRuns.isEmpty() && catalog.keywordsOf(h.plugin, h.command).isEmpty())
                 errors.insert(row, tr("这个命令现在没有可用的关键字，快捷键打不开它，请先设好关键字。"));
             else if (own.contains(keys))
                 errors.insert(row, tr("%1 已是 Win顺 自己的快捷键，请换一个。").arg(h.keys));
@@ -4227,6 +4244,7 @@ void App::applyCommandHotkeys()
     m_commandHotkeys = std::move(wanted);
     if (recording)
         return; // let go of for the recording: what was said of them stands
+    updateScreenshotPlugin(); // the screenshot's shortcuts the settings name
     // Told once: what did not work before is not news.
     QStringList fresh;
     QStringList all;
@@ -4392,8 +4410,18 @@ void App::setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors)
 void App::commandHotkey(const QString& keys)
 {
     const auto pressed = std::ranges::find(m_commandHotkeys, keys, &Settings::CommandHotkey::keys);
-    if (pressed == m_commandHotkeys.end() || !m_pluginHost || !m_window)
+    if (pressed == m_commandHotkeys.end() || !m_pluginHost || !m_launcher || !m_window)
         return;
+    // A command that says what its shortcut runs (the screenshot's 开始截图):
+    // that, at once, as Enter on its row, no search box in between (#647).
+    if (const QString item = shortcutRuns(m_pluginHost->catalog(), pressed->plugin, pressed->command); !item.isEmpty()) {
+        const QString link = u"winshun:plugin/%1/%2/%3"_s.arg(pressed->plugin, pressed->command, item);
+        beginTrigger(TriggerSource::Hotkey, ::GetTickCount64());
+        if (m_triggers)
+            m_triggers->decided("command");
+        m_launcher->performPluginLink(link);
+        return;
+    }
     const QString keyword = m_pluginHost->catalog().keywordsOf(pressed->plugin, pressed->command).value(0);
     if (keyword.isEmpty())
         return; // gone since it was registered: the next apply says so

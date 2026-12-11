@@ -156,6 +156,10 @@ struct Command {
     int cacheSeconds = 0;
     bool contentSearch = false; // optional provider of indexed content results
     bool history = true; // what is typed after its keyword goes into the search history (GitHub #395)
+    // The item the command's own shortcut (recorded on the plugin's card) runs
+    // at once, as Enter on its row: the screenshot's "start". Empty: the
+    // shortcut opens the search box with the keyword typed (GitHub #647).
+    QString shortcutRuns;
     QJsonObject ai;
     bool zeroCode() const noexcept { return run.kind != Run::Kind::None; }
     friend bool operator==(const Command&, const Command&) = default;
