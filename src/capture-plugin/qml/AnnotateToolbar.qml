@@ -312,9 +312,9 @@ Item {
     // ---- the buttons, each made where the rows above name it ----
 
     readonly property var parts: ({
-        undo: undoPart, redo: redoPart, ocr: ocrPart, formula: formulaPart, translate: translatePart, qr: qrPart,
-        long: longPart, record: recordPart, delay: delayPart, pin: pinPart, hang: hangPart, save: savePart, help: helpPart,
-        cancel: cancelPart, copy: copyPart
+        undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
+        qr: qrPart, long: longPart, record: recordPart, delay: delayPart, pin: pinPart, hang: hangPart, save: savePart,
+        help: helpPart, cancel: cancelPart, copy: copyPart
     })
 
     Component {
@@ -345,11 +345,22 @@ Item {
             objectName: "captureToolbarOcr"
             glyph: bar.buttons.glyphs.ocr
             name: qsTr("识别文字")
-            tipText: bar.ocrAvailable ? qsTr("识别文字：打开识别结果窗口；右键直接复制为表格")
+            tipText: bar.ocrAvailable ? qsTr("识别文字：打开识别结果窗口")
                                       : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
-            acceptsRightClick: true
+            acceptsRightClick: true // 识别表格, as it was before that had a button of its own
             onClicked: bar.act(CaptureSession.Ocr)
             onRightClicked: bar.act(CaptureSession.OcrTable)
+        }
+    }
+    Component { // GitHub #645
+        id: tablePart
+        ActionButton {
+            objectName: "captureToolbarTable"
+            glyph: bar.buttons.glyphs.table
+            name: qsTr("识别表格")
+            tipText: bar.ocrAvailable ? qsTr("识别表格：直接复制成表格，可以粘进 Excel / WPS")
+                                      : qsTr("识别表格：安装增强文字识别后继续，安装后可离线使用")
+            onClicked: bar.act(CaptureSession.OcrTable)
         }
     }
     Component {

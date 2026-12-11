@@ -472,10 +472,6 @@
         <translation>Pin: stays on the screen; drag it, zoom it</translation>
     </message>
     <message>
-        <source>识别文字：打开识别结果窗口；右键直接复制为表格</source>
-        <translation>Recognise text: open the OCR result window; right-click to copy directly as a table</translation>
-    </message>
-    <message>
         <source>按键</source>
         <translation>Keys</translation>
     </message>
@@ -670,6 +666,22 @@
     <message>
         <source>识别文字：安装增强文字识别后继续，安装后可离线使用</source>
         <translation>Text recognition: install enhanced recognition to continue, then use it offline</translation>
+    </message>
+    <message>
+        <source>识别文字：打开识别结果窗口</source>
+        <translation>Read text: open the result window</translation>
+    </message>
+    <message>
+        <source>识别表格</source>
+        <translation>Read table</translation>
+    </message>
+    <message>
+        <source>识别表格：直接复制成表格，可以粘进 Excel / WPS</source>
+        <translation>Read table: copies it as a table, ready to paste into Excel or WPS</translation>
+    </message>
+    <message>
+        <source>识别表格：安装增强文字识别后继续，安装后可离线使用</source>
+        <translation>Read table: install enhanced text recognition to go on; it then works offline</translation>
     </message>
 </context>
 <context>
@@ -1143,8 +1155,8 @@
         <translation>Read table hotkey</translation>
     </message>
     <message>
-        <source>按下后直接拖选表格区域，松开鼠标就识别表格并复制（保留合并单元格，可直接粘贴进 Excel / WPS）。不设时可从托盘菜单、搜索“识别屏幕表格”、贴图菜单或右键截图工具条“识别文字”使用</source>
-        <translation>Press to drag over a table and copy it straight to the clipboard with merged cells preserved for Excel or WPS. Leave empty to use it from the tray menu, searching &quot;Read screen table&quot;, pin menu, or right-clicking Read text on the toolbar.</translation>
+        <source>按下后直接拖选表格区域，松开鼠标就识别表格并复制（保留合并单元格，可直接粘贴进 Excel / WPS）。不设时可点截图工具条的“识别表格”，或从托盘菜单、贴图菜单、搜索“识别屏幕表格”使用</source>
+        <translation>Press to drag over a table and copy it straight to the clipboard with merged cells preserved for Excel or WPS. Leave empty to use Read table on the capture toolbar, the tray menu, the pin menu, or search &quot;Read screen table&quot;.</translation>
     </message>
     <message>
         <source>2 秒</source>
@@ -1391,8 +1403,8 @@
         <translation>After capturing the current screen</translation>
     </message>
     <message>
-        <source>“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。</source>
-        <translation>“Capture current window” takes the window in front, with nothing to select. It is under Screenshot in the tray menu and under cap in the search box; once it is a favorite, WinShun's settings can give it a shortcut.</translation>
+        <source>“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图 › 其他截图方式”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。</source>
+        <translation>“Capture current window” takes the window in front, with nothing to select. It is under Screenshot › More ways to capture in the tray menu and under cap in the search box; once it is a favorite, WinShun's settings can give it a shortcut.</translation>
     </message>
     <message>
         <source>“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。</source>
@@ -1487,8 +1499,8 @@
         <translation>Frames the button, picture, card or paragraph under the pointer, in browsers, VS Code and chat apps too; scroll up for a larger area. When off, only windows and system controls are framed.</translation>
     </message>
     <message>
-        <source>截图挂在屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单的“截图晾衣绳”放下它</source>
-        <translation>Screenshots hang on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. “Screenshot clothesline” in the tray menu brings the line down too</translation>
+        <source>截图挂在屏幕顶部的一根绳上，平时收在屏幕外。单击复制，拖到聊天窗口、文档或文件夹里就是图片文件，双击继续编辑，右键还有贴到屏幕、识别文字、固定等。也可以从托盘菜单“截图 › 贴图 › 截图晾衣绳”放下它</source>
+        <translation>Screenshots hang on a line along the top of the screen, out of sight until wanted. Click one to copy it, drag it into a chat, a document or a folder as a picture file, double-click to go on editing, right-click to pin it to the screen, recognize its text, keep it and more. Screenshot › Pins › Screenshot clothesline in the tray menu brings the line down too</translation>
     </message>
     <message>
         <source>复制、保存或贴图的截图也自动挂上</source>
@@ -1515,8 +1527,8 @@
         <translation>Delayed capture</translation>
     </message>
     <message>
-        <source>从托盘菜单“截图 › 延时截图”开始，或截图时按 D，适合截菜单和悬停提示。再次按截图快捷键或点击倒计时可取消。</source>
-        <translation>Start from the tray menu’s Screenshot › Delayed capture, or press D during capture. Useful for menus and tooltips. Press the capture shortcut again or click the countdown to cancel.</translation>
+        <source>从托盘菜单“截图 › 其他截图方式”选几秒后截图，或截图时按 D，适合截菜单和悬停提示。再次按截图快捷键或点击倒计时可取消。</source>
+        <translation>Pick a delay under Screenshot › More ways to capture in the tray menu, or press D during capture. Useful for menus and tooltips. Press the capture shortcut again or click the countdown to cancel.</translation>
     </message>
     <message>
         <source>%1 秒</source>
@@ -2066,6 +2078,10 @@
     <message>
         <source>挂到晾衣绳</source>
         <translation>Hang on clothesline</translation>
+    </message>
+    <message>
+        <source>识别表格</source>
+        <translation>Read table</translation>
     </message>
 </context>
 <context>
@@ -4454,22 +4470,6 @@ Original video kept at: %2</translation>
         <translation>Save</translation>
     </message>
     <message>
-        <source>延时截图</source>
-        <translation>Delayed capture</translation>
-    </message>
-    <message>
-        <source>3 秒</source>
-        <translation>3 s</translation>
-    </message>
-    <message>
-        <source>5 秒</source>
-        <translation>5 s</translation>
-    </message>
-    <message>
-        <source>10 秒</source>
-        <translation>10 s</translation>
-    </message>
-    <message>
         <source>找回刚放弃的标注</source>
         <translation>Get back the annotations just given up</translation>
     </message>
@@ -4568,6 +4568,35 @@ Original video kept at: %2</translation>
     <message>
         <source>新建</source>
         <translation>Create</translation>
+    </message>
+    <message>
+        <source>其他截图方式</source>
+        <translation>More ways to capture</translation>
+    </message>
+    <message>
+        <source>3 秒后截图</source>
+        <translation>Capture in 3 s</translation>
+    </message>
+    <message>
+        <source>5 秒后截图</source>
+        <translation>Capture in 5 s</translation>
+    </message>
+    <message>
+        <source>10 秒后截图</source>
+        <translation>Capture in 10 s</translation>
+    </message>
+    <message>
+        <source>识别和翻译</source>
+        <translation>Read and translate</translation>
+    </message>
+    <message>
+        <source>贴到屏幕</source>
+        <translation>Pin to the screen</translation>
+    </message>
+    <message>
+        <source>贴图</source>
+        <comment>tray submenu</comment>
+        <translation>Pins</translation>
     </message>
 </context>
 <context>

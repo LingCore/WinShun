@@ -3288,64 +3288,75 @@ void CaptureApp::onGroupPromptCancelled()
 }
 
 // The 截图 submenu of Win顺's tray menu, asked for as it opens (trayMenu);
-// what is chosen comes back as menu {id}.
+// what is chosen comes back as menu {id}. Kept short (GitHub #645): what is
+// used on its own stands here, the rest in submenus by what it is for — one
+// level of them, as Win顺 takes two in all.
 QJsonArray CaptureApp::trayMenu() const
 {
     const CaptureOptions& o = m_settings.options();
     const QString key = !o.hotkey.isEmpty() ? o.hotkey : o.printScreen ? u"PrtScn"_s : QString();
     const int pinCount = m_pins ? m_pins->count() : 0;
     const capture::PinGroupStore groups = effectivePinGroups();
+    const auto submenu = [](const QString& title, const QJsonArray& children) {
+        return QJsonObject {{u"title"_s, title}, {u"children"_s, children}};
+    };
     QJsonArray items;
     if (m_capture) {
         items.append(menuItem(u"capture"_s, withKey(tr("开始截图"), key)));
-        items.append(menuItem(u"capturePin"_s, withKey(tr("截图并贴图"), o.pinCaptureHotkey)));
-        items.append(menuItem(u"captureCopy"_s, withKey(tr("截图并复制"), o.copyCaptureHotkey)));
-        items.append(menuItem(u"captureWindow"_s, tr("截当前窗口")));
-        items.append(menuItem(u"captureScreen"_s, tr("截当前屏幕")));
-        items.append(menuItem(u"long"_s, tr("长截图")));
+        items.append(submenu(tr("其他截图方式"),
+            {menuItem(u"capturePin"_s, withKey(tr("截图并贴图"), o.pinCaptureHotkey)),
+                menuItem(u"captureCopy"_s, withKey(tr("截图并复制"), o.copyCaptureHotkey)),
+                menuItem(u"captureWindow"_s, tr("截当前窗口")), menuItem(u"captureScreen"_s, tr("截当前屏幕")),
+                menuItem(u"long"_s, tr("长截图")), separator(), menuItem(u"delay3"_s, tr("3 秒后截图"), o.delay == 3),
+                menuItem(u"delay5"_s, tr("5 秒后截图"), o.delay == 5), menuItem(u"delay10"_s, tr("10 秒后截图"), o.delay == 10)}));
         items.append(menuItem(u"record"_s, tr("录屏")));
-        items.append(menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)));
-        items.append(menuItem(u"ocrTable"_s, withKey(tr("识别屏幕表格"), o.ocrTableHotkey)));
-        items.append(menuItem(u"translate"_s, withKey(tr("截图翻译"), o.translateHotkey)));
-        QJsonObject delay {{u"title"_s, tr("延时截图")},
-            {u"children"_s, QJsonArray {menuItem(u"delay3"_s, tr("3 秒"), o.delay == 3), menuItem(u"delay5"_s, tr("5 秒"), o.delay == 5),
-                                 menuItem(u"delay10"_s, tr("10 秒"), o.delay == 10)}}};
-        items.append(delay);
-        items.append(menuItem(u"pinLast"_s, withKey(tr("贴图"), o.lastPinHotkey)));
+        items.append(submenu(tr("识别和翻译"),
+            {menuItem(u"ocr"_s, withKey(tr("识别屏幕文字"), o.ocrHotkey)),
+                menuItem(u"ocrTable"_s, withKey(tr("识别屏幕表格"), o.ocrTableHotkey)),
+                menuItem(u"translate"_s, withKey(tr("截图翻译"), o.translateHotkey))}));
+    }
+    QJsonArray pinChildren;
+    if (m_capture) {
+        pinChildren.append(menuItem(u"pinLast"_s, withKey(tr("贴到屏幕"), o.lastPinHotkey)));
         if (o.line)
-            items.append(menuItem(u"line"_s, tr("截图晾衣绳")));
-        items.append(menuItem(u"present"_s, withKey(presenterOpen() ? tr("结束演示") : tr("演示 / 白板"), o.presentHotkey)));
-        items.append(menuItem(u"restoreDraft"_s, tr("找回刚放弃的标注"), false, m_capture->hasDraft()));
-        items.append(separator());
+            pinChildren.append(menuItem(u"line"_s, tr("截图晾衣绳")));
+        pinChildren.append(separator());
     }
-    QJsonArray groupChildren;
-    for (const capture::PinGroup& g : groups.groups()) {
-        const int n = m_pins ? m_pins->pinCountInGroup(g.id) : 0;
-        const QString title = n > 0 ? tr("%1（%2）").arg(g.name).arg(n) : g.name;
-        groupChildren.append(menuItem(u"pinGroup:"_s + g.id, title, !groups.showingAll() && groups.activeGroupId() == g.id));
+    pinChildren.append(menuItem(u"hidePins"_s,
+        withKey(m_pins && m_pins->allHidden() ? tr("显示全部贴图") : tr("隐藏全部贴图"), o.pinsHotkey), false, pinCount > 0));
+    pinChildren.append(menuItem(u"pinsTopmost"_s, tr("全部置顶"), m_pins && m_pins->allTopmost(), pinCount > 0));
+    pinChildren.append(menuItem(u"clickThrough"_s, withKey(tr("取消所有贴图的穿透（单个：按住 Ctrl 点它）"), o.pinsRestoreHotkey),
+        false, m_pins && m_pins->anyClickThrough()));
+    pinChildren.append(menuItem(u"closePins"_s, tr("关闭全部贴图"), false, pinCount > 0));
+    // The groups have a submenu of their own once there are any; until then,
+    // only the way to make the first, among the pins' entries.
+    if (!groups.hasCustomGroups()) {
+        pinChildren.append(separator());
+        pinChildren.append(menuItem(u"pinGroupNew"_s, tr("新建分组…")));
     }
+    items.append(submenu(tr("贴图", "tray submenu"), pinChildren)); // "Pins": 贴图 elsewhere is the act
     if (groups.hasCustomGroups()) {
+        QJsonArray groupChildren;
+        for (const capture::PinGroup& g : groups.groups()) {
+            const int n = m_pins ? m_pins->pinCountInGroup(g.id) : 0;
+            const QString title = n > 0 ? tr("%1（%2）").arg(g.name).arg(n) : g.name;
+            groupChildren.append(menuItem(u"pinGroup:"_s + g.id, title, !groups.showingAll() && groups.activeGroupId() == g.id));
+        }
+        const bool customActive = !groups.showingAll() && !groups.activeGroupId().isEmpty();
         groupChildren.append(separator());
         groupChildren.append(menuItem(u"pinGroup:*"_s, tr("显示全部分组（%1）").arg(pinCount), groups.showingAll()));
-    }
-    groupChildren.append(separator());
-    groupChildren.append(menuItem(u"pinGroupNew"_s, tr("新建分组…")));
-    const bool customActive = !groups.showingAll() && !groups.activeGroupId().isEmpty();
-    if (groups.hasCustomGroups()) {
+        groupChildren.append(separator());
+        groupChildren.append(menuItem(u"pinGroupNew"_s, tr("新建分组…")));
         groupChildren.append(menuItem(u"pinGroupRename"_s, tr("重命名当前分组…"), false, customActive));
         groupChildren.append(menuItem(u"pinGroupDelete"_s, tr("删除当前分组"), false, customActive));
+        const QString current = groups.showingAll() ? capture::PinGroupStore::allGroupsName() : groups.nameOf(groups.activeGroupId());
+        items.append(submenu(withKey(tr("贴图分组（%1）").arg(current), o.pinGroupHotkey), groupChildren));
     }
-    const QString groupMenuTitle = groups.hasCustomGroups()
-        ? withKey(tr("贴图分组（%1）").arg(groups.showingAll() ? capture::PinGroupStore::allGroupsName() : groups.nameOf(groups.activeGroupId())),
-              o.pinGroupHotkey)
-        : withKey(tr("贴图分组"), o.pinGroupHotkey);
-    items.append(QJsonObject {{u"title"_s, groupMenuTitle}, {u"children"_s, groupChildren}});
-    items.append(menuItem(u"clickThrough"_s, withKey(tr("取消所有贴图的穿透（单个：按住 Ctrl 点它）"), o.pinsRestoreHotkey), false,
-        m_pins && m_pins->anyClickThrough()));
-    items.append(menuItem(u"hidePins"_s,
-        withKey(m_pins && m_pins->allHidden() ? tr("显示全部贴图") : tr("隐藏全部贴图"), o.pinsHotkey), false, pinCount > 0));
-    items.append(menuItem(u"pinsTopmost"_s, tr("全部置顶"), m_pins && m_pins->allTopmost(), pinCount > 0));
-    items.append(menuItem(u"closePins"_s, tr("关闭全部贴图"), false, pinCount > 0));
+    if (m_capture) {
+        items.append(menuItem(u"present"_s, withKey(presenterOpen() ? tr("结束演示") : tr("演示 / 白板"), o.presentHotkey)));
+        if (m_capture->hasDraft()) // there only while there is one to bring back
+            items.append(menuItem(u"restoreDraft"_s, tr("找回刚放弃的标注")));
+    }
     items.append(separator());
     items.append(menuItem(u"settings"_s, tr("截图设置…")));
     return items;

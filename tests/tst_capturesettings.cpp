@@ -807,8 +807,8 @@ private slots:
         const toolbar::Rows own = toolbar::defaultRows();
         QCOMPARE(own[0], (QStringList {u"rect"_s, u"ellipse"_s, u"arrow"_s, u"pen"_s, u"text"_s, u"number"_s, u"mosaic"_s,
                              u"undo"_s, u"redo"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
-        QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"qr"_s,
-                             u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
+        QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"table"_s, u"formula"_s,
+                             u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);
         QCOMPARE(CaptureOptions::normalizedToolbarOrder({}), QString());
         QCOMPARE(CaptureOptions::normalizedToolbarOrder(toolbar::joined(own)), QString()); // its own order: nothing to keep
@@ -828,11 +828,25 @@ private slots:
         // named follow in the rows they have by themselves.
         const toolbar::Rows typed = toolbar::rowsFrom(u" Copy , pen,bogus,copy | ocr | rect, ocr "_s);
         QCOMPARE(typed[0].first(2), (QStringList {u"copy"_s, u"pen"_s}));
-        QCOMPARE(typed[1].first(2), (QStringList {u"ocr"_s, u"rect"_s}));
+        QCOMPARE(typed[1].first(3), (QStringList {u"ocr"_s, u"table"_s, u"rect"_s}));
         QStringList all = typed[0] + typed[1];
         QCOMPARE(all.size(), qsizetype(toolbar::kButtons.size()));
         QCOMPARE(all.removeDuplicates(), 0);
         QVERIFY(typed[0].indexOf(u"ellipse"_s) > 1 && typed[1].contains(u"help"_s) && !typed[0].contains(u"rect"_s));
+        // An order saved before 识别表格 had a button (#645): it comes after
+        // 识别文字, in the row that one was moved to, not at an end.
+        toolbar::Rows older = own;
+        older[1].removeAll(u"table"_s);
+        older[1].removeAll(u"ocr"_s);
+        older[0].insert(1, u"ocr"_s);
+        const toolbar::Rows updated = toolbar::rowsFrom(toolbar::joined(older));
+        QCOMPARE(updated[0].mid(1, 2), (QStringList {u"ocr"_s, u"table"_s}));
+        QVERIFY(!updated[1].contains(u"table"_s));
+        // Where the user put it since is where it stays.
+        toolbar::Rows apart = own;
+        apart[1].removeAll(u"table"_s);
+        apart[0].prepend(u"table"_s);
+        QCOMPARE(toolbar::rowsFrom(toolbar::joined(apart)), apart);
         // Everything in one row is an order too; the other row is then empty.
         const QString oneRow = (own[0] + own[1]).join(u',') + u'|';
         QCOMPARE(CaptureOptions::normalizedToolbarOrder(oneRow), oneRow);

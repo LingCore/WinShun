@@ -10413,7 +10413,8 @@ void App::showTrayMenu()
                     const QJsonObject o = v.toObject();
                     const QString title = o.value(u"title"_s).toString();
                     if (title.isEmpty()) {
-                        if (!out.empty() && out.back().id != 0)
+                        // Not first, and not two together. By its words: a submenu's entry has no id either.
+                        if (!out.empty() && !out.back().text.isEmpty())
                             out.push_back(shell::MenuItem::separator());
                         continue;
                     }

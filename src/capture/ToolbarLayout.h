@@ -18,6 +18,9 @@ inline constexpr QChar kRowSeparator = u'|'; // no meaning in an INI file, typed
 struct Button {
     QLatin1StringView id;
     int row;
+    // For a button added after people had arranged theirs: an order that does
+    // not name it has it after this one, in whichever row that one is.
+    QLatin1StringView after {};
 };
 
 // The tools by their kind's name (annot::Kind), then the actions.
@@ -28,7 +31,8 @@ inline constexpr std::array kButtons {
     Button {QLatin1StringView("pin"), 0}, Button {QLatin1StringView("hang"), 0}, Button {QLatin1StringView("save"), 0},
     Button {QLatin1StringView("cancel"), 0}, Button {QLatin1StringView("copy"), 0},
     Button {QLatin1StringView("line"), 1}, Button {QLatin1StringView("marker"), 1}, Button {QLatin1StringView("spotlight"), 1},
-    Button {QLatin1StringView("ocr"), 1}, Button {QLatin1StringView("formula"), 1}, Button {QLatin1StringView("translate"), 1},
+    Button {QLatin1StringView("ocr"), 1}, Button {QLatin1StringView("table"), 1, QLatin1StringView("ocr")},
+    Button {QLatin1StringView("formula"), 1}, Button {QLatin1StringView("translate"), 1},
     Button {QLatin1StringView("qr"), 1}, Button {QLatin1StringView("long"), 1}, Button {QLatin1StringView("record"), 1},
     Button {QLatin1StringView("delay"), 1}, Button {QLatin1StringView("help"), 1},
 };
@@ -54,8 +58,9 @@ inline QString joined(const Rows& rows)
 // "pen,rect|ocr": the buttons of each row in their order. Read from the
 // settings, which a hand may have written: ids it does not know and ones
 // named twice are dropped, rows past the second go into the second, and a
-// button it does not name (one added since it was written) goes to the end of
-// the row it stands in by default.
+// button it does not name (one added since it was written) goes after the one
+// it belongs with (Button::after), else to the end of the row it stands in by
+// default.
 inline Rows rowsFrom(const QString& text)
 {
     Rows rows;
@@ -72,8 +77,16 @@ inline Rows rowsFrom(const QString& text)
             }
         }
     }
+    // In kButtons' order, so the one a button belongs with is in a row by then.
     for (const Button& button : kButtons) {
-        if (!seen.contains(button.id))
+        if (seen.contains(button.id))
+            continue;
+        const auto row = std::ranges::find_if(rows, [&](const QStringList& ids) {
+            return !button.after.isEmpty() && ids.contains(button.after);
+        });
+        if (row != rows.end())
+            row->insert(row->indexOf(button.after) + 1, button.id);
+        else
             rows[button.row].append(button.id);
     }
     return rows;
