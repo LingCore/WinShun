@@ -1435,8 +1435,14 @@ private slots:
         QCOMPARE(finished.count(), 2);
         QCOMPARE(finished[1][0].value<CaptureSession::Action>(), CaptureSession::Action::Ocr);
         QCOMPARE(finished[1][2].toRect(), QRect(10, 20, 50, 20));
-        rig.session.act(99); // not an action
+        rig.begin();
+        rig.drag({10, 20}, {59, 39});
+        rig.session.act(99); // reject unknown actions even with a live selection
         QCOMPARE(finished.count(), 2);
+        rig.session.act(int(CaptureSession::Action::OcrTable));
+        QCOMPARE(finished.count(), 3);
+        QCOMPARE(finished[2][0].value<CaptureSession::Action>(), CaptureSession::Action::OcrTable);
+        QCOMPARE(finished[2][2].toRect(), QRect(10, 20, 50, 20));
     }
 
     // 挂到晾衣绳 (F4, the toolbar, a mouse button): where the picture goes when

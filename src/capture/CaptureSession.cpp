@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QMetaEnum>
 #include <QPainter>
 
 #include <algorithm>
@@ -2283,7 +2284,7 @@ void CaptureSession::pinByHotkey()
 
 void CaptureSession::act(int action)
 {
-    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::SavePdf))
+    if (!m_active || !QMetaEnum::fromType<Action>().valueToKey(action))
         return;
     // 长截图 and 录屏: their picture is the screen's, so annotations would be lost.
     if ((action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) && hasAnnotations()) {
