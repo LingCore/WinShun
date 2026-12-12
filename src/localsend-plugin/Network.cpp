@@ -10,6 +10,7 @@
 #include <netlistmgr.h>
 #include <objbase.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -140,6 +141,34 @@ std::string ipv4Text(std::uint32_t address)
     char text[INET_ADDRSTRLEN] {};
     ::inet_ntop(AF_INET, &a, text, sizeof text);
     return text;
+}
+
+std::optional<Interface> PublicNetworkNote::look(const std::vector<std::pair<Interface, bool>>& networks, bool receiveOn, Clock::time_point now)
+{
+    // Closed here for no reason of the user's: the setting is on, files come in
+    // nowhere, and the network is one Windows calls public and has an id for.
+    std::vector<const Interface*> closed;
+    const bool anywhere = std::any_of(networks.begin(), networks.end(), [](const auto& n) { return n.second; });
+    if (receiveOn && !anywhere) {
+        for (const auto& [link, receiving] : networks) {
+            if (link.category == Interface::Category::Public && !link.networkId.empty())
+                closed.push_back(&link);
+        }
+    }
+    std::erase_if(m_since, [&](const auto& entry) {
+        return std::none_of(closed.begin(), closed.end(), [&](const Interface* i) { return i->networkId == entry.first; });
+    });
+    for (const Interface* i : closed)
+        m_since.emplace(i->networkId, now); // kept when it is there already
+    for (const Interface* i : closed) {
+        if (m_told.count(i->networkId) || now - m_since[i->networkId] < kSettle)
+            continue;
+        if (m_told.size() >= kMostTold)
+            return std::nullopt;
+        m_told.insert(i->networkId);
+        return *i;
+    }
+    return std::nullopt;
 }
 
 std::vector<Interface> currentInterfaces()
