@@ -7528,6 +7528,24 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #669
+                    id: arkePreviewRow
+                    shown: window.editor.fileManagers.indexOf("arke") >= 0
+                    title: qsTr("在 Arke 里按空格用 Win顺 预览")
+                    keywords: qsTr("Arke;空格;预览;快速预览;preview;space;Quick Look").split(";")
+                    description: window.editor.arkePreviewConnected
+                        ? qsTr("已接上：在 Arke 里按空格预览，再按或按 Esc 关闭")
+                        : qsTr("命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”")
+                    tip: qsTr("在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空")
+
+                    FlatButton {
+                        objectName: "arkePreviewButton"
+                        dpr: window.dpr
+                        text: window.editor.arkePreviewConnected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
+                        onClicked: window.editor.connectArkePreview()
+                    }
+                }
+
                 SettingRow {
                     id: explorerTypingRow
                     title: qsTr("在资源管理器里直接打字搜索")
@@ -7624,24 +7642,6 @@ Window {
                         checked: window.editor.arkeTyping
                         Accessible.name: qsTr("在 Arke 里直接打字搜索")
                         onToggled: (on) => window.editor.arkeTyping = on
-                    }
-                }
-
-                SettingRow { // GitHub #669
-                    id: arkePreviewRow
-                    shown: window.editor.fileManagers.indexOf("arke") >= 0
-                    title: qsTr("在 Arke 里按空格用 Win顺 预览")
-                    keywords: qsTr("Arke;空格;预览;快速预览;preview;space;Quick Look").split(";")
-                    description: window.editor.arkePreviewConnected
-                        ? qsTr("已接上：在 Arke 里按空格预览，再按或按 Esc 关闭")
-                        : qsTr("命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”")
-                    tip: qsTr("在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空")
-
-                    FlatButton {
-                        objectName: "arkePreviewButton"
-                        dpr: window.dpr
-                        text: window.editor.arkePreviewConnected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
-                        onClicked: window.editor.connectArkePreview()
                     }
                 }
 
