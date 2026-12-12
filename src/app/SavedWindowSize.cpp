@@ -198,7 +198,7 @@ QSize SavedWindowSize::fit(QSize wanted, QSize minimum, QSize area)
     return wanted.boundedTo(room).expandedTo(minimum.boundedTo(area));
 }
 
-void SavedWindowSize::placeOn(QScreen* screen)
+void SavedWindowSize::placeOn(QScreen* screen, bool restoreMaximized)
 {
     if (!m_window)
         return;
@@ -224,7 +224,7 @@ void SavedWindowSize::placeOn(QScreen* screen)
     m_window->setGeometry(QRect(area.center() - QPoint(size.width() / 2, size.height() / 2), size));
     // Maximized over that as it is shown (eventFilter): un-maximized, it comes
     // back to the size above.
-    m_maximizeOnShow = first && m_maximized;
+    m_maximizeOnShow = first && m_maximized && restoreMaximized;
 }
 
 void SavedWindowSize::sized(QSize from, QSize size)

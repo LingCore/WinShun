@@ -410,7 +410,7 @@ class Plugin:
 
     def update_ui(self, id="main", **options):
         """Updates an open host-rendered UI window (patch, values, footer,
-        notice, toolbar, body, title, subtitle, focus, activate)."""
+        notice, toolbar, body, title, subtitle, collapsed, alwaysOnTop, focus, activate)."""
         args = {"id": str(id)}
         args.update({k: v for k, v in options.items() if v is not None})
         return self.tool("ui_update", **args)

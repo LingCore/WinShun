@@ -144,6 +144,12 @@ std::vector<std::pair<QString, QString>> fileFiltersFor(const QStringList& exten
     return filters;
 }
 
+void setNativeTopmost(QWindow* window, bool enabled)
+{
+    ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), enabled ? HWND_TOPMOST : HWND_NOTOPMOST,
+        0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 } // namespace
 
 // ---- PluginUiController ----------------------------------------------------
@@ -173,6 +179,7 @@ QJsonObject PluginUiController::currentValuesJson() const
 void PluginUiController::syncFromSpec(bool rebuildTree, bool rebuildFooter)
 {
     if (rebuildTree) {
+        m_beforeEdit.clear();
         m_patches.clear();
         m_toolbar = m_spec.toolbar.toVariantList();
         m_body = m_spec.body.toVariantList();
@@ -182,6 +189,8 @@ void PluginUiController::syncFromSpec(bool rebuildTree, bool rebuildFooter)
         m_footer = m_spec.footer.toVariantMap();
         emit footerChanged();
     }
+    m_titleBarActions = m_spec.titleBarActions.toVariantList();
+    m_shortcuts = m_spec.shortcuts.toVariantList();
     const QVariantMap freshValues = m_spec.values.toVariantMap();
     if (m_values != freshValues) {
         m_values = freshValues;
@@ -189,11 +198,40 @@ void PluginUiController::syncFromSpec(bool rebuildTree, bool rebuildFooter)
     }
 }
 
+void PluginUiController::actionEvent(const QJsonArray& commands, const QString& type, const QString& id)
+{
+    if (id.isEmpty() || std::none_of(commands.cbegin(), commands.cend(), [&](const QJsonValue& action) {
+            return action.toObject().value(u"id"_s).toString() == id;
+        }))
+        return;
+    fireEvent({{u"windowId"_s, m_spec.id}, {u"type"_s, type}, {u"id"_s, id}, {u"values"_s, currentValuesJson()}});
+}
+
+void PluginUiController::chromeAction(const QString& id)
+{
+    actionEvent(m_spec.titleBarActions, u"chromeAction"_s, id);
+}
+
+void PluginUiController::shortcutEvent(const QString& id)
+{
+    actionEvent(m_spec.shortcuts, u"shortcut"_s, id);
+}
+
+void PluginUiController::toggleTopmost()
+{
+    if (!m_spec.toggleTopmostOnCtrlT && !m_spec.alwaysOnTop)
+        return;
+    m_spec.alwaysOnTop = !m_spec.alwaysOnTop;
+    if (m_hooks.setAlwaysOnTop)
+        m_hooks.setAlwaysOnTop(m_spec.alwaysOnTop);
+    emit chromeChanged();
+}
+
 void PluginUiController::replaceSpec(plugin::ui::WindowSpec spec)
 {
     m_spec = std::move(spec);
-    emit chromeChanged();
     syncFromSpec(true, true);
+    emit chromeChanged();
     if (!m_spec.focus.isEmpty()) {
         m_focusTarget = m_spec.focus;
         ++m_focusSeq;
@@ -204,13 +242,19 @@ void PluginUiController::replaceSpec(plugin::ui::WindowSpec spec)
 bool PluginUiController::applyUpdate(const plugin::ui::UpdateSpec& update, const plugin::ui::Context& ctx, QString* error)
 {
     const bool hadStructureReplace = update.toolbar.has_value() || update.body.has_value();
-    const bool hadChromeChange = update.title.has_value() || update.subtitle.has_value() || update.hasIcon;
+    const bool hadChromeChange = update.title.has_value() || update.subtitle.has_value() || update.hasIcon
+        || update.collapsed.has_value() || update.alwaysOnTop.has_value();
     const bool hadFooterChange = update.clearFooter || update.footer.has_value();
     const QJsonObject oldFooter = m_spec.footer;
 
     bool treeMutated = false;
-    if (!plugin::ui::applyUpdate(m_spec, update, ctx, &treeMutated, error))
+    // A rejected patch must not silently change a later collapse, pin or draft.
+    auto next = m_spec;
+    if (!plugin::ui::applyUpdate(next, update, ctx, &treeMutated, error))
         return false;
+    m_spec = std::move(next);
+    for (auto it = update.values.constBegin(); it != update.values.constEnd(); ++it)
+        m_beforeEdit.remove(it.key());
 
     if (hadChromeChange)
         emit chromeChanged();
@@ -335,17 +379,21 @@ QVariant PluginUiController::valueOf(const QString& id, const QVariant& fallback
 
 void PluginUiController::setValue(const QString& id, const QVariant& value, bool emitEvent, const QString& eventType)
 {
-    const bool changed = !id.isEmpty() && (!m_values.contains(id) || m_values.value(id) != value);
-    if (!id.isEmpty()) {
-        if (changed) {
-            m_values.insert(id, value);
-            m_spec.values.insert(id, QJsonValue::fromVariant(value));
-            emit valuesChanged();
-        }
-    }
-    if (!emitEvent || id.isEmpty())
+    if (id.isEmpty())
         return;
-    if (!changed && eventType != u"submit")
+    const QVariant previous = m_values.value(id);
+    const bool changed = previous != value;
+    if (changed) {
+        if (!emitEvent && !m_beforeEdit.contains(id))
+            m_beforeEdit.insert(id, previous);
+        m_values.insert(id, value);
+        m_spec.values.insert(id, QJsonValue::fromVariant(value));
+        emit valuesChanged();
+    }
+    if (!emitEvent)
+        return;
+    const bool committed = m_beforeEdit.contains(id) ? m_beforeEdit.take(id) != value : changed;
+    if (!committed && eventType != u"submit")
         return;
     QJsonObject event;
     event.insert(u"windowId"_s, m_spec.id);
@@ -543,16 +591,21 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
         return {};
 
     const WindowKey key {pluginId, parsed->id};
-    const bool allowForeground = !m_options.offscreen && (!m_options.mayActivateForeground || m_options.mayActivateForeground(pluginId));
+    const bool permitted = !m_options.mayActivateForeground || m_options.mayActivateForeground(pluginId);
+    const bool allowForeground = !m_options.offscreen && permitted;
+    if (!permitted && parsed->alwaysOnTop) {
+        parsed->hasAlwaysOnTop = false;
+        parsed->alwaysOnTop = false;
+    }
 
     if (const auto it = m_windows.find(key); it != m_windows.end() && it->second.window && it->second.controller) {
         Entry& existing = it->second;
         existing.dataDir = dataDir;
-        existing.window->setMinimumSize(QSize(parsed->minWidth, parsed->minHeight));
-        if (existing.frame)
-            existing.frame->setFixedSize(!parsed->resizable);
-        if (parsed->hasExplicitSize || !parsed->resizable)
-            existing.window->resize(parsed->width, parsed->height);
+        if (!parsed->hasAlwaysOnTop)
+            parsed->alwaysOnTop = existing.controller->spec().alwaysOnTop;
+        applyWindowState(existing, *parsed, parsed->hasExplicitSize || !parsed->resizable);
+        if (existing.controller->spec().alwaysOnTop != parsed->alwaysOnTop)
+            setNativeTopmost(existing.window, parsed->alwaysOnTop);
         existing.controller->replaceSpec(std::move(*parsed));
         showWindow(existing, allowForeground, false);
         return {{u"windowId"_s, key.windowId}, {u"open"_s, true}};
@@ -583,7 +636,7 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
     const bool rememberSize = parsed->rememberSize && resizable && !m_options.stateFile.isEmpty() && !m_options.offscreen;
 
     auto* frame = new WindowFrame(true);
-    if (!resizable)
+    if (!resizable || parsed->collapsed)
         frame->setFixedSize(true);
 
     QPointer<PluginUiManager> self(this);
@@ -605,6 +658,13 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
     };
     hooks.copyText = m_options.copyText;
     hooks.openUrl = m_options.openUrl;
+    hooks.setAlwaysOnTop = [self, key](bool enabled) {
+        if (!self)
+            return;
+        const auto it = self->m_windows.find(key);
+        if (it != self->m_windows.end() && it->second.window)
+            setNativeTopmost(it->second.window, enabled);
+    };
     hooks.pickFile = [self, key](const QString& title, const QStringList& extensions) -> QString {
         if (!self)
             return {};
@@ -653,6 +713,15 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
         prepareBackdrop(window);
     window->create();
     frame->setWindow(window);
+    connect(frame, &WindowFrame::doubleClicked, controller, [controller] {
+        const QString action = controller->spec().titleBarDoubleClickAction;
+        if (!action.isEmpty())
+            controller->chromeAction(action);
+    });
+    connect(frame, &WindowFrame::captionMiddleClicked, controller, [controller] {
+        if (controller->spec().closeOnTitleBarMiddleClick)
+            controller->requestClose();
+    });
 
     const bool dark = m_options.isDarkMode ? m_options.isDarkMode()
                                            : (QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
@@ -666,7 +735,7 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
     if (rememberSize) {
         saved = new SavedWindowSize(m_options.stateFile, sizeGroupFor(pluginId, key.windowId), window);
         saved->setWindow(window);
-        saved->placeOn();
+        saved->placeOn(nullptr, !controller->collapsed());
     } else if (!m_options.offscreen) {
         QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
         if (!screen)
@@ -685,6 +754,9 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
     entry.frame = frame;
     entry.savedSize = saved;
     entry.dataDir = dataDir;
+    applyWindowState(entry, controller->spec(), false);
+    if (controller->alwaysOnTop())
+        setNativeTopmost(window, true);
     m_windows.emplace(key, entry);
 
     connect(window, &QWindow::visibleChanged, this, [this, key, window](bool visible) {
@@ -699,6 +771,36 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
 
     showWindow(m_windows.at(key), allowForeground, true);
     return {{u"windowId"_s, key.windowId}, {u"open"_s, true}};
+}
+
+void PluginUiManager::applyWindowState(Entry& entry, const plugin::ui::WindowSpec& spec, bool resize)
+{
+    QQuickWindow* window = entry.window;
+    const bool wasCollapsed = entry.expandedSize.isValid();
+    if (spec.collapsed && !wasCollapsed) {
+        if (window->windowStates().testFlag(Qt::WindowMaximized))
+            window->setWindowStates(window->windowStates() & ~Qt::WindowMaximized);
+        entry.expandedSize = window->size();
+        entry.expandedMaxHeight = window->maximumHeight();
+    }
+
+    entry.frame->setFixedSize(!spec.resizable || spec.collapsed);
+    entry.frame->setCaptionGestures(!spec.titleBarDoubleClickAction.isEmpty(), spec.closeOnTitleBarMiddleClick);
+    if (wasCollapsed)
+        window->setMaximumHeight(entry.expandedMaxHeight);
+    window->setMinimumSize({spec.minWidth, spec.collapsed ? spec.collapsedHeight : spec.minHeight});
+    const QSize requested(spec.width, spec.height);
+    if (spec.collapsed) {
+        if (resize)
+            entry.expandedSize = requested;
+        window->setMaximumHeight(spec.collapsedHeight);
+        window->resize(std::max(entry.expandedSize.width(), spec.minWidth), spec.collapsedHeight);
+    } else if (wasCollapsed || resize) {
+        window->resize((resize ? requested : entry.expandedSize).expandedTo(window->minimumSize()));
+        entry.expandedSize = {};
+    }
+    if (m_options.offscreen && window->contentItem())
+        window->contentItem()->setSize(window->size());
 }
 
 void PluginUiManager::showWindow(Entry& entry, bool activate, bool initial)
@@ -743,7 +845,7 @@ void PluginUiManager::showWindow(Entry& entry, bool activate, bool initial)
 QJsonObject PluginUiManager::updateWindow(const QString& pluginId, const QString& dataDir, const QJsonObject& arguments, QString* error)
 {
     const plugin::ui::Context ctx {m_options.pluginDir ? m_options.pluginDir(pluginId) : QString(), dataDir};
-    const auto parsed = plugin::ui::parseUpdate(arguments, ctx, error);
+    auto parsed = plugin::ui::parseUpdate(arguments, ctx, error);
     if (!parsed)
         return {};
     const WindowKey key {pluginId, parsed->id};
@@ -753,8 +855,15 @@ QJsonObject PluginUiManager::updateWindow(const QString& pluginId, const QString
             *error = u"窗口「%1」未打开"_s.arg(parsed->id);
         return {};
     }
+    if (parsed->alwaysOnTop.value_or(false) && m_options.mayActivateForeground && !m_options.mayActivateForeground(pluginId))
+        parsed->alwaysOnTop.reset();
     if (!it->second.controller->applyUpdate(*parsed, ctx, error))
         return {};
+    const plugin::ui::WindowSpec& spec = it->second.controller->spec();
+    if (parsed->collapsed.has_value())
+        applyWindowState(it->second, spec, false);
+    if (parsed->alwaysOnTop.has_value() && it->second.window)
+        setNativeTopmost(it->second.window, spec.alwaysOnTop);
     if (parsed->activate) {
         const bool allow = !m_options.offscreen && (!m_options.mayActivateForeground || m_options.mayActivateForeground(pluginId));
         if (allow)

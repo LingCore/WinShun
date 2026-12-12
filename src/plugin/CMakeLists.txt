@@ -56,4 +56,4 @@ target_include_directories(wsplugin PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_C
 # miniz: archives of plugins (Install.cpp); the Credential Manager keeps
 # their passwords (Secrets.cpp).
 # bcrypt: the plugin list's signature (IndexSignature.cpp).
-target_link_libraries(wsplugin PUBLIC wscore wsmcp wsmcp_proto PRIVATE miniz advapi32 bcrypt userenv user32 shlwapi shell32 ole32 version)
+target_link_libraries(wsplugin PUBLIC wscore wsmcp wsmcp_proto PRIVATE Qt6::Gui miniz advapi32 bcrypt userenv user32 shlwapi shell32 ole32 version)

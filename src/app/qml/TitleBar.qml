@@ -29,6 +29,8 @@ Item {
     // Placed at `leadingToolsX` when > 0, otherwise immediately after the title.
     property alias leadingTools: leadingToolRow.data
     property real leadingToolsX: 0
+    // Controls immediately after the title need space even when it elides.
+    readonly property real titleSpace: Math.max(0, toolRow.x - titleText.x - 24)
 
     signal closeRequested()
 
@@ -43,8 +45,7 @@ Item {
         frame.addControl(buttons)
         frame.addControl(toolRow)
         frame.addControl(leadingToolRow)
-        if (maximizable)
-            frame.setMaximizeButton(maximize)
+        frame.setMaximizeButton(maximize)
     }
 
     Image {
@@ -82,10 +83,11 @@ Item {
         anchors.left: icon.right
         anchors.leftMargin: 16
         anchors.right: leadingToolRow.width > 0 && bar.leadingToolsX > 0 ? leadingToolRow.left : toolRow.left
-        anchors.rightMargin: 12
+        anchors.rightMargin: leadingToolRow.width > 0 && bar.leadingToolsX <= 0 ? leadingToolRow.width + 24 : 12
         anchors.verticalCenter: parent.verticalCenter
         visible: bar.labelled
         text: bar.title
+        textFormat: Text.PlainText
         color: bar.ink
         font.pixelSize: Theme.fontCaption
         elide: Text.ElideRight
@@ -163,6 +165,7 @@ Item {
         }
         CaptionButton {
             glyph: "" // ChromeClose
+            objectName: "titleBarClose"
             closes: true
             onClicked: bar.closeIntercepted ? bar.closeRequested() : bar.Window.window.close()
         }

@@ -176,6 +176,11 @@ QJsonObject sampleToolSpec()
 {
     static constexpr char kSpec[] = R"json({
   "id": "tool",
+  "collapsible": true,
+  "titleBarActions": [
+    { "id": "fold", "icon": "ph:caret-up", "text": "折叠" },
+    { "id": "save", "text": "保存" }
+  ],
   "title": "代码片段与转换工具",
   "icon": "ph:code",
   "width": 920,
@@ -261,7 +266,7 @@ int runPluginUi(const QStringList& args)
 {
     const QString folder = optionAfter(args, u"--preview-plugin-ui");
     if (folder.isEmpty()) {
-        std::fprintf(stderr, "usage: WinShun --preview-plugin-ui <folder> [--style fluent|brand|tactile|liquid] [--dark] [--scale 1.5] [--renderer d3d11]\n");
+        std::fprintf(stderr, "usage: WinShun --preview-plugin-ui <folder> [--style fluent|brand|tactile|liquid] [--dark] [--scale 1.5] [--renderer d3d11] [--collapsed]\n");
         return 2;
     }
     QDir().mkpath(folder);
@@ -297,6 +302,12 @@ int runPluginUi(const QStringList& args)
     QQuickWindow* w2 = manager.windowFor(u"demo.regex"_s, u"tool"_s);
     const bool ok1 = grabRendered(w1, QDir(folder).filePath(u"settings-form.png"_s));
     const bool ok2 = grabRendered(w2, QDir(folder).filePath(u"tool-split.png"_s));
+
+    if (args.contains(u"--collapsed"_s)) {
+        if (manager.updateWindow(u"demo.regex"_s, {}, {{u"id"_s, u"tool"_s}, {u"collapsed"_s, true}}, &err).isEmpty()
+            || !grabRendered(w2, QDir(folder).filePath(u"collapsed.png"_s)))
+            return 4;
+    }
 
     QFile report(QDir(folder).filePath(u"report.json"_s));
     if (report.open(QIODevice::WriteOnly)) {

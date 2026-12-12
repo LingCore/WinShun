@@ -11733,8 +11733,7 @@ void App::createPluginHost()
         uiOpts.mayActivateForeground = [this](const QString& id) {
             if (!m_pluginHost)
                 return false;
-            return m_pluginHost->userRecentlyTriggered(id)
-                || (m_pluginUi && m_pluginUi->hasVisibleWindow(id));
+            return m_pluginHost->userRecentlyTriggered(id);
         };
         uiOpts.pluginDisplayName = [this](const QString& id) {
             const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;

@@ -5933,6 +5933,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PluginUiWindow</name>
     <message>
+        <source>取消置顶</source>
+        <translation>Stop keeping on top</translation>
+    </message>
+    <message>
         <source>插件 · %1</source>
         <translation>Plugin · %1</translation>
     </message>
