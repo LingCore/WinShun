@@ -183,6 +183,27 @@ private slots:
         QVERIFY(!guardedKeysLetGo(GuardedKeys::Go, true));
     }
 
+    // 不响应 gives back more than the keys that start a capture: a pins' or
+    // the presenter's key that is one key alone (F3, Pause) is a key a game
+    // uses too. With Ctrl, Alt, Shift or Win it is not, and stays. Not the
+    // presenter's while it is open: from "Through" (the game in front) it is
+    // the way back to drawing.
+    void pinsAndPresenterKeysAloneAreLetGoInAGame()
+    {
+        // What starts a capture: whatever the key is.
+        QVERIFY(keyLetGoInGame(GameKey::StartsCapture, true, false));
+        QVERIFY(keyLetGoInGame(GameKey::StartsCapture, false, false));
+        // The pins': when alone.
+        QVERIFY(keyLetGoInGame(GameKey::Pins, true, false));
+        QVERIFY(!keyLetGoInGame(GameKey::Pins, false, false));
+        QVERIFY(keyLetGoInGame(GameKey::Pins, true, true)); // an open presenter changes nothing here
+        // The presenter's: alone, and not while it is open.
+        QVERIFY(keyLetGoInGame(GameKey::Presenter, true, false));
+        QVERIFY(!keyLetGoInGame(GameKey::Presenter, true, true));
+        QVERIFY(!keyLetGoInGame(GameKey::Presenter, false, false));
+        QVERIFY(!keyLetGoInGame(GameKey::Presenter, false, true));
+    }
+
     // GitHub #83: the recording's options and the folders, defaults and a round trip.
     void recordingAndFolders()
     {

@@ -146,6 +146,26 @@ constexpr bool guardedKeysLetGo(GuardedKeys mode, bool guarded) noexcept
     return mode == GuardedKeys::Ignore && guarded;
 }
 
+// Which of the screenshot plugin's keys 不响应 gives back. Those that start a
+// capture, whatever they are. The pins' and the presenter's too when one key
+// alone (F3, Pause, no Ctrl, Alt, Shift or Win): that is a key a game uses as
+// well, and held as a hotkey it never reaches the game. With a modifier they
+// rarely meet a game's keys and keep working over it, as pinning over a game
+// does. The presenter's not while it is open: drawn over a game in "Through"
+// (the game in front, the mouse passing through) its key is the way back to
+// drawing, and the game in front would otherwise let it go for good.
+enum class GameKey { StartsCapture, Pins, Presenter };
+
+constexpr bool keyLetGoInGame(GameKey kind, bool alone, bool presenterOpen) noexcept
+{
+    switch (kind) {
+    case GameKey::StartsCapture: return true;
+    case GameKey::Pins: return alone;
+    case GameKey::Presenter: return alone && !presenterOpen;
+    }
+    return false;
+}
+
 // The hint cannot stand over a game in exclusive full screen: unseen on
 // Windows 10, and Windows 11 takes the game out of full screen for it (as
 // for the clipboard below, GitHub #452). There the second press goes unsaid.

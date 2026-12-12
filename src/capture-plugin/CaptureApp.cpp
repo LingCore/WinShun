@@ -102,12 +102,30 @@ enum Hotkey : int {
     ProbeKey = 0x0BFF,
 };
 
-// The keys 游戏和全屏程序里按截图快捷键 is about: those that start a capture
-// (CaptureApp::hotkey). The pins' and the presenter's work in a game as anywhere.
-constexpr bool heldBackInGames(int id) noexcept
+// The keys 不响应 gives back to a game (GameGuard.h's keyLetGoInGame): those
+// that start a capture (CaptureApp::hotkey), and the pins' and the presenter's
+// when one key alone. `modifiers` as RegisterHotKey takes them (hotkeys::parse).
+constexpr bool letGoInGame(int id, UINT modifiers, bool presenterOpen) noexcept
 {
-    return id == CaptureKey || id == PrintScreenKey || id == OcrKey || id == OcrTableKey || id == TranslateKey
-        || id == PinCaptureKey || id == CopyCaptureKey;
+    const bool alone = (modifiers & ~static_cast<UINT>(MOD_NOREPEAT)) == 0;
+    switch (id) {
+    case CaptureKey:
+    case PrintScreenKey:
+    case OcrKey:
+    case OcrTableKey:
+    case TranslateKey:
+    case PinCaptureKey:
+    case CopyCaptureKey:
+        return keyLetGoInGame(GameKey::StartsCapture, alone, presenterOpen);
+    case PinsKey:
+    case PinsRestoreKey:
+    case LastPinKey:
+    case PinGroupKey:
+        return keyLetGoInGame(GameKey::Pins, alone, presenterOpen);
+    case PresentKey:
+        return keyLetGoInGame(GameKey::Presenter, alone, presenterOpen);
+    }
+    return false;
 }
 
 bool isDarkMode()
@@ -290,10 +308,14 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     connect(&m_guardWatch, &QTimer::timeout, this, [this] {
         const ForegroundFacts facts = foreground::facts();
         const bool letGo = shortcutGuarded(facts);
-        if (letGo == m_keysLetGo)
+        // The presenter's key is held while it is open (letGoInGame): opening
+        // or closing it over a game changes which keys are let go of.
+        const bool presenting = presenterOpen();
+        if (letGo == m_keysLetGo && (!letGo || presenting == m_presenterSeen))
             return;
         m_keysLetGo = letGo;
-        diagnostics::record(u"capture-hotkeys-let-go"_s, {{u"let_go"_s, letGo}, {u"program"_s, facts.program}});
+        diagnostics::record(u"capture-hotkeys-let-go"_s,
+            {{u"let_go"_s, letGo}, {u"presenting"_s, presenting}, {u"program"_s, facts.program}});
         applyHotkeys();
     });
     // A key for the capture or a pin that a global hotkey holds would never
@@ -1041,6 +1063,7 @@ void CaptureApp::applyHotkeys()
     // else: what makes a game (full screen, the pointer hidden and kept) changes
     // without the window in front changing.
     const bool watched = m_capture && static_cast<GuardedKeys>(m_settings.options().guardedKeys) == GuardedKeys::Ignore;
+    m_presenterSeen = presenterOpen(); // what letGoInGame is told below, and the watch compares with
     if (!watched) {
         m_guardWatch.stop();
         m_keysLetGo = false;
@@ -1062,7 +1085,7 @@ void CaptureApp::applyHotkeys()
             const bool valid = hotkeys::parse(hotkey, &modifiers, &vk);
             if (valid)
                 declared.append(hotkey);
-            if (valid && m_keysLetGo && heldBackInGames(id))
+            if (valid && m_keysLetGo && letGoInGame(id, modifiers, presenterOpen()))
                 return {};
             if (valid)
                 wanted.append(hotkey);

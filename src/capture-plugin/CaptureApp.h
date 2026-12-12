@@ -258,7 +258,8 @@ private:
     bool m_hostHotkeys = false;
     quint64 m_hotkeyRevision = 0;
     QTimer m_guardWatch; // 不响应: whether a game is in front, while that is the choice (applyHotkeys)
-    bool m_keysLetGo = false; // the capture hotkeys are not held now: the game in front gets those keys
+    bool m_keysLetGo = false; // the capture hotkeys (and the pins', the presenter's keys alone) are not held now: the game in front gets those keys
+    bool m_presenterSeen = false; // whether the presenter was open as the keys were last applied (the presenter's key stays held while it is)
     std::unique_ptr<RegistryWatch> m_printScreenWatch; // while PrtScn is wanted; gone before the value is put back
     printscreen::RetakeLimit m_retakes;
     bool m_retakesStopped = false; // another program keeps putting the value back: until the next apply()
