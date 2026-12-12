@@ -13,6 +13,7 @@
 #include "Crawler.h"
 #include "Details.h"
 #include "FileIconProvider.h"
+#include "FileIndex.h"
 #include "FilePreview.h"
 #include "History.h"
 #include "Host.h"
@@ -680,6 +681,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(&m_statusPoll, &QTimer::timeout, this, [this] {
         if (m_index->state() != IndexService::State::Ready || m_index->isRefreshing())
             refreshStatus();
+        watchFiles();
     });
 
     m_awakeTick.setSingleShot(true);
@@ -2971,6 +2973,8 @@ void Launcher::handleShown(bool deferBackgroundWork)
     m_queryHistory.resetNavigation();
     m_index->contentIndexer()->setSearchBoxOpen(true); // the files it searches are read before the indexer's
     m_statusPoll.start();
+    if (m_liveRefresh)
+        m_filesSeen = fileStamp(); // what changed while it was shut is in the search below
     scheduleAwakeTick();
     m_previewResume = m_previewWanted;
     // Up again, it starts on its first row, as ever: the row a step out of a
@@ -3463,6 +3467,8 @@ void Launcher::handleHidden()
     m_searchSlow = false;
     m_replaceClock.invalidate(); // nobody waits for those rows now
     m_searchAgain.stop(); // showing the window searches again
+    m_liveSearchAsked = false;
+    m_followRefresh = false;
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();
@@ -3508,6 +3514,7 @@ void Launcher::searchAgainNow()
         return; // showing the window searches again anyway
     m_lastSearchAgain.start();
     m_searchWhy = std::exchange(m_searchAgainWhy, nullptr);
+    m_followRefresh = std::exchange(m_liveSearchAsked, false);
     search();
 }
 
@@ -4439,7 +4446,21 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
             }
         }
     }
+    // Rows that came by themselves, for files changed (自动刷新结果): new ones
+    // may come in above the keyboard's, and it stays on its file, as it does
+    // for a plugin's list (followCurrentRow), not on the row number.
+    const bool follow = m_refresh && !m_panel && std::exchange(m_followRefresh, false);
+    QStringList before;
+    QString currentPath;
+    if (follow) {
+        if (const SearchResult* current = m_results.at(m_currentRow))
+            currentPath = current->path;
+        for (int i = 0; i < m_results.count(); ++i)
+            before.append(m_results.at(i)->path);
+    }
     showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    if (follow)
+        followCurrentRow(before, currentPath);
     refreshStatus();
     emit namesShown();
 }
@@ -8105,6 +8126,42 @@ void Launcher::setRememberAdmin(bool on)
         search(); // 管理员 comes or goes
     else
         m_shownStale = true;
+}
+
+void Launcher::setLiveRefresh(bool on)
+{
+    if (m_liveRefresh == on)
+        return;
+    m_liveRefresh = on;
+    if (on)
+        m_filesSeen = fileStamp(); // changes from now on, not from whenever it was last looked at
+}
+
+Launcher::FileStamp Launcher::fileStamp() const
+{
+    const std::shared_ptr<FileIndex> index = m_index->index();
+    return {index.get(), index ? index->writeCount() : 0};
+}
+
+// Called every half second while the window is up (m_statusPoll).
+void Launcher::watchFiles()
+{
+    if (!m_liveRefresh || !m_window || !m_window->isVisible())
+        return;
+    const FileStamp now = fileStamp();
+    if (std::exchange(m_filesSeen, now) == now)
+        return;
+    // Only a list of files: not the apps, the contents (those wait for their
+    // own index), a plugin's command, the lines being typed or run. Nothing
+    // typed is the start list, unless a type or a filter made it a search.
+    // While the index is built or read again, the state change that ends it
+    // searches once, not at every block of it.
+    if (!m_indexSettled || !m_haveResults || m_replacePending || m_keyword || m_scope == Content || m_scope == Apps)
+        return;
+    if (searchText().isEmpty() && !filtersActive() && m_fileType < 0)
+        return;
+    m_liveSearchAsked = true; // searchAgainNow: the keyboard follows its file
+    searchFor("the files changed");
 }
 
 bool Launcher::canRememberAdmin(const SearchResult& r) const

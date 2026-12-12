@@ -6256,6 +6256,20 @@ Window {
                         onActivated: (index) => window.editor.tabEntersFavoriteFolder = index === 1
                     }
                 }
+
+                SettingRow {
+                    objectName: "liveRefreshRow"
+                    title: qsTr("窗口开着时自动刷新结果")
+                    keywords: qsTr("刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch").split(";")
+                    description: qsTr("窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新")
+
+                    ToggleSwitch {
+                        objectName: "liveRefreshToggle"
+                        dpr: window.dpr
+                        checked: window.editor.liveRefresh
+                        onToggled: (on) => window.editor.liveRefresh = on
+                    }
+                }
             }
 
             SettingsSection {

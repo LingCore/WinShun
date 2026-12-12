@@ -6014,6 +6014,36 @@ private slots:
         }
     }
 
+    // 自动刷新结果 asks the index whether it was written to since it last
+    // looked: reading does not move the count, every writer does, and a count
+    // that has moved is what searching the list again is for.
+    void writeCountMovesWithWriters()
+    {
+        FileIndex index;
+        QCOMPARE(index.writeCount(), std::uint64_t {0});
+        {
+            const auto lock = index.readLock();
+            QCOMPARE(index.writeCount(), std::uint64_t {0});
+        }
+        EntryId root = kNoEntry;
+        {
+            auto lock = index.writeLock();
+            root = index.addRoot("C:");
+        }
+        const std::uint64_t built = index.writeCount();
+        QVERIFY(built > 0);
+        {
+            const auto lock = index.tryReadLock();
+            QVERIFY(lock.owns_lock());
+            QCOMPARE(index.writeCount(), built);
+        }
+        {
+            auto lock = index.writeLock();
+            index.add(root, "new.txt", 0);
+        }
+        QVERIFY(index.writeCount() > built);
+    }
+
     // A chosen folder deleted: its entries go, and it is "not found"; made
     // again, it is walked. On a disk being ejected (suspended), nothing is
     // looked at and the entries stay.

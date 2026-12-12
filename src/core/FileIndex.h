@@ -275,8 +275,15 @@ public:
     [[nodiscard]] std::unique_lock<std::shared_mutex> writeLock()
     {
         const std::lock_guard gate(m_writerGate);
-        return std::unique_lock(m_mutex);
+        std::unique_lock lock(m_mutex);
+        m_writes.fetch_add(1, std::memory_order_release);
+        return lock;
     }
+    // How many times a writer has taken the lock: when it has moved, something
+    // may have been added, removed, renamed or rewritten since it was last
+    // looked at. Cheap and lock-free, for a list on screen to ask whether it
+    // is worth searching again (Launcher's 自动刷新结果).
+    std::uint64_t writeCount() const noexcept { return m_writes.load(std::memory_order_acquire); }
 
     // The read lock, for reading long (saving the index, a pass over all of
     // it). Writers wait at their gate meanwhile, not on the lock: Windows'
@@ -641,6 +648,7 @@ private:
     std::atomic<std::size_t> m_live {0};
     mutable std::atomic<int> m_pins {0};
     std::atomic<std::uint64_t> m_generation {0};
+    std::atomic<std::uint64_t> m_writes {0}; // writeLock() taken, see writeCount()
     std::vector<EntryId> m_roots;
     std::vector<std::uint64_t> m_intern; // open addressing: offset<<32 | length<<16 | hash tag; 0 = empty
     std::size_t m_internCount = 0;

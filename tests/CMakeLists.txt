@@ -654,6 +654,21 @@ add_test(NAME tst_unindexeddrives COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_unindexeddrives PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# 自动刷新结果 (on as it comes): with the window open, files added or removed
+# show in the list by themselves, the chosen row stays chosen, a click on a
+# row that has just changed is held back, turned off the list is left as it
+# was found, and a shut window is left alone.
+add_test(NAME tst_liverefresh COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/live-refresh" --live-refresh --renderer d3d11)
+set_tests_properties(tst_liverefresh PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# What it costs: a million files in the index and a busy writer, the setting
+# off and on: searches made, CPU spent, the longest the window waited.
+add_test(NAME tst_liverefreshstress COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/live-refresh-stress" --live-refresh-stress --renderer d3d11)
+set_tests_properties(tst_liverefreshstress PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # A plugin's function kept in the favorites is listed once, however often
 # the window is closed and opened again (feedback 2026-11-30: one more
 # 局域网传输 tile each time), with nothing typed and typed.

@@ -1269,6 +1269,7 @@ void Settings::load()
     showModified = readOrDefault(s, u"Results/ShowModified"_s, d.showModified);
     showModifiedTime = readOrDefault(s, u"Results/ShowModifiedTime"_s, d.showModifiedTime);
     showFileSize = readOrDefault(s, u"Results/ShowFileSize"_s, d.showFileSize);
+    liveRefresh = readOrDefault(s, u"Results/LiveRefresh"_s, d.liveRefresh);
     typeCounts = readOrDefault(s, u"Results/TypeCounts"_s, d.typeCounts);
     typeKeywordSpace = readOrDefault(s, u"Results/TypeKeywordSpace"_s, d.typeKeywordSpace);
     folderKeyword = normalizedTypeKeyword(readOrDefault(s, u"Results/FolderKeyword"_s, d.folderKeyword)).value_or(d.folderKeyword);
@@ -1852,6 +1853,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/ShowModified"_s, showModified);
     s.setValue(u"Results/ShowModifiedTime"_s, showModifiedTime);
     s.setValue(u"Results/ShowFileSize"_s, showFileSize);
+    s.setValue(u"Results/LiveRefresh"_s, liveRefresh);
     s.setValue(u"Results/TypeCounts"_s, typeCounts);
     s.setValue(u"Results/TypeKeywordSpace"_s, typeKeywordSpace);
     s.setValue(u"Results/FolderKeyword"_s, folderKeyword);

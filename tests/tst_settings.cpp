@@ -161,6 +161,8 @@ private slots:
         settings.appsTab = true;
         QCOMPARE(settings.rowActions, ws::rowactions::defaults()); // GitHub #316: delete among them unless taken out
         QVERIFY(!settings.scopeButton); // GitHub #185: the tabs side by side unless chosen
+        QVERIFY(settings.liveRefresh); // the list on screen follows the disk unless told not to
+        settings.liveRefresh = false;
         settings.scopeButton = true;
         settings.rowActions = {u"preview"_s, u"reveal"_s, u"copyName"_s};
         QCOMPARE(settings.queryHistoryKeys, u"ctrl"_s);
@@ -173,6 +175,7 @@ private slots:
         QVERIFY(restored.appsTab);
         QCOMPARE(restored.rowActions, (QStringList {u"preview"_s, u"reveal"_s, u"copyName"_s}));
         QVERIFY(restored.scopeButton);
+        QVERIFY(!restored.liveRefresh);
         QCOMPARE(restored.queryHistoryKeys, u"alt"_s);
         restored.queryHistoryKeys = u"off"_s;
         QVERIFY(restored.saveChecked());

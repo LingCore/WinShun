@@ -1171,6 +1171,10 @@
         <translation>Показывать размер файлов</translation>
     </message>
     <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Автоматически обновлять результаты при открытом окне</translation>
+    </message>
+    <message>
         <source>显示图片缩略图</source>
         <translation>Показывать эскизы изображений</translation>
     </message>
@@ -8775,6 +8779,18 @@
     <message>
         <source>无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。</source>
         <translation>Показывать размеры файлов в результатах поиска без развертывания окна; всегда показывать при сортировке по размеру. Размеры папок не вычисляются.</translation>
+    </message>
+    <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Автоматически обновлять результаты при открытом окне</translation>
+    </message>
+    <message>
+        <source>刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch</source>
+        <translation>обновить;в реальном времени;автообновление;новые файлы;новое;последние;наблюдение;не открывать заново;live;refresh;realtime;Everything;watch</translation>
+    </message>
+    <message>
+        <source>窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新</source>
+        <translation>Пока окно открыто, при добавлении, переименовании или удалении файлов список сам повторяет поиск, выбранная строка остаётся на месте. Окно не нужно открывать заново; вкладка «Текст» не обновляется</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>
