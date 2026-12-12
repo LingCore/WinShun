@@ -279,6 +279,16 @@ Window {
     // the search box stays where it is as results come and go.
     readonly property bool fullHeight: placement.atTaskbar && !clipboardBelow
     readonly property int listRows: fullHeight || appsMode ? fitRows : shownRows // the grid keeps its room
+    // The height those rows take. A plugin's rows may have looks of their own
+    // (a dictionary's headings are shorter than a row): with all of them on
+    // screen, the list ends where they do. Never taller: longer rows scroll.
+    readonly property real rowsHeight: {
+        const full = listRows * rowHeight
+        if (panel || appsMode || fullHeight || tileRows > 0 || launcher.pluginKeyword.length === 0
+                || boxList.count !== listRows || boxList.contentHeight <= 0)
+            return full
+        return Math.min(full, Math.ceil(boxList.contentHeight))
+    }
     // There, with nothing typed: the apps opened most in a row over the
     // recent ones, as Windows' own search starts out.
     // Which apps, launcher.homeApps says (the row's menu, openHomeMenu): the
@@ -1893,7 +1903,7 @@ Window {
         Item {
             id: listArea
             width: parent.width
-            height: window.listRows > 0 ? window.listRows * window.rowHeight + 8 + window.hintSpace + window.captionSpace
+            height: window.listRows > 0 ? window.rowsHeight + 8 + window.hintSpace + window.captionSpace
                                           + (window.fullHeight ? -typeStrip.height : window.headingHeight + window.detailSpace) : 0
             visible: !window.pureEmpty && window.listRows > 0 && !window.clipboardBelow
 
