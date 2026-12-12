@@ -251,6 +251,10 @@ class CaptureSession : public QObject {
     // drawn or resized; for this capture only.
     Q_PROPERTY(bool ratioLocked READ ratioLocked NOTIFY ratioChanged FINAL)
     Q_PROPERTY(QSize ratio READ ratio NOTIFY ratioChanged FINAL)
+    // The corners of what this capture takes are rounded by this many pixels of
+    // the picture (0: square); for this capture only, like the ratio. The
+    // toolbar's 圆角 button steps it (nextCornerRadius), the overlay shows it.
+    Q_PROPERTY(int cornerRadius READ cornerRadius NOTIFY cornerRadiusChanged FINAL)
     // The sizes and shapes to pick from, in order: {label, ratio, width, height}.
     Q_PROPERTY(QVariantList sizePresets READ sizePresetList NOTIFY sizePresetsChanged FINAL)
     Q_PROPERTY(bool sizePresetsFull READ sizePresetsFull NOTIFY sizePresetsChanged FINAL)
@@ -284,6 +288,10 @@ public:
     // Ocr and Pin took over the toolbar's Action ones (1.1.33: 识别文字 saved,
     // 贴图 cancelled). Every Q_ENUM key here must be unique (tst_capture).
     enum class QuickMode { None, Ocr, Pin, Copy, Record, Long };
+    // What goes out as a picture of the selection, which 圆角 rounds: copied,
+    // saved, pinned, hung (CopyPin is a copy that also pins). Not what is read,
+    // or taken on to record or scroll.
+    static bool roundsPicture(Action action);
     static constexpr int kLongMinimum = 48;
     static constexpr int kSelectionHistoryLimit = 10;
     // The "screen" of a selection over more than one monitor (GitHub #409):
@@ -429,6 +437,10 @@ public:
     void setSizeEditing(bool on);
     bool ratioLocked() const { return !m_ratio.isEmpty(); }
     QSize ratio() const { return m_ratio; }
+    int cornerRadius() const { return m_cornerRadius; }
+    // 0 to kMaxCornerRadius (RoundedCorners.h); the toolbar button goes to the next step.
+    Q_INVOKABLE void setCornerRadius(int pixels);
+    Q_INVOKABLE void stepCornerRadius();
     // The selection made `width` x `height` (its top left stays where the
     // monitor has room); with none, one of that size about the pointer. Held
     // to the shape when locked: the side along `lead` (a Qt::Orientation, the
@@ -559,6 +571,7 @@ signals:
     void quickModeChanged();
     void sizeEditingChanged();
     void ratioChanged();
+    void cornerRadiusChanged();
     void sizePresetsChanged();
     void sizePresetsEdited(); // by the user, in the panel: [Capture] SizePresets
     void windowsOnlyChanged(bool on); // Tab, or the setting: [Capture] WindowsOnly
@@ -669,6 +682,7 @@ private:
     bool m_switchNotice = false; // the notice up is Tab's (switchPicking): a press that picks puts it away
     bool m_sizeEditing = false;
     QSize m_ratio; // the shape held; empty: none
+    int m_cornerRadius = 0; // pixels of the picture; for this capture only
     std::vector<SizePreset> m_sizePresets;
     MouseAct m_actDoubleLeft = MouseAct::Copy;
     MouseAct m_actRight = MouseAct::Back;

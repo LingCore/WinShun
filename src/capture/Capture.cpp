@@ -5,6 +5,7 @@
 #include "Geometry.h"
 #include "PictureWrite.h"
 #include "QrCode.h"
+#include "RoundedCorners.h"
 #include "platform/Foreground.h"
 #include "platform/KeyRouter.h" // kOwnInput
 #include "platform/Shell.h"
@@ -1845,6 +1846,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         && needsDesktopBand(action, ocrOnly);
     if (!m_putBack && !m_exitFullScreenOnHide)
         m_fullScreen = nullptr;
+    const int cornerRadius = m_session.cornerRadius(); // before the session lets go of it
     QImage picture;
     QByteArray project;
     std::optional<QList<RedactLine>> prescanned;
@@ -1908,6 +1910,12 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
             }
         } else if (!picture.isNull() && !m_session.hasAnnotations() && m_session.annotationScreen() == screen) {
             prescanned = annotation->prescannedLines(rect);
+        }
+        // 圆角: what leaves as a picture (not what is read, or taken on to record
+        // or scroll) has its corners transparent; the HDR file is square, so it goes.
+        if (cornerRadius > 0 && !picture.isNull() && CaptureSession::roundsPicture(action)) {
+            picture = roundedCorners(picture, cornerRadius);
+            hdr.reset();
         }
     } else {
         // Ended on a capture brought back from the history: that one stays in

@@ -806,7 +806,7 @@ private slots:
         namespace toolbar = ws::capture::toolbar;
         const toolbar::Rows own = toolbar::defaultRows();
         QCOMPARE(own[0], (QStringList {u"rect"_s, u"ellipse"_s, u"arrow"_s, u"pen"_s, u"text"_s, u"number"_s, u"mosaic"_s,
-                             u"undo"_s, u"redo"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
+                             u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"table"_s, u"formula"_s,
                              u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);

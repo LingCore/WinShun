@@ -3,12 +3,14 @@
 #include "FileClip.h"
 #include "ClipImage.h"
 #include "ImageOrigin.h"
+#include "RoundedCorners.h"
 #include "platform/ClipboardBorrow.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Paster.h"
 
 #include "ClipboardWin.h" // winshun.sync's
 
+#include <QBuffer>
 #include <QClipboard>
 #include <QColorSpace>
 #include <QDateTime>
@@ -677,6 +679,62 @@ private slots:
         const auto unlock = qScopeGuard([handle] { ::GlobalUnlock(handle); });
         QVERIFY(::GlobalSize(handle) >= static_cast<SIZE_T>(bitmap.size()));
         QCOMPARE(QByteArray(pasted, bitmap.size()), bitmap);
+    }
+
+    // 圆角: a picture with transparent corners goes to the clipboard as a PNG and
+    // a CF_DIBV5 with their transparency, and as a 24-bit CF_DIB, for the programs
+    // that read only that, laid on white: white corners, not black.
+    void aRoundedPictureCopiesWithItsCorners()
+    {
+        QImage square(40, 30, QImage::Format_RGB32);
+        square.fill(qRgb(220, 60, 30));
+        const QImage rounded = ws::capture::roundedCorners(square, 12);
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && rounded.save(&buffer, "PNG"));
+        ClipWrite data;
+        data.imageData = png;
+        data.image = rounded;
+        write(std::move(data));
+
+        QVERIFY(::OpenClipboard(nullptr));
+        const auto close = qScopeGuard([] { ::CloseClipboard(); });
+        const auto bytesOf = [](UINT format) {
+            const HANDLE handle = ::GetClipboardData(format);
+            QByteArray bytes;
+            if (const void* data = handle ? ::GlobalLock(handle) : nullptr) {
+                bytes = QByteArray(static_cast<const char*>(data), static_cast<qsizetype>(::GlobalSize(handle)));
+                ::GlobalUnlock(handle);
+            }
+            return bytes;
+        };
+        // The PNG keeps the transparency.
+        const QImage fromPng = QImage::fromData(bytesOf(::RegisterClipboardFormatW(L"PNG")), "PNG");
+        QVERIFY(!fromPng.isNull());
+        QCOMPARE(qAlpha(fromPng.pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(fromPng.pixel(20, 15)), 255);
+        // CF_DIBV5: 32 bits, bottom-up; its top left pixel is the first of the last row.
+        const QByteArray v5 = bytesOf(CF_DIBV5);
+        QVERIFY(v5.size() >= static_cast<qsizetype>(sizeof(BITMAPV5HEADER) + 40 * 30 * 4));
+        const auto* v5Pixels = reinterpret_cast<const quint8*>(v5.constData()) + sizeof(BITMAPV5HEADER);
+        const quint8* v5Corner = v5Pixels + 29 * 40 * 4;
+        QCOMPARE(int(v5Corner[3]), 0);
+        // CF_DIB: 24 bits, rows padded to four bytes, what is transparent laid on white
+        // (writeDib24Rows): white corners, not black ones, in a program that reads only this.
+        const QByteArray plain = bytesOf(CF_DIB);
+        const auto* header = reinterpret_cast<const BITMAPINFOHEADER*>(plain.constData());
+        QVERIFY(plain.size() >= static_cast<qsizetype>(sizeof(BITMAPINFOHEADER)));
+        QCOMPARE(int(header->biBitCount), 24);
+        const int stride = (40 * 3 + 3) / 4 * 4;
+        const auto* rows = reinterpret_cast<const quint8*>(plain.constData()) + header->biSize;
+        const quint8* corner = rows + 29 * stride; // bottom-up: the top row is the last
+        QCOMPARE(int(corner[0]), 255);
+        QCOMPARE(int(corner[1]), 255);
+        QCOMPARE(int(corner[2]), 255);
+        const quint8* middle = rows + 15 * stride + 20 * 3; // the picture itself is untouched
+        QCOMPARE(int(middle[0]), 30); // B
+        QCOMPARE(int(middle[1]), 60); // G
+        QCOMPARE(int(middle[2]), 220); // R
     }
 
     void watcherStopsAtFirstDecodableImage_data()

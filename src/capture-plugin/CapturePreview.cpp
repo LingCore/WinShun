@@ -2812,6 +2812,129 @@ int runSizeLabel(const QStringList& args)
     return finish(window, ok);
 }
 
+// --rounded-corners: the toolbar's 圆角 button (AnnotateToolbar.qml, CaptureSession::
+// cornerRadius) in the real overlay over a made-up desktop, through the overlay's
+// own mouse routing: a selection dragged; the button clicked through 6, 12 and 20
+// pixels and back to square; the right click that squares it at once. The
+// selection's corner is dimmed where it is cut (CaptureOverlay.qml's ring) and
+// bright where it is not; roundedcorners-*.png.
+int runRoundedCorners(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1280, 800);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    QImage image(pixels, QImage::Format_RGB32);
+    image.fill(QColor(244, 246, 248));
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {});
+
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    showOffScreen(window);
+    settle(window);
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
+    };
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find = [&](QQuickItem* from, const QString& name) -> QQuickItem* {
+        if (from->objectName() == name)
+            return from;
+        for (QQuickItem* child : from->childItems()) {
+            if (QQuickItem* found = find(child, name))
+                return found;
+        }
+        return nullptr;
+    };
+    // Drag a selection; the corner of it that is tested is its top left.
+    const QPointF from(300, 200);
+    const QPointF to(900, 500);
+    send(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 6; ++i)
+        send(QEvent::MouseMove, from + (to - from) * (i / 6.0), Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+    settle(window);
+    check(session.hasSelection(), u"a selection was dragged"_s);
+    QQuickItem* button = find(window->contentItem(), u"captureToolbarRound"_s);
+    check(button && button->isVisible(), u"the 圆角 button is on the toolbar"_s);
+    if (!button) return finish(window, false);
+    const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+    const auto ring = [&] { QQuickItem* r = find(window->contentItem(), u"captureCornerRing"_s); return r && r->isVisible(); };
+    // The grey of the picture a pixel in from the selection's top left, as the window shows it now.
+    const auto grey = [&](QPointF logicalPoint) {
+        settle(window);
+        const QImage shot = window->grabWindow().convertToFormat(QImage::Format_RGB32);
+        return qGray(shot.pixel(qRound(logicalPoint.x() * dpr), qRound(logicalPoint.y() * dpr)));
+    };
+    // The selection's corner handles cover three and a half pixels in, so the picture is read 4 in
+    // along the diagonal: cut away by an arc of 20 pixels (its depth there is 5.9), not by one of 12 or less.
+    const QPointF inDiagonal = from + QPointF(4.0, 4.0);
+    const int bright = grey(from + QPointF(120, 80)); // well inside: as the picture is
+    const int dimmed = qRound(bright * 0.55); // black at 45 % over it
+    check(session.cornerRadius() == 0 && !ring(), u"square at first: no ring"_s);
+    if (dpr < 1.1)
+        check(std::abs(grey(inDiagonal) - bright) <= 2, u"square: the pixel in along the diagonal is the picture's"_s);
+    const struct { int radius; const char* name; } steps[] {{6, "6"}, {12, "12"}, {20, "20"}};
+    for (const auto& step : steps) {
+        send(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        check(session.cornerRadius() == step.radius && ring(), u"click: %1 pixels, the ring shown"_s.arg(step.radius));
+        // The ring's inner edge is the selection's rounded corner: its radius less its width.
+        QQuickItem* shape = find(window->contentItem(), u"captureCornerRing"_s);
+        const double inner = shape ? shape->property("radius").toDouble()
+                - shape->property("border").value<QObject*>()->property("width").toDouble() : -1;
+        check(std::abs(inner - step.radius / dpr) < 0.01, u"%1 px: the ring's inner radius is %2 (logical %3)"_s
+            .arg(step.radius).arg(inner).arg(step.radius / dpr));
+        // Scaled up, the handles (7 logical px) cover the whole of a 20 pixel arc's depth: the pixels
+        // are read at 100 % only; the ring's radius above holds at any scale.
+        if (dpr < 1.1) {
+            const int diagonal = grey(inDiagonal);
+            if (step.radius == 20)
+                check(std::abs(diagonal - dimmed) <= 6, u"20 px: the pixel in along the diagonal is cut (%1, as %2)"_s.arg(diagonal).arg(dimmed));
+            else
+                check(std::abs(diagonal - bright) <= 2, u"%1 px: the pixel in along the diagonal is still the picture's"_s.arg(step.radius));
+        }
+        const int along = grey(from + QPointF(step.radius / dpr + 8, 1)); // the edge, past the arc
+        check(std::abs(along - bright) <= 2, u"%1 px: the edge past the arc is the picture's (%2, as %3)"_s.arg(step.radius).arg(along).arg(bright));
+        ok = saveGrab(window, out.filePath(u"roundedcorners-%1.png"_s.arg(QLatin1StringView(step.name)))) && ok;
+    }
+    // One more click goes back to square; the right click squares it from any step.
+    send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+    check(session.cornerRadius() == 0 && !ring(), u"a fourth click: square again, no ring"_s);
+    send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+    check(session.cornerRadius() == 6, u"and round again"_s);
+    send(QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
+    send(QEvent::MouseButtonRelease, at, Qt::RightButton, Qt::NoButton);
+    check(session.cornerRadius() == 0 && !ring(), u"right click: square at once"_s);
+    if (dpr < 1.1)
+        check(std::abs(grey(inDiagonal) - bright) <= 2, u"square again: the pixel in along the diagonal is the picture's"_s);
+    // A new capture starts square.
+    session.setCornerRadius(12);
+    session.end();
+    check(session.cornerRadius() == 0, u"the next capture is square"_s);
+    say(u"rounded corner checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return finish(window, ok);
+}
+
 // --key-hints: the shortcut hints (CaptureKeyHints.qml) in the real overlay
 // over a made-up desktop, through the overlay's own mouse routing, on the
 // real clock (KeyHintPolicy): none at first, then by themselves; a press
@@ -4095,6 +4218,8 @@ int runCaptureTools(const QStringList& args)
         return runSelectionSize(args);
     if (args.contains(u"--size-label"_s))
         return runSizeLabel(args);
+    if (args.contains(u"--rounded-corners"_s))
+        return runRoundedCorners(args);
     if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s)
         || args.contains(u"--arrow-performance"_s))
         return runToolbarDrag(args);

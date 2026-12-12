@@ -42,7 +42,8 @@ Item {
         const out = []
         let last = after
         for (const id of ids) {
-            if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable))
+            if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable)
+                    || (id === "round" && session === null)) // a capture's, not the editing window's
                 continue
             const group = buttons.group(id)
             if (last >= 0 && group !== last)
@@ -313,7 +314,8 @@ Item {
 
     readonly property var parts: ({
         undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
-        qr: qrPart, long: longPart, record: recordPart, delay: delayPart, pin: pinPart, hang: hangPart, save: savePart,
+        qr: qrPart, long: longPart, record: recordPart, delay: delayPart, round: roundPart, pin: pinPart, hang: hangPart,
+        save: savePart,
         help: helpPart, cancel: cancelPart, copy: copyPart
     })
 
@@ -420,6 +422,21 @@ Item {
             tipText: qsTr("延时：关掉这次截图，倒计时后重新截（秒数在设置里选）")
             tipKeys: "Ctrl+Shift+D"
             onClicked: bar.act(CaptureSession.Delay)
+        }
+    }
+    Component { // the corners of what this capture copies, saves or pins (CaptureSession.cornerRadius)
+        id: roundPart
+        ActionButton {
+            readonly property int radius: bar.session ? bar.session.cornerRadius : 0
+            objectName: "captureToolbarRound"
+            glyph: bar.buttons.glyphs.round
+            name: qsTr("圆角")
+            checked: radius > 0
+            acceptsRightClick: true
+            tipText: radius > 0 ? qsTr("圆角 %1 像素：再点一下换下一档，右键改回直角").arg(radius)
+                                : qsTr("圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档），这次截图有效")
+            onClicked: bar.session.stepCornerRadius()
+            onRightClicked: bar.session.setCornerRadius(0)
         }
     }
     Component {
@@ -737,6 +754,7 @@ Item {
         property string tipText
         property string tipKeys
         property bool primary: false
+        property bool checked: false // on, as a tool in hand is
         property bool acceptsRightClick: false
         signal clicked()
         signal rightClicked()
@@ -753,6 +771,7 @@ Item {
             hovered: actionArea.containsMouse
             pressed: actionArea.pressed
             highlighted: action.primary
+            checked: action.checked
             flat: !action.primary // the primary one is a filled key at rest
         }
         Glyph {
@@ -762,7 +781,7 @@ Item {
             height: bar.iconSize
             glyph: action.glyph
             size: bar.iconSize
-            color: actionFace.out("foreground", action.primary ? Theme.accentText : Theme.text)
+            color: actionFace.out("foreground", action.primary || action.checked ? Theme.accentText : Theme.text)
         }
 
         MouseArea {

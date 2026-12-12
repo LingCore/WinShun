@@ -1,5 +1,6 @@
 #include "CaptureSession.h"
 #include "PictureElements.h"
+#include "RoundedCorners.h"
 #include "ToolbarLayout.h"
 
 #include <QColor>
@@ -703,6 +704,7 @@ void CaptureSession::end()
     if (std::exchange(m_sizeEditing, false))
         emit sizeEditingChanged();
     setRatio({});
+    setCornerRadius(0);
     const QuickMode previousMode = std::exchange(m_quickMode, QuickMode::None);
     if (previousMode != QuickMode::None) {
         emit quickModeChanged();
@@ -2097,6 +2099,47 @@ void CaptureSession::setRatio(QSize ratio)
         ratio = {};
     if (std::exchange(m_ratio, ratio) != ratio)
         emit ratioChanged();
+}
+
+bool CaptureSession::roundsPicture(Action action)
+{
+    switch (action) {
+    case Action::Copy:
+    case Action::CopyPin:
+    case Action::Save:
+    case Action::SaveAs:
+    case Action::SavePrevious:
+    case Action::SavePdf:
+    case Action::Pin:
+    case Action::Hang:
+        return true;
+    case Action::Cancel:
+    case Action::Ocr:
+    case Action::OcrCopy:
+    case Action::OcrSearch:
+    case Action::OcrWeb:
+    case Action::Long:
+    case Action::Qr:
+    case Action::Delay:
+    case Action::Record:
+    case Action::OcrTranslate:
+    case Action::Formula:
+    case Action::OcrTable:
+        return false;
+    }
+    return false;
+}
+
+void CaptureSession::setCornerRadius(int pixels)
+{
+    pixels = std::clamp(pixels, 0, kMaxCornerRadius);
+    if (std::exchange(m_cornerRadius, pixels) != pixels)
+        emit cornerRadiusChanged();
+}
+
+void CaptureSession::stepCornerRadius()
+{
+    setCornerRadius(nextCornerRadius(m_cornerRadius));
 }
 
 void CaptureSession::setSizePresets(std::vector<SizePreset> presets)
