@@ -47,7 +47,7 @@
 
 - ⚡ **快**：直接读 NTFS 主文件表建索引，三百多万个文件几秒建好，搜一次只要几毫秒；新建、改名、删除马上搜得到。不用装 Everything。
 - 🀄 **懂中文**：拼音全拼、首字母都能搜，`ndbg` 就能找到“年度报告”；打错同音字也找得到。
-- 🔒 **免费、不上传**：MIT 开源，不要账号，索引和历史只存在你的电脑上。
+- 🔒 **免费、不上传**：MIT 开源，不要账号，索引和历史只存在你的电脑上。界面可选简体中文、英语和俄语。
 
 ### 三步上手
 
@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.88.0**
+
+- **Arke 里直接打字搜索**。在「系统整合 › 文件管理器」打开开关，即可搜索当前分栏的文件夹（#666）。
+- **新增俄语界面**。在「外观」里切换语言，即时生效（#659）。
+- **插件窗口可以折叠**。支持收起到标题栏、添加常用操作和快捷键（#653）。
+
+详见 [0.88.0 发布说明](docs/release-notes/v0.88.0.md)。
+
 **0.87.0**
 
 - ⌨️ **给文件操作设快捷键**。在“结果列表 › 操作习惯”中添加常用编辑器或设置终端快捷键。选中结果就能用，无需关联后缀名。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 🧊 **新插件“模型预览”**：打开 FBX 模型旋转、缩放着看（感谢 @csdjk）。
 - 🖱️ **鼠标手势能运行命令、生成二维码、截图**；修复 7-Zip 压缩时名字被改掉（#644）。
 
-详见 [0.85.0 发布说明](docs/release-notes/v0.85.0.md)。
-
-**0.84.0**
-
-- 📋 **剪贴板点一下就能复制**：设置 › 剪贴板里“单击一条时”可以选预览、复制或粘贴。
-- 👀 **Directory Opus 里按空格也能预览**；修复空格预览里的“打开”点了没反应。
-- 🛠️ 设置和插件窗口里**能按 Tab 换输入框**（#640）；框选后第一下右键会提示再点一次才退出截图。
-
-详见 [0.84.0 发布说明](docs/release-notes/v0.84.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.85.0 发布说明](docs/release-notes/v0.85.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -334,7 +334,7 @@ WinShun (Win顺, "Windows made smooth"): press `Ctrl` twice and a search box pop
 
 - ⚡ **Fast**: it reads the NTFS master file table directly, so three million files are indexed in seconds and a search takes milliseconds; new, renamed and deleted files show up at once. No Everything install needed.
 - 🀄 **Made for Chinese too**: full pinyin and initials work (`ndbg` finds 年度报告), even a mistyped homophone.
-- 🔒 **Free and private**: MIT-licensed, no account; the index and history stay on your PC. The interface comes in English and Simplified Chinese.
+- 🔒 **Free and private**: MIT-licensed, no account; the index and history stay on your PC. The interface is available in English, Simplified Chinese and Russian.
 
 ### Get started
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.88.0**
+
+- **Type to search in Arke**. Enable it under Integration → File managers to search the active pane (#666).
+- **Russian interface**. Switch languages in Appearance without restarting (#659).
+- **Plugin windows** can collapse to a title bar and offer keyboard shortcuts (#653).
+
+See the [0.88.0 release notes](docs/release-notes/v0.88.0.md).
+
 **0.87.0**
 
 - ⌨️ **Set shortcuts for file actions** in Result list › Behavior. Open a terminal or send the selected result to your editor without changing file associations.
@@ -514,15 +522,7 @@ See the [0.86.0 release notes](docs/release-notes/v0.86.0.md).
 - 🧊 **New plugin, Model preview**: turn and zoom an FBX model (thanks to @csdjk).
 - 🖱️ **Gestures run commands, show QR codes and take screenshots**; 7-Zip's archive name is left alone (#644).
 
-See the [0.85.0 release notes](docs/release-notes/v0.85.0.md).
-
-**0.84.0**
-
-- 📋 **One click can copy**: a clicked clipboard entry can be previewed, copied or pasted, your choice.
-- 👀 **Preview with Space in Directory Opus** too; Open in that preview works again.
-- 🛠️ **Tab moves between fields** in the settings and plugin windows (#640); the right button on a screenshot selection says to click once more to leave.
-
-See the [0.84.0 release notes](docs/release-notes/v0.84.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.85.0 release notes](docs/release-notes/v0.85.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
