@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.89.0**
+
+- 🔄 **结果列表自己刷新**。搜索窗口开着时，新建、改名、删除的文件直接反映出来（默认开，可关）。
+- 📖 **翻译插件带离线词典**，输入 dict 加单词查本地英语、日语词库（感谢 @ra9fael，#665）。
+- 🎮 **游戏里的截图键不再被吞**（#676）；修复部分 26H2 电脑上任务栏搜索框消失。Arke 里按空格可用 Win顺 预览（#669）。
+
+详见 [0.89.0 发布说明](docs/release-notes/v0.89.0.md)。
+
 **0.88.0**
 
 - **Arke 里直接打字搜索**。在「系统整合 › 文件管理器」打开开关，即可搜索当前分栏的文件夹（#666）。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 📋 修复装了酷呆桌面这类软件时**在桌面上呼不出剪贴板**，以及开着鼠标手势时**右键偶尔没反应**（#588）。
 - 🖱️ **划词工具条**：选中文字，旁边弹出复制、搜索、翻译、二维码（鼠标手势 2.9.0，默认关）。
 
-详见 [0.86.0 发布说明](docs/release-notes/v0.86.0.md)。
-
-**0.85.0**
-
-- 🎯 **截图能框住窗口里的元素**：浏览器、VS Code、微信、QQ 里的按钮、图片、聊天气泡，鼠标指到就框住。
-- 🧊 **新插件“模型预览”**：打开 FBX 模型旋转、缩放着看（感谢 @csdjk）。
-- 🖱️ **鼠标手势能运行命令、生成二维码、截图**；修复 7-Zip 压缩时名字被改掉（#644）。
-
-详见 [0.85.0 发布说明](docs/release-notes/v0.85.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.86.0 发布说明](docs/release-notes/v0.86.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.89.0**
+
+- 🔄 **Results refresh on their own** while the search window is open (on by default).
+- 📖 **Offline dictionaries in Translate**: type dict and a word (thanks @ra9fael, #665).
+- 🎮 **Games receive the first press of a capture key** (#676), the taskbar box is back on some 26H2 PCs, and Arke can preview with WinShun on Space (#669).
+
+See the [0.89.0 release notes](docs/release-notes/v0.89.0.md).
+
 **0.88.0**
 
 - **Type to search in Arke**. Enable it under Integration → File managers to search the active pane (#666).
@@ -514,15 +522,7 @@ See the [0.87.0 release notes](docs/release-notes/v0.87.0.md).
 - 📋 Fixes **the clipboard not opening from the desktop** with a desktop organiser installed, and **right clicks lost** with mouse gestures on (#588).
 - 🖱️ **Selection toolbar**: select words and Copy, Search, Translate and QR code appear beside them (Mouse gestures 2.9.0, off by default).
 
-See the [0.86.0 release notes](docs/release-notes/v0.86.0.md).
-
-**0.85.0**
-
-- 🎯 **Screenshots pick elements inside windows**: buttons, pictures and message bubbles in browsers, VS Code and chat apps.
-- 🧊 **New plugin, Model preview**: turn and zoom an FBX model (thanks to @csdjk).
-- 🖱️ **Gestures run commands, show QR codes and take screenshots**; 7-Zip's archive name is left alone (#644).
-
-See the [0.85.0 release notes](docs/release-notes/v0.85.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.86.0 release notes](docs/release-notes/v0.86.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
