@@ -217,6 +217,8 @@ add_custom_target(library_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunBookmarks>" "${library_plugins_dir}/winshun.bookmarks/WinShunBookmarks.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/translate-plugin/package" "${library_plugins_dir}/winshun.translate"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunTranslate>" "${library_plugins_dir}/winshun.translate/WinShunTranslate.exe"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${library_plugins_dir}/winshun.translate/licenses"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.translate/licenses/miniz.txt"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package" "${library_plugins_dir}/winshun.localmodel"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunLocalModel>" "${library_plugins_dir}/winshun.localmodel/WinShunLocalModel.exe"
     # llama.cpp's llama-server with its DLLs and the C++ runtime they use (src/localmodel-plugin/CMakeLists.txt).

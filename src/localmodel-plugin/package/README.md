@@ -5,7 +5,7 @@
 **怎么用**
 
 1. 装好后打开“本地模型”的卡片，模型默认是 Qwen3.5 2B（1.2 GB）。想聊天可直接点模型旁的“下载模型并开始对话”，只下载则点卡片上方的“下载”。从 ModelScope 下载（国内快），断了下次接着下，下完核对 SHA-256 才用。
-2. 下好后卡片上写着它现在能做什么。**翻译**：到“翻译”插件的设置里，把“翻译服务”选成“本地模型（离线）”，之后 `tr 句子`、`dict 单词` 就用本机的模型，截图翻译、鼠标手势的翻译、AI 调用的 translate_text 也一样。翻译 2.6.0 起，所选服务还没填密钥时自动先用本地模型，翻译卡片上点“就用本地模型”就固定选它。
+2. 下好后卡片上写着它现在能做什么。**翻译**：到“翻译”插件的设置里，把“翻译服务”选成“本地模型（离线）”，之后 `tr 句子`、`aidict 单词` 就用本机的模型，截图翻译、鼠标手势的翻译、AI 调用的 translate_text 也一样。离线词典命令 `dict` 使用本地下载的 ECDICT/JMdict 数据，不调用模型。翻译 2.6.0 起，所选服务还没填密钥时自动先用本地模型，翻译卡片上点“就用本地模型”就固定选它。
 3. **对话**：选 Qwen，点模型旁的“下载模型并开始对话”。校验完成后，浏览器会自动打开本机聊天页。以后点“开始对话”就能继续提问。只想下载时点卡片上方的“下载”。较旧的 Win顺 下载完成后点“和它对话”。
 4. **给别的软件用**（1.1.0）：卡片上点“复制接口地址”（需要 Win顺 0.57.0；`llm ` 里也有这一行），把 `http://127.0.0.1:39281/v1` 填进支持 OpenAI 兼容接口的软件，比如社区插件“截图翻译”的“AI 翻译”：服务地址填它，模型名随便填，不用密钥。
 5. 搜索框输入 `llm `（或 `本地模型 `）可以看状态、下载、释放内存、对话、复制接口地址，回车打开这张卡片。
@@ -59,7 +59,7 @@
 Runs an AI model on this computer: no network needed, and the text you translate stays on this PC. Install it from Settings → Plugins → Plugin library.
 
 1. Open the Local models card. Qwen3.5 2B (1.2 GB) is selected by default. Click **Download model and start chat** to chat, or **Download** to save the model for later. It comes from ModelScope, resumes where it stopped, and is checked by SHA-256 before use.
-2. In the Translate plugin's settings, set the service to Local model (offline). `tr sentence`, `dict word`, screenshot translation, the gestures' translation and the AI's translate_text then use it. From Translate 2.6.0 a service still waiting for its key is stood in for by the local model, and Keep local model on Translate's card chooses it for good.
+2. In the Translate plugin's settings, set the service to Local model (offline). `tr sentence`, `aidict word`, screenshot translation, the gestures' translation and the AI's translate_text then use it. The `dict` command uses its local ECDICT/JMdict database and does not call a model. From Translate 2.6.0 a service still waiting for its key is stood in for by the local model, and Keep local model on Translate's card chooses it for good.
 3. Choose Qwen and click **Download model and start chat** beside it. The browser opens the local chat page after verification. Once the model is ready, click **Start chat**. Older versions of WinShun offer **Chat with it** on the card. Copy API address (1.1.0, WinShun 0.57.0; also under `llm `) puts `http://127.0.0.1:39281/v1` on the clipboard for other programs: any model name, no key.
 4. Type `llm ` in the search box for its state, Download, Free memory, chat and the API address; Enter opens the card.
 

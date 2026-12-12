@@ -2170,11 +2170,11 @@ set_tests_properties(tst_kill PROPERTIES
 # the target language, the DeepL and chat requests, reading the answers and
 # the services' errors, and the rows in both languages; the production HTTP
 # path against local servers that stall before headers or in the body.
-qt_add_executable(tst_translate tst_translate.cpp ${PROJECT_SOURCE_DIR}/src/translate-plugin/Translate.cpp
+qt_add_executable(tst_translate tst_translate.cpp ${PROJECT_SOURCE_DIR}/src/translate-plugin/Translate.cpp ${PROJECT_SOURCE_DIR}/src/translate-plugin/Dictionary.cpp
     ${PROJECT_SOURCE_DIR}/src/translate-plugin/Http.cpp)
 add_dependencies(tst_translate WinShunTranslate)
-target_include_directories(tst_translate PRIVATE ${PROJECT_SOURCE_DIR}/src/translate-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common)
-target_link_libraries(tst_translate PRIVATE winshun_options Qt6::Test Qt6::Network winhttp iphlpapi)
+target_include_directories(tst_translate PRIVATE ${PROJECT_SOURCE_DIR}/src/translate-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common ${PROJECT_SOURCE_DIR}/third_party/miniz)
+target_link_libraries(tst_translate PRIVATE winshun_options Qt6::Test Qt6::Network winhttp iphlpapi winsqlite3 miniz)
 target_compile_definitions(tst_translate PRIVATE WINSHUN_TRANSLATE_MANIFEST="${PROJECT_SOURCE_DIR}/src/translate-plugin/package/plugin.json")
 set_target_properties(tst_translate PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_translate COMMAND tst_translate)

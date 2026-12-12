@@ -612,6 +612,8 @@ struct Item {
     Json modified; // ISO 8601 with time zone or Unix seconds; optional
     Json created;
     long long size = -1; // bytes; -1 means unknown
+    std::string partOfSpeech;
+    std::string presentation;
 
     Item() = default;
     Item(std::string itemId, std::string itemTitle, std::string itemSubtitle = {})
@@ -640,6 +642,10 @@ struct Item {
         Json::Object o {{"id", id}, {"title", title}};
         if (!subtitle.empty())
             o["subtitle"] = subtitle;
+        if (!partOfSpeech.empty())
+            o["partOfSpeech"] = partOfSpeech;
+        if (!presentation.empty())
+            o["presentation"] = presentation;
         if (!subtitleAway.empty())
             o["subtitleAway"] = subtitleAway;
         if (!modified.isNull()) o["modified"] = modified;

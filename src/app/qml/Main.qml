@@ -147,11 +147,13 @@ Window {
         if (h <= 0)
             return tileRows
         const origin = view.originY
-        if (panel || appsMode || elsewhereRow < 0 || boxList.contentHeight <= 0)
+        if (panel || appsMode || boxList.contentHeight <= 0)
             return Math.floor((y - origin) / h) + tileRows // the tiles' rows take no room in the list
         const at = boxList.indexAt(boxList.contentX + 1, y)
         if (at >= 0)
             return at
+        if (elsewhereRow < 0)
+            return Math.floor((y - origin) / h) + tileRows
         const under = boxList.itemAtIndex(elsewhereRow)
         const top = under ? under.y - captionHeight : origin + elsewhereRow * h
         if (y >= top && y < top + captionHeight)
@@ -655,7 +657,7 @@ Window {
     // visible row slots during smooth wheel scrolling on whole-row popup lists,
     // so shortcut hints never slide, clip, or strobe every half-row.
     readonly property real hintOffsetY: {
-        if (panel || appsMode || elsewhereRow >= 0 || rowHeight <= 0 || !wheelScroll.running)
+        if (panel || appsMode || elsewhereRow >= 0 || launcher.pluginKeyword.length > 0 || rowHeight <= 0 || !wheelScroll.running)
             return 0
         const innerHeight = boxList.height - boxList.topMargin - boxList.bottomMargin
         if (innerHeight <= 0)
@@ -2322,7 +2324,8 @@ Window {
                     id: resultRow
                     compact: window.folderMode
                     width: boxList.width
-                    height: window.isTileRow(index) ? 0 : window.rowHeight // a favorite drawn as a tile over the list
+                    height: window.isTileRow(index) ? 0 : heading ? structuredHeight
+                        : structured && !dense ? Math.max(window.rowHeight, structuredHeight) : window.rowHeight
                     visible: !window.isTileRow(index)
                     showModified: window.launcher.showModified
                     showSize: window.launcher.showFileSize || window.launcher.sort === Launcher.LargestFirst || window.launcher.sort === Launcher.SmallestFirst

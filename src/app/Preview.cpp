@@ -20432,6 +20432,34 @@ int runResults(const QStringList& args)
         row.modified = static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch() - 86400);
         rows.push_back(row);
     }
+    if (args.contains(u"--dictionary-layout"_s)) {
+        rows.clear();
+        const auto addDictionaryRow = [&](QString title, QString partOfSpeech, QString presentation, QString subtitle = {}) {
+            auto pluginRow = std::make_shared<PluginRow>();
+            pluginRow->pluginId = u"winshun.translate"_s;
+            pluginRow->commandId = u"dict"_s;
+            pluginRow->itemId = QString::number(rows.size());
+            pluginRow->source = u"英语与日语词典"_s;
+            pluginRow->partOfSpeech = std::move(partOfSpeech);
+            pluginRow->presentation = std::move(presentation);
+            pluginRow->subtitle = std::move(subtitle);
+            pluginRow->icon = u"glyph:U+E8C1"_s;
+            SearchResult row;
+            row.name = std::move(title);
+            row.path = u"winshun-plugin:winshun.translate/dict/"_s + pluginRow->itemId;
+            row.app = AppKind::Plugin;
+            row.plugin.row = std::move(pluginRow);
+            rows.push_back(std::move(row));
+        };
+        addDictionaryRow(u"who  /hu:/"_s, {}, u"word"_s, u"ECDICT · MIT"_s);
+        addDictionaryRow(u"ECDICT · 英汉 · MIT"_s, {}, u"heading"_s);
+        addDictionaryRow(u"谁"_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"ECDICT · 英英 · MIT"_s, {}, u"heading"_s);
+        addDictionaryRow(u"Used to ask which person is meant."_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"Wiktionary · 在线英英"_s, {}, u"heading"_s, u"CC BY-SA 3.0 · Wiktionary"_s);
+        addDictionaryRow(u"What person or people; which person or people."_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"Who is at the door?"_s, u"例句"_s, u"example"_s);
+    }
     results.assign(std::move(rows), {u"项目资料"_s});
     engine.rootContext()->setContextProperty(u"previewResults"_s, &results);
     QString qml = uR"(
@@ -20454,7 +20482,7 @@ int runResults(const QStringList& args)
             TextInput {
                 id: field
                 x: 20; y: 16; width: parent.width - 40
-                text: "文件夹 · 可读性预览"; color: Theme.text; font.pixelSize: Theme.uiTitle
+                text: "%4"; color: Theme.text; font.pixelSize: Theme.uiTitle
                 focus: true; cursorVisible: false
                 Keys.onPressed: event => hints.press(event)
                 Keys.onReleased: event => hints.release(event)
@@ -20465,7 +20493,8 @@ int runResults(const QStringList& args)
                 model: previewResults; currentIndex: -1
                 delegate: %2ResultRow {
                     objectName: "metadataRow-" + index
-                    width: resultList.width; height: Theme.rowHeight
+                    width: resultList.width
+                    height: heading ? structuredHeight : structured && !dense ? Math.max(Theme.rowHeight, structuredHeight) : Theme.rowHeight
                     hint: index + 1; hintTaken: index < 3
                     %3
                 }
@@ -20473,7 +20502,8 @@ int runResults(const QStringList& args)
         }
     )"_s.arg(baseline.isEmpty() ? QString() : u"import \"%1\" as Baseline"_s.arg(QUrl::fromLocalFile(baseline).toString()),
              baseline.isEmpty() ? QString() : u"Baseline."_s,
-             baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString());
+             baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString(),
+             args.contains(u"--dictionary-layout"_s) ? u"dict who"_s : u"文件夹 · 可读性预览"_s);
     QQmlComponent component(&engine);
     component.setData(qml.toUtf8(), QUrl(u"qrc:/results-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
