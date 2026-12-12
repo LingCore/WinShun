@@ -336,6 +336,18 @@
 <context>
     <name>AnnotateToolbar</name>
     <message>
+        <source>圆角</source>
+        <translation>Rounded corners</translation>
+    </message>
+    <message>
+        <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
+        <translation>Corners rounded by %1 px: click again for the next step, right-click for square corners</translation>
+    </message>
+    <message>
+        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档），这次截图有效</source>
+        <translation>Rounded corners: click to round the four corners of what you copy, save or pin (6, 12 or 20 px), for this capture only</translation>
+    </message>
+    <message>
         <source>另存为：选择保存位置</source>
         <translation>Save as: choose where to save</translation>
     </message>
@@ -2019,6 +2031,10 @@
 </context>
 <context>
     <name>CaptureToolbarButtons</name>
+    <message>
+        <source>圆角</source>
+        <translation>Rounded corners</translation>
+    </message>
     <message>
         <source>撤销</source>
         <translation>Undo</translation>

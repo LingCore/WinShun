@@ -3,12 +3,14 @@
 #include "FileClip.h"
 #include "ClipImage.h"
 #include "ImageOrigin.h"
+#include "RoundedCorners.h"
 #include "platform/ClipboardBorrow.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Paster.h"
 
 #include "ClipboardWin.h" // winshun.sync's
 
+#include <QBuffer>
 #include <QClipboard>
 #include <QColorSpace>
 #include <QDateTime>
@@ -602,6 +604,137 @@ private slots:
         QCOMPARE(copy.text, text);
         QCOMPARE(copy.html, html);
         QCOMPARE(copy.rtf, rtf);
+    }
+
+    // OneNote copies its words with a bitmap and a metafile of how they looked
+    // (background, fonts). A pin or a chat takes the bitmap; the history kept
+    // the words and the HTML alone, so a paste from it was drawn again from the
+    // HTML, without the background and in other sizes (reported with PixPin,
+    // where Ditto's paste of the same copy looked as it did in OneNote).
+    void aCopyWithItsPictureKeepsThePictureAndPastesItBack_data()
+    {
+        QTest::addColumn<bool>("copiesAsPicture"); // a program that copies its words as a picture too
+        QTest::addColumn<int>("length");
+        QTest::addColumn<bool>("kept");
+        QTest::newRow("such a program's short copy") << true << 40 << true;
+        QTest::newRow("another program's copy") << false << 40 << false;
+        QTest::newRow("such a program's long copy") << true << 5000 << false;
+    }
+
+    void aCopyWithItsPictureKeepsThePictureAndPastesItBack()
+    {
+        QFETCH(bool, copiesAsPicture);
+        QFETCH(int, length);
+        QFETCH(bool, kept);
+        const QString text(length, u'文');
+        const QByteArray html("<p style=\"background:#ffd966\">words</p>");
+        const QByteArray bitmap = dib(false);
+        const HWND owner = ::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
+            ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(owner);
+        const auto destroy = qScopeGuard([owner] { ::DestroyWindow(owner); });
+        ClipboardWatcher::Options options {true, true};
+        if (copiesAsPicture)
+            options.copiesAsPicture = {QFileInfo(QCoreApplication::applicationFilePath()).fileName()};
+        std::promise<ClipCapture> promise;
+        auto captured = promise.get_future();
+        std::atomic<bool> fulfilled = false; // the paste below is a copy to it too
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) {
+            if (!fulfilled.exchange(true))
+                promise.set_value(std::move(capture));
+        }});
+        watcher.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(text)},
+            {::RegisterClipboardFormatW(L"HTML Format"), html + '\0'},
+            {CF_DIB, bitmap}}, owner);
+        QTRY_VERIFY_WITH_TIMEOUT(captured.wait_for(0ms) == std::future_status::ready, 3000);
+        const ClipCapture copy = captured.get();
+        QCOMPARE(copy.text, text);
+        QCOMPARE(copy.html, html);
+        const QList<ClipFormat> pictures = unpackClipFormats(copy.formats);
+        if (!kept) {
+            QVERIFY(pictures.isEmpty());
+            return;
+        }
+        QCOMPARE(pictures.size(), 1);
+        QCOMPARE(pictures.first().name, u"CF_DIB"_s);
+        QCOMPARE(pictures.first().data.left(bitmap.size()), bitmap);
+
+        // Pasted from the history: the picture is on the clipboard again, with the words.
+        ClipWrite paste;
+        paste.text = copy.text;
+        paste.html = copy.html;
+        paste.formats = copy.formats;
+        write(std::move(paste));
+        QVERIFY(::OpenClipboard(owner));
+        const auto close = qScopeGuard([] { ::CloseClipboard(); });
+        QVERIFY(::IsClipboardFormatAvailable(CF_UNICODETEXT));
+        QVERIFY(::IsClipboardFormatAvailable(::RegisterClipboardFormatW(L"HTML Format")));
+        QVERIFY(::IsClipboardFormatAvailable(CF_DIB));
+        const HANDLE handle = ::GetClipboardData(CF_DIB);
+        QVERIFY(handle);
+        const auto* pasted = static_cast<const char*>(::GlobalLock(handle));
+        QVERIFY(pasted);
+        const auto unlock = qScopeGuard([handle] { ::GlobalUnlock(handle); });
+        QVERIFY(::GlobalSize(handle) >= static_cast<SIZE_T>(bitmap.size()));
+        QCOMPARE(QByteArray(pasted, bitmap.size()), bitmap);
+    }
+
+    // 圆角: a picture with transparent corners goes to the clipboard as a PNG and
+    // a CF_DIBV5 with their transparency, and as a 24-bit CF_DIB, for the programs
+    // that read only that, laid on white: white corners, not black.
+    void aRoundedPictureCopiesWithItsCorners()
+    {
+        QImage square(40, 30, QImage::Format_RGB32);
+        square.fill(qRgb(220, 60, 30));
+        const QImage rounded = ws::capture::roundedCorners(square, 12);
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && rounded.save(&buffer, "PNG"));
+        ClipWrite data;
+        data.imageData = png;
+        data.image = rounded;
+        write(std::move(data));
+
+        QVERIFY(::OpenClipboard(nullptr));
+        const auto close = qScopeGuard([] { ::CloseClipboard(); });
+        const auto bytesOf = [](UINT format) {
+            const HANDLE handle = ::GetClipboardData(format);
+            QByteArray bytes;
+            if (const void* data = handle ? ::GlobalLock(handle) : nullptr) {
+                bytes = QByteArray(static_cast<const char*>(data), static_cast<qsizetype>(::GlobalSize(handle)));
+                ::GlobalUnlock(handle);
+            }
+            return bytes;
+        };
+        // The PNG keeps the transparency.
+        const QImage fromPng = QImage::fromData(bytesOf(::RegisterClipboardFormatW(L"PNG")), "PNG");
+        QVERIFY(!fromPng.isNull());
+        QCOMPARE(qAlpha(fromPng.pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(fromPng.pixel(20, 15)), 255);
+        // CF_DIBV5: 32 bits, bottom-up; its top left pixel is the first of the last row.
+        const QByteArray v5 = bytesOf(CF_DIBV5);
+        QVERIFY(v5.size() >= static_cast<qsizetype>(sizeof(BITMAPV5HEADER) + 40 * 30 * 4));
+        const auto* v5Pixels = reinterpret_cast<const quint8*>(v5.constData()) + sizeof(BITMAPV5HEADER);
+        const quint8* v5Corner = v5Pixels + 29 * 40 * 4;
+        QCOMPARE(int(v5Corner[3]), 0);
+        // CF_DIB: 24 bits, rows padded to four bytes, what is transparent laid on white
+        // (writeDib24Rows): white corners, not black ones, in a program that reads only this.
+        const QByteArray plain = bytesOf(CF_DIB);
+        const auto* header = reinterpret_cast<const BITMAPINFOHEADER*>(plain.constData());
+        QVERIFY(plain.size() >= static_cast<qsizetype>(sizeof(BITMAPINFOHEADER)));
+        QCOMPARE(int(header->biBitCount), 24);
+        const int stride = (40 * 3 + 3) / 4 * 4;
+        const auto* rows = reinterpret_cast<const quint8*>(plain.constData()) + header->biSize;
+        const quint8* corner = rows + 29 * stride; // bottom-up: the top row is the last
+        QCOMPARE(int(corner[0]), 255);
+        QCOMPARE(int(corner[1]), 255);
+        QCOMPARE(int(corner[2]), 255);
+        const quint8* middle = rows + 15 * stride + 20 * 3; // the picture itself is untouched
+        QCOMPARE(int(middle[0]), 30); // B
+        QCOMPARE(int(middle[1]), 60); // G
+        QCOMPARE(int(middle[2]), 220); // R
     }
 
     void watcherStopsAtFirstDecodableImage_data()

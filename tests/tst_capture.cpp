@@ -12,6 +12,8 @@
 #include "Grabber.h"
 #include "Hdr.h"
 #include "PrintScreen.h"
+#include "RoundedCorners.h"
+#include "ToolbarLayout.h"
 #include "TranslateOverlay.h"
 #include "WindowSnapshot.h"
 
@@ -269,6 +271,116 @@ private slots:
             QVERIFY2(::GetMonitorInfoW(shot.monitor, &info), "a picture under a handle that is no monitor's");
             QCOMPARE(shot.image.size(), QSize(info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top));
         }
+    }
+
+    // ---- 圆角 -------------------------------------------------------------
+
+    // The four corners fade out along an arc a pixel wide; the colour under the
+    // transparent pixels stays, so a program that takes no transparency shows
+    // the square picture it had.
+    void roundedCornersFadeOnlyTheCorners()
+    {
+        QImage image(60, 40, QImage::Format_RGB32);
+        image.fill(qRgb(200, 100, 50));
+        const QImage out = ws::capture::roundedCorners(image, 12);
+        QCOMPARE(out.size(), image.size());
+        QVERIFY(out.hasAlphaChannel());
+        for (const QPoint corner : {QPoint(0, 0), QPoint(59, 0), QPoint(0, 39), QPoint(59, 39)}) {
+            QCOMPARE(qAlpha(out.pixel(corner)), 0);
+            QCOMPARE(qRed(out.pixel(corner)), 200); // the colour under it is kept
+            QCOMPARE(qBlue(out.pixel(corner)), 50);
+        }
+        // The middle and the straight edges are as they were.
+        for (const QPoint kept : {QPoint(30, 20), QPoint(30, 0), QPoint(0, 20), QPoint(59, 20), QPoint(30, 39), QPoint(12, 0), QPoint(0, 12)})
+            QCOMPARE(out.pixel(kept), image.pixel(kept));
+        // On the arc itself (centre of the pixel 12.02 from the arc's centre) about half is there.
+        const int onArc = qAlpha(out.pixel(3, 3));
+        QVERIFY2(onArc > 100 && onArc < 150, qPrintable(QString::number(onArc)));
+        // The same at all four corners.
+        QCOMPARE(out.pixel(59 - 3, 3), out.pixel(3, 3));
+        QCOMPARE(out.pixel(3, 39 - 3), out.pixel(3, 3));
+        QCOMPARE(out.pixel(59 - 3, 39 - 3), out.pixel(3, 3));
+        // Nothing outside the corner squares changes.
+        for (int y = 0; y < out.height(); ++y) {
+            for (int x = 0; x < out.width(); ++x) {
+                const bool inCorner = (x < 12 || x >= 48) && (y < 12 || y >= 28);
+                if (!inCorner)
+                    QCOMPARE(out.pixel(x, y), image.pixel(x, y));
+            }
+        }
+    }
+
+    void roundedCornersHoldToWhatThePictureCanTake()
+    {
+        QImage image(60, 40, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(ws::capture::roundedCorners(QImage(), 12).isNull());
+        QCOMPARE(ws::capture::roundedCorners(image, 0), image);
+        QCOMPARE(ws::capture::roundedCorners(image, -5), image);
+        // Too big for the picture: half of its shorter side, which makes the short ends round.
+        const QImage cut = ws::capture::roundedCorners(image, 500);
+        QCOMPARE(qAlpha(cut.pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(cut.pixel(30, 20)), 255);
+        QCOMPARE(qAlpha(cut.pixel(30, 0)), 255); // the straight part of the long edge
+        QVERIFY(qAlpha(cut.pixel(0, 20)) >= 250); // where the short end's two arcs meet
+        // A picture too small for any corner has none.
+        QImage dot(1, 1, QImage::Format_RGB32);
+        QCOMPARE(ws::capture::roundedCorners(dot, 12), dot);
+    }
+
+    void theCornerButtonGoesThroughItsStepsForThisCaptureOnly()
+    {
+        using ws::capture::nextCornerRadius;
+        QCOMPARE(nextCornerRadius(0), 6);
+        QCOMPARE(nextCornerRadius(6), 12);
+        QCOMPARE(nextCornerRadius(12), 20);
+        QCOMPARE(nextCornerRadius(20), 0);
+        QCOMPARE(nextCornerRadius(9), 12); // between two steps: the next above
+        QCOMPARE(nextCornerRadius(64), 0);
+
+        CaptureSession session;
+        QSignalSpy changed(&session, &CaptureSession::cornerRadiusChanged);
+        QCOMPARE(session.cornerRadius(), 0);
+        session.stepCornerRadius();
+        QCOMPARE(session.cornerRadius(), 6);
+        session.setCornerRadius(6);
+        QCOMPARE(changed.size(), 1); // no change, no signal
+        session.setCornerRadius(500);
+        QCOMPARE(session.cornerRadius(), ws::capture::kMaxCornerRadius);
+        session.setCornerRadius(-3);
+        QCOMPARE(session.cornerRadius(), 0);
+        QCOMPARE(changed.size(), 3);
+        session.setCornerRadius(12);
+        session.end(); // the capture is over: the next one is square again
+        QCOMPARE(session.cornerRadius(), 0);
+    }
+
+    // Only what leaves as a picture of the selection is rounded.
+    void onlyPicturesOfTheSelectionAreRounded()
+    {
+        using Action = CaptureSession::Action;
+        const QMetaEnum actions = QMetaEnum::fromType<Action>();
+        const QList<Action> rounded {Action::Copy, Action::CopyPin, Action::Save, Action::SaveAs, Action::SavePrevious,
+            Action::SavePdf, Action::Pin, Action::Hang};
+        for (int i = 0; i < actions.keyCount(); ++i) {
+            const auto action = static_cast<Action>(actions.value(i));
+            QCOMPARE(CaptureSession::roundsPicture(action), rounded.contains(action));
+        }
+    }
+
+    void theCornerButtonStandsBeforePinAndFollowsRedoInAnOlderArrangement()
+    {
+        const ws::capture::toolbar::Rows own = ws::capture::toolbar::defaultRows();
+        const qsizetype round = own[0].indexOf(u"round"_s);
+        QVERIFY(round > 0);
+        QCOMPARE(own[0].at(round - 1), u"redo"_s);
+        QCOMPARE(own[0].at(round + 1), u"pin"_s);
+        // Arranged before the button existed: it comes after 重做, wherever that stands.
+        const ws::capture::toolbar::Rows older = ws::capture::toolbar::rowsFrom(u"pen,undo,redo,pin,save|ocr,help"_s);
+        QCOMPARE(older[0].indexOf(u"round"_s), older[0].indexOf(u"redo"_s) + 1);
+        QCOMPARE(older[0].indexOf(u"pin"_s), older[0].indexOf(u"round"_s) + 1);
+        const ws::capture::toolbar::Rows apart = ws::capture::toolbar::rowsFrom(u"redo,pen|pin,ocr"_s);
+        QCOMPARE(apart[0].indexOf(u"round"_s), apart[0].indexOf(u"redo"_s) + 1);
     }
 
     // ---- geometry --------------------------------------------------------

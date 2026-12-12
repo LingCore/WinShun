@@ -79,6 +79,7 @@ add_library(wscapture STATIC
     Clothesline.cpp Clothesline.h
     PinHistory.cpp PinHistory.h
     PictureWrite.cpp PictureWrite.h
+    RoundedCorners.cpp RoundedCorners.h
     CaptureTools.cpp CaptureTools.h
     CaptureHistory.cpp CaptureHistory.h
     UiaProbe.cpp UiaProbe.h
