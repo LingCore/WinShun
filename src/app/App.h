@@ -76,6 +76,7 @@ class DialogJump;
 class DialogRuleStore;
 class Favorites;
 class FilePreview;
+class QuickGridController;
 class QuickLook;
 class DropPie;
 class DropPieHelper;
@@ -604,6 +605,8 @@ private:
     void showQuickFilterSettings(const QString& draft); // ... at the quick filters (the + of the panel's chips), `draft` as a new one's query
     void showFileTypeSettings(); // ... on its 结果列表 page, at the file types (the + of the launcher's strip)
     void showFavoriteSettings(const QString& path); // ... on its 收藏夹 page, at that favorite (a row's menu)
+    void showQuickGridSettings(); // Quick Grid: Settings -> 九宫格
+    QQuickWindow* createQuickGridWindow();
     void showPluginUpdates(); // 设置 › 插件库, only the ones with a newer version
     // Text or files to the LAN transfer plugin's device list; its card in the settings while it is not ready.
     // `fromHistory`: chosen in the clipboard history (the plugin says so), else files chosen in Explorer.
@@ -1166,6 +1169,9 @@ private:
     FrameReveal m_launcherReveal; // armed once the fresh results are ready (showLauncher)
     std::atomic<bool> m_prewarming {false}; // shown cloaked for one frame (see prewarmLauncher)
     std::unique_ptr<QQmlApplicationEngine> m_qml; // destroyed first: QML references the objects above
+    // Quick Grid: destroyed before m_qml (and after m_settingsQml)
+    std::unique_ptr<WindowFrame> m_quickGridFrame;
+    std::unique_ptr<QuickGridController> m_quickGrid;
     std::unique_ptr<Onboarding> m_onboarding;
     std::unique_ptr<WindowFrame> m_onboardingFrame;
     std::unique_ptr<SettingsEditor> m_onboardingEditor;

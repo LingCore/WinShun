@@ -2707,3 +2707,27 @@ add_test(NAME tst_pluginui COMMAND tst_pluginui -o -,txt)
 set_tests_properties(tst_pluginui PROPERTIES
     ENVIRONMENT "QT_QUICK_BACKEND=software"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
+
+# Quick Grid unit tests: store, ranking, model, and multi-monitor placement.
+qt_add_executable(tst_quickgrid tst_quickgrid.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridStore.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridStore.h
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridRanking.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridRanking.h
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridModel.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridModel.h)
+target_include_directories(tst_quickgrid PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_quickgrid PRIVATE wscore winshun_options Qt6::Qml Qt6::Test)
+set_target_properties(tst_quickgrid PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_quickgrid COMMAND tst_quickgrid -o -,txt)
+set_tests_properties(tst_quickgrid PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_quickgridplacement tst_quickgridplacement.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/quickgrid/QuickGridPlacement.h)
+target_include_directories(tst_quickgridplacement PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_quickgridplacement PRIVATE winshun_options Qt6::Core Qt6::Test)
+set_target_properties(tst_quickgridplacement PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_quickgridplacement COMMAND tst_quickgridplacement -o -,txt)
+set_tests_properties(tst_quickgridplacement PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

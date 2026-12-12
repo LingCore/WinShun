@@ -837,6 +837,9 @@ public:
     // A few words in the footer for a moment ("已复制"); longer for one that
     // stands until a result replaces it ("正在连接 …").
     void flash(const QString& message, std::chrono::milliseconds shown = std::chrono::seconds(2));
+    // Quick Grid: narrow non-search execution entry reusing perform().
+    void performExternalResult(const SearchResult& result, Action action);
+    bool isExternalAdminRemembered(const SearchResult& result) const;
     // An action waiting for a slow server is no longer wanted: by any other
     // action, the launcher going, and its menu opening (ContextMenu.qml).
     Q_INVOKABLE void dropServerWait();
@@ -1387,7 +1390,7 @@ private:
     void onSuggestions(const QString& endpoint, const QString& words, const QStringList& suggestions);
     void placeSuggestions();
     void dropSuggestions();
-    enum class OpenSource { Search, FavoritesMenu };
+    enum class OpenSource { Search, FavoritesMenu, QuickGrid };
     void perform(const SearchResult& result, Action action, bool fileChecked = false,
         OpenSource source = OpenSource::Search, QString program = {});
     void performApp(const SearchResult& app, Action action, bool fromSearch);

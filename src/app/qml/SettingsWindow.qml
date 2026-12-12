@@ -13,6 +13,9 @@ Window {
     required property WindowFrame frame
     required property Updater updater
     required property Backup backup
+    // Quick Grid: nullable so upstream preview/test harnesses without it stay unbroken
+    property QuickGridStore quickGridStore: null
+    readonly property bool hasQuickGrid: quickGridStore !== null
 
     // Read by the items, sections and rows here instead of a Screen attached
     // object each: every one of those joins and leaves the QScreen on each move
@@ -27,55 +30,70 @@ Window {
     // (generalPage …); its id names it where a number would go stale as the
     // order changes (Shortcuts' 去设置, AiSettings, --settings-at: pageIndex).
     // `group`: the first of a group, set a little apart from the one above.
-    readonly property var pages: [
-        { id: "general", title: qsTr("常规"), glyph: "" }, // Settings
-        { id: "keys", title: qsTr("快捷键", "settings page"), glyph: "" }, // Keyboard
-        { id: "appearance", title: qsTr("外观"), glyph: "\uE771" }, // Personalize
-        { id: "scope", title: qsTr("搜索范围"), glyph: "", group: true }, // Folder
-        { id: "results", title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
-        { id: "integration", title: qsTr("系统整合"), glyph: "ph:app-window", group: true }, // the taskbar, file managers, file dialogs
-        { id: "favorites", title: qsTr("收藏夹和命令"), glyph: "\uE734" }, // FavoriteStar
-        { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
-        { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
-        { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
-        { id: "guide", title: qsTr("功能一览"), glyph: "ph:lightbulb", group: true }, // what Win顺 does and how (GuidePage)
-        { id: "health", title: qsTr("运行状况"), glyph: "\uE9D9" }, // Diagnostic: pulse
-        { id: "gleaning", title: Gleaning.title, gleaning: true } // the author's works, set apart at the bottom of the list
-    ]
+    readonly property var pages: {
+        const list = [
+            { id: "general", title: qsTr("常规"), glyph: "" }, // Settings
+            { id: "keys", title: qsTr("快捷键", "settings page"), glyph: "" }, // Keyboard
+            { id: "appearance", title: qsTr("外观"), glyph: "\uE771" }, // Personalize
+            { id: "scope", title: qsTr("搜索范围"), glyph: "", group: true }, // Folder
+            { id: "results", title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
+            { id: "integration", title: qsTr("系统整合"), glyph: "ph:app-window", group: true }, // the taskbar, file managers, file dialogs
+            { id: "favorites", title: qsTr("收藏夹和命令"), glyph: "\uE734" }, // FavoriteStar
+            { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
+            { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
+            { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
+            { id: "guide", title: qsTr("功能一览"), glyph: "ph:lightbulb", group: true }, // what Win顺 does and how (GuidePage)
+            { id: "health", title: qsTr("运行状况"), glyph: "\uE9D9" } // Diagnostic: pulse
+        ]
+        if (window.hasQuickGrid)
+            list.push({ id: "quickGrid", title: qsTr("九宫格"), glyph: "ph:grid-nine" })
+        list.push({ id: "gleaning", title: Gleaning.title, gleaning: true }) // the author's works, set apart at the bottom of the list
+        return list
+    }
     // Other names of each page, for the search; ";" between them. A word
     // here brings up the whole page, so never one of its options' words.
-    readonly property var pageKeywords: [
-        qsTr("通用;基本;关于;其他;更多;高级;general;advanced;about"),
-        qsTr("热键;唤出;呼出;打开方式;hotkey;keyboard"),
-        qsTr("皮肤;颜色;界面;appearance"),
-        qsTr("搜索位置;磁盘;scope"),
-        qsTr("搜索结果;结果;列表;results"),
-        qsTr("集成;系统;integration"),
-        qsTr("快捷访问;常去;quick access"),
-        qsTr("剪切板;粘贴板;复制;粘贴;clipboard"),
-        qsTr("扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module"),
-        qsTr("MCP;人工智能;大模型;Claude;Cursor;ai"),
-        qsTr("帮助;怎么用;使用说明;教程;上手;help;guide;tutorial"),
-        qsTr("资源;性能;走势;图表;进程;health;performance"),
-        ""
-    ]
+    readonly property var pageKeywords: {
+        const list = [
+            qsTr("通用;基本;关于;其他;更多;高级;general;advanced;about"),
+            qsTr("热键;唤出;呼出;打开方式;hotkey;keyboard"),
+            qsTr("皮肤;颜色;界面;appearance"),
+            qsTr("搜索位置;磁盘;scope"),
+            qsTr("搜索结果;结果;列表;results"),
+            qsTr("集成;系统;integration"),
+            qsTr("快捷访问;常去;quick access"),
+            qsTr("剪切板;粘贴板;复制;粘贴;clipboard"),
+            qsTr("扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module"),
+            qsTr("MCP;人工智能;大模型;Claude;Cursor;ai"),
+            qsTr("帮助;怎么用;使用说明;教程;上手;help;guide;tutorial"),
+            qsTr("资源;性能;走势;图表;进程;health;performance")
+        ]
+        if (window.hasQuickGrid)
+            list.push(qsTr("九宫格;快捷启动;高频;常用;侧边;黑名单;quickgrid"))
+        list.push("")
+        return list
+    }
     // The tabs of the pages too long for one screen, each a few sections
     // (SettingsSection.tab); [] for a page without tabs.
-    readonly property var pageTabs: [
-        [],
-        [qsTr("打开 Win顺", "settings tab"), qsTr("按键一览"), qsTr("搜索语法")],
-        [],
-        [qsTr("文件夹"), qsTr("名称和类型"), qsTr("磁盘"), qsTr("网络与 WSL"), qsTr("文件内容"), qsTr("应用", "settings tab")],
-        [qsTr("排序"), qsTr("显示与预览"), qsTr("操作习惯"), qsTr("类型与筛选")],
-        [qsTr("任务栏"), qsTr("文件管理器"), qsTr("文件夹菜单"), qsTr("对话框")],
-        [],
-        [qsTr("记录"), qsTr("快捷键", "settings tab"), qsTr("保留")],
-        window.editor.plugins.developerMode ? [qsTr("已安装"), qsTr("插件库"), qsTr("开发者")] : [qsTr("已安装"), qsTr("插件库")], // 开发者: in developer mode only
-        window.editor.mcp ? [qsTr("权限"), qsTr("连接客户端"), qsTr("隐私与记录")] : [], // the others: nothing while off
-        [],
-        [],
-        []
-    ]
+    readonly property var pageTabs: {
+        const list = [
+            [],
+            [qsTr("打开 Win顺", "settings tab"), qsTr("按键一览"), qsTr("搜索语法")],
+            [],
+            [qsTr("文件夹"), qsTr("名称和类型"), qsTr("磁盘"), qsTr("网络与 WSL"), qsTr("文件内容"), qsTr("应用", "settings tab")],
+            [qsTr("排序"), qsTr("显示与预览"), qsTr("操作习惯"), qsTr("类型与筛选")],
+            [qsTr("任务栏"), qsTr("文件管理器"), qsTr("文件夹菜单"), qsTr("对话框")],
+            [],
+            [qsTr("记录"), qsTr("快捷键", "settings tab"), qsTr("保留")],
+            window.editor.plugins.developerMode ? [qsTr("已安装"), qsTr("插件库"), qsTr("开发者")] : [qsTr("已安装"), qsTr("插件库")], // 开发者: in developer mode only
+            window.editor.mcp ? [qsTr("权限"), qsTr("连接客户端"), qsTr("隐私与记录")] : [], // the others: nothing while off
+            [],
+            []
+        ]
+        if (window.hasQuickGrid)
+            list.push([])
+        list.push([])
+        return list
+    }
     readonly property int keysListTab: 1 // 快捷键 › 按键一览
     readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // What opens the search box and the clipboard now, "" for nothing set (按键一览, 功能一览).
@@ -158,6 +176,7 @@ Window {
     readonly property int aiPage: pageIndex("ai") // AI 助手: the MCP server and the command line (AiAccessSection, AiCommandLineSection, AiClientsSection, AiPrivacySection)
     readonly property int guidePage: pageIndex("guide") // 功能一览 (GuidePage)
     readonly property int healthPage: pageIndex("health") // 运行状况 (HealthPage)
+    readonly property int quickGridPage: pageIndex("quickGrid") // 九宫格 (QuickGridSettingsPage)
     readonly property int gleaningPage: pageIndex("gleaning")
     readonly property int advancedPage: generalPage // compatibility for preview clients: where the updates are
     readonly property int webPage: pluginsPage // compatibility for preview clients
@@ -357,8 +376,11 @@ Window {
     // them all at once: the box taking the keyboard hurries the filling
     // (fillFast); something typed makes the rest one per turn (fillNow).
     property bool allPagesLoaded: false
-    readonly property list<PageSlot> pageSlots: [generalSlot, keysSlot, appearanceSlot, scopeSlot, resultsSlot, integrationSlot,
-        favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, guideSlot, healthSlot] // in the order of `pages`
+    readonly property var pageSlots: hasQuickGrid
+        ? [generalSlot, keysSlot, appearanceSlot, scopeSlot, resultsSlot, integrationSlot,
+           favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, guideSlot, healthSlot, quickGridSlot]
+        : [generalSlot, keysSlot, appearanceSlot, scopeSlot, resultsSlot, integrationSlot,
+           favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, guideSlot, healthSlot] // in the order of `pages`
     // 按键一览's sections made so far (its Repeater's model, one element each).
     ListModel { id: shortcutModel }
     function makeShortcuts(count: int): void {
@@ -1379,6 +1401,7 @@ Window {
 
     function showUpdateDialog() { updateDialog.show() } // App::showUpdate
     function showClipboardPage() { showPage(clipboardPage) } // App::showClipboardSettings
+    function showQuickGridPage() { if (quickGridPage >= 0) showPage(quickGridPage) } // App::showQuickGridSettings
     // App::showEntryHotkeySettings: that entry's row in 单条内容的快捷键, recording its keys.
     function showClipboardEntryHotkey(id) {
         const wasLoaded = pageItem(clipboardPage) !== null
@@ -9807,6 +9830,16 @@ Window {
                     // Minimized it is still "visible": no readings then.
                     shown: window.visible && window.visibility !== Window.Minimized
                         && window.currentPage === window.healthPage && !window.searching
+                } }
+            }
+
+            PageSlot {
+                id: quickGridSlot
+                index: window.quickGridPage
+                content: Component { QuickGridSettingsPage {
+                    host: settingsContext
+                    store: window.quickGridStore
+                    pageIndex: window.quickGridPage
                 } }
             }
 

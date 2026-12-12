@@ -33,6 +33,7 @@
 #include "FileIconProvider.h"
 #include "FilePreview.h"
 #include "QuickLook.h"
+#include "quickgrid/QuickGridController.h"
 #include "ThumbnailProvider.h"
 #include "ClipThumbnailProvider.h"
 #include "DropPie.h"
@@ -993,6 +994,12 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());
+    // Quick Grid
+    m_quickGrid = std::make_unique<QuickGridController>(
+        dataDir + u"\\quickgrid.json"_s,
+        m_history.get(), m_apps.get(), m_index.get(), m_favorites.get(), m_launcher.get());
+    m_quickGrid->setWindowFactory([this] { return createQuickGridWindow(); });
+    m_quickGrid->setOpenSettingsCallback([this] { showQuickGridSettings(); });
     // Done with it (a result opened, a command run): hidden, unless pinned.
     connect(m_launcher.get(), &Launcher::dismissRequested, this, [this] {
         if (!m_launcher->pinned())
@@ -1781,6 +1788,7 @@ bool App::createWindow()
         {u"clipboard"_s, QVariant::fromValue(m_clipboard.get())},
         {u"placement"_s, QVariant::fromValue(m_placement.get())},
         {u"frame"_s, QVariant::fromValue(m_frame.get())},
+        {u"quickGrid"_s, QVariant::fromValue(m_quickGrid.get())},
     });
     m_qml->loadFromModule(u"WinShun"_s, u"Main"_s);
     const auto roots = m_qml->rootObjects();
@@ -1830,6 +1838,8 @@ bool App::createWindow()
     connect(&m_lettersSettleTimer, &QTimer::timeout, this, &App::advanceLettersGuard);
     m_launcher->setWindow(m_window);
     m_preview->setLauncherWindow(m_window);
+    if (m_quickGrid)
+        m_quickGrid->setLauncherWindow(m_window);
     m_placement->setWindow(m_window);
     m_frame->setWindow(m_window);
     // Its width is its user's: dragged at the left or right edge, both edges
@@ -2029,7 +2039,43 @@ bool App::createClipWindow()
 // is every file's from then on; FilePreview still places it by the launcher.
 QQuickWindow* App::createPreviewWindow()
 {
-    return makePreviewWindow(*m_preview, nullptr, m_previewFrame, u"Preview"_s);
+    QQuickWindow* window = makePreviewWindow(*m_preview, nullptr, m_previewFrame, u"Preview"_s);
+    if (window && m_quickGrid)
+        m_quickGrid->setPreviewWindow(window);
+    return window;
+}
+
+// Quick Grid: detached non-activating side window beside the launcher.
+QQuickWindow* App::createQuickGridWindow()
+{
+    if (!m_qml || !m_quickGrid || !m_launcher)
+        return nullptr;
+    m_quickGridFrame = std::make_unique<WindowFrame>(false);
+    QQmlComponent component(m_qml.get(), u"WinShun"_s, u"QuickGridWindow"_s);
+    QObject* object = component.createWithInitialProperties({
+        {u"grid"_s, QVariant::fromValue(m_quickGrid.get())},
+        {u"launcher"_s, QVariant::fromValue(m_launcher.get())},
+        {u"frame"_s, QVariant::fromValue(m_quickGridFrame.get())},
+    });
+    auto* window = qobject_cast<QQuickWindow*>(object);
+    if (!window) {
+        qWarning().noquote() << component.errorString();
+        delete object;
+        return nullptr;
+    }
+    prepareBackdrop(window);
+    window->create();
+    styleWindow(window, SystemTheme::backdropAvailable());
+    win::setDarkFrame(window, isDarkMode());
+    m_quickGridFrame->setWindow(window);
+    m_quickGridFrame->setNoActivate(true);
+    win::attachIdleGraphics(window, 3s, 60s, [this] {
+        if (m_qml)
+            m_qml->collectGarbage();
+        if (m_idleTrim)
+            m_idleTrim->poke();
+    });
+    return window;
 }
 
 // 空格预览's, the same window in the middle of the screen, with a size of its
@@ -2271,6 +2317,11 @@ void App::applyTheme()
         styleWindow(preview, SystemTheme::backdropAvailable());
     if (m_preview)
         m_preview->setDark(dark);
+    if (m_quickGrid) {
+        if (QQuickWindow* gridWin = m_quickGrid->window())
+            styleWindow(gridWin, SystemTheme::backdropAvailable());
+        m_quickGrid->setDarkMode(dark);
+    }
     if (m_quickLook) {
         if (QQuickWindow* preview = m_quickLook->preview()->window())
             styleWindow(preview, SystemTheme::backdropAvailable());
@@ -5936,6 +5987,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             {u"frame"_s, QVariant::fromValue(frame)},
             {u"updater"_s, QVariant::fromValue(m_updater.get())},
             {u"backup"_s, QVariant::fromValue(m_backup.get())},
+            {u"quickGridStore"_s, QVariant::fromValue(m_quickGrid ? m_quickGrid->store() : nullptr)},
         });
         auto* window = qobject_cast<QQuickWindow*>(object);
         if (!window) {
@@ -6505,6 +6557,15 @@ void App::showFavoriteSettings(const QString& path)
         if (m_settingsEditor && !group.isEmpty() && group != kUngroupedFavoriteFilter)
             m_settingsEditor->favorites()->setSelectedGroup(group);
         QMetaObject::invokeMethod(window, "showFavoritesPage", Q_ARG(QVariant, QVariant(path)));
+    });
+}
+
+void App::showQuickGridSettings()
+{
+    if (m_quickGrid)
+        m_quickGrid->refreshNow();
+    showSettings([](QQuickWindow* window) {
+        QMetaObject::invokeMethod(window, "showQuickGridPage");
     });
 }
 
@@ -8380,8 +8441,12 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     else
         m_index->shares().lookedAt();
     m_launcher->handleShown(cloakedReveal); // selects all that is typed; defers cold background refresh while cloaked
-    if (!cloakedReveal)
+    if (!cloakedReveal) {
         QMetaObject::invokeMethod(m_window, "presentNumberHints");
+        // Quick Grid
+        if (m_quickGrid && launcherShown())
+            m_quickGrid->launcherRevealed();
+    }
     if (!query.isEmpty() && !filled) // typed for the user (a folder, --query): words go after it
         emit m_launcher->caretRequested(static_cast<int>(query.size()), false);
     if (m_triggers)
@@ -9607,6 +9672,9 @@ void App::revealLauncher()
         m_launcherRevealedAt = ::GetTickCount64(); // there to be seen from now on (seenBy)
         QMetaObject::invokeMethod(m_window, "presentNumberHints");
         openingSeen(TriggerWindow::Launcher, m_placement->sliding(), m_launcherReveal.timedOut());
+        // Quick Grid
+        if (m_quickGrid)
+            m_quickGrid->launcherRevealed();
     }
     deliverTyping(); // asked for by typing elsewhere: the keys, if they waited for its first frame
 }
@@ -10194,6 +10262,9 @@ void App::hideLauncher()
         }
     }
     endHandoff();
+    // Quick Grid: must hide before closePreview() so preview closing never flashes the grid
+    if (m_quickGrid)
+        m_quickGrid->launcherHiding();
     m_launcher->closePreview(); // at once, not after the slide
     if (clipboardUnderLauncher())
         hideClipboard(false);
@@ -10377,6 +10448,8 @@ void App::applyLauncherPin()
     win::setOnTop(m_window, m_pinnedStacking.onTop(m_launcher->pinned(), m_settings.pinnedOnTop));
     if (m_preview)
         m_preview->restack(); // with it: beside it still, and covered when it is
+    if (m_quickGrid)
+        m_quickGrid->restack();
 }
 
 // Pinned, it stays as something is opened from it. What was opened is what
