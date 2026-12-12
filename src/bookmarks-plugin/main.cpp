@@ -15,7 +15,7 @@ int main()
 {
     const winshun::Query q = winshun::onceQuery();
     const winshun::Json settings = winshun::onceSettings();
-    const bool chinese = winshun::env("WS_LOCALE") != "en";
+    const bool chinese = winshun::env("WS_LOCALE") == "zh";
     const std::string extraFile = winshun::trim(settings["extraFile"].toString());
     const std::vector<std::string> firefox = bm::placesFiles(winshun::env("APPDATA"), winshun::env("LOCALAPPDATA"));
 

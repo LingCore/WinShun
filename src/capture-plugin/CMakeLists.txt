@@ -142,11 +142,10 @@ qt_add_qml_module(WinShunCaptureApp
 # whichever Qt 6 the Win顺 it is installed into comes with.
 set_target_properties(WinShunCaptureApp PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
 
-# English, as WinShun's (src/app/CMakeLists.txt): i18n/capture_en.ts, built
-# into ":/i18n/capture_en.qm". After changing the capture's words:
+# Embedded English and Russian translations, as in the host.
 # cmake --build --preset release --target update_translations.
 qt_add_lupdate(WinShunCaptureApp LUPDATE_TARGET capture_lupdate
-    TS_FILES i18n/capture_en.ts
+    TS_FILES i18n/capture_en.ts i18n/capture_ru.ts
     SOURCES ${PROJECT_SOURCE_DIR}/src/capture/AnnotationCommands.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationFormat.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/AnnotationStyles.cpp
@@ -158,17 +157,7 @@ qt_add_lupdate(WinShunCaptureApp LUPDATE_TARGET capture_lupdate
             ${PROJECT_SOURCE_DIR}/src/capture/Recording.cpp
             ${PROJECT_SOURCE_DIR}/src/capture/RecordingWorker.cpp
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
-set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/capture_en.qm")
-file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
-add_custom_command(OUTPUT "${qm_file}"
-    COMMAND Qt6::lrelease -silent i18n/capture_en.ts -qm "${qm_relative}"
-    DEPENDS i18n/capture_en.ts
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    VERBATIM)
-qt_add_resources(WinShunCaptureApp "capture_translations"
-    PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}"
-    FILES "${qm_file}")
+winshun_translations(WinShunCaptureApp capture_translations i18n/capture)
 
 # The icons (Phosphor, see Phosphor.h): in WinShun.exe's resources there, so here too.
 qt_add_resources(WinShunCaptureApp "capture_phosphor"

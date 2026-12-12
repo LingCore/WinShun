@@ -10191,8 +10191,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>“Auto” puts it below the dialog, or beside it when there is no room</translation>
     </message>
     <message>
-        <source>“跟随系统”时按 Windows 的语言显示中文或英文</source>
-        <translation>“System” shows Chinese or English according to the language of Windows</translation>
+        <source>跟随 Windows 显示语言，暂不支持的语言使用英文</source>
+        <translation>Follow the Windows display language. Use English for unsupported languages.</translation>
     </message>
     <message>
         <source>不想换掉 Win+V 时用，例如 Win+Alt+V</source>

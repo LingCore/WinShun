@@ -227,7 +227,9 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 
 每次查询起一个进程，stdin 关着。
 
-进（环境变量）：`WS_QUERY`（关键字之后的文字）、`WS_TEXT`（整个输入）、`WS_COMMAND`、`WS_TRIGGER`（`keyword` / `regex` / `push`）、`WS_KEYWORD`、`WS_MATCH`（正则捕获组，JSON 数组）、`WS_PLUGIN_DIR`、`WS_DATA_DIR`（插件可写的数据文件夹 `<id>.data`）、`WS_SETTINGS`（JSON）、`WS_LOCALE`（`zh` / `en`）、`WS_THEME`（`light` / `dark`）、`WS_VERSION`。Enter 落到没有声明式 `open` 的行时再起一次进程做动作，另有 `WS_ACTION`（动作 id）和 `WS_ITEM`（那条 item 的 JSON）；从右键菜单选了 `files` 触发时 `WS_TRIGGER` 是 `files`、`WS_ACTION` 是 `files`，`WS_FILES` 是路径的 JSON 数组（整个数组最多约 32000 个字符，再多 Win顺 提示少选一些）。
+进（环境变量）：`WS_QUERY`（关键字之后的文字）、`WS_TEXT`（整个输入）、`WS_COMMAND`、`WS_TRIGGER`（`keyword` / `regex` / `push`）、`WS_KEYWORD`、`WS_MATCH`（正则捕获组，JSON 数组）、`WS_PLUGIN_DIR`、`WS_DATA_DIR`（插件可写的数据文件夹 `<id>.data`）、`WS_SETTINGS`（JSON）、`WS_LOCALE`（`zh` / `en` / `ru`）、`WS_THEME`（`light` / `dark`）、`WS_VERSION`。Enter 落到没有声明式 `open` 的行时再起一次进程做动作，另有 `WS_ACTION`（动作 id）和 `WS_ITEM`（那条 item 的 JSON）；从右键菜单选了 `files` 触发时 `WS_TRIGGER` 是 `files`、`WS_ACTION` 是 `files`，`WS_FILES` 是路径的 JSON 数组（整个数组最多约 32000 个字符，再多 Win顺 提示少选一些）。
+
+常驻插件的 `initialize` 与 `appearance` 也使用相同语言代码。俄语界面下，双语清单的名称等文案优先用英文，没有英文再用中文。
 
 出（stdout，UTF-8）：一个 JSON 对象 `{"items": [...], "rerun": 秒, "cache": 秒}`，或一个数组（就是 items），或**纯文本行**（每行一条，Enter 复制）。`rerun`：列表还在显示时（没有新的按键、窗口没收起）过这么多秒再问一次同样的查询，结果原位换上，键盘停在原来那一行（行的 `id` 要稳定）；常驻 0.5–60 秒，一次性 1–60 秒。适合进度、设备列表这类自己会变的列表（常驻插件还可以发 `winshun/refresh`，让 Win顺 马上再问，见下）。动作时打印 `{"effects": [...]}`，什么都不打印就是收起窗口。stderr 进 `plugins.log`。退出码非 0 = 失败（底栏提示）。
 

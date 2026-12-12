@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "Launcher.h"
 #include "platform/ContentOpen.h"
 #include "Phosphor.h"
@@ -505,7 +506,7 @@ QString folderOf(const QString& file)
 // The interface's language, as the plugins' texts are picked (Text::pick).
 QString uiLocale()
 {
-    return QLocale().language() == QLocale::English ? u"en"_s : u"zh"_s;
+    return uiLanguage::code(QLocale().language());
 }
 
 } // namespace

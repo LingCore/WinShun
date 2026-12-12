@@ -46,6 +46,22 @@ class SettingsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void russianLanguagePreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.language = u"ru"_s;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.language, u"ru"_s);
+        QCOMPARE(ws::Settings::resolveLanguage(restored.language), u"ru"_s);
+        QCOMPARE(ws::Settings::resolveLanguage(u"unknown"_s), ws::Settings::resolveLanguage(u"system"_s));
+    }
+
     void localContentFoldersPreference()
     {
         QTemporaryDir profile;

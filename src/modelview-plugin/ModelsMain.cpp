@@ -2,6 +2,7 @@
 // 预览模型), and a program of its own when a double-clicked .fbx starts it
 // (only once the user has asked for that in the window: Association.h). A
 // second launch hands its files to the window already open.
+#include "../app/UiLanguage.h"
 #include "Association.h"
 #include "ModelTool.h"
 
@@ -193,7 +194,7 @@ QJsonObject rememberedAppearance(const QString& dataDir)
         if (!look.isEmpty())
             return look;
     }
-    return {{u"locale"_s, QLocale::system().language() == QLocale::Chinese ? u"zh"_s : u"en"_s}};
+    return {{u"locale"_s, ws::uiLanguage::code(QLocale::system().language())}};
 }
 
 // A viewer started on its own runs on Win顺's Qt libraries, and an update
@@ -327,9 +328,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
-        QCoreApplication::removeTranslator(&translator);
-        if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/models_en.qm"_s))
-            QCoreApplication::installTranslator(&translator);
+        ws::uiLanguage::apply(translator, u"models"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
         if (window)
             ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);

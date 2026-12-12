@@ -545,7 +545,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         sendFolder(folderAfter(L"--folder-menu-middle"), kFolderMenuMiddle);
     } else if (option == L"--paste-file") {
         if (std::wstring folder = folderAfter(L"--paste-file", true); !folder.empty())
-            ws::pasteasfile::paste({.folder = std::move(folder)}, ws::explorerlang::windowsIsEnglish());
+            ws::pasteasfile::paste({.folder = std::move(folder)}, !ws::explorerlang::windowsIsChinese());
     } else if (option == L"--paste-file-in") {
         HWND view = nullptr;
         for (int i = 2; i < count; ++i) {
@@ -553,7 +553,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                 view = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::wcstoull(args[i], nullptr, 0)));
         }
         if (::IsWindow(view))
-            ws::pasteasfile::paste({.view = view}, ws::explorerlang::windowsIsEnglish());
+            ws::pasteasfile::paste({.view = view}, !ws::explorerlang::windowsIsChinese());
     } else if (option == L"--opus-menu-off")
         opusMenuOff();
     else if (!signalRunning())

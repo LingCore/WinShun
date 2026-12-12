@@ -12,6 +12,7 @@
 // --click, --name, --hover, --scroll, --click-at, --wheel: see below.)
 //   --selftest: the window is made without activating it, and the settings it is sent and what it
 //   changes are checked (lines to stderr; the saves go to stdout as in use).
+#include "../../app/UiLanguage.h"
 #include "EditorLink.h"
 #include "GestureEditor.h"
 #include "FontFile.h"
@@ -288,13 +289,10 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
-        QCoreApplication::removeTranslator(&translator);
-        const bool english = locale == u"en";
-        if (english && translator.load(u":/i18n/gestures_en.qm"_s))
-            QCoreApplication::installTranslator(&translator);
-        QLocale::setDefault(english ? QLocale(QLocale::English, QLocale::UnitedStates) : QLocale(QLocale::Chinese, QLocale::China));
-        QGuiApplication::setApplicationDisplayName(english ? u"WinShun"_s : u"Win顺"_s);
-        editor.setChinese(!english);
+        ws::uiLanguage::apply(translator, u"gestures"_s, locale);
+        const bool chinese = locale == u"zh";
+        QGuiApplication::setApplicationDisplayName(chinese ? u"Win顺"_s : u"WinShun"_s);
+        editor.setChinese(chinese);
         engine.retranslate();
         if (window && !preview)
             ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);

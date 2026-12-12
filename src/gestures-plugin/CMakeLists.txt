@@ -106,19 +106,9 @@ target_link_libraries(WinShunGesturesEditor PRIVATE winshun_options wscore Qt6::
 qt_add_resources(WinShunGesturesEditor "gestures_icons" PREFIX /fonts BASE "${PROJECT_SOURCE_DIR}/third_party/phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf" "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
-# English, as the capture's (src/capture-plugin/CMakeLists.txt): the words are
-# Chinese in the QML and C++, editor/i18n/gestures_en.ts has the English, built
-# into ":/i18n/gestures_en.qm". After changing the window's words:
+# Embedded English and Russian translations, as in the host.
 # cmake --build --preset release --target gestures_lupdate
 qt_add_lupdate(WinShunGesturesEditor LUPDATE_TARGET gestures_lupdate
-    TS_FILES editor/i18n/gestures_en.ts
+    TS_FILES editor/i18n/gestures_en.ts editor/i18n/gestures_ru.ts
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
-set(editor_qm "${CMAKE_CURRENT_BINARY_DIR}/gestures_en.qm")
-file(RELATIVE_PATH editor_qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${editor_qm}")
-add_custom_command(OUTPUT "${editor_qm}"
-    COMMAND Qt6::lrelease -silent editor/i18n/gestures_en.ts -qm "${editor_qm_relative}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/editor/i18n/gestures_en.ts"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    VERBATIM)
-qt_add_resources(WinShunGesturesEditor "gestures_translation" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${editor_qm}")
+winshun_translations(WinShunGesturesEditor gestures_translation editor/i18n/gestures)

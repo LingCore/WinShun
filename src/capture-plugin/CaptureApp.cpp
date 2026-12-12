@@ -1,3 +1,4 @@
+#include "../app/UiLanguage.h"
 #include "CaptureApp.h"
 
 #include "PresenterHost.h"
@@ -1255,16 +1256,8 @@ void CaptureApp::applyAppearance(const QJsonObject& a)
     const QString locale = a.value(u"locale"_s).toString(u"zh"_s);
     if (locale != language) {
         language = locale;
-        QCoreApplication::removeTranslator(&translator);
-        if (locale == u"en") {
-            if (translator.load(u":/i18n/capture_en.qm"_s))
-                QCoreApplication::installTranslator(&translator);
-            else
-                qWarning() << "No English translation in the resources";
-        }
-        QLocale::setDefault(locale == u"en" ? QLocale(QLocale::English, QLocale::UnitedStates)
-                                            : QLocale(QLocale::Chinese, QLocale::China));
-        QGuiApplication::setApplicationDisplayName(locale == u"en" ? u"WinShun"_s : u"Win顺"_s);
+        ws::uiLanguage::apply(translator, u"capture"_s, locale);
+        QGuiApplication::setApplicationDisplayName(locale == u"zh" ? u"Win顺"_s : u"WinShun"_s);
         m_qml.retranslate();
     }
     for (QQuickWindow* window : {m_ocrWindow.data(), m_formulaWindow.data(), m_bubbleWindow.data(), m_settingsWindow.data()}) {

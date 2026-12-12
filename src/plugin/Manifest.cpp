@@ -17,7 +17,7 @@ namespace ws::plugin {
 
 QString Text::pick(const QString& locale) const
 {
-    if (locale.startsWith(u"en"_s))
+    if (locale.startsWith(u"en"_s) || locale.startsWith(u"ru"_s))
         return en.isEmpty() ? zh : en;
     return zh.isEmpty() ? en : zh;
 }

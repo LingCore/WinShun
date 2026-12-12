@@ -20,6 +20,7 @@ option(WINSHUN_BUILD_TESTS "Build unit tests" ON)
 option(WINSHUN_ASAN "Build with AddressSanitizer (MSVC), for the tests" OFF)
 
 include(cmake/Download.cmake)
+include(cmake/Translations.cmake)
 include(cmake/Libarchive.cmake) # winshun_libarchive(): for src/archive-plugin
 winshun_configure_mirrors("${CMAKE_BINARY_DIR}/generated/GitHubMirrors.h")
 

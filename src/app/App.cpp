@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "App.h"
 #include "DoubleTapAction.h"
 #include "TrayAction.h"
@@ -2334,16 +2335,7 @@ void App::applyAppearance()
         return;
     }
     m_language = language;
-    QCoreApplication::removeTranslator(&m_translator);
-    if (language == u"en") {
-        if (m_translator.load(u":/i18n/winshun_en.qm"_s))
-            QCoreApplication::installTranslator(&m_translator);
-        else
-            qWarning() << "No English translation in the resources";
-    }
-    // Numbers and sizes ("1,234", "172 MB") the language's way.
-    QLocale::setDefault(language == u"en" ? QLocale(QLocale::English, QLocale::UnitedStates)
-                                          : QLocale(QLocale::Chinese, QLocale::China));
+    uiLanguage::apply(m_translator, u"winshun"_s, language);
     QGuiApplication::setApplicationDisplayName(tr("Win顺"));
     if (m_updater)
         m_updater->setChinese(language == u"zh");

@@ -1,3 +1,4 @@
+#include "../app/UiLanguage.h"
 #include "SwitchProtocol.h"
 #include "SwitchService.h"
 #include "platform/SystemSwitches.h"
@@ -34,17 +35,16 @@ int serve(HANDLE in, HANDLE out, HANDLE err)
         if (const HANDLE handle = g_err.load())
             ::WriteFile(handle, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
     });
-    QTranslator english;
-    if (first->value(u"params"_s).toObject().value(u"locale"_s).toString().startsWith(u"en")
-        && english.load(u":/i18n/winshun_en.qm"_s))
-        app.installTranslator(&english);
+    QTranslator translator;
+    const auto applyLanguage = [&](const QJsonObject& params) {
+        ws::uiLanguage::apply(translator, u"winshun"_s, params.value(u"locale"_s).toString());
+    };
+    applyLanguage(first->value(u"params"_s).toObject());
     ws::switchplugin::Service* service = nullptr;
     ws::switchplugin::Protocol protocol(in, out, std::move(pending),
         [&](const QJsonValue& id, const QString& method, const QJsonObject& params) {
             if (method == u"appearance") {
-                app.removeTranslator(&english);
-                if (params.value(u"locale"_s).toString().startsWith(u"en") && english.load(u":/i18n/winshun_en.qm"_s))
-                    app.installTranslator(&english);
+                applyLanguage(params);
             } else if (service)
                 service->request(id, method, params);
         }, [&] { app.quit(); });

@@ -299,6 +299,14 @@ private slots:
         }, ctx, &err).has_value());
     }
 
+    void localizedPluginLabels()
+    {
+        const ws::plugin::Text name {u"便签"_s, u"Notes"_s};
+        QCOMPARE(name.pick(u"ru"_s), u"Notes"_s);
+        QCOMPARE(name.pick(u"zh"_s), u"便签"_s);
+        QCOMPARE(name.pick(u"en"_s), u"Notes"_s);
+    }
+
     void editedTextNotifiesOnceOnCommit()
     {
         const auto spec = parseOpen({{u"title"_s, u"Note"_s}, {u"body"_s, QJsonArray {

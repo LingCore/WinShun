@@ -558,7 +558,7 @@ class Plugin:
                               trigger=params.get("trigger", ""), files=params.get("files") or [])
             if self._on_action is None:
                 text = a.item.get("copy", a.item.get("title", ""))
-                result = [copy(text), notify("已复制" if self.locale != "en" else "Copied"), hide()]
+                result = [copy(text), notify("已复制" if self.locale == "zh" else "Copied"), hide()]
             else:
                 try:
                     result = self._on_action(a, self)

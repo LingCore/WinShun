@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "Preview.h"
 #include "PluginUiPreview.h"
 #include "PreviewInteractionProbe.h"
@@ -2737,7 +2738,7 @@ bool previewComponentMemory(QQmlEngine* engine, QQuickWindow* window, const QStr
 // The settings search: a word typed, the page it narrows to pictured,
 // then Enter (goToCurrent), which must land on the right page and tab.
 // Part of the whole --preview-settings run, and alone (no pictures) as
-// --search-probes: tst_settingssearch, in Chinese and in English.
+// --search-probes: tst_settingssearch, including the language selector in Russian.
 bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* settingsSearch, const QStringList& args, int height,
     const QDir& out, bool pictures, bool& saved, int onlyPage = -1)
 {
@@ -2759,6 +2760,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     const int syntaxPage = window->property("keysPage").toInt();
     const int syntaxTab = window->property("keysSyntaxTab").toInt();
     const Probe probes[] = {
+        {u"Русский"_s, window->property("appearancePage").toInt(), 0},
         {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
         // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
         {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
@@ -2853,6 +2855,22 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     return passed && tried > 0;
 }
 
+QString previewLanguage(const QStringList& args)
+{
+    if (args.contains(u"--russian"_s))
+        return u"ru"_s;
+    return args.contains(u"--english"_s) ? u"en"_s : u"zh"_s;
+}
+
+void applyPreviewLanguage(QTranslator& translator, const QStringList& args)
+{
+    const QString language = previewLanguage(args);
+    if (language == u"zh")
+        return;
+    uiLanguage::apply(translator, u"winshun"_s, language);
+    QGuiApplication::setApplicationDisplayName(App::tr("Win顺"));
+}
+
 int runSettings(const QStringList& args)
 {
     if (args.contains(u"--glass-controls"_s))
@@ -2864,8 +2882,7 @@ int runSettings(const QStringList& args)
     const bool dark = args.contains(u"--dark"_s);
     const bool tree = args.contains(u"--tree"_s);
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/winshun_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    applyPreviewLanguage(translator, args);
     if ((args.contains(u"--page-memory-trace"_s) || args.contains(u"--component-memory"_s))
         && !memory::allocationTrace::start()) // before anything of the window is made
         return 4;
@@ -2900,6 +2917,8 @@ int runSettings(const QStringList& args)
         settings.resultPrograms = {{uR"(C:\Program Files\Sublime Text\sublime_text.exe)"_s, {}}};
     settings.mcp = true;
     settings.mcpPlugins = true;
+    if (args.contains(u"--russian"_s) || args.contains(u"--english"_s))
+        settings.language = uiLanguage::code(QLocale().language());
     settings.taskbarSearchBox = true; // its style row
     settings.pasteFileEnabled = true; // its card's two ways in
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
@@ -2982,7 +3001,7 @@ int runSettings(const QStringList& args)
             });
         }
     }
-    editor->plugins()->setLocale(u"zh"_s);
+    editor->plugins()->setLocale(settings.language == u"system" ? u"zh"_s : settings.language);
     if (!args.contains(u"--plugin-gallery-settings"_s))
         editor->plugins()->loadPreview(); // a plugin::Host would start WinShunPluginHost.exe: made-up cards instead
     editor->setMcpStatus(u"已连接：Claude Desktop（12 次调用）"_s);
@@ -3576,7 +3595,8 @@ int runSettings(const QStringList& args)
     }
     if (args.contains(u"--search-probes"_s)) { // tst_settingssearch
         bool saved = true;
-        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved));
+        const int page = args.contains(u"--language-only"_s) ? window->property("appearancePage").toInt() : -1;
+        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved, page));
     }
 
     // GitHub #111: an item that reads Screen.* has a Screen attached object of
@@ -20225,8 +20245,7 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
 int runResults(const QStringList& args)
 {
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/winshun_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    applyPreviewLanguage(translator, args);
     const QDir out(valueAfter(args, kResultsFlag));
     QDir().mkpath(out.path());
     const QString baseline = valueAfter(args, u"--rows-source");
@@ -24180,7 +24199,7 @@ int runRuntime(const QStringList& args)
     const QString onboardingAction = valueAfter(args, u"--onboarding-probe");
     settings.onboardingComplete = onboardingAction.isEmpty() || onboardingAction == u"legacy";
     settings.uiStyle = SystemTheme::uiStyle(); // --style, set in run()
-    settings.language = args.contains(u"--english"_s) ? u"en"_s : u"zh"_s;
+    settings.language = previewLanguage(args);
     if (args.contains(u"--dark"_s))
         settings.theme = u"dark"_s;
     if (!onboardingAction.isEmpty())
@@ -25096,7 +25115,7 @@ int run(const QStringList& args)
     });
     if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open] [--gallery-check]\n"
-                             "       WinShun --preview-settings <folder> [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
+                             "       WinShun --preview-settings <folder> [--english | --russian] [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);

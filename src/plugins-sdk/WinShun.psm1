@@ -348,7 +348,7 @@ function Start-WinShunPlugin {
                     trigger = [string]$params.trigger; files = @($params.files | Where-Object { $null -ne $_ }) }
                 if ($null -eq $OnAction) {
                     $text = if ($null -ne $a.item.copy) { [string]$a.item.copy } else { [string]$a.item.title }
-                    $done = if ($plugin.locale -eq 'en') { 'Copied' } else { '已复制' }
+                    $done = if ($plugin.locale -ne 'zh') { 'Copied' } else { '已复制' }
                     $effects = @((New-WinShunEffect -Copy $text), (New-WinShunEffect -Notify $done), (New-WinShunEffect -Hide))
                 } else {
                     try {
@@ -377,6 +377,13 @@ function Start-WinShunPlugin {
                 Send-WinShunLine @{ jsonrpc = '2.0'; id = $m.id; result = $result }
             }
             'cancel' { if ($OnCancel) { & $OnCancel $params.queryId $plugin } }
+            'appearance' {
+                if ($params.locale) {
+                    $plugin.locale = $params.locale
+                    $script:Locale = $plugin.locale
+                }
+                if ($params.theme) { $plugin.theme = $params.theme }
+            }
             'settingsChanged' {
                 $plugin.settings = $params.settings
                 $script:Settings = $plugin.settings

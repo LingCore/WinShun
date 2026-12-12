@@ -553,7 +553,7 @@ struct Settings {
 
     // [Appearance]
     QString theme = QStringLiteral("system"); // system | light | dark
-    QString language = QStringLiteral("system"); // system | zh | en
+    QString language = QStringLiteral("system"); // system | zh | en | ru
     QString transparency; // off | on: Mica behind the windows, where Windows 11 has it; defaults() picks by memory
     int glassTransparency = 50; // 0..100, liquid background; 50 preserves the theme's default
     int glassClarity = 50; // 0..100, liquid reading surfaces; higher is more opaque
@@ -1012,7 +1012,7 @@ struct Settings {
     static bool removedByDeleting();
     static bool windowsClipboardHistory();// Windows' own clipboard history is on (Settings > System > Clipboard)
     static bool hasClipboardSettings(); // the file has a [Clipboard] section: written by a version with the clipboard history
-    static QString resolveLanguage(const QString& language); // "system" -> zh with a Chinese Windows, else en
+    static QString resolveLanguage(const QString& language); // Windows display language, falling back to en
     // What is typed or written for a share, as it is kept: "\\host" (all SMB
     // shares on that server) or "\\host\share[\folder]" (a mapped drive's share
     // instead of the letter); empty when it is no share or SMB server.

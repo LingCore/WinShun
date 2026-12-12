@@ -21,12 +21,23 @@ target_link_libraries(tst_mojibake PRIVATE wscore Qt6::Test)
 qt_add_executable(tst_encoding tst_encoding.cpp)
 target_compile_definitions(tst_encoding PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(tst_encoding PRIVATE Qt6::Core Qt6::Test)
+# Exercise the same embedded catalogs as the application and plugin processes.
+qt_add_executable(tst_uilanguage tst_uilanguage.cpp)
+target_compile_definitions(tst_uilanguage PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_include_directories(tst_uilanguage PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_uilanguage PRIVATE winshun_options Qt6::Core Qt6::Test)
+foreach(catalog IN ITEMS app/i18n/winshun capture-plugin/i18n/capture devtools-plugin/i18n/devtools
+        gestures-plugin/editor/i18n/gestures modelview-plugin/i18n/models ocr-search-plugin/i18n/ocr-search)
+    get_filename_component(name "${catalog}" NAME)
+    winshun_translations(tst_uilanguage "test_${name}" "../src/${catalog}")
+endforeach()
+
 # No QML-written type in a QML function's signature: an argument typed so is
 # null once a second engine (the settings window's) has loaded that type.
 qt_add_executable(tst_qmlsignatures tst_qmlsignatures.cpp)
 target_compile_definitions(tst_qmlsignatures PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(tst_qmlsignatures PRIVATE Qt6::Core Qt6::Test)
-foreach(test IN ITEMS tst_queryhistory tst_pluginreadme tst_mojibake tst_encoding tst_qmlsignatures)
+foreach(test IN ITEMS tst_queryhistory tst_pluginreadme tst_mojibake tst_encoding tst_uilanguage tst_qmlsignatures)
     set_target_properties(${test} PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     add_test(NAME ${test} COMMAND ${test} -o -,txt)
     set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
@@ -378,7 +389,9 @@ add_test(NAME tst_settingssearch COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-search" --search-probes)
 add_test(NAME tst_settingssearch_english COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-search-english" --search-probes --english)
-set_tests_properties(tst_settingssearch tst_settingssearch_english PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+add_test(NAME tst_settingssearch_russian COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-search-russian" --search-probes --russian --language-only)
+set_tests_properties(tst_settingssearch tst_settingssearch_english tst_settingssearch_russian PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # The same probe as tst_settingsreopen, first opened on the 剪贴板 page (as
 # App::showClipboardSettings opens it): that page alone made for the first frame.

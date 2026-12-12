@@ -26,12 +26,4 @@ target_link_libraries(WinShunSwitchesApp PRIVATE wsswitch_native wsswitch_servic
 
 # Reuse the existing switch translations without running a second lupdate
 # over the shared catalog. Relative paths also work on non-Chinese Windows.
-set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/winshun_en.qm")
-file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
-add_custom_command(OUTPUT "${qm_file}"
-    COMMAND Qt6::lrelease -silent ../app/i18n/winshun_en.ts -qm "${qm_relative}"
-    DEPENDS ${app_dir}/i18n/winshun_en.ts
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    VERBATIM)
-qt_add_resources(WinShunSwitchesApp "switch_translations" PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${qm_file}")
+winshun_translations(WinShunSwitchesApp switch_translations ../app/i18n/winshun)

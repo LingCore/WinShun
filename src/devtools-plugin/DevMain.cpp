@@ -2,6 +2,7 @@
 // the search box asks it about `json …` and about JSON pasted straight in,
 // Enter copies a form or opens the window (a tree beside the text), a
 // .json file's 用 JSON 工具查看 opens it there.
+#include "../app/UiLanguage.h"
 #include "JsonTool.h"
 #include "Launcher.h"
 #include "../capture/IdleGraphics.h"
@@ -249,9 +250,7 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
         ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
-        QCoreApplication::removeTranslator(&translator);
-        if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/devtools_en.qm"_s))
-            QCoreApplication::installTranslator(&translator);
+        ws::uiLanguage::apply(translator, u"devtools"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
         if (window)
             ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);

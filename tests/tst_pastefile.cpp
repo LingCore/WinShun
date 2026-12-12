@@ -227,25 +227,25 @@ void TestPasteFile::explorerLanguage()
 {
     using namespace Qt::StringLiterals;
     namespace el = ws::explorerlang;
-    QVERIFY(!el::isEnglish(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED)));
-    QVERIFY(!el::isEnglish(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL)));
-    QVERIFY(!el::isEnglish(0x0804)); // zh-CN
-    QVERIFY(el::isEnglish(0x0409)); // en-US
-    QVERIFY(el::isEnglish(0x0809)); // en-GB
-    QVERIFY(el::isEnglish(0x0411)); // ja-JP
-    QVERIFY(el::isEnglish(0x0407)); // de-DE
-    QVERIFY(el::isEnglish(0));
-    QVERIFY(el::isChinese(0x0804) && !el::isChinese(0x0409));
-    QCOMPARE(q(std::wstring(el::searchHereTitle(true))), u"Search here with WinShun"_s);
-    QCOMPARE(q(std::wstring(el::searchHereTitle(false))), u"用 Win顺 搜索此处"_s);
-    QCOMPARE(q(std::wstring(el::pasteFileTitle(true))), u"Paste as file"_s);
-    QCOMPARE(q(std::wstring(el::pasteFileTitle(false))), u"粘贴为文件"_s);
-    QCOMPARE(q(std::wstring(el::commandsTitle(true))), u"WinShun commands"_s);
-    QCOMPARE(q(std::wstring(el::commandsTitle(false))), u"Win顺 命令"_s);
-    QCOMPARE(q(std::wstring(el::pinPictureTitle(true))), u"Pin to screen (WinShun)"_s);
-    QCOMPARE(q(std::wstring(el::pinPictureTitle(false))), u"贴到屏幕（Win顺）"_s);
-    QCOMPARE(q(std::wstring(el::hangPictureTitle(true))), u"Hang on clothesline (WinShun)"_s);
-    QCOMPARE(q(std::wstring(el::hangPictureTitle(false))), u"挂到晾衣绳（Win顺）"_s);
+    using enum el::Language;
+    QCOMPARE(el::resolve(0x0804), Chinese);
+    QCOMPARE(el::resolve(0x0404), Chinese);
+    QCOMPARE(el::resolve(0x0419), Russian);
+    for (const LANGID id : {0x0409, 0x0809, 0x0411, 0x0407, 0})
+        QCOMPARE(el::resolve(id), English);
+    QCOMPARE(q(std::wstring(el::searchHereTitle(Russian))), u"Искать здесь в WinShun"_s);
+    QCOMPARE(q(std::wstring(el::pasteFileTitle(Russian))), u"Вставить как файл"_s);
+    QCOMPARE(q(std::wstring(el::lanSendTitle(Russian))), u"Передать по сети (WinShun)"_s);
+    QCOMPARE(q(std::wstring(el::searchHereTitle(English))), u"Search here with WinShun"_s);
+    QCOMPARE(q(std::wstring(el::searchHereTitle(Chinese))), u"用 Win顺 搜索此处"_s);
+    QCOMPARE(q(std::wstring(el::pasteFileTitle(English))), u"Paste as file"_s);
+    QCOMPARE(q(std::wstring(el::pasteFileTitle(Chinese))), u"粘贴为文件"_s);
+    QCOMPARE(q(std::wstring(el::commandsTitle(English))), u"WinShun commands"_s);
+    QCOMPARE(q(std::wstring(el::commandsTitle(Chinese))), u"Win顺 命令"_s);
+    QCOMPARE(q(std::wstring(el::pinPictureTitle(English))), u"Pin to screen (WinShun)"_s);
+    QCOMPARE(q(std::wstring(el::pinPictureTitle(Chinese))), u"贴到屏幕（Win顺）"_s);
+    QCOMPARE(q(std::wstring(el::hangPictureTitle(English))), u"Hang on clothesline (WinShun)"_s);
+    QCOMPARE(q(std::wstring(el::hangPictureTitle(Chinese))), u"挂到晾衣绳（Win顺）"_s);
 }
 
 QTEST_APPLESS_MAIN(TestPasteFile)
