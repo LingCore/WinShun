@@ -454,14 +454,10 @@ QString pictureFormatName(UINT format)
     return format == CF_ENHMETAFILE ? u"CF_ENHMETAFILE"_s : QString();
 }
 
-// Whether `exe` (the program that owns the clipboard) is one of the options'
-// copiesAsPicture; they are in the form normalizedOptions() makes.
-bool copiesAsPicture(const ClipboardWatcher::Options& options, QString exe)
+QStringView appName(QStringView exe)
 {
-    exe = exe.trimmed().toLower();
-    if (exe.endsWith(u".exe"))
-        exe.chop(4);
-    return !exe.isEmpty() && options.copiesAsPicture.contains(exe);
+    exe = exe.trimmed();
+    return exe.endsWith(u".exe", Qt::CaseInsensitive) ? exe.chopped(4) : exe;
 }
 
 // The formats `nameOf` keeps, in the order the program put them (the
@@ -568,11 +564,9 @@ namespace {
 ClipboardWatcher::Options normalizedOptions(ClipboardWatcher::Options options)
 {
     for (QStringList* apps : {&options.excludedApps, &options.copiesAsPicture}) {
-        for (QString& app : *apps) {
-            app = app.trimmed().toLower();
-            if (app.endsWith(u".exe"))
-                app.chop(4);
-        }
+        for (QString& app : *apps)
+            app = appName(app).toString();
+        apps->removeAll(QString());
     }
     return options;
 }
@@ -943,16 +937,12 @@ void ClipboardWatcher::read()
             ::GetWindowThreadProcessId(foreground, &pid);
     }
     const std::wstring path = processPath(pid);
-    if (!ours && !path.empty() && !options.excludedApps.isEmpty()) {
-        QString exe = QFileInfo(QString::fromStdWString(path)).fileName().toLower();
-        if (exe.endsWith(u".exe"))
-            exe.chop(4);
-        if (options.excludedApps.contains(exe)) { // the outcome only: not what or whose it was
-            m_lastSequence = sequence;
-            diagnostic.remove(u"owner_pid_before"_s);
-            diagnostic[u"outcome"_s] = u"app-excluded"_s;
-            return;
-        }
+    const QString sourceExe = executableName(path);
+    if (!ours && options.excludedApps.contains(appName(sourceExe), Qt::CaseInsensitive)) {
+        m_lastSequence = sequence;
+        diagnostic.remove(u"owner_pid_before"_s);
+        diagnostic[u"outcome"_s] = u"app-excluded"_s;
+        return;
     }
     DWORD openError = ERROR_SUCCESS;
     int openAttempts = 0;
@@ -1026,10 +1016,10 @@ void ClipboardWatcher::read()
     diagnostic[u"owner_pid_read"_s] = static_cast<qint64>(fromOwner ? pid : 0);
     diagnostic[u"foreground_fallback"_s] = !fromOwner;
     diagnostic[u"source_pid"_s] = static_cast<qint64>(pid);
-    const QString sourceExe = executableName(path);
     diagnostic[u"source_exe"_s] = sourceExe;
 
     ClipCapture capture;
+    QList<ClipFormat> keptFormats;
     qint64 tooBig = 0;
     const bool hasText = ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE; // or ANSI text, which becomes it
     // A Word document selection can generate hundreds of MiB of RTF for only
@@ -1063,12 +1053,10 @@ void ClipboardWatcher::read()
                 if (::IsClipboardFormatAvailable(f.rtf))
                     capture.rtf = withoutTrailingNuls(timedRead(u"rtf", [&] { return readBytes(f.rtf, kMaxFormatBytes); }, f.rtf));
                 if (::IsClipboardFormatAvailable(f.wpsDocument) || ::IsClipboardFormatAvailable(f.mathMl))
-                    capture.formats = packClipFormats(timedRead(u"document_formats", [] { return readKeptFormats(documentFormatName); }));
-                // A program that copies its words as a picture too: kept, a
-                // page or two of them (what it draws only when asked is not
-                // asked for a long copy).
-                else if (options.images && capture.text.size() <= kLookUpTo && copiesAsPicture(options, openedOwnerExe))
-                    capture.formats = packClipFormats(timedRead(u"picture_formats", [] { return readKeptFormats(pictureFormatName); }));
+                    keptFormats = timedRead(u"document_formats", [] { return readKeptFormats(documentFormatName); });
+                else if (options.images && capture.text.size() <= kLookUpTo
+                    && options.copiesAsPicture.contains(appName(openedOwnerExe), Qt::CaseInsensitive))
+                    keptFormats = timedRead(u"picture_formats", [] { return readKeptFormats(pictureFormatName); });
             }
         }
     }
@@ -1085,8 +1073,13 @@ void ClipboardWatcher::read()
     if (readRichFormats && object.isEmpty() && capture.kind != ClipKind::Files && !capture.text.isEmpty() && tooBig == 0 && options.images
         && capture.text.size() <= kLookUpTo && formattedHasPictures(capture.rtf, capture.html)
         && ::IsClipboardFormatAvailable(CF_ENHMETAFILE)) {
-        bool lookTooBig = false;
-        lookBits = timedRead(u"metafile", [&] { return metafileBits(kMaxLookBytes, &lookTooBig); }, CF_ENHMETAFILE);
+        const auto emf = std::ranges::find(keptFormats, u"CF_ENHMETAFILE"_s, &ClipFormat::name);
+        if (emf == keptFormats.cend()) {
+            bool lookTooBig = false;
+            lookBits = timedRead(u"metafile", [&] { return metafileBits(kMaxLookBytes, &lookTooBig); }, CF_ENHMETAFILE);
+        } else if (emf->data.size() <= qsizetype(kMaxLookBytes)) {
+            lookBits = emf->data;
+        }
         diagnostic[u"look_bytes"_s] = static_cast<qint64>(lookBits.size());
     }
     // A picture only when there is no text (or it is an equation): Excel and
@@ -1154,12 +1147,14 @@ void ClipboardWatcher::read()
             // among its formats.
             capture.html.clear();
             capture.rtf.clear();
-            capture.formats = packClipFormats(object);
+            keptFormats = std::move(object);
         } else {
             imageTooBig = imageTooBig && capture.text.isEmpty(); // else its text, as before
         }
     }
-    if (!lookBits.isEmpty() && capture.kind != ClipKind::Image && object.isEmpty()) {
+    // Packing the bitmap can copy many MiB. The clipboard is closed by now.
+    capture.formats = packClipFormats(keptFormats);
+    if (!lookBits.isEmpty()) {
         // Drawn whole or not at all: a picture shrunk to fit would be too
         // small to read. PNG, as the history keeps pictures.
         if (const QImage look = imageFromEmf(lookBits, kClipLookScale, true); !look.isNull()) {

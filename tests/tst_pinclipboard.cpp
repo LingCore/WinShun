@@ -614,16 +614,20 @@ private slots:
     void aCopyWithItsPictureKeepsThePictureAndPastesItBack_data()
     {
         QTest::addColumn<bool>("copiesAsPicture"); // a program that copies its words as a picture too
+        QTest::addColumn<bool>("images");
         QTest::addColumn<int>("length");
         QTest::addColumn<bool>("kept");
-        QTest::newRow("such a program's short copy") << true << 40 << true;
-        QTest::newRow("another program's copy") << false << 40 << false;
-        QTest::newRow("such a program's long copy") << true << 5000 << false;
+        QTest::newRow("short copy") << true << true << 40 << true;
+        QTest::newRow("another program") << false << true << 40 << false;
+        QTest::newRow("images disabled") << true << false << 40 << false;
+        QTest::newRow("at the limit") << true << true << 4000 << true;
+        QTest::newRow("over the limit") << true << true << 4001 << false;
     }
 
     void aCopyWithItsPictureKeepsThePictureAndPastesItBack()
     {
         QFETCH(bool, copiesAsPicture);
+        QFETCH(bool, images);
         QFETCH(int, length);
         QFETCH(bool, kept);
         const QString text(length, u'文');
@@ -633,9 +637,9 @@ private slots:
             ::GetModuleHandleW(nullptr), nullptr);
         QVERIFY(owner);
         const auto destroy = qScopeGuard([owner] { ::DestroyWindow(owner); });
-        ClipboardWatcher::Options options {true, true};
+        ClipboardWatcher::Options options {true, images};
         if (copiesAsPicture)
-            options.copiesAsPicture = {QFileInfo(QCoreApplication::applicationFilePath()).fileName()};
+            options.copiesAsPicture = {QFileInfo(QCoreApplication::applicationFilePath()).fileName().toUpper()};
         std::promise<ClipCapture> promise;
         auto captured = promise.get_future();
         std::atomic<bool> fulfilled = false; // the paste below is a copy to it too
