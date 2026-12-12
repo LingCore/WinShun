@@ -15,6 +15,8 @@
 
 ### 2.1 主搜索框（`Launcher`）
 
+- **结果文件操作**（#660、#661）在 `Results/TerminalHotkey` 和 `ResultPrograms` 保存终端快捷键及各程序的路径和快捷键。它们只由 `Main.qml` 在搜索窗口处理，沿用 `previewkeys::normalizedOpen` 的输入保留键。程序菜单和按键共用 `Launcher::trigger`，异步核对网络路径前固定要启动的程序。`shell::openWith` 将结果完整路径作为单个参数交给普通权限的程序，保留文件名中的百分号。
+
 - **输入区内 Logo 与拖动**：主搜索、面板、剪贴板与对话框搜索栏统一内置程序 Logo；左侧 Logo 与顶部横条由 `WindowFrame::addHandle` 登记为拖动把手，`WM_NCLBUTTONDOWN` 经 `DragDetect` 区分拖动与点击。
 - **类型条顺序**：“不限”固定在首位，其后为 `Settings::fileTypes` 的顺序，“文件夹”插在 `Results/FolderChipAt`（0 到类型数）处；类型条拖动（`TypeStrip` 内 `MouseArea` 里的 `DragHandler`，越过拖动距离才从 `MouseArea` 接管，点击不受影响）与设置页把手、上移下移都走 `Settings::moveStripChip`，`Launcher::setFileTypes` 按类型本身搬运已选类型和角标数量，只换顺序时不重搜。拖动中所有标签都显示（让位越过边缘的由视图裁掉），按住停在两端时逐个滚动；松手后标签按新顺序重建，`finishDrag` 先 `row.forceLayout()`，再从当前完整可见的第一个标签起滚到整标签位置并让松手的标签可见。离屏验证 `--preview-results <dir> --type-strip-drag` 与 `--preview-settings <dir> --file-types` 的鼠标经 `qt_handleMouseEvent` 走 `QGuiApplication`；直接 `sendEvent` 的 `QMouseEvent` 没有按下位置，`DragHandler` 会在按下时就误判越过阈值。
 - **文件类型多选与大小**：`selectedFileTypes` 合并多选扩展名并与 `ext:` 取交集（文件夹与其他类型互斥）；单击类型标签只选这一类（再点回不限），`Ctrl`+单击多选（`Launcher::pickFileType`）；扩展名 `*`（`kEveryFileExtension`，`Settings::fileTypeExtensions` 把 `*`、`*.*` 归成它）表示所有文件：多选里有它就是它，引擎 `withTypes` 只置 `ParsedQuery::filesOnly`（匹配器拒绝文件夹，其余同“不限”，单个词不去匹配所在文件夹名），`ext:` 照常缩小；`TallyMap::everyFile` 计数所有文件；插件 `filters.extensions` 与内容范围收到空列表（不限）；`Results/ShowFileSize` 复用 `ResultModel::SizeRole` 不访盘，面板文件夹列由 `FolderSizes` 后台遍历内存索引显示 `≈`。
@@ -80,7 +82,8 @@
 
 ### 4.2 `DialogJump`、`FileDialog` 与 `DialogBar`
 
-- **`DialogJump`**：仅在同权限受支持对话框在前台时按需 `RegisterHotKey(Ctrl+G)`；自动跳转（默认关）跟踪“文件管理器 → 对话框”切换并防重复跳回，隐藏复用型对话框（如 Qt/WPS）时重置已见状态；WPS 冷启动 UIA 探测去重且未就绪不永久缓存，按需单次重试。
+- **`DialogJump`** 在受支持的对话框位于前台且能导航时按需注册 Ctrl+G。自动跳转（默认关）跟踪“文件管理器 → 对话框”切换并防重复跳回，隐藏复用型对话框（如 Qt/WPS）时重置已见状态。WPS 冷启动 UIA 探测去重且未就绪不永久缓存，按需单次重试。
+- **映射网络盘**（#663）同一会话保留可用盘符。盘符在当前会话不可见时，`jumptargets::destination` 尝试恢复持久映射。跨权限导航由 `ServiceDialogNav` 的工作线程在发送前解析共享路径，覆盖手动跳转、自动跳转及对话框搜索栏，服务端继续核验实际目录。
 - **`FileDialog`**：支持现代 `#32770` 地址栏（无地址栏回退文件名框）、XP 传统对话框、`SHBrowseForFolder`（`VirtualAllocEx` + `BFFM_SETSELECTIONW`）、WPS `KcfdFileDialog`（UIA）、Inno `TSelectFolderForm`（仅写框不回车）、AutoCAD/AutoCAD LT、Bandizip/7-Zip/WinRAR 路径框、用户自定义规则（`dialogs.json`）及 Blender 官方扩展命名管道。Tessoa 接管后的自绘打开/另存为窗口由 `isTessoaPicker` 认出但不属任何 `kind`（无法驱动）。完整兼容清单见 [dialog-compatibility.md](../dialog-compatibility.md)。
 - **`DialogBar`**：无焦点置顶工具窗，**不挂外部对话框为 owner**（防合并输入队列），通过 `win::followDialog` 维持 z 序；`roomAlong` 优先下方、不足放左右，必要时异步调整对话框尺寸腾位（每框仅一次）；空框工具栏在“更多”左侧提供“收藏”（`ph:star`，`Alt+B`）与“最近”（`ph:clock`，`Alt+R`）快捷视图切换（受“常用位置里列出的内容”与历史开关约束，无条目或关闭对应来源时隐藏），切换后仅列该来源且不跨源去重（“最近”展示最多 20 条，混合视图保留 10 条上限），打字自动退出视图进入正常搜索；通过搜索框跳转的目标会写入 `History` 并即时置顶至“最近”，`RecentFolders::mergeRecent` 按真实访问时间戳合并 Windows 最近目录与 Win顺 历史（同时间戳优先 Win顺，无时间戳旧记录排后，对话框栏与文件夹菜单共用）。搜索范围三档（设置页“搜索的范围”，`dialogbar::searchScope` 定请求）：默认整个电脑（#507：多用于换目录，不读对话框路径）；`DialogBarFolderFirst` 当前文件夹优先（`Request::currentFolder` + `ownBox`：收藏关键词、收藏置顶与同音近似照常，`dialogbar::arrangeFound` 按收藏 → 当前文件夹 → 其他位置分段再各自排类型；上限 100 条时其他位置可能排不进）；`Ctrl+Shift+D`（`DialogBarFolderOnly`，切回时回到前两档中选定的那档）仅搜当前目录及子目录。“打开方式”按应用名补充程序时，先按 `m_scopeFolder` 限定范围，再取前几项。空框建议按 `pathtext::pathKey` 去重后计数，统一斜杠和目录末尾分隔符，保留 WSL 路径的大小写差异。另有路径实时补全。转不过去的窗口（无服务的管理员对话框、Tessoa 自己的窗口）进入只复制模式：`copyOnlyHint` 决定提示语，选中结果只复制路径；`App::adminDialogFront` / `App::tessoaPickerFront` 负责日志、诊断记录与一次性通知。
 
