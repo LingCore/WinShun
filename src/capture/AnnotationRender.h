@@ -84,12 +84,16 @@ QImage coverageMask(const Document& doc, const QRect& sampleBounds);
 // sampleBounds, outside `covered` (U, as coverageMask() gives it) and
 // outside its own box, so nothing under any redaction can be recovered from
 // it. Mosaic: cells from the box's top left, each the inverse-distance mean
-// of the nearest readable pixels left, right, above and below its centre
+// of the nearest readable pixels left, right, above and below its centre,
+// each of those the mean of the readable pixels of a strip there (3 deep,
+// cell / 2 to either side of the end, at least 3 and at most 12: a single
+// pixel is often a colour fringe of the text beside the box, and made
+// coloured bars, GitHub #656)
 // (none: the mean of all readable pixels, else #808080), plus a brightness
 // noise of +-16 per cell from the item's seed. Blur: the same on a finer
 // grid (max(4, cell / 2)), bilinear in between, +-4 noise per pixel. Solid:
-// the style's colour. Smooth: every pixel from the nearest readable ones, no
-// noise. A Brush redaction gives an ARGB32_Premultiplied picture of its box,
+// the style's colour. Smooth: every pixel from the nearest readable ones
+// themselves (no strips), no noise. A Brush redaction gives an ARGB32_Premultiplied picture of its box,
 // clear outside the stroke; the pixels of its box that the stroke does not
 // cover may be read.
 QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item);

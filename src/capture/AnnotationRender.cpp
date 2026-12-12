@@ -739,9 +739,17 @@ class Sampler {
 public:
     // `exact`: the area is not the box (a brush stroke): its box holds pixels
     // that may be read, found by scanning out from each point.
-    Sampler(const QImage& base, const QRect& sampleBounds, const QImage& covered, const QRect& box, bool exact = false, int reach = 64)
+    // `soften`: 0 takes the nearest readable pixel itself (抹平 wants just
+    // that: the ground beside the text). Else the colour of each of the four
+    // ends is the mean of the readable pixels of a strip there, kEdgeDepth deep
+    // and 2 * soften + 1 along the edge: one pixel alone is as often a stray
+    // one, the red or blue fringe of ClearType text, which every cell of
+    // that row or column then took over (GitHub #656: coloured bars).
+    Sampler(const QImage& base, const QRect& sampleBounds, const QImage& covered, const QRect& box, bool exact = false, int reach = 64,
+        int soften = 0)
         : m_exact(exact)
         , m_reach(reach)
+        , m_soften(soften)
         , m_base(base)
         , m_sample(sampleBounds & base.rect())
         , m_covered(covered)
@@ -751,6 +759,10 @@ public:
         , m_right(std::size_t(box.height()), kUnknown)
         , m_up(std::size_t(box.width()), kUnknown)
         , m_down(std::size_t(box.width()), kUnknown)
+        , m_leftColor(m_left.size())
+        , m_rightColor(m_right.size())
+        , m_upColor(m_up.size())
+        , m_downColor(m_down.size())
     {
     }
 
@@ -760,12 +772,11 @@ public:
     {
         Rgb sum{0, 0, 0};
         double weights = 0;
-        const auto add = [&](int sx, int sy, int distance) {
-            const QRgb c = pixel(sx, sy);
+        const auto add = [&](const Rgb& c, int distance) {
             const double w = 1.0 / distance;
-            sum[0] += w * qRed(c);
-            sum[1] += w * qGreen(c);
-            sum[2] += w * qBlue(c);
+            sum[0] += w * c[0];
+            sum[1] += w * c[1];
+            sum[2] += w * c[2];
             weights += w;
         };
         if (m_exact) {
@@ -775,35 +786,48 @@ public:
             const int up = scanColumn(x, y - 1, -1, m_reach);
             const int down = scanColumn(x, y + 1, 1, m_reach);
             if (left != kNone)
-                add(left, y, x - left);
+                add(end(left, y, -1, 0), x - left);
             if (right != kNone)
-                add(right, y, right - x);
+                add(end(right, y, 1, 0), right - x);
             if (up != kNone)
-                add(x, up, y - up);
+                add(end(x, up, 0, -1), y - up);
             if (down != kNone)
-                add(x, down, down - y);
+                add(end(x, down, 0, 1), down - y);
             if (weights == 0)
                 return mean();
             return {sum[0] / weights, sum[1] / weights, sum[2] / weights};
         }
+        // Each end is looked for once, and its colour worked out once.
         const std::size_t row = std::size_t(y - m_box.top());
         const std::size_t column = std::size_t(x - m_box.left());
-        if (m_left[row] == kUnknown)
+        if (m_left[row] == kUnknown) {
             m_left[row] = scanRow(y, std::min(m_box.left() - 1, m_sample.right()), -1);
-        if (m_right[row] == kUnknown)
+            if (m_left[row] != kNone)
+                m_leftColor[row] = end(m_left[row], y, -1, 0);
+        }
+        if (m_right[row] == kUnknown) {
             m_right[row] = scanRow(y, std::max(m_box.right() + 1, m_sample.left()), 1);
-        if (m_up[column] == kUnknown)
+            if (m_right[row] != kNone)
+                m_rightColor[row] = end(m_right[row], y, 1, 0);
+        }
+        if (m_up[column] == kUnknown) {
             m_up[column] = scanColumn(x, std::min(m_box.top() - 1, m_sample.bottom()), -1);
-        if (m_down[column] == kUnknown)
+            if (m_up[column] != kNone)
+                m_upColor[column] = end(x, m_up[column], 0, -1);
+        }
+        if (m_down[column] == kUnknown) {
             m_down[column] = scanColumn(x, std::max(m_box.bottom() + 1, m_sample.top()), 1);
+            if (m_down[column] != kNone)
+                m_downColor[column] = end(x, m_down[column], 0, 1);
+        }
         if (m_left[row] != kNone)
-            add(m_left[row], y, x - m_left[row]);
+            add(m_leftColor[row], x - m_left[row]);
         if (m_right[row] != kNone)
-            add(m_right[row], y, m_right[row] - x);
+            add(m_rightColor[row], m_right[row] - x);
         if (m_up[column] != kNone)
-            add(x, m_up[column], y - m_up[column]);
+            add(m_upColor[column], y - m_up[column]);
         if (m_down[column] != kNone)
-            add(x, m_down[column], m_down[column] - y);
+            add(m_downColor[column], m_down[column] - y);
         if (weights == 0)
             return mean();
         return {sum[0] / weights, sum[1] / weights, sum[2] / weights};
@@ -913,6 +937,7 @@ public:
 private:
     static constexpr int kUnknown = std::numeric_limits<int>::min();
     static constexpr int kNone = std::numeric_limits<int>::min() + 1;
+    static constexpr int kEdgeDepth = 3; // px: three cover the red-green-blue fringe of ClearType text across
 
     bool readable(int x, int y) const
     {
@@ -928,6 +953,36 @@ private:
     QRgb pixel(int x, int y) const
     {
         return reinterpret_cast<const QRgb*>(m_base.constScanLine(y))[x];
+    }
+
+    // The colour of the end (x, y) of a ray that came out of the box going
+    // (stepX, stepY): the pixel itself, or the mean of the readable ones of the
+    // strip m_soften asks for, which runs along the box's edge and goes on
+    // away from the box. (x, y) is readable, so the strip is never empty.
+    Rgb end(int x, int y, int stepX, int stepY) const
+    {
+        if (m_soften <= 0) {
+            const QRgb c = pixel(x, y);
+            return {double(qRed(c)), double(qGreen(c)), double(qBlue(c))};
+        }
+        const int alongX = stepX == 0 ? 1 : 0;
+        const int alongY = stepY == 0 ? 1 : 0;
+        double sum[3] = {0, 0, 0};
+        int count = 0;
+        for (int depth = 0; depth < kEdgeDepth; ++depth) {
+            for (int along = -m_soften; along <= m_soften; ++along) {
+                const int sx = x + stepX * depth + alongX * along;
+                const int sy = y + stepY * depth + alongY * along;
+                if (!readable(sx, sy))
+                    continue;
+                const QRgb c = pixel(sx, sy);
+                sum[0] += qRed(c);
+                sum[1] += qGreen(c);
+                sum[2] += qBlue(c);
+                ++count;
+            }
+        }
+        return {sum[0] / count, sum[1] / count, sum[2] / count};
     }
 
     int scanRow(int y, int from, int step, int reach = std::numeric_limits<int>::max()) const
@@ -980,6 +1035,7 @@ private:
 
     bool m_exact;
     int m_reach; // a brush's scans go this far, px
+    int m_soften; // see the constructor
     const QImage& m_base;
     QRect m_sample;
     const QImage& m_covered;
@@ -989,6 +1045,11 @@ private:
     std::vector<int> m_right;
     std::vector<int> m_up;
     std::vector<int> m_down;
+    // The colours of those ends (a box's, not a brush's).
+    std::vector<Rgb> m_leftColor;
+    std::vector<Rgb> m_rightColor;
+    std::vector<Rgb> m_upColor;
+    std::vector<Rgb> m_downColor;
     std::optional<Rgb> m_mean;
 };
 
@@ -1578,8 +1639,10 @@ QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImag
         const bool byteMask = covered.format() == QImage::Format_Grayscale8 || covered.format() == QImage::Format_Alpha8;
         const QImage mask = byteMask || covered.isNull() ? covered : covered.convertToFormat(QImage::Format_Grayscale8);
         // A pixel of a stroke has readable ground within about its width; scanning further only finds the stroke's own length.
-        Sampler sampler(pixels, sampleBounds, mask, box, brush, std::clamp(item.style.width, 16, 64));
         const int cell = std::max(1, item.style.cell);
+        // Mosaic and blur take the mean of a strip, about a cell long, from each end; 抹平 takes the pixel beside the text itself.
+        const int soften = item.style.redact == RedactMode::Smooth ? 0 : std::clamp(cell / 2, 3, 12);
+        Sampler sampler(pixels, sampleBounds, mask, box, brush, std::clamp(item.style.width, 16, 64), soften);
         const QImage* only = brush ? &stroke : nullptr;
         if (item.style.redact == RedactMode::Blur)
             blur(patch, sampler, box, cell, item.seed, only);

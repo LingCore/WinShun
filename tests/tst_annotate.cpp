@@ -2826,6 +2826,35 @@ private slots:
         QVERIFY(compare(rubbed, redactionPatch(base, s, mask, *findItem(doc, m))).count > 0);
     }
 
+    // GitHub #656: beside ClearType text one pixel is red, the next green, the
+    // next blue; a cell that took such a pixel over was a coloured bar. Every
+    // end of a ray is the mean of a strip, which is grey here.
+    void redactionTakesNoColourFringe()
+    {
+        const QSize size(360, 260);
+        QImage base(size, QImage::Format_RGB32);
+        for (int y = 0; y < size.height(); ++y) {
+            for (int x = 0; x < size.width(); ++x)
+                base.setPixel(x, y, x % 3 == 0 ? qRgb(255, 0, 0) : x % 3 == 1 ? qRgb(0, 255, 0) : qRgb(0, 0, 255));
+        }
+        const QRect s(QPoint(0, 0), size);
+        for (RedactMode mode : {RedactMode::Mosaic, RedactMode::Blur}) {
+            for (int cell : {8, 12, 30}) {
+                Document doc = emptyDoc(size);
+                const quint32 id = addItem(doc, redactItem(QRect(90, 70, 150, 100), mode, cell, 3));
+                const QImage patch = redactionPatch(base, s, coverageMask(doc, s), *findItem(doc, id));
+                int worst = 0;
+                for (int y = 0; y < patch.height(); ++y) {
+                    for (int x = 0; x < patch.width(); ++x) {
+                        const QRgb p = patch.pixel(x, y);
+                        worst = std::max(worst, std::max({qRed(p), qGreen(p), qBlue(p)}) - std::min({qRed(p), qGreen(p), qBlue(p)}));
+                    }
+                }
+                QVERIFY2(worst <= 45, qPrintable(u"%1, cell %2: colour spread %3"_s.arg(redactModeName(mode)).arg(cell).arg(worst)));
+            }
+        }
+    }
+
     // On a plain base a redaction moved by whole pixels takes its pixels
     // along: cells and noise go by the box, not by the picture.
     void redactionMoves()
