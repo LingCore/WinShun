@@ -1258,6 +1258,7 @@ std::vector<Entry> buildCatalog()
         add(hidden(key));
     // Where the 捐赠 button stands: the user's to move, after the author's word that comes with it.
     add(hidden("Appearance/DonateOnGleaningPage"));
+    add(hidden("Gleaning/SeenWorks")); // which works the 拾穗计划 page has shown: bookkeeping
     return t;
 }
 

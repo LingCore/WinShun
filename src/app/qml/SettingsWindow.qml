@@ -1661,6 +1661,10 @@ Window {
             now = new Date()
             if (warm)
                 AuthorClock.play()
+            // The first opening: the works on the 拾穗计划 page now are not new
+            // (a new install, or an update to this release); only those added later are.
+            if (editor.gleaningSeenWorks.length === 0)
+                Qt.callLater(() => editor.markGleaningSeen(Gleaning.works.map(w => w.id)))
         } else {
             resetForReopen()
         }
@@ -1820,6 +1824,10 @@ Window {
             readonly property bool gleaning: modelData.gleaning === true
             // 插件: how many plugins have a newer version waiting (not while searching, which shows the counts)
             readonly property int updates: index === window.pluginsPage && !window.searching ? window.editor.plugins.gallery.updateCount : 0
+            // 拾穗计划: how many works it has not shown yet. Not before the first opening of the settings
+            // has put the works then there into the seen ones (Settings::gleaningSeenWorks).
+            readonly property int fresh: gleaning && !window.searching && window.editor.gleaningSeenWorks.length > 0
+                ? Gleaning.unseen(window.editor.gleaningSeenWorks).length : 0
             readonly property color foreground: window.warm ? (selected ? Theme.accentText : WarmPalette.ink)
                                               : navArea.pressed ? Theme.subtext : Theme.text
 
@@ -1828,6 +1836,7 @@ Window {
                 window.navItemAt(to).forceActiveFocus()
             }
 
+            objectName: "navItem_" + modelData.id
             width: navList.width
             height: navList.itemHeight
             radius: Theme.controlRadius
@@ -1934,14 +1943,16 @@ Window {
                 onContainsMouseChanged: window.hoverNav(navItem.index, containsMouse)
             }
 
-            HoverTip { // 插件: what the number is
-                target: navItem.updates > 0 && navArea.containsMouse ? navItem : null
-                text: qsTr("%n 个插件有新版本，点击查看", "", navItem.updates)
+            HoverTip { // what the badge says
+                target: (navItem.updates > 0 || navItem.fresh > 0) && navArea.containsMouse ? navItem : null
+                text: navItem.fresh > 0 ? qsTr("有 %n 个新作品，点击查看", "", navItem.fresh)
+                                        : qsTr("%n 个插件有新版本，点击查看", "", navItem.updates)
             }
 
-            Rectangle { // 插件: the updates waiting; a click leads to them
+            Rectangle { // 插件: the updates waiting, a click leads to them; 拾穗计划: 新, for works it has not shown yet
                 id: badge
-                visible: navItem.updates > 0
+                objectName: "navBadge"
+                visible: navItem.updates > 0 || navItem.fresh > 0
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
@@ -1950,12 +1961,13 @@ Window {
                 radius: Theme.pillRadius(height)
                 color: Theme.accentFill
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("%n 个插件有新版本", "", navItem.updates)
+                Accessible.name: navItem.fresh > 0 ? qsTr("有 %n 个新作品", "", navItem.fresh)
+                                                   : qsTr("%n 个插件有新版本", "", navItem.updates)
 
                 Text {
                     id: badgeText
                     anchors.centerIn: parent
-                    text: navItem.updates
+                    text: navItem.fresh > 0 ? qsTr("新") : navItem.updates
                     color: Theme.accentText
                     font.pixelSize: Theme.fontCaption
                 }
@@ -1964,7 +1976,10 @@ Window {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         window.clearFocus()
-                        window.showPluginUpdates()
+                        if (navItem.fresh > 0)
+                            window.navigate(navItem.index)
+                        else
+                            window.showPluginUpdates()
                     }
                 }
             }

@@ -3236,6 +3236,28 @@ private slots:
         QCOMPARE(fallback.settingsEdgeScroll, u"standard"_s);
     }
 
+    // 拾穗计划's works already shown: empty on a new profile (the settings
+    // window's first opening fills it), and a list of one comes back as a list
+    // of one (INI files write it as a bare string).
+    void gleaningSeenWorksRoundTrip()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        ws::Settings fresh;
+        fresh.load();
+        QVERIFY(fresh.gleaningSeenWorks.isEmpty());
+
+        for (const QStringList& seen : {QStringList {u"winshun"_s}, QStringList {u"winshun"_s, u"macshun"_s}}) {
+            fresh.gleaningSeenWorks = seen;
+            QVERIFY(fresh.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.gleaningSeenWorks, seen);
+        }
+    }
+
     // GitHub #438: dialog bar empty-query sources default all on, persist
     // selectively (including all off), and default on when upgrading old INIs.
     void dialogBarSuggestionSourcesPreference()

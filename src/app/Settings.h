@@ -455,6 +455,13 @@ struct Settings {
     // in its title bar: moved there by the × beside it, after a word from the
     // author (DonateMoveDialog), put back by the arrow beside it there (GitHub #402).
     bool donateOnGleaningPage = false;
+    // The works of the 拾穗计划 page (Gleaning.works, by id) the user has been
+    // shown there: the works not in it are new, and the page's entry in the
+    // settings' list wears a 新 until the page is opened. Bookkeeping, per
+    // computer. Empty until the settings window is first opened, which puts
+    // the works then there into it: a new install, or an update, brings a
+    // badge for what was always on the page, but not for a work added later.
+    QStringList gleaningSeenWorks;
     // A tip comes up on the icon or button the mouse rests on: the kinds of
     // file, the +, the row's buttons (HoverTip, SystemTheme::hoverTips), the
     // full path on a folder menu's row (MenuPathTip, GitHub #413); off, only

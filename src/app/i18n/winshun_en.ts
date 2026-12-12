@@ -3886,6 +3886,10 @@
         <translation>Join our QQ group</translation>
     </message>
     <message>
+        <source>新</source>
+        <translation>New</translation>
+    </message>
+    <message>
         <source>开源</source>
         <translation>Open source</translation>
     </message>
@@ -7672,6 +7676,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>
             <numerusform>%n plugin has a newer version</numerusform>
             <numerusform>%n plugins have newer versions</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>新</source>
+        <translation>New</translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品，点击查看</source>
+        <translation>
+            <numerusform>%n new work, click to view</numerusform>
+            <numerusform>%n new works, click to view</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品</source>
+        <translation>
+            <numerusform>%n new work</numerusform>
+            <numerusform>%n new works</numerusform>
         </translation>
     </message>
     <message numerus="yes">

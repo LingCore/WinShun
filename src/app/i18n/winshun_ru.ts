@@ -3894,6 +3894,10 @@
         <translation>Вступить в группу QQ</translation>
     </message>
     <message>
+        <source>新</source>
+        <translation>Новое</translation>
+    </message>
+    <message>
         <source>开源</source>
         <translation>Открытый код</translation>
     </message>
@@ -7690,6 +7694,26 @@
             <numerusform>Доступны обновления (%n плагин)</numerusform>
             <numerusform>Доступны обновления (%n плагина)</numerusform>
             <numerusform>Доступны обновления (%n плагинов)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>新</source>
+        <translation>Нов.</translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品，点击查看</source>
+        <translation>
+            <numerusform>Новая работа (%n). Нажмите для просмотра.</numerusform>
+            <numerusform>Новые работы (%n). Нажмите для просмотра.</numerusform>
+            <numerusform>Новые работы (%n). Нажмите для просмотра.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品</source>
+        <translation>
+            <numerusform>Новая работа (%n)</numerusform>
+            <numerusform>Новые работы (%n)</numerusform>
+            <numerusform>Новые работы (%n)</numerusform>
         </translation>
     </message>
     <message numerus="yes">

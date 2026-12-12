@@ -21,7 +21,8 @@ Flickable {
         NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
     }
 
-    readonly property var works: Gleaning.works.slice().sort((a, b) => Number(b.openSource) - Number(a.openSource))
+    // Open source before paid, each in the order of Gleaning.works (a sort would not keep it once the list is long).
+    readonly property var works: Gleaning.works.filter(w => w.openSource).concat(Gleaning.works.filter(w => !w.openSource))
     readonly property int openSourceCount: Gleaning.works.filter(w => w.openSource).length
     readonly property real iconSize: 36 // the works' icon tiles
     readonly property real iconPadding: 8 // between a tile's edge and its logo
@@ -31,16 +32,83 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
+    // The works new to this visit (ids): not shown on this page before. They
+    // get a 新 and a pulse of light, once the page has settled; the settings'
+    // list loses its 新 at the same moment (they are marked as shown). Emptied
+    // when the page is left, so the next visit shows nothing special.
+    property var fresh: []
+    readonly property int arriveDelay: 350 // the page's opening animation has played
+
     // Each time the page opens, the avatar pops up to say hello.
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
+            arrive.stop();
+            fresh = [];
             return;
+        }
         AuthorClock.play();
         updater.fetchUserCounts();
+        arrive.restart();
+    }
+
+    Timer {
+        id: arrive
+        interval: page.arriveDelay
+        onTriggered: {
+            const seen = page.editor.gleaningSeenWorks;
+            if (seen.length === 0) // the first opening of the settings has not noted the works yet (SettingsWindow)
+                return;
+            const unseen = Gleaning.unseen(seen);
+            if (unseen.length === 0)
+                return;
+            // Noted first: saving the setting takes a moment, which must not eat the start of the pulse.
+            page.editor.markGleaningSeen(Gleaning.works.map(w => w.id));
+            page.fresh = unseen;
+        }
+    }
+
+    // The topmost card in `fresh`, when it is not wholly on show: scrolled to.
+    NumberAnimation {
+        id: reveal
+        target: page
+        property: "contentY"
+        duration: 260
+        easing.type: Easing.OutCubic
+    }
+    property Item revealing: null
+    function revealCard(card: Item): void {
+        if (!revealing || card.mapToItem(page.contentItem, 0, 0).y < revealing.mapToItem(page.contentItem, 0, 0).y)
+            revealing = card; // each new card asks; the cards come one after another
+        Qt.callLater(showRevealing);
+    }
+    function showRevealing(): void {
+        const card = revealing;
+        revealing = null;
+        if (!card)
+            return;
+        const top = card.mapToItem(page.contentItem, 0, 0).y;
+        const margin = 24;
+        const maxY = Math.max(0, page.contentHeight - page.height);
+        let to = page.contentY;
+        if (top + card.height + margin > page.contentY + page.height)
+            to = top + card.height + margin - page.height;
+        if (top - margin < to)
+            to = top - margin;
+        to = Math.max(0, Math.min(maxY, to));
+        if (Math.abs(to - page.contentY) < 1)
+            return;
+        reveal.stop();
+        if (SystemTheme.animations) {
+            reveal.to = to;
+            reveal.restart();
+        } else {
+            page.contentY = to;
+        }
     }
 
     component Tag: Rectangle {
         property alias text: tagLabel.text
+        property color textColor: WarmPalette.ink
         property real fontSize: 12
 
         implicitWidth: tagLabel.implicitWidth + 16
@@ -52,7 +120,7 @@ Flickable {
         Text {
             id: tagLabel
             anchors.centerIn: parent
-            color: WarmPalette.ink
+            color: parent.textColor
             font.pixelSize: parent.fontSize
             font.weight: Theme.fontStrong
         }
@@ -75,6 +143,7 @@ Flickable {
         required property var modelData
         readonly property bool current: modelData.id === Gleaning.thisApp
         readonly property bool hasLink: modelData.url.length > 0
+        property bool fresh: false // new to this visit: a 新 among its tags
 
         spacing: 14
 
@@ -139,6 +208,13 @@ Flickable {
                 topPadding: 3
                 spacing: 6
 
+                Tag {
+                    objectName: "workNewTag"
+                    visible: work.fresh
+                    color: WarmPalette.accent
+                    textColor: "white"
+                    text: qsTr("新")
+                }
                 Tag { text: work.modelData.openSource ? qsTr("开源") : qsTr("付费") }
                 Tag { visible: work.current; text: qsTr("正在使用") }
                 Tag {
@@ -388,7 +464,49 @@ Flickable {
 
             Repeater {
                 model: page.works
-                delegate: WorkItem { width: grid.cellWidth }
+                delegate: Item {
+                    id: cell
+
+                    required property var modelData
+                    readonly property bool fresh: page.fresh.includes(modelData.id)
+                    property real glow: 0 // the pulse of light behind a new work's card, 0 to 1
+
+                    width: grid.cellWidth
+                    height: card.height
+
+                    onFreshChanged: {
+                        if (!fresh)
+                            return;
+                        page.revealCard(cell);
+                        if (SystemTheme.animations)
+                            pulse.restart();
+                    }
+                    // Two soft swells of light, one after the other: seen without
+                    // looking for it, and over before it can tire.
+                    SequentialAnimation {
+                        id: pulse
+                        loops: 2
+                        NumberAnimation { target: cell; property: "glow"; to: 1; duration: 320; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: cell; property: "glow"; to: 0; duration: 520; easing.type: Easing.InOutQuad }
+                    }
+                    Rectangle { // a plate a little larger than the card, white on the warm field
+                        objectName: "workGlow"
+                        x: -12
+                        y: -10
+                        width: parent.width + 24
+                        height: parent.height + 20
+                        radius: 14
+                        color: "white"
+                        opacity: cell.glow * (WarmPalette.dark ? 0.3 : 0.6)
+                        visible: opacity > 0
+                    }
+                    WorkItem {
+                        id: card
+                        width: parent.width
+                        modelData: cell.modelData
+                        fresh: cell.fresh
+                    }
+                }
             }
             ComingSoonItem {
                 visible: Gleaning.works.every(w => w.id === Gleaning.thisApp)

@@ -51,7 +51,16 @@ QtObject {
     // The work this program is: it gets the 正在使用 tag.
     readonly property string thisApp: "winshun"
 
-    // New works go here; open source ones are listed before paid ones.
+    // The works the page has not shown yet (ids), given the ids it has (the
+    // settings' gleaningSeenWorks): new ones wear a 新 in the settings' list
+    // and on the page. Never this program itself.
+    function unseen(seen: var): var {
+        return works.filter(w => w.id !== thisApp && !seen.includes(w.id)).map(w => w.id)
+    }
+
+    // New works go here; open source ones are listed before paid ones. A work
+    // added here is new to everyone who has opened the settings before (see
+    // Settings::gleaningSeenWorks): nothing else to do.
     //   summary: one short line (about ten characters), the rest is cut off
     //   url:     homepage, repository or shop page; "" when there is none yet
     //   icon:    the work's own coloured logo without a plate, drawn on a tile

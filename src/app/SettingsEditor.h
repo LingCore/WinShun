@@ -299,6 +299,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool rememberWindowSize READ rememberWindowSize WRITE setRememberWindowSize NOTIFY changed FINAL)
     Q_PROPERTY(QString settingsEdgeScroll READ settingsEdgeScroll WRITE setSettingsEdgeScroll NOTIFY changed FINAL) // off | light | standard | steady
     Q_PROPERTY(bool donateOnGleaningPage READ donateOnGleaningPage WRITE setDonateOnGleaningPage NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList gleaningSeenWorks READ gleaningSeenWorks NOTIFY changed FINAL) // ids of the works the 拾穗计划 page has shown
     Q_PROPERTY(bool hoverTips READ hoverTips WRITE setHoverTips NOTIFY changed FINAL)
     Q_PROPERTY(bool hoverTipsInterface READ hoverTipsInterface WRITE setHoverTipsInterface NOTIFY changed FINAL)
     Q_PROPERTY(bool hoverTipsActions READ hoverTipsActions WRITE setHoverTipsActions NOTIFY changed FINAL)
@@ -1129,6 +1130,9 @@ public:
     void setSettingsEdgeScroll(const QString& mode);
     bool donateOnGleaningPage() const { return m_settings.donateOnGleaningPage; }
     void setDonateOnGleaningPage(bool on);
+    QStringList gleaningSeenWorks() const { return m_settings.gleaningSeenWorks; }
+    // The page has shown these works (ids): added to the seen ones, in order; saved only when something is new.
+    Q_INVOKABLE void markGleaningSeen(const QStringList& ids);
     bool hoverTips() const { return m_settings.hoverTips; }
     void setHoverTips(bool on);
     bool hoverTipsInterface() const { return m_settings.hoverTipsInterface; }

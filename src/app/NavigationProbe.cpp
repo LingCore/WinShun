@@ -3450,6 +3450,146 @@ bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& 
     return check.passed;
 }
 
+// What is new on the 拾穗计划 page (--gleaning-new): the first opening of the
+// settings takes the works there as seen (no badge); a work added later puts a
+// 新 on the page's entry in the list; opening the page takes it off, puts a 新
+// and a pulse of light on that work's card, and the next visit shows neither.
+// Written to gleaning-new.json, with the list's entry and the card at the
+// pulse's height as pictures.
+bool checkGleaningNew(QQuickWindow* window, SettingsEditor* editor, const QDir& output)
+{
+    Checks check;
+    const auto wait = [window](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        settle(window);
+    };
+    const auto saved = [] {
+        Settings settings;
+        settings.load();
+        return settings.gleaningSeenWorks;
+    };
+    const std::function<void(QQuickItem*, const QString&, QList<QQuickItem*>&)> collect
+        = [&collect](QQuickItem* from, const QString& name, QList<QQuickItem*>& into) {
+              if (from->objectName() == name)
+                  into.append(from);
+              for (auto* child : from->childItems())
+                  collect(child, name, into);
+          };
+    const auto all = [&](const QString& name) {
+        QList<QQuickItem*> found;
+        collect(window->contentItem(), name, found);
+        return found;
+    };
+    const auto visibleCount = [&](const QString& name) {
+        qsizetype count = 0;
+        for (auto* found : all(name))
+            count += found->isVisible() ? 1 : 0;
+        return count;
+    };
+    const auto show = [&](const char* page) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property(page)), Q_ARG(QVariant, 0));
+    };
+
+    // High enough for the whole list (the page's entry is its last): the badge is in the picture.
+    window->resize(window->width(), std::max(window->height(), 860));
+    settle(window);
+    QQuickItem* root = window->contentItem();
+    auto* nav = item(root, u"navItem_gleaning"_s);
+    check(nav != nullptr, u"the page's entry in the list is there"_s);
+    if (!nav)
+        return false;
+    const auto badge = [&]() -> QQuickItem* {
+        auto* found = item(nav, u"navBadge"_s);
+        return found && found->isVisible() ? found : nullptr;
+    };
+    bool animations = true;
+    {
+        QQmlExpression expression(qmlContext(nav), nav, u"SystemTheme.animations"_s);
+        animations = expression.evaluate().toBool();
+    }
+
+    // The first opening: what is on the page is not new.
+    wait(300);
+    const QStringList first = editor->gleaningSeenWorks();
+    check(!first.isEmpty() && saved() == first, u"the first opening notes the works on the page, saved"_s);
+    check(!badge(), u"and no badge for them"_s);
+
+    // An update adds a work: one the page has not shown (never this program's own).
+    QString added;
+    for (const QString& id : first)
+        if (id != u"winshun"_s)
+            added = id;
+    check(!added.isEmpty(), u"the page has a work besides this program's to be new"_s);
+    if (added.isEmpty())
+        return false;
+    {
+        Settings now;
+        now.load();
+        now.gleaningSeenWorks.removeAll(added);
+        now.save();
+        editor->setSettings(now);
+    }
+    wait(200);
+    check(badge() != nullptr, u"a work not shown yet puts a badge on the page's entry"_s);
+    if (auto* found = badge())
+        check(found->width() >= found->height() && found->width() < nav->width() / 2, u"the badge is a small pill, not a bar"_s);
+    check(window->grabWindow().save(output.filePath(u"gleaning-new-nav.png"_s)), u"capture the list with the badge"_s);
+
+    // Opening the page: after it settles the badge goes, the work is told once.
+    show("gleaningPage");
+    qreal peak = 0;
+    bool grabbed = false;
+    QElapsedTimer sinceOpen;
+    sinceOpen.start();
+    while (sinceOpen.elapsed() < 2400) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        for (auto* glow : all(u"workGlow"_s)) {
+            const qreal level = glow->parentItem()->property("glow").toReal();
+            peak = std::max(peak, level);
+            if (level > 0.75 && !grabbed) // the pulse at its height
+                grabbed = window->grabWindow().save(output.filePath(u"gleaning-new-pulse.png"_s));
+        }
+    }
+    check(!badge(), u"opening the page takes the badge off"_s);
+    check(!saved().isEmpty() && saved().contains(added) && editor->gleaningSeenWorks().contains(added),
+        u"and the work is noted as shown, saved"_s);
+    check(visibleCount(u"workNewTag"_s) == 1, u"the new work's card has its 新 (%1 shown)"_s.arg(visibleCount(u"workNewTag"_s)));
+    for (auto* tag : all(u"workNewTag"_s)) { // the page scrolls to it when there are more works than fit
+        if (!tag->isVisible())
+            continue;
+        const QRectF at(tag->mapToScene(QPointF()), QSizeF(tag->width(), tag->height()));
+        check(at.top() >= 48 && at.bottom() <= window->height(),
+            u"the card is on show, not below the fold (tag at y %1 to %2 of %3)"_s.arg(at.top()).arg(at.bottom()).arg(window->height()));
+    }
+    check(!animations || (peak > 0.75 && grabbed), u"its card pulses (peak %1)"_s.arg(peak));
+    for (auto* glow : all(u"workGlow"_s))
+        check(glow->parentItem()->property("glow").toReal() == 0 && !glow->isVisible(), u"the pulse is over, the card is quiet again"_s);
+    check(window->grabWindow().save(output.filePath(u"gleaning-new-page.png"_s)), u"capture the page with the 新"_s);
+
+    // The next visit: nothing special.
+    show("generalPage");
+    wait(300);
+    check(!badge() && visibleCount(u"workNewTag"_s) == 0, u"leaving the page takes the 新 off the card"_s);
+    show("gleaningPage");
+    wait(900);
+    peak = 0;
+    for (auto* glow : all(u"workGlow"_s))
+        peak = std::max(peak, glow->parentItem()->property("glow").toReal());
+    check(!badge() && visibleCount(u"workNewTag"_s) == 0 && peak == 0, u"coming back shows no badge, no 新, no pulse"_s);
+    show("generalPage");
+    wait(200);
+
+    check(!window->isActive(), u"the probe leaves desktop focus untouched"_s);
+    QFile report(output.filePath(u"gleaning-new.json"_s));
+    if (!report.open(QIODevice::WriteOnly))
+        return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
 bool checkUpdateFailed(QQuickWindow* window, Updater* updater, const QDir& output)
 {
     Checks check;

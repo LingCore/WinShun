@@ -780,6 +780,19 @@ void SettingsEditor::setDonateOnGleaningPage(bool on)
     commit();
 }
 
+void SettingsEditor::markGleaningSeen(const QStringList& ids)
+{
+    bool added = false;
+    for (const QString& id : ids) {
+        if (!id.isEmpty() && !m_settings.gleaningSeenWorks.contains(id)) {
+            m_settings.gleaningSeenWorks.append(id);
+            added = true;
+        }
+    }
+    if (added)
+        commit();
+}
+
 void SettingsEditor::setHoverTips(bool on)
 {
     if (m_settings.hoverTips == on)
