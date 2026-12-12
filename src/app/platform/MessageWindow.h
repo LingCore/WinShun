@@ -53,6 +53,9 @@ public:
         // A winshun:// link (GitHub #358; WinShunSearch.exe --uri "<link>", the protocol ShellMenu.cpp
         // registers), as it came: the callback reads it (core/WinShunUri.h).
         std::function<void(const QString& link)> uri;
+        // Another program's preview of a file (WinShunSearch.exe --preview: Arke's 空格键用的预览程序,
+        // a button in Total Commander): its window in front then (may be none), and the full path.
+        std::function<void(HWND owner, const QString& path)> preview;
         std::function<void()> sessionEnding; // Windows is logging off / shutting down
         std::function<LRESULT(WPARAM, LPARAM)> deviceChange; // WM_DEVICECHANGE (see VolumeNotifier)
         std::function<void()> shellRestarted; // Explorer started again (its taskbar is back)

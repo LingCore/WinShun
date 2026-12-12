@@ -342,6 +342,43 @@ Verdict automationVerdict(const Hit& hit, BlankTrace* trace)
     return className == L"UIItemsView" || className == L"UIGroupItem" ? Verdict::Blank : Verdict::NotBlank;
 }
 
+// Arke's accessibility tree (GPUI; measured on 0.12.3): the file list is a
+// List right under the window, each file a ListItem in it, and the sidebar,
+// the toolbar, the header and the status bar are of other types. Blank space
+// is where the List itself is at the point. The first question after Arke
+// starts may find only the window, its tree not yet built: asked again a
+// moment later.
+bool arkeBlank(const Hit& hit, BlankTrace* trace)
+{
+    const ComPtr<IUIAutomation> automation = automationClient();
+    ComPtr<IUIAutomationElement> root;
+    ComPtr<IUIAutomationTreeWalker> walker;
+    if (!automation || FAILED(automation->ElementFromHandle(hit.root, &root)) || !root
+        || FAILED(automation->get_ControlViewWalker(&walker)) || !walker)
+        return false;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        ComPtr<IUIAutomationElement> element;
+        const HRESULT hr = automation->ElementFromPoint(hit.pt, &element);
+        CONTROLTYPEID type = 0;
+        const bool told = SUCCEEDED(hr) && element && SUCCEEDED(element->get_CurrentControlType(&type));
+        if (trace) {
+            trace->uiaResult = hr;
+            trace->uiaControlType = type;
+        }
+        if (!told)
+            return false;
+        if (type == UIA_WindowControlTypeId) {
+            ::Sleep(150);
+            continue;
+        }
+        ComPtr<IUIAutomationElement> parent;
+        BOOL same = FALSE;
+        return type == UIA_ListControlTypeId && SUCCEEDED(walker->GetParentElement(element.Get(), &parent)) && parent
+            && SUCCEEDED(automation->CompareElements(parent.Get(), root.Get(), &same)) && same;
+    }
+    return false;
+}
+
 } // namespace
 
 namespace {
@@ -470,6 +507,15 @@ Hit classifyMenu(HWND window, POINT pt)
         hit.surface = Surface::Desktop;
         hit.view = window;
         hit.root = ::GetAncestor(window, GA_ROOT);
+        hit.pt = pt;
+    }
+    // Arke draws its whole window itself (GitHub #669): where in it the point
+    // is, isBlank asks. Its menus and popups are ArkeWindow.Popup.
+    if (const HWND root = ::GetAncestor(window, GA_ROOT); hit.surface == Surface::None && root && hasClass(root, L"ArkeWindow")) {
+        hit.surface = Surface::Arke;
+        hit.view = root;
+        hit.tab = root;
+        hit.root = root;
         hit.pt = pt;
     }
     return hit;
@@ -835,6 +881,11 @@ bool isBlank(const Hit& hit, BlankTrace* trace)
 {
     if (hit.surface == Surface::None || !::IsWindow(hit.view) || ::IsHungAppWindow(hit.root))
         return false;
+    if (hit.surface == Surface::Arke) {
+        if (trace)
+            trace->by = "uia-arke";
+        return arkeBlank(hit, trace);
+    }
     if (hit.surface == Surface::Desktop && desktopCanvas(hit.view)) {
         if (trace)
             trace->by = "desktop-background";

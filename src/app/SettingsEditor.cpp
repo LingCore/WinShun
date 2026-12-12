@@ -1912,6 +1912,33 @@ void SettingsEditor::refreshFileManagers()
     emit fileManagersChanged();
 }
 
+namespace {
+
+// Arke's 空格键用的预览程序 naming this copy: its {file} is the item Space was
+// pressed on.
+QString arkePreviewProgram()
+{
+    return u'"' + QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s) + u'"';
+}
+
+} // namespace
+
+void SettingsEditor::refreshArkePreview()
+{
+    const QString set = m_fileManagers.contains(u"arke"_s)
+        ? filemanager::arkeSettings().value(u"external_preview").toString()
+        : QString();
+    const bool connected = set.contains(arkePreviewProgram(), Qt::CaseInsensitive) && set.contains(u"--preview"_s);
+    if (std::exchange(m_arkePreviewConnected, connected) != connected)
+        emit arkePreviewChanged();
+}
+
+void SettingsEditor::connectArkePreview()
+{
+    shell::copyText(arkePreviewProgram() + u" --preview {file}"_s);
+    filemanager::runInArke("open_settings");
+}
+
 void SettingsEditor::hurryIncubation(QObject* window, bool on)
 {
     if (!on) {
@@ -2253,7 +2280,7 @@ void SettingsEditor::setFolderMenu(bool on)
 
 void SettingsEditor::setFolderMenuExplorer(bool on)
 {
-    if (m_settings.folderMenuExplorer == on || (!on && !m_settings.folderMenuDesktop))
+    if (m_settings.folderMenuExplorer == on || (!on && !m_settings.folderMenuDesktop && !arkePlace()))
         return; // the last one on stays on (#196)
     m_settings.folderMenuExplorer = on;
     commit();
@@ -2277,10 +2304,23 @@ void SettingsEditor::setFolderMenuMiddle(bool on)
 
 void SettingsEditor::setFolderMenuDesktop(bool on)
 {
-    if (m_settings.folderMenuDesktop == on || (!on && !m_settings.folderMenuExplorer))
+    if (m_settings.folderMenuDesktop == on || (!on && !m_settings.folderMenuExplorer && !arkePlace()))
         return; // the last one on stays on (#196)
     m_settings.folderMenuDesktop = on;
     commit();
+}
+
+void SettingsEditor::setFolderMenuArke(bool on)
+{
+    if (m_settings.folderMenuArke == on || (!on && !m_settings.folderMenuExplorer && !m_settings.folderMenuDesktop))
+        return; // the last one on stays on (#196)
+    m_settings.folderMenuArke = on;
+    commit();
+}
+
+bool SettingsEditor::arkePlace() const
+{
+    return m_settings.folderMenuArke && m_fileManagers.contains(u"arke"_s);
 }
 
 // The menu lists at least one group (GitHub #51): the last one on stays on,
@@ -5386,6 +5426,7 @@ void SettingsEditor::refreshOnReturn()
 {
     refreshTaskbarState();
     refreshFileManagers();
+    refreshArkePreview(); // back from pasting it there
     refreshNumberKeys();
     refreshDoubleCtrlClash();
     refreshOpusFolderMenu();

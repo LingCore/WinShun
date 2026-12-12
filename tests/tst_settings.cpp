@@ -2574,10 +2574,18 @@ private slots:
             ini.setValue(u"Launcher/FolderMenuMiddle"_s, false);
             ini.setValue(u"Launcher/FolderMenuExplorer"_s, false);
             ini.setValue(u"Launcher/FolderMenuDesktop"_s, false);
+            ini.setValue(u"Launcher/FolderMenuArke"_s, false);
         }
         ws::Settings none;
         none.load();
-        QVERIFY(none.folderMenuDouble && none.folderMenuExplorer && none.folderMenuDesktop);
+        QVERIFY(none.folderMenuDouble && none.folderMenuExplorer && none.folderMenuDesktop && none.folderMenuArke);
+
+        // Arke alone is a place (GitHub #669): on by default, and kept so.
+        none.folderMenuExplorer = none.folderMenuDesktop = false;
+        none.save();
+        ws::Settings arke;
+        arke.load();
+        QVERIFY(arke.folderMenuArke && !arke.folderMenuExplorer && !arke.folderMenuDesktop);
     }
 
     // The actions under the menu's lists (GitHub #200): all on as before, each

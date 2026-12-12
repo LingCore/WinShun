@@ -1845,6 +1845,10 @@
         <source>右 Shift</source>
         <translation>Right Shift</translation>
     </message>
+    <message>
+        <source>在 Arke 的空白处双击</source>
+        <translation>Double-click on blank space in Arke</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -12659,6 +12663,34 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>添加程序…</source>
         <translation>Add program…</translation>
+    </message>
+    <message>
+        <source>在 Arke 里按空格用 Win顺 预览</source>
+        <translation>Preview with WinShun when pressing Space in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;空格;预览;快速预览;preview;space;Quick Look</source>
+        <translation>Arke;space;preview;quick preview;Quick Look</translation>
+    </message>
+    <message>
+        <source>已接上：在 Arke 里按空格预览，再按或按 Esc 关闭</source>
+        <translation>Connected: press Space in Arke to preview; Space again or Esc closes it</translation>
+    </message>
+    <message>
+        <source>命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”</source>
+        <translation>Copies a command to paste into Arke under Settings › Integration, “Preview program for Space”</translation>
+    </message>
+    <message>
+        <source>在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空</source>
+        <translation>The preview follows the selection in Arke. To get Arke’s own preview back, empty that field</translation>
+    </message>
+    <message>
+        <source>重新复制</source>
+        <translation>Copy again</translation>
+    </message>
+    <message>
+        <source>复制并打开 Arke 设置</source>
+        <translation>Copy and open Arke settings</translation>
     </message>
 </context>
 <context>

@@ -20,6 +20,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QSaveFile>
 #include <QScopeGuard>
@@ -513,8 +515,13 @@ bool openInArke(HWND window, const std::wstring& folder, bool newTab, const QStr
     DWORD pid = 0;
     if (::GetWindowThreadProcessId(window, &pid))
         ::AllowSetForegroundWindow(pid);
-    const std::optional<QByteArray> answer
-        = askArke(window, pathtext::arkeOpenRequest(QString::fromStdWString(folder), newTab, select));
+    const QByteArray request = pathtext::arkeOpenRequest(QString::fromStdWString(folder), newTab, select);
+    std::optional<QByteArray> answer = askArke(window, request);
+    // A busy Arke (0.12.3) now and then does what it was asked and answers
+    // nothing: taken for a failure, a second tab was opened beside it. Asked
+    // once more; showing a folder in the same pane twice is the same as once.
+    if (!answer && !newTab)
+        answer = askArke(window, request);
     return answer && pathtext::arkeAccepted(*answer);
 }
 
@@ -984,6 +991,43 @@ bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstrin
     if (!select.empty())
         names.append(QFileInfo(QString::fromStdWString(select)).fileName());
     return kindOf(window) == Kind::Arke && openInArke(window, folder, false, names);
+}
+
+std::optional<QStringList> arkeSelection(HWND window)
+{
+    if (kindOf(window) != Kind::Arke)
+        return std::nullopt;
+    const std::optional<QByteArray> answer = askArke(window, pathtext::arkeStateRequest(true));
+    if (!answer)
+        return std::nullopt;
+    return pathtext::arkeSelection(*answer, reinterpret_cast<quintptr>(window));
+}
+
+QJsonObject arkeSettings()
+{
+    QFile file(qEnvironmentVariable("APPDATA") + u"/Arke/settings.json"_s);
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+
+bool runInArke(const char* id)
+{
+    const QByteArray request = R"({"v":1,"cmd":"run","id":")" + QByteArray(id) + R"("})";
+    if (const HWND window = arkeWindow()) {
+        DWORD pid = 0;
+        if (::GetWindowThreadProcessId(window, &pid))
+            ::AllowSetForegroundWindow(pid);
+        if (const std::optional<QByteArray> answer = askArke(window, request); answer && pathtext::arkeAccepted(*answer))
+            return true;
+    }
+    // Not running, or only in the notification area: its command line starts
+    // it and hands the request over.
+    const std::wstring exe = program(Kind::Arke);
+    if (exe.empty())
+        return false;
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    QString argument = QString::fromLatin1(request);
+    argument.replace(u'"', uR"(\")"_s);
+    return run(exe, LR"(--api ")" + argument.toStdWString() + LR"(")", false);
 }
 
 std::optional<PaneTyping> oneCommanderTyping(HWND window)

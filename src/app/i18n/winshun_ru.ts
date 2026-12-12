@@ -1846,6 +1846,10 @@
         <source>右 Shift</source>
         <translation>Правый Shift</translation>
     </message>
+    <message>
+        <source>在 Arke 的空白处双击</source>
+        <translation>Двойной щелчок по пустому месту в Arke</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -12687,6 +12691,34 @@
     <message>
         <source>添加程序…</source>
         <translation>Добавить программу…</translation>
+    </message>
+    <message>
+        <source>在 Arke 里按空格用 Win顺 预览</source>
+        <translation>Просмотр WinShun по пробелу в Arke</translation>
+    </message>
+    <message>
+        <source>Arke;空格;预览;快速预览;preview;space;Quick Look</source>
+        <translation>Arke;пробел;предпросмотр;быстрый просмотр;preview;space;Quick Look</translation>
+    </message>
+    <message>
+        <source>已接上：在 Arke 里按空格预览，再按或按 Esc 关闭</source>
+        <translation>Подключено: пробел в Arke открывает просмотр, повторный пробел или Esc закрывает</translation>
+    </message>
+    <message>
+        <source>命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”</source>
+        <translation>Копирует команду: вставьте её в Arke в «Настройки» › «Интеграция», в поле программы предпросмотра по пробелу</translation>
+    </message>
+    <message>
+        <source>在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空</source>
+        <translation>Просмотр следует за выделением в Arke. Чтобы вернуть просмотр самого Arke, очистите это поле</translation>
+    </message>
+    <message>
+        <source>重新复制</source>
+        <translation>Копировать снова</translation>
+    </message>
+    <message>
+        <source>复制并打开 Arke 设置</source>
+        <translation>Копировать и открыть настройки Arke</translation>
     </message>
 </context>
 <context>

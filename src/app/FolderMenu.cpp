@@ -263,11 +263,12 @@ void FolderMenu::setRecordHistory(bool on)
     });
 }
 
-void FolderMenu::setOptions(bool yieldToListary, bool explorer, bool desktop)
+void FolderMenu::setOptions(bool yieldToListary, bool explorer, bool desktop, bool arke)
 {
     m_yieldToListary = yieldToListary;
     m_explorer = explorer;
     m_desktop = desktop;
+    m_arke = arke;
 }
 
 void FolderMenu::setGroups(bool favorites, bool recent, bool windows)
@@ -493,7 +494,7 @@ void FolderMenu::setItems(bool search, bool copyPath, bool cmd, bool powerShell,
     m_itemSettings = settings;
 }
 
-void FolderMenu::doubleClicked(HWND window, POINT pt)
+void FolderMenu::doubleClicked(HWND window, POINT pt, bool middle)
 {
     // On the listener thread: class names only, nothing that waits.
     const folderview::Hit hit = folderview::classifyMenu(window, pt);
@@ -504,13 +505,14 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
             m_worker.post([this, chain = folderview::classChain(window)] { journal(u"classify"_s, {}, chain, nullptr); });
         return;
     }
-    if ((hit.surface == folderview::Surface::Explorer && !m_explorer) || (hit.surface == folderview::Surface::Desktop && !m_desktop)) {
+    if ((hit.surface == folderview::Surface::Explorer && !m_explorer) || (hit.surface == folderview::Surface::Desktop && !m_desktop)
+        || (hit.surface == folderview::Surface::Arke && !m_arke)) {
         // Its own switch in the settings is off (the journal: the diagnostics
         // have no settings file).
         m_worker.post([this, hit] { journal(u"switched-off"_s, hit, {}, nullptr); });
         return;
     }
-    QMetaObject::invokeMethod(this, [this, hit] {
+    QMetaObject::invokeMethod(this, [this, hit, middle] {
         if (m_blocked && m_blocked()) {
             m_worker.post([this, hit] { journal(u"blocked"_s, hit, {}, nullptr); });
             return;
@@ -520,15 +522,21 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
         const bool recordHistory = m_recordHistory;
         const QList<recentfolders::TimedPath> history
             = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
-        m_worker.post([this, hit, ask, yield, recordHistory, history] {
+        m_worker.post([this, hit, middle, ask, yield, recordHistory, history] {
             if (ask != m_asks)
                 return;
-            if (yield && listaryRuns()) {
+            // Listary has no menu of its own in Arke to leave it to.
+            if (yield && hit.surface != folderview::Surface::Arke && listaryRuns()) {
                 journal(u"listary"_s, hit, {}, nullptr);
                 return;
             }
-            if (hit.surface == folderview::Surface::Explorer && (hit.hosted ? hostGoesUp() : cloverGoesUp(hit.root))) {
-                // The tab goes up itself on this double click (its own switch).
+            // Clover, 360文件夹 and Arke can go up on a double click there (their
+            // own switches): the folder the menu would be for is gone. A middle
+            // click does not go up.
+            if (!middle
+                && ((hit.surface == folderview::Surface::Explorer && (hit.hosted ? hostGoesUp() : cloverGoesUp(hit.root)))
+                    || (hit.surface == folderview::Surface::Arke // off unless chosen there
+                        && filemanager::arkeSettings().value(u"double_click_up").toBool()))) {
                 journal(u"goes-up"_s, hit, {}, nullptr);
                 return;
             }
@@ -545,7 +553,9 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
             // (A story not told yet costs one accessibility walk, once.)
             journal(u"blank"_s, hit, {}, &trace, {{u"ms"_s, blankMs}});
             clock.restart();
-            const QString folder = hit.surface == folderview::Surface::Explorer ? explorerFolder(hit) : QString();
+            const QString folder = hit.surface == folderview::Surface::Explorer ? explorerFolder(hit)
+                : hit.surface == folderview::Surface::Arke ? QString::fromStdWString(filemanager::frontFolder(hit.root))
+                                                           : QString();
             qInfo().noquote() << u"Folder menu: blank %1 (%2), folder %3 ms"_s.arg(blankMs)
                                      .arg(QString::fromLatin1(trace.by))
                                      .arg(clock.elapsed());
@@ -577,6 +587,7 @@ void FolderMenu::journal(const QString& step, const folderview::Hit& hit, const 
     details[u"step"_s] = step;
     details[u"surface"_s] = hit.surface == folderview::Surface::Explorer ? u"explorer"_s
         : hit.surface == folderview::Surface::Desktop                    ? u"desktop"_s
+        : hit.surface == folderview::Surface::Arke                       ? u"arke"_s
                                                                          : u"none"_s;
     details[u"classes"_s] = classes;
     if (hit.hosted)

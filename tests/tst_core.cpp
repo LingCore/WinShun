@@ -2103,6 +2103,33 @@ private slots:
         QVERIFY(!pathtext::arkeAccepted({}));
     }
 
+    // What Space in Arke previews next (GitHub #669): the selection of the
+    // active pane of the window asked about, as its "state" answer has it.
+    void arkeSelected()
+    {
+        QCOMPARE(pathtext::arkeStateRequest(true), QByteArray(R"({"v":1,"cmd":"state","selection":true})"));
+        const QByteArray reply = R"({"v":1,"windows":[
+            {"hwnd":"0x10","active":true,"tabs":[
+              {"active":false,"panes":[{"active":true,"location":{"kind":"folder","path":"D:\\x"},"selection":["D:\\x\\old.txt"]}]},
+              {"active":true,"panes":[
+                {"active":false,"location":{"kind":"folder","path":"E:\\y"},"selection":["E:\\y\\other.txt"]},
+                {"active":true,"location":{"kind":"folder","path":"D:\\工作"},
+                 "selection":["D:\\工作\\报告.docx","\\\\nas\\共享\\a.png","sftp:\/\/h\/b.txt",""]}]}]},
+            {"hwnd":"0x20","active":false,"tabs":[{"active":true,"panes":[{"active":true,"selection":[]}]}]}]})";
+        QCOMPARE(pathtext::arkeSelection(reply, 0x10), QStringList({u"D:\\工作\\报告.docx"_s, u"\\\\nas\\共享\\a.png"_s}));
+        QVERIFY(pathtext::arkeSelection(reply, 0x20).isEmpty()); // that window's: nothing
+        QVERIFY(pathtext::arkeSelection(reply, 0x30).isEmpty()); // not in the answer
+        QVERIFY(pathtext::arkeSelection("not json", 0x10).isEmpty());
+
+        // Shift+↓ added one: that one; many at once (Ctrl+A): the one shown stays.
+        const QStringList three {u"C:\\a"_s, u"C:\\b"_s, u"C:\\c"_s};
+        QCOMPARE(pathtext::pickSelected(three, {u"C:\\a"_s, u"C:\\b"_s}, u"C:\\b"_s), 2);
+        QCOMPARE(pathtext::pickSelected(three, {u"C:\\b"_s}, u"C:\\b"_s), 1);
+        // Opened on the second of several: it stays.
+        QCOMPARE(pathtext::pickSelected(three, {}, u"C:\\b"_s), 1);
+        QCOMPARE(pathtext::pickSelected({}, {u"C:\\a"_s}, u"C:\\a"_s), -1);
+    }
+
     // A command of the user's own for another file manager, with {path}.
     void customFileManagerCommand()
     {
