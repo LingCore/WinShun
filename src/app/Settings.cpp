@@ -1195,6 +1195,7 @@ void Settings::load()
     spacePreview = readOrDefault(s, u"Launcher/SpacePreview"_s, d.spacePreview);
     opusTyping = readOrDefault(s, u"Launcher/OpusTyping"_s, d.opusTyping);
     oneCommanderTyping = readOrDefault(s, u"Launcher/OneCommanderTyping"_s, d.oneCommanderTyping);
+    arkeTyping = readOrDefault(s, u"Launcher/ArkeTyping"_s, d.arkeTyping);
     everythingCompat = readOrDefault(s, u"Launcher/EverythingCompat"_s, d.everythingCompat);
     opusTypingScope = readOrDefault(s, u"Launcher/OpusTypingScope"_s, d.opusTypingScope).trimmed().toLower();
     if (opusTypingScope != u"all")
@@ -1808,6 +1809,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/SpacePreview"_s, spacePreview);
     s.setValue(u"Launcher/OpusTyping"_s, opusTyping);
     s.setValue(u"Launcher/OneCommanderTyping"_s, oneCommanderTyping);
+    s.setValue(u"Launcher/ArkeTyping"_s, arkeTyping);
     s.setValue(u"Launcher/EverythingCompat"_s, everythingCompat);
     s.setValue(u"Launcher/OpusTypingScope"_s, opusTypingScope);
     s.setValue(u"Launcher/FolderTyping"_s, folderTyping);

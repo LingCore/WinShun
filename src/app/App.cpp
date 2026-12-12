@@ -4584,6 +4584,7 @@ void App::applyTypeToSearch()
         .explorer = m_settings.explorerTyping,
         .opus = m_settings.opusTyping,
         .oneCommander = m_settings.oneCommanderTyping,
+        .arke = m_settings.arkeTyping,
         .desktop = m_settings.desktopTyping,
         .pasteFile = m_settings.pasteFileEnabled && m_settings.pasteFileCtrlV,
         .preview = m_settings.spacePreview};
@@ -4617,14 +4618,15 @@ void App::applyTypeToSearch()
             },
             Qt::QueuedConnection);
     };
-    callbacks.typedInOneCommander = [this](HWND root, unsigned vk, TypeToSearch::RequestId request) {
+    callbacks.typedInPane = [this](TypeToSearch::Pane pane, HWND root, unsigned vk, TypeToSearch::RequestId request) {
+        const auto in = pane == TypeToSearch::Pane::Arke ? TypingIn::Arke : TypingIn::OneCommander;
         QMetaObject::invokeMethod(
             this,
-            [this, root, vk, request] {
-                qInfo().noquote() << u"OneCommander typing: key 0x%1 in window 0x%2"_s
+            [this, root, in, vk, request] {
+                qInfo().noquote() << u"%1 typing: key 0x%2 in window 0x%3"_s.arg(typingManager(in))
                                          .arg(vk, 2, 16, QLatin1Char('0'))
                                          .arg(reinterpret_cast<quintptr>(root), 0, 16);
-                folderTyped(root, root, TypingIn::OneCommander, request);
+                folderTyped(root, root, in, request);
             },
             Qt::QueuedConnection);
     };
@@ -5152,11 +5154,22 @@ std::optional<QString> App::hostedPlace(HWND frame, HWND control) const
     return place;
 }
 
+QString App::typingManager(TypingIn in)
+{
+    switch (in) {
+    case TypingIn::Explorer: return u"explorer"_s;
+    case TypingIn::Opus: return u"dopus"_s;
+    case TypingIn::OneCommander: return u"onecommander"_s;
+    case TypingIn::Arke: return u"arke"_s;
+    }
+    Q_UNREACHABLE();
+}
+
 void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
 {
     if (!m_typing || !m_typing->pending(request))
         return;
-    // Explorer's COM, Opus's DOpusRT query and OneCommander's UI Automation
+    // Explorer's COM, Opus's DOpusRT query and UI Automation in OneCommander or Arke
     // can wait on the file manager: on a worker of its own, never the GUI
     // thread. The hook holds keys meanwhile.
     if (!m_typingWorker)
@@ -5166,15 +5179,17 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
         clock.start();
         // Opus's tab without a folder on disk (This PC, a library, FTP): known
         // all the same, and searched as the whole PC (GitHub #82); so is
-        // OneCommander's pane. 360文件夹's tab: told by what it shows
+        // OneCommander's pane. Arke requires a real folder and a matching list.
+        // 360文件夹's tab: told by what it shows
         // (hostedexplorer::place).
         std::optional<std::wstring> place;
         RECT list {};
         bool notFileList = false;
-        if (in == TypingIn::OneCommander) {
+        if (in == TypingIn::OneCommander || in == TypingIn::Arke) {
             // What has its keyboard first: typed in its sidebar or on a
             // toolbar, the keys are its (and the next ones, TypeToSearch).
-            if (const auto typing = filemanager::oneCommanderTyping(root)) {
+            const auto typing = in == TypingIn::Arke ? filemanager::arkeTyping(root) : filemanager::oneCommanderTyping(root);
+            if (typing) {
                 place = typing->folder;
                 list = typing->list;
             } else {
@@ -5190,7 +5205,7 @@ void App::folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request)
         }
         const QString folder = QString::fromStdWString(place.value_or({}));
         const bool known = place.has_value(); // with no folder: This PC and the like, the whole PC is searched (#82, #329)
-        qInfo().noquote() << (in == TypingIn::Opus ? u"Opus typing:" : in == TypingIn::OneCommander ? u"OneCommander typing:" : u"Explorer typing:")
+        qInfo().noquote() << typingManager(in) << "typing:"
                           << (notFileList ? u"not in a file list, %1 ms"_s.arg(clock.elapsed())
                                           : u"folder \"%1\"%2 %3 ms"_s.arg(folder, known ? QString() : u" (none)"_s).arg(clock.elapsed()));
         QMetaObject::invokeMethod(
@@ -5265,10 +5280,12 @@ void App::typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t requ
             && searchtyping::focusOf(static_cast<unsigned>(focus.flags), true) == searchtyping::Focus::ItemsView;
         return items ? folderview::classify(focus.hwndFocus, {}).tab : nullptr;
     };
-    // OneCommander's focus inside its window was asked just now (folderTyped).
+    // The single-HWND managers were checked just now by folderTyped.
+    const bool pane = in == TypingIn::OneCommander || in == TypingIn::Arke;
     const bool sameFocus = ::GetForegroundWindow() == root
-        && (in == TypingIn::OneCommander ? root : in == TypingIn::Opus ? folderview::opusTypingView(root) : explorerTab()) == tab;
-    const bool on = in == TypingIn::OneCommander ? m_settings.oneCommanderTyping
+        && (pane ? root : in == TypingIn::Opus ? folderview::opusTypingView(root) : explorerTab()) == tab;
+    const bool on = in == TypingIn::Arke ? m_settings.arkeTyping
+        : in == TypingIn::OneCommander ? m_settings.oneCommanderTyping
         : in == TypingIn::Opus                   ? m_settings.opusTyping
                                                  : m_settings.explorerTyping;
     if (!known || !on || !m_window || !sameFocus) {
@@ -5279,12 +5296,12 @@ void App::typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t requ
     // The folder typed, the words to come after it (as Explorer's "search
     // here", GitHub #20); on the monitor of that window, which need not be
     // the mouse's. The keys follow once the launcher is ready for them.
-    beginHandoff(in == TypingIn::OneCommander ? u"onecommander"_s : in == TypingIn::Opus ? u"opus"_s : u"explorer"_s);
+    beginHandoff(in == TypingIn::Opus ? u"opus"_s : typingManager(in));
     showFolderSearch(root, tab, in, folder, list);
     deliverTyping(); // pinned and up already: it may be now
 }
 
-void App::showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& oneCommanderList)
+void App::showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& paneList)
 {
     const bool opus = in == TypingIn::Opus;
     // Typed in Opus, the box sits in the corner of its file list (as Listary's
@@ -5295,11 +5312,9 @@ void App::showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& fold
     // On the monitor of the list typed in (a lister over two may have the other on the other).
     // Folder typing uses a compact panel in the file list's bottom-right
     // corner, even when there is space beside the window (GitHub #234).
-    // OneCommander's: the file list typed in, as UI Automation told it (none:
+    // OneCommander or Arke: the file list typed in, as UI Automation told it (none:
     // the window had the focus itself, the box goes beside the window).
-    const RECT list = opus ? RECT {}
-        : in == TypingIn::OneCommander ? oneCommanderList
-                                       : folderview::explorerTypingCorner(root, tab);
+    const RECT list = in == TypingIn::Explorer ? folderview::explorerTypingCorner(root, tab) : paneList;
     // Pinned and up, or the panel: where it is (showLauncher).
     const QString kept = m_launcher->pinned() && launcherShown() ? u"pinned"_s : m_launcher->panel() ? u"panel"_s : QString();
     m_launcher->awaitTyping(prefix); // the key typed follows: nothing listed before it
@@ -5449,7 +5464,7 @@ void App::hideSelectionMark()
 
 bool App::revealInTypingTab(const QString& path)
 {
-    // Opus and OneCommander keep the originating pane. Explorer follows the
+    // Opus, OneCommander and Arke keep the originating pane. Explorer follows the
     // chosen manager. A drive has nothing above it to select it in.
     const QFileInfo info(path);
     if ((m_typingOrigin.in == TypingIn::Explorer && shell::fileManager() != filemanager::Kind::Explorer) || info.isRoot())
@@ -5476,12 +5491,15 @@ bool App::openInTypingTab(const QString& folder, const QString& select)
     ::SetForegroundWindow(root);
     if (!m_typingWorker)
         m_typingWorker = std::make_unique<ComWorker>();
-    if (from.in == TypingIn::OneCommander) {
+    if (from.in == TypingIn::OneCommander || from.in == TypingIn::Arke) {
         // Its active pane, the one typed in (its focus moved nowhere since:
         // the launcher had it). A file is selected in its folder.
         m_typingWorker->post([from, path = QDir::toNativeSeparators(folder), select] {
-            if (!filemanager::goToInOneCommanderWindow(from.root, (select.isEmpty() ? path : select).toStdWString())) {
-                qWarning() << "OneCommander typing: it did not go there; open through the chosen file manager";
+            const bool opened = from.in == TypingIn::Arke
+                ? filemanager::goToInArkeWindow(from.root, path.toStdWString(), select.toStdWString())
+                : filemanager::goToInOneCommanderWindow(from.root, (select.isEmpty() ? path : select).toStdWString());
+            if (!opened) {
+                qWarning() << typingManager(from.in) << "typing: cannot navigate the original pane";
                 if (select.isEmpty())
                     shell::open(path);
                 else
@@ -6918,10 +6936,7 @@ void App::dumpLauncher(const QString& file) const
     state[u"active"_s] = m_window && m_window->isActive();
     // Up from typing in a file manager: the original file display; "0" otherwise.
     state[u"typingTab"_s] = QString::number(reinterpret_cast<quintptr>(m_typingOrigin.tab), 16);
-    state[u"typingManager"_s] = !m_typingOrigin.tab                        ? QString()
-        : m_typingOrigin.in == TypingIn::Opus         ? u"dopus"_s
-        : m_typingOrigin.in == TypingIn::OneCommander ? u"onecommander"_s
-                                                      : u"explorer"_s;
+    state[u"typingManager"_s] = m_typingOrigin.tab ? typingManager(m_typingOrigin.in) : QString();
     state[u"doubleCtrlService"_s] = m_keyListener && m_keyListener->serviceActive();
     if (m_window) {
         const QRect g = m_window->geometry();

@@ -331,6 +331,11 @@ std::vector<Entry> buildCatalog()
                     "Explorer and Opus typing. Punctuation, shortcuts, menus, the sidebar and edit fields stay in "
                     "OneCommander."},
         &Settings::oneCommanderTyping));
+    add(boolean({"Launcher/ArkeTyping", QT_TRANSLATE_NOOP("AiSettings", "在 Arke 里直接打字搜索"),
+                    "files_and_dialogs", 1,
+                    "In an Arke file list, letters and digits open Win顺 to search the active pane's folder. "
+                    "Off by default. Edit fields, the sidebar, shortcuts and punctuation stay in Arke."},
+        &Settings::arkeTyping));
     add(boolean({"Launcher/EverythingCompat", QT_TRANSLATE_NOOP("AiSettings", "让其他软件把 Win顺 当作 Everything 搜索"),
                     "files_and_dialogs", 1,
                     "Win顺 answers the queries programs send to Everything (its IPC window): Directory Opus, Total "

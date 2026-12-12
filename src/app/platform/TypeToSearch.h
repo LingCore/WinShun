@@ -34,14 +34,13 @@ namespace ws {
 // open (its keys are the menu's: 属性(R), GitHub #37) is taken the same way,
 // and the launcher is asked for with that window's folder (typedInExplorer).
 // Opus uses the same handoff for a letter or digit in its file display
-// (typedInOpus); symbols keep its own find modes. OneCommander likewise
-// (typedInOneCommander): a WPF window, one HWND for all of it, so the key
-// only tells that its main window is in front with no menu open; what has
-// the keyboard inside it is asked by UI Automation off this thread (App),
+// (typedInOpus); symbols keep its own find modes. OneCommander and Arke likewise
+// (typedInPane) have one HWND each. UI Automation checks the focused
+// control off the hook thread, after the foreground and menu checks here,
 // and keys typed elsewhere in it (its sidebar, a toolbar) are given back,
 // those after them then let through at once until its focus moves
 // (giveBack's notFileList, an out-of-context focus event of its process)
-// or two seconds pass without a key. Its rename and address fields are
+// or two seconds pass without a key. OneCommander rename and address fields are
 // windows of their own (WPF popups): never in front as its main window.
 // On the desktop (one
 // more setting, off by default, GitHub #314) a key typed while its icons
@@ -112,12 +111,14 @@ public:
         bool startMenu = false;
         bool explorer = false; // typing searches the folder
         bool opus = false; // independent opt-in for Directory Opus
-        bool oneCommander = false; // ... and for OneCommander
+        bool oneCommander = false;
+        bool arke = false;
         bool desktop = false; // typing with the desktop's icons focused opens the launcher
         bool pasteFile = false; // Ctrl+V pastes the clipboard as a file
         bool preview = false; // Space on a file shows it
         bool operator==(const Surfaces&) const = default;
     };
+    enum class Pane { OneCommander, Arke };
     struct Callbacks {
         // The first key was taken: show the launcher. On the hook's thread.
         std::function<void()> typed; // in the Start menu: over the taskbar
@@ -127,8 +128,8 @@ public:
         std::function<void(HWND root, HWND tab, unsigned vk, RequestId request)> typedInExplorer;
         // ... in Opus's focused file display; `tab` is its native window.
         std::function<void(HWND root, HWND tab, unsigned vk, RequestId request)> typedInOpus;
-        // ... in OneCommander's main window `root`, no menu of it open.
-        std::function<void(HWND root, unsigned vk, RequestId request)> typedInOneCommander;
+        // ... in OneCommander or Arke's main window `root`, no menu of it open.
+        std::function<void(Pane pane, HWND root, unsigned vk, RequestId request)> typedInPane;
         // ... with the desktop (`desktop`: Progman/WorkerW, or a third-party
         // window anchored to the desktop layer) having the keyboard. When
         // `attached` is true, `focus` is a third-party desktop-hosted surface
@@ -215,14 +216,14 @@ private:
     void lookAtFront(); // at a key: another window in front than the one last seen, with no event to say so
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
-    bool oneCommanderFocused(); // its main window in front, no menu, not known to be typed in elsewhere
-    void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander or an attached desktop is in front
+    bool paneFocused(); // its main window in front, no menu, not known to be typed in elsewhere
+    void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander, Arke or an attached desktop is in front
     bool sourceFocused() const; // keys returned only to their original file display
     folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
     // What a window is for the keys typed over it: None when they do not
     // count (what for is not switched on, or Windows would not show them to us).
-    enum class Place { None, Explorer, Opus, OneCommander, Desktop, AttachedDesktop };
+    enum class Place { None, Explorer, Opus, OneCommander, Arke, Desktop, AttachedDesktop };
     Place placeOf(HWND window) const;
     static bool activeBehind(HWND window); // the active window of its thread (not in front: it comes silently)
     HWND openedBehind(HWND front) const; // one that came to wait behind another before the start, or none
@@ -255,12 +256,13 @@ private:
     bool m_startInFront = false;
     HWND m_explorer = nullptr; // the Explorer folder window in front, when typing there counts
     HWND m_opus = nullptr; // the Opus lister in front, while typing or Space there is wanted
-    HWND m_oneCommander = nullptr; // OneCommander's main window in front, if opted in
-    DWORD m_focusProcess = 0; // process whose focus events m_focusHook watches (OneCommander or attached desktop)
+    Pane m_pane = Pane::OneCommander;
+    HWND m_paneWindow = nullptr; // OneCommander or Arke in front, if opted in
+    DWORD m_focusProcess = 0; // process whose focus events m_focusHook watches (OneCommander, Arke or attached desktop)
     HWINEVENTHOOK m_focusHook = nullptr;
     unsigned m_focusMoves = 0; // its focus events so far
     unsigned m_focusMovesAtHold = 0; // ... when the hold began
-    // Keys go straight to OneCommander / an attached desktop window (giveBack's
+    // Keys go straight to OneCommander, Arke / an attached desktop window (giveBack's
     // notFileList): while no focus event came since (m_focusMoves) and a key
     // came in the last 2 s.
     std::optional<unsigned> m_elsewhereAt;

@@ -197,6 +197,7 @@ struct Settings {
     bool explorerTypingFrame = true;
     bool opusTyping = false; // opt in per manager: typing in an Opus file display (GitHub #82)
     bool oneCommanderTyping = false; // ... in a OneCommander file list
+    bool arkeTyping = false; // ... in an Arke file list
     // Win顺 answers where programs look for Everything (GitHub #40: Directory
     // Opus, Total Commander, es.exe): platform/EverythingServer.
     bool everythingCompat = false;

@@ -230,9 +230,10 @@ public:
     void panelHotkey(std::optional<std::uint64_t> pressedAt);
     void settingsHotkey();
     // Where folder typing came from (TypeToSearch): File Explorer (its
-    // tab), Directory Opus (its file display) or OneCommander (its window;
+    // tab), Directory Opus (its file display) or OneCommander / Arke (its window;
     // `list`: its file list on the screen, empty when not known).
-    enum class TypingIn { Explorer, Opus, OneCommander };
+    enum class TypingIn { Explorer, Opus, OneCommander, Arke };
+    static QString typingManager(TypingIn in);
     void showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& list = {});
     void hideLauncher();
     // The launcher as the search panel (Launcher::panel): the window sized
@@ -533,7 +534,7 @@ private:
     std::optional<QString> hostedPlace(HWND frame, HWND control) const; // 360文件夹's tab: hostedexplorer::place
     void folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request);
     void desktopTyped(HWND desktop, HWND focus, bool attached, std::uint64_t request); // typed on the desktop (native or desktop-attached organizer)
-    // notFileList: typed in OneCommander elsewhere than a file list (TypeToSearch::giveBack)
+    // notFileList: typed in OneCommander or Arke elsewhere than a file list (TypeToSearch::giveBack)
     void typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,
         const RECT& list = {}, bool notFileList = false);
     void resolveRunContextFolder(); // active folder of m_runContextWindow for ">" run lines (GitHub #626)

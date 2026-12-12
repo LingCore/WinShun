@@ -151,18 +151,18 @@ std::optional<std::wstring> opusPlace(HWND tab);
 // What that file display has selected (空格预览 there); nothing when Opus did
 // not answer. Starts dopusrt.exe (some 30 ms): not on the GUI thread.
 std::optional<QList<pathtext::OpusItem>> opusSelection(HWND tab);
-// Typing in OneCommander's main window `window` (TypeToSearch): its file list
-// has the keyboard (onecommander::typingFocus, by UI Automation): the folder of
-// its active pane (empty: none on disk, This PC) and where that list is on the
-// screen (empty when the window itself has the focus). nullopt: anything else
-// has it (its sidebar, a toolbar, a menu), or OneCommander did not answer.
-struct OneCommanderTyping {
+// Folder and screen bounds of the focused file list on single-HWND managers.
+// nullopt leaves typing with the manager. OneCommander also accepts focus on
+// the window itself (empty bounds) and This PC (empty folder).
+struct PaneTyping {
     std::wstring folder;
     RECT list {};
 };
-std::optional<OneCommanderTyping> oneCommanderTyping(HWND window);
+std::optional<PaneTyping> oneCommanderTyping(HWND window);
 // That window's active pane goes to `path`: a folder, or a file selected in its folder.
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path);
+std::optional<PaneTyping> arkeTyping(HWND window);
+bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select);
 std::wstring opusFolder(HWND tab); // empty for both of those
 // `select`: a file or folder in `folder`, selected there alone (not with
 // what that tab had selected before).

@@ -2198,6 +2198,14 @@ void SettingsEditor::setOneCommanderTyping(bool on)
     commit();
 }
 
+void SettingsEditor::setArkeTyping(bool on)
+{
+    if (m_settings.arkeTyping == on)
+        return;
+    m_settings.arkeTyping = on;
+    commit();
+}
+
 void SettingsEditor::setEverythingCompat(bool on)
 {
     if (m_settings.everythingCompat == on)

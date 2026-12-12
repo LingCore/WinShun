@@ -1577,6 +1577,25 @@ private slots:
         QVERIFY(!ws::filemanager::kindOf(nullptr));
     }
 
+    // Opt-in against a disposable portable Arke opened on a test folder with a file.
+    // The driver moves focus (list, row, rename, sidebar) before each invocation.
+    void arkeTypingLive()
+    {
+        const HWND window = reinterpret_cast<HWND>(qEnvironmentVariable("WINSHUN_ARKE_WINDOW").toULongLong());
+        if (!window)
+            QSKIP("Needs an isolated Arke window");
+        QCOMPARE(::GetForegroundWindow(), window);
+        QVERIFY(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+        const auto uninit = qScopeGuard([] { ::CoUninitialize(); });
+        const QString expected = qEnvironmentVariable("WINSHUN_ARKE_LIST");
+        const auto typing = ws::filemanager::arkeTyping(window);
+        QCOMPARE(typing.has_value(), !expected.isEmpty());
+        if (typing) {
+            QCOMPARE(QString::fromStdWString(typing->folder), QDir::toNativeSeparators(expected));
+            QVERIFY(!::IsRectEmpty(&typing->list));
+        }
+    }
+
     // Arke (GitHub #542), by a window of this test that answers as its
     // docs/integration.md says: JSON by WM_COPYDATA marked "ARKE", answered
     // to the asking window while the message is being sent. What its
@@ -1678,6 +1697,8 @@ private slots:
                 && request.value(u"new_tab").toBool(!newTab) == newTab
                 && request.value(u"select").toVariant().toStringList() == select;
         };
+        QVERIFY(ws::filemanager::goToInArkeWindow(window, native(front), native(front + u"/报告.txt"_s)));
+        QVERIFY(opened(front, false, {u"报告.txt"_s}));
         QVERIFY(ws::filemanager::goToInFront(Kind::Arke, native(side))); // the folder menu: where its user looks
         QVERIFY(opened(side, false, {}));
         QVERIFY(ws::filemanager::openFolder(Kind::Arke, native(behind)));

@@ -1849,6 +1849,25 @@ private slots:
         QVERIFY(settings.explorerTyping);
     }
 
+    void arkeTyping()
+    {
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        ini.remove(u"Launcher/ArkeTyping"_s);
+        ini.sync();
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(!settings.arkeTyping);
+        for (const bool arke : {true, false}) {
+            settings.arkeTyping = arke;
+            settings.oneCommanderTyping = !arke;
+            settings.save();
+            ws::Settings read;
+            read.load();
+            QCOMPARE(read.arkeTyping, arke);
+            QCOMPARE(read.oneCommanderTyping, !arke);
+        }
+    }
+
     // GitHub #82: typed in Opus, that tab's folder (the default, for an older
     // profile and a value nobody knows too) or the whole PC.
     void opusTypingScope()

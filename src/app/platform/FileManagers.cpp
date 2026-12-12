@@ -708,6 +708,19 @@ void bringToFront(HWND window)
         ::SetForegroundWindow(window);
 }
 
+// Run on the COM worker. A slow or unavailable accessibility provider must
+// not block the keyboard hook or the UI thread.
+ComPtr<IUIAutomation> paneAutomation()
+{
+    ComPtr<IUIAutomation> uia;
+    ComPtr<IUIAutomation2> timed;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia)))
+        || FAILED(uia.As(&timed)) || FAILED(timed->put_ConnectionTimeout(1000))
+        || FAILED(timed->put_TransactionTimeout(1000)))
+        return {};
+    return uia;
+}
+
 // OneCommander's public integration points, supplied by its author:
 // github.com/m1l/AutomationTest/blob/main/OCInteractionTest/OCInteractionTest/MainWindow.xaml.cs
 // Read the active pane live, including after focus has moved to a dialog.
@@ -716,15 +729,8 @@ class OneCommanderAutomation {
 public:
     explicit OneCommanderAutomation(HWND window)
     {
-        if (kindOf(window) != Kind::OneCommander
-            || FAILED(
-                ::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_uia))))
-            return;
-        ComPtr<IUIAutomation2> timed;
-        if (FAILED(m_uia.As(&timed)) || FAILED(timed->put_ConnectionTimeout(1000))
-            || FAILED(timed->put_TransactionTimeout(1000)))
-            return;
-        m_uia->ElementFromHandle(window, &m_root);
+        if (kindOf(window) == Kind::OneCommander && (m_uia = paneAutomation()))
+            m_uia->ElementFromHandle(window, &m_root);
     }
 
     std::wstring folder() const
@@ -926,13 +932,67 @@ HWND oneCommanderWindow(bool visibleOnly = true)
 
 } // namespace
 
-std::optional<OneCommanderTyping> oneCommanderTyping(HWND window)
+// Arke (#666) exposes the pane via WM_COPYDATA even during a rename.
+// Its GPUI accessibility tree (0.12.3) puts the List directly under the
+// window, with optional ListItem focus. Never walk up past an Edit, accept
+// bare window focus, or infer focus from the selected file.
+std::optional<PaneTyping> arkeTyping(HWND window)
+{
+    if (kindOf(window) != Kind::Arke || ::GetForegroundWindow() != window)
+        return std::nullopt;
+    const auto uia = paneAutomation();
+    ComPtr<IUIAutomationElement> root;
+    ComPtr<IUIAutomationElement> list;
+    ComPtr<IUIAutomationTreeWalker> walker;
+    CONTROLTYPEID type = 0;
+    if (!uia || FAILED(uia->ElementFromHandle(window, &root)) || !root
+        || FAILED(uia->get_ControlViewWalker(&walker)) || !walker
+        || FAILED(uia->GetFocusedElement(&list)) || !list || FAILED(list->get_CurrentControlType(&type)))
+        return std::nullopt;
+    if (type == UIA_ListItemControlTypeId) {
+        ComPtr<IUIAutomationElement> row = std::move(list);
+        if (FAILED(walker->GetParentElement(row.Get(), &list)) || !list || FAILED(list->get_CurrentControlType(&type)))
+            return std::nullopt;
+    }
+    ComPtr<IUIAutomationElement> parent;
+    BOOL same = FALSE;
+    RECT bounds {};
+    if (type != UIA_ListControlTypeId || FAILED(walker->GetParentElement(list.Get(), &parent)) || !parent
+        || FAILED(uia->CompareElements(parent.Get(), root.Get(), &same)) || !same
+        || FAILED(list->get_CurrentBoundingRectangle(&bounds)) || ::IsRectEmpty(&bounds))
+        return std::nullopt;
+
+    // Other lists (including search results) have different accessible
+    // names. Require the live pane and its label to agree before taking keys.
+    BSTR name = nullptr;
+    const HRESULT result = list->get_CurrentName(&name);
+    const QString label = QString::fromWCharArray(name, ::SysStringLen(name));
+    ::SysFreeString(name);
+    if (FAILED(result) || label.isEmpty())
+        return std::nullopt;
+    const auto folder = frontFolder(window);
+    const QString path = QString::fromStdWString(folder);
+    const QString leaf = QFileInfo(path).fileName();
+    if (folder.empty() || label.compare(leaf.isEmpty() ? path : leaf, Qt::CaseInsensitive) != 0)
+        return std::nullopt;
+    return PaneTyping {folder, bounds};
+}
+
+bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select)
+{
+    QStringList names;
+    if (!select.empty())
+        names.append(QFileInfo(QString::fromStdWString(select)).fileName());
+    return kindOf(window) == Kind::Arke && openInArke(window, folder, false, names);
+}
+
+std::optional<PaneTyping> oneCommanderTyping(HWND window)
 {
     const OneCommanderAutomation automation(window);
     const auto [focus, list] = automation.typingFocus(window);
     if (focus == onecommander::TypingFocus::Other)
         return std::nullopt;
-    return OneCommanderTyping {automation.folder(), list};
+    return PaneTyping {automation.folder(), list};
 }
 
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path)

@@ -2778,6 +2778,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
         {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), integrationPage, 3}, // 对话框
         {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "在 Arke 里直接打字搜索"), integrationPage, 1},
         {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
@@ -5591,6 +5592,31 @@ int runSettings(const QStringList& args)
         }
         say(u"entry hotkey settings: 设置快捷键… shows the entry's row recording; Ctrl+Alt+K goes to the app for it"_s);
         return finish(window, okay, editor);
+    }
+    if (args.contains(u"--arke-typing"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"integration"_s), Q_ARG(QVariant, 1));
+        window->resize(QSize(920, 690));
+        settle(window, 3);
+        auto* toggle = visualNamed(window->contentItem(), u"arkeTypingToggle"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!toggle || !content)
+            return finish(window, false, editor);
+        const bool explorer = editor->explorerTyping();
+        const bool opus = editor->opusTyping();
+        const bool commander = editor->oneCommanderTyping();
+        for (const bool enabled : {true, false, true}) {
+            QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, enabled));
+            settle(window, 2);
+            Settings read;
+            read.load();
+            if (editor->arkeTyping() != enabled || read.arkeTyping != enabled
+                || toggle->property("checked").toBool() != enabled || read.explorerTyping != explorer
+                || read.opusTyping != opus || read.oneCommanderTyping != commander)
+                return finish(window, false, editor);
+        }
+        flick->setProperty("contentY", toggle->mapToItem(content, QPointF()).y() - 190);
+        settle(window, 3);
+        return finish(window, saveGrab(window, out.filePath(u"arke-typing.png"_s)), editor);
     }
     if (args.contains(u"--file-actions"_s)) {
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(2)));
@@ -23979,6 +24005,9 @@ int runLive(App& app, const QDir& out)
                     diagnostics::initialize(out.filePath(u"journal"_s));
                 if (SettingsEditor* found = editor())
                     QMetaObject::invokeMethod(found, rest.toLatin1().constData());
+            } else if (verb == u"launcher") {
+                // Observe the isolated instance without sending a --dump to the installed copy.
+                app.dumpLauncher(out.filePath(u"launcher.json"_s));
             } else if (verb == u"windows") {
                 QJsonArray list;
                 for (QWindow* window : QGuiApplication::topLevelWindows()) {

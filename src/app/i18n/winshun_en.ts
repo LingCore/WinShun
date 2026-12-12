@@ -959,6 +959,10 @@
         <translation>Standard</translation>
     </message>
     <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Type to search in OneCommander</translation>
     </message>
@@ -6106,6 +6110,18 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>just type;type to search</translation>
     </message>
     <message>
+        <source>Arke 里打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;双栏;type to search</source>
+        <translation>Arke;typing;dual pane;type to search</translation>
+    </message>
+    <message>
+        <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
+        <translation>Type letters or digits in an Arke file list to search the active pane’s folder.</translation>
+    </message>
+    <message>
         <source>OneCommander 里打字搜索</source>
         <translation>Type to search in OneCommander</translation>
     </message>
@@ -11182,6 +11198,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>字母直达;字母;数字;顺序;左手;单手</source>
         <translation>letter jump;letters;digits;order;left hand;one hand</translation>
+    </message>
+    <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;输入;当前文件夹;双栏;type to search</source>
+        <translation>Arke;typing;input;current folder;dual pane;type to search</translation>
+    </message>
+    <message>
+        <source>仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式</source>
+        <translation>Requires a known folder and a focused file list. Renaming, the address bar and the sidebar keep their usual behavior.</translation>
     </message>
     <message>
         <source>在 OneCommander 里直接打字搜索</source>

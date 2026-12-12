@@ -280,7 +280,9 @@ SettingsSection {
         readonly property string opusTypingTitle: qsTr("Directory Opus 里打字搜索")
         readonly property var opusTypingTerms: qsTr("Opus;DOpus;直接打字;双栏;type to search").split(";")
         readonly property string oneCommanderTypingTitle: qsTr("OneCommander 里打字搜索")
+        readonly property string arkeTypingTitle: qsTr("Arke 里打字搜索")
         readonly property var oneCommanderTypingTerms: qsTr("OneCommander;One Commander;直接打字;双栏;type to search").split(";")
+        readonly property var arkeTypingTerms: qsTr("Arke;直接打字;双栏;type to search").split(";")
         readonly property string dropPieTitle: qsTr("收藏圆盘")
         readonly property var dropPieTerms: qsTr("拖放;拖文件;drag;drop;pie").split(";")
         readonly property bool pasteFound: fits(qsTr("粘贴为文件"), pasteTerms)
@@ -289,9 +291,10 @@ SettingsSection {
         readonly property bool explorerTypingFound: fits(explorerTypingTitle, explorerTypingTerms)
         readonly property bool opusTypingFound: fits(opusTypingTitle, opusTypingTerms)
         readonly property bool oneCommanderTypingFound: fits(oneCommanderTypingTitle, oneCommanderTypingTerms)
+        readonly property bool arkeTypingFound: fits(arkeTypingTitle, arkeTypingTerms)
         readonly property bool dropPieFound: fits(dropPieTitle, dropPieTerms)
         readonly property bool anyFound: pasteFound || folderMenuFound || dialogBarFound
-                                         || explorerTypingFound || opusTypingFound || oneCommanderTypingFound || dropPieFound
+                                         || explorerTypingFound || opusTypingFound || oneCommanderTypingFound || arkeTypingFound || dropPieFound
         function fits(name, terms) {
             return searching && !!search.match(search.revision, { title: name, keywords: terms })
         }
@@ -303,9 +306,9 @@ SettingsSection {
         title: qsTr("内置功能")
         tip: qsTr("随 Win顺 一起提供；关闭后停止对应功能，暂不支持单独卸载")
         inner: [qsTr("粘贴为文件")]
-        keywords: pasteTerms.concat([folderMenuTitle, dialogBarTitle, explorerTypingTitle, opusTypingTitle, oneCommanderTypingTitle,
+        keywords: pasteTerms.concat([folderMenuTitle, dialogBarTitle, explorerTypingTitle, opusTypingTitle, oneCommanderTypingTitle, arkeTypingTitle,
                                        dropPieTitle],
-                                      folderMenuTerms, dialogBarTerms, explorerTypingTerms, opusTypingTerms, oneCommanderTypingTerms,
+                                      folderMenuTerms, dialogBarTerms, explorerTypingTerms, opusTypingTerms, oneCommanderTypingTerms, arkeTypingTerms,
                                       dropPieTerms)
         description: qsTr("用到哪个开哪个")
         shown: pluginsSection.editor !== null && !pluginsSection.detailOpen
@@ -445,6 +448,22 @@ SettingsSection {
                     marked: builtinRow.oneCommanderTypingFound
                     onToggled: (on) => pluginsSection.editor.oneCommanderTyping = on
                     onLinkActivated: pluginsSection.settingRequested("oneCommanderTyping")
+                }
+            }
+            Loader {
+                active: pluginsSection.editor !== null
+                visible: builtinRow.kept(builtinRow.arkeTypingFound)
+                sourceComponent: BuiltinCard {
+                    tile: true
+                    buttonSlot: builtinRow.buttonSlot
+                    glyph: "ph:keyboard"
+                    title: builtinRow.arkeTypingTitle
+                    description: qsTr("在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹")
+                    checked: pluginsSection.editor.arkeTyping
+                    linkText: qsTr("更多设置")
+                    marked: builtinRow.arkeTypingFound
+                    onToggled: (on) => pluginsSection.editor.arkeTyping = on
+                    onLinkActivated: pluginsSection.settingRequested("arkeTyping")
                 }
             }
             Loader {

@@ -6962,6 +6962,7 @@ Window {
                         explorerTypingRow: explorerTypingRow,
                         opusTypingRow: opusTypingRow,
                         oneCommanderTypingRow: oneCommanderTypingRow,
+                        arkeTypingRow: arkeTypingRow,
                         folderMenuRow: folderMenuRow,
                         folderMenuGroupsRow: folderMenuGroupsRow,
                         folderMenuFavoriteKindsRow: folderMenuFavoriteKindsRow,
@@ -7576,6 +7577,23 @@ Window {
                     }
                 }
 
+                SettingRow {
+                    id: arkeTypingRow
+                    title: qsTr("在 Arke 里直接打字搜索")
+                    keywords: qsTr("Arke;直接打字;输入;当前文件夹;双栏;type to search").split(";")
+                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
+                    tip: qsTr("仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式")
+                    unlocks: [folderTypingRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "arkeTypingToggle"
+                        checked: window.editor.arkeTyping
+                        Accessible.name: qsTr("在 Arke 里直接打字搜索")
+                        onToggled: (on) => window.editor.arkeTyping = on
+                    }
+                }
+
                 SettingRow { // GitHub #82
                     id: opusScopeRow
                     sub: true
@@ -7595,7 +7613,7 @@ Window {
                 SettingRow { // GitHub #110
                     id: folderTypingRow
                     sub: true
-                    shown: window.editor.explorerTyping || window.editor.opusTyping || window.editor.oneCommanderTyping
+                    shown: window.editor.explorerTyping || window.editor.opusTyping || window.editor.oneCommanderTyping || window.editor.arkeTyping
                     title: qsTr("在文件夹里打字时")
                     keywords: qsTr("打字;当前文件夹;优先;只搜;其他位置;子文件夹;Listary;Ctrl+Shift+D;current folder;type to search").split(";")
                     description: qsTr("搜索时可按 Ctrl+Shift+D 临时切换范围")
@@ -9639,6 +9657,7 @@ Window {
                                         : which === "dialogBar" ? "dialogBarRow"
                                         : which === "opusTyping" ? "opusTypingRow"
                                         : which === "oneCommanderTyping" ? "oneCommanderTypingRow"
+                                        : which === "arkeTyping" ? "arkeTypingRow"
                                         : "explorerTypingRow")
                 }
             }

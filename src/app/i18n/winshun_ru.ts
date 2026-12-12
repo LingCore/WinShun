@@ -959,6 +959,10 @@
         <translation>Стандартный</translation>
     </message>
     <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Поиск при вводе в Arke</translation>
+    </message>
+    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Поиск в OneCommander при вводе текста</translation>
     </message>
@@ -6119,6 +6123,18 @@
         <translation>просто вводить;вводить текст для поиска</translation>
     </message>
     <message>
+        <source>Arke 里打字搜索</source>
+        <translation>Поиск при вводе в Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;双栏;type to search</source>
+        <translation>Arke;ввод;две панели;поиск при вводе;type to search</translation>
+    </message>
+    <message>
+        <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
+        <translation>Введите буквы или цифры в списке файлов Arke для поиска в папке активной панели.</translation>
+    </message>
+    <message>
         <source>OneCommander 里打字搜索</source>
         <translation>Вводить текст для поиска в OneCommander</translation>
     </message>
@@ -11207,6 +11223,18 @@
     <message>
         <source>字母直达;字母;数字;顺序;左手;单手</source>
         <translation>быстрый переход по буквам;буквы;цифры;порядок;левая рука;одна рука</translation>
+    </message>
+    <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Поиск при вводе в Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;输入;当前文件夹;双栏;type to search</source>
+        <translation>Arke;ввод;текущая папка;две панели;поиск при вводе;type to search</translation>
+    </message>
+    <message>
+        <source>仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式</source>
+        <translation>Работает, когда Arke сообщает папку и фокус в списке файлов. Переименование, адресная строка и боковая панель работают как обычно.</translation>
     </message>
     <message>
         <source>在 OneCommander 里直接打字搜索</source>
