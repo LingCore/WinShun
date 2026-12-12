@@ -11314,6 +11314,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Unchecked sources never appear, even on ↓, without affecting search; uncheck all for search only</translation>
     </message>
     <message>
+        <source>“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
+        <translation>“Recent” is the folders used lately: from Windows’ recent items and WinShun’s own history (a file counts as its folder), newest first, without network drives; none are listed while “Remember searches and opened items” is off</translation>
+    </message>
+    <message>
         <source>已打开文件夹</source>
         <translation>Open folders</translation>
     </message>
@@ -11957,8 +11961,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Favorite</translation>
     </message>
     <message>
-        <source>收藏夹中包含收藏的文件夹、文件、应用和自定义命令</source>
-        <translation>Favorites includes pinned folders, files, apps and custom commands</translation>
+        <source>收藏夹中包含收藏的文件夹、文件、应用和自定义命令。最近文件夹取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
+        <translation>Favorites includes pinned folders, files, apps and custom commands. Recent folders come from Windows’ recent items and WinShun’s own history (a file counts as its folder), newest first, without network drives; none are listed while “Remember searches and opened items” is off</translation>
     </message>
     <message>
         <source>双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开</source>

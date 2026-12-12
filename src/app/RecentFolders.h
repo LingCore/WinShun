@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -19,15 +21,26 @@ struct TimedPath {
 };
 
 // Snapshot (path, lastMs) pairs from History on the GUI thread without coupling
-// RecentFolders to wscore.
-template <typename HistoryT>
-[[nodiscard]] QList<TimedPath> fromHistory(const HistoryT& history)
+// RecentFolders to wscore. The user's portable programs among `apps` (an
+// AppList, or null) are left out: launching one is no visit to its folder, as
+// launching an installed app is none (that one is "app:…" here, no path).
+template <typename HistoryT, typename AppsT>
+[[nodiscard]] QList<TimedPath> fromHistory(const HistoryT& history, const AppsT* apps)
 {
+    QSet<QString> programs;
+    if (apps) {
+        for (const auto& app : *apps) {
+            if (app.portable)
+                programs.insert(app.id.toCaseFolded());
+        }
+    }
     const QStringList& items = history.items();
     QList<TimedPath> out;
     out.reserve(items.size());
-    for (const QString& path : items)
-        out.append({path, history.use(path).last});
+    for (const QString& path : items) {
+        if (programs.isEmpty() || !programs.contains(path.toCaseFolded()))
+            out.append({path, history.use(path).last});
+    }
     return out;
 }
 
@@ -43,8 +56,6 @@ private:
     DWORD m_mask = 0;
 };
 
-// A folder, or a file's folder; empty when it is not there (or not on one of `drives`).
-QString folderOf(const QString& path, const LocalDrives& drives);
 // The *.lnk files in `folder` (native paths), newest written first, at most
 // `max`. Listed with Win32 alone: a QDir listing reads each shortcut's target
 // to tell a link to a folder from one to a file, and a target on a server
@@ -60,11 +71,39 @@ std::vector<QString> shortcutsNewestFirst(const QString& folder, int max);
 // timestamped entries in interleaved order.
 QStringList mergeRecent(const QList<TimedPath>& windows, const QList<TimedPath>& ours, int max);
 
-// Newest first, at most `max`: the folders of what Windows lists as opened
-// lately and those of `history` (Win顺's, with timestamps), merged by recency.
-// Needs COM; looks at the disk.
-QStringList recent(const QList<TimedPath>& history, int max);
-// Legacy overload without timestamps: taken in turns, newest first.
-QStringList recent(const QStringList& history, int max);
+// Reads the recent folders, again and again at little cost, so that what is
+// listed is what there is now (the folder menu reads at every showing): what a
+// shortcut says is kept until it is written again, and what a path was (a
+// folder, a file, gone) until recheck(), so that no showing waits for a disk
+// asleep to say again what it said before. Only what the last read() came
+// across is kept. One thread's own; needs COM.
+class Reader {
+public:
+    // `shortcuts`: the folder of them to read; empty for Windows' Recent.
+    explicit Reader(QString shortcuts = {});
+
+    // Newest first, at most `max`: the folders of what Windows lists as opened
+    // lately and those of `history` (Win顺's), merged by recency.
+    QStringList read(const QList<TimedPath>& history, int max);
+    // Looks at the paths of the last read() again: for after a list was put
+    // up, or before a read() that may wait.
+    void recheck();
+
+private:
+    struct Shortcut {
+        qint64 writtenMs = 0;
+        QString target; // empty: no file behind it
+    };
+    struct Known {
+        QHash<QString, Shortcut> shortcuts; // by shortcut path
+        QHash<QString, DWORD> attributes; // by path
+    };
+    QList<TimedPath> shortcutFolders(int max, const LocalDrives& drives, const Known& before);
+    // A folder, or a file's folder; empty when it is not there (or not on one of `drives`).
+    QString folderOf(const QString& path, const LocalDrives& drives, const Known& before);
+
+    QString m_shortcuts;
+    Known m_known;
+};
 
 } // namespace ws::recentfolders

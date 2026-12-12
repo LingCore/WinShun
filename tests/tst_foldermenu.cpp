@@ -1,8 +1,10 @@
 // Uses an owned window and temporary commands. No global keystrokes, user
 // files or shell configuration are changed; foreground is restored afterward.
 #include "FolderMenu.h"
+#include "AppCatalog.h"
 #include "Favorites.h"
 #include "FileIconProvider.h"
+#include "History.h"
 #include "Phosphor.h"
 #include "PhosphorGlyph.h"
 #include "StyleHook.h"
@@ -653,6 +655,78 @@ private slots:
         QCOMPARE(entry(menu, u"复制路径"_s), -1);
         QVERIFY(entry(menu, u"菜单设置…"_s) >= 0);
     }
+
+    // The recent folders as they are now, not as they were when the menu was
+    // last up: it came with the list gathered after the showing before (the
+    // first with the one gathered at startup), so a folder just used was not
+    // there and a cleared history still was.
+    void recentFoldersAreCurrentWhenShown()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        qputenv("WINSHUN_RECENT", "own"); // Win顺's history alone, not this user's Windows list
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_RECENT"); });
+        const QDir root(temporary.path());
+        QVERIFY(root.mkdir(u"合同"_s));
+        QVERIFY(root.mkdir(u"照片"_s));
+        const QString older = QDir::toNativeSeparators(root.filePath(u"合同"_s));
+        const QString newer = QDir::toNativeSeparators(root.filePath(u"照片"_s));
+        History history(temporary.filePath(u"history.txt"_s));
+        history.record(older, 1'000);
+
+        // Asked for by the hotkey over whatever is in front, and never put on
+        // the screen: the window given to it is not shown.
+        if (!::GetForegroundWindow())
+            QSKIP("No window is in front to ask the menu over");
+        QWindow menuWindow;
+        FolderMenu menu(&history, nullptr);
+        menu.setWindow(&menuWindow);
+        menu.setGroups(false, true, false);
+        menu.setRecordHistory(true); // gathers in the background, as at startup
+        QSignalSpy changed(&menu, &FolderMenu::entriesChanged);
+        const auto listed = [&] {
+            changed.clear();
+            menu.hotkeyPressed();
+            if (!changed.wait(5000))
+                return QStringList {u"no menu"_s};
+            QStringList folders;
+            for (const auto& value : menu.entries()) {
+                const QVariantMap group = value.toMap();
+                if (group.value(u"text"_s).toString() != u"最近的文件夹"_s)
+                    continue;
+                for (const auto& child : group.value(u"children"_s).toList())
+                    folders.append(child.toMap().value(u"tooltip"_s).toString());
+            }
+            return folders;
+        };
+        QCOMPARE(listed(), QStringList {older});
+        history.record(newer, 2'000);
+        QCOMPARE(listed(), (QStringList {newer, older}));
+
+        // Launching a portable program of the user's is no visit to its folder.
+        QVERIFY(root.mkdir(u"工具"_s));
+        const QString program = QDir::toNativeSeparators(root.filePath(u"工具/小工具.exe"_s));
+        QFile stub(program); // never run
+        QVERIFY(stub.open(QIODevice::WriteOnly));
+        stub.close();
+        AppInfo info;
+        info.name = u"小工具"_s;
+        info.id = program;
+        info.portable = true;
+        AppCatalog apps;
+        apps.setApps(std::make_shared<const AppList>(AppList {info}));
+        menu.setCatalogs(&apps, nullptr);
+        history.record(program, 3'000);
+        QCOMPARE(listed(), (QStringList {newer, older}));
+        menu.setCatalogs(nullptr, nullptr);
+        history.remove(program);
+
+        history.remove(older);
+        QCOMPARE(listed(), QStringList {newer});
+        history.clear();
+        QCOMPARE(listed(), QStringList());
+    }
+
     void directFolderGroups()
     {
         QVariantList children;
