@@ -67,6 +67,7 @@ qt_add_library(WinShunCaptureApp SHARED
     PinImage.cpp PinImage.h
     CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp CaptureSavePreview.cpp OverlayPixelsPreview.cpp OverlayMemoryPreview.cpp LinePreview.cpp TaskViewPreview.cpp PinKeyLook.h
     RawClicks.cpp RawClicks.h
+    RawKeys.cpp RawKeys.h
     Protocol.cpp Protocol.h
     PluginShell.cpp PluginShell.h
     PresenterHost.cpp PresenterHost.h

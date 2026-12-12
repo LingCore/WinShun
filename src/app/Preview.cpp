@@ -23021,6 +23021,22 @@ bool captureProbeKeyFree(const QString& shortcut)
     return true;
 }
 
+// The probe's foreground fixture stands for a game: the presses of one key it
+// hears are counted (not its repeats), which is all a game would get of it.
+struct CaptureProbeKeys {
+    WNDPROC original = nullptr;
+    UINT vk = 0;
+    std::atomic<int> presses {0};
+};
+CaptureProbeKeys captureProbeKeys;
+
+LRESULT CALLBACK captureProbeKeyProc(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+    if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && w == captureProbeKeys.vk && !(l & (1 << 30)))
+        ++captureProbeKeys.presses;
+    return ::CallWindowProcW(captureProbeKeys.original, window, message, w, l);
+}
+
 // Exercise the real App -> plugin host -> capture process path, with keyboard
 // input confined to an owned foreground fixture and the plugin's own overlay.
 bool probeCaptureHotkeys(App& app, const QString& original, bool compare, const QDir& out, QJsonObject& report)
@@ -23145,6 +23161,9 @@ bool probeCaptureHotkeys(App& app, const QString& original, bool compare, const 
     win32::UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     report.insert(u"host_integrity_rid"_s, int(integrityOf(::GetCurrentProcess())));
     report.insert(u"capture_integrity_rid"_s, int(integrityOf(process.get())));
+    // The fixture of higher integrity than the plugin (--strict): as an
+    // administrator's game is for a plugin without those rights.
+    const bool outranked = integrityOf(process.get()) < integrityOf(::GetCurrentProcess());
     if (!fire(original, u"before_settings"_s)) return false;
     if (compare) {
         // Compare warm presses on the same desktop. The card used to pay the
@@ -23233,23 +23252,143 @@ bool probeCaptureHotkeys(App& app, const QString& original, bool compare, const 
     editor->plugins()->setEnabled(u"winshun.capture"_s, true);
     ::SetForegroundWindow(fixture);
     check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"ignore_holds_key_over_a_window"_s);
-    MONITORINFO monitor {sizeof monitor};
-    ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
-    const RECT& all = monitor.rcMonitor;
-    ::ShowWindow(fixture, SW_RESTORE);
-    ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-    ::SetWindowPos(fixture, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top,
-        SWP_NOZORDER | SWP_FRAMECHANGED);
-    ::SetForegroundWindow(fixture);
-    pump(100);
+    // The fixture as a game: a program filling its monitor, or a window again.
+    const auto coverMonitor = [&](bool full) {
+        if (full) {
+            MONITORINFO monitor {sizeof monitor};
+            ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
+            const RECT& all = monitor.rcMonitor;
+            ::ShowWindow(fixture, SW_RESTORE);
+            ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            ::SetWindowPos(fixture, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top,
+                SWP_NOZORDER | SWP_FRAMECHANGED);
+            ::SetForegroundWindow(fixture);
+            pump(100);
+        } else {
+            ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+            ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
+        }
+    };
+    coverMonitor(true);
     if (check(::GetForegroundWindow() == fixture, u"full_screen_fixture_in_front"_s)) {
         check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
-        ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
+        coverMonitor(false);
         check(wait([&] { return !captureProbeKeyFree(rebound); }), u"ignore_holds_key_again"_s);
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
     check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_final_release"_s);
+    // 再按一次 (GitHub #676): over a game the key is let go of, so the game
+    // hears the first press as it hears every one; that press shows the hint
+    // and starts no capture, and the same key again within 1.5 s does. Real
+    // keys, sent to the fixture that stands for the game and counts them.
+    {
+        QSettings config(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
+        config.setValue(u"Capture/GuardedKeys"_s, 1); config.sync();
+    }
+    editor->plugins()->setEnabled(u"winshun.capture"_s, true);
+    UINT reboundModifiers = 0, reboundVk = 0;
+    MessageWindow::parseHotkey(rebound, &reboundModifiers, &reboundVk);
+    captureProbeKeys.vk = reboundVk;
+    captureProbeKeys.original = reinterpret_cast<WNDPROC>(
+        ::SetWindowLongPtrW(fixture, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(captureProbeKeyProc)));
+    const auto hintShown = [&] {
+        struct Find { DWORD pid = 0; bool found = false; } find;
+        ::GetWindowThreadProcessId(captureWindow(), &find.pid);
+        ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+            auto& f = *reinterpret_cast<Find*>(data);
+            DWORD owner = 0; ::GetWindowThreadProcessId(window, &owner);
+            if (!f.pid || owner != f.pid || !::IsWindowVisible(window)) return TRUE;
+            wchar_t text[256]; ::GetWindowTextW(window, text, int(std::size(text)));
+            const QString title = QString::fromWCharArray(text);
+            if (title.startsWith(u"再按一次") || title.startsWith(u"Press again", Qt::CaseInsensitive)) {
+                f.found = true; return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&find));
+        return find.found;
+    };
+    // The chord: modifiers down, the key down `downs` times (a key held down
+    // repeats), `gap` ms apart, then everything up.
+    const auto pressRebound = [&](int downs, int gap) {
+        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
+            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
+        for (const auto& [flag, key] : modifierKeys) if (reboundModifiers & flag) keyEvent(key, false);
+        bool sent = true;
+        for (int i = 0; i < downs; ++i) { sent = keyEvent(WORD(reboundVk), false) && sent; pump(gap); }
+        keyEvent(WORD(reboundVk), true);
+        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
+            if (reboundModifiers & it->first) keyEvent(it->second, true);
+        return sent;
+    };
+    const auto settleInGame = [&] {
+        ::SetForegroundWindow(fixture);
+        return wait([&] { return ::GetForegroundWindow() == fixture && captureProbeKeyFree(rebound); });
+    };
+    ::SetForegroundWindow(fixture);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"again_holds_key_over_a_window"_s);
+    coverMonitor(true);
+    const bool againInFront = check(::GetForegroundWindow() == fixture, u"again_full_screen_fixture_in_front"_s);
+    if (againInFront && outranked) {
+        // A program of higher integrity than the plugin (--strict) shows no raw
+        // input of the plugin its keys: the key stays held as before (the first
+        // press is the hint's, the game does not hear it) and the second captures.
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"again_keeps_key_over_a_higher_integrity_program"_s);
+        const int heard = captureProbeKeys.presses;
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_outranked_first_press_shows_hint"_s);
+        check(captureProbeKeys.presses == heard, u"again_outranked_first_press_is_the_hints"_s);
+        pump(300);
+        check(!windowOf(false), u"again_outranked_first_press_starts_no_capture"_s);
+        QElapsedTimer since;
+        since.start();
+        pressRebound(1, 30);
+        finish(u"again_outranked_second_press"_s, since, nullptr);
+    } else if (againInFront
+        && check(wait([&] { return captureProbeKeyFree(rebound); }), u"again_lets_key_go_over_full_screen"_s)) {
+        // The first press: the game hears it, the hint is up, nothing is captured.
+        int heard = captureProbeKeys.presses;
+        check(pressRebound(1, 30), u"again_first_press_sent"_s);
+        check(wait([&] { return captureProbeKeys.presses == heard + 1; }), u"again_first_press_reaches_game"_s);
+        check(wait(hintShown), u"again_first_press_shows_hint"_s);
+        pump(300);
+        check(!windowOf(false), u"again_first_press_starts_no_capture"_s);
+        // The same key again while the hint is up: the capture (the game hears this press too).
+        ++heard;
+        QElapsedTimer since;
+        since.start();
+        check(pressRebound(1, 30), u"again_second_press_sent"_s);
+        finish(u"again_second_press"_s, since, nullptr);
+        check(captureProbeKeys.presses == heard + 1, u"again_second_press_reaches_game"_s);
+        check(!hintShown(), u"again_hint_gone_with_the_capture"_s);
+        // Too late for the first: the hint again, no capture.
+        settleInGame();
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_late_press_shows_hint"_s);
+        check(wait([&] { return !hintShown(); }), u"again_hint_goes_by_itself"_s);
+        pump(100); // beyond the second press's 1.5 s, whatever the hint's timer did
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_press_after_hint_gone_shows_hint_again"_s);
+        pump(300);
+        check(!windowOf(false), u"again_press_after_hint_gone_starts_no_capture"_s);
+        // One press held down repeats; the repeats are not the second press.
+        check(wait([&] { return !hintShown(); }), u"again_hint_gone_before_held_key"_s);
+        heard = captureProbeKeys.presses;
+        pressRebound(6, 60); // 6 downs, 60 ms apart: well inside the hint's 1.5 s
+        check(hintShown(), u"again_held_key_shows_hint"_s);
+        pump(300);
+        check(!windowOf(false), u"again_held_key_is_one_press"_s);
+        check(captureProbeKeys.presses == heard + 1, u"again_held_key_reaches_game"_s);
+        check(wait([&] { return !hintShown(); }), u"again_hint_gone_after_held_key"_s);
+    }
+    if (againInFront) {
+        // Out of the game the key is held, and the capture is at once.
+        coverMonitor(false);
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"again_holds_key_again_outside_a_game"_s);
+        fire(rebound, u"again_outside_a_game"_s);
+    }
+    captureProbeKeys.vk = 0;
+    editor->plugins()->setEnabled(u"winshun.capture"_s, false);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"again_final_release"_s);
     report.insert(u"capture_hotkey_checks"_s, checks);
     report.insert(u"capture_hotkeys_passed"_s, passed);
     QFile pluginLog(Settings::profile() + u"/plugins.log"_s);

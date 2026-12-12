@@ -37,6 +37,7 @@
 #include "PinWindow.h"
 #include "PrintScreen.h"
 #include "RawClicks.h"
+#include "RawKeys.h"
 #include "RecordingPointer.h"
 #include "platform/RegistryWatch.h"
 #include "SavedFile.h"
@@ -46,6 +47,7 @@
 #include "WindowFrame.h"
 #include "platform/WindowEffects.h"
 #include "platform/Foreground.h"
+#include "platform/Integrity.h"
 
 #include <QTimer>
 #include <QClipboard>
@@ -108,6 +110,18 @@ constexpr bool heldBackInGames(int id) noexcept
 {
     return id == CaptureKey || id == PrintScreenKey || id == OcrKey || id == OcrTableKey || id == TranslateKey
         || id == PinCaptureKey || id == CopyCaptureKey;
+}
+
+// Whether the capture hotkeys are not held now (GameGuard.h's guardedKeysLetGo):
+// a game in front and a choice that gives its keys back. 再按一次 listens
+// to the keys it gave up, which Windows shows no raw input of ours while a
+// program of higher integrity (run as administrator) is in front: asked only
+// then, as it costs a look at the program.
+bool keysLetGoNow(GuardedKeys mode, const ForegroundFacts& facts)
+{
+    const bool guarded = shortcutGuarded(facts);
+    const bool outranked = guarded && mode == GuardedKeys::Again && integrity::higherThanOurs(::GetForegroundWindow());
+    return guardedKeysLetGo(mode, guarded, outranked);
 }
 
 bool isDarkMode()
@@ -289,7 +303,7 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     m_guardWatch.setTimerType(Qt::CoarseTimer);
     connect(&m_guardWatch, &QTimer::timeout, this, [this] {
         const ForegroundFacts facts = foreground::facts();
-        const bool letGo = shortcutGuarded(facts);
+        const bool letGo = keysLetGoNow(static_cast<GuardedKeys>(m_settings.options().guardedKeys), facts);
         if (letGo == m_keysLetGo)
             return;
         m_keysLetGo = letGo;
@@ -644,6 +658,7 @@ void CaptureApp::shutdown()
 {
     ++m_hotkeyRevision;
     m_guardWatch.stop();
+    m_rawKeys.reset();
     if (m_hostHotkeys)
         m_protocol.tool(u"register_hotkeys"_s, {{u"keys"_s, QJsonArray()}});
     if (m_presenter)
@@ -1031,30 +1046,50 @@ void CaptureApp::applyHotkeys()
     for (int id = CaptureKey; id <= LastRegisteredKey; ++id)
         ::UnregisterHotKey(m_window, id);
     if (m_settings.recordingHotkey()) {
+        m_rawKeys.reset(); // what is pressed is the settings window's, not a shortcut
         if (m_hostHotkeys)
             m_protocol.tool(u"register_hotkeys"_s, {{u"keys"_s, QJsonArray()}});
         return; // the keys being pressed must reach the settings window (Win顺 is told nothing: a moment)
     }
-    // 不响应, in a game: the keys it holds back are not held at all there, or
-    // the game would not get them either (GameGuard.h's guardedKeysLetGo).
-    // Looked at four times a second while that is the choice, and by nothing
-    // else: what makes a game (full screen, the pointer hidden and kept) changes
-    // without the window in front changing.
-    const bool watched = m_capture && static_cast<GuardedKeys>(m_settings.options().guardedKeys) == GuardedKeys::Ignore;
+    // 再按一次 and 不响应, in a game: the keys they hold back are not held at
+    // all there, or the game would not get them either (GameGuard.h's
+    // guardedKeysLetGo). Looked at four times a second while one of them is the
+    // choice, and by nothing else: what makes a game (full screen, the pointer
+    // hidden and kept) changes without the window in front changing.
+    const auto guarding = static_cast<GuardedKeys>(m_settings.options().guardedKeys);
+    const bool watched = m_capture && guarding != GuardedKeys::Go;
     if (!watched) {
         m_guardWatch.stop();
         m_keysLetGo = false;
     } else if (!m_guardWatch.isActive()) {
-        m_keysLetGo = shortcutGuarded(foreground::facts());
+        m_keysLetGo = keysLetGoNow(guarding, foreground::facts());
         m_guardWatch.start();
     }
+    // 再按一次 still needs the presses of those keys: read from the keyboard
+    // while the game has them (RawKeys). Without raw input, held as before: the
+    // first press is the hint's, and the game does not hear it.
+    if (!guardedKeysListened(guarding, m_keysLetGo))
+        m_rawKeys.reset();
+    else if (!m_rawKeys) {
+        m_rawKeys = std::make_unique<RawKeys>([this](int id) {
+            // Not from inside the window's procedure: a capture started there, or
+            // this ended, would be pulled from under it.
+            QMetaObject::invokeMethod(this, [this, id] { hotkey(id, true); }, Qt::QueuedConnection);
+        });
+        if (!m_rawKeys->active()) {
+            diagnostics::record(u"capture-raw-keys-unavailable"_s, {{u"active"_s, false}});
+            m_rawKeys.reset();
+        }
+    }
+    const bool listenable = m_rawKeys != nullptr;
+    std::vector<ListenedKey> listened;
     QStringList declared; // ours, held now or not: Win顺 leaves them alone
     QStringList wanted;
     bool failed = false;
     CaptureSettings::Problems problems;
     if (m_capture) {
         const CaptureOptions& o = m_settings.options();
-        const auto take = [this, &declared, &wanted, &failed](int id, const QString& hotkey) -> QString {
+        const auto take = [this, guarding, listenable, &listened, &declared, &wanted, &failed](int id, const QString& hotkey) -> QString {
             UINT modifiers = 0;
             UINT vk = 0;
             if (hotkey.isEmpty())
@@ -1062,8 +1097,14 @@ void CaptureApp::applyHotkeys()
             const bool valid = hotkeys::parse(hotkey, &modifiers, &vk);
             if (valid)
                 declared.append(hotkey);
-            if (valid && m_keysLetGo && heldBackInGames(id))
-                return {};
+            if (valid && m_keysLetGo && heldBackInGames(id)) {
+                if (guarding == GuardedKeys::Ignore)
+                    return {};
+                if (listenable) {
+                    listened.push_back({id, modifiers, vk});
+                    return {};
+                }
+            }
             if (valid)
                 wanted.append(hotkey);
             if (valid && (m_hostHotkeys || ::RegisterHotKey(m_window, id, modifiers, vk)))
@@ -1101,6 +1142,12 @@ void CaptureApp::applyHotkeys()
         if (m_presenter)
             m_presenter->setHotkeyText(o.presentHotkey);
         m_settings.setProblems(problems); // shown next to each shortcut
+    }
+    if (m_rawKeys) {
+        if (listened.empty())
+            m_rawKeys.reset(); // no key of ours to hear
+        else
+            m_rawKeys->setKeys(std::move(listened));
     }
     // Win顺 leaves these to the plugin (winshun/hotkeys): Win+Shift+S, its
     // taskbar search's second key, and its quick paste's digits. One it held
@@ -3548,13 +3595,15 @@ LRESULT CALLBACK CaptureApp::windowProc(HWND hwnd, UINT message, WPARAM w, LPARA
     return ::DefWindowProcW(hwnd, message, w, l);
 }
 
-void CaptureApp::hotkey(int id)
+void CaptureApp::hotkey(int id, bool listened)
 {
+    if (listened && m_settings.recordingHotkey())
+        return; // a key box is recording: what is pressed is its shortcut, not ours
     // 游戏和全屏程序里按截图快捷键 (GameGuard.h): at once, only pressed again
     // while the hint is up, or not at all. A press that does nothing on
     // purpose still leaves a trace, or "the key does nothing" has nothing to
     // tell it by.
-    const auto heldInFullScreen = [this, id] {
+    const auto heldInFullScreen = [this, id, listened] {
         const auto mode = static_cast<GuardedKeys>(m_settings.options().guardedKeys);
         if (!m_capture || m_capture->busy() || mode == GuardedKeys::Go) {
             m_keyAgain = {};
@@ -3571,7 +3620,7 @@ void CaptureApp::hotkey(int id)
         else
             hideKeyAgainHint();
         diagnostics::record(u"capture-hotkey-held"_s, {{u"key"_s, id}, {u"program"_s, facts.program},
-            {u"again"_s, verdict == KeyVerdict::Hint}, {u"said"_s, said}});
+            {u"again"_s, verdict == KeyVerdict::Hint}, {u"said"_s, said}, {u"listened"_s, listened}});
         return true;
     };
     switch (id) {

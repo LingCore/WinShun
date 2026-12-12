@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 
 namespace ws {
@@ -118,8 +119,9 @@ inline bool shortcutGuarded(const ForegroundFacts& facts)
 }
 
 // The same key a second time within kKeyAgainMs goes; another key, or one
-// later, starts over with its own hint. Mashing a key the game uses too
-// gets there as well: Ignore is for that.
+// later, starts over with its own hint. The game hears every press (see
+// guardedKeysListened), so a key it uses too still works there; mashing it
+// does start a capture, and Ignore is for that.
 inline KeyVerdict guardedKeyPress(GuardedKeys mode, bool guarded, int id, qint64 now, KeyAgain& waited) noexcept
 {
     const KeyAgain before = std::exchange(waited, {});
@@ -133,17 +135,63 @@ inline KeyVerdict guardedKeyPress(GuardedKeys mode, bool guarded, int id, qint64
     return KeyVerdict::Hint;
 }
 
-// 不响应 has to give the key up, not only leave the press unanswered: Windows
-// keeps a key registered as a hotkey from the program in front whatever is
-// done with it, so the game lost a key it uses too (reported 2026-12-10;
-// ShareX and Flow Launcher ignore the press and have the same complaint).
-// Sent again it is an injected key, which games reading raw input do not
-// take, and a keyboard hook in front of a game costs it time on every key.
-// So while a game is in front those hotkeys are not registered at all, and
-// are again once it is not. Not for 再按一次, which needs the first press.
-constexpr bool guardedKeysLetGo(GuardedKeys mode, bool guarded) noexcept
+// Both choices have to give the key up, not only leave the press unanswered:
+// Windows keeps a key registered as a hotkey from the program in front
+// whatever is done with it, so the game lost a key it uses too (不响应,
+// reported 2026-12-10; 再按一次, GitHub #676, whose first press the game never
+// heard; ShareX and Flow Launcher ignore the press and have the same
+// complaint). Sent again it is an injected key, which games reading raw input
+// do not take, and a keyboard hook in front of a game costs it time on every
+// key. So while a game is in front those hotkeys are not registered at all,
+// and are again once it is not.
+//
+// Except 再按一次 over a program of higher integrity than this one (run as
+// administrator, ours not): Windows (UIPI) lets no raw input of ours see its
+// keys, so the presses would go unheard, no hint and no capture. There the
+// key stays held as before: the first press is the hint's, the game does not
+// hear it, and the second one captures. `outranked`: that program is in front.
+constexpr bool guardedKeysLetGo(GuardedKeys mode, bool guarded, bool outranked) noexcept
 {
-    return mode == GuardedKeys::Ignore && guarded;
+    if (!guarded)
+        return false;
+    return mode == GuardedKeys::Ignore || (mode == GuardedKeys::Again && !outranked);
+}
+
+// 再按一次 still has to see the presses it gave up: read from the keyboard's
+// raw input, which takes nothing from the game and costs it no time (RawKeys).
+// 不响应 does not look at them at all. `letGo`: guardedKeysLetGo's answer.
+constexpr bool guardedKeysListened(GuardedKeys mode, bool letGo) noexcept
+{
+    return letGo && mode == GuardedKeys::Again;
+}
+
+// A key listened for: its modifiers as RegisterHotKey takes them (MOD_ALT 1,
+// MOD_CONTROL 2, MOD_SHIFT 4, MOD_WIN 8) and its virtual-key code.
+struct ListenedKey {
+    int id = -1;
+    unsigned modifiers = 0;
+    unsigned vk = 0;
+};
+inline constexpr unsigned kListenedModifiers = 0xF;
+
+// The key a press completes: its key with exactly its modifiers held, as a
+// hotkey would have taken it (Ctrl+Alt+Shift+A is not Ctrl+Alt+A).
+constexpr std::optional<int> listenedKeyPressed(std::span<const ListenedKey> keys, unsigned vk, unsigned held) noexcept
+{
+    for (const ListenedKey& key : keys) {
+        if (key.vk == vk && (key.modifiers & kListenedModifiers) == (held & kListenedModifiers))
+            return key.id;
+    }
+    return std::nullopt;
+}
+
+constexpr bool isListenedKey(std::span<const ListenedKey> keys, unsigned vk) noexcept
+{
+    for (const ListenedKey& key : keys) {
+        if (key.vk == vk)
+            return true;
+    }
+    return false;
 }
 
 // The hint cannot stand over a game in exclusive full screen: unseen on

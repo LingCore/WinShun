@@ -6,8 +6,10 @@
 #include "CaptureSettings.h"
 #include "FeatureWords.h"
 #include "GameGuard.h"
+#include "KeyPresses.h"
 #include "OcrBubbleWatch.h"
 #include "ToolbarLayout.h"
+#include "platform/HotkeyText.h"
 #include "platform/IniStore.h"
 
 #include <QFile>
@@ -18,6 +20,10 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <optional>
+#include <span>
+#include <vector>
 
 #include <windows.h>
 
@@ -172,15 +178,88 @@ private slots:
         QCOMPARE(guardedKeyPress(GuardedKeys::Again, true, 1, 9200, waited), KeyVerdict::Hint);
     }
 
-    // 不响应: a key held as a hotkey never reaches the game, whatever is done
-    // with the press. In a game the keys are let go of, and only for 不响应:
-    // 再按一次 needs the first press, 直接截图 every one.
-    void ignoredKeysAreLetGoInAGame()
+    // A key held as a hotkey never reaches the game, whatever is done with the
+    // press. In a game the keys are let go of for 再按一次 as for 不响应 (the
+    // game hears the first press; GitHub #676), not for 直接截图, which takes
+    // every one. Only 再按一次 listens for the presses it gave up, and not
+    // over a program of higher integrity, whose keys no raw input of ours sees
+    // (UIPI): there the key stays held, as before.
+    void guardedKeysAreLetGoInAGame()
     {
-        QVERIFY(guardedKeysLetGo(GuardedKeys::Ignore, true));
-        QVERIFY(!guardedKeysLetGo(GuardedKeys::Ignore, false));
-        QVERIFY(!guardedKeysLetGo(GuardedKeys::Again, true));
-        QVERIFY(!guardedKeysLetGo(GuardedKeys::Go, true));
+        QVERIFY(guardedKeysLetGo(GuardedKeys::Ignore, true, false));
+        QVERIFY(guardedKeysLetGo(GuardedKeys::Ignore, true, true)); // nothing is listened for: any program's key is let go
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Ignore, false, false));
+        QVERIFY(guardedKeysLetGo(GuardedKeys::Again, true, false));
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Again, true, true)); // unheard there: held, the hint on the first press
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Again, false, false));
+        QVERIFY(!guardedKeysLetGo(GuardedKeys::Go, true, false));
+
+        QVERIFY(guardedKeysListened(GuardedKeys::Again, true));
+        QVERIFY(!guardedKeysListened(GuardedKeys::Again, false));
+        QVERIFY(!guardedKeysListened(GuardedKeys::Ignore, true));
+        QVERIFY(!guardedKeysListened(GuardedKeys::Go, true));
+    }
+
+    // The keys heard instead of held: the key and exactly its modifiers, as a
+    // hotkey is taken (the modifier bits are RegisterHotKey's).
+    void listenedKeysAreTheHotkeysChords()
+    {
+        constexpr unsigned alt = MOD_ALT, control = MOD_CONTROL, shift = MOD_SHIFT, win = MOD_WIN;
+        const std::vector<ListenedKey> keys {
+            {1, control | alt | MOD_NOREPEAT, 'A'}, // as hotkeys::parse hands them over
+            {2, 0, VK_SNAPSHOT},
+            {3, win | shift, 'S'},
+            {4, shift, 'A'},
+        };
+        const auto pressed = [&keys](unsigned vk, unsigned held) { return listenedKeyPressed(keys, vk, held).value_or(-1); };
+        QCOMPARE(pressed('A', control | alt), 1);
+        QCOMPARE(pressed('A', control), -1); // a modifier short
+        QCOMPARE(pressed('A', control | alt | shift), -1); // one too many
+        QCOMPARE(pressed('A', 0), -1);
+        QCOMPARE(pressed('A', shift), 4); // the same key with its own
+        QCOMPARE(pressed(VK_SNAPSHOT, 0), 2);
+        QCOMPARE(pressed(VK_SNAPSHOT, alt), -1);
+        QCOMPARE(pressed('S', win | shift), 3);
+        QCOMPARE(pressed('B', control | alt), -1);
+        QVERIFY(!listenedKeyPressed(std::span<const ListenedKey>(), 'A', 0));
+
+        QVERIFY(isListenedKey(keys, 'A'));
+        QVERIFY(isListenedKey(keys, VK_SNAPSHOT));
+        QVERIFY(!isListenedKey(keys, VK_CONTROL)); // a modifier is never the key
+        QVERIFY(!isListenedKey(std::span<const ListenedKey>(), 'A'));
+
+        // What hotkeys::parse says of the shortcuts the settings take.
+        struct Shortcut {
+            QString text;
+            unsigned held;
+            UINT vk;
+        };
+        for (const Shortcut& shortcut : {Shortcut {u"Ctrl+Alt+A"_s, control | alt, 'A'}, Shortcut {u"PrintScreen"_s, 0, VK_SNAPSHOT},
+                 Shortcut {u"Win+Shift+S"_s, win | shift, 'S'}, Shortcut {u"F12"_s, 0, VK_F12}}) {
+            UINT modifiers = 0, vk = 0;
+            QVERIFY2(ws::hotkeys::parse(shortcut.text, &modifiers, &vk), qPrintable(shortcut.text));
+            const std::vector<ListenedKey> one {{9, modifiers, vk}};
+            QCOMPARE(listenedKeyPressed(one, shortcut.vk, shortcut.held).value_or(-1), 9);
+        }
+    }
+
+    // A key held down repeats: only its first press is one, so the second
+    // press 再按一次 waits for is never the first one's repeat (RawKeys feeds
+    // this the keyboard's events).
+    void aHeldListenedKeyIsOnePress()
+    {
+        KeyPresses presses;
+        QVERIFY(presses.down('A', 1000)); // pressed
+        QVERIFY(!presses.down('A', 1500)); // the keyboard repeats it ...
+        QVERIFY(!presses.down('A', 1530));
+        QVERIFY(!presses.down('A', 1560));
+        presses.up('A');
+        QVERIFY(presses.down('A', 1700)); // ... and a tap after it let go is another
+        presses.up('A');
+        QVERIFY(presses.down('B', 1750)); // another key
+        QVERIFY(presses.down('A', 1800)); // its own press, B still down
+        // A release nobody heard: down again long after the last event is a new press.
+        QVERIFY(presses.down('A', 1800 + KeyPresses::kLostReleaseMs + 1));
     }
 
     // GitHub #83: the recording's options and the folders, defaults and a round trip.
