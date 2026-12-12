@@ -198,6 +198,26 @@
         <translation>Clear</translation>
     </message>
     <message>
+        <source>角落停留多久才触发</source>
+        <translation>Time in a corner before it triggers</translation>
+    </message>
+    <message>
+        <source>鼠标推到角落后要停留这么久才做事，防止手滑碰到（默认 0.15 秒）</source>
+        <translation>How long the pointer stays in a corner before its rule is done, so that a slip does not trigger it (0.15 s by default)</translation>
+    </message>
+    <message>
+        <source>%1 秒</source>
+        <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>缩短停留时间</source>
+        <translation>Shorten the time</translation>
+    </message>
+    <message>
+        <source>延长停留时间</source>
+        <translation>Lengthen the time</translation>
+    </message>
+    <message>
         <source>贴着屏幕边滚滚轮</source>
         <translation>Wheel at a screen edge</translation>
     </message>
@@ -289,10 +309,6 @@
         <translation>While paused, mouse buttons, corners and edges act normally; type “gestures” in WinShun to pause or resume too</translation>
     </message>
     <message>
-        <source>这些程序里鼠标按键和平常一样，角落和屏幕边也不触发</source>
-        <translation>Mouse buttons act normally there, and corners and edges do nothing</translation>
-    </message>
-    <message>
         <source>暂停鼠标手势</source>
         <translation>Pause mouse gestures</translation>
     </message>
@@ -321,12 +337,24 @@
         <translation>No gestures in these programs</translation>
     </message>
     <message>
+        <source>这些程序里鼠标按键和平常一样，角落和屏幕边也不触发（想让角落和屏幕边照常用，打开下一项）。在要排除的程序里，用手势、角落或快捷键做“这个程序里不用手势”，也能直接加进来</source>
+        <translation>Mouse buttons act normally there, and corners and edges do nothing (turn on the next option to keep them). A gesture, corner or shortcut set to “No gestures in this program”, done in the program, adds it too</translation>
+    </message>
+    <message>
         <source>添加程序</source>
         <translation>Add a program</translation>
     </message>
     <message>
         <source>还没有</source>
         <translation>None yet</translation>
+    </message>
+    <message>
+        <source>排除的程序里，角落和屏幕边照常用</source>
+        <translation>Corners and edges still work in those programs</translation>
+    </message>
+    <message>
+        <source>开着时，上面的程序只是鼠标按键不触发手势，推到角落、在屏幕边蹭或滚滚轮照常做事。比如 Photoshop 里右键留给它自己，贴着屏幕边调音量仍然可以</source>
+        <translation>On: the programs above only keep the mouse buttons plain; pushing into a corner, rubbing an edge or turning the wheel at an edge still works there. For example the right button stays Photoshop's while the volume at the screen's edge still works</translation>
     </message>
     <message>
         <source>恢复</source>

@@ -11,11 +11,11 @@
 - **选中文字后画**：先选中一段文字再画，手势就用这段字。默认：↓ 复制，↑ 网页搜索，→ 翻译（结果显示在气泡里，点一下复制；翻译服务的密钥不对时气泡里直接说明，#444）。没选中文字时，还是平常的手势。选中的文字由 Win顺 用 Windows 的 UI 自动化来读，不经过剪贴板，剪贴板里原来的东西不会被换掉。浏览器、VS Code、微信等用 Chromium 做的程序和 Firefox 里画的时候不读（一读它们就打开整套无障碍功能，变慢，VS Code 还会进入屏幕阅读器模式）：同一个手势平常也有动作的做平常的；只给选中文字设的手势，和翻译、搜索、二维码这类要用选中文字的动作，松手后 Win顺 替你按一下 Ctrl+C 读出来，读完把剪贴板原样放回去。
 - **选中文字后按快捷键**：在设置窗口“选中文字时”一页下面加一个快捷键（比如 Ctrl+Alt+T），选中文字后按它就翻译，动作可以改成复制、网页搜索等。这个在浏览器、VS Code、微信里也能用：Win顺 读不到时，替你按一下 Ctrl+C 读出选中的字，读完马上把剪贴板原样放回去，Win顺 自己的剪贴板历史里不会多一条（Windows 的剪贴板历史 Win+V 会记下这段字）。快捷键被别的程序占用时，设置里会标红。在浏览器里用要 Win顺 0.42.0 或更新的版本。
 - **屏幕分区**：同一个手势在屏幕四个角上画可以做不同的事，比如只在右下角画圈才关机。角上的范围是屏幕宽、高各五分之一。
-- **触发角**：把鼠标推到屏幕角落停一下就执行；**摩擦边**：在屏幕边上来回蹭几下就执行。只算屏幕的外边缘，两块屏幕相接的地方不算。默认都没设置。
+- **触发角**：把鼠标推到屏幕角落停一下就执行，停多久可以在设置窗口“角落和屏幕边”一页调（默认 0.15 秒，手滑容易碰到就调长，#651）；**摩擦边**：在屏幕边上来回蹭几下就执行。只算屏幕的外边缘，两块屏幕相接的地方不算。默认都没设置。
 - **贴着屏幕边滚滚轮**（2.4.0，#570）：把鼠标推到屏幕边上顶住，再滚滚轮，滚一格做一次，每条边的向上滚、向下滚各设一个动作，比如左边调音量、右边调亮度、上边切换标签页。顶住的时候那条边上亮起一小段，表示这里的滚轮现在归手势；离开边缘哪怕几个像素，滚轮就照常滚页面。按着 Ctrl、Alt、Shift、Win 或鼠标键时不算，全屏的程序和排除名单里的程序里也不算。在设置窗口“角落和屏幕边”一页下面设置，默认都没设置。
 - **按住手势键滚滚轮**：默认切换上一个、下一个标签页；滚过滚轮，松开按键不弹菜单。不同的手势键可以设不同的动作。
 - **每个程序单独设置**：某个手势只在某个程序里换成别的动作，或设成“什么都不做”在那里关掉它。
-- **动作**：后退、前进、刷新、回到顶部、到底部；新建、关闭、重新打开、切换标签页；关闭、最小化、最大化、置顶窗口，显示桌面、任务视图、切到上一个窗口；复制、剪切、粘贴、撤销、重做、全选，网页搜索、用 Win顺 搜、翻译、生成二维码；打开 Win顺 搜索框，截图、贴图、识别文字；静音、音量、亮度、播放暂停、上一首下一首；锁屏、关闭屏幕、睡眠、关机、重启、注销。也可以按任意组合键、打开文件夹或程序、打开网址、运行命令、输入一段文字。
+- **动作**：后退、前进、刷新、回到顶部、到底部；新建、关闭、重新打开、切换标签页；关闭、最小化、最大化、置顶窗口，显示桌面、任务视图、切到上一个窗口、这个程序里不用手势（排除当前程序）；复制、剪切、粘贴、撤销、重做、全选，网页搜索、用 Win顺 搜、翻译、生成二维码；打开 Win顺 搜索框，截图、贴图、识别文字；静音、音量、亮度、播放暂停、上一首下一首；锁屏、关闭屏幕、睡眠、关机、重启、注销。也可以按任意组合键、打开文件夹或程序、打开网址、运行命令、输入一段文字。
 - **打开下载文件夹这类**：“打开文件夹或程序…”里下载、桌面、文档、此电脑、回收站点一下就设好；别的文件夹、文件、程序可以选或直接写。
 - **运行命令**（要 Win顺 0.85.0）：和在“运行”框（Win+R）里输入一样，比如 `ipconfig /all`、`D:\脚本\备份.bat`，命令行的结果留在窗口里；可以选“不显示窗口”“以管理员身份运行”。
 - **用选中的文字**：网址和命令里写 `{query}`，执行时换成选中的文字，比如 `https://search.bilibili.com/all?keyword={query}`、`ping {query}`。要经过命令提示符而选中的文字里有 `& | < > %` 这类符号时不运行。
@@ -32,6 +32,7 @@
 - **反悔**：画到一半按 Esc 或点一下左键，松开就什么都不做（左键已设成组合手势时，点它就是那个组合）。
 - 按着 Win 时不画手势；按着 Ctrl、Alt、Shift 时，只有设了带这几个键的手势才画，别的照常。
 - **不用手势的地方**：设置里列的程序；全屏的游戏、幻灯片、视频（设置里可以打开）；触摸和笔。普通的最大化窗口不算全屏，任务栏自动隐藏、或副屏上没有任务栏时也一样能用（#635）。
+- **排除程序的两种用法**（#651）：列进“不用手势的程序”的程序，默认连角落和屏幕边也不触发；在“常规”页打开“排除的程序里，角落和屏幕边照常用”，就只是鼠标按键不画手势（比如 Photoshop 里右键留给它自己），推到角落、在屏幕边蹭或滚滚轮仍然照常。要排除当前这个程序，不用去设置里找：给手势、角落、屏幕边或快捷键选动作“这个程序里不用手势”（在“窗口”一类里），在那个程序里做一下，就把它加进名单，提示里说明了在哪里改回来。
 - **管理员身份运行的窗口**：Windows 不让普通权限的程序拦截、补发这些窗口里的鼠标操作，鼠标按键在那里和平常一样。让 Win顺 以管理员身份运行（插件卡片上点“以管理员身份重新启动”），手势就跟着有管理员权限，在这些窗口里也能用（#635）。关了用户账户控制（UAC）或用内置 Administrator 账户时本来就到处能用（需要 Win顺 0.71.0）。
 - 输入 `手势`（或 `gestures`）列出设好的手势，第一行 Enter 暂停或恢复；暂停会记住，重启后还是暂停。
 - 1.0 里改过的手势，升级后自动搬到新的设置里。
@@ -89,11 +90,12 @@ A resident C++ plugin from the plugin library (Settings → Plugins → Plugin l
 - **With words selected**: select some text first, then draw, and the gesture acts on it. Defaults: ↓ copy, ↑ web search, → translate (in a bubble; click it to copy; a refused translation key is named there, #444). WinShun reads the selection through UI Automation, never the clipboard, so what is on it stays. Browsers, VS Code, WeChat and other Chromium programs, and Firefox, are not read while you draw (asked, they turn their whole accessibility on and get slower; VS Code goes into its screen reader mode): a gesture that also has a plain action does that; one set only for selected text, and actions that need the text (translate, search, QR code), copy it with Ctrl+C once you let go and put the clipboard back.
 - **Shortcuts for selected text**: add a shortcut (e.g. Ctrl+Alt+T) at the bottom of the 选中文字时 page; select some text and press it to translate, or set it to copy, search the web and so on. It works in browsers, VS Code and WeChat too: where WinShun cannot read the selection, it presses Ctrl+C for you and puts the clipboard back at once, without a new entry in its own clipboard history (Windows' own, Win+V, keeps the words). A shortcut another program holds is marked in red. Browsers need WinShun 0.42.0 or later.
 - **Screen corners for gestures**: the same gesture can do something else when drawn in a corner of the screen (a fifth of its width and height), e.g. a circle in the bottom right shuts down.
-- **Hot corners and rubbed edges**: push the pointer into a corner and rest a moment, or rub it back and forth along an edge. Only the outer edges of the desktop count. Off by default.
+- **Hot corners and rubbed edges**: push the pointer into a corner and rest a moment, or rub it back and forth along an edge. How long to rest can be set on the “Corners and edges” page (0.15 s by default; longer if a slip of the hand keeps hitting a corner, #651). Only the outer edges of the desktop count. Off by default.
 - **The wheel at a screen edge** (2.4.0, #570): push the pointer against a side of the screen and turn the wheel; each notch does the action set for that side and direction (the volume on the left, the brightness on the right, tabs at the top). A short bar lights up on that side while the pointer is against it; a few pixels away the wheel scrolls as always. Not with Ctrl, Alt, Shift, Win or a mouse button held, nor in full-screen or excluded programs. Set on the “Corners and edges” page; off by default. New actions: brightness up and down, for the screen the pointer is on (a laptop's own panel directly, another monitor over DDC/CI when it has it turned on).
 - **Gesture button + wheel**: previous / next tab by default; no menu on release after the wheel was used. Each gesture button can have its own.
 - **Per program**: a gesture can do something else in one program, or nothing there.
-- **Actions**: page, tab, window, text, WinShun, media and system actions (lock, screen off, sleep, shut down, restart, sign out), any keys, open a folder, program or address, run a command, or type some text.
+- **Programs left alone** (#651): a program on the “programs left alone” list has no gestures, and by default no corners and edges either; turn on “Corners and edges still work in those programs” (General page) to leave only the mouse buttons plain there (the right button stays Photoshop's, the volume at the screen's edge still works). To leave the program in front alone without opening the settings, give a gesture, corner, edge or shortcut the action “No gestures in this program” (under Window) and do it in that program: it joins the list, and the note says where to take it back.
+- **Actions**: page, tab, window (including “No gestures in this program”), text, WinShun, media and system actions (lock, screen off, sleep, shut down, restart, sign out), any keys, open a folder, program or address, run a command, or type some text.
 - **Downloads and the like**: Downloads, Desktop, Documents, This PC and the Recycle Bin are one click in the open panel; any other folder, file or program can be chosen or typed.
 - **Run a command** (needs WinShun 0.85.0): as in the Run box (Win+R), e.g. `ipconfig /all` or a `.bat`; a console's output stays in its window. Optionally with no window, or as administrator.
 - **With the selected text**: `{query}` in an address or command becomes the selected text, e.g. `https://search.bilibili.com/all?keyword={query}` or `ping {query}`. A command that goes through the command prompt does not run when the text has `& | < > %` and the like.

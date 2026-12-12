@@ -102,6 +102,10 @@ gestures::Settings settingsFrom(const Json& s)
         out.trail = s["trail"].toBool();
     if (s["fullScreen"].isBool())
         out.fullScreen = s["fullScreen"].toBool();
+    if (s["cornersInExcluded"].isBool())
+        out.cornersInExcluded = s["cornersInExcluded"].toBool();
+    if (s["cornerDelay"].isNumber())
+        out.cornerDwellMs = gestures::clampCornerDwell(static_cast<int>(s["cornerDelay"].toInt()));
     if (s["brightnessStep"].isNumber())
         out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
     if (s["bar"].isBool())
@@ -179,6 +183,8 @@ protected:
             if (m_editor && !m_ending)
                 m_editor->shortcutsTaken(std::move(list));
         };
+        // 这个程序里不用手势: kept like what the settings window changes; it comes back through settingsChanged().
+        o.saveExcluded = [this](const std::wstring& text) { updateSettings(Json::Object {{"exclude", winshun::utf8(text)}}); };
         o.power = [this](const std::string& what) -> std::wstring {
             const Json answer = tool("power", Json::Object {{"action", what}}, &m_stopping);
             if (!answer.has("error"))
@@ -324,6 +330,8 @@ private:
         state.set("exclude", s["exclude"].toString());
         state.set("trail", g.trail);
         state.set("fullScreen", g.fullScreen);
+        state.set("cornersInExcluded", g.cornersInExcluded);
+        state.set("cornerDelay", g.cornerDwellMs);
         state.set("brightnessStep", g.brightnessStep);
         state.set("bar", g.bar);
         state.set("paused", m_engine && m_engine->paused());

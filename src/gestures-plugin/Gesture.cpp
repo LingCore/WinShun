@@ -56,6 +56,7 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::Desktop, "desktop", Category::Window, L"显示桌面", L"Show the desktop"},
     {Builtin::TaskView, "taskview", Category::Window, L"任务视图", L"Task view"},
     {Builtin::LastWindow, "lastwindow", Category::Window, L"切到上一个窗口", L"The window before"},
+    {Builtin::ExcludeProgram, "excludeprogram", Category::Window, L"这个程序里不用手势", L"No gestures in this program"},
     {Builtin::Copy, "copy", Category::Text, L"复制", L"Copy"},
     {Builtin::Cut, "cut", Category::Text, L"剪切", L"Cut"},
     {Builtin::Paste, "paste", Category::Text, L"粘贴", L"Paste"},
@@ -1751,6 +1752,27 @@ bool listed(const std::vector<std::wstring>& list, std::wstring_view exe)
     return std::ranges::find(list, name) != list.end();
 }
 
+std::wstring programText(const std::vector<std::wstring>& list)
+{
+    std::wstring out;
+    for (const std::wstring& name : list) {
+        if (!out.empty())
+            out += L';';
+        out += name;
+    }
+    return out;
+}
+
+std::wstring programTextWith(const std::vector<std::wstring>& list, std::wstring_view exe)
+{
+    const std::vector<std::wstring> one = programList(exe);
+    if (one.size() != 1 || listed(list, one.front()))
+        return {};
+    std::vector<std::wstring> next = list;
+    next.push_back(one.front());
+    return programText(next);
+}
+
 // ---- 1.0's settings ----
 
 const std::vector<Slot>& legacySlots()
@@ -1868,9 +1890,9 @@ bool CornerWatch::move(int x, int y, const Screen& screen, std::int64_t ms)
     return true;
 }
 
-std::string_view CornerWatch::due(std::int64_t ms)
+std::string_view CornerWatch::due(std::int64_t ms, int dwellMs)
 {
-    if (m_corner < 0 || m_corner == m_spent || ms - m_since < kDwellMs)
+    if (m_corner < 0 || m_corner == m_spent || ms - m_since < dwellMs)
         return {};
     m_spent = std::exchange(m_corner, -1);
     m_spentX = m_cornerX;

@@ -81,6 +81,10 @@ struct EngineOptions {
     // "shutdown", "restart", "sleep": done by Win顺 (this plugin has no right
     // to). On a thread of its own; the error's words, empty when done.
     std::function<std::wstring(const std::string& what)> power;
+    // 这个程序里不用手势: the new list of programs left alone, as the setting
+    // keeps it ("a.exe;b.exe"), to be kept by Win顺 (it comes back through
+    // Engine::configure); on any thread.
+    std::function<void(const std::wstring& text)> saveExcluded;
     // A test's: input sent with this in dwExtraInfo is read as a hand's
     // (tests/tst_gestureclick.cpp). 0, as the plugin leaves it: none is.
     ULONG_PTR handInput = 0;
@@ -180,6 +184,7 @@ private:
     void readWords(const Rule& rule, const Target& target);
     void noWords(POINT at, bool readable);
     void performBuiltin(Builtin builtin, const Target& target);
+    void excludeProgram(const Target& target); // 这个程序里不用手势
     void textAction(Builtin builtin, const Target& target);
     void showQrCode(const Target& target);
     void offerBar(); // the bar of buttons by words just selected (m_span)

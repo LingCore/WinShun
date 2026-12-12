@@ -717,7 +717,8 @@ bool Engine::frontEligible(std::wstring* program)
     if (!s->settings.fullScreen && fullScreen(root))
         return false;
     const std::wstring name = programOfWindow(root);
-    if (!s->settings.excluded.empty() && listed(s->settings.excluded, name))
+    // A program left alone has its corners and edges too when the setting says so (GitHub #651).
+    if (!s->settings.cornersInExcluded && !s->settings.excluded.empty() && listed(s->settings.excluded, name))
         return false;
     if (program)
         *program = name;
@@ -979,7 +980,7 @@ void Engine::watchScreen(POINT pt)
     if (s->corners && m_cornerWatch.move(pt.x, pt.y, screen, now)) {
         if (m_dwellTimer)
             ::KillTimer(nullptr, m_dwellTimer);
-        m_dwellTimer = ::SetTimer(nullptr, 0, CornerWatch::kDwellMs + 20, nullptr);
+        m_dwellTimer = ::SetTimer(nullptr, 0, static_cast<UINT>(clampCornerDwell(s->settings.cornerDwellMs) + 20), nullptr);
     }
     if (s->edges) {
         const std::string_view edge = m_rubWatch.move(pt.x, pt.y, screen, now);
@@ -1058,7 +1059,8 @@ void Engine::onDwellTimer()
 {
     if (m_dwellTimer)
         ::KillTimer(nullptr, std::exchange(m_dwellTimer, 0));
-    const std::string_view corner = m_cornerWatch.due(static_cast<std::int64_t>(::GetTickCount64()));
+    const std::string_view corner = m_cornerWatch.due(static_cast<std::int64_t>(::GetTickCount64()),
+        clampCornerDwell(shared()->settings.cornerDwellMs));
     if (corner.empty() || m_session.state() != GestureSession::State::Idle || !frontEligible(nullptr))
         return;
     POINT at {};
@@ -2230,6 +2232,7 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
     case Builtin::Desktop: sendKeys({VK_LWIN, 'D'}); break;
     case Builtin::TaskView: sendKeys({VK_LWIN, VK_TAB}); break;
     case Builtin::LastWindow: sendKeys({VK_MENU, VK_TAB}); break;
+    case Builtin::ExcludeProgram: excludeProgram(target); break;
     case Builtin::Copy:
         keysTo(root, {VK_CONTROL, 'C'});
         note(target.at, NoteIcon::Check, zh ? L"已复制" : L"Copied");
@@ -2276,6 +2279,28 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         askFirst(builtin, target);
         break;
     }
+}
+
+// 这个程序里不用手势 (GitHub #651): the program of the window the rule was
+// done over joins those left alone, without a trip to the settings. Said where
+// it was done, with where to take it back.
+void Engine::excludeProgram(const Target& target)
+{
+    const std::shared_ptr<const Shared> s = shared();
+    const bool zh = s->look.chinese;
+    const std::wstring& program = target.context.program;
+    if (!program.empty() && listed(s->settings.excluded, program)) {
+        note(target.at, NoteIcon::Info, program + (zh ? L" 已经在排除名单里" : L" is already left alone"));
+        return;
+    }
+    const std::wstring text = programTextWith(s->settings.excluded, program);
+    if (text.empty() || !m_options.saveExcluded) {
+        note(target.at, NoteIcon::Info, zh ? L"认不出这个窗口属于哪个程序" : L"Cannot tell which program this window belongs to");
+        return;
+    }
+    m_options.saveExcluded(text);
+    note(target.at, NoteIcon::Check,
+        (zh ? L"已排除 " : L"Left alone: ") + program + (zh ? L"（在手势设置的“通用”里可以改回来）" : L" (take it back in the settings, General)"));
 }
 
 // The display off. On a computer with Modern Standby that is the computer

@@ -620,6 +620,32 @@ private slots:
         QVERIFY(!listed(list, L""));
     }
 
+    // GitHub #651: 这个程序里不用手势 adds the program in front to the list as
+    // the setting keeps it.
+    void programAddedToTheLeftAlone()
+    {
+        const std::vector<std::wstring> list {L"mstsc.exe"};
+        QCOMPARE(programText(list), std::wstring(L"mstsc.exe"));
+        QCOMPARE(programText({}), std::wstring());
+        QCOMPARE(programTextWith(list, L"Photoshop.exe"), std::wstring(L"mstsc.exe;photoshop.exe"));
+        QCOMPARE(programTextWith({}, L"C:\\Adobe\\PHOTOSHOP.EXE"), std::wstring(L"photoshop.exe"));
+        QCOMPARE(programList(programTextWith(list, L"vmware")), (std::vector<std::wstring> {L"mstsc.exe", L"vmware.exe"}));
+        QVERIFY(programTextWith(list, L"MSTSC.EXE").empty()); // there already: nothing to keep
+        QVERIFY(programTextWith(list, L"").empty()); // no program (a window of a higher right's)
+        QVERIFY(programTextWith(list, L"a.exe;b.exe").empty()); // not one program
+
+        // The action is one a rule can have, drawn, in a corner or by a key.
+        QVERIFY(builtinById("excludeprogram").has_value());
+        QCOMPARE(*builtinById("excludeprogram"), Builtin::ExcludeProgram);
+        const auto read = parseRules(R"({"version": 2, "rules": [{"on": "corner:tr", "do": "excludeprogram"}]})");
+        QVERIFY(read && read->size() == 1u);
+        QCOMPARE((*read)[0].action, builtinAction(Builtin::ExcludeProgram));
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+        QVERIFY(!takesSelection(Builtin::ExcludeProgram) && !asksFirst(Builtin::ExcludeProgram));
+        QVERIFY(!actionTitle(builtinAction(Builtin::ExcludeProgram), true).empty());
+        QVERIFY(!actionTitle(builtinAction(Builtin::ExcludeProgram), false).empty());
+    }
+
     void circles()
     {
         // Round from the top, clockwise on the screen (y down), and the
@@ -916,6 +942,42 @@ private slots:
         QCOMPARE(zoneAt(1900, 1070, {0, 0, 1920, 1080}), Zone::BottomRight);
         QCOMPARE(zoneAt(1900, 500, {0, 0, 1920, 1080}), Zone::Anywhere);
         QCOMPARE(zoneAt(3500, 100, {1920, 0, 3840, 1080}), Zone::TopRight);
+    }
+
+    // GitHub #651: how long the pointer must stay is the setting's.
+    void cornerWaitsForItsDelay()
+    {
+        Screen screen;
+        screen.bounds = {0, 0, 1920, 1080};
+        screen.hardLeft = screen.hardTop = screen.hardRight = screen.hardBottom = true;
+        CornerWatch w;
+        QVERIFY(w.move(1919, 0, screen, 1000));
+        QVERIFY(w.due(1400, 500).empty()); // 400 ms in: not yet
+        QVERIFY(w.due(1499, 500).empty());
+        QCOMPARE(w.due(1500, 500), std::string_view("corner:tr"));
+        QVERIFY(w.due(1600, 500).empty()); // once
+
+        // Slipped through and out again before the time: nothing, and the clock starts anew.
+        QVERIFY(w.move(1900, 500, screen, 2000) == false); // away from where it was: ready again
+        QVERIFY(w.move(1919, 0, screen, 3000));
+        QVERIFY(!w.move(1800, 100, screen, 3300));
+        QVERIFY(w.due(3600, 500).empty());
+        QVERIFY(w.move(1919, 1, screen, 4000));
+        QVERIFY(w.due(4300, 500).empty());
+        QCOMPARE(w.due(4500, 500), std::string_view("corner:tr"));
+
+        // The default is the one it had.
+        QCOMPARE(CornerWatch::kDwellMs, 150);
+        CornerWatch fast;
+        QVERIFY(fast.move(0, 0, screen, 0));
+        QCOMPARE(fast.due(150), std::string_view("corner:tl"));
+
+        QCOMPARE(clampCornerDwell(0), kMinCornerDwellMs);
+        QCOMPARE(clampCornerDwell(-5), kMinCornerDwellMs);
+        QCOMPARE(clampCornerDwell(300), 300);
+        QCOMPARE(clampCornerDwell(100000), kMaxCornerDwellMs);
+        QCOMPARE(Settings {}.cornerDwellMs, kDefaultCornerDwellMs);
+        QVERIFY(!Settings {}.cornersInExcluded); // as it was: the programs left alone have no corners either
     }
 
     void edgesRubbed()
