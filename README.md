@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.87.0**
+
+- ⌨️ **给文件操作设快捷键**。在“结果列表 › 操作习惯”中添加常用编辑器或设置终端快捷键。选中结果就能用，无需关联后缀名。
+- 📁 **打开 WSL 文件时自动启动发行版**，修复跨权限窗口时 Ctrl+G 找不到映射网络盘的问题。
+- 📷 **截图支持圆角**，修复“识别表格”点了没反应、打码有色条和标注工具条跳动。鼠标手势可调触发角停留时间。
+
+详见 [0.87.0 发布说明](docs/release-notes/v0.87.0.md)。
+
 **0.86.0**
 
 - 🛠️ 修复**按截图键整个屏幕变黑**（显示器拔插过或休眠唤醒后）。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 👀 **Directory Opus 里按空格也能预览**；修复空格预览里的“打开”点了没反应。
 - 🛠️ 设置和插件窗口里**能按 Tab 换输入框**（#640）；框选后第一下右键会提示再点一次才退出截图。
 
-详见 [0.84.0 发布说明](docs/release-notes/v0.84.0.md)。
-
-**0.83.0**
-
-- 📋 修复“复制为表格”**粘进 WPS 时第一行多出一串乱码**（截图与录屏 1.1.73）。
-- 👀 文档预览只显示文字时**写明原因**：网上下载的文件点“解除锁定”按原样看，预览程序没打开点“重试”。
-- 🛠️ 修复**磁盘忙时界面卡住几十秒**；开机后的后台扫描少占 CPU；局域网传输找不到设备时显示本机 IP。
-
-详见 [0.83.0 发布说明](docs/release-notes/v0.83.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.84.0 发布说明](docs/release-notes/v0.84.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.87.0**
+
+- ⌨️ **Set shortcuts for file actions** in Result list › Behavior. Open a terminal or send the selected result to your editor without changing file associations.
+- 📁 **Opening a WSL result starts its distribution** if needed. Ctrl+G can reach mapped drives across elevation levels.
+- 📷 **Round the corners of a screenshot**. Table recognition responds again, redactions lose the color streaks and the annotation toolbar stays put. Mouse gestures adds a corner delay setting.
+
+See the [0.87.0 release notes](docs/release-notes/v0.87.0.md).
+
 **0.86.0**
 
 - 🛠️ Fixes **the screen going black on a screenshot** after a monitor was unplugged or asleep.
@@ -514,15 +522,7 @@ See the [0.85.0 release notes](docs/release-notes/v0.85.0.md).
 - 👀 **Preview with Space in Directory Opus** too; Open in that preview works again.
 - 🛠️ **Tab moves between fields** in the settings and plugin windows (#640); the right button on a screenshot selection says to click once more to leave.
 
-See the [0.84.0 release notes](docs/release-notes/v0.84.0.md).
-
-**0.83.0**
-
-- 📋 Fixes **a stray line above tables pasted into WPS** (Screenshot and recording 1.1.73).
-- 👀 A document previewed as text now **says why**: a downloaded file offers Unblock, a preview handler that failed offers Try again.
-- 🛠️ Fixes **the window freezing for tens of seconds while the disk was busy**; the rescan after a start uses less CPU; LAN transfer shows this PC's IP when it finds nobody.
-
-See the [0.83.0 release notes](docs/release-notes/v0.83.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.84.0 release notes](docs/release-notes/v0.84.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
