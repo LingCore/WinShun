@@ -7751,7 +7751,7 @@ Window {
                     }
                     title: qsTr("菜单里列出的内容")
                     description: qsTr("至少保留一项")
-                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令")
+                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令。最近文件夹取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列")
                     keywords: qsTr("双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开").split(";")
 
                     ScopeTabs {
@@ -8180,6 +8180,7 @@ Window {
                     title: qsTr("常用位置里列出的内容")
                     keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
                     description: qsTr("未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索")
+                    tip: qsTr("“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列")
 
                     ScopeTabs {
                         objectName: "dialogBarSuggestionSourcesTabs"

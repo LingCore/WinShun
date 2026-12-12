@@ -259,6 +259,8 @@ private:
     void gatherHere(const folderview::Hit& hit, int ask, const QString& folder, bool recordHistory,
         const QList<recentfolders::TimedPath>& history);
     void show(const folderview::Hit& hit, const Found& found);
+    // What of the history counts for the recent folders; nothing when it is off.
+    QList<recentfolders::TimedPath> recentHistory() const;
     void startKeys(HWND target);
     void stopKeys();
     void reapDrainingKeys();
@@ -321,11 +323,7 @@ private:
     std::unique_ptr<KeyRouter> m_router;
     std::uint64_t m_routerRun = 0; // queued input belongs to this opening
     std::vector<std::unique_ptr<KeyRouter>> m_draining; // kept until their hook thread exits
-    // The recent folders as last gathered (worker thread only): reading
-    // Windows' list takes a good part of a second the first time, so the
-    // menu comes with these, and they are gathered again after it.
-    QStringList m_recent;
-    bool m_recentKnown = false;
+    recentfolders::Reader m_recentReader; // worker thread only
     QSet<QString> m_journaled; // the double clicks' stories told this run (worker thread only)
     std::function<QWindow*()> m_makeWindow;
     ComWorker m_worker; // last: its tasks use the members above

@@ -254,13 +254,16 @@ void FolderMenu::setRecordHistory(bool on)
     m_recordHistory = on;
     if (!on || !m_history)
         return;
-    // The recent folders gathered now, in the background: the first menu comes with them.
-    m_worker.post([this, history = recentfolders::fromHistory(*m_history)] {
-        if (!m_recentKnown) {
-            m_recent = recentfolders::recent(history, kMaxRecent + 1);
-            m_recentKnown = true;
-        }
-    });
+    // Read now, in the background, so that the first menu only has what is new to read.
+    m_worker.post([this, history = recentHistory()] { m_recentReader.read(history, kMaxRecent + 1); });
+}
+
+QList<recentfolders::TimedPath> FolderMenu::recentHistory() const
+{
+    if (!m_recordHistory || !m_history)
+        return {};
+    const auto apps = m_apps ? m_apps->apps() : nullptr;
+    return recentfolders::fromHistory(*m_history, apps.get());
 }
 
 void FolderMenu::setOptions(bool yieldToListary, bool explorer, bool desktop)
@@ -518,9 +521,7 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
         const int ask = ++m_asks;
         const bool yield = m_yieldToListary;
         const bool recordHistory = m_recordHistory;
-        const QList<recentfolders::TimedPath> history
-            = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
-        m_worker.post([this, hit, ask, yield, recordHistory, history] {
+        m_worker.post([this, hit, ask, yield, recordHistory, history = recentHistory()] {
             if (ask != m_asks)
                 return;
             if (yield && listaryRuns()) {
@@ -610,9 +611,7 @@ void FolderMenu::requested(const QString& folder)
         return;
     const int ask = ++m_asks;
     const bool recordHistory = m_recordHistory;
-    const QList<recentfolders::TimedPath> history
-        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
-    m_worker.post([this, ask, folder, recordHistory, history] {
+    m_worker.post([this, ask, folder, recordHistory, history = recentHistory()] {
         if (ask != m_asks)
             return;
         // Where the pointer is: Opus ran WinShunSearch.exe on the double
@@ -688,11 +687,9 @@ void FolderMenu::hotkeyPressed()
     const int ask = ++m_asks;
     m_toggle.asked(ask);
     const bool recordHistory = m_recordHistory;
-    const QList<recentfolders::TimedPath> history
-        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
     qInfo().noquote() << u"Folder menu: hotkey over %1 at %2,%3"_s.arg(QLatin1StringView(nameOf(hit.surface)))
                              .arg(hit.pt.x).arg(hit.pt.y);
-    m_worker.post([this, hit, ask, recordHistory, history] {
+    m_worker.post([this, hit, ask, recordHistory, history = recentHistory()] {
         if (ask != m_asks)
             return;
         QElapsedTimer clock;
@@ -782,21 +779,18 @@ void FolderMenu::gatherHere(const folderview::Hit& hit, int ask, const QString& 
         }
     }
     const qint64 windowsMs = clock.elapsed();
+    // As they are now: a folder just used is there, a cleared history is not.
     const bool recent = recordHistory && m_listRecent;
-    if (recent && !m_recentKnown) {
-        m_recent = recentfolders::recent(history, kMaxRecent + 1);
-        m_recentKnown = true;
-    }
     if (recent)
-        found.recent = m_recent;
+        found.recent = m_recentReader.read(history, kMaxRecent + 1);
     qInfo().noquote() << u"Folder menu: windows %1, ready %2 ms"_s.arg(windowsMs).arg(clock.elapsed());
     QMetaObject::invokeMethod(this, [this, hit, ask, found = std::move(found)] {
         m_toggle.answered(ask); // the hotkey's, maybe; shown or not
         if (ask == m_asks)
             show(hit, found);
     }, Qt::QueuedConnection);
-    if (recent) // for the next time, now that this one is up
-        m_recent = recentfolders::recent(history, kMaxRecent + 1);
+    if (recent) // the menu is on its way: a folder gone or back, for the next one
+        m_recentReader.recheck();
 }
 
 void FolderMenu::show(const folderview::Hit& hit, const Found& found)

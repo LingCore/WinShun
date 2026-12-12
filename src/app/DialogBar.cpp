@@ -1243,9 +1243,11 @@ void DialogBar::lookAround()
     const bool foldersOnly = this->foldersOnly();
     const bool recordHistory = m_recordHistory;
     const SuggestionSources sources = m_suggestSources;
-    QList<recentfolders::TimedPath> history = recordHistory && sources.recent && m_history
-        ? recentfolders::fromHistory(*m_history)
-        : QList<recentfolders::TimedPath>();
+    QList<recentfolders::TimedPath> history;
+    if (recordHistory && sources.recent && m_history) {
+        const auto apps = m_apps ? m_apps->apps() : nullptr;
+        history = recentfolders::fromHistory(*m_history, apps.get());
+    }
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
     FavoriteGroupList favoriteGroups = m_favorites && sources.favorites ? m_favorites->groups() : FavoriteGroupList();
     m_worker.post([this, lookup, dialog, foldersOnly, recordHistory, sources, history = std::move(history),
@@ -1259,8 +1261,10 @@ void DialogBar::lookAround()
             found.explorerKinds.append(folder.shownIn);
         }
         const LocalDrives drives;
-        if (recordHistory && sources.recent)
-            found.recent = recentfolders::recent(history, kMaxRecent);
+        if (recordHistory && sources.recent) {
+            m_recentReader.recheck(); // this list may wait: whether each is there, asked now
+            found.recent = m_recentReader.read(history, kMaxRecent);
+        }
         if (sources.favorites) {
             for (const Favorite& f : favorites) { // one on a network drive or share is kept unasked
                 if (!f.isFileOrFolder() || (foldersOnly && f.kind != Favorite::Kind::Folder))
@@ -1457,7 +1461,9 @@ void DialogBar::goTo(QString path, filedialog::Destination destination, bool rec
             emit historyRecorded();
         }
         const QString recentFolder = destination == filedialog::Destination::Folder ? recorded : parentOf(native);
-        if (m_suggestSources.recent && recentFolder.size() >= 3 && recentFolder[1] == u':') {
+        // As the next look around lists them: not one on a network drive,
+        // there for a moment and then gone.
+        if (m_suggestSources.recent && LocalDrives().contain(recentFolder)) {
             const bool hadRecent = hasRecent();
             dialogbar::prependRecent(m_recent, recentFolder, kMaxRecent);
             if (hasRecent() != hadRecent)

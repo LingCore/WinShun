@@ -6,6 +6,7 @@
 #include "Favorites.h"
 #include "History.h"
 #include "PathText.h"
+#include "RecentFolders.h"
 #include "ResultModel.h"
 #include "SearchTypes.h"
 #include "UiSize.h"
@@ -488,6 +489,7 @@ private:
     QString m_statusFlash;
     QTimer m_flashTimer;
     DialogBarVisibility m_visibility;
+    recentfolders::Reader m_recentReader; // m_worker's only
     // Peeking out from behind the bar, off the dialog. Where place() put the
     // bar (physical pixels): its window, its box, the work area, the dialog.
     // Last: done with their tasks before the members above go. Two: a folder
