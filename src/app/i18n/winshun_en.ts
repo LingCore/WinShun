@@ -4026,6 +4026,18 @@
         <translation>Open a Windows setting</translation>
     </message>
     <message>
+        <source>用关键词启动程序，还能带上文字</source>
+        <translation>Start a program with a keyword, and hand it your text</translation>
+    </message>
+    <message>
+        <source>比如设关键词 ev，打“ev 年度报告”，就让 Everything 去搜“年度报告”</source>
+        <translation>For example, set the keyword ev and type “ev annual report”: Everything searches for “annual report”</translation>
+    </message>
+    <message>
+        <source>添加命令</source>
+        <translation>Add command</translation>
+    </message>
+    <message>
         <source>打“蓝牙”“网络”“卸载程序”，回车直接到那一页</source>
         <translation>Type “bluetooth”, “network” or “uninstall” and press Enter to go straight there</translation>
     </message>
@@ -7788,6 +7800,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>收藏夹</source>
         <translation>Favorites</translation>
+    </message>
+    <message>
+        <source>收藏夹和命令</source>
+        <translation>Favs &amp; commands</translation>
     </message>
     <message>
         <source>AI 助手</source>

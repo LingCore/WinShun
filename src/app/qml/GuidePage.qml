@@ -17,6 +17,7 @@ SettingsPage {
     readonly property string tryIt: qsTr("试一下")
 
     signal captureCardRequested()
+    signal newCommandRequested()
 
     function tryCapture(item: string): void {
         guide.editor.tryFeature("winshun:plugin/winshun.capture/capture/" + item)
@@ -57,6 +58,14 @@ SettingsPage {
             description: qsTr("打“蓝牙”“网络”“卸载程序”，回车直接到那一页")
             destination: guide.tryIt
             onActivated: guide.editor.tryFeature("settings")
+        }
+
+        SettingsLinkRow {
+            iconName: "terminal-window"
+            title: qsTr("用关键词启动程序，还能带上文字")
+            description: qsTr("比如设关键词 ev，打“ev 年度报告”，就让 Everything 去搜“年度报告”")
+            destination: qsTr("添加命令")
+            onActivated: guide.newCommandRequested()
         }
     }
 

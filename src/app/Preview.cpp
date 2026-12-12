@@ -3576,8 +3576,8 @@ int runSettings(const QStringList& args)
         qWarning("preview: aiPage is not the AI 助手 page");
     if (pages.value(pluginsPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "插件"))
         qWarning("preview: pluginsPage is not the 插件 page");
-    if (pages.value(favoritesPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "收藏夹"))
-        qWarning("preview: favoritesPage is not the 收藏夹 page");
+    if (pages.value(favoritesPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "收藏夹和命令"))
+        qWarning("preview: favoritesPage is not the 收藏夹和命令 page");
     if (!pages.value(gleaningPage).toMap().value(u"gleaning"_s).toBool() || gleaningPage != pages.size() - 1)
         qWarning("preview: gleaningPage is not the last page, or not marked gleaning");
 
@@ -3989,9 +3989,29 @@ int runSettings(const QStringList& args)
             QStringList expected {u"search"_s, u"content"_s, u"settings"_s, u"clipboard"_s};
             if (installed)
                 expected << capture + u"start"_s << capture + u"long"_s << capture + u"record"_s << capture + u"ocr"_s << capture + u"last"_s;
-            const bool good = asked == expected && shown == (installed ? 13 : 9);
+            const bool good = asked == expected && shown == (installed ? 14 : 10);
             say(u"guide-page (screenshot plugin %1): %2 rows, asked %3%4"_s.arg(installed ? u"on"_s : u"missing"_s).arg(shown)
                     .arg(asked.join(u", "), good ? QString() : u" -- WRONG"_s));
+            ok = good && ok;
+        }
+        {
+            // The row for a command (a user searched 设置 and 插件 for 自定义命令 and found
+            // none): it takes to 收藏夹和命令 with the 添加命令 form open, empty.
+            QQuickItem* commandRow = nullptr;
+            for (QQuickItem* row : rows()) {
+                if (row->property("destination").toString() == QCoreApplication::translate("GuidePage", "添加命令"))
+                    commandRow = row;
+            }
+            QObject* favorites = partOf(window, window->property("favoritesPage"), "favoritesSection");
+            const bool before = favorites && favorites->property("addingCommand").toBool();
+            if (commandRow)
+                QMetaObject::invokeMethod(commandRow, "trigger");
+            settle(window, 3);
+            const bool opened = favorites && favorites->property("addingCommand").toBool()
+                && window->property("currentPage").toInt() == window->property("favoritesPage").toInt();
+            const bool good = commandRow && !before && opened;
+            say(u"guide-page command row: %1, form open before %2, after %3%4"_s.arg(commandRow ? u"found"_s : u"MISSING"_s)
+                    .arg(before ? u"yes"_s : u"no"_s, opened ? u"yes"_s : u"no"_s, good ? QString() : u" -- WRONG"_s));
             ok = good && ok;
         }
         return finish(window, ok);

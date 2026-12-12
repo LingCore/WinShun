@@ -34,7 +34,7 @@ Window {
         { id: "scope", title: qsTr("搜索范围"), glyph: "", group: true }, // Folder
         { id: "results", title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
         { id: "integration", title: qsTr("系统整合"), glyph: "ph:app-window", group: true }, // the taskbar, file managers, file dialogs
-        { id: "favorites", title: qsTr("收藏夹"), glyph: "\uE734" }, // FavoriteStar
+        { id: "favorites", title: qsTr("收藏夹和命令"), glyph: "\uE734" }, // FavoriteStar
         { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
         { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
         { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
@@ -1450,6 +1450,10 @@ Window {
     function showFavoritesPage(path) { // App::showFavoriteSettings: that favorite's form open
         showPage(favoritesPage)
         part(favoritesPage, "favoritesSection").edit(path)
+    }
+    function showNewCommand() { // GuidePage's row: the 收藏夹和命令 page, the 添加命令 form open
+        showPage(favoritesPage)
+        part(favoritesPage, "favoritesSection").newCommand()
     }
     // The 插件 page, scrolled to the plugin's card, which is marked for a
     // moment (a plugin's row opening "winshun:settings": Launcher.pluginSettingsRequested).
@@ -9738,6 +9742,7 @@ Window {
                     searchKeys: window.openKeys
                     clipboardKeys: window.clipboardOpenKeys
                     onCaptureCardRequested: window.showCaptureCard()
+                    onNewCommandRequested: window.showNewCommand()
                 } }
             }
 

@@ -4037,6 +4037,18 @@
         <translation>Открыть настройки системы</translation>
     </message>
     <message>
+        <source>用关键词启动程序，还能带上文字</source>
+        <translation>Запуск программы по ключевому слову, с передачей ей вашего текста</translation>
+    </message>
+    <message>
+        <source>比如设关键词 ev，打“ev 年度报告”，就让 Everything 去搜“年度报告”</source>
+        <translation>Например, задайте ключевое слово ev и введите «ev годовой отчёт»: Everything найдёт «годовой отчёт»</translation>
+    </message>
+    <message>
+        <source>添加命令</source>
+        <translation>Добавить команду</translation>
+    </message>
+    <message>
         <source>打“蓝牙”“网络”“卸载程序”，回车直接到那一页</source>
         <translation>Введите «bluetooth», «сеть» или «удаление программ» и нажмите Enter, чтобы сразу перейти на нужную страницу</translation>
     </message>
@@ -7807,6 +7819,10 @@
     <message>
         <source>收藏夹</source>
         <translation>Избранное</translation>
+    </message>
+    <message>
+        <source>收藏夹和命令</source>
+        <translation>Избр. и команды</translation>
     </message>
     <message>
         <source>AI 助手</source>
