@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import WinShun
 
 // The capture toolbar's second row (docs/design-capture-roadmap.md, 3.5):
@@ -64,7 +65,7 @@ Item {
     readonly property bool strokeOn: showStroke && p.stroke > 0
     property bool strokeMode: false
     readonly property bool strokeColors: strokeMode && strokeOn
-    readonly property bool showCells: p.cells !== undefined && p.mode !== "solid" && p.mode !== "smooth"
+    readonly property bool showCells: redact && p.cell !== undefined
     // The redaction's shape (box, or along a stroke) is the tool's, so it is not offered for a selected object.
     readonly property bool showShape: redact && p.shape !== undefined && !showObject
     readonly property bool showSpotlight: spotlight && p.spotlightShape !== undefined
@@ -637,24 +638,75 @@ Item {
         }
 
         Separator { visible: panel.showCells }
-        Row { // mosaic cells
+        Row {
+            id: effect
             visible: panel.showCells
-            Repeater {
-                model: panel.p.cells !== undefined ? panel.p.cells : []
-                delegate: WordButton {
-                    required property int modelData
-                    words: String(modelData)
-                    checked: panel.p.cell === modelData
-                    tip: qsTr("格子 %1").arg(modelData)
-                    tipKeys: "[  ]"
-                    onClicked: panel.change({cell: modelData})
-                    onWheeled: (step) => panel.change({cell: panel.clampStep(panel.p.cell ?? 12, step, 3, 64)})
+            readonly property string label: panel.p.mode === "blur" ? qsTr("模糊强度") : qsTr("格子大小")
+            function step(delta: int) {
+                panel.change({cell: panel.clampStep(panel.p.cell, delta, strength.from, strength.to)})
+            }
+
+            WordLabel { words: effect.label }
+            Controls.Slider {
+                id: strength
+                objectName: "redactionStrength"
+                width: 120
+                height: panel.controlHeight
+                padding: 0
+                from: 3
+                to: 64
+                stepSize: 1
+                snapMode: Controls.Slider.SnapAlways
+                value: panel.p.cell ?? 12
+                focusPolicy: Qt.TabFocus
+                Accessible.name: effect.label
+                onMoved: if (value !== panel.p.cell) panel.change({cell: value})
+
+                background: Rectangle {
+                    x: 8
+                    y: panel.snap((strength.height - height) / 2)
+                    width: strength.width - 16
+                    height: 4
+                    radius: height / 2
+                    color: Theme.chipBorder
+                    Rectangle {
+                        width: panel.snap(strength.visualPosition * parent.width)
+                        height: parent.height
+                        radius: parent.radius
+                        color: Theme.accent
+                    }
+                }
+                handle: Rectangle {
+                    x: panel.snap(strength.visualPosition * (strength.width - width))
+                    y: panel.snap((strength.height - height) / 2)
+                    width: 16
+                    height: 16
+                    radius: width / 2
+                    color: Theme.chipActive
+                    border.width: Theme.edge(panel.dpr)
+                    border.color: strength.visualFocus ? Theme.accent : Theme.chipBorder
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: strength.pressed ? 8 : strength.hovered ? 12 : 10
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    onWheel: (wheel) => {
+                        if (wheel.angleDelta.y !== 0)
+                            effect.step(Math.sign(wheel.angleDelta.y))
+                        wheel.accepted = true
+                    }
                 }
             }
             ValueLabel {
-                value: panel.p.cell !== undefined ? panel.p.cell : 0
-                presets: panel.p.cells !== undefined ? panel.p.cells : []
-                onWheeled: (step) => panel.change({cell: panel.clampStep(panel.p.cell ?? 12, step, 3, 64)})
+                value: panel.p.cell ?? 0
+                always: true
+                onWheeled: (step) => effect.step(step)
             }
         }
 

@@ -74,7 +74,8 @@
 
 - 选区稳定 300 ms 后，`SmartHooks::scan` 将共享冻结图与选区交由 `CaptureOcr` 线程裁剪、灰度化并调 `PaddleOcr::readPieces`，按票号丢弃过期结果。未标注的截图复制、保存或贴图时，这次读到的行经 `Capture::Callbacks::Read` 随图片交出，`CaptureApp::copyImage` 用 `ocrLines` 排成与 `PaddleOcr::read` 相同的文字，作为 `clipboard_add_image` 的 `words` 交给主程序，主程序不再识别同一张图。
 - `findSensitive` 在 GUI 线程规整全角/形近字，匹配手机号、身份证、银行卡（Luhn）、邮箱、常见密钥、`key=value`、本机用户名、可选 IP/MAC 与自定义词，结合灰度图将框边吸附至墨迹边缘；`Shift+B` 作为单步 `AddItems` 批量落框。
-- 马赛克、模糊、纯色、`Smooth` 采样严格限定于**所有打码对象真实形状并集 U 之外**，随机噪声种子随项目保存；`RedactShape::Brush` 无抗锯齿判定、四向最远扫描 64 px。
+- 只有敏感框全部被打码覆盖才从提示中移除。矩形按并集判断，笔迹外接框仅作粗筛，可能盖全时用导出同款 `coverageMask` 核对敏感框内的实际像素。点整行的框包含智能打码的边距。
+- 取色限定在采样范围内、**所有打码对象真实形状并集 U 之外**。马赛克与模糊各取一次框或笔迹轮廓外 4 px 的 RGB 分通道中位数，无可读边缘时退到全部可读像素的均值，再退到中灰。马赛克按格改变亮度，模糊用平滑插值生成低频纹理。两者独立记住参数，标注仍用原有的 `cell` 和随机种子。纯色直接覆盖，抹平保留四向取色，画笔扫描最远 64 px。
 
 ### 3.3 原生分层贴图（`PinManager` / `PinWindow` / `PinTools` / `PinImage`）
 

@@ -2759,12 +2759,114 @@ private slots:
         }
         const Diff d = compare(Compositor().exportImage(doc, changed, all), before);
         QVERIFY2(d.count == 0, qPrintable(describe(d)));
-        // The pixel left of the first cells' centre row is read: a change there shows.
+        // A change to the surrounding background affects the patch itself.
         if (RedactMode(mode) != RedactMode::Solid) {
-            QImage next = base;
-            next.setPixel(59, 47, base.pixel(59, 47) ^ 0x00ffffffu);
-            QVERIFY(compare(Compositor().exportImage(doc, next, all), before).count > 0);
+            const QRect first(60, 40, 150, 90);
+            const QImage next = plainImage(size, qRgb(8, 16, 24));
+            QVERIFY(Compositor().exportImage(doc, next, all).copy(first) != before.copy(first));
         }
+    }
+
+    // #667: a button below the box or a short bright label to its left must
+    // not turn into a column or row. Compare only the covered pixels.
+    void redactionDoesNotProjectNeighbours()
+    {
+        const QRect box(32, 32, 240, 144);
+        for (const QRgb bg : {qRgb(20, 25, 32), qRgb(248, 248, 248)}) {
+            const QImage plain = plainImage(QSize(320, 220), bg);
+            QImage buttons = plain;
+            QPainter painter(&buttons);
+            painter.fillRect(QRect(152, 176, 76, 24), QColor(34, 138, 66));
+            painter.fillRect(QRect(12, 68, 20, 12), qGray(bg) < 128 ? Qt::white : Qt::black);
+            painter.end();
+            for (const auto mode : {RedactMode::Mosaic, RedactMode::Blur}) {
+                for (const int cell : {3, 12, 64}) {
+                    Document doc = emptyDoc(plain.size());
+                    addItem(doc, redactItem(box, mode, cell, 667));
+                    const auto mask = coverageMask(doc, plain.rect());
+                    const Item& item = doc.items.first();
+                    QCOMPARE(redactionPatch(buttons, plain.rect(), mask, item), redactionPatch(plain, plain.rect(), mask, item));
+                }
+            }
+        }
+    }
+
+    void blurStrengthChangesTextureOnFlatGround()
+    {
+        const QImage plain = plainImage(QSize(280, 180), qRgb(100, 100, 100));
+        const QRect box(15, 10, 240, 144);
+        Document doc = emptyDoc(plain.size());
+        addItem(doc, redactItem(box, RedactMode::Blur, 3, 667));
+        const auto mask = coverageMask(doc, plain.rect());
+        const auto variation = [&](int cell) {
+            doc.items.first().style.cell = cell;
+            const auto patch = redactionPatch(plain, plain.rect(), mask, doc.items.first());
+            int sum = 0;
+            for (int y = 0; y < patch.height(); ++y)
+                for (int x = 1; x < patch.width(); ++x)
+                    sum += std::abs(qRed(patch.pixel(x, y)) - qRed(patch.pixel(x - 1, y)));
+            return sum;
+        };
+        QVERIFY(variation(3) > variation(12));
+        QVERIFY(variation(12) > variation(64));
+    }
+
+    void brushSamplesTheStrokeRim()
+    {
+        // A coloured element beside the long edge of a diagonal stroke must
+        // not leak into it. Its bounding rectangle has a different ground.
+        QImage plain = plainImage(QSize(320, 240), qRgb(220, 220, 220));
+        QPainter painter(&plain);
+        painter.setPen(QPen(Qt::darkGray, 44, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(QPoint(32, 40), QPoint(286, 196));
+        painter.end();
+        QImage button = plain;
+        QPainter second(&button);
+        second.fillRect(QRect(138, 118, 22, 28), Qt::green);
+        second.end();
+        for (const auto mode : {RedactMode::Mosaic, RedactMode::Blur}) {
+            Document doc = emptyDoc(plain.size());
+            addItem(doc, brushItem({{32.5, 40.5}, {286.5, 196.5}}, 24, mode, 12, 667));
+            const auto mask = coverageMask(doc, plain.rect());
+            const auto patch = redactionPatch(plain, plain.rect(), mask, doc.items.first());
+            QCOMPARE(redactionPatch(button, plain.rect(), mask, doc.items.first()), patch);
+            const QRgb center = patch.pixel(QPoint(159, 118) - patch.offset());
+            QCOMPARE(qAlpha(center), 255);
+            QVERIFY(std::abs(qRed(center) - QColor(Qt::darkGray).red()) <= 16);
+        }
+    }
+
+    void redactionInvalidationFollowsCoverage()
+    {
+        const QImage base = plainImage(QSize(360, 210), qRgb(25, 29, 33));
+        Document doc = emptyDoc(base.size());
+        const quint32 box = addItem(doc, redactItem(QRect(25, 20, 100, 50), RedactMode::Mosaic, 12, 1));
+        addItem(doc, brushItem({{30.5, 120.5}, {240.5, 120.5}}, 16, RedactMode::Blur, 12, 2));
+        Compositor compositor;
+        compositor.exportImage(doc, base, base.rect());
+        QCOMPARE(compositor.patchesMade(), 2);
+        Style style = findItem(doc, box)->style;
+        style.cell = 21;
+        const auto slider = Restyle(doc, {box}, {style}).apply(doc);
+        QVERIFY(!slider.redactions);
+        compositor.invalidate(slider);
+        compositor.exportImage(doc, base, base.rect());
+        QCOMPARE(compositor.patchesMade(), 3); // the other patch was still good
+    }
+
+    void brushWidthCanChangeCoverageWithinSameBounds()
+    {
+        Document doc = emptyDoc(QSize(360, 210));
+        const quint32 stroke = addItem(doc, brushItem({{30.5, 120.5}, {240.5, 120.5}}, 16, RedactMode::Blur, 12, 2));
+        const QRect all(QPoint(), doc.canvas);
+        const auto before = coverageMask(doc, all);
+        const auto bounds = redactionBoxes(doc);
+        Style style = findItem(doc, stroke)->style;
+        style.width = 15;
+        const auto thinner = Restyle(doc, {stroke}, {style}).apply(doc);
+        QCOMPARE(redactionBoxes(doc), bounds);
+        QVERIFY(coverageMask(doc, all) != before);
+        QVERIFY(thinner.redactions); // recheck smart matches even with unchanged bounds
     }
 
     void redactionNoise()
@@ -2787,8 +2889,7 @@ private slots:
             QVERIFY(compare(redactionPatch(base, s, mask, other), one).count > 0);
         }
         // On plain grey the noise shows alone: the same offset on R, G and B,
-        // within 16 for a mosaic cell (one for the whole cell), 4 for a
-        // blurred pixel.
+        // within 16 for a mosaic cell and 12 for the smooth blur grid.
         const QImage grey = plainImage(QSize(300, 200), qRgb(100, 100, 100));
         Document doc = emptyDoc(grey.size());
         const quint32 m = addItem(doc, redactItem(QRect(40, 30, 130, 100), RedactMode::Mosaic, 13, 5));
@@ -2812,7 +2913,11 @@ private slots:
             for (int x = 0; x < blur.width(); ++x) {
                 const QRgb p = blur.pixel(x, y);
                 QVERIFY(qRed(p) == qGreen(p) && qGreen(p) == qBlue(p));
-                QVERIFY(std::abs(qRed(p) - 100) <= 4);
+                QVERIFY(std::abs(qRed(p) - 100) <= 12);
+                if (x > 0)
+                    QVERIFY(std::abs(qRed(p) - qRed(blur.pixel(x - 1, y))) <= 3);
+                if (y > 0)
+                    QVERIFY(std::abs(qRed(p) - qRed(blur.pixel(x, y - 1))) <= 3);
             }
         }
         QCOMPARE(redactionPatch(grey, s, mask, *findItem(doc, solid)).pixel(7, 7), kDark);
@@ -2880,15 +2985,14 @@ private slots:
         const QSize size(200, 160);
         const QImage base = noiseImage(size, 3);
         const QRect s(QPoint(0, 0), size);
-        // A band all the way across and a column all the way down. Where they
-        // cross, a cell's centre has nothing to read left or right (the band)
-        // nor up or down (the column): the band's third cell, centre
-        // (100, 80), takes the mean of everything readable.
+        // At the crossing of two bands a third box has no readable rim.
+        // It takes the mean of everything readable, excluding both bands.
         Document doc = emptyDoc(size);
         const QRect band(0, 60, 200, 40);
         const QRect column(80, 0, 40, 160);
-        const quint32 across = addItem(doc, redactItem(band, RedactMode::Mosaic, 40, 5));
+        addItem(doc, redactItem(band, RedactMode::Mosaic, 40, 5));
         addItem(doc, redactItem(column, RedactMode::Mosaic, 40, 6));
+        const quint32 inner = addItem(doc, redactItem(QRect(90, 70, 20, 20), RedactMode::Mosaic, 40, 5));
         double sum[3] = {0, 0, 0};
         int count = 0;
         for (int y = 0; y < size.height(); ++y) {
@@ -2902,8 +3006,8 @@ private slots:
                 ++count;
             }
         }
-        const QImage patch = redactionPatch(base, s, coverageMask(doc, s), *findItem(doc, across));
-        const QRgb c = patch.pixel(100 - band.left(), 80 - band.top());
+        const QImage patch = redactionPatch(base, s, coverageMask(doc, s), *findItem(doc, inner));
+        const QRgb c = patch.pixel(10, 10);
         const int n = qRed(c) - int(std::lround(sum[0] / count));
         QCOMPARE(qGreen(c) - int(std::lround(sum[1] / count)), n);
         QCOMPARE(qBlue(c) - int(std::lround(sum[2] / count)), n);

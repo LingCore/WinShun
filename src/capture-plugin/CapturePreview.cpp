@@ -4205,7 +4205,34 @@ int runCaptureTools(const QStringList& args)
     QDir().mkpath(out.path());
     QImage base(900, 400, QImage::Format_RGB32);
     base.fill(Qt::white);
-    {
+    const bool redactionPanel = args.contains(u"--redaction-panel"_s);
+    if (redactionPanel) {
+        // Neighbours from #667: a white label on the left and a green button
+        // immediately below. Neither should propagate into the redaction.
+        const bool dark = args.contains(u"--dark"_s);
+        base.fill(dark ? qRgb(20, 25, 32) : qRgb(250, 250, 250));
+        QPainter painter(&base);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(22);
+        painter.setFont(font);
+        painter.setPen(dark ? Qt::white : Qt::black);
+        painter.drawText(48, 54, u"收件信息"_s);
+        font.setPixelSize(18);
+        painter.setFont(font);
+        painter.drawText(48, 124, u"姓名"_s);
+        painter.drawText(48, 186, u"联系方式"_s);
+        painter.drawText(48, 248, u"备注"_s);
+        painter.drawText(150, 124, u"王小明"_s);
+        painter.drawText(150, 186, u"138 0000 1234"_s);
+        painter.drawText(150, 248, u"周四下午送到前台"_s);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(34, 128, 66));
+        const QRect send(630, 295, 160, 46);
+        painter.drawRoundedRect(send, 7, 7);
+        painter.setPen(Qt::white);
+        painter.drawText(send, Qt::AlignCenter, u"发送"_s);
+    } else {
         QPainter painter(&base);
         painter.setPen(QColor(35, 40, 45));
         QFont font = QGuiApplication::font();
@@ -4234,7 +4261,7 @@ int runCaptureTools(const QStringList& args)
                 AnnotationCanvas { anchors.fill: parent; model: previewAnnotation; sparse: false }
                 AnnotateObjects { anchors.fill: parent; annot: previewAnnotation; keyTarget: parent }
             }
-            AnnotateStylePanel { x: 20; y: 450; annot: previewAnnotation }
+            AnnotateStylePanel { x: 20; y: 450; annot: previewAnnotation; dpr: window.screen.devicePixelRatio }
         }
     )", QUrl(u"qrc:/capture-tools-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
@@ -4264,6 +4291,41 @@ int runCaptureTools(const QStringList& args)
         pump(150);
         saved = saveGrab(window, out.filePath(name.toString() + u".png"_s)) && saved;
     };
+    if (redactionPanel) {
+        tool(Kind::Redact);
+        model.setPanel({{u"shape"_s, u"brush"_s}});
+        grab(u"redact-brush");
+        model.setPanel({{u"shape"_s, u"box"_s}});
+        drag({120, 78}, {790, 295});
+        grab(u"redact-mosaic");
+        auto* slider = window->findChild<QQuickItem*>(u"redactionStrength"_s);
+        if (!slider || !slider->isVisible())
+            return finish(window, false);
+        const auto send = [&](QEvent::Type type, double fraction) {
+            const QPointF at = slider->mapToScene({fraction * slider->width(), slider->height() / 2});
+            QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        send(QEvent::MouseButtonPress, 0.2);
+        send(QEvent::MouseMove, 0.75);
+        send(QEvent::MouseButtonRelease, 0.75);
+        const auto value = [&] { return model.panel().value(u"cell"_s).toInt(); };
+        const int dragged = value();
+        const QPointF at = slider->mapToScene(slider->boundingRect().center());
+        QWheelEvent wheel(at, window->mapToGlobal(at.toPoint()), {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        const int stepped = value();
+        model.setPanel({{u"mode"_s, u"blur"_s}});
+        grab(u"redact-blur");
+        const bool independent = value() == 12 && slider->property("value").toInt() == 12;
+        model.setPanel({{u"mode"_s, u"solid"_s}});
+        const bool hidden = !slider->isVisible();
+        model.setPanel({{u"mode"_s, u"mosaic"_s}});
+        const bool ok = dragged > 40 && stepped == dragged + 1 && independent && hidden && value() == stepped;
+        say(u"redaction slider: %1 (drag %2, wheel %3, restored %4)"_s.arg(ok ? u"ok"_s : u"FAIL"_s).arg(dragged).arg(stepped).arg(value()));
+        return finish(window, saved && ok);
+    }
     // A rectangle just drawn is selected: its outline and handles are over
     // it, the picture inside still to be seen (GitHub #498: a black block).
     tool(Kind::Rect);

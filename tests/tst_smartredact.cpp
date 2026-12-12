@@ -323,7 +323,7 @@ private slots:
         const QString text = u"13812345678"_s;
         const QRect whole = find(text)[0].box;
         QVERIFY(findSensitive({lineOf(text)}, names(), {whole}).isEmpty());
-        QVERIFY(findSensitive({lineOf(text)}, names(), {whole.adjusted(0, 0, -5, 0)}).isEmpty()); // 95 % covered
+        QCOMPARE(findSensitive({lineOf(text)}, names(), {whole.adjusted(0, 0, -5, 0)}).size(), 1); // 95 % still leaves a tail
         QCOMPARE(findSensitive({lineOf(text)}, names(), {QRect(whole.left(), whole.top(), whole.width() / 2, whole.height())}).size(), 1);
         // Two redactions that together cover it.
         QVERIFY(findSensitive({lineOf(text)}, names(),

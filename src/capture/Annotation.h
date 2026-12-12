@@ -91,7 +91,7 @@ struct Style {
     QRgb textStrokeColor = 0; // Text: the outline's colour, opaque; 0: automatic (textStrokeColorOf)
     RedactMode redact = RedactMode::Mosaic;
     RedactShape shape = RedactShape::Box;
-    int cell = 18; // mosaic cell, image px
+    int cell = 18; // mosaic cell or blur strength, image px
     LineMode lineMode = LineMode::Straight;
     LineStyle lineStyle = LineStyle::Solid; // Rect, Ellipse, Line, Arrow
     int cornerRadius = 0; // Rect, Marker rectangle: corner radius, image px (0 = sharp corners)
@@ -214,15 +214,15 @@ QRect pixelBox(QPoint a, QPoint b);
 // A box item's pixels (Rect, Ellipse, Redact). A Brush redaction gives the
 // pixels around all its points.
 QRect itemBox(const Item& item);
-// The boxes of all redactions, bottom to top. Their union is what no
-// redaction reads from (3.10).
+// Bounding boxes for invalidation only. Use coverageMask for actual coverage.
 QList<QRect> redactionBoxes(const Document& doc);
 // The pixels of a Brush redaction: Format_Grayscale8 of itemBox()'s size,
 // 255 where a pixel's centre is within half the width of the stroke. Not
 // antialiased: every pixel is covered or not. Null for any other item.
 QImage brushCoverage(const Item& item);
-// The redactions, bottom to top: what the union (3.10) is made of.
-QList<Item> redactionItems(const Document& doc);
+// Only what determines coverage. A new colour, cell size or seed must
+// not invalidate every other patch or the shared mask.
+QList<Item> redactionShapes(const Document& doc);
 // The two points a box item keeps for `box`.
 QList<QPointF> boxPoints(const QRect& box);
 // The item moved by whole pixels: edges stay edges and centres centres.

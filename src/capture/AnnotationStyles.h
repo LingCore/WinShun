@@ -53,7 +53,7 @@ int toLogicalPx(int image, qreal dpr);
 // What each tool remembers, kept in [Capture] AnnotateStyles as JSON:
 // {"version": 1, "rect": {"color": "#E53935", "width": 4, "fill": "none"},
 //  "text": {"color": "#E53935", "size": 18, "bold": false, "boxed": false, "stroke": 2, "strokeColor": "#FFFFFF"},
-//  "redact": {"mode": "mosaic", "cell": 12, "shape": "brush", "width": 24, "color": "#212121"}, ...}
+//  "redact": {"mode": "mosaic", "cell": 12, "blurStrength": 12, "shape": "brush", "width": 24, "color": "#212121"}, ...}
 // Only tools changed from their defaults are written, so a later change of
 // a default reaches everyone who never changed that tool.
 class StyleMemory {
@@ -71,6 +71,8 @@ public:
         RedactMode mode = RedactMode::Mosaic;
         RedactShape shape = RedactShape::Box; // Redact: along a box or along a stroke
         int cell = 12;
+        int blurStrength = 12;
+        int redactionSize(RedactMode effect) const { return effect == RedactMode::Blur ? blurStrength : cell; }
         NumberFormat format = NumberFormat::Arabic; // Number: the last format chosen
         LineMode lineMode = LineMode::Straight;
         LineStyle lineStyle = LineStyle::Solid;

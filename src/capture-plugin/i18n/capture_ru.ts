@@ -157,8 +157,12 @@
         <translation>Автоматическая обводка: белый контур для темного текста, темный контур для светлого текста</translation>
     </message>
     <message>
-        <source>格子 %1</source>
-        <translation>Ячейка %1</translation>
+        <source>模糊强度</source>
+        <translation>Сила размытия</translation>
+    </message>
+    <message>
+        <source>格子大小</source>
+        <translation>Размер ячейки</translation>
     </message>
     <message>
         <source>当前组起始值（滚轮或点两侧增减）</source>
@@ -516,8 +520,8 @@
         <translation>Переместить выделенный объект; иначе переместить область на 1 физический пиксель, Shift — изменить размер; без выделения — подвигать курсор</translation>
     </message>
     <message>
-        <source>粗细、字号、格子小一档 / 大一档</source>
-        <translation>Ширина, размер шрифта, клетка: на шаг меньше / больше</translation>
+        <source>调节粗细、字号、格子大小或模糊强度</source>
+        <translation>Настроить толщину, размер шрифта, ячеек или силу размытия</translation>
     </message>
     <message>
         <source>下移一层 / 上移一层，加 Shift 到底 / 到顶</source>
@@ -931,6 +935,10 @@
     <message>
         <source>字号小一档 / 大一档</source>
         <translation>Меньше / больше текст</translation>
+    </message>
+    <message>
+        <source>模糊弱一档 / 强一档</source>
+        <translation>Ослабить / усилить размытие</translation>
     </message>
     <message>
         <source>格子小一档 / 大一档</source>

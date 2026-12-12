@@ -52,13 +52,16 @@ struct RedactScan {
 };
 
 // The boxes to hide, top to bottom: matches in each line, widened and merged
-// where they touch on one line; those that `alreadyCovered` (the boxes of the
-// redactions already there) hides by 80 % or more are left out. The reader
+// where they touch on one line. Only matches fully hidden by the opaque
+// rectangles in `alreadyCovered` are left out. The reader
 // places a character only to about a quarter of an em, so with `gray` (the
 // picture the lines came from, Format_Grayscale8, same pixels) the left and
 // right edge of a match are moved to the nearest start and end of ink.
 QList<RedactHit> findSensitive(const QList<RedactLine>& lines, const RedactRules& rules, const QList<QRect>& alreadyCovered,
     const QImage& gray = {});
+
+// A click covers the whole line, including the margins of its smart matches.
+QRect lineRedactionBox(const RedactLine& line);
 
 // What the rules look at, for the tests.
 bool validIdCard(QStringView digits); // 18 digits (last may be X) with its check digit and a real birth date, or 15 digits

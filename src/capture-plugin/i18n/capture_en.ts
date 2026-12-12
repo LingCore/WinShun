@@ -157,8 +157,12 @@
         <translation>Automatic outline: white round dark text, dark round light text</translation>
     </message>
     <message>
-        <source>格子 %1</source>
-        <translation>Cell %1</translation>
+        <source>模糊强度</source>
+        <translation>Blur strength</translation>
+    </message>
+    <message>
+        <source>格子大小</source>
+        <translation>Cell size</translation>
     </message>
     <message>
         <source>当前组起始值（滚轮或点两侧增减）</source>
@@ -516,8 +520,8 @@
         <translation>Move the selected object; otherwise move the area by 1 physical pixel, with Shift resize it; with no area, nudge the pointer</translation>
     </message>
     <message>
-        <source>粗细、字号、格子小一档 / 大一档</source>
-        <translation>Width, font size, cell: one step smaller / larger</translation>
+        <source>调节粗细、字号、格子大小或模糊强度</source>
+        <translation>Adjust width, font size, cell size or blur strength</translation>
     </message>
     <message>
         <source>下移一层 / 上移一层，加 Shift 到底 / 到顶</source>
@@ -931,6 +935,10 @@
     <message>
         <source>字号小一档 / 大一档</source>
         <translation>Smaller / larger text</translation>
+    </message>
+    <message>
+        <source>模糊弱一档 / 强一档</source>
+        <translation>Less / more blur</translation>
     </message>
     <message>
         <source>格子小一档 / 大一档</source>

@@ -76,25 +76,15 @@ private:
     bool m_transparent = false;
 };
 
-// U of 3.10 over `sampleBounds`: 255 where any redaction's box is, 0
-// elsewhere; Format_Grayscale8 whose top left is sampleBounds' top left.
+// Union of the actual boxes and strokes, 255 inside and 0 elsewhere.
+// Format_Grayscale8, with the origin at sampleBounds.topLeft().
 QImage coverageMask(const Document& doc, const QRect& sampleBounds);
-// A redaction's pixels (3.10): an opaque Format_RGB32 picture of its whole
-// box, offset() at the box's top left. It reads only base pixels that are in
-// sampleBounds, outside `covered` (U, as coverageMask() gives it) and
-// outside its own box, so nothing under any redaction can be recovered from
-// it. Mosaic: cells from the box's top left, each the inverse-distance mean
-// of the nearest readable pixels left, right, above and below its centre,
-// each of those the mean of the readable pixels of a strip there (3 deep,
-// cell / 2 to either side of the end, at least 3 and at most 12: a single
-// pixel is often a colour fringe of the text beside the box, and made
-// coloured bars, GitHub #656)
-// (none: the mean of all readable pixels, else #808080), plus a brightness
-// noise of +-16 per cell from the item's seed. Blur: the same on a finer
-// grid (max(4, cell / 2)), bilinear in between, +-4 noise per pixel. Solid:
-// the style's colour. Smooth: every pixel from the nearest readable ones
-// themselves (no strips), no noise. A Brush redaction gives an ARGB32_Premultiplied picture of its box,
-// clear outside the stroke; the pixels of its box that the stroke does not
-// cover may be read.
+// Only pixels inside sampleBounds and outside that union may contribute.
+// Mosaic and blur share the median colour of the readable 4 px rim (if
+// empty: all readable pixels' mean, then #808080). The seed controls the
+// brightness of cells (+-16) or a smoothly interpolated grid (+-12). Solid
+// uses the style's colour. Smooth follows the four nearest readable pixels.
+// The patch is opaque RGB32 for a box or ARGB32_Premultiplied for a brush,
+// transparent outside its stroke. Its offset is itemBox(item).topLeft().
 QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item);
 }
