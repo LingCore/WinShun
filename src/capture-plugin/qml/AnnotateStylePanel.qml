@@ -273,6 +273,7 @@ Item {
                 value: panel.p.spotlightOpacity !== undefined ? panel.p.spotlightOpacity : 0
                 presets: panel.p.spotlightOpacities !== undefined ? panel.p.spotlightOpacities : []
                 suffix: "%"
+                widest: "100"
                 onWheeled: (step) => panel.change({spotlightOpacity: panel.clampStep(panel.p.spotlightOpacity ?? 60, step * 5, 10, 100)})
             }
         }
@@ -395,9 +396,11 @@ Item {
                     }
                 }
             }
-            ValueLabel { // a width between the presets ([ and ], the wheel)
+            ValueLabel { // the width in use ([ and ], the wheel): the dots above have no numbers
+                objectName: "widthValue"
                 value: panel.p.width !== undefined ? panel.p.width : 0
                 presets: panel.p.widths !== undefined ? panel.p.widths : []
+                always: true
                 onWheeled: (step) => panel.change({width: panel.clampStep(panel.p.width ?? 4, step, 1, 64)})
             }
         }
@@ -471,6 +474,7 @@ Item {
             ValueLabel {
                 value: panel.p.cornerRadius !== undefined ? panel.p.cornerRadius : 0
                 presets: panel.p.cornerRadii !== undefined ? panel.p.cornerRadii : []
+                zero: true
                 onWheeled: (step) => panel.change({cornerRadius: panel.clampStep(panel.p.cornerRadius ?? 0, step * 2, 0, 64)})
             }
         }
@@ -494,6 +498,7 @@ Item {
                 value: panel.p.markerOpacity !== undefined ? panel.p.markerOpacity : 0
                 presets: panel.p.markerOpacities !== undefined ? panel.p.markerOpacities : []
                 suffix: "%"
+                widest: "100"
                 onWheeled: (step) => panel.change({markerOpacity: panel.clampStep(panel.p.markerOpacity ?? 100, step * 5, 10, 100)})
             }
         }
@@ -546,6 +551,7 @@ Item {
             ValueLabel {
                 value: panel.p.size !== undefined ? panel.p.size : 0
                 presets: panel.p.sizes !== undefined ? panel.p.sizes : []
+                widest: "888"
                 onWheeled: (step) => panel.change({size: panel.clampStep(panel.p.size ?? 18, step, 10, 120)})
             }
         }
@@ -927,18 +933,32 @@ Item {
         }
     }
 
-    // A width, size or cell between the presets ([ and ] go through more
-    // steps): shown beside them, so the panel never hides what is in use.
+    // A width, size or cell ([ and ] and the wheel go through more steps than
+    // the presets): its number shown beside them, so the panel never hides
+    // what is in use. Where the presets show no number (the line widths) it
+    // is always there; where they do, only between them. Either way the label
+    // is there and keeps the width of the longest number, so that the panel does
+    // not grow and shrink while the wheel turns (GitHub #657).
     component ValueLabel: WordLabel {
         id: valLabel
         property int value
         property var presets: []
         property string suffix: ""
+        property bool always: false // the presets' buttons have no number on them
+        property bool zero: false // 0 is a value too (a corner radius), not "none"
+        property string widest: "88" // the longest the number reads, without the suffix
         signal wheeled(int step)
 
-        visible: value > 0 && presets.indexOf(value) < 0
-        words: String(value) + suffix
+        visible: value > 0 || zero
+        words: always || presets.indexOf(value) < 0 ? String(value) + suffix : ""
+        minWidth: Math.ceil((widestMetrics.advanceWidth + 2 * panel.textPad) / 4) * 4
         strong: true
+
+        TextMetrics {
+            id: widestMetrics
+            text: valLabel.widest + valLabel.suffix
+            font.pixelSize: Theme.fontCaption
+        }
 
         MouseArea {
             anchors.fill: parent
