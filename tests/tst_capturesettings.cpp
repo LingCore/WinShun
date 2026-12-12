@@ -96,6 +96,11 @@ private slots:
             }
         }
         QCOMPARE(ws::featurewords::itemFor(u" 录屏 "), u"record"_s);
+        // Direct searches advertised by the OCR settings and command titles.
+        for (const auto word : {u"识别屏幕文字", u"Read text on screen"})
+            QCOMPARE(ws::featurewords::itemFor(word), u"ocr"_s);
+        for (const auto word : {u"识别屏幕表格", u"Read screen table", u"Read table on screen"})
+            QCOMPARE(ws::featurewords::itemFor(word), u"ocrTable"_s);
         // Only a word typed whole: the rest are searches for files.
         for (const QString& other : {u"截图汇总"_s, u"我的录屏"_s, u"贴图素材"_s, u"ocr.py"_s, u"cap"_s, u"截"_s, u""_s}) {
             QVERIFY2(!regex.match(other).hasMatch(), qPrintable(other));

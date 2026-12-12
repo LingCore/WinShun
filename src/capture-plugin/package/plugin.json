@@ -20,6 +20,6 @@
     "description": {"zh": "开始截图、长截图、录屏、识别屏幕文字、截图翻译、贴图、截图设置", "en": "Take a screenshot or a long one, record the screen, read text on screen, translate a screen region, pin an image, settings"},
     "icon": "glyph:U+E722",
     "shortcutRuns": "start",
-    "triggers": [{"regex": "(?i)^(?:截图|截屏|屏幕截图|jietu|jieping|screenshot|录屏|屏幕录制|录制屏幕|luping|screen recording|screen record|record screen|长截图|滚动截图|截长图|changjietu|gundongjietu|long screenshot|scrolling screenshot|贴图|tietu|pin image|pin picture|识别文字|文字识别|提取文字|图片转文字|识字|ocr|shibiewenzi|wenzishibie|识别表格|表格识别|提取表格|截图翻译|屏幕翻译|jietufanyi|screen translate|延时截图|延迟截图|定时截图|yanshijietu|窗口截图|截窗口|全屏截图|截全屏|白板|激光笔|屏幕画笔|baiban|whiteboard)$", "minLength": 2, "maxLength": 24}]
+    "triggers": [{"regex": "(?i)^(?:截图|截屏|屏幕截图|jietu|jieping|screenshot|录屏|屏幕录制|录制屏幕|luping|screen recording|screen record|record screen|长截图|滚动截图|截长图|changjietu|gundongjietu|long screenshot|scrolling screenshot|贴图|tietu|pin image|pin picture|识别文字|识别屏幕文字|read text on screen|文字识别|提取文字|图片转文字|识字|ocr|shibiewenzi|wenzishibie|识别表格|识别屏幕表格|read screen table|read table on screen|表格识别|提取表格|截图翻译|屏幕翻译|jietufanyi|screen translate|延时截图|延迟截图|定时截图|yanshijietu|窗口截图|截窗口|全屏截图|截全屏|白板|激光笔|屏幕画笔|baiban|whiteboard)$", "minLength": 2, "maxLength": 24}]
   }]
 }
