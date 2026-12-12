@@ -1077,6 +1077,19 @@ bool Settings::exists()
     return QFileInfo::exists(filePath());
 }
 
+bool Settings::fileHotkeyTaken(const QString& key, int except) const
+{
+    if (key.isEmpty())
+        return false;
+    if (except != -1 && terminalHotkey == key)
+        return true;
+    for (int i = 0; i < resultPrograms.size(); ++i) {
+        if (i != except && resultPrograms[i].hotkey == key)
+            return true;
+    }
+    return false;
+}
+
 void Settings::load()
 {
     ini::flush(filePath(), std::chrono::seconds(3)); // what save() asked for, read back
@@ -1349,6 +1362,21 @@ void Settings::load()
     openHotkey = previewkeys::normalizedOpen(readOrDefault(s, u"Results/OpenHotkey"_s, d.openHotkey).trimmed());
     if (openHotkey == previewHotkey)
         openHotkey.clear();
+    resultPrograms.clear();
+    terminalHotkey.clear();
+    const auto fileKey = [&](const QString& setting) {
+        const QString key = previewkeys::normalizedOpen(s.value(setting).toString());
+        return key == openHotkey || key == previewHotkey || fileHotkeyTaken(key) ? QString() : key;
+    };
+    terminalHotkey = fileKey(u"Results/TerminalHotkey"_s);
+    const int programCount = s.beginReadArray(u"ResultPrograms"_s);
+    for (int i = 0; i < programCount; ++i) {
+        s.setArrayIndex(i);
+        const QString path = s.value(u"Path"_s).toString();
+        if (QDir::isAbsolutePath(path) && path.endsWith(u".exe", Qt::CaseInsensitive))
+            resultPrograms.append({path, fileKey(u"Hotkey"_s)});
+    }
+    s.endArray();
     terminal = readOrDefault(s, u"Results/Terminal"_s, d.terminal).trimmed().toLower();
     if (!kTerminals.contains(terminal))
         terminal = d.terminal;
@@ -1881,6 +1909,15 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/PreviewWith"_s, previewWith);
     s.setValue(u"Results/PreviewHotkey"_s, previewHotkey);
     s.setValue(u"Results/OpenHotkey"_s, openHotkey);
+    s.setValue(u"Results/TerminalHotkey"_s, terminalHotkey);
+    s.remove(u"ResultPrograms"_s);
+    s.beginWriteArray(u"ResultPrograms"_s);
+    for (int i = 0; i < resultPrograms.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue(u"Path"_s, resultPrograms[i].path);
+        s.setValue(u"Hotkey"_s, resultPrograms[i].hotkey);
+    }
+    s.endArray();
     s.setValue(u"Results/Terminal"_s, terminal);
     s.setValue(u"Results/TerminalCommand"_s, terminalCommand);
     s.setValue(u"Results/PreviewFollowsPointer"_s, previewFollowsPointer);

@@ -3,6 +3,7 @@
 #include "AutostartRun.h"
 #include "CommandLaunch.h"
 #include "RunLine.h"
+#include "PathText.h"
 #include "Unc.h"
 
 #include "FileManagers.h"
@@ -703,6 +704,16 @@ void openUrl(const QString& url)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
     runOnShellThread([target = url.toStdWString()] { executeUnelevated(target, {}, {}); });
+}
+
+void openWith(const QString& program, const QString& path, std::function<void(bool)> done)
+{
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    // Both are literal file names. In particular, never expand %VAR% in them.
+    runOnShellThread([program, path, done = std::move(done)] {
+        const auto argument = pathtext::commandArgument(QDir::toNativeSeparators(path));
+        done(executeUnelevated(program.toStdWString(), argument.toStdWString(), {}));
+    });
 }
 
 void openUrlWith(const QString& program, const QString& url)

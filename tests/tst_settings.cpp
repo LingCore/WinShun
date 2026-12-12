@@ -1460,6 +1460,34 @@ private slots:
 
     // GitHub #293: a second key for Enter; none by default, never Space,
     // nor the preview's.
+    void fileActionHotkeys()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings s;
+        s.load();
+        QVERIFY(s.terminalHotkey.isEmpty());
+        s.terminalHotkey = u"alt+t"_s;
+        s.openHotkey = u"Alt+Q"_s;
+        s.resultPrograms = {{u"C:\\Program Files\\编辑器.exe"_s, u"alt+e"_s},
+            {u"D:\\other.exe"_s, u"Alt+T"_s}, {u"D:\\x.exe"_s, u"Alt+E"_s},
+            {u"C:\\y.exe"_s, u"Alt+P"_s}, {u"C:\\z.exe"_s, u"Alt+Q"_s}};
+        s.save();
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.terminalHotkey, u"Alt+T"_s);
+        QCOMPARE(restored.resultPrograms.size(), 5);
+        QCOMPARE(restored.resultPrograms.first().path, s.resultPrograms.first().path);
+        QCOMPARE(restored.resultPrograms.first().hotkey, u"Alt+E"_s);
+        for (int i = 1; i < 5; ++i)
+            QVERIFY(restored.resultPrograms[i].hotkey.isEmpty());
+        restored.resultPrograms.clear();
+        restored.save();
+        s.load();
+        QVERIFY(s.resultPrograms.isEmpty());
+    }
+
     void openHotkey()
     {
         QTemporaryDir profile;

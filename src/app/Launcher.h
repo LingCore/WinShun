@@ -403,6 +403,7 @@ public:
         SetAlias, // 设置别名: an app's row (F2 too), or a program file's, named anew in Win顺 only (#505; Main.qml's box)
         CutItem, // 剪切: a file's or folder's row, or the rows picked (Ctrl+X): moved to where they are pasted
         PasteInto, // 粘贴: the files on the clipboard into a folder's row, by Windows' own paste
+        OpenWithProgram,
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -722,6 +723,8 @@ public:
         m_terminalCommand = command;
     }
     Q_INVOKABLE bool isOpenKey(int key, int modifiers) const;
+    void setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs);
+    Q_INVOKABLE int fileActionKey(int key, int modifiers) const;
     void setNumberHints(const QString& hints);
     bool letterJump() const { return m_letterJump; }
     bool letterJumpOnOpen() const { return m_letterJumpOnOpen; }
@@ -1380,7 +1383,8 @@ private:
     void placeSuggestions();
     void dropSuggestions();
     enum class OpenSource { Search, FavoritesMenu };
-    void perform(const SearchResult& result, Action action, bool fileChecked = false, OpenSource source = OpenSource::Search);
+    void perform(const SearchResult& result, Action action, bool fileChecked = false,
+        OpenSource source = OpenSource::Search, QString program = {});
     void performApp(const SearchResult& app, Action action, bool fromSearch);
     void performPlace(const SearchResult& place, Action action, bool fromSearch);
     void openOwnPlace(const QString& command); // Win顺's settings, a plugin's, a page or an option of them (ws::isOwnCommand)
@@ -1886,6 +1890,9 @@ private:
     QKeySequence m_previewSequence {QStringLiteral("Alt+P")};
     QString m_openHotkey;
     QKeySequence m_openSequence;
+    QString m_terminalHotkey;
+    QList<rowactions::Program> m_resultPrograms;
+    QHash<int, int> m_fileActionKeys;
     unsigned m_numberKeysLeft = 0;
     bool m_inTaskbarBox = false;
     bool m_keysRouted = false;

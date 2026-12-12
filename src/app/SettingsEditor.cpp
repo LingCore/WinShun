@@ -269,6 +269,7 @@ void SettingsEditor::setSettings(const Settings& settings)
     m_settings = settings;
     m_previewHotkeyError.clear();
     m_openHotkeyError.clear();
+    m_fileActionError.clear();
     emit changed();
     emit doubleTapActionsChanged();
     emit trayActionsChanged();
@@ -852,6 +853,8 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
         error = tr("这个快捷键已用于全局操作，请换一个");
     if (error.isEmpty() && !value.isEmpty() && value == m_settings.openHotkey)
         error = tr("这个快捷键已用来打开结果，请换一个");
+    if (m_settings.fileHotkeyTaken(value))
+        error = tr("这个快捷键已用于其他文件操作，请换一个");
     m_previewHotkeyError = error;
     if (!error.isEmpty() || value == m_settings.previewHotkey) {
         emit changed();
@@ -874,12 +877,77 @@ void SettingsEditor::setOpenHotkey(const QString& shortcut)
     } else if (!value.isEmpty() && value == m_settings.previewHotkey) {
         error = tr("这个快捷键已用于预览，请换一个");
     }
+    if (m_settings.fileHotkeyTaken(value))
+        error = tr("这个快捷键已用于其他文件操作，请换一个");
     m_openHotkeyError = error;
     if (!error.isEmpty() || value == m_settings.openHotkey) {
         emit changed();
         return;
     }
     m_settings.openHotkey = value;
+    commit();
+}
+
+QVariantList SettingsEditor::resultPrograms() const
+{
+    QVariantList result;
+    for (const auto& program : m_settings.resultPrograms)
+        result.append(QVariantMap {{u"name"_s, QFileInfo(program.path).completeBaseName()},
+            {u"path"_s, program.path}, {u"hotkey"_s, program.hotkey}});
+    return result;
+}
+
+void SettingsEditor::addResultProgram()
+{
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    const QString path = QDir::toNativeSeparators(shell::pickFile(owner, tr("选择程序"), {{tr("程序"), u"*.exe"_s}}));
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(u".exe", Qt::CaseInsensitive)) {
+        m_fileActionError = tr("请选择 .exe 程序");
+        emit changed();
+        return;
+    }
+    for (const auto& program : std::as_const(m_settings.resultPrograms)) {
+        if (path.compare(program.path, Qt::CaseInsensitive) == 0) {
+            m_fileActionError = tr("这个程序已添加");
+            emit changed();
+            return;
+        }
+    }
+    m_fileActionError.clear();
+    m_settings.resultPrograms.append({path, {}});
+    commit();
+}
+
+void SettingsEditor::removeResultProgram(int index)
+{
+    if (index < 0 || index >= m_settings.resultPrograms.size())
+        return;
+    m_fileActionError.clear();
+    m_settings.resultPrograms.removeAt(index);
+    commit();
+}
+
+void SettingsEditor::setFileActionKey(int index, const QString& shortcut)
+{
+    if (index < -1 || index >= m_settings.resultPrograms.size())
+        return;
+    const QString value = previewkeys::normalizedOpen(shortcut);
+    m_fileActionError.clear();
+    if (!shortcut.isEmpty() && value.isEmpty())
+        m_fileActionError = tr("这个快捷键用于输入或其他操作，请换一个");
+    else if (previewkeys::usedGlobally(value, m_settings.globalHotkeys()))
+        m_fileActionError = tr("这个快捷键已用于全局操作，请换一个");
+    else if (!value.isEmpty() && (value == m_settings.openHotkey || value == m_settings.previewHotkey
+                 || m_settings.fileHotkeyTaken(value, index)))
+        m_fileActionError = tr("这个快捷键已用于其他文件操作，请换一个");
+    QString& key = index < 0 ? m_settings.terminalHotkey : m_settings.resultPrograms[index].hotkey;
+    if (!m_fileActionError.isEmpty() || value == key) {
+        emit changed();
+        return;
+    }
+    key = value;
     commit();
 }
 

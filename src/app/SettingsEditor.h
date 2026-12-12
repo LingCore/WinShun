@@ -307,6 +307,9 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString previewHotkeyError READ previewHotkeyError NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkey READ openHotkey WRITE setOpenHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkeyError READ openHotkeyError NOTIFY changed FINAL)
+    Q_PROPERTY(QString terminalHotkey READ terminalHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList resultPrograms READ resultPrograms NOTIFY changed FINAL)
+    Q_PROPERTY(QString fileActionError READ fileActionError NOTIFY changed FINAL)
     Q_PROPERTY(QString terminal READ terminal WRITE setTerminal NOTIFY changed FINAL) // Settings::terminal
     Q_PROPERTY(QString terminalCommand READ terminalCommand WRITE setTerminalCommand NOTIFY changed FINAL)
     // {id, name}: the terminals found on this computer (shell::installedTerminals), and the one
@@ -1143,6 +1146,12 @@ public:
     QString openHotkey() const { return m_settings.openHotkey; }
     void setOpenHotkey(const QString& shortcut);
     QString openHotkeyError() const { return m_openHotkeyError; }
+    QString terminalHotkey() const { return m_settings.terminalHotkey; }
+    QVariantList resultPrograms() const;
+    QString fileActionError() const { return m_fileActionError; }
+    Q_INVOKABLE void addResultProgram();
+    Q_INVOKABLE void removeResultProgram(int index);
+    Q_INVOKABLE void setFileActionKey(int index, const QString& shortcut); // -1: terminal
     QString terminal() const { return m_settings.terminal; }
     void setTerminal(const QString& id);
     QString terminalCommand() const { return m_settings.terminalCommand; }
@@ -1554,6 +1563,7 @@ private:
     QString m_settingsHotkeyError;
     QString m_previewHotkeyError;
     QString m_openHotkeyError;
+    QString m_fileActionError;
     QString m_numberKeysNote;
     QString m_clipboardNumberKeysNote;
     QString m_clipboardQuickPasteError;

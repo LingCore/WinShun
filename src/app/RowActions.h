@@ -7,6 +7,12 @@
 
 namespace ws::rowactions {
 
+struct Program {
+    QString path;
+    QString hotkey;
+    bool operator==(const Program&) const = default;
+};
+
 // The buttons a result's row can show at its right end (ResultActions.qml),
 // by the names the settings keep them under (Results/RowActions): which show,
 // and in which order, left to right. A button still shows only on a row it

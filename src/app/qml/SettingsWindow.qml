@@ -5763,9 +5763,12 @@ Window {
                         queryHistoryKeysRow: queryHistoryKeysRow
                     })
                     recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRecorder.recording
+                                     || terminalRecorder.recording || programsRow.activeRecorder !== null
                     onResetForReopen: {
                         previewHotkeyRecorder.stop()
                         openHotkeyRecorder.stop()
+                        terminalRecorder.stop()
+                        programsRow.activeRecorder?.stop()
                         fileTypesSection.resetForReopen()
                         quickFiltersSection.resetForReopen()
                         clearHistoryButton.confirming = false
@@ -6493,6 +6496,7 @@ Window {
                     // What a folder's or file's 在终端中打开 starts (GitHub #386):
                     // only what is found here, then a command of the user's own.
                     id: terminalRow
+                    objectName: "terminalRow"
                     readonly property bool custom: window.editor.terminal === "custom"
                     title: qsTr("在终端中打开")
                     keywords: qsTr("终端;命令行;命令提示符;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;terminal").split(";")
@@ -6538,6 +6542,101 @@ Window {
                             width: parent.width
                             text: qsTr("在那个文件夹里运行；要把文件夹路径当参数时写 {query}。没填命令时开命令提示符")
                             color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    title: qsTr("打开终端的快捷键")
+                    keywords: ["terminal", "hotkey"]
+                    values: [window.editor.terminalHotkey]
+                    description: qsTr("选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开")
+                    HotkeyRecorder {
+                        id: terminalRecorder
+                        objectName: "terminalRecorder"
+                        hotkey: window.editor.terminalHotkey
+                        previewShortcut: true
+                        placeholder: qsTr("未设置")
+                        onRecorded: key => window.editor.setFileActionKey(-1, key)
+                    }
+                }
+
+                SettingRow {
+                    id: programsRow
+                    property HotkeyRecorder activeRecorder: null
+                    readonly property var programs: window.editor.resultPrograms
+                    title: qsTr("用指定程序打开")
+                    description: qsTr("在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变")
+                    keywords: qsTr("自定义操作;快捷键;编辑器;打开方式;action;open with").split(";")
+                    values: programs.map(p => p.name + " " + p.hotkey)
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("添加程序…")
+                        glyph: "ph:plus"
+                        onClicked: window.editor.addResultProgram()
+                    }
+                    bodyShown: programs.length > 0 || window.editor.fileActionError.length > 0
+                    body: [
+                        Repeater {
+                            model: programsRow.programs.length
+                            delegate: Row {
+                                id: programRow
+                                required property int index
+                                readonly property var program: programsRow.programs[index]
+                                width: parent.width
+                                spacing: 8
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(0, parent.width - programRecorder.width - removeButton.width - 16)
+                                    Text {
+                                        width: parent.width
+                                        text: programRow.program?.name ?? ""
+                                        elide: Text.ElideRight
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        text: programRow.program?.path ?? ""
+                                        elide: Text.ElideMiddle
+                                        color: Theme.subtext
+                                        font.pixelSize: Theme.fontCaption
+                                    }
+                                }
+                                HotkeyRecorder {
+                                    id: programRecorder
+                                    objectName: "programRecorder"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    hotkey: programRow.program?.hotkey ?? ""
+                                    previewShortcut: true
+                                    placeholder: qsTr("未设置")
+                                    onRecorded: key => window.editor.setFileActionKey(programRow.index, key)
+                                    onRecordingChanged: {
+                                        if (recording)
+                                            programsRow.activeRecorder = programRecorder
+                                        else if (programsRow.activeRecorder === programRecorder)
+                                            programsRow.activeRecorder = null
+                                    }
+                                }
+                                FlatButton {
+                                    id: removeButton
+                                    dpr: window.dpr
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    flat: true
+                                    glyph: "ph:trash"
+                                    Accessible.name: qsTr("移除 %1").arg(programRow.program?.name ?? "")
+                                    onClicked: window.editor.removeResultProgram(programRow.index)
+                                }
+                            }
+                        },
+                        Text {
+                            id: errorText
+                            width: parent.width
+                            visible: text.length > 0
+                            text: window.editor.fileActionError
+                            color: Theme.danger
                             font.pixelSize: Theme.fontCaption
                             wrapMode: Text.Wrap
                         }

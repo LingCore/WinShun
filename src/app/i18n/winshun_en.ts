@@ -6540,6 +6540,10 @@ Send suggestions and problems on our website</translation>
 <context>
     <name>ResultRow</name>
     <message>
+        <source>打开时启动 WSL</source>
+        <translation>Starts WSL on open</translation>
+    </message>
+    <message>
         <source>打开设置</source>
         <translation>Open settings</translation>
     </message>
@@ -6678,6 +6682,10 @@ Send suggestions and problems on our website</translation>
 </context>
 <context>
     <name>ResultTile</name>
+    <message>
+        <source>打开时启动 WSL</source>
+        <translation>Starts WSL on open</translation>
+    </message>
     <message>
         <source>离线</source>
         <translation>Offline</translation>
@@ -12557,6 +12565,30 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>点击设置按键</source>
         <translation>Click to set a key</translation>
+    </message>
+    <message>
+        <source>打开终端的快捷键</source>
+        <translation>Open in terminal shortcut</translation>
+    </message>
+    <message>
+        <source>选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开</source>
+        <translation>Open a terminal in the selected folder or in the folder containing the selected file</translation>
+    </message>
+    <message>
+        <source>用指定程序打开</source>
+        <translation>Open with a program</translation>
+    </message>
+    <message>
+        <source>在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变</source>
+        <translation>Use a shortcut or the right-click menu to open a file or folder in a chosen program. Your default app stays the same.</translation>
+    </message>
+    <message>
+        <source>自定义操作;快捷键;编辑器;打开方式;action;open with</source>
+        <translation>custom action;shortcut;editor;open with</translation>
+    </message>
+    <message>
+        <source>添加程序…</source>
+        <translation>Add program…</translation>
     </message>
 </context>
 <context>
@@ -18575,6 +18607,10 @@ Content index: %5</translation>
         <source>运行</source>
         <translation>Run</translation>
     </message>
+    <message>
+        <source>用 %1 打开</source>
+        <translation>Open with %1</translation>
+    </message>
 </context>
 <context>
     <name>ws::OcrModel</name>
@@ -21193,6 +21229,22 @@ Content index: %5</translation>
     <message>
         <source>%1 已经是别处的快捷键，双击会没反应，换一个</source>
         <translation>%1 is already a shortcut, so a double tap of it would do nothing. Pick another.</translation>
+    </message>
+    <message>
+        <source>选择程序</source>
+        <translation>Choose a program</translation>
+    </message>
+    <message>
+        <source>请选择 .exe 程序</source>
+        <translation>Choose an .exe file</translation>
+    </message>
+    <message>
+        <source>这个程序已添加</source>
+        <translation>This program is already in the list</translation>
+    </message>
+    <message>
+        <source>这个快捷键已用于其他文件操作，请换一个</source>
+        <translation>This shortcut is already used for another file action. Choose another one.</translation>
     </message>
 </context>
 <context>

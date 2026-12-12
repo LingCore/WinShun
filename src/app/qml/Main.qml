@@ -1051,6 +1051,18 @@ Window {
             event.accepted = true
             return
         }
+        if (!searchBar.composition.length && homeIndex < 0 && hintIndex < 0 && view.count > 0) {
+            const action = window.launcher.fileActionKey(event.key, event.modifiers)
+            if (action >= 0) {
+                if (!event.isAutoRepeat) {
+                    takePointerRow(false)
+                    if (view.currentIndex >= 0)
+                        window.launcher.trigger(view.currentIndex, action)
+                }
+                event.accepted = true
+                return
+            }
+        }
         // The second key for Enter (GitHub #293): what Enter alone does,
         // once a press.
         if (searchBar.composition.length === 0 && window.launcher.isOpenKey(event.key, event.modifiers)) {

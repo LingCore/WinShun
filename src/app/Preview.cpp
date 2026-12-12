@@ -2896,6 +2896,8 @@ int runSettings(const QStringList& args)
     if (args.contains(u"--font-picker"_s))
         settings.save(); // the probe starts from a persisted choice, including an unchanged selection
     SystemTheme::setUiSize(settings.uiSize);
+    if (args.contains(u"--file-actions"_s))
+        settings.resultPrograms = {{uR"(C:\Program Files\Sublime Text\sublime_text.exe)"_s, {}}};
     settings.mcp = true;
     settings.mcpPlugins = true;
     settings.taskbarSearchBox = true; // its style row
@@ -5569,6 +5571,34 @@ int runSettings(const QStringList& args)
         }
         say(u"entry hotkey settings: 设置快捷键… shows the entry's row recording; Ctrl+Alt+K goes to the app for it"_s);
         return finish(window, okay, editor);
+    }
+    if (args.contains(u"--file-actions"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(2)));
+        window->resize(QSize(920, 690));
+        settle(window, 3);
+        auto* terminal = visualNamed(window->contentItem(), u"terminalRecorder"_s);
+        auto* program = visualNamed(window->contentItem(), u"programRecorder"_s);
+        if (!terminal || !program)
+            return finish(window, false, editor);
+        const auto record = [&](QQuickItem* field, int key) {
+            field->forceActiveFocus();
+            QKeyEvent press(QEvent::KeyPress, key, Qt::AltModifier);
+            QCoreApplication::sendEvent(field, &press);
+            settle(window);
+        };
+        record(terminal, Qt::Key_T);
+        record(program, Qt::Key_T);
+        if (editor->fileActionError().isEmpty())
+            return finish(window, false, editor);
+        record(program, Qt::Key_E);
+        Settings restored;
+        restored.load();
+        if (restored.terminalHotkey != u"Alt+T" || restored.resultPrograms.value(0).hotkey != u"Alt+E")
+            return finish(window, false, editor);
+        const QPointF at = terminal->mapToItem(qobject_cast<QQuickItem*>(flick), QPointF());
+        flick->setProperty("contentY", std::max(0.0, at.y() - 190));
+        settle(window, 3);
+        return finish(window, saveGrab(window, out.filePath(u"file-actions.png"_s)), editor);
     }
     if (args.contains(u"--preview-hotkeys"_s)) {
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(1))); // 结果列表 › 显示与预览
@@ -17313,7 +17343,7 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     return ok;
 }
 
-bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
+bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width, bool fileActions)
 {
     bool ok = true;
     const auto check = [&](bool condition, const char* reason) {
@@ -17379,6 +17409,44 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     if (launcher.results()->count() < 3)
         return false;
     auto* view = window->property("view").value<QObject*>();
+    if (fileActions) {
+        launcher.setFileActions(u"Alt+T"_s, {{uR"(C:\Program Files\Sublime Text\sublime_text.exe)"_s, u"Alt+E"_s}});
+        const int action = launcher.fileActionKey(Qt::Key_E, Qt::AltModifier);
+        const auto menu = launcher.menuItems(0);
+        check(action >= 0 && std::ranges::any_of(menu, [action](const QVariant& value) {
+            const auto item = value.toMap();
+            return item.value(u"action"_s).toInt() == action && item.value(u"shortcut"_s) == u"Alt+E"_s;
+        }), "program shortcut and menu must target the same program");
+        QString folder;
+        int calls = 0;
+        launcher.setTerminalOpener([&](const Launcher::TerminalRequest& request) {
+            ++calls;
+            folder = request.folder;
+            return true;
+        });
+        QMetaObject::invokeMethod(window->property("searchBar").value<QObject*>(), "focusAtEnd");
+        view->setProperty("currentIndex", 0);
+        for (bool repeat : {false, true}) {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_T, Qt::AltModifier, {}, repeat);
+            QCoreApplication::sendEvent(window, &press);
+        }
+        check(calls == 1 && folder == launcher.results()->at(0)->path, "Alt+T must open the current folder once");
+        launcher.setScope(Launcher::All);
+        query(u"notes"_s);
+        SearchResults rows;
+        for (const QString& name : {u"notes.md"_s, u"notes.txt"_s, u"notes.json"_s}) {
+            SearchResult row;
+            row.name = name;
+            row.path = uR"(\\wsl.localhost\Ubuntu\home\me\project\)"_s + name;
+            row.offline = true;
+            rows.append(row);
+        }
+        launcher.results()->assign(rows, {u"notes"_s});
+        window->resize(width, 320);
+        settle(window, 4);
+        check(saveGrab(window, output.filePath(u"wsl-results.png"_s)), "WSL results did not render");
+        return ok;
+    }
     const auto verifyRows = [&] {
         const int first = window->property("firstShownRow").toInt();
         const int last = window->property("lastShownRow").toInt();
@@ -20430,8 +20498,9 @@ int runResults(const QStringList& args)
         return finish(window, checkScopeMemory(window, out) && saved);
     if (args.contains(u"--pin-hint"_s))
         return finish(window, checkPinHint(window, out) && saved);
-    if (args.contains(u"--number-column"_s))
-        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+    if (args.contains(u"--number-column"_s) || args.contains(u"--file-actions"_s))
+        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt(),
+            args.contains(u"--file-actions"_s)) && saved);
     if (args.contains(u"--footer-tip"_s))
         return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-update"_s))

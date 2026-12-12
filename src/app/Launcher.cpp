@@ -2713,6 +2713,32 @@ bool Launcher::isOpenKey(int key, int modifiers) const
     return previewkeys::matches(m_openSequence, key, modifiers);
 }
 
+// Menu IDs are separate from plugin commands. Capture the chosen path at
+// dispatch so editing the list while a remote file is checked cannot retarget it.
+static constexpr int kProgramAction = 10000;
+
+void Launcher::setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs)
+{
+    if (m_terminalHotkey == terminalKey && m_resultPrograms == programs)
+        return;
+    m_terminalHotkey = terminalKey;
+    m_resultPrograms = programs;
+    m_fileActionKeys.clear();
+    const auto bind = [&](const QString& key, int action) {
+        const auto sequence = QKeySequence::fromString(key, QKeySequence::PortableText);
+        if (!sequence.isEmpty())
+            m_fileActionKeys.insert(sequence[0].toCombined(), action);
+    };
+    bind(terminalKey, OpenTerminal);
+    for (int i = 0; i < programs.size(); ++i)
+        bind(programs[i].hotkey, kProgramAction + i);
+}
+
+int Launcher::fileActionKey(int key, int modifiers) const
+{
+    return m_fileActionKeys.value(key | (modifiers & ~int(Qt::KeypadModifier)), -1);
+}
+
 void Launcher::setNumberKeysLeft(unsigned digits)
 {
     if (digits == m_numberKeysLeft)
@@ -6848,6 +6874,14 @@ void Launcher::trigger(int row, int action)
         showSystemMenu(row);
         return;
     }
+    if (action >= kProgramAction) {
+        const auto* r = m_results.at(row);
+        if (!r || r->isApp() || r->isCommand() || r->clipId > 0 || r->missing || r->path.isEmpty())
+            return;
+        if (action - kProgramAction < m_resultPrograms.size())
+            perform(*r, OpenWithProgram, false, OpenSource::Search, m_resultPrograms[action - kProgramAction].path);
+        return;
+    }
     if (action >= PluginFileAction) { // one request for the whole selection, not one per row
         runFileCommand(row, action - PluginFileAction);
         return;
@@ -7068,7 +7102,7 @@ bool Launcher::canCutRow(int row) const
     return r && recyclable(*r) && !r->isPlugin();
 }
 
-void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source)
+void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source, QString program)
 {
     const SearchResult r = result; // the model may change underneath us
     const bool fromSearch = source == OpenSource::Search;
@@ -7174,7 +7208,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     }
     const bool needsFile
         = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle
-        || action == OpenTerminal || action == OpenTerminalAdmin;
+        || action == OpenTerminal || action == OpenTerminalAdmin || action == OpenWithProgram;
     const std::wstring sourcePath = r.path.toStdWString();
     const auto distro = unc::wslDistribution(sourcePath);
     if (needsFile && !distro.empty() && !fileChecked) {
@@ -7185,11 +7219,11 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // The user may just have started WSL elsewhere. Refresh and check the
         // actual file off the UI thread, including a slow first access to 9P.
         flash(tr("正在连接 WSL…"));
-        std::thread([guard = QPointer(this), r, action, key, source] {
+        std::thread([guard = QPointer(this), r, action, key, source, program] {
             const auto state = action == Recycle ? wsl::probe(r.path.toStdWString(), true)
                                                  : wsl::connectForOpen(r.path.toStdWString());
             const bool exists = state == wsl::State::Running && QFileInfo::exists(r.path);
-            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source] {
+            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source, program] {
                 if (!guard)
                     return;
                 guard->m_wslOpening.remove(key);
@@ -7203,7 +7237,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
                 } else if (!exists) {
                     guard->flash(tr("“%1” 已不存在，或当前 Linux 用户没有访问权限").arg(r.name));
                 } else {
-                    guard->perform(r, action, true, source);
+                    guard->perform(r, action, true, source, program);
                 }
             });
         }).detach();
@@ -7216,10 +7250,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // half a minute (even seconds after it last answered), and a NAS just
         // started takes seconds. The probe and Windows at once; the action
         // once they answered.
-        checkServersThen({serverCheckPath}, [this, r, action, source, serverCheckPath](const ServerFound& found) {
+        checkServersThen({serverCheckPath}, [this, r, action, source, serverCheckPath, program](const ServerFound& found) {
             switch (found.value(serverCheckPath, share::Reach::Unreachable)) {
             case share::Reach::There:
-                perform(r, action, true, source);
+                perform(r, action, true, source, program);
                 break;
             case share::Reach::Missing:
                 forgetMissing(r, action);
@@ -7262,6 +7296,11 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         return;
     }
     switch (action) {
+    case OpenWithProgram:
+        remember(r.path, m_shownText);
+        shell::openWith(program, r.path, reportFailure(QFileInfo(program).fileName()));
+        emit dismissRequested();
+        break;
     case Open:
     case RunAsAdmin:
         remember(r.path, fromSearch ? m_shownText : QString());
@@ -8328,7 +8367,7 @@ QVariantList Launcher::menuItems(int row) const
     const SearchResult* r = m_results.at(row);
     if (!r)
         return {};
-    const auto entry = [](Action action, const QString& text, const QString& shortcut, const QString& glyph,
+    const auto entry = [](int action, const QString& text, const QString& shortcut, const QString& glyph,
                            bool danger = false) {
         QVariantMap map {
             {u"action"_s, static_cast<int>(action)},
@@ -8615,7 +8654,14 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(PinPicture, tr("贴到屏幕"), QString(), u"\uE718"_s)); // Pin
     if (picture && m_pictureVerbs.edit)
         items.append(entry(EditPicture, tr("编辑"), QString(), u"\uE70F"_s)); // Edit
-    items.append(entry(OpenTerminal, tr("在终端中打开"), QString(), u"\uE756"_s)); // CommandPrompt
+    if (!r->missing) {
+        for (int i = 0; i < m_resultPrograms.size(); ++i) {
+            const auto& program = m_resultPrograms.at(i);
+            items.append(entry(kProgramAction + i, tr("用 %1 打开").arg(QFileInfo(program.path).completeBaseName()),
+                program.hotkey, u"ph:app-window"_s));
+        }
+    }
+    items.append(entry(OpenTerminal, tr("在终端中打开"), m_terminalHotkey, u"\uE756"_s)); // CommandPrompt
     if (!r->missing && !r->offline)
         items.append(entry(OpenTerminalAdmin, tr("以管理员身份在终端中打开"), QString(), u"\uE7EF"_s)); // Admin shield
     if (r->isDir && m_contentEnabled && !r->path.startsWith(u"\\\\"_s)) // shares: contents are not read there
