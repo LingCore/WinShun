@@ -5595,8 +5595,11 @@ int runSettings(const QStringList& args)
         restored.load();
         if (restored.terminalHotkey != u"Alt+T" || restored.resultPrograms.value(0).hotkey != u"Alt+E")
             return finish(window, false, editor);
-        const QPointF at = terminal->mapToItem(qobject_cast<QQuickItem*>(flick), QPointF());
-        flick->setProperty("contentY", std::max(0.0, at.y() - 190));
+        auto* row = visualNamed(window->contentItem(), u"terminalRow"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!row || !content)
+            return finish(window, false, editor);
+        flick->setProperty("contentY", row->mapToItem(content, QPointF()).y());
         settle(window, 3);
         return finish(window, saveGrab(window, out.filePath(u"file-actions.png"_s)), editor);
     }
@@ -17444,6 +17447,9 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width, boo
         launcher.results()->assign(rows, {u"notes"_s});
         window->resize(width, 320);
         settle(window, 4);
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(window, &leave);
+        settle(window);
         check(saveGrab(window, output.filePath(u"wsl-results.png"_s)), "WSL results did not render");
         return ok;
     }
@@ -20366,6 +20372,8 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkPluginFavoriteReopen(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
+    if (args.contains(u"--file-actions"_s))
+        return checkNumberColumn(&engine, out, 760, true) ? std::min(g_warnings, 100) : 4;
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access
     engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
@@ -20498,9 +20506,8 @@ int runResults(const QStringList& args)
         return finish(window, checkScopeMemory(window, out) && saved);
     if (args.contains(u"--pin-hint"_s))
         return finish(window, checkPinHint(window, out) && saved);
-    if (args.contains(u"--number-column"_s) || args.contains(u"--file-actions"_s))
-        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt(),
-            args.contains(u"--file-actions"_s)) && saved);
+    if (args.contains(u"--number-column"_s))
+        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt(), false) && saved);
     if (args.contains(u"--footer-tip"_s))
         return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-update"_s))
