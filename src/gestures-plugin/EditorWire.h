@@ -13,8 +13,8 @@ namespace gestures {
 
 // Text settings: the rules' JSON, the trigger buttons ("right,middle"), the programs left alone ("a.exe;b.exe").
 inline constexpr std::array kSavedTexts {"rules", "buttons", "exclude"};
-inline constexpr std::array kSavedFlags {"trail", "fullScreen", "bar"};
-inline constexpr std::array kSavedNumbers {"brightnessStep"};
+inline constexpr std::array kSavedFlags {"trail", "fullScreen", "bar", "cornersInExcluded"};
+inline constexpr std::array kSavedNumbers {"brightnessStep", "cornerDelay"};
 
 // The settings in a "save" line, each of its own type; anything else in the
 // line is left out. An empty object when it holds none.

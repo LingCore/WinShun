@@ -2092,6 +2092,8 @@ target_include_directories(tst_gesturepad PRIVATE ${PROJECT_SOURCE_DIR}/src/gest
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_gesturepad PRIVATE winshun_options wscore Qt6::Quick Qt6::Test dwmapi)
 set_target_properties(tst_gesturepad PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+# The plugin's manifest: Win顺 keeps only the settings declared in it (the test reads its list of them).
+target_compile_definitions(tst_gesturepad PRIVATE GESTURES_MANIFEST="${PROJECT_SOURCE_DIR}/src/gestures-plugin/package/plugin.json")
 add_test(NAME tst_gesturepad COMMAND tst_gesturepad -o -,txt)
 set_tests_properties(tst_gesturepad PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
