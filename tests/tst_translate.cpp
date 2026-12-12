@@ -21,6 +21,7 @@
 #include <QTimer>
 
 #include <winhttp.h>
+#include <miniz.h>
 
 #include <chrono>
 #include <future>
@@ -418,7 +419,7 @@ private slots:
         plugin.send("query", Json::Object {{"queryId", 1}, {"command", "dictol"}, {"text", ""}}, 2);
         QVERIFY(plugin.answered(2, 1000));
         QCOMPARE(plugin.item(2)["id"].toString(), std::string("online-hint"));
-        plugin.send("query", Json::Object {{"queryId", 2}, {"command", "dictai"}, {"text", "hello"}}, 3);
+        plugin.send("query", Json::Object {{"queryId", 2}, {"command", "aidict"}, {"text", "hello"}}, 3);
         QVERIFY(plugin.answered(3, 1000));
         QCOMPARE(plugin.item(3)["id"].toString(), std::string("setup"));
         plugin.send("shutdown", Json::Object {}, 4);
@@ -1435,6 +1436,7 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(rows[0].subtitle, std::string("JMdict · EDRDG"));
         QVERIFY(rows[1].title.find("cat") != std::string::npos);
         QVERIFY(rows[1].subtitle.find("ねこ") != std::string::npos);
+        QCOMPARE(rows[1].partOfSpeech, std::string("n."));
         QVERIFY(wsplugin::dict::japaneseQuery("ねこ"));
         QVERIFY(!wsplugin::dict::japaneseQuery("猫"));
         QVERIFY(!wsplugin::dict::japaneseQuery("hello"));
@@ -1669,6 +1671,48 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const tr::Response response = result.get();
         QCOMPARE(response.error, DWORD(ERROR_FILE_TOO_LARGE));
         QVERIFY(response.body.size() <= (8u << 20));
+    }
+
+    void japaneseArchiveIsReadWhateverTheFileIsCalled()
+    {
+        // The real release holds jmdict-eng-3.6.2.json although its URL carries
+        // 3.6.2+20261208010459: the file is taken by its type, not its name.
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const std::string payload = R"({"words":[]})";
+        const auto zipOf = [](const char* name, const std::string& body) {
+            mz_zip_archive writer {};
+            QByteArray bytes;
+            if (!mz_zip_writer_init_heap(&writer, 0, 0))
+                return bytes;
+            void* buffer = nullptr;
+            size_t size = 0;
+            if (mz_zip_writer_add_mem(&writer, name, body.data(), body.size(), MZ_BEST_SPEED)
+                && mz_zip_writer_finalize_heap_archive(&writer, &buffer, &size))
+                bytes = QByteArray(static_cast<const char*>(buffer), static_cast<qsizetype>(size));
+            mz_free(buffer);
+            mz_zip_writer_end(&writer);
+            return bytes;
+        };
+        const auto place = [&](const QByteArray& bytes) {
+            QFile file(data.filePath(u"jmdict.zip"_s));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        const auto archive = std::filesystem::path(data.filePath(u"jmdict.zip"_s).toStdWString());
+        const auto json = std::filesystem::path(data.filePath(u"jmdict.json"_s).toStdWString());
+        std::atomic_bool canceled = false;
+        for (const char* name : {"jmdict-eng-3.6.2.json", "jmdict-eng-3.6.2+20261208010459.json", "nested/data.json"}) {
+            QVERIFY2(place(zipOf(name, payload)), name);
+            std::string error;
+            QVERIFY2(wsplugin::dict::extractJson(archive, json, canceled, error), name);
+            QFile extracted(data.filePath(u"jmdict.json"_s));
+            QVERIFY(extracted.open(QIODevice::ReadOnly));
+            QCOMPARE(extracted.readAll().toStdString(), payload);
+        }
+        QVERIFY(place(zipOf("notes.txt", "x")));
+        std::string error;
+        QVERIFY(!wsplugin::dict::extractJson(archive, json, canceled, error));
+        QVERIFY(!error.empty());
     }
 
     void httpDownloadStreamsBeyondResponseBodyLimit()

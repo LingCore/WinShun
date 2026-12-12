@@ -37,6 +37,9 @@ winshun::Items withOnline(const winshun::Items& local, const winshun::Items& onl
 // beside the live database and published only after a complete transaction.
 bool importFile(bool japanese, const std::filesystem::path& input, const std::string& root,
     const std::atomic_bool& canceled, std::string& error);
+// Takes the one JSON file out of the JMdict release ZIP, whatever its name.
+bool extractJson(const std::filesystem::path& archive, const std::filesystem::path& json,
+    const std::atomic_bool& canceled, std::string& error);
 using Progress = std::function<void(std::size_t bytes, bool importing, std::size_t rows)>;
 bool download(bool japanese, const std::string& root, const std::atomic_bool& canceled,
     std::string& error, const Progress& progress);

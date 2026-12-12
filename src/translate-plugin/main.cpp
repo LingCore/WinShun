@@ -313,7 +313,13 @@ private:
                 status(locale == "zh" ? "离线词库已下载，查词可离线使用" : "Offline dictionary downloaded and ready", -1, "ok");
                 refresh();
             } else {
-                status((locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error, -1, "error");
+                // A download that did not finish is nearly always the network (GitHub is slow or blocked in places):
+                // say so, and that Enter tries again, instead of the internal code.
+                const bool network = error.starts_with("Dictionary download incomplete");
+                status(network
+                        ? (locale == "zh" ? "词库没下载完整，可能连不上 GitHub；回车可重试" : "The dictionary did not finish downloading, possibly because GitHub is unreachable. Press Enter to retry")
+                        : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error,
+                    -1, "error");
             }
             m_dictionaryBusy = false;
         });

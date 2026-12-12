@@ -201,6 +201,8 @@ private:
     Statement m_term;
 };
 
+constexpr const char* kKept[] = {"word", "phonetic", "definition", "translation", "pos"};
+
 void importEnglish(std::istream& input, Importer& importer, const std::atomic_bool& canceled)
 {
     std::vector<std::string> header;
@@ -218,11 +220,14 @@ void importEnglish(std::istream& input, Importer& importer, const std::atomic_bo
             continue;
         if (fields.size() != header.size())
             throw std::runtime_error("Incomplete dictionary CSV record");
+        // Only what a lookup shows is kept, and only entries with a meaning: the
+        // other columns (frequency, word forms, audio…) more than doubled the index.
         Json::Object entry;
         for (std::size_t i = 0; i < fields.size(); ++i)
-            entry[header[i]] = fields[i];
-        const auto word = entry.at("word").toString();
-        if (!word.empty())
+            if (!fields[i].empty() && std::find(std::begin(kKept), std::end(kKept), header[i]) != std::end(kKept))
+                entry[header[i]] = fields[i];
+        const auto word = entry.contains("word") ? entry.at("word").toString() : std::string();
+        if (!word.empty() && (entry.contains("translation") || entry.contains("definition")))
             importer.add(Json(std::move(entry)), {word});
     }
 }
@@ -498,6 +503,23 @@ Items onlineRows(const Json& entries, const std::string& term, bool chinese)
     return rows;
 }
 
+// JMdict's part-of-speech codes (n, n-adv, v1, v5k, vt, adj-i, adj-na, prt…) as the
+// short labels the English side uses.
+std::string japaneseSpeech(const std::string& code)
+{
+    static const std::map<std::string, std::string> exact {
+        {"pn", "pron."}, {"int", "int."}, {"prt", "part."}, {"exp", "exp."}, {"ctr", "ctr."}, {"cop", "cop."},
+        {"num", "num."}, {"unc", ""}, {"conj", "conj."}, {"n", "n."}};
+    if (const auto found = exact.find(code); found != exact.end())
+        return found->second;
+    static const std::pair<const char*, const char*> prefixes[] {
+        {"adj", "adj."}, {"adv", "adv."}, {"aux", "aux."}, {"pref", "pref."}, {"suf", "suf."}, {"n-", "n."}, {"v", "v."}};
+    for (const auto& [prefix, label] : prefixes)
+        if (code.starts_with(prefix))
+            return label;
+    return code;
+}
+
 void japaneseRows(Items& rows, const Json& entry, const std::string& term, const Json& tags)
 {
     const auto& kanji = entry["kanji"].toArray();
@@ -527,8 +549,15 @@ void japaneseRows(Items& rows, const Json& entry, const std::string& term, const
                 meaning += "; ";
             meaning += gloss["text"].toString();
         }
-        const std::string partOfSpeech = joined(sense["partOfSpeech"], tags);
+        // The tag is a short label (the column is narrow); a verb's or adjective's
+        // class and transitivity ("Ichidan verb; transitive verb") go under it.
+        const auto codes = sense["partOfSpeech"].toArray();
+        const std::string partOfSpeech = codes.empty() ? std::string() : japaneseSpeech(codes.front().toString());
         std::string detail = reading;
+        if (!codes.empty() && (partOfSpeech == "v." || partOfSpeech == "adj.")) {
+            if (const auto kinds = joined(sense["partOfSpeech"], tags); !kinds.empty())
+                detail += (detail.empty() ? "" : " · ") + kinds;
+        }
         for (const char* field : {"field", "misc", "dialect", "info"}) {
             const auto info = joined(sense[field], tags);
             if (!info.empty())
@@ -587,9 +616,12 @@ Items lookup(const winshun::Query& query, const std::string& root, bool chinese,
     if (!japanese && !englishQuery(term))
         return {Item("unsupported-language", chinese ? "暂不支持该语言的本地词典" : "No local dictionary is available for this language", term).withIcon(kIcon).invalid()};
     if (!ready(root, japanese)) {
+        // Downloaded size, and what the index takes on disk once built (measured on the real files).
         const std::string install = chinese
-            ? "Enter 下载并建立索引，之后查词不联网 · 来源和许可见插件 README"
-            : "Enter downloads and indexes it; subsequent lookups work offline · Sources and licenses: plugin README";
+            ? std::string("Enter 下载并建立索引（下载约 ") + (japanese ? "12" : "66") + " MB，占用约 " + (japanese ? "150" : "120")
+                + " MB），之后查词不联网 · 来源和许可见插件 README"
+            : std::string("Enter downloads and indexes it (") + (japanese ? "12" : "66") + " MB download, about " + (japanese ? "150" : "120")
+                + " MB on disk); later lookups work offline · Sources and licenses: plugin README";
         Item download("download", chinese ? std::string("下载") + source(japanese).name + "离线词库" : std::string("Download the offline ") + source(japanese).name + " dictionary",
             install);
         download.withIcon(kIcon).withCopy(term).withData(Json::Object {{"japanese", japanese}, {"onlineTerm", term}})
@@ -838,6 +870,61 @@ bool importFile(bool japanese, const std::filesystem::path& input, const std::st
     }
 }
 
+bool extractJson(const std::filesystem::path& archive, const std::filesystem::path& json,
+    const std::atomic_bool& canceled, std::string& error)
+{
+    try {
+        std::ifstream zip(archive, std::ios::binary | std::ios::ate);
+        if (!zip)
+            throw std::runtime_error("Cannot read the JMdict ZIP");
+        const auto size = static_cast<mz_uint64>(zip.tellg());
+        mz_zip_archive reader {};
+        reader.m_pIO_opaque = &zip;
+        reader.m_pRead = [](void* context, mz_uint64 offset, void* buffer, size_t count) -> size_t {
+            auto& input = *static_cast<std::ifstream*>(context);
+            input.clear();
+            input.seekg(static_cast<std::streamoff>(offset));
+            input.read(static_cast<char*>(buffer), static_cast<std::streamsize>(count));
+            return static_cast<size_t>(input.gcount());
+        };
+        if (!mz_zip_reader_init(&reader, size, 0))
+            throw std::runtime_error("Cannot read the JMdict ZIP");
+        const auto endZip = [](mz_zip_archive* value) { mz_zip_reader_end(value); };
+        const std::unique_ptr<mz_zip_archive, decltype(endZip)> guard(&reader, endZip);
+        // The release names its one file after the version (jmdict-eng-3.6.2.json),
+        // not after the tag the URL carries: take the JSON file, whatever it is called.
+        int index = -1;
+        for (mz_uint i = 0, count = mz_zip_reader_get_num_files(&reader); i < count && index < 0; ++i) {
+            if (mz_zip_reader_is_file_a_directory(&reader, i))
+                continue;
+            char name[512] {};
+            mz_zip_reader_get_filename(&reader, i, name, sizeof name);
+            if (const std::string_view view(name); view.ends_with(".json"))
+                index = static_cast<int>(i);
+        }
+        if (index < 0)
+            throw std::runtime_error("The JMdict ZIP holds no JSON file");
+        std::ofstream extracted(json, std::ios::binary | std::ios::trunc);
+        struct Extract { std::ofstream& file; const std::atomic_bool& canceled; } context {extracted, canceled};
+        const bool ok = mz_zip_reader_extract_to_callback(&reader, static_cast<mz_uint>(index),
+            [](void* opaque, mz_uint64, const void* buffer, size_t count) -> size_t {
+                auto& target = *static_cast<Extract*>(opaque);
+                if (target.canceled)
+                    return 0;
+                target.file.write(static_cast<const char*>(buffer), static_cast<std::streamsize>(count));
+                return target.file.good() ? count : 0;
+            }, &context, 0);
+        extracted.close();
+        checkCanceled(canceled);
+        if (!ok || extracted.fail())
+            throw std::runtime_error("Cannot extract the JMdict JSON");
+        return true;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
 bool download(bool japanese, const std::string& root, const std::atomic_bool& canceled,
     std::string& error, const Progress& progress)
 {
@@ -863,36 +950,8 @@ bool download(bool japanese, const std::string& root, const std::atomic_bool& ca
             throw std::runtime_error("Dictionary download incomplete: HTTP " + std::to_string(response.status)
                 + ", error " + std::to_string(response.error));
         progress(bytes, true, 0);
-        if (japanese) {
-            std::ifstream zip(archive, std::ios::binary);
-            mz_zip_archive reader {};
-            reader.m_pIO_opaque = &zip;
-            reader.m_pRead = [](void* context, mz_uint64 offset, void* buffer, size_t size) -> size_t {
-                auto& input = *static_cast<std::ifstream*>(context);
-                input.clear();
-                input.seekg(static_cast<std::streamoff>(offset));
-                input.read(static_cast<char*>(buffer), static_cast<std::streamsize>(size));
-                return static_cast<size_t>(input.gcount());
-            };
-            if (!mz_zip_reader_init(&reader, bytes, 0))
-                throw std::runtime_error("Cannot read JMdict ZIP");
-            const auto endZip = [](mz_zip_archive* value) { mz_zip_reader_end(value); };
-            const std::unique_ptr<mz_zip_archive, decltype(endZip)> guard(&reader, endZip);
-            const int index = mz_zip_reader_locate_file(&reader, "jmdict-eng-3.6.2+20261208010459.json", nullptr, 0);
-            std::ofstream extracted(json, std::ios::binary | std::ios::trunc);
-            struct Extract { std::ofstream& file; const std::atomic_bool& canceled; } context {extracted, canceled};
-            const bool ok = index >= 0 && mz_zip_reader_extract_to_callback(&reader, static_cast<mz_uint>(index),
-                [](void* opaque, mz_uint64, const void* buffer, size_t size) -> size_t {
-                    auto& target = *static_cast<Extract*>(opaque);
-                    if (target.canceled)
-                        return 0;
-                    target.file.write(static_cast<const char*>(buffer), static_cast<std::streamsize>(size));
-                    return target.file.good() ? size : 0;
-                }, &context, 0);
-            extracted.close();
-            if (!ok || extracted.fail())
-                throw std::runtime_error("Cannot extract JMdict JSON");
-        }
+        if (japanese && !extractJson(archive, json, canceled, error))
+            throw std::runtime_error(error);
         const bool imported = importFile(japanese, japanese ? json : archive, root, canceled, error, progress);
         if (!imported)
             throw std::runtime_error(error);
