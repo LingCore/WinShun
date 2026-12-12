@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.kill",
   "name": {"zh": "结束进程", "en": "Kill process"},
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": {"zh": "kill 进程名或 PID：列出进程，Enter 结束，Ctrl+Enter 连同子进程", "en": "kill <name or PID>: lists processes; Enter ends one, Ctrl+Enter with its children"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
