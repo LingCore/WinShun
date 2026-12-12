@@ -7613,6 +7613,24 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #669
+                    id: arkePreviewRow
+                    shown: window.editor.fileManagers.indexOf("arke") >= 0
+                    title: qsTr("在 Arke 里按空格用 Win顺 预览")
+                    keywords: qsTr("Arke;空格;预览;快速预览;preview;space;Quick Look").split(";")
+                    description: window.editor.arkePreviewConnected
+                        ? qsTr("已接上：在 Arke 里按空格预览，再按或按 Esc 关闭")
+                        : qsTr("命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”")
+                    tip: qsTr("在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空")
+
+                    FlatButton {
+                        objectName: "arkePreviewButton"
+                        dpr: window.dpr
+                        text: window.editor.arkePreviewConnected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
+                        onClicked: window.editor.connectArkePreview()
+                    }
+                }
+
                 SettingRow { // GitHub #82
                     id: opusScopeRow
                     sub: true
@@ -7723,17 +7741,20 @@ Window {
                     keywords: qsTr("空白;文件夹菜单;资源管理器;桌面;位置;Listary").split(";")
 
                     ScopeTabs {
+                        readonly property bool arke: window.editor.fileManagers.indexOf("arke") >= 0
                         multiSelect: true
-                        labels: [qsTr("资源管理器"), qsTr("桌面")]
+                        labels: arke ? [qsTr("资源管理器"), qsTr("桌面"), "Arke"] : [qsTr("资源管理器"), qsTr("桌面")]
                         checkedIndices: {
                             const list = []
                             if (window.editor.folderMenuExplorer) list.push(0)
                             if (window.editor.folderMenuDesktop) list.push(1)
+                            if (arke && window.editor.folderMenuArke) list.push(2)
                             return list
                         }
                         onToggled: (index, on) => {
                             if (index === 0) window.editor.folderMenuExplorer = on
                             else if (index === 1) window.editor.folderMenuDesktop = on
+                            else if (index === 2) window.editor.folderMenuArke = on
                         }
                     }
                 }

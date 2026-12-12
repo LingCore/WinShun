@@ -209,6 +209,7 @@ constexpr int kFolderMenuHotkeyId = 7; // the folder menu in the window in front
 constexpr int kPanelHotkeyId = 8; // directly open the full search panel (#206)
 constexpr int kPastePlainHotkeyId = 9; // the clipboard pasted as plain text into the window in front (#408)
 constexpr int kSettingsHotkeyId = 10; // directly open or toggle the settings window
+constexpr int kPreviewHotkeyId = 11; // + 0…3: Esc, Delete, F2, Ctrl+C while another program's preview is up
 constexpr int kQuickPasteHotkeyId = 20; // + 1…9: paste without opening the clipboard
 // + 0…kEntryHotkeys - 1: entries' own shortcuts (Clip::hotkey), pasting each anywhere.
 constexpr int kEntryHotkeyId = 100;
@@ -1530,7 +1531,11 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         }
         else if (id == kSettingsHotkeyId)
             settingsHotkey();
-        else if (id != kDialogJumpHotkeyId) {
+        else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + 4) {
+            constexpr UINT kKeys[] {VK_ESCAPE, VK_DELETE, VK_F2, 'C'};
+            if (m_quickLook)
+                m_quickLook->heldKey(kKeys[id - kPreviewHotkeyId]);
+        } else if (id != kDialogJumpHotkeyId) {
             beginTrigger(TriggerSource::Hotkey, pressedAt);
             toggleLauncher(true, pressedAt);
         } else if (clipboardInCharge())
@@ -1558,6 +1563,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     callbacks.hangPicture = [this](const QString& file) { hangPicture(file); };
     callbacks.runCommand = [this](const QString& id, const QString& path) { runMenuCommand(id, path); };
     callbacks.uri = [this](const QString& link) { openLink(link); };
+    // Queued: the program that asked is waiting on its message.
+    callbacks.preview = [this](HWND owner, const QString& path) {
+        QMetaObject::invokeMethod(this, [this, owner, path] { previewForProgram(owner, path); }, Qt::QueuedConnection);
+    };
     callbacks.searchHere = [this](const QString& folder) {
         m_launcher->noteSearchHere(folder); // not indexed (GitHub #52): searched on the disk all the same
         showLauncher(folder.endsWith(u'\\') ? folder + u' ' : folder + u"\\ "_s);
@@ -2453,7 +2462,7 @@ void App::applyKeyListener(bool force)
     // Double clicks: for File Explorer and the desktop; Directory Opus says
     // so itself. Not when the menu is there for its hotkey alone.
     const bool clickMenu = m_folderMenu && m_settings.folderMenu != u"off"
-        && (m_settings.folderMenuExplorer || m_settings.folderMenuDesktop);
+        && (m_settings.folderMenuExplorer || m_settings.folderMenuDesktop || m_settings.folderMenuArke);
     const bool doubleClicks = clickMenu && m_settings.folderMenuDouble;
     const bool middleClicks = clickMenu && m_settings.folderMenuMiddle;
     // Plain hotkeys (F1, PrintScreen alone) of Win顺's or a plugin's: the
@@ -2513,7 +2522,7 @@ void App::applyKeyListener(bool force)
             if (FolderMenu* menu = doubleClicks ? m_folderMenu.get() : nullptr)
                 callbacks.doubleClick = [menu](HWND window, POINT pt) { menu->doubleClicked(window, pt); };
             if (FolderMenu* menu = middleClicks ? m_folderMenu.get() : nullptr)
-                callbacks.middleClick = [menu](HWND window, POINT pt) { menu->doubleClicked(window, pt); };
+                callbacks.middleClick = [menu](HWND window, POINT pt) { menu->doubleClicked(window, pt, true); };
             if (DropPie* pie = m_dropPie.get()) {
                 callbacks.dragMenu = [pie](POINT pt, HWND capture, DWORD pid) { pie->summoned(pt, capture, pid); };
                 callbacks.leftButtonUp = [pie] { pie->buttonReleased(); };
@@ -4530,11 +4539,43 @@ void App::applyTaskbar(bool initial)
     applySearchBox();
 }
 
-// 空格预览 (GitHub #637): there while the setting is on. Its window is made the
-// first time Space wants it.
+void App::previewForProgram(HWND owner, const QString& path)
+{
+    m_externalPreview = true;
+    applyQuickLook();
+    m_quickLook->previewFile(owner, path);
+}
+
+void App::holdPreviewKeys(unsigned keys)
+{
+    if (!m_messages)
+        return;
+    const struct {
+        int id;
+        unsigned when;
+        UINT modifiers;
+        UINT vk;
+    } holds[] {
+        {kPreviewHotkeyId, QuickLook::HoldEscape, 0, VK_ESCAPE},
+        {kPreviewHotkeyId + 1, QuickLook::HoldFileKeys, 0, VK_DELETE},
+        {kPreviewHotkeyId + 2, QuickLook::HoldFileKeys, 0, VK_F2},
+        {kPreviewHotkeyId + 3, QuickLook::HoldCopy, MOD_CONTROL, 'C'},
+    };
+    // RegisterHotKey itself, not plainkeys: those are relayed past programs
+    // run as administrator, and listening for that starts anew at each change.
+    for (const auto& hold : holds) {
+        ::UnregisterHotKey(m_messages->hwnd(), hold.id);
+        if (keys & hold.when)
+            ::RegisterHotKey(m_messages->hwnd(), hold.id, hold.modifiers | MOD_NOREPEAT, hold.vk);
+    }
+}
+
+// 空格预览 (GitHub #637): there while the setting is on, or once another
+// program has asked for a preview. Its window is made the first time it is
+// wanted.
 void App::applyQuickLook()
 {
-    if (!m_settings.spacePreview) {
+    if (!m_settings.spacePreview && !m_externalPreview) {
         if (m_quickLook) {
             m_quickLook->close();
             delete m_quickLook->preview()->window(); // before what it shows goes
@@ -4551,6 +4592,7 @@ void App::applyQuickLook()
     preview->setDark(isDarkMode());
     preview->setTextExtensions(m_settings.contentExtensions);
     connect(m_quickLook.get(), &QuickLook::stateChanged, this, &App::tellTypingPreview);
+    connect(m_quickLook.get(), &QuickLook::heldKeysChanged, this, &App::holdPreviewKeys);
     connect(m_quickLook.get(), &QuickLook::openRequested, this, [](const QString& path) { shell::open(path); });
     // Queued: turning it off deletes the object that asks.
     connect(m_quickLook.get(), &QuickLook::turnOffRequested, this, &App::turnOffSpacePreview, Qt::QueuedConnection);
@@ -4558,9 +4600,10 @@ void App::applyQuickLook()
 
 void App::tellTypingPreview()
 {
+    // Another program's preview is not the hook's: its keys are hotkeys.
+    const QuickLook* look = m_quickLook && !m_quickLook->external() ? m_quickLook.get() : nullptr;
     if (m_typing)
-        m_typing->setPreview(m_quickLook && m_quickLook->isShowing(), m_quickLook && m_quickLook->hasTextPicked(),
-            m_quickLook && m_quickLook->holdsFile());
+        m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile());
 }
 
 // 关掉空格预览, pressed under a preview.
@@ -7103,7 +7146,8 @@ void App::applyFolderMenu()
         m_folderMenu = std::move(menu);
     }
     if (m_folderMenu) {
-        m_folderMenu->setOptions(m_settings.folderMenu == u"auto", m_settings.folderMenuExplorer, m_settings.folderMenuDesktop);
+        m_folderMenu->setOptions(m_settings.folderMenu == u"auto", m_settings.folderMenuExplorer, m_settings.folderMenuDesktop,
+            m_settings.folderMenuArke);
         m_folderMenu->setGroups(m_settings.folderMenuFavorites, m_settings.folderMenuRecent, m_settings.folderMenuWindows);
         m_folderMenu->setFavoriteKinds({m_settings.folderMenuFavoriteFolders, m_settings.folderMenuFavoriteFiles,
             m_settings.folderMenuFavoriteApps, m_settings.folderMenuFavoritePlaces, m_settings.folderMenuFavoriteCommands});

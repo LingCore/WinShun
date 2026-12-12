@@ -1208,12 +1208,13 @@ void Settings::load()
         folderMenu = d.folderMenu;
     folderMenuExplorer = readOrDefault(s, u"Launcher/FolderMenuExplorer"_s, d.folderMenuExplorer);
     folderMenuDesktop = readOrDefault(s, u"Launcher/FolderMenuDesktop"_s, d.folderMenuDesktop);
+    folderMenuArke = readOrDefault(s, u"Launcher/FolderMenuArke"_s, d.folderMenuArke);
     folderMenuDouble = readOrDefault(s, u"Launcher/FolderMenuDouble"_s, d.folderMenuDouble);
     folderMenuMiddle = readOrDefault(s, u"Launcher/FolderMenuMiddle"_s, d.folderMenuMiddle);
     if (!folderMenuDouble && !folderMenuMiddle) // no way left to open it: the double click back (#196)
         folderMenuDouble = true;
-    if (!folderMenuExplorer && !folderMenuDesktop) // nowhere left: both back
-        folderMenuExplorer = folderMenuDesktop = true;
+    if (!folderMenuExplorer && !folderMenuDesktop && !folderMenuArke) // nowhere left: all back
+        folderMenuExplorer = folderMenuDesktop = folderMenuArke = true;
     folderMenuFavorites = readOrDefault(s, u"Launcher/FolderMenuFavorites"_s, d.folderMenuFavorites);
     folderMenuRecent = readOrDefault(s, u"Launcher/FolderMenuRecent"_s, d.folderMenuRecent);
     folderMenuWindows = readOrDefault(s, u"Launcher/FolderMenuWindows"_s, d.folderMenuWindows);
@@ -1817,6 +1818,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/FolderMenu"_s, folderMenu);
     s.setValue(u"Launcher/FolderMenuExplorer"_s, folderMenuExplorer);
     s.setValue(u"Launcher/FolderMenuDesktop"_s, folderMenuDesktop);
+    s.setValue(u"Launcher/FolderMenuArke"_s, folderMenuArke);
     s.setValue(u"Launcher/FolderMenuDouble"_s, folderMenuDouble);
     s.setValue(u"Launcher/FolderMenuMiddle"_s, folderMenuMiddle);
     s.setValue(u"Launcher/FolderMenuFavorites"_s, folderMenuFavorites);

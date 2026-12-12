@@ -142,6 +142,11 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString opusFolderMenuProblem READ opusFolderMenuProblem NOTIFY opusFolderMenuChanged FINAL)
     Q_PROPERTY(bool opusRunning READ opusRunning NOTIFY opusFolderMenuChanged FINAL) // setting it restarts Opus
     Q_PROPERTY(bool folderMenuDesktop READ folderMenuDesktop WRITE setFolderMenuDesktop NOTIFY changed FINAL)
+    Q_PROPERTY(bool folderMenuArke READ folderMenuArke WRITE setFolderMenuArke NOTIFY changed FINAL)
+    // Space in Arke shows Win顺's preview (GitHub #669): whether Arke's
+    // 空格键用的预览程序 is this copy's command (read again as the window
+    // comes to the front).
+    Q_PROPERTY(bool arkePreviewConnected READ arkePreviewConnected NOTIFY arkePreviewChanged FINAL)
     // The hotkey that brings the folder menu up anywhere (GitHub #25); its
     // error as the app found it (taken, not understood), like hotkeyError.
     Q_PROPERTY(QString folderMenuHotkey READ folderMenuHotkey WRITE setFolderMenuHotkey NOTIFY changed FINAL)
@@ -624,6 +629,11 @@ public:
     void setFolderMenuExplorer(bool on);
     bool folderMenuDesktop() const { return m_settings.folderMenuDesktop; }
     void setFolderMenuDesktop(bool on);
+    bool folderMenuArke() const { return m_settings.folderMenuArke; }
+    void setFolderMenuArke(bool on);
+    bool arkePreviewConnected() const { return m_arkePreviewConnected; }
+    // The command for it copied, and Arke's settings opened to paste it into.
+    Q_INVOKABLE void connectArkePreview();
     bool folderMenuFavorites() const { return m_settings.folderMenuFavorites; }
     void setFolderMenuFavorites(bool on);
     bool folderMenuRecent() const { return m_settings.folderMenuRecent; }
@@ -1499,6 +1509,7 @@ signals:
     void searchBoxFormChanged();
     void taskbarStateChanged();
     void fileManagersChanged();
+    void arkePreviewChanged();
     void clipboardCountChanged();
     void clipboardOpenTabsChanged();
     void clipboardEntryHotkeysChanged();
@@ -1595,6 +1606,9 @@ private:
     IndexFolderState m_indexFolderState;
     IndexAccessState m_indexAccessState;
     QStringList m_fileManagers {QStringLiteral("explorer")};
+    void refreshArkePreview();
+    bool arkePlace() const; // Arke there, and the folder menu's places include it
+    bool m_arkePreviewConnected = false;
     bool m_recordingHotkey = false;
     QString m_winVState = QStringLiteral("off");
     QString m_winSState = QStringLiteral("off");

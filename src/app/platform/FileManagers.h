@@ -5,6 +5,7 @@
 #include "PathText.h"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 
 #include <functional>
@@ -163,6 +164,17 @@ std::optional<PaneTyping> oneCommanderTyping(HWND window);
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path);
 std::optional<PaneTyping> arkeTyping(HWND window);
 bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select);
+// What the active pane of that Arke window has selected (空格预览 there
+// follows it); nothing when Arke did not answer. Not on the GUI thread.
+std::optional<QStringList> arkeSelection(HWND window);
+// What its user set in Arke (%APPDATA%\Arke\settings.json, the portable
+// one's too); empty when there is none.
+QJsonObject arkeSettings();
+// Arke runs its command `id` ("open_settings"; its docs/integration.md lists
+// them by the "commands" request) in the window used last, coming to the
+// front; started first when it is not running. False when it is not
+// installed or would not.
+bool runInArke(const char* id);
 std::wstring opusFolder(HWND tab); // empty for both of those
 // `select`: a file or folder in `folder`, selected there alone (not with
 // what that tab had selected before).

@@ -82,8 +82,8 @@ public:
     void setWindowFactory(std::function<QWindow*()> makeWindow) { m_makeWindow = std::move(makeWindow); }
     void setRecordHistory(bool on);
     void setCatalogs(AppCatalog* apps, SystemCatalog* places) { m_apps = apps; m_places = places; }
-    // auto | on (Settings::folderMenu); Explorer and the desktop each on or off.
-    void setOptions(bool yieldToListary, bool explorer, bool desktop);
+    // auto | on (Settings::folderMenu); Explorer, the desktop and Arke each on or off.
+    void setOptions(bool yieldToListary, bool explorer, bool desktop, bool arke);
     // Which groups it lists (GitHub #51); one left out is not even gathered.
     void setGroups(bool favorites, bool recent, bool windows);
     // Which favorite kinds appear in the menu's 收藏夹.
@@ -141,10 +141,11 @@ public:
     // known, or no folder on disk. None set: never known.
     void setHostedFolder(std::function<QString(HWND frame, HWND control)> folder) { m_hostedFolder = std::move(folder); }
 
-    // From the listener thread (KeyListener): a double click there. Window
-    // classes are looked at at once; what may be a folder's blank space is
-    // asked about on a thread of its own, and the menu comes if it is.
-    void doubleClicked(HWND window, POINT pt);
+    // From the listener thread (KeyListener): a double click there, or with
+    // `middle` a middle click. Window classes are looked at at once; what may
+    // be a folder's blank space is asked about on a thread of its own, and the
+    // menu comes if it is.
+    void doubleClicked(HWND window, POINT pt, bool middle = false);
     // From Directory Opus (through WinShunSearch.exe): a double click on
     // blank space in a lister showing `folder`, the pointer still there.
     void requested(const QString& folder);
@@ -289,6 +290,7 @@ private:
     std::atomic<bool> m_yieldToListary {true};
     std::atomic<bool> m_explorer {true};
     std::atomic<bool> m_desktop {true};
+    std::atomic<bool> m_arke {true};
     std::atomic<bool> m_listFavorites {true};
     std::atomic<bool> m_listRecent {true};
     std::atomic<bool> m_listWindows {true};

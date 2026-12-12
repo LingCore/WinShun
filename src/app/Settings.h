@@ -224,6 +224,7 @@ struct Settings {
     bool folderMenuMiddle = false; // also open it with the middle button on blank space (#137)
     bool folderMenuExplorer = true; // in File Explorer's folders
     bool folderMenuDesktop = true; // on the desktop
+    bool folderMenuArke = true; // in Arke's file lists (GitHub #669), should Arke be there
     // Which groups the menu lists (GitHub #51). All on is what it always
     // did; at least one stays on (the editor refuses the last one's untick,
     // load() turns all back on if a hand-edited file has none).

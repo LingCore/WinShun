@@ -523,6 +523,10 @@ private:
     void applyQuickLook(); // 空格预览, as the settings say (applyTypeToSearch)
     void tellTypingPreview(); // the hook: whether 空格预览 is up
     void turnOffSpacePreview(); // asked under a preview
+    // Another program's preview (WinShunSearch.exe --preview, GitHub #669):
+    // 空格预览's window, there with its setting off too once asked for.
+    void previewForProgram(HWND owner, const QString& path);
+    void holdPreviewKeys(unsigned keys); // QuickLook::HeldKeys, as hotkeys; none: let go
     void startMenuTyped(); // typed in the Start menu (TypeToSearch): the launcher over the taskbar
     // Ctrl+V taken in the Explorer tab or on the desktop `view` (TypeToSearch):
     // WinShunSearch.exe pastes the clipboard there as a file.
@@ -858,8 +862,9 @@ private:
     std::unique_ptr<MissingFiles> m_missingFiles; // its entries of files that are gone (GitHub #54)
     std::unique_ptr<FilePreview> m_preview; // Alt+P on a result
     std::unique_ptr<WindowFrame> m_previewFrame;
-    std::unique_ptr<QuickLook> m_quickLook; // Space on a file in Explorer; while the setting is on
-    std::unique_ptr<WindowFrame> m_quickLookFrame;
+    std::unique_ptr<QuickLook> m_quickLook; // Space on a file in Explorer; while the setting is on, or once
+    std::unique_ptr<WindowFrame> m_quickLookFrame; // another program has asked for a preview (m_externalPreview)
+    bool m_externalPreview = false;
     // Destroyed before the two above: its thread calls back into the app, and
     // the page waits on its writes.
     std::unique_ptr<ClipboardWatcher> m_clipWatcher;

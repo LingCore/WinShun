@@ -370,6 +370,10 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/FolderMenuDesktop", QT_TRANSLATE_NOOP("AiSettings", "在桌面的空白处双击"), "files_and_dialogs", 2,
                     "The folder menu comes up on a double click on the desktop."},
         &Settings::folderMenuDesktop));
+    add(boolean({"Launcher/FolderMenuArke", QT_TRANSLATE_NOOP("AiSettings", "在 Arke 的空白处双击"), "files_and_dialogs", 2,
+                    "The folder menu comes up on a double click (or middle click, as set) on blank space in an Arke file list, "
+                    "should Arke be installed."},
+        &Settings::folderMenuArke));
     add(boolean({"Launcher/FolderMenuDouble", QT_TRANSLATE_NOOP("AiSettings", "用鼠标左键双击打开文件夹菜单"), "files_and_dialogs", 2,
                     "Open the enabled blank-space folder menu with a double click of the left mouse button. On by default; with it off the menu can still come from the middle button or the hotkey."},
         &Settings::folderMenuDouble));
@@ -1226,7 +1230,7 @@ std::vector<Entry> buildCatalog()
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "在资源管理器或桌面弹出文件夹快捷菜单");
         else if (e.key == u"Launcher/FolderMenuDouble" || e.key == u"Launcher/FolderMenuMiddle")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "触发方式");
-        else if (e.key == u"Launcher/FolderMenuExplorer" || e.key == u"Launcher/FolderMenuDesktop")
+        else if (e.key == u"Launcher/FolderMenuExplorer" || e.key == u"Launcher/FolderMenuDesktop" || e.key == u"Launcher/FolderMenuArke")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "触发位置");
         else if (e.key.startsWith(u"Launcher/FolderMenuItem"))
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "菜单里的操作");
@@ -2330,6 +2334,7 @@ void checkFolderMenuOneLeft(Plan& plan)
     const Settings& s = plan.result.settings;
     if (!s.folderMenuDouble && !s.folderMenuMiddle && (changed(u"Launcher/FolderMenuDouble"_s) || changed(u"Launcher/FolderMenuMiddle"_s)))
         plan.problems.push_back(u"Launcher/FolderMenuDouble, Launcher/FolderMenuMiddle: at least one of them stays on."_s);
+    // Arke's alone would not do: the program may not be there.
     if (!s.folderMenuExplorer && !s.folderMenuDesktop && (changed(u"Launcher/FolderMenuExplorer"_s) || changed(u"Launcher/FolderMenuDesktop"_s)))
         plan.problems.push_back(u"Launcher/FolderMenuExplorer, Launcher/FolderMenuDesktop: at least one of them stays on."_s);
     if (!s.folderMenuFavoriteFolders && !s.folderMenuFavoriteFiles && !s.folderMenuFavoriteApps

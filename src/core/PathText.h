@@ -128,9 +128,11 @@ struct OpusItem {
     QString name;
 };
 QList<OpusItem> opusSelection(const QByteArray& xml);
-// Of several selected, the one to preview (Opus does not say which has the
-// focus): the one added since `before` (Shift+↓, Ctrl+click); else `shown`
-// while it is still among them; else the first. -1 when nothing is.
+// Of several selected, the one to preview, for a file manager that does not
+// say which has the focus (Opus, Arke): the one added since `before`
+// (Shift+↓, Ctrl+click); else `shown` while it is still among them; else the
+// first. -1 when nothing is.
+qsizetype pickSelected(const QStringList& selected, const QSet<QString>& before, const QString& shown);
 qsizetype opusPick(const QList<OpusItem>& selected, const QSet<QString>& before, const QString& shown);
 
 // A folder tab of XYplorer, from what its window answers when asked which
@@ -209,9 +211,14 @@ struct ArkeWindow {
     QList<XYplorerTab> folders;
 };
 QList<ArkeWindow> arkeWindows(const QByteArray& reply);
-// The request for that: without the selected items, which nothing here
-// needs and Arke would take long to list.
-QByteArray arkeStateRequest();
+// The items selected in the active pane of the window `window`, in that
+// answer asked with the selection: full paths on a drive or share (none for
+// what a server holds).
+QStringList arkeSelection(const QByteArray& reply, quintptr window);
+// The request for that answer. Without the selected items unless `selection`:
+// nothing but the preview needs them, and Arke would take long to list
+// thousands.
+QByteArray arkeStateRequest(bool selection = false);
 // The request that shows `folder` in the window asked, in a new tab or in
 // its active pane, with the items named `select` selected there.
 QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList& select = {});

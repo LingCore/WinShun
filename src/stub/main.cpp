@@ -38,6 +38,11 @@
 // read there (core/WinShunUri.h), and is never run here. Not running: Win顺
 // is started first, as for --search-here.
 //
+// --preview "<file>" shows that file in Win顺's preview window, as Space does
+// on a file in Explorer (GitHub #669): for a program's own "preview with ..."
+// setting or button (Arke's 空格键用的预览程序). The same command again closes
+// it. Not running: Win顺 is started first, as for --search-here.
+//
 // --pin <shortcut> asks Windows to pin this program to the taskbar; the user
 // says yes in Windows' own dialog (TaskbarManager, open to desktop programs
 // since Windows 11 KB5074105). Win顺 starts it so from its settings, on the
@@ -248,6 +253,7 @@ constexpr ULONG_PTR kRunCommand = 0x57535243; // "WSRC": a command's id, a new l
 constexpr ULONG_PTR kPinPicture = 0x57535050; // "WSPP": a picture file to pin to the screen (GitHub #128)
 constexpr ULONG_PTR kHangPicture = 0x57534850; // "WSHP": a picture file to hang on the screenshot plugin's 晾衣绳
 constexpr ULONG_PTR kLanSend = 0x57534C53; // "WSLS": files for the LAN transfer, a line each (GitHub #180)
+constexpr ULONG_PTR kPreview = 0x57535056; // "WSPV": the window asking, a new line, the file to preview
 
 // Explorer's "search here" (GitHub #20, kSearchHere) or Directory Opus's
 // double click (kFolderMenu): the folder to Win顺's window for these
@@ -539,6 +545,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         }
         if (!files.empty())
             sendFolder(files, kLanSend);
+    } else if (option == L"--preview") {
+        // Another program's preview of a file, in Win顺's preview window: Arke's 空格键用的预览程序,
+        // a button in Total Commander or XYplorer. The window in front is theirs; asked first, before
+        // a wait for Win顺 to start.
+        const HWND owner = ::GetForegroundWindow();
+        if (const std::wstring file = folderAfter(L"--preview"); !file.empty())
+            sendFolder(std::to_wstring(reinterpret_cast<std::uintptr_t>(owner)) + L'\n' + file, kPreview);
     } else if (option == L"--folder-menu") {
         sendFolder(folderAfter(L"--folder-menu"), kFolderMenu); // none in This PC (GitHub #416): the menu all the same
     } else if (option == L"--folder-menu-middle") {
