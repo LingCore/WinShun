@@ -527,7 +527,7 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
         recordSkipped("auto"_L1, dialog, "no-folder"_L1);
         return;
     }
-    const std::wstring folder = jumptargets::destination(folders.front().path, elevated);
+    const std::wstring folder = elevated ? folders.front().path : jumptargets::destination(folders.front().path, false);
     std::erase_if(m_sentTo, [dialog](const auto& sent) {
         return sent.first != dialog && (!::IsWindow(sent.first) || !::IsWindowVisible(sent.first));
     });
@@ -586,7 +586,7 @@ void DialogJump::jump()
     m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
         std::vector<std::wstring> folders;
         for (const auto& folder : filemanager::openFolders())
-            folders.push_back(jumptargets::destination(folder.path, elevated));
+            folders.push_back(elevated ? folder.path : jumptargets::destination(folder.path, false));
         *told = true;
         if (folders.empty()) {
             recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);

@@ -1,6 +1,7 @@
 #include "ServiceDialogNav.h"
 
 #include "DialogNav.h"
+#include "JumpTargets.h"
 #include "VolumeProtocol.h"
 
 #include <algorithm>
@@ -113,6 +114,7 @@ void ServiceDialogNav::run()
         while (!requests.empty()) {
             Request request = std::move(requests.front());
             requests.pop();
+            request.folder = jumptargets::destination(request.folder, true);
             const bool ok = send(request);
             if (request.done)
                 request.done(ok);
