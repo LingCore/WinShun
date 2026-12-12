@@ -996,6 +996,11 @@ struct Settings {
     // folder exists, else empty. Used as the profile; works before
     // QCoreApplication exists.
     static QString portableFolder();
+    // `profile` is this portable copy's own "data" folder (what portableFolder()
+    // gave). So too when a restart or an elevated start names it with --profile
+    // (main.cpp adds that for every profile): still the same portable copy, not
+    // a test run of another one (GitHub #655).
+    static bool isPortableProfile(const QString& profile, const QString& portableFolder);
     // A portable copy that is removed by deleting its folder (not Scoop's,
     // whose uninstall cleans up). A new one adds nothing to Windows unless
     // asked: no right-click entries, no winshun:// (GitHub #643); and the

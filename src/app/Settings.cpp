@@ -809,6 +809,16 @@ QString Settings::portableFolder()
     return QFileInfo(folder).isDir() ? QDir::toNativeSeparators(folder) : QString();
 }
 
+bool Settings::isPortableProfile(const QString& profile, const QString& portableFolder)
+{
+    if (profile.isEmpty() || portableFolder.isEmpty())
+        return false;
+    const auto same = [](const QString& a, const QString& b) {
+        return QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
+    };
+    return same(profile, portableFolder);
+}
+
 void Settings::setRemovedByDeleting(bool on)
 {
     g_removedByDeleting = on;

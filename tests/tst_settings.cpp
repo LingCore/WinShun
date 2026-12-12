@@ -1562,6 +1562,20 @@ private slots:
         QVERIFY(!read.uriProtocol);
     }
 
+    // GitHub #655: a restart or an elevated start names the data folder with
+    // --profile; the copy is still the portable one (清理并退出 stayed gone).
+    void portableProfileIsTheDataFolderBesideTheProgram()
+    {
+        const QString data = u"D:\\Tools\\WinShun\\data"_s;
+        QVERIFY(ws::Settings::isPortableProfile(data, data));
+        QVERIFY(ws::Settings::isPortableProfile(u"d:/tools/winshun/data/"_s, data)); // case, separators, a trailing one
+        QVERIFY(!ws::Settings::isPortableProfile(u"D:\\Tools\\WinShun\\data2"_s, data));
+        QVERIFY(!ws::Settings::isPortableProfile(u"D:\\Other\\data"_s, data)); // a test run's own profile
+        QVERIFY(!ws::Settings::isPortableProfile({}, data)); // an installed copy
+        QVERIFY(!ws::Settings::isPortableProfile(data, {})); // no data folder beside the program
+        QVERIFY(!ws::Settings::isPortableProfile({}, {}));
+    }
+
     // GitHub #643: a portable copy is removed by deleting its folder, so a new
     // one adds nothing to Windows unless asked.
     void newPortableCopyAddsNothingToWindows()

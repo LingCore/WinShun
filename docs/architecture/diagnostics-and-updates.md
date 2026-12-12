@@ -9,7 +9,7 @@
 Win顺 在读取任何设置之前按以下优先级确定目录：
 
 1. **`--profile <目录>`**：隔离模式（用于截图脚本、测试与探针），配置存 `<目录>\WinShun\WinShun.ini`，其余数据直接存 `<目录>`；重启时自动透传绝对路径。
-2. **便携模式**：未指定 `--profile` 且 `WinShun.exe` 同级存在 `data\` 目录时，`Settings::portableFolder()` 将其作为 profile（设置位于 `data\WinShun\WinShun.ini`）。发布脚本为便携 ZIP 预置 `data\README.txt`，安装包不含该目录。
+2. **便携模式**：未指定 `--profile` 且 `WinShun.exe` 同级存在 `data\` 目录时，`Settings::portableFolder()` 将其作为 profile（设置位于 `data\WinShun\WinShun.ini`）。发布脚本为便携 ZIP 预置 `data\README.txt`，安装包不含该目录。**判断“是不是便携版”要看 profile 是否就是那个 `data\`（`Settings::isPortableProfile`），不能看有没有 `--profile`**：重启（托盘重启、改渲染器、还原备份）和管理员直读的提权启动都会给新进程补一个指向同一文件夹的 `--profile`，只认“没有 `--profile`”会让重启后的便携版丢掉 `removedByDeleting`，设置里的“删除便携版”随之消失（#655）。
 3. **标准安装模式**：配置存 `%APPDATA%\WinShun\WinShun.ini`，运行数据存 `%LOCALAPPDATA%\WinShun\`。
 
 | 文件 / 子目录 | 默认位置（便携/`--profile` 均在数据目录内） | 职责与说明 |
