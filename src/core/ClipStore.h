@@ -285,7 +285,8 @@ struct ClipFilter {
 // program yet to be named, asks for nothing.
 class ClipMatcher {
 public:
-    explicit ClipMatcher(const QString& query);
+    // With history, a single complete source word selects that program alone.
+    explicit ClipMatcher(const QString& query, std::span<const Clip> history = {});
 
     bool empty() const { return m_terms.isEmpty() && m_sourceTerms.isEmpty(); }
     // Whether a program is being named ("@", "@wx"): the ones to choose from
@@ -306,6 +307,7 @@ private:
 
     QList<Term> m_terms;
     QList<Term> m_sourceTerms; // "@微信"
+    bool m_exactSource = false;
     bool m_namesSource = false;
 };
 

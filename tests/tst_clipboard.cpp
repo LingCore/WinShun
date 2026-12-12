@@ -597,6 +597,25 @@ private slots:
         QVERIFY(!store.clip(mixed)->picturesOnly());
     }
 
+    void selectedSourceIsNotASubstring()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.add(text(u"私人消息"_s, u"微信"_s), kStart);
+        store.add(text(u"工作消息"_s, u"企业微信"_s), kStart + 1);
+        store.add(text(u"代码"_s, u"Visual　Studio Code"_s), kStart + 2);
+        const auto findBy = [&](const QString& query) {
+            return texts(store, store.find({ClipFilter::Category::All, 0, query}));
+        };
+        QCOMPARE(findBy(clipSourceWord(u"微信") + u" 消息"_s), QStringList {u"私人消息"_s});
+        QVERIFY(findBy(u"@微信 工作"_s).isEmpty());
+        QCOMPARE(findBy(u"@wx"_s).size(), 2);
+        QCOMPARE(findBy(u"@微"_s).size(), 2);
+        QCOMPARE(findBy(clipSourceWord(u"Visual　Studio Code")), QStringList {u"代码"_s});
+    }
+
     void find()
     {
         QTemporaryDir dir;
