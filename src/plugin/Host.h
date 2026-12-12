@@ -77,6 +77,9 @@ public:
         // The `elevated` permission: whether Win顺 counts as elevated
         // (empty: its token says; tests play one).
         std::optional<bool> elevatedHost;
+        // Sampled when dispatching an action, including after a cold start.
+        // An empty callback means the launcher state is unknown.
+        std::function<bool()> launcherVisible;
     };
 
     explicit Host(Options options, QObject* parent = nullptr);

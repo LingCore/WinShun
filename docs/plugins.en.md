@@ -258,6 +258,8 @@ Win顺 → plugin:
 
 A `query` whose `params` carry `"source": "command"` came from an AI assistant or the `ws` command line, not the search box (since 0.31.0): leave out anything meant only for the user's eyes.
 
+For resident plugins with the `ui` permission, an item’s JSON-RPC `action` request can include `params.launcherVisible`. It reports whether the search box was visible when the host sent the request. It stays `true` while the box slides out. A screenshot can skip waiting for dismissal when the value is explicitly `false`. Keep the usual wait if an older host omits the field.
+
 Plugin → Win顺:
 
 ```

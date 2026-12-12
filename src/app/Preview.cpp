@@ -141,6 +141,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22989,9 +22990,18 @@ bool probeClipboardShell(const QString& receiver, const QDir& out, QJsonObject& 
     return passed;
 }
 
+bool captureProbeKeyFree(const QString& shortcut)
+{
+    UINT modifiers = 0, vk = 0;
+    if (!MessageWindow::parseHotkey(shortcut, &modifiers, &vk)) return false;
+    if (!::RegisterHotKey(nullptr, 0x7119, modifiers, vk)) return false;
+    ::UnregisterHotKey(nullptr, 0x7119);
+    return true;
+}
+
 // Exercise the real App -> plugin host -> capture process path, with keyboard
 // input confined to an owned foreground fixture and the plugin's own overlay.
-bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
+bool probeCaptureHotkeys(App& app, const QString& original, bool compare, const QDir& out, QJsonObject& report)
 {
     QJsonObject checks;
     bool passed = true;
@@ -23003,7 +23013,7 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     };
     const auto wait = [&](const auto& condition) {
         QElapsedTimer timer; timer.start();
-        while (!condition() && timer.elapsed() < 8000) pump(20);
+        while (!condition() && timer.elapsed() < 8000) pump(compare ? 5 : 20);
         return condition();
     };
     app.showSettings();
@@ -23056,33 +23066,19 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
         }, reinterpret_cast<LPARAM>(&find));
         return find.found;
     };
-    const auto freeKey = [&](const QString& shortcut) {
-        UINT modifiers = 0, vk = 0;
-        if (!MessageWindow::parseHotkey(shortcut, &modifiers, &vk)) return false;
-        if (!::RegisterHotKey(nullptr, 0x7119, modifiers, vk)) return false;
-        ::UnregisterHotKey(nullptr, 0x7119);
-        return true;
-    };
     const auto keyEvent = [](WORD vk, bool up) {
         INPUT input {}; input.type = INPUT_KEYBOARD; input.ki.wVk = vk;
         input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
         return ::SendInput(1, &input, sizeof input) == 1;
     };
-    const auto fire = [&](const QString& shortcut, const QString& name) {
-        ::SetForegroundWindow(fixture);
-        pump(100);
-        if (!check(::GetForegroundWindow() == fixture, name + u"_foreground")) return false;
-        UINT modifiers = 0, vk = 0;
-        MessageWindow::parseHotkey(shortcut, &modifiers, &vk);
-        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
-            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
-        for (const auto& [flag, key] : modifierKeys) if (modifiers & flag) keyEvent(key, false);
-        const bool sent = keyEvent(WORD(vk), false);
-        pump(30);
-        keyEvent(WORD(vk), true);
-        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
-            if (modifiers & it->first) keyEvent(it->second, true);
-        if (!check(sent && wait([&] { return windowOf(false) != nullptr; }), name + u"_overlay")) return false;
+    const auto finish = [&](const QString& name, const QElapsedTimer& since, qint64* duration, QWindow* search = nullptr) {
+        if (!check(wait([&] { return windowOf(false) != nullptr; }), name + u"_overlay")) return false;
+        const qint64 elapsed = since.elapsed();
+        if (duration)
+            *duration = elapsed;
+        report.insert(name + u"_overlay_ms", elapsed);
+        if (search)
+            check(!search->isVisible(), u"search_hidden_before_overlay"_s);
         const HWND overlay = windowOf(false);
         check(wait([&] { return ::GetForegroundWindow() == overlay; }), name + u"_focus");
         if (::GetForegroundWindow() != overlay) return false;
@@ -23093,8 +23089,25 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
         keyEvent(VK_ESCAPE, false); keyEvent(VK_ESCAPE, true);
         return check(wait([&] { return !windowOf(false); }), name + u"_cancel");
     };
-    const QString original = valueAfter(args, u"--probe-hotkey", u"F1"_s);
-    if (!check(wait([&] { return captureWindow() && !freeKey(original); }), u"registered_at_startup"_s)) return false;
+    const auto fire = [&](const QString& shortcut, const QString& name, qint64* duration = nullptr) {
+        ::SetForegroundWindow(fixture);
+        pump(100);
+        if (!check(::GetForegroundWindow() == fixture, name + u"_foreground")) return false;
+        UINT modifiers = 0, vk = 0;
+        MessageWindow::parseHotkey(shortcut, &modifiers, &vk);
+        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
+            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
+        for (const auto& [flag, key] : modifierKeys) if (modifiers & flag) keyEvent(key, false);
+        QElapsedTimer since;
+        since.start();
+        const bool sent = keyEvent(WORD(vk), false);
+        pump(compare ? 5 : 30);
+        keyEvent(WORD(vk), true);
+        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
+            if (modifiers & it->first) keyEvent(it->second, true);
+        return check(sent, name + u"_sent") && finish(name, since, duration);
+    };
+    if (!check(wait([&] { return captureWindow() && !captureProbeKeyFree(original); }), u"registered_at_startup"_s)) return false;
     pump(500); // older plugins briefly expose an overlay while warming it
     if (!check(wait([&] { return !windowOf(false); }), u"idle_overlay_hidden"_s)) return false;
     const auto integrityOf = [](HANDLE process) -> DWORD {
@@ -23111,26 +23124,83 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     report.insert(u"host_integrity_rid"_s, int(integrityOf(::GetCurrentProcess())));
     report.insert(u"capture_integrity_rid"_s, int(integrityOf(process.get())));
     if (!fire(original, u"before_settings"_s)) return false;
+    if (compare) {
+        // Compare warm presses on the same desktop. The card used to pay the
+        // launcher's 200 ms dismissal delay even when it was already hidden.
+        const QString card = u"Ctrl+Alt+Shift+F22"_s;
+        if (!check(captureProbeKeyFree(card), u"card_shortcut_available"_s)) return false;
+        editor->plugins()->setCommandHotkey(u"winshun.capture"_s, u"capture"_s, card);
+        if (!check(wait([&] { return !captureProbeKeyFree(card); }), u"card_shortcut_registered"_s)) return false;
+        const auto compareShortcut = [&](const QString& keys, const QString& name) {
+            std::array<qint64, 3> extra {};
+            for (int i = 0; i < int(extra.size()); ++i) {
+                const QString sample = name + u'_' + QString::number(i);
+                qint64 baseline = 0, elapsed = 0;
+                if (!fire(original, u"settings_"_s + sample, &baseline) || !fire(keys, sample, &elapsed)) return false;
+                extra[i] = elapsed - baseline;
+            }
+            std::ranges::sort(extra);
+            report.insert(name + u"_extra_ms", extra[1]);
+            check(extra[1] < 100, name + u"_no_dismissal_delay");
+            return true;
+        };
+        if (!compareShortcut(card, u"card"_s)) return false;
+
+        // Enter on the actual result still needs to let the search box leave.
+        app.showLauncher(u"cap "_s);
+        QWindow* search = nullptr;
+        Launcher* launcher = nullptr;
+        for (auto* window : QGuiApplication::allWindows()) {
+            if ((launcher = window->property("launcher").value<Launcher*>())) {
+                search = window;
+                break;
+            }
+        }
+        if (!check(launcher && wait([&] {
+                const auto* row = launcher->results()->at(0);
+                return search->isActive() && row && row->plugin && row->plugin->itemId == u"start";
+            }), u"search_start_row"_s)) return false;
+        // Keep a different capture action as a favorite. Its own shortcut
+        // must also work without a search box (and without a new query).
+        const QString favorite = u"Ctrl+Alt+Shift+F23"_s;
+        if (!check(captureProbeKeyFree(favorite), u"favorite_shortcut_available"_s)) return false;
+        for (int i = 0; i < launcher->results()->count(); ++i) {
+            const auto* row = launcher->results()->at(i);
+            if (row->plugin && row->plugin->itemId == u"capturePin") {
+                const QString path = row->path;
+                launcher->trigger(i, Launcher::AddFavorite);
+                auto* favorites = editor->favorites();
+                if (!check(favorites->setHotkey(favorites->indexOf(path), favorite).isEmpty(), u"favorite_added"_s)) return false;
+                break;
+            }
+        }
+        if (!check(wait([&] { return !captureProbeKeyFree(favorite); }), u"favorite_shortcut_registered"_s)) return false;
+        QElapsedTimer since;
+        since.start();
+        launcher->trigger(0, Launcher::Open);
+        if (!finish(u"search"_s, since, nullptr, search)) return false;
+        return compareShortcut(favorite, u"favorite"_s) && passed;
+    }
     editor->plugins()->showSettings(u"winshun.capture"_s);
     if (!check(wait([&] { return windowOf(true) != nullptr; }), u"open_capture_settings"_s)) return false;
     ::PostMessageW(windowOf(true), WM_CLOSE, 0, 0);
     check(wait([&] { return !windowOf(true); }), u"close_capture_settings"_s);
     if (!fire(original, u"after_settings"_s)) return false;
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(original); }), u"disable_releases_shortcut"_s);
+    check(wait([&] { return captureProbeKeyFree(original); }), u"disable_releases_shortcut"_s);
     check(wait([&] { return !captureWindow(); }), u"disabled_process_exits"_s);
     const QString rebound = u"Ctrl+Alt+Shift+F23"_s;
-    if (!check(freeKey(rebound), u"rebound_shortcut_available"_s)) return false;
+    if (!check(captureProbeKeyFree(rebound), u"rebound_shortcut_available"_s)) return false;
     {
         QSettings config(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
         config.setValue(u"Capture/Hotkey"_s, rebound); config.sync();
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, true);
-    check(wait([&] { return captureWindow() && !freeKey(rebound); }), u"reenable_registers_rebound"_s);
-    check(freeKey(original), u"old_shortcut_released"_s);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"reenable_registers_rebound"_s);
+    check(captureProbeKeyFree(original), u"old_shortcut_released"_s);
     fire(rebound, u"rebound"_s);
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(rebound); }), u"final_release"_s);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"final_release"_s);
     // 不响应: over a program in full screen the key is not held at all (that
     // program gets it), and is again once it no longer fills the screen. No
     // key is sent: whether another may register it tells who holds it.
@@ -23140,7 +23210,7 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, true);
     ::SetForegroundWindow(fixture);
-    check(wait([&] { return captureWindow() && !freeKey(rebound); }), u"ignore_holds_key_over_a_window"_s);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"ignore_holds_key_over_a_window"_s);
     MONITORINFO monitor {sizeof monitor};
     ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
     const RECT& all = monitor.rcMonitor;
@@ -23151,13 +23221,13 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     ::SetForegroundWindow(fixture);
     pump(100);
     if (check(::GetForegroundWindow() == fixture, u"full_screen_fixture_in_front"_s)) {
-        check(wait([&] { return freeKey(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
+        check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
         ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
-        check(wait([&] { return !freeKey(rebound); }), u"ignore_holds_key_again"_s);
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"ignore_holds_key_again"_s);
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(rebound); }), u"ignore_final_release"_s);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_final_release"_s);
     report.insert(u"capture_hotkey_checks"_s, checks);
     report.insert(u"capture_hotkeys_passed"_s, passed);
     QFile pluginLog(Settings::profile() + u"/plugins.log"_s);
@@ -24607,6 +24677,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
+                    || args.contains(u"--capture-shortcut-check"_s)
                     || args.contains(u"--favorite-hotkey-check"_s)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
@@ -24627,6 +24698,11 @@ int runRuntime(const QStringList& args)
             return 4;
         if (args.contains(u"--settings-motion-check"_s))
             copyGalleryCacheForMotionCheck();
+        const bool compareCapture = args.contains(u"--capture-shortcut-check"_s);
+        if ((compareCapture || args.contains(u"--capture-hotkey-probe"_s)) && !captureProbeKeyFree(probeHotkey)) {
+            qWarning("capture hotkeys: test shortcut unavailable, no input sent");
+            return 4;
+        }
         App app;
         QElapsedTimer since;
         since.start();
@@ -24636,7 +24712,12 @@ int runRuntime(const QStringList& args)
             return 4;
         if (args.contains(u"--live"_s))
             return runLive(app, out); // its profile: probeProfile
-        if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, args, out, report)) {
+        if (compareCapture) {
+            const bool passed = probeCaptureHotkeys(app, probeHotkey, true, out, report);
+            QFile result(out.filePath(u"capture-shortcut.json"_s));
+            return result.open(QIODevice::WriteOnly) && result.write(QJsonDocument(report).toJson()) > 0 && passed ? 0 : 4;
+        }
+        if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, probeHotkey, false, out, report)) {
             QFile failed(out.filePath(u"capture-hotkey-failed.json"_s));
             if (failed.open(QIODevice::WriteOnly)) failed.write(QJsonDocument(report).toJson());
             return 4;

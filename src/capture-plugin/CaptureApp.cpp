@@ -497,8 +497,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
     } else if (method == u"action") {
         const QString item = params.value(u"item"_s).toObject().value(u"id"_s).toString();
         m_protocol.respond(id, QJsonObject {{u"effects"_s, QJsonArray {QJsonObject {{u"type"_s, u"hide"_s}}}}});
-        // Once the launcher is gone from the screen: not in the picture.
-        QTimer::singleShot(200ms, this, [this, item] {
+        const auto run = [this, item] {
             if (item == u"settings")
                 showSettings();
             else if (item.startsWith(u"pinGroupCreate:")) {
@@ -542,7 +541,13 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                 m_capture->triggerRecord();
             else if (m_capture)
                 m_capture->trigger();
-        });
+        };
+        // Enter needs time for the host to apply "hide" and slide out.
+        // Shortcuts, favorites and gestures can arrive with nothing to hide.
+        if (params.value(u"launcherVisible"_s).toBool(true)) // older hosts omit it
+            QTimer::singleShot(200ms, this, run);
+        else
+            run();
     } else if (method == u"trayMenu") {
         m_protocol.respond(id, QJsonObject {{u"items"_s, trayMenu()}});
     } else if (method == u"picture") { // "pictures" in plugin.json

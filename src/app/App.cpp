@@ -11637,6 +11637,9 @@ void App::createPluginHost()
     options.theme = isDarkMode() ? u"dark"_s : u"light"_s;
     options.version = QStringLiteral(WINSHUN_VERSION);
     options.appearance = pluginLook();
+    // A launcher sliding out still appears in a screenshot (launcherShown
+    // already says false). A shortcut with no launcher needs no such wait.
+    options.launcherVisible = [this] { return m_window && m_window->isVisible() && !m_prewarming.load(); };
     // What an earlier run kept aside for a plugin that was running, and what an
     // interrupted swap left: before the host can start anything.
     const QList<plugin::updates::Applied> applied

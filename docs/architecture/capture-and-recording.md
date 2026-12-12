@@ -18,9 +18,10 @@
 
 - **插件生命周期与协议（`Protocol` / `CaptureApp`）**：`package/plugin.json` 声明为 `resident` + `eager`、`normal` 沙箱、不空闲退出（`idleExitSec: 0`）、内存限额 2048 MB。宿主与插件经 stdio JSON-RPC 通信：
   - 宿主下发：`appearance`（外观与字体快照）、`trayMenu` / `menu`（托盘“截图”子菜单）、`picture`（剪贴板与启动器图片的“贴到屏幕”“编辑”）、`showSettings`（打开 `CaptureSettingsWindow.qml`）、`clipboard-write`（主程序一次复制的写入开始与完成；贴图等到写入落定再读剪贴板，贴的是这次复制的图，而不是它之前还在剪贴板里的那张）。
+  - 截图设置里的快捷键由宿主通过 `hotkey` 通知插件，旧宿主下由插件自行注册。插件卡片快捷键、收藏、手势与搜索结果共用 `action`。插件回复 `hide` 后，若宿主明确传入 `launcherVisible: false`，就立即执行。搜索框可见、正在退场或旧宿主未传时，留出 200 ms 让搜索框收起。托盘菜单另走 `menu`，单独等待菜单退场。
   - 插件上报与调用：`winshun/hotkeys`（上报自持快捷键，使主程序让出冲突键），以及 `clipboard_add_image`、`translate_text`、`web_search` 等宿主工具。截图历史（关键词 `jt`）由主程序 `clipboard.db`（`clips.screenshot` 与 `projects/<id>.wsedit`）统一承载。
 - **配置持久化（`CaptureSettings` / `CaptureOptions`）**：读写 `%LOCALAPPDATA%\WinShun\plugins\winshun.capture.data\capture.ini` 的 `[Capture]` 段，涵盖热键、游戏和全屏程序里按截图快捷键的方式、保存目录、工具条隐藏项、鼠标动作、智能打码开关与自定义词、选区尺寸预设（`SizePresets`）、录屏参数与 `Capture/Keys/<id>` 自定义键位（`CaptureKeys`）。
-- **独立热键与 PrtScn 接管**：`CaptureApp` 持有独立消息窗口管理全局热键。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
+- **热键与 PrtScn 接管**：`CaptureApp` 的独立消息窗口用于热键占用检测和兼容旧宿主。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
 - **运行期健康与内存策略**：
   - **按需初始化与段堆（`resources/plugin.manifest`）**：插件启动时仅建立协议与热键监听（全局 `QThreadPool` 限 2–4 线程、15 s 过期）；启动 3 秒后（`Capture::prewarm`）在屏幕外不可见地加载 UI 字体（`Alibaba PuHuiTi` / `Phosphor`）、以 **16×16 占位图与 16×16 窗口**预建各屏遮罩并完成 QML/着色器预热（启动时不抓整屏位图、不建整屏交换链、不初始化 WGC 设备）；预建遇到截图或录屏进行中会顺延。截图结束后遮罩保留窗口与 QML，不留整屏缓冲：
     - **缩小**（`shrinkOverlay`）：预建与每次截图结束的收尾帧都在 cloak 状态下把窗口缩成 16×16 再画，交换链的两块后台缓冲和深度缓冲随之缩小；下次 `show()` 用 `placeOverlay` 放回整屏，第一帧前 Qt 已拿到新尺寸，交换链只做 `ResizeBuffers`（几毫秒）。
@@ -183,6 +184,7 @@
 | 类别 | 入口与覆盖范围 |
 |---|---|
 | 截屏与状态机 | `tst_capture`、`tst_captureui`、`tst_capturekeys`、`tst_capturesettings`、`tst_printscreen`、`tst_numberhints` |
+| 快捷键响应 | `WinShun.exe --probe-runtime <输出目录> --runtime-plugins <只含 winshun.capture 的父目录> --capture-shortcut-check --renderer d3d11` 在隔离配置中实际按键，记录插件卡片、收藏与截图设置三轮配对的遮罩出现时间，检查搜索框先收起、遮罩获焦与 Esc 取消。结果见 `capture-shortcut.json`。 |
 | 标注与打码 | `tst_annotate`、`tst_annotmodel`、`tst_smartredact` |
 | 编辑、贴图与 UIA | `tst_editor`、`tst_pinwindow`、`tst_pinclipboard`、`tst_stage7`、`tst_pinkeep`（重启后恢复：清单与文件删除边界、内容读写、离屏挪回、真实 `PinManager` 的保存与不抢焦点恢复） |
 | 晾衣绳 | `tst_clothesline`（几何、触发与收起、存储与文件删除边界）、`tst_capturesettings`（`lineOptions`） |
