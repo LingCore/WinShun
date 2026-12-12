@@ -23,6 +23,24 @@ class JumpTargetsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void mappedDriveAcrossSessions()
+    {
+        const std::wstring folder = LR"(Z:\项目 1\资料)";
+        const std::wstring remote = LR"(\\server\share\项目 1\资料)";
+        unsigned int type = DRIVE_REMOTE;
+        unc::DiskProbe disk;
+        disk.driveType = [&](std::wstring_view) { return type; };
+        disk.mappedDrive = [&](std::wstring_view path) { return path == folder ? remote : std::wstring(); };
+        QCOMPARE(jumptargets::destination(folder, false, disk), folder);
+        QCOMPARE(jumptargets::destination(folder, true, disk), remote);
+        type = DRIVE_NO_ROOT_DIR;
+        QCOMPARE(jumptargets::destination(folder, false, disk), remote);
+        QCOMPARE(jumptargets::destination(remote, true, disk), remote);
+        QCOMPARE(jumptargets::destination(kTab, true, disk), kTab);
+        type = DRIVE_FIXED; // a remembered mapping must not shadow a local disk
+        QCOMPARE(jumptargets::destination(folder, true, disk), folder);
+    }
+
     // GitHub #561: Total Commander minimized (behind every window) or in the
     // notification area (not among them), an Explorer window open as well:
     // the folder of the window used last comes first all the same.
