@@ -327,6 +327,7 @@ struct Layout {
     std::wstring trouble; // ... else what went wrong (for the log)
     std::optional<RECT> icons; // Start, Windows' search, the apps
     std::vector<RECT> obstacles; // the tray, the widgets
+    std::wstring holds; // Windows 11's: its children and the tray window, for the log (FrameContents::text)
     bool classic = false; // Windows 10's taskbar (classicTaskList): Start among the obstacles
     HWND classicList = nullptr; // MSTaskListWClass when classic (for buttonsHook)
     bool centred = false; // its icons centred (TaskbarAl; on a classic taskbar, StartAllBack's own)
@@ -343,9 +344,10 @@ bool sameLayout(const Layout& a, const Layout& b)
 }
 
 // The taskbar's UI Automation tree (Windows 11): a frame with Start, the
-// apps and the rest as children, the tray's icons in it or beside it. The
-// children are read in one go (a cache request): a few milliseconds; the
-// tray's icons outside the frame are a search of the whole tree, 50 to 160 ms.
+// apps and the rest as children, the tray's icons in it or beside it (which
+// differs between builds and PCs: FrameContents). The children are read in
+// one go (a cache request): a few milliseconds; the tray's icons outside the
+// frame are a search of the whole tree, 50 to 160 ms.
 class Measurer {
 public:
     // All of it, the tray's icons outside the frame included.
@@ -364,10 +366,21 @@ private:
             layout.trouble = L"UI Automation unavailable";
             return layout;
         }
-        if (const HWND list = classicTaskList(tray))
-            return readClassic(std::move(layout), list);
+        const HWND list = classicTaskList(tray);
         RECT bar {};
         ::GetWindowRect(tray, &bar);
+        // At a side of the screen (Windows 10; Windows 11 again from 26H2): no
+        // box goes there, and nothing need be read to say so. Read as a bar
+        // across the screen, every icon on it was too wide to be one, and it
+        // was reported as unreadable.
+        if (bar.bottom - bar.top > bar.right - bar.left) {
+            layout.classic = list != nullptr;
+            layout.classicList = list;
+            layout.measured = true;
+            return layout;
+        }
+        if (list)
+            return readClassic(std::move(layout), list);
         const bool framed = m_frameOf == tray && m_frame;
         const bool search = full || !framed || m_trayIcons.searchDue(bar);
         ComPtr<IUIAutomationElement> root;
@@ -393,8 +406,7 @@ private:
             m_frame.Reset(); // gone with its taskbar: looked for again next time
             return layout;
         }
-        const LONG widest = (bar.right - bar.left) * 3 / 5; // wider: a container across it, not an icon
-        std::size_t trayInFrame = 0;
+        FrameContents contents(bar, trayWindow(tray));
         int count = 0;
         children->get_Length(&count);
         for (int i = 0; i < count; ++i) {
@@ -405,17 +417,11 @@ private:
                 || r.right <= r.left || r.bottom <= r.top)
                 continue;
             child->get_CachedAutomationId(&id);
-            const std::wstring automationId = take(id);
-            if (automationId == L"SystemTrayIcon" || automationId == L"WidgetsButton") {
-                layout.obstacles.push_back(r);
-                trayInFrame += automationId == L"SystemTrayIcon";
-            } else if (r.right - r.left <= widest) {
-                if (layout.icons)
-                    ::UnionRect(&*layout.icons, &*layout.icons, &r);
-                else
-                    layout.icons = r;
-            }
+            contents.add(take(id), r);
         }
+        layout.icons = contents.icons();
+        layout.obstacles = contents.obstacles();
+        layout.holds = contents.text();
         // Start is always in the frame. None read: the taskbar caught while
         // putting itself together again (a frame left with no children, or
         // only a container across it). Taken as the whole bar free, it sent
@@ -423,7 +429,7 @@ private:
         // with them came back over it. Not a reading: the box stays, and is
         // measured again a second later, the frame looked for anew.
         if (!layout.icons) {
-            layout.trouble = printed(L"no icons in the TaskbarFrame (%d children)", count);
+            layout.trouble = printed(L"no icons in the TaskbarFrame (%d children): ", count) + layout.holds;
             m_frame.Reset();
             return layout;
         }
@@ -454,7 +460,7 @@ private:
         // before: one search come back empty. Taken as nothing right of the
         // icons, it sent the box to the taskbar's right end, over the tray,
         // till the taskbar next moved something. Not a reading either.
-        if (!m_trayIcons.counts(trayInFrame)) {
+        if (!m_trayIcons.counts(contents.trayIcons())) {
             layout.trouble = L"no tray icons in UI Automation, though read before";
             return layout;
         }
@@ -463,6 +469,16 @@ private:
         layout.centred = iconsCentred();
         layout.measured = true;
         return layout;
+    }
+
+    // Windows 11's own window for the tray, where the tray is drawn.
+    static std::optional<RECT> trayWindow(HWND tray)
+    {
+        const HWND notify = ::FindWindowExW(tray, nullptr, L"TrayNotifyWnd", nullptr);
+        RECT r {};
+        if (!notify || !::IsWindowVisible(notify) || !::GetWindowRect(notify, &r))
+            return std::nullopt;
+        return r;
     }
 
     // Windows 10's taskbar (native, or StartAllBack / ExplorerPatcher on
@@ -576,7 +592,12 @@ private:
             ::VariantClear(&value);
         };
         byId(L"TaskbarFrame", m_frameCondition);
-        byId(L"SystemTrayIcon", m_trayIconCondition);
+        ComPtr<IUIAutomationCondition> system;
+        ComPtr<IUIAutomationCondition> programs;
+        byId(kTrayIconIds[0].data(), system);
+        byId(kTrayIconIds[1].data(), programs);
+        if (system && programs)
+            m_uia->CreateOrCondition(system.Get(), programs.Get(), &m_trayIconCondition);
         m_uia->CreateTrueCondition(&m_anyCondition);
         // Only what is read, all at once, no live elements kept.
         if (SUCCEEDED(m_uia->CreateCacheRequest(&m_cache))) {
@@ -1206,8 +1227,13 @@ struct SearchBox::Impl {
         }
         barH = room.bar.bottom - room.bar.top;
         marginX = static_cast<int>(std::lround(kMargin * scale()));
-        const std::wstring because = whyText(why, layout);
-        if (const std::optional<Target> t = targetIn(room, widest, maxBoxWidth))
+        const std::optional<Target> t = targetIn(room, widest, maxBoxWidth);
+        std::wstring because = whyText(why, layout);
+        // What is on the taskbar, with the first placing and where there is no
+        // room: a report's log then says why the box is where it is, or not.
+        if ((why == Why::First || !t) && !layout.holds.empty())
+            because += L"; on it: " + layout.holds;
+        if (t)
             setTarget(*t, because);
         else
             hide(Hidden::NoRoom,

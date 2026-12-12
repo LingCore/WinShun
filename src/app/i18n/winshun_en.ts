@@ -8024,8 +8024,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>The taskbar is hidden; it goes on once the taskbar shows</translation>
     </message>
     <message>
-        <source>任务栏在屏幕侧边，放不下搜索框</source>
-        <translation>The taskbar is at a side of the screen; the box doesn’t fit there</translation>
+        <source>任务栏在屏幕侧边，放不下搜索框；可以改用“固定图标”</source>
+        <translation>The taskbar is at a side of the screen; the box doesn’t fit there. Use “Pinned icon” instead</translation>
     </message>
     <message>
         <source>正在放到任务栏上…</source>

@@ -18,6 +18,14 @@ constexpr RECT kWidgets {0, 1368, 190, 1440}; // the widgets' button, at the lef
 constexpr RECT kCentredIcons {980, 1368, 1580, 1440};
 constexpr RECT kLeftIcons {0, 1368, 600, 1440};
 
+constexpr RECT kBar200 {0, 1504, 2560, 1600}; // 2560 px, 96 high, as at 200%
+
+// A child of the taskbar frame, on kBar200.
+void add(FrameContents& contents, const wchar_t* id, LONG left, LONG right)
+{
+    contents.add(id, RECT {left, kBar200.top, right, kBar200.bottom});
+}
+
 // Checked while compiling too: the choice is arithmetic alone.
 static_assert(stretchFor(kBar, kCentredIcons, true, std::array {kTray}, Side::Auto).leftOfIcons);
 static_assert(!stretchFor(kBar, kCentredIcons, true, std::array {kTray}, Side::Tray).leftOfIcons);
@@ -157,6 +165,84 @@ private slots:
         QVERIFY(!icons.searchDue(bar));
         icons.failed();
         QVERIFY(icons.searchDue(bar));
+    }
+
+    // Windows 11 26H2 (26300): on some PCs the tray's icons, other programs'
+    // (NotifyItemIcon) among them, are the taskbar frame's own children. A
+    // user's log right after the update: "no room: -32 px right of the icons",
+    // on a taskbar with room to spare. 2560 px at 200 %, icons at the left.
+    void trayInsideTheFrame_data()
+    {
+        QTest::addColumn<bool>("trayWindow"); // TrayNotifyWnd there to go by
+        QTest::newRow("by the icons' names and the tray's window") << true;
+        QTest::newRow("by the icons' names alone") << false;
+    }
+
+    void trayInsideTheFrame()
+    {
+        QFETCH(bool, trayWindow);
+        const std::optional<RECT> window = trayWindow ? std::optional<RECT>({1614, 1504, 2560, 1600}) : std::nullopt;
+        FrameContents contents(kBar200, window);
+        add(contents, L"StartButton", 0, 88);
+        add(contents, L"Appid: Microsoft.Windows.Explorer", 88, 176);
+        add(contents, L"Appid: Microsoft.VisualStudioCode", 176, 1320);
+        add(contents, L"SystemTrayIcon", 1614, 1662); // the ^
+        add(contents, L"NotifyItemIcon", 1662, 1710);
+        add(contents, L"NotifyItemIcon", 1710, 1758);
+        add(contents, L"SystemTrayIcon", 1758, 2560); // network, volume, the clock
+        QCOMPARE(contents.trayIcons(), std::size_t(4));
+        const Stretch stretch = stretchFor(kBar200, contents.icons(), false, contents.obstacles(), Side::Auto);
+        QCOMPARE(stretch.from, 1320.0);
+        QCOMPARE(stretch.to, 1614.0);
+    }
+
+    // Under a name not known yet, what is in the tray's window is the tray's
+    // all the same; a program's button never is, whatever the window says.
+    void trayByItsWindow()
+    {
+        FrameContents contents(kBar200, RECT {1614, 1504, 2560, 1600});
+        add(contents, L"StartButton", 0, 88);
+        add(contents, L"Appid: Microsoft.Windows.Explorer", 88, 1320);
+        add(contents, L"SomethingNewInTheTray", 1614, 1710);
+        add(contents, L"", 1710, 2560);
+        add(contents, L"Appid: Microsoft.VisualStudioCode", 1600, 1688); // over the tray's left end
+        QCOMPARE(contents.icons()->right, 1688L);
+
+        FrameContents apart(kBar200, RECT {1614, 1504, 2560, 1600});
+        add(apart, L"StartButton", 0, 88);
+        add(apart, L"SomethingNewInTheTray", 1614, 1710);
+        QCOMPARE(apart.icons()->right, 88L);
+    }
+
+    // Nothing of the tray read at all: its window alone keeps the box off it.
+    void trayWindowAlone()
+    {
+        FrameContents contents(kBar200, RECT {1614, 1504, 2560, 1600});
+        add(contents, L"StartButton", 0, 88);
+        QCOMPARE(stretchFor(kBar200, contents.icons(), false, contents.obstacles(), Side::Auto).to, 1614.0);
+    }
+
+    // A tray window that cannot be the tray is not gone by: across the
+    // taskbar, empty, or not on it.
+    void trayWindowSense()
+    {
+        for (const RECT& window : {RECT {0, 1504, 2560, 1600}, RECT {2000, 1504, 2000, 1600},
+                 RECT {2000, 0, 2560, 96}, RECT {2560, 1504, 3000, 1600}}) {
+            const FrameContents contents(kBar200, window);
+            QVERIFY(contents.obstacles().empty());
+        }
+    }
+
+    // For the log: the runs of one kind, and no program's name.
+    void contentsForTheLog()
+    {
+        FrameContents contents(kBar200, RECT {1614, 1504, 2560, 1600});
+        add(contents, L"StartButton", 0, 88);
+        add(contents, L"Appid: Microsoft.Windows.Explorer", 88, 176);
+        add(contents, L"Appid: com.example.private", 176, 264);
+        add(contents, L"NotifyItemIcon", 1614, 1662);
+        QCOMPARE(contents.text(), std::wstring(L"StartButton 0-88, app x2 88-264, NotifyItemIcon 1614-1662; tray window 1614-2560"));
+        QCOMPARE(FrameContents(kBar200, std::nullopt).text(), std::wstring(L"; tray window none"));
     }
 
     void noRoom()

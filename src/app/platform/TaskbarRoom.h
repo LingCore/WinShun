@@ -3,9 +3,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -56,6 +59,110 @@ constexpr Stretch stretchFor(const RECT& bar, const std::optional<RECT>& icons, 
     }
     return stretch;
 }
+
+// The tray's icons by their UI Automation AutomationId: Windows' own (the ^,
+// network, volume, the clock) and other programs'.
+inline constexpr std::array<std::wstring_view, 2> kTrayIconIds {L"SystemTrayIcon", L"NotifyItemIcon"};
+
+// Wider than this on the taskbar `bar` is a container across it, not an icon.
+constexpr LONG widestOnBar(const RECT& bar) noexcept { return (bar.right - bar.left) * 3 / 5; }
+
+// What Windows 11's taskbar frame (TaskbarFrame) holds, sorted one child at a
+// time into what the box goes by. Which of them are the tray's differs between
+// builds (26H2 puts its icons among them on some PCs), and a tray icon taken
+// for one of the icons leaves no room beside them at all. So it goes by their
+// names, and, whatever they are called, by where Windows' own window for the
+// tray (TrayNotifyWnd) is.
+class FrameContents {
+public:
+    // `trayWindow` is that window's rectangle on the screen, gone by only when
+    // it makes sense: on the taskbar, and no wider than a container across it.
+    FrameContents(const RECT& bar, const std::optional<RECT>& trayWindow)
+        : m_widest(widestOnBar(bar))
+    {
+        if (!trayWindow)
+            return;
+        const LONG width = trayWindow->right - trayWindow->left;
+        if (width <= 0 || width > m_widest || trayWindow->left >= bar.right || trayWindow->right <= bar.left
+            || trayWindow->top >= bar.bottom || trayWindow->bottom <= bar.top)
+            return;
+        m_tray = trayWindow;
+        m_obstacles.push_back(*m_tray); // all of it is kept off, read in it or not
+    }
+
+    // A child of the frame: its AutomationId, and where it is.
+    void add(std::wstring_view id, const RECT& r)
+    {
+        const bool app = id.starts_with(L"Appid:"); // a program's button
+        note(app ? std::wstring_view(L"app") : id, r);
+        const bool trayIcon = std::ranges::find(kTrayIconIds, id) != kTrayIconIds.end();
+        const LONG middle = r.left + (r.right - r.left) / 2;
+        const bool inTray = m_tray && !app && middle >= m_tray->left && middle < m_tray->right;
+        if (trayIcon || inTray || id == L"WidgetsButton") {
+            m_obstacles.push_back(r);
+            m_trayIcons += trayIcon;
+        } else if (r.right - r.left <= m_widest) {
+            if (!m_icons)
+                m_icons = r;
+            else
+                m_icons = RECT {std::min(m_icons->left, r.left), std::min(m_icons->top, r.top),
+                    std::max(m_icons->right, r.right), std::max(m_icons->bottom, r.bottom)};
+        }
+    }
+
+    // Start, Windows' search, the apps.
+    const std::optional<RECT>& icons() const noexcept { return m_icons; }
+    // The widgets' button and the tray.
+    const std::vector<RECT>& obstacles() const noexcept { return m_obstacles; }
+    // How many of the tray's icons were among the children.
+    std::size_t trayIcons() const noexcept { return m_trayIcons; }
+
+    // For the log: the children as read, a run of one name as one entry with
+    // the span it covers, and the tray's window. Programs' buttons are "app":
+    // which programs they are is nobody's business.
+    std::wstring text() const
+    {
+        const auto span = [](LONG left, LONG right) { return L' ' + std::to_wstring(left) + L'-' + std::to_wstring(right); };
+        std::wstring text;
+        for (const Run& run : m_runs) {
+            text += text.empty() ? L"" : L", ";
+            text += run.name;
+            if (run.count > 1)
+                text += L" x" + std::to_wstring(run.count);
+            text += span(run.left, run.right);
+        }
+        return text + L"; tray window" + (m_tray ? span(m_tray->left, m_tray->right) : L" none");
+    }
+
+private:
+    struct Run {
+        std::wstring name;
+        int count = 1;
+        LONG left = 0;
+        LONG right = 0;
+    };
+
+    void note(std::wstring_view name, const RECT& r)
+    {
+        if (name.empty())
+            name = L"?";
+        if (!m_runs.empty() && m_runs.back().name == name) {
+            Run& run = m_runs.back();
+            ++run.count;
+            run.left = std::min(run.left, r.left);
+            run.right = std::max(run.right, r.right);
+        } else {
+            m_runs.push_back({std::wstring(name), 1, r.left, r.right});
+        }
+    }
+
+    LONG m_widest = 0;
+    std::optional<RECT> m_tray;
+    std::optional<RECT> m_icons;
+    std::vector<RECT> m_obstacles;
+    std::vector<Run> m_runs;
+    std::size_t m_trayIcons = 0;
+};
 
 // The tray's icons as UI Automation gives them on a Windows 11 taskbar: among
 // its frame's children, read every time, or (on some builds) outside the
