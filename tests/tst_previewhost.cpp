@@ -24,9 +24,26 @@ namespace {
 
 // A class only a running server registers: nothing in the registry.
 const QUuid kHandler(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b44}"_s);
+// The same, drawing a window like Excel's previewer (class EXCEL9…), which wants the focus told to it.
+const QUuid kExcelLike(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b45}"_s);
+
+// The page of the Excel-like handler: its title says whether it was told it has the focus.
+LRESULT CALLBACK excelLikeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_SETFOCUS) {
+        ::SetWindowTextW(window, L"focused");
+        return 0;
+    }
+    return ::DefWindowProcW(window, message, wParam, lParam);
+}
 
 class FakeHandler final : public IPreviewHandler, public IInitializeWithFile {
 public:
+    explicit FakeHandler(bool excelLike = false)
+        : m_excelLike(excelLike)
+    {
+    }
+
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
     {
         if (riid == IID_IUnknown || riid == __uuidof(IPreviewHandler))
@@ -64,8 +81,19 @@ public:
     }
     HRESULT STDMETHODCALLTYPE DoPreview() override
     {
-        m_page = ::CreateWindowExW(0, L"STATIC", L"page", WS_CHILD | WS_VISIBLE, 0, 0, m_rect.right, m_rect.bottom,
-            m_parent, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        if (m_excelLike) {
+            static const ATOM atom = [] {
+                WNDCLASSW wc {};
+                wc.lpfnWndProc = excelLikeProc;
+                wc.hInstance = ::GetModuleHandleW(nullptr);
+                wc.lpszClassName = L"EXCEL9Probe";
+                return ::RegisterClassW(&wc);
+            }();
+            if (!atom)
+                return E_FAIL;
+        }
+        m_page = ::CreateWindowExW(0, m_excelLike ? L"EXCEL9Probe" : L"STATIC", L"page", WS_CHILD | WS_VISIBLE, 0, 0,
+            m_rect.right, m_rect.bottom, m_parent, nullptr, ::GetModuleHandleW(nullptr), nullptr);
         return m_page ? S_OK : E_FAIL;
     }
     HRESULT STDMETHODCALLTYPE Unload() override
@@ -81,6 +109,7 @@ public:
 
 private:
     std::atomic<ULONG> m_refs {1};
+    const bool m_excelLike;
     HWND m_parent = nullptr;
     HWND m_page = nullptr;
     RECT m_rect {};
@@ -88,6 +117,10 @@ private:
 
 class FakeFactory final : public IClassFactory {
 public:
+    explicit FakeFactory(bool excelLike = false)
+        : m_excelLike(excelLike)
+    {
+    }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
     {
         if (riid != IID_IUnknown && riid != IID_IClassFactory) {
@@ -102,10 +135,13 @@ public:
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown*, REFIID riid, void** out) override
     {
         Microsoft::WRL::ComPtr<FakeHandler> made;
-        made.Attach(new FakeHandler);
+        made.Attach(new FakeHandler(m_excelLike));
         return made->QueryInterface(riid, out);
     }
     HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
+
+private:
+    const bool m_excelLike;
 };
 
 int serve(const char* readyEvent)
@@ -113,8 +149,12 @@ int serve(const char* readyEvent)
     if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
         return 1;
     static FakeFactory factory;
+    static FakeFactory excelFactory(true);
     DWORD cookie = 0;
-    if (FAILED(::CoRegisterClassObject(static_cast<GUID>(kHandler), &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &cookie)))
+    DWORD excelCookie = 0;
+    if (FAILED(::CoRegisterClassObject(static_cast<GUID>(kHandler), &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &cookie))
+        || FAILED(::CoRegisterClassObject(static_cast<GUID>(kExcelLike), &excelFactory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE,
+            &excelCookie)))
         return 2;
     const HANDLE ready = ::OpenEventA(EVENT_MODIFY_STATE, FALSE, readyEvent);
     if (!ready)
@@ -126,6 +166,7 @@ int serve(const char* readyEvent)
     while (::GetMessageW(&msg, nullptr, 0, 0) > 0 && !(msg.message == WM_TIMER && !msg.hwnd))
         ::DispatchMessageW(&msg);
     ::CoRevokeClassObject(cookie);
+    ::CoRevokeClassObject(excelCookie);
     ::CoUninitialize();
     return 0;
 }
@@ -158,17 +199,34 @@ private:
     bool m_ready = false;
 };
 
-// The host's window on the screen with the handler's page in it.
-bool pageShown()
+// The handler's page in the host's window on the screen, if it is there.
+HWND shownPage()
 {
     HWND popup = nullptr;
     while ((popup = ::FindWindowExW(nullptr, popup, L"WinShun.PreviewHost", nullptr))) {
         DWORD process = 0;
         ::GetWindowThreadProcessId(popup, &process);
-        if (process == ::GetCurrentProcessId() && ::IsWindowVisible(popup) && ::GetWindow(popup, GW_CHILD))
-            return true;
+        if (process == ::GetCurrentProcessId() && ::IsWindowVisible(popup)) {
+            if (const HWND page = ::GetWindow(popup, GW_CHILD))
+                return page;
+        }
     }
-    return false;
+    return nullptr;
+}
+
+bool pageShown()
+{
+    return shownPage() != nullptr;
+}
+
+// A window's title as its own program has it (the page is in the server's process).
+QString titleOf(HWND window)
+{
+    wchar_t text[32] {};
+    DWORD_PTR length = 0;
+    if (!::SendMessageTimeoutW(window, WM_GETTEXT, 32, reinterpret_cast<LPARAM>(text), SMTO_ABORTIFHUNG, 1000, &length))
+        return {};
+    return QString::fromWCharArray(text);
 }
 
 } // namespace
@@ -231,11 +289,48 @@ private slots:
         QCOMPARE(failed.size(), 1);
     }
 
+    // GitHub #674: Excel's previewer does not scroll under the wheel until its
+    // window believes it has the focus (a click or a key tells it so; in the
+    // popup, which is never active, neither comes). The host tells it, once the
+    // page is there, and tells no other handler's page.
+    void anExcelPageIsToldItHasTheFocus()
+    {
+        ws::PreviewHost host;
+        QSignalSpy failed(&host, &ws::PreviewHost::failed);
+        Server server;
+        QVERIFY(server.ready());
+        show(host, 1, kExcelLike);
+        QTRY_VERIFY_WITH_TIMEOUT(pageShown() || !failed.isEmpty(), 15'000);
+        QCOMPARE(failed.size(), 0);
+        const HWND page = shownPage();
+        QVERIFY(page);
+        QTRY_COMPARE_WITH_TIMEOUT(titleOf(page), u"focused"_s, 5'000);
+        host.hide();
+        QTRY_VERIFY(!pageShown());
+    }
+
+    void otherPagesAreLeftAlone()
+    {
+        ws::PreviewHost host;
+        QSignalSpy failed(&host, &ws::PreviewHost::failed);
+        Server server;
+        QVERIFY(server.ready());
+        show(host, 1, kHandler);
+        QTRY_VERIFY_WITH_TIMEOUT(pageShown() || !failed.isEmpty(), 15'000);
+        QCOMPARE(failed.size(), 0);
+        const HWND page = shownPage();
+        QVERIFY(page);
+        QTest::qWait(1200); // past the second try
+        QCOMPARE(titleOf(page), u"page"_s);
+        host.hide();
+        QTRY_VERIFY(!pageShown());
+    }
+
 private:
-    void show(ws::PreviewHost& host, quint64 ticket)
+    void show(ws::PreviewHost& host, quint64 ticket, const QUuid& handler = kHandler)
     {
         // Off the screen: nothing flashes up while the test runs.
-        host.show(ticket, m_file.fileName(), kHandler, -4000, 100, -3600, 500, nullptr, false);
+        host.show(ticket, m_file.fileName(), handler, -4000, 100, -3600, 500, nullptr, false);
     }
 
     QTemporaryFile m_file;

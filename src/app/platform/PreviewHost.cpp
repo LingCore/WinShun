@@ -12,6 +12,8 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <wchar.h>
+
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -35,6 +37,8 @@ constexpr UINT kHide = WM_APP + 3;
 constexpr UINT kQuit = WM_APP + 4;
 constexpr UINT_PTR kWaitChild = 1; // timer: the handler's window has not come yet
 constexpr UINT_PTR kIdle = 2; // timer: no preview for a while, the class factories go
+constexpr UINT_PTR kWake = 3; // timer: the wheel's wake-up (wakeWheel) once more, when the handler has drawn
+constexpr UINT kWakeMs = 500;
 constexpr UINT kWaitChildMs = 50;
 constexpr int kWaitChildTimes = 60; // 3 s: then shown as it is
 constexpr UINT kIdleMs = 60'000;
@@ -123,6 +127,25 @@ QString registryText(const std::wstring& key, const wchar_t* value)
         != ERROR_SUCCESS)
         return {};
     return QString::fromWCharArray(text);
+}
+
+// Excel's previewer (its window is of a class EXCEL9, with an EXCEL7 grid in
+// it) takes the mouse wheel only once its window believes it has the focus: in
+// the popup, which is never active, the sheet did not move under the wheel
+// though a click or a key moved it (GitHub #674). IPreviewHandler::SetFocus does
+// nothing there; a posted WM_SETFOCUS to the handler's window does it, with no
+// change of the real focus (the launcher keeps the keys), and it stays so
+// through resizing. Measured with real wheel input: without it 0 pixels moved,
+// with it the sheet scrolls. Word's and PowerPoint's need none.
+void wakeWheel(HWND popup)
+{
+    const HWND child = popup ? ::GetWindow(popup, GW_CHILD) : nullptr;
+    if (!child)
+        return;
+    wchar_t name[16] {};
+    ::GetClassNameW(child, name, 16);
+    if (::_wcsnicmp(name, L"EXCEL", 5) == 0)
+        ::PostMessageW(child, WM_SETFOCUS, 0, 0);
 }
 
 // The file name of the program that serves the handler (lower case): its
@@ -241,6 +264,7 @@ struct PreviewHost::Worker {
     {
         const HWND hwnd = popup.load();
         ::KillTimer(hwnd, kWaitChild);
+        ::KillTimer(hwnd, kWake);
         shownTicket = 0;
         handlerProcess = 0;
         if (!handler)
@@ -306,6 +330,9 @@ struct PreviewHost::Worker {
             DWORD process = 0;
             ::GetWindowThreadProcessId(child, &process);
             handlerProcess = process;
+            // Once now and once the handler has drawn (its window is there first, its grid a little later).
+            wakeWheel(hwnd);
+            ::SetTimer(hwnd, kWake, kWakeMs, nullptr);
         }
         ::ShowWindow(hwnd, SW_SHOWNA);
         report(std::exchange(shownTicket, 0), true);
@@ -531,6 +558,10 @@ struct PreviewHost::Worker {
                 self->waitChild();
             else if (self && wParam == kIdle)
                 self->releaseFactories();
+            else if (wParam == kWake) {
+                ::KillTimer(hwnd, kWake);
+                wakeWheel(hwnd);
+            }
             return 0;
         case kShow:
             if (self)
