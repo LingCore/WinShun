@@ -92,6 +92,13 @@ bool hasCjk(const std::string& utf8);
 // "auto" turns into en for CJK text and zh for the rest; anything else is
 // kept (lower-cased).
 std::string targetOf(const std::string& text, const std::string& setting);
+struct TranslationInput {
+    std::string text;
+    std::string target;
+};
+// A leading `:language` in a translation query overrides the setting and is
+// removed before the text is sent to the service.
+TranslationInput translationInput(const std::string& text, const std::string& setting);
 
 // "中文" / "Chinese" for zh, and so on; an unknown code is returned as given.
 std::string languageName(const std::string& target, bool chinese);

@@ -74,6 +74,18 @@ Item {
     required property bool plugin // a plugin's row
     required property bool windowResult
     required property string source // ... the plugin's name
+    required property string partOfSpeech
+    required property string presentation
+    readonly property bool structured: plugin && (presentation === "word" || presentation === "heading"
+        || presentation === "definition" || presentation === "example")
+    readonly property bool heading: structured && presentation === "heading"
+    readonly property bool definition: structured && presentation === "definition"
+    readonly property bool example: structured && presentation === "example"
+    readonly property int phoneticSeparator: presentation === "word" ? name.indexOf("  ") : -1
+    readonly property string wordTitle: phoneticSeparator < 0 ? name : name.slice(0, phoneticSeparator)
+    readonly property string wordPhonetic: phoneticSeparator < 0 ? "" : name.slice(phoneticSeparator + 2)
+    readonly property real structuredHeight: heading ? Math.ceil((Theme.uiCaption + 4) * (folder.length > 0 ? 2 : 1) + 16)
+        : Math.ceil(textColumn.height + 16)
     required property bool pluginCopies // ... with its own text to copy, or Enter copies: its copy button
     required property bool pluginFile // ... that stands for a file: copied and dragged out as that file (GitHub #448)
     readonly property bool startWsl: offline && /^\\\\wsl(?:\$|\.localhost)\\/i.test(path)
@@ -132,7 +144,7 @@ Item {
     readonly property bool current: ListView.isCurrentItem
     // The name's line: a rename's box goes beside it, never over it, its text
     // starting where the name does (GitHub #335).
-    readonly property real nameLeft: textColumn.x
+    readonly property real nameLeft: textColumn.x + title.x
     readonly property real nameRight: textColumn.x + textColumn.width // short of the size, the date and the buttons
     readonly property real nameTop: textColumn.y
     readonly property real nameBottom: textColumn.y + nameLine.height
@@ -166,7 +178,7 @@ Item {
                                                          + (showActions && actions !== null ? actions.actionsWidth + 2 : 0)
                                            : !isApp ? trailing.width + trailing.anchors.rightMargin
                                            : actionsShown ? actions.actionsWidth + actionsRightMargin
-                                           : badge.width + badge.anchors.rightMargin) + 10
+                                           : row.structured ? 16 : badge.width + badge.anchors.rightMargin) + 10
     property bool deleteArmed: false // first click on delete; the second one deletes
 
     signal clicked(int index, int modifiers)
@@ -182,7 +194,7 @@ Item {
     // For screen readers: its name and folder; pressed, it opens, as a
     // double click (a click only selects with Launcher.doubleClickToOpen).
     Accessible.role: Accessible.ListItem
-    Accessible.name: row.name
+    Accessible.name: row.partOfSpeech.length > 0 ? row.partOfSpeech + " " + row.name : row.name
     Accessible.description: row.folder
     Accessible.selected: row.current || row.selected
     Accessible.onPressAction: {
@@ -326,6 +338,7 @@ Item {
 
     Item {
         id: iconSlot
+        visible: !row.structured
         objectName: "resultIcon"
         opacity: (row.offline && !row.startWsl) || row.missing ? 0.6 : 1
         x: Theme.iconInset + (row.reserveHintSpace ? 28 : 0)
@@ -388,7 +401,7 @@ Item {
         opacity: (row.offline && !row.startWsl) || row.missing ? 0.6 : 1
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
-        anchors.leftMargin: row.compact || row.dense ? 8 : Theme.textStart - Theme.iconInset - iconSlot.width
+        anchors.leftMargin: row.structured ? -iconSlot.width : row.compact || row.dense ? 8 : Theme.textStart - Theme.iconInset - iconSlot.width
         anchors.right: parent.right
         anchors.rightMargin: row.trailingSpace + (metadata.visible ? metadata.width + 16 : 0)
         // The folder box's short rows: closer, so that with any 界面字体 a
@@ -398,7 +411,7 @@ Item {
         Item {
             id: nameLine
             width: parent.width
-            height: row.upToPixel(title.implicitHeight) // the line below on a whole pixel too
+            height: row.upToPixel(title.implicitHeight)
             // 密集: with something after it the name keeps at least 60 % of the
             // line (cut around its matches); more where a short folder leaves
             // it room. A content match's text always takes what is left. The
@@ -416,24 +429,84 @@ Item {
 
             Text {
                 id: title
-                width: Math.min(implicitWidth, nameLine.nameRoom)
+                objectName: "resultTitle"
+                x: row.definition || row.example || row.partOfSpeech.length > 0 ? speechTag.width + 12 : 0
+                width: row.definition || row.example ? Math.max(0, nameLine.nameRoom - x)
+                    : row.wordPhonetic.length > 0 ? Math.min(implicitWidth, Math.max(0, nameLine.nameRoom - x - phoneticText.implicitWidth - 10))
+                    : Math.min(implicitWidth, Math.max(0, nameLine.nameRoom - x))
                 // A long name is shortened around its matches, not past them,
                 // and keeps its end (the extension, "(2)", "v3") with or
                 // without any. An app's (and a web search's) is short, its
                 // highlights its own.
-                text: row.results && !row.isApp
+                text: row.presentation === "word" ? row.wordTitle : row.structured ? row.name : row.results && !row.isApp
                       ? row.results.elidedHtml(row.name, row.nameMatches, nameLine.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
                       : row.nameHtml
-                textFormat: Text.StyledText
+                textFormat: row.structured ? Text.PlainText : Text.StyledText
                 elide: Text.ElideRight
-                color: Theme.text
-                font.pixelSize: row.compact ? 14 : Theme.uiTitle
+                wrapMode: row.definition || row.example ? Text.Wrap : Text.NoWrap
+                maximumLineCount: row.definition || row.example ? (row.dense ? 1 : 2) : 1
+                color: row.heading || row.example ? Theme.subtext : Theme.text
+                font.pixelSize: row.heading ? Theme.uiCaption : row.compact ? 14 : Theme.uiTitle
+                font.weight: row.heading ? Font.Medium : Font.Normal
                 // The font's Windows line height (tall in the default font)
                 // pushed a name and its folder apart, as far as a folder is
                 // from the next name: in the folder box's short rows, and in
                 // the launcher's at 紧凑 (GitHub #245). Its typographic one
                 // keeps the two together.
                 font.preferTypoLineMetrics: true
+            }
+
+            Text {
+                id: phoneticText
+                objectName: "dictionaryPhonetic"
+                visible: row.wordPhonetic.length > 0
+                x: title.x + title.width + 10
+                width: Math.max(0, nameLine.nameRoom - x)
+                anchors.verticalCenter: title.verticalCenter
+                text: row.wordPhonetic
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Theme.subtext
+                font.pixelSize: row.compact ? 13 : Theme.uiCaption
+                font.preferTypoLineMetrics: true
+                Accessible.ignored: true
+            }
+
+            Rectangle {
+                id: speechTag
+                objectName: "partOfSpeechTag"
+                visible: row.partOfSpeech.length > 0
+                x: 0
+                y: row.onPixel((nameLine.height - height) / 2)
+                width: Math.round(Theme.uiCaption * 4.5)
+                height: Math.min(24, nameLine.height)
+                radius: Theme.smallControlRadius
+                color: Theme.tagFill
+
+                Text {
+                    objectName: "partOfSpeechText"
+                    anchors.centerIn: parent
+                    width: parent.width - 8
+                    text: row.partOfSpeech
+                    textFormat: Text.PlainText
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    color: Theme.subtext
+                    font.pixelSize: Theme.uiCaption
+                    font.preferTypoLineMetrics: true
+                    Accessible.ignored: true
+                }
+            }
+
+            Rectangle {
+                visible: row.heading
+                anchors.left: title.right
+                anchors.leftMargin: 12
+                anchors.right: parent.right
+                anchors.verticalCenter: title.verticalCenter
+                height: Theme.edge(row.dpr)
+                color: Theme.cardBorder
+                Accessible.ignored: true
             }
 
             // 空文件夹 / 空文件 right after the name, where the eye reads, and
@@ -507,8 +580,9 @@ Item {
             // A term found in a folder rather than the name stands out there,
             // and stays in sight when the path is shortened.
             readonly property bool marked: !away && !row.contentMode && row.folderMatches.length > 0 && row.results !== null
-            visible: !row.dense
-            width: parent.width
+            visible: !row.dense && (row.heading ? row.folder.length > 0 : !row.heading && (row.contentMode || row.folder.length > 0 || away))
+            x: row.definition || row.example ? speechTag.width + 12 : 0
+            width: parent.width - x
             text: row.dense ? ""
                 : row.contentMode ? row.snippetHtml
                 : away ? row.folderAway
@@ -593,7 +667,7 @@ Item {
 
     Rectangle {
         id: badge
-        visible: row.isApp && !row.actionsShown && !row.switchReady
+        visible: row.isApp && !row.actionsShown && !row.switchReady && !row.structured
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter

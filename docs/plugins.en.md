@@ -355,6 +355,8 @@ When `initialize.capabilities.hostHotkeys` is true, a resident plugin with `ui` 
   "id": "pid-1234",                  // stable: in-place updates, the target of actions, what the AI's _run tool names
   "title": "notepad.exe",            // required
   "subtitle": "PID 1234 · 38 MB",
+  "partOfSpeech": "n.",              // optional: a dedicated part-of-speech column in result rows
+  "presentation": "definition",       // optional: word | heading | definition | example for dictionary entries
   "subtitleAway": "Press ↑ to pick it, then Enter ends it",   // optional: the second line while the keyboard is on another row (shown from its start, its end cut if it does not fit); on the row, `subtitle` again. For a row that came in above the keyboard by itself (a request while the list is open): how to get there. Not shown to the AI. PowerShell's New-WinShunItem calls it -AwaySubtitle (so -Sub… is still -Subtitle); C++: withSubtitleAway
   "icon": "file:C:\\Windows\\notepad.exe",   // see "Icons"
   "score": 80,                       // 0–100; the apps' scale when pushed into 全部; 50 when absent
