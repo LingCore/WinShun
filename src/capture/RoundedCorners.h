@@ -20,6 +20,6 @@ int nextCornerRadius(int radius);
 // corners are laid on white (JPEG, BMP, the 24-bit clipboard bitmap). A radius
 // too big for the picture is cut to half of its shorter side; 0 or less, or a
 // null picture, comes back as it is.
-QImage roundedCorners(const QImage& image, int radius);
+QImage roundedCorners(QImage image, int radius);
 
 } // namespace ws::capture

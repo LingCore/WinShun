@@ -1,5 +1,6 @@
 #include "PinKeep.h"
 #include "PinManager.h"
+#include "RoundedCorners.h"
 
 #include <QDir>
 #include <QFile>
@@ -73,6 +74,32 @@ class PinKeepTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void roundedScreenshotStaysRound()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QImage image = roundedCorners(sample({64, 48}, Qt::red), 12);
+        const auto check = [&](PinWindow* pin) {
+            QVERIFY(pin && pin->screenshot());
+            QCOMPARE(qAlpha(pin->image().pixel(0, 0)), 0);
+            QCOMPARE(qAlpha(pin->image().pixel(3, 3)), qAlpha(image.pixel(3, 3)));
+            QCOMPARE(qAlpha(pin->image().pixel(32, 24)), 255);
+            QVERIFY(!pin->framed());
+        };
+        {
+            PinManager manager({});
+            manager.setKeepFolder(temp.path());
+            check(manager.pin(image, {60, 80}));
+            manager.flushKept();
+        }
+        PinManager restored({});
+        restored.setKeepFolder(temp.path());
+        bool done = false;
+        restored.restoreKept([&] { done = true; });
+        QTRY_VERIFY(done);
+        check(pinOfSize(restored, image.size()));
+    }
+
     // A see-through picture (透明底的 PNG) comes back see-through: its clear
     // and half-clear places as they were written.
     void seeThroughPictureComesBack()

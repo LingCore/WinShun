@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace ws::capture {
 
@@ -14,16 +15,15 @@ int nextCornerRadius(int radius)
     return 0;
 }
 
-QImage roundedCorners(const QImage& image, int radius)
+QImage roundedCorners(QImage image, int radius)
 {
-    if (image.isNull() || radius <= 0)
-        return image;
     const int r = std::min({radius, kMaxCornerRadius, image.width() / 2, image.height() / 2});
     if (r <= 0)
         return image;
     // Straight alpha: the colour under a transparent pixel stays as it was.
-    QImage out = image.convertToFormat(QImage::Format_ARGB32);
-    out.setDevicePixelRatio(image.devicePixelRatio());
+    QImage out = std::move(image).convertToFormat(QImage::Format_ARGB32);
+    if (out.isNull())
+        return {};
     const int width = out.width();
     const int height = out.height();
     const auto fade = [&out](int x, int y, double coverage) {

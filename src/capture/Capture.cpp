@@ -1846,7 +1846,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         && needsDesktopBand(action, ocrOnly);
     if (!m_putBack && !m_exitFullScreenOnHide)
         m_fullScreen = nullptr;
-    const int cornerRadius = m_session.cornerRadius(); // before the session lets go of it
+    const int cornerRadius = CaptureSession::roundsPicture(action) ? m_session.cornerRadius() : 0;
     QImage picture;
     QByteArray project;
     std::optional<QList<RedactLine>> prescanned;
@@ -1888,7 +1888,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 origin = overlay.model->rect().topLeft() + rect.topLeft();
                 dpr = overlay.model->dpr();
                 const auto shot = std::ranges::find(m_shots, overlay.monitor(), &Grabber::Shot::monitor);
-                if ((action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
+                if (!cornerRadius && (action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
                     && !isPdfExtension(savePath) && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
                     if (HdrPixels region = shot->hdrPixels->copy(rect); !region.isNull())
                         hdr = std::make_shared<HdrPixels>(std::move(region));
@@ -1911,12 +1911,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         } else if (!picture.isNull() && !m_session.hasAnnotations() && m_session.annotationScreen() == screen) {
             prescanned = annotation->prescannedLines(rect);
         }
-        // 圆角: what leaves as a picture (not what is read, or taken on to record
-        // or scroll) has its corners transparent; the HDR file is square, so it goes.
-        if (cornerRadius > 0 && !picture.isNull() && CaptureSession::roundsPicture(action)) {
-            picture = roundedCorners(picture, cornerRadius);
-            hdr.reset();
-        }
+        if (cornerRadius)
+            picture = roundedCorners(std::move(picture), cornerRadius);
     } else {
         // Ended on a capture brought back from the history: that one stays in
         // the history, and the draft is what was drawn on the live screens.

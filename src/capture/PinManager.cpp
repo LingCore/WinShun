@@ -202,14 +202,12 @@ PinWindow* PinManager::add(const QImage& image, QPoint origin, bool screenshot, 
     host.toggleHints = [this](PinWindow* pin) { hintToggle(pin); };
     if (m_hidden && !kept)
         setAllHidden(false); // a new pin: they are wanted back
-    // A screenshot is opaque whatever its alpha bytes say (a grab leaves them
-    // as they come); only a picture from a file or the clipboard may be
-    // see-through (pinPixels).
-    const QImage picture = screenshot && image.hasAlphaChannel() ? image.convertToFormat(QImage::Format_RGB32) : image;
+    // PinWindow's pinPixels handles both RGB32 grabs and transparent corners.
+    // The screenshot flag identifies the source, not the pixel format.
     auto pin = kept
-        ? std::make_unique<PinWindow>(picture, origin, std::move(host), std::nullopt, kept->framed,
+        ? std::make_unique<PinWindow>(image, origin, std::move(host), std::nullopt, kept->framed,
               PinWindow::Kept {kept->zoom, kept->fitZoom, kept->opacity, kept->topmost})
-        : std::make_unique<PinWindow>(picture, origin, std::move(host), fitAbout, m_framed);
+        : std::make_unique<PinWindow>(image, origin, std::move(host), fitAbout, m_framed);
     pin->setScreenshot(screenshot);
     pin->setProject(std::move(project));
     pin->setDoubleClick(m_doubleClick);

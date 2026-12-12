@@ -310,6 +310,19 @@ private slots:
         }
     }
 
+    void roundedGrabIgnoresUnusedAlphaBytes()
+    {
+        QImage image(60, 40, QImage::Format_RGB32);
+        image.fill(qRgb(30, 120, 220));
+        // A desktop grab is BGRX. Its spare byte can be zero even in the middle.
+        reinterpret_cast<QRgb*>(image.scanLine(20))[30] = 0x001e78dc;
+        image.setDevicePixelRatio(1.5);
+        const auto rounded = ws::capture::roundedCorners(std::move(image), 12);
+        QCOMPARE(rounded.devicePixelRatio(), 1.5);
+        QCOMPARE(rounded.pixel(30, 20), qRgb(30, 120, 220));
+        QCOMPARE(qAlpha(rounded.pixel(0, 0)), 0);
+    }
+
     void roundedCornersHoldToWhatThePictureCanTake()
     {
         QImage image(60, 40, QImage::Format_RGB32);

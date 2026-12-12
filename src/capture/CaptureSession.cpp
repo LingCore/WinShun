@@ -2114,21 +2114,9 @@ bool CaptureSession::roundsPicture(Action action)
     case Action::Pin:
     case Action::Hang:
         return true;
-    case Action::Cancel:
-    case Action::Ocr:
-    case Action::OcrCopy:
-    case Action::OcrSearch:
-    case Action::OcrWeb:
-    case Action::Long:
-    case Action::Qr:
-    case Action::Delay:
-    case Action::Record:
-    case Action::OcrTranslate:
-    case Action::Formula:
-    case Action::OcrTable:
+    default:
         return false;
     }
-    return false;
 }
 
 void CaptureSession::setCornerRadius(int pixels)
