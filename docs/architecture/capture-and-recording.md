@@ -21,6 +21,7 @@
   - 截图设置里的快捷键由宿主通过 `hotkey` 通知插件，旧宿主下由插件自行注册。插件卡片快捷键、收藏、手势与搜索结果共用 `action`。插件回复 `hide` 后，若宿主明确传入 `launcherVisible: false`，就立即执行。搜索框可见、正在退场或旧宿主未传时，留出 200 ms 让搜索框收起。托盘菜单另走 `menu`，单独等待菜单退场。
   - 插件上报与调用：`winshun/hotkeys`（上报自持快捷键，使主程序让出冲突键），以及 `clipboard_add_image`、`translate_text`、`web_search` 等宿主工具。截图历史（关键词 `jt`）由主程序 `clipboard.db`（`clips.screenshot` 与 `projects/<id>.wsedit`）统一承载。
 - **配置持久化（`CaptureSettings` / `CaptureOptions`）**：读写 `%LOCALAPPDATA%\WinShun\plugins\winshun.capture.data\capture.ini` 的 `[Capture]` 段，涵盖热键、游戏和全屏程序里按截图快捷键的方式、保存目录、工具条隐藏项、鼠标动作、智能打码开关与自定义词、选区尺寸预设（`SizePresets`）、录屏参数与 `Capture/Keys/<id>` 自定义键位（`CaptureKeys`）。
+- **游戏里的截图快捷键（`GameGuard.h` / `RawKeys`）**：设置“游戏和全屏程序里按截图快捷键”为“再按一次”或“不响应”时，游戏（或盖满显示器的程序，`shortcutGuarded`）在前台期间截图类快捷键不注册为热键，游戏照常收到按键；“再按一次”改由 `RawKeys` 用键盘 Raw Input 旁听，第一下出“再按一次”提示，提示还在时第二下才开始截图。离开游戏后重新注册。细节与实跑见 [pitfalls/input-dialogs-and-explorer.md](../pitfalls/input-dialogs-and-explorer.md)。
 - **热键与 PrtScn 接管**：`CaptureApp` 的独立消息窗口用于热键占用检测和兼容旧宿主。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
 - **运行期健康与内存策略**：
   - **按需初始化与段堆（`resources/plugin.manifest`）**：插件启动时仅建立协议与热键监听（全局 `QThreadPool` 限 2–4 线程、15 s 过期）；启动 3 秒后（`Capture::prewarm`）在屏幕外不可见地加载 UI 字体（`Alibaba PuHuiTi` / `Phosphor`）、以 **16×16 占位图与 16×16 窗口**预建各屏遮罩并完成 QML/着色器预热（启动时不抓整屏位图、不建整屏交换链、不初始化 WGC 设备）；预建遇到截图或录屏进行中会顺延。截图结束后遮罩保留窗口与 QML，不留整屏缓冲：

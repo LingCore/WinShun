@@ -51,6 +51,7 @@ class LineHost;
 class OcrBubbleWatch;
 class Protocol;
 class RawClicks;
+class RawKeys;
 
 // The screen capture as a plugin of Win顺's (GitHub #138): what App did for
 // it up to 0.16 (App::applyCapture and the rest), in a process of its own.
@@ -194,7 +195,8 @@ private:
 
     // ---- hotkeys, on a window of its own ----
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l);
-    void hotkey(int id);
+    // `listened`: not a hotkey but a press read from the keyboard (RawKeys), in a game with 再按一次.
+    void hotkey(int id, bool listened = false);
     // "再按一次 … 截图" (KeyAgainHint.qml): a capture hotkey held back in a game until pressed again.
     void showKeyAgainHint(int id);
     bool hideKeyAgainHint(); // whether it was up
@@ -257,9 +259,10 @@ private:
     QStringList m_reportedHotkeys; // what Win顺 was told it holds (applyHotkeys)
     bool m_hostHotkeys = false;
     quint64 m_hotkeyRevision = 0;
-    QTimer m_guardWatch; // 不响应: whether a game is in front, while that is the choice (applyHotkeys)
-    bool m_keysLetGo = false; // the capture hotkeys (and the pins', the presenter's keys alone) are not held now: the game in front gets those keys
+    QTimer m_guardWatch; // 再按一次, 不响应: whether a game is in front, while either is the choice (applyHotkeys)
+    bool m_keysLetGo = false; // the capture hotkeys (with 不响应 also the pins', the presenter's keys alone) are not held now: the game in front gets those keys
     bool m_presenterSeen = false; // whether the presenter was open as the keys were last applied (the presenter's key stays held while it is)
+    std::unique_ptr<RawKeys> m_rawKeys; // 再按一次 with the keys let go: their presses, heard without holding them
     std::unique_ptr<RegistryWatch> m_printScreenWatch; // while PrtScn is wanted; gone before the value is put back
     printscreen::RetakeLimit m_retakes;
     bool m_retakesStopped = false; // another program keeps putting the value back: until the next apply()

@@ -43,6 +43,8 @@ def main():
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         if args.strict:
             manifest['runtime']['sandbox'] = 'strict'
+            # The manifest check refuses `elevated` with a strict sandbox (src/plugin/Manifest.cpp).
+            manifest['permissions'] = [name for name in manifest['permissions'] if name != 'elevated']
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
         command = [str(args.exe.resolve()), '--probe-runtime', str(args.out.resolve()),
                    '--runtime-plugins', temporary, '--capture-hotkey-probe',
