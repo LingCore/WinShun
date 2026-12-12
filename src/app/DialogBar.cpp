@@ -193,6 +193,27 @@ QString withSlash(const QString& folder)
     return folder.endsWith(u'\\') ? folder : folder + u'\\';
 }
 
+// "D:\Projects\" -> "D:\Projects"; a drive's "C:\" stays.
+QString withoutSlash(QString folder)
+{
+    while (folder.size() > 3 && folder.endsWith(u'\\'))
+        folder.chop(1);
+    return folder;
+}
+
+// A folder with another folder above it for the dialog to show: not a drive,
+// nor a share's top ("\\server\share"; "\\server" is no folder to go to).
+bool hasFolderAbove(const QString& folder)
+{
+    const QString trimmed = withoutSlash(folder);
+    const QString parent = parentOf(trimmed);
+    if (parent.isEmpty() || parent.size() >= trimmed.size())
+        return false;
+    if (parent.startsWith(u"\\\\"_s))
+        return parent.count(u'\\') >= 3;
+    return parent.size() >= 3 && parent[1] == u':';
+}
+
 DWORD attributesOf(const QString& path)
 {
     return ::GetFileAttributesW(reinterpret_cast<const wchar_t*>(path.utf16()));
@@ -1305,9 +1326,18 @@ void DialogBar::lookAround()
 void DialogBar::choose(int row, bool open)
 {
     const SearchResult* item = m_results.at(row);
-    if (item && !item->isApp())
-        goTo(item->path, item->isDir ? filedialog::Destination::Folder
-            : open && canOpen() ? filedialog::Destination::OpenFile : filedialog::Destination::FileName);
+    if (!item || item->isApp())
+        return;
+    if (item->isDir) {
+        // Ctrl+Enter is "show in folder" here as in the launcher: the folder
+        // above, with this one marked in it. Enter goes into the folder.
+        if (!open && canRevealFile() && hasFolderAbove(item->path))
+            goTo(withoutSlash(item->path), filedialog::Destination::FileLocation);
+        else
+            goTo(item->path, filedialog::Destination::Folder);
+        return;
+    }
+    goTo(item->path, open && canOpen() ? filedialog::Destination::OpenFile : filedialog::Destination::FileName);
 }
 
 void DialogBar::chooseExplorer()
@@ -1526,8 +1556,8 @@ QVariantList DialogBar::menuItems(int row) const
     } else {
         items.append(entry(Go, tr("转到"), u"Enter"_s, r->isDir ? u"\uE8B7"_s : u"\uE8A5"_s)); // Folder, Document
     }
-    if (!r->isDir && canRevealFile())
-        items.append(entry(RevealFile, tr("转到所在文件夹（保留文件名）"), {}, u"ph:folder-open"_s));
+    if (canRevealFile() && (!r->isDir || hasFolderAbove(r->path)))
+        items.append(entry(RevealFile, tr("转到所在文件夹（保留文件名）"), r->isDir ? u"Ctrl+Enter"_s : QString(), u"ph:folder-open"_s));
     if (r->isDir && r->path.compare(m_browsed, Qt::CaseInsensitive) != 0)
         items.append(entry(Enter, tr("在列表中展开"), u"Tab"_s, QChar(0xE76C))); // ChevronRight
     items.append(entry(CopyPath, tr("复制路径"), u"Ctrl+Shift+C"_s, QChar(0xE8C8))); // Copy
@@ -1551,8 +1581,8 @@ void DialogBar::trigger(int row, int action)
         choose(row, true);
         break;
     case RevealFile:
-        if (const SearchResult* r = m_results.at(row); r && !r->isApp() && !r->isDir && canRevealFile())
-            goTo(r->path, filedialog::Destination::FileLocation);
+        if (const SearchResult* r = m_results.at(row); r && !r->isApp() && canRevealFile() && (!r->isDir || hasFolderAbove(r->path)))
+            goTo(withoutSlash(r->path), filedialog::Destination::FileLocation); // a file's or a folder's
         break;
     case Enter:
         enter(row);

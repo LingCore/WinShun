@@ -5495,9 +5495,12 @@ bool App::openInTypingTab(const QString& folder, const QString& select)
         // Its active pane, the one typed in (its focus moved nowhere since:
         // the launcher had it). A file is selected in its folder.
         m_typingWorker->post([from, path = QDir::toNativeSeparators(folder), select] {
+            // OneCommander's own interface selects a file in its folder but goes INTO a folder
+            // it is given: for a folder to show, the folder above is what it can be told.
+            const QString target = select.isEmpty() || QFileInfo(select).isDir() ? path : select;
             const bool opened = from.in == TypingIn::Arke
                 ? filemanager::goToInArkeWindow(from.root, path.toStdWString(), select.toStdWString())
-                : filemanager::goToInOneCommanderWindow(from.root, (select.isEmpty() ? path : select).toStdWString());
+                : filemanager::goToInOneCommanderWindow(from.root, target.toStdWString());
             if (!opened) {
                 qWarning() << typingManager(from.in) << "typing: cannot navigate the original pane";
                 if (select.isEmpty())

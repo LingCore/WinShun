@@ -461,8 +461,9 @@ DWORD lastInput()
 
 // Selecting the Shell row can make Save return that path even after WM_SETTEXT
 // restores the displayed draft. Mark its screen bounds without taking selection
-// or focus. The short-lived frame belongs to our GUI thread and passes input through.
-void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD input)
+// or focus. The short-lived frame (until `lifetimeMs`, or the next input) belongs to our
+// GUI thread and passes input through.
+void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD input, int lifetimeMs)
 {
     QMetaObject::invokeMethod(qApp, [=] {
         RECT now {};
@@ -500,7 +501,7 @@ void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD in
         ::SetWindowPos(frame, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         auto* timer = new QTimer(qApp);
         QObject::connect(timer, &QObject::destroyed, [frame] { ::DestroyWindow(frame); });
-        QObject::connect(timer, &QTimer::timeout, timer, [=, end = QDeadlineTimer(1500)] {
+        QObject::connect(timer, &QTimer::timeout, timer, [=, end = QDeadlineTimer(lifetimeMs)] {
             RECT now {};
             if (end.hasExpired() || ::GetForegroundWindow() != dialog || lastInput() != input
                 || !::GetWindowRect(view, &now) || !::EqualRect(&now, &viewport))
@@ -1095,6 +1096,7 @@ bool revealFile(HWND dialog, const std::wstring& path)
         return false;
 
     const std::wstring label = uniqueFileLabel(path, slash);
+    const bool folderRow = isFolder(path);
     const auto uia = label.empty() ? nullptr : automationClient();
     if (!uia)
         return true;
@@ -1114,7 +1116,10 @@ bool revealFile(HWND dialog, const std::wstring& path)
         if (FAILED(item->get_CurrentBoundingRectangle(&row)) || !::GetWindowRect(view, &viewport)
             || !::IntersectRect(&visible, &row, &viewport))
             return false;
-        showFileHighlight(dialog, view, visible, viewport, lastInput());
+        // Framed, never selected, a folder too: with a folder selected in the list, Save goes
+        // INTO it instead of saving (tst_filedialog revealInSaveDialog). The frame of a folder
+        // stays until the next input, so that it is seen where it sits among the others.
+        showFileHighlight(dialog, view, visible, viewport, lastInput(), folderRow ? 8000 : 1500);
         return true;
     }, 1000ms, 80ms);
     return true;

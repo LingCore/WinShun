@@ -2507,6 +2507,44 @@ private slots:
         QCOMPARE(totalCommanderTabs(window), opened);
     }
 
+    // Opt-in live check (WINSHUN_TOTALCMD_TEST as above). Ctrl+Enter on a
+    // FOLDER result: the folder above in the panel with the cursor on it (/P),
+    // not the folder itself entered.
+    void revealFolderInTotalCommanderShowsItsParent()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_TOTALCMD_TEST");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_TOTALCMD_TEST to a TOTALCMD64.EXE the test may start and close");
+        QVERIFY2(QFileInfo(exe).isFile(), qUtf8Printable(exe));
+        if (::FindWindowW(L"TTOTAL_CMD", nullptr))
+            QSKIP("A Total Commander runs already: the test reveals only in one of its own");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = QDir::toNativeSeparators(temporary.filePath(u"起点"_s));
+        const QString parent = QDir::toNativeSeparators(temporary.filePath(u"上一级"_s));
+        const QString child = QDir::toNativeSeparators(parent + u"/目标 文件夹"_s);
+        QVERIFY(QDir().mkpath(start) && QDir().mkpath(child));
+        for (int i = 0; i < 5; ++i) {
+            QFile file(QDir(parent).filePath(u"文件%1.txt"_s.arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        qint64 pid = 0;
+        const auto close = qScopeGuard([&pid] { closeTotalCommander(pid); });
+        HWND window = nullptr;
+        startTotalCommander(exe, QDir(temporary.path()), start, &pid, &window);
+        if (QTest::currentTestFailed())
+            return;
+        const auto shows = [&](const QString& folder) {
+            return QDir::fromNativeSeparators(QString::fromStdWString(ws::filemanager::frontFolder(window)))
+                == QDir::fromNativeSeparators(folder);
+        };
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::TotalCommander, {child.toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(shows(parent), 5000);
+        // ".." is row 0 and folders come before files: the folder is row 1.
+        QTRY_COMPARE_WITH_TIMEOUT(totalCommanderList(window).cursor, 1, 5000);
+        QVERIFY(!shows(child));
+    }
+
     // Opt-in live check (WINSHUN_TOTALCMD_TEST as above; it opens a File
     // Explorer window for a moment too). A file dialog goes to the folder of
     // the file manager window used last (Ctrl+G, back from it by itself):
