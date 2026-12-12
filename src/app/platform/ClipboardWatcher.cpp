@@ -444,6 +444,26 @@ QString documentFormatName(UINT format)
     return kept.contains(name) ? name : QString();
 }
 
+// The pictures a program that copies its words as a picture too (OneNote)
+// puts with them: a bitmap, for the targets that take pictures (a pin, a chat),
+// and a metafile. Windows makes the other bitmap formats from the bitmap.
+QString pictureFormatName(UINT format)
+{
+    if (format == CF_DIB)
+        return u"CF_DIB"_s;
+    return format == CF_ENHMETAFILE ? u"CF_ENHMETAFILE"_s : QString();
+}
+
+// Whether `exe` (the program that owns the clipboard) is one of the options'
+// copiesAsPicture; they are in the form normalizedOptions() makes.
+bool copiesAsPicture(const ClipboardWatcher::Options& options, QString exe)
+{
+    exe = exe.trimmed().toLower();
+    if (exe.endsWith(u".exe"))
+        exe.chop(4);
+    return !exe.isEmpty() && options.copiesAsPicture.contains(exe);
+}
+
 // The formats `nameOf` keeps, in the order the program put them (the
 // clipboard is open); none if one is too big, or all of them more than
 // kMaxObjectBytes: some of them might paste as something else.
@@ -491,6 +511,8 @@ UINT formatId(const QString& name)
 {
     if (name == u"CF_UNICODETEXT"_s)
         return CF_UNICODETEXT;
+    if (name == u"CF_DIB"_s)
+        return CF_DIB;
     return ::RegisterClipboardFormatW(qUtf16Printable(name));
 }
 
@@ -545,10 +567,12 @@ struct ClipboardWatcher::WriteJob {
 namespace {
 ClipboardWatcher::Options normalizedOptions(ClipboardWatcher::Options options)
 {
-    for (QString& app : options.excludedApps) {
-        app = app.trimmed().toLower();
-        if (app.endsWith(u".exe"))
-            app.chop(4);
+    for (QStringList* apps : {&options.excludedApps, &options.copiesAsPicture}) {
+        for (QString& app : *apps) {
+            app = app.trimmed().toLower();
+            if (app.endsWith(u".exe"))
+                app.chop(4);
+        }
     }
     return options;
 }
@@ -1040,6 +1064,11 @@ void ClipboardWatcher::read()
                     capture.rtf = withoutTrailingNuls(timedRead(u"rtf", [&] { return readBytes(f.rtf, kMaxFormatBytes); }, f.rtf));
                 if (::IsClipboardFormatAvailable(f.wpsDocument) || ::IsClipboardFormatAvailable(f.mathMl))
                     capture.formats = packClipFormats(timedRead(u"document_formats", [] { return readKeptFormats(documentFormatName); }));
+                // A program that copies its words as a picture too: kept, a
+                // page or two of them (what it draws only when asked is not
+                // asked for a long copy).
+                else if (options.images && capture.text.size() <= kLookUpTo && copiesAsPicture(options, openedOwnerExe))
+                    capture.formats = packClipFormats(timedRead(u"picture_formats", [] { return readKeptFormats(pictureFormatName); }));
             }
         }
     }

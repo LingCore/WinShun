@@ -604,6 +604,81 @@ private slots:
         QCOMPARE(copy.rtf, rtf);
     }
 
+    // OneNote copies its words with a bitmap and a metafile of how they looked
+    // (background, fonts). A pin or a chat takes the bitmap; the history kept
+    // the words and the HTML alone, so a paste from it was drawn again from the
+    // HTML, without the background and in other sizes (reported with PixPin,
+    // where Ditto's paste of the same copy looked as it did in OneNote).
+    void aCopyWithItsPictureKeepsThePictureAndPastesItBack_data()
+    {
+        QTest::addColumn<bool>("copiesAsPicture"); // a program that copies its words as a picture too
+        QTest::addColumn<int>("length");
+        QTest::addColumn<bool>("kept");
+        QTest::newRow("such a program's short copy") << true << 40 << true;
+        QTest::newRow("another program's copy") << false << 40 << false;
+        QTest::newRow("such a program's long copy") << true << 5000 << false;
+    }
+
+    void aCopyWithItsPictureKeepsThePictureAndPastesItBack()
+    {
+        QFETCH(bool, copiesAsPicture);
+        QFETCH(int, length);
+        QFETCH(bool, kept);
+        const QString text(length, u'文');
+        const QByteArray html("<p style=\"background:#ffd966\">words</p>");
+        const QByteArray bitmap = dib(false);
+        const HWND owner = ::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
+            ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(owner);
+        const auto destroy = qScopeGuard([owner] { ::DestroyWindow(owner); });
+        ClipboardWatcher::Options options {true, true};
+        if (copiesAsPicture)
+            options.copiesAsPicture = {QFileInfo(QCoreApplication::applicationFilePath()).fileName()};
+        std::promise<ClipCapture> promise;
+        auto captured = promise.get_future();
+        std::atomic<bool> fulfilled = false; // the paste below is a copy to it too
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) {
+            if (!fulfilled.exchange(true))
+                promise.set_value(std::move(capture));
+        }});
+        watcher.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(text)},
+            {::RegisterClipboardFormatW(L"HTML Format"), html + '\0'},
+            {CF_DIB, bitmap}}, owner);
+        QTRY_VERIFY_WITH_TIMEOUT(captured.wait_for(0ms) == std::future_status::ready, 3000);
+        const ClipCapture copy = captured.get();
+        QCOMPARE(copy.text, text);
+        QCOMPARE(copy.html, html);
+        const QList<ClipFormat> pictures = unpackClipFormats(copy.formats);
+        if (!kept) {
+            QVERIFY(pictures.isEmpty());
+            return;
+        }
+        QCOMPARE(pictures.size(), 1);
+        QCOMPARE(pictures.first().name, u"CF_DIB"_s);
+        QCOMPARE(pictures.first().data.left(bitmap.size()), bitmap);
+
+        // Pasted from the history: the picture is on the clipboard again, with the words.
+        ClipWrite paste;
+        paste.text = copy.text;
+        paste.html = copy.html;
+        paste.formats = copy.formats;
+        write(std::move(paste));
+        QVERIFY(::OpenClipboard(owner));
+        const auto close = qScopeGuard([] { ::CloseClipboard(); });
+        QVERIFY(::IsClipboardFormatAvailable(CF_UNICODETEXT));
+        QVERIFY(::IsClipboardFormatAvailable(::RegisterClipboardFormatW(L"HTML Format")));
+        QVERIFY(::IsClipboardFormatAvailable(CF_DIB));
+        const HANDLE handle = ::GetClipboardData(CF_DIB);
+        QVERIFY(handle);
+        const auto* pasted = static_cast<const char*>(::GlobalLock(handle));
+        QVERIFY(pasted);
+        const auto unlock = qScopeGuard([handle] { ::GlobalUnlock(handle); });
+        QVERIFY(::GlobalSize(handle) >= static_cast<SIZE_T>(bitmap.size()));
+        QCOMPARE(QByteArray(pasted, bitmap.size()), bitmap);
+    }
+
     void watcherStopsAtFirstDecodableImage_data()
     {
         QTest::addColumn<bool>("validGif");
