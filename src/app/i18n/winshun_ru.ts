@@ -8049,8 +8049,8 @@
         <translation>Панель задач скрыта; появится, когда она отобразится</translation>
     </message>
     <message>
-        <source>任务栏在屏幕侧边，放不下搜索框</source>
-        <translation>Панель задач находится сбоку экрана; поля там не хватает</translation>
+        <source>任务栏在屏幕侧边，放不下搜索框；可以改用“固定图标”</source>
+        <translation>Панель задач находится сбоку экрана; поля там не хватает. Используйте «Закрепить иконку»</translation>
     </message>
     <message>
         <source>正在放到任务栏上…</source>

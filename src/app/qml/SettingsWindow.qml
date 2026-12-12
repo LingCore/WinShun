@@ -7062,7 +7062,7 @@ Window {
                         case "offscreen":
                             return qsTr("任务栏收起来了，显示出来时就会放上")
                         case "vertical":
-                            return qsTr("任务栏在屏幕侧边，放不下搜索框")
+                            return qsTr("任务栏在屏幕侧边，放不下搜索框；可以改用“固定图标”")
                         default:
                             return qsTr("正在放到任务栏上…")
                         }
