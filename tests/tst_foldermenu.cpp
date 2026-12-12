@@ -373,7 +373,7 @@ private slots:
         QWindow menuWindow;
         FolderMenu menu(nullptr, nullptr);
         menu.setWindow(&menuWindow);
-        menu.setOptions(false, true, false);
+        menu.setOptions(false, true, false, false);
         QSignalSpy popup(&menu, &FolderMenu::popupRequested);
         menu.doubleClicked(clicked, pt);
         QTest::qWait(30);
@@ -605,7 +605,7 @@ private slots:
         menu.setRecordHistory(false);
         QString copied; // never the real clipboard: it feeds Win+V and Win顺 history
         menu.setClipboardWriter([&](const QString& text) { copied = text; });
-        menu.setOptions(false, false, true);
+        menu.setOptions(false, false, true, false);
         menu.setGroups(false, true, false);
         QSignalSpy changed(&menu, &FolderMenu::entriesChanged);
         const auto open = [&] {
