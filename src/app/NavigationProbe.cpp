@@ -2146,7 +2146,7 @@ bool checkResultRowSpacing(QQmlEngine* engine, const QDir& output)
     report.insert(u"empty_tags"_s, tags);
     check(window->grabWindow().save(output.filePath(u"rows-empty-tag.png"_s)), u"empty tag: saved"_s);
 
-    // 已打开, in the same place: a row opened from this list says so (with
+    // 打开过, in the same place: a row opened from this list says so (with
     // what it said before, if anything), the others do not; still clear of
     // the right side.
     if (launcher.results()->count() == 2) {
@@ -2158,7 +2158,7 @@ bool checkResultRowSpacing(QQmlEngine* engine, const QDir& output)
             if (!row || !tag) continue;
             const QString said = row->property("nameTag").toString();
             const QString before = row->property("emptyTag").toString();
-            check(i == 1 ? said.startsWith(u"已打开") && said.endsWith(before) && said != before : said == before,
+            check(i == 1 ? said.startsWith(u"打开过") && said.endsWith(before) && said != before : said == before,
                 u"opened tag: row %1 says “%2”"_s.arg(i).arg(said));
             const QRectF at = tag->mapRectToItem(row, QRectF(0, 0, tag->width(), tag->height()));
             const qreal room = row->width() - row->property("trailingSpace").toReal();

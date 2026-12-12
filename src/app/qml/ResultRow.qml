@@ -91,8 +91,9 @@ Item {
     required property bool empty // a folder with nothing in it, a file of 0 bytes: tagged, not to be gone into for nothing (GitHub #391)
     readonly property string emptyTag: !empty ? "" : isDir ? qsTr("空文件夹") : qsTr("空文件")
     required property bool opened // opened from this list already, the same words searched for: tagged
-    // What is said right after the name: both, if both are so.
-    readonly property string nameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTr("已打开 · %1").arg(emptyTag) : qsTr("已打开")
+    // What is said right after the name: both, if both are so. 打开过, not 已打开 (GitHub #674): it
+    // says the file was opened from this list, never that it is open now (a window's row says that).
+    readonly property string nameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTr("打开过 · %1").arg(emptyTag) : qsTr("打开过")
     required property string switchId // a system switch's row (SearchResult::switchId)
     required property int switchOn // -1 not known, 0 off, 1 on, 2 mixed
     required property int switchLevel // the volume, 0–100; -1 not known, or another switch
@@ -438,7 +439,7 @@ Item {
 
             // 空文件夹 / 空文件 right after the name, where the eye reads, and
             // on the selected row too, whose buttons take the right (GitHub #391).
-            // 已打开 likewise (nameTag).
+            // 打开过 likewise (nameTag).
             Rectangle {
                 id: emptyChip
                 objectName: "emptyTag"

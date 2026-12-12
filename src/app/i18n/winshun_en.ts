@@ -6616,12 +6616,12 @@ Send suggestions and problems on our website</translation>
         <translation>Favorite</translation>
     </message>
     <message>
-        <source>已打开</source>
-        <translation>Opened</translation>
+        <source>打开过</source>
+        <translation>Opened before</translation>
     </message>
     <message>
-        <source>已打开 · %1</source>
-        <translation>Opened · %1</translation>
+        <source>打开过 · %1</source>
+        <translation>Opened before · %1</translation>
     </message>
     <message>
         <source>空文件夹</source>

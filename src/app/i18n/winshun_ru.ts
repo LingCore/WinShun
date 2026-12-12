@@ -6630,12 +6630,12 @@
         <translation>Избранное</translation>
     </message>
     <message>
-        <source>已打开</source>
-        <translation>Открыто</translation>
+        <source>打开过</source>
+        <translation>Открывался</translation>
     </message>
     <message>
-        <source>已打开 · %1</source>
-        <translation>Открыто · %1</translation>
+        <source>打开过 · %1</source>
+        <translation>Открывался · %1</translation>
     </message>
     <message>
         <source>空文件夹</source>
