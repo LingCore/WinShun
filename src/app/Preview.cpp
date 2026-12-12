@@ -20432,6 +20432,14 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkExcludedRecovery(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
+    if (args.contains(u"--live-refresh-stress"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkLiveRefreshStress(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--live-refresh"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkLiveRefresh(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
     if (args.contains(u"--unindexed-drives"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;

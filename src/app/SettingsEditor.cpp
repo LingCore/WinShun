@@ -329,6 +329,14 @@ void SettingsEditor::setShowFileSize(bool on)
     commit();
 }
 
+void SettingsEditor::setLiveRefresh(bool on)
+{
+    if (m_settings.liveRefresh == on)
+        return;
+    m_settings.liveRefresh = on;
+    commit();
+}
+
 void SettingsEditor::setTypeCounts(bool on)
 {
     if (m_settings.typeCounts == on)

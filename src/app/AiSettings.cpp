@@ -796,6 +796,12 @@ std::vector<Entry> buildCatalog()
                     "Show file sizes in compact search results alongside the modification date when enabled. "
                     "Off by default; size sorting always shows sizes. Folders and unknown sizes stay blank."},
         &Settings::showFileSize));
+    add(boolean({"Results/LiveRefresh", QT_TRANSLATE_NOOP("AiSettings", "窗口开着时自动刷新结果"), "results", 1,
+                    "While the search window is open, the list searches again by itself when files are added, renamed, "
+                    "removed or rewritten (once a second at most; the selected row stays). Not the 内容 tab, apps or a "
+                    "plugin's command list. On by default. Off: the list shows what was found when it was last searched, "
+                    "until the window is opened again or the words change."},
+        &Settings::liveRefresh));
     add(boolean({"Results/TypeCounts", QT_TRANSLATE_NOOP("AiSettings", "类型标签显示数量"), "results", 3,
                     "Each file type chip under the search box in Files says how many of the typed query's matches are "
                     "of that type. On by default."},

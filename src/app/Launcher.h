@@ -775,6 +775,11 @@ public:
     // again on Enter, its row saying 管理员, until run with normal rights
     // from its menu (RunAsUser).
     void setRememberAdmin(bool on);
+    // 自动刷新结果 (Settings::liveRefresh): with the window open, the list
+    // searches again by itself once files have been added, renamed, removed
+    // or rewritten.
+    void setLiveRefresh(bool on);
+    bool liveRefresh() const { return m_liveRefresh; }
     bool mergeFileScope() const { return m_mergeFileScope; }
     void setMergeFileScope(bool merged);
     QStringList queryHistory() const { return m_recordHistory ? m_queryHistory.items() : QStringList(); }
@@ -2022,6 +2027,23 @@ private:
     QElapsedTimer m_lastSearchAgain;
     const char* m_searchAgainWhy = nullptr;
     bool m_indexSettled = false; // ready and not refreshing, as last told
+
+    // 自动刷新结果: the file index counts the times it was written to
+    // (FileIndex::writeCount); while the window is up, a count that has moved
+    // since the last look means the rows may be out of date, and they are
+    // searched again (searchFor: in place, the selection kept, once a second
+    // at most). The index itself, not its address: a rebuilt one is another.
+    struct FileStamp {
+        const void* index = nullptr;
+        std::uint64_t writes = 0;
+        bool operator==(const FileStamp&) const = default;
+    };
+    FileStamp fileStamp() const;
+    void watchFiles();
+    bool m_liveRefresh = false;
+    FileStamp m_filesSeen;
+    bool m_liveSearchAsked = false; // the search to come is for files changed
+    bool m_followRefresh = false;   // its rows: the keyboard stays on its file (onResults)
 
     // Plugins. The query ids are the launcher's own (keyword mode has no
     // engine request); the merge places their rows (plugin::Merge).

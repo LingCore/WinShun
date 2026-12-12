@@ -1171,6 +1171,10 @@
         <translation>Show file sizes</translation>
     </message>
     <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Refresh results automatically while the window is open</translation>
+    </message>
+    <message>
         <source>显示图片缩略图</source>
         <translation>Show thumbnails</translation>
     </message>
@@ -8794,6 +8798,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。</source>
         <translation>Show file sizes in search results without expanding the window; always shown when sorting by size. Folder sizes are not calculated.</translation>
+    </message>
+    <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Refresh results automatically while the window is open</translation>
+    </message>
+    <message>
+        <source>刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch</source>
+        <translation>refresh;real-time;auto update;new files;added;newest;watch;without reopening;live;realtime;Everything</translation>
+    </message>
+    <message>
+        <source>窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新</source>
+        <translation>While the window is open, when files are added, renamed or deleted, the list searches again by itself and the selected row stays put. No need to reopen the window; the Content tab is not refreshed</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>

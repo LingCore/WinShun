@@ -67,6 +67,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -3791,6 +3793,21 @@ bool checkSearchExperienceSettings(QQuickWindow* window, SettingsEditor* editor,
     Settings saved;
     saved.load();
     check(saved.mergeFileScope, u"merged-scope setting persists"_s);
+    // 自动刷新结果: found by its title, on as it comes, and kept once turned off.
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"results"_s), Q_ARG(QVariant, 1),
+        Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "窗口开着时自动刷新结果")));
+    settle(window);
+    auto* live = item(window->contentItem(), u"liveRefreshToggle"_s);
+    check(live && live->isVisible(), u"live refresh is a visible setting"_s);
+    if (!live) return false;
+    check(live->property("checked").toBool() && editor->liveRefresh(), u"live refresh is on as it comes"_s);
+    check(window->grabWindow().save(output.filePath(u"live-refresh-setting.png"_s)), u"capture the live refresh row"_s);
+    QMetaObject::invokeMethod(live, "toggled", Q_ARG(bool, false));
+    saved.load();
+    check(!saved.liveRefresh, u"live refresh persists once turned off"_s);
+    QMetaObject::invokeMethod(live, "toggled", Q_ARG(bool, true));
+    saved.load();
+    check(saved.liveRefresh, u"and on again"_s);
     QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"results"_s), Q_ARG(QVariant, 2), // 结果列表 › 操作习惯 (使用记录)
         Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "搜索历史快捷键")));
     settle(window);
@@ -4664,6 +4681,303 @@ bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor,
     QFile report(output.filePath(u"letter-jump-open-settings.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;
     report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
+bool checkLiveRefresh(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    QTemporaryDir profile;
+    if (!profile.isValid()) return false;
+    IndexService::Options options;
+    options.content.enabled = false;
+    options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    options.selectedDrives = std::vector<std::wstring> {}; // no disk of this computer is read
+    options.rescanOnStartup = false;
+    IndexService index(profile.filePath(u"index"_s), options);
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    SearchEngine search(&index, &apps, &places);
+    History history(profile.filePath(u"history.tsv"_s));
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.results()->setThumbnails(false); // synthetic index paths have no image files on disk
+    launcher.setContentOptions(false, {}, {}, false, false);
+    ClipStore store(profile.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({.record = false}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(profile.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    check(window != nullptr, u"production search window loads: "_s + component.errorString());
+    if (!window) return false;
+    window->create();
+    frame.setWindow(window);
+    launcher.setWindow(window);
+    showOffscreen(window);
+    auto* field = item(window->contentItem(), u"searchField"_s);
+    check(field != nullptr, u"the search box exists"_s);
+    if (!field) return false;
+
+    const auto waitFor = [&](const auto& ready, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return ready();
+    };
+    const auto wait = [&](int ms) { waitFor([] { return false; }, ms); };
+    const auto listed = [&] { return !launcher.searching() && !launcher.stale(); };
+
+    launcher.setScope(Launcher::Files);
+    launcher.handleShown(); // the window is up: the half-second watch runs
+    index.start();
+    check(waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000), u"the index is ready"_s);
+    EntryId folder = kNoEntry;
+    const auto addFile = [&](const char* name) {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        if (folder == kNoEntry)
+            folder = files->addRoot("Q:");
+        files->add(folder, name, 0);
+    };
+    addFile("liveref-a.txt");
+    addFile("liveref-b.txt");
+    launcher.setQuery(u"liveref"_s);
+    check(waitFor([&] { return listed() && launcher.results()->count() == 2; }, 10000), u"two files are listed"_s);
+
+    // 1. Off (turned off by the user: the window is on as it comes, from
+    // Settings, which this launcher is not given): a file added while the
+    // window is open is not there until it is opened again (or the words change).
+    launcher.setLiveRefresh(false);
+    check(!launcher.liveRefresh(), u"it can be turned off"_s);
+    addFile("liveref.txt");
+    wait(3500); // the half-second watch and the once-a-second limit, with room to spare
+    check(launcher.results()->count() == 2, u"off: the list stays as it was found"_s);
+
+    // 2. On: the list searches again by itself, the chosen row stays chosen.
+    key(field, Qt::Key_Down);
+    settle(window);
+    check(launcher.currentRow() == 1, u"the keyboard moves to the second row"_s);
+    const QString chosen = launcher.results()->pathAt(launcher.currentRow());
+    launcher.setLiveRefresh(true);
+    addFile("liveref-d.txt");
+    const bool refreshed = waitFor([&] { return listed() && launcher.results()->count() == 4; }, 8000);
+    check(refreshed, u"on: files added while the window is open are listed by themselves (%1 rows)"_s.arg(launcher.results()->count()));
+    // At once, within the 800 ms a row that changed is held back for (the
+    // settling below takes longer): the row under the pointer a moment ago is
+    // another file now, so a click on it does nothing and says so. The file
+    // does not exist: were it opened, it would only be "not found".
+    const int movedRow = launcher.results()->indexOf(chosen);
+    launcher.clickRow(movedRow);
+    check(launcher.statusText() == QCoreApplication::translate("ws::Launcher", "这一行刚刚变了，看清楚再点一次"),
+        u"a click on a row that has just changed is held back (the footer says: %1)"_s.arg(launcher.statusText()));
+    settle(window); // the keyboard's move reaches the list
+    const int now = launcher.currentRow();
+    const QString after = launcher.results()->pathAt(now);
+    check(now >= 0 && after == chosen, u"the chosen row is the same file after the refresh (was %1, now %2 at row %3)"_s.arg(chosen, after).arg(now));
+    check(launcher.results()->indexOf(chosen) != 1, u"the file did move to another row, so keeping it chosen means something"_s);
+    check(window->grabWindow().save(output.filePath(u"live-refresh.png"_s)), u"capture the refreshed list"_s);
+
+    // 3. A file renamed or removed goes the same way (the index takes both as writes).
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        files->remove(files->findChild(folder, "liveref-d.txt"));
+    }
+    check(waitFor([&] { return listed() && launcher.results()->count() == 3; }, 8000), u"a file removed is gone from the list"_s);
+
+    // 4. Not with the window shut: nothing is searched for nobody.
+    launcher.handleHidden();
+    window->hide();
+    addFile("liveref-e.txt");
+    wait(3500);
+    check(launcher.results()->count() == 3, u"shut: the list is left alone"_s);
+
+    QFile report(output.filePath(u"live-refresh.json"_s));
+    if (!report.open(QIODevice::WriteOnly)) return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
+namespace {
+double cpuSeconds(const FILETIME& kernel, const FILETIME& user)
+{
+    const auto ticks = [](const FILETIME& t) { return static_cast<double>((static_cast<quint64>(t.dwHighDateTime) << 32) | t.dwLowDateTime); };
+    return (ticks(kernel) + ticks(user)) / 1e7;
+}
+
+double processCpuSeconds()
+{
+    FILETIME created, exited, kernel, user;
+    ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user);
+    return cpuSeconds(kernel, user);
+}
+} // namespace
+
+bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    QTemporaryDir profile;
+    if (!profile.isValid()) return false;
+    IndexService::Options options;
+    options.content.enabled = false;
+    options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    options.selectedDrives = std::vector<std::wstring> {};
+    options.rescanOnStartup = false;
+    IndexService index(profile.filePath(u"index"_s), options);
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    SearchEngine search(&index, &apps, &places);
+    History history(profile.filePath(u"history.tsv"_s));
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.results()->setThumbnails(false);
+    launcher.setContentOptions(false, {}, {}, false, false);
+    ClipStore store(profile.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({.record = false}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(profile.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> root(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    if (!window) return false;
+    window->create();
+    frame.setWindow(window);
+    launcher.setWindow(window);
+    showOffscreen(window);
+
+    const auto waitFor = [&](const auto& ready, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return ready();
+    };
+    launcher.setScope(Launcher::Files);
+    launcher.handleShown();
+    index.start();
+    check(waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000), u"the index is ready"_s);
+
+    // As many files as a real index holds, not a handful: a search over them
+    // is what each refresh costs.
+    constexpr int kFolders = 1000;
+    constexpr int kPerFolder = 1000;
+    EntryId folder = kNoEntry;
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        folder = files->addRoot("Q:");
+        for (int d = 0; d < kFolders; ++d) {
+            const EntryId dir = files->add(folder, "dir" + std::to_string(d), EntryFlag::Directory);
+            for (int f = 0; f < kPerFolder; ++f)
+                files->add(dir, "file-" + std::to_string(f) + ".dat", 0);
+        }
+        for (int i = 0; i < 5; ++i)
+            files->add(folder, "liveref-seed-" + std::to_string(i) + ".txt", 0);
+    }
+    launcher.setQuery(u"liveref"_s);
+    check(waitFor([&] { return !launcher.searching() && !launcher.stale() && launcher.results()->count() == 5; }, 20000),
+        u"five files are listed among %1"_s.arg(kFolders * kPerFolder));
+
+    struct Phase {
+        int searches = 0;
+        int bursts = 0;
+        double wall = 0;
+        double appCpu = 0;
+        qint64 stallMs = 0;
+        int rows = 0;
+    };
+    // A writer that takes the lock a hundred times a second for twenty files
+    // each, a fifth of the bursts adding one the words match: a busy disk (the
+    // computer that told the index of changes hundreds of times a second).
+    const auto run = [&](bool on, int seconds) {
+        Phase phase;
+        launcher.setLiveRefresh(on);
+        int searches = 0;
+        const QMetaObject::Connection shown = QObject::connect(&launcher, &Launcher::namesShown, &launcher, [&] { ++searches; });
+        qint64 stall = 0;
+        QElapsedTimer gap;
+        gap.start();
+        QTimer tick;
+        tick.setInterval(10);
+        QObject::connect(&tick, &QTimer::timeout, &tick, [&] { stall = std::max(stall, gap.restart()); });
+        std::atomic<bool> stop {false};
+        std::atomic<int> bursts {0};
+        std::atomic<double> writerCpu {0};
+        const auto files = index.index();
+        std::thread writer([&] {
+            int n = 0;
+            while (!stop.load()) {
+                {
+                    const auto lock = files->writeLock();
+                    for (int i = 0; i < 20; ++i)
+                        files->add(folder, "other-" + std::to_string(n++) + ".dat", 0);
+                    if (bursts.load() % 5 == 0)
+                        files->add(folder, "liveref-s" + std::to_string(n++) + ".txt", 0);
+                }
+                ++bursts;
+                ::Sleep(10);
+            }
+            FILETIME created, exited, kernel, user;
+            ::GetThreadTimes(::GetCurrentThread(), &created, &exited, &kernel, &user);
+            writerCpu = cpuSeconds(kernel, user);
+        });
+        QElapsedTimer wall;
+        wall.start();
+        const double before = processCpuSeconds();
+        tick.start();
+        gap.restart();
+        QEventLoop loop;
+        QTimer::singleShot(seconds * 1000, &loop, &QEventLoop::quit);
+        loop.exec();
+        tick.stop();
+        phase.wall = wall.elapsed() / 1000.0;
+        stop = true;
+        writer.join();
+        phase.appCpu = processCpuSeconds() - before - writerCpu.load();
+        QObject::disconnect(shown);
+        phase.searches = searches;
+        phase.bursts = bursts.load();
+        phase.stallMs = stall;
+        phase.rows = launcher.results()->count();
+        return phase;
+    };
+    run(false, 3); // warmed up: the index just loaded, the first searches and the window's first frames cost more than any later second
+    const Phase off = run(false, 8);
+    // The rows the writer made match "liveref" too: they are what the list should be holding after.
+    const Phase on = run(true, 8);
+    const auto line = [](const char* name, const Phase& p) {
+        return QStringLiteral("%1: %2 bursts, %3 searches in %4 s, app CPU %5 s (%6 % of a core), longest wait %7 ms, %8 rows")
+            .arg(QLatin1String(name)).arg(p.bursts).arg(p.searches).arg(p.wall, 0, 'f', 1).arg(p.appCpu, 0, 'f', 2)
+            .arg(p.appCpu / p.wall * 100, 0, 'f', 1).arg(p.stallMs).arg(p.rows);
+    };
+    note(line("off", off));
+    note(line("on", on));
+
+    check(off.searches == 0 && off.rows == 5, u"off: the writer's files do not touch the list (%1 searches, %2 rows)"_s.arg(off.searches).arg(off.rows));
+    check(on.bursts >= 100 && on.searches >= 3 && on.searches <= on.wall + 3,
+        u"on: searched again by itself, at most once a second (%1 searches in %2 s)"_s.arg(on.searches).arg(on.wall, 0, 'f', 1));
+    check(on.rows > 5, u"on: the matching files the writer made are listed (%1 rows)"_s.arg(on.rows));
+    check(on.appCpu - off.appCpu < 0.15 * on.wall,
+        u"on: the cost is under 15 % of a core over off (%1 s against %2 s)"_s.arg(on.appCpu, 0, 'f', 2).arg(off.appCpu, 0, 'f', 2));
+    check(on.stallMs < 250, u"on: the window never waits more than 250 ms (%1 ms; off %2 ms)"_s.arg(on.stallMs).arg(off.stallMs));
+
+    QFile report(output.filePath(u"live-refresh-stress.json"_s));
+    if (!report.open(QIODevice::WriteOnly)) return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows},
+                     {u"off"_s, line("off", off)}, {u"on"_s, line("on", on)}}).toJson());
     return check.passed;
 }
 }

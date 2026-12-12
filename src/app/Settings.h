@@ -299,6 +299,12 @@ struct Settings {
     bool showModified = true; // each file and folder found says when it was last written
     bool showModifiedTime = false; // include the time on older dates too
     bool showFileSize = false; // compact results too; size sorting always shows it (GitHub #80)
+    // The list on screen searches again by itself when files are added,
+    // renamed, removed or rewritten while the window is open (the way
+    // Everything's does). On as it comes: a list that does not follow the
+    // disk is a list that is wrong. Off: it shows what was found when it was
+    // last searched, until the window is opened again or the words change.
+    bool liveRefresh = true;
     bool typeCounts = true; // 文件's type chips say how many of what is typed each kind has
     // A space typed right after a kind's or a quick filter's keyword puts its
     // colon in ("doc" + space: "doc: "; a second space takes it back). Off:

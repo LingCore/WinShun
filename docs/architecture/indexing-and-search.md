@@ -12,6 +12,7 @@
   - 修改时间 `FileIndex::modified` 与创建时间 `created` 各自独立为 4 字节列（`FileTime`：1970 年起 UTC 秒数至 2106 年，早于 1980 的 `kFirstKnownTime` 视作未知 `0`），按 65,536 项分块分配，命中后才读取。单条目核心元数据总计 25 字节（不含去重名池）。
 - **去重名池与标志位**：文件名以 WTF-8 存于去重名池，前缀记录扩展名长度与 `Han` 标记。`EntryFlag` 含 `Directory`、`Deleted`、`Root`、`LowPriority`、`Hidden`、`Offline`、`Han`、`Remote`，其中 `LowPriority`、`Hidden`、`Remote` 沿目录树继承并持久化。
 - **辅助结构与并发原语**：每 NTFS 卷维护开放寻址表 `RecordTable`（`folderRecords`，MFT 记录号 → `EntryId`）；`pinIds()` 在共享核对与脱锁内容查询期间阻止内存压实重编号；`takeChanges()` 供 `ContentIndexer` 增量消费变更。
+- **窗口开着时自动刷新（`Results/LiveRefresh`，默认开）**：`FileIndex::writeLock()` 每取一次写锁 `m_writes` 加一，`writeCount()` 无锁读取。搜索窗口可见时 `Launcher::watchFiles` 随 `m_statusPoll`（500 ms）比较 `(FileIndex 指针, writeCount)`；变了、索引已就绪（`m_indexSettled`）、列表是文件列表（不是内容页、应用页、插件关键词，也没有新词的搜索在途）就走 `searchFor("the files changed")`，沿用“每秒至多一次、让位于在途搜索”的限流，同词重搜原位更新行；这次搜索由 `m_liveSearchAsked` 标成“为文件变化而搜”，结果到达时（`onResults`）接 `followCurrentRow`，键盘跟着原文件走而不是行号，原行消失则 `trigger` 先等一下，变动行 800 ms 内 `clickRow` 被拦下（搜索面板 `m_panel` 不跟）。索引对象被换掉（重建）也算变化。实测（`--live-refresh-stress`：索引 100 万个文件，写线程每秒约 95 次取写锁、约 1900 个文件，8 秒）：关 0.6–1% 个核，开 2–5%（三次测量），每秒至多一次重搜，主线程最长等待与关时相同（13–16 ms）。建立或重读索引时不在这里搜，由 `IndexService::stateChanged` 结束那一刻的那一次负责；不另设信号，避免跨线程通知与 USN 高频事件。
 - **文件与文件夹大小展示**：精简列表在 `Results/ShowFileSize` 开启或按大小排序时复用 `ResultModel::SizeRole`（不访盘、不递归目录）；完整搜索面板的文件夹列由 `FolderSizes` 后台调用 `indexedFolderSize()` 遍历内存子链显示 `≈`，按代次取消且不改变排序契约。
 
 ### 1.2 `Snapshot` 持久化与索引位置
