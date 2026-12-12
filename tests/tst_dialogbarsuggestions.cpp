@@ -78,6 +78,7 @@ private slots:
             app(u"LibreOffice Help"_s, u"D:\\scoop\\apps\\libreoffice\\current\\help\\index.html"_s),
             app(u"LibreOffice Store"_s, u"C:\\Program Files\\WindowsApps\\LibreOffice"_s, AppKind::Store),
             app(u"Notepad"_s, u"C:\\Windows\\notepad.exe"_s),
+            app(u"Notepad Plus"_s, u"D:\\Editors\\plus.exe"_s),
         };
         const QStringList programs {u"exe"_s, u"pif"_s, u"com"_s, u"bat"_s, u"cmd"_s};
         AppPrograms found = appPrograms(apps, u"libreoffice"_s, programs, FuzzyMode::Off, 5);
@@ -102,6 +103,27 @@ private slots:
         QVERIFY(appPrograms(apps, u"libreoffice"_s, {}, FuzzyMode::Off, 5).rows.isEmpty());
         QVERIFY(appPrograms(apps, u"zqxjk"_s, programs, FuzzyMode::Off, 5).rows.isEmpty());
         QCOMPARE(appPrograms(apps, u"notepad"_s, programs, FuzzyMode::Off, 5).rows.value(0).path, u"C:\\Windows\\notepad.exe"_s);
+        // Only this folder, including descendants. Apply it before counting the first hit.
+        const auto scoped = appPrograms(apps, u"libreoffice"_s, programs, FuzzyMode::Off, 1, u"D:\\scoop\\apps\\"_s);
+        QCOMPARE(scoped.rows.size(), 1);
+        QVERIFY(appPrograms(apps, u"libreoffice"_s, programs, FuzzyMode::Off, 5, u"D:\\scoop\\app"_s).rows.isEmpty());
+        const auto editors = appPrograms(apps, u"notepad"_s, programs, FuzzyMode::Off, 1, u"d:\\"_s);
+        QCOMPARE(editors.rows.size(), 1);
+        QCOMPARE(editors.rows.first().path, u"D:\\Editors\\plus.exe"_s);
+    }
+
+    void suggestionPathIdentity()
+    {
+        SuggestionInputs in;
+        in.explorer = {u"D:\\Work\\Alpha\\"_s, u"d:\\work\\Alpha"_s, u"D:\\Work\\Beta"_s};
+        in.maxExplorer = 2;
+        in.recent = {u"D:/Work/Alpha"_s, u"\\\\wsl$\\Ubuntu\\home\\User"_s,
+            u"\\\\wsl.localhost\\Ubuntu\\home\\User"_s, u"\\\\wsl$\\Ubuntu\\home\\user"_s};
+        const auto list = buildSuggestions(in, {}, leafName);
+        QCOMPARE(list.rows.size(), 4);
+        QCOMPARE(list.rows[1].path, in.explorer.last());
+        QCOMPARE(list.rows[2].path, in.recent[1]);
+        QCOMPARE(list.rows[3].path, in.recent.last());
     }
 
     void allSourcesOrderCapAndDedup()
@@ -317,6 +339,8 @@ private slots:
 
         prependRecent(recent, u"F:\\BrandNew\\"_s, 3);
         QCOMPARE(recent, (QStringList {u"F:\\BrandNew"_s, u"C:\\"_s, u"e:\\work\\project"_s}));
+        prependRecent(recent, u"E:/Work/Project/"_s, 3);
+        QCOMPARE(recent, (QStringList {u"E:\\Work\\Project"_s, u"F:\\BrandNew"_s, u"C:\\"_s}));
     }
 
     // GitHub #552: the bar reads the launcher's keywords.

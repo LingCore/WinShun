@@ -1083,7 +1083,8 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
     if (const auto apps = m_apps ? m_apps->apps() : nullptr;
         apps && (m_kind == filedialog::Kind::Open || m_kind == filedialog::Kind::Legacy) && !foldersOnly() && !named.named()
         && m_extensions.contains(u"exe"_s)) {
-        dialogbar::AppPrograms programs = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown);
+        dialogbar::AppPrograms programs
+            = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown, m_scopeFolder);
         for (qsizetype i = programs.rows.size() - 1; i >= 0; --i) {
             SearchResult& program = programs.rows[i];
             const QFileInfo file(program.path);
@@ -1092,7 +1093,7 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
             program.size = file.size();
             program.modified = static_cast<std::uint32_t>(std::max<qint64>(0, file.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
             for (qsizetype row = rows.size() - 1; row >= 0; --row) { // found by its own name too: once, as the app's
-                if (rows[row].path.compare(program.path, Qt::CaseInsensitive) == 0) {
+                if (pathtext::samePath(rows[row].path, program.path)) {
                     rows.removeAt(row);
                     tags.removeAt(row);
                 }
