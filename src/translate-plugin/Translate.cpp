@@ -40,6 +40,16 @@ std::string englishName(const std::string& target)
         return "English";
     if (target == "ja")
         return "Japanese";
+    if (target == "ko")
+        return "Korean";
+    if (target == "fr")
+        return "French";
+    if (target == "de")
+        return "German";
+    if (target == "es")
+        return "Spanish";
+    if (target == "ru")
+        return "Russian";
     return target;
 }
 
@@ -420,10 +430,27 @@ bool hasCjk(const std::string& utf8)
 
 std::string targetOf(const std::string& text, const std::string& setting)
 {
-    const std::string target = setting.empty() ? "auto" : lower(setting);
-    if (target != "auto")
-        return target;
-    return hasCjk(text) ? "en" : "zh";
+    const TranslationInput input = translationInput(text, setting);
+    if (input.target != "auto")
+        return input.target;
+    return hasCjk(input.text) ? "en" : "zh";
+}
+
+TranslationInput translationInput(const std::string& text, const std::string& setting)
+{
+    const std::string trimmed = winshun::trim(text);
+    const std::size_t space = trimmed.find_first_of(" \t\r\n");
+    if (trimmed.starts_with(':') && space != std::string::npos && space > 1) {
+        const std::string code = lower(trimmed.substr(1, space - 1));
+        static constexpr std::string_view languages[] = {
+            "ar", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "he", "hi", "hr", "hu",
+            "id", "is", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sr", "sv",
+            "th", "tr", "uk", "ur", "vi", "zh"
+        };
+        if (std::find(std::begin(languages), std::end(languages), code) != std::end(languages))
+            return {winshun::trim(trimmed.substr(space + 1)), code};
+    }
+    return {trimmed, setting.empty() ? "auto" : lower(setting)};
 }
 
 std::string languageName(const std::string& target, bool chinese)
@@ -434,6 +461,16 @@ std::string languageName(const std::string& target, bool chinese)
         return chinese ? "英文" : "English";
     if (target == "ja")
         return chinese ? "日文" : "Japanese";
+    if (target == "ko")
+        return chinese ? "韩文" : "Korean";
+    if (target == "fr")
+        return chinese ? "法文" : "French";
+    if (target == "de")
+        return chinese ? "德文" : "German";
+    if (target == "es")
+        return chinese ? "西班牙文" : "Spanish";
+    if (target == "ru")
+        return chinese ? "俄文" : "Russian";
     return target;
 }
 

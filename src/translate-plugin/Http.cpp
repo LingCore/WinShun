@@ -132,8 +132,9 @@ private:
 
 } // namespace
 
-Response post(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
-    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData)
+static Response request(const char* method, const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
+    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData,
+    const DownloadSink& sink = {})
 {
     Response r;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, budgetMs));
@@ -173,7 +174,7 @@ Response post(const std::string& url, const std::string& body, const std::string
         objectPath = L"/";
     if (parts.dwExtraInfoLength)
         objectPath.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
-    request.handle = ::WinHttpOpenRequest(request.connection, L"POST", objectPath.c_str(), nullptr, WINHTTP_NO_REFERER,
+    request.handle = ::WinHttpOpenRequest(request.connection, winshun::wide(method).c_str(), objectPath.c_str(), nullptr, WINHTTP_NO_REFERER,
         WINHTTP_DEFAULT_ACCEPT_TYPES, parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
     if (!request.handle)
         return failed(::GetLastError());
@@ -206,28 +207,51 @@ Response post(const std::string& url, const std::string& body, const std::string
     if (!::WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
             &r.status, &size, WINHTTP_NO_HEADER_INDEX))
         return failed(::GetLastError());
+    if (sink && (r.status < 200 || r.status > 299))
+        return r;
+    std::size_t received = 0;
+    const std::size_t limit = sink ? 128u << 20 : kMaxBody;
     for (;;) {
+        if (canceled && canceled->load())
+            return failed(ERROR_CANCELLED);
         request.prepare();
         error = request.wait(::WinHttpQueryDataAvailable(request.handle, nullptr), WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE, deadline);
         if (error)
             return failed(error);
         if (request.bytes == 0)
             break;
-        if (request.bytes > kMaxBody - r.body.size())
-            return failed(ERROR_FILE_TOO_LARGE);
         const DWORD read = std::min(request.bytes, static_cast<DWORD>(request.buffer.size()));
         request.prepare();
         error = request.wait(::WinHttpReadData(request.handle, request.buffer.data(), read, nullptr),
             WINHTTP_CALLBACK_STATUS_READ_COMPLETE, deadline);
         if (error)
             return failed(error);
-        r.body.append(request.buffer.data(), request.bytes);
+        if (request.bytes > limit - received)
+            return failed(ERROR_FILE_TOO_LARGE);
+        received += request.bytes;
+        if (sink) {
+            if (!sink(std::string_view(request.buffer.data(), request.bytes)))
+                return failed(ERROR_WRITE_FAULT);
+        } else {
+            r.body.append(request.buffer.data(), request.bytes);
+        }
         if (onData && request.bytes > 0 && r.status >= 200 && r.status <= 299)
             onData(std::string_view(request.buffer.data(), request.bytes));
         if (request.bytes == 0)
             break;
     }
     return r;
+}
+
+Response post(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
+    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData)
+{
+    return request("POST", url, body, authorization, budgetMs, canceled, extraHeaders, onData);
+}
+
+Response get(const std::string& url, int budgetMs, const std::atomic_bool* canceled, const DownloadSink& sink)
+{
+    return request("GET", url, {}, {}, budgetMs, canceled, {}, {}, sink);
 }
 
 bool busyAnswer(const Response& r)

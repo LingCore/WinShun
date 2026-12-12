@@ -419,6 +419,8 @@ def on_ui_event(ev, plugin):
   "id": "pid-1234",                  // 稳定 id：原位更新、动作的目标；AI 的 _run 工具也靠它
   "title": "notepad.exe",            // 必需
   "subtitle": "PID 1234 · 38 MB",
+  "partOfSpeech": "n.",              // 可选：结果行的固定词性列
+  "presentation": "definition",       // 可选：word | heading | definition | example，词典词头、分组和义项的呈现方式
   "subtitleAway": "按 ↑ 选中，再 Enter 结束",   // 可选：键盘在别的行上时，第二行换成这句（从头显示，放不下截掉后面）；选中这一行又显示 subtitle。给自己冒到键盘上面、没被选中的行（比如列表开着时来的请求）说怎么过去；AI 看不到它。PowerShell 的 New-WinShunItem 里叫 -AwaySubtitle（-Sub… 仍是 -Subtitle），C++ 是 withSubtitleAway
   "icon": "file:C:\\Windows\\notepad.exe",   // 见"图标"
   "score": 80,                       // 0–100；推送混排时和应用同一个尺度，没给按 50

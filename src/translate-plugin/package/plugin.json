@@ -2,8 +2,8 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.9.0",
-  "description": {"zh": "tr 翻译、dict AI 词典：默认用智谱 GLM 的免费模型（注册拿个密钥就能用），也可用硅基流动的免费翻译模型、本机的本地模型离线翻译，或自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务。装了“本地模型”并下好模型的，不填密钥也能直接离线翻译", "en": "tr translation and dict AI dictionary: Zhipu GLM's free model by default (sign up for a free key), or SiliconFlow's free translation model, a local model on this computer, or your own DeepL, Microsoft Translator or OpenAI-compatible service key. With the Local models plugin and a model downloaded, it translates offline before any key is in"},
+  "version": "2.10.0",
+  "description": {"zh": "tr 翻译、dict 离线英语和日语词典及在线英语查词、aidict AI 释义。支持智谱 GLM、硅基流动、本地模型，以及 DeepL、微软翻译和 OpenAI 兼容服务", "en": "tr translates text, dict looks up offline English and Japanese dictionaries and can query an online English dictionary, and aidict explains words with AI"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
@@ -15,19 +15,41 @@
     "id": "tr",
     "keyword": ["tr", "fy"],
     "title": {"zh": "翻译", "en": "Translate"},
-    "description": {"zh": "中文译成英文，其他译成中文", "en": "Chinese to English, anything else to Chinese"},
+    "description": {"zh": "自动判断中英方向；可用 :en、:zh、:ja、:ko、:fr、:de、:es、:ru 等前缀指定目标语言", "en": "Auto-detects Chinese/English direction; use prefixes such as :en, :zh, :ja, :ko, :fr, :de, :es or :ru to choose a target"},
     "icon": "glyph:U+E8C1",
     "hint": {"zh": "要翻译的句子", "en": "a sentence to translate"},
     "ai": {"description": "Translate a sentence with the user's configured translation service (an online API or the local model on this computer; the local model also stands in while the service's key is missing): Chinese to English, other languages to Chinese. The first item's title is the translation; when no service or key is set up the item says so."}
   }, {
     "id": "dict",
     "keyword": ["dict", "词典"],
-    "title": {"zh": "AI 词典", "en": "AI dictionary"},
-    "description": {"zh": "音标、词性、释义与例句，使用已配置的模型服务", "en": "Pronunciation, definitions and examples from the configured model"},
+    "title": {"zh": "英语与日语词典", "en": "English and Japanese dictionary"},
+    "description": {"zh": "默认查本地英语与日语词典；支持英汉、英英和在线释义偏好", "en": "Looks up local English and Japanese dictionaries by default, with configurable bilingual and online definitions"},
     "icon": "glyph:U+E8C1",
     "hint": {"zh": "要查的单词", "en": "a word to look up"}
+  }, {
+    "id": "aidict",
+    "keyword": ["aidict", "dictai", "AI释义"],
+    "title": {"zh": "AI 释义", "en": "AI explanation"},
+    "description": {"zh": "用已配置的通用模型解释词义、语境、用法和例句", "en": "Explain meaning, context, usage and examples with the configured general model"},
+    "icon": "glyph:U+E8C1",
+    "hint": {"zh": "要解释的单词或短语", "en": "a word or phrase to explain"}
+  }, {
+    "id": "dictol",
+    "keyword": ["dictol", "在线词典"],
+    "title": {"zh": "在线英语词典", "en": "Online English dictionary"},
+    "description": {"zh": "直接查询在线英语释义", "en": "Look up an online English definition directly"},
+    "icon": "glyph:U+E8C1",
+    "hint": {"zh": "要查的英语单词", "en": "an English word to look up"}
   }],
   "settings": [
+    {"key": "showChinese", "type": "bool", "title": {"zh": "显示英汉释义", "en": "Show English–Chinese definitions"}, "default": true},
+    {"key": "showEnglish", "type": "bool", "title": {"zh": "显示英英释义", "en": "Show English definitions"}, "default": true},
+    {"key": "autoOnline", "type": "bool", "title": {"zh": "自动补充在线释义", "en": "Automatically add online definitions"}, "default": false},
+    {"key": "dictionaryRows", "type": "choice", "title": {"zh": "每个来源显示的释义数", "en": "Definitions per source"}, "options": [
+      {"value": 2, "title": {"zh": "精简（2）", "en": "Compact (2)"}},
+      {"value": 5, "title": {"zh": "标准（5）", "en": "Standard (5)"}},
+      {"value": 8, "title": {"zh": "更多（8）", "en": "More (8)"}}
+    ], "default": 5},
     {"key": "provider", "type": "choice", "title": {"zh": "翻译服务", "en": "Service"}, "options": [
       {"value": "zhipu", "title": {"zh": "智谱 GLM（免费模型，注册拿密钥）", "en": "Zhipu GLM (free model, sign up for a key)"}},
       {"value": "siliconflow", "title": {"zh": "硅基流动（免费的混元翻译模型，注册拿密钥）", "en": "SiliconFlow (free Hunyuan-MT model, sign up for a key)"}},
@@ -58,7 +80,7 @@
       {"value": "en", "title": {"zh": "英文", "en": "English"}},
       {"value": "ja", "title": {"zh": "日文", "en": "Japanese"}}
     ], "default": "auto"},
-    {"key": "style", "type": "text", "multiline": true, "showWhen": {"provider": ["zhipu", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "翻译风格", "en": "Translation style"}, "hint": {"zh": "一般不用填。想让译文有特定的风格或规则时，用一两句话写在这里，比如“口语化，像聊天”“专业术语和人名保持原文”“正式书面语”。会加在翻译指令后面，每次翻译都带上；不会改变译文的返回格式，也不影响 AI 词典。DeepL、微软翻译和只会翻译的模型（硅基流动的混元翻译、本地模型）不支持", "en": "Usually left empty. To give the translation a style or rules, write a sentence or two here, e.g. \"casual, like a chat\", \"keep technical terms and names as they are\", \"formal written language\". It is added to the translation instruction on every request; it does not change the reply format and the AI dictionary ignores it. DeepL, Microsoft Translator and translation-only models (SiliconFlow's Hunyuan-MT, the local models) do not support it"}, "default": ""},
+    {"key": "style", "type": "text", "multiline": true, "showWhen": {"provider": ["zhipu", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "翻译风格", "en": "Translation style"}, "hint": {"zh": "一般不用填。想让译文有特定的风格或规则时，用一两句话写在这里，比如“口语化，像聊天”“专业术语和人名保持原文”“正式书面语”。会加在翻译指令后面，每次翻译都带上；不会改变译文的返回格式，也不影响 AI 释义。DeepL、微软翻译和只会翻译的模型（硅基流动的混元翻译、本地模型）不支持", "en": "Usually left empty. To give the translation a style or rules, write a sentence or two here, e.g. \"casual, like a chat\", \"keep technical terms and names as they are\", \"formal written language\". It is added to the translation instruction on every request; it does not change the reply format and AI explanations ignore it. DeepL, Microsoft Translator and translation-only models (SiliconFlow's Hunyuan-MT, the local models) do not support it"}, "default": ""},
     {"key": "apiKey", "type": "password", "showWhen": {"provider": ["deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "旧版共用密钥", "en": "Shared key (older versions)"}, "hint": {"zh": "所选服务没填自己的密钥时用它；各服务的密钥填好后可以清空", "en": "Used by a service without its own key; clear it once each service has its own"}}
   ],
   "ai": {"expose": true}

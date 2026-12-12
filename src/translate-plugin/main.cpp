@@ -24,10 +24,12 @@
 #include "winshun.h"
 
 #include "Http.h"
+#include "Dictionary.h"
 #include "LocalModels.h"
 #include "Translate.h"
 
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -113,6 +115,7 @@ class Translate : public winshun::Plugin {
 public:
     ~Translate() override
     {
+        stopDictionaryWorker();
         stopWorker();
         stopJob();
         stopTest();
@@ -123,6 +126,17 @@ protected:
 
     Items query(const winshun::Query& q) override
     {
+        if (q.command == "dictol")
+            return wsplugin::dict::lookupOnline(q, chinese());
+        if (q.command == "dict") {
+            auto rows = wsplugin::dict::lookup(q, dataDir(), chinese(), dictionaryOptions(settings()));
+            if (dictionaryOptions(settings()).autoOnline && wsplugin::dict::englishQuery(q.text)) {
+                winshun::Query online = q;
+                online.text = wsplugin::dict::onlineTerm(q);
+                return wsplugin::dict::withOnline(rows, wsplugin::dict::lookupOnline(online, chinese()), dictionaryOptions(settings()).rowsPerSource);
+            }
+            return rows;
+        }
         const tr::Settings s = serviceFor(tr::settingsFrom(settings()), q);
         if (auto early = gate(q, s, chinese()))
             return *early;
@@ -134,9 +148,38 @@ protected:
         stopWorker();
         m_queryId = q.queryId;
         m_canceled = false;
-        const tr::Settings snapshot = tr::settingsFrom(settings());
+        const Json settingsSnapshot = settings();
+        const tr::Settings snapshot = tr::settingsFrom(settingsSnapshot);
         const bool zh = chinese();
         const bool settingsLinks = links();
+        if (q.command == "dictol") {
+            m_worker = std::thread([this, q, zh, reply = std::move(reply)] {
+                const Items items = wsplugin::dict::lookupOnline(q, zh, &m_canceled);
+                if (!m_canceled)
+                    reply(itemsAnswer(Outcome {items, false}));
+            });
+            return;
+        }
+        if (q.command == "dict") {
+            const wsplugin::dict::Options options = dictionaryOptions(settingsSnapshot);
+            const std::string root = dataDir();
+            const bool english = wsplugin::dict::englishQuery(q.text);
+            if (options.autoOnline && english) {
+                m_worker = std::thread([this, q, zh, options, root, reply = std::move(reply)] {
+                    const Items local = wsplugin::dict::lookup(q, root, zh, options);
+                    if (m_canceled)
+                        return;
+                    winshun::Query online = q;
+                    online.text = wsplugin::dict::onlineTerm(q);
+                    const Items remote = wsplugin::dict::lookupOnline(online, zh, &m_canceled);
+                    if (!m_canceled)
+                        reply(itemsAnswer(Outcome {wsplugin::dict::withOnline(local, remote, options.rowsPerSource), false}));
+                });
+                return;
+            }
+            reply(itemsAnswer(Outcome {wsplugin::dict::lookup(q, root, zh, options), false}));
+            return;
+        }
         m_worker = std::thread([this, q, snapshot, zh, settingsLinks, reply = std::move(reply)] {
             Json answer;
             try {
@@ -186,6 +229,7 @@ protected:
     }
     void shuttingDown() override
     {
+        stopDictionaryWorker();
         stopWorker();
         stopJob();
         stopTest();
@@ -209,13 +253,77 @@ protected:
         // 打开本地模型: their card, where the model is downloaded or chosen.
         if (a.trigger == "status" && a.action == "localmodel")
             return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
+        if (a.command == "dict" && a.action == "download")
+            startDictionaryDownload(a.item["data"]["japanese"].toBool());
+        if ((a.command == "dict" || a.command == "dictol") && a.action == "online") {
+            const std::string term = a.item["data"]["onlineTerm"].toString();
+            if (!term.empty())
+                return {winshun::effect::setQuery("dictol " + term)};
+        }
+        if (a.command == "dict" && a.action == "copy")
+            return {winshun::effect::copy(a.item["copy"].toString()), winshun::effect::hide()};
         return {};
     }
 
 private:
+    static wsplugin::dict::Options dictionaryOptions(const Json& values)
+    {
+        wsplugin::dict::Options options;
+        if (values["showChinese"].isBool())
+            options.showChinese = values["showChinese"].toBool();
+        if (values["showEnglish"].isBool())
+            options.showEnglish = values["showEnglish"].toBool();
+        options.autoOnline = values["autoOnline"].toBool();
+        if (values["dictionaryRows"].isNumber())
+            options.rowsPerSource = std::clamp(static_cast<int>(values["dictionaryRows"].toNumber()), 2, 10);
+        return options;
+    }
     bool links() const { return capabilities()["settingsLinks"].toBool(); }
     bool statusLinks() const { return capabilities()["statusLinks"].toBool(); }
     bool statusCards() const { return capabilities()["statusCards"].toBool(); }
+
+    void startDictionaryDownload(bool japanese)
+    {
+        if (m_dictionaryBusy.exchange(true))
+            return;
+        if (m_dictionaryWorker.joinable())
+            m_dictionaryWorker.join();
+        m_dictionaryCanceled = false;
+        const std::string root = dataDir();
+        const std::string locale = chinese() ? "zh" : "en";
+        status(chinese() ? "正在下载离线词库…" : "Downloading the offline dictionary…", 0, "busy");
+        m_dictionaryWorker = std::thread([this, japanese, root, locale] {
+            std::string error;
+            auto lastProgress = Clock::now();
+            const auto progress = [this, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
+                if (Clock::now() - lastProgress < 1s)
+                    return;
+                const std::string message = importing
+                    ? (locale == "zh" ? "正在建立离线词库索引：" : "Building the offline dictionary index: ") + std::to_string(rows)
+                    : (locale == "zh" ? "正在下载离线词库 " : "Downloading offline dictionary ") + std::to_string(bytes / (1024 * 1024)) + " MiB";
+                status(message, -1, "busy");
+                lastProgress = Clock::now();
+            };
+            const bool ok = wsplugin::dict::download(japanese, root, m_dictionaryCanceled, error, progress);
+            if (m_dictionaryCanceled) {
+                m_dictionaryBusy = false;
+                return;
+            }
+            if (ok) {
+                status(locale == "zh" ? "离线词库已下载，查词可离线使用" : "Offline dictionary downloaded and ready", -1, "ok");
+                refresh();
+            } else {
+                // A download that did not finish is nearly always the network (GitHub is slow or blocked in places):
+                // say so, and that Enter tries again, instead of the internal code.
+                const bool network = error.starts_with("Dictionary download incomplete");
+                status(network
+                        ? (locale == "zh" ? "词库没下载完整，可能连不上 GitHub；回车可重试" : "The dictionary did not finish downloading, possibly because GitHub is unreachable. Press Enter to retry")
+                        : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error,
+                    -1, "error");
+            }
+            m_dictionaryBusy = false;
+        });
+    }
 
     // What the local models plugin offers now: asked at most every few
     // seconds (the card, a run of queries), quick when it is not there.
@@ -241,7 +349,7 @@ private:
         const wsplugin::LocalModels local = localModels(chosen.localModels);
         if (m_cardLocal.load() != (local.chat.empty() ? 0 : 1))
             publishUntried(chosen, local);
-        if (local.chat.empty() || (q.command == "dict" && wsplugin::translationOnlyModel(local.chat)))
+        if (local.chat.empty() || (q.command == "aidict" && wsplugin::translationOnlyModel(local.chat)))
             return chosen;
         return tr::standIn(chosen);
     }
@@ -294,8 +402,8 @@ private:
     // What is answered before anything is sent: a hint, what to set up.
     std::optional<Items> gate(const winshun::Query& q, const tr::Settings& settings, bool zh)
     {
-        const std::string text = winshun::trim(q.text);
-        const bool dictionary = q.command == "dict";
+        const std::string text = (q.command == "aidict" ? winshun::trim(q.text) : tr::translationInput(q.text, settings.target).text);
+        const bool dictionary = q.command == "aidict";
         if (text.empty()) {
             if (dictionary)
                 return Items {Item("hint", zh ? "输入要查的单词" : "Type a word to look up").invalid()};
@@ -303,6 +411,8 @@ private:
             // (the screenshot plugin's 截图翻译), found here where translation is looked for.
             return capabilities()["commandLinks"].toBool() ? Items {tr::hintRow(zh), tr::screenRow(zh)} : Items {tr::hintRow(zh)};
         }
+        if (q.command == "dict")
+            return std::nullopt;
         if (unset(settings))
             return tr::setupRows(settings, zh, m_keyButton);
         if (dictionary && !tr::chatService(settings))
@@ -346,7 +456,7 @@ private:
     static Outcome conclude(const winshun::Query& q, const tr::Settings& settings, const tr::Response& response, const tr::StreamReader* stream,
         const std::string& text, const std::string& target, bool zh, bool settingsLinks)
     {
-        const bool dictionary = q.command == "dict";
+        const bool dictionary = q.command == "aidict";
         if (response.error) {
             if (tr::notConnected(response) && tr::loopback(settings.endpoint))
                 return {{tr::notRunningRow(settings, response.host, zh, settingsLinks)}};
@@ -381,14 +491,17 @@ private:
     // One request, answered within `budgetMs`.
     Outcome once(const winshun::Query& q, const tr::Settings& settings, bool zh, int budgetMs, bool settingsLinks)
     {
-        const std::string text = winshun::trim(q.text);
-        const std::string target = tr::targetOf(text, settings.target);
+        const tr::TranslationInput input = q.command == "aidict"
+            ? tr::TranslationInput {winshun::trim(q.text), settings.target.empty() ? "auto" : settings.target}
+            : tr::translationInput(q.text, settings.target);
+        const std::string& text = input.text;
+        const std::string target = input.target == "auto" ? tr::targetOf(text, input.target) : input.target;
         if (q.source != "command")
             partial(q.queryId, {tr::workingRow(text, zh)});
         const auto started = Clock::now();
         if (q.source != "command" && !sleepUnlessCanceled(kSettle, m_canceled)) // typed: wait for the typing to pause
             return {};
-        const tr::Request request = tr::buildRequest(settings, text, target, q.command == "dict");
+        const tr::Request request = tr::buildRequest(settings, text, target, q.command == "aidict");
         const int left = budgetMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count());
         const tr::Response response = send(settings, request, left, &m_canceled);
         logRequest(settings, started, response);
@@ -444,9 +557,13 @@ private:
     // what has come so far and `rerun` (the job's refresh() asks sooner).
     Json fromJob(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
     {
-        const std::string text = winshun::trim(q.text);
-        const std::string key = q.command + '\n' + text + '\n' + settings.provider + '\n' + settings.endpoint + '\n' + settings.model + '\n'
-            + settings.extra + '\n' + settings.target + '\n' + (zh ? "zh" : "en");
+        const tr::TranslationInput input = q.command == "aidict"
+            ? tr::TranslationInput {winshun::trim(q.text), settings.target.empty() ? "auto" : settings.target}
+            : tr::translationInput(q.text, settings.target);
+        const std::string& text = input.text;
+        const std::string target = input.target == "auto" ? tr::targetOf(text, input.target) : input.target;
+        const std::string key = q.command + '\n' + text + '\n' + target + '\n' + settings.provider + '\n' + settings.endpoint + '\n' + settings.model + '\n'
+            + settings.extra + '\n' + (zh ? "zh" : "en");
         std::shared_ptr<Job> job;
         std::shared_ptr<Job> old;
         bool fresh = false;
@@ -459,7 +576,7 @@ private:
                 job = std::make_shared<Job>();
                 job->key = key;
                 job->text = text;
-                job->target = tr::targetOf(text, settings.target);
+                job->target = target;
                 job->local = settings.provider == "local";
                 m_job = job;
                 fresh = true;
@@ -504,7 +621,7 @@ private:
 
     void runJob(Job& job, const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
     {
-        const bool dictionary = q.command == "dict";
+        const bool dictionary = q.command == "aidict";
         if (!sleepUnlessCanceled(kSettle, job.canceled)) // other words typed meanwhile: this job is not wanted
             return;
         const tr::Request request = tr::buildRequest(settings, job.text, job.target, dictionary, !dictionary);
@@ -612,6 +729,13 @@ private:
             m_tester.join();
     }
 
+    void stopDictionaryWorker()
+    {
+        m_dictionaryCanceled = true;
+        if (m_dictionaryWorker.joinable())
+            m_dictionaryWorker.join();
+    }
+
     void startTest()
     {
         stopTest();
@@ -672,6 +796,9 @@ private:
     bool m_keyButton = false; // the card can open the key page (statusLinks): the rows say to use it
     std::thread m_tester;
     std::atomic_bool m_testCanceled = false;
+    std::thread m_dictionaryWorker;
+    std::atomic_bool m_dictionaryCanceled = false;
+    std::atomic_bool m_dictionaryBusy = false;
     std::thread m_worker;
     std::atomic_bool m_canceled = false;
     long long m_queryId = 0;
