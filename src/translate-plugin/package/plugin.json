@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": {"zh": "tr 翻译、dict 离线英语和日语词典及在线英语查词、aidict AI 释义。支持智谱 GLM、硅基流动、本地模型，以及 DeepL、微软翻译和 OpenAI 兼容服务", "en": "tr translates text, dict looks up offline English and Japanese dictionaries and can query an online English dictionary, and aidict explains words with AI"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -80,6 +80,7 @@
       {"value": "en", "title": {"zh": "英文", "en": "English"}},
       {"value": "ja", "title": {"zh": "日文", "en": "Japanese"}}
     ], "default": "auto"},
+    {"key": "style", "type": "text", "multiline": true, "showWhen": {"provider": ["zhipu", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "翻译风格", "en": "Translation style"}, "hint": {"zh": "一般不用填。想让译文有特定的风格或规则时，用一两句话写在这里，比如“口语化，像聊天”“专业术语和人名保持原文”“正式书面语”。会加在翻译指令后面，每次翻译都带上；不会改变译文的返回格式，也不影响 AI 释义。DeepL、微软翻译和只会翻译的模型（硅基流动的混元翻译、本地模型）不支持", "en": "Usually left empty. To give the translation a style or rules, write a sentence or two here, e.g. \"casual, like a chat\", \"keep technical terms and names as they are\", \"formal written language\". It is added to the translation instruction on every request; it does not change the reply format and AI explanations ignore it. DeepL, Microsoft Translator and translation-only models (SiliconFlow's Hunyuan-MT, the local models) do not support it"}, "default": ""},
     {"key": "apiKey", "type": "password", "showWhen": {"provider": ["deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "旧版共用密钥", "en": "Shared key (older versions)"}, "hint": {"zh": "所选服务没填自己的密钥时用它；各服务的密钥填好后可以清空", "en": "Used by a service without its own key; clear it once each service has its own"}}
   ],
   "ai": {"expose": true}
