@@ -8998,7 +8998,7 @@
     </message>
     <message>
         <source>在文件夹里打字时</source>
-        <translation>При вводе в папку</translation>
+        <translation>При вводе в списке файлов</translation>
     </message>
     <message>
         <source>打字;当前文件夹;优先;只搜;其他位置;子文件夹;Listary;Ctrl+Shift+D;current folder;type to search</source>
@@ -9018,19 +9018,19 @@
     </message>
     <message>
         <source>整个电脑：和搜索框一样，按匹配程度排。当前文件夹优先：先列出对话框所在文件夹及子文件夹里的结果，再列出其他位置的；收藏的仍在最前。只搜当前文件夹：只列那个文件夹及子文件夹里的</source>
-        <translation>Весь ПК: как в поисковой строке, результаты по наилучшему совпадению. Текущая папка в первую очередь: сначала результаты из папки диалога и её подпапок, затем остальные; избранное остается наверху. Только текущая папка: показываются только эта папка и её подпапки</translation>
+        <translation>Весь ПК: как в поисковой строке, результаты по наилучшему совпадению. Сначала здесь: сначала результаты из папки диалога и её подпапок, затем остальные; избранное остается наверху. Только здесь: показываются только эта папка и её подпапки</translation>
     </message>
     <message>
         <source>当前文件夹优先</source>
-        <translation>Текущая папка в первую очередь</translation>
+        <translation>Сначала здесь</translation>
     </message>
     <message>
         <source>只搜当前文件夹</source>
-        <translation>Только текущая папка</translation>
+        <translation>Только здесь</translation>
     </message>
     <message>
         <source>只搜这一层</source>
-        <translation>Только этот уровень</translation>
+        <translation>Без подпапок</translation>
     </message>
     <message>
         <source>更新</source>
@@ -11878,11 +11878,11 @@
     </message>
     <message>
         <source>搜索时可按 Ctrl+Shift+D 临时切换范围</source>
-        <translation>При поиске можно нажать Ctrl+Shift+D для временного переключения области поиска</translation>
+        <translation>Ctrl+Shift+D меняет область поиска</translation>
     </message>
     <message>
         <source>当前文件夹优先：先列出当前文件夹及子文件夹的结果，再列出其他位置的结果，与 Listary 一致。只搜这一层：只列当前文件夹里直接放着的，不含子文件夹</source>
-        <translation>Сначала текущая папка: сначала выводятся результаты из текущей папки и её подпапок, затем из других мест, в стиле Listary. Только этот уровень: выводятся только те файлы, которые непосредственно находятся в текущей папке, без подпапок</translation>
+        <translation>«Сначала здесь» показывает совпадения из текущей папки и её подпапок перед остальными. «Только здесь» исключает другие папки. «Без подпапок» ищет на одном уровне.</translation>
     </message>
     <message>
         <source>在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开</source>
