@@ -654,7 +654,7 @@ std::vector<AppHit> searchApps(
     std::string_view initials;
     if (query.terms.size() == 1 && query.extensions.empty()) {
         const QueryTerm& t = query.terms.front();
-        if (!t.negated && !t.wildcard && !t.fuzzy && t.ancestors.empty() && t.text.size() >= 2
+        if (!t.negated && !t.wildcard && !t.regex && !t.fuzzy && t.ancestors.empty() && t.text.size() >= 2
             && std::all_of(t.text.begin(), t.text.end(), isAsciiAlnum))
             initials = t.text;
     }
@@ -703,7 +703,8 @@ std::vector<AppHit> searchApps(
 
     const auto tryAutoFuzzy = [&](std::string_view candidate) -> int {
         const auto m = fuzzy::match(candidate, joined);
-        if (!m || !fuzzy::passesAutoThreshold(m->score, joinedChars) || !text::isWordStart(candidate, m->start))
+        if (!m || !fuzzy::passesAutoThreshold(m->score, joinedChars) || !text::isWordStart(candidate, m->start)
+            || !matcher.passesNameFilters(candidate))
             return -1;
         const int norm = fuzzy::normalizedScore(m->score, joinedChars, fuzzy::codePointCount(candidate));
         return 5 + std::clamp(norm, 1, 200) * 20 / 200;
@@ -749,15 +750,16 @@ std::vector<AppHit> searchApps(
             considerMatcher(installed, kInstalledNamePenalty, 1, -1);
 
         // Whole or not at all: "p" and "s" are in too many names to pull in Photoshop.
+        const bool allowShortcuts = matcher.passesNameFilters(app.nameUtf8);
         const bool abbreviation
-            = !initials.empty() && std::ranges::find(app.abbreviations, initials) != app.abbreviations.end();
+            = allowShortcuts && !initials.empty() && std::ranges::find(app.abbreviations, initials) != app.abbreviations.end();
         if (abbreviation)
             consider(kAbbreviationScore, -1, false);
-        if (!initials.empty() && app.initials.starts_with(initials))
+        if (allowShortcuts && !initials.empty() && app.initials.starts_with(initials))
             consider(initials.size() == app.initials.size() ? 45 : 30, -1, false);
-        else if (!initials.empty() && text::wordInitialsMatch(app.nameUtf8, initials))
+        else if (allowShortcuts && !initials.empty() && text::wordInitialsMatch(app.nameUtf8, initials))
             consider(28, -1, false);
-        if (!joined.empty())
+        if (allowShortcuts && !joined.empty())
             consider(wordSpanScore(app, joined), -1, false);
 
         // Small-set FZF matching for installed apps ("vcode" -> Visual Studio Code),
@@ -774,7 +776,7 @@ std::vector<AppHit> searchApps(
             }
         }
 
-        if (score < 0 && letter != 0 && recent.contains(app.id) && pinyin::findInitialUtf16(wtf8::view(app.name), letter)) {
+        if (score < 0 && allowShortcuts && letter != 0 && recent.contains(app.id) && pinyin::findInitialUtf16(wtf8::view(app.name), letter)) {
             score = 20; // below what has the letter itself, until its use lifts it
             isFuzzy = false;
         }

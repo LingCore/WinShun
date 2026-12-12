@@ -445,7 +445,7 @@ std::vector<PlaceHit> searchPlaces(
     std::vector<Word> words;
     std::vector<std::string> excluded;
     for (const QueryTerm& t : query.terms) {
-        if (t.wildcard || !t.ancestors.empty()) {
+        if (t.wildcard || t.regex || !t.ancestors.empty()) {
             byKeyword = false;
             break;
         }
@@ -478,7 +478,7 @@ std::vector<PlaceHit> searchPlaces(
         bool weak = true; // until every word is shown to be meant
         const bool excludedByName = std::any_of(excluded.begin(), excluded.end(),
             [&](const std::string& x) { return text::findFolded(place.nameUtf8, x) != text::npos; });
-        if (byKeyword && !excludedByName) {
+        if (byKeyword && !excludedByName && matcher.passesNameFilters(place.nameUtf8)) {
             // Each word in the name or in a keyword.
             int byWords = 0;
             std::size_t filled = 0; // characters of the name

@@ -163,9 +163,10 @@ struct EntryFilter {
     // of a folder's window); kNoEntry: no such bound. A folder that is not in
     // the index is kNoEntry - 1, which no entry has as its parent.
     EntryId directIn = kNoEntry;
+    bool requireKnownSize = false; // size:>=0 includes empty files but excludes folders and unknown sizes
 
     bool byTime() const noexcept { return after != 0 || before != 0; }
-    bool bySize() const noexcept { return minSize != 0 || maxSize != kUnknownSize; }
+    bool bySize() const noexcept { return requireKnownSize || minSize != 0 || maxSize != kUnknownSize; }
     bool any() const noexcept { return byTime() || bySize() || !folders.empty() || directIn != kNoEntry; }
     // Both filters at once: the narrower bounds.
     void merge(const EntryFilter& other)
@@ -174,6 +175,7 @@ struct EntryFilter {
         before = before == 0 ? other.before : other.before == 0 ? before : std::min(before, other.before);
         minSize = std::max(minSize, other.minSize);
         maxSize = std::min(maxSize, other.maxSize);
+        requireKnownSize = requireKnownSize || other.requireKnownSize;
         for (const EntryId f : other.folders)
             folders.push_back(f);
         if (other.directIn != kNoEntry)

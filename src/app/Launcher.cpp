@@ -4982,30 +4982,20 @@ EntryFilter Launcher::panelFilter() const
     constexpr std::uint64_t mb = 1 << 20;
     switch (m_sizeChoice) {
     case 1:
-        f.maxSize = packSize(mb - 1);
+        narrowBySize(f, 0, mb - 1);
         break;
     case 2:
-        f.minSize = packSize(mb);
-        f.maxSize = packSize(100 * mb);
+        narrowBySize(f, mb, 100 * mb);
         break;
     case 3:
-        f.minSize = packSize(100 * mb);
-        f.maxSize = packSize(1024 * mb);
+        narrowBySize(f, 100 * mb, 1024 * mb);
         break;
     case 4:
-        f.minSize = packSize(1024 * mb + 1);
+        narrowBySize(f, 1024 * mb + 1);
         break;
-    case 5: {
-        const auto min = sizeBoundOf(m_sizeMin);
-        const auto max = sizeBoundOf(m_sizeMax);
-        if (min)
-            f.minSize = packSize(*min);
-        if (max)
-            f.maxSize = packSize(*max);
-        if (!min && !max)
-            f.minSize = 1; // a bound all the same (packSize(0) is 0: none)
+    case 5:
+        narrowBySize(f, sizeBoundOf(m_sizeMin).value_or(0), sizeBoundOf(m_sizeMax));
         break;
-    }
     default:
         break;
     }
@@ -5070,9 +5060,17 @@ QJsonObject Launcher::pluginFilters() const
         kinds.append(u"files"_s);
     else if (m_scope == Content)
         kinds.append(u"content"_s);
+    const auto size = [](FileSize bound) -> QJsonValue {
+        if (bound == kUnknownSize)
+            return QJsonValue::Null;
+        if (bound >= packSize(std::numeric_limits<qint64>::max()))
+            return std::numeric_limits<qint64>::max();
+        return qint64(unpackSize(bound));
+    };
+    const bool hasMinimum = filter.minSize != 0 || (filter.requireKnownSize && filter.maxSize == kUnknownSize);
     QJsonObject result {{u"modifiedFrom"_s, time(filter.after)}, {u"modifiedTo"_s, time(filter.before)},
-        {u"minSize"_s, filter.minSize == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.minSize)))},
-        {u"maxSize"_s, filter.maxSize == kUnknownSize ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.maxSize)))},
+        {u"minSize"_s, hasMinimum ? size(filter.minSize) : QJsonValue(QJsonValue::Null)},
+        {u"maxSize"_s, size(filter.maxSize)},
         {u"kinds"_s, kinds}, {u"extensions"_s, QJsonArray::fromStringList(extensions)},
         {u"folder"_s, m_folderFilter}};
     for (auto it = content.begin(); it != content.end(); ++it)
@@ -9447,9 +9445,7 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
                     < 0)
                 return true;
             if (item.modified != 0 && filter.byTime()) {
-                EntryFilter time = filter;
-                time.minSize = 0;
-                time.maxSize = kUnknownSize;
+                const EntryFilter time {.after = filter.after, .before = filter.before};
                 if (!time.fits(item.modified, kUnknownSize, false))
                     return true;
             }
