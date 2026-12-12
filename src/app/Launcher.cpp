@@ -7186,7 +7186,8 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // actual file off the UI thread, including a slow first access to 9P.
         flash(tr("正在连接 WSL…"));
         std::thread([guard = QPointer(this), r, action, key, source] {
-            const auto state = wsl::probe(r.path.toStdWString(), true);
+            const auto state = action == Recycle ? wsl::probe(r.path.toStdWString(), true)
+                                                 : wsl::connectForOpen(r.path.toStdWString());
             const bool exists = state == wsl::State::Running && QFileInfo::exists(r.path);
             QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source] {
                 if (!guard)
@@ -7195,7 +7196,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
                 if (state != wsl::State::Running) {
                     const std::wstring path = r.path.toStdWString();
                     const auto name = unc::wslDistribution(path);
-                    guard->flash(state == wsl::State::Stopped
+                    guard->flash(state == wsl::State::Stopped && action == Recycle
                         ? tr("WSL：请先启动 %1，再重试；也可以在设置的“网络与 WSL”中启动")
                             .arg(QString::fromStdWString(std::wstring(name)))
                         : tr("暂时无法连接这个 WSL 发行版，请在终端检查后重试"));

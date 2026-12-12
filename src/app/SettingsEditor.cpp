@@ -4239,8 +4239,8 @@ void SettingsEditor::startWslShare(int index)
         return;
     const QString path = m_settings.shares[index].path;
     const std::wstring wide = path.toStdWString();
-    const auto distro = unc::wslDistribution(wide);
-    if (distro.empty() || m_wslStarting.contains(path))
+    const auto arguments = wsl::startArguments(wide, wsl::State::Stopped);
+    if (arguments.isEmpty() || m_wslStarting.contains(path))
         return;
     m_wslStarting.append(path);
     m_wslStartProblems.remove(path);
@@ -4271,8 +4271,7 @@ void SettingsEditor::startWslShare(int index)
         if (error == QProcess::FailedToStart)
             finish(false);
     });
-    process->start(wsl::executable(), {u"--distribution"_s, QString::fromStdWString(std::wstring(distro)),
-        u"--exec"_s, u"/bin/true"_s});
+    process->start(wsl::executable(), arguments);
     timeout->start(30'000);
 }
 
