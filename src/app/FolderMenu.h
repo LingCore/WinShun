@@ -198,6 +198,11 @@ public:
     // Toggles a collapsible section (e.g. "apps") in place without dismissing
     // the menu, keeping action IDs intact and notifying to persist the choice.
     Q_INVOKABLE void toggleSection(const QString& id);
+    // The favorite a row stands for (its `action`) taken out of the favorites
+    // and out of the menu in place, as toggleSection changes it: the menu stays
+    // up, the other rows keep their actions and the folder pages read stay.
+    // False: not the row of a favorite, or it is still one.
+    Q_INVOKABLE bool removeFavorite(int action);
     // The folders inside `folder`, for the page a folder's row opens (GitHub
     // #170), then its files with setListFiles (#384; not for a dialog, whose
     // menu only takes it to a folder): read off the GUI thread (a share may

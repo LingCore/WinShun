@@ -328,7 +328,48 @@ Window {
             refreshing = false
         }
     }
-    function refreshOpenPages(targetLevel, toggleId) {
+    // Row i of column `level`, a favorite's, right-clicked: gone from the
+    // favorites and from the menu, which stays up. The columns after it
+    // close, the rows after it come up a place, the highlight stays where it was.
+    function removeFavorite(level, i) {
+        if (level >= depth || !selectable(level, i)) return
+        const entry = rowsOf(level)[i]
+        if (entry === undefined || entry.favorite !== true) return
+        dwell.stop()
+        aim.stop()
+        closeAfter(level, i)
+        refreshing = true
+        const shown = Math.min(depth, maxColumns)
+        for (let v = 0; v < shown; ++v) {
+            const col = columnAt(v)
+            if (col !== null) col.preserveScroll = true
+        }
+        try {
+            if (folderMenu.removeFavorite(entry.action))
+                refreshOpenPages(level, undefined, i)
+        } finally {
+            for (let v = 0; v < shown; ++v) {
+                const col = columnAt(v)
+                if (col !== null) col.preserveScroll = false
+            }
+            refreshing = false
+        }
+    }
+    // The row at or after i that can be chosen, else the one before.
+    function nearSelectable(level, i) {
+        const n = rowsOf(level).length
+        for (let k = Math.max(i, 0); k < n; ++k) {
+            if (selectable(level, k)) return k
+        }
+        for (let k = Math.min(i, n) - 1; k >= 0; --k) {
+            if (selectable(level, k)) return k
+        }
+        return -1
+    }
+    // The open pages read again from the menu's rows. After a toggle, its row
+    // stays chosen; after a row went (keepRow), the one that took its place.
+    function refreshOpenPages(targetLevel, toggleId, keepRow) {
+        const before = pages
         let parentRows = folderMenu.entries
         const updated = []
         for (let k = 0; k < pages.length; ++k) {
@@ -344,7 +385,7 @@ Window {
             } else if (oldPage.from >= 0 && oldPage.from < parentRows.length) {
                 matchedIndex = oldPage.from
             }
-            if (matchedIndex < 0 || parentRows[matchedIndex].children === undefined)
+            if (matchedIndex < 0 || parentRows[matchedIndex].children === undefined || parentRows[matchedIndex].children.length === 0)
                 break
             const row = parentRows[matchedIndex]
             updated.push({
@@ -359,8 +400,13 @@ Window {
         }
         pages = updated
         const activeLevel = Math.min(targetLevel, depth - 1)
-        const found = findToggleRow(rowsOf(activeLevel), toggleId)
-        highlighted = found >= 0 ? found : step(activeLevel, -1, 1)
+        if (toggleId !== undefined) {
+            const found = findToggleRow(rowsOf(activeLevel), toggleId)
+            highlighted = found >= 0 ? found : step(activeLevel, -1, 1)
+        } else {
+            // Its column gone (the last of its group went): the row it came from.
+            highlighted = nearSelectable(activeLevel, activeLevel === targetLevel ? keepRow : before[activeLevel].from)
+        }
         if (pointerLevel >= activeLevel)
             pointerLevel = pointerRow = -1
         rest()
@@ -630,6 +676,7 @@ Window {
         onUnpointed: (index, row) => menu.unpointed(0, index, row)
         onGone: (index, row) => menu.forgetRow(0, index, row)
         onChosen: index => menu.activate(0, index, true)
+        onRemoveRequested: index => menu.removeFavorite(0, index)
         onExpanded: index => menu.open(0, index, true)
         onScrolled: menu.scrolled(0)
     }
@@ -664,6 +711,7 @@ Window {
                 onUnpointed: (index, row) => menu.unpointed(next.level, index, row)
                 onGone: (index, row) => menu.forgetRow(next.level, index, row)
                 onChosen: index => menu.activate(next.level, index, true)
+                onRemoveRequested: index => menu.removeFavorite(next.level, index)
                 onExpanded: index => menu.open(next.level, index, true)
                 onScrolled: menu.scrolled(next.level)
             }

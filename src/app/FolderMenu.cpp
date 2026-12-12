@@ -350,6 +350,19 @@ qsizetype actualItemCount(const QVariantList& rows)
     return count;
 }
 
+// `rows` without the row that has action `action`; whether there was one.
+bool dropActionRow(QVariantList& rows, int action)
+{
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        const QVariantMap row = rows.at(i).toMap();
+        if (!row.contains(u"children"_s) && row.value(u"action"_s, -1).toInt() == action) {
+            rows.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 void FolderMenu::setInlineCounts(int favorites, int recent, int windows)
@@ -907,6 +920,7 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
             }
             QVariantMap row = action(Kind::Favorite, f.path, f.name.isEmpty() ? nameOf(f.path) : f.name, f.keyword,
                 glyph, icon, tooltip);
+            row.insert(u"favorite"_s, true); // its right click takes it out of the favorites
             if (f.kind == Favorite::Kind::Folder)
                 row.insert(u"folder"_s, f.path);
             if (!customGroups.isEmpty() && !f.group.isEmpty() && indexOfFavoriteGroup(customGroups, f.group) >= 0) {
@@ -1004,6 +1018,51 @@ void FolderMenu::toggleSection(const QString& id)
     emit appsExpandedRequested(m_appsExpanded);
     if (m_hasFavorites)
         rebuildEntries();
+}
+
+bool FolderMenu::removeFavorite(int action)
+{
+    if (!m_favorites || action < 0 || action >= static_cast<int>(m_actions.size()))
+        return false;
+    const Entry entry = m_actions[static_cast<size_t>(action)];
+    if (entry.kind != Kind::Favorite)
+        return false;
+    m_favorites->remove(entry.path);
+    if (m_favorites->contains(entry.path))
+        return false;
+    bool dropped = dropActionRow(m_favoritePrimary, action) || dropActionRow(m_favoriteApps, action);
+    for (qsizetype g = 0; !dropped && g < m_favoriteCustomGroups.size(); ++g) {
+        QVariantMap group = m_favoriteCustomGroups.at(g).toMap();
+        QVariantList children = group.value(u"children"_s).toList();
+        if (!dropActionRow(children, action))
+            continue;
+        dropped = true;
+        if (children.isEmpty()) { // as populate leaves a group with none out
+            m_favoriteCustomGroups.removeAt(g);
+        } else {
+            group[u"children"_s] = children;
+            group[u"detail"_s] = QString::number(children.size());
+            m_favoriteCustomGroups[g] = group;
+        }
+    }
+    // The folder the menu is for, if it was this favorite: its row offers to
+    // take it out no more, but to add it.
+    for (QVariant& value : m_folderActionEntries) {
+        QVariantMap row = value.toMap();
+        const int index = row.value(u"action"_s, -1).toInt();
+        if (index < 0 || index >= static_cast<int>(m_actions.size()))
+            continue;
+        Entry& own = m_actions[static_cast<size_t>(index)];
+        if (own.kind != Kind::RemoveFavorite || m_favorites->contains(own.path))
+            continue;
+        own.kind = Kind::AddFavorite;
+        own.title = tr("收藏这个文件夹");
+        row[u"text"_s] = own.title;
+        row[u"glyph"_s] = u""_s;
+        value = row;
+    }
+    rebuildEntries();
+    return true;
 }
 
 void FolderMenu::startKeys(HWND target)
