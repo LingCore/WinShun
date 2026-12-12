@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.models",
   "name": {"zh": "模型预览", "en": "Model preview"},
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": {"zh": "打开 FBX 模型看看：左键旋转、右键平移、滚轮缩放，多个模型各开一个标签页。右键 .fbx 选「预览模型」；想双击 .fbx 直接打开，在窗口右上角打开开关就行。", "en": "Look at an FBX model: drag to turn it, right-drag to move it, the wheel to zoom; each model in its own tab. Right-click a .fbx for Preview model, or turn on the switch in the window to have a double-click open it."},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
