@@ -1204,6 +1204,45 @@ private slots:
         // Only OpenAI-compatible reads the box (showWhen in plugin.json): left from it, it is not another service's.
         QVERIFY(tr::settingsFrom(Json::Object {{"provider", "zhipu"}, {"zhipuKey", "k"}, {"extraBody", R"({"x":1})"}}).extra.empty());
 
+        // 翻译风格 (plugin library #76): the user's requirements join the plugin's own instruction, in the system message;
+        // the format asked for stays (several lines: still a JSON array), the dictionary and the text itself are left alone.
+        {
+            const std::string style = "口语化，专业术语保持原文";
+            for (const char* provider : {"zhipu", "openai", "deepseek", "doubao", "hunyuan"}) {
+                const tr::Settings styled = tr::settingsFrom(Json::Object {{"provider", provider}, {"zhipuKey", "k"}, {"model", "m"}, {"style", style}});
+                QCOMPARE(styled.style, style);
+                const Json one = parse(tr::buildRequest(styled, "hello", "zh").body);
+                const std::string system = one["messages"].toArray()[0]["content"].toString();
+                QVERIFY2(system.find("Translate the following text into") != std::string::npos, provider);
+                QVERIFY2(system.ends_with(style), provider);
+                QCOMPARE(one["messages"].toArray()[1]["content"].toString(), std::string("hello")); // the text is not touched
+                const Json several = parse(tr::buildRequest(styled, "one\ntwo", "zh").body);
+                const std::string multi = several["messages"].toArray()[0]["content"].toString();
+                QVERIFY2(multi.find("JSON array of 2 strings") != std::string::npos && multi.ends_with(style), provider);
+                // The dictionary is not a translation.
+                QVERIFY2(parse(tr::buildRequest(styled, "hello", "zh", true).body)["messages"].toArray()[0]["content"].toString().find(style) == std::string::npos, provider);
+            }
+            // Without one the request is what it was.
+            const tr::Settings none = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"model", "m"}});
+            QVERIFY(none.style.empty());
+            QVERIFY(parse(tr::buildRequest(none, "hello", "zh").body)["messages"].toArray()[0]["content"].toString().ends_with("no explanations."));
+            // The cards that have no such box do not read it: a service left from another one is not this one's.
+            QVERIFY(tr::settingsFrom(Json::Object {{"provider", "siliconflow"}, {"siliconflowKey", "k"}, {"style", style}}).style.empty());
+            QVERIFY(tr::settingsFrom(Json::Object {{"provider", "deepl"}, {"deeplKey", "k"}, {"style", style}}).style.empty());
+            QVERIFY(tr::settingsFrom(Json::Object {{"provider", "local"}, {"style", style}}).style.empty());
+            // A translation model asked in its own words: its request does not carry it.
+            const tr::Settings hy = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"model", "tencent/Hunyuan-MT-7B"}, {"style", style}});
+            QVERIFY(tr::translationModel(hy));
+            QVERIFY(tr::buildRequest(hy, "hello", "zh").body.find(style) == std::string::npos);
+            // A note, not a document: cut at the limit, never in the middle of a character.
+            std::string long_;
+            while (long_.size() < tr::kStyleLimit + 10)
+                long_ += "译";
+            const tr::Settings cut = tr::settingsFrom(Json::Object {{"provider", "openai"}, {"style", long_}});
+            QVERIFY(cut.style.size() <= tr::kStyleLimit && cut.style.size() > tr::kStyleLimit - 3);
+            QCOMPARE(cut.style.size() % 3, std::size_t(0)); // whole 译 only
+        }
+
         QVERIFY(tr::refusedRequest(400) && tr::refusedRequest(422));
         QVERIFY(!tr::refusedRequest(401) && !tr::refusedRequest(404) && !tr::refusedRequest(429) && !tr::refusedRequest(500));
 

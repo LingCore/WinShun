@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": {"zh": "tr 翻译、dict AI 词典：默认用智谱 GLM 的免费模型（注册拿个密钥就能用），也可用硅基流动的免费翻译模型、本机的本地模型离线翻译，或自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务。装了“本地模型”并下好模型的，不填密钥也能直接离线翻译", "en": "tr translation and dict AI dictionary: Zhipu GLM's free model by default (sign up for a free key), or SiliconFlow's free translation model, a local model on this computer, or your own DeepL, Microsoft Translator or OpenAI-compatible service key. With the Local models plugin and a model downloaded, it translates offline before any key is in"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -58,6 +58,7 @@
       {"value": "en", "title": {"zh": "英文", "en": "English"}},
       {"value": "ja", "title": {"zh": "日文", "en": "Japanese"}}
     ], "default": "auto"},
+    {"key": "style", "type": "text", "multiline": true, "showWhen": {"provider": ["zhipu", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "翻译风格", "en": "Translation style"}, "hint": {"zh": "一般不用填。想让译文有特定的风格或规则时，用一两句话写在这里，比如“口语化，像聊天”“专业术语和人名保持原文”“正式书面语”。会加在翻译指令后面，每次翻译都带上；不会改变译文的返回格式，也不影响 AI 词典。DeepL、微软翻译和只会翻译的模型（硅基流动的混元翻译、本地模型）不支持", "en": "Usually left empty. To give the translation a style or rules, write a sentence or two here, e.g. \"casual, like a chat\", \"keep technical terms and names as they are\", \"formal written language\". It is added to the translation instruction on every request; it does not change the reply format and the AI dictionary ignores it. DeepL, Microsoft Translator and translation-only models (SiliconFlow's Hunyuan-MT, the local models) do not support it"}, "default": ""},
     {"key": "apiKey", "type": "password", "showWhen": {"provider": ["deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "旧版共用密钥", "en": "Shared key (older versions)"}, "hint": {"zh": "所选服务没填自己的密钥时用它；各服务的密钥填好后可以清空", "en": "Used by a service without its own key; clear it once each service has its own"}}
   ],
   "ai": {"expose": true}
