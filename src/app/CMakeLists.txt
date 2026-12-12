@@ -186,6 +186,9 @@ qt_add_executable(WinShun WIN32
     platform/WinV.cpp platform/WinV.h
     platform/WindowEffects.cpp platform/WindowEffects.h
     platform/WindowGraphics.h
+    # Quick Grid
+    quickgrid/QuickGridRanking.cpp quickgrid/QuickGridRanking.h
+    quickgrid/QuickGridPlacement.h
     ${PROJECT_SOURCE_DIR}/resources/app.rc
     ${PROJECT_SOURCE_DIR}/resources/app.manifest
 )
@@ -374,6 +377,9 @@ set(qml_files
     qml/ScreenshotConfirm.qml
     qml/SettingsConfirm.qml
     qml/SettingsNotice.qml
+    # Quick Grid
+    qml/QuickGridWindow.qml
+    qml/QuickGridSettingsPage.qml
 )
 set_source_files_properties(qml/Theme.qml qml/Gleaning.qml qml/WarmPalette.qml qml/AuthorClock.qml qml/SearchKeys.qml qml/Shortcuts.qml
     qml/SearchSyntax.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -508,6 +514,10 @@ qt_add_qml_module(WinShun
         WindowFrame.cpp WindowFrame.h
         WindowPlacer.cpp WindowPlacer.h # moved and sized in one go; resized, off the screen until drawn so (GitHub #414)
         PopupReveal.cpp PopupReveal.h # menus and tips seen once drawn, drawn ahead (prewarm)
+        # Quick Grid
+        quickgrid/QuickGridStore.cpp quickgrid/QuickGridStore.h
+        quickgrid/QuickGridModel.cpp quickgrid/QuickGridModel.h
+        quickgrid/QuickGridController.cpp quickgrid/QuickGridController.h
 )
 
 # Chinese source strings with embedded English and Russian catalogs.
@@ -550,7 +560,7 @@ qt_add_resources(WinShun "phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
           "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
-target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/quickgrid)
 # The QML compiler makes SettingsWindow.qml one C++ file with more sections
 # than an object file holds by default (C1128).
 if(MSVC)

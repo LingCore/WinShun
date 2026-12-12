@@ -7124,6 +7124,30 @@ bool Launcher::canCutRow(int row) const
     return r && recyclable(*r) && !r->isPlugin();
 }
 
+// Quick Grid: execute a restricted set of actions without polluting search learning.
+void Launcher::performExternalResult(const SearchResult& result, Action action)
+{
+    switch (action) {
+    case Open:
+    case RunAsAdmin:
+    case RunAsUser:
+    case Reveal:
+    case CopyPath:
+    case AddFavorite:
+    case RemoveFavorite:
+    case ForgetRecent:
+        perform(result, action, false, OpenSource::QuickGrid);
+        break;
+    default:
+        break;
+    }
+}
+
+bool Launcher::isExternalAdminRemembered(const SearchResult& result) const
+{
+    return adminRemembered(result);
+}
+
 void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source, QString program)
 {
     const SearchResult r = result; // the model may change underneath us
@@ -7342,7 +7366,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         emit dismissRequested();
         break;
     case Reveal:
-        remember(r.path, m_shownText);
+        remember(r.path, source == OpenSource::QuickGrid ? QString() : m_shownText);
         if (!m_revealer || !m_revealer(r.path))
             shell::reveal(r.path);
         emit dismissRequested();
@@ -7423,7 +7447,7 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
             flash(tr("“%1”没有可以打开的位置").arg(app.name));
             return;
         }
-        remember(app.path, m_shownText);
+        remember(app.path, fromSearch ? m_shownText : QString());
         if (app.isPackagedApp())
             shell::open(app.target); // its install folder; the folder above it is not readable
         else

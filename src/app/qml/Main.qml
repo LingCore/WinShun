@@ -15,6 +15,38 @@ Window {
     required property Clipboard clipboard
     required property Placement placement
     required property WindowFrame frame
+    // Quick Grid: optional so probes/tests constructing Main without it keep working
+    property QuickGridController quickGrid: null
+
+    readonly property bool quickGridEligible: !clipboardBelow && !panel
+                                              && !launcher.closing && !launcher.screenshotMode
+                                              && !renameBox.visible
+    onQuickGridEligibleChanged: if (quickGrid) quickGrid.setQmlEligible(quickGridEligible)
+    Component.onCompleted: if (quickGrid) quickGrid.setQmlEligible(quickGridEligible)
+    readonly property string quickGridMenuPrefix: "quickgrid:"
+    readonly property bool quickGridMenuOpen: menuOpen && String(contextMenu.key).startsWith(quickGridMenuPrefix)
+    onQuickGridMenuOpenChanged: if (quickGrid) quickGrid.setMenuOpen(quickGridMenuOpen)
+
+    function openQuickGridMenu(slot, key, entries, globalPos) {
+        window.launcher.dropServerWait()
+        closeContextMenu()
+        nameTip.dismiss()
+        menuLoader.active = true
+        const menu = menuLoader.item
+        menu.popup(slot, quickGridMenuPrefix + key, entries, globalPos, false)
+    }
+
+    Connections {
+        target: window.quickGrid
+        enabled: window.quickGrid !== null
+        function onMenuRequested(slot, key, entries, globalPos) {
+            window.openQuickGridMenu(slot, key, entries, globalPos)
+        }
+        function onMenuCloseRequested() {
+            if (window.quickGridMenuOpen)
+                window.closeContextMenu()
+        }
+    }
 
     // The clipboard dropped down under the search box (see above).
     readonly property bool clipboardBelow: clipboard.active && clipboard.field === searchBar.field
@@ -1498,7 +1530,8 @@ Window {
             nameTip.dismiss() // another row under the pointer, maybe
             pointerKeys.keysMoved() // other rows under a pointer that did not move
             window.selectionAnchor = -1
-            window.closeContextMenu(true) // a result menu's row now holds another result
+            if (!window.quickGridMenuOpen)
+                window.closeContextMenu(true) // a result menu's row now holds another result
             window.selectFirst()
         }
         function onStatusChanged() { Qt.callLater(window.settleRows) }
@@ -1589,7 +1622,9 @@ Window {
     }
 
     function checkContextMenu() {
-        if (menuOpen && contextMenu.key !== homeMenuKey && launcher.results.pathAt(contextMenu.row) !== contextMenu.key)
+        if (menuOpen && contextMenu.key !== homeMenuKey
+                && !String(contextMenu.key).startsWith(quickGridMenuPrefix)
+                && launcher.results.pathAt(contextMenu.row) !== contextMenu.key)
             closeContextMenu()
     }
 
@@ -2562,7 +2597,10 @@ Window {
             onTriggered: (row, action) => {
                 if (window.contextMenu.key === window.homeMenuKey) // the row of apps' (openHomeMenu): a HomeAction
                     window.launcher.triggerHomeMenu(window.homeMenuIndex, action)
-                else if (action === Launcher.SystemMenu) // 更多选项: the system's menu where this one was
+                else if (String(window.contextMenu.key).startsWith(window.quickGridMenuPrefix)) {
+                    if (window.quickGrid)
+                        window.quickGrid.trigger(row, String(window.contextMenu.key).slice(window.quickGridMenuPrefix.length), action)
+                } else if (action === Launcher.SystemMenu) // 更多选项: the system's menu where this one was
                     window.openSystemMenu(row, Qt.point(x, y))
                 else if (action === Launcher.Rename || action === Launcher.SetAlias)
                     window.startRename(row, action === Launcher.SetAlias)
