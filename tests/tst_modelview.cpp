@@ -128,8 +128,9 @@ private slots:
     void aFileMendedIsReadAgain();
     void loadsObj();
     void loadsObjWrittenTheOldWay();
+    void objNamesWithSpaces();
     void objSaysWhatIsWrong();
-    void installingTakesOverFbx();
+    void opensHereOnlyWhenAsked();
     void windowOpensAndDrawsTheModel();
     void manifestIsTaken();
 };
@@ -477,6 +478,26 @@ void ModelViewTest::loadsObjWrittenTheOldWay()
     }
 }
 
+// 3ds Max names materials "01 - Default", and a file may be saved as
+// "my model.mtl": the whole of each is the name.
+void ModelViewTest::objNamesWithSpaces()
+{
+    QTemporaryDir dir;
+    const QString obj = dir.filePath(QStringLiteral("two.obj"));
+    QVERIFY(writeFile(obj,
+        "mtllib my model.mtl\n"
+        "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+        "usemtl 01 - Default\nf 1 2 3\n"
+        "usemtl 02 - Default\nf 1 3 4\n"));
+    QVERIFY(writeFile(dir.filePath(QStringLiteral("my model.mtl")),
+        "newmtl 01 - Default\nKd 1 0 0\nnewmtl 02 - Default\nKd 0 1 0\n"));
+    const LoadResult result = loadModel(obj);
+    QVERIFY2(result.scene, qPrintable(result.error));
+    QCOMPARE(result.scene->stats.materials, 2);
+    QCOMPARE(result.scene->materials.at(0).baseColor, QVector3D(1, 0, 0));
+    QCOMPARE(result.scene->materials.at(1).baseColor, QVector3D(0, 1, 0));
+}
+
 void ModelViewTest::objSaysWhatIsWrong()
 {
     QTemporaryDir dir;
@@ -500,7 +521,7 @@ void ModelViewTest::objSaysWhatIsWrong()
 }
 
 // In a registry key of the test's own, never the user's file types.
-void ModelViewTest::installingTakesOverFbx()
+void ModelViewTest::opensHereOnlyWhenAsked()
 {
     const QString parent = QStringLiteral("Software\\WinShunTests");
     const QString own = parent + QStringLiteral("\\modelview-%1").arg(QCoreApplication::applicationPid());
@@ -536,11 +557,15 @@ void ModelViewTest::installingTakesOverFbx()
     const QStringList suffixes {QStringLiteral("fbx"), QStringLiteral("obj")};
     const QString arguments = QStringLiteral("--app-dir \"C:\\Program Files\\WinShun\"");
 
-    // Installing registers it: both kinds of model open here, and Explorer's
-    // menu offers 预览模型 for both.
+    // Starting the plugin writes nothing: the switch in the window does.
     const Association here(QCoreApplication::applicationFilePath(), classes, fileExts);
+    here.refresh(arguments);
     QVERIFY(!here.isSet());
-    here.ensure(arguments);
+    for (const QString& suffix : suffixes) {
+        QVERIFY(missing(extension(suffix)));
+        QVERIFY(missing(verb(suffix)));
+    }
+    QVERIFY(here.set(arguments));
     QVERIFY(here.isSet());
     QCOMPARE(text(extension(QStringLiteral("fbx"))), QStringLiteral("WinShun.FbxModel"));
     QCOMPARE(text(extension(QStringLiteral("obj"))), QStringLiteral("WinShun.ObjModel"));
@@ -549,6 +574,13 @@ void ModelViewTest::installingTakesOverFbx()
         QCOMPARE(text(verb(suffix), QStringLiteral("MultiSelectModel")), QStringLiteral("Document"));
         QVERIFY(text(verb(suffix) + QStringLiteral("\\command")).endsWith(QStringLiteral("\"%1\"")));
     }
+
+    // Switched on before .obj was taken (1.0.4): the next start adds it.
+    ::RegDeleteTreeW(HKEY_CURRENT_USER,
+        reinterpret_cast<LPCWSTR>((classes + QStringLiteral("\\WinShun.ObjModel")).utf16()));
+    QVERIFY(!here.isSet());
+    here.refresh(arguments);
+    QVERIFY(here.isSet());
 
     // A default the user picked elsewhere is Windows' to keep: only the menu
     // item comes in for that kind, not the default program.
@@ -560,7 +592,7 @@ void ModelViewTest::installingTakesOverFbx()
                  KEY_SET_VALUE, nullptr, &key, nullptr),
         LSTATUS(ERROR_SUCCESS));
     ::RegCloseKey(key);
-    here.ensure(arguments);
+    QVERIFY(here.set(arguments));
     QVERIFY(here.isSet());
     QVERIFY(text(extension(QStringLiteral("fbx"))).isEmpty());
     QCOMPARE(text(extension(QStringLiteral("obj"))), QStringLiteral("WinShun.ObjModel"));
@@ -570,13 +602,13 @@ void ModelViewTest::installingTakesOverFbx()
     // Another copy that is still there is not taken over by starting.
     const Association other(QStringLiteral("C:\\Windows\\notepad.exe"), classes, fileExts);
     QVERIFY(!other.isSet());
-    other.ensure(arguments);
+    other.refresh(arguments);
     QVERIFY(here.isSet());
 
     // One whose program is gone is taken over.
     const Association gone(QStringLiteral("C:\\no\\such\\WinShunModels.exe"), classes, fileExts);
     QVERIFY(gone.set(arguments));
-    here.ensure(arguments);
+    here.refresh(arguments);
     QVERIFY(here.isSet());
 
     // The switch takes back everything it wrote, and only that.

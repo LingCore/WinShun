@@ -127,8 +127,8 @@
     <message>
         <location filename="../qml/ModelToolbar.qml" line="112"/>
         <location filename="../qml/ModelToolbar.qml" line="121"/>
-        <source>双击模型文件在这里打开</source>
-        <translation>Open model files here</translation>
+        <source>双击 .fbx、.obj 在这里打开</source>
+        <translation>Open .fbx and .obj files here</translation>
     </message>
 </context>
 <context>
@@ -194,12 +194,12 @@
     </message>
     <message>
         <location filename="../ModelsMain.cpp" line="501"/>
-        <source>已取消：双击模型文件不再用这里打开</source>
-        <translation>Turned off: double-clicking a model file no longer opens it here</translation>
+        <source>已取消：双击 .fbx、.obj 不再用这里打开</source>
+        <translation>Turned off: double-clicking a .fbx or .obj no longer opens it here</translation>
     </message>
     <message>
         <location filename="../ModelsMain.cpp" line="503"/>
-        <source>好了。双击模型文件时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
+        <source>好了。双击 .fbx、.obj 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
         <translation>Done. If a double-click still opens another app: right-click → Open with → Win顺 模型预览 → Always</translation>
     </message>
     <message>

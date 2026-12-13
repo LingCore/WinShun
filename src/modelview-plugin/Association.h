@@ -5,8 +5,9 @@
 namespace ws::modelview {
 
 // The model file types (.fbx, .obj): this viewer as their default and
-// 预览模型 in their menu. Registered as the plugin starts, and taken back by
-// the switch in the window if the user does not want it.
+// 预览模型 in their menu. Nothing is written to Windows until the user turns
+// on the switch in the window, and the same switch takes it all back. (.obj
+// is a compiler's object file too: not one to take without being asked.)
 class Association {
 public:
     // `exe`: the viewer's program; `classes`: the key under HKEY_CURRENT_USER
@@ -21,9 +22,11 @@ public:
     // `arguments` come between the program and the file.
     bool set(const QString& arguments) const;
     void clear() const;
-    // What starting does: registered and set unless another copy that is
-    // still there holds it (starting never takes it from one).
-    void ensure(const QString& arguments) const;
+    // What starting does, only where the switch was turned on: written again
+    // when this program has moved, is started with other folders, or takes a
+    // type it did not then. Never from nothing, never taken from another copy
+    // that is still there.
+    void refresh(const QString& arguments) const;
 
 private:
     QString command(const QString& progId) const; // what an extension runs, as registered

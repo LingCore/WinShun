@@ -70,10 +70,6 @@
         <translation>Открыть</translation>
     </message>
     <message>
-        <source>打开 FBX 模型（Ctrl+O）</source>
-        <translation type="vanished">Открыть FBX-модель (Ctrl+O)</translation>
-    </message>
-    <message>
         <location filename="../qml/ModelToolbar.qml" line="65"/>
         <source>打开模型文件（Ctrl+O）</source>
         <translation>Открыть файл модели (Ctrl+O)</translation>
@@ -131,12 +127,8 @@
     <message>
         <location filename="../qml/ModelToolbar.qml" line="112"/>
         <location filename="../qml/ModelToolbar.qml" line="121"/>
-        <source>双击模型文件在这里打开</source>
-        <translation>Открывать файлы моделей здесь</translation>
-    </message>
-    <message>
-        <source>双击 .fbx 在这里打开</source>
-        <translation type="vanished">Открыть .fbx здесь</translation>
+        <source>双击 .fbx、.obj 在这里打开</source>
+        <translation>Открывать здесь .fbx и .obj</translation>
     </message>
 </context>
 <context>
@@ -151,10 +143,6 @@
         <location filename="../qml/ModelWindow.qml" line="230"/>
         <source>正在读取模型…</source>
         <translation>Чтение модели…</translation>
-    </message>
-    <message>
-        <source>打开或拖入 FBX 模型</source>
-        <translation type="vanished">Откройте или перетащите FBX-модель</translation>
     </message>
     <message>
         <location filename="../qml/ModelWindow.qml" line="248"/>
@@ -190,14 +178,6 @@
 <context>
     <name>ModelsMain</name>
     <message>
-        <source>打开 FBX 模型</source>
-        <translation type="vanished">Открыть FBX-модель</translation>
-    </message>
-    <message>
-        <source>FBX 模型</source>
-        <translation type="vanished">FBX-модели</translation>
-    </message>
-    <message>
         <location filename="../ModelsMain.cpp" line="435"/>
         <source>打开模型文件</source>
         <translation>Открыть файл модели</translation>
@@ -214,13 +194,13 @@
     </message>
     <message>
         <location filename="../ModelsMain.cpp" line="501"/>
-        <source>已取消：双击模型文件不再用这里打开</source>
-        <translation>Отключено: двойной клик по файлу модели больше не открывает его здесь</translation>
+        <source>已取消：双击 .fbx、.obj 不再用这里打开</source>
+        <translation>Отключено: двойной клик по .fbx и .obj больше не открывает их здесь</translation>
     </message>
     <message>
         <location filename="../ModelsMain.cpp" line="503"/>
-        <source>好了。双击模型文件时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
-        <translation>Готово. Если файл модели открывается в другой программе: правый клик → «Открыть с помощью» → «Win顺 模型预览» → «Всегда»</translation>
+        <source>好了。双击 .fbx、.obj 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
+        <translation>Готово. Если .fbx или .obj открывается в другой программе: правый клик → «Открыть с помощью» → «Win顺 模型预览» → «Всегда»</translation>
     </message>
     <message>
         <location filename="../ModelsMain.cpp" line="543"/>
@@ -233,25 +213,9 @@
         <translation>Выберите файл .fbx или .obj, чтобы вращать, двигать и масштабировать</translation>
     </message>
     <message>
-        <source>已取消：双击 .fbx 不再用这里打开</source>
-        <translation type="vanished">Отключено: двойной клик .fbx больше не открывает его здесь</translation>
-    </message>
-    <message>
-        <source>好了。双击 .fbx 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终</source>
-        <translation type="vanished">Готово. Если двойной клик все равно открывает другую программу: правый клик → Открыть с помощью → WinShun Предварительный просмотр модели → Всегда</translation>
-    </message>
-    <message>
         <location filename="../ModelsMain.cpp" line="504"/>
         <source>没能登记到 Windows</source>
         <translation>Не удалось зарегистрировать в Windows</translation>
-    </message>
-    <message>
-        <source>打开 FBX 模型…</source>
-        <translation type="vanished">Открыть FBX-модель…</translation>
-    </message>
-    <message>
-        <source>选择一个 .fbx 文件，旋转、移动、缩放着看</source>
-        <translation type="vanished">Выберите файл .fbx, чтобы повернуть, переместить и зумить</translation>
     </message>
 </context>
 <context>

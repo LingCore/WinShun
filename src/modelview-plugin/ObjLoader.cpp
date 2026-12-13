@@ -14,6 +14,7 @@
 #include <QVector3D>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <unordered_map>
@@ -49,7 +50,9 @@ QImage decodeImage(const QByteArray& bytes)
 bool number(QStringView token, float& out)
 {
     bool ok = false;
-    out = token.toFloat(&ok);
+    const float value = token.toFloat(&ok);
+    if (ok && std::isfinite(value)) // "nan" would leave the camera nowhere
+        out = value;
     return ok;
 }
 
@@ -134,9 +137,7 @@ void readMtl(const QString& path, QHash<QString, Mtl>& library)
         const QStringView command = line.mid(start, i - start);
         const QStringView args = line.mid(i);
         if (command == u"newmtl"_sv) {
-            QString name;
-            eachToken(args, [&](QStringView token) { name = token.toString(); });
-            current = &library[name];
+            current = &library[args.trimmed().toString()]; // "01 - Default", '#' and all
         } else if (!current) {
             continue;
         } else if (command == u"Kd"_sv) {
@@ -224,14 +225,17 @@ private:
         const QFileInfo model(m_modelPath);
         const QDir folder = model.dir();
         const QString normal = QDir::fromNativeSeparators(given);
+        const bool absolute = QFileInfo(normal).isAbsolute();
         QStringList all;
-        if (QFileInfo(normal).isAbsolute())
-            all << normal;
-        else
+        if (!absolute)
             all << folder.filePath(normal);
         const QString file = normal.section(u'/', -1);
         for (const QString& place : {QString(), u"textures/"_s, model.completeBaseName() + u".fbm/"_s})
             all << folder.filePath(place + file);
+        // As for FBX, a full path from another PC comes last: it may be a
+        // network share that takes long to say no.
+        if (absolute)
+            all << normal;
         all.removeDuplicates();
         return all;
     }
@@ -375,13 +379,17 @@ LoadResult loadObj(const QString& path)
                     normals.emplace_back(QVector3D(xyz[0], xyz[1], xyz[2]).normalized());
             } else if (command == u"mtllib"_sv) {
                 const QDir folder = QFileInfo(path).dir();
-                eachToken(args, [&](QStringView token) {
-                    const QString given = QDir::fromNativeSeparators(token.toString());
-                    readMtl(QFileInfo(given).isAbsolute() ? given : folder.filePath(given), library);
-                });
+                const auto at = [&](QStringView name) {
+                    const QString given = QDir::fromNativeSeparators(name.toString());
+                    return QFileInfo(given).isAbsolute() ? given : folder.filePath(given);
+                };
+                // One file whose name has spaces, else several files.
+                if (const QString whole = at(args.trimmed()); QFileInfo(whole).isFile())
+                    readMtl(whole, library);
+                else
+                    eachToken(args, [&](QStringView token) { readMtl(at(token), library); });
             } else if (command == u"usemtl"_sv) {
-                currentMaterial.clear();
-                eachToken(args, [&](QStringView token) { currentMaterial = token.toString(); });
+                currentMaterial = args.trimmed().toString();
             } else if (command == u"o"_sv) {
                 ++objects;
             } else if (command == u"f"_sv) {

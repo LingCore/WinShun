@@ -1,8 +1,7 @@
 // winshun.models: FBX and OBJ preview. Resident in Win顺 (搜索框输入“模型”, a
 // model file's 预览模型), and a program of its own when a double-clicked
-// model file starts it: each start registers the file types and the menu
-// items, and the window's switch takes them back (Association.h). A second
-// launch hands its files to the window already open.
+// model file starts it (only once the user has asked for that in the window:
+// Association.h). A second launch hands its files to the window already open.
 #include "../app/UiLanguage.h"
 #include "Association.h"
 #include "ModelTool.h"
@@ -466,41 +465,24 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
             qWarning().noquote() << "Cannot listen for further files:" << server.errorString();
     }
 
-    // "Double-click a model file to open it here": on from the start, and the
-    // window's switch turns it off and on again (its state kept in window.ini).
-    const auto opensFbxWanted = [&] {
-        if (geometryFile.isEmpty())
-            return true;
-        QSettings kept(geometryFile, QSettings::IniFormat);
-        return kept.value(u"opensFbx"_s, true).toBool();
-    };
-    const auto rememberOpensFbx = [&](bool on) {
-        if (geometryFile.isEmpty())
-            return;
-        QSettings kept(geometryFile, QSettings::IniFormat);
-        kept.setValue(u"opensFbx"_s, on);
-    };
+    // The switch "double-click a .fbx or .obj to open it here".
     const Association association(exe);
     const QString linkArguments = u"--app-dir "_s + quoted(appDir)
         + (dataDir.isEmpty() ? QString() : u" --data-dir "_s + quoted(dataDir));
     if (!preview) {
-        if (opensFbxWanted())
-            association.ensure(linkArguments);
-        else
-            association.clear();
+        association.refresh(linkArguments);
         tool.showOpensFbx(association.isSet());
         QObject::connect(&tool, &ModelTool::opensFbxRequested, &app, [&](bool on) {
             if (on)
                 association.set(linkArguments);
             else
                 association.clear();
-            rememberOpensFbx(on);
             tool.showOpensFbx(association.isSet());
             if (!window)
                 return;
-            const QString said = !on ? Text::tr("已取消：双击模型文件不再用这里打开")
+            const QString said = !on ? Text::tr("已取消：双击 .fbx、.obj 不再用这里打开")
                 : association.isSet()
-                ? Text::tr("好了。双击模型文件时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终")
+                ? Text::tr("好了。双击 .fbx、.obj 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终")
                 : Text::tr("没能登记到 Windows");
             QMetaObject::invokeMethod(window, "say", Q_ARG(QVariant, said));
         });

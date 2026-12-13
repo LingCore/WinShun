@@ -174,13 +174,16 @@ void Association::clear() const
     ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-void Association::ensure(const QString& arguments) const
+void Association::refresh(const QString& arguments) const
 {
-    const QString now = command(kTypes[0].progId);
+    const QString now = command(kTypes[0].progId); // there since 1.0.0
+    if (now.isEmpty())
+        return; // never switched on, or switched off
     const QString program = now.startsWith(u'"') ? now.section(u'"', 1, 1) : QString();
-    if (!now.isEmpty() && program.compare(m_exe, Qt::CaseInsensitive) != 0 && QFileInfo::exists(program))
+    if (program.compare(m_exe, Qt::CaseInsensitive) != 0 && QFileInfo::exists(program))
         return; // another copy's, and still there
-    set(arguments);
+    if (now != commandFor(arguments) || !isSet())
+        set(arguments);
 }
 
 } // namespace ws::modelview

@@ -5,7 +5,7 @@ import WinShun
 
 // 打开 a model, 重置视图; whether the model is drawn as 线框, with the
 // 网格 and 坐标轴, and with its 贴图. At the right, whether a double-click
-// on a model file opens it here.
+// on a .fbx or .obj opens it here.
 Item {
     id: bar
 
@@ -109,7 +109,7 @@ Item {
         }
         Item { Layout.fillWidth: true }
         Text {
-            text: qsTr("双击模型文件在这里打开")
+            text: qsTr("双击 .fbx、.obj 在这里打开")
             font.pixelSize: Theme.fontCaption
             color: Theme.subtext
             Layout.rightMargin: 8
@@ -118,7 +118,7 @@ Item {
             dpr: bar.dpr
             word: false
             checked: bar.tool.opensFbx
-            Accessible.name: qsTr("双击模型文件在这里打开")
+            Accessible.name: qsTr("双击 .fbx、.obj 在这里打开")
             onToggled: (on) => bar.tool.setOpensFbx(on)
         }
     }
