@@ -292,6 +292,25 @@ private slots:
         QVERIFY(!blocksDesktopTyping({.controlType = 50007 /* ListItem */}));
         QVERIFY(!blocksDesktopTyping({.controlType = kUiaDocumentControl, .valuePattern = true, .valueReadOnly = true}));
     }
+
+    // Typing in the Start menu is Win顺's, but for a text box of the menu's
+    // own: a pinned folder's or a tile group's name being changed (reported
+    // with a recording, Windows 11). Its search box is "SearchTextBox" on
+    // Windows 10 1809 (SearchUI) and Windows 11 25H2 (SearchHost) alike.
+    void startMenuTextBoxesKeepTheirKeys()
+    {
+        using namespace searchtyping;
+        const DesktopElement box {.controlType = kUiaEditControl, .valuePattern = true, .valueReadOnly = false};
+        QVERIFY(startMenuKeepsTyping(box, L"FolderNameTextBox"));
+        QVERIFY(startMenuKeepsTyping(box, L"")); // a box with no id of its own
+        QVERIFY(startMenuKeepsTyping({.controlType = 50033 /* Pane */, .textEditPattern = true}, L"GroupName"));
+        QVERIFY(!startMenuKeepsTyping(box, L"SearchTextBox"));
+        // Whatever else has the focus, typing searches.
+        QVERIFY(!startMenuKeepsTyping({.controlType = 50007 /* ListItem */}, L""));
+        QVERIFY(!startMenuKeepsTyping({.controlType = 50000 /* Button */}, L"SearchBoxToggleButton"));
+        QVERIFY(!startMenuKeepsTyping({.controlType = 50008 /* List */, .valuePattern = true, .valueReadOnly = true}, L""));
+        QVERIFY(!startMenuKeepsTyping({}, L"")); // no answer to the question
+    }
 };
 
 QTEST_GUILESS_MAIN(ExplorerViewTest)

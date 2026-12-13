@@ -110,7 +110,7 @@
 ## 5. 资源管理器与任务栏集成
 
 - **直接打字搜索（`TypeToSearch`）**：高优先级、关闭省电节流的单低级键盘钩子线程，仅在前台为受支持窗口时挂钩，同步轻判断、暂存按键并在启动器获焦后带 `kOwnInput` 按序重放（保 IME 组字）。覆盖：
-  - **开始菜单**（`SearchHost` 等，发 `Esc` 关闭开始菜单）；
+  - **开始菜单**（`SearchHost` 等，发 `Esc` 关闭开始菜单）：首键暂存后由 `ComWorker` 查 UIA 焦点元素（`folderview::startMenuTextFocus`），是开始菜单自己的文本框（固定文件夹、磁贴分组改名；自带搜索框的 `AutomationId` 为 `SearchTextBox`，不算）就按原样还回去，2 s 焦点冷却内不再问，`Enter`/`Esc`/`Tab` 清掉冷却；
   - **打开 / 另存为对话框的文件列表**（见 4.2，进对话框搜索栏而非启动器）；
   - **资源管理器**（焦点为 `SHELLDLL_DefView\DirectUIHWND` 且非菜单；`FolderTyping` 支持 `first`/`only`/`level`，`Ctrl+Shift+D` 轮换；打开文件夹原标签页 `Navigate2` 跳转；上下键浏览的直接子项在原标签页 `SelectItem` 同步选中（鼠标移到另一行后跟那一行：`Main.qml` 的 `rowPointed` 按 `PointerAfterKeys.moved()` 报给 `Launcher::pointRow`，`keysTookOver` 或鼠标离开那一行时报 -1 回到键盘的行，所以框住的始终是 `Enter` 作用的那一行），并由 `win::SelectionMark` 框出（#548：资源管理器不在前台时它自己的选中只是淡灰）：`folderview::explorerSelectedItem` 用 UIA 在 `UIItemsView` 的 `SelectionPattern` 取唯一选中项的 `BoundingRectangle`，裁到文件列表并让开列标题，分层、鼠标穿透、不激活的窗口插在资源管理器根窗口正上方（启动器之下），每 250 ms 在 `m_typingWorker` 上重查一次跟随滚动和移动）；
   - **Directory Opus**（焦点在文件窗口 `dopus.filedisplay` 或 `dopus.iconfiledisplay`，仅拦字母与无 Shift 数字）；

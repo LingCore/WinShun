@@ -241,6 +241,18 @@ inline constexpr bool blocksDesktopTyping(DesktopElement element) noexcept
     return false;
 }
 
+// Whether the focused UIA element of the Start menu (or Windows' search) is a
+// text box of its own, whose keys are not for Win顺: a pinned folder's or a
+// tile group's name being changed. Its search box, which typing takes over,
+// is "SearchTextBox" (Windows 10's SearchUI, Windows 11's SearchHost).
+inline constexpr bool startMenuKeepsTyping(const DesktopElement& element, std::wstring_view automationId) noexcept
+{
+    if (automationId == L"SearchTextBox")
+        return false;
+    return element.controlType == kUiaEditControl || element.textEditPattern || element.textInputClass
+        || (element.valuePattern && !element.valueReadOnly);
+}
+
 // Whether a key pressed in a File Explorer folder window starts a search with
 // Win顺 in that folder. `combination`: Ctrl, Alt, a Windows key or Caps Lock
 // held (Ctrl+A, Alt+Enter, Win+E stay Explorer's; Shift alone types a capital;

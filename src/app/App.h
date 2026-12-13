@@ -535,6 +535,7 @@ private:
     void previewForProgram(HWND owner, const QString& path);
     void holdPreviewKeys(unsigned keys); // QuickLook::HeldKeys, as hotkeys; none: let go
     void startMenuTyped(); // typed in the Start menu (TypeToSearch): the launcher over the taskbar
+    void startTyped(std::uint64_t request); // ... asked first: not for a text box of the menu's own
     // Ctrl+V taken in the Explorer tab or on the desktop `view` (TypeToSearch):
     // WinShunSearch.exe pastes the clipboard there as a file.
     void pasteAsFile(HWND view);

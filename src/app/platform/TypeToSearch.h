@@ -122,7 +122,11 @@ public:
     enum class Pane { OneCommander, Arke };
     struct Callbacks {
         // The first key was taken: show the launcher. On the hook's thread.
-        std::function<void()> typed; // in the Start menu: over the taskbar
+        std::function<void()> typed; // in the Start menu: over the taskbar (asked for again)
+        // ... the first time: App looks first whether a text box of the Start
+        // menu's own has the keyboard (a folder's name being changed), then
+        // shows it or gives the keys back (giveBack, notFileList).
+        std::function<void(RequestId request)> typedInStart;
         // ... in the Explorer window `root`, whose tab (ShellTabWindowClass,
         // one per tab; `root` itself should it have none) shows the folder
         // to search; `vk` is the key, for the log.
@@ -170,8 +174,9 @@ public:
     void deliver(bool ready = true);
     // The launcher is not coming (no folder there): the keys held back go on
     // to the window they were typed in. Any thread. `notFileList`: typed in
-    // OneCommander, something other than a file list has its keyboard; the
-    // keys after them go straight to it until its focus moves.
+    // OneCommander, something other than a file list has its keyboard (in the
+    // Start menu, a text box of its own); the keys after them go straight to
+    // it until its focus moves.
     void giveBack(RequestId request = 0, bool notFileList = false);
     // The launcher is up, refused the front, its keys routed to it (App):
     // the keys held back go to it as they are (handedOver), and the hold
@@ -218,6 +223,7 @@ private:
     static void CALLBACK focusProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD); // OneCommander's
     bool handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event); // true: taken
     bool startsHold(UINT vk, bool press);
+    bool stillElsewhere(DWORD process); // keys were just given back there (m_elsewhereAt)
     void passedOn(WPARAM message, const KBDLLHOOKSTRUCT& event, bool delivered); // delivered: no hook after took it
     bool handlePaste(bool press); // V with Ctrl alone held, or let go; true: taken
     bool handlePreviewKey(UINT vk, bool press); // 空格预览's; true: taken

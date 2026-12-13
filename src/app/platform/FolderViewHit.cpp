@@ -615,25 +615,25 @@ DesktopFocus desktopTypingFocus(HWND desktop, HWND* focusWindow)
     return kind;
 }
 
-bool desktopFocusAllowsTyping(HWND desktop, HWND focus)
+namespace {
+
+// The element with the keyboard, what searchtyping asks about it read into
+// `info`; null when UI Automation does not say. `more`: properties the
+// caller reads from it too.
+ComPtr<IUIAutomationElement> focusedElement(
+    IUIAutomation* automation, searchtyping::DesktopElement& info, std::initializer_list<PROPERTYID> more = {})
 {
-    if (!desktop || !::IsWindow(desktop) || ::GetForegroundWindow() != desktop || ::IsHungAppWindow(desktop))
-        return false;
-    if (focus && focus != desktop && (!::IsWindow(focus) || ::IsHungAppWindow(focus)))
-        return false;
-    const ComPtr<IUIAutomation> automation = automationClient(250);
     ComPtr<IUIAutomationCacheRequest> cache;
     if (!automation || FAILED(automation->CreateCacheRequest(&cache)) || !cache)
-        return true;
-    cache->AddProperty(UIA_ControlTypePropertyId);
-    cache->AddProperty(UIA_ClassNamePropertyId);
-    cache->AddProperty(UIA_IsValuePatternAvailablePropertyId);
-    cache->AddProperty(UIA_ValueIsReadOnlyPropertyId);
-    cache->AddProperty(UIA_IsTextEditPatternAvailablePropertyId);
+        return nullptr;
+    for (const PROPERTYID id : {UIA_ControlTypePropertyId, UIA_ClassNamePropertyId, UIA_IsValuePatternAvailablePropertyId,
+             UIA_ValueIsReadOnlyPropertyId, UIA_IsTextEditPatternAvailablePropertyId})
+        cache->AddProperty(id);
+    for (const PROPERTYID id : more)
+        cache->AddProperty(id);
     ComPtr<IUIAutomationElement> element;
     if (FAILED(automation->GetFocusedElementBuildCache(cache.Get(), &element)) || !element)
-        return true; // raw GDI/DirectUI host with no UIA; Win32 fast-path already checked Edit/caret/menu/capture
-    searchtyping::DesktopElement info;
+        return nullptr;
     CONTROLTYPEID controlType = 0;
     if (SUCCEEDED(element->get_CachedControlType(&controlType)))
         info.controlType = controlType;
@@ -653,6 +653,22 @@ bool desktopFocusAllowsTyping(HWND desktop, HWND focus)
     info.valuePattern = boolProp(UIA_IsValuePatternAvailablePropertyId, false);
     info.valueReadOnly = boolProp(UIA_ValueIsReadOnlyPropertyId, true);
     info.textEditPattern = boolProp(UIA_IsTextEditPatternAvailablePropertyId, false);
+    return element;
+}
+
+} // namespace
+
+bool desktopFocusAllowsTyping(HWND desktop, HWND focus)
+{
+    if (!desktop || !::IsWindow(desktop) || ::GetForegroundWindow() != desktop || ::IsHungAppWindow(desktop))
+        return false;
+    if (focus && focus != desktop && (!::IsWindow(focus) || ::IsHungAppWindow(focus)))
+        return false;
+    const ComPtr<IUIAutomation> automation = automationClient(250);
+    searchtyping::DesktopElement info;
+    const ComPtr<IUIAutomationElement> element = focusedElement(automation.Get(), info);
+    if (!element)
+        return true; // raw GDI/DirectUI host with no UIA; Win32 fast-path already checked Edit/caret/menu/capture
     ComPtr<IUIAutomationTreeWalker> walker;
     ComPtr<IUIAutomationElement> parent;
     if (SUCCEEDED(automation->get_ControlViewWalker(&walker)) && walker
@@ -662,6 +678,22 @@ bool desktopFocusAllowsTyping(HWND desktop, HWND focus)
             info.parentControlType = parentType;
     }
     return !searchtyping::blocksDesktopTyping(info);
+}
+
+DWORD startMenuTextFocus()
+{
+    const ComPtr<IUIAutomation> automation = automationClient(250);
+    searchtyping::DesktopElement info;
+    const ComPtr<IUIAutomationElement> element
+        = focusedElement(automation.Get(), info, {UIA_AutomationIdPropertyId, UIA_ProcessIdPropertyId});
+    if (!element)
+        return 0;
+    BSTR id = nullptr;
+    const bool keeps = SUCCEEDED(element->get_CachedAutomationId(&id))
+        && searchtyping::startMenuKeepsTyping(info, id ? std::wstring_view(id) : std::wstring_view());
+    ::SysFreeString(id);
+    int process = 0;
+    return keeps && SUCCEEDED(element->get_CachedProcessId(&process)) ? static_cast<DWORD>(process) : 0;
 }
 
 bool isOpusLister(HWND root)

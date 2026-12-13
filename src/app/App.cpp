@@ -4745,6 +4745,9 @@ void App::applyTypeToSearch()
     // Called on its thread: hop to the GUI thread.
     TypeToSearch::Callbacks callbacks;
     callbacks.typed = [this] { QMetaObject::invokeMethod(this, &App::startMenuTyped, Qt::QueuedConnection); };
+    callbacks.typedInStart = [this](TypeToSearch::RequestId request) {
+        QMetaObject::invokeMethod(this, [this, request] { startTyped(request); }, Qt::QueuedConnection);
+    };
     callbacks.typedInExplorer = [this](HWND root, HWND tab, unsigned vk, TypeToSearch::RequestId request) {
         QMetaObject::invokeMethod(
             this,
@@ -5082,6 +5085,35 @@ void App::startMenuTyped()
     else
         showLauncher({}, taskbar::locate(false));
     deliverTyping(); // pinned and up already: it may be now
+}
+
+// Typed in the Start menu: the launcher, unless a text box of the menu's own
+// has the keyboard (a pinned folder's or a tile group's name being changed),
+// which keeps its keys. Asked off the GUI thread: the menu's answer may wait.
+void App::startTyped(std::uint64_t request)
+{
+    if (!m_typing || !m_typing->pending(request))
+        return;
+    if (!m_typingWorker)
+        m_typingWorker = std::make_unique<ComWorker>();
+    m_typingWorker->post([this, request] {
+        const DWORD process = folderview::startMenuTextFocus();
+        // Not the program's behind, should UI Automation still name its box.
+        const bool own = process && foreground::isSearchHost(foreground::programOfProcess(process));
+        QMetaObject::invokeMethod(
+            this,
+            [this, request, own] {
+                if (!m_typing || !m_typing->pending(request))
+                    return;
+                if (own) {
+                    qInfo() << "Start typing: a text box of the Start menu's has the keyboard; the keys go back to it";
+                    m_typing->giveBack(request, true);
+                    return;
+                }
+                startMenuTyped();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void App::beginHandoff(const QString& surface)

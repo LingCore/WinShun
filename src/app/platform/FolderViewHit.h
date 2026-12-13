@@ -87,6 +87,12 @@ DesktopFocus desktopTypingFocus(HWND desktop, HWND* focusWindow = nullptr);
 // returns false when the focused UIA element is a text input or menu (sticky
 // note, rename box, search box, dropdown) so keys are given back.
 bool desktopFocusAllowsTyping(HWND desktop, HWND focus);
+// Typed over the Start menu (off the hook/GUI thread): the process of the
+// text box that has the keyboard when it is one of the menu's own, a folder's
+// or a group's name being changed (searchtyping::startMenuKeepsTyping); 0
+// when the keys are to search, and when UI Automation does not say. Whose
+// process it is is the caller's to check.
+DWORD startMenuTextFocus();
 
 // Whether the top-level window `root` is a File Explorer folder window (the
 // tab on top is the Hit's) or the desktop, by window classes alone; None

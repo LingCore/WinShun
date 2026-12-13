@@ -290,11 +290,12 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 if (!msg.wParam || pending(static_cast<RequestId>(msg.wParam))) {
                     // Typed in OneCommander, Arke or a desktop-attached window
                     // elsewhere than its non-editable surface (e.g. a rename
-                    // field, search box or sticky note): so are the keys after
-                    // them, until its focus moves.
-                    if (msg.lParam && m_focusProcess && m_sourceWindow
-                        && (m_sourceWindow == m_paneWindow || m_sourceWindow == m_desktop)
-                        && m_focusMoves == m_focusMovesAtHold) {
+                    // field, search box or sticky note), or in a text box of
+                    // the Start menu's own: so are the keys after them, until
+                    // its focus moves.
+                    if (msg.lParam && m_focusProcess && m_focusMoves == m_focusMovesAtHold
+                        && (m_sourceWindow ? m_sourceWindow == m_paneWindow || m_sourceWindow == m_desktop
+                                           : m_startInFront)) {
                         m_elsewhereAt = m_focusMoves;
                         m_elsewhereKey = ::GetTickCount();
                     }
@@ -666,14 +667,21 @@ folderview::DesktopFocus TypeToSearch::desktopFocus(HWND& focusWindow)
         ::GetWindowThreadProcessId(focusWindow, &focusPid);
     if (!focusPid || focusPid == ::GetCurrentProcessId() || integrity::higherThanOurs(focusWindow))
         return folderview::DesktopFocus::None;
+    return stillElsewhere(focusPid) ? folderview::DesktopFocus::None : kind;
+}
+
+// Keys typed there were given back a moment ago and its focus has not moved
+// since: these go straight to it too. Else forgotten.
+bool TypeToSearch::stillElsewhere(DWORD process)
+{
     const DWORD now = ::GetTickCount();
-    if (m_elsewhereAt && m_focusProcess == focusPid && *m_elsewhereAt == m_focusMoves
+    if (m_elsewhereAt && m_focusProcess == process && *m_elsewhereAt == m_focusMoves
         && now - m_elsewhereKey < kElsewhereMs) {
         m_elsewhereKey = now;
-        return folderview::DesktopFocus::None;
+        return true;
     }
     m_elsewhereAt.reset();
-    return kind;
+    return false;
 }
 
 // A window can come to the front with no foreground event to say so
@@ -781,6 +789,10 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
         return false;
     if (vk == VK_CAPITAL)
         m_capsLockHeld = press;
+    // Keys that leave a text box of the Start menu's: the next one is asked
+    // about again, so that a search typed right after goes to Win顺.
+    if (press && m_startInFront && (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB))
+        m_elsewhereAt.reset();
     if (m_surfaces.preview && !m_hold.holding() && spacepreview::concerns(vk) && handlePreviewKey(vk, press))
         return true;
     if (!m_hold.holding() && !startsHold(vk, press))
@@ -845,6 +857,12 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
     if (m_startInFront) {
         if (m_windowsSearch || !searchtyping::startsTyping(vk))
             return false;
+        DWORD process = 0;
+        ::GetWindowThreadProcessId(::GetForegroundWindow(), &process);
+        if (stillElsewhere(process))
+            return false; // a text box of the menu's own had the keys back
+        watchFocusProcess(process);
+        m_focusMovesAtHold = m_focusMoves;
     } else if (m_surfaces.opus && m_opus && ::GetForegroundWindow() == m_opus) {
         if (!searchtyping::opusStarts(vk, press, combination, held(VK_SHIFT), searchtyping::Focus::ItemsView, false)
             || !opusFocused(tab))
@@ -938,8 +956,10 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
         } else if (const auto& callback = opus ? m_callbacks.typedInOpus : m_callbacks.typedInExplorer) {
             callback(source, tab, vk, request);
         }
-    } else if (m_callbacks.typed) {
-        m_callbacks.typed();
+    } else if (m_callbacks.typedInStart) {
+        const RequestId request = ++g_nextFolderRequest;
+        m_pendingRequest = request;
+        m_callbacks.typedInStart(request);
     }
     return true;
 }
@@ -973,9 +993,12 @@ searchtyping::Hold::Front TypeToSearch::front() const
     DWORD pid = 0;
     if (window)
         ::GetWindowThreadProcessId(window, &pid);
+    const bool startMenu = isStartMenu(window);
+    // Given back, the keys go to where they were typed and nowhere else: the
+    // file display, or the Start menu while it is still in front.
     return {.ours = window && pid == ::GetCurrentProcessId(),
-        .startMenu = isStartMenu(window),
-        .sourceFocused = !m_hold.forFolder() || sourceFocused()};
+        .startMenu = startMenu,
+        .sourceFocused = m_hold.forFolder() ? sourceFocused() : startMenu};
 }
 
 // Does what the hold says: the keys typed again (in order, each with Shift as
