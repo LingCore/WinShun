@@ -6471,6 +6471,14 @@
         <source>还没有搜索记录</source>
         <translation>История поиска еще не добавлена</translation>
     </message>
+    <message>
+        <source>清除全部搜索记录</source>
+        <translation>Очистить всю историю поиска</translation>
+    </message>
+    <message>
+        <source>确认清除</source>
+        <translation>Очистить</translation>
+    </message>
 </context>
 <context>
     <name>QuickFiltersSection</name>
@@ -11509,8 +11517,8 @@
         <translation>Сетевые и WSL папки</translation>
     </message>
     <message>
-        <source>添加整台服务器（如 \\192.168.1.10）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
-        <translation>Добавьте целую сервер (например \\192.168.1.10), общую папку или WSL папку для поиска вместе с локальными файлами</translation>
+        <source>添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
+        <translation>Добавьте целую сервер (например %1), общую папку или WSL папку для поиска вместе с локальными файлами</translation>
     </message>
     <message>
         <source>粘贴服务器、共享路径、WebDAV 或 WSL 路径</source>
@@ -15841,6 +15849,14 @@
     <message>
         <source>只看从“%1”复制的</source>
         <translation>Только то, что скопировано из «%1»</translation>
+    </message>
+    <message>
+        <source>隐藏“%1”</source>
+        <translation>Скрыть «%1»</translation>
+    </message>
+    <message>
+        <source>显示“%1”</source>
+        <translation>Показать «%1»</translation>
     </message>
 </context>
 <context>

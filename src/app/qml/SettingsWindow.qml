@@ -5187,7 +5187,7 @@ Window {
                     title: qsTr("网络与 WSL 文件夹")
                     keywords: qsTr("网络;共享;局域网;内网;NAS;服务器;SMB;映射;网络驱动器;WSL;Linux;Ubuntu;子系统;WebDAV;内容;全文;搜索文件内容;扫描;时段;时间;层数;深度;network;share;content;schedule;depth").split(";")
                     values: window.editor.shares.map(share => share.path + " " + share.name)
-                    description: qsTr("添加整台服务器（如 \\\\192.168.1.10）、共享文件夹或 WSL 目录，和本机文件一起搜索")
+                    description: qsTr("添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索").arg("\\\\192.168.1.10")
 
                     // The shares of the server typed ("\\192.168.1.10"), once asked for.
                     property string listedServer

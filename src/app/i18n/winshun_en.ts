@@ -6457,6 +6457,14 @@ Send suggestions and problems on our website</translation>
         <source>还没有搜索记录</source>
         <translation>No search history yet</translation>
     </message>
+    <message>
+        <source>清除全部搜索记录</source>
+        <translation>Clear all search history</translation>
+    </message>
+    <message>
+        <source>确认清除</source>
+        <translation>Clear</translation>
+    </message>
 </context>
 <context>
     <name>QuickFiltersSection</name>
@@ -11481,8 +11489,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Network and WSL folders</translation>
     </message>
     <message>
-        <source>添加整台服务器（如 \\192.168.1.10）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
-        <translation>Add a whole server (such as \\192.168.1.10), a shared folder, or a WSL folder to search alongside local files</translation>
+        <source>添加整台服务器（如 %1）、共享文件夹或 WSL 目录，和本机文件一起搜索</source>
+        <translation>Add a whole server (such as %1), a shared folder, or a WSL folder to search alongside local files</translation>
     </message>
     <message>
         <source>粘贴服务器、共享路径、WebDAV 或 WSL 路径</source>
@@ -15774,6 +15782,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>只看从“%1”复制的</source>
         <translation>Only what was copied from “%1”</translation>
+    </message>
+    <message>
+        <source>隐藏“%1”</source>
+        <translation>Hide “%1”</translation>
+    </message>
+    <message>
+        <source>显示“%1”</source>
+        <translation>Show “%1”</translation>
     </message>
 </context>
 <context>
