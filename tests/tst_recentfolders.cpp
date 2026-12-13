@@ -172,6 +172,40 @@ private slots:
         QCOMPARE(reader.read({}, 10), QStringList {contracts});
     }
 
+    // Beside a dialog that opens files, a file it shows is listed itself and
+    // named as one (GitHub #686); any other counts as its folder, as ever.
+    void filesADialogShowsAreListedThemselves()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QDir root(dir.path());
+        QVERIFY(root.mkdir(u"最近"_s));
+        QVERIFY(root.mkdir(u"资料"_s));
+        const QString shortcuts = QDir::toNativeSeparators(root.filePath(u"最近"_s));
+        const QString folder = QDir::toNativeSeparators(root.filePath(u"资料"_s));
+        const QString report = folder + u"\\报告.docx"_s;
+        const QString photo = folder + u"\\照片.jpg"_s;
+        QVERIFY(writeWithTime(report, 30));
+        QVERIFY(writeWithTime(photo, 30));
+        QVERIFY(makeShortcut(shortcuts + u"\\报告.lnk"_s, report, 20));
+        QVERIFY(makeShortcut(shortcuts + u"\\照片.lnk"_s, photo, 10));
+
+        Reader reader(shortcuts);
+        const Reader::ListFile pictures = [](const QString& path) { return path.endsWith(u".jpg"_s, Qt::CaseInsensitive); };
+        QStringList files;
+        QCOMPARE(reader.read({}, 10, pictures, &files), (QStringList {photo, folder}));
+        QCOMPARE(files, QStringList {photo});
+        // Without it, folders alone, as before.
+        QCOMPARE(reader.read({}, 10), QStringList {folder});
+
+        // A file opened through Win顺 counts too, newest first.
+        const Reader::ListFile every = [](const QString&) { return true; };
+        files.clear();
+        const QList<TimedPath> history {{report, QDateTime::currentMSecsSinceEpoch() + 1000}};
+        QCOMPARE(reader.read(history, 10, every, &files), (QStringList {report, photo}));
+        QVERIFY(files.contains(report) && files.contains(photo));
+    }
+
     // Launching a portable program of the user's is no visit to its folder.
     void portableProgramsAreNotVisits()
     {

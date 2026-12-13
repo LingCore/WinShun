@@ -77,6 +77,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool dialogBarSuggestClipboard READ dialogBarSuggestClipboard WRITE setDialogBarSuggestClipboard NOTIFY changed FINAL)
     Q_PROPERTY(bool dialogBarSuggestFavorites READ dialogBarSuggestFavorites WRITE setDialogBarSuggestFavorites NOTIFY changed FINAL)
     Q_PROPERTY(bool dialogBarSuggestRecent READ dialogBarSuggestRecent WRITE setDialogBarSuggestRecent NOTIFY changed FINAL)
+    Q_PROPERTY(bool dialogBarHover READ dialogBarHover WRITE setDialogBarHover NOTIFY changed FINAL)
+    Q_PROPERTY(bool dialogTyping READ dialogTyping WRITE setDialogTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool dialogAutoJump READ dialogAutoJump WRITE setDialogAutoJump NOTIFY changed FINAL)
     Q_PROPERTY(QString dialogAutoJumpWhen READ dialogAutoJumpWhen WRITE setDialogAutoJumpWhen NOTIFY changed FINAL)
     Q_PROPERTY(QStringList dialogBarExcludedApps READ dialogBarExcludedApps NOTIFY changed FINAL)
@@ -577,6 +579,10 @@ public:
     void setDialogBarSuggestFavorites(bool on);
     bool dialogBarSuggestRecent() const { return m_settings.dialogBarSuggestRecent; }
     void setDialogBarSuggestRecent(bool on);
+    bool dialogBarHover() const { return m_settings.dialogBarHover; }
+    void setDialogBarHover(bool on);
+    bool dialogTyping() const { return m_settings.dialogTyping; }
+    void setDialogTyping(bool on);
     bool dialogAutoJump() const { return m_settings.dialogAutoJump; }
     void setDialogAutoJump(bool on);
     QString dialogAutoJumpWhen() const { return m_settings.dialogAutoJumpWhen; }

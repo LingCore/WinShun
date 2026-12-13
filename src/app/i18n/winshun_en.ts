@@ -1850,6 +1850,22 @@
         <translation>Double-click on blank space in Arke</translation>
     </message>
     <message>
+        <source>鼠标停在对话框旁的搜索框上就展开列表</source>
+        <translation>Open the dialog search bar’s list on hover</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开列表</source>
+        <translation>Open the list when the pointer rests on the bar</translation>
+    </message>
+    <message>
+        <source>在打开和另存为窗口里直接打字搜索</source>
+        <translation>Type to search in Open and Save dialogs</translation>
+    </message>
+    <message>
+        <source>在文件列表里直接打字搜索</source>
+        <translation>Type to search in the file list</translation>
+    </message>
+    <message>
         <source>在空白处弹出文件夹快捷菜单</source>
         <translation>Folder quick menu on blank space</translation>
     </message>
@@ -11354,10 +11370,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Unchecked sources never appear, even on ↓, without affecting search; uncheck all for search only</translation>
     </message>
     <message>
-        <source>“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
-        <translation>“Recent” is the folders used lately: from Windows’ recent items and WinShun’s own history (a file counts as its folder), newest first, without network drives; none are listed while “Remember searches and opened items” is off</translation>
-    </message>
-    <message>
         <source>已打开文件夹</source>
         <translation>Open folders</translation>
     </message>
@@ -12747,6 +12759,42 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>打开搜索框</source>
         <translation>Open the search bar</translation>
+    </message>
+    <message>
+        <source>在文件列表里直接打字搜索</source>
+        <translation>Type to search in the file list</translation>
+    </message>
+    <message>
+        <source>打字;直接打字;输入;对话框;文件列表;当前文件夹;Listary;type to search</source>
+        <translation>typing;type to search;input;dialog;file list;current folder;Listary</translation>
+    </message>
+    <message>
+        <source>点到文件列表里打字，直接进搜索框</source>
+        <translation>Typing in the file list goes straight into the search box</translation>
+    </message>
+    <message>
+        <source>当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效</source>
+        <translation>Results in the current folder come first; Esc returns to the file list. Renaming, the file name box and the address bar are not affected; not in windows of programs run as administrator</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开列表</source>
+        <translation>Open the list when the pointer rests on the bar</translation>
+    </message>
+    <message>
+        <source>悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover</source>
+        <translation>hover;mouse;rest;auto open;favorites;recent;dialog</translation>
+    </message>
+    <message>
+        <source>停在搜索框或收藏、最近按钮上展开，移开就收起</source>
+        <translation>Resting on the box, Favorites or Recent opens it; moving away closes it</translation>
+    </message>
+    <message>
+        <source>展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着</source>
+        <translation>The dialog keeps the keyboard. Resting on the box lists common places, which needs “List common places on click” above</translation>
+    </message>
+    <message>
+        <source>“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹</source>
+        <translation>“Recent” comes from Windows’ recent items and WinShun’s own history, newest first, without network drives; none are listed while “Remember searches and opened items” is off. A window that opens files lists the files opened lately (only those it can open), any other window lists folders</translation>
     </message>
     <message>
         <source>在空白处弹出文件夹快捷菜单</source>
@@ -16365,6 +16413,14 @@ Content index: %5</translation>
     <message>
         <source>未分组</source>
         <translation>Ungrouped</translation>
+    </message>
+    <message>
+        <source>鼠标停上去时不展开</source>
+        <translation>Don’t open the list on hover</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开</source>
+        <translation>Open the list on hover</translation>
     </message>
 </context>
 <context>

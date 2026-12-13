@@ -2601,6 +2601,7 @@ namespace {
 const QString kScopeWord = u"scopeprobe"_s;
 const QString kHereFile = u"here/scopeprobe-notes.txt"_s; // where the dialog shows
 const QString kElsewhereFile = u"elsewhere/scopeprobe.txt"_s; // the better match by its name alone
+const QString kTypedFile = u"here/2068-report.txt"_s; // typed for in the dialog's file list
 
 bool samePath(const QString& a, const QString& b)
 {
@@ -2645,6 +2646,22 @@ void tapCtrlTwice()
     key(true);
 }
 
+// The file list of a file dialog: the window under its shell view.
+HWND dialogFileList(HWND dialog)
+{
+    HWND view = nullptr;
+    ::EnumChildWindows(
+        dialog,
+        [](HWND child, LPARAM found) -> BOOL {
+            if (!::IsWindowVisible(child) || !folderview::inShellView(child))
+                return TRUE;
+            *reinterpret_cast<HWND*>(found) = child;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&view));
+    return view;
+}
+
 // The text of an Open dialog's file name box (cmb13).
 QString fileNameBox(HWND dialog)
 {
@@ -2678,6 +2695,11 @@ bool saveDrawn(QQuickWindow* window, const QString& path, const QRect& crop = {}
 }
 } // namespace
 
+namespace {
+void moveTo(POINT pt);
+void leftButton(bool down);
+} // namespace
+
 bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringList& args)
 {
     settings.doubleCtrl = true; // into the bar as the hand goes: double Ctrl
@@ -2694,9 +2716,16 @@ bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringLis
     settings.dialogBarSuggestClipboard = false;
     settings.dialogBarSuggestRecent = false;
     settings.dialogBarSuggestFavorites = true;
+    settings.explorerTyping = false; // the user's own folder windows stay theirs
+    settings.dialogTyping = true;
     const QDir files(argAfter(args, u"--dialog-files"_s));
     if (!files.exists(u"elsewhere"_s) || !files.exists(u"here"_s))
         return false;
+    if (args.contains(u"--type-round"_s)) {
+        QFile typed(files.filePath(kTypedFile));
+        if (!typed.open(QIODevice::WriteOnly) || typed.write("typed") != 5)
+            return false;
+    }
     return writeFavorites(dataDir, {folderFavorite(files.filePath(u"elsewhere"_s)), folderFavorite(files.absolutePath())});
 }
 
@@ -2716,6 +2745,10 @@ bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringLis
 //    used last, again to the next window's, the first again once the dialog
 //    was taken elsewhere, and the same with that window minimized (GitHub
 //    #553, #561). Two Explorer windows of the probe's own, closed after.
+// GitHub #686, each with its flag: 6. --type-round, typing in the file list;
+// 7. --recent-round, a file used lately listed as one; 8. --hover-round, the
+// pointer resting on the bar.
+// --no-double-ctrl leaves out 2 and 3, beside a running Win顺.
 // Into dialog-live.json, with a picture of each.
 bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
 {
@@ -2850,8 +2883,11 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
         return up;
     };
 
+    // 2 and 3 are skipped with --no-double-ctrl, beside a running Win顺 that
+    // answers the double Ctrl too.
+    const bool doubleCtrl = !args.contains(u"--no-double-ctrl"_s);
     // 2. A letter.
-    if (ok) {
+    if (ok && doubleCtrl) {
         QJsonObject part;
         const bool up = inWithLetters(part);
         check(up, "double Ctrl did not bring the bar with its letters");
@@ -2878,7 +2914,7 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
     }
 
     // 3. Esc.
-    if (ok) {
+    if (ok && doubleCtrl) {
         QJsonObject part;
         const QString before = QString::fromStdWString(filedialog::currentFolder(dialog));
         check(inWithLetters(part), "in again, no letters");
@@ -3068,6 +3104,263 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
         }
         CommandHotkeyProbe::setDialogLettersOnOpen(app, true);
         report.insert(u"app_program"_s, part);
+    }
+
+    const auto click = [] {
+        leftButton(true);
+        pump(40);
+        leftButton(false);
+    };
+
+    // 6. Typing in the dialog's file list (--type-round; GitHub #686): the keys
+    // go into the bar, the dialog's folder first; Esc twice goes back to the
+    // list; typing again starts afresh; typed in the file name box, they stay
+    // there. Digits: in an input method's Chinese mode too they go as typed.
+    if (ok && args.contains(u"--type-round"_s)) {
+        QJsonObject part;
+        bar->setQuery({});
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, false);
+        const HWND view = dialogFileList(dialog);
+        check(view, "the dialog's file list was not found");
+        const auto listFocused = [&] {
+            GUITHREADINFO info {sizeof info};
+            return ::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus
+                && folderview::inShellView(info.hwndFocus);
+        };
+        // Typed on as a hand does: the first key starts it, the rest follow it
+        // into the bar as it takes the keyboard.
+        const auto type = [&](const char* keys) {
+            for (const char* key = keys; *key; ++key) {
+                pressKey(static_cast<WORD>(*key));
+                pump(30);
+            }
+        };
+        if (view) {
+            waitForQuietInput();
+            if (!inFront(dialog))
+                bringToFront(dialog);
+            RECT r {};
+            ::GetWindowRect(view, &r);
+            moveTo({r.right - 40, r.bottom - 30}); // its blank space
+            pump(100);
+            click();
+        }
+        check(waitFor([&] { return inFront(dialog) && listFocused(); }, 3000), "the file list did not take the focus");
+        pump(500);
+        const QString nameBefore = fileNameBox(dialog);
+        if (ok && listFocused())
+            type("2068");
+        const bool typed = waitFor([&] { return inBar() && bar->query() == u"2068"_s; }, 4000);
+        part.insert(u"typed"_s, typed);
+        part.insert(u"query"_s, bar->query());
+        part.insert(u"input_method"_s, inputMethodOf(barWindow));
+        check(typed, "the keys typed in the file list did not reach the bar");
+        const QString typedFile = files.filePath(kTypedFile);
+        const bool found = waitFor(
+            [&] { return bar->results()->rowCount() > 0 && samePath(bar->results()->pathAt(0), typedFile); }, 8000);
+        part.insert(u"first_row"_s, bar->results()->rowCount() > 0 ? bar->results()->pathAt(0) : QString());
+        part.insert(u"rows"_s, bar->rows());
+        check(found, "the file of the dialog's folder is not first");
+        part.insert(u"name_box"_s, fileNameBox(dialog));
+        check(fileNameBox(dialog) == nameBefore, "a key typed in the list went into the file name box");
+        if (found)
+            grab(u"dialog-typed.png"_s);
+        if (inBar())
+            pressKey(VK_ESCAPE);
+        check(waitFor([&] { return bar->query().isEmpty(); }, 2000), "Esc did not clear the words");
+        if (inBar())
+            pressKey(VK_ESCAPE);
+        check(waitFor([&] { return inFront(dialog) && !window->isActive() && listFocused(); }, 3000),
+            "Esc did not go back to the file list");
+        pump(500);
+        if (ok && inFront(dialog) && listFocused())
+            type("20");
+        const bool again = waitFor([&] { return inBar() && bar->query() == u"20"_s; }, 4000);
+        part.insert(u"typed_again"_s, again);
+        part.insert(u"query_again"_s, bar->query());
+        check(again, "typing again did not start afresh");
+        for (int i = 0; i < 2 && inBar(); ++i) {
+            pressKey(VK_ESCAPE);
+            pump(250);
+        }
+        check(waitFor([&] { return inFront(dialog) && !window->isActive(); }, 3000), "Esc did not give the dialog the keys back");
+        if (const HWND nameBox = ::GetDlgItem(dialog, 0x47C); ok && nameBox) {
+            RECT r {};
+            ::GetWindowRect(nameBox, &r);
+            moveTo({(r.left + r.right) / 2, (r.top + r.bottom) / 2});
+            pump(100);
+            click();
+            pump(400);
+            if (inFront(dialog))
+                type("77");
+            pump(600);
+            // The box's own edit: the ComboBoxEx32 around it tells no text.
+            const auto typedThere = [&] {
+                GUITHREADINFO info {sizeof info};
+                wchar_t text[MAX_PATH] {};
+                if (::GetGUIThreadInfo(::GetWindowThreadProcessId(dialog, nullptr), &info) && info.hwndFocus
+                    && ::IsChild(nameBox, info.hwndFocus))
+                    ::SendMessageTimeoutW(info.hwndFocus, WM_GETTEXT, MAX_PATH, reinterpret_cast<LPARAM>(text),
+                        SMTO_ABORTIFHUNG, 1000, nullptr);
+                return QString::fromWCharArray(text);
+            };
+            part.insert(u"name_box_typed"_s, typedThere());
+            part.insert(u"bar_stayed_out"_s, !window->isActive());
+            check(!window->isActive() && typedThere().contains(u"77"_s), "keys typed in the file name box went to the bar");
+        }
+        part.insert(u"key_left_down"_s, keysOrButtonsDown());
+        check(!keysOrButtonsDown(), "a key is left down after typing");
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, true);
+        report.insert(u"type_round"_s, part);
+    }
+
+    // 7. Beside an Open dialog, a file used lately is listed itself (GitHub
+    // #686; --recent-round, run with WINSHUN_RECENT=own: the probe's history
+    // alone, not the user's Windows list): one picked through the bar, then
+    // the Recent view.
+    if (ok && args.contains(u"--recent-round"_s)) {
+        QJsonObject part;
+        check(qEnvironmentVariable("WINSHUN_RECENT") == u"own"_s, "--recent-round reads the user's recent files without WINSHUN_RECENT=own");
+        const QString typedFile = QDir::toNativeSeparators(files.filePath(kTypedFile));
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, false);
+        bar->setSuggestionSources({false, false, false, true}); // after: that applies the settings' again
+        waitForQuietInput();
+        if (!inFront(dialog))
+            bringToFront(dialog);
+        bar->toggleFocus();
+        check(ok && waitFor(inBar, 3000), "the bar did not take the keyboard for the recent files");
+        bar->setQuery(u"2068"_s);
+        const bool found = waitFor(
+            [&] { return bar->results()->rowCount() > 0 && samePath(bar->results()->pathAt(0), typedFile); }, 8000);
+        check(found, "the file to pick was not found");
+        if (found)
+            bar->choose(0); // as Ctrl+Enter: the dialog goes there, the name in its box
+        check(waitFor([&] { return inFront(dialog) && !window->isActive(); }, 3000), "the dialog did not come back");
+        pump(1000);
+        bar->toggleFocus();
+        check(waitFor(inBar, 3000), "the bar did not take the keyboard again");
+        bar->toggleQuickView(DialogBar::RecentView);
+        const auto listed = [&] {
+            for (int at = 0; at < bar->results()->rowCount(); ++at) {
+                const SearchResult* row = bar->results()->at(at);
+                if (row && samePath(row->path, typedFile))
+                    return !row->isDir;
+            }
+            return false;
+        };
+        const bool file = waitFor(listed, 5000);
+        part.insert(u"file_listed"_s, file);
+        QJsonArray rows;
+        for (int at = 0; at < bar->results()->rowCount(); ++at) {
+            if (const SearchResult* row = bar->results()->at(at))
+                rows.append(QJsonObject {{u"path"_s, row->path}, {u"folder"_s, row->isDir}});
+        }
+        part.insert(u"rows"_s, rows);
+        check(file, "the file just picked is not in the Recent view as a file");
+        if (file)
+            grab(u"dialog-recent.png"_s);
+        bar->back();
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, true);
+        report.insert(u"recent_round"_s, part);
+    }
+
+    // 8. The pointer resting on the bar (--hover-round; GitHub #686): the list
+    // up without the keyboard, gone as the pointer leaves; the Favorites
+    // button's view likewise, kept by a click on it; a click on a row goes
+    // there. The bar on the right of the dialog: the user's own Win顺 has its
+    // bar under it.
+    if (ok && args.contains(u"--hover-round"_s)) {
+        QJsonObject part;
+        bar->setQuery({});
+        bar->setPlace(u"right"_s);
+        bar->setHover(true);
+        waitForQuietInput();
+        if (!inFront(dialog))
+            bringToFront(dialog);
+        check(waitFor([&] { return inFront(dialog) && !window->isActive() && bar->isShown(); }, 3000),
+            "the dialog did not come back with its bar");
+        pump(800);
+        barWindow = reinterpret_cast<HWND>(window->winId());
+        const auto physical = [&](const QString& name, qreal dy = -1) -> POINT {
+            auto* item = window->findChild<QQuickItem*>(name);
+            RECT r {};
+            ::GetWindowRect(barWindow, &r);
+            if (!item)
+                return {r.left, r.top};
+            const QPointF at = item->mapToScene(QPointF(item->width() / 2, dy >= 0 ? dy : item->height() / 2));
+            const qreal dpr = window->devicePixelRatio();
+            return {r.left + qRound(at.x() * dpr), r.top + qRound(at.y() * dpr)};
+        };
+        RECT frame {};
+        ::GetWindowRect(dialog, &frame);
+        const POINT away {(frame.left + frame.right) / 2, frame.top + 12}; // the dialog's title bar
+        const auto rest = [&](POINT at) {
+            moveTo(away);
+            pump(100);
+            moveTo({at.x - 6, at.y});
+            pump(40);
+            moveTo(at);
+        };
+        rest(physical(u"dialogSearchField"_s));
+        const bool up = waitFor([&] { return bar->peeking() && bar->rows() > 0; }, 3000);
+        part.insert(u"box_opens"_s, up);
+        part.insert(u"dialog_keeps_keys"_s, inFront(dialog) && !window->isActive());
+        check(up && inFront(dialog) && !window->isActive(), "resting on the box did not open the list without the keyboard");
+        if (up) {
+            grab(u"dialog-hover-box.png"_s);
+            moveTo(physical(u"dialogResults"_s, bar->rowHeight() / 2 + 4)); // its first row
+            pump(700);
+            part.insert(u"stays_over_list"_s, bar->peeking());
+            check(bar->peeking(), "the list closed under the pointer");
+        }
+        moveTo(away);
+        const bool closed = waitFor([&] { return !bar->peeking() && bar->rows() == 0; }, 2000);
+        part.insert(u"closes_on_leaving"_s, closed);
+        check(closed, "the list stayed after the pointer left");
+        pump(300);
+        const POINT favorites = physical(u"dialogFavoritesButton"_s);
+        rest(favorites);
+        const bool view = waitFor(
+            [&] { return bar->peeking() && bar->quickView() == DialogBar::FavoritesView && bar->rows() > 0; }, 3000);
+        part.insert(u"favorites_opens"_s, view);
+        check(view, "resting on the Favorites button did not open its view");
+        if (view) {
+            grab(u"dialog-hover-favorites.png"_s);
+            moveTo(favorites);
+            pump(100);
+            click();
+            const bool kept = waitFor(
+                [&] { return inBar() && bar->quickView() == DialogBar::FavoritesView && bar->rows() > 0; }, 3000);
+            pump(400);
+            part.insert(u"click_keeps_view"_s, kept && bar->quickView() == DialogBar::FavoritesView);
+            check(kept && bar->quickView() == DialogBar::FavoritesView, "the click on Favorites closed the view hover put up");
+            bar->back();
+            check(waitFor([&] { return inFront(dialog) && !window->isActive(); }, 3000), "the dialog did not come back");
+        }
+        moveTo(away);
+        pump(600);
+        rest(physical(u"dialogSearchField"_s));
+        if (ok && waitFor([&] { return bar->peeking() && bar->rows() > 0; }, 3000)) {
+            const QString wanted = bar->results()->pathAt(0);
+            moveTo(physical(u"dialogResults"_s, bar->rowHeight() / 2 + 4));
+            pump(300);
+            click();
+            const bool went = waitFor([&] {
+                return inFront(dialog) && samePath(QString::fromStdWString(filedialog::currentFolder(dialog)), wanted);
+            }, 6000);
+            part.insert(u"row_click_goes"_s, went);
+            part.insert(u"row_clicked"_s, QDir::toNativeSeparators(wanted));
+            part.insert(u"dialog_at"_s, QString::fromStdWString(filedialog::currentFolder(dialog)));
+            check(went, "the row clicked while hover had the list up did not take the dialog there");
+        } else {
+            check(false, "resting on the box again did not open the list");
+        }
+        moveTo(away);
+        part.insert(u"key_left_down"_s, keysOrButtonsDown());
+        check(!keysOrButtonsDown(), "a button is left down after hovering");
+        bar->setHover(false);
+        bar->setPlace(u"auto"_s);
+        report.insert(u"hover_round"_s, part);
     }
 
     report.insert(u"passed"_s, ok);

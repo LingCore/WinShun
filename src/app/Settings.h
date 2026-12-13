@@ -164,6 +164,14 @@ struct Settings {
     bool dialogBarSuggestClipboard = true;
     bool dialogBarSuggestFavorites = true;
     bool dialogBarSuggestRecent = true;
+    // The pointer resting on the box or its Favorites / Recent buttons opens
+    // the list without taking the focus from the dialog (GitHub #686). Off:
+    // the list opens only as the bar has the focus.
+    bool dialogBarHover = false;
+    // Typing in the file list of an Open or Save dialog goes into the bar, as
+    // explorerTyping does in a folder window (GitHub #686). Read as
+    // explorerTyping until written: whoever has that has this.
+    bool dialogTyping = true;
     bool dialogAutoJump = false; // file dialogs go to the folder open in a file manager by themselves
     // open | back: as a dialog comes up, or only when the user comes back to
     // it from the file manager (GitHub #14: it opens where Windows left it).

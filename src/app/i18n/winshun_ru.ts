@@ -1851,6 +1851,22 @@
         <translation>Двойной щелчок по пустому месту в Arke</translation>
     </message>
     <message>
+        <source>鼠标停在对话框旁的搜索框上就展开列表</source>
+        <translation>Открывать список строки поиска у диалога при наведении</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开列表</source>
+        <translation>Открывать список при наведении мыши</translation>
+    </message>
+    <message>
+        <source>在打开和另存为窗口里直接打字搜索</source>
+        <translation>Поиск набором в окнах открытия и сохранения</translation>
+    </message>
+    <message>
+        <source>在文件列表里直接打字搜索</source>
+        <translation>Поиск набором в списке файлов</translation>
+    </message>
+    <message>
         <source>在空白处弹出文件夹快捷菜单</source>
         <translation>Быстрое меню папок на пустом месте</translation>
     </message>
@@ -11381,10 +11397,6 @@
         <translation>Неотмеченные источники не показываются даже по ↓, на поиск это не влияет; снимите все отметки, чтобы остался только поиск</translation>
     </message>
     <message>
-        <source>“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
-        <translation>«Недав.» — это недавно использованные папки: из недавних элементов Windows и истории самого WinShun (файл считается за свою папку), сначала новые, без сетевых дисков; если отключено «Запоминать поиски и открытые элементы», они не показываются</translation>
-    </message>
-    <message>
         <source>已打开文件夹</source>
         <translation>Открытые папки</translation>
     </message>
@@ -12775,6 +12787,42 @@
     <message>
         <source>打开搜索框</source>
         <translation>Открыть строку поиска</translation>
+    </message>
+    <message>
+        <source>在文件列表里直接打字搜索</source>
+        <translation>Поиск набором в списке файлов</translation>
+    </message>
+    <message>
+        <source>打字;直接打字;输入;对话框;文件列表;当前文件夹;Listary;type to search</source>
+        <translation>набор;печатать;ввод;диалог;список файлов;текущая папка;Listary;type to search</translation>
+    </message>
+    <message>
+        <source>点到文件列表里打字，直接进搜索框</source>
+        <translation>Набранное в списке файлов сразу попадает в поле поиска</translation>
+    </message>
+    <message>
+        <source>当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效</source>
+        <translation>Сначала идут результаты из текущей папки; Esc возвращает в список файлов. Переименование, поле имени файла и адресная строка не затрагиваются; в окнах программ, запущенных от имени администратора, не действует</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开列表</source>
+        <translation>Открывать список при наведении мыши</translation>
+    </message>
+    <message>
+        <source>悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover</source>
+        <translation>наведение;мышь;задержка;раскрытие;избранное;недавние;диалог;hover</translation>
+    </message>
+    <message>
+        <source>停在搜索框或收藏、最近按钮上展开，移开就收起</source>
+        <translation>Наведите на поле, «Избранное» или «Недавние», чтобы открыть; уведите мышь, чтобы закрыть</translation>
+    </message>
+    <message>
+        <source>展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着</source>
+        <translation>Клавиатура остаётся у диалога. При наведении на поле открываются частые места: для этого включите «Показывать частые места по щелчку» выше</translation>
+    </message>
+    <message>
+        <source>“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹</source>
+        <translation>«Недав.» берётся из недавних элементов Windows и истории самого WinShun, сначала новые, без сетевых дисков; если отключено «Запоминать поиски и открытые элементы», они не показываются. В окнах открытия файлов показываются недавно открытые файлы (только подходящих типов), в остальных — папки</translation>
     </message>
     <message>
         <source>在空白处弹出文件夹快捷菜单</source>
@@ -16432,6 +16480,14 @@
     <message>
         <source>未分组</source>
         <translation>Без группы</translation>
+    </message>
+    <message>
+        <source>鼠标停上去时不展开</source>
+        <translation>Не открывать список при наведении</translation>
+    </message>
+    <message>
+        <source>鼠标停上去就展开</source>
+        <translation>Открывать список при наведении</translation>
     </message>
 </context>
 <context>

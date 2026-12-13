@@ -4680,7 +4680,8 @@ void App::applyTypeToSearch()
         .arke = m_settings.arkeTyping,
         .desktop = m_settings.desktopTyping,
         .pasteFile = m_settings.pasteFileEnabled && m_settings.pasteFileCtrlV,
-        .preview = m_settings.spacePreview};
+        .preview = m_settings.spacePreview,
+        .dialog = m_settings.dialogBar && m_settings.dialogTyping};
     if (m_typing && m_typing->surfaces() == wanted)
         return;
     m_typing.reset();
@@ -4733,6 +4734,16 @@ void App::applyTypeToSearch()
             },
             Qt::QueuedConnection);
     };
+    callbacks.typedInDialog = [this](HWND dialog, unsigned vk, TypeToSearch::RequestId request) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, dialog, vk, request] {
+                qInfo().noquote() << u"Dialog typing: key 0x%1 in window 0x%2"_s.arg(vk, 2, 16, QLatin1Char('0'))
+                                         .arg(reinterpret_cast<quintptr>(dialog), 0, 16);
+                dialogTyped(dialog, request);
+            },
+            Qt::QueuedConnection);
+    };
     callbacks.pastedInto = [this](HWND view) {
         QMetaObject::invokeMethod(this, [this, view] { pasteAsFile(view); }, Qt::QueuedConnection);
     };
@@ -4755,7 +4766,36 @@ void App::applyTypeToSearch()
     m_typing->setRouted(TypeToSearch::Router::Launcher, launcherRouted());
     m_typing->setRouted(TypeToSearch::Router::Clipboard, m_keyRouter != nullptr);
     m_typing->setRouted(TypeToSearch::Router::FolderMenu, m_folderMenu && m_folderMenu->isOpen());
+    tellTypingDialog();
     tellTypingPreview();
+}
+
+// Typed in the file list of the dialog the bar is under (TypeToSearch, GitHub
+// #686): into the bar, the keys following once it has the keyboard.
+void App::dialogTyped(HWND dialog, std::uint64_t request)
+{
+    if (!m_typing || !m_typing->pending(request))
+        return;
+    const bool started = m_dialogBar && m_settings.dialogTyping && ::GetForegroundWindow() == dialog
+        && m_dialogBar->startTyping(dialog, [this, request](bool ready) {
+               if (!m_typing || !m_typing->pending(request))
+                   return;
+               if (ready)
+                   m_typing->deliver();
+               else
+                   m_typing->giveBack(request);
+           });
+    if (!started) {
+        qInfo() << "Dialog typing: the search bar cannot take it; the keys go back to the dialog";
+        m_typing->giveBack(request);
+    }
+}
+
+// The hook: the dialog whose file list takes typing now.
+void App::tellTypingDialog()
+{
+    if (m_typing)
+        m_typing->setDialog(m_dialogBar ? m_dialogBar->typingDialog() : nullptr);
 }
 
 void App::pasteAsFile(HWND view)
@@ -7335,6 +7375,14 @@ void App::applyDialogs()
                     m_dialogJump->go(dialog, std::move(path), destination);
             });
         connect(m_dialogBar.get(), &DialogBar::excludeAppRequested, this, &App::excludeFromDialogBar);
+        connect(m_dialogBar.get(), &DialogBar::typingDialogChanged, this, &App::tellTypingDialog);
+        connect(m_dialogBar.get(), &DialogBar::hoverRequested, this, [this](bool on) {
+            if (std::exchange(m_settings.dialogBarHover, on) == on)
+                return;
+            m_settings.save();
+            if (m_settingsEditor)
+                m_settingsEditor->setSettings(m_settings);
+        });
         connect(m_dialogBar.get(), &DialogBar::folderOnlyRequested, this, [this](bool on) {
             if (std::exchange(m_settings.dialogBarFolderOnly, on) == on)
                 return;
@@ -7362,6 +7410,7 @@ void App::applyDialogs()
     } else if (!m_settings.dialogBar && m_dialogBar) {
         delete m_barWindow;
         m_dialogBar.reset();
+        tellTypingDialog();
         updateCompanions();
     }
     if (m_dialogBar) {
@@ -7374,6 +7423,7 @@ void App::applyDialogs()
         m_dialogBar->setPlace(m_settings.dialogBarPlace);
         m_dialogBar->setScope(m_settings.dialogBarFolderOnly, m_settings.dialogBarFolderFirst);
         m_dialogBar->setSuggestOnFocus(m_settings.dialogBarSuggestions);
+        m_dialogBar->setHover(m_settings.dialogBarHover);
         m_dialogBar->setSuggestionSources({m_settings.dialogBarSuggestOpen, m_settings.dialogBarSuggestClipboard,
             m_settings.dialogBarSuggestFavorites, m_settings.dialogBarSuggestRecent});
         m_dialogBar->setResultOptions(m_settings.showModified, m_settings.thumbnails, m_settings.numberKeys);

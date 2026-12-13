@@ -33,9 +33,41 @@ Window {
     color: Theme.background
     title: qsTr("Win顺")
 
+    // Settings::dialogBarHover (GitHub #686): the pointer resting on the box or
+    // on the Favorites or Recent button, with another window in front, opens
+    // that list (DialogBar::peek); leaving the bar closes it. -1: on none.
+    readonly property int hoverTarget: !bar.hover || active || menuOpen ? -1
+        : favButton.visible && favButton.hovered ? DialogBar.FavoritesView
+        : recentButton.visible && recentButton.hovered ? DialogBar.RecentView
+        : boxHover.hovered && boxHover.point.position.x < trailing.x ? DialogBar.AllView : -1
+    property int hoverOpened: -1 // the view hover put up: a click on its button keeps it
+    readonly property bool pointerAway: bar.peeking && !barHover.hovered && !menuOpen
+    onHoverTargetChanged: hoverTarget >= 0 ? hoverDwell.restart() : hoverDwell.stop()
+    onPointerAwayChanged: pointerAway ? hoverLeave.restart() : hoverLeave.stop()
+
+    Timer { // the pointer rests (quicker from one list to the next)
+        id: hoverDwell
+        interval: window.bar.peeking ? 150 : 350
+        onTriggered: {
+            // A bar that came up under a pointer not moved since is not rested on.
+            if (window.hoverTarget < 0 || pointerKeys.moved() === undefined)
+                return
+            window.hoverOpened = window.hoverTarget
+            window.bar.peek(window.hoverTarget)
+        }
+    }
+    Timer { // gone, not merely over the edge for a moment
+        id: hoverLeave
+        interval: 300
+        onTriggered: window.bar.unpeek()
+    }
+    HoverHandler {
+        id: barHover
+    }
+
     onActiveChanged: {
         if (active) {
-            input.forceActiveFocus() // clicked, or double Ctrl
+            input.forceActiveFocus() // clicked, double Ctrl, or typed into
         } else {
             closeMenu()
             nameTip.dismiss()
@@ -48,6 +80,8 @@ Window {
     onVisibleChanged: {
         pointerKeys.keysMoved() // shown under a pointer that has not moved yet
         if (!visible) {
+            hoverOpened = -1
+            hoverDwell.stop()
             numberHints.closed()
             closeMenu()
             nameTip.dismiss()
@@ -78,9 +112,11 @@ Window {
             mutedButton = button
             dismiss()
         }
+        // Where hover opens a list instead (DialogBar::hover), no tip over it.
+        readonly property bool listsOpen: window.bar.hover && !window.active
         readonly property Item hoveredButton: window.menuOpen ? null
-            : favButton.visible && favButton.hovered && !favButton.pressed && mutedButton !== favButton ? favButton
-            : recentButton.visible && recentButton.hovered && !recentButton.pressed && mutedButton !== recentButton ? recentButton
+            : favButton.visible && favButton.hovered && !favButton.pressed && mutedButton !== favButton && !listsOpen ? favButton
+            : recentButton.visible && recentButton.hovered && !recentButton.pressed && mutedButton !== recentButton && !listsOpen ? recentButton
             : moreButton.visible && moreButton.hovered && !moreButton.pressed && mutedButton !== moreButton ? moreButton
             : null
         target: hoveredButton
@@ -168,6 +204,16 @@ Window {
         if (!repeated)
             openMenu(pointerRow ? takeTargetRow() : list.currentIndex)
         return true
+    }
+
+    // A click on the button of the list hover just put up keeps it (the click
+    // made the bar active); else on and off, as ever.
+    function toggleFromButton(view) {
+        if (hoverOpened === view) {
+            hoverOpened = -1
+            return
+        }
+        bar.toggleQuickView(view)
     }
 
     // Ctrl+1… (or Alt+1…) as in the launcher (see Main.qml): the nth row
@@ -275,9 +321,17 @@ Window {
     function numberUsable(number) {
         return number >= 1 && (bar.numberKeysLeft & (1 << number)) === 0
     }
-    function numberOf(index) {
-        return numberKey >= 0 && list.visible && index >= firstShownRow && index <= lastShownRow
+    function numberOf(index) { // none while hover alone has the list up: the keys are the dialog's
+        return numberKey >= 0 && list.visible && !bar.peeking && index >= firstShownRow && index <= lastShownRow
             ? index - firstShownRow + 1 : 0
+    }
+    // The row the pointer is on, -1 for none.
+    function rowUnderPointer() {
+        if (!barHover.hovered || !list.visible)
+            return -1
+        const p = list.mapFromItem(window.contentItem, barHover.point.position.x, barHover.point.position.y)
+        return p.x >= 0 && p.y >= 0 && p.x < list.width && p.y < list.height
+            ? list.indexAt(p.x + list.contentX, p.y + list.contentY) : -1
     }
     function openNumber(number) {
         const row = firstShownRow + number - 1
@@ -409,6 +463,12 @@ Window {
     Connections {
         target: window.bar
         function onEnteredByKey() { numberHints.opened() } // 打开即直达: the letters once it is in front
+        // No row current while hover alone has the list up (Enter is the
+        // dialog's); clicked into, the row under the pointer, else the first.
+        function onPeekingChanged() {
+            const at = window.bar.peeking ? -1 : window.rowUnderPointer()
+            list.currentIndex = window.bar.peeking || list.count === 0 ? -1 : at >= 0 ? at : 0
+        }
         function onNumberPressed(number) { window.openNumber(number) }
         function onHeldKey(number, open) {
             if (number > 0)
@@ -426,7 +486,7 @@ Window {
                 return // its row stays the current one
             list.stopScrolling()
             pointerKeys.keysMoved() // other rows under a pointer that did not move
-            list.currentIndex = list.count > 0 ? 0 : -1
+            list.currentIndex = list.count > 0 && !window.bar.peeking ? 0 : -1
             list.positionViewAtBeginning()
             list.contentY = list.originY - list.topMargin
         }
@@ -446,6 +506,12 @@ Window {
         y: window.bar.listAbove ? window.extraHeight : 0
         width: window.width
         height: window.bar.barHeight
+
+        HoverHandler {
+            id: boxHover
+            // Resting, not passing: each move starts the wait anew.
+            onPointChanged: if (window.hoverTarget >= 0 && !window.bar.peeking) hoverDwell.restart()
+        }
 
         Image {
             id: searchIcon
@@ -698,7 +764,14 @@ Window {
                 glyph: "ph:star"
                 activeGlyph: "ph-fill:star"
                 active: window.bar.quickView === DialogBar.FavoritesView
-                onHoveredChanged: if (!hovered && barTip.mutedButton === favButton) barTip.mutedButton = null
+                onHoveredChanged: {
+                    if (hovered)
+                        return
+                    if (barTip.mutedButton === favButton)
+                        barTip.mutedButton = null
+                    if (window.hoverOpened === DialogBar.FavoritesView)
+                        window.hoverOpened = -1
+                }
                 Accessible.role: Accessible.Button
                 Accessible.checkable: true
                 Accessible.checked: active
@@ -706,7 +779,7 @@ Window {
                 Accessible.onPressAction: clicked()
                 onClicked: {
                     barTip.mute(favButton)
-                    window.bar.toggleQuickView(DialogBar.FavoritesView)
+                    window.toggleFromButton(DialogBar.FavoritesView)
                 }
             }
 
@@ -719,7 +792,14 @@ Window {
                 glyph: "ph:clock"
                 activeGlyph: "ph-fill:clock"
                 active: window.bar.quickView === DialogBar.RecentView
-                onHoveredChanged: if (!hovered && barTip.mutedButton === recentButton) barTip.mutedButton = null
+                onHoveredChanged: {
+                    if (hovered)
+                        return
+                    if (barTip.mutedButton === recentButton)
+                        barTip.mutedButton = null
+                    if (window.hoverOpened === DialogBar.RecentView)
+                        window.hoverOpened = -1
+                }
                 Accessible.role: Accessible.Button
                 Accessible.checkable: true
                 Accessible.checked: active
@@ -727,7 +807,7 @@ Window {
                 Accessible.onPressAction: clicked()
                 onClicked: {
                     barTip.mute(recentButton)
-                    window.bar.toggleQuickView(DialogBar.RecentView)
+                    window.toggleFromButton(DialogBar.RecentView)
                 }
             }
 

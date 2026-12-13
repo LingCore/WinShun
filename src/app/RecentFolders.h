@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <vector>
 
 // The folders the user was in lately, for the bar beside file dialogs and the
@@ -82,9 +83,12 @@ public:
     // `shortcuts`: the folder of them to read; empty for Windows' Recent.
     explicit Reader(QString shortcuts = {});
 
+    // Whether a file is to be listed itself rather than its folder.
+    using ListFile = std::function<bool(const QString& path)>;
     // Newest first, at most `max`: the folders of what Windows lists as opened
-    // lately and those of `history` (Win顺's), merged by recency.
-    QStringList read(const QList<TimedPath>& history, int max);
+    // lately and those of `history` (Win顺's), merged by recency. With
+    // `listFile`, a file it takes is listed itself, and named in `files`.
+    QStringList read(const QList<TimedPath>& history, int max, const ListFile& listFile = {}, QStringList* files = nullptr);
     // Looks at the paths of the last read() again: for after a list was put
     // up, or before a read() that may wait.
     void recheck();
@@ -98,9 +102,15 @@ private:
         QHash<QString, Shortcut> shortcuts; // by shortcut path
         QHash<QString, DWORD> attributes; // by path
     };
-    QList<TimedPath> shortcutFolders(int max, const LocalDrives& drives, const Known& before);
-    // A folder, or a file's folder; empty when it is not there (or not on one of `drives`).
-    QString folderOf(const QString& path, const LocalDrives& drives, const Known& before);
+    // What a read() lists for each path (read's `listFile`, `files`).
+    struct Listing {
+        const ListFile& listFile;
+        QStringList* files;
+    };
+    QList<TimedPath> shortcutFolders(int max, const LocalDrives& drives, const Known& before, const Listing& listing);
+    // A folder, or a file's folder (the file itself as `listing` says); empty
+    // when it is not there (or not on one of `drives`).
+    QString entryOf(const QString& path, const LocalDrives& drives, const Known& before, const Listing& listing);
 
     QString m_shortcuts;
     Known m_known;

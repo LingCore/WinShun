@@ -481,6 +481,18 @@ std::vector<Entry> buildCatalog()
         e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "点进来就列出常用位置");
     }
     {
+        Entry& e = add(boolean({"Launcher/DialogBarHover", QT_TRANSLATE_NOOP("AiSettings", "鼠标停在对话框旁的搜索框上就展开列表"), "files_and_dialogs", 3,
+                                   "The pointer resting on the dialog search bar (its box, or its Favorites and Recent buttons) opens that list without taking the focus from the dialog; moving away closes it. Off by default."},
+            &Settings::dialogBarHover));
+        e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "鼠标停上去就展开列表");
+    }
+    {
+        Entry& e = add(boolean({"Launcher/DialogTyping", QT_TRANSLATE_NOOP("AiSettings", "在打开和另存为窗口里直接打字搜索"), "files_and_dialogs", 3,
+                                   "Typing in the file list of an Open or Save dialog goes into the dialog search bar (the dialog's folder first) instead of the list's jump to a name by its first letters; needs the dialog search bar (Launcher/DialogBar)."},
+            &Settings::dialogTyping));
+        e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "在文件列表里直接打字搜索");
+    }
+    {
         Entry& e = add(boolean({"Launcher/DialogBarSuggestOpen", QT_TRANSLATE_NOOP("AiSettings", "对话框常用位置列出已打开的文件夹"), "files_and_dialogs", 3,
                                    "Include folders currently open in file managers in the dialog search bar's empty-query list. Off: never listed there, even on Down."},
             &Settings::dialogBarSuggestOpen));

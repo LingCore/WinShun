@@ -1834,6 +1834,22 @@ void SettingsEditor::setDialogBarSuggestRecent(bool on)
     commit();
 }
 
+void SettingsEditor::setDialogBarHover(bool on)
+{
+    if (m_settings.dialogBarHover == on)
+        return;
+    m_settings.dialogBarHover = on;
+    commit();
+}
+
+void SettingsEditor::setDialogTyping(bool on)
+{
+    if (m_settings.dialogTyping == on)
+        return;
+    m_settings.dialogTyping = on;
+    commit();
+}
+
 void SettingsEditor::setDialogJump(bool on)
 {
     if (m_settings.dialogJump == on)

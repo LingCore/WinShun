@@ -116,6 +116,7 @@ public:
         bool desktop = false; // typing with the desktop's icons focused opens the launcher
         bool pasteFile = false; // Ctrl+V pastes the clipboard as a file
         bool preview = false; // Space on a file shows it
+        bool dialog = false; // typing in an Open or Save dialog's file list (setDialog)
         bool operator==(const Surfaces&) const = default;
     };
     enum class Pane { OneCommander, Arke };
@@ -135,6 +136,9 @@ public:
         // `attached` is true, `focus` is a third-party desktop-hosted surface
         // that App checks via UIA off the hook thread before opening.
         std::function<void(HWND desktop, HWND focus, bool attached, unsigned vk, RequestId request)> typedOnDesktop;
+        // ... in the file list of the Open or Save dialog `dialog` (setDialog):
+        // its search bar is asked for, the keys follow once it has the keyboard.
+        std::function<void(HWND dialog, unsigned vk, RequestId request)> typedInDialog;
         // Ctrl+V was taken in `view`: the Explorer tab, or the desktop's
         // window (Progman or WorkerW). On the hook's thread.
         std::function<void(HWND view)> pastedInto;
@@ -154,6 +158,10 @@ public:
     TypeToSearch& operator=(const TypeToSearch&) = delete;
 
     Surfaces surfaces() const noexcept { return m_surfaces; }
+
+    // The dialog whose file list takes typing (the one the search bar is under,
+    // GitHub #686), or none. Any thread.
+    void setDialog(HWND dialog) noexcept;
 
     // The launcher has the keyboard: the keys held back are typed into it.
     // `ready` false: it went before it was ready (hidden): the keys stay for
@@ -217,13 +225,14 @@ private:
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
     bool paneFocused(); // its main window in front, no menu, not known to be typed in elsewhere
+    bool dialogFocused(HWND& view) const; // m_dialog's file list has the focus: it
     void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander, Arke or an attached desktop is in front
     bool sourceFocused() const; // keys returned only to their original file display
     folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
     // What a window is for the keys typed over it: None when they do not
     // count (what for is not switched on, or Windows would not show them to us).
-    enum class Place { None, Explorer, Opus, OneCommander, Arke, Desktop, AttachedDesktop };
+    enum class Place { None, Explorer, Opus, OneCommander, Arke, Desktop, AttachedDesktop, Dialog };
     Place placeOf(HWND window) const;
     static bool activeBehind(HWND window); // the active window of its thread (not in front: it comes silently)
     HWND openedBehind(HWND front) const; // one that came to wait behind another before the start, or none
@@ -240,6 +249,7 @@ private:
     std::atomic<DWORD> m_threadId = 0;
     std::atomic<RequestId> m_pendingRequest = 0;
     std::atomic<unsigned> m_routed = 0; // Router bits
+    std::atomic<HWND> m_dialogGiven = nullptr; // setDialog
     static constexpr unsigned kPreviewShowing = 1, kPreviewTextPicked = 2, kPreviewHoldsFile = 4;
     std::atomic<unsigned> m_previewState = 0; // setPreview
     // timing(): steady_clock ticks, written on the hook's thread.
@@ -270,6 +280,7 @@ private:
     HWND m_sourceWindow = nullptr; // the hold's originating folder window and focus
     HWND m_sourceFocus = nullptr;
     HWND m_desktop = nullptr; // the desktop host in front, when typing or pasting there counts
+    HWND m_dialog = nullptr; // the dialog of m_dialogGiven, in front
     bool m_desktopAttached = false; // m_desktop itself is a third-party window anchored to Progman/WorkerW
     bool m_pasteTaken = false; // Ctrl+V taken, V not let go yet: its repeats and release are taken too
     spacepreview::Keys m_previewKeys;

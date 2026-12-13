@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -47,14 +48,17 @@ class SearchEngine;
 // the list offers the folders open in file managers, a path on the clipboard (a
 // file copied in Explorer too), the favorites (Favorites, the launcher's too:
 // folders, and files but in a folder picker), and the folders used lately
-// (what Windows lists as recent, then what was opened through Win顺); or,
-// set so (setSuggestOnFocus), nothing until ↓ asks for them.
+// (what Windows lists as recent, then what was opened through Win顺; beside a
+// dialog that opens files, those files too); or, set so (setSuggestOnFocus),
+// nothing until ↓ asks for them. Typing in the dialog's file list goes into
+// the box (startTyping, TypeToSearch).
 //
 // The view-model of DialogBarWindow.qml, and its window's placement: shown by
 // the dialog while that is in front (DialogJump tells), without taking the
 // focus from it; it follows the dialog around and hides with it. It goes
 // under the dialog, or on its left or right (Place); the list shows while the
-// bar has the focus, below it, or above where there is more room. As a dialog
+// bar has the focus (with setHover, while the pointer rests on it too: peek),
+// below it, or above where there is more room. As a dialog
 // first shows with no room on its side for both, it is made smaller (moved
 // where that is not enough; restored first, if it is maximised with no button
 // to restore it): the list need not cover it. Its accent border and inline
@@ -138,6 +142,10 @@ class DialogBar : public QObject {
     Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
     Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
     Q_PROPERTY(int groupStripHeight READ groupStripHeight NOTIFY layoutChanged FINAL)
+    // Settings::dialogBarHover: the pointer resting on the bar opens its list.
+    Q_PROPERTY(bool hover READ hover NOTIFY resultOptionsChanged FINAL)
+    // The list is up for the pointer alone, the keyboard still the dialog's (peek()).
+    Q_PROPERTY(bool peeking READ peeking NOTIFY peekingChanged FINAL)
 
 public:
     static constexpr int kListChrome = 9; // the divider and the list's margins (logical pixels)
@@ -166,6 +174,7 @@ public:
         OpenSettings,
         ToggleSuggestions, // listed as the bar gets the focus with nothing typed, or not (Settings::dialogBarSuggestions)
         RevealFile, // go to the containing folder and keep the user's file name
+        ToggleHover, // listed as the pointer rests on the bar, or not (Settings::dialogBarHover)
     };
     Q_ENUM(Action)
 
@@ -220,6 +229,15 @@ public:
     // Settings::dialogBarSuggestions (GitHub #417). Off: with nothing typed,
     // no list until asked for (askSuggestions).
     void setSuggestOnFocus(bool on);
+    // Settings::dialogBarHover (GitHub #686).
+    void setHover(bool on);
+    bool hover() const { return m_hover; }
+    bool peeking() const { return m_peek; }
+    // The pointer resting on the box (AllView: what the focus would list) or
+    // on the Favorites or Recent button, with another window in front: the
+    // list, without the focus. Nothing with hover off, or nothing to list.
+    Q_INVOKABLE void peek(QuickView view);
+    Q_INVOKABLE void unpeek(); // the pointer left: closed again
     // Which sources populate the empty-query suggestion list (GitHub #438).
     // Disabled sources never appear, even on ↓, without affecting search.
     void setSuggestionSources(SuggestionSources sources);
@@ -284,6 +302,14 @@ public:
     // The dialog went to the file manager's folder by itself, from `from` (DialogJump::autoJumped).
     void setOrigin(HWND dialog, const QString& from);
     bool isShown() const; // under a dialog now
+    // The dialog whose file list takes typing (TypeToSearch): the one the bar
+    // shows under; null for none.
+    HWND typingDialog() const { return m_typingDialog; }
+    // Typed in its file list (GitHub #686): the bar takes the keyboard, empty,
+    // the dialog's folder searched first. ready(true) once the keys can
+    // follow, false should they not (refused, or the bar gone). False: not
+    // that dialog, or no bar under it; ready() is then not called.
+    bool startTyping(HWND dialog, std::function<void(bool ready)> ready);
     // Double Ctrl with the dialog in front: into the box; from the box, back
     // to the dialog.
     void toggleFocus();
@@ -349,6 +375,9 @@ signals:
     void scopeChanged();
     void folderOnlyRequested(bool on); // ToggleFolderOnly: into the settings
     void suggestionsRequested(bool on); // ToggleSuggestions: ... too
+    void hoverRequested(bool on); // ToggleHover: ... too
+    void typingDialogChanged(); // see typingDialog()
+    void peekingChanged();
     void settingsRequested();
     void contextMenuKeyPressed(); // Menu key / Shift+F10 (arrive as a context-menu event, not a key)
     void resultOptionsChanged();
@@ -381,6 +410,10 @@ private:
     void showSuggestions(bool refresh = false); // nothing typed; `refresh`: the list was already up
     bool suggesting() const { return dialogbar::shouldSuggest(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_quickView); }
     void resetQuickView();
+    void setQuickViewShown(dialogbar::QuickView view);
+    void armTyping(HWND dialog); // see typingDialog()
+    void finishTyping(bool ready); // startTyping's answer
+    void clearTyped(); // the box empty, the list closed
     void ensureQuickViewAvailable();
     void rebuildFavoriteGroups();
     bool showFavoriteGroupStrip() const noexcept;
@@ -464,6 +497,9 @@ private:
     QStringList m_explorer; // open in file managers, front first
     QList<filemanager::Kind> m_explorerKinds; // where each is open
     QStringList m_recent; // folders used lately, newest first
+    // ... and, beside a dialog that opens files, files used lately of the
+    // type it shows: the keys (pathtext::pathKey) of those in m_recent.
+    QSet<QString> m_recentFiles;
     // The favorite files and folders still there (on a network: unasked),
     // in their order; the files left out in a folder picker.
     SearchResults m_favoritesThere;
@@ -475,6 +511,12 @@ private:
     QStringList m_extensions; // the Open dialog's file type: these first
     std::atomic<int> m_lookups {0}; // the newest lookAround() wins
 
+    HWND m_typingDialog = nullptr; // see typingDialog()
+    std::function<void(bool)> m_typingReady; // startTyping's, until the bar has the keyboard
+    QTimer m_typingWait; // ... or does not get it
+    bool m_typedIn = false; // typed into from the dialog's file list: its folder first
+    bool m_hover = false; // see setHover
+    bool m_peek = false; // see peek()
     bool m_suggestOnFocus = true; // see setSuggestOnFocus
     SuggestionSources m_suggestSources; // see setSuggestionSources
     bool m_suggestionsAsked = false; // ... and askSuggestions

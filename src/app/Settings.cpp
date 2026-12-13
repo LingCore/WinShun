@@ -1157,6 +1157,7 @@ void Settings::load()
     dialogBarSuggestClipboard = readOrDefault(s, u"Launcher/DialogBarSuggestClipboard"_s, d.dialogBarSuggestClipboard);
     dialogBarSuggestFavorites = readOrDefault(s, u"Launcher/DialogBarSuggestFavorites"_s, d.dialogBarSuggestFavorites);
     dialogBarSuggestRecent = readOrDefault(s, u"Launcher/DialogBarSuggestRecent"_s, d.dialogBarSuggestRecent);
+    dialogBarHover = readOrDefault(s, u"Launcher/DialogBarHover"_s, d.dialogBarHover);
     dialogAutoJump = readOrDefault(s, u"Launcher/DialogAutoJump"_s, d.dialogAutoJump);
     dialogAutoJumpWhen = readOrDefault(s, u"Launcher/DialogAutoJumpWhen"_s, d.dialogAutoJumpWhen).trimmed().toLower();
     if (dialogAutoJumpWhen != u"back")
@@ -1190,6 +1191,7 @@ void Settings::load()
     }
     // On for new installs; an ini from before without the key had it off.
     explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, firstRun ? d.explorerTyping : false);
+    dialogTyping = readOrDefault(s, u"Launcher/DialogTyping"_s, explorerTyping);
     explorerTypingFrame = readOrDefault(s, u"Launcher/ExplorerTypingFrame"_s, d.explorerTypingFrame);
     desktopTyping = readOrDefault(s, u"Launcher/DesktopTyping"_s, d.desktopTyping);
     spacePreview = readOrDefault(s, u"Launcher/SpacePreview"_s, d.spacePreview);
@@ -1796,6 +1798,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/DialogBarSuggestClipboard"_s, dialogBarSuggestClipboard);
     s.setValue(u"Launcher/DialogBarSuggestFavorites"_s, dialogBarSuggestFavorites);
     s.setValue(u"Launcher/DialogBarSuggestRecent"_s, dialogBarSuggestRecent);
+    s.setValue(u"Launcher/DialogBarHover"_s, dialogBarHover);
+    s.setValue(u"Launcher/DialogTyping"_s, dialogTyping);
     s.setValue(u"Launcher/DialogAutoJump"_s, dialogAutoJump);
     s.setValue(u"Launcher/DialogAutoJumpWhen"_s, dialogAutoJumpWhen);
     s.setValue(u"Launcher/DialogAutoJumpAsked"_s, dialogAutoJumpAsked);

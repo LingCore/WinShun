@@ -8178,13 +8178,32 @@ Window {
                     id: dialogBarRow
                     title: qsTr("对话框旁的搜索框")
                     keywords: qsTr("对话框;另存为;打开文件;保存").split(";")
-                    unlocks: [dialogBarPlaceRow, dialogBarScopeRow, dialogBarSuggestionsRow, dialogBarSuggestionSourcesRow]
+                    unlocks: [dialogTypingRow, dialogBarPlaceRow, dialogBarScopeRow, dialogBarSuggestionsRow, dialogBarHoverRow,
+                              dialogBarSuggestionSourcesRow]
                     description: qsTr("在“打开”“另存为”旁搜文件夹和文件，选中后直接转过去")
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.dialogBar
                         onToggled: (on) => window.editor.dialogBar = on
+                    }
+                }
+
+                SettingRow { // GitHub #686
+                    id: dialogTypingRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    title: qsTr("在文件列表里直接打字搜索")
+                    keywords: qsTr("打字;直接打字;输入;对话框;文件列表;当前文件夹;Listary;type to search").split(";")
+                    description: qsTr("点到文件列表里打字，直接进搜索框")
+                    tip: qsTr("当前文件夹里的结果排在前面；按 Esc 回到文件列表。改名、文件名框、地址栏里的输入不受影响；以管理员身份运行的程序的窗口里不生效")
+
+                    ToggleSwitch {
+                        objectName: "dialogTypingToggle"
+                        dpr: window.dpr
+                        checked: window.editor.dialogTyping
+                        Accessible.name: qsTr("在文件列表里直接打字搜索")
+                        onToggled: (on) => window.editor.dialogTyping = on
                     }
                 }
 
@@ -8245,6 +8264,24 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #686
+                    id: dialogBarHoverRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    title: qsTr("鼠标停上去就展开列表")
+                    keywords: qsTr("悬停;鼠标;停留;自动展开;收藏;最近;对话框;hover").split(";")
+                    description: qsTr("停在搜索框或收藏、最近按钮上展开，移开就收起")
+                    tip: qsTr("展开时不抢对话框的输入；停在搜索框上展开的是常用位置，需要上面的“点进来就列出常用位置”开着")
+
+                    ToggleSwitch {
+                        objectName: "dialogBarHoverToggle"
+                        dpr: window.dpr
+                        checked: window.editor.dialogBarHover
+                        Accessible.name: qsTr("鼠标停上去就展开列表")
+                        onToggled: (on) => window.editor.dialogBarHover = on
+                    }
+                }
+
                 SettingRow {
                     id: dialogBarSuggestionSourcesRow
                     sub: true
@@ -8253,7 +8290,7 @@ Window {
                     title: qsTr("常用位置里列出的内容")
                     keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
                     description: qsTr("未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索")
-                    tip: qsTr("“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列")
+                    tip: qsTr("“最近使用”取自 Windows 的“最近使用”记录和 Win顺 自己的历史，新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列。打开文件的窗口里列最近打开过的文件（只列它能打开的类型），别的窗口里列文件夹")
 
                     ScopeTabs {
                         objectName: "dialogBarSuggestionSourcesTabs"

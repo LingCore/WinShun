@@ -2678,6 +2678,8 @@ private slots:
         QVERIFY(!fresh.dialogBarFolderOnly && !fresh.dialogBarFolderFirst); // the whole PC (GitHub #507)
         QCOMPARE(fresh.folderMenu, u"auto"_s);
         QVERIFY(fresh.explorerTyping);
+        QVERIFY(fresh.dialogTyping); // GitHub #686: as in a folder's window
+        QVERIFY(!fresh.dialogBarHover); // its list on hover only once asked for
         QVERIFY(fresh.dialogJump);
         QVERIFY(!fresh.pasteFileEnabled);
         QVERIFY(fresh.pasteFileCtrlV && fresh.pasteFileMenu); // its ways, once it is on
@@ -2709,7 +2711,15 @@ private slots:
         QVERIFY(!upgraded.dialogBarFolderFirst); // 0.52.0 had it first with no key: the whole PC again
         QCOMPARE(upgraded.folderMenu, u"auto"_s);
         QVERIFY(!upgraded.explorerTyping); // an upgrade changes nothing
+        QVERIFY(!upgraded.dialogTyping); // ... as typing in a folder's window
         QVERIFY(!upgraded.pasteFileEnabled); // new: off, as 截图 is
+        upgraded.explorerTyping = true;
+        upgraded.dialogTyping = false;
+        upgraded.dialogBarHover = true;
+        upgraded.save();
+        ws::Settings chosen;
+        chosen.load();
+        QVERIFY(chosen.explorerTyping && !chosen.dialogTyping && chosen.dialogBarHover); // once written, its own
 
         {
             QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);

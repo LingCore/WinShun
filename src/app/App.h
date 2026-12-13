@@ -543,6 +543,10 @@ private:
     std::optional<QString> hostedPlace(HWND frame, HWND control) const; // 360文件夹's tab: hostedexplorer::place
     void folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request);
     void desktopTyped(HWND desktop, HWND focus, bool attached, std::uint64_t request); // typed on the desktop (native or desktop-attached organizer)
+    // Typed in the file list of the Open or Save dialog `dialog` the search
+    // bar is under (GitHub #686): the keys follow into the bar.
+    void dialogTyped(HWND dialog, std::uint64_t request);
+    void tellTypingDialog(); // the hook: which dialog that is now (DialogBar::typingDialog)
     // notFileList: typed in OneCommander or Arke elsewhere than a file list (TypeToSearch::giveBack)
     void typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,
         const RECT& list = {}, bool notFileList = false);
