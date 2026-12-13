@@ -89,6 +89,27 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
 
+            // While text is picked: copies it whatever window has the keyboard
+            // (a pinned preview beside an editor gets no Ctrl+C).
+            FlatButton {
+                id: copyButton
+                objectName: "previewCopy"
+                dpr: window.dpr
+                visible: window.preview.textPicked
+                flat: true
+                width: 32
+                height: 32
+                glyph: "ph:copy"
+                Accessible.name: qsTr("复制选中的文字")
+                onClicked: window.preview.copySelection()
+                Component.onCompleted: window.frame.addControl(copyButton)
+
+                HoverTip {
+                    target: copyButton.hovered ? copyButton : null
+                    text: copyButton.Accessible.name
+                    dpr: window.dpr
+                }
+            }
             FlatButton {
                 dpr: window.dpr
                 id: openButton
@@ -100,6 +121,27 @@ Window {
                 text: qsTr("打开")
                 onClicked: window.preview.openFile()
                 Component.onCompleted: window.frame.addControl(openButton)
+            }
+            // 空格预览 固定 (GitHub #691): a preview pane beside the folder.
+            FlatButton {
+                id: pinButton
+                objectName: "previewPin"
+                readonly property bool pinned: window.quickLook?.pinned ?? false
+                dpr: window.dpr
+                visible: window.quickLook?.canPin ?? false
+                flat: true
+                width: 32
+                height: 32
+                glyph: pinned ? "ph-fill:push-pin" : "ph:push-pin"
+                Accessible.name: pinned ? qsTr("取消固定") : qsTr("固定在旁边，切到别的窗口也不关")
+                onClicked: window.quickLook.togglePin()
+                Component.onCompleted: window.frame.addControl(pinButton)
+
+                HoverTip {
+                    target: pinButton.hovered ? pinButton : null
+                    text: pinButton.Accessible.name
+                    dpr: window.dpr
+                }
             }
             // As large as the screen lets it be, and back (a double click on
             // the header too): the launcher's names stay in sight beside it.

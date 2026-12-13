@@ -90,6 +90,7 @@ class FilePreview : public QObject {
     // click on the header. Kept from one file to the next, and by whoever
     // owns it from one run to the next.
     Q_PROPERTY(bool enlarged READ enlarged WRITE setEnlarged NOTIFY enlargedChanged FINAL)
+    Q_PROPERTY(bool textPicked READ hasSelection NOTIFY selectionChanged FINAL) // the header's 复制
     // A document shown without its formatting (its text, or only what is
     // known of it): why, which PreviewBody says under it.
     Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
@@ -143,6 +144,12 @@ public:
     // centred on `screen`, larger than beside the search box, and where its
     // user drags it for as long as it stays open.
     void setStandalone(QScreen* screen);
+    QScreen* screen() const { return m_screen; } // ... that screen
+    // 空格预览 固定 (GitHub #691): the window of its own kept at `pane`, its
+    // size too whatever the file (where its user moves or sizes it from then
+    // on), until unpin() or close().
+    void pin(const QRect& pane);
+    void unpin();
     void setBuiltInOnly(bool on) { m_builtInOnly = on || m_embedded; } // 预览方式: 内置
     void setDark(bool dark);
     // Text files besides the usual ones (the content search's kinds).
@@ -200,6 +207,7 @@ public:
     // of one long line joined again. Gone with the content.
     Q_INVOKABLE void setSelection(int fromRow, int fromPos, int toRow, int toPos);
     Q_INVOKABLE QString selectedText() const;
+    Q_INVOKABLE void copySelection() const; // to the clipboard; nothing picked: nothing
     bool hasSelection() const { return m_selFromRow != m_selToRow || m_selFromPos != m_selToPos; }
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
@@ -314,6 +322,7 @@ private:
     QPointer<QScreen> m_screen; // setStandalone
     QRect m_placed; // where placeCentred put it last
     std::optional<QPoint> m_draggedTo; // its middle, once its user moved it
+    std::optional<QRect> m_pane; // pinned: where it stays
     int m_footerHeight = 0; // setFooterHeight
     QSize m_userSize; // setUserSize; empty: none
     QStringList m_facts;

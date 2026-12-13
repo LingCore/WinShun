@@ -20,6 +20,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QQuickItem>
@@ -527,6 +528,12 @@ void FilePreview::setSelection(int fromRow, int fromPos, int toRow, int toPos)
         emit selectionChanged();
 }
 
+void FilePreview::copySelection() const
+{
+    if (const QString text = selectedText(); !text.isEmpty())
+        QGuiApplication::clipboard()->setText(text);
+}
+
 QString FilePreview::selectedText() const
 {
     if (m_selFromRow == m_selToRow && m_selFromPos == m_selToPos)
@@ -595,6 +602,7 @@ void FilePreview::close()
     m_side = PreviewSide::None;
     m_draggedTo.reset(); // the next one opens in the middle again
     m_placed = {};
+    m_pane.reset();
     ++m_generation;
     m_slowTimer.stop();
     m_externalCheck.stop();
@@ -1189,6 +1197,26 @@ void FilePreview::setStandalone(QScreen* screen)
     m_screen = screen;
 }
 
+void FilePreview::pin(const QRect& pane)
+{
+    m_pane = pane;
+    if (std::exchange(m_enlarged, false))
+        emit enlargedChanged();
+    if (m_window && m_window->isVisible()) {
+        m_placed = m_window->geometry(); // wherever it is now is not a move of the pane
+        showWindow({});
+    }
+}
+
+void FilePreview::unpin()
+{
+    m_pane.reset();
+    if (m_window && m_window->isVisible()) {
+        m_draggedTo = m_window->geometry().center(); // it stays about where it is
+        m_placed = m_window->geometry();
+    }
+}
+
 // 空格预览's window: in the middle of the screen the folder is on (where its
 // user dragged it, once they have), as large as the file is worth looking at.
 QRect FilePreview::placeCentred(QSize wanted)
@@ -1197,10 +1225,15 @@ QRect FilePreview::placeCentred(QSize wanted)
     if (!screen)
         return {};
     const QRect area = screen->availableGeometry();
-    if (m_window && m_window->isVisible() && m_placed.isValid() && m_window->geometry() != m_placed)
+    if (m_window && m_window->isVisible() && m_placed.isValid() && m_window->geometry() != m_placed) {
         m_draggedTo = m_window->geometry().center();
+        if (m_pane && !m_enlarged)
+            m_pane = m_window->geometry(); // the pane moved or sized: there from now on
+    }
     if (m_enlarged)
         return enlargedPreview(area, {});
+    if (m_pane)
+        return *m_pane;
     using previewplacement::kGap;
     const int chrome = 64 + m_footerHeight; // the header row, and what is under the content
     constexpr int kPad = 32;

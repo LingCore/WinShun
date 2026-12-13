@@ -30,6 +30,10 @@ struct Item;
 // through the files, and the preview follows the selection; it closes when
 // another window comes to the front.
 //
+// Pinned (固定 in its header, GitHub #691) it is a preview pane: beside the
+// folder window, kept over other programs, and following whichever folder
+// window is used; closed by its ×, Space or Esc.
+//
 // Another program's preview (previewFile; GitHub #669) is the same window.
 // Its Space is that program's own, which calls again: only Esc, and what a
 // file held open needs, are taken from it, as hotkeys.
@@ -40,6 +44,9 @@ class QuickLook : public QObject {
     // A line under the first few previews: how to close it, and a way to turn
     // 空格预览 off for whoever did not want it.
     Q_PROPERTY(bool hint READ hint NOTIFY hintChanged FINAL)
+    Q_PROPERTY(bool pinned READ pinned NOTIFY pinnedChanged FINAL)
+    // Not another program's (previewFile): that one closes as its program has it.
+    Q_PROPERTY(bool canPin READ canPin NOTIFY stateChanged FINAL)
 
 public:
     // `stateFile`: state.ini, where 放大 and the hint are kept.
@@ -79,8 +86,13 @@ public:
     Q_INVOKABLE void dismissHint();
     Q_INVOKABLE void turnOff();
 
+    bool pinned() const { return m_pinned; }
+    bool canPin() const { return !m_external; }
+    Q_INVOKABLE void togglePin();
+
 signals:
-    void stateChanged(); // isShowing, hasTextPicked or holdsFile
+    void pinnedChanged();
+    void stateChanged(); // isShowing, hasTextPicked, holdsFile or canPin
     void heldKeysChanged(unsigned keys); // HeldKeys; none unless external()
     void hintChanged();
     void turnOffRequested();
@@ -106,6 +118,8 @@ private:
     bool m_lookAgain = false;
     bool m_buttonWasDown = false; // watchOpus: a click, once the button is up
     bool m_hint = false;
+    bool m_pinned = false; // togglePin, until closed
+    bool m_rootInFront = true; // the folder window was in front before the preview was
     bool m_external = false; // another program's (previewFile)
     bool m_follows = false; // ... whose selection it follows (Arke)
     QString m_asked; // ... the file it last named

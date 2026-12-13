@@ -6456,6 +6456,18 @@
         <source>还原</source>
         <translation>Восстановить</translation>
     </message>
+    <message>
+        <source>复制选中的文字</source>
+        <translation>Копировать выделенный текст</translation>
+    </message>
+    <message>
+        <source>取消固定</source>
+        <translation>Открепить</translation>
+    </message>
+    <message>
+        <source>固定在旁边，切到别的窗口也不关</source>
+        <translation>Закрепить рядом с папкой; не закрывается при переключении окон</translation>
+    </message>
 </context>
 <context>
     <name>QCoreApplication::App</name>
@@ -7377,16 +7389,16 @@
         <translation>Предварительный просмотр файла с помощью Space</translation>
     </message>
     <message>
-        <source>空格;预览;快速预览;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
-        <translation>пробел;просмотр;быстрый просмотр;проводник;рабочий стол;QuickLook;Seer;Directory Opus;space;preview</translation>
+        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
+        <translation>пробел;просмотр;область просмотра;закрепить;быстрый просмотр;проводник;рабочий стол;QuickLook;Seer;Directory Opus;space;preview</translation>
     </message>
     <message>
         <source>在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容</source>
         <translation>Выберите файл в Проводнике, Directory Opus или на рабочем столе и нажмите Space, чтобы посмотреть содержимое без открытия</translation>
     </message>
     <message>
-        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
-        <translation>Space или Esc закрывает, стрелки переходят к следующему файлу; удерживайте Space, чтобы посмотреть, и отпустите, чтобы закрыть. Space вводит текст обычно, при переименовании, в адресной строке и при вводе имени для перехода к файлу. С включенным QuickLook или Seer они предварительно просмотрят вместо вас</translation>
+        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
+        <translation>Space или Esc закрывает, стрелки переходят к следующему файлу; удерживайте Space, чтобы посмотреть, и отпустите, чтобы закрыть. Кнопка с булавкой в заголовке закрепляет окно рядом с папкой. Space вводит текст обычно, при переименовании, в адресной строке и при вводе имени для перехода к файлу. С включенным QuickLook или Seer они предварительно просмотрят вместо вас</translation>
     </message>
     <message>
         <source>在资源管理器里按空格预览</source>

@@ -179,6 +179,31 @@ private slots:
         QVERIFY(qAbs(rect.center().x() - area.center().x()) <= 1 && qAbs(rect.center().y() - area.center().y()) <= 1);
     }
 
+    // 空格预览 固定 (GitHub #691): a pane as tall as the folder window, right
+    // of it where there is room, else over its right side, never most of it.
+    void paneBesideTheFolderWindow()
+    {
+        const QRect area(0, 0, 2560, 1392);
+        // Room on the right: beside it, as wide as it was or as the room.
+        const QRect left = paneBeside(area, QRect(100, 100, 1200, 900), 960);
+        QCOMPARE(left, QRect(1308, 100, 960, 900));
+        QCOMPARE(paneBeside(area, QRect(100, 100, 2000, 900), 960), QRect(2108, 100, 444, 900));
+        // Maximized: over its right side, at most 45 % of it.
+        const QRect over = paneBeside(area, area, 1600);
+        QCOMPARE(over.width(), 2560 * 45 / 100);
+        QCOMPARE(over.right(), area.right() - 8);
+        QCOMPARE(over.height(), area.height() - 16);
+        QCOMPARE(paneBeside(area, area, 500).width(), 500);
+        // A small window near the bottom: all of the pane stays on the screen,
+        // and it is never less than can be read.
+        const QRect low = paneBeside(area, QRect(1900, 1250, 500, 120), 960);
+        QCOMPARE(low.size(), QSize(360, 280));
+        QVERIFY(area.contains(low));
+        // A second screen left of the first, above it.
+        const QRect second(-1280, -200, 1280, 984);
+        QCOMPARE(paneBeside(second, QRect(-1200, -100, 700, 600), 960), QRect(-492, -100, 484, 600));
+    }
+
     // Enlarged: the work area's whole height, the launcher's names never under it.
     void enlargedLeavesTheNames_data()
     {

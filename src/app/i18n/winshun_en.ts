@@ -6442,6 +6442,18 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <source>还原</source>
         <translation>Restore</translation>
     </message>
+    <message>
+        <source>复制选中的文字</source>
+        <translation>Copy the selected text</translation>
+    </message>
+    <message>
+        <source>取消固定</source>
+        <translation>Unpin</translation>
+    </message>
+    <message>
+        <source>固定在旁边，切到别的窗口也不关</source>
+        <translation>Pin beside the folder; stays open over other windows</translation>
+    </message>
 </context>
 <context>
     <name>QCoreApplication::App</name>
@@ -7360,16 +7372,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Preview a file with Space</translation>
     </message>
     <message>
-        <source>空格;预览;快速预览;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
-        <translation>space;preview;quick look;peek;QuickLook;Seer;explorer;desktop;Directory Opus;DOpus</translation>
+        <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>
+        <translation>space;preview;preview pane;pin;quick look;peek;QuickLook;Seer;explorer;desktop;Directory Opus;DOpus</translation>
     </message>
     <message>
         <source>在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容</source>
         <translation>Select a file in File Explorer, Directory Opus or on the desktop and press Space to see it without opening it</translation>
     </message>
     <message>
-        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
-        <translation>Space or Esc closes it, the arrows go to the next file; hold Space to peek and let go to close. Space types as usual while renaming, in the address bar and while typing a name to jump to it. With QuickLook or Seer running, they preview instead</translation>
+        <source>再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览</source>
+        <translation>Space or Esc closes it, the arrows go to the next file; hold Space to peek and let go to close. The pin in its title bar keeps it beside the folder window. Space types as usual while renaming, in the address bar and while typing a name to jump to it. With QuickLook or Seer running, they preview instead</translation>
     </message>
     <message>
         <source>在资源管理器里按空格预览</source>

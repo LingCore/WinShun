@@ -1,6 +1,7 @@
 #include "QuickLook.h"
 
 #include "FilePreview.h"
+#include "PreviewPlacement.h"
 #include "platform/ComWorker.h"
 #include "platform/ExplorerSelection.h"
 #include "platform/FileManagers.h"
@@ -13,9 +14,11 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QScreen>
 
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -48,6 +51,46 @@ QScreen* screenOfWindow(HWND window)
             native && native->handle() == monitor)
             return screen;
     return QGuiApplication::primaryScreen();
+}
+
+// The files a pinned preview goes on with when `front` is a folder window: its
+// tab (Explorer) or file display (Opus), null for the desktop; none: it is not.
+std::optional<HWND> filesOf(HWND front)
+{
+    if (folderview::desktopHostOf(front) == folderview::DesktopHost::Shell)
+        return HWND(nullptr);
+    if (folderview::isOpusLister(front)) {
+        const HWND view = folderview::opusTypingView(front);
+        return view ? std::optional(view) : std::nullopt;
+    }
+    wchar_t name[32] {};
+    ::GetClassNameW(front, name, int(std::size(name)));
+    if (std::wstring_view(name) != L"CabinetWClass")
+        return std::nullopt;
+    const HWND tab = ::FindWindowExW(front, nullptr, L"ShellTabWindowClass", nullptr);
+    return tab ? std::optional(tab) : std::nullopt;
+}
+
+// Where a pinned preview goes, `width` wide before: beside the folder window
+// `root`; with none (the desktop, `tab` null), at the right of `screen`.
+QRect paneFor(HWND root, HWND tab, QScreen* screen, int width)
+{
+    if (tab)
+        screen = screenOfWindow(root);
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect area = screen->availableGeometry();
+    QRect folder = area;
+    RECT frame {};
+    MONITORINFO monitor {sizeof monitor};
+    if (tab && SUCCEEDED(::DwmGetWindowAttribute(root, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof frame))
+        && ::GetMonitorInfoW(::MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        const qreal scale = screen->devicePixelRatio(); // Qt: a screen's origin in pixels, its size scaled
+        folder = QRect(screen->geometry().x() + qRound((frame.left - monitor.rcMonitor.left) / scale),
+            screen->geometry().y() + qRound((frame.top - monitor.rcMonitor.top) / scale),
+            qRound((frame.right - frame.left) / scale), qRound((frame.bottom - frame.top) / scale));
+    }
+    return paneBeside(area, folder, width);
 }
 
 } // namespace
@@ -100,11 +143,26 @@ void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
         open(root, tab);
         break;
     case spacepreview::Act::Close:
+        // Pinned: Enter opens the file and the pane stays; Space in another
+        // folder window shows that one's file.
+        if (m_pinned && vk == VK_RETURN)
+            break;
+        if (m_pinned && vk == VK_SPACE && root != m_root) {
+            m_root = root;
+            m_tab = tab;
+            look();
+            break;
+        }
         close();
         break;
     case spacepreview::Act::Follow:
-        if (isShowing())
+        if (isShowing()) {
+            if (m_pinned && root != m_root) {
+                m_root = root;
+                m_tab = tab;
+            }
             QTimer::singleShot(kAfterKey, this, &QuickLook::look);
+        }
         break;
     case spacepreview::Act::Copy:
         if (const QString text = m_preview->selectedText(); !text.isEmpty())
@@ -135,6 +193,7 @@ void QuickLook::previewFile(HWND owner, const QString& path)
         m_follows = follows;
         m_root = owner;
         m_tab = follows ? owner : nullptr;
+        m_rootInFront = true;
         m_waiting = true;
         m_lookAgain = false;
         if (std::exchange(m_hint, false)) // about Space in File Explorer: not this one's
@@ -187,6 +246,7 @@ void QuickLook::open(HWND root, HWND tab)
     m_waiting = true;
     m_lookAgain = false;
     m_buttonWasDown = false;
+    m_rootInFront = true;
     // The desktop spans every monitor: the one the pointer is on.
     QScreen* screen = tab ? screenOfWindow(root) : QGuiApplication::screenAt(QCursor::pos());
     m_preview->setStandalone(screen ? screen : QGuiApplication::primaryScreen());
@@ -205,8 +265,24 @@ void QuickLook::close()
     m_watch.stop();
     m_watch.setInterval(kWatchEvery);
     m_preview->close();
+    if (std::exchange(m_pinned, false))
+        emit pinnedChanged();
     if (was)
         emit stateChanged();
+}
+
+void QuickLook::togglePin()
+{
+    if (!m_preview->isOpen() || m_external)
+        return;
+    m_pinned = !m_pinned;
+    if (m_pinned) {
+        const QQuickWindow* window = m_preview->window();
+        m_preview->pin(paneFor(m_root, m_tab, m_preview->screen(), window ? window->width() : 640));
+    } else {
+        m_preview->unpin();
+    }
+    emit pinnedChanged();
 }
 
 void QuickLook::look()
@@ -269,22 +345,37 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
 
 void QuickLook::watch()
 {
-    if (!m_preview->isOpen() || !::IsWindow(m_root) || ::IsIconic(m_root) || !::IsWindowVisible(m_root)) {
+    const auto gone = [this] { return !::IsWindow(m_root) || ::IsIconic(m_root) || !::IsWindowVisible(m_root); };
+    if (!m_preview->isOpen() || (!m_pinned && gone())) {
         close();
         return;
     }
-    if (const HWND front = ::GetForegroundWindow(); front && front != m_root) {
+    const HWND front = ::GetForegroundWindow();
+    if (front && !m_preview->owns(front))
+        m_rootInFront = front == m_root;
+    if (front && front != m_root) {
         if (m_preview->owns(front)) {
             // A click into a document: the keys go back to the files, once the
-            // button is up (taken during a drag, the drag would end).
-            if (!((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8000))
+            // button is up (taken during a drag, the drag would end). Not to
+            // them when clicked from another program (pinned).
+            if (m_rootInFront && !gone() && !((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8000))
                 ::SetForegroundWindow(m_root);
+        } else if (m_pinned) {
+            // Kept over other programs; in another folder window, its files from now on.
+            const std::optional<HWND> files = filesOf(front);
+            if (!files)
+                return;
+            m_root = front;
+            m_tab = *files;
+            m_rootInFront = true;
         } else if (m_external ? ::GetAncestor(front, GA_ROOTOWNER) != m_root // its own menus and dialogs: still there
                               : m_tab || folderview::desktopHostOf(front) != folderview::DesktopHost::Shell) {
             close();
             return;
         }
     }
+    if (gone())
+        return; // pinned: what is shown stays
     if (m_external && !m_follows)
         return;
     if (folderview::isOpusLister(m_root)) {

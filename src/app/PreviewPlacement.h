@@ -120,6 +120,27 @@ inline QRect centredPreview(const QRect& area, QSize size, std::optional<QPoint>
     return rect;
 }
 
+// 空格预览 固定 (GitHub #691): a pane beside `folder`, the folder window, and as
+// tall: right of it where there is room, else over its right side, then no
+// more than 45 % of it. `width`: what the window was.
+inline QRect paneBeside(const QRect& area, const QRect& folder, int width)
+{
+    using namespace previewplacement;
+    const QRect inner = area.adjusted(kGap, kGap, -kGap, -kGap);
+    const int after = folder.x() + folder.width() + kGap; // where the pane starts beside it
+    const int room = inner.x() + inner.width() - after;
+    int x = after;
+    if (room >= kSmallest.width()) {
+        width = std::clamp(width, kSmallest.width(), room);
+    } else {
+        width = std::clamp(width, kSmallest.width(), std::max(kSmallest.width(), folder.width() * 45 / 100));
+        x = std::min(folder.x() + folder.width(), inner.x() + inner.width()) - width;
+    }
+    const int height = std::min(std::max(folder.height(), kSmallest.height()), inner.height());
+    const int y = std::clamp(folder.y(), inner.y(), inner.y() + inner.height() - height);
+    return {std::max(x, inner.x()), y, std::min(width, inner.width()), height};
+}
+
 // The window's place: on `side` when one was chosen and it still has room
 // (it does not jump from side to side as the arrows go through small and
 // large files), else on the side chosen for `document`. `fit` gives the
