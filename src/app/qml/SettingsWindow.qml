@@ -4419,6 +4419,7 @@ Window {
 
                     title: qsTr("不搜索的文件夹")
                     keywords: qsTr("排除;忽略;隐藏;黑名单;手动输入;环境变量;exclude").split(";")
+                    tip: qsTr("Win顺 自己的数据文件夹本来就不收录；要找里面的文件，在搜索框里输入它的路径，临时搜一次")
                     values: window.editor.excludedPaths
                     // GitHub #351: indexed all the same for the programs asking over the Everything interface.
                     description: window.editor.everythingCompat

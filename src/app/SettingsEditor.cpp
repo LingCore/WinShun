@@ -4728,6 +4728,7 @@ QVariantList SettingsEditor::folders() const
         return std::ranges::find_if(
             m_folderStatuses, [&](const IndexService::FolderStatus& s) { return win32::equalsIgnoreCase(s.path, key); });
     };
+    const OwnFolders own = m_settings.ownFolders();
     QVariantList list;
     for (qsizetype i = 0; i < m_settings.indexFolders.size(); ++i) {
         const QString path = rawDisplayPath(m_settings.indexFolders[i]);
@@ -4754,6 +4755,9 @@ QVariantList SettingsEditor::folders() const
             status = network          ? tr("这是网络或 WSL 位置，请在“网络与 WSL”里添加")
                 : hasEnvVar(path)     ? tr("环境变量未展开为完整路径，暂时不会索引")
                                       : tr("不是完整的文件夹路径，不会索引");
+        } else if (own.holds(key)) { // added by hand: said, not taken for indexed with the drive
+            tone = u"warn"_s;
+            status = tr("Win顺 自己的文件夹，不会索引；在搜索框里输入它的路径可以临时搜");
         } else if (m_settings.selectedDrives && !m_settings.selectedDrives->contains(QString::fromStdWString(key.substr(0, 2)))) {
             tone = u"warn"_s;
             status = tr("所在的磁盘未勾选，不会索引");

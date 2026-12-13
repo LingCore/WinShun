@@ -32,6 +32,21 @@ struct CrawlRules {
     bool operator==(const CrawlRules&) const = default;
 };
 
+// The folders Win顺 leaves out of the index on its own, whatever 不搜索的
+// 文件夹 lists (Settings::ownFolders): its data folder (search history,
+// clipboard, logs and the index, written all the time) and, moved elsewhere,
+// the index's. The plugins installed in the data folder are indexed all the
+// same (GitHub #406). As the index names them; empty: none.
+struct OwnFolders {
+    std::wstring data;
+    std::wstring index; // moved out of data
+    std::wstring plugins; // in data, indexed
+    // Whether it is left out: in data (not in plugins), or in index. Asked for
+    // by name, such a folder is walked on the disk (Launcher).
+    [[nodiscard]] bool holds(std::wstring_view path) const;
+    bool operator==(const OwnFolders&) const = default;
+};
+
 struct VolumeInfo {
     std::wstring root; // "C:"
     std::uint32_t serial = 0;

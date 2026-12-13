@@ -11084,8 +11084,8 @@ void App::tellLauncherFolders()
     for (const std::wstring& path : m_settings.indexFolderPaths())
         chosen.push_back(QString::fromStdWString(path));
     m_launcher->setChosenFolders(m_foldersInEffect, chosen, m_settings.folderHintDismissed);
-    m_launcher->setExcludedFolders(
-        m_settings.excludedPaths, m_settings.excludedNames, m_settings.everythingCompat, m_settings.selectedDrives);
+    m_launcher->setExcludedFolders(m_settings.excludedPaths, m_settings.excludedNames, m_settings.everythingCompat,
+        m_settings.selectedDrives, m_settings.ownFolders());
 }
 
 void App::addFolderFromLauncher(const QString& path)

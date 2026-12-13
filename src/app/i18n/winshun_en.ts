@@ -8528,6 +8528,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Nothing in these folders appears in results; manual input and environment variables like %TEMP% are supported</translation>
     </message>
     <message>
+        <source>Win顺 自己的数据文件夹本来就不收录；要找里面的文件，在搜索框里输入它的路径，临时搜一次</source>
+        <translation>WinShun&apos;s own data folder is not indexed either; to find a file in it, type its path in the search box and search it once</translation>
+    </message>
+    <message>
         <source>选择不需要搜索的文件夹</source>
         <translation>Choose a folder to exclude</translation>
     </message>
@@ -17699,6 +17703,14 @@ Content index: %5</translation>
         <translation>This folder is excluded from the index</translation>
     </message>
     <message>
+        <source>Win顺 自己的数据文件夹没搜</source>
+        <translation>WinShun&apos;s own data folder was not searched</translation>
+    </message>
+    <message>
+        <source>这是 Win顺 自己的文件夹，未建索引</source>
+        <translation>WinShun&apos;s own folder, not indexed</translation>
+    </message>
+    <message>
         <source>这个磁盘不在索引范围内</source>
         <translation>This drive is not in the index</translation>
     </message>
@@ -21124,6 +21136,10 @@ Content index: %5</translation>
     <message>
         <source>在“不搜索的文件夹”里，不会索引</source>
         <translation>In the excluded folders: not indexed</translation>
+    </message>
+    <message>
+        <source>Win顺 自己的文件夹，不会索引；在搜索框里输入它的路径可以临时搜</source>
+        <translation>WinShun&apos;s own folder, never indexed; type its path in the search box to search it once</translation>
     </message>
     <message>
         <source>所在的磁盘现在不在，接上后再索引</source>

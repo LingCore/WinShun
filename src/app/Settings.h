@@ -921,6 +921,10 @@ struct Settings {
 
     bool operator==(const Settings&) const = default;
 
+    // Win顺's own folders, as the index names them (OwnFolders). A drive's root
+    // is never one (an empty drive chosen for the index): that would leave the
+    // whole drive out.
+    [[nodiscard]] OwnFolders ownFolders() const;
     // What the index leaves out. With everythingCompat, the folders the user
     // excluded are not left out of it but of Win顺's own searches
     // (hiddenRules; GitHub #351): the programs asking over the Everything

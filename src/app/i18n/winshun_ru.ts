@@ -8553,6 +8553,10 @@
         <translation>Ничего из этих папок не появляется в результатах; поддерживаются ручной ввод и переменные среды вроде %TEMP%</translation>
     </message>
     <message>
+        <source>Win顺 自己的数据文件夹本来就不收录；要找里面的文件，在搜索框里输入它的路径，临时搜一次</source>
+        <translation>Собственная папка данных WinShun тоже не индексируется; чтобы найти в ней файл, введите её путь в строке поиска и выполните разовый поиск</translation>
+    </message>
+    <message>
         <source>选择不需要搜索的文件夹</source>
         <translation>Выберите папку, которую нужно исключить</translation>
     </message>
@@ -17795,6 +17799,14 @@
         <translation>Эта папка исключена из индекса</translation>
     </message>
     <message>
+        <source>Win顺 自己的数据文件夹没搜</source>
+        <translation>Собственная папка данных WinShun не просмотрена</translation>
+    </message>
+    <message>
+        <source>这是 Win顺 自己的文件夹，未建索引</source>
+        <translation>Это собственная папка WinShun, она не проиндексирована</translation>
+    </message>
+    <message>
         <source>这个磁盘不在索引范围内</source>
         <translation>Этот диск не входит в индекс</translation>
     </message>
@@ -21283,6 +21295,10 @@
     <message>
         <source>在“不搜索的文件夹”里，不会索引</source>
         <translation>В исключенных папках: не индексируется</translation>
+    </message>
+    <message>
+        <source>Win顺 自己的文件夹，不会索引；在搜索框里输入它的路径可以临时搜</source>
+        <translation>Собственная папка WinShun не индексируется; введите её путь в строке поиска, чтобы поискать один раз</translation>
     </message>
     <message>
         <source>所在的磁盘现在不在，接上后再索引</source>

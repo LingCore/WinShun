@@ -1191,16 +1191,17 @@ void Launcher::setChosenFolders(bool only, const QStringList& folders, bool note
 }
 
 void Launcher::setExcludedFolders(const QStringList& paths, const QStringList& names, bool everythingCompat,
-    const std::optional<QStringList>& selectedDrives)
+    const std::optional<QStringList>& selectedDrives, const OwnFolders& own)
 {
     if (paths == m_excludedPathsRaw && names == m_excludedNamesRaw && everythingCompat == m_everythingCompat
-        && selectedDrives == m_selectedDrives)
+        && selectedDrives == m_selectedDrives && own == m_ownFolders)
         return;
     const bool compatChanged = everythingCompat != m_everythingCompat;
     m_excludedPathsRaw = paths;
     m_excludedNamesRaw = names;
     m_everythingCompat = everythingCompat;
     m_selectedDrives = selectedDrives;
+    m_ownFolders = own;
     m_outsideKnown = false;
 
     CrawlRules rules;
@@ -1232,16 +1233,15 @@ void Launcher::setExcludedFolders(const QStringList& paths, const QStringList& n
         std::wstring wide;
     };
     std::vector<Candidate> candidates;
-    candidates.reserve(static_cast<std::size_t>(paths.size()));
-    for (const QString& raw : paths) {
-        const QString trimmed = raw.trimmed();
-        if (trimmed.isEmpty())
-            continue;
-        std::wstring norm = Settings::excludedCompareKey(trimmed);
+    candidates.reserve(static_cast<std::size_t>(paths.size()) + 1);
+    // Only a folder of a local disk can be walked (`ownPriority`: 0 means by
+    // where it lies).
+    const auto consider = [&](const QString& trimmed, std::wstring norm, int ownPriority) {
         if (norm.size() < 3 || norm[1] != L':' || norm[2] != L'\\' || norm.find(L'%') != std::wstring::npos
             || unc::isUnc(norm))
-            continue;
-        const int priority = atOrUnder(norm, winSxs) ? 2
+            return;
+        const int priority = ownPriority                                        ? ownPriority
+                           : atOrUnder(norm, winSxs)                             ? 2
                            : (atOrUnder(norm, windir) || atOrUnder(norm, winRe)) ? 1
                                                                                  : 0;
         const QString qpath = QString::fromStdWString(norm);
@@ -1249,7 +1249,13 @@ void Launcher::setExcludedFolders(const QStringList& paths, const QStringList& n
             && trimmed.indexOf(u'%', 1) == trimmed.size() - 1;
         const QString label = bareEnvVar ? trimmed : folderLabel(qpath);
         candidates.push_back({ExcludedFolder {trimmed, qpath, label, priority}, std::move(norm)});
+    };
+    for (const QString& raw : paths) {
+        if (const QString trimmed = raw.trimmed(); !trimmed.isEmpty())
+            consider(trimmed, Settings::excludedCompareKey(trimmed), 0);
     }
+    // Win顺's data folder is left out as much as those: offered with them.
+    consider(QString::fromStdWString(own.data), own.data, ExcludedFolder::kOwnPriority);
     m_excludedFolders.clear();
     m_excludedFolders.reserve(candidates.size());
     for (std::size_t i = 0; i < candidates.size(); ++i) {
@@ -1464,6 +1470,8 @@ Launcher::OutsideTarget Launcher::outsideTarget() const
                 : m_excludedCrawler->isExcludedDir(key.substr(0, 2), key.substr(0, 2)));
     if (excluded)
         kind = OutsideTarget::Kind::Excluded;
+    else if (!key.empty() && m_ownFolders.holds(key)) // left out whatever the lists say
+        kind = OutsideTarget::Kind::OwnFolder;
     else if (m_foldersOnly && !pathtext::inChosenFolders(m_chosenFolders, target))
         kind = OutsideTarget::Kind::NotChosen;
     else if (!m_foldersOnly && m_selectedDrives && !m_selectedDrives->contains(target.left(2), Qt::CaseInsensitive))
@@ -1489,7 +1497,7 @@ bool Launcher::searchesOneFolder() const
 std::vector<const Launcher::ExcludedFolder*> Launcher::applicableExcludedFolders() const
 {
     std::vector<const ExcludedFolder*> result;
-    if (m_everythingCompat || m_excludedFolders.empty())
+    if (m_excludedFolders.empty())
         return result;
     const QString text = searchText();
     const pathtext::TypedPath typed = regexTerms() ? pathtext::TypedPath() : pathtext::splitTyped(text);
@@ -1497,6 +1505,8 @@ std::vector<const Launcher::ExcludedFolder*> Launcher::applicableExcludedFolders
                               : (m_panel && !m_folderFilter.isEmpty()) ? m_folderFilter
                                                                        : QString();
     for (const ExcludedFolder& entry : m_excludedFolders) {
+        if (m_everythingCompat && !entry.own())
+            continue; // indexed all the same: 排除目录里有 N 项 shows them
         if (m_foldersOnly) {
             if (!pathtext::inChosenFolders(m_chosenFolders, entry.path))
                 continue;
@@ -1614,6 +1624,10 @@ QVariantList Launcher::leftOutHints() const
                 else
                     add(kExcludedSettingsHint, tr("这个文件夹在排除目录里，未建索引"), tr("排除设置…"));
                 break;
+            case OutsideTarget::Kind::OwnFolder: // never indexed: no settings to send to
+                if (!m_hintsTaken.contains(walkKind))
+                    add(walkKind, tr("这是 Win顺 自己的文件夹，未建索引"), tr("这次也搜它"));
+                break;
             case OutsideTarget::Kind::NotChosen:
                 if (!m_hintsTaken.contains(walkKind))
                     add(walkKind, tr("这个文件夹不在索引范围内"), tr("这次也搜它"), kAddFolderHint + outside.folder, tr("加入索引"));
@@ -1629,10 +1643,12 @@ QVariantList Launcher::leftOutHints() const
             case OutsideTarget::Kind::None:
                 break;
             }
-        } else if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty() && !m_everythingCompat
+        } else if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty()
             && !m_hintsTaken.contains(kExcludedFoldersHint)) {
             const std::vector<const ExcludedFolder*> excluded = applicableExcludedFolders();
-            if (excluded.size() == 1) {
+            if (excluded.size() == 1 && excluded.front()->own()) {
+                add(kExcludedFoldersHint, tr("Win顺 自己的数据文件夹没搜"), tr("这次也搜它"));
+            } else if (excluded.size() == 1) {
                 add(kExcludedFoldersHint, tr("排除目录 %1 没搜").arg(excluded.front()->label), tr("这次也搜它"),
                     kExcludedSettingsHint, tr("排除设置…"));
             } else if (!excluded.empty()) {

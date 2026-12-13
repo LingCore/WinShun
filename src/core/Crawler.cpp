@@ -441,6 +441,12 @@ bool listed(const std::vector<std::wstring>& folders, std::wstring_view path)
 
 } // namespace
 
+bool OwnFolders::holds(std::wstring_view path) const
+{
+    const auto in = [path](std::wstring_view dir) { return !dir.empty() && atOrUnder(path, dir); };
+    return (in(data) && !in(plugins)) || in(index);
+}
+
 Crawler::Crawler(CrawlRules rules)
     : m_rules(std::move(rules))
 {

@@ -4523,6 +4523,14 @@ int runSettings(const QStringList& args)
         QTemporaryDir folder;
         check(folder.isValid(), "temporary folder was not created");
         check(editor->addFolder(folder.path()).isEmpty(), "adding a folder while elevated was rejected");
+        // Win顺's own data folder added by hand (GitHub #673): its card says it
+        // is not indexed, not that the drive's index has it. Before %TEMP%,
+        // which the profile is in and would take its place.
+        check(editor->addFolder(Settings::dataDir()).isEmpty(), "adding the data folder was rejected");
+        check(!editor->folders().isEmpty()
+                && editor->folders().last().toMap().value(u"status"_s).toString().startsWith(u"Win顺 自己的文件夹"_s),
+            "the data folder's card does not say it is not indexed");
+        editor->removeFolder(static_cast<int>(editor->folders().size()) - 1);
         // Manual input & %VAR% preservation (#421): indexed folders and excluded paths.
         check(editor->addFolder(u"\"%TEMP%/\""_s).isEmpty(), "adding %TEMP% indexed folder failed");
         check(!editor->addFolder(u"%TEMP%"_s).isEmpty(), "duplicate %TEMP% indexed folder was accepted");
@@ -19110,6 +19118,78 @@ bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output)
     check(u"panel_excluded_sub_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(targetFile); }));
     launcher.setFolderFilter({});
     launcher.setPanel(false);
+
+    // Win顺's own data folder (GitHub #673): never indexed, so asked for it is
+    // walked, and the hints say whose folder it is. The plugins in it are
+    // indexed: nothing is said under them.
+    {
+        const QString data = QDir::toNativeSeparators(temporary.filePath(u"own_data"_s));
+        const QString ownTarget = data + u"\\clipboard\\shot-673.png"_s;
+        QDir().mkpath(data + u"\\clipboard"_s);
+        QDir().mkpath(data + u"\\plugins"_s);
+        QFile f(ownTarget);
+        if (!f.open(QIODevice::WriteOnly) || f.write("fixture\n") < 0) return false;
+        f.close();
+        const OwnFolders own {.data = Settings::excludedCompareKey(data), .index = {},
+            .plugins = Settings::excludedCompareKey(data + u"\\plugins"_s)};
+        const auto textOf = [&](const QString& kind) { return findHint(kind).value(u"text"_s).toString(); };
+        const QString ownMissing = u"Win顺 自己的数据文件夹没搜"_s;
+
+        // Nothing excluded by the user: the data folder alone, no settings to go to.
+        launcher.setExcludedFolders({}, {}, false, std::nullopt, own);
+        launcher.setQuery(u"shot-673.png"_s);
+        check(u"own_only_hint"_s, waitFor([&] {
+            return !launcher.searching() && textOf(u"excluded-folders"_s) == ownMissing;
+        }));
+        check(u"own_only_no_settings"_s, findHint(u"excluded-folders"_s).value(u"kind2"_s).toString().isEmpty());
+        wait(60);
+        check(u"own_screenshot"_s, saveGrab(window, output.filePath(u"own-folder-empty.png"_s)));
+        launcher.searchLeftOut(u"excluded-folders"_s);
+        check(u"own_only_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(ownTarget); }));
+
+        // Its path typed.
+        const QString ownHint = u"folder:"_s + data;
+        launcher.setQuery(data + u"\\shot-673.png"_s);
+        check(u"own_typed_hint"_s, waitFor([&] {
+            return !launcher.searching() && textOf(ownHint) == u"这是 Win顺 自己的文件夹，未建索引"_s;
+        }));
+        check(u"own_typed_no_settings"_s, findHint(ownHint).value(u"kind2"_s).toString().isEmpty());
+        wait(60);
+        check(u"own_typed_screenshot"_s, saveGrab(window, output.filePath(u"own-folder-typed.png"_s)));
+        launcher.searchLeftOut(ownHint);
+        check(u"own_typed_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(ownTarget); }));
+
+        // Explorer's 用 Win顺 搜索此处 on it: walked at once, nothing to click.
+        launcher.setQuery({});
+        launcher.noteSearchHere(data);
+        launcher.setQuery(data + u"\\ shot-673"_s);
+        check(u"own_search_here_walks"_s, waitFor([&] { return !launcher.busy() && hasPath(ownTarget); }));
+
+        // Its plugins are in the index: no walk offered under them.
+        launcher.setQuery(data + u"\\plugins\\nothing-here"_s);
+        check(u"own_plugins_not_offered"_s, waitFor([&] { return !launcher.searching(); })
+            && findHint(u"folder:"_s + data + u"\\plugins"_s).isEmpty());
+
+        // With the user's own exclusions it is one of them, the settings reachable.
+        launcher.setQuery({});
+        launcher.setExcludedFolders({excludedRoot}, {}, false, std::nullopt, own);
+        launcher.setQuery(u"nothing-like-it.673"_s);
+        check(u"own_with_others_counted"_s, waitFor([&] {
+            return !launcher.searching() && textOf(u"excluded-folders"_s).contains(u" 等 2 个"_s);
+        }));
+        check(u"own_with_others_settings"_s,
+            findHint(u"excluded-folders"_s).value(u"kind2"_s).toString() == u"excluded-settings"_s);
+
+        // Everything's way of showing exclusions: theirs are indexed, this one is not.
+        launcher.setQuery({});
+        launcher.setExcludedFolders({excludedRoot}, {}, true, std::nullopt, own);
+        launcher.setQuery(u"nothing-like-it.673"_s);
+        check(u"own_in_compat"_s, waitFor([&] {
+            return !launcher.searching() && textOf(u"excluded-folders"_s) == ownMissing;
+        }));
+        launcher.setQuery({});
+        launcher.setExcludedFolders({excludedRoot, otherExcluded}, {u"node_modules"_s}, false);
+    }
 
     // 5. everythingCompat = true: in-memory HiddenFolders count + instant reveal + typed-path auto-unhide.
     const QString fullExcluded = QString::fromStdWString(Settings::excludedCompareKey(excludedRoot));

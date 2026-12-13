@@ -2098,6 +2098,20 @@ ContentSizeLimits Settings::contentSizeLimits() const
     return limits;
 }
 
+OwnFolders Settings::ownFolders() const
+{
+    const auto folder = [](const QString& path) {
+        std::wstring p = normalizePath(path);
+        return p.size() == 2 && p[1] == L':' ? std::wstring() : p;
+    };
+    OwnFolders own {.data = folder(dataDir()), .index = {}, .plugins = normalizePath(dataDir() + u"\\plugins"_s)};
+    if (!indexFolder.isEmpty()) {
+        if (std::wstring index = folder(indexDir()); !win32::equalsIgnoreCase(index, own.data))
+            own.index = std::move(index);
+    }
+    return own;
+}
+
 CrawlRules Settings::crawlRules() const
 {
     CrawlRules rules;
@@ -2107,22 +2121,17 @@ CrawlRules Settings::crawlRules() const
         if (ExcludedPath excluded = excludedPath(p); !everythingCompat || excluded.wholeDrive)
             rules.excludedPaths.push_back(std::move(excluded.path));
     }
-    // Our own files churn constantly. Not when they are a drive's root (an
-    // empty drive chosen for the index): that would leave the whole drive out.
-    const auto ownFolder = [&](const QString& folder) {
-        std::wstring path = normalizePath(folder);
-        if (!(path.size() == 2 && path[1] == L':'))
-            rules.excludedPaths.push_back(std::move(path));
-    };
-    ownFolder(dataDir());
-    if (!indexFolder.isEmpty())
-        ownFolder(indexDir());
-    // But not the plugins installed there (GitHub #406): found by name, as
-    // anything of the user's, ranked with the program folders. Each one's
-    // .data folder too: a plugin's own files, written now and then.
-    const std::wstring pluginsDir = normalizePath(dataDir() + u"\\plugins"_s);
-    rules.keptPaths.push_back(pluginsDir);
-    rules.lowPriorityPaths.push_back(pluginsDir);
+    // Our own files churn constantly (OwnFolders). But not the plugins
+    // installed there (GitHub #406): found by name, as anything of the
+    // user's, ranked with the program folders. Each one's .data folder too:
+    // a plugin's own files, written now and then.
+    const OwnFolders own = ownFolders();
+    for (const std::wstring& path : {own.data, own.index}) {
+        if (!path.empty())
+            rules.excludedPaths.push_back(path);
+    }
+    rules.keptPaths.push_back(own.plugins);
+    rules.lowPriorityPaths.push_back(own.plugins);
     for (const QString& n : excludedNames) {
         if (!n.trimmed().isEmpty() && !everythingCompat)
             rules.excludedNames.push_back(normalizeName(n));
