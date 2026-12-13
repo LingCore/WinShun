@@ -449,7 +449,7 @@ Window {
             }
             if (event.key === Qt.Key_Space) {
                 if (!event.isAutoRepeat)
-                    window.editor.spaceHeld(true)
+                    window.editor.spaceHeld(true, event.modifiers)
                 event.accepted = true
                 return
             }
@@ -457,7 +457,7 @@ Window {
         }
         function handleRelease(event) {
             if (event.key === Qt.Key_Space && !event.isAutoRepeat) {
-                window.editor.spaceHeld(false)
+                window.editor.spaceReleased()
                 event.accepted = true
             }
         }

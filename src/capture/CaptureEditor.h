@@ -309,12 +309,20 @@ public:
     }
     const CaptureKeys& keys() const { return m_keys; }
     QString pinEditKeyText() const { return m_keys.text(KeyAction::PinEdit); }
-    bool pinEditFinishes() const { return m_keys.has(KeyAction::PinEdit) && !editorTakes(m_keys.key(KeyAction::PinEdit)); }
+    // Space too, which the editor also uses held (spaceReleased).
+    bool pinEditFinishes() const
+    {
+        return m_keys.has(KeyAction::PinEdit)
+            && (m_keys.key(KeyAction::PinEdit).key() == Qt::Key_Space || !editorTakes(m_keys.key(KeyAction::PinEdit)));
+    }
     // Whether the editing window has a use of its own for `key`, whatever
     // the moment: a tool's letter or digit, the model's keys, the fixed ones
     // (fixedKey), Space (panning), Alt+F4, the user's save and pin keys.
     bool editorTakes(QKeyCombination key) const;
-    Q_INVOKABLE void spaceHeld(bool held);
+    Q_INVOKABLE void spaceHeld(bool held, int modifiers = 0);
+    // The space bar let go: a tap, where it is the pin's 编辑 key, is that key
+    // again (完成); held on, or dragged with, it was for panning.
+    Q_INVOKABLE void spaceReleased();
     // A save folder was chosen ([Capture] SaveFolder): Save goes straight into it (#194).
     void setSaveDirect(bool on) { m_model.setSaveDirect(on); }
     // The toolbar's buttons: a CaptureSession::Action; Save asks for a path
@@ -428,6 +436,9 @@ private:
     // The mouse
     bool m_pressed = false;
     bool m_space = false;
+    bool m_spaceUsed = false; // clicked, dragged or scrolled while it was held
+    QElapsedTimer m_spaceSince;
+    Qt::KeyboardModifiers m_spaceModifiers;
     bool m_panning = false;
     QPoint m_panFrom;
     QPoint m_panOrigin;

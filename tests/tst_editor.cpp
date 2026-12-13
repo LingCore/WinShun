@@ -494,6 +494,56 @@ private slots:
         QVERIFY(rig.editor.isOpen());
     }
 
+    // 编辑 set to Space, which in the editor is held to drag the picture: a
+    // tap of it is the key again (完成), a drag or a long hold is not.
+    void theSpaceBarAsThePinsEditKey()
+    {
+        const QImage picture = noise(QSize(300, 200), 9);
+        Rig rig;
+        const auto makeTarget = [&] {
+            CaptureEditor::PinTarget target;
+            target.image = picture;
+            target.picture = QRect(500, 400, 300, 200);
+            target.zoom = 1.0;
+            target.alive = [] { return true; };
+            target.setShown = [](bool) {};
+            target.replace = [](const QImage&, const QByteArray&) {};
+            return target;
+        };
+        CaptureKeys keys;
+        keys.set(KeyAction::PinEdit, QKeyCombination(Qt::Key_Space));
+        rig.editor.setKeys(keys);
+        QVERIFY(rig.editor.openPin(makeTarget()));
+        QVERIFY(rig.editor.pinEditFinishes());
+        rig.editor.spaceReleased(); // the press that opened it was the pin's
+        QVERIFY(rig.editor.isOpen());
+        rig.editor.spaceHeld(true);
+        rig.editor.mousePressed(500, 400, Qt::LeftButton, 0);
+        rig.editor.mouseReleased(500, 400, Qt::LeftButton);
+        rig.editor.spaceReleased();
+        QVERIFY(rig.editor.isOpen());
+        rig.editor.spaceHeld(true);
+        QTest::qWait(700);
+        rig.editor.spaceReleased();
+        QVERIFY(rig.editor.isOpen());
+        rig.editor.spaceHeld(true, Qt::ControlModifier); // not the key set
+        rig.editor.spaceReleased();
+        QVERIFY(rig.editor.isOpen());
+        rig.editor.spaceHeld(true);
+        rig.editor.spaceHeld(false); // the window lost the keyboard: no tap
+        QVERIFY(rig.editor.isOpen());
+        rig.editor.spaceHeld(true);
+        rig.editor.spaceReleased();
+        QVERIFY(!rig.editor.isOpen());
+
+        // Where Space is not the 编辑 key, a tap of it does nothing.
+        rig.editor.setKeys(CaptureKeys());
+        QVERIFY(rig.editor.openPin(makeTarget()));
+        rig.editor.spaceHeld(true);
+        rig.editor.spaceReleased();
+        QVERIFY(rig.editor.isOpen());
+    }
+
     void aPinsWindowSitsOnThePin()
     {
         QQuickWindow window;
