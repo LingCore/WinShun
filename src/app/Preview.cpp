@@ -20251,12 +20251,15 @@ bool checkDropPiePicking(QQmlEngine* engine, const QDir& output)
         passed = passed && condition;
     };
     QTemporaryDir temporary;
-    const auto path = [&](const QString& name) { return QDir::toNativeSeparators(temporary.filePath(name)); };
+    // Under 资料, so that the path the pie shows reads as a folder of someone's.
+    const auto path = [&](const QString& name) { return QDir::toNativeSeparators(temporary.filePath(u"资料/"_s + name)); };
     Favorites favorites(temporary.filePath(u"favorites.json"_s));
     for (const QString& name : {u"年度报告"_s, u"项目资料"_s, u"照片"_s, u"下载"_s}) {
         QDir().mkpath(path(name));
         favorites.add({Favorite::Kind::Folder, path(name), name});
     }
+    for (const QString& name : {u"照片/旅行"_s, u"照片/家人"_s})
+        QDir().mkpath(path(name));
     const auto make = [&](const QString& name) {
         QFile file(path(name));
         check(file.open(QIODevice::WriteOnly), name + u" made"_s);
