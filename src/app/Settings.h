@@ -288,6 +288,9 @@ struct Settings {
     // them in. Does nothing while Win顺 runs as administrator (drops cannot
     // reach it then).
     bool dropPie = true;
+    // ... and a shortcut that brings it up for the files selected (a mouse
+    // gesture sends it; GitHub #687). None by default.
+    QString dropPieHotkey;
     // Told that another program's hotkey has its key (GitHub #150): once, not every run.
     bool dropPieKeyTakenTold = false;
 

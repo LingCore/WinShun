@@ -36,6 +36,7 @@
 #include "ThumbnailProvider.h"
 #include "ClipThumbnailProvider.h"
 #include "DropPie.h"
+#include "platform/ExplorerSelection.h"
 #include "DropPieHelper.h"
 #include "FolderMenu.h"
 #include "HostedExplorer.h"
@@ -210,6 +211,7 @@ constexpr int kPanelHotkeyId = 8; // directly open the full search panel (#206)
 constexpr int kPastePlainHotkeyId = 9; // the clipboard pasted as plain text into the window in front (#408)
 constexpr int kSettingsHotkeyId = 10; // directly open or toggle the settings window
 constexpr int kPreviewHotkeyId = 11; // + 0…3: Esc, Delete, F2, Ctrl+C while another program's preview is up
+constexpr int kDropPieHotkeyId = 15; // the drop pie for the files selected (GitHub #687)
 constexpr int kQuickPasteHotkeyId = 20; // + 1…9: paste without opening the clipboard
 // + 0…kEntryHotkeys - 1: entries' own shortcuts (Clip::hotkey), pasting each anywhere.
 constexpr int kEntryHotkeyId = 100;
@@ -1534,6 +1536,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         }
         else if (id == kSettingsHotkeyId)
             settingsHotkey();
+        else if (id == kDropPieHotkeyId)
+            dropPieForSelection();
         else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + 4) {
             constexpr UINT kKeys[] {VK_ESCAPE, VK_DELETE, VK_F2, 'C'};
             if (m_quickLook)
@@ -2838,6 +2842,7 @@ void App::applyHotkey()
     m_messages->unregisterHotkey(kHotkeyId);
     m_messages->unregisterHotkey(kPanelHotkeyId);
     m_messages->unregisterHotkey(kSettingsHotkeyId);
+    m_messages->unregisterHotkey(kDropPieHotkeyId);
     if (recordingHotkey())
         return; // the keys being pressed must reach the settings window
     const auto registerChord = [this](int id, const QString& raw, const QString& settingKey) {
@@ -2866,11 +2871,52 @@ void App::applyHotkey()
         && (hotkeyModifiers & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN)) != 0;
     const QString panelError = registerChord(kPanelHotkeyId, m_settings.panelHotkey, u"Launcher/PanelHotkey"_s);
     const QString settingsError = registerChord(kSettingsHotkeyId, m_settings.settingsHotkey, u"Launcher/SettingsHotkey"_s);
+    const QString pieError = registerChord(kDropPieHotkeyId, m_settings.dropPie ? m_settings.dropPieHotkey : QString(),
+        u"Favorites/DropPieHotkey"_s);
     if (m_settingsEditor) {
         m_settingsEditor->setHotkeyError(hotkeyError); // shown next to the shortcut
         m_settingsEditor->setPanelHotkeyError(panelError);
         m_settingsEditor->setSettingsHotkeyError(settingsError);
+        m_settingsEditor->setDropPieHotkeyError(pieError);
     }
+}
+
+// The drop pie for the files selected in the window in front, by its
+// shortcut, which a mouse gesture can send (GitHub #687: the gesture cannot
+// hold a file with the left button and press the key).
+void App::dropPieForSelection()
+{
+    if (integrity::processElevated()) { // the pie is a helper's then, which takes drops only
+        m_messages->showNotification(tr("收藏圆盘"), tr("Win顺 以管理员身份运行时，圆盘只能用拖放呼出。"));
+        return;
+    }
+    if (!m_dropPie)
+        return;
+    if (m_dropPie->picking()) {
+        m_dropPie->cancel(); // its shortcut again: away
+        return;
+    }
+    const HWND front = ::GetForegroundWindow();
+    POINT at {};
+    ::GetPhysicalCursorPos(&at);
+    // Explorer is asked on a thread of its own: it may answer slowly.
+    std::thread([self = QPointer(this), front, at] {
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        std::optional<std::vector<std::wstring>> files = explorerselection::selectedFiles(front);
+        if (SUCCEEDED(com))
+            ::CoUninitialize();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, files = std::move(files), at] {
+            if (!self || !self->m_dropPie)
+                return;
+            if (files && !files->empty()) {
+                self->m_dropPie->openFor(at, *files);
+                return;
+            }
+            qInfo().noquote() << u"Drop pie: its shortcut with %1"_s.arg(files ? u"nothing selected"_s : u"no file window in front"_s);
+            self->m_messages->showNotification(tr("收藏圆盘"),
+                tr("先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。"));
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 // The folder menu's hotkey (GitHub #25). Over the launcher itself, the
@@ -5778,6 +5824,7 @@ void App::releaseWinChordsForExplorer()
         {kHotkeyId, m_settings.hotkey},
         {kPanelHotkeyId, m_settings.panelHotkey},
         {kSettingsHotkeyId, m_settings.settingsHotkey},
+        {kDropPieHotkeyId, m_settings.dropPieHotkey},
         {kFolderMenuHotkeyId, m_settings.folderMenuHotkey},
         {kClipboardHotkeyId, m_settings.clipboardHotkey},
         {kPastePlainHotkeyId, m_settings.pastePlainHotkey},
@@ -6488,7 +6535,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         // Shown again. A hotkey another program held may be free now: tried
         // again where one did not work (working ones are left registered).
         if (!m_settingsEditor->hotkeyError().isEmpty() || !m_settingsEditor->panelHotkeyError().isEmpty()
-            || !m_settingsEditor->settingsHotkeyError().isEmpty())
+            || !m_settingsEditor->settingsHotkeyError().isEmpty() || !m_settingsEditor->dropPieHotkeyError().isEmpty())
             applyHotkey();
         if (!m_settingsEditor->folderMenuHotkeyError().isEmpty())
             applyFolderMenuHotkey();

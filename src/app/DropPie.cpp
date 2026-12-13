@@ -70,6 +70,12 @@ constexpr double kColumnGap = 4; // between two columns; the first keeps the chi
 constexpr double kAimSlop = 6; // the aim's triangle reaches this far past a column's corners
 
 // The screen a physical point is on, as Qt knows it; the primary when none is.
+// A click's Qt::KeyboardModifiers as a drag's MK_ keys.
+DWORD dragKeysOf(int modifiers)
+{
+    return (modifiers & Qt::ControlModifier ? MK_CONTROL : 0) | (modifiers & Qt::ShiftModifier ? MK_SHIFT : 0);
+}
+
 QScreen* screenAt(POINT pt)
 {
     const HMONITOR monitor = ::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -367,7 +373,7 @@ QString DropPie::keyTakenText()
 void DropPie::buttonReleased()
 {
     QMetaObject::invokeMethod(this, [this] {
-        if (m_open && !m_confirming && !m_releaseWait.isActive())
+        if (m_open && !m_picking && !m_confirming && !m_releaseWait.isActive())
             m_releaseWait.start(300ms); // the Drop or DragLeave is on its way
     }, Qt::QueuedConnection);
 }
@@ -397,11 +403,11 @@ void DropPie::onSummoned(POINT pt, HWND captureWindow, DWORD sourcePid)
     open(pt);
 }
 
-void DropPie::open(POINT pt)
+bool DropPie::lay(POINT pt)
 {
     QScreen* screen = screenAt(pt);
     if (!screen || !m_window)
-        return;
+        return false;
     m_page = 0; // always at the first page
     m_awaitMove = m_keepUntilMove = false;
     m_leaving.clear();
@@ -434,6 +440,13 @@ void DropPie::open(POINT pt)
     emit stateChanged();
 
     m_window->setGeometry(rect);
+    return true;
+}
+
+void DropPie::open(POINT pt)
+{
+    if (!lay(pt))
+        return;
     if (!takeDropSite()) {
         hide("drop registration failed");
         if (m_notify) m_notify(tr("收藏圆盘未打开"), tr("暂时无法接收文件拖放，请松开鼠标后重试。"));
@@ -544,10 +557,84 @@ DWORD DropPie::previewPointer(QPointF local, DWORD keys)
 {
     if (!m_open || !takeDropSite())
         return DROPEFFECT_NONE;
+    return track(keys, screenOf(local));
+}
+
+POINT DropPie::screenOf(QPointF local) const
+{
     RECT rect {};
     ::GetWindowRect(m_hwnd, &rect);
-    return track(keys, POINT {rect.left + static_cast<LONG>(std::lround(local.x() * m_dpr)),
-                           rect.top + static_cast<LONG>(std::lround(local.y() * m_dpr))});
+    return POINT {rect.left + static_cast<LONG>(std::lround(local.x() * m_dpr)),
+        rect.top + static_cast<LONG>(std::lround(local.y() * m_dpr))};
+}
+
+// ---- files picked, not dragged (openFor) ---------------------------------------
+
+bool DropPie::startPicking(POINT pt, const std::vector<std::wstring>& paths)
+{
+    if (paths.empty() || m_confirming || !lay(pt))
+        return false;
+    m_entered = true;
+    m_picking = true;
+    takeItems(paths, paths.size(), true);
+    emit pickingChanged();
+    return true;
+}
+
+void DropPie::openFor(POINT pt, const std::vector<std::wstring>& paths)
+{
+    if (m_open) {
+        // Its hotkey again (or a drag's pie up): away.
+        hide("its hotkey while up");
+        return;
+    }
+    const HWND before = ::GetForegroundWindow();
+    if (!startPicking(pt, paths))
+        return;
+    m_before = before;
+    qInfo().noquote() << u"Drop pie: picking a folder for %1 files at %2,%3"_s.arg(paths.size()).arg(pt.x).arg(pt.y);
+    m_window->show();
+    m_window->raise();
+    checkFolders();
+    reveal(0, pt);
+    // The hotkey just pressed lets this process take the front: Esc works, and
+    // a click elsewhere closes it.
+    ::SetForegroundWindow(m_hwnd);
+    m_window->requestActivate();
+}
+
+void DropPie::previewPicking(POINT pt, const std::vector<std::wstring>& paths)
+{
+    if (startPicking(pt, paths))
+        setRevealed(true);
+}
+
+void DropPie::aim(QPointF local, int modifiers)
+{
+    if (m_open && m_picking && !m_confirming)
+        track(dragKeysOf(modifiers), screenOf(local));
+}
+
+void DropPie::choose(QPointF local, int modifiers)
+{
+    if (!m_open || !m_picking || m_confirming)
+        return;
+    const POINT pt = screenOf(local);
+    track(dragKeysOf(modifiers), pt);
+    m_aim.stop();
+    if (m_spot.part == Part::Star) {
+        dropOnStar();
+    } else if (const Folder* target = targetFolder()) {
+        putInto(*target, m_spot.level, nullptr, pt);
+    } else if (m_spot.part == Part::Middle) {
+        cancel(); // on a folder that cannot take them: kept, the line says why
+    }
+}
+
+void DropPie::cancel()
+{
+    if (m_open && m_picking && !m_confirming)
+        hide("cancelled");
 }
 
 void DropPie::previewItems(const QStringList& paths)
@@ -555,15 +642,8 @@ void DropPie::previewItems(const QStringList& paths)
     std::vector<std::wstring> items;
     for (const QString& path : paths)
         items.push_back(QDir::toNativeSeparators(path).toStdWString());
-    setItems(std::move(items));
-    m_count = m_items.size();
-    m_plain = !m_items.empty();
-    m_itemsDrive = paths.isEmpty() ? QString() : driveOf(paths.front());
-    refreshBlocks();
-    refreshStar();
-    updateSectors();
-    updateTexts();
-    emit stateChanged();
+    const std::size_t count = items.size();
+    takeItems(std::move(items), count, count > 0);
 }
 
 // As a Drop: never the folder's own drop target or a file operation (there is
@@ -632,6 +712,14 @@ QRect DropPie::place(QScreen* screen, POINT pt)
 void DropPie::hide(const char* why)
 {
     const bool shown = m_open || (m_window && m_window->isVisible());
+    if (std::exchange(m_picking, false)) {
+        emit pickingChanged();
+        // Back to the window the files were chosen in, unless the user has
+        // gone to another.
+        if (m_before && ::GetForegroundWindow() == m_hwnd)
+            ::SetForegroundWindow(m_before);
+        m_before = nullptr;
+    }
     if (m_target)
         m_target->leaveEarly();
     if (m_window)
@@ -764,17 +852,7 @@ DWORD DropPie::dragEnter(IDataObject* data, DWORD keys, POINT pt, DWORD allowed)
         hide("its items could not be read");
         return DROPEFFECT_NONE;
     }
-    setItems(std::move(items.paths));
-    m_count = items.count;
-    m_plain = items.plain;
-    QSet<QString> drives;
-    for (const std::wstring& item : m_items)
-        drives.insert(driveOf(QString::fromStdWString(item)));
-    // Some without a path (a phone's, a zip file's): not on any drive here.
-    const bool oneDrive = drives.size() == 1 && m_items.size() == m_count && !drives.begin()->isEmpty();
-    m_itemsDrive = oneDrive ? *drives.begin() : QString();
-    refreshBlocks();
-    refreshStar();
+    takeItems(std::move(items.paths), items.count, items.plain);
     qInfo().noquote() << u"Drop pie: %1 %2 over it (read from %3) %4 ms after it was asked for"_s.arg(m_count)
                              .arg(m_plain ? u"files"_s : u"items that are not lasting files"_s)
                              .arg(items.fromIdList ? u"the ID list"_s : u"CF_HDROP"_s)
@@ -852,8 +930,12 @@ DWORD DropPie::drop(IDataObject* data, DWORD keys, POINT pt, DWORD /*allowed*/)
         hide(m_spot.part == Part::Middle ? "let go in the middle: nothing done" : "let go off the folders");
         return DROPEFFECT_NONE;
     }
-    const Folder folder = *target;
-    const int level = m_spot.level;
+    return putInto(*target, m_spot.level, data, pt);
+}
+
+DWORD DropPie::putInto(const Folder& chosen, int level, IDataObject* data, POINT pt)
+{
+    const Folder folder = chosen; // `chosen` may be a column's row, gone with it
     // Deleted since the pie opened: refused, and why shown a moment.
     if (!folder.network) {
         const DWORD attributes = ::GetFileAttributesW(reinterpret_cast<const wchar_t*>(folder.path.utf16()));
@@ -888,7 +970,7 @@ DWORD DropPie::drop(IDataObject* data, DWORD keys, POINT pt, DWORD /*allowed*/)
         // deleting); one that drops asynchronously (File Explorer) is told
         // the drop goes on, and keeps its data until it is over.
         const auto count = m_items.size();
-        Microsoft::WRL::ComPtr<IAgileReference> async = piedrop::startAsync(data);
+        Microsoft::WRL::ComPtr<IAgileReference> async = piedrop::startAsync(data); // none for files picked
         qInfo().noquote() << u"Drop pie: dropped, %1 %2 files by our own file operation%3"_s
                                  .arg(move ? u"moving"_s : u"copying"_s)
                                  .arg(count)
@@ -1163,8 +1245,9 @@ DWORD DropPie::track(DWORD keys, POINT pt)
     const QPointF local = localOf(pt);
     Spot spot = spotAt(local);
     // Just after the pointer went to the middle, moves from before it may
-    // still come: taken as the middle, not as leaving.
-    if (spot.part == Part::Outside && m_warped.isValid() && m_warped.elapsed() < 300)
+    // still come: taken as the middle, not as leaving. Picking, the pointer
+    // is free to wander: outside is as the middle, where a click closes it.
+    if (spot.part == Part::Outside && (m_picking || (m_warped.isValid() && m_warped.elapsed() < 300)))
         spot = {0, -1, Part::Middle};
     if (spot.part == Part::Outside) {
         hide("the pointer left it");
@@ -1282,14 +1365,14 @@ void DropPie::updateTexts()
     }
     if (m_folders.empty()) {
         m_statusName = tr("还没有收藏文件夹");
-        m_statusDetail = tr("把文件夹拖到“收藏”上就加进来");
+        m_statusDetail = m_picking ? tr("点“收藏”把选中的文件夹加进来") : tr("把文件夹拖到“收藏”上就加进来");
         return;
     }
     Block block = Block::None;
     const Folder* folder = folderAt(m_spot, &block);
     if (!folder) {
-        m_statusName = tr("朝文件夹拖，松开就放进去");
-        m_statusDetail = tr("在中间松开或按 Esc 取消");
+        m_statusName = m_picking ? tr("指向文件夹，点一下放进去") : tr("朝文件夹拖，松开就放进去");
+        m_statusDetail = m_picking ? tr("点中间或按 Esc 取消") : tr("在中间松开或按 Esc 取消");
         if (m_pages > 1)
             m_statusHint = tr("Tab 下一页");
         return;
@@ -1552,6 +1635,24 @@ void DropPie::updateSectors()
 }
 
 // ---- the columns (GitHub #463) -----------------------------------------------
+
+void DropPie::takeItems(std::vector<std::wstring> paths, std::size_t count, bool plain)
+{
+    setItems(std::move(paths));
+    m_count = count;
+    m_plain = plain;
+    QSet<QString> drives;
+    for (const std::wstring& item : m_items)
+        drives.insert(driveOf(QString::fromStdWString(item)));
+    // Some without a path (a phone's, a zip file's): not on any drive here.
+    const bool oneDrive = drives.size() == 1 && m_items.size() == m_count && !drives.begin()->isEmpty();
+    m_itemsDrive = oneDrive ? *drives.begin() : QString();
+    refreshBlocks();
+    refreshStar();
+    updateSectors();
+    updateTexts();
+    emit stateChanged();
+}
 
 void DropPie::setItems(std::vector<std::wstring> paths)
 {

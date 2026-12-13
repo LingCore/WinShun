@@ -19,6 +19,7 @@ SettingsSection {
     required property SettingsEditor editor
     signal revealChoices(Item choices)
     readonly property alias dropPieRow: dropPieRow
+    readonly property alias dropPieHotkeyRow: dropPieHotkeyRow
     property int editing: -1 // the row whose form is open; -1: none
     // What was typed in the open form and not saved, {path, name, keyword}:
     // kept while the form is made again (moved, the list redone).
@@ -34,7 +35,7 @@ SettingsSection {
     // A shortcut's keys being recorded (FavoriteForm): the settings window
     // takes the keyboard's keys, Win+… too (SettingsEditor.recordingHotkey).
     // Or a favorite's own shortcut that works anywhere (#619).
-    readonly property bool recordingKeys: ["favoriteKeysRecorder", "favoriteHotkeyRecorder"].includes(Window.activeFocusItem?.objectName ?? "")
+    readonly property bool recordingKeys: ["favoriteKeysRecorder", "favoriteHotkeyRecorder", "dropPieHotkeyRecorder"].includes(Window.activeFocusItem?.objectName ?? "")
     // While a row is dragged by its grip: from where, to where it would go (in visibleItems).
     property int dragFrom: -1
     property int dragTo: -1
@@ -255,9 +256,43 @@ SettingsSection {
                      ? qsTr("%1。文件夹收藏每 8 个一页（现有 %2 个）：按 Tab 翻到下一页，Shift+Tab 翻回上一页").arg(how).arg(DropPieText.folderCount)
                    : how
 
+        unlocks: [dropPieHotkeyRow]
+
         ToggleSwitch {
             checked: section.editor.dropPie
             onToggled: (on) => section.editor.dropPie = on
+        }
+    }
+
+    SettingRow { // GitHub #687: for a mouse gesture, which cannot hold a file
+        id: dropPieHotkeyRow
+        objectName: "dropPieHotkeyRow"
+        sub: true
+        shown: section.editor.dropPie
+        title: qsTr("对选中的文件弹出圆盘")
+        description: qsTr("在资源管理器或桌面选中文件后按它，点文件夹就移过去（按住 Ctrl 复制）。鼠标手势软件里把手势设成发送这个键就行")
+        keywords: qsTr("圆盘;收藏;快捷键;热键;手势;鼠标手势;移动;复制;gesture;pie;hotkey;shortcut;favorite").split(";")
+        values: [section.editor.dropPieHotkey]
+
+        FlatButton {
+            visible: section.editor.dropPieHotkey.length > 0 && !dropPieHotkeyRecorder.recording
+            flat: true
+            text: qsTr("清除")
+            onClicked: section.editor.dropPieHotkey = ""
+        }
+        HotkeyRecorder {
+            id: dropPieHotkeyRecorder
+            objectName: "dropPieHotkeyRecorder"
+            hotkey: section.editor.dropPieHotkey
+            onRecorded: (hotkey) => section.editor.dropPieHotkey = hotkey
+        }
+        body: Text {
+            visible: section.editor.dropPieHotkeyError.length > 0
+            width: parent.width
+            text: section.editor.dropPieHotkeyError
+            color: Theme.danger
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
         }
     }
 

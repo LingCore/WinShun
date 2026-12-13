@@ -1254,6 +1254,7 @@ void Settings::load()
     folderMenuOpusSingleMiddleBefore
         = readOrDefault(s, u"Launcher/FolderMenuOpusSingleMiddleBefore"_s, d.folderMenuOpusSingleMiddleBefore);
     dropPie = readOrDefault(s, u"Favorites/DropPie"_s, d.dropPie);
+    dropPieHotkey = readOrDefault(s, u"Favorites/DropPieHotkey"_s, d.dropPieHotkey).trimmed();
     dropPieKeyTakenTold = readOrDefault(s, u"Favorites/DropPieKeyTakenTold"_s, d.dropPieKeyTakenTold);
 
     kindOrder = s.contains(u"Results/KindOrder"_s) ? s.value(u"Results/KindOrder"_s).toString().trimmed().toLower()
@@ -1851,6 +1852,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/FolderMenuOpusMiddleBefore"_s, folderMenuOpusMiddleBefore);
     s.setValue(u"Launcher/FolderMenuOpusSingleMiddleBefore"_s, folderMenuOpusSingleMiddleBefore);
     s.setValue(u"Favorites/DropPie"_s, dropPie);
+    s.setValue(u"Favorites/DropPieHotkey"_s, dropPieHotkey);
     s.setValue(u"Favorites/DropPieKeyTakenTold"_s, dropPieKeyTakenTold);
     s.setValue(u"Results/KindOrder"_s, kindOrder);
     s.setValue(u"Results/FoldersFirst"_s, kindOrder == u"folders");

@@ -135,6 +135,9 @@ class DropPie : public QObject, private piedrop::Handler {
     Q_PROPERTY(bool starFilled READ starFilled NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool starDisabled READ starDisabled NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool onStar READ onStar NOTIFY stateChanged FINAL)
+    // Up for files chosen already, not dragged (openFor): the pointer chooses
+    // and a click puts them there.
+    Q_PROPERTY(bool picking READ picking NOTIFY pickingChanged FINAL)
 
 public:
     // A short notice to the user (the tray's), callable from any thread.
@@ -176,7 +179,21 @@ public:
     // and let go with the pointer at `local`, as a Drop brings it.
     void previewItems(const QStringList& paths);
     DWORD previewDrop(QPointF local);
+    // ... and picking `paths` as openFor lays it, the window left to the
+    // preview (aim, choose).
+    void previewPicking(POINT pt, const std::vector<std::wstring>& paths);
     void setFavoriteSink(FavoriteSink sink) { m_favoriteSink = std::move(sink); }
+
+    // For files and folders on disk chosen already, at `pt` (a hotkey's,
+    // GitHub #687: a mouse gesture cannot hold a file and press the key).
+    // Shown at once with the keyboard; a click moves or copies them as a drop
+    // would (Ctrl, Shift) or adds them to 收藏; Esc, a click in the middle or
+    // off the folders, the key again, or another window closes it.
+    void openFor(POINT pt, const std::vector<std::wstring>& paths);
+    bool picking() const noexcept { return m_picking; }
+    Q_INVOKABLE void aim(QPointF local, int modifiers); // the pointer (Qt::KeyboardModifiers)
+    Q_INVOKABLE void choose(QPointF local, int modifiers); // a click
+    Q_INVOKABLE void cancel();
     // What is drawn of it, in the window (logical pixels): the chips of
     // every page, the middle, the line under them, the columns, with room for
     // their shadows. The window covers the work area; a preview cuts this out.
@@ -249,6 +266,7 @@ signals:
     void revealedChanged();
     void stateChanged();
     void columnsChanged();
+    void pickingChanged();
 
 private:
     struct Folder {
@@ -293,6 +311,13 @@ private:
 
     void onSummoned(POINT pt, HWND captureWindow, DWORD sourcePid);
     void open(POINT pt);
+    bool lay(POINT pt); // what every opening starts from: the first page, nothing chosen, no items
+    void takeItems(std::vector<std::wstring> paths, std::size_t count, bool plain); // what it is for
+    bool startPicking(POINT pt, const std::vector<std::wstring>& paths);
+    // Moved or copied into `folder` (of column `level`): a drag's data (`data`,
+    // its effect returned), or files picked (null).
+    DWORD putInto(const Folder& folder, int level, IDataObject* data, POINT pt);
+    POINT screenOf(QPointF local) const; // the window's logical pixels to physical
     QRect place(QScreen* screen, POINT pt); // the window's, the middle and the line in it, m_warp
     void follow(POINT pt); // the window placed for the pointer at `pt`
     DWORD reveal(DWORD keys, POINT pt);
@@ -398,6 +423,8 @@ private:
     // The drag over the pie
     bool m_open = false; // shown (revealed or not)
     bool m_entered = false; // DragEnter came
+    bool m_picking = false; // up for files chosen already (openFor)
+    HWND m_before = nullptr; // had the front before picking
     bool m_revealed = false;
     bool m_confirming = false;
     bool m_pageKeys = false; // pageKeysWanted(true) was the last word

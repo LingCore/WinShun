@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ws::explorerselection {
 
@@ -13,6 +14,13 @@ struct Item {
     std::wstring name; // as Explorer shows it
     bool folder = false; // a folder, not a zip file that opens like one
 };
+
+// The files and folders selected in the window in front (its top level):
+// File Explorer's active tab, the desktop, a Directory Opus lister's file
+// display, an Arke window. Only what is on disk (not what is inside a zip or on
+// a phone). nullopt: not such a window, or it did not answer. For a thread in
+// a single-threaded apartment.
+std::optional<std::vector<std::wstring>> selectedFiles(HWND front);
 
 // What is selected in an Explorer tab, a Directory Opus file display, an
 // Arke window, or (no window) on the desktop: the item with the focus when

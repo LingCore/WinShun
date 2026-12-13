@@ -435,6 +435,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Круг избранного для выделенных файлов</translation>
+    </message>
+    <message>
         <source>按空格预览文件</source>
         <translation>Предпросмотр файла по пробелу</translation>
     </message>
@@ -3206,6 +3210,22 @@
 </context>
 <context>
     <name>FavoritesSection</name>
+    <message>
+        <source>清除</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>圆盘;收藏;快捷键;热键;手势;鼠标手势;移动;复制;gesture;pie;hotkey;shortcut;favorite</source>
+        <translation>круг;избранное;сочетание;горячая клавиша;жест;переместить;копировать;pie;favorite</translation>
+    </message>
+    <message>
+        <source>在资源管理器或桌面选中文件后按它，点文件夹就移过去（按住 Ctrl 复制）。鼠标手势软件里把手势设成发送这个键就行</source>
+        <translation>Выделите файлы в Проводнике или на рабочем столе, нажмите и щёлкните папку, чтобы переместить туда (с Ctrl — копировать). В программе жестов мыши назначьте жест на это сочетание</translation>
+    </message>
+    <message>
+        <source>对选中的文件弹出圆盘</source>
+        <translation>Круг для выделенных файлов</translation>
+    </message>
     <message>
         <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。</source>
         <translation>Когда ничего не введено, избранное отображается первым (можно переключить на плитки иконок). Введите ключевое слово и нажмите Enter для открытия. Поддерживаются приложения, файлы, папки, команды, системные папки и одноуровневые группы; также можно перетащить файлы или папки сюда.</translation>
@@ -13036,6 +13056,10 @@
 <context>
     <name>Shortcuts</name>
     <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Круг избранного для выделенных файлов</translation>
+    </message>
+    <message>
         <source>在资源管理器、桌面里预览选中的文件</source>
         <translation>Предварительный просмотр выбранного файла в Проводнике или на рабочем столе</translation>
     </message>
@@ -13861,6 +13885,18 @@
 </context>
 <context>
     <name>ws::App</name>
+    <message>
+        <source>先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。</source>
+        <translation>Сначала выделите файлы в Проводнике, на рабочем столе или в Directory Opus, затем нажмите сочетание клавиш.</translation>
+    </message>
+    <message>
+        <source>Win顺 以管理员身份运行时，圆盘只能用拖放呼出。</source>
+        <translation>Когда Win顺 запущен от имени администратора, круг вызывается только при перетаскивании.</translation>
+    </message>
+    <message>
+        <source>收藏圆盘</source>
+        <translation>Круг избранного</translation>
+    </message>
     <message>
         <source>空格预览已关掉</source>
         <translation>Предварительный просмотр с пробелом отключен</translation>
@@ -16575,6 +16611,18 @@
 </context>
 <context>
     <name>ws::DropPie</name>
+    <message>
+        <source>点中间或按 Esc 取消</source>
+        <translation>Щёлкните в центре или нажмите Esc для отмены</translation>
+    </message>
+    <message>
+        <source>指向文件夹，点一下放进去</source>
+        <translation>Наведите на папку и щёлкните, чтобы поместить туда</translation>
+    </message>
+    <message>
+        <source>点“收藏”把选中的文件夹加进来</source>
+        <translation>Нажмите «В избранное», чтобы добавить выбранные папки</translation>
+    </message>
     <message>
         <source>没能移动到“%1”</source>
         <translation>Не удалось переместить в «%1»</translation>
@@ -20612,6 +20660,10 @@
 </context>
 <context>
     <name>ws::SettingsEditor</name>
+    <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Круг избранного для выделенных файлов</translation>
+    </message>
     <message>
         <source>备份剪贴板历史</source>
         <translation>Создавать резервную копию истории буфера обмена</translation>

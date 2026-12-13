@@ -435,6 +435,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Favorites pie for the selected files</translation>
+    </message>
+    <message>
         <source>按空格预览文件</source>
         <translation>Preview a file with Space</translation>
     </message>
@@ -3199,6 +3203,22 @@
 </context>
 <context>
     <name>FavoritesSection</name>
+    <message>
+        <source>清除</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>圆盘;收藏;快捷键;热键;手势;鼠标手势;移动;复制;gesture;pie;hotkey;shortcut;favorite</source>
+        <translation>pie;favorite;shortcut;hotkey;gesture;mouse gesture;move;copy;圆盘;收藏</translation>
+    </message>
+    <message>
+        <source>在资源管理器或桌面选中文件后按它，点文件夹就移过去（按住 Ctrl 复制）。鼠标手势软件里把手势设成发送这个键就行</source>
+        <translation>Select files in Explorer or on the desktop, press it, then click a folder to move them there (hold Ctrl to copy). In a mouse gesture tool, set a gesture to send this key</translation>
+    </message>
+    <message>
+        <source>对选中的文件弹出圆盘</source>
+        <translation>Pie for the selected files</translation>
+    </message>
     <message>
         <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。</source>
         <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands, system locations and lightweight single-level groups, or drop files and folders here.</translation>
@@ -13008,6 +13028,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>Shortcuts</name>
     <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Favorites pie for the selected files</translation>
+    </message>
+    <message>
         <source>在资源管理器、桌面里预览选中的文件</source>
         <translation>Preview the selected file in File Explorer or on the desktop</translation>
     </message>
@@ -13833,6 +13857,18 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>ws::App</name>
+    <message>
+        <source>先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。</source>
+        <translation>Select the files in Explorer, on the desktop or in Directory Opus first, then press the shortcut.</translation>
+    </message>
+    <message>
+        <source>Win顺 以管理员身份运行时，圆盘只能用拖放呼出。</source>
+        <translation>While WinShun runs as administrator, the pie only comes up during a drag.</translation>
+    </message>
+    <message>
+        <source>收藏圆盘</source>
+        <translation>Favorites pie</translation>
+    </message>
     <message>
         <source>空格预览已关掉</source>
         <translation>Preview with Space is off</translation>
@@ -16508,6 +16544,18 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::DropPie</name>
+    <message>
+        <source>点中间或按 Esc 取消</source>
+        <translation>Click the middle or press Esc to cancel</translation>
+    </message>
+    <message>
+        <source>指向文件夹，点一下放进去</source>
+        <translation>Point at a folder and click to put them there</translation>
+    </message>
+    <message>
+        <source>点“收藏”把选中的文件夹加进来</source>
+        <translation>Click Favorite to add the selected folders</translation>
+    </message>
     <message>
         <source>没能移动到“%1”</source>
         <translation>Could not move to “%1”</translation>
@@ -20472,6 +20520,10 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::SettingsEditor</name>
+    <message>
+        <source>对选中的文件弹出收藏圆盘</source>
+        <translation>Favorites pie for the selected files</translation>
+    </message>
     <message>
         <source>备份剪贴板历史</source>
         <translation>Back up clipboard history</translation>

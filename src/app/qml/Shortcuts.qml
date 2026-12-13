@@ -34,6 +34,7 @@ QtObject {
         { where: "global", group: qsTr("打开"), keys: c => c.openKeys, text: qsTr("打开搜索框"), setting: { page: "keys", tab: 0, part: "hotkeyRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.panelHotkey ?? "", text: qsTr("直接打开完整搜索面板"), setting: { page: "keys", tab: 0, part: "panelHotkeyRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.settingsHotkey ?? "", text: qsTr("打开 Win顺 设置"), setting: { page: "keys", tab: 0, part: "settingsHotkeyRow" } },
+        { where: "global", group: qsTr("打开"), keys: c => c.dropPieHotkey ?? "", text: qsTr("对选中的文件弹出收藏圆盘"), setting: { page: "favorites", tab: 0, part: "dropPieHotkeyRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.clipboardHotkey, text: qsTr("打开剪贴板"), setting: { page: "clipboard", tab: 1, part: "clipboardWinVRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.folderMenuHotkey ?? "", text: qsTr("弹出文件夹快捷菜单"), setting: { page: "integration", tab: 2, part: "folderMenuHotkeyRow" } },
         { where: "global", group: qsTr("打开"), keys: c => c.captureKeys, text: qsTr("截图"), setting: { page: "plugins", tab: 0, capture: true } },

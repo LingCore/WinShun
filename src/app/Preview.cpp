@@ -20239,6 +20239,103 @@ bool checkDropPieColumns(QQmlEngine* engine, const QDir& output)
 // middle that goes a little far still goes into its folder; the line and on
 // the way to 收藏 the pie stays. By a screen's bottom it is above them all.
 // droppie-favorite-add, -done, -remove, -empty and -flipped.png.
+// --drop-pie-picking: the pie for files picked, not dragged (openFor, GitHub
+// #687), off the screen, over temporary folders: a click moves them, with Ctrl
+// copies them, a click in the middle closes it and moves nothing.
+bool checkDropPiePicking(QQmlEngine* engine, const QDir& output)
+{
+    bool passed = true;
+    const auto check = [&](bool condition, const QString& what) {
+        if (!condition)
+            say(u"drop pie picking: %1 FAILED"_s.arg(what));
+        passed = passed && condition;
+    };
+    QTemporaryDir temporary;
+    const auto path = [&](const QString& name) { return QDir::toNativeSeparators(temporary.filePath(name)); };
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    for (const QString& name : {u"年度报告"_s, u"项目资料"_s, u"照片"_s, u"下载"_s}) {
+        QDir().mkpath(path(name));
+        favorites.add({Favorite::Kind::Folder, path(name), name});
+    }
+    const auto make = [&](const QString& name) {
+        QFile file(path(name));
+        check(file.open(QIODevice::WriteOnly), name + u" made"_s);
+        return path(name).toStdWString();
+    };
+    piedrop::FileOperations operations;
+    DropPie pie(&favorites, nullptr, &operations, DropPie::Notify {});
+    QQmlComponent component(engine, u"WinShun"_s, u"DropPieWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(&pie)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    check(window, component.errorString());
+    if (!window)
+        return false;
+    pie.setWindow(window);
+    QElapsedTimer waiting;
+    waiting.start();
+    while (pie.folderCount() < 4 && waiting.elapsed() < 5000)
+        pump(20);
+    check(pie.folderCount() == 4, u"its folders"_s);
+    QScreen* primary = QGuiApplication::primaryScreen();
+    const QPoint middle = primary->availableGeometry().center();
+    const qreal scale = primary->devicePixelRatio();
+    const POINT at {LONG(std::lround(middle.x() * scale)), LONG(std::lround(middle.y() * scale))};
+    const auto open = [&](const std::vector<std::wstring>& files) {
+        pie.previewPicking(at, files);
+        const QSize size = window->size();
+        showOffScreen(window);
+        window->resize(size);
+        pump(300);
+    };
+    // The middle of the chip of the folder named `name`.
+    const auto chip = [&](const QString& name) {
+        for (const QVariant& entry : pie.sectors()) {
+            const QVariantMap sector = entry.toMap();
+            if (sector.value(u"name"_s).toString() == name)
+                return pie.centre() + QPointF(sector.value(u"x"_s).toReal() + sector.value(u"width"_s).toReal() / 2,
+                           sector.value(u"y"_s).toReal() + pie.chipHeight() / 2);
+        }
+        return QPointF();
+    };
+    const auto wait = [&](const auto& done) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < 5000)
+            pump(50);
+        return done();
+    };
+
+    open({make(u"季度报告.docx"_s)});
+    check(pie.picking() && pie.revealed(), u"up and picking"_s);
+    check(pie.statusName() == u"指向文件夹，点一下放进去", u"its words for picking: "_s + pie.statusName());
+    pie.aim(chip(u"照片"_s), 0);
+    check(pie.statusVerb() == u"移动到" && pie.statusName() == u"照片", u"move there: %1 %2"_s.arg(pie.statusVerb(), pie.statusName()));
+    settle(window);
+    pump(300);
+    settle(window, 2);
+    say(u"drop pie picking: reveal %1, window active %2"_s.arg(window->property("reveal").toDouble()).arg(window->isActive()));
+    check(saveGrab(window, output.filePath(u"droppie-picking.png"_s), pie.drawnRect()), u"picture"_s);
+    pie.choose(chip(u"照片"_s), 0);
+    check(wait([&] { return QFile::exists(path(u"照片/季度报告.docx"_s)); }), u"moved into it"_s);
+    check(!QFile::exists(path(u"季度报告.docx"_s)), u"gone from where it was"_s);
+    check(wait([&] { return !pie.picking(); }), u"closed after"_s);
+
+    open({make(u"预算.xlsx"_s), make(u"合同.pdf"_s)});
+    pie.aim(chip(u"项目资料"_s), Qt::ControlModifier);
+    check(pie.statusVerb() == u"复制 2 项到", u"with Ctrl, a copy: "_s + pie.statusVerb());
+    pie.choose(chip(u"项目资料"_s), Qt::ControlModifier);
+    check(wait([&] { return QFile::exists(path(u"项目资料/预算.xlsx"_s)) && QFile::exists(path(u"项目资料/合同.pdf"_s)); }),
+        u"copied into it"_s);
+    check(QFile::exists(path(u"预算.xlsx"_s)), u"and kept where they were"_s);
+    check(wait([&] { return !pie.picking(); }), u"closed after the copy"_s);
+
+    open({make(u"照片清单.txt"_s)});
+    pie.choose(pie.centre(), 0);
+    check(!pie.picking() && QFile::exists(path(u"照片清单.txt"_s)), u"a click in the middle: closed, nothing moved"_s);
+    say(passed ? u"drop pie picking: passed"_s : u"drop pie picking: failed"_s);
+    return passed;
+}
+
 bool checkDropPieFavorite(QQmlEngine* engine, const QDir& output)
 {
     bool passed = true;
@@ -20725,6 +20822,8 @@ int runResults(const QStringList& args)
         return checkDropPieColumns(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-favorite"_s))
         return checkDropPieFavorite(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--drop-pie-picking"_s))
+        return checkDropPiePicking(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-sizing"_s))
         return checkClipboardInteractions(&engine, out, {}, true) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-file"_s))

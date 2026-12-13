@@ -107,6 +107,64 @@ ComPtr<IShellItem> chosenIn(IFolderView2* view)
 
 } // namespace
 
+std::optional<std::vector<std::wstring>> selectedFiles(HWND front)
+{
+    if (!front)
+        return std::nullopt;
+    const auto onDisk = [](const QStringList& paths) {
+        std::vector<std::wstring> files;
+        for (const QString& path : paths) {
+            std::wstring one = path.toStdWString();
+            if (::GetFileAttributesW(one.c_str()) != INVALID_FILE_ATTRIBUTES)
+                files.push_back(std::move(one));
+        }
+        return files;
+    };
+    if (folderview::isOpusLister(front)) {
+        const HWND view = folderview::opusTypingView(front);
+        const auto selected = view ? filemanager::opusSelection(view) : std::nullopt;
+        if (!selected)
+            return std::nullopt;
+        QStringList paths;
+        for (const pathtext::OpusItem& item : *selected)
+            paths.append(item.path);
+        return onDisk(paths);
+    }
+    if (filemanager::kindOf(front) == filemanager::Kind::Arke) {
+        const std::optional<QStringList> selected = filemanager::arkeSelection(front);
+        return selected ? std::optional(onDisk(*selected)) : std::nullopt;
+    }
+    HWND tab = nullptr; // the desktop
+    if (folderview::desktopHostOf(front) != folderview::DesktopHost::Shell) {
+        wchar_t name[32] {};
+        ::GetClassNameW(front, name, static_cast<int>(std::size(name)));
+        if (std::wstring_view(name) != L"CabinetWClass")
+            return std::nullopt;
+        tab = ::FindWindowExW(front, nullptr, L"ShellTabWindowClass", nullptr);
+        if (!tab)
+            return std::nullopt;
+    }
+    const ComCallLimit limit(std::chrono::seconds(3)); // once, at a key press: many files may be selected
+    const ComPtr<IShellBrowser> browser = browserOf(tab, limit);
+    ComPtr<IShellView> shellView;
+    ComPtr<IFolderView2> view;
+    if (!browser || FAILED(browser->QueryActiveShellView(&shellView)) || !shellView || FAILED(shellView.As(&view)))
+        return std::nullopt;
+    std::vector<std::wstring> files;
+    ComPtr<IShellItemArray> selected;
+    DWORD count = 0;
+    if (view->GetSelection(FALSE, &selected) == S_OK && selected && SUCCEEDED(selected->GetCount(&count))) {
+        for (DWORD i = 0; i < count && !limit.passed(); ++i) {
+            ComPtr<IShellItem> item;
+            if (FAILED(selected->GetItemAt(i, &item)))
+                continue;
+            if (std::wstring path = nameOf(item.Get(), SIGDN_FILESYSPATH); !path.empty())
+                files.push_back(std::move(path));
+        }
+    }
+    return files;
+}
+
 struct Reader::Found {
     HWND tab = nullptr;
     ComPtr<IShellBrowser> browser;

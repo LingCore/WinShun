@@ -37,8 +37,12 @@ Window {
     readonly property int columnMinWidth: Theme.menuColumnMinWidth
     readonly property int columnMaxWidth: Theme.menuColumnMaxWidth
 
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    // A drag keeps the keyboard where it is; files picked (openFor) take it,
+    // for Esc and a click away to close the pie.
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+           | (pie.dropPie.picking ? 0 : Qt.WindowDoesNotAcceptFocus)
     color: "transparent"
+    onActiveChanged: if (!active) pie.dropPie.cancel()
 
     Connections {
         target: pie.dropPie
@@ -433,5 +437,35 @@ Window {
                 textSize: pie.columnTextSize
             }
         }
+    }
+
+    // Files picked, not dragged (openFor): the pointer chooses as a drag's
+    // does and a click puts them there; Esc or a right click closes it.
+    MouseArea {
+        id: picker
+        objectName: "piePicker"
+        anchors.fill: parent
+        enabled: pie.dropPie.picking
+        visible: enabled
+        focus: enabled
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        cursorShape: pie.dropPie.picked >= 0 || pie.dropPie.onStar ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onPositionChanged: (mouse) => pie.dropPie.aim(Qt.point(mouse.x, mouse.y), mouse.modifiers)
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+                pie.dropPie.cancel()
+            else
+                pie.dropPie.choose(Qt.point(mouse.x, mouse.y), mouse.modifiers)
+        }
+        // Ctrl or Shift with the pointer still: the line says copy or move.
+        function keyed(event: var, down: bool) {
+            const flag = event.key === Qt.Key_Control ? Qt.ControlModifier : event.key === Qt.Key_Shift ? Qt.ShiftModifier : 0
+            if (flag)
+                pie.dropPie.aim(Qt.point(mouseX, mouseY), down ? event.modifiers | flag : event.modifiers & ~flag)
+        }
+        Keys.onEscapePressed: pie.dropPie.cancel()
+        Keys.onPressed: (event) => picker.keyed(event, true)
+        Keys.onReleased: (event) => picker.keyed(event, false)
     }
 }

@@ -443,6 +443,9 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Favorites/DropPie", QT_TRANSLATE_NOOP("AiSettings", "拖文件时按 ` 键，弹出收藏圆盘"), "favorites", -1,
                     "While dragging files or folders (File Explorer, the desktop, file managers), pressing the key left of 1 (` and ~ on most keyboards, · in a Chinese input method; it is the key's place that counts, not what is printed on it) with them held (no need to move) brings up the favorite folders round the pointer, eight to a page (Tab turns to the next page, Shift+Tab to the one before). Moving toward one and letting go drops the files there: moved within a drive, copied to another, Ctrl copies and Shift moves. Does nothing while Win顺 runs as administrator."},
         &Settings::dropPie));
+    add(hotkey({"Favorites/DropPieHotkey", QT_TRANSLATE_NOOP("AiSettings", "对选中的文件弹出收藏圆盘"), "favorites", -1,
+                   "A shortcut that brings up the favorite folders round the pointer for the files selected in File Explorer, on the desktop, in Directory Opus or Arke: a click moves or copies them there. Mouse gesture tools can send it. Empty: none. Needs Favorites/DropPie."},
+        &Settings::dropPieHotkey));
     add(hotkey({"Launcher/FolderMenuHotkey", QT_TRANSLATE_NOOP("AiSettings", "用快捷键弹出文件夹菜单"), "files_and_dialogs", 2,
                    "A shortcut that brings up the folder menu in whatever window is in front, like Ctrl+Alt+D. Empty: none."},
         &Settings::folderMenuHotkey));
@@ -2324,7 +2327,7 @@ namespace {
 void checkHotkeysDiffer(Plan& plan)
 {
     static const QStringList own {u"Launcher/Hotkey"_s, u"Launcher/PanelHotkey"_s, u"Launcher/SettingsHotkey"_s,
-        u"Launcher/FolderMenuHotkey"_s, u"Clipboard/Hotkey"_s, u"Clipboard/PastePlainHotkey"_s};
+        u"Launcher/FolderMenuHotkey"_s, u"Clipboard/Hotkey"_s, u"Clipboard/PastePlainHotkey"_s, u"Favorites/DropPieHotkey"_s};
     for (const Item& item : plan.items) {
         const QString wanted = Settings::normalizedHotkey(item.newValue.toString());
         if (!item.changed || item.entry->type != Type::Hotkey || wanted.isEmpty())

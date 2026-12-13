@@ -91,6 +91,7 @@ Window {
             folderMenuHotkey: window.editor.folderMenuHotkey,
             panelHotkey: window.editor.panelHotkey,
             settingsHotkey: window.editor.settingsHotkey,
+            dropPieHotkey: window.editor.dropPie ? window.editor.dropPieHotkey : "",
             pastePlainHotkey: window.editor.pastePlainHotkey,
             previewKey: window.editor.previewHotkey,
             openKey: window.editor.openHotkey,
@@ -8421,7 +8422,8 @@ Window {
                 index: window.favoritesPage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ favoritesSection: favoritesSection, dropPieRow: favoritesSection.dropPieRow })
+                    parts: ({ favoritesSection: favoritesSection, dropPieRow: favoritesSection.dropPieRow,
+                              dropPieHotkeyRow: favoritesSection.dropPieHotkeyRow })
                     recordingHotkey: favoritesSection.recordingKeys // a favorite shortcut's keys
             // <page favorites>
             FavoritesSection {

@@ -258,7 +258,8 @@ void SettingsEditor::setSettings(const Settings& settings)
         || settings.clipboardNumberKeys != m_settings.clipboardNumberKeys
         || settings.clipboardHotkey != m_settings.clipboardHotkey
         || settings.folderMenuHotkey != m_settings.folderMenuHotkey
-        || settings.pastePlainHotkey != m_settings.pastePlainHotkey;
+        || settings.pastePlainHotkey != m_settings.pastePlainHotkey
+        || settings.dropPieHotkey != m_settings.dropPieHotkey;
     // The shares' cards say whether their contents are read, too (GitHub #114).
     const bool shares = settings.shares != m_settings.shares || settings.contentSearch != m_settings.contentSearch
         || settings.networkScanScheduled != m_settings.networkScanScheduled
@@ -2351,6 +2352,23 @@ void SettingsEditor::setDropPie(bool on)
     commit();
 }
 
+void SettingsEditor::setDropPieHotkey(const QString& hotkey)
+{
+    const QString value = hotkey.trimmed();
+    if (m_settings.dropPieHotkey == value)
+        return;
+    m_settings.dropPieHotkey = value;
+    commit();
+}
+
+void SettingsEditor::setDropPieHotkeyError(const QString& error)
+{
+    if (m_dropPieHotkeyError == error)
+        return;
+    m_dropPieHotkeyError = error;
+    emit hotkeyErrorChanged();
+}
+
 void SettingsEditor::setFolderMenuRecent(bool on)
 {
     if (m_settings.folderMenuRecent == on || (!on && !m_settings.folderMenuFavorites && !m_settings.folderMenuWindows))
@@ -3082,6 +3100,7 @@ QString SettingsEditor::clipboardKeyConflict(QKeyCombination key, bool askSystem
             {m_settings.clipboardHotkey, tr("打开剪贴板")},
             {m_settings.folderMenuHotkey, tr("弹出文件夹快捷菜单")},
             {m_settings.pastePlainHotkey, tr("粘贴为纯文本")},
+            {m_settings.dropPieHotkey, tr("对选中的文件弹出收藏圆盘")},
         };
         for (const auto& [hotkey, name] : own) {
             if (!hotkey.isEmpty() && hotkeys::normalized(hotkey) == normal)

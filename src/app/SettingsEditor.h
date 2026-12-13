@@ -156,6 +156,8 @@ class SettingsEditor : public QObject {
     // error as the app found it (taken, not understood), like hotkeyError.
     Q_PROPERTY(QString folderMenuHotkey READ folderMenuHotkey WRITE setFolderMenuHotkey NOTIFY changed FINAL)
     Q_PROPERTY(bool dropPie READ dropPie WRITE setDropPie NOTIFY changed FINAL) // 拖放圆盘
+    Q_PROPERTY(QString dropPieHotkey READ dropPieHotkey WRITE setDropPieHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString dropPieHotkeyError READ dropPieHotkeyError NOTIFY hotkeyErrorChanged FINAL)
     Q_PROPERTY(QString folderMenuHotkeyError READ folderMenuHotkeyError NOTIFY hotkeyErrorChanged FINAL)
     // 粘贴为纯文本 anywhere (GitHub #408); empty = none.
     Q_PROPERTY(QString pastePlainHotkey READ pastePlainHotkey WRITE setPastePlainHotkey NOTIFY changed FINAL)
@@ -691,6 +693,10 @@ public:
     void setFolderMenuFiles(bool on);
     QString folderMenuHotkey() const { return m_settings.folderMenuHotkey; }
     bool dropPie() const { return m_settings.dropPie; }
+    QString dropPieHotkey() const { return m_settings.dropPieHotkey; }
+    void setDropPieHotkey(const QString& hotkey);
+    QString dropPieHotkeyError() const { return m_dropPieHotkeyError; }
+    void setDropPieHotkeyError(const QString& error);
     void setDropPie(bool on);
     void setFolderMenuHotkey(const QString& hotkey);
     QString folderMenuHotkeyError() const { return m_folderMenuHotkeyError; }
@@ -1602,6 +1608,7 @@ private:
     QString m_runningRenderer; // resolved: never "auto"
     QString m_hotkeyError;
     QString m_panelHotkeyError;
+    QString m_dropPieHotkeyError;
     QString m_settingsHotkeyError;
     QString m_previewHotkeyError;
     QString m_openHotkeyError;
