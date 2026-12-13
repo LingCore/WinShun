@@ -656,6 +656,9 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Index/FollowIndexedLinks", QT_TRANSLATE_NOOP("AiSettings", "自动收录指向已索引磁盘的目录链接"), "scope", 0,
                     "When on, directory junctions and symbolic links (mklink) pointing to folders on already-indexed disks are also indexed under their link paths (excluding system/hidden links, loops, whole-disk links, and tool folders). Off by default so files appear once at their real path; links to unindexed drives/volumes/shares and folders explicitly added to Index/Folders are still indexed."},
         &Settings::followIndexedLinks));
+    add(boolean({"Index/ExcludeOwnData", QT_TRANSLATE_NOOP("AiSettings", "排除 Win顺 自己的数据目录"), "scope", 0,
+                    "When on (the default), Win顺's own data folder is left out of the index: the search history, the clipboard history, the logs and the index file itself are not found by name, which keeps the results on the user's own files. Off, they are searched like any other file; the plugins installed there are still kept and ranked with the program folders."},
+        &Settings::excludeOwnData));
     add(list({"Index/ExcludedPaths", QT_TRANSLATE_NOOP("AiSettings", "不搜索的文件夹"), "scope", 0,
                  "Folders (full paths like D:\\Games) that are left out of the index: nothing in them is found. Taking one out makes its files searchable again, so that asks the user every time."},
         &Settings::excludedPaths, ListKind::Folders, Widens::Shrink));

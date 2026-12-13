@@ -660,6 +660,13 @@ struct Settings {
     // by default so files appear once at their real path (links to unindexed
     // drives/volumes/shares and folders explicitly added to indexFolders still work).
     bool followIndexedLinks = false;
+    // Whether Win顺's own data folder (search history, the clipboard history,
+    // the logs and the index itself) stays out of the index. On by default:
+    // those files are written all the time and are rarely what someone looks
+    // for by name, and they would push the user's own files down the results.
+    // Off, they are found like any other file; the plugins installed in it are
+    // still ranked with the program folders.
+    bool excludeOwnData = true;
     // The note under the results that only the chosen folders are indexed
     // (Launcher) was closed with 不再提示, or its button taken: not shown again.
     bool folderHintDismissed = false;

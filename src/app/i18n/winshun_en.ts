@@ -1658,6 +1658,10 @@
         <translation>Also index directory links to indexed disks</translation>
     </message>
     <message>
+        <source>排除 Win顺 自己的数据目录</source>
+        <translation>Leave out WinShun's own data folder</translation>
+    </message>
+    <message>
         <source>面板内数字键粘贴</source>
         <translation>Number keys inside the panel</translation>
     </message>
@@ -11032,6 +11036,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse</source>
         <translation>link;junction;directory link;symlink;symbolic link;alias;duplicate;mklink;reparse</translation>
+    </message>
+    <message>
+        <source>排除 Win顺 自己的数据目录</source>
+        <translation>Leave out WinShun's own data folder</translation>
+    </message>
+    <message>
+        <source>默认不把 Win顺 自己的文件（搜索记录、剪贴板历史、日志和索引本身）收进搜索结果；关掉后这些文件也能按名称搜到，已安装的插件始终保留</source>
+        <translation>By default WinShun's own files (the search history, the clipboard history, the logs and the index itself) are left out of the results; off, they can be found by name too, and the plugins installed there are always kept</translation>
+    </message>
+    <message>
+        <source>数据目录里的文件随时在变，收录后既多出许多噪音，也会让索引反复变动；要找自己这些文件时才关掉</source>
+        <translation>Files in the data folder change all the time: indexing them adds noise and keeps rewriting the index. Turn this off only when you want to find these files</translation>
+    </message>
+    <message>
+        <source>数据目录;data;自身;排除;索引;index;winshun</source>
+        <translation>data folder;data;own;exclude;index;winshun</translation>
     </message>
     <message>
         <source>核对;重新扫描;每天;每小时;定时;verify;rescan</source>

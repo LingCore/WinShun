@@ -1659,6 +1659,10 @@
         <translation>Индексировать символьные ссылки на индексируемые диски</translation>
     </message>
     <message>
+        <source>排除 Win顺 自己的数据目录</source>
+        <translation>Не включать собственную папку данных WinShun</translation>
+    </message>
+    <message>
         <source>面板内数字键粘贴</source>
         <translation>Вставка цифровыми клавишами внутри панели</translation>
     </message>
@@ -11058,6 +11062,22 @@
     <message>
         <source>链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse</source>
         <translation>ссылка;Junction;каталог-ссылка;символическая ссылка;символическая ссылка;алиас;дубликат;mklink;Junction;reparse</translation>
+    </message>
+    <message>
+        <source>排除 Win顺 自己的数据目录</source>
+        <translation>Не включать собственную папку данных WinShun</translation>
+    </message>
+    <message>
+        <source>默认不把 Win顺 自己的文件（搜索记录、剪贴板历史、日志和索引本身）收进搜索结果；关掉后这些文件也能按名称搜到，已安装的插件始终保留</source>
+        <translation>По умолчанию собственные файлы WinShun (история поиска, история буфера, журналы и сам индекс) не попадают в результаты; если выключить, их тоже можно найти по имени, а установленные плагины остаются в индексе всегда</translation>
+    </message>
+    <message>
+        <source>数据目录里的文件随时在变，收录后既多出许多噪音，也会让索引反复变动；要找自己这些文件时才关掉</source>
+        <translation>Файлы в папке данных постоянно меняются: с ними в результатах больше шума, а индекс часто переписывается. Выключайте, только когда нужно найти эти файлы</translation>
+    </message>
+    <message>
+        <source>数据目录;data;自身;排除;索引;index;winshun</source>
+        <translation>папка данных;data;свои;исключить;индекс;index;winshun</translation>
     </message>
     <message>
         <source>核对;重新扫描;每天;每小时;定时;verify;rescan</source>

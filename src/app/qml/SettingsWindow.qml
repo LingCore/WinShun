@@ -4375,6 +4375,21 @@ Window {
                 }
 
                 SettingRow {
+                    title: qsTr("排除 Win顺 自己的数据目录")
+                    description: qsTr("默认不把 Win顺 自己的文件（搜索记录、剪贴板历史、日志和索引本身）收进搜索结果；关掉后这些文件也能按名称搜到，已安装的插件始终保留")
+                    tip: qsTr("数据目录里的文件随时在变，收录后既多出许多噪音，也会让索引反复变动；要找自己这些文件时才关掉")
+                    keywords: qsTr("数据目录;data;自身;排除;索引;index;winshun").split(";")
+
+                    ToggleSwitch {
+                        objectName: "excludeOwnDataToggle"
+                        dpr: window.dpr
+                        checked: window.editor.excludeOwnData
+                        Accessible.name: qsTr("排除 Win顺 自己的数据目录")
+                        onToggled: (on) => window.editor.excludeOwnData = on
+                    }
+                }
+
+                SettingRow {
                     id: folderVerifyRow
                     sub: true
 

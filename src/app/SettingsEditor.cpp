@@ -4720,6 +4720,14 @@ void SettingsEditor::setFollowIndexedLinks(bool on)
     commit();
 }
 
+void SettingsEditor::setExcludeOwnData(bool on)
+{
+    if (on == m_settings.excludeOwnData)
+        return;
+    m_settings.excludeOwnData = on;
+    commit();
+}
+
 QVariantList SettingsEditor::folders() const
 {
     using State = IndexService::FolderStatus::State;

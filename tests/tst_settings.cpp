@@ -1814,6 +1814,69 @@ private slots:
         QVERIFY(ws::Crawler(settings.crawlRules()).keptFolders().empty());
     }
 
+    // The other side of GitHub #406: asking for one's own data folder to be
+    // searched too, the plugins in it still kept for ranking.
+    void ownDataExclusionCanBeTurnedOff()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        // Not the default %TEMP%, which the profile is in: that would exclude
+        // it whatever this switch says.
+        settings.excludedPaths = {u"D:\\Work\\Skipped"_s};
+        QVERIFY(settings.excludeOwnData); // on by default, as it always was
+
+        const std::wstring data = QDir::toNativeSeparators(QDir(profile.path()).absolutePath()).toStdWString();
+        const auto has = [](const std::vector<std::wstring>& list, const std::wstring& item) {
+            return std::ranges::any_of(list, [&](const std::wstring& s) { return ws::win32::equalsIgnoreCase(s, item); });
+        };
+        QVERIFY(has(settings.crawlRules().excludedPaths, data));
+
+        // Off, the data folder is indexed like any other; nothing is left to
+        // keep a way to, the plugins are found where they are.
+        settings.excludeOwnData = false;
+        const ws::CrawlRules rules = settings.crawlRules();
+        QVERIFY(!has(rules.excludedPaths, data));
+        QVERIFY(ws::Crawler(rules).keptFolders().empty());
+
+        // Written down and read back: the choice survives a restart.
+        settings.save();
+        {
+            ws::Settings read;
+            read.load();
+            QVERIFY(!read.excludeOwnData);
+            QVERIFY(!has(read.crawlRules().excludedPaths, data));
+
+            // Everything's way of showing the exclusions leaves it as it is.
+            read.everythingCompat = true;
+            QVERIFY(!has(read.crawlRules().excludedPaths, data));
+        }
+
+        // And on again, the data folder is left out once more.
+        ws::Settings again;
+        again.load();
+        again.excludedPaths = {u"D:\\Work\\Skipped"_s}; // not %TEMP%, which the profile is in
+        again.excludeOwnData = true;
+        QCOMPARE(std::ranges::count_if(again.crawlRules().excludedPaths,
+                     [&](const std::wstring& s) { return ws::win32::equalsIgnoreCase(s, data); }),
+                 std::ptrdiff_t {1});
+
+        // With the data folder searched, the plugins in it keep the ranking
+        // they have as an exclusion's exception, and a custom index folder
+        // elsewhere is still left out: the index must not find itself.
+        again.excludeOwnData = false;
+        const ws::Crawler off(again.crawlRules());
+        QVERIFY(!has(off.rules().excludedPaths, data));
+        QVERIFY(off.dirPriorityFlags(data + L"\\plugins", L"plugins") & ws::EntryFlag::LowPriority);
+
+        QTemporaryDir indexes;
+        again.indexFolder = indexes.path();
+        const std::wstring indexDir = QDir::toNativeSeparators(indexes.path()).toStdWString();
+        QVERIFY(has(again.crawlRules().excludedPaths, indexDir));
+    }
+
     void opusTyping()
     {
         QTemporaryDir profile;

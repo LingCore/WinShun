@@ -1486,6 +1486,7 @@ void Settings::load()
     indexFolders = indexFoldersChosen ? s.value(u"Index/Folders"_s).value<QStringList>() : d.indexFolders;
     folderVerifyHours = std::clamp(readOrDefault(s, u"Index/FolderVerifyHours"_s, d.folderVerifyHours), 0, 24 * 7);
     followIndexedLinks = readOrDefault(s, u"Index/FollowIndexedLinks"_s, d.followIndexedLinks);
+    excludeOwnData = readOrDefault(s, u"Index/ExcludeOwnData"_s, d.excludeOwnData);
     folderHintDismissed = readOrDefault(s, u"Index/FolderHintDismissed"_s, d.folderHintDismissed);
 
     contentSearch = readOrDefault(s, u"Content/Enabled"_s, d.contentSearch);
@@ -1980,6 +1981,7 @@ void Settings::writeTo(QSettings& s) const
         s.remove(u"Index/Folders"_s);
     s.setValue(u"Index/FolderVerifyHours"_s, folderVerifyHours);
     s.setValue(u"Index/FollowIndexedLinks"_s, followIndexedLinks);
+    s.setValue(u"Index/ExcludeOwnData"_s, excludeOwnData);
     s.setValue(u"Index/FolderHintDismissed"_s, folderHintDismissed);
     s.setValue(u"Index/Folder"_s, indexFolder);
     s.setValue(u"Content/Enabled"_s, contentSearch);
@@ -2107,14 +2109,17 @@ CrawlRules Settings::crawlRules() const
         if (ExcludedPath excluded = excludedPath(p); !everythingCompat || excluded.wholeDrive)
             rules.excludedPaths.push_back(std::move(excluded.path));
     }
-    // Our own files churn constantly. Not when they are a drive's root (an
+    // Our own files churn constantly (search history, clipboard, logs, the
+    // index), so they stay out unless the user asks for them (Settings::
+    // excludeOwnData, on by default). Not when they are a drive's root (an
     // empty drive chosen for the index): that would leave the whole drive out.
     const auto ownFolder = [&](const QString& folder) {
         std::wstring path = normalizePath(folder);
         if (!(path.size() == 2 && path[1] == L':'))
             rules.excludedPaths.push_back(std::move(path));
     };
-    ownFolder(dataDir());
+    if (excludeOwnData)
+        ownFolder(dataDir());
     if (!indexFolder.isEmpty())
         ownFolder(indexDir());
     // But not the plugins installed there (GitHub #406): found by name, as
