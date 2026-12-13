@@ -367,6 +367,11 @@ bool SystemTheme::materials() const
     return win::materialsEnabled();
 }
 
+bool SystemTheme::energySaver() const
+{
+    return win::energySaverOn();
+}
+
 bool SystemTheme::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange)
@@ -376,9 +381,14 @@ bool SystemTheme::eventFilter(QObject* watched, QEvent* event)
 
 bool SystemTheme::nativeEventFilter(const QByteArray& eventType, void* message, qintptr*)
 {
-    // Sent to every top-level window when the colour settings change.
+    // Sent to every top-level window when the colour settings change, or the
+    // power state (energy saver on or off).
     const auto* msg = static_cast<const MSG*>(message);
-    if (eventType != "windows_generic_MSG" || !msg || msg->message != WM_SETTINGCHANGE)
+    if (eventType != "windows_generic_MSG" || !msg)
+        return false;
+    if (msg->message == WM_POWERBROADCAST && msg->wParam == PBT_APMPOWERSTATUSCHANGE)
+        emit changed();
+    if (msg->message != WM_SETTINGCHANGE)
         return false;
     if (msg->wParam == SPI_SETHIGHCONTRAST
         || (msg->lParam && ::lstrcmpiW(reinterpret_cast<LPCWSTR>(msg->lParam), L"ImmersiveColorSet") == 0))

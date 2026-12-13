@@ -836,6 +836,12 @@ bool materialsEnabled()
     return transparency != 0;
 }
 
+bool energySaverOn()
+{
+    SYSTEM_POWER_STATUS power {};
+    return ::GetSystemPowerStatus(&power) && power.SystemStatusFlag == 1;
+}
+
 void setCloaked(QWindow* window, bool cloaked)
 {
     if (const HWND hwnd = handleOf(window)) {

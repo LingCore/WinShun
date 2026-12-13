@@ -3752,6 +3752,8 @@ Window {
                                  ? qsTr("需要把“常规”里的界面绘制方式设为“显卡加速”")
                                  : !SystemTheme.materials
                                  ? qsTr("要先打开 Windows 设置里的“透明效果”")
+                                 : SystemTheme.energySaver // #690
+                                 ? qsTr("节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复")
                                  : Theme.style === "liquid"
                                  ? qsTr("使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感")
                                  : qsTr("窗口背景透出桌面壁纸的颜色（云母效果）")

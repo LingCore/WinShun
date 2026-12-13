@@ -12836,6 +12836,10 @@
         <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
         <translation>Если Listary запущен, он обрабатывает запрос автоматически, чтобы избежать появления двух меню. В других файловых менеджерах, например Total Commander, пустое место не распознаётся: используйте горячую клавишу ниже</translation>
     </message>
+    <message>
+        <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
+        <translation>Включён режим энергосбережения: Windows может временно не рисовать прозрачность; она вернётся после его выключения</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>

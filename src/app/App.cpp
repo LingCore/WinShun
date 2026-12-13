@@ -6260,7 +6260,11 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                 });
             }
             context[u"chosen_folders"_s] = chosen;
-            context[u"display"_s] = diagnostics::display(m_renderer, SystemTheme::backdropAvailable()); // fonts: this thread's
+            QJsonObject display = diagnostics::display(m_renderer, SystemTheme::backdropAvailable()); // fonts: this thread's
+            // Why a window meant to be see-through may not be (GitHub #690).
+            display[u"materials"_s] = win::materialsEnabled(); // 透明效果 on, no high contrast
+            display[u"energy_saver"_s] = win::energySaverOn();
+            context[u"display"_s] = display;
             if (m_clipWatcher)
                 context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
             // "Win顺 uses a lot of memory" (GitHub #459): what holds the memory

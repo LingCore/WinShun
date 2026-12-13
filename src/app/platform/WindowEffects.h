@@ -91,6 +91,9 @@ bool backdropSupported();
 // Whether Windows draws materials at all: transparency effects on (Settings >
 // Personalization > Colors) and no high contrast theme.
 bool materialsEnabled();
+// Energy saver (battery saver) is on: Windows may then draw its materials as
+// plain colours, with the settings above left as they are (GitHub #690).
+bool energySaverOn();
 
 // Cloaking keeps a shown window off the screen (DWM does not compose it)
 // while it still gets focus and draws as usual.

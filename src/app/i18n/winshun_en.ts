@@ -12808,6 +12808,10 @@ Double-click grip: expand/collapse search panel</translation>
         <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
         <translation>Automatically left to Listary while it runs to avoid showing two menus. In other file managers such as Total Commander blank space cannot be told apart: use the hotkey below</translation>
     </message>
+    <message>
+        <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
+        <translation>Energy saver is on: Windows may not draw transparency meanwhile; it comes back once energy saver is off</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>

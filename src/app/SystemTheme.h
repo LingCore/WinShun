@@ -44,6 +44,9 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
     // Transparency effects on and no high contrast: otherwise Windows draws
     // no Mica.
     Q_PROPERTY(bool materials READ materials NOTIFY changed FINAL)
+    // Windows' energy saver is on: it may draw no Mica or acrylic meanwhile
+    // (GitHub #690); the settings say so.
+    Q_PROPERTY(bool energySaver READ energySaver NOTIFY changed FINAL)
     // Rounded on Windows 11 when the appearance setting allows it.
     Q_PROPERTY(bool roundedCorners READ roundedCorners NOTIFY changed FINAL)
     Q_PROPERTY(bool nativeWindowBorder READ nativeWindowBorder CONSTANT FINAL)
@@ -104,6 +107,7 @@ public:
     bool animations() const;
     static int hoverTime();
     bool materials() const;
+    bool energySaver() const;
     bool backdropSystem() const;
     bool roundedCorners() const;
     bool nativeWindowBorder() const;
