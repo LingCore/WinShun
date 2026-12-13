@@ -20,12 +20,13 @@ class QTimer;
 namespace ws {
 
 // Keep awake: the switch "keep-awake" (docs/design-system-switches.md 5.5).
-// Win顺 holds a power request (PowerCreateRequest) with the system and the
-// display required: the computer does not sleep and the screen stays on,
-// until the user ends it, the end time asked for comes, or Win顺 exits (the
-// request goes with the process; it is not remembered across a restart).
-// With the plugin's setting kLidSetting on, closing a laptop's lid does
-// nothing for as long (LidOverride, GitHub #503).
+// Win顺 holds a power request (PowerCreateRequest) with the system required,
+// and the display too unless the plugin's setting kScreenSetting is off
+// (GitHub #692): the computer does not sleep (and the screen stays on), until
+// the user ends it, the end time asked for comes, or Win顺 exits (the request
+// goes with the process; it is not remembered across a restart). With
+// kLidSetting on, closing a laptop's lid does nothing for as long
+// (LidOverride, GitHub #503).
 //
 // The state is Win顺's own, so nothing is read from the system: read() says
 // what is held here. Written on the switch thread (a request is made and
@@ -38,12 +39,17 @@ class SwitchKeepAwake final : public SwitchBackend {
 public:
     static constexpr QStringView kId = u"keep-awake";
     static constexpr QStringView kLidSetting = u"keepAwakeLidClosed"; // plugin.json
+    static constexpr QStringView kScreenSetting = u"keepAwakeScreen"; // plugin.json
     static constexpr int kMaxMinutes = 99 * 60; // "保持唤醒 99小时": the longest
     using Clock = std::function<QDateTime()>; // local time; tests put in their own
+    // Whether the computer would sleep although required, once its screen is
+    // off: Windows ends such a request on a Modern Standby computer on battery.
+    using SleepsAnyway = std::function<bool()>;
+    static bool modernStandbyOnBattery();
 
     // `lid` null: the lid is left alone, whatever the setting says.
     explicit SwitchKeepAwake(Clock now = [] { return QDateTime::currentDateTime(); },
-        std::unique_ptr<LidOverride> lid = nullptr);
+        std::unique_ptr<LidOverride> lid = nullptr, SleepsAnyway sleepsAnyway = &modernStandbyOnBattery);
     ~SwitchKeepAwake() override;
 
     QStringList ids() const override;
@@ -114,6 +120,8 @@ private:
     std::unique_ptr<Request> m_request; // null: not held
     QDateTime m_until; // invalid: no end time
     std::unique_ptr<LidOverride> m_lid; // null: left alone
+    SleepsAnyway m_sleepsAnyway;
+    bool m_screenOn = true; // the setting
     bool m_lidWanted = false; // the setting
     std::optional<LidOverride::Outcome> m_lidOutcome; // while held with the setting on
     std::unique_ptr<QTimer> m_timer; // GUI thread; made in watch()

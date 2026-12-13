@@ -21647,6 +21647,22 @@ Content index: %5</translation>
         <source>没能保持唤醒：Windows 没有接受请求</source>
         <translation>Couldn&apos;t keep awake: Windows refused the request</translation>
     </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭</source>
+        <translation>The PC stays awake; the screen turns off as usual</translation>
+    </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭，合盖也不睡眠</source>
+        <translation>The PC stays awake, with the lid closed too; the screen turns off as usual</translation>
+    </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭；合盖仍会睡眠</source>
+        <translation>The PC stays awake; the screen turns off as usual, and closing the lid still sleeps</translation>
+    </message>
+    <message>
+        <source>用电池时，熄屏一阵后这台电脑仍会睡眠</source>
+        <translation>On battery, this PC still sleeps a while after the screen turns off</translation>
+    </message>
 </context>
 <context>
     <name>ws::SwitchPlugin</name>

@@ -21809,6 +21809,22 @@
         <source>没能保持唤醒：Windows 没有接受请求</source>
         <translation>Не удалось удержать пробуждение: Windows отказала в запросе</translation>
     </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭</source>
+        <translation>ПК не уходит в сон, экран гаснет как обычно</translation>
+    </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭，合盖也不睡眠</source>
+        <translation>ПК не уходит в сон даже при закрытой крышке, экран гаснет как обычно</translation>
+    </message>
+    <message>
+        <source>电脑不睡眠，屏幕照常熄灭；合盖仍会睡眠</source>
+        <translation>ПК не уходит в сон, экран гаснет как обычно; при закрытии крышки всё равно спит</translation>
+    </message>
+    <message>
+        <source>用电池时，熄屏一阵后这台电脑仍会睡眠</source>
+        <translation>От батареи этот ПК всё равно уснёт через некоторое время после отключения экрана</translation>
+    </message>
 </context>
 <context>
     <name>ws::SwitchPlugin</name>

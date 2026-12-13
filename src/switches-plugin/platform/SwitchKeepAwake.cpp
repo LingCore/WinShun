@@ -4,13 +4,15 @@
 #include <QTimer>
 
 #include <windows.h>
+#include <powrprof.h>
 
 #include <utility>
 
 namespace ws {
 
-// The power request, made with the system and the display required. Cleared
-// and closed with it, whichever way it goes (ended, replaced, Win顺 exits).
+// The power request, made with the system required, and the display as the
+// setting says. Cleared and closed with it, whichever way it goes (ended,
+// replaced, Win顺 exits).
 struct SwitchKeepAwake::Request {
     HANDLE handle = nullptr;
 
@@ -26,8 +28,19 @@ struct SwitchKeepAwake::Request {
         ::CloseHandle(handle);
     }
 
+    // The screen kept on too, or left to Windows. False (and logged) when
+    // Windows does not take it.
+    bool holdScreen(bool on) const
+    {
+        const BOOL done = on ? ::PowerSetRequest(handle, PowerRequestDisplayRequired)
+                             : ::PowerClearRequest(handle, PowerRequestDisplayRequired);
+        if (!done)
+            qWarning() << "SwitchKeepAwake: the screen's request" << on << ::GetLastError();
+        return done;
+    }
+
     // Null (and logged) when Windows does not take it.
-    static std::unique_ptr<Request> make()
+    static std::unique_ptr<Request> make(bool screenOn)
     {
         static wchar_t reason[] = L"Win顺：保持唤醒"; // shown by powercfg /requests
         REASON_CONTEXT context {};
@@ -41,18 +54,26 @@ struct SwitchKeepAwake::Request {
             qWarning() << "SwitchKeepAwake: PowerCreateRequest failed" << ::GetLastError();
             return nullptr;
         }
-        for (const POWER_REQUEST_TYPE type : {PowerRequestSystemRequired, PowerRequestDisplayRequired}) {
-            if (!::PowerSetRequest(request->handle, type)) {
-                qWarning() << "SwitchKeepAwake: PowerSetRequest failed" << type << ::GetLastError();
-                return nullptr; // ~Request clears and closes
-            }
+        if (!::PowerSetRequest(request->handle, PowerRequestSystemRequired)) {
+            qWarning() << "SwitchKeepAwake: PowerSetRequest failed" << ::GetLastError();
+            return nullptr; // ~Request clears and closes
         }
+        if (screenOn && !request->holdScreen(true))
+            return nullptr;
         return request;
     }
 };
 
-SwitchKeepAwake::SwitchKeepAwake(Clock now, std::unique_ptr<LidOverride> lid)
-    : m_now(std::move(now)), m_lid(std::move(lid))
+bool SwitchKeepAwake::modernStandbyOnBattery()
+{
+    SYSTEM_POWER_CAPABILITIES capabilities {};
+    SYSTEM_POWER_STATUS power {};
+    return ::GetPwrCapabilities(&capabilities) && capabilities.AoAc && ::GetSystemPowerStatus(&power)
+        && power.ACLineStatus == 0;
+}
+
+SwitchKeepAwake::SwitchKeepAwake(Clock now, std::unique_ptr<LidOverride> lid, SleepsAnyway sleepsAnyway)
+    : m_now(std::move(now)), m_lid(std::move(lid)), m_sleepsAnyway(std::move(sleepsAnyway))
 {
 }
 
@@ -104,15 +125,18 @@ SwitchState SwitchKeepAwake::stateLocked(const QDateTime& now) const
     if (m_request)
         state.note = noteOf(m_until, now);
     else if (m_lid && !m_lid->lidPresent())
-        state.note = tr("电脑不睡眠、屏幕不关");
+        state.note = m_screenOn ? tr("电脑不睡眠、屏幕不关") : tr("电脑不睡眠，屏幕照常熄灭");
+    else if (m_lid && m_lidWanted)
+        state.note = m_screenOn ? tr("电脑不睡眠、屏幕不关，合盖也不睡眠") : tr("电脑不睡眠，屏幕照常熄灭，合盖也不睡眠");
     else
-        state.note = m_lid && m_lidWanted ? tr("电脑不睡眠、屏幕不关，合盖也不睡眠")
-                                          : tr("电脑不睡眠、屏幕不关；合盖仍会睡眠");
-    // Kept awake, but the lid could not be held: said in red on the row.
+        state.note = m_screenOn ? tr("电脑不睡眠、屏幕不关；合盖仍会睡眠") : tr("电脑不睡眠，屏幕照常熄灭；合盖仍会睡眠");
+    // Kept awake, but not as far as asked: said in red on the row.
     if (m_request && m_lidOutcome == LidOverride::Outcome::ByPolicy)
         state.error = tr("合盖仍会睡眠：合盖的动作由管理员统一设定");
     else if (m_request && m_lidOutcome == LidOverride::Outcome::Failed)
         state.error = tr("合盖仍会睡眠：Windows 没让改合盖的动作");
+    else if (m_request && !m_screenOn && m_sleepsAnyway())
+        state.error = tr("用电池时，熄屏一阵后这台电脑仍会睡眠");
     return state;
 }
 
@@ -158,7 +182,7 @@ SwitchWrite SwitchKeepAwake::write(const QString&, const SwitchIntent& intent)
     }
 
     if (!m_request) {
-        std::unique_ptr<Request> request = Request::make();
+        std::unique_ptr<Request> request = Request::make(m_screenOn);
         if (!request) {
             result.error = tr("没能保持唤醒：Windows 没有接受请求");
             return result;
@@ -217,20 +241,26 @@ void SwitchKeepAwake::checkEnd()
 
 void SwitchKeepAwake::configure(const QJsonObject& settings)
 {
-    const bool wanted = settings.value(kLidSetting).toBool(false);
+    const bool lidWanted = settings.value(kLidSetting).toBool(false);
+    const bool screenOn = settings.value(kScreenSetting).toBool(true);
     {
         std::lock_guard lock(m_mutex);
-        if (wanted == std::exchange(m_lidWanted, wanted))
+        const bool lidChanged = lidWanted != std::exchange(m_lidWanted, lidWanted);
+        const bool screenChanged = screenOn != std::exchange(m_screenOn, screenOn);
+        if (!lidChanged && !screenChanged)
             return;
-        if (!wanted) {
+        if (screenChanged && m_request)
+            m_request->holdScreen(screenOn);
+        if (lidChanged && lidWanted)
+            holdLidLocked();
+        else if (lidChanged) {
             if (m_lid)
                 m_lid->release();
             m_lidOutcome.reset();
-        } else
-            holdLidLocked();
+        }
     }
     if (m_changed)
-        m_changed(kId.toString()); // the note says what the lid does
+        m_changed(kId.toString()); // the note says what the screen and the lid do
 }
 
 void SwitchKeepAwake::close()

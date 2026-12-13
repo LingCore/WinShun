@@ -447,6 +447,7 @@ private slots:
     void keepAwakeEndTimes();
     void keepAwakeNotes();
     void keepAwakeHolds();
+    void keepAwakeLetsTheScreenOff();
     void keepAwakeEndsByTheClock();
     void keepAwakeTimer();
     void keepAwakeThroughSwitches();
@@ -1346,6 +1347,45 @@ void SwitchesTest::keepAwakeHolds()
     awake.close();
     QVERIFY(!awake.held());
     QCOMPARE(awake.read(kAwake).on, Value::Off);
+}
+
+// “保持唤醒时屏幕常亮” off (GitHub #692): the system alone is required, the
+// screen turns off as Windows has it. A laptop with Modern Standby on battery
+// sleeps a while after its screen is off all the same: the row says so.
+void SwitchesTest::keepAwakeLetsTheScreenOff()
+{
+    const QJsonObject screenOff {{SwitchKeepAwake::kScreenSetting.toString(), false}};
+    const bool displayHeldByOthers = executionState() & 2;
+    FakeClock clock;
+    bool sleepsAnyway = false;
+    SwitchKeepAwake awake(clock.clock(), nullptr, [&sleepsAnyway] { return sleepsAnyway; });
+    std::vector<QString> told;
+    awake.watch([&told](const QString& id) { told.push_back(id); });
+    awake.configure(screenOff);
+    QCOMPARE(told, (std::vector<QString> {kAwake})); // the note says what the screen does
+    QCOMPARE(awake.read(kAwake).note, u"电脑不睡眠，屏幕照常熄灭；合盖仍会睡眠"_s);
+
+    QVERIFY(awake.write(kAwake, intent(Kind::AwakeFor, 30)).wrote);
+    QCOMPARE(executionState() & 1, 1UL);
+    if (!displayHeldByOthers)
+        QCOMPARE(executionState() & 2, 0UL);
+    // The setting changed while kept awake: at once, the end time kept.
+    awake.configure({});
+    QCOMPARE(executionState() & 3, 3UL);
+    QCOMPARE(awake.read(kAwake).until, clock.now().addSecs(30 * 60));
+    awake.configure(screenOff);
+    if (!displayHeldByOthers)
+        QCOMPARE(executionState() & 2, 0UL);
+    QVERIFY(awake.held());
+
+    QVERIFY(awake.read(kAwake).error.isEmpty());
+    sleepsAnyway = true; // unplugged
+    QCOMPARE(awake.read(kAwake).error, u"用电池时，熄屏一阵后这台电脑仍会睡眠"_s);
+    awake.configure({}); // the screen on: it stays awake
+    QVERIFY(awake.read(kAwake).error.isEmpty());
+    awake.close();
+    awake.configure(screenOff);
+    QVERIFY(awake.read(kAwake).error.isEmpty()); // not held: nothing to warn of
 }
 
 void SwitchesTest::keepAwakeEndsByTheClock()
