@@ -22101,4 +22101,15 @@ Content index: %5</translation>
         <translation>Press a key combination…</translation>
     </message>
 </context>
+<context>
+    <name>PluginReport</name>
+    <message>
+        <source>详细信息</source>
+        <translation>Details</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Close</translation>
+    </message>
+</context>
 </TS>

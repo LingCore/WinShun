@@ -22264,4 +22264,15 @@
         <translation>Нажмите комбинацию клавиш…</translation>
     </message>
 </context>
+<context>
+    <name>PluginReport</name>
+    <message>
+        <source>详细信息</source>
+        <translation>Подробности</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Закрыть</translation>
+    </message>
+</context>
 </TS>

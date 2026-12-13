@@ -15,7 +15,13 @@ Item {
     property bool buttons: true
     property int maximumLineCount: 3
     property real dpr: Screen.devicePixelRatio
+    // The plugin's page, opened (PluginCard's unfolded card): the words of a
+    // warning the line cuts short are all there in a dialog of the window's own.
+    property bool detailsEnabled: false
+    property bool detailsOpen: false
+    property Item detailsReturnFocus: null // where the keyboard was, for after the dialog
 
+    readonly property bool detailsWarning: detailsEnabled && tone === "warn" && text.length > 0
     readonly property bool hasBar: progress >= 0
     readonly property color toneColor: tone === "ok" ? Theme.success
                                      : tone === "busy" ? Theme.accent
@@ -88,6 +94,15 @@ Item {
                 }
             }
         }
+        MouseArea { // the dot and the words of a warning; its buttons keep their clicks
+            objectName: "pluginReportWarning"
+            visible: report.detailsWarning
+            anchors.left: parent.left
+            anchors.top: parent.top
+            height: parent.height
+            width: keys.visible ? keys.x : parent.width
+            onClicked: report.detailsOpen = true
+        }
     }
 
     Rectangle {
@@ -112,4 +127,140 @@ Item {
             }
         }
     }
+
+    // The whole of a warning the line above cut short (its words are all the
+    // plugin said; the card only has three lines for them), in the window's own
+    // style: a plate over the page's dimmer, as PluginNotesDialog has it. The
+    // page is the host's to open (detailsEnabled); this only shows the words,
+    // and the warning stays as it is behind it.
+    Item {
+        id: detailsLayer
+        parent: report.Window.window ? report.Window.window.contentItem : report
+        anchors.fill: parent
+        visible: report.detailsOpen
+        z: 900 // over the page; the window's tips (1000) stay over it
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.tok("scrim", Qt.rgba(0, 0, 0, Theme.dark ? 0.5 : 0.3))
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                hoverEnabled: true
+                onWheel: (wheel) => wheel.accepted = true
+                onClicked: report.detailsOpen = false
+            }
+        }
+
+        FocusScope {
+            id: detailsCard
+            anchors.centerIn: parent
+            width: Math.min(520, parent.width - 48)
+            height: Math.min(parent.height - 32, 24 + detailsHead.height + 12
+                             + Math.max(64, Math.min(detailsText.contentHeight + 24, 360)) + 24)
+            focus: report.detailsOpen
+            Keys.onEscapePressed: report.detailsOpen = false
+
+            Hook { // the style's floating box (Theme.menuFrame)
+                anchors.fill: parent
+                part: Theme.menuFrame
+                dpr: report.dpr
+            }
+
+            MouseArea { anchors.fill: parent } // a click on the card does not close it
+
+            Item {
+                id: detailsHead
+                x: 24
+                y: 24
+                width: parent.width - 48
+                height: Math.max(detailsTitle.height, detailsClose.height)
+
+                Text {
+                    id: detailsTitle
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("详细信息")
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.pixelSize: Theme.fontTitle
+                    font.weight: Theme.fontStrong
+                }
+                FlatButton {
+                    id: detailsClose
+                    objectName: "pluginReportDetailsClose"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    dpr: report.dpr
+                    role: "dialog"
+                    text: qsTr("关闭")
+                    onClicked: report.detailsOpen = false
+                }
+            }
+
+            Rectangle { // the words on a plate of their own, scrolled when they do not fit
+                id: detailsPlate
+                x: 24
+                y: detailsHead.y + detailsHead.height + 12
+                width: parent.width - 48
+                height: Math.max(64, parent.height - y - 24)
+                radius: Theme.cardRadius
+                color: Theme.hover
+                border.width: 1
+                border.color: Theme.cardBorder
+
+                Flickable {
+                    id: detailsFlick
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    contentWidth: width
+                    contentHeight: detailsText.contentHeight
+                    clip: contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+
+                    ListWheelScroll { view: detailsFlick; animate: SystemTheme.animations }
+
+                    TextEdit {
+                        id: detailsText
+                        width: detailsFlick.width
+                        text: report.text
+                        textFormat: TextEdit.PlainText
+                        readOnly: true
+                        selectByMouse: true
+                        persistentSelection: true
+                        wrapMode: TextEdit.Wrap
+                        color: Theme.text
+                        selectionColor: Theme.textSelection
+                        selectedTextColor: Theme.text
+                        font.pixelSize: Theme.fontCaption
+                    }
+                }
+
+                ListScrollBar {
+                    visible: detailsFlick.contentHeight > detailsFlick.height
+                    flickable: detailsFlick
+                    anchors.right: parent.right
+                    anchors.rightMargin: 2
+                    y: detailsFlick.y
+                    height: detailsFlick.height
+                    dpr: report.dpr
+                }
+            }
+        }
+    }
+
+    onDetailsOpenChanged: {
+        if (detailsOpen) {
+            detailsReturnFocus = report.Window.window ? report.Window.window.activeFocusItem : null
+            detailsCard.forceActiveFocus()
+        } else {
+            const back = detailsReturnFocus
+            detailsReturnFocus = null
+            if (back)
+                back.forceActiveFocus()
+        }
+    }
+    onTextChanged: if (detailsOpen && text.length === 0) detailsOpen = false
 }

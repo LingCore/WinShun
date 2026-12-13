@@ -388,6 +388,7 @@ Rectangle {
                     objectName: "pluginReport"
                     width: parent.width
                     dpr: card.dpr
+                    detailsEnabled: card.expanded // its own page: a warning opens all its words
                     text: card.report
                     tone: card.reportTone
                     progress: card.progress
