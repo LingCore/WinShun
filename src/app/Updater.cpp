@@ -1188,7 +1188,7 @@ void Updater::cleanUp()
                 all = dir.removeRecursively() && all;
         }
         // Versions before 0.51 kept a portable copy's downloads on the system drive (GitHub #484).
-        if (Settings::profile() == Settings::portableFolder())
+        if (Settings::isPortableProfile(Settings::profile(), Settings::portableFolder()))
             update::removeStrayUpdates(localData() + u"/WinShun"_s);
     }
     static int retries = 0;

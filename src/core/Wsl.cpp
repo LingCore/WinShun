@@ -111,6 +111,29 @@ State cachedState(std::wstring_view path)
     return snapshot ? stateOf(*snapshot, unc::wslDistribution(path)) : State::Unknown;
 }
 
+QStringList startArguments(std::wstring_view path, State state)
+{
+    const auto name = unc::wslDistribution(path);
+    if (state != State::Stopped || name.empty())
+        return {};
+    return {u"--distribution"_s, QString::fromWCharArray(name.data(), name.size()), u"--exec"_s, u"/bin/true"_s};
+}
+
+State connectForOpen(std::wstring_view path)
+{
+    const auto state = probe(path, true);
+    const auto arguments = startArguments(path, state);
+    if (arguments.isEmpty())
+        return state;
+    QProcess process;
+    process.setCreateProcessArgumentsModifier(
+        [](QProcess::CreateProcessArguments* args) { args->flags |= CREATE_NO_WINDOW; });
+    process.start(executable(), arguments);
+    if (!process.waitForFinished(30'000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return State::Stopped;
+    return probe(path, true);
+}
+
 State probe(std::wstring_view path, bool fresh)
 {
     const auto distro = unc::wslDistribution(path);

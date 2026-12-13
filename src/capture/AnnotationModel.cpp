@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <numbers>
 #include <utility>
@@ -141,7 +142,7 @@ int logicalValue(const QVariant& value)
 // at `scale`: the document's scale for an object, 1 for a tool's memory,
 // which StyleMemory keeps in logical px. Only the fields `kind` uses are
 // taken, so an arrow never gets a fill it does not draw. True when any was.
-bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal scale)
+bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal scale, const annot::StyleMemory& preferences)
 {
     bool any = false;
     for (auto it = change.cbegin(); it != change.cend(); ++it) {
@@ -182,6 +183,11 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
             any = true;
         } else if (key == u"mode" && kind == Kind::Redact) {
             if (const std::optional<annot::RedactMode> mode = annot::redactModeFromName(value.toString())) {
+                // The selected object and the remembered tool can start in
+                // different modes. Only restore a size on an actual switch.
+                if (*mode != style.redact && !change.contains(u"cell"_s)
+                    && (*mode == annot::RedactMode::Mosaic || *mode == annot::RedactMode::Blur))
+                    style.cell = annot::toImagePx(preferences.tool(kind).redactionSize(*mode), scale);
                 style.redact = *mode;
                 any = true;
             }
@@ -827,7 +833,6 @@ QVariantMap AnnotationModel::panel() const
         t.shape = s.shape;
         if (s.shape == annot::RedactShape::Brush)
             t.width = annot::toLogicalPx(s.width, dpr);
-        t.cell = annot::toLogicalPx(s.cell, dpr);
         t.spotlightShape = s.spotlightShape;
         t.spotlightOpacity = s.spotlightOpacity;
     } else if (kind == Kind::Spotlight) {
@@ -901,8 +906,8 @@ QVariantMap AnnotationModel::panel() const
     if (kind == Kind::Redact) {
         m[u"mode"_s] = annot::redactModeName(t.mode);
         m[u"shape"_s] = annot::redactShapeName(t.shape);
-        m[u"cell"_s] = t.cell;
-        m[u"cells"_s] = variantList(annot::sizePresets(kind));
+        if (t.mode == annot::RedactMode::Mosaic || t.mode == annot::RedactMode::Blur)
+            m[u"cell"_s] = target->ids.isEmpty() ? t.redactionSize(t.mode) : annot::toLogicalPx(targetStyle(*target).cell, dpr());
         if (t.shape == annot::RedactShape::Brush) {
             m[u"width"_s] = t.width;
             m[u"widths"_s] = variantList(annot::brushWidths());
@@ -2777,7 +2782,7 @@ void AnnotationModel::setPanel(const QVariantMap& change)
                 annot::Style style = item->style;
                 // A box and an outline drawn by hand keep their points differently: neither turns into the other.
                 const bool lasso = annot::isLasso(*item);
-                if (applyPanel(forObjects, item->kind, style, dpr()) && annot::isLasso({.kind = item->kind, .style = style}) != lasso)
+                if (applyPanel(forObjects, item->kind, style, dpr(), m_styles) && annot::isLasso({.kind = item->kind, .style = style}) != lasso)
                     style.spotlightShape = item->style.spotlightShape;
                 if (style != item->style) {
                     ids.append(id);
@@ -2798,7 +2803,7 @@ void AnnotationModel::setPanel(const QVariantMap& change)
                 if (item.kind != Kind::Spotlight || ids.contains(item.id))
                     continue;
                 annot::Style style = item.style;
-                if (applyPanel(veilOnly, Kind::Spotlight, style, dpr()) && style != item.style) {
+                if (applyPanel(veilOnly, Kind::Spotlight, style, dpr(), m_styles) && style != item.style) {
                     ids.append(item.id);
                     styles.append(style);
                 }
@@ -2807,7 +2812,7 @@ void AnnotationModel::setPanel(const QVariantMap& change)
         if (!ids.isEmpty())
             push(std::make_unique<annot::Restyle>(m_document, ids, styles));
     } else if (target->typing && m_editing) {
-        applyPanel(change, Kind::Text, m_editing->style, dpr());
+        applyPanel(change, Kind::Text, m_editing->style, dpr(), m_styles);
     }
     if (kinds.isEmpty())
         kinds.append(target->kind);
@@ -2816,7 +2821,9 @@ void AnnotationModel::setPanel(const QVariantMap& change)
     // 1 keeps them exactly).
     for (const Kind kind : std::as_const(kinds)) {
         annot::Style memory = m_styles.forTool(kind, 1.0);
-        if (applyPanel(change, kind, memory, 1.0)) {
+        if (kind == Kind::Redact && !target->ids.isEmpty() && change.contains(u"cell"_s))
+            memory.redact = targetStyle(*target).redact;
+        if (applyPanel(change, kind, memory, 1.0, m_styles)) {
             const annot::StyleMemory before = m_styles;
             m_styles.remember(kind, memory, 1.0);
             if (!(m_styles == before))
@@ -2862,7 +2869,9 @@ void AnnotationModel::stepSize(int direction, int count)
         next = steppedBy(kWidthSteps, value, direction, count);
     } else if (kind == Kind::Redact) {
         field = u"cell"_s;
-        value = remembered ? memory.cell : annot::toLogicalPx(style.cell, dpr);
+        if (style.redact != annot::RedactMode::Mosaic && style.redact != annot::RedactMode::Blur)
+            return;
+        value = remembered ? memory.redactionSize(memory.mode) : annot::toLogicalPx(style.cell, dpr);
         next = steppedBy(kCellSteps, value, direction, count);
     } else if (kind == Kind::Spotlight) {
         field = u"spotlightOpacity"_s;
@@ -3266,18 +3275,32 @@ const QList<RedactHit>& AnnotationModel::smartHits() const
         s.all = std::move(found);
     }
     if (!s.hits) {
-        QRegion hidden;
-        for (const QRect& box : annot::redactionBoxes(m_document))
-            hidden += box;
+        QRegion boxes;
+        QRegion brushBounds;
+        for (const auto& item : std::as_const(m_document.items)) {
+            if (item.kind == Kind::Redact)
+                (annot::isBrush(item) ? brushBounds : boxes) += annot::itemBox(item);
+        }
+        // Even one visible digit matters. A brush's bounds can rule out full
+        // coverage but cannot prove it: check the same pixels that export uses.
+        const auto hidden = [&](const QRect& box) {
+            const QRegion open = QRegion(box).subtracted(boxes);
+            if (open.isEmpty())
+                return true;
+            if (!open.subtracted(brushBounds).isEmpty())
+                return false;
+            const QImage mask = annot::coverageMask(m_document, box);
+            if (mask.isNull())
+                return false;
+            for (int y = 0; y < mask.height(); ++y) {
+                if (std::memchr(mask.constScanLine(y), 0, std::size_t(mask.width())))
+                    return false;
+            }
+            return true;
+        };
         QList<RedactHit> left;
         for (const RedactHit& hit : *s.all) {
-            qint64 area = 0;
-            if (!hidden.isEmpty()) {
-                for (const QRect& r : hidden & QRegion(hit.box))
-                    area += qint64(r.width()) * r.height();
-            }
-            // Hidden by 80 % or more already: not offered again.
-            if (area * 10 < qint64(hit.box.width()) * hit.box.height() * 8)
+            if (!hidden(hit.box))
                 left.append(hit);
         }
         s.hits = std::move(left);
@@ -3395,9 +3418,7 @@ std::optional<QRect> AnnotationModel::textLineAt(QPoint p) const
     for (const RedactLine& line : s.lines) {
         if (!line.quad.containsPoint(at, Qt::OddEvenFill))
             continue;
-        const QRect ink = line.quad.boundingRect().toAlignedRect();
-        const int margin = std::max(2, int(std::lround(0.12 * ink.height())));
-        const QRect box = ink.adjusted(-margin, -margin, margin, margin).translated(s.rect.topLeft()) & s.rect;
+        const QRect box = lineRedactionBox(line).translated(s.rect.topLeft()) & s.rect;
         if (!box.isEmpty())
             return box;
     }

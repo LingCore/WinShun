@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PathText.h"
+#include "Unc.h"
 
 #include <QString>
+#include <qt_windows.h>
 
 #include <cstddef>
 #include <functional>
@@ -13,6 +15,21 @@
 // (DialogJump): which of the file managers' folders, and which one next.
 // No windows asked here, so it can be tested as it is.
 namespace ws::jumptargets {
+
+// Drive mappings belong to a logon session. Keep a visible letter in the
+// same session, but resolve it before crossing into the elevated helper.
+inline std::wstring destination(const std::wstring& path, bool elevated,
+    const unc::DiskProbe& disk = unc::DiskProbe::windows())
+{
+    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\')
+        return path;
+    const auto type = disk.driveType(std::wstring_view(path).substr(0, 3));
+    if (type == DRIVE_NO_ROOT_DIR || (elevated && type == DRIVE_REMOTE)) {
+        if (auto remote = disk.mappedDrive(path); !remote.empty())
+            return remote;
+    }
+    return path;
+}
 
 inline bool same(const std::wstring& a, const std::wstring& b)
 {

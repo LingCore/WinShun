@@ -959,6 +959,10 @@
         <translation>Standard</translation>
     </message>
     <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Type to search in OneCommander</translation>
     </message>
@@ -1165,6 +1169,10 @@
     <message>
         <source>显示文件大小</source>
         <translation>Show file sizes</translation>
+    </message>
+    <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Refresh results automatically while the window is open</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>
@@ -1840,6 +1848,10 @@
     <message>
         <source>右 Shift</source>
         <translation>Right Shift</translation>
+    </message>
+    <message>
+        <source>在 Arke 的空白处双击</source>
+        <translation>Double-click on blank space in Arke</translation>
     </message>
 </context>
 <context>
@@ -3882,6 +3894,10 @@
         <translation>Join our QQ group</translation>
     </message>
     <message>
+        <source>新</source>
+        <translation>New</translation>
+    </message>
+    <message>
         <source>开源</source>
         <translation>Open source</translation>
     </message>
@@ -4020,6 +4036,18 @@
     <message>
         <source>打开某个系统设置</source>
         <translation>Open a Windows setting</translation>
+    </message>
+    <message>
+        <source>用关键词启动程序，还能带上文字</source>
+        <translation>Start a program with a keyword, and hand it your text</translation>
+    </message>
+    <message>
+        <source>比如设关键词 ev，打“ev 年度报告”，就让 Everything 去搜“年度报告”</source>
+        <translation>For example, set the keyword ev and type “ev annual report”: Everything searches for “annual report”</translation>
+    </message>
+    <message>
+        <source>添加命令</source>
+        <translation>Add command</translation>
     </message>
     <message>
         <source>打“蓝牙”“网络”“卸载程序”，回车直接到那一页</source>
@@ -5933,6 +5961,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PluginUiWindow</name>
     <message>
+        <source>取消置顶</source>
+        <translation>Stop keeping on top</translation>
+    </message>
+    <message>
         <source>插件 · %1</source>
         <translation>Plugin · %1</translation>
     </message>
@@ -6100,6 +6132,18 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>直接打字;type to search</source>
         <translation>just type;type to search</translation>
+    </message>
+    <message>
+        <source>Arke 里打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;双栏;type to search</source>
+        <translation>Arke;typing;dual pane;type to search</translation>
+    </message>
+    <message>
+        <source>在 Arke 文件列表中输入字母或数字，搜索当前分栏的文件夹</source>
+        <translation>Type letters or digits in an Arke file list to search the active pane’s folder.</translation>
     </message>
     <message>
         <source>OneCommander 里打字搜索</source>
@@ -6540,6 +6584,10 @@ Send suggestions and problems on our website</translation>
 <context>
     <name>ResultRow</name>
     <message>
+        <source>打开时启动 WSL</source>
+        <translation>Starts WSL on open</translation>
+    </message>
+    <message>
         <source>打开设置</source>
         <translation>Open settings</translation>
     </message>
@@ -6592,12 +6640,12 @@ Send suggestions and problems on our website</translation>
         <translation>Favorite</translation>
     </message>
     <message>
-        <source>已打开</source>
-        <translation>Opened</translation>
+        <source>打开过</source>
+        <translation>Opened before</translation>
     </message>
     <message>
-        <source>已打开 · %1</source>
-        <translation>Opened · %1</translation>
+        <source>打开过 · %1</source>
+        <translation>Opened before · %1</translation>
     </message>
     <message>
         <source>空文件夹</source>
@@ -6678,6 +6726,10 @@ Send suggestions and problems on our website</translation>
 </context>
 <context>
     <name>ResultTile</name>
+    <message>
+        <source>打开时启动 WSL</source>
+        <translation>Starts WSL on open</translation>
+    </message>
     <message>
         <source>离线</source>
         <translation>Offline</translation>
@@ -7634,6 +7686,24 @@ Double-click grip: expand/collapse search panel</translation>
             <numerusform>%n plugins have newer versions</numerusform>
         </translation>
     </message>
+    <message>
+        <source>新</source>
+        <translation>New</translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品，点击查看</source>
+        <translation>
+            <numerusform>%n new work, click to view</numerusform>
+            <numerusform>%n new works, click to view</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>有 %n 个新作品</source>
+        <translation>
+            <numerusform>%n new work</numerusform>
+            <numerusform>%n new works</numerusform>
+        </translation>
+    </message>
     <message numerus="yes">
         <source>%n 个插件有新版本，点击查看</source>
         <translation>
@@ -7760,6 +7830,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>收藏夹</source>
         <translation>Favorites</translation>
+    </message>
+    <message>
+        <source>收藏夹和命令</source>
+        <translation>Favs &amp; commands</translation>
     </message>
     <message>
         <source>AI 助手</source>
@@ -7958,8 +8032,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>The taskbar is hidden; it goes on once the taskbar shows</translation>
     </message>
     <message>
-        <source>任务栏在屏幕侧边，放不下搜索框</source>
-        <translation>The taskbar is at a side of the screen; the box doesn’t fit there</translation>
+        <source>任务栏在屏幕侧边，放不下搜索框；可以改用“固定图标”</source>
+        <translation>The taskbar is at a side of the screen; the box doesn’t fit there. Use “Pinned icon” instead</translation>
     </message>
     <message>
         <source>正在放到任务栏上…</source>
@@ -8724,6 +8798,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。</source>
         <translation>Show file sizes in search results without expanding the window; always shown when sorting by size. Folder sizes are not calculated.</translation>
+    </message>
+    <message>
+        <source>窗口开着时自动刷新结果</source>
+        <translation>Refresh results automatically while the window is open</translation>
+    </message>
+    <message>
+        <source>刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch</source>
+        <translation>refresh;real-time;auto update;new files;added;newest;watch;without reopening;live;realtime;Everything</translation>
+    </message>
+    <message>
+        <source>窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新</source>
+        <translation>While the window is open, when files are added, renamed or deleted, the list searches again by itself and the selected row stays put. No need to reopen the window; the Content tab is not refreshed</translation>
     </message>
     <message>
         <source>显示图片缩略图</source>
@@ -10179,8 +10265,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>“Auto” puts it below the dialog, or beside it when there is no room</translation>
     </message>
     <message>
-        <source>“跟随系统”时按 Windows 的语言显示中文或英文</source>
-        <translation>“System” shows Chinese or English according to the language of Windows</translation>
+        <source>跟随 Windows 显示语言，暂不支持的语言使用英文</source>
+        <translation>Follow the Windows display language. Use English for unsupported languages.</translation>
     </message>
     <message>
         <source>不想换掉 Win+V 时用，例如 Win+Alt+V</source>
@@ -11172,6 +11258,18 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>letter jump;letters;digits;order;left hand;one hand</translation>
     </message>
     <message>
+        <source>在 Arke 里直接打字搜索</source>
+        <translation>Type to search in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;直接打字;输入;当前文件夹;双栏;type to search</source>
+        <translation>Arke;typing;input;current folder;dual pane;type to search</translation>
+    </message>
+    <message>
+        <source>仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式</source>
+        <translation>Requires a known folder and a focused file list. Renaming, the address bar and the sidebar keep their usual behavior.</translation>
+    </message>
+    <message>
         <source>在 OneCommander 里直接打字搜索</source>
         <translation>Type to search in OneCommander</translation>
     </message>
@@ -11234,6 +11332,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索</source>
         <translation>Unchecked sources never appear, even on ↓, without affecting search; uncheck all for search only</translation>
+    </message>
+    <message>
+        <source>“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
+        <translation>“Recent” is the folders used lately: from Windows’ recent items and WinShun’s own history (a file counts as its folder), newest first, without network drives; none are listed while “Remember searches and opened items” is off</translation>
     </message>
     <message>
         <source>已打开文件夹</source>
@@ -11879,8 +11981,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Favorite</translation>
     </message>
     <message>
-        <source>收藏夹中包含收藏的文件夹、文件、应用和自定义命令</source>
-        <translation>Favorites includes pinned folders, files, apps and custom commands</translation>
+        <source>收藏夹中包含收藏的文件夹、文件、应用和自定义命令。最近文件夹取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列</source>
+        <translation>Favorites includes pinned folders, files, apps and custom commands. Recent folders come from Windows’ recent items and WinShun’s own history (a file counts as its folder), newest first, without network drives; none are listed while “Remember searches and opened items” is off</translation>
     </message>
     <message>
         <source>双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开</source>
@@ -12557,6 +12659,58 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>点击设置按键</source>
         <translation>Click to set a key</translation>
+    </message>
+    <message>
+        <source>打开终端的快捷键</source>
+        <translation>Open in terminal shortcut</translation>
+    </message>
+    <message>
+        <source>选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开</source>
+        <translation>Open a terminal in the selected folder or in the folder containing the selected file</translation>
+    </message>
+    <message>
+        <source>用指定程序打开</source>
+        <translation>Open with a program</translation>
+    </message>
+    <message>
+        <source>在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变</source>
+        <translation>Use a shortcut or the right-click menu to open a file or folder in a chosen program. Your default app stays the same.</translation>
+    </message>
+    <message>
+        <source>自定义操作;快捷键;编辑器;打开方式;action;open with</source>
+        <translation>custom action;shortcut;editor;open with</translation>
+    </message>
+    <message>
+        <source>添加程序…</source>
+        <translation>Add program…</translation>
+    </message>
+    <message>
+        <source>在 Arke 里按空格用 Win顺 预览</source>
+        <translation>Preview with WinShun when pressing Space in Arke</translation>
+    </message>
+    <message>
+        <source>Arke;空格;预览;快速预览;preview;space;Quick Look</source>
+        <translation>Arke;space;preview;quick preview;Quick Look</translation>
+    </message>
+    <message>
+        <source>已接上：在 Arke 里按空格预览，再按或按 Esc 关闭</source>
+        <translation>Connected: press Space in Arke to preview; Space again or Esc closes it</translation>
+    </message>
+    <message>
+        <source>命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”</source>
+        <translation>Copies a command to paste into Arke under Settings › Integration, “Preview program for Space”</translation>
+    </message>
+    <message>
+        <source>在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空</source>
+        <translation>The preview follows the selection in Arke. To get Arke’s own preview back, empty that field</translation>
+    </message>
+    <message>
+        <source>重新复制</source>
+        <translation>Copy again</translation>
+    </message>
+    <message>
+        <source>复制并打开 Arke 设置</source>
+        <translation>Copy and open Arke settings</translation>
     </message>
 </context>
 <context>
@@ -18575,6 +18729,10 @@ Content index: %5</translation>
         <source>运行</source>
         <translation>Run</translation>
     </message>
+    <message>
+        <source>用 %1 打开</source>
+        <translation>Open with %1</translation>
+    </message>
 </context>
 <context>
     <name>ws::OcrModel</name>
@@ -21193,6 +21351,22 @@ Content index: %5</translation>
     <message>
         <source>%1 已经是别处的快捷键，双击会没反应，换一个</source>
         <translation>%1 is already a shortcut, so a double tap of it would do nothing. Pick another.</translation>
+    </message>
+    <message>
+        <source>选择程序</source>
+        <translation>Choose a program</translation>
+    </message>
+    <message>
+        <source>请选择 .exe 程序</source>
+        <translation>Choose an .exe file</translation>
+    </message>
+    <message>
+        <source>这个程序已添加</source>
+        <translation>This program is already in the list</translation>
+    </message>
+    <message>
+        <source>这个快捷键已用于其他文件操作，请换一个</source>
+        <translation>This shortcut is already used for another file action. Choose another one.</translation>
     </message>
 </context>
 <context>

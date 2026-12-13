@@ -222,7 +222,9 @@ Nothing in a data folder goes into the settings backup except `.ini` files direc
 
 A process per query; stdin is closed.
 
-In (environment): `WS_QUERY` (after the keyword), `WS_TEXT` (the whole input), `WS_COMMAND`, `WS_TRIGGER` (`keyword` / `regex` / `push`), `WS_KEYWORD`, `WS_MATCH` (regex groups, a JSON array), `WS_PLUGIN_DIR`, `WS_DATA_DIR` (the plugin's writable `<id>.data`), `WS_SETTINGS` (JSON), `WS_LOCALE` (`zh` / `en`), `WS_THEME` (`light` / `dark`), `WS_VERSION`. For an action on a row without a declarative `open`, the process is started again with `WS_ACTION` (the action id) and `WS_ITEM` (the row as JSON); for a `files` trigger chosen on the menu `WS_TRIGGER` and `WS_ACTION` are `files` and `WS_FILES` is the paths as a JSON array (some 32,000 characters at most; with more, Win顺 asks for fewer).
+In (environment): `WS_QUERY` (after the keyword), `WS_TEXT` (the whole input), `WS_COMMAND`, `WS_TRIGGER` (`keyword` / `regex` / `push`), `WS_KEYWORD`, `WS_MATCH` (regex groups, a JSON array), `WS_PLUGIN_DIR`, `WS_DATA_DIR` (the plugin's writable `<id>.data`), `WS_SETTINGS` (JSON), `WS_LOCALE` (`zh` / `en` / `ru`), `WS_THEME` (`light` / `dark`), `WS_VERSION`. For an action on a row without a declarative `open`, the process is started again with `WS_ACTION` (the action id) and `WS_ITEM` (the row as JSON); for a `files` trigger chosen on the menu `WS_TRIGGER` and `WS_ACTION` are `files` and `WS_FILES` is the paths as a JSON array (some 32,000 characters at most; with more, Win顺 asks for fewer).
+
+The same locale codes apply to `initialize` and `appearance`. In Russian, bilingual manifest labels fall back to English, then Chinese.
 
 Public GitHub downloads of the library index, plugin packages and upgrade recovery try two download mirrors before the origin. Invalid index content, wrong package size or SHA256 also trigger failover; cancellation stops further sources. The index format and permission prompts are unchanged. Local packages, custom services and credential-bearing URLs are not automatically forwarded to these mirrors. Since 0.77.0 packages also have a copy on CNB, tried first when the Windows region is mainland China and last elsewhere; the copy of the list and its signature is always tried last.
 
@@ -255,6 +257,8 @@ Win顺 → plugin:
 ```
 
 A `query` whose `params` carry `"source": "command"` came from an AI assistant or the `ws` command line, not the search box (since 0.31.0): leave out anything meant only for the user's eyes.
+
+For resident plugins with the `ui` permission, an item’s JSON-RPC `action` request can include `params.launcherVisible`. It reports whether the search box was visible when the host sent the request. It stays `true` while the box slides out. A screenshot can skip waiting for dismissal when the value is explicitly `false`. Keep the usual wait if an older host omits the field.
 
 Plugin → Win顺:
 
@@ -296,8 +300,14 @@ In **Settings → Plugins → Developer → New plugin…**, choose the **Python
   - Display: `text`, `code`, `badge`, `banner`, `progress`, `kv`, `image`, `empty`
   - Interactive: `button`, `input`, `textarea`, `toggle`, `checkbox`, `choice`, `slider`, `file`, `folder`, `settingRow`, `list`
 - **Local button actions**: `copy`, `copyFrom` (copies the live value/text of a named node), `openUrl` (`http`/`https`/`mailto`), and `close: true` run in the host without a round trip (and still notify `click` if `id` is set).
-- **In-place updates**: `ui_update` supports `patch` (per-node property updates by `id`), `values`, `notice`, `focus`, `activate`, `footer`, `title`, `subtitle`, `icon`, `toolbar`, and `body`. Using `patch` and `values` updates controls without rebuilding the tree or losing scroll/focus.
-- **Events (`ui/event`)**: Delivered as JSON-RPC notifications with `{windowId, type, id, value, values, ...}` (`click`, `change`, `submit`, `select`, `activate`, `rowAction`, `tab`, `closed`), where `values` snapshots all named controls.
+- **In-place updates**: Use `ui_update` with `patch` (per-node property updates by `id`) or `values` to update controls without rebuilding the tree or losing scroll/focus.
+- **Keyboard navigation**: `tabFocus: false` skips a button, input, textarea, or checkbox in the Tab order. `tabMovesFocus: true` on a textarea makes Tab and Shift+Tab move focus instead of inserting a tab.
+- **Title bar gestures**: In `ui_open`, `titleBarDoubleClickAction` can name a declared `titleBarActions` ID. Double-clicking the draggable caption emits the same `chromeAction` event and replaces the system maximize gesture. `closeOnTitleBarMiddleClick: true` enables middle-click to close in the draggable caption. These gestures leave caption buttons alone.
+- A window with `collapsible: true` can receive `collapsed` on open and update. The title bar stays visible (48–96 logical pixels via `collapsedHeight`). Expanding restores the previous size and editor values. Provide an expand action in the title bar.
+- Declare up to four `titleBarActions` with unique `id`, `icon` (Phosphor) or `text`, and optional `tooltip`. The host shows icons when supplied and reserves room for caption controls. A narrow window may grow to fit.
+- `alwaysOnTop` requests pinning. A recent user action is required to pin or raise the window. Click the pin to unpin it. Opt into Ctrl+T to toggle with `toggleTopmostOnCtrlT`, or Ctrl+D to close with `closeOnCtrlD`. Both default to off.
+- `shortcuts` accepts up to 12 window-local bindings, for example `[{"id":"save","sequence":"Ctrl+S"}]`. Use a single Ctrl or Alt combination or F1–F12. IDs and normalized bindings must be unique. Tab, Esc, Alt+F4 and enabled host bindings are reserved.
+- **Events (`ui/event`)**: Delivered as JSON-RPC notifications with `{windowId, type, id, value, values, ...}` (`click`, `change`, `submit`, `select`, `activate`, `rowAction`, `tab`, `chromeAction`, `shortcut`, `close`), where `values` snapshots all named controls.
 - **Safety & lifecycle**: Title bars always show a non-removable plugin attribution badge; caps enforce ≤ 4 windows per plugin (16 global), depth ≤ 12, nodes ≤ 500, list items ≤ 2000; `image` only allows regular non-symlink raster files inside `pluginDir`/`dataDir` (≤ 8 MiB) or validated base64 raster data URLs (≤ 512 KiB, no SVG/UNC/http); foreground activation requires a recent user trigger; open windows protect the plugin from idle exit, eviction, and silent background updates, and close automatically when the plugin is disabled, exits, or crashes.
 
 ### Resident plugins with windows of their own (#138)
@@ -329,8 +339,8 @@ When `initialize.capabilities.hostHotkeys` is true, a resident plugin with `ui` 
 
 | Tool | Permission | Arguments | What it does |
 |---|---|---|---|
-| `ui_open` | `ui` | `id` (default `"main"`), `title`, `body`, optional `subtitle`, `icon`, `width`, `height`, `minWidth`, `minHeight`, `resizable`, `scrollable`, `padding`, `closeOnEscape`, `toolbar`, `footer`, `focus` | opens or replaces a host-rendered WinShun native UI window (see "Host-rendered native UI"), returns `{windowId, open}` |
-| `ui_update` | `ui` | `id` (default `"main"`), optional `patch`, `values`, `title`, `subtitle`, `icon`, `toolbar`, `body`, `footer`, `notice`, `focus`, `activate` | updates an open host-rendered window; `patch` and `values` apply in place without rebuilding the tree |
+| `ui_open` | `ui` | `id` (default `"main"`), `title`, `body`, optional `subtitle`, `icon`, `width`, `height`, `minWidth`, `minHeight`, `resizable`, `scrollable`, `padding`, `closeOnEscape`, `closeOnCtrlD`, `collapsible`, `collapsed`, `collapsedHeight`, `alwaysOnTop`, `toggleTopmostOnCtrlT`, `titleBarActions`, `titleBarDoubleClickAction`, `closeOnTitleBarMiddleClick`, `shortcuts`, `toolbar`, `footer`, `focus` | opens or replaces a host-rendered WinShun native UI window (see "Host-rendered native UI"), returns `{windowId, open}`. Collapsible windows use `ui_update` with `collapsed` to toggle; title bar actions emit `chromeAction` events. `shortcuts` is an array of `{id, sequence}` and emits a `shortcut` event when activated. |
+| `ui_update` | `ui` | `id` (default `"main"`), optional `patch`, `values`, `title`, `subtitle`, `icon`, `collapsed`, `alwaysOnTop`, `toolbar`, `body`, `footer`, `notice`, `focus`, `activate` | updates an open host-rendered window; `patch` and `values` apply in place without rebuilding the tree; routine content updates preserve window size, while collapse/expand restores the expanded size |
 | `ui_close` | `ui` | `id` (default `"main"`) or `all: true` | closes one or all host-rendered windows of this plugin, returns `{closed}` |
 | `register_hotkeys` | `ui` | `keys` | replaces this plugin's global shortcuts, accepting recorder-supported shortcuts and PrintScreen; returns per-key registration errors |
 | `picture_edit` | `ui` | `file`; `project`, `result`, `resultProject` (optional) | Since 0.76.0 (`capabilities.pictureEdit`). Opens a picture from the plugin's data folder in Win顺's annotation editor (needs the screenshot plugin 1.1.66 or later, turned on); `project` is its `.wsedit` to go on from. Both are only read. Answers `{session}` at once. On Done (`Enter`, `Ctrl+S`) the picture is written to `result` (`.png` / `.jpg` / `.jpeg` / `.bmp`; default `file`, required when `file` is another format) and the project to `resultProject` (default `project`), then the `pictureEdited` notification comes: `{session, saved: true, file, project, width, height}`; closed without Done: `{session, saved: false}`; if the result cannot be written: `{session, saved: false, error}` (`project` is absent when it was not written). All paths must be in the plugin's data folder; nothing touches the clipboard or its history; one picture is edited at a time. SDKs: `plugin.edit_picture(...)` with `on_picture_edited`; `editPicture(spec)` with `pictureEdited(result)`; `-OnPictureEdited` |
@@ -355,6 +365,8 @@ When `initialize.capabilities.hostHotkeys` is true, a resident plugin with `ui` 
   "id": "pid-1234",                  // stable: in-place updates, the target of actions, what the AI's _run tool names
   "title": "notepad.exe",            // required
   "subtitle": "PID 1234 · 38 MB",
+  "partOfSpeech": "n.",              // optional: a dedicated part-of-speech column in result rows
+  "presentation": "definition",       // optional: word | heading | definition | example for dictionary entries
   "subtitleAway": "Press ↑ to pick it, then Enter ends it",   // optional: the second line while the keyboard is on another row (shown from its start, its end cut if it does not fit); on the row, `subtitle` again. For a row that came in above the keyboard by itself (a request while the list is open): how to get there. Not shown to the AI. PowerShell's New-WinShunItem calls it -AwaySubtitle (so -Sub… is still -Subtitle); C++: withSubtitleAway
   "icon": "file:C:\\Windows\\notepad.exe",   // see "Icons"
   "score": 80,                       // 0–100; the apps' scale when pushed into 全部; 50 when absent

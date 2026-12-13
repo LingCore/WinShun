@@ -157,8 +157,12 @@
         <translation>Automatic outline: white round dark text, dark round light text</translation>
     </message>
     <message>
-        <source>格子 %1</source>
-        <translation>Cell %1</translation>
+        <source>模糊强度</source>
+        <translation>Blur strength</translation>
+    </message>
+    <message>
+        <source>格子大小</source>
+        <translation>Cell size</translation>
     </message>
     <message>
         <source>当前组起始值（滚轮或点两侧增减）</source>
@@ -336,6 +340,18 @@
 <context>
     <name>AnnotateToolbar</name>
     <message>
+        <source>圆角</source>
+        <translation>Rounded corners</translation>
+    </message>
+    <message>
+        <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
+        <translation>Corners rounded by %1 px: click again for the next step, right-click for square corners</translation>
+    </message>
+    <message>
+        <source>圆角：点一下，复制、保存、贴图的图片四角变圆（6、12、20 像素三档），这次截图有效</source>
+        <translation>Rounded corners: click to round the four corners of what you copy, save or pin (6, 12 or 20 px), for this capture only</translation>
+    </message>
+    <message>
         <source>另存为：选择保存位置</source>
         <translation>Save as: choose where to save</translation>
     </message>
@@ -504,8 +520,8 @@
         <translation>Move the selected object; otherwise move the area by 1 physical pixel, with Shift resize it; with no area, nudge the pointer</translation>
     </message>
     <message>
-        <source>粗细、字号、格子小一档 / 大一档</source>
-        <translation>Width, font size, cell: one step smaller / larger</translation>
+        <source>调节粗细、字号、格子大小或模糊强度</source>
+        <translation>Adjust width, font size, cell size or blur strength</translation>
     </message>
     <message>
         <source>下移一层 / 上移一层，加 Shift 到底 / 到顶</source>
@@ -919,6 +935,10 @@
     <message>
         <source>字号小一档 / 大一档</source>
         <translation>Smaller / larger text</translation>
+    </message>
+    <message>
+        <source>模糊弱一档 / 强一档</source>
+        <translation>Less / more blur</translation>
     </message>
     <message>
         <source>格子小一档 / 大一档</source>
@@ -1757,8 +1777,8 @@
         <translation>Capture hotkeys in games and full-screen apps</translation>
     </message>
     <message>
-        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图（独占全屏的游戏里没有提示）；“不响应”不截图，按键照常交给游戏。从菜单开始的截图不受影响</source>
-        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture (no hint over a game in exclusive full screen). Ignore: no capture, and the game gets the key as usual. Captures started from the menus are not affected.</translation>
+        <source>玩游戏或其他程序全屏时按到截图快捷键、PrtScn：“再按一次”先在屏幕上方提示，提示还在时再按一次才截图，两次按键游戏都照常收到（独占全屏的游戏里没有提示）；“不响应”不截图，按键照常交给游戏，贴图和演示的快捷键若是单个键（不带 Ctrl、Alt、Shift、Win）也让给游戏。从菜单开始的截图不受影响</source>
+        <translation>When a capture hotkey or PrtScn is pressed in a game or while another app is full screen. Press again: a hint shows at the top of the screen, and pressing again while it is up starts the capture; the game gets both presses as usual (no hint over a game in exclusive full screen). Ignore: no capture, and the game gets the key as usual; a Pin or Presenter shortcut that is a single key (no Ctrl, Alt, Shift or Win) goes to the game too. Captures started from the menus are not affected.</translation>
     </message>
     <message>
         <source>直接截图</source>
@@ -2019,6 +2039,10 @@
 </context>
 <context>
     <name>CaptureToolbarButtons</name>
+    <message>
+        <source>圆角</source>
+        <translation>Rounded corners</translation>
+    </message>
     <message>
         <source>撤销</source>
         <translation>Undo</translation>

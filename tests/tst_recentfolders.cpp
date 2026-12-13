@@ -1,26 +1,30 @@
 // The folders used lately (RecentFolders): the shortcuts of Windows' Recent
 // folder are listed with Win32 alone, newest first, so that no shortcut's
-// target is touched while listing (a server gone: tens of seconds each).
+// target is touched while listing (a server gone: tens of seconds each); and a
+// Reader of them, kept, says what is there now.
 #include "RecentFolders.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <windows.h>
+#include <wrl/client.h>
 
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
 using namespace Qt::StringLiterals;
 using namespace ws::recentfolders;
 
 namespace {
 
-bool writeWithTime(const QString& path, int minutesAgo)
+bool setWritten(const QString& path, int minutesAgo)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write("stub") != 4)
-        return false;
-    file.close();
     FILETIME now {};
     ::GetSystemTimeAsFileTime(&now);
     ULARGE_INTEGER t {now.dwLowDateTime, now.dwHighDateTime};
@@ -35,12 +39,38 @@ bool writeWithTime(const QString& path, int minutesAgo)
     return ok;
 }
 
+bool writeWithTime(const QString& path, int minutesAgo)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write("stub") != 4)
+        return false;
+    file.close();
+    return setWritten(path, minutesAgo);
+}
+
+// A real shortcut to `target`, written `minutesAgo`.
+bool makeShortcut(const QString& path, const QString& target, int minutesAgo)
+{
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+        || FAILED(link.As(&file)) || FAILED(link->SetPath(reinterpret_cast<const wchar_t*>(target.utf16())))
+        || FAILED(file->Save(reinterpret_cast<const wchar_t*>(path.utf16()), TRUE)))
+        return false;
+    file.Reset();
+    link.Reset();
+    return setWritten(path, minutesAgo);
+}
+
 } // namespace
 
 class TestRecentFolders : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() { QVERIFY(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))); }
+    void cleanupTestCase() { ::CoUninitialize(); }
+
     void shortcutsNewestFirstListsOnlyShortcuts()
     {
         QTemporaryDir dir;
@@ -100,6 +130,70 @@ private slots:
         QCOMPARE(capped, (QStringList {u"D:\\A"_s, u"D:\\B"_s}));
         QCOMPARE(mergeRecent({{u"C:\\"_s, 100}}, {}, 1), (QStringList {u"C:\\"_s}));
         QVERIFY(mergeRecent(windows, ours, 0).isEmpty());
+    }
+
+    // What a Reader keeps must not outlast what it was kept from.
+    void readerSaysWhatIsThereNow()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QDir root(dir.path());
+        for (const QString& name : {u"最近"_s, u"合同"_s, u"照片"_s})
+            QVERIFY(root.mkdir(name));
+        const QString shortcuts = QDir::toNativeSeparators(root.filePath(u"最近"_s));
+        const QString contracts = QDir::toNativeSeparators(root.filePath(u"合同"_s));
+        const QString photos = QDir::toNativeSeparators(root.filePath(u"照片"_s));
+
+        Reader reader(shortcuts);
+        QCOMPARE(reader.read({}, 10), QStringList());
+        QVERIFY(makeShortcut(shortcuts + u"\\合同.lnk"_s, contracts, 20));
+        QCOMPARE(reader.read({}, 10), QStringList {contracts});
+        QVERIFY(makeShortcut(shortcuts + u"\\照片.lnk"_s, photos, 10));
+        QCOMPARE(reader.read({}, 10), (QStringList {photos, contracts}));
+        // Written again, for another folder.
+        QVERIFY(makeShortcut(shortcuts + u"\\合同.lnk"_s, photos, 1));
+        QCOMPARE(reader.read({}, 10), QStringList {photos});
+        QVERIFY(makeShortcut(shortcuts + u"\\合同.lnk"_s, contracts, 0));
+        QCOMPARE(reader.read({}, 10), (QStringList {contracts, photos}));
+
+        // A folder gone is still said to be there until looked at again.
+        QVERIFY(root.rmdir(u"照片"_s));
+        QCOMPARE(reader.read({}, 10), (QStringList {contracts, photos}));
+        reader.recheck();
+        QCOMPARE(reader.read({}, 10), QStringList {contracts});
+
+        // A file of the history counts as its folder.
+        QVERIFY(root.mkdir(u"发票"_s));
+        const QString invoices = QDir::toNativeSeparators(root.filePath(u"发票"_s));
+        QVERIFY(writeWithTime(invoices + u"\\清单.txt"_s, 0));
+        const QList<TimedPath> history {{invoices + u"\\清单.txt"_s, QDateTime::currentMSecsSinceEpoch() + 1000}};
+        QCOMPARE(reader.read(history, 10), (QStringList {invoices, contracts}));
+        QCOMPARE(reader.read(history, 1), QStringList {invoices});
+        QCOMPARE(reader.read({}, 10), QStringList {contracts});
+    }
+
+    // Launching a portable program of the user's is no visit to its folder.
+    void portableProgramsAreNotVisits()
+    {
+        struct Use {
+            qint64 last = 0;
+        };
+        struct History {
+            QStringList paths;
+            const QStringList& items() const { return paths; }
+            Use use(const QString&) const { return {1}; }
+        };
+        struct App {
+            QString id;
+            bool portable = false;
+        };
+        const History history {{u"D:\\工具\\Tool.exe"_s, u"D:\\资料\\合同.docx"_s, u"D:\\软件\\setup.exe"_s}};
+        const std::vector<App> apps {{u"D:\\工具\\tool.exe"_s, true}, {u"D:\\软件\\setup.exe"_s, false}};
+        QStringList counted;
+        for (const TimedPath& entry : fromHistory(history, &apps))
+            counted.append(entry.path);
+        QCOMPARE(counted, (QStringList {u"D:\\资料\\合同.docx"_s, u"D:\\软件\\setup.exe"_s}));
+        QCOMPARE(fromHistory(history, static_cast<const std::vector<App>*>(nullptr)).size(), 3);
     }
 };
 

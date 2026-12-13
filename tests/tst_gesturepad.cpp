@@ -9,7 +9,12 @@
 #include "GestureEditor.h"
 #include "PadReader.h"
 
+#include <QFile>
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaProperty>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -210,6 +215,77 @@ private slots:
         const winshun::Json other = gestures::savedValues(
             *winshun::Json::parse(R"({"type":"save","buttons":7,"trail":"yes","more":"x","paused":true})"));
         QVERIFY(other.toObject().empty());
+    }
+
+    // GitHub #670: "corners and edges still work in left-alone programs" (and the
+    // corner delay beside it) was shown and switched in the window but never
+    // kept: the window gained two settings and the list EditorWire.h reads from
+    // its lines did not. The test above names the settings it knows; this one
+    // takes every writable property of the editor, so a setting added later and
+    // left out of the list fails here without anyone remembering to add it.
+    void everyWritableSettingOfTheWindowIsKept()
+    {
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()}}, true);
+
+        const QMetaObject* meta = editor.metaObject();
+        QStringList tried;
+        for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) { // its own, not QObject's objectName
+            const QMetaProperty property = meta->property(i);
+            if (!property.isWritable() || !property.hasNotifySignal())
+                continue;
+            const QString name = QString::fromLatin1(property.name());
+            QVariant changed = property.read(&editor);
+            if (changed.typeId() == QMetaType::Bool)
+                changed = !changed.toBool();
+            else if (changed.typeId() == QMetaType::Int)
+                changed = changed.toInt() + 50; // a clamped one still moves: 5 -> 25, 150 -> 200
+            else
+                QFAIL(qPrintable(u"a writable property of an unknown kind: "_s + name));
+
+            QSignalSpy saved(&editor, &GestureEditor::saveRequested);
+            QSignalSpy paused(&editor, &GestureEditor::pauseRequested);
+            QVERIFY2(property.write(&editor, changed), qPrintable(name));
+            tried << name;
+            if (name == u"paused"_s) { // the one that is not a setting: the plugin pauses the engine (hooks.pause)
+                QCOMPARE(paused.count(), 1);
+                continue;
+            }
+            QVERIFY2(saved.count() >= 1, qPrintable(name + u" saved nothing"_s));
+            for (const QList<QVariant>& arguments : saved) {
+                const QJsonObject values = arguments.constFirst().toJsonObject();
+                QJsonObject line = values;
+                line.insert(u"type"_s, u"save"_s);
+                const std::optional<winshun::Json> message
+                    = winshun::Json::parse(QJsonDocument(line).toJson(QJsonDocument::Compact).toStdString());
+                QVERIFY(message);
+                const winshun::Json read = gestures::savedValues(*message);
+                for (const QString& key : values.keys())
+                    QVERIFY2(read.has(key.toUtf8().constData()), qPrintable(name + u" saves \""_s + key + u"\", which the plugin drops"_s));
+            }
+        }
+        // The third gate: Win顺 keeps only what the plugin's manifest declares, each as its own type
+        // (plugin::secrets::acceptedUpdate), so every key the list passes on is declared there.
+        QFile manifestFile(QString::fromUtf8(GESTURES_MANIFEST));
+        QVERIFY2(manifestFile.open(QIODevice::ReadOnly), GESTURES_MANIFEST);
+        QHash<QString, QString> declared;
+        for (const QJsonValue& setting : QJsonDocument::fromJson(manifestFile.readAll()).object().value(u"settings"_s).toArray())
+            declared.insert(setting.toObject().value(u"key"_s).toString(), setting.toObject().value(u"type"_s).toString());
+        const auto declaredAs = [&](const char* key, const QString& type) {
+            return declared.value(QString::fromLatin1(key)) == type;
+        };
+        for (const char* key : gestures::kSavedTexts)
+            QVERIFY2(declaredAs(key, u"text"_s), key);
+        for (const char* key : gestures::kSavedFlags)
+            QVERIFY2(declaredAs(key, u"bool"_s), key);
+        for (const char* key : gestures::kSavedNumbers)
+            QVERIFY2(declaredAs(key, u"number"_s), key);
+
+        // The properties this walks are the settings (a guard against walking nothing).
+        QVERIFY2(tried.contains(u"cornersInExcluded"_s) && tried.contains(u"cornerDelay"_s) && tried.contains(u"trail"_s)
+                && tried.contains(u"brightnessStep"_s),
+            qPrintable(tried.join(u',')));
     }
 };
 

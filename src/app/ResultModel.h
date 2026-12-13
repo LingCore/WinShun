@@ -112,6 +112,8 @@ public:
         FolderAwayRole,
         SettingsActionRole, // WinShun's own settings; no file or command to copy
         WindowResultRole,
+        PartOfSpeechRole,
+        PresentationRole,
     };
 
     explicit ResultModel(QObject* parent = nullptr);

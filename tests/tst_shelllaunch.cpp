@@ -1577,6 +1577,25 @@ private slots:
         QVERIFY(!ws::filemanager::kindOf(nullptr));
     }
 
+    // Opt-in against a disposable portable Arke opened on a test folder with a file.
+    // The driver moves focus (list, row, rename, sidebar) before each invocation.
+    void arkeTypingLive()
+    {
+        const HWND window = reinterpret_cast<HWND>(qEnvironmentVariable("WINSHUN_ARKE_WINDOW").toULongLong());
+        if (!window)
+            QSKIP("Needs an isolated Arke window");
+        QCOMPARE(::GetForegroundWindow(), window);
+        QVERIFY(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+        const auto uninit = qScopeGuard([] { ::CoUninitialize(); });
+        const QString expected = qEnvironmentVariable("WINSHUN_ARKE_LIST");
+        const auto typing = ws::filemanager::arkeTyping(window);
+        QCOMPARE(typing.has_value(), !expected.isEmpty());
+        if (typing) {
+            QCOMPARE(QString::fromStdWString(typing->folder), QDir::toNativeSeparators(expected));
+            QVERIFY(!::IsRectEmpty(&typing->list));
+        }
+    }
+
     // Arke (GitHub #542), by a window of this test that answers as its
     // docs/integration.md says: JSON by WM_COPYDATA marked "ARKE", answered
     // to the asking window while the message is being sent. What its
@@ -1678,6 +1697,8 @@ private slots:
                 && request.value(u"new_tab").toBool(!newTab) == newTab
                 && request.value(u"select").toVariant().toStringList() == select;
         };
+        QVERIFY(ws::filemanager::goToInArkeWindow(window, native(front), native(front + u"/报告.txt"_s)));
+        QVERIFY(opened(front, false, {u"报告.txt"_s}));
         QVERIFY(ws::filemanager::goToInFront(Kind::Arke, native(side))); // the folder menu: where its user looks
         QVERIFY(opened(side, false, {}));
         QVERIFY(ws::filemanager::openFolder(Kind::Arke, native(behind)));
@@ -2484,6 +2505,44 @@ private slots:
         list = totalCommanderList(window);
         QVERIFY2(list.inSight(row(middle)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
         QCOMPARE(totalCommanderTabs(window), opened);
+    }
+
+    // Opt-in live check (WINSHUN_TOTALCMD_TEST as above). Ctrl+Enter on a
+    // FOLDER result: the folder above in the panel with the cursor on it (/P),
+    // not the folder itself entered.
+    void revealFolderInTotalCommanderShowsItsParent()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_TOTALCMD_TEST");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_TOTALCMD_TEST to a TOTALCMD64.EXE the test may start and close");
+        QVERIFY2(QFileInfo(exe).isFile(), qUtf8Printable(exe));
+        if (::FindWindowW(L"TTOTAL_CMD", nullptr))
+            QSKIP("A Total Commander runs already: the test reveals only in one of its own");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = QDir::toNativeSeparators(temporary.filePath(u"起点"_s));
+        const QString parent = QDir::toNativeSeparators(temporary.filePath(u"上一级"_s));
+        const QString child = QDir::toNativeSeparators(parent + u"/目标 文件夹"_s);
+        QVERIFY(QDir().mkpath(start) && QDir().mkpath(child));
+        for (int i = 0; i < 5; ++i) {
+            QFile file(QDir(parent).filePath(u"文件%1.txt"_s.arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        qint64 pid = 0;
+        const auto close = qScopeGuard([&pid] { closeTotalCommander(pid); });
+        HWND window = nullptr;
+        startTotalCommander(exe, QDir(temporary.path()), start, &pid, &window);
+        if (QTest::currentTestFailed())
+            return;
+        const auto shows = [&](const QString& folder) {
+            return QDir::fromNativeSeparators(QString::fromStdWString(ws::filemanager::frontFolder(window)))
+                == QDir::fromNativeSeparators(folder);
+        };
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::TotalCommander, {child.toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(shows(parent), 5000);
+        // ".." is row 0 and folders come before files: the folder is row 1.
+        QTRY_COMPARE_WITH_TIMEOUT(totalCommanderList(window).cursor, 1, 5000);
+        QVERIFY(!shows(child));
     }
 
     // Opt-in live check (WINSHUN_TOTALCMD_TEST as above; it opens a File

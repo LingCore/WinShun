@@ -102,6 +102,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool spacePreview READ spacePreview WRITE setSpacePreview NOTIFY changed FINAL)
     Q_PROPERTY(bool opusTyping READ opusTyping WRITE setOpusTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool oneCommanderTyping READ oneCommanderTyping WRITE setOneCommanderTyping NOTIFY changed FINAL)
+    Q_PROPERTY(bool arkeTyping READ arkeTyping WRITE setArkeTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool everythingCompat READ everythingCompat WRITE setEverythingCompat NOTIFY changed FINAL)
     Q_PROPERTY(QString opusTypingScope READ opusTypingScope WRITE setOpusTypingScope NOTIFY changed FINAL) // folder | all (GitHub #82)
     Q_PROPERTY(QString folderTyping READ folderTyping WRITE setFolderTyping NOTIFY changed FINAL) // first | only | level (GitHub #110, #182)
@@ -141,6 +142,11 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString opusFolderMenuProblem READ opusFolderMenuProblem NOTIFY opusFolderMenuChanged FINAL)
     Q_PROPERTY(bool opusRunning READ opusRunning NOTIFY opusFolderMenuChanged FINAL) // setting it restarts Opus
     Q_PROPERTY(bool folderMenuDesktop READ folderMenuDesktop WRITE setFolderMenuDesktop NOTIFY changed FINAL)
+    Q_PROPERTY(bool folderMenuArke READ folderMenuArke WRITE setFolderMenuArke NOTIFY changed FINAL)
+    // Space in Arke shows Win顺's preview (GitHub #669): whether Arke's
+    // 空格键用的预览程序 is this copy's command (read again as the window
+    // comes to the front).
+    Q_PROPERTY(bool arkePreviewConnected READ arkePreviewConnected NOTIFY arkePreviewChanged FINAL)
     // The hotkey that brings the folder menu up anywhere (GitHub #25); its
     // error as the app found it (taken, not understood), like hotkeyError.
     Q_PROPERTY(QString folderMenuHotkey READ folderMenuHotkey WRITE setFolderMenuHotkey NOTIFY changed FINAL)
@@ -237,6 +243,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool showModified READ showModified WRITE setShowModified NOTIFY changed FINAL)
     Q_PROPERTY(bool showModifiedTime READ showModifiedTime WRITE setShowModifiedTime NOTIFY changed FINAL)
     Q_PROPERTY(bool showFileSize READ showFileSize WRITE setShowFileSize NOTIFY changed FINAL)
+    Q_PROPERTY(bool liveRefresh READ liveRefresh WRITE setLiveRefresh NOTIFY changed FINAL)
     Q_PROPERTY(bool typeCounts READ typeCounts WRITE setTypeCounts NOTIFY changed FINAL)
     Q_PROPERTY(bool typeKeywordSpace READ typeKeywordSpace WRITE setTypeKeywordSpace NOTIFY changed FINAL)
     Q_PROPERTY(bool doubleClickToOpen READ doubleClickToOpen WRITE setDoubleClickToOpen NOTIFY changed FINAL)
@@ -298,6 +305,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool rememberWindowSize READ rememberWindowSize WRITE setRememberWindowSize NOTIFY changed FINAL)
     Q_PROPERTY(QString settingsEdgeScroll READ settingsEdgeScroll WRITE setSettingsEdgeScroll NOTIFY changed FINAL) // off | light | standard | steady
     Q_PROPERTY(bool donateOnGleaningPage READ donateOnGleaningPage WRITE setDonateOnGleaningPage NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList gleaningSeenWorks READ gleaningSeenWorks NOTIFY changed FINAL) // ids of the works the 拾穗计划 page has shown
     Q_PROPERTY(bool hoverTips READ hoverTips WRITE setHoverTips NOTIFY changed FINAL)
     Q_PROPERTY(bool hoverTipsInterface READ hoverTipsInterface WRITE setHoverTipsInterface NOTIFY changed FINAL)
     Q_PROPERTY(bool hoverTipsActions READ hoverTipsActions WRITE setHoverTipsActions NOTIFY changed FINAL)
@@ -307,6 +315,9 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString previewHotkeyError READ previewHotkeyError NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkey READ openHotkey WRITE setOpenHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString openHotkeyError READ openHotkeyError NOTIFY changed FINAL)
+    Q_PROPERTY(QString terminalHotkey READ terminalHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList resultPrograms READ resultPrograms NOTIFY changed FINAL)
+    Q_PROPERTY(QString fileActionError READ fileActionError NOTIFY changed FINAL)
     Q_PROPERTY(QString terminal READ terminal WRITE setTerminal NOTIFY changed FINAL) // Settings::terminal
     Q_PROPERTY(QString terminalCommand READ terminalCommand WRITE setTerminalCommand NOTIFY changed FINAL)
     // {id, name}: the terminals found on this computer (shell::installedTerminals), and the one
@@ -600,7 +611,9 @@ public:
     bool opusTyping() const { return m_settings.opusTyping; }
     void setOpusTyping(bool on);
     bool oneCommanderTyping() const { return m_settings.oneCommanderTyping; }
+    bool arkeTyping() const { return m_settings.arkeTyping; }
     void setOneCommanderTyping(bool on);
+    void setArkeTyping(bool on);
     bool everythingCompat() const { return m_settings.everythingCompat; }
     void setEverythingCompat(bool on);
     QString opusTypingScope() const { return m_settings.opusTypingScope; }
@@ -617,6 +630,11 @@ public:
     void setFolderMenuExplorer(bool on);
     bool folderMenuDesktop() const { return m_settings.folderMenuDesktop; }
     void setFolderMenuDesktop(bool on);
+    bool folderMenuArke() const { return m_settings.folderMenuArke; }
+    void setFolderMenuArke(bool on);
+    bool arkePreviewConnected() const { return m_arkePreviewConnected; }
+    // The command for it copied, and Arke's settings opened to paste it into.
+    Q_INVOKABLE void connectArkePreview();
     bool folderMenuFavorites() const { return m_settings.folderMenuFavorites; }
     void setFolderMenuFavorites(bool on);
     bool folderMenuRecent() const { return m_settings.folderMenuRecent; }
@@ -1014,6 +1032,8 @@ public:
     void setShowModifiedTime(bool on);
     bool showFileSize() const { return m_settings.showFileSize; }
     void setShowFileSize(bool on);
+    bool liveRefresh() const { return m_settings.liveRefresh; }
+    void setLiveRefresh(bool on);
     bool typeCounts() const { return m_settings.typeCounts; }
     void setTypeCounts(bool on);
     bool typeKeywordSpace() const { return m_settings.typeKeywordSpace; }
@@ -1123,6 +1143,9 @@ public:
     void setSettingsEdgeScroll(const QString& mode);
     bool donateOnGleaningPage() const { return m_settings.donateOnGleaningPage; }
     void setDonateOnGleaningPage(bool on);
+    QStringList gleaningSeenWorks() const { return m_settings.gleaningSeenWorks; }
+    // The page has shown these works (ids): added to the seen ones, in order; saved only when something is new.
+    Q_INVOKABLE void markGleaningSeen(const QStringList& ids);
     bool hoverTips() const { return m_settings.hoverTips; }
     void setHoverTips(bool on);
     bool hoverTipsInterface() const { return m_settings.hoverTipsInterface; }
@@ -1143,6 +1166,12 @@ public:
     QString openHotkey() const { return m_settings.openHotkey; }
     void setOpenHotkey(const QString& shortcut);
     QString openHotkeyError() const { return m_openHotkeyError; }
+    QString terminalHotkey() const { return m_settings.terminalHotkey; }
+    QVariantList resultPrograms() const;
+    QString fileActionError() const { return m_fileActionError; }
+    Q_INVOKABLE void addResultProgram();
+    Q_INVOKABLE void removeResultProgram(int index);
+    Q_INVOKABLE void setFileActionKey(int index, const QString& shortcut); // -1: terminal
     QString terminal() const { return m_settings.terminal; }
     void setTerminal(const QString& id);
     QString terminalCommand() const { return m_settings.terminalCommand; }
@@ -1483,6 +1512,7 @@ signals:
     void searchBoxFormChanged();
     void taskbarStateChanged();
     void fileManagersChanged();
+    void arkePreviewChanged();
     void clipboardCountChanged();
     void clipboardOpenTabsChanged();
     void clipboardEntryHotkeysChanged();
@@ -1554,6 +1584,7 @@ private:
     QString m_settingsHotkeyError;
     QString m_previewHotkeyError;
     QString m_openHotkeyError;
+    QString m_fileActionError;
     QString m_numberKeysNote;
     QString m_clipboardNumberKeysNote;
     QString m_clipboardQuickPasteError;
@@ -1578,6 +1609,9 @@ private:
     IndexFolderState m_indexFolderState;
     IndexAccessState m_indexAccessState;
     QStringList m_fileManagers {QStringLiteral("explorer")};
+    void refreshArkePreview();
+    bool arkePlace() const; // Arke there, and the folder menu's places include it
+    bool m_arkePreviewConnected = false;
     bool m_recordingHotkey = false;
     QString m_winVState = QStringLiteral("off");
     QString m_winSState = QStringLiteral("off");

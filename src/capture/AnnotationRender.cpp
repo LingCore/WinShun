@@ -737,73 +737,141 @@ using Rgb = std::array<double, 3>;
 // so each row and column is scanned once.
 class Sampler {
 public:
-    // `exact`: the area is not the box (a brush stroke): its box holds pixels
-    // that may be read, found by scanning out from each point.
-    Sampler(const QImage& base, const QRect& sampleBounds, const QImage& covered, const QRect& box, bool exact = false, int reach = 64)
-        : m_exact(exact)
-        , m_reach(reach)
+    Sampler(const QImage& base, const QRect& sampleBounds, const QImage& covered, const QRect& box, const Item& item)
+        : m_exact(isBrush(item))
+        , m_reach(std::clamp(item.style.width, 16, 64))
         , m_base(base)
         , m_sample(sampleBounds & base.rect())
         , m_covered(covered)
         , m_origin(sampleBounds.topLeft())
         , m_box(box)
-        , m_left(std::size_t(box.height()), kUnknown)
-        , m_right(std::size_t(box.height()), kUnknown)
-        , m_up(std::size_t(box.width()), kUnknown)
-        , m_down(std::size_t(box.width()), kUnknown)
+        , m_left(!m_exact && item.style.redact == RedactMode::Smooth ? std::size_t(box.height()) : 0, kUnknown)
+        , m_right(m_left.size(), kUnknown)
+        , m_up(!m_exact && item.style.redact == RedactMode::Smooth ? std::size_t(box.width()) : 0, kUnknown)
+        , m_down(m_up.size(), kUnknown)
+        , m_leftColor(m_left.size())
+        , m_rightColor(m_right.size())
+        , m_upColor(m_up.size())
+        , m_downColor(m_down.size())
     {
     }
 
-    // The colour for point (x, y) of the box, from the nearest readable
-    // pixels in its row and column, weighted by 1 / distance.
+    // #667: sample the background once per item. Propagating even a
+    // strip's average along its row/column projects buttons and labels.
+    // A small fixed histogram keeps the cost independent of the cell size.
+    Rgb background(const QImage* stroke)
+    {
+        constexpr int depth = 4;
+        std::array<std::array<int, 256>, 3> histogram{};
+        int count = 0;
+        const auto take = [&](int x, int y) {
+            if (!readable(x, y))
+                return;
+            const QRgb c = pixel(x, y);
+            ++histogram[0][qRed(c)];
+            ++histogram[1][qGreen(c)];
+            ++histogram[2][qBlue(c)];
+            ++count;
+        };
+        if (!stroke) {
+            const QRect rim = m_box.adjusted(-depth, -depth, depth, depth) & m_sample;
+            for (int y = rim.top(); y <= rim.bottom(); ++y) {
+                if (y < m_box.top() || y > m_box.bottom()) {
+                    for (int x = rim.left(); x <= rim.right(); ++x)
+                        take(x, y);
+                } else {
+                    for (int x = rim.left(); x < m_box.left() && x <= rim.right(); ++x)
+                        take(x, y);
+                    for (int x = std::max(rim.left(), m_box.right() + 1); x <= rim.right(); ++x)
+                        take(x, y);
+                }
+            }
+        } else {
+            // Follow the stroke's actual outline, including holes and both
+            // ends. The union mask excludes this and every other redaction.
+            for (int row = 0; row < stroke->height(); ++row) {
+                const uchar* line = stroke->constScanLine(row);
+                const uchar* above = row ? stroke->constScanLine(row - 1) : nullptr;
+                const uchar* below = row + 1 < stroke->height() ? stroke->constScanLine(row + 1) : nullptr;
+                const int y = m_box.top() + row;
+                for (int i = 0; i < stroke->width(); ++i) {
+                    if (!line[i])
+                        continue;
+                    const int x = m_box.left() + i;
+                    if (!i || !line[i - 1])
+                        for (int d = 1; d <= depth; ++d)
+                            take(x - d, y);
+                    if (i + 1 == stroke->width() || !line[i + 1])
+                        for (int d = 1; d <= depth; ++d)
+                            take(x + d, y);
+                    if (!above || !above[i])
+                        for (int d = 1; d <= depth; ++d)
+                            take(x, y - d);
+                    if (!below || !below[i])
+                        for (int d = 1; d <= depth; ++d)
+                            take(x, y + d);
+                }
+            }
+        }
+        if (!count)
+            return mean();
+        Rgb result{};
+        for (std::size_t k = 0; k < result.size(); ++k) {
+            int rank = count / 2;
+            for (int v = 0; v < 256; ++v) {
+                rank -= histogram[k][v];
+                if (rank < 0) {
+                    result[k] = v;
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    // Smooth alone follows the nearest readable pixels in each direction.
     Rgb fill(int x, int y)
     {
         Rgb sum{0, 0, 0};
         double weights = 0;
-        const auto add = [&](int sx, int sy, int distance) {
-            const QRgb c = pixel(sx, sy);
+        const auto add = [&](const Rgb& c, int distance) {
             const double w = 1.0 / distance;
-            sum[0] += w * qRed(c);
-            sum[1] += w * qGreen(c);
-            sum[2] += w * qBlue(c);
+            sum[0] += w * c[0];
+            sum[1] += w * c[1];
+            sum[2] += w * c[2];
             weights += w;
         };
-        if (m_exact) {
-            // Not past m_reach (about the stroke's width): along a long stroke the nearest pixel to read may be a screen away.
-            const int left = scanRow(y, x - 1, -1, m_reach);
-            const int right = scanRow(y, x + 1, 1, m_reach);
-            const int up = scanColumn(x, y - 1, -1, m_reach);
-            const int down = scanColumn(x, y + 1, 1, m_reach);
-            if (left != kNone)
-                add(left, y, x - left);
-            if (right != kNone)
-                add(right, y, right - x);
-            if (up != kNone)
-                add(x, up, y - up);
-            if (down != kNone)
-                add(x, down, down - y);
-            if (weights == 0)
-                return mean();
-            return {sum[0] / weights, sum[1] / weights, sum[2] / weights};
-        }
+        // Each end is looked for once, and its colour worked out once.
         const std::size_t row = std::size_t(y - m_box.top());
         const std::size_t column = std::size_t(x - m_box.left());
-        if (m_left[row] == kUnknown)
+        if (m_left[row] == kUnknown) {
             m_left[row] = scanRow(y, std::min(m_box.left() - 1, m_sample.right()), -1);
-        if (m_right[row] == kUnknown)
+            if (m_left[row] != kNone)
+                m_leftColor[row] = end(m_left[row], y);
+        }
+        if (m_right[row] == kUnknown) {
             m_right[row] = scanRow(y, std::max(m_box.right() + 1, m_sample.left()), 1);
-        if (m_up[column] == kUnknown)
+            if (m_right[row] != kNone)
+                m_rightColor[row] = end(m_right[row], y);
+        }
+        if (m_up[column] == kUnknown) {
             m_up[column] = scanColumn(x, std::min(m_box.top() - 1, m_sample.bottom()), -1);
-        if (m_down[column] == kUnknown)
+            if (m_up[column] != kNone)
+                m_upColor[column] = end(x, m_up[column]);
+        }
+        if (m_down[column] == kUnknown) {
             m_down[column] = scanColumn(x, std::max(m_box.bottom() + 1, m_sample.top()), 1);
+            if (m_down[column] != kNone)
+                m_downColor[column] = end(x, m_down[column]);
+        }
         if (m_left[row] != kNone)
-            add(m_left[row], y, x - m_left[row]);
+            add(m_leftColor[row], x - m_left[row]);
         if (m_right[row] != kNone)
-            add(m_right[row], y, m_right[row] - x);
+            add(m_rightColor[row], m_right[row] - x);
         if (m_up[column] != kNone)
-            add(x, m_up[column], y - m_up[column]);
+            add(m_upColor[column], y - m_up[column]);
         if (m_down[column] != kNone)
-            add(x, m_down[column], m_down[column] - y);
+            add(m_downColor[column], m_down[column] - y);
         if (weights == 0)
             return mean();
         return {sum[0] / weights, sum[1] / weights, sum[2] / weights};
@@ -930,22 +998,28 @@ private:
         return reinterpret_cast<const QRgb*>(m_base.constScanLine(y))[x];
     }
 
-    int scanRow(int y, int from, int step, int reach = std::numeric_limits<int>::max()) const
+    Rgb end(int x, int y) const
+    {
+        const QRgb c = pixel(x, y);
+        return {double(qRed(c)), double(qGreen(c)), double(qBlue(c))};
+    }
+
+    int scanRow(int y, int from, int step) const
     {
         if (y < m_sample.top() || y > m_sample.bottom())
             return kNone;
-        for (int x = from, n = 0; x >= m_sample.left() && x <= m_sample.right() && n < reach; x += step, ++n) {
+        for (int x = from; x >= m_sample.left() && x <= m_sample.right(); x += step) {
             if (readable(x, y))
                 return x;
         }
         return kNone;
     }
 
-    int scanColumn(int x, int from, int step, int reach = std::numeric_limits<int>::max()) const
+    int scanColumn(int x, int from, int step) const
     {
         if (x < m_sample.left() || x > m_sample.right())
             return kNone;
-        for (int y = from, n = 0; y >= m_sample.top() && y <= m_sample.bottom() && n < reach; y += step, ++n) {
+        for (int y = from; y >= m_sample.top() && y <= m_sample.bottom(); y += step) {
             if (readable(x, y))
                 return y;
         }
@@ -989,6 +1063,11 @@ private:
     std::vector<int> m_right;
     std::vector<int> m_up;
     std::vector<int> m_down;
+    // The colours of those ends (a box's, not a brush's).
+    std::vector<Rgb> m_leftColor;
+    std::vector<Rgb> m_rightColor;
+    std::vector<Rgb> m_upColor;
+    std::vector<Rgb> m_downColor;
     std::optional<Rgb> m_mean;
 };
 
@@ -1010,19 +1089,16 @@ bool inStroke(const QImage* stroke, const QRect& box, const QRect& part)
 
 // The pixels of a brush's box that its stroke does not cover are never drawn,
 // so they are not worked out either (`stroke`, null for a box).
-void mosaic(QImage& patch, Sampler& sampler, const QRect& box, int cell, quint64 seed, const QImage* stroke = nullptr)
+void mosaic(QImage& patch, const Rgb& c, const QRect& box, int cell, quint64 seed, const QImage* stroke)
 {
     int j = 0;
     for (int top = box.top(); top <= box.bottom(); top += cell, ++j) {
         const int bottom = std::min(top + cell - 1, box.bottom());
-        const int cy = top + (bottom - top + 1) / 2;
         int i = 0;
         for (int left = box.left(); left <= box.right(); left += cell, ++i) {
             const int right = std::min(left + cell - 1, box.right());
             if (!inStroke(stroke, box, QRect(QPoint(left, top), QPoint(right, bottom))))
                 continue;
-            const int cx = left + (right - left + 1) / 2;
-            const Rgb c = sampler.fill(cx, cy);
             const int n = noise(seed, i, j, 16);
             const QRgb color = qRgb(channel(c[0], n), channel(c[1], n), channel(c[2], n));
             for (int y = top; y <= bottom; ++y) {
@@ -1043,86 +1119,54 @@ void smooth(QImage& patch, Sampler& sampler, const QRect& box, const QImage* str
     }
     for (int y = box.top(); y <= box.bottom(); ++y) {
         QRgb* line = reinterpret_cast<QRgb*>(patch.scanLine(y - box.top()));
-        const uchar* covered = stroke ? stroke->constScanLine(y - box.top()) : nullptr;
         for (int x = box.left(); x <= box.right(); ++x) {
-            if (covered && !covered[x - box.left()])
-                continue;
             const Rgb c = sampler.fill(x, y);
             line[x - box.left()] = qRgb(channel(c[0], 0), channel(c[1], 0), channel(c[2], 0));
         }
     }
 }
 
-// Grid positions from `first` every `step`, the last one at `last`.
-std::vector<int> gridLine(int first, int last, int step)
+// Soft, low-frequency variation in the background, never a blur of the
+// original text. Larger strengths spread the same variation over more pixels.
+// Only two rows of the noise grid are needed, even on a long screenshot.
+void blur(QImage& patch, const Rgb& base, int cell, quint64 seed, const QImage* stroke)
 {
-    std::vector<int> positions;
-    for (int v = first; v < last; v += step)
-        positions.push_back(v);
-    positions.push_back(last);
-    return positions;
-}
-
-// For each position from first to last: the grid segment it is in and how
-// far along it.
-void segments(const std::vector<int>& grid, int first, int last, std::vector<int>& index, std::vector<double>& t)
-{
-    index.assign(std::size_t(last - first + 1), 0);
-    t.assign(index.size(), 0);
-    std::size_t k = 0;
-    for (int v = first; v <= last; ++v) {
-        while (k + 1 < grid.size() && grid[k + 1] < v)
-            ++k;
-        const std::size_t next = std::min(k + 1, grid.size() - 1);
-        const std::size_t at = std::size_t(v - first);
-        index[at] = int(k);
-        t[at] = next == k ? 0.0 : double(v - grid[k]) / double(grid[next] - grid[k]);
-    }
-}
-
-void blur(QImage& patch, Sampler& sampler, const QRect& box, int cell, quint64 seed, const QImage* stroke = nullptr)
-{
-    const int step = std::max(4, cell / 2);
-    const std::vector<int> xs = gridLine(box.left(), box.right(), step);
-    const std::vector<int> ys = gridLine(box.top(), box.bottom(), step);
-    std::vector<Rgb> values(xs.size() * ys.size());
-    for (std::size_t iy = 0; iy < ys.size(); ++iy) {
-        for (std::size_t ix = 0; ix < xs.size(); ++ix)
-            values[iy * xs.size() + ix] = sampler.fill(xs[ix], ys[iy]);
-    }
-    std::vector<int> columnIndex;
-    std::vector<double> columnT;
-    std::vector<int> rowIndex;
-    std::vector<double> rowT;
-    segments(xs, box.left(), box.right(), columnIndex, columnT);
-    segments(ys, box.top(), box.bottom(), rowIndex, rowT);
-    const quint64 salted = seed ^ kBlurSalt;
-    for (int y = box.top(); y <= box.bottom(); ++y) {
-        const std::size_t ry = std::size_t(y - box.top());
-        const std::size_t y0 = std::size_t(rowIndex[ry]);
-        const std::size_t y1 = std::min(y0 + 1, ys.size() - 1);
-        const double ty = rowT[ry];
-        QRgb* line = reinterpret_cast<QRgb*>(patch.scanLine(int(ry)));
-        const uchar* covered = stroke ? stroke->constScanLine(int(ry)) : nullptr;
-        for (int x = box.left(); x <= box.right(); ++x) {
-            const std::size_t rx = std::size_t(x - box.left());
-            if (covered && !covered[rx])
-                continue;
-            const std::size_t x0 = std::size_t(columnIndex[rx]);
-            const std::size_t x1 = std::min(x0 + 1, xs.size() - 1);
-            const double tx = columnT[rx];
-            const Rgb& a = values[y0 * xs.size() + x0];
-            const Rgb& b = values[y0 * xs.size() + x1];
-            const Rgb& c = values[y1 * xs.size() + x0];
-            const Rgb& d = values[y1 * xs.size() + x1];
-            const int n = noise(salted, int(rx), int(ry), 4);
-            int out[3];
-            for (int k = 0; k < 3; ++k) {
-                const double top = a[std::size_t(k)] + (b[std::size_t(k)] - a[std::size_t(k)]) * tx;
-                const double bottom = c[std::size_t(k)] + (d[std::size_t(k)] - c[std::size_t(k)]) * tx;
-                out[k] = channel(top + (bottom - top) * ty, n);
+    const int step = cell;
+    // The old per-pixel grain was barely visible after interpolation.
+    // Keep the gradient visible even on a white page; precompute its palette.
+    constexpr int amplitude = 12;
+    std::array<QRgb, amplitude * 2 + 1> palette;
+    for (int n = -amplitude; n <= amplitude; ++n)
+        palette[n + amplitude] = qRgb(channel(base[0], n), channel(base[1], n), channel(base[2], n));
+    const auto ease = [step](int offset) {
+        const double t = double(offset) / step;
+        return t * t * (3 - 2 * t);
+    };
+    const int columns = (patch.width() - 1) / step + 2;
+    std::vector<double> a(columns), b(columns);
+    const auto generate = [&](std::vector<double>& row, int y) {
+        for (int i = 0; i < columns; ++i)
+            row[i] = noise(seed ^ kBlurSalt, i, y, amplitude);
+    };
+    generate(b, 0);
+    for (int y = 0; y < patch.height(); ++y) {
+        if (y % step == 0) {
+            a.swap(b);
+            generate(b, y / step + 1);
+        }
+        const double ty = ease(y % step);
+        const uchar* covered = stroke ? stroke->constScanLine(y) : nullptr;
+        QRgb* line = reinterpret_cast<QRgb*>(patch.scanLine(y));
+        for (int i = 0, left = 0; left < patch.width(); ++i, left += step) {
+            const double first = a[i] + ty * (b[i] - a[i]);
+            const double last = a[i + 1] + ty * (b[i + 1] - a[i + 1]);
+            const int right = std::min(left + step, patch.width());
+            for (int x = left; x < right; ++x) {
+                if (covered && !covered[x])
+                    continue;
+                const int n = int(std::lround(first + ease(x - left) * (last - first)));
+                line[x] = palette[n + amplitude];
             }
-            line[rx] = qRgb(out[0], out[1], out[2]);
         }
     }
 }
@@ -1496,7 +1540,7 @@ void Compositor::render(const Document& doc, const QImage& base, const QRect& sa
                 break;
             case Op::Patch: {
                 if (!redactions)
-                    redactions = redactionItems(doc);
+                    redactions = redactionShapes(doc);
                 const std::shared_ptr<const PatchEntry> patch = d->patch(item, base, sampleBounds, *redactions);
                 if (patch->image.isNull())
                     break;
@@ -1554,7 +1598,7 @@ qint64 Compositor::patchesMade() const
 
 QImage coverageMask(const Document& doc, const QRect& sampleBounds)
 {
-    return maskOf(redactionItems(doc), sampleBounds);
+    return maskOf(redactionShapes(doc), sampleBounds);
 }
 
 QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImage& covered, const Item& item)
@@ -1577,16 +1621,15 @@ QImage redactionPatch(const QImage& base, const QRect& sampleBounds, const QImag
         const QImage pixels = direct ? base : base.convertToFormat(QImage::Format_RGB32);
         const bool byteMask = covered.format() == QImage::Format_Grayscale8 || covered.format() == QImage::Format_Alpha8;
         const QImage mask = byteMask || covered.isNull() ? covered : covered.convertToFormat(QImage::Format_Grayscale8);
-        // A pixel of a stroke has readable ground within about its width; scanning further only finds the stroke's own length.
-        Sampler sampler(pixels, sampleBounds, mask, box, brush, std::clamp(item.style.width, 16, 64));
         const int cell = std::max(1, item.style.cell);
+        Sampler sampler(pixels, sampleBounds, mask, box, item);
         const QImage* only = brush ? &stroke : nullptr;
         if (item.style.redact == RedactMode::Blur)
-            blur(patch, sampler, box, cell, item.seed, only);
+            blur(patch, sampler.background(only), cell, item.seed, only);
         else if (item.style.redact == RedactMode::Smooth)
             smooth(patch, sampler, box, only);
         else
-            mosaic(patch, sampler, box, cell, item.seed, only);
+            mosaic(patch, sampler.background(only), box, cell, item.seed, only);
     }
     if (!brush)
         return patch;

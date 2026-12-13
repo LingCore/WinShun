@@ -35,6 +35,7 @@ constexpr ULONG_PTR kPinPictureTag = 0x57535050; // "WSPP"
 constexpr ULONG_PTR kHangPictureTag = 0x57534850; // "WSHP"
 constexpr ULONG_PTR kRunCommandTag = 0x57535243; // "WSRC"
 constexpr ULONG_PTR kUriTag = 0x57535552; // "WSUR": a winshun:// link as it came (core/WinShunUri.h)
+constexpr ULONG_PTR kPreviewTag = 0x57535056; // "WSPV": the window asking, a new line, the file (WinShunSearch.exe --preview)
 
 // A folder's full path as Explorer gives it: on a drive or a share, nothing
 // that could be read as anything else.
@@ -387,7 +388,7 @@ LRESULT CALLBACK MessageWindow::searchHereProc(HWND hwnd, UINT msg, WPARAM wPara
         || (data->dwData != kSearchHereTag && data->dwData != kFolderMenuTag && data->dwData != kFolderMenuMiddleTag
             && data->dwData != kLanSendTag
             && data->dwData != kPinPictureTag && data->dwData != kHangPictureTag && data->dwData != kRunCommandTag
-            && data->dwData != kUriTag)
+            && data->dwData != kUriTag && data->dwData != kPreviewTag)
         || !data->lpData
         || data->cbData < sizeof(wchar_t) || data->cbData > 32768 * sizeof(wchar_t))
         return FALSE;
@@ -399,6 +400,15 @@ LRESULT CALLBACK MessageWindow::searchHereProc(HWND hwnd, UINT msg, WPARAM wPara
         if (!self->m_callbacks.uri)
             return FALSE;
         self->m_callbacks.uri(folder);
+        return TRUE;
+    }
+    if (data->dwData == kPreviewTag) { // the window asking, a new line, a file's or a folder's full path
+        const qsizetype split = folder.indexOf(u'\n');
+        const auto owner = reinterpret_cast<HWND>(static_cast<quintptr>(folder.left(split).toULongLong()));
+        const QString path = split < 0 ? QString() : folder.mid(split + 1);
+        if (!isFolderPath(path) || !self->m_callbacks.preview)
+            return FALSE;
+        self->m_callbacks.preview(owner, path);
         return TRUE;
     }
     if (data->dwData == kRunCommandTag) { // a command's id, a new line, a file's or a folder's full path

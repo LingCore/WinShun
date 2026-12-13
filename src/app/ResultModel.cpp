@@ -610,6 +610,10 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return r->isPlugin();
     case SourceRole:
         return resultSource(*r);
+    case PartOfSpeechRole:
+        return r->isPlugin() && r->plugin ? r->plugin->partOfSpeech : QString();
+    case PresentationRole:
+        return r->isPlugin() && r->plugin ? r->plugin->presentation : QString();
     case CreatedDateRole:
         return knownTime(r->created) == 0 ? QString()
             : QDateTime::fromSecsSinceEpoch(r->created).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
@@ -724,6 +728,8 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {PluginRole, "plugin"},
         {PluginFileRole, "pluginFile"},
         {SourceRole, "source"},
+        {PartOfSpeechRole, "partOfSpeech"},
+        {PresentationRole, "presentation"},
         {WindowResultRole, "windowResult"},
         {FavoriteRole, "favorite"},
         {FavoriteKeywordRole, "favoriteKeyword"},

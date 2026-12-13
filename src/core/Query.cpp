@@ -639,6 +639,25 @@ FileTime fileTimeAt(const QDateTime& when)
 
 } // namespace
 
+void narrowBySize(EntryFilter& filter, std::uint64_t from, std::optional<std::uint64_t> to)
+{
+    // Sizes in the index are positive float bits. At 100 MB, adding one
+    // byte rounds back to 100 MB. Round each bound towards the allowed
+    // interval. An equality test looks for the same packed size.
+    const FileSize limit = packSize(std::numeric_limits<std::uint64_t>::max()); // 2^64 cannot be unpacked
+    FileSize low = packSize(from);
+    FileSize high = to ? packSize(*to) : kUnknownSize;
+    if (from != to) {
+        if (low < limit && unpackSize(low) < from)
+            ++low;
+        if (to && (high == limit || unpackSize(high) > *to))
+            --high;
+    }
+    filter.minSize = std::max(filter.minSize, low);
+    filter.maxSize = std::min(filter.maxSize, high);
+    filter.requireKnownSize = true;
+}
+
 bool parseSizeToken(QStringView token, EntryFilter& filter)
 {
     QStringView s = token.sliced(5).trimmed(); // after "size:"
@@ -662,9 +681,7 @@ bool parseSizeToken(QStringView token, EntryFilter& filter)
     };
     for (const Bucket& b : kBuckets) {
         if (word == b.name) {
-            filter.minSize = std::max(filter.minSize, packSize(b.from));
-            if (b.to != 0)
-                filter.maxSize = std::min(filter.maxSize, packSize(b.to - 1));
+            narrowBySize(filter, b.from, b.to ? std::optional(b.to - 1) : std::nullopt);
             return true;
         }
     }
@@ -677,11 +694,10 @@ bool parseSizeToken(QStringView token, EntryFilter& filter)
         const auto to = parseSizeValue(s.sliced(at + (dots >= 0 ? 2 : 1)));
         if (!from || !to || *from > *to)
             return false;
-        filter.minSize = std::max(filter.minSize, packSize(*from));
-        filter.maxSize = std::min(filter.maxSize, packSize(*to));
+        narrowBySize(filter, *from, to);
         return true;
     }
-    enum { AtLeast, Above, AtMost, Below } how = AtLeast;
+    enum { AtLeast, Above, AtMost, Below, Equal } how = AtLeast;
     if (s.startsWith(u">=")) {
         s = s.sliced(2);
     } else if (s.startsWith(u"<=")) {
@@ -695,24 +711,32 @@ bool parseSizeToken(QStringView token, EntryFilter& filter)
         how = Below;
     } else if (s.startsWith(u'=')) {
         s = s.sliced(1);
+        how = Equal;
     }
     const auto value = parseSizeValue(s);
     if (!value)
         return false;
     switch (how) {
     case AtLeast:
-        filter.minSize = std::max(filter.minSize, packSize(*value));
+        narrowBySize(filter, *value);
         break;
     case Above:
-        filter.minSize = std::max(filter.minSize, packSize(*value + 1));
+        if (*value == std::numeric_limits<std::uint64_t>::max())
+            filter.minSize = kUnknownSize; // no known size can fit
+        else
+            narrowBySize(filter, *value + 1);
         break;
     case AtMost:
-        filter.maxSize = std::min(filter.maxSize, packSize(*value));
+        narrowBySize(filter, 0, value);
         break;
     case Below:
         if (*value == 0)
-            return false;
-        filter.maxSize = std::min(filter.maxSize, packSize(*value - 1));
+            filter.minSize = kUnknownSize;
+        else
+            narrowBySize(filter, 0, *value - 1);
+        break;
+    case Equal:
+        narrowBySize(filter, *value, value);
         break;
     }
     return true;
@@ -1744,13 +1768,17 @@ int NameMatcher::matchName(std::string_view name) const
     return matchNameDetailed(name).score;
 }
 
-NameMatcher::MatchResult NameMatcher::matchNameDetailed(std::string_view name) const
+bool NameMatcher::passesNameFilters(std::string_view name) const
 {
-    if (m_invalid)
-        return {};
     // As if typed: an app or a place is in no folder and has no size, so
     // "!$RECYCLE.BIN\" leaves it be, and ext: or size: leaves it out.
-    if (std::ranges::any_of(m_conditions, [&](const NameMatcher& m) { return m.matchName(name) < 0; }))
+    return !m_invalid && !m_filter.any() && m_extensions.empty()
+        && std::ranges::all_of(m_conditions, [&](const NameMatcher& m) { return m.matchName(name) >= 0; });
+}
+
+NameMatcher::MatchResult NameMatcher::matchNameDetailed(std::string_view name) const
+{
+    if (!passesNameFilters(name))
         return {};
     if (!m_alternatives.empty()) {
         MatchResult best;
@@ -1758,8 +1786,6 @@ NameMatcher::MatchResult NameMatcher::matchNameDetailed(std::string_view name) c
             best = betterMatch(best, m.matchNameDetailed(name));
         return best;
     }
-    if (m_filter.any())
-        return {};
     return score<false>(
         name, false, [&] { return pinyin::hasHan(name); }, 0,
         [](const std::vector<std::string>&, const pinyin::Matcher*) { return false; },

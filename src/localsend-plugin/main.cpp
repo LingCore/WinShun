@@ -346,6 +346,9 @@ private:
     void recheckNow(); // evaluateNow() and the firewall read again
     void loadAllowedNetworks();
     void saveAllowedNetworks();
+    void loadToldNetworks(); // before the house thread starts
+    void saveToldNetworks(); // on the house thread
+    void tellNetworkIsPublic(const Interface& network); // on the house thread
     DeviceInfo self(int port) const; // m_mutex held
     std::wstring saveFolder() const; // m_mutex held
 
@@ -385,6 +388,7 @@ private:
     std::unique_ptr<Receiver> m_receiver;
     std::string m_startProblem; // the identity or TLS could not be had: the rows say so
     std::wstring m_exe;
+    PublicNetworkNote m_publicNote; // the house thread's own (GitHub #672)
 
     mutable std::mutex m_mutex; // what follows
     Options m_options;
@@ -445,6 +449,7 @@ void LocalSendPlugin::start()
         m_options = parseOptions(settings());
     }
     loadAllowedNetworks();
+    loadToldNetworks();
     std::string error;
     m_identity = Identity::loadOrCreate(m_dataFolder, &error);
     if (m_identity) {
@@ -633,6 +638,17 @@ void LocalSendPlugin::evaluate()
             logInfo("adapter " + adapters.substr(at, end - at));
     }
     s.anyNetwork = !s.networks.empty();
+    {
+        // Receiving is on and Windows keeps every network closed to it as public: said once (the rows
+        // say it too, but only to whoever opens 传, and nobody does while the phone does not find us).
+        std::vector<std::pair<Interface, bool>> seen;
+        for (const DiscoveryNetwork& n : s.networks)
+            seen.emplace_back(n.link, n.receiving);
+        if (const std::optional<Interface> closed = m_publicNote.look(seen, o.receive, Clock::now())) {
+            saveToldNetworks();
+            tellNetworkIsPublic(*closed);
+        }
+    }
     const std::vector<std::string> before = m_receiver->addresses();
     const int portBefore = m_receiver->port();
     bool sending = false;
@@ -728,6 +744,41 @@ void LocalSendPlugin::saveAllowedNetworks()
     j.set("allowed", Json(std::move(list)));
     if (!writeTextFile(m_dataFolder + L"\\networks.json", j.dump()))
         logWarning("networks.json could not be written");
+}
+
+// The networks this PC has said "public, so not receiving" about, so that it says it once and not
+// at every start (a file of its own: the house thread writes it, the actions write networks.json).
+void LocalSendPlugin::loadToldNetworks()
+{
+    std::set<std::string> told;
+    if (const std::optional<Json> json = Json::parse(readTextFile(m_dataFolder + L"\\told-networks.json"))) {
+        for (const Json& id : (*json)["told"].toArray()) {
+            if (id.isString() && !id.toString().empty() && told.size() < PublicNetworkNote::kMostTold)
+                told.insert(id.toString());
+        }
+    }
+    m_publicNote = PublicNetworkNote(std::move(told));
+}
+
+void LocalSendPlugin::saveToldNetworks()
+{
+    Json::Array list;
+    for (const std::string& id : m_publicNote.told())
+        list.push_back(Json(id));
+    Json j;
+    j.set("told", Json(std::move(list)));
+    if (!writeTextFile(m_dataFolder + L"\\told-networks.json", j.dump()))
+        logWarning("told-networks.json could not be written");
+}
+
+void LocalSendPlugin::tellNetworkIsPublic(const Interface& network)
+{
+    const std::string name = excerpt(network.networkName.empty() ? network.name : network.networkName, 20); // an SSID is anyone's words
+    logInfo("told once: \"" + name + "\" is a public network, files are received nowhere");
+    // Ours first, the name after it and cut short (as titled()): it never reads as the start of a message.
+    const std::string text = chinese() ? "Windows 把这个网络当成公用网络，默认不接收，手机找不到这台电脑。点这里，选“只在这个网络上接收”（" + name + "）"
+                                       : "Windows calls this network public, so nothing is received and a phone will not find this PC. Click here and choose “Receive on this network only” (" + name + ")";
+    toast(t("这台电脑现在收不到文件", "This PC cannot receive files"), text, {effect::setQuery(keywordSpace())});
 }
 
 // ---- what the receiver tells -------------------------------------------------------

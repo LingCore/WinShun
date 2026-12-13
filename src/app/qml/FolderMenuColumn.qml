@@ -29,6 +29,7 @@ Item {
     signal unpointed(int index, Item row) // the pointer went off it
     signal gone(int index, Item row) // a row scrolled away (pooled)
     signal chosen(int index) // a row clicked
+    signal removeRequested(int index) // a row right-clicked (the menu says whether it can go)
     signal expanded(int index) // its arrow clicked
     signal scrolled() // the list moved: the wheel, its bar, or to show its highlighted row
 
@@ -239,10 +240,16 @@ Item {
                 anchors.fill: parent
                 enabled: !entry.separator && !entry.disabled
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onEntered: column.pointed(entry.index, entry)
                 onPositionChanged: column.pointed(entry.index, entry)
                 onExited: column.unpointed(entry.index, entry)
-                onClicked: column.chosen(entry.index)
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton)
+                        column.removeRequested(entry.index)
+                    else
+                        column.chosen(entry.index)
+                }
 
                 MouseArea {
                     id: arrow

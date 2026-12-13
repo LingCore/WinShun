@@ -15,7 +15,7 @@
 #include "Unc.h"
 #include "WebDav.h"
 #include "Win32Util.h"
-#include "ExplorerLanguage.h" // windowsIsChinese
+#include "ExplorerLanguage.h"
 #include "Mojibake.h"
 
 #include <QCoreApplication>
@@ -809,6 +809,16 @@ QString Settings::portableFolder()
     return QFileInfo(folder).isDir() ? QDir::toNativeSeparators(folder) : QString();
 }
 
+bool Settings::isPortableProfile(const QString& profile, const QString& portableFolder)
+{
+    if (profile.isEmpty() || portableFolder.isEmpty())
+        return false;
+    const auto same = [](const QString& a, const QString& b) {
+        return QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
+    };
+    return same(profile, portableFolder);
+}
+
 void Settings::setRemovedByDeleting(bool on)
 {
     g_removedByDeleting = on;
@@ -837,10 +847,13 @@ QString Settings::indexDir() const
 
 QString Settings::resolveLanguage(const QString& language)
 {
-    if (language == u"zh" || language == u"en")
+    if (language == u"zh" || language == u"en" || language == u"ru")
         return language;
     // The language Windows itself is shown in (core/ExplorerLanguage.h).
-    return explorerlang::windowsIsChinese() ? u"zh"_s : u"en"_s;
+    const auto system = explorerlang::system();
+    if (system == explorerlang::Language::Chinese)
+        return u"zh"_s;
+    return system == explorerlang::Language::Russian ? u"ru"_s : u"en"_s;
 }
 
 QString Settings::quickFilterProblem(const QString& query)
@@ -1067,6 +1080,19 @@ bool Settings::exists()
     return QFileInfo::exists(filePath());
 }
 
+bool Settings::fileHotkeyTaken(const QString& key, int except) const
+{
+    if (key.isEmpty())
+        return false;
+    if (except != -1 && terminalHotkey == key)
+        return true;
+    for (int i = 0; i < resultPrograms.size(); ++i) {
+        if (i != except && resultPrograms[i].hotkey == key)
+            return true;
+    }
+    return false;
+}
+
 void Settings::load()
 {
     ini::flush(filePath(), std::chrono::seconds(3)); // what save() asked for, read back
@@ -1169,6 +1195,7 @@ void Settings::load()
     spacePreview = readOrDefault(s, u"Launcher/SpacePreview"_s, d.spacePreview);
     opusTyping = readOrDefault(s, u"Launcher/OpusTyping"_s, d.opusTyping);
     oneCommanderTyping = readOrDefault(s, u"Launcher/OneCommanderTyping"_s, d.oneCommanderTyping);
+    arkeTyping = readOrDefault(s, u"Launcher/ArkeTyping"_s, d.arkeTyping);
     everythingCompat = readOrDefault(s, u"Launcher/EverythingCompat"_s, d.everythingCompat);
     opusTypingScope = readOrDefault(s, u"Launcher/OpusTypingScope"_s, d.opusTypingScope).trimmed().toLower();
     if (opusTypingScope != u"all")
@@ -1181,12 +1208,13 @@ void Settings::load()
         folderMenu = d.folderMenu;
     folderMenuExplorer = readOrDefault(s, u"Launcher/FolderMenuExplorer"_s, d.folderMenuExplorer);
     folderMenuDesktop = readOrDefault(s, u"Launcher/FolderMenuDesktop"_s, d.folderMenuDesktop);
+    folderMenuArke = readOrDefault(s, u"Launcher/FolderMenuArke"_s, d.folderMenuArke);
     folderMenuDouble = readOrDefault(s, u"Launcher/FolderMenuDouble"_s, d.folderMenuDouble);
     folderMenuMiddle = readOrDefault(s, u"Launcher/FolderMenuMiddle"_s, d.folderMenuMiddle);
     if (!folderMenuDouble && !folderMenuMiddle) // no way left to open it: the double click back (#196)
         folderMenuDouble = true;
-    if (!folderMenuExplorer && !folderMenuDesktop) // nowhere left: both back
-        folderMenuExplorer = folderMenuDesktop = true;
+    if (!folderMenuExplorer && !folderMenuDesktop && !folderMenuArke) // nowhere left: all back
+        folderMenuExplorer = folderMenuDesktop = folderMenuArke = true;
     folderMenuFavorites = readOrDefault(s, u"Launcher/FolderMenuFavorites"_s, d.folderMenuFavorites);
     folderMenuRecent = readOrDefault(s, u"Launcher/FolderMenuRecent"_s, d.folderMenuRecent);
     folderMenuWindows = readOrDefault(s, u"Launcher/FolderMenuWindows"_s, d.folderMenuWindows);
@@ -1242,6 +1270,7 @@ void Settings::load()
     showModified = readOrDefault(s, u"Results/ShowModified"_s, d.showModified);
     showModifiedTime = readOrDefault(s, u"Results/ShowModifiedTime"_s, d.showModifiedTime);
     showFileSize = readOrDefault(s, u"Results/ShowFileSize"_s, d.showFileSize);
+    liveRefresh = readOrDefault(s, u"Results/LiveRefresh"_s, d.liveRefresh);
     typeCounts = readOrDefault(s, u"Results/TypeCounts"_s, d.typeCounts);
     typeKeywordSpace = readOrDefault(s, u"Results/TypeKeywordSpace"_s, d.typeKeywordSpace);
     folderKeyword = normalizedTypeKeyword(readOrDefault(s, u"Results/FolderKeyword"_s, d.folderKeyword)).value_or(d.folderKeyword);
@@ -1319,6 +1348,7 @@ void Settings::load()
     if (!isSettingsEdgeScrollMode(settingsEdgeScroll))
         settingsEdgeScroll = d.settingsEdgeScroll;
     donateOnGleaningPage = readOrDefault(s, u"Appearance/DonateOnGleaningPage"_s, d.donateOnGleaningPage);
+    gleaningSeenWorks = readOrDefault(s, u"Gleaning/SeenWorks"_s, d.gleaningSeenWorks);
     hoverTips = readOrDefault(s, u"Appearance/HoverTips"_s, d.hoverTips);
     hoverTipsInterface = readOrDefault(s, u"Appearance/HoverTipsInterface"_s, d.hoverTipsInterface);
     hoverTipsActions = readOrDefault(s, u"Appearance/HoverTipsActions"_s, d.hoverTipsActions);
@@ -1339,6 +1369,21 @@ void Settings::load()
     openHotkey = previewkeys::normalizedOpen(readOrDefault(s, u"Results/OpenHotkey"_s, d.openHotkey).trimmed());
     if (openHotkey == previewHotkey)
         openHotkey.clear();
+    resultPrograms.clear();
+    terminalHotkey.clear();
+    const auto fileKey = [&](const QString& setting) {
+        const QString key = previewkeys::normalizedOpen(s.value(setting).toString());
+        return key == openHotkey || key == previewHotkey || fileHotkeyTaken(key) ? QString() : key;
+    };
+    terminalHotkey = fileKey(u"Results/TerminalHotkey"_s);
+    const int programCount = s.beginReadArray(u"ResultPrograms"_s);
+    for (int i = 0; i < programCount; ++i) {
+        s.setArrayIndex(i);
+        const QString path = s.value(u"Path"_s).toString();
+        if (QDir::isAbsolutePath(path) && path.endsWith(u".exe", Qt::CaseInsensitive))
+            resultPrograms.append({path, fileKey(u"Hotkey"_s)});
+    }
+    s.endArray();
     terminal = readOrDefault(s, u"Results/Terminal"_s, d.terminal).trimmed().toLower();
     if (!kTerminals.contains(terminal))
         terminal = d.terminal;
@@ -1348,7 +1393,7 @@ void Settings::load()
     if (theme != u"light" && theme != u"dark")
         theme = d.theme;
     language = readOrDefault(s, u"Appearance/Language"_s, d.language).trimmed().toLower();
-    if (language != u"zh" && language != u"en")
+    if (language != u"zh" && language != u"en" && language != u"ru")
         language = d.language;
     transparency = readOrDefault(s, u"Appearance/Transparency"_s, d.transparency).trimmed().toLower();
     const auto glassPercent = [&s](const QString& key, int fallback) {
@@ -1767,12 +1812,14 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/SpacePreview"_s, spacePreview);
     s.setValue(u"Launcher/OpusTyping"_s, opusTyping);
     s.setValue(u"Launcher/OneCommanderTyping"_s, oneCommanderTyping);
+    s.setValue(u"Launcher/ArkeTyping"_s, arkeTyping);
     s.setValue(u"Launcher/EverythingCompat"_s, everythingCompat);
     s.setValue(u"Launcher/OpusTypingScope"_s, opusTypingScope);
     s.setValue(u"Launcher/FolderTyping"_s, folderTyping);
     s.setValue(u"Launcher/FolderMenu"_s, folderMenu);
     s.setValue(u"Launcher/FolderMenuExplorer"_s, folderMenuExplorer);
     s.setValue(u"Launcher/FolderMenuDesktop"_s, folderMenuDesktop);
+    s.setValue(u"Launcher/FolderMenuArke"_s, folderMenuArke);
     s.setValue(u"Launcher/FolderMenuDouble"_s, folderMenuDouble);
     s.setValue(u"Launcher/FolderMenuMiddle"_s, folderMenuMiddle);
     s.setValue(u"Launcher/FolderMenuFavorites"_s, folderMenuFavorites);
@@ -1809,6 +1856,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/ShowModified"_s, showModified);
     s.setValue(u"Results/ShowModifiedTime"_s, showModifiedTime);
     s.setValue(u"Results/ShowFileSize"_s, showFileSize);
+    s.setValue(u"Results/LiveRefresh"_s, liveRefresh);
     s.setValue(u"Results/TypeCounts"_s, typeCounts);
     s.setValue(u"Results/TypeKeywordSpace"_s, typeKeywordSpace);
     s.setValue(u"Results/FolderKeyword"_s, folderKeyword);
@@ -1864,6 +1912,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Appearance/RememberWindowSize"_s, rememberWindowSize);
     s.setValue(u"Appearance/SettingsEdgeScroll"_s, settingsEdgeScroll);
     s.setValue(u"Appearance/DonateOnGleaningPage"_s, donateOnGleaningPage);
+    s.setValue(u"Gleaning/SeenWorks"_s, gleaningSeenWorks);
     s.setValue(u"Appearance/HoverTips"_s, hoverTips);
     s.setValue(u"Appearance/HoverTipsInterface"_s, hoverTipsInterface);
     s.setValue(u"Appearance/HoverTipsActions"_s, hoverTipsActions);
@@ -1871,6 +1920,15 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/PreviewWith"_s, previewWith);
     s.setValue(u"Results/PreviewHotkey"_s, previewHotkey);
     s.setValue(u"Results/OpenHotkey"_s, openHotkey);
+    s.setValue(u"Results/TerminalHotkey"_s, terminalHotkey);
+    s.remove(u"ResultPrograms"_s);
+    s.beginWriteArray(u"ResultPrograms"_s);
+    for (int i = 0; i < resultPrograms.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue(u"Path"_s, resultPrograms[i].path);
+        s.setValue(u"Hotkey"_s, resultPrograms[i].hotkey);
+    }
+    s.endArray();
     s.setValue(u"Results/Terminal"_s, terminal);
     s.setValue(u"Results/TerminalCommand"_s, terminalCommand);
     s.setValue(u"Results/PreviewFollowsPointer"_s, previewFollowsPointer);

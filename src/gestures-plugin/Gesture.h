@@ -133,7 +133,7 @@ enum class Builtin {
     // 标签页
     NewTab, CloseTab, ReopenTab, PrevTab, NextTab,
     // 窗口
-    Close, Minimize, Maximize, Topmost, Desktop, TaskView, LastWindow,
+    Close, Minimize, Maximize, Topmost, Desktop, TaskView, LastWindow, ExcludeProgram,
     // 文字
     Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode,
     // Win顺
@@ -486,9 +486,25 @@ std::vector<Rule> barButtons(const std::vector<Rule>& rules);
 // What the bar holds when it is first turned on: 复制, 网页搜索, 翻译, 二维码.
 std::vector<Rule> defaultBarRules();
 
+// How long the pointer stays in a corner before its rule is done, ms: the
+// default (GitHub #651: too soon for some hands, who meant 还原 and got 关闭
+// at the same corner) and what the settings allow.
+inline constexpr int kDefaultCornerDwellMs = 150;
+inline constexpr int kMinCornerDwellMs = 100;
+inline constexpr int kMaxCornerDwellMs = 2000;
+constexpr int clampCornerDwell(int ms) noexcept
+{
+    return ms < kMinCornerDwellMs ? kMinCornerDwellMs : ms > kMaxCornerDwellMs ? kMaxCornerDwellMs : ms;
+}
+
 struct Settings {
     std::vector<Rule> rules;
     std::vector<std::wstring> excluded; // programs whose windows keep trigger buttons
+    // The corners and edges work in those programs too (they take nothing of
+    // the program's: Photoshop's right button is its own, the volume at the
+    // screen's edge is not). Off: left alone there as the gestures are.
+    bool cornersInExcluded = false;
+    int cornerDwellMs = kDefaultCornerDwellMs; // clampCornerDwell()
     std::vector<MouseButton> buttons = defaultTriggerButtons(); // enabled trigger buttons
     bool trail = true; // draw the trail and the hint
     bool fullScreen = false; // gestures, corners and edges over a full-screen window too
@@ -563,6 +579,11 @@ private:
 std::vector<std::wstring> programList(std::wstring_view text);
 // Whether `exe` (a file name or a path) is in the list.
 bool listed(const std::vector<std::wstring>& list, std::wstring_view exe);
+// The list as the setting keeps it: "a.exe;b.exe".
+std::wstring programText(const std::vector<std::wstring>& list);
+// The text of `list` with `exe` (a file name or a path) added; empty when it
+// is in the list already or is no program name (nothing to keep).
+std::wstring programTextWith(const std::vector<std::wstring>& list, std::wstring_view exe);
 
 // ---- 1.0's settings ----
 
@@ -617,16 +638,18 @@ struct Screen {
 // a fifth of its width and height.
 Zone zoneAt(int x, int y, const Rect& screen);
 
-// The pointer pushed into a corner: in it (2 pixels) for kDwellMs. Once
-// done, it waits for the pointer to go kRearm logical pixels away.
+// The pointer pushed into a corner: in it (2 pixels) for the dwell time (the
+// setting, 150 ms to begin with). Once done, it waits for the pointer to go
+// kRearm logical pixels away.
 class CornerWatch {
 public:
-    static constexpr int kDwellMs = 150;
+    static constexpr int kDwellMs = kDefaultCornerDwellMs;
     static constexpr int kRearm = 50;
-    // A move. True when it just came into a corner: ask due() after kDwellMs.
+    // A move. True when it just came into a corner: ask due() after the dwell time.
     bool move(int x, int y, const Screen& screen, std::int64_t ms);
-    // The corner ("corner:tl" …) whose time has come, empty for none.
-    std::string_view due(std::int64_t ms);
+    // The corner ("corner:tl" …) whose time has come (it has been in it for
+    // `dwellMs`), empty for none.
+    std::string_view due(std::int64_t ms, int dwellMs = kDwellMs);
     void reset();
 
 private:

@@ -8,10 +8,11 @@ import WinShun
 Rectangle {
     required property Item host
     property real corner: Theme.largeControlRadius
+    property real margin: -3
 
     visible: host.activeFocus
     anchors.fill: parent
-    anchors.margins: -3
+    anchors.margins: margin
     radius: corner
     color: "transparent"
     border.width: 2

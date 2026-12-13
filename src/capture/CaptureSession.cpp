@@ -1,11 +1,13 @@
 #include "CaptureSession.h"
 #include "PictureElements.h"
+#include "RoundedCorners.h"
 #include "ToolbarLayout.h"
 
 #include <QColor>
 #include <QDateTime>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QMetaEnum>
 #include <QPainter>
 
 #include <algorithm>
@@ -703,6 +705,7 @@ void CaptureSession::end()
     if (std::exchange(m_sizeEditing, false))
         emit sizeEditingChanged();
     setRatio({});
+    setCornerRadius(0);
     const QuickMode previousMode = std::exchange(m_quickMode, QuickMode::None);
     if (previousMode != QuickMode::None) {
         emit quickModeChanged();
@@ -2099,6 +2102,35 @@ void CaptureSession::setRatio(QSize ratio)
         emit ratioChanged();
 }
 
+bool CaptureSession::roundsPicture(Action action)
+{
+    switch (action) {
+    case Action::Copy:
+    case Action::CopyPin:
+    case Action::Save:
+    case Action::SaveAs:
+    case Action::SavePrevious:
+    case Action::SavePdf:
+    case Action::Pin:
+    case Action::Hang:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void CaptureSession::setCornerRadius(int pixels)
+{
+    pixels = std::clamp(pixels, 0, kMaxCornerRadius);
+    if (std::exchange(m_cornerRadius, pixels) != pixels)
+        emit cornerRadiusChanged();
+}
+
+void CaptureSession::stepCornerRadius()
+{
+    setCornerRadius(nextCornerRadius(m_cornerRadius));
+}
+
 void CaptureSession::setSizePresets(std::vector<SizePreset> presets)
 {
     if (presets.size() > kSizePresetLimit)
@@ -2283,7 +2315,7 @@ void CaptureSession::pinByHotkey()
 
 void CaptureSession::act(int action)
 {
-    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::SavePdf))
+    if (!m_active || !QMetaEnum::fromType<Action>().valueToKey(action))
         return;
     // 长截图 and 录屏: their picture is the screen's, so annotations would be lost.
     if ((action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) && hasAnnotations()) {

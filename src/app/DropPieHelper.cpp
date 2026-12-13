@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "DropPieHelper.h"
 #include "UiFont.h"
 
@@ -400,11 +401,16 @@ int runDropPieHelper(const QStringList& arguments)
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     QTranslator translation;
     Settings settings;
-    settings.load();
-    const bool english = settings.language == u"en" || (settings.language == u"system" && QLocale().language() != QLocale::Chinese);
-    if (english && translation.load(u":/i18n/winshun_en.qm"_s)) QCoreApplication::installTranslator(&translation);
+    QQmlEngine engine;
+    QString language;
     const auto appearance = [&] {
         settings.load();
+        const QString resolved = Settings::resolveLanguage(settings.language);
+        if (language != resolved) {
+            language = resolved;
+            uiLanguage::apply(translation, u"winshun"_s, language);
+            engine.retranslate();
+        }
         QGuiApplication::styleHints()->setColorScheme(settings.theme == u"dark" ? Qt::ColorScheme::Dark
             : settings.theme == u"light" ? Qt::ColorScheme::Light : Qt::ColorScheme::Unknown);
         SystemTheme::setUiSize(settings.uiSize);
@@ -419,7 +425,6 @@ int runDropPieHelper(const QStringList& arguments)
     SystemCatalog places;
     places.refresh(true);
     piedrop::FileOperations operations;
-    QQmlEngine engine;
     // `kind`: for the launcher to tell some apart (key-taken: once ever, its call).
     const auto notice = [profile](const QString& title, const QString& text, const QString& kind) {
         QMetaObject::invokeMethod(qApp, [profile, title, text, kind] {

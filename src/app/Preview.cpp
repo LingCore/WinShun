@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "Preview.h"
 #include "PluginUiPreview.h"
 #include "PreviewInteractionProbe.h"
@@ -140,6 +141,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -2737,7 +2739,7 @@ bool previewComponentMemory(QQmlEngine* engine, QQuickWindow* window, const QStr
 // The settings search: a word typed, the page it narrows to pictured,
 // then Enter (goToCurrent), which must land on the right page and tab.
 // Part of the whole --preview-settings run, and alone (no pictures) as
-// --search-probes: tst_settingssearch, in Chinese and in English.
+// --search-probes: tst_settingssearch, including the language selector in Russian.
 bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* settingsSearch, const QStringList& args, int height,
     const QDir& out, bool pictures, bool& saved, int onlyPage = -1)
 {
@@ -2759,6 +2761,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     const int syntaxPage = window->property("keysPage").toInt();
     const int syntaxTab = window->property("keysSyntaxTab").toInt();
     const Probe probes[] = {
+        {u"Русский"_s, window->property("appearancePage").toInt(), 0},
         {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
         // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
         {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
@@ -2776,6 +2779,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
         {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), integrationPage, 3}, // 对话框
         {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "在 Arke 里直接打字搜索"), integrationPage, 1},
         {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
         // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
         {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
@@ -2853,6 +2857,22 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     return passed && tried > 0;
 }
 
+QString previewLanguage(const QStringList& args)
+{
+    if (args.contains(u"--russian"_s))
+        return u"ru"_s;
+    return args.contains(u"--english"_s) ? u"en"_s : u"zh"_s;
+}
+
+void applyPreviewLanguage(QTranslator& translator, const QStringList& args)
+{
+    const QString language = previewLanguage(args);
+    if (language == u"zh")
+        return;
+    uiLanguage::apply(translator, u"winshun"_s, language);
+    QGuiApplication::setApplicationDisplayName(App::tr("Win顺"));
+}
+
 int runSettings(const QStringList& args)
 {
     if (args.contains(u"--glass-controls"_s))
@@ -2864,8 +2884,7 @@ int runSettings(const QStringList& args)
     const bool dark = args.contains(u"--dark"_s);
     const bool tree = args.contains(u"--tree"_s);
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/winshun_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    applyPreviewLanguage(translator, args);
     if ((args.contains(u"--page-memory-trace"_s) || args.contains(u"--component-memory"_s))
         && !memory::allocationTrace::start()) // before anything of the window is made
         return 4;
@@ -2896,8 +2915,12 @@ int runSettings(const QStringList& args)
     if (args.contains(u"--font-picker"_s))
         settings.save(); // the probe starts from a persisted choice, including an unchanged selection
     SystemTheme::setUiSize(settings.uiSize);
+    if (args.contains(u"--file-actions"_s))
+        settings.resultPrograms = {{uR"(C:\Program Files\Sublime Text\sublime_text.exe)"_s, {}}};
     settings.mcp = true;
     settings.mcpPlugins = true;
+    if (args.contains(u"--russian"_s) || args.contains(u"--english"_s))
+        settings.language = uiLanguage::code(QLocale().language());
     settings.taskbarSearchBox = true; // its style row
     settings.pasteFileEnabled = true; // its card's two ways in
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
@@ -2980,7 +3003,7 @@ int runSettings(const QStringList& args)
             });
         }
     }
-    editor->plugins()->setLocale(u"zh"_s);
+    editor->plugins()->setLocale(settings.language == u"system" ? u"zh"_s : settings.language);
     if (!args.contains(u"--plugin-gallery-settings"_s))
         editor->plugins()->loadPreview(); // a plugin::Host would start WinShunPluginHost.exe: made-up cards instead
     editor->setMcpStatus(u"已连接：Claude Desktop（12 次调用）"_s);
@@ -3524,6 +3547,8 @@ int runSettings(const QStringList& args)
         return finish(window, checkOptimizationSettings(window, editor, out));
     if (args.contains(u"--donate-place"_s)) // the 捐赠 button to the 拾穗计划 page and back (GitHub #402)
         return finish(window, checkDonatePlace(window, editor, out));
+    if (args.contains(u"--gleaning-new"_s)) // the badge and the pulse for a work the 拾穗计划 page has not shown
+        return finish(window, checkGleaningNew(window, editor, out));
     if (args.contains(u"--update-failed"_s)) // the update dialog after a failed install
         return finish(window, checkUpdateFailed(window, updater, out));
     if (args.contains(u"--update-notes"_s)) { // <release-notes.md>: the update dialog as it shows that version
@@ -3553,8 +3578,8 @@ int runSettings(const QStringList& args)
         qWarning("preview: aiPage is not the AI 助手 page");
     if (pages.value(pluginsPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "插件"))
         qWarning("preview: pluginsPage is not the 插件 page");
-    if (pages.value(favoritesPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "收藏夹"))
-        qWarning("preview: favoritesPage is not the 收藏夹 page");
+    if (pages.value(favoritesPage).toMap().value(u"title"_s).toString() != QCoreApplication::translate("SettingsWindow", "收藏夹和命令"))
+        qWarning("preview: favoritesPage is not the 收藏夹和命令 page");
     if (!pages.value(gleaningPage).toMap().value(u"gleaning"_s).toBool() || gleaningPage != pages.size() - 1)
         qWarning("preview: gleaningPage is not the last page, or not marked gleaning");
 
@@ -3574,7 +3599,8 @@ int runSettings(const QStringList& args)
     }
     if (args.contains(u"--search-probes"_s)) { // tst_settingssearch
         bool saved = true;
-        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved));
+        const int page = args.contains(u"--language-only"_s) ? window->property("appearancePage").toInt() : -1;
+        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved, page));
     }
 
     // GitHub #111: an item that reads Screen.* has a Screen attached object of
@@ -3965,9 +3991,29 @@ int runSettings(const QStringList& args)
             QStringList expected {u"search"_s, u"content"_s, u"settings"_s, u"clipboard"_s};
             if (installed)
                 expected << capture + u"start"_s << capture + u"long"_s << capture + u"record"_s << capture + u"ocr"_s << capture + u"last"_s;
-            const bool good = asked == expected && shown == (installed ? 13 : 9);
+            const bool good = asked == expected && shown == (installed ? 14 : 10);
             say(u"guide-page (screenshot plugin %1): %2 rows, asked %3%4"_s.arg(installed ? u"on"_s : u"missing"_s).arg(shown)
                     .arg(asked.join(u", "), good ? QString() : u" -- WRONG"_s));
+            ok = good && ok;
+        }
+        {
+            // The row for a command (a user searched 设置 and 插件 for 自定义命令 and found
+            // none): it takes to 收藏夹和命令 with the 添加命令 form open, empty.
+            QQuickItem* commandRow = nullptr;
+            for (QQuickItem* row : rows()) {
+                if (row->property("destination").toString() == QCoreApplication::translate("GuidePage", "添加命令"))
+                    commandRow = row;
+            }
+            QObject* favorites = partOf(window, window->property("favoritesPage"), "favoritesSection");
+            const bool before = favorites && favorites->property("addingCommand").toBool();
+            if (commandRow)
+                QMetaObject::invokeMethod(commandRow, "trigger");
+            settle(window, 3);
+            const bool opened = favorites && favorites->property("addingCommand").toBool()
+                && window->property("currentPage").toInt() == window->property("favoritesPage").toInt();
+            const bool good = commandRow && !before && opened;
+            say(u"guide-page command row: %1, form open before %2, after %3%4"_s.arg(commandRow ? u"found"_s : u"MISSING"_s)
+                    .arg(before ? u"yes"_s : u"no"_s, opened ? u"yes"_s : u"no"_s, good ? QString() : u" -- WRONG"_s));
             ok = good && ok;
         }
         return finish(window, ok);
@@ -5569,6 +5615,62 @@ int runSettings(const QStringList& args)
         }
         say(u"entry hotkey settings: 设置快捷键… shows the entry's row recording; Ctrl+Alt+K goes to the app for it"_s);
         return finish(window, okay, editor);
+    }
+    if (args.contains(u"--arke-typing"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"integration"_s), Q_ARG(QVariant, 1));
+        window->resize(QSize(920, 690));
+        settle(window, 3);
+        auto* toggle = visualNamed(window->contentItem(), u"arkeTypingToggle"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!toggle || !content)
+            return finish(window, false, editor);
+        const bool explorer = editor->explorerTyping();
+        const bool opus = editor->opusTyping();
+        const bool commander = editor->oneCommanderTyping();
+        for (const bool enabled : {true, false, true}) {
+            QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, enabled));
+            settle(window, 2);
+            Settings read;
+            read.load();
+            if (editor->arkeTyping() != enabled || read.arkeTyping != enabled
+                || toggle->property("checked").toBool() != enabled || read.explorerTyping != explorer
+                || read.opusTyping != opus || read.oneCommanderTyping != commander)
+                return finish(window, false, editor);
+        }
+        flick->setProperty("contentY", toggle->mapToItem(content, QPointF()).y() - 190);
+        settle(window, 3);
+        return finish(window, saveGrab(window, out.filePath(u"arke-typing.png"_s)), editor);
+    }
+    if (args.contains(u"--file-actions"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(2)));
+        window->resize(QSize(920, 690));
+        settle(window, 3);
+        auto* terminal = visualNamed(window->contentItem(), u"terminalRecorder"_s);
+        auto* program = visualNamed(window->contentItem(), u"programRecorder"_s);
+        if (!terminal || !program)
+            return finish(window, false, editor);
+        const auto record = [&](QQuickItem* field, int key) {
+            field->forceActiveFocus();
+            QKeyEvent press(QEvent::KeyPress, key, Qt::AltModifier);
+            QCoreApplication::sendEvent(field, &press);
+            settle(window);
+        };
+        record(terminal, Qt::Key_T);
+        record(program, Qt::Key_T);
+        if (editor->fileActionError().isEmpty())
+            return finish(window, false, editor);
+        record(program, Qt::Key_E);
+        Settings restored;
+        restored.load();
+        if (restored.terminalHotkey != u"Alt+T" || restored.resultPrograms.value(0).hotkey != u"Alt+E")
+            return finish(window, false, editor);
+        auto* row = visualNamed(window->contentItem(), u"terminalRow"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!row || !content)
+            return finish(window, false, editor);
+        flick->setProperty("contentY", row->mapToItem(content, QPointF()).y());
+        settle(window, 3);
+        return finish(window, saveGrab(window, out.filePath(u"file-actions.png"_s)), editor);
     }
     if (args.contains(u"--preview-hotkeys"_s)) {
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(1))); // 结果列表 › 显示与预览
@@ -17313,7 +17415,7 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     return ok;
 }
 
-bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
+bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width, bool fileActions)
 {
     bool ok = true;
     const auto check = [&](bool condition, const char* reason) {
@@ -17379,6 +17481,47 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     if (launcher.results()->count() < 3)
         return false;
     auto* view = window->property("view").value<QObject*>();
+    if (fileActions) {
+        launcher.setFileActions(u"Alt+T"_s, {{uR"(C:\Program Files\Sublime Text\sublime_text.exe)"_s, u"Alt+E"_s}});
+        const int action = launcher.fileActionKey(Qt::Key_E, Qt::AltModifier);
+        const auto menu = launcher.menuItems(0);
+        check(action >= 0 && std::ranges::any_of(menu, [action](const QVariant& value) {
+            const auto item = value.toMap();
+            return item.value(u"action"_s).toInt() == action && item.value(u"shortcut"_s) == u"Alt+E"_s;
+        }), "program shortcut and menu must target the same program");
+        QString folder;
+        int calls = 0;
+        launcher.setTerminalOpener([&](const Launcher::TerminalRequest& request) {
+            ++calls;
+            folder = request.folder;
+            return true;
+        });
+        QMetaObject::invokeMethod(window->property("searchBar").value<QObject*>(), "focusAtEnd");
+        view->setProperty("currentIndex", 0);
+        for (bool repeat : {false, true}) {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_T, Qt::AltModifier, {}, repeat);
+            QCoreApplication::sendEvent(window, &press);
+        }
+        check(calls == 1 && folder == launcher.results()->at(0)->path, "Alt+T must open the current folder once");
+        launcher.setScope(Launcher::All);
+        query(u"notes"_s);
+        SearchResults rows;
+        for (const QString& name : {u"notes.md"_s, u"notes.txt"_s, u"notes.json"_s}) {
+            SearchResult row;
+            row.name = name;
+            row.path = uR"(\\wsl.localhost\Ubuntu\home\me\project\)"_s + name;
+            row.offline = true;
+            rows.append(row);
+        }
+        launcher.results()->assign(rows, {u"notes"_s});
+        window->resize(width, 320);
+        settle(window, 4);
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(window, &leave);
+        settle(window);
+        check(saveGrab(window, output.filePath(u"wsl-results.png"_s)), "WSL results did not render");
+        return ok;
+    }
     const auto verifyRows = [&] {
         const int first = window->property("firstShownRow").toInt();
         const int last = window->property("lastShownRow").toInt();
@@ -20151,8 +20294,7 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
 int runResults(const QStringList& args)
 {
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/winshun_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    applyPreviewLanguage(translator, args);
     const QDir out(valueAfter(args, kResultsFlag));
     QDir().mkpath(out.path());
     const QString baseline = valueAfter(args, u"--rows-source");
@@ -20290,6 +20432,14 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkExcludedRecovery(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
+    if (args.contains(u"--live-refresh-stress"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkLiveRefreshStress(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--live-refresh"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkLiveRefresh(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
     if (args.contains(u"--unindexed-drives"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;
@@ -20298,6 +20448,8 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkPluginFavoriteReopen(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
+    if (args.contains(u"--file-actions"_s))
+        return checkNumberColumn(&engine, out, 760, true) ? std::min(g_warnings, 100) : 4;
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access
     engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
@@ -20310,6 +20462,34 @@ int runResults(const QStringList& args)
         row.recent = true;
         row.modified = static_cast<std::uint32_t>(QDateTime::currentSecsSinceEpoch() - 86400);
         rows.push_back(row);
+    }
+    if (args.contains(u"--dictionary-layout"_s)) {
+        rows.clear();
+        const auto addDictionaryRow = [&](QString title, QString partOfSpeech, QString presentation, QString subtitle = {}) {
+            auto pluginRow = std::make_shared<PluginRow>();
+            pluginRow->pluginId = u"winshun.translate"_s;
+            pluginRow->commandId = u"dict"_s;
+            pluginRow->itemId = QString::number(rows.size());
+            pluginRow->source = u"英语与日语词典"_s;
+            pluginRow->partOfSpeech = std::move(partOfSpeech);
+            pluginRow->presentation = std::move(presentation);
+            pluginRow->subtitle = std::move(subtitle);
+            pluginRow->icon = u"glyph:U+E8C1"_s;
+            SearchResult row;
+            row.name = std::move(title);
+            row.path = u"winshun-plugin:winshun.translate/dict/"_s + pluginRow->itemId;
+            row.app = AppKind::Plugin;
+            row.plugin.row = std::move(pluginRow);
+            rows.push_back(std::move(row));
+        };
+        addDictionaryRow(u"who  /hu:/"_s, {}, u"word"_s, u"ECDICT · MIT"_s);
+        addDictionaryRow(u"ECDICT · 英汉 · MIT"_s, {}, u"heading"_s);
+        addDictionaryRow(u"谁"_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"ECDICT · 英英 · MIT"_s, {}, u"heading"_s);
+        addDictionaryRow(u"Used to ask which person is meant."_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"Wiktionary · 在线英英"_s, {}, u"heading"_s, u"CC BY-SA 3.0 · Wiktionary"_s);
+        addDictionaryRow(u"What person or people; which person or people."_s, u"pron."_s, u"definition"_s);
+        addDictionaryRow(u"Who is at the door?"_s, u"例句"_s, u"example"_s);
     }
     results.assign(std::move(rows), {u"项目资料"_s});
     engine.rootContext()->setContextProperty(u"previewResults"_s, &results);
@@ -20333,7 +20513,7 @@ int runResults(const QStringList& args)
             TextInput {
                 id: field
                 x: 20; y: 16; width: parent.width - 40
-                text: "文件夹 · 可读性预览"; color: Theme.text; font.pixelSize: Theme.uiTitle
+                text: "%4"; color: Theme.text; font.pixelSize: Theme.uiTitle
                 focus: true; cursorVisible: false
                 Keys.onPressed: event => hints.press(event)
                 Keys.onReleased: event => hints.release(event)
@@ -20344,7 +20524,8 @@ int runResults(const QStringList& args)
                 model: previewResults; currentIndex: -1
                 delegate: %2ResultRow {
                     objectName: "metadataRow-" + index
-                    width: resultList.width; height: Theme.rowHeight
+                    width: resultList.width
+                    height: heading ? structuredHeight : structured && !dense ? Math.max(Theme.rowHeight, structuredHeight) : Theme.rowHeight
                     hint: index + 1; hintTaken: index < 3
                     %3
                 }
@@ -20352,7 +20533,8 @@ int runResults(const QStringList& args)
         }
     )"_s.arg(baseline.isEmpty() ? QString() : u"import \"%1\" as Baseline"_s.arg(QUrl::fromLocalFile(baseline).toString()),
              baseline.isEmpty() ? QString() : u"Baseline."_s,
-             baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString());
+             baseline.isEmpty() ? u"hintOpacity: hints.hintOpacity; reserveHintSpace: hints.key >= 0 && hints.mode !== 'off'; showSize: window.showFileSize || window.sizeOrder; showModified: window.showDate"_s : QString(),
+             args.contains(u"--dictionary-layout"_s) ? u"dict who"_s : u"文件夹 · 可读性预览"_s);
     QQmlComponent component(&engine);
     component.setData(qml.toUtf8(), QUrl(u"qrc:/results-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
@@ -20431,7 +20613,7 @@ int runResults(const QStringList& args)
     if (args.contains(u"--pin-hint"_s))
         return finish(window, checkPinHint(window, out) && saved);
     if (args.contains(u"--number-column"_s))
-        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+        return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt(), false) && saved);
     if (args.contains(u"--footer-tip"_s))
         return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-update"_s))
@@ -22868,9 +23050,34 @@ bool probeClipboardShell(const QString& receiver, const QDir& out, QJsonObject& 
     return passed;
 }
 
+bool captureProbeKeyFree(const QString& shortcut)
+{
+    UINT modifiers = 0, vk = 0;
+    if (!MessageWindow::parseHotkey(shortcut, &modifiers, &vk)) return false;
+    if (!::RegisterHotKey(nullptr, 0x7119, modifiers, vk)) return false;
+    ::UnregisterHotKey(nullptr, 0x7119);
+    return true;
+}
+
+// The probe's foreground fixture stands for a game: the presses of one key it
+// hears are counted (not its repeats), which is all a game would get of it.
+struct CaptureProbeKeys {
+    WNDPROC original = nullptr;
+    UINT vk = 0;
+    std::atomic<int> presses {0};
+};
+CaptureProbeKeys captureProbeKeys;
+
+LRESULT CALLBACK captureProbeKeyProc(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+    if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && w == captureProbeKeys.vk && !(l & (1 << 30)))
+        ++captureProbeKeys.presses;
+    return ::CallWindowProcW(captureProbeKeys.original, window, message, w, l);
+}
+
 // Exercise the real App -> plugin host -> capture process path, with keyboard
 // input confined to an owned foreground fixture and the plugin's own overlay.
-bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
+bool probeCaptureHotkeys(App& app, const QString& original, bool compare, const QDir& out, QJsonObject& report)
 {
     QJsonObject checks;
     bool passed = true;
@@ -22882,7 +23089,7 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     };
     const auto wait = [&](const auto& condition) {
         QElapsedTimer timer; timer.start();
-        while (!condition() && timer.elapsed() < 8000) pump(20);
+        while (!condition() && timer.elapsed() < 8000) pump(compare ? 5 : 20);
         return condition();
     };
     app.showSettings();
@@ -22935,33 +23142,19 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
         }, reinterpret_cast<LPARAM>(&find));
         return find.found;
     };
-    const auto freeKey = [&](const QString& shortcut) {
-        UINT modifiers = 0, vk = 0;
-        if (!MessageWindow::parseHotkey(shortcut, &modifiers, &vk)) return false;
-        if (!::RegisterHotKey(nullptr, 0x7119, modifiers, vk)) return false;
-        ::UnregisterHotKey(nullptr, 0x7119);
-        return true;
-    };
     const auto keyEvent = [](WORD vk, bool up) {
         INPUT input {}; input.type = INPUT_KEYBOARD; input.ki.wVk = vk;
         input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
         return ::SendInput(1, &input, sizeof input) == 1;
     };
-    const auto fire = [&](const QString& shortcut, const QString& name) {
-        ::SetForegroundWindow(fixture);
-        pump(100);
-        if (!check(::GetForegroundWindow() == fixture, name + u"_foreground")) return false;
-        UINT modifiers = 0, vk = 0;
-        MessageWindow::parseHotkey(shortcut, &modifiers, &vk);
-        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
-            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
-        for (const auto& [flag, key] : modifierKeys) if (modifiers & flag) keyEvent(key, false);
-        const bool sent = keyEvent(WORD(vk), false);
-        pump(30);
-        keyEvent(WORD(vk), true);
-        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
-            if (modifiers & it->first) keyEvent(it->second, true);
-        if (!check(sent && wait([&] { return windowOf(false) != nullptr; }), name + u"_overlay")) return false;
+    const auto finish = [&](const QString& name, const QElapsedTimer& since, qint64* duration, QWindow* search = nullptr) {
+        if (!check(wait([&] { return windowOf(false) != nullptr; }), name + u"_overlay")) return false;
+        const qint64 elapsed = since.elapsed();
+        if (duration)
+            *duration = elapsed;
+        report.insert(name + u"_overlay_ms", elapsed);
+        if (search)
+            check(!search->isVisible(), u"search_hidden_before_overlay"_s);
         const HWND overlay = windowOf(false);
         check(wait([&] { return ::GetForegroundWindow() == overlay; }), name + u"_focus");
         if (::GetForegroundWindow() != overlay) return false;
@@ -22972,8 +23165,25 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
         keyEvent(VK_ESCAPE, false); keyEvent(VK_ESCAPE, true);
         return check(wait([&] { return !windowOf(false); }), name + u"_cancel");
     };
-    const QString original = valueAfter(args, u"--probe-hotkey", u"F1"_s);
-    if (!check(wait([&] { return captureWindow() && !freeKey(original); }), u"registered_at_startup"_s)) return false;
+    const auto fire = [&](const QString& shortcut, const QString& name, qint64* duration = nullptr) {
+        ::SetForegroundWindow(fixture);
+        pump(100);
+        if (!check(::GetForegroundWindow() == fixture, name + u"_foreground")) return false;
+        UINT modifiers = 0, vk = 0;
+        MessageWindow::parseHotkey(shortcut, &modifiers, &vk);
+        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
+            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
+        for (const auto& [flag, key] : modifierKeys) if (modifiers & flag) keyEvent(key, false);
+        QElapsedTimer since;
+        since.start();
+        const bool sent = keyEvent(WORD(vk), false);
+        pump(compare ? 5 : 30);
+        keyEvent(WORD(vk), true);
+        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
+            if (modifiers & it->first) keyEvent(it->second, true);
+        return check(sent, name + u"_sent") && finish(name, since, duration);
+    };
+    if (!check(wait([&] { return captureWindow() && !captureProbeKeyFree(original); }), u"registered_at_startup"_s)) return false;
     pump(500); // older plugins briefly expose an overlay while warming it
     if (!check(wait([&] { return !windowOf(false); }), u"idle_overlay_hidden"_s)) return false;
     const auto integrityOf = [](HANDLE process) -> DWORD {
@@ -22989,27 +23199,87 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     win32::UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     report.insert(u"host_integrity_rid"_s, int(integrityOf(::GetCurrentProcess())));
     report.insert(u"capture_integrity_rid"_s, int(integrityOf(process.get())));
+    // The fixture of higher integrity than the plugin (--strict): as an
+    // administrator's game is for a plugin without those rights.
+    const bool outranked = integrityOf(process.get()) < integrityOf(::GetCurrentProcess());
     if (!fire(original, u"before_settings"_s)) return false;
+    if (compare) {
+        // Compare warm presses on the same desktop. The card used to pay the
+        // launcher's 200 ms dismissal delay even when it was already hidden.
+        const QString card = u"Ctrl+Alt+Shift+F22"_s;
+        if (!check(captureProbeKeyFree(card), u"card_shortcut_available"_s)) return false;
+        editor->plugins()->setCommandHotkey(u"winshun.capture"_s, u"capture"_s, card);
+        if (!check(wait([&] { return !captureProbeKeyFree(card); }), u"card_shortcut_registered"_s)) return false;
+        const auto compareShortcut = [&](const QString& keys, const QString& name) {
+            std::array<qint64, 3> extra {};
+            for (int i = 0; i < int(extra.size()); ++i) {
+                const QString sample = name + u'_' + QString::number(i);
+                qint64 baseline = 0, elapsed = 0;
+                if (!fire(original, u"settings_"_s + sample, &baseline) || !fire(keys, sample, &elapsed)) return false;
+                extra[i] = elapsed - baseline;
+            }
+            std::ranges::sort(extra);
+            report.insert(name + u"_extra_ms", extra[1]);
+            check(extra[1] < 100, name + u"_no_dismissal_delay");
+            return true;
+        };
+        if (!compareShortcut(card, u"card"_s)) return false;
+
+        // Enter on the actual result still needs to let the search box leave.
+        app.showLauncher(u"cap "_s);
+        QWindow* search = nullptr;
+        Launcher* launcher = nullptr;
+        for (auto* window : QGuiApplication::allWindows()) {
+            if ((launcher = window->property("launcher").value<Launcher*>())) {
+                search = window;
+                break;
+            }
+        }
+        if (!check(launcher && wait([&] {
+                const auto* row = launcher->results()->at(0);
+                return search->isActive() && row && row->plugin && row->plugin->itemId == u"start";
+            }), u"search_start_row"_s)) return false;
+        // Keep a different capture action as a favorite. Its own shortcut
+        // must also work without a search box (and without a new query).
+        const QString favorite = u"Ctrl+Alt+Shift+F23"_s;
+        if (!check(captureProbeKeyFree(favorite), u"favorite_shortcut_available"_s)) return false;
+        for (int i = 0; i < launcher->results()->count(); ++i) {
+            const auto* row = launcher->results()->at(i);
+            if (row->plugin && row->plugin->itemId == u"capturePin") {
+                const QString path = row->path;
+                launcher->trigger(i, Launcher::AddFavorite);
+                auto* favorites = editor->favorites();
+                if (!check(favorites->setHotkey(favorites->indexOf(path), favorite).isEmpty(), u"favorite_added"_s)) return false;
+                break;
+            }
+        }
+        if (!check(wait([&] { return !captureProbeKeyFree(favorite); }), u"favorite_shortcut_registered"_s)) return false;
+        QElapsedTimer since;
+        since.start();
+        launcher->trigger(0, Launcher::Open);
+        if (!finish(u"search"_s, since, nullptr, search)) return false;
+        return compareShortcut(favorite, u"favorite"_s) && passed;
+    }
     editor->plugins()->showSettings(u"winshun.capture"_s);
     if (!check(wait([&] { return windowOf(true) != nullptr; }), u"open_capture_settings"_s)) return false;
     ::PostMessageW(windowOf(true), WM_CLOSE, 0, 0);
     check(wait([&] { return !windowOf(true); }), u"close_capture_settings"_s);
     if (!fire(original, u"after_settings"_s)) return false;
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(original); }), u"disable_releases_shortcut"_s);
+    check(wait([&] { return captureProbeKeyFree(original); }), u"disable_releases_shortcut"_s);
     check(wait([&] { return !captureWindow(); }), u"disabled_process_exits"_s);
     const QString rebound = u"Ctrl+Alt+Shift+F23"_s;
-    if (!check(freeKey(rebound), u"rebound_shortcut_available"_s)) return false;
+    if (!check(captureProbeKeyFree(rebound), u"rebound_shortcut_available"_s)) return false;
     {
         QSettings config(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
         config.setValue(u"Capture/Hotkey"_s, rebound); config.sync();
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, true);
-    check(wait([&] { return captureWindow() && !freeKey(rebound); }), u"reenable_registers_rebound"_s);
-    check(freeKey(original), u"old_shortcut_released"_s);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"reenable_registers_rebound"_s);
+    check(captureProbeKeyFree(original), u"old_shortcut_released"_s);
     fire(rebound, u"rebound"_s);
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(rebound); }), u"final_release"_s);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"final_release"_s);
     // 不响应: over a program in full screen the key is not held at all (that
     // program gets it), and is again once it no longer fills the screen. No
     // key is sent: whether another may register it tells who holds it.
@@ -23019,24 +23289,144 @@ bool probeCaptureHotkeys(App& app, const QStringList& args, const QDir& out, QJs
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, true);
     ::SetForegroundWindow(fixture);
-    check(wait([&] { return captureWindow() && !freeKey(rebound); }), u"ignore_holds_key_over_a_window"_s);
-    MONITORINFO monitor {sizeof monitor};
-    ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
-    const RECT& all = monitor.rcMonitor;
-    ::ShowWindow(fixture, SW_RESTORE);
-    ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-    ::SetWindowPos(fixture, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top,
-        SWP_NOZORDER | SWP_FRAMECHANGED);
-    ::SetForegroundWindow(fixture);
-    pump(100);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"ignore_holds_key_over_a_window"_s);
+    // The fixture as a game: a program filling its monitor, or a window again.
+    const auto coverMonitor = [&](bool full) {
+        if (full) {
+            MONITORINFO monitor {sizeof monitor};
+            ::GetMonitorInfoW(::MonitorFromWindow(fixture, MONITOR_DEFAULTTONEAREST), &monitor);
+            const RECT& all = monitor.rcMonitor;
+            ::ShowWindow(fixture, SW_RESTORE);
+            ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            ::SetWindowPos(fixture, nullptr, all.left, all.top, all.right - all.left, all.bottom - all.top,
+                SWP_NOZORDER | SWP_FRAMECHANGED);
+            ::SetForegroundWindow(fixture);
+            pump(100);
+        } else {
+            ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+            ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
+        }
+    };
+    coverMonitor(true);
     if (check(::GetForegroundWindow() == fixture, u"full_screen_fixture_in_front"_s)) {
-        check(wait([&] { return freeKey(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
-        ::SetWindowLongPtrW(fixture, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        ::SetWindowPos(fixture, nullptr, 80, 80, 640, 400, SWP_NOZORDER | SWP_FRAMECHANGED);
-        check(wait([&] { return !freeKey(rebound); }), u"ignore_holds_key_again"_s);
+        check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_lets_key_go_over_full_screen"_s);
+        coverMonitor(false);
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"ignore_holds_key_again"_s);
     }
     editor->plugins()->setEnabled(u"winshun.capture"_s, false);
-    check(wait([&] { return freeKey(rebound); }), u"ignore_final_release"_s);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"ignore_final_release"_s);
+    // 再按一次 (GitHub #676): over a game the key is let go of, so the game
+    // hears the first press as it hears every one; that press shows the hint
+    // and starts no capture, and the same key again within 1.5 s does. Real
+    // keys, sent to the fixture that stands for the game and counts them.
+    {
+        QSettings config(Settings::profile() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
+        config.setValue(u"Capture/GuardedKeys"_s, 1); config.sync();
+    }
+    editor->plugins()->setEnabled(u"winshun.capture"_s, true);
+    UINT reboundModifiers = 0, reboundVk = 0;
+    MessageWindow::parseHotkey(rebound, &reboundModifiers, &reboundVk);
+    captureProbeKeys.vk = reboundVk;
+    captureProbeKeys.original = reinterpret_cast<WNDPROC>(
+        ::SetWindowLongPtrW(fixture, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(captureProbeKeyProc)));
+    const auto hintShown = [&] {
+        struct Find { DWORD pid = 0; bool found = false; } find;
+        ::GetWindowThreadProcessId(captureWindow(), &find.pid);
+        ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+            auto& f = *reinterpret_cast<Find*>(data);
+            DWORD owner = 0; ::GetWindowThreadProcessId(window, &owner);
+            if (!f.pid || owner != f.pid || !::IsWindowVisible(window)) return TRUE;
+            wchar_t text[256]; ::GetWindowTextW(window, text, int(std::size(text)));
+            const QString title = QString::fromWCharArray(text);
+            if (title.startsWith(u"再按一次") || title.startsWith(u"Press again", Qt::CaseInsensitive)) {
+                f.found = true; return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&find));
+        return find.found;
+    };
+    // The chord: modifiers down, the key down `downs` times (a key held down
+    // repeats), `gap` ms apart, then everything up.
+    const auto pressRebound = [&](int downs, int gap) {
+        const std::pair<UINT, WORD> modifierKeys[] {{MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
+            {MOD_SHIFT, VK_SHIFT}, {MOD_WIN, VK_LWIN}};
+        for (const auto& [flag, key] : modifierKeys) if (reboundModifiers & flag) keyEvent(key, false);
+        bool sent = true;
+        for (int i = 0; i < downs; ++i) { sent = keyEvent(WORD(reboundVk), false) && sent; pump(gap); }
+        keyEvent(WORD(reboundVk), true);
+        for (auto it = std::rbegin(modifierKeys); it != std::rend(modifierKeys); ++it)
+            if (reboundModifiers & it->first) keyEvent(it->second, true);
+        return sent;
+    };
+    const auto settleInGame = [&] {
+        ::SetForegroundWindow(fixture);
+        return wait([&] { return ::GetForegroundWindow() == fixture && captureProbeKeyFree(rebound); });
+    };
+    ::SetForegroundWindow(fixture);
+    check(wait([&] { return captureWindow() && !captureProbeKeyFree(rebound); }), u"again_holds_key_over_a_window"_s);
+    coverMonitor(true);
+    const bool againInFront = check(::GetForegroundWindow() == fixture, u"again_full_screen_fixture_in_front"_s);
+    if (againInFront && outranked) {
+        // A program of higher integrity than the plugin (--strict) shows no raw
+        // input of the plugin its keys: the key stays held as before (the first
+        // press is the hint's, the game does not hear it) and the second captures.
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"again_keeps_key_over_a_higher_integrity_program"_s);
+        const int heard = captureProbeKeys.presses;
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_outranked_first_press_shows_hint"_s);
+        check(captureProbeKeys.presses == heard, u"again_outranked_first_press_is_the_hints"_s);
+        pump(300);
+        check(!windowOf(false), u"again_outranked_first_press_starts_no_capture"_s);
+        QElapsedTimer since;
+        since.start();
+        pressRebound(1, 30);
+        finish(u"again_outranked_second_press"_s, since, nullptr);
+    } else if (againInFront
+        && check(wait([&] { return captureProbeKeyFree(rebound); }), u"again_lets_key_go_over_full_screen"_s)) {
+        // The first press: the game hears it, the hint is up, nothing is captured.
+        int heard = captureProbeKeys.presses;
+        check(pressRebound(1, 30), u"again_first_press_sent"_s);
+        check(wait([&] { return captureProbeKeys.presses == heard + 1; }), u"again_first_press_reaches_game"_s);
+        check(wait(hintShown), u"again_first_press_shows_hint"_s);
+        pump(300);
+        check(!windowOf(false), u"again_first_press_starts_no_capture"_s);
+        // The same key again while the hint is up: the capture (the game hears this press too).
+        ++heard;
+        QElapsedTimer since;
+        since.start();
+        check(pressRebound(1, 30), u"again_second_press_sent"_s);
+        finish(u"again_second_press"_s, since, nullptr);
+        check(captureProbeKeys.presses == heard + 1, u"again_second_press_reaches_game"_s);
+        check(!hintShown(), u"again_hint_gone_with_the_capture"_s);
+        // Too late for the first: the hint again, no capture.
+        settleInGame();
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_late_press_shows_hint"_s);
+        check(wait([&] { return !hintShown(); }), u"again_hint_goes_by_itself"_s);
+        pump(100); // beyond the second press's 1.5 s, whatever the hint's timer did
+        pressRebound(1, 30);
+        check(wait(hintShown), u"again_press_after_hint_gone_shows_hint_again"_s);
+        pump(300);
+        check(!windowOf(false), u"again_press_after_hint_gone_starts_no_capture"_s);
+        // One press held down repeats; the repeats are not the second press.
+        check(wait([&] { return !hintShown(); }), u"again_hint_gone_before_held_key"_s);
+        heard = captureProbeKeys.presses;
+        pressRebound(6, 60); // 6 downs, 60 ms apart: well inside the hint's 1.5 s
+        check(hintShown(), u"again_held_key_shows_hint"_s);
+        pump(300);
+        check(!windowOf(false), u"again_held_key_is_one_press"_s);
+        check(captureProbeKeys.presses == heard + 1, u"again_held_key_reaches_game"_s);
+        check(wait([&] { return !hintShown(); }), u"again_hint_gone_after_held_key"_s);
+    }
+    if (againInFront) {
+        // Out of the game the key is held, and the capture is at once.
+        coverMonitor(false);
+        check(wait([&] { return !captureProbeKeyFree(rebound); }), u"again_holds_key_again_outside_a_game"_s);
+        fire(rebound, u"again_outside_a_game"_s);
+    }
+    captureProbeKeys.vk = 0;
+    editor->plugins()->setEnabled(u"winshun.capture"_s, false);
+    check(wait([&] { return captureProbeKeyFree(rebound); }), u"again_final_release"_s);
     report.insert(u"capture_hotkey_checks"_s, checks);
     report.insert(u"capture_hotkeys_passed"_s, passed);
     QFile pluginLog(Settings::profile() + u"/plugins.log"_s);
@@ -23884,6 +24274,9 @@ int runLive(App& app, const QDir& out)
                     diagnostics::initialize(out.filePath(u"journal"_s));
                 if (SettingsEditor* found = editor())
                     QMetaObject::invokeMethod(found, rest.toLatin1().constData());
+            } else if (verb == u"launcher") {
+                // Observe the isolated instance without sending a --dump to the installed copy.
+                app.dumpLauncher(out.filePath(u"launcher.json"_s));
             } else if (verb == u"windows") {
                 QJsonArray list;
                 for (QWindow* window : QGuiApplication::topLevelWindows()) {
@@ -24104,7 +24497,7 @@ int runRuntime(const QStringList& args)
     const QString onboardingAction = valueAfter(args, u"--onboarding-probe");
     settings.onboardingComplete = onboardingAction.isEmpty() || onboardingAction == u"legacy";
     settings.uiStyle = SystemTheme::uiStyle(); // --style, set in run()
-    settings.language = args.contains(u"--english"_s) ? u"en"_s : u"zh"_s;
+    settings.language = previewLanguage(args);
     if (args.contains(u"--dark"_s))
         settings.theme = u"dark"_s;
     if (!onboardingAction.isEmpty())
@@ -24483,6 +24876,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
+                    || args.contains(u"--capture-shortcut-check"_s)
                     || args.contains(u"--favorite-hotkey-check"_s)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
@@ -24503,6 +24897,11 @@ int runRuntime(const QStringList& args)
             return 4;
         if (args.contains(u"--settings-motion-check"_s))
             copyGalleryCacheForMotionCheck();
+        const bool compareCapture = args.contains(u"--capture-shortcut-check"_s);
+        if ((compareCapture || args.contains(u"--capture-hotkey-probe"_s)) && !captureProbeKeyFree(probeHotkey)) {
+            qWarning("capture hotkeys: test shortcut unavailable, no input sent");
+            return 4;
+        }
         App app;
         QElapsedTimer since;
         since.start();
@@ -24512,7 +24911,12 @@ int runRuntime(const QStringList& args)
             return 4;
         if (args.contains(u"--live"_s))
             return runLive(app, out); // its profile: probeProfile
-        if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, args, out, report)) {
+        if (compareCapture) {
+            const bool passed = probeCaptureHotkeys(app, probeHotkey, true, out, report);
+            QFile result(out.filePath(u"capture-shortcut.json"_s));
+            return result.open(QIODevice::WriteOnly) && result.write(QJsonDocument(report).toJson()) > 0 && passed ? 0 : 4;
+        }
+        if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, probeHotkey, false, out, report)) {
             QFile failed(out.filePath(u"capture-hotkey-failed.json"_s));
             if (failed.open(QIODevice::WriteOnly)) failed.write(QJsonDocument(report).toJson());
             return 4;
@@ -25020,7 +25424,7 @@ int run(const QStringList& args)
     });
     if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open] [--gallery-check]\n"
-                             "       WinShun --preview-settings <folder> [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
+                             "       WinShun --preview-settings <folder> [--english | --russian] [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);

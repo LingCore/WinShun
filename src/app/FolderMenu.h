@@ -82,8 +82,8 @@ public:
     void setWindowFactory(std::function<QWindow*()> makeWindow) { m_makeWindow = std::move(makeWindow); }
     void setRecordHistory(bool on);
     void setCatalogs(AppCatalog* apps, SystemCatalog* places) { m_apps = apps; m_places = places; }
-    // auto | on (Settings::folderMenu); Explorer and the desktop each on or off.
-    void setOptions(bool yieldToListary, bool explorer, bool desktop);
+    // auto | on (Settings::folderMenu); Explorer, the desktop and Arke each on or off.
+    void setOptions(bool yieldToListary, bool explorer, bool desktop, bool arke);
     // Which groups it lists (GitHub #51); one left out is not even gathered.
     void setGroups(bool favorites, bool recent, bool windows);
     // Which favorite kinds appear in the menu's 收藏夹.
@@ -141,10 +141,11 @@ public:
     // known, or no folder on disk. None set: never known.
     void setHostedFolder(std::function<QString(HWND frame, HWND control)> folder) { m_hostedFolder = std::move(folder); }
 
-    // From the listener thread (KeyListener): a double click there. Window
-    // classes are looked at at once; what may be a folder's blank space is
-    // asked about on a thread of its own, and the menu comes if it is.
-    void doubleClicked(HWND window, POINT pt);
+    // From the listener thread (KeyListener): a double click there, or with
+    // `middle` a middle click. Window classes are looked at at once; what may
+    // be a folder's blank space is asked about on a thread of its own, and the
+    // menu comes if it is.
+    void doubleClicked(HWND window, POINT pt, bool middle = false);
     // From Directory Opus (through WinShunSearch.exe): a double click on
     // blank space in a lister showing `folder`, the pointer still there.
     void requested(const QString& folder);
@@ -198,6 +199,11 @@ public:
     // Toggles a collapsible section (e.g. "apps") in place without dismissing
     // the menu, keeping action IDs intact and notifying to persist the choice.
     Q_INVOKABLE void toggleSection(const QString& id);
+    // The favorite a row stands for (its `action`) taken out of the favorites
+    // and out of the menu in place, as toggleSection changes it: the menu stays
+    // up, the other rows keep their actions and the folder pages read stay.
+    // False: not the row of a favorite, or it is still one.
+    Q_INVOKABLE bool removeFavorite(int action);
     // The folders inside `folder`, for the page a folder's row opens (GitHub
     // #170), then its files with setListFiles (#384; not for a dialog, whose
     // menu only takes it to a folder): read off the GUI thread (a share may
@@ -254,6 +260,8 @@ private:
     void gatherHere(const folderview::Hit& hit, int ask, const QString& folder, bool recordHistory,
         const QList<recentfolders::TimedPath>& history);
     void show(const folderview::Hit& hit, const Found& found);
+    // What of the history counts for the recent folders; nothing when it is off.
+    QList<recentfolders::TimedPath> recentHistory() const;
     void startKeys(HWND target);
     void stopKeys();
     void reapDrainingKeys();
@@ -282,6 +290,7 @@ private:
     std::atomic<bool> m_yieldToListary {true};
     std::atomic<bool> m_explorer {true};
     std::atomic<bool> m_desktop {true};
+    std::atomic<bool> m_arke {true};
     std::atomic<bool> m_listFavorites {true};
     std::atomic<bool> m_listRecent {true};
     std::atomic<bool> m_listWindows {true};
@@ -316,11 +325,7 @@ private:
     std::unique_ptr<KeyRouter> m_router;
     std::uint64_t m_routerRun = 0; // queued input belongs to this opening
     std::vector<std::unique_ptr<KeyRouter>> m_draining; // kept until their hook thread exits
-    // The recent folders as last gathered (worker thread only): reading
-    // Windows' list takes a good part of a second the first time, so the
-    // menu comes with these, and they are gathered again after it.
-    QStringList m_recent;
-    bool m_recentKnown = false;
+    recentfolders::Reader m_recentReader; // worker thread only
     QSet<QString> m_journaled; // the double clicks' stories told this run (worker thread only)
     std::function<QWindow*()> m_makeWindow;
     ComWorker m_worker; // last: its tasks use the members above

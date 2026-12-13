@@ -10,9 +10,14 @@
 // private or domain, on the hotspot, or on a network the user allowed
 // (by its NLM id); "公用" networks need that one click.
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace localsend {
@@ -48,5 +53,33 @@ std::string describe(const Interface& i, bool receiving);
 // Up, with IPv4, as Windows has them now; categories and network ids
 // from the Network List Manager (COM: call on a thread that initialized it).
 std::vector<Interface> currentInterfaces();
+
+// When a user installs this plugin to receive files and Windows calls the one
+// network the PC is on public, nothing is received and nothing says why until
+// 传 is opened (GitHub #672: "the phone cannot find this PC"). Said once for
+// each such network: when receiving is on, every usable network is closed to it
+// and one of them is public (a name Windows gave it, so the answer can be kept);
+// the finding has held for kSettle (a network just joined is public for a few
+// seconds before Windows knows what it is). Never again for that network, and
+// not when the user was told of it in an earlier run (`told`, kept by the caller).
+class PublicNetworkNote {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr auto kSettle = std::chrono::seconds(30);
+    static constexpr std::size_t kMostTold = 64;
+
+    explicit PublicNetworkNote(std::set<std::string> told = {})
+        : m_told(std::move(told))
+    {
+    }
+    // The networks as just evaluated (a usable interface, and whether files are
+    // received there): the one to tell the user of now, if any.
+    std::optional<Interface> look(const std::vector<std::pair<Interface, bool>>& networks, bool receiveOn, Clock::time_point now);
+    const std::set<std::string>& told() const noexcept { return m_told; }
+
+private:
+    std::set<std::string> m_told; // NLM network ids
+    std::map<std::string, Clock::time_point> m_since; // ids found closed, and since when
+};
 
 } // namespace localsend

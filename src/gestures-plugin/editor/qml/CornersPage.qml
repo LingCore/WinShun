@@ -153,6 +153,77 @@ Column {
                 }
             }
         }
+
+        SettingRow { // GitHub #651
+            title: qsTr("角落停留多久才触发")
+            description: qsTr("鼠标推到角落后要停留这么久才做事，防止手滑碰到（默认 0.15 秒）")
+
+            Row {
+                spacing: 6
+
+                Repeater {
+                    model: [150, 300, 500, 800]
+                    delegate: FlatButton {
+                        required property int modelData
+                        objectName: "cornerDelayPreset_" + modelData
+                        dpr: page.dpr
+                        implicitHeight: 28
+                        fontSize: Theme.fontCaption
+                        highlighted: page.editor.cornerDelay === modelData
+                        text: qsTr("%1 秒").arg(modelData / 1000)
+                        onClicked: page.editor.cornerDelay = modelData
+                    }
+                }
+                Row {
+                    spacing: 2
+                    FlatButton {
+                        objectName: "cornerDelayMinus"
+                        dpr: page.dpr
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        glyph: "ph:minus"
+                        glyphSize: 13
+                        enabled: page.editor.cornerDelay > 100
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("缩短停留时间")
+                        onClicked: page.editor.cornerDelay = page.editor.cornerDelay - 50
+                    }
+                    Item {
+                        width: 56
+                        height: 28
+                        Text {
+                            anchors.centerIn: parent
+                            text: qsTr("%1 秒").arg(page.editor.cornerDelay / 1000)
+                            color: Theme.text
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Theme.fontStrong
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            onWheel: (wheel) => {
+                                const delta = wheel.angleDelta.y > 0 ? 50 : wheel.angleDelta.y < 0 ? -50 : 0
+                                if (delta !== 0)
+                                    page.editor.cornerDelay = page.editor.cornerDelay + delta
+                                wheel.accepted = true
+                            }
+                        }
+                    }
+                    FlatButton {
+                        objectName: "cornerDelayPlus"
+                        dpr: page.dpr
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        glyph: "ph:plus"
+                        glyphSize: 13
+                        enabled: page.editor.cornerDelay < 2000
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("延长停留时间")
+                        onClicked: page.editor.cornerDelay = page.editor.cornerDelay + 50
+                    }
+                }
+            }
+        }
     }
 
     // The wheel with the pointer pushed against a side (GitHub #570): a row for each side and way.

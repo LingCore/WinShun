@@ -128,6 +128,8 @@ bool parseDateToken(QStringView token, const QDateTime& now, EntryFilter& filter
 // "10mb", "1.5 g", "40 KB", "200" (a bare number counted in bareUnit bytes):
 // bytes, or nothing. Also the search panel's own size boxes (bare: MB).
 std::optional<std::uint64_t> parseSizeValue(QStringView s, std::uint64_t bareUnit = 1);
+// Intersect the filter with an inclusive byte range, using the index's size precision.
+void narrowBySize(EntryFilter& filter, std::uint64_t from, std::optional<std::uint64_t> to = std::nullopt);
 // "2026", "2026-1", "2026-01-15" (or with / or .): the first moment of that
 // year, month or day, and the first moment after it.
 std::optional<std::pair<QDateTime, QDateTime>> parseDateValue(QStringView s);
@@ -279,6 +281,8 @@ public:
     // app's display name: folder terms and ext: never match it.
     int matchName(std::string_view name) const;
     MatchResult matchNameDetailed(std::string_view name) const;
+    // Also applies when a catalog matches initials or a keyword outside score().
+    bool passesNameFilters(std::string_view name) const;
     // Whether the query is one plain term that is the whole name (UTF-8),
     // with or without its extension: "readme" for "README.md".
     bool isExactName(std::string_view name, bool isDir) const;

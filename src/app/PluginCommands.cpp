@@ -234,7 +234,7 @@ void PluginCommands::search(const QJsonObject& arguments, Done done)
                         o.insert(u"min_winshun"_s, item.minWinShun);
                     plugins.push_back(o);
                 }
-                const QLocale shown(locale.startsWith(u"en"_s) ? QLocale::English : QLocale::Chinese);
+                const QLocale shown(locale);
                 done(finished(listed.keptAt.isValid()
                         ? tr("连不上插件库，这是 %1 存下的列表").arg(shown.toString(listed.keptAt, QLocale::ShortFormat))
                         : QString(),

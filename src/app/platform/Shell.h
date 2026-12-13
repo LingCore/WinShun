@@ -84,6 +84,7 @@ void openUrl(const QString& url); // https:, mailto: ...
 // In that program (a browser's .exe), the address as its one argument; the
 // default way (openUrl) when it cannot be started.
 void openUrlWith(const QString& program, const QString& url);
+void openWith(const QString& program, const QString& path, std::function<void(bool)> done);
 // The browsers Windows lists (Clients\StartMenuInternet, the user's and the
 // machine's), each once: what it calls itself and its program.
 struct InstalledBrowser {

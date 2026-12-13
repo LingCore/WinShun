@@ -1113,6 +1113,80 @@ private slots:
         QVERIFY(!m.canUndo());
     }
 
+    // #667: the empty corner of an L is not hidden. A fully painted line
+    // is hidden, and a box leaving the last digit visible still needs help.
+    void smartRedactChecksActualCoverage()
+    {
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        const QImage base = noiseImage(QSize(400, 300), 3);
+        const QRect selection(30, 40, 200, 160);
+        Document doc;
+        doc.canvas = base.size();
+        Item brush;
+        brush.kind = Kind::Redact;
+        brush.style.shape = RedactShape::Brush;
+        brush.style.width = 16;
+        brush.points = {{31.5, 43.5}, {31.5, 186.5}, {190.5, 186.5}};
+        AddItems({brush}).apply(doc);
+        brush.style.width = 36;
+        brush.points = {{35.5, 110.5}, {166.5, 110.5}};
+        AddItems({brush}).apply(doc);
+        Item box;
+        box.kind = Kind::Redact;
+        box.points = boxPoints(QRect(35, 134, 106, 33));
+        AddItems({box}).apply(doc);
+        m.begin(base, doc, StyleMemory());
+        m.setSelection(selection);
+        QCOMPARE(m.itemCount(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        QCOMPARE(m.smartFound(), 2);
+        m.smartRedact();
+        QCOMPARE(m.itemCount(), 5);
+        QCOMPARE(m.smartFound(), -1);
+        m.undo();
+        QCOMPARE(m.smartFound(), 2);
+    }
+
+    void redactionSizesIndependent()
+    {
+        Rig rig(QSize(320, 200), 1.5);
+        auto& m = rig.model;
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel({{u"cell"_s, 8}});
+        drag(m, {40, 40}, {240, 155});
+        m.setPanel({{u"mode"_s, u"blur"_s}});
+        QCOMPARE(m.panel().value(u"cell"_s).toInt(), 12);
+        m.setPanel({{u"cell"_s, 27}});
+        QCOMPARE(m.document().items.first().style.cell, toImagePx(27, 1.5));
+        m.setPanel({{u"mode"_s, u"mosaic"_s}});
+        QCOMPARE(m.document().items.first().style.cell, toImagePx(8, 1.5));
+        const StyleMemory saved = StyleMemory::fromJson(m.styles().toJson());
+        m.begin(rig.base, 1.0, saved);
+        m.setSelection(rig.base.rect());
+        m.setTool(toolIndex(Kind::Redact));
+        QCOMPARE(m.panel().value(u"cell"_s).toInt(), 8);
+        m.setPanel({{u"mode"_s, u"blur"_s}});
+        QCOMPARE(m.panel().value(u"cell"_s).toInt(), 27);
+        // Re-select the old mosaic while the tool remembers blur. Clicking
+        // its already active mode must not copy the blur size into mosaic.
+        m.begin(rig.base, 1.0, saved);
+        m.setSelection(rig.base.rect());
+        m.setTool(toolIndex(Kind::Redact));
+        drag(m, {40, 40}, {240, 155});
+        m.setTool(toolIndex(Kind::Rect));
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel({{u"mode"_s, u"blur"_s}});
+        m.setTool(-1);
+        click(m, {100, 100});
+        QCOMPARE(m.selectedCount(), 1);
+        QCOMPARE(m.panel().value(u"mode"_s).toString(), u"mosaic"_s);
+        m.setPanel({{u"mode"_s, u"mosaic"_s}});
+        QCOMPARE(m.styles().forTool(Kind::Redact, 1.0).cell, 8);
+    }
+
     void smartRedactReadsFirstWhenTheScanIsOff()
     {
         FakeReader reader;

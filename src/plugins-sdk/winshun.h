@@ -612,6 +612,8 @@ struct Item {
     Json modified; // ISO 8601 with time zone or Unix seconds; optional
     Json created;
     long long size = -1; // bytes; -1 means unknown
+    std::string partOfSpeech;
+    std::string presentation;
 
     Item() = default;
     Item(std::string itemId, std::string itemTitle, std::string itemSubtitle = {})
@@ -640,6 +642,10 @@ struct Item {
         Json::Object o {{"id", id}, {"title", title}};
         if (!subtitle.empty())
             o["subtitle"] = subtitle;
+        if (!partOfSpeech.empty())
+            o["partOfSpeech"] = partOfSpeech;
+        if (!presentation.empty())
+            o["presentation"] = presentation;
         if (!subtitleAway.empty())
             o["subtitleAway"] = subtitleAway;
         if (!modified.isNull()) o["modified"] = modified;
@@ -882,14 +888,14 @@ public:
     // What the plugin was told at initialize (the language and the theme
     // follow Win顺's after it for a plugin with the "ui" permission).
     const Json& settings() const { return m_settings; }
-    const std::string& locale() const { return m_locale; } // zh | en
+    const std::string& locale() const { return m_locale; } // zh | en | ru
     const std::string& theme() const { return m_theme; } // light | dark
     // "ui": themeSetting, corners, uiStyle, uiSize, transparency, renderer, and
     // nativeLook (the style's colours "#AARRGGBB" and radii; docs/plugins.md, 外观)
     const Json& appearance() const { return m_appearance; }
     const std::string& pluginDir() const { return m_pluginDir; }
     const std::string& dataDir() const { return m_dataDir; }
-    bool chinese() const { return m_locale != "en"; }
+    bool chinese() const { return m_locale == "zh"; }
     // What this Win顺 can do for a plugin (initialize's capabilities).
     const Json& capabilities() const { return m_capabilities; }
 

@@ -334,6 +334,27 @@ void GestureEditor::setBrightnessStep(int step)
     emit saveRequested({{u"brightnessStep"_s, clamped}});
 }
 
+void GestureEditor::setCornersInExcluded(bool on)
+{
+    if (m_cornersInExcluded == on)
+        return;
+    m_cornersInExcluded = on;
+    remember(m_pendingCornersInExcluded, onOff(on));
+    emit cornersInExcludedChanged();
+    emit saveRequested({{u"cornersInExcluded"_s, on}});
+}
+
+void GestureEditor::setCornerDelay(int ms)
+{
+    const int clamped = gestures::clampCornerDwell(ms);
+    if (m_cornerDelay == clamped)
+        return;
+    m_cornerDelay = clamped;
+    remember(m_pendingCornerDelay, QString::number(clamped));
+    emit cornerDelayChanged();
+    emit saveRequested({{u"cornerDelay"_s, clamped}});
+}
+
 // An answer to what was saved, or a change from elsewhere? `incoming` that is what this window
 // has now, an older value it saved, or what the plugin said before, is not a change; anything else is.
 bool GestureEditor::accept(QStringList& pending, QString& heard, const QString& incoming, const QString& current)
@@ -415,6 +436,21 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     flag("fullScreen", m_fullScreen, m_pendingFullScreen, m_heardFullScreen, &GestureEditor::fullScreenChanged);
     flag("bar", m_bar, m_pendingBar, m_heardBar, &GestureEditor::barChanged);
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);
+    flag("cornersInExcluded", m_cornersInExcluded, m_pendingCornersInExcluded, m_heardCornersInExcluded,
+        &GestureEditor::cornersInExcludedChanged);
+    if (state.value(u"cornerDelay"_s).isDouble()) {
+        const int incoming = gestures::clampCornerDwell(state.value(u"cornerDelay"_s).toInt(gestures::kDefaultCornerDwellMs));
+        const QString text = QString::number(incoming);
+        if (first) {
+            m_pendingCornerDelay.clear();
+            m_heardCornerDelay = text;
+        }
+        if ((first || accept(m_pendingCornerDelay, m_heardCornerDelay, text, QString::number(m_cornerDelay)))
+            && m_cornerDelay != incoming) {
+            m_cornerDelay = incoming;
+            emit cornerDelayChanged();
+        }
+    }
     if (state.value(u"brightnessStep"_s).isDouble()) {
         const int incoming = std::clamp(state.value(u"brightnessStep"_s).toInt(5), 1, 25);
         const QString text = QString::number(incoming);

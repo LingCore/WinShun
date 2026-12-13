@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool green: tone === "success"
 
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    width: label.implicitWidth + 12
+    implicitWidth: label.implicitWidth + 12
     height: 20
     radius: Theme.smallControlRadius
     // Green: success at 8 % (light) / 14 % (dark), the words ≥ 4.5:1 on it on every style's card.
@@ -24,6 +24,9 @@ Rectangle {
         id: label
         x: tag.onPixel((tag.width - width) / 2)
         y: tag.onPixel((tag.height - height) / 2)
+        width: Math.max(0, tag.width - 12)
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: tag.text
         color: tag.green ? Theme.success : Theme.accent
         font.pixelSize: 12

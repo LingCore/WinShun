@@ -1777,6 +1777,11 @@ private slots:
         QCOMPARE(item.title, u"notepad.exe"_s);
         QCOMPARE(item.subtitle, u"PID 1"_s);
         QCOMPARE(item.subtitleAway, u"Up, then Enter"_s);
+        const Item dictionaryItem = parseItem(parseObject(R"({"title":"word","partOfSpeech":"n."})"));
+        QCOMPARE(dictionaryItem.partOfSpeech, u"n."_s);
+        QCOMPARE(itemToJson(dictionaryItem).value(u"partOfSpeech"_s).toString(), u"n."_s);
+        const Item heading = parseItem(parseObject(R"({"title":"Dictionary","presentation":"heading"})"));
+        QCOMPARE(itemToJson(heading).value(u"presentation"_s).toString(), u"heading"_s);
         QCOMPARE(item.icon.kind, IconSpec::Kind::File);
         QCOMPARE(item.icon.value, u"C:\\Windows\\notepad.exe"_s);
         QCOMPARE(item.score, 100); // clamped
@@ -2576,7 +2581,7 @@ private slots:
         const plugin::Entry* entry = f.host->catalog().find(u"test.row"_s);
         QVERIFY(entry && entry->manifest);
         const Command& command = entry->manifest->commands.first();
-        Item item = parseItem(parseObject(R"({"title": "notepad", "subtitle": "PID 12", "subtitleAway": "Up, then Enter", "copy": "12", "autocomplete": "fk note",
+        Item item = parseItem(parseObject(R"({"title": "notepad", "subtitle": "PID 12", "partOfSpeech":"n.", "presentation":"definition", "subtitleAway": "Up, then Enter", "copy": "12", "autocomplete": "fk note",
             "open": {"path": "C:\\a.exe", "args": "-x"}, "valid": false, "data": {"pid": 12}})"));
         SearchResult row = toRow(*entry, command, item, 4, u"en"_s);
         QVERIFY(row.isPlugin());
@@ -2589,6 +2594,8 @@ private slots:
         QCOMPARE(row.plugin->itemId, u"#4"_s);
         QCOMPARE(row.plugin->source, u"Fake"_s); // the plugin's name in the interface's language
         QCOMPARE(row.plugin->subtitle, u"PID 12"_s);
+        QCOMPARE(row.plugin->partOfSpeech, u"n."_s);
+        QCOMPARE(row.plugin->presentation, u"definition"_s);
         QCOMPARE(row.plugin->subtitleAway, u"Up, then Enter"_s); // the line while the keyboard is elsewhere
         QCOMPARE(row.plugin->icon, u"glyph:U+E711"_s); // the command's, the item having none
         QCOMPARE(row.plugin->copy, u"12"_s);

@@ -71,6 +71,18 @@ SettingsSection {
         editing = storeIdx
     }
 
+    // The page opened to add a command (功能一览's row): the 添加命令 form open, empty.
+    function newCommand() {
+        draft = null
+        editing = -1
+        addingApps = false
+        addingKeys = false
+        addingSystemLocation = false
+        addingGroup = false
+        renamingGroup = false
+        addingCommand = true
+    }
+
     // A column header over the list (GitHub #397), as Explorer's: its name,
     // a caret while the list is in its order (up: A to Z, oldest, smallest).
     component SortColumn: Item {

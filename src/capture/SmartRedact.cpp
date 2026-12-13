@@ -490,6 +490,13 @@ double lineHeight(const QPolygonF& q)
     return (std::hypot(q[3].x() - q[0].x(), q[3].y() - q[0].y()) + std::hypot(q[2].x() - q[1].x(), q[2].y() - q[1].y())) / 2;
 }
 
+QRect paddedBox(const QRectF& part, double height)
+{
+    const double sideways = std::max(2.0, 0.15 * height);
+    const double upDown = 0.1 * height;
+    return part.adjusted(-sideways, -upDown, sideways, upDown).toAlignedRect();
+}
+
 QRectF partOfLine(const RedactLine& line, double f0, double f1)
 {
     const QPolygonF& q = line.quad;
@@ -689,6 +696,13 @@ bool validIdCard(QStringView d)
     return d[17].toUpper() == expected;
 }
 
+QRect lineRedactionBox(const RedactLine& line)
+{
+    const QRectF ink = line.quad.boundingRect();
+    const int margin = std::max(2, int(std::lround(0.12 * ink.height())));
+    return ink.toAlignedRect().adjusted(-margin, -margin, margin, margin) | paddedBox(ink, lineHeight(line.quad));
+}
+
 QRect matchBox(const RedactLine& line, int from, int to, const QImage& gray)
 {
     if (line.quad.size() < 4 || line.text.isEmpty())
@@ -746,8 +760,6 @@ QList<RedactHit> findSensitive(const QList<RedactLine>& lines, const RedactRules
                 kept.append(m);
         }
         const double height = lineHeight(line.quad);
-        const double sideways = std::max(2.0, 0.15 * height);
-        const double upDown = 0.1 * height;
         QList<RedactHit> row;
         for (const Match& m : std::as_const(kept)) {
             const bool whole = m.category == u"text"_s;
@@ -755,8 +767,7 @@ QList<RedactHit> findSensitive(const QList<RedactLine>& lines, const RedactRules
             QRectF part = partOfLine(line, f.f0, f.f1);
             if (!gray.isNull() && !whole)
                 part = atTheInk(part, gray, height, middlesOf(line, f));
-            const QRectF box = part.adjusted(-sideways, -upDown, sideways, upDown);
-            row.append({box.toAlignedRect(), m.category});
+            row.append({paddedBox(part, height), m.category});
         }
         // Boxes that touch, or lie closer than half the line's height, become one.
         std::sort(row.begin(), row.end(), [](const RedactHit& a, const RedactHit& b) { return a.box.left() < b.box.left(); });
@@ -769,14 +780,8 @@ QList<RedactHit> findSensitive(const QList<RedactLine>& lines, const RedactRules
             }
         }
         for (const RedactHit& h : std::as_const(merged)) {
-            if (!covered.isEmpty()) {
-                const QRegion inside = covered & QRegion(h.box);
-                qint64 area = 0;
-                for (const QRect& r : inside)
-                    area += qint64(r.width()) * r.height();
-                if (area * 10 >= qint64(h.box.width()) * h.box.height() * 8)
-                    continue;
-            }
+            if (!covered.isEmpty() && QRegion(h.box).subtracted(covered).isEmpty())
+                continue;
             hits.append(h);
         }
     }

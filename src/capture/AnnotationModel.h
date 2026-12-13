@@ -237,7 +237,7 @@ public:
     //   stroke, strokes     Text: the outline's width (0: none) and its presets, logical px
     //   strokeColor, strokeAuto     Text: the outline's "#RRGGBB" as drawn, and whether it follows the text's
     //   mode        "mosaic" | "blur" | "solid" (Redact)
-    //   cell, cells     mosaic cell and presets (Redact)
+    //   cell            mosaic size or blur strength (Redact)
     //   start       the current series' first number (Number)
     //   format      how the series writes its numbers: annot::numberFormatName
     //               (Number; the selected number's series, else the current one)

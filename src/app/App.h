@@ -230,9 +230,10 @@ public:
     void panelHotkey(std::optional<std::uint64_t> pressedAt);
     void settingsHotkey();
     // Where folder typing came from (TypeToSearch): File Explorer (its
-    // tab), Directory Opus (its file display) or OneCommander (its window;
+    // tab), Directory Opus (its file display) or OneCommander / Arke (its window;
     // `list`: its file list on the screen, empty when not known).
-    enum class TypingIn { Explorer, Opus, OneCommander };
+    enum class TypingIn { Explorer, Opus, OneCommander, Arke };
+    static QString typingManager(TypingIn in);
     void showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& list = {});
     void hideLauncher();
     // The launcher as the search panel (Launcher::panel): the window sized
@@ -522,6 +523,10 @@ private:
     void applyQuickLook(); // 空格预览, as the settings say (applyTypeToSearch)
     void tellTypingPreview(); // the hook: whether 空格预览 is up
     void turnOffSpacePreview(); // asked under a preview
+    // Another program's preview (WinShunSearch.exe --preview, GitHub #669):
+    // 空格预览's window, there with its setting off too once asked for.
+    void previewForProgram(HWND owner, const QString& path);
+    void holdPreviewKeys(unsigned keys); // QuickLook::HeldKeys, as hotkeys; none: let go
     void startMenuTyped(); // typed in the Start menu (TypeToSearch): the launcher over the taskbar
     // Ctrl+V taken in the Explorer tab or on the desktop `view` (TypeToSearch):
     // WinShunSearch.exe pastes the clipboard there as a file.
@@ -533,7 +538,7 @@ private:
     std::optional<QString> hostedPlace(HWND frame, HWND control) const; // 360文件夹's tab: hostedexplorer::place
     void folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request);
     void desktopTyped(HWND desktop, HWND focus, bool attached, std::uint64_t request); // typed on the desktop (native or desktop-attached organizer)
-    // notFileList: typed in OneCommander elsewhere than a file list (TypeToSearch::giveBack)
+    // notFileList: typed in OneCommander or Arke elsewhere than a file list (TypeToSearch::giveBack)
     void typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,
         const RECT& list = {}, bool notFileList = false);
     void resolveRunContextFolder(); // active folder of m_runContextWindow for ">" run lines (GitHub #626)
@@ -857,8 +862,9 @@ private:
     std::unique_ptr<MissingFiles> m_missingFiles; // its entries of files that are gone (GitHub #54)
     std::unique_ptr<FilePreview> m_preview; // Alt+P on a result
     std::unique_ptr<WindowFrame> m_previewFrame;
-    std::unique_ptr<QuickLook> m_quickLook; // Space on a file in Explorer; while the setting is on
-    std::unique_ptr<WindowFrame> m_quickLookFrame;
+    std::unique_ptr<QuickLook> m_quickLook; // Space on a file in Explorer; while the setting is on, or once
+    std::unique_ptr<WindowFrame> m_quickLookFrame; // another program has asked for a preview (m_externalPreview)
+    bool m_externalPreview = false;
     // Destroyed before the two above: its thread calls back into the app, and
     // the page waits on its writes.
     std::unique_ptr<ClipboardWatcher> m_clipWatcher;

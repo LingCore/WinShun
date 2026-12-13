@@ -1138,6 +1138,77 @@ private slots:
         QCOMPARE(qs8(nearbyHint({}, true)), u"对方要装好并打开 LocalSend，和这台电脑连同一个网络"_s);
     }
 
+    // GitHub #672: the phone does not find this PC and nothing says why, because
+    // Windows calls the only network public and receiving waits for a word at
+    // 传. Said once for such a network, when nothing can be received anywhere.
+    void publicNetworkIsToldOnce()
+    {
+        using Clock = PublicNetworkNote::Clock;
+        const auto link = [](const char* id, Interface::Category category) {
+            Interface i;
+            i.name = "WLAN";
+            i.ip = "192.168.1.20";
+            i.address = parseIpv4(i.ip);
+            i.type = 71;
+            i.hardware = true;
+            i.category = category;
+            i.networkId = id;
+            i.networkName = "家里";
+            return i;
+        };
+        const Interface home = link("{home}", Interface::Category::Public);
+        const Clock::time_point t0 = Clock::now();
+        const auto settle = PublicNetworkNote::kSettle;
+
+        PublicNetworkNote note;
+        // Just joined: public for a few seconds before Windows knows what it is. Not yet.
+        QVERIFY(!note.look({{home, false}}, true, t0));
+        QVERIFY(!note.look({{home, false}}, true, t0 + settle - 1s));
+        // Still so: told, and only once.
+        const std::optional<Interface> told = note.look({{home, false}}, true, t0 + settle);
+        QVERIFY(told && told->networkId == "{home}");
+        QVERIFY(!note.look({{home, false}}, true, t0 + settle + 5s));
+        QVERIFY(!note.look({{home, false}}, true, t0 + 10 * settle));
+        QVERIFY(note.told().count("{home}") == 1);
+        // Another run: the kept list is read back, nothing is said again.
+        PublicNetworkNote again(note.told());
+        QVERIFY(!again.look({{home, false}}, true, t0));
+        QVERIFY(!again.look({{home, false}}, true, t0 + 10 * settle));
+
+        // Windows made it private (or the user allowed it) before the time was up: the clock starts anew.
+        PublicNetworkNote flipping;
+        QVERIFY(!flipping.look({{home, false}}, true, t0));
+        QVERIFY(!flipping.look({{link("{home}", Interface::Category::Private), true}}, true, t0 + settle - 1s));
+        QVERIFY(!flipping.look({{home, false}}, true, t0 + settle));
+        QVERIFY(!flipping.look({{home, false}}, true, t0 + 2 * settle - 1s));
+        QVERIFY(flipping.look({{home, false}}, true, t0 + 2 * settle));
+
+        // Not told where it is no business of the plugin's: the user turned receiving off; files are
+        // received somewhere else already (the 传 list has a row for the other one); no id to keep the
+        // answer by (Windows did not say what the network is); a network that is not public.
+        PublicNetworkNote quiet;
+        QVERIFY(!quiet.look({{home, false}}, false, t0));
+        QVERIFY(!quiet.look({{home, false}}, false, t0 + 10 * settle));
+        const Interface cable = link("{cable}", Interface::Category::Private);
+        QVERIFY(!quiet.look({{home, false}, {cable, true}}, true, t0));
+        QVERIFY(!quiet.look({{home, false}, {cable, true}}, true, t0 + 10 * settle));
+        QVERIFY(!quiet.look({{link("", Interface::Category::Public), false}}, true, t0));
+        QVERIFY(!quiet.look({{link("", Interface::Category::Public), false}}, true, t0 + 10 * settle));
+        QVERIFY(!quiet.look({{link("{x}", Interface::Category::Unknown), false}}, true, t0));
+        QVERIFY(!quiet.look({{link("{x}", Interface::Category::Unknown), false}}, true, t0 + 10 * settle));
+        QVERIFY(quiet.told().empty());
+
+        // Two public networks: one each time, the second a moment after the first.
+        PublicNetworkNote two;
+        const Interface cafe = link("{cafe}", Interface::Category::Public);
+        QVERIFY(!two.look({{home, false}, {cafe, false}}, true, t0));
+        const std::optional<Interface> first = two.look({{home, false}, {cafe, false}}, true, t0 + settle);
+        QVERIFY(first && first->networkId == "{home}");
+        const std::optional<Interface> second = two.look({{home, false}, {cafe, false}}, true, t0 + settle + 5s);
+        QVERIFY(second && second->networkId == "{cafe}");
+        QVERIFY(!two.look({{home, false}, {cafe, false}}, true, t0 + settle + 10s));
+    }
+
     // ---- what the rows say (Rows.h) -------------------------------------
 
     void lastReceived()

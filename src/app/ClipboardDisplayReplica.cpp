@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "ClipboardDisplayReplica.h"
 #include "UiFont.h"
 #include <QFont>
@@ -264,10 +265,7 @@ void DisplayReplica::applyState(const QJsonObject& object)
     const QString language = object.value(u"language"_s).toString();
     if (m_language != language) {
         m_language = language;
-        QCoreApplication::removeTranslator(&m_translator);
-        if (language.startsWith(u"en") && m_translator.load(u":/i18n/winshun_en.qm"_s))
-            QCoreApplication::installTranslator(&m_translator);
-        QLocale::setDefault(QLocale(language));
+        uiLanguage::apply(m_translator, u"winshun"_s, language);
         m_engine->retranslate();
     }
     if (m_window) win::setDarkFrame(m_window, object.value(u"dark"_s).toBool());

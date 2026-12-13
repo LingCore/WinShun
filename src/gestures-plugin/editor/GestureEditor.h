@@ -34,6 +34,10 @@ class GestureEditor : public QObject {
     Q_PROPERTY(bool bar READ bar WRITE setBar NOTIFY barChanged) // the toolbar by words selected
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
+    // The corners and edges work in the programs left alone too (GitHub #651).
+    Q_PROPERTY(bool cornersInExcluded READ cornersInExcluded WRITE setCornersInExcluded NOTIFY cornersInExcludedChanged)
+    // How long the pointer stays in a corner before its rule is done, ms.
+    Q_PROPERTY(int cornerDelay READ cornerDelay WRITE setCornerDelay NOTIFY cornerDelayChanged)
     // Enabled trigger mouse buttons ("right", "middle", "x1", "x2"), at least one.
     Q_PROPERTY(QStringList buttons READ buttons NOTIFY buttonsChanged)
     Q_PROPERTY(QStringList excluded READ excluded NOTIFY excludedChanged)
@@ -63,6 +67,8 @@ public:
     Q_INVOKABLE void removeBarButton(int row);
     bool paused() const { return m_paused; }
     int brightnessStep() const { return m_brightnessStep; }
+    bool cornersInExcluded() const { return m_cornersInExcluded; }
+    int cornerDelay() const { return m_cornerDelay; }
     QStringList buttons() const;
     QStringList excluded() const { return m_excluded; }
     QVariantList programs() const { return m_programs; }
@@ -74,6 +80,8 @@ public:
     void setFullScreen(bool on);
     void setPaused(bool on);
     void setBrightnessStep(int step);
+    void setCornersInExcluded(bool on);
+    void setCornerDelay(int ms);
     void setChinese(bool chinese);
     void setWindow(QWindow* window) { m_window = window; }
 
@@ -133,6 +141,8 @@ signals:
     void barChanged();
     void pausedChanged();
     void brightnessStepChanged();
+    void cornersInExcludedChanged();
+    void cornerDelayChanged();
     void buttonsChanged();
     void excludedChanged();
     void programsChanged();
@@ -165,6 +175,8 @@ private:
     QString m_heardBar;
     bool m_paused = false;
     int m_brightnessStep = 5;
+    bool m_cornersInExcluded = false;
+    int m_cornerDelay = gestures::kDefaultCornerDwellMs;
     std::vector<gestures::MouseButton> m_buttons = gestures::defaultTriggerButtons();
     QStringList m_excluded;
     QStringList m_added; // programs added here that have no rule yet
@@ -181,6 +193,8 @@ private:
     QStringList m_pendingFullScreen;
     QStringList m_pendingPaused;
     QStringList m_pendingBrightnessStep;
+    QStringList m_pendingCornersInExcluded;
+    QStringList m_pendingCornerDelay;
     // What the plugin said last, per setting: an answer that still says that carries a change of
     // another setting (the answers are of everything), not a change of this one.
     QString m_heardRules;
@@ -190,6 +204,8 @@ private:
     QString m_heardFullScreen;
     QString m_heardPaused;
     QString m_heardBrightnessStep;
+    QString m_heardCornersInExcluded;
+    QString m_heardCornerDelay;
 };
 
 } // namespace ws::gestureseditor

@@ -142,6 +142,8 @@ struct PluginRow {
     QString itemId; // the item's own, or made up from its place in the answer
     QString source; // the plugin's name, in the interface's language: the badge
     QString subtitle;
+    QString partOfSpeech;
+    QString presentation;
     QString subtitleAway; // the second line while the keyboard is on another row; empty: `subtitle`
     QString icon; // as the item wrote it ("file:C:\…", "glyph:U+E8E5", "icon.png"), else the command's or plugin's
     QString autocomplete; // Tab puts this in the box

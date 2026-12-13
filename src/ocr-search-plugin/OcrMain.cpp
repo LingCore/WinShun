@@ -1,3 +1,4 @@
+#include "../app/UiLanguage.h"
 #include "OcrController.h"
 #include "OcrWorker.h"
 #include "../capture/IdleGraphics.h"
@@ -128,8 +129,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ws::ocr::setComponentsRoot(qEnvironmentVariable("WS_COMPONENTS_DIR"));
     if (worker) {
         QTranslator workerTranslator;
-        if (qEnvironmentVariable("WS_LOCALE") == u"en" && workerTranslator.load(u":/i18n/ocr-search_en.qm"_s))
-            QCoreApplication::installTranslator(&workerTranslator);
+        ws::uiLanguage::apply(workerTranslator, u"ocr-search"_s, qEnvironmentVariable("WS_LOCALE"));
         ::SetPriorityClass(::GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
         return workerMain(appDir);
     }
@@ -159,8 +159,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ::SetEnvironmentVariableW(L"TEMP", native.c_str());
     }
     QTranslator translator;
-    if (appearance.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
-        QCoreApplication::installTranslator(&translator);
+    ws::uiLanguage::apply(translator, u"ocr-search"_s, appearance.value(u"locale"_s).toString());
     Controller editor(appDir, dataDir);
     QQmlApplicationEngine engine;
     engine.addImportPath(appDir + u"/qml"_s);
@@ -180,9 +179,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
         ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true)); // 外观 › 悬停提示
         ws::SavedWindowSize::setRemembering(look.value(u"rememberWindowSize"_s).toBool(true)); // 外观 › 记住窗口大小
-        QCoreApplication::removeTranslator(&translator);
-        if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
-            QCoreApplication::installTranslator(&translator);
+        ws::uiLanguage::apply(translator, u"ocr-search"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
         if (window)
             ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);

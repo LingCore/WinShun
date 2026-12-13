@@ -42,6 +42,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>
@@ -213,6 +214,19 @@ int finish(QQuickWindow* window, bool saved)
     return saved ? std::min(g_warnings, 100) : 4;
 }
 
+// Repeater delegates belong to the visual tree, not necessarily to the
+// window's QObject tree.
+QQuickItem* visualItem(QQuickItem* root, const QString& name)
+{
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem* child : root->childItems()) {
+        if (auto* found = visualItem(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
 int runSettings(const QStringList& args)
 {
     const QDir out(valueAfter(args, kSettingsFlag));
@@ -370,30 +384,19 @@ int runSettings(const QStringList& args)
         say(u"captureRecordingFolderRow: not found"_s);
         choices = false;
     }
-    // The toolbar's buttons: 重做 (the second of the first row) off, then on again.
-    // In a Repeater's row: found through the items, not the objects' parents.
-    const std::function<QQuickItem*(QQuickItem*, const QString&)> visual = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
-        if (item->objectName() == name)
-            return item;
-        for (QQuickItem* child : item->childItems()) {
-            if (QQuickItem* found = visual(child, name))
-                return found;
-        }
-        return nullptr;
-    };
     // The 工具条 tab (#57, #579): the toolbar's two rows, its buttons to be
     // switched by a click and put elsewhere by a drag. Real presses on the
     // window: 重做 clicked off and on, 复制 dragged to the front of its row,
     // 长截图 dragged up into the first row, the rows pictured so, then
     // 恢复默认. Each step is read back from the isolated file.
-    if (auto* toolbarEditor = qobject_cast<QQuickItem*>(visual(window->contentItem(), u"captureToolbarEditor"_s))) {
+    if (auto* toolbarEditor = visualItem(window->contentItem(), u"captureToolbarEditor"_s)) {
         QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
         const int previousGroup = options ? options->property("currentGroup").toInt() : 0;
         if (options)
             options->setProperty("currentGroup", 6);
         settle(window);
         const auto stored = [&] { return CaptureOptions::load(temporary.filePath(u"capture.ini"_s)); };
-        const auto keyOf = [&](const QString& id) { return visual(toolbarEditor, u"captureToolbarEditorKey_"_s + id); };
+        const auto keyOf = [&](const QString& id) { return visualItem(toolbarEditor, u"captureToolbarEditorKey_"_s + id); };
         const auto middle = [&](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint(); };
         const auto rowsNow = [&] { return editor.captureToolbarOrder().split(u'|'); };
         int timestamp = 0;
@@ -460,7 +463,7 @@ int runSettings(const QStringList& args)
             pump(400);
             const bool saved = saveGrab(window, out.filePath(u"capture-toolbar-order.png"_s));
             // 恢复默认: shows while something is changed, and puts all of it back.
-            auto* reset = qobject_cast<QQuickItem*>(visual(window->contentItem(), u"captureToolbarReset"_s));
+            auto* reset = visualItem(window->contentItem(), u"captureToolbarReset"_s);
             const bool offered = reset && reset->isVisible() && editor.captureToolbarChanged();
             if (reset)
                 click(reset);
@@ -490,8 +493,8 @@ int runSettings(const QStringList& args)
     {
         using capture::KeyAction;
         QObject* options = window->findChild<QObject*>(u"captureOptions"_s);
-        QQuickItem* save = visual(window->contentItem(), u"captureKeySave"_s);
-        QQuickItem* close = visual(window->contentItem(), u"captureKeyPinClose"_s);
+        QQuickItem* save = visualItem(window->contentItem(), u"captureKeySave"_s);
+        QQuickItem* close = visualItem(window->contentItem(), u"captureKeyPinClose"_s);
         const auto rowOf = [](QQuickItem* item) {
             while (item && item->metaObject()->indexOfProperty("keyId") < 0)
                 item = item->parentItem();
@@ -515,7 +518,7 @@ int runSettings(const QStringList& args)
             const QString taken = press(save, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
             keys = keys && taken.isEmpty() && stored(KeyAction::Save) == QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_S)
                 && editor.options().keys.text(KeyAction::Save) == u"Ctrl+Shift+S"_s;
-            QQuickItem* longKey = visual(window->contentItem(), u"captureKeyLong"_s);
+            QQuickItem* longKey = visualItem(window->contentItem(), u"captureKeyLong"_s);
             const QString letter = longKey && rowOf(longKey) ? press(longKey, Qt::Key_L, Qt::NoModifier) : u"no 长截图 row"_s;
             keys = keys && letter.isEmpty() && stored(KeyAction::Long) == QKeyCombination(Qt::Key_L)
                 && editor.options().keys.text(KeyAction::Long) == u"L"_s;
@@ -1888,18 +1891,9 @@ int runToolbarDrag(const QStringList& args)
     auto* row2 = window->findChild<QQuickItem*>(u"captureToolbarRow2"_s);
     // The buttons are made by the rows' Repeaters (the settings' order, #579):
     // found through the items, and made anew when the rows change.
-    const std::function<QQuickItem*(QQuickItem*, const QString&)> inItems = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
-        if (item->objectName() == name)
-            return item;
-        for (QQuickItem* child : item->childItems()) {
-            if (QQuickItem* found = inItems(child, name))
-                return found;
-        }
-        return nullptr;
-    };
     // 挂到晾衣绳: beside 贴图 while the line is on, gone with its room when it is off.
     if (row1) {
-        const auto hangButton = [&] { return inItems(row1, u"captureToolbarHang"_s); };
+        const auto hangButton = [&] { return visualItem(row1, u"captureToolbarHang"_s); };
         const qreal withHang = row1->width();
         check(hangButton() && hangButton()->isVisible(), "the 挂到晾衣绳 button is missing with the line on");
         session.setLineAvailable(false);
@@ -1909,7 +1903,7 @@ int runToolbarDrag(const QStringList& args)
         settle(window);
         check(hangButton() && std::abs(row1->width() - withHang) < 1 / dpr, "the 挂到晾衣绳 button did not come back with the line");
     }
-    const auto helpButton = [&] { return row2 ? inItems(row2, u"captureToolbarHelp"_s) : nullptr; };
+    const auto helpButton = [&] { return row2 ? visualItem(row2, u"captureToolbarHelp"_s) : nullptr; };
     check(helpButton() && helpButton()->isVisible(), "the screenshot toolbar help button is missing");
     if (helpButton()) {
         const qreal before = row2->width();
@@ -1932,7 +1926,7 @@ int runToolbarDrag(const QStringList& args)
         session.setToolbarOrder(u"copy,help,long,undo"_s);
         session.setHiddenButtons({u"rect"_s, u"ellipse"_s, u"arrow"_s, u"spotlight"_s});
         settle(window);
-        QQuickItem* movedHelp = inItems(row1, u"captureToolbarHelp"_s);
+        QQuickItem* movedHelp = visualItem(row1, u"captureToolbarHelp"_s);
         check(movedHelp && !helpButton() && row2->isVisible(), "a button moved to the first row is not there");
         check(row2->width() < before - 100, "buttons moved away or left off still take their room in the second row");
         grab(u"toolbar-ordered");
@@ -2572,16 +2566,7 @@ int runSelectionSize(const QStringList& args)
     });
     if (!begun) { check(false, u"real capture overlay appeared"_s); return 4; }
     // By the items on the screen: a Repeater's rows are not QObject children of the window.
-    const std::function<QQuickItem*(QQuickItem*, const QString&)> find = [&](QQuickItem* from, const QString& name) -> QQuickItem* {
-        if (from->objectName() == name)
-            return from;
-        for (QQuickItem* child : from->childItems()) {
-            if (QQuickItem* found = find(child, name))
-                return found;
-        }
-        return nullptr;
-    };
-    const auto item = [&](const char* name) { return find(overlay->contentItem(), QString::fromLatin1(name)); };
+    const auto item = [&](const char* name) { return visualItem(overlay->contentItem(), QString::fromLatin1(name)); };
     const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
         QMouseEvent event(type, at, overlay->mapToGlobal(at), button, buttons, Qt::NoModifier);
         QCoreApplication::sendEvent(overlay, &event);
@@ -2809,6 +2794,129 @@ int runSizeLabel(const QStringList& args)
         ok = saveGrab(window, out.filePath(u"sizelabel-%1.png"_s.arg(QLatin1StringView(c.name)))) && ok;
     }
     say(u"size label checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return finish(window, ok);
+}
+
+// --rounded-corners: the toolbar's 圆角 button (AnnotateToolbar.qml, CaptureSession::
+// cornerRadius) in the real overlay over a made-up desktop, through the overlay's
+// own mouse routing: a selection dragged; the button clicked through 6, 12 and 20
+// pixels and back to square; the right click that squares it at once. The
+// selection's corner is dimmed where it is cut (CaptureOverlay.qml's ring) and
+// bright where it is not; roundedcorners-*.png.
+int runRoundedCorners(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1280, 800);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    QImage image(pixels, QImage::Format_RGB32);
+    image.fill(QColor(244, 246, 248));
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {});
+
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    showOffScreen(window);
+    settle(window);
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
+    };
+    // Drag a selection; the corner of it that is tested is its top left.
+    const QPointF from(300, 200);
+    const QPointF to(900, 500);
+    send(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 6; ++i)
+        send(QEvent::MouseMove, from + (to - from) * (i / 6.0), Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+    settle(window);
+    check(session.hasSelection(), u"a selection was dragged"_s);
+    auto* button = visualItem(window->contentItem(), u"captureToolbarRound"_s);
+    auto* ring = visualItem(window->contentItem(), u"captureCornerRing"_s);
+    check(button && button->isVisible() && ring, u"the 圆角 button and overlay are present"_s);
+    if (!ok)
+        return finish(window, false);
+    const auto click = [&](QQuickItem* item, Qt::MouseButton key = Qt::LeftButton) {
+        const QPointF at = item->mapToScene(item->boundingRect().center());
+        send(QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+        send(QEvent::MouseButtonPress, at, key, key);
+        send(QEvent::MouseButtonRelease, at, key, Qt::NoButton);
+    };
+    // The grey of the picture a pixel in from the selection's top left, as the window shows it now.
+    const auto grey = [&](QPointF logicalPoint) {
+        settle(window);
+        const QImage shot = window->grabWindow().convertToFormat(QImage::Format_RGB32);
+        return qGray(shot.pixel(qRound(logicalPoint.x() * dpr), qRound(logicalPoint.y() * dpr)));
+    };
+    // The selection's corner handles cover three and a half pixels in, so the picture is read 4 in
+    // along the diagonal: cut away by an arc of 20 pixels (its depth there is 5.9), not by one of 12 or less.
+    const QPointF inDiagonal = from + QPointF(4.0, 4.0);
+    const int bright = grey(from + QPointF(120, 80)); // well inside: as the picture is
+    const int dimmed = qRound(bright * 0.55); // black at 45 % over it
+    check(session.cornerRadius() == 0 && !ring->isVisible(), u"square at first: no ring"_s);
+    if (dpr < 1.1)
+        check(std::abs(grey(inDiagonal) - bright) <= 2, u"square: the pixel in along the diagonal is the picture's"_s);
+    const struct { int radius; const char* name; } steps[] {{6, "6"}, {12, "12"}, {20, "20"}};
+    for (const auto& step : steps) {
+        click(button);
+        check(session.cornerRadius() == step.radius && ring->isVisible(), u"click: %1 pixels, the ring shown"_s.arg(step.radius));
+        // The ring's inner edge is the selection's rounded corner: its radius less its width.
+        const double inner = ring->property("radius").toDouble() - QQmlProperty::read(ring, u"border.width"_s).toDouble();
+        check(std::abs(inner - step.radius / dpr) < 0.01, u"%1 px: the ring's inner radius is %2 (logical %3)"_s
+            .arg(step.radius).arg(inner).arg(step.radius / dpr));
+        // Scaled up, the handles (7 logical px) cover the whole of a 20 pixel arc's depth: the pixels
+        // are read at 100 % only; the ring's radius above holds at any scale.
+        if (dpr < 1.1) {
+            const int diagonal = grey(inDiagonal);
+            if (step.radius == 20)
+                check(std::abs(diagonal - dimmed) <= 6, u"20 px: the pixel in along the diagonal is cut (%1, as %2)"_s.arg(diagonal).arg(dimmed));
+            else
+                check(std::abs(diagonal - bright) <= 2, u"%1 px: the pixel in along the diagonal is still the picture's"_s.arg(step.radius));
+        }
+        const int along = grey(from + QPointF(step.radius / dpr + 8, 1)); // the edge, past the arc
+        check(std::abs(along - bright) <= 2, u"%1 px: the edge past the arc is the picture's (%2, as %3)"_s.arg(step.radius).arg(along).arg(bright));
+        ok = saveGrab(window, out.filePath(u"roundedcorners-%1.png"_s.arg(QLatin1StringView(step.name)))) && ok;
+    }
+    // One more click goes back to square; the right click squares it from any step.
+    click(button);
+    check(session.cornerRadius() == 0 && !ring->isVisible(), u"a fourth click: square again, no ring"_s);
+    click(button);
+    check(session.cornerRadius() == 6, u"and round again"_s);
+    click(button, Qt::RightButton);
+    check(session.cornerRadius() == 0 && !ring->isVisible(), u"right click: square at once"_s);
+    if (dpr < 1.1)
+        check(std::abs(grey(inDiagonal) - bright) <= 2, u"square again: the pixel in along the diagonal is the picture's"_s);
+    // Rounding must not intercept either way to read a table.
+    click(button);
+    QList<CaptureSession::Action> actions;
+    QObject::connect(&session, &CaptureSession::finished, &session, [&](CaptureSession::Action action) { actions.append(action); });
+    auto* table = visualItem(window->contentItem(), u"captureToolbarTable"_s);
+    auto* ocr = visualItem(window->contentItem(), u"captureToolbarOcr"_s);
+    if (table && ocr) {
+        click(table);
+        click(ocr, Qt::RightButton);
+    }
+    check(actions == QList {CaptureSession::Action::OcrTable, CaptureSession::Action::OcrTable},
+        u"table button and OCR right click both request table recognition"_s);
+    session.end();
+    check(session.cornerRadius() == 0, u"the next capture is square"_s);
+    say(u"rounded corner checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     return finish(window, ok);
 }
 
@@ -3355,24 +3463,15 @@ int runPickWindows(const QStringList& args)
     window->resize(logical);
     showOffScreen(window);
     settle(window);
-    const std::function<QQuickItem*(QQuickItem*, const QString&)> find = [&](QQuickItem* from, const QString& name) -> QQuickItem* {
-        if (from->objectName() == name)
-            return from;
-        for (QQuickItem* child : from->childItems()) {
-            if (QQuickItem* found = find(child, name))
-                return found;
-        }
-        return nullptr;
-    };
     // Off the screen it is never activated: the focus its activation gives it
     // (the keys item, as in a capture), for the keys sent below.
     QFocusEvent focusIn(QEvent::FocusIn, Qt::ActiveWindowFocusReason);
     QCoreApplication::sendEvent(window, &focusIn);
     QQuickItem* const keyItem = window->activeFocusItem();
-    QQuickItem* chip = find(window->contentItem(), u"captureSizeLabel"_s);
-    QQuickItem* mark = find(window->contentItem(), u"captureSizeWindowsOnly"_s);
-    QQuickItem* card = find(window->contentItem(), u"captureKeyHintsCard"_s);
-    QQuickItem* toolbar = find(window->contentItem(), u"captureToolbar"_s);
+    QQuickItem* chip = visualItem(window->contentItem(), u"captureSizeLabel"_s);
+    QQuickItem* mark = visualItem(window->contentItem(), u"captureSizeWindowsOnly"_s);
+    QQuickItem* card = visualItem(window->contentItem(), u"captureKeyHintsCard"_s);
+    QQuickItem* toolbar = visualItem(window->contentItem(), u"captureToolbar"_s);
     if (!keyItem || !chip || !mark || !card || !toolbar) {
         say(u"FAIL: the keys' item, the size label, its mark, the key hints or the toolbar not found"_s);
         return finish(window, false);
@@ -4095,6 +4194,8 @@ int runCaptureTools(const QStringList& args)
         return runSelectionSize(args);
     if (args.contains(u"--size-label"_s))
         return runSizeLabel(args);
+    if (args.contains(u"--rounded-corners"_s))
+        return runRoundedCorners(args);
     if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s)
         || args.contains(u"--arrow-performance"_s))
         return runToolbarDrag(args);
@@ -4104,7 +4205,34 @@ int runCaptureTools(const QStringList& args)
     QDir().mkpath(out.path());
     QImage base(900, 400, QImage::Format_RGB32);
     base.fill(Qt::white);
-    {
+    const bool redactionPanel = args.contains(u"--redaction-panel"_s);
+    if (redactionPanel) {
+        // Neighbours from #667: a white label on the left and a green button
+        // immediately below. Neither should propagate into the redaction.
+        const bool dark = args.contains(u"--dark"_s);
+        base.fill(dark ? qRgb(20, 25, 32) : qRgb(250, 250, 250));
+        QPainter painter(&base);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(22);
+        painter.setFont(font);
+        painter.setPen(dark ? Qt::white : Qt::black);
+        painter.drawText(48, 54, u"收件信息"_s);
+        font.setPixelSize(18);
+        painter.setFont(font);
+        painter.drawText(48, 124, u"姓名"_s);
+        painter.drawText(48, 186, u"联系方式"_s);
+        painter.drawText(48, 248, u"备注"_s);
+        painter.drawText(150, 124, u"王小明"_s);
+        painter.drawText(150, 186, u"138 0000 1234"_s);
+        painter.drawText(150, 248, u"周四下午送到前台"_s);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(34, 128, 66));
+        const QRect send(630, 295, 160, 46);
+        painter.drawRoundedRect(send, 7, 7);
+        painter.setPen(Qt::white);
+        painter.drawText(send, Qt::AlignCenter, u"发送"_s);
+    } else {
         QPainter painter(&base);
         painter.setPen(QColor(35, 40, 45));
         QFont font = QGuiApplication::font();
@@ -4133,7 +4261,7 @@ int runCaptureTools(const QStringList& args)
                 AnnotationCanvas { anchors.fill: parent; model: previewAnnotation; sparse: false }
                 AnnotateObjects { anchors.fill: parent; annot: previewAnnotation; keyTarget: parent }
             }
-            AnnotateStylePanel { x: 20; y: 450; annot: previewAnnotation }
+            AnnotateStylePanel { x: 20; y: 450; annot: previewAnnotation; dpr: window.screen.devicePixelRatio }
         }
     )", QUrl(u"qrc:/capture-tools-preview.qml"_s));
     auto* window = qobject_cast<QQuickWindow*>(component.create());
@@ -4163,6 +4291,41 @@ int runCaptureTools(const QStringList& args)
         pump(150);
         saved = saveGrab(window, out.filePath(name.toString() + u".png"_s)) && saved;
     };
+    if (redactionPanel) {
+        tool(Kind::Redact);
+        model.setPanel({{u"shape"_s, u"brush"_s}});
+        grab(u"redact-brush");
+        model.setPanel({{u"shape"_s, u"box"_s}});
+        drag({120, 78}, {790, 295});
+        grab(u"redact-mosaic");
+        auto* slider = window->findChild<QQuickItem*>(u"redactionStrength"_s);
+        if (!slider || !slider->isVisible())
+            return finish(window, false);
+        const auto send = [&](QEvent::Type type, double fraction) {
+            const QPointF at = slider->mapToScene({fraction * slider->width(), slider->height() / 2});
+            QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        send(QEvent::MouseButtonPress, 0.2);
+        send(QEvent::MouseMove, 0.75);
+        send(QEvent::MouseButtonRelease, 0.75);
+        const auto value = [&] { return model.panel().value(u"cell"_s).toInt(); };
+        const int dragged = value();
+        const QPointF at = slider->mapToScene(slider->boundingRect().center());
+        QWheelEvent wheel(at, window->mapToGlobal(at.toPoint()), {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        const int stepped = value();
+        model.setPanel({{u"mode"_s, u"blur"_s}});
+        grab(u"redact-blur");
+        const bool independent = value() == 12 && slider->property("value").toInt() == 12;
+        model.setPanel({{u"mode"_s, u"solid"_s}});
+        const bool hidden = !slider->isVisible();
+        model.setPanel({{u"mode"_s, u"mosaic"_s}});
+        const bool ok = dragged > 40 && stepped == dragged + 1 && independent && hidden && value() == stepped;
+        say(u"redaction slider: %1 (drag %2, wheel %3, restored %4)"_s.arg(ok ? u"ok"_s : u"FAIL"_s).arg(dragged).arg(stepped).arg(value()));
+        return finish(window, saved && ok);
+    }
     // A rectangle just drawn is selected: its outline and handles are over
     // it, the picture inside still to be seen (GitHub #498: a black block).
     tool(Kind::Rect);
@@ -4410,18 +4573,9 @@ int runRecording(const QStringList& args)
     // Resolve the current QML item each time: this exercises its hit area and
     // binding, including the pause button's change to Resume, not just slots.
     // By the items on the screen too: a Repeater's are not QObject children of the window.
-    const std::function<QQuickItem*(QQuickItem*, const QString&)> inItems = [&](QQuickItem* from, const QString& name) -> QQuickItem* {
-        if (from->objectName() == name)
-            return from;
-        for (QQuickItem* child : from->childItems()) {
-            if (QQuickItem* found = inItems(child, name))
-                return found;
-        }
-        return nullptr;
-    };
     const auto named = [&](const char* name) {
         auto* item = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
-        return item ? item : inItems(panel->contentItem(), QString::fromLatin1(name));
+        return item ? item : visualItem(panel->contentItem(), QString::fromLatin1(name));
     };
     const auto click = [&](const char* name) {
         auto* item = named(name);

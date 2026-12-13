@@ -2339,6 +2339,8 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
     if (p.pid)
         ::AllowSetForegroundWindow(p.pid);
     QJsonObject params {{u"command"_s, commandId}, {u"action"_s, q.actionId}, {u"item"_s, q.item}, {u"text"_s, text}};
+    if (m_options.launcherVisible && e->manifest->permissions.has(Permission::Ui))
+        params.insert(u"launcherVisible"_s, m_options.launcherVisible());
     if (!files.isEmpty()) {
         params.insert(u"trigger"_s, u"files"_s);
         params.insert(u"files"_s, QJsonArray::fromStringList(files));

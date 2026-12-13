@@ -24,6 +24,8 @@
 
 ## 进阶能力速查
 
+- `WS_LOCALE` 和常驻插件的 `locale` 有 `zh`、`en`、`ru`。只有中英两套文案时，按 `zh` 判断中文，其余使用英文。宿主窗口可用 `titleBarActions`、`shortcuts`、`collapsible` 和 `alwaysOnTop`，按 [宿主界面协议](../../docs/plugins.md#使用主程序原生界面零-ui-sdkhostui) 处理事件，保留来源标签和关闭按钮。
+
 - **标注编辑器（`pictureEdit`，0.76.0）**：要让用户在图上画箭头、框、序号、打码的插件，不用自己做画板，也不用借道剪贴板：声明 `ui` 权限，把数据文件夹里的图（和它的 `.wsedit` 标注工程）用 `picture_edit` 交给 Win顺 的标注编辑器，用户点“完成”后成品图和工程写回你指定的文件，并收到 `pictureEdited` 通知。Python：`plugin.edit_picture(...)` + `on_picture_edited`；C++：`editPicture(...)` + `pictureEdited(...)`。参数见 [docs/plugins.md](../../docs/plugins.md) 的工具表。
 - **主程序原生界面（零 UI SDK，`hostUi`）**：需要设置窗或工具窗的常驻插件无需捆绑 Qt / Electron / Tkinter 等任何 GUI SDK；声明 `ui` 权限并在 `initialize.capabilities.hostUi == true` 时调用 `ui_open` / `ui_update` / `ui_close`（Python `plugin.open_ui` / `ui_patch` / `ui_notice` / `close_ui` 配 `on_ui_event`；PowerShell `Open-WinShunUi` / `Update-WinShunUi` / `Close-WinShunUi` 配 `-OnUiEvent`；C++ `hasHostUi()` / `openUi()` / `updateUi()` / `closeUi()` 配 `uiEvent()`），即可由 Win顺 用原生 QML 控件和全部 4 套主题直接渲染 27 种声明式组件，同时保持插件进程隔离与极小体积。开发者页的 **Python 界面** 模板提供开箱即用示例。详见 [插件文档](../../docs/plugins.md#使用主程序原生界面零-ui-sdkhostui)。
 - **内容检索提供者**：命令声明 `contentSearch: true` 即可接收 `trigger: "content"` 与目录/日期/大小/排除等 `filters`，返回原文件 `open.path` 与命中摘要；动作数组严格按 `Enter`、`Ctrl+Enter`、`Shift+Enter` 顺序排列（`key` 仅用于显示）。详见 [内容检索提供者](../../docs/plugins.md#内容检索提供者)。

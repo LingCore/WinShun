@@ -5,6 +5,7 @@
 #include "PathText.h"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 
 #include <functional>
@@ -151,18 +152,29 @@ std::optional<std::wstring> opusPlace(HWND tab);
 // What that file display has selected (空格预览 there); nothing when Opus did
 // not answer. Starts dopusrt.exe (some 30 ms): not on the GUI thread.
 std::optional<QList<pathtext::OpusItem>> opusSelection(HWND tab);
-// Typing in OneCommander's main window `window` (TypeToSearch): its file list
-// has the keyboard (onecommander::typingFocus, by UI Automation): the folder of
-// its active pane (empty: none on disk, This PC) and where that list is on the
-// screen (empty when the window itself has the focus). nullopt: anything else
-// has it (its sidebar, a toolbar, a menu), or OneCommander did not answer.
-struct OneCommanderTyping {
+// Folder and screen bounds of the focused file list on single-HWND managers.
+// nullopt leaves typing with the manager. OneCommander also accepts focus on
+// the window itself (empty bounds) and This PC (empty folder).
+struct PaneTyping {
     std::wstring folder;
     RECT list {};
 };
-std::optional<OneCommanderTyping> oneCommanderTyping(HWND window);
+std::optional<PaneTyping> oneCommanderTyping(HWND window);
 // That window's active pane goes to `path`: a folder, or a file selected in its folder.
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path);
+std::optional<PaneTyping> arkeTyping(HWND window);
+bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select);
+// What the active pane of that Arke window has selected (空格预览 there
+// follows it); nothing when Arke did not answer. Not on the GUI thread.
+std::optional<QStringList> arkeSelection(HWND window);
+// What its user set in Arke (%APPDATA%\Arke\settings.json, the portable
+// one's too); empty when there is none.
+QJsonObject arkeSettings();
+// Arke runs its command `id` ("open_settings"; its docs/integration.md lists
+// them by the "commands" request) in the window used last, coming to the
+// front; started first when it is not running. False when it is not
+// installed or would not.
+bool runInArke(const char* id);
 std::wstring opusFolder(HWND tab); // empty for both of those
 // `select`: a file or folder in `folder`, selected there alone (not with
 // what that tab had selected before).

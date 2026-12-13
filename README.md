@@ -47,7 +47,7 @@
 
 - ⚡ **快**：直接读 NTFS 主文件表建索引，三百多万个文件几秒建好，搜一次只要几毫秒；新建、改名、删除马上搜得到。不用装 Everything。
 - 🀄 **懂中文**：拼音全拼、首字母都能搜，`ndbg` 就能找到“年度报告”；打错同音字也找得到。
-- 🔒 **免费、不上传**：MIT 开源，不要账号，索引和历史只存在你的电脑上。
+- 🔒 **免费、不上传**：MIT 开源，不要账号，索引和历史只存在你的电脑上。界面可选简体中文、英语和俄语。
 
 ### 三步上手
 
@@ -90,8 +90,8 @@
 | [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、长截图、贴图（可分组）、截图翻译、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
-| [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查词典；默认用智谱 GLM 的免费模型，注册拿个免费密钥就能用，装了本地模型的不填密钥也能离线翻译；截图翻译也用它 | 插件库 |
-| [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 词典、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
+| [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查离线英汉词典，`dict ねこ` 查离线日英词典，`aidict 单词` 用 AI 解释；在线翻译默认用智谱 GLM 免费模型，截图翻译也用它 | 插件库 |
+| [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 释义、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
 | 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
 | 局域网传输 | `传`，和开着 [LocalSend](https://localsend.org) 的手机、电脑互传文件 | 插件库 |
@@ -205,37 +205,37 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.89.0**
+
+- 🔄 **结果列表自己刷新**。搜索窗口开着时，新建、改名、删除的文件直接反映出来（默认开，可关）。
+- 📖 **翻译插件带离线词典**，输入 dict 加单词查本地英语、日语词库（感谢 @ra9fael，#665）。
+- 🎮 **游戏里的截图键不再被吞**（#676）；修复部分 26H2 电脑上任务栏搜索框消失。Arke 里按空格可用 Win顺 预览（#669）。
+
+详见 [0.89.0 发布说明](docs/release-notes/v0.89.0.md)。
+
+**0.88.0**
+
+- **Arke 里直接打字搜索**。在「系统整合 › 文件管理器」打开开关，即可搜索当前分栏的文件夹（#666）。
+- **新增俄语界面**。在「外观」里切换语言，即时生效（#659）。
+- **插件窗口可以折叠**。支持收起到标题栏、添加常用操作和快捷键（#653）。
+
+详见 [0.88.0 发布说明](docs/release-notes/v0.88.0.md)。
+
+**0.87.0**
+
+- ⌨️ **给文件操作设快捷键**。在“结果列表 › 操作习惯”中添加常用编辑器或设置终端快捷键。选中结果就能用，无需关联后缀名。
+- 📁 **打开 WSL 文件时自动启动发行版**，修复跨权限窗口时 Ctrl+G 找不到映射网络盘的问题。
+- 📷 **截图支持圆角**，修复“识别表格”点了没反应、打码有色条和标注工具条跳动。鼠标手势可调触发角停留时间。
+
+详见 [0.87.0 发布说明](docs/release-notes/v0.87.0.md)。
+
 **0.86.0**
 
 - 🛠️ 修复**按截图键整个屏幕变黑**（显示器拔插过或休眠唤醒后）。
 - 📋 修复装了酷呆桌面这类软件时**在桌面上呼不出剪贴板**，以及开着鼠标手势时**右键偶尔没反应**（#588）。
 - 🖱️ **划词工具条**：选中文字，旁边弹出复制、搜索、翻译、二维码（鼠标手势 2.9.0，默认关）。
 
-详见 [0.86.0 发布说明](docs/release-notes/v0.86.0.md)。
-
-**0.85.0**
-
-- 🎯 **截图能框住窗口里的元素**：浏览器、VS Code、微信、QQ 里的按钮、图片、聊天气泡，鼠标指到就框住。
-- 🧊 **新插件“模型预览”**：打开 FBX 模型旋转、缩放着看（感谢 @csdjk）。
-- 🖱️ **鼠标手势能运行命令、生成二维码、截图**；修复 7-Zip 压缩时名字被改掉（#644）。
-
-详见 [0.85.0 发布说明](docs/release-notes/v0.85.0.md)。
-
-**0.84.0**
-
-- 📋 **剪贴板点一下就能复制**：设置 › 剪贴板里“单击一条时”可以选预览、复制或粘贴。
-- 👀 **Directory Opus 里按空格也能预览**；修复空格预览里的“打开”点了没反应。
-- 🛠️ 设置和插件窗口里**能按 Tab 换输入框**（#640）；框选后第一下右键会提示再点一次才退出截图。
-
-详见 [0.84.0 发布说明](docs/release-notes/v0.84.0.md)。
-
-**0.83.0**
-
-- 📋 修复“复制为表格”**粘进 WPS 时第一行多出一串乱码**（截图与录屏 1.1.73）。
-- 👀 文档预览只显示文字时**写明原因**：网上下载的文件点“解除锁定”按原样看，预览程序没打开点“重试”。
-- 🛠️ 修复**磁盘忙时界面卡住几十秒**；开机后的后台扫描少占 CPU；局域网传输找不到设备时显示本机 IP。
-
-详见 [0.83.0 发布说明](docs/release-notes/v0.83.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.86.0 发布说明](docs/release-notes/v0.86.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -334,7 +334,7 @@ WinShun (Win顺, "Windows made smooth"): press `Ctrl` twice and a search box pop
 
 - ⚡ **Fast**: it reads the NTFS master file table directly, so three million files are indexed in seconds and a search takes milliseconds; new, renamed and deleted files show up at once. No Everything install needed.
 - 🀄 **Made for Chinese too**: full pinyin and initials work (`ndbg` finds 年度报告), even a mistyped homophone.
-- 🔒 **Free and private**: MIT-licensed, no account; the index and history stay on your PC. The interface comes in English and Simplified Chinese.
+- 🔒 **Free and private**: MIT-licensed, no account; the index and history stay on your PC. The interface is available in English, Simplified Chinese and Russian.
 
 ### Get started
 
@@ -377,7 +377,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, scrolling screenshots, pins (in groups), translating a capture in place, MP4 and GIF recording, presenter and whiteboard | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
-| Translate | `tr sentence` to translate, `dict word` for a dictionary; Zhipu GLM's free model by default, a free sign-up key away; screenshot translation uses it too | Plugin library |
+| Translate | `tr sentence` to translate, `dict word` and `dict ねこ` for offline English and Japanese dictionaries, `aidict word` for AI explanations; screenshot translation uses the configured translation service | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |
@@ -492,37 +492,37 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.89.0**
+
+- 🔄 **Results refresh on their own** while the search window is open (on by default).
+- 📖 **Offline dictionaries in Translate**: type dict and a word (thanks @ra9fael, #665).
+- 🎮 **Games receive the first press of a capture key** (#676), the taskbar box is back on some 26H2 PCs, and Arke can preview with WinShun on Space (#669).
+
+See the [0.89.0 release notes](docs/release-notes/v0.89.0.md).
+
+**0.88.0**
+
+- **Type to search in Arke**. Enable it under Integration → File managers to search the active pane (#666).
+- **Russian interface**. Switch languages in Appearance without restarting (#659).
+- **Plugin windows** can collapse to a title bar and offer keyboard shortcuts (#653).
+
+See the [0.88.0 release notes](docs/release-notes/v0.88.0.md).
+
+**0.87.0**
+
+- ⌨️ **Set shortcuts for file actions** in Result list › Behavior. Open a terminal or send the selected result to your editor without changing file associations.
+- 📁 **Opening a WSL result starts its distribution** if needed. Ctrl+G can reach mapped drives across elevation levels.
+- 📷 **Round the corners of a screenshot**. Table recognition responds again, redactions lose the color streaks and the annotation toolbar stays put. Mouse gestures adds a corner delay setting.
+
+See the [0.87.0 release notes](docs/release-notes/v0.87.0.md).
+
 **0.86.0**
 
 - 🛠️ Fixes **the screen going black on a screenshot** after a monitor was unplugged or asleep.
 - 📋 Fixes **the clipboard not opening from the desktop** with a desktop organiser installed, and **right clicks lost** with mouse gestures on (#588).
 - 🖱️ **Selection toolbar**: select words and Copy, Search, Translate and QR code appear beside them (Mouse gestures 2.9.0, off by default).
 
-See the [0.86.0 release notes](docs/release-notes/v0.86.0.md).
-
-**0.85.0**
-
-- 🎯 **Screenshots pick elements inside windows**: buttons, pictures and message bubbles in browsers, VS Code and chat apps.
-- 🧊 **New plugin, Model preview**: turn and zoom an FBX model (thanks to @csdjk).
-- 🖱️ **Gestures run commands, show QR codes and take screenshots**; 7-Zip's archive name is left alone (#644).
-
-See the [0.85.0 release notes](docs/release-notes/v0.85.0.md).
-
-**0.84.0**
-
-- 📋 **One click can copy**: a clicked clipboard entry can be previewed, copied or pasted, your choice.
-- 👀 **Preview with Space in Directory Opus** too; Open in that preview works again.
-- 🛠️ **Tab moves between fields** in the settings and plugin windows (#640); the right button on a screenshot selection says to click once more to leave.
-
-See the [0.84.0 release notes](docs/release-notes/v0.84.0.md).
-
-**0.83.0**
-
-- 📋 Fixes **a stray line above tables pasted into WPS** (Screenshot and recording 1.1.73).
-- 👀 A document previewed as text now **says why**: a downloaded file offers Unblock, a preview handler that failed offers Try again.
-- 🛠️ Fixes **the window freezing for tens of seconds while the disk was busy**; the rescan after a start uses less CPU; LAN transfer shows this PC's IP when it finds nobody.
-
-See the [0.83.0 release notes](docs/release-notes/v0.83.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.86.0 release notes](docs/release-notes/v0.86.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 

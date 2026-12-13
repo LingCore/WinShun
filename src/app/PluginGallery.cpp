@@ -405,7 +405,7 @@ QString PluginGallery::status() const
         return {}; // `problem` says why
     if (m_fetchedThisRun.isValid() || !m_listTime.isValid())
         return tr("%n 个插件", "", n);
-    const QLocale locale(m_settings->m_locale.startsWith(u"en"_s) ? QLocale::English : QLocale::Chinese);
+    const QLocale locale(m_settings->m_locale);
     return tr("%n 个插件；列表是 %1 获取的", "", n).arg(locale.toString(m_listTime, QLocale::ShortFormat));
 }
 
@@ -599,7 +599,7 @@ void PluginGallery::rebuild()
             rows.push_back(std::move(r));
         }
     }
-    const QLocale shownIn(locale.startsWith(u"en"_s) ? QLocale::English : QLocale::Chinese);
+    const QLocale shownIn(locale);
     for (PluginGalleryModel::Row& r : rows) {
         // At most a few hundred thousand for a long while: as an int for the plural, never past it.
         r.installs = r.rank.installs >= 0 ? tr("%Ln 次安装", "", static_cast<int>(std::min<qint64>(r.rank.installs, INT_MAX))) : QString();

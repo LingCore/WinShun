@@ -96,6 +96,12 @@ public:
         bool record = false; // off: nothing is read (writing still works)
         bool images = true;
         QStringList excludedApps; // program file names, "KeePass.exe"
+        // Programs that copy their words together with a picture of how they
+        // looked (OneNote: a bitmap and a metafile, background and fonts as
+        // they were). The picture is kept with a short copy and pasted back
+        // with it, so a target that takes the picture (a pin, a chat) shows
+        // what was copied, not the words drawn again from the HTML.
+        QStringList copiesAsPicture {QStringLiteral("OneNote.exe")};
     };
     // Both run on the watcher's thread; post to the GUI thread from them.
     struct Callbacks {

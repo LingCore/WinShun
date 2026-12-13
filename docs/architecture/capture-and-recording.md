@@ -18,9 +18,11 @@
 
 - **插件生命周期与协议（`Protocol` / `CaptureApp`）**：`package/plugin.json` 声明为 `resident` + `eager`、`normal` 沙箱、不空闲退出（`idleExitSec: 0`）、内存限额 2048 MB。宿主与插件经 stdio JSON-RPC 通信：
   - 宿主下发：`appearance`（外观与字体快照）、`trayMenu` / `menu`（托盘“截图”子菜单）、`picture`（剪贴板与启动器图片的“贴到屏幕”“编辑”）、`showSettings`（打开 `CaptureSettingsWindow.qml`）、`clipboard-write`（主程序一次复制的写入开始与完成；贴图等到写入落定再读剪贴板，贴的是这次复制的图，而不是它之前还在剪贴板里的那张）。
+  - 截图设置里的快捷键由宿主通过 `hotkey` 通知插件，旧宿主下由插件自行注册。插件卡片快捷键、收藏、手势与搜索结果共用 `action`。插件回复 `hide` 后，若宿主明确传入 `launcherVisible: false`，就立即执行。搜索框可见、正在退场或旧宿主未传时，留出 200 ms 让搜索框收起。托盘菜单另走 `menu`，单独等待菜单退场。
   - 插件上报与调用：`winshun/hotkeys`（上报自持快捷键，使主程序让出冲突键），以及 `clipboard_add_image`、`translate_text`、`web_search` 等宿主工具。截图历史（关键词 `jt`）由主程序 `clipboard.db`（`clips.screenshot` 与 `projects/<id>.wsedit`）统一承载。
 - **配置持久化（`CaptureSettings` / `CaptureOptions`）**：读写 `%LOCALAPPDATA%\WinShun\plugins\winshun.capture.data\capture.ini` 的 `[Capture]` 段，涵盖热键、游戏和全屏程序里按截图快捷键的方式、保存目录、工具条隐藏项、鼠标动作、智能打码开关与自定义词、选区尺寸预设（`SizePresets`）、录屏参数与 `Capture/Keys/<id>` 自定义键位（`CaptureKeys`）。
-- **独立热键与 PrtScn 接管**：`CaptureApp` 持有独立消息窗口管理全局热键。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
+- **游戏里的截图快捷键（`GameGuard.h` / `RawKeys`）**：设置“游戏和全屏程序里按截图快捷键”为“再按一次”或“不响应”时，游戏（或盖满显示器的程序，`shortcutGuarded`）在前台期间截图类快捷键不注册为热键，游戏照常收到按键；“再按一次”改由 `RawKeys` 用键盘 Raw Input 旁听，第一下出“再按一次”提示，提示还在时第二下才开始截图。离开游戏后重新注册。细节与实跑见 [pitfalls/input-dialogs-and-explorer.md](../pitfalls/input-dialogs-and-explorer.md)。
+- **热键与 PrtScn 接管**：`CaptureApp` 的独立消息窗口用于热键占用检测和兼容旧宿主。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
 - **运行期健康与内存策略**：
   - **按需初始化与段堆（`resources/plugin.manifest`）**：插件启动时仅建立协议与热键监听（全局 `QThreadPool` 限 2–4 线程、15 s 过期）；启动 3 秒后（`Capture::prewarm`）在屏幕外不可见地加载 UI 字体（`Alibaba PuHuiTi` / `Phosphor`）、以 **16×16 占位图与 16×16 窗口**预建各屏遮罩并完成 QML/着色器预热（启动时不抓整屏位图、不建整屏交换链、不初始化 WGC 设备）；预建遇到截图或录屏进行中会顺延。截图结束后遮罩保留窗口与 QML，不留整屏缓冲：
     - **缩小**（`shrinkOverlay`）：预建与每次截图结束的收尾帧都在 cloak 状态下把窗口缩成 16×16 再画，交换链的两块后台缓冲和深度缓冲随之缩小；下次 `show()` 用 `placeOverlay` 放回整屏，第一帧前 Qt 已拿到新尺寸，交换链只做 `ResizeBuffers`（几毫秒）。
@@ -60,7 +62,7 @@
 
 - **状态机（`CaptureSession`）**：在 `Hover` → `Pressed` → `Dragging` → `Selected` / `Adjusting` / `Annotating` 间流转，支持 `WASD` 1/10 物理像素微移指针、方向键微调选区、`KeyHintPolicy` 停顿提示卡（`CaptureKeyHints.qml`）以及按 `F` 编辑物理尺寸/管理最多 12 个预设（`CaptureSizeBox.qml` / `SizePresets.h`）。
 - **最近选区与画面历史（`CaptureHistory` / `PinHistory`）**：内存记最近 10 个虚拟桌面选区（`R` / `Shift+R` 恢复）；每次出图后在低优先级串行 `std::jthread` 上原子写入各屏冻结图、选区及 `doc.json` 到 `<插件数据目录>\capture-history\<ms>\`（默认保留 10 份，落盘完回调 `IdleTrim::poke()`），遮罩中仅在按下 `,` / `.` 时按需解码历史整屏（不再每次截图预读磁盘），未出图退出前先 `restoreLive`。内存贴图历史（`PinHistory`）受 48 MiB 预算约束（只计已编码的 PNG 与工程，正在编码的位图归贴图本身、不计入，以免一张三屏整图把其余条目全挤掉；超限时按排序淘汰最旧条目并至少留最新 1 条），启用时关闭 `Capture::m_last` 避免重复驻留未压缩位图。
-- **延时、复制并贴图与保存**：延时由原生 `CountdownWindow`（`WS_EX_NOACTIVATE`）倒数并在销毁后 `DwmFlush` 两次再抓图；`CopyPin` / `PinOnCopy` 共用同一合成图与标注项目创建贴图并复制，历史只记一条；配置 `SaveFolder` 时直接落盘，否则弹原生多格式 `IFileSaveDialog`（PNG / PDF / JPEG / BMP / TIFF；`ChoosingSave` 期间冻结重复热键并推迟屏重建），保存按钮下拉菜单、贴图与晾衣绳右键菜单均直达“保存为 PDF…”。`PictureWrite::writeImageFile` 按扩展名原子写入，`.pdf` 采用无损流式 FlateDecode + PNG Up Predictor（PDF 1.4，间接 `/Length` 避免大缓冲）输出，超过 16000 px 的超长截图自动无缝切片为多页以遵守 PDF 14400 pt 单页上限；`.pdf` 仅作导出格式，不计入 `isWritableImageExtension`。
+- **圆角（`RoundedCorners` / `CaptureSession::cornerRadius`）**：工具条“圆角”钮（`round`，默认在“重做”后面）每点一下走 0 → 6 → 12 → 20 → 0（右键回 0），半径以图片自己的物理像素计、只管这一次截图（`end()` 归 0，同 `ratio`）。选区预览由 `CaptureOverlay.qml` 的一条宽环（`captureCornerRing`，内缘即圆角选区）代替四块暗条。出图在 `Capture::finish` 合成标注之后、分发之前，仅 `CaptureSession::roundsPicture` 认的动作（复制、保存、贴图、挂绳等）调 `roundedCorners`：直接改 ARGB32 四角方块内的 alpha（解析覆盖率，一像素软边，RGB 不动），启用圆角时跳过不支持透明的 HDR 副本；JPEG/BMP 走 `flattenOpaque` 垫白，剪贴板 CF_DIB 24 位由 `writeDib24Rows` 垫白，PNG 与 CF_DIBV5 保留透明。再编辑圆角贴图时 `CaptureEditor::flatten` 垫白、重新合成，圆角不保留。延时由原生 `CountdownWindow`（`WS_EX_NOACTIVATE`）倒数并在销毁后 `DwmFlush` 两次再抓图；`CopyPin` / `PinOnCopy` 共用同一合成图与标注项目创建贴图并复制，历史只记一条；配置 `SaveFolder` 时直接落盘，否则弹原生多格式 `IFileSaveDialog`（PNG / PDF / JPEG / BMP / TIFF；`ChoosingSave` 期间冻结重复热键并推迟屏重建），保存按钮下拉菜单、贴图与晾衣绳右键菜单均直达“保存为 PDF…”。`PictureWrite::writeImageFile` 按扩展名原子写入，`.pdf` 采用无损流式 FlateDecode + PNG Up Predictor（PDF 1.4，间接 `/Length` 避免大缓冲）输出，超过 16000 px 的超长截图自动无缝切片为多页以遵守 PDF 14400 pt 单页上限；`.pdf` 仅作导出格式，不计入 `isWritableImageExtension`。
 
 ## 3. 标注、智能打码、贴图与编辑器
 
@@ -74,7 +76,8 @@
 
 - 选区稳定 300 ms 后，`SmartHooks::scan` 将共享冻结图与选区交由 `CaptureOcr` 线程裁剪、灰度化并调 `PaddleOcr::readPieces`，按票号丢弃过期结果。未标注的截图复制、保存或贴图时，这次读到的行经 `Capture::Callbacks::Read` 随图片交出，`CaptureApp::copyImage` 用 `ocrLines` 排成与 `PaddleOcr::read` 相同的文字，作为 `clipboard_add_image` 的 `words` 交给主程序，主程序不再识别同一张图。
 - `findSensitive` 在 GUI 线程规整全角/形近字，匹配手机号、身份证、银行卡（Luhn）、邮箱、常见密钥、`key=value`、本机用户名、可选 IP/MAC 与自定义词，结合灰度图将框边吸附至墨迹边缘；`Shift+B` 作为单步 `AddItems` 批量落框。
-- 马赛克、模糊、纯色、`Smooth` 采样严格限定于**所有打码对象真实形状并集 U 之外**，随机噪声种子随项目保存；`RedactShape::Brush` 无抗锯齿判定、四向最远扫描 64 px。
+- 只有敏感框全部被打码覆盖才从提示中移除。矩形按并集判断，笔迹外接框仅作粗筛，可能盖全时用导出同款 `coverageMask` 核对敏感框内的实际像素。点整行的框包含智能打码的边距。
+- 取色限定在采样范围内、**所有打码对象真实形状并集 U 之外**。马赛克与模糊各取一次框或笔迹轮廓外 4 px 的 RGB 分通道中位数，无可读边缘时退到全部可读像素的均值，再退到中灰。马赛克按格改变亮度，模糊用平滑插值生成低频纹理。两者独立记住参数，标注仍用原有的 `cell` 和随机种子。纯色直接覆盖，抹平保留四向取色，画笔扫描最远 64 px。
 
 ### 3.3 原生分层贴图（`PinManager` / `PinWindow` / `PinTools` / `PinImage`）
 
@@ -182,6 +185,7 @@
 | 类别 | 入口与覆盖范围 |
 |---|---|
 | 截屏与状态机 | `tst_capture`、`tst_captureui`、`tst_capturekeys`、`tst_capturesettings`、`tst_printscreen`、`tst_numberhints` |
+| 快捷键响应 | `WinShun.exe --probe-runtime <输出目录> --runtime-plugins <只含 winshun.capture 的父目录> --capture-shortcut-check --renderer d3d11` 在隔离配置中实际按键，记录插件卡片、收藏与截图设置三轮配对的遮罩出现时间，检查搜索框先收起、遮罩获焦与 Esc 取消。结果见 `capture-shortcut.json`。 |
 | 标注与打码 | `tst_annotate`、`tst_annotmodel`、`tst_smartredact` |
 | 编辑、贴图与 UIA | `tst_editor`、`tst_pinwindow`、`tst_pinclipboard`、`tst_stage7`、`tst_pinkeep`（重启后恢复：清单与文件删除边界、内容读写、离屏挪回、真实 `PinManager` 的保存与不抢焦点恢复） |
 | 晾衣绳 | `tst_clothesline`（几何、触发与收起、存储与文件删除边界）、`tst_capturesettings`（`lineOptions`） |

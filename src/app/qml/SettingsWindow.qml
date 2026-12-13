@@ -20,7 +20,7 @@ Window {
     readonly property real dpr: Screen.devicePixelRatio
 
     readonly property var renderers: ["software", "d3d11"]
-    readonly property var languages: ["system", "zh", "en"]
+    readonly property var languages: ["system", "zh", "en", "ru"]
     readonly property var transparencies: ["off", "on"]
     readonly property var dialogBarPlaces: ["auto", "below", "left", "right"]
     // The categories, in the order listed. Each one's place is its index
@@ -34,7 +34,7 @@ Window {
         { id: "scope", title: qsTr("搜索范围"), glyph: "", group: true }, // Folder
         { id: "results", title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
         { id: "integration", title: qsTr("系统整合"), glyph: "ph:app-window", group: true }, // the taskbar, file managers, file dialogs
-        { id: "favorites", title: qsTr("收藏夹"), glyph: "\uE734" }, // FavoriteStar
+        { id: "favorites", title: qsTr("收藏夹和命令"), glyph: "\uE734" }, // FavoriteStar
         { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
         { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
         { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
@@ -1451,6 +1451,10 @@ Window {
         showPage(favoritesPage)
         part(favoritesPage, "favoritesSection").edit(path)
     }
+    function showNewCommand() { // GuidePage's row: the 收藏夹和命令 page, the 添加命令 form open
+        showPage(favoritesPage)
+        part(favoritesPage, "favoritesSection").newCommand()
+    }
     // The 插件 page, scrolled to the plugin's card, which is marked for a
     // moment (a plugin's row opening "winshun:settings": Launcher.pluginSettingsRequested).
     function showPluginPage(pluginId) {
@@ -1657,6 +1661,10 @@ Window {
             now = new Date()
             if (warm)
                 AuthorClock.play()
+            // The first opening: the works on the 拾穗计划 page now are not new
+            // (a new install, or an update to this release); only those added later are.
+            if (editor.gleaningSeenWorks.length === 0)
+                Qt.callLater(() => editor.markGleaningSeen(Gleaning.works.map(w => w.id)))
         } else {
             resetForReopen()
         }
@@ -1816,6 +1824,10 @@ Window {
             readonly property bool gleaning: modelData.gleaning === true
             // 插件: how many plugins have a newer version waiting (not while searching, which shows the counts)
             readonly property int updates: index === window.pluginsPage && !window.searching ? window.editor.plugins.gallery.updateCount : 0
+            // 拾穗计划: how many works it has not shown yet. Not before the first opening of the settings
+            // has put the works then there into the seen ones (Settings::gleaningSeenWorks).
+            readonly property int fresh: gleaning && !window.searching && window.editor.gleaningSeenWorks.length > 0
+                ? Gleaning.unseen(window.editor.gleaningSeenWorks).length : 0
             readonly property color foreground: window.warm ? (selected ? Theme.accentText : WarmPalette.ink)
                                               : navArea.pressed ? Theme.subtext : Theme.text
 
@@ -1824,6 +1836,7 @@ Window {
                 window.navItemAt(to).forceActiveFocus()
             }
 
+            objectName: "navItem_" + modelData.id
             width: navList.width
             height: navList.itemHeight
             radius: Theme.controlRadius
@@ -1930,14 +1943,16 @@ Window {
                 onContainsMouseChanged: window.hoverNav(navItem.index, containsMouse)
             }
 
-            HoverTip { // 插件: what the number is
-                target: navItem.updates > 0 && navArea.containsMouse ? navItem : null
-                text: qsTr("%n 个插件有新版本，点击查看", "", navItem.updates)
+            HoverTip { // what the badge says
+                target: (navItem.updates > 0 || navItem.fresh > 0) && navArea.containsMouse ? navItem : null
+                text: navItem.fresh > 0 ? qsTr("有 %n 个新作品，点击查看", "", navItem.fresh)
+                                        : qsTr("%n 个插件有新版本，点击查看", "", navItem.updates)
             }
 
-            Rectangle { // 插件: the updates waiting; a click leads to them
+            Rectangle { // 插件: the updates waiting, a click leads to them; 拾穗计划: 新, for works it has not shown yet
                 id: badge
-                visible: navItem.updates > 0
+                objectName: "navBadge"
+                visible: navItem.updates > 0 || navItem.fresh > 0
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
@@ -1946,12 +1961,13 @@ Window {
                 radius: Theme.pillRadius(height)
                 color: Theme.accentFill
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("%n 个插件有新版本", "", navItem.updates)
+                Accessible.name: navItem.fresh > 0 ? qsTr("有 %n 个新作品", "", navItem.fresh)
+                                                   : qsTr("%n 个插件有新版本", "", navItem.updates)
 
                 Text {
                     id: badgeText
                     anchors.centerIn: parent
-                    text: navItem.updates
+                    text: navItem.fresh > 0 ? qsTr("新") : navItem.updates
                     color: Theme.accentText
                     font.pixelSize: Theme.fontCaption
                 }
@@ -1960,7 +1976,10 @@ Window {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         window.clearFocus()
-                        window.showPluginUpdates()
+                        if (navItem.fresh > 0)
+                            window.navigate(navItem.index)
+                        else
+                            window.showPluginUpdates()
                     }
                 }
             }
@@ -4077,11 +4096,11 @@ Window {
 
                 SettingRow {
                     title: qsTr("语言")
-                    keywords: qsTr("中文;英文;简体;language").split(";")
-                    description: qsTr("“跟随系统”时按 Windows 的语言显示中文或英文")
+                    keywords: qsTr("中文;英文;简体;language").split(";").concat(["俄文", "俄语", "Russian", "Русский"])
+                    description: qsTr("跟随 Windows 显示语言，暂不支持的语言使用英文")
 
                     ScopeTabs { // each language in its own words
-                        labels: [qsTr("跟随系统"), "简体中文", "English"]
+                        labels: [qsTr("跟随系统"), "简体中文", "English", "Русский"]
                         current: Math.max(0, window.languages.indexOf(window.editor.language))
                         onActivated: (index) => {
                             if (index !== current)
@@ -5763,9 +5782,12 @@ Window {
                         queryHistoryKeysRow: queryHistoryKeysRow
                     })
                     recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRecorder.recording
+                                     || terminalRecorder.recording || programsRow.activeRecorder !== null
                     onResetForReopen: {
                         previewHotkeyRecorder.stop()
                         openHotkeyRecorder.stop()
+                        terminalRecorder.stop()
+                        programsRow.activeRecorder?.stop()
                         fileTypesSection.resetForReopen()
                         quickFiltersSection.resetForReopen()
                         clearHistoryButton.confirming = false
@@ -6253,6 +6275,20 @@ Window {
                         onActivated: (index) => window.editor.tabEntersFavoriteFolder = index === 1
                     }
                 }
+
+                SettingRow {
+                    objectName: "liveRefreshRow"
+                    title: qsTr("窗口开着时自动刷新结果")
+                    keywords: qsTr("刷新;实时;自动更新;新文件;新增;最新;监视;不重新打开;live;refresh;realtime;Everything;watch").split(";")
+                    description: qsTr("窗口开着时，文件有新增、改名或删除，列表自己重新搜一遍，选中的那一行不动。不用再重新打开窗口；“内容”页不刷新")
+
+                    ToggleSwitch {
+                        objectName: "liveRefreshToggle"
+                        dpr: window.dpr
+                        checked: window.editor.liveRefresh
+                        onToggled: (on) => window.editor.liveRefresh = on
+                    }
+                }
             }
 
             SettingsSection {
@@ -6493,6 +6529,7 @@ Window {
                     // What a folder's or file's 在终端中打开 starts (GitHub #386):
                     // only what is found here, then a command of the user's own.
                     id: terminalRow
+                    objectName: "terminalRow"
                     readonly property bool custom: window.editor.terminal === "custom"
                     title: qsTr("在终端中打开")
                     keywords: qsTr("终端;命令行;命令提示符;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;terminal").split(";")
@@ -6538,6 +6575,101 @@ Window {
                             width: parent.width
                             text: qsTr("在那个文件夹里运行；要把文件夹路径当参数时写 {query}。没填命令时开命令提示符")
                             color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    title: qsTr("打开终端的快捷键")
+                    keywords: ["terminal", "hotkey"]
+                    values: [window.editor.terminalHotkey]
+                    description: qsTr("选中文件时在它所在的文件夹打开，选中文件夹时直接在里面打开")
+                    HotkeyRecorder {
+                        id: terminalRecorder
+                        objectName: "terminalRecorder"
+                        hotkey: window.editor.terminalHotkey
+                        previewShortcut: true
+                        placeholder: qsTr("未设置")
+                        onRecorded: key => window.editor.setFileActionKey(-1, key)
+                    }
+                }
+
+                SettingRow {
+                    id: programsRow
+                    property HotkeyRecorder activeRecorder: null
+                    readonly property var programs: window.editor.resultPrograms
+                    title: qsTr("用指定程序打开")
+                    description: qsTr("在搜索结果上按快捷键或点右键，把文件或文件夹交给指定程序。系统默认打开方式不变")
+                    keywords: qsTr("自定义操作;快捷键;编辑器;打开方式;action;open with").split(";")
+                    values: programs.map(p => p.name + " " + p.hotkey)
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("添加程序…")
+                        glyph: "ph:plus"
+                        onClicked: window.editor.addResultProgram()
+                    }
+                    bodyShown: programs.length > 0 || window.editor.fileActionError.length > 0
+                    body: [
+                        Repeater {
+                            model: programsRow.programs.length
+                            delegate: Row {
+                                id: programRow
+                                required property int index
+                                readonly property var program: programsRow.programs[index]
+                                width: parent.width
+                                spacing: 8
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(0, parent.width - programRecorder.width - removeButton.width - 16)
+                                    Text {
+                                        width: parent.width
+                                        text: programRow.program?.name ?? ""
+                                        elide: Text.ElideRight
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        text: programRow.program?.path ?? ""
+                                        elide: Text.ElideMiddle
+                                        color: Theme.subtext
+                                        font.pixelSize: Theme.fontCaption
+                                    }
+                                }
+                                HotkeyRecorder {
+                                    id: programRecorder
+                                    objectName: "programRecorder"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    hotkey: programRow.program?.hotkey ?? ""
+                                    previewShortcut: true
+                                    placeholder: qsTr("未设置")
+                                    onRecorded: key => window.editor.setFileActionKey(programRow.index, key)
+                                    onRecordingChanged: {
+                                        if (recording)
+                                            programsRow.activeRecorder = programRecorder
+                                        else if (programsRow.activeRecorder === programRecorder)
+                                            programsRow.activeRecorder = null
+                                    }
+                                }
+                                FlatButton {
+                                    id: removeButton
+                                    dpr: window.dpr
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    flat: true
+                                    glyph: "ph:trash"
+                                    Accessible.name: qsTr("移除 %1").arg(programRow.program?.name ?? "")
+                                    onClicked: window.editor.removeResultProgram(programRow.index)
+                                }
+                            }
+                        },
+                        Text {
+                            id: errorText
+                            width: parent.width
+                            visible: text.length > 0
+                            text: window.editor.fileActionError
+                            color: Theme.danger
                             font.pixelSize: Theme.fontCaption
                             wrapMode: Text.Wrap
                         }
@@ -6863,6 +6995,7 @@ Window {
                         explorerTypingRow: explorerTypingRow,
                         opusTypingRow: opusTypingRow,
                         oneCommanderTypingRow: oneCommanderTypingRow,
+                        arkeTypingRow: arkeTypingRow,
                         folderMenuRow: folderMenuRow,
                         folderMenuGroupsRow: folderMenuGroupsRow,
                         folderMenuFavoriteKindsRow: folderMenuFavoriteKindsRow,
@@ -6943,7 +7076,7 @@ Window {
                         case "offscreen":
                             return qsTr("任务栏收起来了，显示出来时就会放上")
                         case "vertical":
-                            return qsTr("任务栏在屏幕侧边，放不下搜索框")
+                            return qsTr("任务栏在屏幕侧边，放不下搜索框；可以改用“固定图标”")
                         default:
                             return qsTr("正在放到任务栏上…")
                         }
@@ -7395,6 +7528,24 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #669
+                    id: arkePreviewRow
+                    shown: window.editor.fileManagers.indexOf("arke") >= 0
+                    title: qsTr("在 Arke 里按空格用 Win顺 预览")
+                    keywords: qsTr("Arke;空格;预览;快速预览;preview;space;Quick Look").split(";")
+                    description: window.editor.arkePreviewConnected
+                        ? qsTr("已接上：在 Arke 里按空格预览，再按或按 Esc 关闭")
+                        : qsTr("命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”")
+                    tip: qsTr("在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空")
+
+                    FlatButton {
+                        objectName: "arkePreviewButton"
+                        dpr: window.dpr
+                        text: window.editor.arkePreviewConnected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
+                        onClicked: window.editor.connectArkePreview()
+                    }
+                }
+
                 SettingRow {
                     id: explorerTypingRow
                     title: qsTr("在资源管理器里直接打字搜索")
@@ -7477,6 +7628,23 @@ Window {
                     }
                 }
 
+                SettingRow {
+                    id: arkeTypingRow
+                    title: qsTr("在 Arke 里直接打字搜索")
+                    keywords: qsTr("Arke;直接打字;输入;当前文件夹;双栏;type to search").split(";")
+                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
+                    tip: qsTr("仅在 Arke 能识别当前文件夹和列表焦点时生效，重命名、地址栏和侧栏保留原有输入方式")
+                    unlocks: [folderTypingRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "arkeTypingToggle"
+                        checked: window.editor.arkeTyping
+                        Accessible.name: qsTr("在 Arke 里直接打字搜索")
+                        onToggled: (on) => window.editor.arkeTyping = on
+                    }
+                }
+
                 SettingRow { // GitHub #82
                     id: opusScopeRow
                     sub: true
@@ -7496,7 +7664,7 @@ Window {
                 SettingRow { // GitHub #110
                     id: folderTypingRow
                     sub: true
-                    shown: window.editor.explorerTyping || window.editor.opusTyping || window.editor.oneCommanderTyping
+                    shown: window.editor.explorerTyping || window.editor.opusTyping || window.editor.oneCommanderTyping || window.editor.arkeTyping
                     title: qsTr("在文件夹里打字时")
                     keywords: qsTr("打字;当前文件夹;优先;只搜;其他位置;子文件夹;Listary;Ctrl+Shift+D;current folder;type to search").split(";")
                     description: qsTr("搜索时可按 Ctrl+Shift+D 临时切换范围")
@@ -7587,17 +7755,20 @@ Window {
                     keywords: qsTr("空白;文件夹菜单;资源管理器;桌面;位置;Listary").split(";")
 
                     ScopeTabs {
+                        readonly property bool arke: window.editor.fileManagers.indexOf("arke") >= 0
                         multiSelect: true
-                        labels: [qsTr("资源管理器"), qsTr("桌面")]
+                        labels: arke ? [qsTr("资源管理器"), qsTr("桌面"), "Arke"] : [qsTr("资源管理器"), qsTr("桌面")]
                         checkedIndices: {
                             const list = []
                             if (window.editor.folderMenuExplorer) list.push(0)
                             if (window.editor.folderMenuDesktop) list.push(1)
+                            if (arke && window.editor.folderMenuArke) list.push(2)
                             return list
                         }
                         onToggled: (index, on) => {
                             if (index === 0) window.editor.folderMenuExplorer = on
                             else if (index === 1) window.editor.folderMenuDesktop = on
+                            else if (index === 2) window.editor.folderMenuArke = on
                         }
                     }
                 }
@@ -7615,7 +7786,7 @@ Window {
                     }
                     title: qsTr("菜单里列出的内容")
                     description: qsTr("至少保留一项")
-                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令")
+                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令。最近文件夹取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列")
                     keywords: qsTr("双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开").split(";")
 
                     ScopeTabs {
@@ -8044,6 +8215,7 @@ Window {
                     title: qsTr("常用位置里列出的内容")
                     keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
                     description: qsTr("未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索")
+                    tip: qsTr("“最近使用”是最近用过的文件夹：取自 Windows 的“最近使用”记录和 Win顺 自己的历史（打开的是文件就算它所在的文件夹），新的在前，不含网络盘；关掉“记住搜索和打开过的项目”后不列")
 
                     ScopeTabs {
                         objectName: "dialogBarSuggestionSourcesTabs"
@@ -9540,6 +9712,7 @@ Window {
                                         : which === "dialogBar" ? "dialogBarRow"
                                         : which === "opusTyping" ? "opusTypingRow"
                                         : which === "oneCommanderTyping" ? "oneCommanderTypingRow"
+                                        : which === "arkeTyping" ? "arkeTypingRow"
                                         : "explorerTypingRow")
                 }
             }
@@ -9620,6 +9793,7 @@ Window {
                     searchKeys: window.openKeys
                     clipboardKeys: window.clipboardOpenKeys
                     onCaptureCardRequested: window.showCaptureCard()
+                    onNewCommandRequested: window.showNewCommand()
                 } }
             }
 

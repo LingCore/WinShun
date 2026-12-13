@@ -37,7 +37,18 @@ struct Settings {
     // for the request, a JSON object as typed; they go into the body last,
     // over what is there. Text that is no JSON object adds nothing.
     std::string extra;
+    // 翻译风格 (plugin library #76): what the user wants the translation to be like ("口语化,
+    // 专业术语不译"), for the chat services alone (zhipu, deepseek, doubao,
+    // hunyuan, OpenAI-compatible). It follows the plugin's own instruction as
+    // an addition, never replaces it: the reply format (a JSON array when
+    // several lines are sent, one translation otherwise) stays the plugin's.
+    // Translation models, the local ones and the dictionary do not read it.
+    std::string style;
 };
+
+// The longest 翻译风格 sent with a request, in bytes: a note, not a document
+// (every translation carries it).
+inline constexpr std::size_t kStyleLimit = 1000;
 
 // The setting that holds this service's own key: zhipuKey, siliconflowKey,
 // deeplKey, microsoftKey, deepseekKey, doubaoKey, hunyuanKey, or openaiKey
@@ -92,6 +103,13 @@ bool hasCjk(const std::string& utf8);
 // "auto" turns into en for CJK text and zh for the rest; anything else is
 // kept (lower-cased).
 std::string targetOf(const std::string& text, const std::string& setting);
+struct TranslationInput {
+    std::string text;
+    std::string target;
+};
+// A leading `:language` in a translation query overrides the setting and is
+// removed before the text is sent to the service.
+TranslationInput translationInput(const std::string& text, const std::string& setting);
 
 // "中文" / "Chinese" for zh, and so on; an unknown code is returned as given.
 std::string languageName(const std::string& target, bool chinese);

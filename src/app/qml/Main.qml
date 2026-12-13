@@ -147,11 +147,13 @@ Window {
         if (h <= 0)
             return tileRows
         const origin = view.originY
-        if (panel || appsMode || elsewhereRow < 0 || boxList.contentHeight <= 0)
+        if (panel || appsMode || boxList.contentHeight <= 0)
             return Math.floor((y - origin) / h) + tileRows // the tiles' rows take no room in the list
         const at = boxList.indexAt(boxList.contentX + 1, y)
         if (at >= 0)
             return at
+        if (elsewhereRow < 0)
+            return Math.floor((y - origin) / h) + tileRows
         const under = boxList.itemAtIndex(elsewhereRow)
         const top = under ? under.y - captionHeight : origin + elsewhereRow * h
         if (y >= top && y < top + captionHeight)
@@ -277,6 +279,16 @@ Window {
     // the search box stays where it is as results come and go.
     readonly property bool fullHeight: placement.atTaskbar && !clipboardBelow
     readonly property int listRows: fullHeight || appsMode ? fitRows : shownRows // the grid keeps its room
+    // The height those rows take. A plugin's rows may have looks of their own
+    // (a dictionary's headings are shorter than a row): with all of them on
+    // screen, the list ends where they do. Never taller: longer rows scroll.
+    readonly property real rowsHeight: {
+        const full = listRows * rowHeight
+        if (panel || appsMode || fullHeight || tileRows > 0 || launcher.pluginKeyword.length === 0
+                || boxList.count !== listRows || boxList.contentHeight <= 0)
+            return full
+        return Math.min(full, Math.ceil(boxList.contentHeight))
+    }
     // There, with nothing typed: the apps opened most in a row over the
     // recent ones, as Windows' own search starts out.
     // Which apps, launcher.homeApps says (the row's menu, openHomeMenu): the
@@ -655,7 +667,7 @@ Window {
     // visible row slots during smooth wheel scrolling on whole-row popup lists,
     // so shortcut hints never slide, clip, or strobe every half-row.
     readonly property real hintOffsetY: {
-        if (panel || appsMode || elsewhereRow >= 0 || rowHeight <= 0 || !wheelScroll.running)
+        if (panel || appsMode || elsewhereRow >= 0 || launcher.pluginKeyword.length > 0 || rowHeight <= 0 || !wheelScroll.running)
             return 0
         const innerHeight = boxList.height - boxList.topMargin - boxList.bottomMargin
         if (innerHeight <= 0)
@@ -1050,6 +1062,18 @@ Window {
                 togglePreview()
             event.accepted = true
             return
+        }
+        if (!searchBar.composition.length && homeIndex < 0 && hintIndex < 0 && view.count > 0) {
+            const action = window.launcher.fileActionKey(event.key, event.modifiers)
+            if (action >= 0) {
+                if (!event.isAutoRepeat) {
+                    takePointerRow(false)
+                    if (view.currentIndex >= 0)
+                        window.launcher.trigger(view.currentIndex, action)
+                }
+                event.accepted = true
+                return
+            }
         }
         // The second key for Enter (GitHub #293): what Enter alone does,
         // once a press.
@@ -1879,7 +1903,7 @@ Window {
         Item {
             id: listArea
             width: parent.width
-            height: window.listRows > 0 ? window.listRows * window.rowHeight + 8 + window.hintSpace + window.captionSpace
+            height: window.listRows > 0 ? window.rowsHeight + 8 + window.hintSpace + window.captionSpace
                                           + (window.fullHeight ? -typeStrip.height : window.headingHeight + window.detailSpace) : 0
             visible: !window.pureEmpty && window.listRows > 0 && !window.clipboardBelow
 
@@ -2310,7 +2334,8 @@ Window {
                     id: resultRow
                     compact: window.folderMode
                     width: boxList.width
-                    height: window.isTileRow(index) ? 0 : window.rowHeight // a favorite drawn as a tile over the list
+                    height: window.isTileRow(index) ? 0 : heading ? structuredHeight
+                        : structured && !dense ? Math.max(window.rowHeight, structuredHeight) : window.rowHeight
                     visible: !window.isTileRow(index)
                     showModified: window.launcher.showModified
                     showSize: window.launcher.showFileSize || window.launcher.sort === Launcher.LargestFirst || window.launcher.sort === Launcher.SmallestFirst

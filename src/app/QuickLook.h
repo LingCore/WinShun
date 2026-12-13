@@ -29,6 +29,10 @@ struct Item;
 // screen). The window never takes the focus, so the arrows go on moving
 // through the files, and the preview follows the selection; it closes when
 // another window comes to the front.
+//
+// Another program's preview (previewFile; GitHub #669) is the same window.
+// Its Space is that program's own, which calls again: only Esc, and what a
+// file held open needs, are taken from it, as hotkeys.
 class QuickLook : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -52,6 +56,21 @@ public:
     void open(HWND root, HWND tab);
     void close();
 
+    // `path` as another program asks (WinShunSearch.exe --preview: Arke's
+    // 空格键用的预览程序, a button in Total Commander), for its window `owner`
+    // in front then. The same file again closes it; in Arke, where Space is a
+    // switch, any file does, and the preview follows what is selected there.
+    void previewFile(HWND owner, const QString& path);
+    bool external() const { return m_external; } // ... and such a preview is what is up
+    // The keys to hold as hotkeys while it is up (no hook looks at that
+    // program's), and one of them pressed.
+    enum HeldKeys : unsigned {
+        HoldEscape = 1,
+        HoldFileKeys = 2, // Delete, F2: the file is let go of first
+        HoldCopy = 4, // Ctrl+C: text is picked in the preview
+    };
+    void heldKey(unsigned vk);
+
     bool isShowing() const; // up, or about to be
     bool hasTextPicked() const;
     bool holdsFile() const; // a video or a document: the file is still open
@@ -62,15 +81,17 @@ public:
 
 signals:
     void stateChanged(); // isShowing, hasTextPicked or holdsFile
+    void heldKeysChanged(unsigned keys); // HeldKeys; none unless external()
     void hintChanged();
     void turnOffRequested();
     void openRequested(const QString& path); // 打开 in the window
 
 private:
     void look(); // asks what is selected now
-    void looked(quint64 session, std::optional<explorerselection::Item> item);
+    void looked(quint64 session, std::optional<explorerselection::Item> item, int tookMs = 0);
     void watch(); // while open: what is in front, what is selected
     void watchOpus(); // ... in Directory Opus
+    void holdKeys(); // heldKeysChanged, when they changed
     void typeAfterClosing(unsigned vk);
     void countForHint();
 
@@ -85,6 +106,10 @@ private:
     bool m_lookAgain = false;
     bool m_buttonWasDown = false; // watchOpus: a click, once the button is up
     bool m_hint = false;
+    bool m_external = false; // another program's (previewFile)
+    bool m_follows = false; // ... whose selection it follows (Arke)
+    QString m_asked; // ... the file it last named
+    unsigned m_held = 0; // HeldKeys, as last told
     // Used and let go on the worker's thread. The worker last: its thread is
     // joined before anything it reports to goes.
     std::shared_ptr<explorerselection::Reader> m_reader;

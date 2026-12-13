@@ -69,7 +69,7 @@
 
 namespace {
 
-constexpr const wchar_t* kToolVersion = L"1.0";
+constexpr const wchar_t* kToolVersion = L"1.2";
 constexpr int kDefaultMinutes = 30; // two content-indexer passes (every 15 min), many idle-trim rechecks (30 s)
 constexpr int kDefaultTrimAt = 20;
 constexpr int kDefaultIntervalMs = 2000;
@@ -1649,16 +1649,52 @@ size_t pagesIn(const std::vector<ULONG_PTR>& pages, ULONG_PTR first, ULONG_PTR e
     return static_cast<size_t>(std::lower_bound(pages.begin(), pages.end(), end) - std::lower_bound(pages.begin(), pages.end(), first));
 }
 
+// What is in the working set of one committed range, asked of Windows page by page
+// (QueryWorkingSetEx). The list QueryWorkingSet gives leaves out the pages locked with
+// VirtualLock on Windows 10 1809 (the real 1809 PC of 2026-12-12: 80 MB held by Win顺 showed
+// up as 0.7 MB), so the sizes come from here whenever it works.
+struct Resident {
+    ULONGLONG priv = 0;
+    ULONGLONG shared = 0;
+    ULONGLONG locked = 0;
+};
+
+bool residentPages(HANDLE process, ULONG_PTR base, ULONG_PTR size, ULONG_PTR page, Resident& out)
+{
+    constexpr size_t kChunk = 1 << 14; // 16384 pages (64 MB) a call
+    static thread_local std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info(kChunk);
+    for (ULONG_PTR at = base; at < base + size;) {
+        const size_t n = std::min<size_t>(kChunk, (base + size - at) / page);
+        if (n == 0)
+            break;
+        for (size_t i = 0; i < n; ++i)
+            info[i].VirtualAddress = reinterpret_cast<PVOID>(at + i * page);
+        if (!::QueryWorkingSetEx(process, info.data(), static_cast<DWORD>(n * sizeof info[0])))
+            return false;
+        for (size_t i = 0; i < n; ++i) {
+            const auto& a = info[i].VirtualAttributes;
+            if (!a.Valid)
+                continue;
+            (a.Shared ? out.shared : out.priv) += page;
+            if (a.Locked)
+                out.locked += page;
+        }
+        at += n * page;
+    }
+    return true;
+}
+
 struct Totals {
     ULONGLONG reserved = 0;
     ULONGLONG committed = 0;
     ULONGLONG residentPrivate = 0;
     ULONGLONG residentShared = 0;
+    ULONGLONG locked = 0; // of the resident pages, those locked in memory (VirtualLock)
     size_t count = 0;
     void write(Json& j, std::string_view key) const
     {
         j.k(key).o().kv("reserved_kb", reserved >> 10).kv("committed_kb", committed >> 10).kv("resident_private_kb", residentPrivate >> 10).kv(
-            "resident_shared_kb", residentShared >> 10).kv("count", count).end();
+            "resident_shared_kb", residentShared >> 10).kv("locked_kb", locked >> 10).kv("count", count).end();
     }
 };
 
@@ -1672,6 +1708,15 @@ struct Allocation {
 };
 
 std::map<DWORD, std::pair<ULONGLONG, ULONGLONG>> g_mapped; // pid -> private ws, commit at the last map
+struct MapNote { // one line of report.txt per memory map: what was resident, what of it was locked
+    DWORD pid;
+    std::wstring name;
+    std::string label;
+    ULONGLONG lockedKb;
+    ULONGLONG residentKb;
+    bool exact; // sizes asked page by page (locked pages counted), not from QueryWorkingSet's list
+};
+std::vector<MapNote> g_mapNotes;
 int g_growthMaps = 0;
 
 std::wstring protectName(DWORD p)
@@ -1708,6 +1753,16 @@ void memoryMap(const Proc& p, const std::string& label)
     const ULONG_PTR page = si.dwPageSize;
     std::vector<ULONG_PTR> privatePages, sharedPages;
     const bool haveWs = workingSetPages(process, privatePages, sharedPages);
+    bool exOk = true; // sizes from QueryWorkingSetEx; once it fails, from the list
+    struct LockedRegion {
+        ULONG_PTR base;
+        ULONG_PTR allocationBase;
+        ULONG_PTR size;
+        ULONGLONG locked;
+        DWORD type;
+        DWORD protect;
+    };
+    std::vector<LockedRegion> lockedRegions;
 
     std::map<ULONG_PTR, Allocation> allocations;
     std::map<std::string, Totals> special;
@@ -1729,20 +1784,36 @@ void memoryMap(const Proc& p, const std::string& label)
             const int typeIndex = mbi.Type == MEM_IMAGE ? 2 : mbi.Type == MEM_MAPPED ? 1 : 0;
             byType[typeIndex].reserved += size;
             if (mbi.State == MEM_COMMIT) {
-                const ULONGLONG rp = pagesIn(privatePages, base / page, (base + size) / page) * page;
-                const ULONGLONG rs = pagesIn(sharedPages, base / page, (base + size) / page) * page;
+                ULONGLONG rp = 0, rs = 0, locked = 0;
+                Resident resident;
+                if (exOk && (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0 && residentPages(process, base, size, page, resident)) {
+                    rp = resident.priv;
+                    rs = resident.shared;
+                    locked = resident.locked;
+                } else if (exOk && (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
+                    // A guard or no-access page is not in the working set; nothing to ask.
+                } else {
+                    exOk = false;
+                    rp = pagesIn(privatePages, base / page, (base + size) / page) * page;
+                    rs = pagesIn(sharedPages, base / page, (base + size) / page) * page;
+                }
                 a.t.committed += size;
                 a.t.residentPrivate += rp;
                 a.t.residentShared += rs;
+                a.t.locked += locked;
                 a.protects.insert(mbi.Protect);
                 byType[typeIndex].committed += size;
                 byType[typeIndex].residentPrivate += rp;
                 byType[typeIndex].residentShared += rs;
+                byType[typeIndex].locked += locked;
+                if (locked > 0)
+                    lockedRegions.push_back({base, reinterpret_cast<ULONG_PTR>(mbi.AllocationBase), size, locked, mbi.Type, mbi.Protect});
                 const auto addSpecial = [&](const char* key) {
                     Totals& t = special[key];
                     t.committed += size;
                     t.residentPrivate += rp;
                     t.residentShared += rs;
+                    t.locked += locked;
                     ++t.count;
                 };
                 if (mbi.Protect & PAGE_WRITECOMBINE)
@@ -1766,7 +1837,10 @@ void memoryMap(const Proc& p, const std::string& label)
     Json j;
     j.o().kv("label", label).kv("time", nowUtc()).kv("t", sinceStart()).kv("pid", p.pid).kv("name", p.name);
     j.kv("priv_ws_kb", p.privWs >> 10).kv("ws_kb", p.ws >> 10).kv("commit_kb", p.commit >> 10).kv("virt_mb", p.virt >> 20);
+    // resident_source "ex": page by page (QueryWorkingSetEx), locked pages included. "list": from
+    // QueryWorkingSet, which on Windows 10 1809 leaves locked pages out (ws_listed_kb then falls short of ws_kb).
     j.kv("working_set_read", haveWs).kv("ws_private_pages", privatePages.size()).kv("ws_shared_pages", sharedPages.size()).kv("regions", regions);
+    j.kv("resident_source", exOk ? "ex" : "list").kv("ws_listed_kb", (privatePages.size() + sharedPages.size()) * (page >> 10));
     j.k("by_type").o();
     byType[0].write(j, "private");
     byType[1].write(j, "mapped");
@@ -1796,6 +1870,7 @@ void memoryMap(const Proc& p, const std::string& label)
                     b.t.committed += a.t.committed;
                     b.t.residentPrivate += a.t.residentPrivate;
                     b.t.residentShared += a.t.residentShared;
+                    b.t.locked += a.t.locked;
                     ++b.t.count;
                     break;
                 }
@@ -1819,9 +1894,29 @@ void memoryMap(const Proc& p, const std::string& label)
         for (const DWORD pr : a.protects)
             protects += (protects.empty() ? L"" : L",") + protectName(pr);
         j.o().kv("base", fmt(L"0x%llx", static_cast<unsigned long long>(a.base))).kv("reserved_kb", a.t.reserved >> 10).kv(
-            "committed_kb", a.t.committed >> 10).kv("resident_private_kb", a.t.residentPrivate >> 10).kv("regions", a.regions).kv("protect", protects).end();
+            "committed_kb", a.t.committed >> 10).kv("resident_private_kb", a.t.residentPrivate >> 10).kv("locked_kb", a.t.locked >> 10).kv(
+            "regions", a.regions).kv("protect", protects).end();
     }
     j.end();
+
+    // Where the locked pages are (the hold Win顺 keeps while Windows is short of memory):
+    // the biggest regions, with the file for a mapped view or an image.
+    std::ranges::sort(lockedRegions, [](const LockedRegion& x, const LockedRegion& y) { return x.locked > y.locked; });
+    j.k("locked_regions").a();
+    for (size_t i = 0; i < lockedRegions.size() && i < 60; ++i) {
+        const LockedRegion& r = lockedRegions[i];
+        std::wstring file;
+        if (r.type != MEM_PRIVATE) {
+            wchar_t name[2048] {};
+            if (::GetMappedFileNameW(process, reinterpret_cast<LPVOID>(r.base), name, _countof(name)))
+                file = clean(dosPath(name));
+        }
+        j.o().kv("base", fmt(L"0x%llx", static_cast<unsigned long long>(r.base))).kv("allocation", fmt(L"0x%llx", static_cast<unsigned long long>(r.allocationBase))).kv(
+            "type", r.type == MEM_IMAGE ? "image" : r.type == MEM_MAPPED ? "mapped" : "private").kv("size_kb", r.size >> 10).kv(
+            "locked_kb", r.locked >> 10).kv("protect", protectName(r.protect)).kv("file", file).end();
+    }
+    j.end();
+    j.kv("locked_regions_total", lockedRegions.size());
 
     const auto named = [&](const std::vector<const Allocation*>& list, const char* key, size_t top) {
         std::map<std::wstring, Totals> byFile;
@@ -1835,6 +1930,7 @@ void memoryMap(const Proc& p, const std::string& label)
             t.committed += a->t.committed;
             t.residentPrivate += a->t.residentPrivate;
             t.residentShared += a->t.residentShared;
+            t.locked += a->t.locked;
             ++t.count;
         }
         std::vector<std::pair<std::wstring, Totals>> sorted(byFile.begin(), byFile.end());
@@ -1845,7 +1941,7 @@ void memoryMap(const Proc& p, const std::string& label)
         for (size_t i = 0; i < sorted.size() && i < top; ++i) {
             j.o().kv("file", sorted[i].first).kv("views", sorted[i].second.count).kv("reserved_kb", sorted[i].second.reserved >> 10).kv(
                 "committed_kb", sorted[i].second.committed >> 10).kv("resident_private_kb", sorted[i].second.residentPrivate >> 10).kv(
-                "resident_shared_kb", sorted[i].second.residentShared >> 10).end();
+                "resident_shared_kb", sorted[i].second.residentShared >> 10).kv("locked_kb", sorted[i].second.locked >> 10).end();
         }
         j.end();
     };
@@ -1909,6 +2005,12 @@ void memoryMap(const Proc& p, const std::string& label)
     std::ranges::replace_if(safeName, [](wchar_t c) { return c > 0x7e || c == L' ' || c == L'\\' || c == L'/'; }, L'_');
     g_files["memmaps/" + label + "/" + utf8(safeName) + "-" + std::to_string(p.pid) + ".json"] = j.str();
     g_mapped[p.pid] = {p.privWs, p.commit};
+    MapNote note {p.pid, p.name, label, 0, 0, exOk};
+    for (const Totals& t : byType) {
+        note.lockedKb += t.locked >> 10;
+        note.residentKb += (t.residentPrivate + t.residentShared) >> 10;
+    }
+    g_mapNotes.push_back(std::move(note));
 }
 
 void mapAll(const Snapshot& s, const std::set<DWORD>& family, const std::string& label)
@@ -2239,9 +2341,18 @@ std::wstring mb(ULONGLONG kb)
 std::wstring journalSummary()
 {
     std::map<std::string, int> waiting;
-    int trims = 0, held = 0;
-    long maxMb = 0;
+    int trims = 0, held = 0, heldInMemory = 0, stopped = 0, shortOf = 0, approximate = 0;
+    long maxMb = 0, maxStayed = -1, minAvail = -1;
+    std::vector<long> stayed;
     std::vector<std::string> recent;
+    // The number after `"key":` in one journal line; -1 when the line has none.
+    const auto number = [](const std::string& line, const char* key) -> long {
+        const std::string needle = std::string("\"") + key + "\":";
+        const size_t at = line.find(needle);
+        if (at == std::string::npos)
+            return -1;
+        return std::strtol(line.c_str() + at + needle.size(), nullptr, 10);
+    };
     for (const char* name : {"app/diagnostics/events.2.jsonl", "app/diagnostics/events.1.jsonl", "app/diagnostics/events.jsonl"}) {
         const auto it = g_files.find(name);
         if (it == g_files.end())
@@ -2261,14 +2372,47 @@ std::wstring journalSummary()
                 ++waiting[line.substr(from, line.find('"', from) - from)];
             } else if (line.find("\"held\"") != std::string::npos) {
                 ++held;
-            } else if (const size_t m = line.find("\"private_mb\":"); m != std::string::npos) {
-                ++trims;
-                maxMb = std::max(maxMb, std::strtol(line.c_str() + m + 13, nullptr, 10));
+            } else {
+                // The size before it: the private working set, or on a Windows that cannot
+                // tell (older 10, before 22H2) the whole working set ("working_set_mb").
+                const long priv = number(line, "private_mb");
+                const long ws = number(line, "working_set_mb");
+                const long before = priv >= 0 ? priv : ws;
+                if (before >= 0) {
+                    if (line.find("\"stopped\":true") != std::string::npos) {
+                        ++stopped; // woken mid-pass: nothing counted as given back
+                    } else if (line.find("\"gave_back\":false") != std::string::npos) {
+                        ++heldInMemory; // only held in memory (short of memory) or let go
+                    } else {
+                        ++trims;
+                        maxMb = std::max(maxMb, before);
+                        if (priv < 0)
+                            ++approximate;
+                        if (const long left = number(line, "stayed_mb"); left >= 0) {
+                            stayed.push_back(left);
+                            maxStayed = std::max(maxStayed, left);
+                        }
+                    }
+                    if (line.find("\"short_of_memory\":true") != std::string::npos)
+                        ++shortOf;
+                    if (const long avail = number(line, "available_mb"); avail >= 0)
+                        minAvail = minAvail < 0 ? avail : std::min(minAvail, avail);
+                }
             }
             recent.push_back(line);
         }
     }
     std::wstring s = fmt(L"  归还 %d 次（归还前最多 %ld MB），系统唤醒后暂缓 %d 次\r\n", trims, maxMb, held);
+    if (!stayed.empty()) {
+        std::sort(stayed.begin(), stayed.end());
+        s += fmt(L"  归还后留下：中位 %ld MB，最多 %ld MB（共 %d 次有记录）\r\n", stayed[stayed.size() / 2], maxStayed, static_cast<int>(stayed.size()));
+    }
+    if (heldInMemory > 0 || stopped > 0 || shortOf > 0)
+        s += fmt(L"  只留在内存里没有归还 %d 次，归还一半被用户打断 %d 次，Windows 内存吃紧时的记录 %d 次\r\n", heldInMemory, stopped, shortOf);
+    if (minAvail >= 0)
+        s += fmt(L"  记录里电脑可用内存最少 %ld MB\r\n", minAvail);
+    if (approximate > 0)
+        s += fmt(L"  其中 %d 次的大小是整个工作集（这台电脑读不到专用工作集，数字比任务管理器的偏大）\r\n", approximate);
     for (const auto& [reason, count] : waiting)
         s += fmt(L"  等待（%s）%d 次\r\n", wide(reason).c_str(), count);
     s += L"  最近 8 条：\r\n";
@@ -2332,6 +2476,20 @@ std::string report(const Places& places, bool admin, int minutes)
         }
     } else {
         r += L"  未进行（提前结束或未到时间）\r\n";
+    }
+    r += L"\r\n内存区域图里驻留的页（“锁定”：被 Win顺 用 VirtualLock 固定在内存里，归还时清不掉；明细在 memmaps 的 locked_regions）：\r\n";
+    {
+        bool any = false;
+        for (const MapNote& n : g_mapNotes) {
+            if (n.lockedKb == 0 && !equalsI(n.name, L"WinShun.exe"))
+                continue;
+            any = true;
+            r += fmt(L"  %-18s %-14s %-6lu 驻留 %llu MB，其中锁定 %llu MB%s\r\n", wide(n.label).c_str(), n.name.c_str(), static_cast<unsigned long>(n.pid),
+                static_cast<unsigned long long>((n.residentKb + 512) >> 10), static_cast<unsigned long long>((n.lockedKb + 512) >> 10),
+                n.exact ? L"" : L"（读不到逐页信息，锁定的页可能漏计）");
+        }
+        if (!any)
+            r += L"  没有采集到内存区域图\r\n";
     }
     r += L"\r\nWin顺 自己的闲置归还记录（events.jsonl 的 idle-trim）：\r\n";
     r += journalSummary();

@@ -36,7 +36,7 @@ QtObject {
         "Ctrl+Z", qsTranslate("AnnotateToolbar", "撤销"),
         "Ctrl+Y、Ctrl+Shift+Z", qsTranslate("AnnotateToolbar", "重做"),
         "Delete、Backspace", qsTranslate("AnnotateToolbar", "删除选中的对象"),
-        "[  ]", qsTranslate("AnnotateToolbar", "粗细、字号、格子小一档 / 大一档"),
+        "[  ]", qsTranslate("AnnotateToolbar", "调节粗细、字号、格子大小或模糊强度"),
         "Shift+B", qsTranslate("AnnotateToolbar", "智能打码：自动找出手机号、证件号、卡号、邮箱、密钥，一次全部打码"),
         "Ctrl+[  Ctrl+]", qsTranslate("AnnotateToolbar", "下移一层 / 上移一层，加 Shift 到底 / 到顶"),
         qsTranslate("AnnotateToolbar", "用序号时拖动"), qsTranslate("AnnotateToolbar", "序号放在按下的地方，拉出一个箭头指到松手处"),

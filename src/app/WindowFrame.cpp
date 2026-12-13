@@ -211,6 +211,10 @@ struct WindowFrame::Hook {
             if (wParam == HTCAPTION && self->onHandle(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)))
                 return 0;
             if (wParam == HTCAPTION) {
+                if (self->m_captionDoubleClick) {
+                    QMetaObject::invokeMethod(self, [self] { emit self->doubleClicked(); }, Qt::QueuedConnection);
+                    return 0;
+                }
                 emit self->doubleClicked();
                 if (!self->m_ownFrame || self->m_fixedSize)
                     return 0; // nothing to maximise
@@ -229,6 +233,13 @@ struct WindowFrame::Hook {
         case WM_NCMBUTTONDOWN:
         case WM_NCMBUTTONDBLCLK:
             self->m_handleButton = Qt::NoButton;
+            if (message == WM_NCMBUTTONDOWN || message == WM_NCMBUTTONDBLCLK) {
+                self->m_captionMiddlePressed = self->m_captionMiddleClick && wParam == HTCAPTION;
+                if (self->m_captionMiddlePressed) {
+                    self->m_captionMiddlePress = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                    return 0;
+                }
+            }
             if (wParam == HTCAPTION && self->onHandle(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 self->m_handleButton = message == WM_NCRBUTTONDOWN || message == WM_NCRBUTTONDBLCLK
                     ? Qt::RightButton : Qt::MiddleButton;
@@ -241,6 +252,11 @@ struct WindowFrame::Hook {
             const auto button = message == WM_NCRBUTTONUP ? Qt::RightButton : Qt::MiddleButton;
             const auto pressed = std::exchange(self->m_handleButton, Qt::NoButton);
             const QPoint point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            if (button == Qt::MiddleButton && std::exchange(self->m_captionMiddlePressed, false)) {
+                if (wParam == HTCAPTION && withinDragDistance(hwnd, self->m_captionMiddlePress, point))
+                    QMetaObject::invokeMethod(self, [self] { emit self->captionMiddleClicked(); }, Qt::QueuedConnection);
+                return 0;
+            }
             if (pressed == button && wParam == HTCAPTION && self->onHandle(point.x(), point.y())
                 && withinDragDistance(hwnd, self->m_handlePress, point)) {
                 QMetaObject::invokeMethod(self, [self, button] { emit self->handleClicked(button); }, Qt::QueuedConnection);
@@ -305,6 +321,7 @@ struct WindowFrame::Hook {
         case WM_RBUTTONUP:
         case WM_MBUTTONUP:
         case WM_CANCELMODE:
+            self->m_captionMiddlePressed = false;
             self->m_handleButton = Qt::NoButton;
             self->m_xButtonDown = 0;
             break;
@@ -343,6 +360,7 @@ void WindowFrame::setWindow(QWindow* window)
     win::keepDarkFrameOnShow(window);
     connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) { // no leave message comes then
+            m_captionMiddlePressed = false;
             m_handleButton = Qt::NoButton;
             m_xButtonDown = 0;
             m_trackingLeave = false;
@@ -568,9 +586,11 @@ qreal WindowFrame::resizeMargin(qreal devicePixelRatio) const
 
 void WindowFrame::setFixedSize(bool on)
 {
-    if (on == m_fixedSize || !m_hwnd)
+    if (on == m_fixedSize)
         return;
     m_fixedSize = on;
+    if (!m_hwnd)
+        return;
     const HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
     const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
     ::SetWindowLongPtrW(hwnd, GWL_STYLE, on ? style & ~WS_MAXIMIZEBOX : style | WS_MAXIMIZEBOX);

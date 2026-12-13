@@ -20,6 +20,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QSaveFile>
 #include <QScopeGuard>
@@ -74,7 +76,12 @@ std::wstring caption(HWND hwnd)
 
 bool isFolder(const std::wstring& path)
 {
-    const DWORD attributes = ::GetFileAttributesW(path.c_str());
+    DWORD attributes = ::GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const auto resolved = jumptargets::destination(path, false);
+        if (resolved != path)
+            attributes = ::GetFileAttributesW(resolved.c_str());
+    }
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
@@ -508,8 +515,13 @@ bool openInArke(HWND window, const std::wstring& folder, bool newTab, const QStr
     DWORD pid = 0;
     if (::GetWindowThreadProcessId(window, &pid))
         ::AllowSetForegroundWindow(pid);
-    const std::optional<QByteArray> answer
-        = askArke(window, pathtext::arkeOpenRequest(QString::fromStdWString(folder), newTab, select));
+    const QByteArray request = pathtext::arkeOpenRequest(QString::fromStdWString(folder), newTab, select);
+    std::optional<QByteArray> answer = askArke(window, request);
+    // A busy Arke (0.12.3) now and then does what it was asked and answers
+    // nothing: taken for a failure, a second tab was opened beside it. Asked
+    // once more; showing a folder in the same pane twice is the same as once.
+    if (!answer && !newTab)
+        answer = askArke(window, request);
     return answer && pathtext::arkeAccepted(*answer);
 }
 
@@ -703,6 +715,19 @@ void bringToFront(HWND window)
         ::SetForegroundWindow(window);
 }
 
+// Run on the COM worker. A slow or unavailable accessibility provider must
+// not block the keyboard hook or the UI thread.
+ComPtr<IUIAutomation> paneAutomation()
+{
+    ComPtr<IUIAutomation> uia;
+    ComPtr<IUIAutomation2> timed;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia)))
+        || FAILED(uia.As(&timed)) || FAILED(timed->put_ConnectionTimeout(1000))
+        || FAILED(timed->put_TransactionTimeout(1000)))
+        return {};
+    return uia;
+}
+
 // OneCommander's public integration points, supplied by its author:
 // github.com/m1l/AutomationTest/blob/main/OCInteractionTest/OCInteractionTest/MainWindow.xaml.cs
 // Read the active pane live, including after focus has moved to a dialog.
@@ -711,15 +736,8 @@ class OneCommanderAutomation {
 public:
     explicit OneCommanderAutomation(HWND window)
     {
-        if (kindOf(window) != Kind::OneCommander
-            || FAILED(
-                ::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_uia))))
-            return;
-        ComPtr<IUIAutomation2> timed;
-        if (FAILED(m_uia.As(&timed)) || FAILED(timed->put_ConnectionTimeout(1000))
-            || FAILED(timed->put_TransactionTimeout(1000)))
-            return;
-        m_uia->ElementFromHandle(window, &m_root);
+        if (kindOf(window) == Kind::OneCommander && (m_uia = paneAutomation()))
+            m_uia->ElementFromHandle(window, &m_root);
     }
 
     std::wstring folder() const
@@ -921,13 +939,104 @@ HWND oneCommanderWindow(bool visibleOnly = true)
 
 } // namespace
 
-std::optional<OneCommanderTyping> oneCommanderTyping(HWND window)
+// Arke (#666) exposes the pane via WM_COPYDATA even during a rename.
+// Its GPUI accessibility tree (0.12.3) puts the List directly under the
+// window, with optional ListItem focus. Never walk up past an Edit, accept
+// bare window focus, or infer focus from the selected file.
+std::optional<PaneTyping> arkeTyping(HWND window)
+{
+    if (kindOf(window) != Kind::Arke || ::GetForegroundWindow() != window)
+        return std::nullopt;
+    const auto uia = paneAutomation();
+    ComPtr<IUIAutomationElement> root;
+    ComPtr<IUIAutomationElement> list;
+    ComPtr<IUIAutomationTreeWalker> walker;
+    CONTROLTYPEID type = 0;
+    if (!uia || FAILED(uia->ElementFromHandle(window, &root)) || !root
+        || FAILED(uia->get_ControlViewWalker(&walker)) || !walker
+        || FAILED(uia->GetFocusedElement(&list)) || !list || FAILED(list->get_CurrentControlType(&type)))
+        return std::nullopt;
+    if (type == UIA_ListItemControlTypeId) {
+        ComPtr<IUIAutomationElement> row = std::move(list);
+        if (FAILED(walker->GetParentElement(row.Get(), &list)) || !list || FAILED(list->get_CurrentControlType(&type)))
+            return std::nullopt;
+    }
+    ComPtr<IUIAutomationElement> parent;
+    BOOL same = FALSE;
+    RECT bounds {};
+    if (type != UIA_ListControlTypeId || FAILED(walker->GetParentElement(list.Get(), &parent)) || !parent
+        || FAILED(uia->CompareElements(parent.Get(), root.Get(), &same)) || !same
+        || FAILED(list->get_CurrentBoundingRectangle(&bounds)) || ::IsRectEmpty(&bounds))
+        return std::nullopt;
+
+    // Other lists (including search results) have different accessible
+    // names. Require the live pane and its label to agree before taking keys.
+    BSTR name = nullptr;
+    const HRESULT result = list->get_CurrentName(&name);
+    const QString label = QString::fromWCharArray(name, ::SysStringLen(name));
+    ::SysFreeString(name);
+    if (FAILED(result) || label.isEmpty())
+        return std::nullopt;
+    const auto folder = frontFolder(window);
+    const QString path = QString::fromStdWString(folder);
+    const QString leaf = QFileInfo(path).fileName();
+    if (folder.empty() || label.compare(leaf.isEmpty() ? path : leaf, Qt::CaseInsensitive) != 0)
+        return std::nullopt;
+    return PaneTyping {folder, bounds};
+}
+
+bool goToInArkeWindow(HWND window, const std::wstring& folder, const std::wstring& select)
+{
+    QStringList names;
+    if (!select.empty())
+        names.append(QFileInfo(QString::fromStdWString(select)).fileName());
+    return kindOf(window) == Kind::Arke && openInArke(window, folder, false, names);
+}
+
+std::optional<QStringList> arkeSelection(HWND window)
+{
+    if (kindOf(window) != Kind::Arke)
+        return std::nullopt;
+    const std::optional<QByteArray> answer = askArke(window, pathtext::arkeStateRequest(true));
+    if (!answer)
+        return std::nullopt;
+    return pathtext::arkeSelection(*answer, reinterpret_cast<quintptr>(window));
+}
+
+QJsonObject arkeSettings()
+{
+    QFile file(qEnvironmentVariable("APPDATA") + u"/Arke/settings.json"_s);
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+
+bool runInArke(const char* id)
+{
+    const QByteArray request = R"({"v":1,"cmd":"run","id":")" + QByteArray(id) + R"("})";
+    if (const HWND window = arkeWindow()) {
+        DWORD pid = 0;
+        if (::GetWindowThreadProcessId(window, &pid))
+            ::AllowSetForegroundWindow(pid);
+        if (const std::optional<QByteArray> answer = askArke(window, request); answer && pathtext::arkeAccepted(*answer))
+            return true;
+    }
+    // Not running, or only in the notification area: its command line starts
+    // it and hands the request over.
+    const std::wstring exe = program(Kind::Arke);
+    if (exe.empty())
+        return false;
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    QString argument = QString::fromLatin1(request);
+    argument.replace(u'"', uR"(\")"_s);
+    return run(exe, LR"(--api ")" + argument.toStdWString() + LR"(")", false);
+}
+
+std::optional<PaneTyping> oneCommanderTyping(HWND window)
 {
     const OneCommanderAutomation automation(window);
     const auto [focus, list] = automation.typingFocus(window);
     if (focus == onecommander::TypingFocus::Other)
         return std::nullopt;
-    return OneCommanderTyping {automation.folder(), list};
+    return PaneTyping {automation.folder(), list};
 }
 
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path)

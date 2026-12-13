@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Controls
 import WinShun
 
 // The capture toolbar's second row (docs/design-capture-roadmap.md, 3.5):
@@ -64,7 +65,7 @@ Item {
     readonly property bool strokeOn: showStroke && p.stroke > 0
     property bool strokeMode: false
     readonly property bool strokeColors: strokeMode && strokeOn
-    readonly property bool showCells: p.cells !== undefined && p.mode !== "solid" && p.mode !== "smooth"
+    readonly property bool showCells: redact && p.cell !== undefined
     // The redaction's shape (box, or along a stroke) is the tool's, so it is not offered for a selected object.
     readonly property bool showShape: redact && p.shape !== undefined && !showObject
     readonly property bool showSpotlight: spotlight && p.spotlightShape !== undefined
@@ -273,6 +274,7 @@ Item {
                 value: panel.p.spotlightOpacity !== undefined ? panel.p.spotlightOpacity : 0
                 presets: panel.p.spotlightOpacities !== undefined ? panel.p.spotlightOpacities : []
                 suffix: "%"
+                widest: "100"
                 onWheeled: (step) => panel.change({spotlightOpacity: panel.clampStep(panel.p.spotlightOpacity ?? 60, step * 5, 10, 100)})
             }
         }
@@ -395,9 +397,11 @@ Item {
                     }
                 }
             }
-            ValueLabel { // a width between the presets ([ and ], the wheel)
+            ValueLabel { // the width in use ([ and ], the wheel): the dots above have no numbers
+                objectName: "widthValue"
                 value: panel.p.width !== undefined ? panel.p.width : 0
                 presets: panel.p.widths !== undefined ? panel.p.widths : []
+                always: true
                 onWheeled: (step) => panel.change({width: panel.clampStep(panel.p.width ?? 4, step, 1, 64)})
             }
         }
@@ -471,6 +475,7 @@ Item {
             ValueLabel {
                 value: panel.p.cornerRadius !== undefined ? panel.p.cornerRadius : 0
                 presets: panel.p.cornerRadii !== undefined ? panel.p.cornerRadii : []
+                zero: true
                 onWheeled: (step) => panel.change({cornerRadius: panel.clampStep(panel.p.cornerRadius ?? 0, step * 2, 0, 64)})
             }
         }
@@ -494,6 +499,7 @@ Item {
                 value: panel.p.markerOpacity !== undefined ? panel.p.markerOpacity : 0
                 presets: panel.p.markerOpacities !== undefined ? panel.p.markerOpacities : []
                 suffix: "%"
+                widest: "100"
                 onWheeled: (step) => panel.change({markerOpacity: panel.clampStep(panel.p.markerOpacity ?? 100, step * 5, 10, 100)})
             }
         }
@@ -546,6 +552,7 @@ Item {
             ValueLabel {
                 value: panel.p.size !== undefined ? panel.p.size : 0
                 presets: panel.p.sizes !== undefined ? panel.p.sizes : []
+                widest: "888"
                 onWheeled: (step) => panel.change({size: panel.clampStep(panel.p.size ?? 18, step, 10, 120)})
             }
         }
@@ -631,24 +638,75 @@ Item {
         }
 
         Separator { visible: panel.showCells }
-        Row { // mosaic cells
+        Row {
+            id: effect
             visible: panel.showCells
-            Repeater {
-                model: panel.p.cells !== undefined ? panel.p.cells : []
-                delegate: WordButton {
-                    required property int modelData
-                    words: String(modelData)
-                    checked: panel.p.cell === modelData
-                    tip: qsTr("格子 %1").arg(modelData)
-                    tipKeys: "[  ]"
-                    onClicked: panel.change({cell: modelData})
-                    onWheeled: (step) => panel.change({cell: panel.clampStep(panel.p.cell ?? 12, step, 3, 64)})
+            readonly property string label: panel.p.mode === "blur" ? qsTr("模糊强度") : qsTr("格子大小")
+            function step(delta: int) {
+                panel.change({cell: panel.clampStep(panel.p.cell, delta, strength.from, strength.to)})
+            }
+
+            WordLabel { words: effect.label }
+            Controls.Slider {
+                id: strength
+                objectName: "redactionStrength"
+                width: 120
+                height: panel.controlHeight
+                padding: 0
+                from: 3
+                to: 64
+                stepSize: 1
+                snapMode: Controls.Slider.SnapAlways
+                value: panel.p.cell ?? 12
+                focusPolicy: Qt.TabFocus
+                Accessible.name: effect.label
+                onMoved: if (value !== panel.p.cell) panel.change({cell: value})
+
+                background: Rectangle {
+                    x: 8
+                    y: panel.snap((strength.height - height) / 2)
+                    width: strength.width - 16
+                    height: 4
+                    radius: height / 2
+                    color: Theme.chipBorder
+                    Rectangle {
+                        width: panel.snap(strength.visualPosition * parent.width)
+                        height: parent.height
+                        radius: parent.radius
+                        color: Theme.accent
+                    }
+                }
+                handle: Rectangle {
+                    x: panel.snap(strength.visualPosition * (strength.width - width))
+                    y: panel.snap((strength.height - height) / 2)
+                    width: 16
+                    height: 16
+                    radius: width / 2
+                    color: Theme.chipActive
+                    border.width: Theme.edge(panel.dpr)
+                    border.color: strength.visualFocus ? Theme.accent : Theme.chipBorder
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: strength.pressed ? 8 : strength.hovered ? 12 : 10
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    onWheel: (wheel) => {
+                        if (wheel.angleDelta.y !== 0)
+                            effect.step(Math.sign(wheel.angleDelta.y))
+                        wheel.accepted = true
+                    }
                 }
             }
             ValueLabel {
-                value: panel.p.cell !== undefined ? panel.p.cell : 0
-                presets: panel.p.cells !== undefined ? panel.p.cells : []
-                onWheeled: (step) => panel.change({cell: panel.clampStep(panel.p.cell ?? 12, step, 3, 64)})
+                value: panel.p.cell ?? 0
+                always: true
+                onWheeled: (step) => effect.step(step)
             }
         }
 
@@ -927,18 +985,32 @@ Item {
         }
     }
 
-    // A width, size or cell between the presets ([ and ] go through more
-    // steps): shown beside them, so the panel never hides what is in use.
+    // A width, size or cell ([ and ] and the wheel go through more steps than
+    // the presets): its number shown beside them, so the panel never hides
+    // what is in use. Where the presets show no number (the line widths) it
+    // is always there; where they do, only between them. Either way the label
+    // is there and keeps the width of the longest number, so that the panel does
+    // not grow and shrink while the wheel turns (GitHub #657).
     component ValueLabel: WordLabel {
         id: valLabel
         property int value
         property var presets: []
         property string suffix: ""
+        property bool always: false // the presets' buttons have no number on them
+        property bool zero: false // 0 is a value too (a corner radius), not "none"
+        property string widest: "88" // the longest the number reads, without the suffix
         signal wheeled(int step)
 
-        visible: value > 0 && presets.indexOf(value) < 0
-        words: String(value) + suffix
+        visible: value > 0 || zero
+        words: always || presets.indexOf(value) < 0 ? String(value) + suffix : ""
+        minWidth: Math.ceil((widestMetrics.advanceWidth + 2 * panel.textPad) / 4) * 4
         strong: true
+
+        TextMetrics {
+            id: widestMetrics
+            text: valLabel.widest + valLabel.suffix
+            font.pixelSize: Theme.fontCaption
+        }
 
         MouseArea {
             anchors.fill: parent

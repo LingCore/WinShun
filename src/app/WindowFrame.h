@@ -51,6 +51,12 @@ public:
     ~WindowFrame() override;
 
     void setWindow(QWindow* window); // created, not shown yet
+    void setCaptionGestures(bool doubleClick, bool middleClick)
+    {
+        m_captionDoubleClick = doubleClick;
+        m_captionMiddleClick = middleClick;
+        m_captionMiddlePressed = false;
+    }
 
     // Pressing here drags the window; a double click emits doubleClicked().
     Q_INVOKABLE void addDragArea(QQuickItem* item);
@@ -122,6 +128,7 @@ signals:
     void navigateBack();
     void navigateForward();
     void doubleClicked(); // on a drag area
+    void captionMiddleClicked();
     void handleClicked(Qt::MouseButton button); // see addHandle
     void frameShown(); // see afterNextFrame
     void sideGrabbed(bool left); // see setSideSizing
@@ -162,6 +169,10 @@ private:
     bool m_noActivate = false;
     bool m_resizable = false;
     bool m_fixedSize = false;
+    bool m_captionDoubleClick = false;
+    bool m_captionMiddleClick = false;
+    bool m_captionMiddlePressed = false;
+    QPoint m_captionMiddlePress;
     bool m_sideSizing = false;
     bool m_browserNavigation = false;
     int m_xButtonDown = 0;

@@ -5,6 +5,7 @@
 #include "Geometry.h"
 #include "PictureWrite.h"
 #include "QrCode.h"
+#include "RoundedCorners.h"
 #include "platform/Foreground.h"
 #include "platform/KeyRouter.h" // kOwnInput
 #include "platform/Shell.h"
@@ -1845,6 +1846,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         && needsDesktopBand(action, ocrOnly);
     if (!m_putBack && !m_exitFullScreenOnHide)
         m_fullScreen = nullptr;
+    const int cornerRadius = CaptureSession::roundsPicture(action) ? m_session.cornerRadius() : 0;
     QImage picture;
     QByteArray project;
     std::optional<QList<RedactLine>> prescanned;
@@ -1886,7 +1888,7 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
                 origin = overlay.model->rect().topLeft() + rect.topLeft();
                 dpr = overlay.model->dpr();
                 const auto shot = std::ranges::find(m_shots, overlay.monitor(), &Grabber::Shot::monitor);
-                if ((action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
+                if (!cornerRadius && (action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePrevious)
                     && !isPdfExtension(savePath) && m_historyAt < 0 && shot != m_shots.end() && shot->hdrPixels) {
                     if (HdrPixels region = shot->hdrPixels->copy(rect); !region.isNull())
                         hdr = std::make_shared<HdrPixels>(std::move(region));
@@ -1909,6 +1911,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         } else if (!picture.isNull() && !m_session.hasAnnotations() && m_session.annotationScreen() == screen) {
             prescanned = annotation->prescannedLines(rect);
         }
+        if (cornerRadius)
+            picture = roundedCorners(std::move(picture), cornerRadius);
     } else {
         // Ended on a capture brought back from the history: that one stays in
         // the history, and the draft is what was drawn on the live screens.

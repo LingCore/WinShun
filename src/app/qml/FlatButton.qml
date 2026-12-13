@@ -69,6 +69,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: button.text.length > 0
             text: button.text
+            textFormat: Text.PlainText
             color: button.foreground
             font.pixelSize: button.fontSize
             font.weight: surface.out("fontWeight", Font.Normal)
@@ -94,10 +95,14 @@ Rectangle {
     }
 
     // Keyboard focus: its ring, made the first time the button has it (FocusRing).
+    property bool insetFocusRing: false
     property Item focusRing: null
     onActiveFocusChanged: {
         if (activeFocus && !focusRing)
-            focusRing = Qt.createComponent("FocusRing.qml").createObject(button, { host: button }) as Item
+            focusRing = Qt.createComponent("FocusRing.qml").createObject(button, {
+                host: button,
+                margin: Qt.binding(() => button.insetFocusRing ? 1 : -3)
+            }) as Item
     }
 
     MouseArea {

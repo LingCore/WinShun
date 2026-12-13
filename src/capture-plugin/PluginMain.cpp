@@ -3,6 +3,7 @@
 // DLL path and calls winshunCaptureMain here: Qt, ONNX Runtime and the OCR
 // models are Win顺's own, nothing of them comes with the plugin.
 
+#include "../app/UiLanguage.h"
 #include "CaptureApp.h"
 #include "CapturePreview.h"
 #include "DiagnosticLog.h"
@@ -143,10 +144,8 @@ extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirN
     ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     applyUiFont(appDir);
     const QLocale locale(qEnvironmentVariable("WINSHUN_RECORDING_LOCALE", u"zh_CN"_s));
-    QLocale::setDefault(locale);
     QTranslator translation;
-    if (locale.language() == QLocale::English && translation.load(u":/i18n/capture_en.qm"_s))
-        QCoreApplication::installTranslator(&translation);
+    ws::uiLanguage::apply(translation, u"capture"_s, locale.name());
     return ws::capture::recording::recordingWorkerMain();
 }
 

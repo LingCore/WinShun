@@ -331,6 +331,11 @@ std::vector<Entry> buildCatalog()
                     "Explorer and Opus typing. Punctuation, shortcuts, menus, the sidebar and edit fields stay in "
                     "OneCommander."},
         &Settings::oneCommanderTyping));
+    add(boolean({"Launcher/ArkeTyping", QT_TRANSLATE_NOOP("AiSettings", "在 Arke 里直接打字搜索"),
+                    "files_and_dialogs", 1,
+                    "In an Arke file list, letters and digits open Win顺 to search the active pane's folder. "
+                    "Off by default. Edit fields, the sidebar, shortcuts and punctuation stay in Arke."},
+        &Settings::arkeTyping));
     add(boolean({"Launcher/EverythingCompat", QT_TRANSLATE_NOOP("AiSettings", "让其他软件把 Win顺 当作 Everything 搜索"),
                     "files_and_dialogs", 1,
                     "Win顺 answers the queries programs send to Everything (its IPC window): Directory Opus, Total "
@@ -365,6 +370,10 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/FolderMenuDesktop", QT_TRANSLATE_NOOP("AiSettings", "在桌面的空白处双击"), "files_and_dialogs", 2,
                     "The folder menu comes up on a double click on the desktop."},
         &Settings::folderMenuDesktop));
+    add(boolean({"Launcher/FolderMenuArke", QT_TRANSLATE_NOOP("AiSettings", "在 Arke 的空白处双击"), "files_and_dialogs", 2,
+                    "The folder menu comes up on a double click (or middle click, as set) on blank space in an Arke file list, "
+                    "should Arke be installed."},
+        &Settings::folderMenuArke));
     add(boolean({"Launcher/FolderMenuDouble", QT_TRANSLATE_NOOP("AiSettings", "用鼠标左键双击打开文件夹菜单"), "files_and_dialogs", 2,
                     "Open the enabled blank-space folder menu with a double click of the left mouse button. On by default; with it off the menu can still come from the middle button or the hotkey."},
         &Settings::folderMenuDouble));
@@ -624,7 +633,8 @@ std::vector<Entry> buildCatalog()
         &Settings::language,
         {{u"system"_s, u"the language Windows is shown in"_s, QT_TRANSLATE_NOOP("AiSettings", "跟随系统")},
             {u"zh"_s, u"Simplified Chinese"_s, "简体中文"},
-            {u"en"_s, u"English"_s, "English"}}));
+            {u"en"_s, u"English"_s, "English"},
+            {u"ru"_s, u"Russian"_s, "Русский"}}));
 
     // ---- 搜索范围 ----
     {
@@ -786,6 +796,12 @@ std::vector<Entry> buildCatalog()
                     "Show file sizes in compact search results alongside the modification date when enabled. "
                     "Off by default; size sorting always shows sizes. Folders and unknown sizes stay blank."},
         &Settings::showFileSize));
+    add(boolean({"Results/LiveRefresh", QT_TRANSLATE_NOOP("AiSettings", "窗口开着时自动刷新结果"), "results", 1,
+                    "While the search window is open, the list searches again by itself when files are added, renamed, "
+                    "removed or rewritten (once a second at most; the selected row stays). Not the 内容 tab, apps or a "
+                    "plugin's command list. On by default. Off: the list shows what was found when it was last searched, "
+                    "until the window is opened again or the words change."},
+        &Settings::liveRefresh));
     add(boolean({"Results/TypeCounts", QT_TRANSLATE_NOOP("AiSettings", "类型标签显示数量"), "results", 3,
                     "Each file type chip under the search box in Files says how many of the typed query's matches are "
                     "of that type. On by default."},
@@ -1220,7 +1236,7 @@ std::vector<Entry> buildCatalog()
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "在资源管理器或桌面弹出文件夹快捷菜单");
         else if (e.key == u"Launcher/FolderMenuDouble" || e.key == u"Launcher/FolderMenuMiddle")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "触发方式");
-        else if (e.key == u"Launcher/FolderMenuExplorer" || e.key == u"Launcher/FolderMenuDesktop")
+        else if (e.key == u"Launcher/FolderMenuExplorer" || e.key == u"Launcher/FolderMenuDesktop" || e.key == u"Launcher/FolderMenuArke")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "触发位置");
         else if (e.key.startsWith(u"Launcher/FolderMenuItem"))
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "菜单里的操作");
@@ -1252,6 +1268,7 @@ std::vector<Entry> buildCatalog()
         add(hidden(key));
     // Where the 捐赠 button stands: the user's to move, after the author's word that comes with it.
     add(hidden("Appearance/DonateOnGleaningPage"));
+    add(hidden("Gleaning/SeenWorks")); // which works the 拾穗计划 page has shown: bookkeeping
     return t;
 }
 
@@ -2323,6 +2340,7 @@ void checkFolderMenuOneLeft(Plan& plan)
     const Settings& s = plan.result.settings;
     if (!s.folderMenuDouble && !s.folderMenuMiddle && (changed(u"Launcher/FolderMenuDouble"_s) || changed(u"Launcher/FolderMenuMiddle"_s)))
         plan.problems.push_back(u"Launcher/FolderMenuDouble, Launcher/FolderMenuMiddle: at least one of them stays on."_s);
+    // Arke's alone would not do: the program may not be there.
     if (!s.folderMenuExplorer && !s.folderMenuDesktop && (changed(u"Launcher/FolderMenuExplorer"_s) || changed(u"Launcher/FolderMenuDesktop"_s)))
         plan.problems.push_back(u"Launcher/FolderMenuExplorer, Launcher/FolderMenuDesktop: at least one of them stays on."_s);
     if (!s.folderMenuFavoriteFolders && !s.folderMenuFavoriteFiles && !s.folderMenuFavoriteApps

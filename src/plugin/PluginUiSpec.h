@@ -41,7 +41,10 @@ inline constexpr int kDefaultHeight = 520;
 inline constexpr int kMinWindowWidth = 320;
 inline constexpr int kMaxWindowWidth = 1600;
 inline constexpr int kMinWindowHeight = 220;
+inline constexpr int kMinCollapsedWindowHeight = 48;
 inline constexpr int kMaxWindowHeight = 1200;
+inline constexpr int kMaxTitleBarActions = 4;
+inline constexpr int kMaxShortcuts = 12;
 
 struct Context {
     QString pluginDir;
@@ -69,6 +72,17 @@ struct WindowSpec {
     bool resizable = true;
     bool rememberSize = true;
     bool closeOnEscape = true;
+    bool closeOnCtrlD = false;
+    bool collapsible = false;
+    bool collapsed = false;
+    bool alwaysOnTop = false;
+    bool hasAlwaysOnTop = false;
+    bool toggleTopmostOnCtrlT = false;
+    int collapsedHeight = 48;
+    QJsonArray titleBarActions;
+    QString titleBarDoubleClickAction;
+    bool closeOnTitleBarMiddleClick = false;
+    QJsonArray shortcuts;
     bool scrollable = true;
     int padding = 16;
     QJsonArray toolbar;
@@ -86,6 +100,8 @@ struct UpdateSpec {
     bool hasIcon = false;
     QString iconSource;
     QString iconGlyph;
+    std::optional<bool> collapsed;
+    std::optional<bool> alwaysOnTop;
     std::optional<QJsonArray> toolbar;
     std::optional<QJsonArray> body;
     bool clearFooter = false;

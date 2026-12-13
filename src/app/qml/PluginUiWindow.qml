@@ -39,7 +39,8 @@ Window {
     readonly property var toolbarItems: asList(controller.toolbar)
     readonly property bool hasToolbar: toolbarItems.length > 0
     readonly property bool toolbarHasFiller: toolbarItems.some(n => Boolean(n && (n.fill || (n.type === "spacer" && n.size === undefined))))
-    readonly property bool hasFooter: activeNoticeText.length > 0 || footerText.length > 0 || footerActions.length > 0
+    readonly property bool hasFooter: !controller.collapsed
+                                      && (activeNoticeText.length > 0 || footerText.length > 0 || footerActions.length > 0)
 
     function toneColor(tone) {
         if (tone === "ok") return Theme.success
@@ -116,8 +117,33 @@ Window {
 
     Shortcut {
         sequence: "Escape"
+        autoRepeat: false
         enabled: window.controller.closeOnEscape
         onActivated: window.close()
+    }
+    Repeater {
+        model: window.controller.shortcuts
+        delegate: Item {
+            id: shortcutEntry
+            required property var modelData
+            Shortcut {
+                autoRepeat: false
+                sequence: String(shortcutEntry.modelData.sequence)
+                onActivated: window.controller.shortcutEvent(String(shortcutEntry.modelData.id))
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+D"
+        autoRepeat: false
+        enabled: window.controller.closeOnCtrlD
+        onActivated: window.close()
+    }
+    Shortcut {
+        sequence: "Ctrl+T"
+        autoRepeat: false
+        enabled: window.controller.toggleTopmostOnCtrlT
+        onActivated: window.controller.toggleTopmost()
     }
 
     Component {
@@ -138,11 +164,13 @@ Window {
         title: window.title
         iconSource: window.controller.iconSource
         iconGlyph: window.controller.iconGlyph
-        maximizable: window.controller.resizable
+        maximizable: window.controller.resizable && !window.controller.collapsed
+        height: window.controller.collapsed ? window.controller.collapsedHeight : 48
         leadingTools: [
             Tag {
                 id: sourceTag
                 objectName: "pluginUiSourceTag"
+                width: Math.min(implicitWidth, Math.max(64, titleBar.titleSpace * 0.6))
                 dpr: window.dpr
                 text: window.controller.official
                       ? window.controller.pluginName
@@ -150,18 +178,74 @@ Window {
                 HoverHandler { id: sourceHover }
                 HoverTip {
                     target: sourceHover.hovered ? sourceTag : null
-                    text: window.controller.pluginId
+                    text: window.controller.pluginName + " · " + window.controller.pluginId
                     dpr: window.dpr
                 }
             }
         ]
+        tools: Row {
+            spacing: 2
+            FlatButton {
+                id: unpin
+                objectName: "pluginUiUnpin"
+                visible: window.controller.alwaysOnTop
+                dpr: window.dpr
+                flat: true
+                role: "toolbar"
+                glyph: "ph-fill:push-pin"
+                insetFocusRing: true
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("取消置顶")
+                Accessible.onPressAction: clicked()
+                onClicked: window.controller.toggleTopmost()
+                HoverTip {
+                    target: unpin.hovered ? unpin : null
+                    text: unpin.Accessible.name
+                    dpr: window.dpr
+                }
+            }
+            Repeater {
+                model: window.controller.titleBarActions
+                delegate: FlatButton {
+                    id: titleAction
+                    required property var modelData
+                    objectName: "pluginUiChromeAction_" + String(modelData.id)
+                    dpr: window.dpr
+                    readonly property string label: String(modelData.text || "")
+                    glyph: String(modelData.icon || "")
+                    // Use the PH icon alone when supplied. Keep a bounded label for text-only actions.
+                    TextMetrics {
+                        id: actionLabel
+                        text: titleAction.label
+                        font.pixelSize: titleAction.fontSize
+                        elide: Text.ElideRight
+                        elideWidth: 40
+                    }
+                    text: glyph.length > 0 ? "" : actionLabel.elidedText
+                    fontSize: Theme.fontCaption
+                    insetFocusRing: true
+                    flat: true
+                    role: "toolbar"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: label || String(modelData.tooltip || modelData.id)
+                    Accessible.onPressAction: clicked()
+                    onClicked: window.controller.chromeAction(String(modelData.id || ""))
+                    HoverTip {
+                        target: titleAction.hovered && text.length > 0 ? titleAction : null
+                        text: String(titleAction.modelData.tooltip || titleAction.label || titleAction.modelData.id)
+                        dpr: window.dpr
+                    }
+                }
+            }
+        }
     }
 
     // Optional pinned toolbar under title bar.
     Item {
         id: toolbarArea
         objectName: "pluginUiToolbar"
-        visible: window.hasToolbar
+        visible: !window.controller.collapsed && window.hasToolbar
+        enabled: visible
         anchors.top: titleBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -203,7 +287,7 @@ Window {
 
     Hook {
         id: toolbarSeam
-        visible: window.hasToolbar
+        visible: !window.controller.collapsed && window.hasToolbar
         anchors.top: toolbarArea.bottom
         width: parent.width
         height: visible ? toolbarSeam.out("thickness", Theme.edge(window.dpr)) : 0
@@ -215,6 +299,8 @@ Window {
     Item {
         id: bodyHost
         objectName: "pluginUiBody"
+        visible: !window.controller.collapsed
+        enabled: visible
         anchors.top: window.hasToolbar ? toolbarSeam.bottom : titleBar.bottom
         anchors.bottom: window.hasFooter ? footerBar.top : parent.bottom
         anchors.left: parent.left
@@ -307,6 +393,7 @@ Window {
         id: footerBar
         objectName: "pluginUiFooter"
         visible: window.hasFooter
+        enabled: visible
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

@@ -74,36 +74,60 @@ Window {
         readonly property real edgeTop: Math.max(0, Math.min(height, overlay.py(overlay.shown.y)))
         readonly property real edgeRight: Math.max(0, Math.min(width, overlay.px(overlay.shown.x + overlay.shown.width)))
         readonly property real edgeBottom: Math.max(0, Math.min(height, overlay.py(overlay.shown.y + overlay.shown.height)))
+        // 圆角 (the toolbar's button): the selection's corners are rounded, in logical px
+        // here; none while only a window is hovered. One ring takes the place of the four bars.
+        readonly property real cornerRadius: !overlay.selectedHere ? 0
+            : Math.min(overlay.px(overlay.session.cornerRadius), overlay.px(overlay.selection.width) / 2,
+                       overlay.py(overlay.selection.height) / 2)
+        readonly property bool rounded: cornerRadius > 0
 
         anchors.fill: parent
         visible: overlay.screenModel.dimmed
 
         Rectangle {
+            visible: !shade.rounded || !shade.clearHere
             width: parent.width
             height: shade.clearHere ? shade.edgeTop : parent.height
             color: shade.tint
         }
         Rectangle {
-            visible: shade.clearHere
+            visible: shade.clearHere && !shade.rounded
             y: shade.edgeBottom
             width: parent.width
             height: parent.height - shade.edgeBottom
             color: shade.tint
         }
         Rectangle {
-            visible: shade.clearHere
+            visible: shade.clearHere && !shade.rounded
             y: shade.edgeTop
             width: shade.edgeLeft
             height: shade.edgeBottom - shade.edgeTop
             color: shade.tint
         }
         Rectangle {
-            visible: shade.clearHere
+            visible: shade.clearHere && !shade.rounded
             x: shade.edgeRight
             y: shade.edgeTop
             width: parent.width - shade.edgeRight
             height: shade.edgeBottom - shade.edgeTop
             color: shade.tint
+        }
+        Rectangle { // a ring around the selection, wide enough to reach every corner of the window; its inner edge is the rounded selection
+            id: ring
+
+            readonly property real reach: Math.ceil(Math.hypot(shade.width, shade.height)) + 2
+
+            visible: shade.clearHere && shade.rounded
+            objectName: "captureCornerRing"
+            x: overlay.px(overlay.shown.x) - reach
+            y: overlay.py(overlay.shown.y) - reach
+            width: overlay.px(overlay.shown.width) + 2 * reach
+            height: overlay.py(overlay.shown.height) + 2 * reach
+            radius: shade.cornerRadius + reach
+            color: "transparent"
+            border.width: reach
+            border.color: shade.tint
+            antialiasing: true
         }
     }
 

@@ -43,6 +43,8 @@ struct Item {
     QString id;
     QString title;
     QString subtitle;
+    QString partOfSpeech;
+    QString presentation;
     // The second line while the keyboard is on another row ("按 ↑ 选中，再
     // Enter 接收" on a row that came in above it); empty: `subtitle` always.
     QString subtitleAway;

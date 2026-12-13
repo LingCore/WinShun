@@ -2084,7 +2084,7 @@ void Clipboard::dragOut(int row)
     } else {
         // Words and pictures written first, in a folder of their own under the
         // names they make; files and folders go as they are.
-        clipfiles::Plan plan = clipfiles::plan(*m_store, clips, QLocale().language() == QLocale::English);
+        clipfiles::Plan plan = clipfiles::plan(*m_store, clips, QLocale().language() != QLocale::Chinese);
         clipfiles::Plan written;
         QStringList originals;
         for (clipfiles::Planned& file : plan.files) {
@@ -2136,7 +2136,7 @@ void Clipboard::saveAsFiles(int row, bool merged)
     if (clips.empty())
         return;
     clipfiles::Plan plan
-        = clipfiles::plan(*m_store, clips, QLocale().language() == QLocale::English, merged, separator());
+        = clipfiles::plan(*m_store, clips, QLocale().language() != QLocale::Chinese, merged, separator());
     if (plan.files.empty()) {
         flash(tr("这些文件已经不存在了"));
         return;
@@ -2195,7 +2195,7 @@ void Clipboard::sendLan(int row)
         flash(tr("图片还在保存，请稍后再试"));
         return;
     }
-    const auto plan = clipfiles::planSend(*m_store, clips, QLocale().language() == QLocale::English, separator());
+    const auto plan = clipfiles::planSend(*m_store, clips, QLocale().language() != QLocale::Chinese, separator());
     if (!plan.text.isEmpty()) {
         emit lanSendRequested(plan.text, {});
         return;

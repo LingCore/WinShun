@@ -34,6 +34,10 @@ using OnData = std::function<void(std::string_view chunk)>;
 Response post(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
     const std::atomic_bool* canceled = nullptr, const std::map<std::string, std::string>& extraHeaders = {},
     const OnData& onData = {});
+// Streams a download to a sink without retaining the body. A false return
+// stops the transfer (for example when the destination disk is full).
+using DownloadSink = std::function<bool(std::string_view)>;
+Response get(const std::string& url, int budgetMs, const std::atomic_bool* canceled, const DownloadSink& sink);
 
 // A 429 that says "busy, ask again" (too many requests at once, too often,
 // the service overloaded), not one that says the quota or the balance is

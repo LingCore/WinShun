@@ -45,6 +45,16 @@ private slots:
         QCOMPARE(pathtext::pathFromText(u"\\\\wsl$\\Ubuntu\\home\\Dev\\"_s), u"\\\\wsl.localhost\\Ubuntu\\home\\Dev"_s);
     }
 
+    void explicitStart()
+    {
+        const auto path = LR"(\\wsl$\Dev Linux\home\file name)";
+        QCOMPARE(wsl::startArguments(path, wsl::State::Stopped),
+            (QStringList {u"--distribution"_s, u"Dev Linux"_s, u"--exec"_s, u"/bin/true"_s}));
+        for (const auto state : {wsl::State::Unknown, wsl::State::Running, wsl::State::NotRegistered})
+            QVERIFY(wsl::startArguments(path, state).isEmpty());
+        QVERIFY(wsl::startArguments(LR"(\\nas\share)", wsl::State::Stopped).isEmpty());
+    }
+
     void cliNames()
     {
         const QString names = u"Ubuntu-24.04\r\nDebian\r\n测试\r\n"_s;

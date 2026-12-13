@@ -2103,6 +2103,33 @@ private slots:
         QVERIFY(!pathtext::arkeAccepted({}));
     }
 
+    // What Space in Arke previews next (GitHub #669): the selection of the
+    // active pane of the window asked about, as its "state" answer has it.
+    void arkeSelected()
+    {
+        QCOMPARE(pathtext::arkeStateRequest(true), QByteArray(R"({"v":1,"cmd":"state","selection":true})"));
+        const QByteArray reply = R"({"v":1,"windows":[
+            {"hwnd":"0x10","active":true,"tabs":[
+              {"active":false,"panes":[{"active":true,"location":{"kind":"folder","path":"D:\\x"},"selection":["D:\\x\\old.txt"]}]},
+              {"active":true,"panes":[
+                {"active":false,"location":{"kind":"folder","path":"E:\\y"},"selection":["E:\\y\\other.txt"]},
+                {"active":true,"location":{"kind":"folder","path":"D:\\工作"},
+                 "selection":["D:\\工作\\报告.docx","\\\\nas\\共享\\a.png","sftp:\/\/h\/b.txt",""]}]}]},
+            {"hwnd":"0x20","active":false,"tabs":[{"active":true,"panes":[{"active":true,"selection":[]}]}]}]})";
+        QCOMPARE(pathtext::arkeSelection(reply, 0x10), QStringList({u"D:\\工作\\报告.docx"_s, u"\\\\nas\\共享\\a.png"_s}));
+        QVERIFY(pathtext::arkeSelection(reply, 0x20).isEmpty()); // that window's: nothing
+        QVERIFY(pathtext::arkeSelection(reply, 0x30).isEmpty()); // not in the answer
+        QVERIFY(pathtext::arkeSelection("not json", 0x10).isEmpty());
+
+        // Shift+↓ added one: that one; many at once (Ctrl+A): the one shown stays.
+        const QStringList three {u"C:\\a"_s, u"C:\\b"_s, u"C:\\c"_s};
+        QCOMPARE(pathtext::pickSelected(three, {u"C:\\a"_s, u"C:\\b"_s}, u"C:\\b"_s), 2);
+        QCOMPARE(pathtext::pickSelected(three, {u"C:\\b"_s}, u"C:\\b"_s), 1);
+        // Opened on the second of several: it stays.
+        QCOMPARE(pathtext::pickSelected(three, {}, u"C:\\b"_s), 1);
+        QCOMPARE(pathtext::pickSelected({}, {u"C:\\a"_s}, u"C:\\a"_s), -1);
+    }
+
     // A command of the user's own for another file manager, with {path}.
     void customFileManagerCommand()
     {
@@ -2920,8 +2947,29 @@ private slots:
         QCOMPARE(q.filter.minSize, packSize(mb));
         QCOMPARE(q.filter.maxSize, packSize(16 * mb - 1));
         q = ws::parseQuery(u"size:>100mb size:<1gb"_s); // both: the narrower bounds
-        QCOMPARE(q.filter.minSize, packSize(100 * mb + 1));
-        QCOMPARE(q.filter.maxSize, packSize(1024 * mb - 1));
+        QVERIFY(!q.filter.fits(0, packSize(100 * mb), false));
+        QVERIFY(!q.filter.fits(0, packSize(1024 * mb), false));
+        QVERIFY(q.filter.fits(0, packSize(101 * mb), false));
+        QVERIFY(q.filter.fits(0, packSize(1023 * mb), false));
+        q = ws::parseQuery(u"size:>=100mb size:<=1gb"_s);
+        QVERIFY(q.filter.fits(0, packSize(100 * mb), false));
+        QVERIFY(q.filter.fits(0, packSize(1024 * mb), false));
+        QVERIFY(!ws::parseQuery(u"size:huge"_s).filter.fits(0, packSize(128 * mb), false));
+        QVERIFY(ws::parseQuery(u"size:gigantic"_s).filter.fits(0, packSize(128 * mb), false));
+        QVERIFY(!ws::parseQuery(u"size:>18446744073709551615"_s).filter.fits(0, packSize(1), false));
+        QVERIFY(!ws::parseQuery(u"size:>=0"_s).filter.fits(0, kUnknownSize, true));
+        QVERIFY(ws::parseQuery(u"size:>=0"_s).filter.fits(0, packSize(0), false));
+        EntryFilter knownSize;
+        knownSize.merge(ws::parseQuery(u"size:>=0"_s).filter);
+        QVERIFY(knownSize.bySize());
+        QVERIFY(!knownSize.fits(0, kUnknownSize, false));
+        QCOMPARE(knownSize.maxSize, kUnknownSize); // no upper bound to send to plugins
+        QVERIFY(ws::parseQuery(u"size:>1073741823"_s).filter.fits(0, packSize(1024 * mb), false));
+        QVERIFY(ws::parseQuery(u"size:<1073741825"_s).filter.fits(0, packSize(1024 * mb), false));
+        QVERIFY(!ws::parseQuery(u"size:=1mb"_s).filter.fits(0, packSize(2 * mb), false));
+        QVERIFY(ws::parseQuery(u"size:=1mb"_s).filter.fits(0, packSize(mb), false));
+        QVERIFY(!ws::parseQuery(u"size:<0"_s).filter.fits(0, packSize(0), false));
+        QVERIFY(!ws::parseQuery(u"size:>1gb"_s).filter.fits(0, packSize(1024 * mb), false));
         q = ws::parseQuery(u"size:abc"_s); // not a size: a word
         QCOMPARE(q.terms.size(), std::size_t {1});
         QVERIFY(!q.filter.any());
@@ -5991,6 +6039,36 @@ private slots:
             QCOMPARE(index.findPath(t + L"\\there") != kNoEntry, !moveOnly);
             QCOMPARE(index.findPath(t + L"\\there\\sub") != kNoEntry, !moveOnly);
         }
+    }
+
+    // 自动刷新结果 asks the index whether it was written to since it last
+    // looked: reading does not move the count, every writer does, and a count
+    // that has moved is what searching the list again is for.
+    void writeCountMovesWithWriters()
+    {
+        FileIndex index;
+        QCOMPARE(index.writeCount(), std::uint64_t {0});
+        {
+            const auto lock = index.readLock();
+            QCOMPARE(index.writeCount(), std::uint64_t {0});
+        }
+        EntryId root = kNoEntry;
+        {
+            auto lock = index.writeLock();
+            root = index.addRoot("C:");
+        }
+        const std::uint64_t built = index.writeCount();
+        QVERIFY(built > 0);
+        {
+            const auto lock = index.tryReadLock();
+            QVERIFY(lock.owns_lock());
+            QCOMPARE(index.writeCount(), built);
+        }
+        {
+            auto lock = index.writeLock();
+            index.add(root, "new.txt", 0);
+        }
+        QVERIFY(index.writeCount() > built);
     }
 
     // A chosen folder deleted: its entries go, and it is "not found"; made
@@ -13080,6 +13158,28 @@ private slots:
         QVERIFY(!NameMatcher(ws::parseQuery(u"报告"_s)).isExactName(u"报告书.docx"_s, false));
     }
 
+    void catalogShortcutsRespectQuickFilters()
+    {
+        AppInfo app;
+        app.name = u"Visual Studio Code"_s;
+        app.prepare();
+        PlaceInfo place;
+        place.name = u"查看网络连接"_s;
+        place.ownKeywords = {u"网卡"_s};
+        place.prepare();
+        // SearchEngine passes the typed query and a matcher with the panel's conditions.
+        const auto filtered = [](ParsedQuery query) {
+            query.conditions = parseConditions({u"ext:pdf"_s});
+            return NameMatcher(query);
+        };
+        for (const auto& text : {u"vsc"_s, u"vscode"_s, u"vcode"_s}) {
+            const auto query = ws::parseQuery(text);
+            QVERIFY(searchApps({app}, query, filtered(query), {}, {}, FuzzyMode::On).empty());
+        }
+        const auto query = ws::parseQuery(u"网卡"_s);
+        QVERIFY(searchPlaces({place}, query, filtered(query), {}).empty());
+    }
+
     void appSearch()
     {
         const auto app = [](const QString& name, const QString& id, const QString& target,
@@ -13133,6 +13233,9 @@ private slots:
         QCOMPARE(names(u"jsq"_s), QStringList {u"计算器"_s}); // pinyin initials
         QCOMPARE(names(u"jisuan"_s), QStringList {u"计算器"_s});
         QCOMPARE(names(u"vsc"_s), QStringList {u"Visual Studio Code"_s}); // initials of the words
+        QVERIFY(names(u"^vsc$"_s).isEmpty());
+        QVERIFY(names(u"vsc size:>1mb"_s).isEmpty());
+        QCOMPARE(names(u"^Visual"_s), QStringList {u"Visual Studio Code"_s});
         QCOMPARE(names(u"winword"_s), QStringList {u"Word"_s}); // the program's file name
         QCOMPARE(names(u"telegram"_s), (QStringList {u"Telegram"_s, u"Telegram FAQ"_s, u"Uninstall Telegram"_s}));
         QCOMPARE(names(u"telegram !faq"_s), (QStringList {u"Telegram"_s, u"Uninstall Telegram"_s}));
@@ -14233,6 +14336,8 @@ private slots:
         };
 
         QCOMPARE(names(u"网卡"_s).value(0), u"查看网络连接"_s); // an own keyword
+        QVERIFY(names(u"^网卡$"_s).isEmpty()); // anchors apply to the name
+        QCOMPARE(names(u"^查看网络连接$"_s), QStringList {u"查看网络连接"_s});
         QCOMPARE(names(u"NCPA.cpl"_s), QStringList {u"查看网络连接"_s});
         // Pinyin of a keyword, above a name the initials merely touch (我看)...
         QCOMPARE(names(u"wk"_s), (QStringList {u"查看网络连接"_s, u"当我看向别处时，自动调暗屏幕"_s}));

@@ -269,6 +269,7 @@ void SettingsEditor::setSettings(const Settings& settings)
     m_settings = settings;
     m_previewHotkeyError.clear();
     m_openHotkeyError.clear();
+    m_fileActionError.clear();
     emit changed();
     emit doubleTapActionsChanged();
     emit trayActionsChanged();
@@ -325,6 +326,14 @@ void SettingsEditor::setShowFileSize(bool on)
     if (m_settings.showFileSize == on)
         return;
     m_settings.showFileSize = on;
+    commit();
+}
+
+void SettingsEditor::setLiveRefresh(bool on)
+{
+    if (m_settings.liveRefresh == on)
+        return;
+    m_settings.liveRefresh = on;
     commit();
 }
 
@@ -779,6 +788,19 @@ void SettingsEditor::setDonateOnGleaningPage(bool on)
     commit();
 }
 
+void SettingsEditor::markGleaningSeen(const QStringList& ids)
+{
+    bool added = false;
+    for (const QString& id : ids) {
+        if (!id.isEmpty() && !m_settings.gleaningSeenWorks.contains(id)) {
+            m_settings.gleaningSeenWorks.append(id);
+            added = true;
+        }
+    }
+    if (added)
+        commit();
+}
+
 void SettingsEditor::setHoverTips(bool on)
 {
     if (m_settings.hoverTips == on)
@@ -852,6 +874,8 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
         error = tr("这个快捷键已用于全局操作，请换一个");
     if (error.isEmpty() && !value.isEmpty() && value == m_settings.openHotkey)
         error = tr("这个快捷键已用来打开结果，请换一个");
+    if (m_settings.fileHotkeyTaken(value))
+        error = tr("这个快捷键已用于其他文件操作，请换一个");
     m_previewHotkeyError = error;
     if (!error.isEmpty() || value == m_settings.previewHotkey) {
         emit changed();
@@ -874,12 +898,77 @@ void SettingsEditor::setOpenHotkey(const QString& shortcut)
     } else if (!value.isEmpty() && value == m_settings.previewHotkey) {
         error = tr("这个快捷键已用于预览，请换一个");
     }
+    if (m_settings.fileHotkeyTaken(value))
+        error = tr("这个快捷键已用于其他文件操作，请换一个");
     m_openHotkeyError = error;
     if (!error.isEmpty() || value == m_settings.openHotkey) {
         emit changed();
         return;
     }
     m_settings.openHotkey = value;
+    commit();
+}
+
+QVariantList SettingsEditor::resultPrograms() const
+{
+    QVariantList result;
+    for (const auto& program : m_settings.resultPrograms)
+        result.append(QVariantMap {{u"name"_s, QFileInfo(program.path).completeBaseName()},
+            {u"path"_s, program.path}, {u"hotkey"_s, program.hotkey}});
+    return result;
+}
+
+void SettingsEditor::addResultProgram()
+{
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    const QString path = QDir::toNativeSeparators(shell::pickFile(owner, tr("选择程序"), {{tr("程序"), u"*.exe"_s}}));
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(u".exe", Qt::CaseInsensitive)) {
+        m_fileActionError = tr("请选择 .exe 程序");
+        emit changed();
+        return;
+    }
+    for (const auto& program : std::as_const(m_settings.resultPrograms)) {
+        if (path.compare(program.path, Qt::CaseInsensitive) == 0) {
+            m_fileActionError = tr("这个程序已添加");
+            emit changed();
+            return;
+        }
+    }
+    m_fileActionError.clear();
+    m_settings.resultPrograms.append({path, {}});
+    commit();
+}
+
+void SettingsEditor::removeResultProgram(int index)
+{
+    if (index < 0 || index >= m_settings.resultPrograms.size())
+        return;
+    m_fileActionError.clear();
+    m_settings.resultPrograms.removeAt(index);
+    commit();
+}
+
+void SettingsEditor::setFileActionKey(int index, const QString& shortcut)
+{
+    if (index < -1 || index >= m_settings.resultPrograms.size())
+        return;
+    const QString value = previewkeys::normalizedOpen(shortcut);
+    m_fileActionError.clear();
+    if (!shortcut.isEmpty() && value.isEmpty())
+        m_fileActionError = tr("这个快捷键用于输入或其他操作，请换一个");
+    else if (previewkeys::usedGlobally(value, m_settings.globalHotkeys()))
+        m_fileActionError = tr("这个快捷键已用于全局操作，请换一个");
+    else if (!value.isEmpty() && (value == m_settings.openHotkey || value == m_settings.previewHotkey
+                 || m_settings.fileHotkeyTaken(value, index)))
+        m_fileActionError = tr("这个快捷键已用于其他文件操作，请换一个");
+    QString& key = index < 0 ? m_settings.terminalHotkey : m_settings.resultPrograms[index].hotkey;
+    if (!m_fileActionError.isEmpty() || value == key) {
+        emit changed();
+        return;
+    }
+    key = value;
     commit();
 }
 
@@ -1831,6 +1920,33 @@ void SettingsEditor::refreshFileManagers()
     emit fileManagersChanged();
 }
 
+namespace {
+
+// Arke's 空格键用的预览程序 naming this copy: its {file} is the item Space was
+// pressed on.
+QString arkePreviewProgram()
+{
+    return u'"' + QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s) + u'"';
+}
+
+} // namespace
+
+void SettingsEditor::refreshArkePreview()
+{
+    const QString set = m_fileManagers.contains(u"arke"_s)
+        ? filemanager::arkeSettings().value(u"external_preview").toString()
+        : QString();
+    const bool connected = set.contains(arkePreviewProgram(), Qt::CaseInsensitive) && set.contains(u"--preview"_s);
+    if (std::exchange(m_arkePreviewConnected, connected) != connected)
+        emit arkePreviewChanged();
+}
+
+void SettingsEditor::connectArkePreview()
+{
+    shell::copyText(arkePreviewProgram() + u" --preview {file}"_s);
+    filemanager::runInArke("open_settings");
+}
+
 void SettingsEditor::hurryIncubation(QObject* window, bool on)
 {
     if (!on) {
@@ -2130,6 +2246,14 @@ void SettingsEditor::setOneCommanderTyping(bool on)
     commit();
 }
 
+void SettingsEditor::setArkeTyping(bool on)
+{
+    if (m_settings.arkeTyping == on)
+        return;
+    m_settings.arkeTyping = on;
+    commit();
+}
+
 void SettingsEditor::setEverythingCompat(bool on)
 {
     if (m_settings.everythingCompat == on)
@@ -2164,7 +2288,7 @@ void SettingsEditor::setFolderMenu(bool on)
 
 void SettingsEditor::setFolderMenuExplorer(bool on)
 {
-    if (m_settings.folderMenuExplorer == on || (!on && !m_settings.folderMenuDesktop))
+    if (m_settings.folderMenuExplorer == on || (!on && !m_settings.folderMenuDesktop && !arkePlace()))
         return; // the last one on stays on (#196)
     m_settings.folderMenuExplorer = on;
     commit();
@@ -2188,10 +2312,23 @@ void SettingsEditor::setFolderMenuMiddle(bool on)
 
 void SettingsEditor::setFolderMenuDesktop(bool on)
 {
-    if (m_settings.folderMenuDesktop == on || (!on && !m_settings.folderMenuExplorer))
+    if (m_settings.folderMenuDesktop == on || (!on && !m_settings.folderMenuExplorer && !arkePlace()))
         return; // the last one on stays on (#196)
     m_settings.folderMenuDesktop = on;
     commit();
+}
+
+void SettingsEditor::setFolderMenuArke(bool on)
+{
+    if (m_settings.folderMenuArke == on || (!on && !m_settings.folderMenuExplorer && !m_settings.folderMenuDesktop))
+        return; // the last one on stays on (#196)
+    m_settings.folderMenuArke = on;
+    commit();
+}
+
+bool SettingsEditor::arkePlace() const
+{
+    return m_settings.folderMenuArke && m_fileManagers.contains(u"arke"_s);
 }
 
 // The menu lists at least one group (GitHub #51): the last one on stays on,
@@ -4239,8 +4376,8 @@ void SettingsEditor::startWslShare(int index)
         return;
     const QString path = m_settings.shares[index].path;
     const std::wstring wide = path.toStdWString();
-    const auto distro = unc::wslDistribution(wide);
-    if (distro.empty() || m_wslStarting.contains(path))
+    const auto arguments = wsl::startArguments(wide, wsl::State::Stopped);
+    if (arguments.isEmpty() || m_wslStarting.contains(path))
         return;
     m_wslStarting.append(path);
     m_wslStartProblems.remove(path);
@@ -4271,8 +4408,7 @@ void SettingsEditor::startWslShare(int index)
         if (error == QProcess::FailedToStart)
             finish(false);
     });
-    process->start(wsl::executable(), {u"--distribution"_s, QString::fromStdWString(std::wstring(distro)),
-        u"--exec"_s, u"/bin/true"_s});
+    process->start(wsl::executable(), arguments);
     timeout->start(30'000);
 }
 
@@ -5298,6 +5434,7 @@ void SettingsEditor::refreshOnReturn()
 {
     refreshTaskbarState();
     refreshFileManagers();
+    refreshArkePreview(); // back from pasting it there
     refreshNumberKeys();
     refreshDoubleCtrlClash();
     refreshOpusFolderMenu();

@@ -19,6 +19,7 @@ Item {
     required property bool pluginFile // a plugin's row that stands for a file: dragged out as that file (GitHub #448)
     required property bool offline
     required property bool missing
+    readonly property bool startWsl: offline && /^\\\\wsl(?:\$|\.localhost)\\/i.test(path)
     readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property bool selected
     property NameTip nameTip: null
@@ -114,14 +115,14 @@ Item {
         elide: Text.ElideMiddle
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: Theme.uiBody
-        color: tile.missing || tile.offline ? Theme.faint : Theme.text
+        color: tile.missing || (tile.offline && !tile.startWsl) ? Theme.faint : Theme.text
     }
     Text {
         id: place
         x: title.x
         y: title.y + title.height + 3
         width: title.width
-        text: tile.offline ? qsTr("离线") : tile.missing ? qsTr("已不存在") : tile.folder
+        text: tile.startWsl ? qsTr("打开时启动 WSL") : tile.offline ? qsTr("离线") : tile.missing ? qsTr("已不存在") : tile.folder
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         horizontalAlignment: Text.AlignHCenter

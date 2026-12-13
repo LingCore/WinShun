@@ -293,11 +293,15 @@ private slots:
         QTest::addColumn<QString>("draft");
         QTest::addColumn<bool>("sameFolder");
         QTest::addColumn<bool>("visible");
-        QTest::newRow("another folder") << QStringLiteral("我的 新文件.txt") << false << true;
-        QTest::newRow("already there") << QStringLiteral("my draft.txt") << true << true;
-        QTest::newRow("empty field") << QString() << false << true;
-        QTest::newRow("file type filtered") << QStringLiteral("keep.txt") << false << false;
-        QTest::newRow("filtered shortcut with a visible namesake") << QStringLiteral("稿件.txt") << true << false;
+        QTest::addColumn<QString>("folderName"); // set: the row marked is a folder of that name, not a file
+        QTest::newRow("another folder") << QStringLiteral("我的 新文件.txt") << false << true << QString();
+        QTest::newRow("already there") << QStringLiteral("my draft.txt") << true << true << QString();
+        QTest::newRow("empty field") << QString() << false << true << QString();
+        QTest::newRow("file type filtered") << QStringLiteral("keep.txt") << false << false << QString();
+        QTest::newRow("filtered shortcut with a visible namesake") << QStringLiteral("稿件.txt") << true << false << QString();
+        // Ctrl+Enter on a folder in the bar: the folder above, this one marked in it.
+        QTest::newRow("a folder") << QStringLiteral("我的 新文件.txt") << false << true << QStringLiteral("定位文件夹");
+        QTest::newRow("a folder with a dot in its name") << QStringLiteral("my draft.txt") << false << true << QStringLiteral("版本 2.2");
     }
 
     void revealInSaveDialog()
@@ -305,18 +309,25 @@ private slots:
         QFETCH(QString, draft);
         QFETCH(bool, sameFolder);
         QFETCH(bool, visible);
+        QFETCH(QString, folderName);
         QTemporaryDir fixture;
         QVERIFY(fixture.isValid());
         const QString target = QDir::toNativeSeparators(fixture.filePath(QStringLiteral("目标 文件夹")));
         QVERIFY(QDir().mkdir(target));
-        const QString leaf = visible ? QStringLiteral("定位参照.txt")
+        const QString leaf = !folderName.isEmpty() ? folderName
+            : visible ? QStringLiteral("定位参照.txt")
             : sameFolder ? QStringLiteral("定位参照.txt.lnk") : QStringLiteral("定位参照.bin");
         if (!visible && sameFolder) {
             QFile namesake(QDir(target).filePath(QStringLiteral("定位参照.txt")));
             QVERIFY(namesake.open(QIODevice::WriteOnly));
         }
         const QString file = QDir::toNativeSeparators(QDir(target).filePath(leaf));
-        { QFile f(file); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        if (!folderName.isEmpty()) {
+            QVERIFY(QDir().mkdir(file));
+        } else {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
         if (sameFolder && visible) { // the requested row starts outside the visible part of the Shell list
             for (int i = 0; i < 90; ++i) {
                 QFile sibling(QDir(target).filePath(QStringLiteral("000-%1.txt").arg(i)));
@@ -384,6 +395,12 @@ private slots:
                     element->get_CurrentName(&name);
                     highlighted = QString::fromWCharArray(name);
                     ::SysFreeString(name);
+                    // Only framed, a folder too: selected, Save would go into it instead of saving.
+                    Microsoft::WRL::ComPtr<IUIAutomationSelectionItemPattern> pick;
+                    BOOL selected = FALSE;
+                    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_SelectionItemPatternId, IID_PPV_ARGS(&pick))) && pick)
+                        pick->get_CurrentIsSelected(&selected);
+                    QVERIFY(!selected);
                     break;
                 }
                 Microsoft::WRL::ComPtr<IUIAutomationElement> parent;
@@ -399,7 +416,12 @@ private slots:
         }
         QCOMPARE(read().value(QStringLiteral("name")).toString(), draft);
         QVERIFY(::IsWindowVisible(window));
-        QTRY_VERIFY_WITH_TIMEOUT(!marker(), 2200);
+        // A folder's frame stays until the next input (at most 8 s), a file's goes after 1.5 s.
+        if (!folderName.isEmpty() && visible) {
+            QTest::qWait(2300);
+            QVERIFY(marker() != nullptr);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!marker(), folderName.isEmpty() ? 2200 : 7000);
         if (!draft.isEmpty()) {
             // Now the test user clicks Save. The dialog returns a path without creating it.
             QVERIFY(::PostMessageW(window, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED),

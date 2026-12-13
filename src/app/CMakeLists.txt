@@ -510,13 +510,12 @@ qt_add_qml_module(WinShun
         PopupReveal.cpp PopupReveal.h # menus and tips seen once drawn, drawn ahead (prewarm)
 )
 
-# The UI is written in Chinese; English comes from i18n/winshun_en.ts, built
-# into ":/i18n/winshun_en.qm" and switched at run time (App::applyAppearance).
+# Chinese source strings with embedded English and Russian catalogs.
 # After changing UI text: cmake --build --preset release --target update_translations,
 # then translate the new entries in the .ts file (Qt Linguist or by hand).
 # The screenshot's words are the plugin's (src/capture-plugin/i18n/capture_en.ts).
 qt_add_lupdate(WinShun
-    TS_FILES i18n/winshun_en.ts
+    TS_FILES i18n/winshun_en.ts i18n/winshun_ru.ts
     SOURCES
         ../switches-plugin/platform/SwitchAudio.h ../switches-plugin/platform/SwitchAudio.cpp
         ../switches-plugin/platform/SwitchExplorer.h ../switches-plugin/platform/SwitchExplorer.cpp
@@ -524,20 +523,7 @@ qt_add_lupdate(WinShun
         ../switches-plugin/platform/SwitchRadios.h ../switches-plugin/platform/SwitchRadios.cpp
         ../switches-plugin/platform/SwitchTheme.h ../switches-plugin/platform/SwitchTheme.cpp
     OPTIONS -source-language zh_CN -no-obsolete -locations none)
-# lrelease reads its arguments in the ANSI code page, which mangles a Chinese
-# path (this project's folder) unless Windows uses a Chinese one; so not
-# qt_add_lrelease, but relative paths from the source folder.
-set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/winshun_en.qm")
-file(RELATIVE_PATH qm_relative "${CMAKE_CURRENT_SOURCE_DIR}" "${qm_file}")
-add_custom_command(OUTPUT "${qm_file}"
-    COMMAND Qt6::lrelease -silent i18n/winshun_en.ts -qm "${qm_relative}"
-    DEPENDS i18n/winshun_en.ts
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    VERBATIM)
-qt_add_resources(WinShun "translations"
-    PREFIX /i18n
-    BASE "${CMAKE_CURRENT_BINARY_DIR}"
-    FILES "${qm_file}")
+winshun_translations(WinShun translations i18n/winshun)
 # The plugin SDK (src/plugins-sdk), copied into a new plugin's folder by
 # "新建插件…" (PluginSettings::createFromTemplate): one source of truth.
 qt_add_resources(WinShun "plugins_sdk"

@@ -9,7 +9,7 @@
 Win顺 在读取任何设置之前按以下优先级确定目录：
 
 1. **`--profile <目录>`**：隔离模式（用于截图脚本、测试与探针），配置存 `<目录>\WinShun\WinShun.ini`，其余数据直接存 `<目录>`；重启时自动透传绝对路径。
-2. **便携模式**：未指定 `--profile` 且 `WinShun.exe` 同级存在 `data\` 目录时，`Settings::portableFolder()` 将其作为 profile（设置位于 `data\WinShun\WinShun.ini`）。发布脚本为便携 ZIP 预置 `data\README.txt`，安装包不含该目录。
+2. **便携模式**：未指定 `--profile` 且 `WinShun.exe` 同级存在 `data\` 目录时，`Settings::portableFolder()` 将其作为 profile（设置位于 `data\WinShun\WinShun.ini`）。发布脚本为便携 ZIP 预置 `data\README.txt`，安装包不含该目录。**判断“是不是便携版”要看 profile 是否就是那个 `data\`（`Settings::isPortableProfile`），不能看有没有 `--profile`**：重启（托盘重启、改渲染器、还原备份）和管理员直读的提权启动都会给新进程补一个指向同一文件夹的 `--profile`，只认“没有 `--profile`”会让重启后的便携版丢掉 `removedByDeleting`，设置里的“删除便携版”随之消失（#655）。
 3. **标准安装模式**：配置存 `%APPDATA%\WinShun\WinShun.ini`，运行数据存 `%LOCALAPPDATA%\WinShun\`。
 
 | 文件 / 子目录 | 默认位置（便携/`--profile` 均在数据目录内） | 职责与说明 |
@@ -98,7 +98,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 | `launcher-lost-front` | `App::logLauncherLostFront` | 搜索框刚呼出（1.5 秒内）前台就被别的窗口拿走：拿走它的窗口类与程序、其间有无输入和按键，以及当时搜索框自己的窗口状态（可见 / 禁用 / 最小化 / 被隐藏 `window_cloaked`、是否在某块屏上、句柄是否还是呼出时那个、Qt 是否认为可见和已显示、鼠标是否在窗口内及鼠标下是哪类窗口、屏幕数）；每次运行至多 20 条 |
 | `screen-scale-reread` | `App`（`platform/ScreenScale`） | Qt 记的屏幕缩放与显示器实际缩放不符（睡眠时被记成 100%），已让 Qt 重读：`when`（`resumed` / `launcher` / `clipboard`）、`stale_screens`、`qt_told` |
 | `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔、`overlays_made`（遮罩没有预建好、在冻结画面后现建，首次截图慢的主因）、`graphics_made`（遮罩的显卡设备这次重建：2 分钟没截图（启动预热后一直没截过则 15 秒）后放掉了，约慢 0.2 s）；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
-| `capture-hotkey-held` | `CaptureApp::hotkey` | “游戏和全屏程序里按截图快捷键”拦下了一次截图类快捷键（主要是“再按一次”；“不响应”时快捷键已经放开，一般没有记录）：键名与前台全屏程序名（“按了没反应”时与 `summary.json` 的 `hotkeys` 对照） |
+| `capture-hotkey-held` | `CaptureApp::hotkey` | “游戏和全屏程序里按截图快捷键”拦下了一次截图类快捷键（“再按一次”的第一下，游戏里由 `RawKeys` 听到，记 `listened=true`，游戏也收到了这个键；“不响应”时快捷键已经放开，一般没有记录）：键名与前台全屏程序名（“按了没反应”时与 `summary.json` 的 `hotkeys` 对照） |
 | `ui-stall` / `ui-stall-end` / `ui-stall-threads` | `UiStallWatch` | 界面无响应调用栈、CPU 耗时、`busy`；首次采样同时记其余线程去重后的调用栈（主程序与截图都记：界面线程等渲染线程时，要看渲染线程在等什么） |
 | `cpu-busy` / `cpu-busy-thread` / `cpu-busy-end` | `CpuBusyWatch` | 持续 30 秒以上占 ≥ 0.5 个核：已持续 `seconds`、平均 `cores`、逻辑处理器数、期间各窗口帧数 `counted`；最忙线程逐条记线程名、0.5 秒内用时 `ms`/`of_ms` 与调用栈 `calls`；结束时记总时长与 `cpu_seconds`（“空闲时占用高、风扇转”先看这里：`counted` 里有窗口一直在涨就是它在不停重画，没有显卡驱动的机器上每帧都由处理器画） |
 | `settings-lock-wait` | `main.cpp`（`ini::setLockReporter`） | INI 写线程等 `<文件>.lock`：被占满 1 s、30 s 及放开时各记一次（文件名、`waited_ms`、锁文件写的 `lock_pid`/`lock_program`、Restart Manager 查到的占用进程 `holders`）；无人占用的残留锁当场删除并记 `leftover`（每次运行 ≤5 条） |

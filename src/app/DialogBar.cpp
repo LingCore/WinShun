@@ -193,6 +193,27 @@ QString withSlash(const QString& folder)
     return folder.endsWith(u'\\') ? folder : folder + u'\\';
 }
 
+// "D:\Projects\" -> "D:\Projects"; a drive's "C:\" stays.
+QString withoutSlash(QString folder)
+{
+    while (folder.size() > 3 && folder.endsWith(u'\\'))
+        folder.chop(1);
+    return folder;
+}
+
+// A folder with another folder above it for the dialog to show: not a drive,
+// nor a share's top ("\\server\share"; "\\server" is no folder to go to).
+bool hasFolderAbove(const QString& folder)
+{
+    const QString trimmed = withoutSlash(folder);
+    const QString parent = parentOf(trimmed);
+    if (parent.isEmpty() || parent.size() >= trimmed.size())
+        return false;
+    if (parent.startsWith(u"\\\\"_s))
+        return parent.count(u'\\') >= 3;
+    return parent.size() >= 3 && parent[1] == u':';
+}
+
 DWORD attributesOf(const QString& path)
 {
     return ::GetFileAttributesW(reinterpret_cast<const wchar_t*>(path.utf16()));
@@ -1083,7 +1104,8 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
     if (const auto apps = m_apps ? m_apps->apps() : nullptr;
         apps && (m_kind == filedialog::Kind::Open || m_kind == filedialog::Kind::Legacy) && !foldersOnly() && !named.named()
         && m_extensions.contains(u"exe"_s)) {
-        dialogbar::AppPrograms programs = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown);
+        dialogbar::AppPrograms programs
+            = dialogbar::appPrograms(*apps, named.words, m_extensions, m_fuzzyMode, kAppProgramsShown, m_scopeFolder);
         for (qsizetype i = programs.rows.size() - 1; i >= 0; --i) {
             SearchResult& program = programs.rows[i];
             const QFileInfo file(program.path);
@@ -1092,7 +1114,7 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
             program.size = file.size();
             program.modified = static_cast<std::uint32_t>(std::max<qint64>(0, file.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
             for (qsizetype row = rows.size() - 1; row >= 0; --row) { // found by its own name too: once, as the app's
-                if (rows[row].path.compare(program.path, Qt::CaseInsensitive) == 0) {
+                if (pathtext::samePath(rows[row].path, program.path)) {
                     rows.removeAt(row);
                     tags.removeAt(row);
                 }
@@ -1221,9 +1243,11 @@ void DialogBar::lookAround()
     const bool foldersOnly = this->foldersOnly();
     const bool recordHistory = m_recordHistory;
     const SuggestionSources sources = m_suggestSources;
-    QList<recentfolders::TimedPath> history = recordHistory && sources.recent && m_history
-        ? recentfolders::fromHistory(*m_history)
-        : QList<recentfolders::TimedPath>();
+    QList<recentfolders::TimedPath> history;
+    if (recordHistory && sources.recent && m_history) {
+        const auto apps = m_apps ? m_apps->apps() : nullptr;
+        history = recentfolders::fromHistory(*m_history, apps.get());
+    }
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
     FavoriteGroupList favoriteGroups = m_favorites && sources.favorites ? m_favorites->groups() : FavoriteGroupList();
     m_worker.post([this, lookup, dialog, foldersOnly, recordHistory, sources, history = std::move(history),
@@ -1237,8 +1261,10 @@ void DialogBar::lookAround()
             found.explorerKinds.append(folder.shownIn);
         }
         const LocalDrives drives;
-        if (recordHistory && sources.recent)
-            found.recent = recentfolders::recent(history, kMaxRecent);
+        if (recordHistory && sources.recent) {
+            m_recentReader.recheck(); // this list may wait: whether each is there, asked now
+            found.recent = m_recentReader.read(history, kMaxRecent);
+        }
         if (sources.favorites) {
             for (const Favorite& f : favorites) { // one on a network drive or share is kept unasked
                 if (!f.isFileOrFolder() || (foldersOnly && f.kind != Favorite::Kind::Folder))
@@ -1304,9 +1330,18 @@ void DialogBar::lookAround()
 void DialogBar::choose(int row, bool open)
 {
     const SearchResult* item = m_results.at(row);
-    if (item && !item->isApp())
-        goTo(item->path, item->isDir ? filedialog::Destination::Folder
-            : open && canOpen() ? filedialog::Destination::OpenFile : filedialog::Destination::FileName);
+    if (!item || item->isApp())
+        return;
+    if (item->isDir) {
+        // Ctrl+Enter is "show in folder" here as in the launcher: the folder
+        // above, with this one marked in it. Enter goes into the folder.
+        if (!open && canRevealFile() && hasFolderAbove(item->path))
+            goTo(withoutSlash(item->path), filedialog::Destination::FileLocation);
+        else
+            goTo(item->path, filedialog::Destination::Folder);
+        return;
+    }
+    goTo(item->path, open && canOpen() ? filedialog::Destination::OpenFile : filedialog::Destination::FileName);
 }
 
 void DialogBar::chooseExplorer()
@@ -1426,7 +1461,9 @@ void DialogBar::goTo(QString path, filedialog::Destination destination, bool rec
             emit historyRecorded();
         }
         const QString recentFolder = destination == filedialog::Destination::Folder ? recorded : parentOf(native);
-        if (m_suggestSources.recent && recentFolder.size() >= 3 && recentFolder[1] == u':') {
+        // As the next look around lists them: not one on a network drive,
+        // there for a moment and then gone.
+        if (m_suggestSources.recent && LocalDrives().contain(recentFolder)) {
             const bool hadRecent = hasRecent();
             dialogbar::prependRecent(m_recent, recentFolder, kMaxRecent);
             if (hasRecent() != hadRecent)
@@ -1525,8 +1562,8 @@ QVariantList DialogBar::menuItems(int row) const
     } else {
         items.append(entry(Go, tr("转到"), u"Enter"_s, r->isDir ? u"\uE8B7"_s : u"\uE8A5"_s)); // Folder, Document
     }
-    if (!r->isDir && canRevealFile())
-        items.append(entry(RevealFile, tr("转到所在文件夹（保留文件名）"), {}, u"ph:folder-open"_s));
+    if (canRevealFile() && (!r->isDir || hasFolderAbove(r->path)))
+        items.append(entry(RevealFile, tr("转到所在文件夹（保留文件名）"), r->isDir ? u"Ctrl+Enter"_s : QString(), u"ph:folder-open"_s));
     if (r->isDir && r->path.compare(m_browsed, Qt::CaseInsensitive) != 0)
         items.append(entry(Enter, tr("在列表中展开"), u"Tab"_s, QChar(0xE76C))); // ChevronRight
     items.append(entry(CopyPath, tr("复制路径"), u"Ctrl+Shift+C"_s, QChar(0xE8C8))); // Copy
@@ -1550,8 +1587,8 @@ void DialogBar::trigger(int row, int action)
         choose(row, true);
         break;
     case RevealFile:
-        if (const SearchResult* r = m_results.at(row); r && !r->isApp() && !r->isDir && canRevealFile())
-            goTo(r->path, filedialog::Destination::FileLocation);
+        if (const SearchResult* r = m_results.at(row); r && !r->isApp() && canRevealFile() && (!r->isDir || hasFolderAbove(r->path)))
+            goTo(withoutSlash(r->path), filedialog::Destination::FileLocation); // a file's or a folder's
         break;
     case Enter:
         enter(row);

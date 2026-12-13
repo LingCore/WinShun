@@ -254,20 +254,24 @@ void FolderMenu::setRecordHistory(bool on)
     m_recordHistory = on;
     if (!on || !m_history)
         return;
-    // The recent folders gathered now, in the background: the first menu comes with them.
-    m_worker.post([this, history = recentfolders::fromHistory(*m_history)] {
-        if (!m_recentKnown) {
-            m_recent = recentfolders::recent(history, kMaxRecent + 1);
-            m_recentKnown = true;
-        }
-    });
+    // Read now, in the background, so that the first menu only has what is new to read.
+    m_worker.post([this, history = recentHistory()] { m_recentReader.read(history, kMaxRecent + 1); });
 }
 
-void FolderMenu::setOptions(bool yieldToListary, bool explorer, bool desktop)
+QList<recentfolders::TimedPath> FolderMenu::recentHistory() const
+{
+    if (!m_recordHistory || !m_history)
+        return {};
+    const auto apps = m_apps ? m_apps->apps() : nullptr;
+    return recentfolders::fromHistory(*m_history, apps.get());
+}
+
+void FolderMenu::setOptions(bool yieldToListary, bool explorer, bool desktop, bool arke)
 {
     m_yieldToListary = yieldToListary;
     m_explorer = explorer;
     m_desktop = desktop;
+    m_arke = arke;
 }
 
 void FolderMenu::setGroups(bool favorites, bool recent, bool windows)
@@ -348,6 +352,19 @@ qsizetype actualItemCount(const QVariantList& rows)
             ++count;
     }
     return count;
+}
+
+// `rows` without the row that has action `action`; whether there was one.
+bool dropActionRow(QVariantList& rows, int action)
+{
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        const QVariantMap row = rows.at(i).toMap();
+        if (!row.contains(u"children"_s) && row.value(u"action"_s, -1).toInt() == action) {
+            rows.removeAt(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -480,7 +497,7 @@ void FolderMenu::setItems(bool search, bool copyPath, bool cmd, bool powerShell,
     m_itemSettings = settings;
 }
 
-void FolderMenu::doubleClicked(HWND window, POINT pt)
+void FolderMenu::doubleClicked(HWND window, POINT pt, bool middle)
 {
     // On the listener thread: class names only, nothing that waits.
     const folderview::Hit hit = folderview::classifyMenu(window, pt);
@@ -491,13 +508,14 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
             m_worker.post([this, chain = folderview::classChain(window)] { journal(u"classify"_s, {}, chain, nullptr); });
         return;
     }
-    if ((hit.surface == folderview::Surface::Explorer && !m_explorer) || (hit.surface == folderview::Surface::Desktop && !m_desktop)) {
+    if ((hit.surface == folderview::Surface::Explorer && !m_explorer) || (hit.surface == folderview::Surface::Desktop && !m_desktop)
+        || (hit.surface == folderview::Surface::Arke && !m_arke)) {
         // Its own switch in the settings is off (the journal: the diagnostics
         // have no settings file).
         m_worker.post([this, hit] { journal(u"switched-off"_s, hit, {}, nullptr); });
         return;
     }
-    QMetaObject::invokeMethod(this, [this, hit] {
+    QMetaObject::invokeMethod(this, [this, hit, middle] {
         if (m_blocked && m_blocked()) {
             m_worker.post([this, hit] { journal(u"blocked"_s, hit, {}, nullptr); });
             return;
@@ -505,17 +523,21 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
         const int ask = ++m_asks;
         const bool yield = m_yieldToListary;
         const bool recordHistory = m_recordHistory;
-        const QList<recentfolders::TimedPath> history
-            = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
-        m_worker.post([this, hit, ask, yield, recordHistory, history] {
+        m_worker.post([this, hit, middle, ask, yield, recordHistory, history = recentHistory()] {
             if (ask != m_asks)
                 return;
-            if (yield && listaryRuns()) {
+            // Listary has no menu of its own in Arke to leave it to.
+            if (yield && hit.surface != folderview::Surface::Arke && listaryRuns()) {
                 journal(u"listary"_s, hit, {}, nullptr);
                 return;
             }
-            if (hit.surface == folderview::Surface::Explorer && (hit.hosted ? hostGoesUp() : cloverGoesUp(hit.root))) {
-                // The tab goes up itself on this double click (its own switch).
+            // Clover, 360文件夹 and Arke can go up on a double click there (their
+            // own switches): the folder the menu would be for is gone. A middle
+            // click does not go up.
+            if (!middle
+                && ((hit.surface == folderview::Surface::Explorer && (hit.hosted ? hostGoesUp() : cloverGoesUp(hit.root)))
+                    || (hit.surface == folderview::Surface::Arke // off unless chosen there
+                        && filemanager::arkeSettings().value(u"double_click_up").toBool()))) {
                 journal(u"goes-up"_s, hit, {}, nullptr);
                 return;
             }
@@ -532,7 +554,9 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
             // (A story not told yet costs one accessibility walk, once.)
             journal(u"blank"_s, hit, {}, &trace, {{u"ms"_s, blankMs}});
             clock.restart();
-            const QString folder = hit.surface == folderview::Surface::Explorer ? explorerFolder(hit) : QString();
+            const QString folder = hit.surface == folderview::Surface::Explorer ? explorerFolder(hit)
+                : hit.surface == folderview::Surface::Arke ? QString::fromStdWString(filemanager::frontFolder(hit.root))
+                                                           : QString();
             qInfo().noquote() << u"Folder menu: blank %1 (%2), folder %3 ms"_s.arg(blankMs)
                                      .arg(QString::fromLatin1(trace.by))
                                      .arg(clock.elapsed());
@@ -564,6 +588,7 @@ void FolderMenu::journal(const QString& step, const folderview::Hit& hit, const 
     details[u"step"_s] = step;
     details[u"surface"_s] = hit.surface == folderview::Surface::Explorer ? u"explorer"_s
         : hit.surface == folderview::Surface::Desktop                    ? u"desktop"_s
+        : hit.surface == folderview::Surface::Arke                       ? u"arke"_s
                                                                          : u"none"_s;
     details[u"classes"_s] = classes;
     if (hit.hosted)
@@ -597,9 +622,7 @@ void FolderMenu::requested(const QString& folder)
         return;
     const int ask = ++m_asks;
     const bool recordHistory = m_recordHistory;
-    const QList<recentfolders::TimedPath> history
-        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
-    m_worker.post([this, ask, folder, recordHistory, history] {
+    m_worker.post([this, ask, folder, recordHistory, history = recentHistory()] {
         if (ask != m_asks)
             return;
         // Where the pointer is: Opus ran WinShunSearch.exe on the double
@@ -675,11 +698,9 @@ void FolderMenu::hotkeyPressed()
     const int ask = ++m_asks;
     m_toggle.asked(ask);
     const bool recordHistory = m_recordHistory;
-    const QList<recentfolders::TimedPath> history
-        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
     qInfo().noquote() << u"Folder menu: hotkey over %1 at %2,%3"_s.arg(QLatin1StringView(nameOf(hit.surface)))
                              .arg(hit.pt.x).arg(hit.pt.y);
-    m_worker.post([this, hit, ask, recordHistory, history] {
+    m_worker.post([this, hit, ask, recordHistory, history = recentHistory()] {
         if (ask != m_asks)
             return;
         QElapsedTimer clock;
@@ -769,21 +790,18 @@ void FolderMenu::gatherHere(const folderview::Hit& hit, int ask, const QString& 
         }
     }
     const qint64 windowsMs = clock.elapsed();
+    // As they are now: a folder just used is there, a cleared history is not.
     const bool recent = recordHistory && m_listRecent;
-    if (recent && !m_recentKnown) {
-        m_recent = recentfolders::recent(history, kMaxRecent + 1);
-        m_recentKnown = true;
-    }
     if (recent)
-        found.recent = m_recent;
+        found.recent = m_recentReader.read(history, kMaxRecent + 1);
     qInfo().noquote() << u"Folder menu: windows %1, ready %2 ms"_s.arg(windowsMs).arg(clock.elapsed());
     QMetaObject::invokeMethod(this, [this, hit, ask, found = std::move(found)] {
         m_toggle.answered(ask); // the hotkey's, maybe; shown or not
         if (ask == m_asks)
             show(hit, found);
     }, Qt::QueuedConnection);
-    if (recent) // for the next time, now that this one is up
-        m_recent = recentfolders::recent(history, kMaxRecent + 1);
+    if (recent) // the menu is on its way: a folder gone or back, for the next one
+        m_recentReader.recheck();
 }
 
 void FolderMenu::show(const folderview::Hit& hit, const Found& found)
@@ -907,6 +925,7 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
             }
             QVariantMap row = action(Kind::Favorite, f.path, f.name.isEmpty() ? nameOf(f.path) : f.name, f.keyword,
                 glyph, icon, tooltip);
+            row.insert(u"favorite"_s, true); // its right click takes it out of the favorites
             if (f.kind == Favorite::Kind::Folder)
                 row.insert(u"folder"_s, f.path);
             if (!customGroups.isEmpty() && !f.group.isEmpty() && indexOfFavoriteGroup(customGroups, f.group) >= 0) {
@@ -1004,6 +1023,51 @@ void FolderMenu::toggleSection(const QString& id)
     emit appsExpandedRequested(m_appsExpanded);
     if (m_hasFavorites)
         rebuildEntries();
+}
+
+bool FolderMenu::removeFavorite(int action)
+{
+    if (!m_favorites || action < 0 || action >= static_cast<int>(m_actions.size()))
+        return false;
+    const Entry entry = m_actions[static_cast<size_t>(action)];
+    if (entry.kind != Kind::Favorite)
+        return false;
+    m_favorites->remove(entry.path);
+    if (m_favorites->contains(entry.path))
+        return false;
+    bool dropped = dropActionRow(m_favoritePrimary, action) || dropActionRow(m_favoriteApps, action);
+    for (qsizetype g = 0; !dropped && g < m_favoriteCustomGroups.size(); ++g) {
+        QVariantMap group = m_favoriteCustomGroups.at(g).toMap();
+        QVariantList children = group.value(u"children"_s).toList();
+        if (!dropActionRow(children, action))
+            continue;
+        dropped = true;
+        if (children.isEmpty()) { // as populate leaves a group with none out
+            m_favoriteCustomGroups.removeAt(g);
+        } else {
+            group[u"children"_s] = children;
+            group[u"detail"_s] = QString::number(children.size());
+            m_favoriteCustomGroups[g] = group;
+        }
+    }
+    // The folder the menu is for, if it was this favorite: its row offers to
+    // take it out no more, but to add it.
+    for (QVariant& value : m_folderActionEntries) {
+        QVariantMap row = value.toMap();
+        const int index = row.value(u"action"_s, -1).toInt();
+        if (index < 0 || index >= static_cast<int>(m_actions.size()))
+            continue;
+        Entry& own = m_actions[static_cast<size_t>(index)];
+        if (own.kind != Kind::RemoveFavorite || m_favorites->contains(own.path))
+            continue;
+        own.kind = Kind::AddFavorite;
+        own.title = tr("收藏这个文件夹");
+        row[u"text"_s] = own.title;
+        row[u"glyph"_s] = u""_s;
+        value = row;
+    }
+    rebuildEntries();
+    return true;
 }
 
 void FolderMenu::startKeys(HWND target)

@@ -1,8 +1,10 @@
 // Uses an owned window and temporary commands. No global keystrokes, user
 // files or shell configuration are changed; foreground is restored afterward.
 #include "FolderMenu.h"
+#include "AppCatalog.h"
 #include "Favorites.h"
 #include "FileIconProvider.h"
+#include "History.h"
 #include "Phosphor.h"
 #include "PhosphorGlyph.h"
 #include "StyleHook.h"
@@ -155,6 +157,11 @@ class FolderMenuTest : public QObject {
         {
             moveTo(window, local);
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, local);
+        }
+        void rightClick(QWindow* window, QPoint local)
+        {
+            moveTo(window, local);
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, local);
         }
     };
 
@@ -366,7 +373,7 @@ private slots:
         QWindow menuWindow;
         FolderMenu menu(nullptr, nullptr);
         menu.setWindow(&menuWindow);
-        menu.setOptions(false, true, false);
+        menu.setOptions(false, true, false, false);
         QSignalSpy popup(&menu, &FolderMenu::popupRequested);
         menu.doubleClicked(clicked, pt);
         QTest::qWait(30);
@@ -598,7 +605,7 @@ private slots:
         menu.setRecordHistory(false);
         QString copied; // never the real clipboard: it feeds Win+V and Win顺 history
         menu.setClipboardWriter([&](const QString& text) { copied = text; });
-        menu.setOptions(false, false, true);
+        menu.setOptions(false, false, true, false);
         menu.setGroups(false, true, false);
         QSignalSpy changed(&menu, &FolderMenu::entriesChanged);
         const auto open = [&] {
@@ -648,6 +655,78 @@ private slots:
         QCOMPARE(entry(menu, u"复制路径"_s), -1);
         QVERIFY(entry(menu, u"菜单设置…"_s) >= 0);
     }
+
+    // The recent folders as they are now, not as they were when the menu was
+    // last up: it came with the list gathered after the showing before (the
+    // first with the one gathered at startup), so a folder just used was not
+    // there and a cleared history still was.
+    void recentFoldersAreCurrentWhenShown()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        qputenv("WINSHUN_RECENT", "own"); // Win顺's history alone, not this user's Windows list
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_RECENT"); });
+        const QDir root(temporary.path());
+        QVERIFY(root.mkdir(u"合同"_s));
+        QVERIFY(root.mkdir(u"照片"_s));
+        const QString older = QDir::toNativeSeparators(root.filePath(u"合同"_s));
+        const QString newer = QDir::toNativeSeparators(root.filePath(u"照片"_s));
+        History history(temporary.filePath(u"history.txt"_s));
+        history.record(older, 1'000);
+
+        // Asked for by the hotkey over whatever is in front, and never put on
+        // the screen: the window given to it is not shown.
+        if (!::GetForegroundWindow())
+            QSKIP("No window is in front to ask the menu over");
+        QWindow menuWindow;
+        FolderMenu menu(&history, nullptr);
+        menu.setWindow(&menuWindow);
+        menu.setGroups(false, true, false);
+        menu.setRecordHistory(true); // gathers in the background, as at startup
+        QSignalSpy changed(&menu, &FolderMenu::entriesChanged);
+        const auto listed = [&] {
+            changed.clear();
+            menu.hotkeyPressed();
+            if (!changed.wait(5000))
+                return QStringList {u"no menu"_s};
+            QStringList folders;
+            for (const auto& value : menu.entries()) {
+                const QVariantMap group = value.toMap();
+                if (group.value(u"text"_s).toString() != u"最近的文件夹"_s)
+                    continue;
+                for (const auto& child : group.value(u"children"_s).toList())
+                    folders.append(child.toMap().value(u"tooltip"_s).toString());
+            }
+            return folders;
+        };
+        QCOMPARE(listed(), QStringList {older});
+        history.record(newer, 2'000);
+        QCOMPARE(listed(), (QStringList {newer, older}));
+
+        // Launching a portable program of the user's is no visit to its folder.
+        QVERIFY(root.mkdir(u"工具"_s));
+        const QString program = QDir::toNativeSeparators(root.filePath(u"工具/小工具.exe"_s));
+        QFile stub(program); // never run
+        QVERIFY(stub.open(QIODevice::WriteOnly));
+        stub.close();
+        AppInfo info;
+        info.name = u"小工具"_s;
+        info.id = program;
+        info.portable = true;
+        AppCatalog apps;
+        apps.setApps(std::make_shared<const AppList>(AppList {info}));
+        menu.setCatalogs(&apps, nullptr);
+        history.record(program, 3'000);
+        QCOMPARE(listed(), (QStringList {newer, older}));
+        menu.setCatalogs(nullptr, nullptr);
+        history.remove(program);
+
+        history.remove(older);
+        QCOMPARE(listed(), QStringList {newer});
+        history.clear();
+        QCOMPARE(listed(), QStringList());
+    }
+
     void directFolderGroups()
     {
         QVariantList children;
@@ -2231,6 +2310,167 @@ private slots:
         QVERIFY(docAction >= 0);
         menu.trigger(docAction);
         QCOMPARE(opened, workDoc);
+    }
+
+    // A favorite's row right-clicked comes out of the favorites without a
+    // trip to the settings: the menu stays up, the rows after it come up a
+    // place, a group with none left goes, the others keep working.
+    void rightClickRemovesFavorite()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const auto native = [&](const QString& name) { return QDir::toNativeSeparators(temporary.filePath(name)); };
+        for (const QString& name : {u"甲"_s, u"乙"_s, u"丙"_s, u"项目资料"_s, u"合同"_s})
+            QVERIFY(QDir().mkpath(native(name)));
+        const QString notes = native(u"笔记.txt"_s);
+        QFile file(notes);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("ok");
+        file.close();
+
+        Favorites favorites(temporary.filePath(u"favorites.json"_s));
+        const QString workId = favorites.addGroup(u"工作"_s);
+        QVERIFY(!workId.isEmpty());
+        Favorite project = favoriteForPath(native(u"项目资料"_s), true);
+        project.group = workId;
+        Favorite contract = favoriteForPath(native(u"合同"_s), true);
+        contract.group = workId;
+        QCOMPARE(favorites.addAll({favoriteForPath(native(u"甲"_s), true), favoriteForPath(native(u"乙"_s), true),
+                     favoriteForPath(native(u"丙"_s), true), favoriteForPath(notes, false), project, contract}),
+            6);
+
+        FolderMenu menu(nullptr, &favorites);
+        menu.setRecordHistory(false);
+        menu.setGroups(true, false, false);
+        menu.setInlineCounts(0, 0, 0);
+        QString opened;
+        menu.setOpener([&opened](const QString& path) { opened = path; });
+        Pointer pointer;
+        menu.setCursorSource([&pointer] { return pointer.at; });
+        QQmlEngine engine;
+        engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> object = load(engine, menu);
+        QVERIFY(object);
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        QVERIFY(window);
+        menu.setWindow(window);
+
+        const QRect area = awayFromPointer(QSize(780, 560));
+        const auto open = [&](const QString& folder) {
+            menu.previewMenu(folder);
+            emit menu.popupRequested(QPointF(area.topLeft() + QPoint(8, 8)));
+            object->setProperty("availableArea", QRectF(area));
+            QMetaObject::invokeMethod(object.get(), "place");
+            return window->isVisible();
+        };
+        const auto depth = [&] { return object->property("depth").toInt(); };
+        const auto highlighted = [&] { return object->property("highlighted").toInt(); };
+        const auto texts = [&](const QString& rows) {
+            QStringList out;
+            for (const QVariant& row : value(object.get(), rows).toList())
+                out.append(row.toMap().value(u"text"_s).toString());
+            return out;
+        };
+
+        // 1. In the favorites' column: 乙 goes, the menu stays, 丙 takes its row.
+        QVERIFY(open(temporary.path()));
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"6"_s);
+        QTRY_VERIFY(rowItem(window, 0));
+        pointer.click(window, on(window, 0));
+        QCOMPARE(depth(), 2);
+        auto* favColumn = column(object.get(), 1);
+        QVERIFY(favColumn && favColumn->isVisible());
+        QTRY_VERIFY(rowItem(favColumn, 4));
+        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"乙"_s, u"丙"_s, u"笔记.txt"_s, u"工作"_s}));
+        pointer.rightClick(favColumn, on(favColumn, 1));
+        QVERIFY(!favorites.contains(native(u"乙"_s)));
+        QVERIFY(favorites.contains(native(u"甲"_s)) && favorites.contains(native(u"丙"_s)));
+        QVERIFY(window->isVisible() && favColumn->isVisible());
+        QCOMPARE(depth(), 2);
+        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"丙"_s, u"笔记.txt"_s, u"工作"_s}));
+        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"5"_s);
+        QCOMPARE(highlighted(), 1);
+
+        // 2. In a group's column: its last favorite goes, and the group with it.
+        QTRY_VERIFY(rowItem(favColumn, 3));
+        pointer.click(favColumn, on(favColumn, 3));
+        QCOMPARE(depth(), 3);
+        auto* groupColumn = column(object.get(), 2);
+        QVERIFY(groupColumn && groupColumn->isVisible());
+        QTRY_VERIFY(rowItem(groupColumn, 1));
+        QCOMPARE(texts(u"pages[1].children"_s), (QStringList {u"项目资料"_s, u"合同"_s}));
+        pointer.rightClick(groupColumn, on(groupColumn, 0));
+        QVERIFY(!favorites.contains(native(u"项目资料"_s)));
+        QCOMPARE(depth(), 3);
+        QCOMPARE(texts(u"pages[1].children"_s), (QStringList {u"合同"_s}));
+        QCOMPARE(highlighted(), 0);
+        QCOMPARE(texts(u"pages[0].children"_s).size(), 4);
+        pointer.rightClick(groupColumn, on(groupColumn, 0));
+        QVERIFY(!favorites.contains(native(u"合同"_s)));
+        QVERIFY(window->isVisible());
+        QCOMPARE(depth(), 2);
+        QVERIFY(!groupColumn->isVisible());
+        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"丙"_s, u"笔记.txt"_s}));
+        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"3"_s);
+        QCOMPARE(highlighted(), 2);
+
+        // 3. Rows that are no favorite's: a right click does nothing.
+        const int copyRow = [&] {
+            for (qsizetype i = 0; i < menu.entries().size(); ++i) {
+                if (menu.entries().at(i).toMap().value(u"text"_s).toString() == FolderMenu::tr("复制路径"))
+                    return static_cast<int>(i);
+            }
+            return -1;
+        }();
+        QVERIFY(copyRow >= 0);
+        const qsizetype rowCount = menu.entries().size();
+        QTRY_VERIFY(rowItem(window, copyRow));
+        pointer.rightClick(window, on(window, copyRow));
+        QVERIFY(window->isVisible());
+        QCOMPARE(menu.entries().size(), rowCount);
+        QCOMPARE(favorites.items().size(), qsizetype(3));
+
+        // 4. What was not taken out still works: the actions did not move.
+        const int notesAction = entry(menu, u"笔记.txt"_s);
+        QVERIFY(notesAction >= 0);
+        menu.trigger(notesAction);
+        QCOMPARE(opened, notes);
+        QVERIFY(!window->isVisible());
+
+        // 5. The folder the menu is for: its row offers to add it, not to take it out.
+        QVERIFY(open(native(u"甲"_s)));
+        QVERIFY(entry(menu, FolderMenu::tr("从收藏夹移除这个文件夹")) >= 0);
+        QVERIFY(entry(menu, FolderMenu::tr("收藏这个文件夹")) < 0);
+        QTRY_VERIFY(rowItem(window, 0));
+        pointer.click(window, on(window, 0));
+        auto* again = column(object.get(), 1);
+        QVERIFY(again && again->isVisible());
+        QTRY_VERIFY(rowItem(again, 0));
+        pointer.rightClick(again, on(again, 0));
+        QVERIFY(!favorites.contains(native(u"甲"_s)));
+        QVERIFY(entry(menu, FolderMenu::tr("从收藏夹移除这个文件夹")) < 0);
+        const int addAction = entry(menu, FolderMenu::tr("收藏这个文件夹"));
+        QVERIFY(addAction >= 0);
+        menu.trigger(addAction);
+        QVERIFY(favorites.contains(native(u"甲"_s)));
+        QVERIFY(!window->isVisible());
+
+        // 6. With the favorites in the menu's own column.
+        menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+        QVERIFY(open(temporary.path()));
+        QTRY_VERIFY(rowItem(window, 1));
+        const QString first = menu.entries().at(1).toMap().value(u"text"_s).toString();
+        const qsizetype inlineCount = menu.entries().size();
+        pointer.rightClick(window, on(window, 1));
+        QVERIFY(window->isVisible());
+        QCOMPARE(menu.entries().size(), inlineCount - 1);
+        QVERIFY(menu.entries().at(1).toMap().value(u"text"_s).toString() != first);
+        QCOMPARE(highlighted(), 1);
+        menu.dismiss();
+
+        QCOMPARE(warnings.count(), 0);
     }
 };
 

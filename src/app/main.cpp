@@ -261,17 +261,18 @@ int main(int argc, char* argv[])
         if (!displayProfile->isValid()) return 4;
         ws::Settings::useProfile(displayProfile->path());
     }
-    // A portable copy: everything in the "data" folder beside the program.
-    bool portable = false;
-    if (ws::Settings::profile().isEmpty()) {
-        const QString folder = ws::Settings::portableFolder();
-        portable = !folder.isEmpty();
-        if (portable) {
-            ws::Settings::useProfile(folder);
-            // Scoop's has a data folder too, but its uninstall cleans up.
-            ws::Settings::setRemovedByDeleting(
-                !ws::scoop::detect(QFileInfo(QDir::fromNativeSeparators(folder)).absolutePath()));
-        }
+    // A portable copy: everything in the "data" folder beside the program. A
+    // start again (restart, elevated start) names that folder with --profile
+    // (below): the same copy, so it is told apart by the folder, not by the
+    // lack of the argument (GitHub #655: 清理并退出 went missing after one).
+    const QString portableData = ws::Settings::portableFolder();
+    if (ws::Settings::profile().isEmpty() && !portableData.isEmpty())
+        ws::Settings::useProfile(portableData);
+    const bool portable = ws::Settings::isPortableProfile(ws::Settings::profile(), portableData);
+    if (portable) {
+        // Scoop's has a data folder too, but its uninstall cleans up.
+        ws::Settings::setRemovedByDeleting(
+            !ws::scoop::detect(QFileInfo(QDir::fromNativeSeparators(portableData)).absolutePath()));
     }
     const bool preview = ws::preview::wanted(wideArgs);
     const bool pieHelper = wideArgs.contains(u"--drop-pie-helper"_s);

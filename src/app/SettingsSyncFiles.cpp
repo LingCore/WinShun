@@ -57,7 +57,9 @@ constexpr const char16_t* kLocalKeys[] {
     u"Launcher/Renderer", u"Appearance/UiSize", u"Clipboard/UiSize", u"Panel/Columns", u"Panel/SidebarVisible",
     u"Panel/FiltersOnTop",
     // the id of a group in its own clipboard history; once-only notes
-    u"Clipboard/OpenTab", u"Launcher/ShortcutAgain"};
+    u"Clipboard/OpenTab", u"Launcher/ShortcutAgain",
+    // which works the 拾穗计划 page has shown on this computer
+    u"Gleaning/SeenWorks"};
 
 bool isList(QStringView section)
 {

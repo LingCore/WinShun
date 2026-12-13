@@ -39,6 +39,15 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
 bool checkOptimizationSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 bool checkClipboardAlignment(QQmlEngine* engine, const QDir& output, bool flipped);
 bool checkSearchExperience(QQmlEngine* engine, const QDir& output);
+// 自动刷新结果 (--live-refresh): the production search window over a started
+// index; files added or removed while it is open show in the list by
+// themselves only with the setting on, the chosen row stays chosen, and a
+// shut window is left alone; writes live-refresh.json and live-refresh.png.
+bool checkLiveRefresh(QQmlEngine* engine, const QDir& output);
+// What it costs (--live-refresh-stress): a million files in the index and a
+// writer taking the lock a hundred times a second, with the setting off and
+// on: searches made, CPU spent, the longest the window waited.
+bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output);
 bool checkSearchExperienceSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 // A plugin's 使用说明 as it is read (--plugin-readme-reading [--readme <file>]):
 // laid out by ReadingStyle, text under the scroll bar's drag wherever it goes,
@@ -48,6 +57,10 @@ bool checkLogoPositionSettings(QQuickWindow* window, SettingsEditor* editor, con
 bool checkDialogRuleSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output, const QString& fixture);
 // The 捐赠 button moved to the 拾穗计划 page and back (GitHub #402).
 bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
+// The 新 for a work the 拾穗计划 page has not shown: the badge in the settings'
+// list, taken off and moved to the work's card, with a pulse, when the page is
+// opened (--gleaning-new).
+bool checkGleaningNew(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 // The update dialog after a failed install (--update-failed): blocked here
 // (security software) and a package that did not check out, each with its
 // words, 打开下载页 and 重试, the buttons in one row inside the card.

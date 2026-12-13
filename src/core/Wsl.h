@@ -2,6 +2,7 @@
 
 #include <QByteArrayView>
 #include <QString>
+#include <QStringList>
 
 #include <string>
 #include <string_view>
@@ -27,5 +28,9 @@ std::vector<std::wstring> parseNames(QByteArrayView output);
 State probe(std::wstring_view path, bool fresh = false);
 // Last answer only; never starts a process or waits for a probe in progress.
 State cachedState(std::wstring_view path);
+
+// Only for an explicit request to launch a distribution or open a result.
+QStringList startArguments(std::wstring_view path, State state);
+State connectForOpen(std::wstring_view path);
 
 } // namespace ws::wsl

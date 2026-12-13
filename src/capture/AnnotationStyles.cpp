@@ -316,8 +316,12 @@ StyleMemory StyleMemory::fromJson(const QString& json)
             if (const auto shape = redactShapeFromName(o.value(u"shape"_s).toString()))
                 t.shape = *shape;
         }
-        if (f.cell)
+        if (f.cell) {
             readSize(o.value(u"cell"_s), t.cell);
+            // Older preferences shared one size between both effects.
+            t.blurStrength = t.cell;
+            readSize(o.value(u"blurStrength"_s), t.blurStrength);
+        }
         if (f.format) {
             if (const auto format = numberFormatFromName(o.value(u"format"_s).toString()))
                 t.format = *format;
@@ -381,8 +385,10 @@ QString StyleMemory::toJson() const
             o[u"mode"_s] = redactModeName(t.mode);
         if (f.shape)
             o[u"shape"_s] = redactShapeName(t.shape);
-        if (f.cell)
+        if (f.cell) {
             o[u"cell"_s] = t.cell;
+            o[u"blurStrength"_s] = t.blurStrength;
+        }
         if (f.format)
             o[u"format"_s] = numberFormatName(t.format);
         if (f.spotlight) {
@@ -434,7 +440,7 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
     if (f.shape)
         s.shape = t.shape;
     if (f.cell)
-        s.cell = toImagePx(t.cell, dpr);
+        s.cell = toImagePx(t.redactionSize(t.mode), dpr);
     if (f.spotlight) {
         s.spotlightShape = t.spotlightShape;
         s.spotlightOpacity = std::clamp(t.spotlightOpacity, 10, 100);
@@ -480,8 +486,10 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
         t.mode = style.redact;
     if (f.shape)
         t.shape = style.shape;
-    if (f.cell)
-        t.cell = std::min(kMaxLogical, toLogicalPx(style.cell, dpr));
+    if (f.cell && (t.mode == RedactMode::Mosaic || t.mode == RedactMode::Blur)) {
+        int& size = t.mode == RedactMode::Blur ? t.blurStrength : t.cell;
+        size = std::min(kMaxLogical, toLogicalPx(style.cell, dpr));
+    }
     if (f.spotlight) {
         t.spotlightShape = style.spotlightShape;
         t.spotlightOpacity = std::clamp(style.spotlightOpacity, 10, 100);

@@ -11,6 +11,7 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <QFileInfo>
 #include <QtLogging>
 
 #include <chrono>
@@ -109,9 +110,10 @@ ComPtr<IShellItem> chosenIn(IFolderView2* view)
 struct Reader::Found {
     HWND tab = nullptr;
     ComPtr<IShellBrowser> browser;
-    // Opus: what was selected the last time it was asked, and the one shown.
+    // Opus and Arke: what was selected the last time it was asked, and the one shown.
     QSet<QString> opusSelected;
     QString opusShown;
+    Item arkeItem; // ... as it was read, while it stays the one
 };
 
 Reader::Reader() : m_found(std::make_unique<Found>()) {}
@@ -147,10 +149,38 @@ std::optional<Item> Reader::readOpus(HWND view)
     return item;
 }
 
+void Reader::startAt(const std::wstring& path)
+{
+    m_found->opusSelected.clear();
+    m_found->opusShown = QString::fromStdWString(path);
+}
+
+// Arke: asked by a message, answered at once; no window of its own to hold.
+std::optional<Item> Reader::readArke(HWND window)
+{
+    const std::optional<QStringList> selected = filemanager::arkeSelection(window);
+    if (!selected)
+        return std::nullopt;
+    const qsizetype at = pathtext::pickSelected(*selected, m_found->opusSelected, m_found->opusShown);
+    m_found->opusSelected = QSet<QString>(selected->begin(), selected->end());
+    if (at < 0)
+        return std::nullopt;
+    m_found->opusShown = selected->at(at);
+    const std::wstring path = m_found->opusShown.toStdWString();
+    if (m_found->arkeItem.path != path) { // the disk asked only for another one
+        const DWORD attributes = ::GetFileAttributesW(path.c_str());
+        m_found->arkeItem = {path, QFileInfo(m_found->opusShown).fileName().toStdWString(),
+            attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0};
+    }
+    return m_found->arkeItem;
+}
+
 std::optional<Item> Reader::read(HWND tab)
 {
     if (tab && folderview::isOpusFileDisplay(::GetAncestor(tab, GA_ROOT), tab))
         return readOpus(tab);
+    if (tab && filemanager::kindOf(tab) == filemanager::Kind::Arke)
+        return readArke(tab);
     const ComCallLimit limit(kAnswerLimit);
     if (!m_found->browser || m_found->tab != tab)
         *m_found = {tab, browserOf(tab, limit), {}, {}};

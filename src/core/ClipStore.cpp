@@ -252,7 +252,24 @@ QStringList Clip::files() const
 
 // --- ClipMatcher ------------------------------------------------------------
 
-ClipMatcher::ClipMatcher(const QString& query)
+namespace {
+
+QString joinedSource(QStringView source)
+{
+    return source.toString().remove(u' ').remove(QChar(0x3000));
+}
+
+bool sameSourceWord(QStringView source, QStringView word)
+{
+    if (source.size() == word.size())
+        return source.compare(word, Qt::CaseInsensitive) == 0;
+    return source.size() > word.size() && (source.contains(u' ') || source.contains(QChar(0x3000)))
+        && joinedSource(source).compare(word, Qt::CaseInsensitive) == 0;
+}
+
+} // namespace
+
+ClipMatcher::ClipMatcher(const QString& query, std::span<const Clip> history)
 {
     QString spaced = query;
     spaced.replace(QChar(0x3000), u' '); // the full-width space of Chinese input
@@ -266,6 +283,13 @@ ClipMatcher::ClipMatcher(const QString& query)
         if (pinyin::isPinyinTerm(folded))
             term.pinyin.emplace(folded);
         (source ? m_sourceTerms : m_terms).append(std::move(term));
+    }
+    // The source picker marks a complete word as selected. Resolve it before
+    // filtering by category or content so "@微信 工作" cannot find 企业微信.
+    if (m_sourceTerms.size() == 1) {
+        m_exactSource = std::ranges::any_of(history, [&](const Clip& clip) {
+            return sameSourceWord(clip.source, m_sourceTerms.front().text);
+        });
     }
 }
 
@@ -293,6 +317,8 @@ bool ClipMatcher::matchesSource(QStringView source) const
 {
     if (m_sourceTerms.isEmpty())
         return true;
+    if (m_exactSource)
+        return sameSourceWord(source, m_sourceTerms.front().text);
     qsizetype start = 0;
     qsizetype length = 0;
     QString joined; // the name without its spaces, made when a term is not in the name as it is
@@ -300,7 +326,7 @@ bool ClipMatcher::matchesSource(QStringView source) const
         if (find(term, source, &start, &length))
             return true;
         if (joined.isEmpty())
-            joined = source.toString().remove(u' ');
+            joined = joinedSource(source);
         return joined.size() != source.size() && find(term, joined, &start, &length);
     });
 }
@@ -345,9 +371,7 @@ std::vector<ClipSource> clipSources(const std::vector<Clip>& clips)
 
 QString clipSourceWord(QStringView name)
 {
-    QString word = u"@"_s + name;
-    word.remove(u' ').remove(QChar(0x3000));
-    return word;
+    return u'@' + joinedSource(name);
 }
 
 QList<std::pair<qsizetype, qsizetype>> ClipMatcher::spans(QStringView text) const
@@ -1960,7 +1984,7 @@ qint64 ClipStore::quickPasteEntry(int number, bool pinnedFirst) const
 std::vector<int> ClipStore::find(const ClipFilter& filter) const
 {
     using Category = ClipFilter::Category;
-    const ClipMatcher matcher(filter.query);
+    const ClipMatcher matcher(filter.query, m_clips);
     std::vector<int> rows;
     rows.reserve(m_clips.size());
     for (std::size_t i = 0; i < m_clips.size(); ++i) {

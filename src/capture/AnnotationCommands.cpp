@@ -55,7 +55,7 @@ SpotlightVeil spotlightVeil(const Document& doc)
 // What a command touches, measured before it changes the document and
 // finished after: the touched items' old and new bounds; with `numbers`
 // (what Numbers show may change) every Number's old and new bounds; and,
-// when the redaction boxes changed, every redaction's, because each one is
+// when redaction coverage changed, every redaction's, because each one is
 // computed from the pixels outside all of them (3.10).
 // Where an item's pixels may change: its bounds, but for a big rectangle
 // with no fill only the strips along its edge (a rectangle's outline is
@@ -79,7 +79,7 @@ public:
     Measure(const Document& doc, QList<quint32> ids, bool numbers)
         : m_ids(std::move(ids))
         , m_numbers(numbers)
-        , m_boxes(redactionBoxes(doc))
+        , m_redactions(redactionShapes(doc))
         , m_spotlight(spotlightVeil(doc))
     {
         QHash<quint32, int> shown;
@@ -117,17 +117,18 @@ public:
             change.dirty |= m_numberArea | numberArea(doc, shown);
             parts.append(m_numberArea | numberArea(doc, shown));
         }
-        const QList<QRect> boxes = redactionBoxes(doc);
-        if (boxes != m_boxes) {
+        const auto shapes = redactionShapes(doc);
+        if (shapes != m_redactions) {
             change.redactions = true;
-            for (const QRect& box : m_boxes) {
-                change.dirty |= QRectF(box);
-                parts.append(QRectF(box));
-            }
-            for (const QRect& box : boxes) {
-                change.dirty |= QRectF(box);
-                parts.append(QRectF(box));
-            }
+            const auto include = [&](const QList<Item>& items) {
+                for (const Item& item : items) {
+                    const QRectF box(itemBox(item));
+                    change.dirty |= box;
+                    parts.append(box);
+                }
+            };
+            include(m_redactions);
+            include(shapes);
         }
         if (spotlightVeil(doc) != m_spotlight) {
             const QRectF full(QPointF(0, 0), QSizeF(doc.canvas));
@@ -146,7 +147,7 @@ public:
 private:
     QList<quint32> m_ids;
     bool m_numbers = false;
-    QList<QRect> m_boxes;
+    QList<Item> m_redactions;
     SpotlightVeil m_spotlight;
     QRectF m_dirty;
     QList<QRectF> m_parts;

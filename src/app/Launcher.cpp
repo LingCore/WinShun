@@ -1,3 +1,4 @@
+#include "UiLanguage.h"
 #include "Launcher.h"
 #include "platform/ContentOpen.h"
 #include "Phosphor.h"
@@ -12,6 +13,7 @@
 #include "Crawler.h"
 #include "Details.h"
 #include "FileIconProvider.h"
+#include "FileIndex.h"
 #include "FilePreview.h"
 #include "History.h"
 #include "Host.h"
@@ -505,7 +507,7 @@ QString folderOf(const QString& file)
 // The interface's language, as the plugins' texts are picked (Text::pick).
 QString uiLocale()
 {
-    return QLocale().language() == QLocale::English ? u"en"_s : u"zh"_s;
+    return uiLanguage::code(QLocale().language());
 }
 
 } // namespace
@@ -679,6 +681,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(&m_statusPoll, &QTimer::timeout, this, [this] {
         if (m_index->state() != IndexService::State::Ready || m_index->isRefreshing())
             refreshStatus();
+        watchFiles();
     });
 
     m_awakeTick.setSingleShot(true);
@@ -2713,6 +2716,32 @@ bool Launcher::isOpenKey(int key, int modifiers) const
     return previewkeys::matches(m_openSequence, key, modifiers);
 }
 
+// Menu IDs are separate from plugin commands. Capture the chosen path at
+// dispatch so editing the list while a remote file is checked cannot retarget it.
+static constexpr int kProgramAction = 10000;
+
+void Launcher::setFileActions(const QString& terminalKey, const QList<rowactions::Program>& programs)
+{
+    if (m_terminalHotkey == terminalKey && m_resultPrograms == programs)
+        return;
+    m_terminalHotkey = terminalKey;
+    m_resultPrograms = programs;
+    m_fileActionKeys.clear();
+    const auto bind = [&](const QString& key, int action) {
+        const auto sequence = QKeySequence::fromString(key, QKeySequence::PortableText);
+        if (!sequence.isEmpty())
+            m_fileActionKeys.insert(sequence[0].toCombined(), action);
+    };
+    bind(terminalKey, OpenTerminal);
+    for (int i = 0; i < programs.size(); ++i)
+        bind(programs[i].hotkey, kProgramAction + i);
+}
+
+int Launcher::fileActionKey(int key, int modifiers) const
+{
+    return m_fileActionKeys.value(key | (modifiers & ~int(Qt::KeypadModifier)), -1);
+}
+
 void Launcher::setNumberKeysLeft(unsigned digits)
 {
     if (digits == m_numberKeysLeft)
@@ -2944,6 +2973,8 @@ void Launcher::handleShown(bool deferBackgroundWork)
     m_queryHistory.resetNavigation();
     m_index->contentIndexer()->setSearchBoxOpen(true); // the files it searches are read before the indexer's
     m_statusPoll.start();
+    if (m_liveRefresh)
+        m_filesSeen = fileStamp(); // what changed while it was shut is in the search below
     scheduleAwakeTick();
     m_previewResume = m_previewWanted;
     // Up again, it starts on its first row, as ever: the row a step out of a
@@ -3436,6 +3467,8 @@ void Launcher::handleHidden()
     m_searchSlow = false;
     m_replaceClock.invalidate(); // nobody waits for those rows now
     m_searchAgain.stop(); // showing the window searches again
+    m_liveSearchAsked = false;
+    m_followRefresh = false;
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();
@@ -3481,6 +3514,7 @@ void Launcher::searchAgainNow()
         return; // showing the window searches again anyway
     m_lastSearchAgain.start();
     m_searchWhy = std::exchange(m_searchAgainWhy, nullptr);
+    m_followRefresh = std::exchange(m_liveSearchAsked, false);
     search();
 }
 
@@ -4412,7 +4446,21 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
             }
         }
     }
+    // Rows that came by themselves, for files changed (自动刷新结果): new ones
+    // may come in above the keyboard's, and it stays on its file, as it does
+    // for a plugin's list (followCurrentRow), not on the row number.
+    const bool follow = m_refresh && !m_panel && std::exchange(m_followRefresh, false);
+    QStringList before;
+    QString currentPath;
+    if (follow) {
+        if (const SearchResult* current = m_results.at(m_currentRow))
+            currentPath = current->path;
+        for (int i = 0; i < m_results.count(); ++i)
+            before.append(m_results.at(i)->path);
+    }
     showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    if (follow)
+        followCurrentRow(before, currentPath);
     refreshStatus();
     emit namesShown();
 }
@@ -4982,30 +5030,20 @@ EntryFilter Launcher::panelFilter() const
     constexpr std::uint64_t mb = 1 << 20;
     switch (m_sizeChoice) {
     case 1:
-        f.maxSize = packSize(mb - 1);
+        narrowBySize(f, 0, mb - 1);
         break;
     case 2:
-        f.minSize = packSize(mb);
-        f.maxSize = packSize(100 * mb);
+        narrowBySize(f, mb, 100 * mb);
         break;
     case 3:
-        f.minSize = packSize(100 * mb);
-        f.maxSize = packSize(1024 * mb);
+        narrowBySize(f, 100 * mb, 1024 * mb);
         break;
     case 4:
-        f.minSize = packSize(1024 * mb + 1);
+        narrowBySize(f, 1024 * mb + 1);
         break;
-    case 5: {
-        const auto min = sizeBoundOf(m_sizeMin);
-        const auto max = sizeBoundOf(m_sizeMax);
-        if (min)
-            f.minSize = packSize(*min);
-        if (max)
-            f.maxSize = packSize(*max);
-        if (!min && !max)
-            f.minSize = 1; // a bound all the same (packSize(0) is 0: none)
+    case 5:
+        narrowBySize(f, sizeBoundOf(m_sizeMin).value_or(0), sizeBoundOf(m_sizeMax));
         break;
-    }
     default:
         break;
     }
@@ -5070,9 +5108,17 @@ QJsonObject Launcher::pluginFilters() const
         kinds.append(u"files"_s);
     else if (m_scope == Content)
         kinds.append(u"content"_s);
+    const auto size = [](FileSize bound) -> QJsonValue {
+        if (bound == kUnknownSize)
+            return QJsonValue::Null;
+        if (bound >= packSize(std::numeric_limits<qint64>::max()))
+            return std::numeric_limits<qint64>::max();
+        return qint64(unpackSize(bound));
+    };
+    const bool hasMinimum = filter.minSize != 0 || (filter.requireKnownSize && filter.maxSize == kUnknownSize);
     QJsonObject result {{u"modifiedFrom"_s, time(filter.after)}, {u"modifiedTo"_s, time(filter.before)},
-        {u"minSize"_s, filter.minSize == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.minSize)))},
-        {u"maxSize"_s, filter.maxSize == kUnknownSize ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.maxSize)))},
+        {u"minSize"_s, hasMinimum ? size(filter.minSize) : QJsonValue(QJsonValue::Null)},
+        {u"maxSize"_s, size(filter.maxSize)},
         {u"kinds"_s, kinds}, {u"extensions"_s, QJsonArray::fromStringList(extensions)},
         {u"folder"_s, m_folderFilter}};
     for (auto it = content.begin(); it != content.end(); ++it)
@@ -6850,6 +6896,14 @@ void Launcher::trigger(int row, int action)
         showSystemMenu(row);
         return;
     }
+    if (action >= kProgramAction) {
+        const auto* r = m_results.at(row);
+        if (!r || r->isApp() || r->isCommand() || r->clipId > 0 || r->missing || r->path.isEmpty())
+            return;
+        if (action - kProgramAction < m_resultPrograms.size())
+            perform(*r, OpenWithProgram, false, OpenSource::Search, m_resultPrograms[action - kProgramAction].path);
+        return;
+    }
     if (action >= PluginFileAction) { // one request for the whole selection, not one per row
         runFileCommand(row, action - PluginFileAction);
         return;
@@ -7070,7 +7124,7 @@ bool Launcher::canCutRow(int row) const
     return r && recyclable(*r) && !r->isPlugin();
 }
 
-void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source)
+void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source, QString program)
 {
     const SearchResult r = result; // the model may change underneath us
     const bool fromSearch = source == OpenSource::Search;
@@ -7176,7 +7230,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     }
     const bool needsFile
         = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle
-        || action == OpenTerminal || action == OpenTerminalAdmin;
+        || action == OpenTerminal || action == OpenTerminalAdmin || action == OpenWithProgram;
     const std::wstring sourcePath = r.path.toStdWString();
     const auto distro = unc::wslDistribution(sourcePath);
     if (needsFile && !distro.empty() && !fileChecked) {
@@ -7187,24 +7241,25 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // The user may just have started WSL elsewhere. Refresh and check the
         // actual file off the UI thread, including a slow first access to 9P.
         flash(tr("正在连接 WSL…"));
-        std::thread([guard = QPointer(this), r, action, key, source] {
-            const auto state = wsl::probe(r.path.toStdWString(), true);
+        std::thread([guard = QPointer(this), r, action, key, source, program] {
+            const auto state = action == Recycle ? wsl::probe(r.path.toStdWString(), true)
+                                                 : wsl::connectForOpen(r.path.toStdWString());
             const bool exists = state == wsl::State::Running && QFileInfo::exists(r.path);
-            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source] {
+            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source, program] {
                 if (!guard)
                     return;
                 guard->m_wslOpening.remove(key);
                 if (state != wsl::State::Running) {
                     const std::wstring path = r.path.toStdWString();
                     const auto name = unc::wslDistribution(path);
-                    guard->flash(state == wsl::State::Stopped
+                    guard->flash(state == wsl::State::Stopped && action == Recycle
                         ? tr("WSL：请先启动 %1，再重试；也可以在设置的“网络与 WSL”中启动")
                             .arg(QString::fromStdWString(std::wstring(name)))
                         : tr("暂时无法连接这个 WSL 发行版，请在终端检查后重试"));
                 } else if (!exists) {
                     guard->flash(tr("“%1” 已不存在，或当前 Linux 用户没有访问权限").arg(r.name));
                 } else {
-                    guard->perform(r, action, true, source);
+                    guard->perform(r, action, true, source, program);
                 }
             });
         }).detach();
@@ -7217,10 +7272,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // half a minute (even seconds after it last answered), and a NAS just
         // started takes seconds. The probe and Windows at once; the action
         // once they answered.
-        checkServersThen({serverCheckPath}, [this, r, action, source, serverCheckPath](const ServerFound& found) {
+        checkServersThen({serverCheckPath}, [this, r, action, source, serverCheckPath, program](const ServerFound& found) {
             switch (found.value(serverCheckPath, share::Reach::Unreachable)) {
             case share::Reach::There:
-                perform(r, action, true, source);
+                perform(r, action, true, source, program);
                 break;
             case share::Reach::Missing:
                 forgetMissing(r, action);
@@ -7263,6 +7318,11 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         return;
     }
     switch (action) {
+    case OpenWithProgram:
+        remember(r.path, m_shownText);
+        shell::openWith(program, r.path, reportFailure(QFileInfo(program).fileName()));
+        emit dismissRequested();
+        break;
     case Open:
     case RunAsAdmin:
         remember(r.path, fromSearch ? m_shownText : QString());
@@ -8068,6 +8128,42 @@ void Launcher::setRememberAdmin(bool on)
         m_shownStale = true;
 }
 
+void Launcher::setLiveRefresh(bool on)
+{
+    if (m_liveRefresh == on)
+        return;
+    m_liveRefresh = on;
+    if (on)
+        m_filesSeen = fileStamp(); // changes from now on, not from whenever it was last looked at
+}
+
+Launcher::FileStamp Launcher::fileStamp() const
+{
+    const std::shared_ptr<FileIndex> index = m_index->index();
+    return {index.get(), index ? index->writeCount() : 0};
+}
+
+// Called every half second while the window is up (m_statusPoll).
+void Launcher::watchFiles()
+{
+    if (!m_liveRefresh || !m_window || !m_window->isVisible())
+        return;
+    const FileStamp now = fileStamp();
+    if (std::exchange(m_filesSeen, now) == now)
+        return;
+    // Only a list of files: not the apps, the contents (those wait for their
+    // own index), a plugin's command, the lines being typed or run. Nothing
+    // typed is the start list, unless a type or a filter made it a search.
+    // While the index is built or read again, the state change that ends it
+    // searches once, not at every block of it.
+    if (!m_indexSettled || !m_haveResults || m_replacePending || m_keyword || m_scope == Content || m_scope == Apps)
+        return;
+    if (searchText().isEmpty() && !filtersActive() && m_fileType < 0)
+        return;
+    m_liveSearchAsked = true; // searchAgainNow: the keyboard follows its file
+    searchFor("the files changed");
+}
+
 bool Launcher::canRememberAdmin(const SearchResult& r) const
 {
     if (!m_rememberAdmin || !m_recordHistory || r.missing || r.offline || r.isPlace() || r.isWeb() || r.isPlugin() || r.isWindow())
@@ -8329,7 +8425,7 @@ QVariantList Launcher::menuItems(int row) const
     const SearchResult* r = m_results.at(row);
     if (!r)
         return {};
-    const auto entry = [](Action action, const QString& text, const QString& shortcut, const QString& glyph,
+    const auto entry = [](int action, const QString& text, const QString& shortcut, const QString& glyph,
                            bool danger = false) {
         QVariantMap map {
             {u"action"_s, static_cast<int>(action)},
@@ -8616,7 +8712,14 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(PinPicture, tr("贴到屏幕"), QString(), u"\uE718"_s)); // Pin
     if (picture && m_pictureVerbs.edit)
         items.append(entry(EditPicture, tr("编辑"), QString(), u"\uE70F"_s)); // Edit
-    items.append(entry(OpenTerminal, tr("在终端中打开"), QString(), u"\uE756"_s)); // CommandPrompt
+    if (!r->missing) {
+        for (int i = 0; i < m_resultPrograms.size(); ++i) {
+            const auto& program = m_resultPrograms.at(i);
+            items.append(entry(kProgramAction + i, tr("用 %1 打开").arg(QFileInfo(program.path).completeBaseName()),
+                program.hotkey, u"ph:app-window"_s));
+        }
+    }
+    items.append(entry(OpenTerminal, tr("在终端中打开"), m_terminalHotkey, u"\uE756"_s)); // CommandPrompt
     if (!r->missing && !r->offline)
         items.append(entry(OpenTerminalAdmin, tr("以管理员身份在终端中打开"), QString(), u"\uE7EF"_s)); // Admin shield
     if (r->isDir && m_contentEnabled && !r->path.startsWith(u"\\\\"_s)) // shares: contents are not read there
@@ -9447,9 +9550,7 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
                     < 0)
                 return true;
             if (item.modified != 0 && filter.byTime()) {
-                EntryFilter time = filter;
-                time.minSize = 0;
-                time.maxSize = kUnknownSize;
+                const EntryFilter time {.after = filter.after, .before = filter.before};
                 if (!time.fits(item.modified, kUnknownSize, false))
                     return true;
             }

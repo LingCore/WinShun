@@ -197,6 +197,7 @@ struct Settings {
     bool explorerTypingFrame = true;
     bool opusTyping = false; // opt in per manager: typing in an Opus file display (GitHub #82)
     bool oneCommanderTyping = false; // ... in a OneCommander file list
+    bool arkeTyping = false; // ... in an Arke file list
     // Win顺 answers where programs look for Everything (GitHub #40: Directory
     // Opus, Total Commander, es.exe): platform/EverythingServer.
     bool everythingCompat = false;
@@ -223,6 +224,7 @@ struct Settings {
     bool folderMenuMiddle = false; // also open it with the middle button on blank space (#137)
     bool folderMenuExplorer = true; // in File Explorer's folders
     bool folderMenuDesktop = true; // on the desktop
+    bool folderMenuArke = true; // in Arke's file lists (GitHub #669), should Arke be there
     // Which groups the menu lists (GitHub #51). All on is what it always
     // did; at least one stays on (the editor refuses the last one's untick,
     // load() turns all back on if a hand-edited file has none).
@@ -297,6 +299,12 @@ struct Settings {
     bool showModified = true; // each file and folder found says when it was last written
     bool showModifiedTime = false; // include the time on older dates too
     bool showFileSize = false; // compact results too; size sorting always shows it (GitHub #80)
+    // The list on screen searches again by itself when files are added,
+    // renamed, removed or rewritten while the window is open (the way
+    // Everything's does). On as it comes: a list that does not follow the
+    // disk is a list that is wrong. Off: it shows what was found when it was
+    // last searched, until the window is opened again or the words change.
+    bool liveRefresh = true;
     bool typeCounts = true; // 文件's type chips say how many of what is typed each kind has
     // A space typed right after a kind's or a quick filter's keyword puts its
     // colon in ("doc" + space: "doc: "; a second space takes it back). Off:
@@ -454,6 +462,13 @@ struct Settings {
     // in its title bar: moved there by the × beside it, after a word from the
     // author (DonateMoveDialog), put back by the arrow beside it there (GitHub #402).
     bool donateOnGleaningPage = false;
+    // The works of the 拾穗计划 page (Gleaning.works, by id) the user has been
+    // shown there: the works not in it are new, and the page's entry in the
+    // settings' list wears a 新 until the page is opened. Bookkeeping, per
+    // computer. Empty until the settings window is first opened, which puts
+    // the works then there into it: a new install, or an update, brings a
+    // badge for what was always on the page, but not for a work added later.
+    QStringList gleaningSeenWorks;
     // A tip comes up on the icon or button the mouse rests on: the kinds of
     // file, the +, the row's buttons (HoverTip, SystemTheme::hoverTips), the
     // full path on a folder menu's row (MenuPathTip, GitHub #413); off, only
@@ -478,6 +493,9 @@ struct Settings {
     // A second key that opens the result as Enter does (GitHub #293); local,
     // empty: none. Never Space, nor the preview's (previewkeys::normalizedOpen).
     QString openHotkey;
+    QString terminalHotkey;
+    QList<rowactions::Program> resultPrograms;
+    bool fileHotkeyTaken(const QString& key, int except = -2) const;
     // What 在终端中打开 starts (GitHub #386; shell::installedTerminals): cmd,
     // powershell, pwsh, wt, gitbash, wsl, or custom: terminalCommand, run in
     // the folder with {query} for it.
@@ -550,7 +568,7 @@ struct Settings {
 
     // [Appearance]
     QString theme = QStringLiteral("system"); // system | light | dark
-    QString language = QStringLiteral("system"); // system | zh | en
+    QString language = QStringLiteral("system"); // system | zh | en | ru
     QString transparency; // off | on: Mica behind the windows, where Windows 11 has it; defaults() picks by memory
     int glassTransparency = 50; // 0..100, liquid background; 50 preserves the theme's default
     int glassClarity = 50; // 0..100, liquid reading surfaces; higher is more opaque
@@ -996,6 +1014,11 @@ struct Settings {
     // folder exists, else empty. Used as the profile; works before
     // QCoreApplication exists.
     static QString portableFolder();
+    // `profile` is this portable copy's own "data" folder (what portableFolder()
+    // gave). So too when a restart or an elevated start names it with --profile
+    // (main.cpp adds that for every profile): still the same portable copy, not
+    // a test run of another one (GitHub #655).
+    static bool isPortableProfile(const QString& profile, const QString& portableFolder);
     // A portable copy that is removed by deleting its folder (not Scoop's,
     // whose uninstall cleans up). A new one adds nothing to Windows unless
     // asked: no right-click entries, no winshun:// (GitHub #643); and the
@@ -1004,7 +1027,7 @@ struct Settings {
     static bool removedByDeleting();
     static bool windowsClipboardHistory();// Windows' own clipboard history is on (Settings > System > Clipboard)
     static bool hasClipboardSettings(); // the file has a [Clipboard] section: written by a version with the clipboard history
-    static QString resolveLanguage(const QString& language); // "system" -> zh with a Chinese Windows, else en
+    static QString resolveLanguage(const QString& language); // Windows display language, falling back to en
     // What is typed or written for a share, as it is kept: "\\host" (all SMB
     // shares on that server) or "\\host\share[\folder]" (a mapped drive's share
     // instead of the letter); empty when it is no share or SMB server.

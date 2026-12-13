@@ -760,12 +760,18 @@ QImage brushCoverage(const Item& item)
     return mask;
 }
 
-QList<Item> redactionItems(const Document& doc)
+QList<Item> redactionShapes(const Document& doc)
 {
     QList<Item> items;
     for (const Item& item : doc.items) {
-        if (item.kind == Kind::Redact)
-            items.append(item);
+        if (item.kind != Kind::Redact)
+            continue;
+        Item& shape = items.emplaceBack();
+        shape.kind = Kind::Redact;
+        shape.points = item.points;
+        shape.style.shape = item.style.shape;
+        if (isBrush(item))
+            shape.style.width = item.style.width;
     }
     return items;
 }
