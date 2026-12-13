@@ -2675,7 +2675,7 @@ void App::applySettings(bool initial)
         const bool throughCloud = cloud && cloud->enabled && std::ranges::any_of(cloud->settings, [](const auto& setting) {
             return (setting.first == u"webdavUrl" || setting.first == u"githubRepo") && !setting.second.trimmed().isEmpty();
         });
-        m_sync->configure(m_settings.settingsSync, m_settings.backupFolder, throughCloud);
+        m_sync->configure(m_settings.settingsSync, m_settings.backupFolder, throughCloud, m_settings.settingsSyncFavorites);
     }
     m_launcher->setRecordHistory(m_settings.recordHistory);
     m_launcher->setRememberAdmin(m_settings.rememberAdmin);

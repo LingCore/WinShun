@@ -4218,8 +4218,29 @@ int runSettings(const QStringList& args)
         syncShown({{u"on"_s, true}, {u"place"_s, false}}, u"sync-nowhere.png"_s);
         backup.setSync({{u"place"_s, true}});
         settle(window, 3);
+        // 收藏也同步, under it while sync is on: on as it comes, and kept off.
+        auto* favoritesRow = window->findChild<QQuickItem*>(u"settingsSyncFavoritesRow"_s);
+        auto* favoritesSwitch = window->findChild<QQuickItem*>(u"settingsSyncFavoritesSwitch"_s);
+        if (!favoritesRow || !favoritesSwitch)
+            return finish(window, false);
+        check(favoritesRow->isVisible() && editor->settingsSyncFavorites(), "收藏也同步 is not there, or off as it comes");
+        const QString together = favoritesRow->property("description").toString();
+        const QPointF favoritesAt = favoritesSwitch->mapToScene(QPointF(favoritesSwitch->width() / 2, favoritesSwitch->height() / 2));
+        systemMouse(window, QEvent::MouseButtonPress, favoritesAt);
+        systemMouse(window, QEvent::MouseButtonRelease, favoritesAt);
+        settle(window, 3);
+        check(!editor->settingsSyncFavorites() && favoritesRow->property("description").toString() != together,
+            "the switch did not keep this computer's favorites to itself");
+        {
+            Settings persisted;
+            persisted.load();
+            check(!persisted.settingsSyncFavorites, "favorites off was not kept");
+        }
+        saved = saveGrab(window, out.filePath(u"sync-favorites-own.png"_s)) && saved;
         clickSync();
         check(!editor->settingsSync(), "the switch did not turn sync off");
+        check(!favoritesRow->isVisible(), "收藏也同步 stays with sync off");
+        editor->setSettingsSyncFavorites(true);
         backup.setSync({});
 
         // GitHub #502. A backup password (this preview's entry), then a backup

@@ -38,7 +38,9 @@ public:
     SettingsSync(Host host, QString computer, QObject* parent = nullptr);
 
     // From the settings. `cloud`: the cloud backup plugin is on and set up.
-    void configure(bool on, const QString& folder, bool cloud);
+    // `favorites` (收藏也同步): off, this computer's favorites are its own,
+    // neither sent nor taken; on again, they join as a new computer's do.
+    void configure(bool on, const QString& folder, bool cloud, bool favorites = true);
     void soon(); // something changed here
     // One round now. `done` once the folder has been read and written.
     void syncNow(std::function<void()> done = {});
@@ -79,6 +81,7 @@ private:
     bool m_configured = false;
     bool m_on = false;
     bool m_cloud = false;
+    bool m_favorites = true;
     bool m_busy = false;
     bool m_recovered = false; // started anew after favorites.json was lost
     QString m_problem; // of this computer, or of the folder

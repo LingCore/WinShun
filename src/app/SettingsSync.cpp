@@ -112,27 +112,39 @@ void SettingsSync::forget()
     settingssync::writeState(statePath(), m_state);
 }
 
-void SettingsSync::configure(bool on, const QString& folder, bool cloud)
+void SettingsSync::configure(bool on, const QString& folder, bool cloud, bool favorites)
 {
     const bool first = !m_configured;
     m_configured = true;
-    if (!first && on == m_on && folder == m_folder && cloud == m_cloud)
+    if (!first && on == m_on && folder == m_folder && cloud == m_cloud && favorites == m_favorites)
         return;
     const bool turnedOn = on && !m_on;
     const bool placeChanged = folder != m_folder;
+    const bool favoritesChanged = favorites != m_favorites;
     m_on = on;
     m_folder = folder;
     m_cloud = cloud;
+    m_favorites = favorites;
     if (!on) {
         m_timer.stop();
         m_problem.clear();
         m_cloudProblem.clear();
         forget();
-    } else if (turnedOn || placeChanged) {
-        m_since = QDateTime::currentDateTime();
-        m_problem.clear();
-        load();
-        m_timer.start(first ? kAtStart : kTurnedOn);
+    } else {
+        if (turnedOn || placeChanged) {
+            m_since = QDateTime::currentDateTime();
+            m_problem.clear();
+            load();
+            m_timer.start(first ? kAtStart : kTurnedOn);
+        } else if (favoritesChanged) {
+            soon();
+        }
+        // Forgotten at once: what is changed from here on is this computer's.
+        if (!favorites && QFile::exists(statePath())) {
+            load();
+            settingssync::forgetFavorites(m_state.ledger);
+            settingssync::writeState(statePath(), m_state);
+        }
     }
     emit stateChanged();
 }
@@ -199,7 +211,7 @@ void SettingsSync::syncNow(std::function<void()> done)
 settingssync::Values SettingsSync::here(QStringList* kept) const
 {
     settingssync::Values values = settingssync::settingsValues(m_host.settingsFile, kept);
-    if (!values.isEmpty())
+    if (!values.isEmpty() && m_favorites)
         values.insert(settingssync::favoriteValues(m_host.favorites->contents()));
     return values;
 }
@@ -207,7 +219,7 @@ settingssync::Values SettingsSync::here(QStringList* kept) const
 bool SettingsSync::take(const QList<settingssync::Published>& others)
 {
     load();
-    if (m_host.favorites->readOnly()) {
+    if (m_favorites && m_host.favorites->readOnly()) {
         m_problem = tr("收藏是更新版本的 Win顺 存的，这台电脑更新后才能同步");
         return false;
     }
@@ -222,6 +234,8 @@ bool SettingsSync::take(const QList<settingssync::Published>& others)
     // The same when the favorites were lost: start over as a new computer,
     // which takes them back from the others.
     settingssync::Ledger& ledger = m_state.ledger;
+    if (!m_favorites)
+        settingssync::forgetFavorites(ledger);
     const auto next = ledger.seen.lowerBound(u"fav:"_s);
     const bool hadFavorites = next != ledger.seen.end() && next.key().startsWith(u"fav:"_s);
     const bool gone = !QFile::exists(QDir(m_host.dataDir).filePath(u"favorites.json"_s));
@@ -237,7 +251,7 @@ bool SettingsSync::take(const QList<settingssync::Published>& others)
             continue;
         if (!other.computer.isEmpty() && !m_state.others.contains(other.computer))
             m_state.others.append(other.computer);
-        const QStringList theirs = settingssync::merge(ledger, other.entries);
+        const QStringList theirs = settingssync::merge(ledger, other.entries, m_favorites);
         if (!theirs.isEmpty()) {
             changed += theirs;
             m_state.from = other.computer;

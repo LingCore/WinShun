@@ -54,10 +54,14 @@ struct Ledger {
 // computer's own now (settingsValues).
 void note(Ledger& ledger, const Values& here, qint64 now, const QString& version, const QStringList& kept = {});
 // Another computer's entries merged in; the keys whose value this computer
-// has to change.
-QStringList merge(Ledger& ledger, const Entries& theirs);
+// has to change. Without `favorites`, theirs are not taken.
+QStringList merge(Ledger& ledger, const Entries& theirs, bool favorites = true);
 // After those changes: what is here now is what was seen.
 void settle(Ledger& ledger, const Values& here);
+// The favorites and groups dropped from what is remembered (收藏也同步 off):
+// nothing is said of them to the others, and when they come again they join
+// as a new computer's (note).
+void forgetFavorites(Ledger& ledger);
 
 // Whether a key of the settings file goes to other computers. Not what is of
 // the computer: where it searches and backs up, its proxy, its file manager

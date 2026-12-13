@@ -2610,6 +2610,14 @@ void SettingsEditor::setSettingsSync(bool on)
     commit();
 }
 
+void SettingsEditor::setSettingsSyncFavorites(bool on)
+{
+    if (m_settings.settingsSyncFavorites == on)
+        return;
+    m_settings.settingsSyncFavorites = on;
+    commit();
+}
+
 void SettingsEditor::setClipboard(bool on)
 {
     if (m_settings.clipboard == on)
@@ -5017,6 +5025,7 @@ bool SettingsEditor::isDefault() const
     Settings defaults = Settings::defaults();
     defaults.backupFolder = m_settings.backupFolder; // kept by restoreDefaults()
     defaults.settingsSync = m_settings.settingsSync; // no change of a preference; restoreDefaults() turns it off
+    defaults.settingsSyncFavorites = m_settings.settingsSyncFavorites; // this computer's, kept
     // The known folders taken for good (Settings::chooseDefaultIndexFolders) are still the defaults.
     defaults.indexFoldersChosen = m_settings.indexFoldersChosen;
     return m_settings == defaults;
@@ -5173,11 +5182,13 @@ void SettingsEditor::restoreDefaults()
         return;
     // Backups go on: the settings before this are in them.
     const QString backupFolder = m_settings.backupFolder;
+    const bool syncFavorites = m_settings.settingsSyncFavorites; // this computer's, for when sync is on again
     const bool sharesChangedToo = !m_settings.shares.isEmpty() || m_settings.networkScanScheduled != Settings::defaults().networkScanScheduled
         || m_settings.networkScanFrom != Settings::defaults().networkScanFrom
         || m_settings.networkScanUntil != Settings::defaults().networkScanUntil;
     m_settings = Settings::defaults();
     m_settings.backupFolder = backupFolder;
+    m_settings.settingsSyncFavorites = syncFavorites;
     commit();
     if (sharesChangedToo)
         emit sharesChanged();

@@ -308,6 +308,55 @@ private slots:
         QCOMPARE(QDir(p.shared).entryList(QDir::Files).size(), 2); // its own file again, not a third
     }
 
+    // 收藏也同步 off on one of two different computers: its favorites are its
+    // own, neither sent nor taken, and the settings still go. Cleaning up
+    // there removes nothing elsewhere. On again it has both ones', none lost.
+    void favoritesOfItsOwn()
+    {
+        Pair p;
+        p.office.favorite(u"D:\\work"_s);
+        p.office.favorite(u"D:\\office-only"_s);
+        QVERIFY(p.start());
+        p.home.sync->configure(true, p.shared, false, false);
+        QVERIFY(p.home.favorites->remove(u"D:\\office-only")); // not on this computer
+        p.home.favorite(u"E:\\photos"_s);
+        p.office.favorite(u"D:\\later"_s);
+        p.office.edit([](Settings& s) { s.theme = u"dark"_s; });
+        QVERIFY(p.again());
+        QVERIFY(p.again());
+        QCOMPARE(p.home.settings().theme, u"dark"_s);
+        QVERIFY(p.office.favorites->contains(u"D:\\office-only"));
+        QVERIFY(!p.office.favorites->contains(u"E:\\photos"));
+        QCOMPARE(p.office.favorites->items().size(), 3);
+        QVERIFY(p.home.favorites->contains(u"E:\\photos"));
+        QVERIFY(!p.home.favorites->contains(u"D:\\later"));
+        QCOMPARE(p.home.favorites->items().size(), 2);
+
+        p.home.join(p.shared);
+        QVERIFY(p.again());
+        QVERIFY(p.again());
+        for (Computer* c : {&p.office, &p.home}) {
+            for (const char16_t* path : {u"D:\\work", u"D:\\office-only", u"D:\\later", u"E:\\photos"})
+                QVERIFY2(c->favorites->contains(path), qPrintable(c->profile + u' ' + QString::fromUtf16(path)));
+        }
+    }
+
+    // Off before it ever joined: the others' favorites never come here.
+    void favoritesOfItsOwnFromTheStart()
+    {
+        Pair p;
+        p.office.favorite(u"D:\\work"_s);
+        p.home.favorite(u"E:\\photos"_s);
+        p.office.join(p.shared);
+        QVERIFY(p.office.round());
+        p.home.sync->configure(true, p.shared, false, false);
+        QVERIFY(p.exchange());
+        QCOMPARE(p.home.favorites->items().size(), 1);
+        QCOMPARE(p.office.favorites->items().size(), 1);
+        for (const QString& name : QDir(p.shared).entryList(QDir::Files))
+            QVERIFY(!readFile(p.shared + u'/' + name).contains("photos"));
+    }
+
     // A favorites file gone bad is not its user removing every favorite.
     void lostFavoritesComeBackFromTheOther()
     {

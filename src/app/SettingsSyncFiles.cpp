@@ -220,13 +220,16 @@ void note(Ledger& ledger, const Values& here, qint64 now, const QString& version
     for (const QString& key : kept)
         ledger.seen.remove(key);
     // Nothing that appears at the first look, or the first one of a new
-    // Win顺 (its new settings, at their defaults), was changed by anyone.
+    // Win顺 (its new settings, at their defaults), was changed by anyone. Nor
+    // were favorites where none were remembered (their sync just turned on):
+    // the others' stay as they are, and these join them.
     const bool untouched = !ledger.started || ledger.version != version;
+    const bool favoritesJoin = !ledger.entries.contains(kOrder);
     for (auto it = here.cbegin(); it != here.cend(); ++it) {
         const QString hash = hashOfValue(it.value());
         const auto entry = ledger.entries.find(it.key());
         if (entry == ledger.entries.end())
-            ledger.entries.insert(it.key(), Entry {it.value(), now, untouched, false});
+            ledger.entries.insert(it.key(), Entry {it.value(), now, untouched || (favoritesJoin && isFavoriteKey(it.key())), false});
         else if (ledger.seen.value(it.key()) != hash && (entry->removed || entry->value != it.value()))
             *entry = Entry {it.value(), now, false, false};
         ledger.seen.insert(it.key(), hash);
@@ -246,11 +249,17 @@ void note(Ledger& ledger, const Values& here, qint64 now, const QString& version
     ledger.version = version;
 }
 
-QStringList merge(Ledger& ledger, const Entries& theirs)
+void forgetFavorites(Ledger& ledger)
+{
+    ledger.entries.removeIf([](const auto& entry) { return isFavoriteKey(entry.key()); });
+    ledger.seen.removeIf([](const auto& seen) { return isFavoriteKey(seen.key()); });
+}
+
+QStringList merge(Ledger& ledger, const Entries& theirs, bool favorites)
 {
     QStringList changed;
     for (auto it = theirs.cbegin(); it != theirs.cend(); ++it) {
-        if (!known(it.key()))
+        if (!known(it.key()) || (!favorites && isFavoriteKey(it.key())))
             continue;
         const auto ours = ledger.entries.find(it.key());
         if (ours == ledger.entries.end()) {

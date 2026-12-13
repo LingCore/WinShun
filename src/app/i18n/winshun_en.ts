@@ -12720,6 +12720,22 @@ Double-click grip: expand/collapse search panel</translation>
         <source>复制并打开 Arke 设置</source>
         <translation>Copy and open Arke settings</translation>
     </message>
+    <message>
+        <source>收藏也同步</source>
+        <translation>Sync favorites too</translation>
+    </message>
+    <message>
+        <source>收藏夹独立;两台电脑收藏不一样;favorites sync</source>
+        <translation>separate favorites;different favorites on two PCs;favorites sync</translation>
+    </message>
+    <message>
+        <source>几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉</source>
+        <translation>The same favorites and groups on all your PCs: one removed here is removed there too</translation>
+    </message>
+    <message>
+        <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
+        <translation>This PC keeps its own favorites and groups: none sent to other PCs, none taken from them</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>

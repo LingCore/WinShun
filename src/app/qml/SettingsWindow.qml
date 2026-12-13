@@ -2640,6 +2640,24 @@ Window {
                 }
 
                 SettingRow {
+                    objectName: "settingsSyncFavoritesRow"
+                    sub: true
+                    shown: window.editor.settingsSync
+                    title: qsTr("收藏也同步")
+                    keywords: qsTr("收藏夹独立;两台电脑收藏不一样;favorites sync").split(";")
+                    description: window.editor.settingsSyncFavorites
+                        ? qsTr("几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉")
+                        : qsTr("这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的")
+
+                    ToggleSwitch {
+                        objectName: "settingsSyncFavoritesSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.settingsSyncFavorites
+                        onToggled: (on) => window.editor.settingsSyncFavorites = on
+                    }
+                }
+
+                SettingRow {
                     id: restoreRow
                     objectName: "backupRestoreRow"
 

@@ -593,6 +593,8 @@ struct Settings {
     // [Sync] Enabled=: 多台电脑同步, the settings and favorites kept the same
     // with other computers' (see SettingsSync).
     bool settingsSync = false;
+    // [Sync] Favorites=: 收藏也同步. Off, this computer's favorites are its own.
+    bool settingsSyncFavorites = true;
 
     // [Apps] (#505): PortableFolders=: folders whose programs are listed as
     // apps (green software, unpacked and run where it lies); Hidden=: apps

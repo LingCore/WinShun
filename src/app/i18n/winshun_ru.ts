@@ -12748,6 +12748,22 @@
         <source>复制并打开 Arke 设置</source>
         <translation>Копировать и открыть настройки Arke</translation>
     </message>
+    <message>
+        <source>收藏也同步</source>
+        <translation>Синхронизировать избранное</translation>
+    </message>
+    <message>
+        <source>收藏夹独立;两台电脑收藏不一样;favorites sync</source>
+        <translation>отдельное избранное;разное избранное;favorites sync</translation>
+    </message>
+    <message>
+        <source>几台电脑的收藏和分组保持一致：这台删掉一项，别的电脑上也删掉</source>
+        <translation>Избранное и группы одинаковы на всех компьютерах: удалённое здесь удаляется и там</translation>
+    </message>
+    <message>
+        <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
+        <translation>У этого компьютера своё избранное и группы: они не отправляются и не принимаются</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
