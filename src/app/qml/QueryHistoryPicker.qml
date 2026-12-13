@@ -7,6 +7,9 @@ import WinShun
 // down hangs from its entry), no wider than the bar. A click or Enter types
 // one again; each row's button, or Delete, forgets it, and the broom in the
 // heading forgets them all (a second click confirms, as the footer's).
+// With Launcher::historyHover (GitHub #686) a pointer resting on the button
+// puts it up too: gone from both it closes, and until a click on the button
+// keeps it, it takes no key and no click elsewhere.
 Item {
     id: picker
     objectName: "queryHistoryPicker"
@@ -17,6 +20,7 @@ Item {
     // kept: most searches never open it, and the box and the panel each have one.
     readonly property var popup: popupLoader.item
     readonly property bool opened: popup !== null && popup.window.visible
+    property bool peeking: false // up for the pointer alone
     signal chosen()
 
     // Made now if not yet (a probe cloaks the window before it first opens).
@@ -25,19 +29,59 @@ Item {
         return popup.window
     }
     function close() {
+        peeking = false
         if (popup)
             popup.close()
     }
     // `bar`: the search bar it hangs under; `entry`: the button in it.
     function toggle(bar, entry) {
+        hoverWait.stop()
+        if (opened && peeking) { peeking = false; popup.selectFirst(); return }
         if (opened) { close(); return }
         prepare()
         popup.open(bar, entry)
     }
     function handleKey(event) {
         if (!opened) return false
-        return popup.handleKey(event)
+        if (!peeking) return popup.handleKey(event)
+        close() // the keys are the box's: Esc spent on the list, the rest goes on
+        return event.key === Qt.Key_Escape
     }
+
+    // The pointer on the button, hover on; `hoverBar` and `hoverEntry` as
+    // toggle's. Resting, not passing: each move starts the wait anew.
+    property bool hovering: false
+    property Item hoverBar
+    property Item hoverEntry
+    function pointerMoved() {
+        if (hovering && !opened)
+            hoverWait.restart()
+    }
+    onHoveringChanged: hovering ? pointerMoved() : hoverWait.stop()
+    PointerAfterKeys {
+        id: pointer
+    }
+    Timer {
+        id: hoverWait
+        interval: 350
+        onTriggered: {
+            // A box that came up under a pointer not moved since is not rested on.
+            if (!picker.hovering || picker.opened || pointer.moved() === undefined
+                    || picker.launcher.queryHistory.length === 0)
+                return
+            picker.prepare()
+            picker.peeking = true
+            picker.popup.open(picker.hoverBar, picker.hoverEntry)
+        }
+    }
+    readonly property bool pointerAway: peeking && !hovering && popup !== null && !popup.hovered
+    onPointerAwayChanged: pointerAway ? hoverLeave.restart() : hoverLeave.stop()
+    Timer { // gone, not merely between the button and the list
+        id: hoverLeave
+        interval: 300
+        onTriggered: picker.close()
+    }
+
     Component.onCompleted: frame.addPopup(outside)
     Connections {
         target: picker.launcher
@@ -45,7 +89,12 @@ Item {
     }
     Connections {
         target: picker.Window.window
-        function onVisibleChanged() { if (!picker.Window.window.visible) picker.close() }
+        function onVisibleChanged() {
+            if (picker.Window.window.visible)
+                pointer.keysMoved() // shown under a pointer that has not moved yet
+            else
+                picker.close()
+        }
         function onActiveChanged() { if (!picker.Window.window.active) picker.close() }
     }
     Item {
@@ -53,7 +102,7 @@ Item {
         parent: picker.Window.window ? picker.Window.window.contentItem : picker
         anchors.fill: parent
         z: 10000
-        visible: picker.opened
+        visible: picker.opened && !picker.peeking
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: picker.close() }
     }
     Loader {
@@ -62,6 +111,7 @@ Item {
         sourceComponent: Item {
             id: content
             readonly property Window window: menu
+            readonly property bool hovered: menuHover.hovered
 
             function close() { menu.hide(); tip.target = null; clearAll.armed = false }
             function open(bar, entry) {
@@ -70,10 +120,14 @@ Item {
                 menu.anchor = bar
                 menu.origin = point
                 menu.area = picker.launcher.screenArea(point)
-                list.currentIndex = list.count > 0 ? 0 : -1
+                if (picker.peeking)
+                    list.currentIndex = -1 // no row for Enter: the keys are the box's
+                else
+                    selectFirst()
                 picker.launcher.prepareMenuWindow(menu)
                 menu.show()
             }
+            function selectFirst() { list.currentIndex = list.count > 0 ? 0 : -1 }
             function activate(index) {
                 if (index < 0 || index >= list.count) return
                 picker.launcher.recallQuery(index)
@@ -124,6 +178,9 @@ Item {
                 height: Math.ceil(46 + rowsShown * rowHeight)
                 x: Math.max(area.x + 8, Math.min(origin.x - width, area.x + area.width - width - 8))
                 y: Math.max(area.y + 8, Math.min(origin.y, area.y + area.height - height - 8))
+                HoverHandler {
+                    id: menuHover
+                }
                 Text {
                     id: measure
                     visible: false
@@ -208,8 +265,8 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: content.activate(row.index)
-                            onContainsMouseChanged: {
-                                if (containsMouse) { tip.essential = query.truncated; tip.target = row; tip.text = row.modelData }
+                            onContainsMouseChanged: { // the whole of a search cut short
+                                if (containsMouse && query.truncated) { tip.essential = true; tip.target = row; tip.text = row.modelData }
                                 else if (tip.target === row) tip.target = null
                             }
                         }

@@ -397,6 +397,12 @@ Window {
         }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        // Ctrl+Tab, Ctrl+Shift+Tab: the next or previous pill over the list.
+        if (ctrl && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && window.groupStripHeight > 0) {
+            window.bar.stepGroup(shift || event.key === Qt.Key_Backtab ? -1 : 1)
+            event.accepted = true
+            return
+        }
         const key = SearchKeys.navigationKey(event.key, event.modifiers, input.preeditText.length > 0)
         switch (key) {
         case Qt.Key_Down: // with nothing typed and no list (#417): the suggestions
@@ -840,7 +846,7 @@ Window {
         dpr: window.dpr
     }
 
-    Item { // compact group pills while in Favorites quick view (only when grouped favorites exist)
+    Item { // compact pills over the list: the favorite groups, or 最近's folders and files
         id: dialogGroupBar
         objectName: "dialogFavoriteGroupBar"
         visible: window.groupStripHeight > 0
@@ -850,14 +856,21 @@ Window {
 
         FavoriteGroupStrip {
             objectName: "dialogFavoriteGroupStrip"
+            readonly property bool recent: window.bar.quickView === DialogBar.RecentView
             x: 12
             y: 2
             width: Math.max(0, parent.width - 24)
             height: Math.max(0, parent.height - 4)
-            groups: window.bar.favoriteGroups
-            current: window.bar.favoriteGroup
+            groups: recent ? window.bar.recentGroups : window.bar.favoriteGroups
+            current: recent ? window.bar.recentGroup : window.bar.favoriteGroup
+            firstIsAll: !recent
             dpr: window.dpr
-            onSelected: (groupId) => window.bar.favoriteGroup = groupId
+            onSelected: (groupId) => {
+                if (recent)
+                    window.bar.recentGroup = groupId
+                else
+                    window.bar.favoriteGroup = groupId
+            }
         }
     }
 

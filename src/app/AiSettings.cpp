@@ -551,6 +551,10 @@ std::vector<Entry> buildCatalog()
                     "A program last run as administrator from Win顺 (Ctrl+Shift+Enter) runs so again on Enter, until it is "
                     "run with normal rights from its menu. Needs Launcher/History."},
         &Settings::rememberAdmin));
+    add(boolean({"Launcher/QueryHistoryHover", QT_TRANSLATE_NOOP("AiSettings", "鼠标停在历史按钮上就展开"), "results", 2,
+                    "Resting the pointer on the search box's history button opens the list of earlier searches; moving away "
+                    "closes it, a click on the button keeps it. Needs Launcher/History. Off by default."},
+        &Settings::queryHistoryHover));
 
     // ---- 外观 ----
     add(boolean({"Appearance/ScopeButton", QT_TRANSLATE_NOOP("AiSettings", "范围标签"), "appearance", -1,

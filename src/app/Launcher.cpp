@@ -995,6 +995,14 @@ void Launcher::setHistoryKeys(const QString& keys)
     emit historyChanged();
 }
 
+void Launcher::setHistoryHover(bool on)
+{
+    if (m_historyHover == on)
+        return;
+    m_historyHover = on;
+    emit historyChanged();
+}
+
 void Launcher::setLogoRightClick(const QString& action)
 {
     if (m_logoRightClick == action) return;

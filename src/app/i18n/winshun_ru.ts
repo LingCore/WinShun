@@ -1874,6 +1874,10 @@
         <source>在空白处弹出文件夹快捷菜单</source>
         <translation>Быстрое меню папок на пустом месте</translation>
     </message>
+    <message>
+        <source>鼠标停在历史按钮上就展开</source>
+        <translation>Открывать историю поиска при наведении на кнопку</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -12884,6 +12888,18 @@
         <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
         <translation>Включён режим энергосбережения: Windows может временно не рисовать прозрачность; она вернётся после его выключения</translation>
     </message>
+    <message>
+        <source>鼠标停在历史按钮上就展开</source>
+        <translation>Открывать при наведении на кнопку истории</translation>
+    </message>
+    <message>
+        <source>悬停;鼠标;停留;自动展开;历史;history;hover</source>
+        <translation>наведение;мышь;указатель;история;hover;history</translation>
+    </message>
+    <message>
+        <source>停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着</source>
+        <translation>Задержите указатель на значке часов справа вверху поля поиска, чтобы увидеть историю поиска; уведите указатель, и список закроется. Щёлкните значок, чтобы оставить его открытым.</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -16580,6 +16596,14 @@
     <message>
         <source>鼠标停上去就展开</source>
         <translation>Открывать список при наведении</translation>
+    </message>
+    <message>
+        <source>文件夹</source>
+        <translation>Папки</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Файлы</translation>
     </message>
 </context>
 <context>

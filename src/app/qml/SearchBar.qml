@@ -611,9 +611,12 @@ Item {
         property bool marked: false
         property string tip
         property string shortcut
-        readonly property bool tipWanted: keyArea.containsMouse
+        readonly property bool hovered: keyArea.containsMouse
+        property bool tipOff: false // hover opens something there: no tip over it
+        readonly property bool tipWanted: hovered && !tipOff
 
         signal clicked()
+        signal pointerMoved() // on the button: what rests on it waits anew
         function activate() { clicked() }
 
         width: height
@@ -647,6 +650,7 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: key.activate()
+            onPositionChanged: key.pointerMoved()
         }
         HoverTip {
             target: key.tipWanted ? key : null
@@ -845,6 +849,9 @@ Item {
         popupName: bar.panelMode ? "panelQueryHistoryPopup" : "queryHistoryPopup"
         launcher: bar.launcher
         frame: bar.frame
+        hoverBar: bar
+        hoverEntry: historyButton
+        hovering: bar.launcher.historyHover && historyButton.visible && historyButton.hovered && !bar.menuOpen
         onChosen: bar.focusAtEnd()
     }
     IconKey {
@@ -859,7 +866,9 @@ Item {
         glyph: "\uE81C" // History
         tip: qsTr("搜索历史")
         shortcut: bar.launcher.historyKeys === "off" ? "" : (bar.launcher.historyKeys === "alt" ? "Alt" : "Ctrl") + "+↑/↓"
+        tipOff: bar.launcher.historyHover // the list comes up instead (GitHub #686)
         onClicked: historyPicker.toggle(bar, historyButton)
+        onPointerMoved: historyPicker.pointerMoved()
     }
 
     // The panel over the whole screen, and back (F11); the next panel

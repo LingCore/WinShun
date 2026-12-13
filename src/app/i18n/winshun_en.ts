@@ -1873,6 +1873,10 @@
         <source>在空白处弹出文件夹快捷菜单</source>
         <translation>Folder quick menu on blank space</translation>
     </message>
+    <message>
+        <source>鼠标停在历史按钮上就展开</source>
+        <translation>Open search history when the pointer rests on its button</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -12856,6 +12860,18 @@ Double-click grip: expand/collapse search panel</translation>
         <source>节能模式开着，Windows 可能暂时不画透明效果，关掉节能模式后恢复</source>
         <translation>Energy saver is on: Windows may not draw transparency meanwhile; it comes back once energy saver is off</translation>
     </message>
+    <message>
+        <source>鼠标停在历史按钮上就展开</source>
+        <translation>Open when the pointer rests on the history button</translation>
+    </message>
+    <message>
+        <source>悬停;鼠标;停留;自动展开;历史;history;hover</source>
+        <translation>hover;mouse;pointer;rest;history</translation>
+    </message>
+    <message>
+        <source>停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着</source>
+        <translation>Rest the pointer on the clock icon at the top right of the search box to list your search history; move away and it closes. Click the icon to keep it open.</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -16513,6 +16529,14 @@ Content index: %5</translation>
     <message>
         <source>鼠标停上去就展开</source>
         <translation>Open the list on hover</translation>
+    </message>
+    <message>
+        <source>文件夹</source>
+        <translation>Folders</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Files</translation>
     </message>
 </context>
 <context>

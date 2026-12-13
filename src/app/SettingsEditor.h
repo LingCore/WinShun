@@ -281,6 +281,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool mergeFileScope READ mergeFileScope WRITE setMergeFileScope NOTIFY changed FINAL)
     Q_PROPERTY(bool appsTab READ appsTab WRITE setAppsTab NOTIFY changed FINAL)
     Q_PROPERTY(QString queryHistoryKeys READ queryHistoryKeys WRITE setQueryHistoryKeys NOTIFY changed FINAL)
+    Q_PROPERTY(bool queryHistoryHover READ queryHistoryHover WRITE setQueryHistoryHover NOTIFY changed FINAL)
     Q_PROPERTY(QString logoRightClick READ logoRightClick WRITE setLogoRightClick NOTIFY changed FINAL)
     Q_PROPERTY(bool searchLogo READ searchLogo WRITE setSearchLogo NOTIFY changed FINAL)
     Q_PROPERTY(bool favoritesOnStart READ favoritesOnStart WRITE setFavoritesOnStart NOTIFY changed FINAL)
@@ -1499,6 +1500,8 @@ public:
     bool appsTab() const { return m_settings.appsTab; }
     void setAppsTab(bool on);
     void setQueryHistoryKeys(const QString& keys);
+    bool queryHistoryHover() const { return m_settings.queryHistoryHover; }
+    void setQueryHistoryHover(bool on);
     QString logoRightClick() const { return m_settings.logoRightClick; }
     void setLogoRightClick(const QString& action);
     bool searchLogo() const { return m_settings.searchLogo; }

@@ -1141,6 +1141,7 @@ void Settings::load()
     queryHistoryKeys = readOrDefault(s, u"Launcher/QueryHistoryKeys"_s, d.queryHistoryKeys);
     if (queryHistoryKeys != u"ctrl" && queryHistoryKeys != u"alt" && queryHistoryKeys != u"off")
         queryHistoryKeys = d.queryHistoryKeys;
+    queryHistoryHover = readOrDefault(s, u"Launcher/QueryHistoryHover"_s, d.queryHistoryHover);
     searchLogo = readOrDefault(s, u"Launcher/SearchLogo"_s, d.searchLogo);
     logoRightClick = readOrDefault(s, u"Launcher/LogoRightClick"_s, d.logoRightClick);
     if (logoRightClick != u"menu" && logoRightClick != u"top" && logoRightClick != u"center" && logoRightClick != u"restore")
@@ -1889,6 +1890,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Results/MergeFileScope"_s, mergeFileScope);
     s.setValue(u"Results/AppsTab"_s, appsTab);
     s.setValue(u"Launcher/QueryHistoryKeys"_s, queryHistoryKeys);
+    s.setValue(u"Launcher/QueryHistoryHover"_s, queryHistoryHover);
     s.setValue(u"Launcher/SearchLogo"_s, searchLogo);
     s.setValue(u"Launcher/LogoRightClick"_s, logoRightClick);
     s.setValue(u"Results/FavoritesOnStart"_s, favoritesOnStart);

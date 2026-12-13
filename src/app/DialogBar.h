@@ -17,7 +17,6 @@
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
-#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -141,6 +140,11 @@ class DialogBar : public QObject {
     Q_PROPERTY(bool hasRecent READ hasRecent NOTIFY quickViewsChanged FINAL)
     Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
     Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
+    // 最近 beside a dialog that opens files: the folders, or the files used
+    // lately (GitHub #686). Two pills, none while there is no such file; ""
+    // (the folders, again each time 最近 opens) or "files".
+    Q_PROPERTY(QVariantList recentGroups READ recentGroups NOTIFY recentGroupsChanged FINAL)
+    Q_PROPERTY(QString recentGroup READ recentGroup WRITE setRecentGroup NOTIFY recentGroupChanged FINAL)
     Q_PROPERTY(int groupStripHeight READ groupStripHeight NOTIFY layoutChanged FINAL)
     // Settings::dialogBarHover: the pointer resting on the bar opens its list.
     Q_PROPERTY(bool hover READ hover NOTIFY resultOptionsChanged FINAL)
@@ -149,7 +153,7 @@ class DialogBar : public QObject {
 
 public:
     static constexpr int kListChrome = 9; // the divider and the list's margins (logical pixels)
-    static constexpr int kGroupStripHeight = 30; // favorite group pills strip in FavoritesView
+    static constexpr int kGroupStripHeight = 30; // the pills strip: favorite groups, or 最近's folders and files
     static constexpr int kMaxRows = 5;
     // The heights of the box, a row and the line under the box that asks
     // (asking), in logical pixels: as 界面大小 says. One bar, one size.
@@ -281,7 +285,12 @@ public:
     QVariantList favoriteGroups() const { return m_favoriteGroups; }
     QString favoriteGroup() const { return m_favoriteGroup; }
     void setFavoriteGroup(const QString& groupId);
+    QVariantList recentGroups() const;
+    QString recentGroup() const { return m_recentGroup; }
+    void setRecentGroup(const QString& groupId);
     int groupStripHeight() const { return m_groupStripHeight; }
+    // Ctrl+Tab / Ctrl+Shift+Tab: the next (or previous) pill of the strip.
+    Q_INVOKABLE void stepGroup(int delta);
     Q_INVOKABLE void toggleQuickView(QuickView view);
     // Ctrl+n (or Alt+n): the nth row shown takes the dialog there
     // (numberPressed), once the rows are those of what was typed.
@@ -392,6 +401,8 @@ signals:
     void quickViewsChanged();
     void favoriteGroupsChanged();
     void favoriteGroupChanged();
+    void recentGroupsChanged();
+    void recentGroupChanged();
     void historyRecorded(); // a path was added to History through the bar
 
 private:
@@ -416,7 +427,8 @@ private:
     void clearTyped(); // the box empty, the list closed
     void ensureQuickViewAvailable();
     void rebuildFavoriteGroups();
-    bool showFavoriteGroupStrip() const noexcept;
+    void recentChanged(); // m_recent or m_recentFiles did: the pills of 最近
+    bool showGroupStrip() const noexcept;
     // The rows to show and the tag of each; `refresh`: keep the selection if nothing changed.
     void setRows(SearchResults rows, QStringList tags, const QStringList& highlights, bool refresh = false,
         const QStringList& fuzzyHighlights = {});
@@ -497,9 +509,10 @@ private:
     QStringList m_explorer; // open in file managers, front first
     QList<filemanager::Kind> m_explorerKinds; // where each is open
     QStringList m_recent; // folders used lately, newest first
-    // ... and, beside a dialog that opens files, files used lately of the
-    // type it shows: the keys (pathtext::pathKey) of those in m_recent.
-    QSet<QString> m_recentFiles;
+    // ... and, beside a dialog that opens files, the files used lately of the
+    // type it shows, newest first.
+    QStringList m_recentFiles;
+    QString m_recentGroup; // see recentGroup
     // The favorite files and folders still there (on a network: unasked),
     // in their order; the files left out in a folder picker.
     SearchResults m_favoritesThere;

@@ -24,7 +24,7 @@ struct SuggestionSources {
     bool open = true; // folders currently open in file managers
     bool clipboard = true; // a file or folder path on the clipboard
     bool favorites = true; // favorite folders (and files outside folder pickers)
-    bool recent = true; // folders used lately, and files where the dialog opens files
+    bool recent = true; // folders used lately, and (in 最近 alone) files where the dialog opens files
 
     [[nodiscard]] constexpr bool any() const noexcept { return open || clipboard || favorites || recent; }
     constexpr bool operator==(const SuggestionSources&) const = default;
@@ -47,8 +47,11 @@ struct SuggestionInputs {
     QString clipboardTag;
     SearchResults favorites;
     QStringList favoriteTags;
-    QStringList recent; // newest first: folders, and files where the dialog opens files
-    QSet<QString> recentFiles; // recentKey of those in `recent` that are files
+    QStringList recent; // folders used lately, newest first
+    // Where the dialog opens files: the files used lately, newest first, listed
+    // in place of the folders in the Recent view while `showRecentFiles`.
+    QStringList recentFiles;
+    bool showRecentFiles = false;
     QString recentTag;
     bool foldersOnly = false;
     qsizetype maxExplorer = 5;
@@ -104,12 +107,6 @@ inline QString suggestionPath(QString path)
     while (path.size() > 3 && path.endsWith(u'\\'))
         path.chop(1);
     return path;
-}
-
-// A recent entry as SuggestionInputs::recentFiles has it.
-inline QString recentKey(const QString& path)
-{
-    return pathtext::pathKey(suggestionPath(path));
 }
 
 // Whether a file's name (or path) ends in one of the dialog's extensions
@@ -177,13 +174,14 @@ inline void prependRecent(QStringList& recent, QString folder, qsizetype max)
         }
     }
     if (active.recent) {
-        const qsizetype limit = view == QuickView::Recent ? in.recent.size() : std::max<qsizetype>(0, in.maxAllRecent);
+        const bool files = view == QuickView::Recent && in.showRecentFiles && !in.foldersOnly;
+        const QStringList& entries = files ? in.recentFiles : in.recent;
+        const qsizetype limit = view == QuickView::Recent ? entries.size() : std::max<qsizetype>(0, in.maxAllRecent);
         qsizetype added = 0;
-        for (const QString& entry : in.recent) {
+        for (const QString& entry : entries) {
             if (added >= limit)
                 break;
-            const bool file = !in.recentFiles.isEmpty() && in.recentFiles.contains(recentKey(entry));
-            if (!(file && in.foldersOnly) && add(entry, !file, in.recentTag, true))
+            if (add(entry, !files, in.recentTag, true))
                 ++added;
         }
     }

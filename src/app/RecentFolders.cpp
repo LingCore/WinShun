@@ -243,8 +243,9 @@ Reader::Reader(QString shortcuts)
 {
 }
 
-QString Reader::entryOf(const QString& path, const LocalDrives& drives, const Known& before, const Listing& listing)
+QString Reader::folderOf(const QString& path, const LocalDrives& drives, const Known& before, bool& file)
 {
+    file = false;
     if (!drives.contain(path))
         return {};
     auto known = m_known.attributes.constFind(path);
@@ -256,15 +257,12 @@ QString Reader::entryOf(const QString& path, const LocalDrives& drives, const Kn
         return {};
     if (*known & FILE_ATTRIBUTE_DIRECTORY)
         return path;
-    if (listing.listFile && listing.listFile(path)) {
-        if (listing.files)
-            listing.files->append(path);
-        return path;
-    }
+    file = true;
     return parentOf(path);
 }
 
-QList<TimedPath> Reader::shortcutFolders(int max, const LocalDrives& drives, const Known& before, const Listing& listing)
+QList<TimedPath> Reader::shortcutFolders(
+    int max, const LocalDrives& drives, const Known& before, const ListFile& listFile, QList<TimedPath>& files)
 {
     const QString directory = m_shortcuts.isEmpty() ? windowsRecentFolder() : m_shortcuts;
     if (directory.isEmpty() || (m_shortcuts.isEmpty() && onlyOwnRecent()))
@@ -284,9 +282,12 @@ QList<TimedPath> Reader::shortcutFolders(int max, const LocalDrives& drives, con
             continue; // the next read tries again
         }
         m_known.shortcuts.insert(file.path, shortcut);
-        const QString folder = entryOf(shortcut.target, drives, before, listing);
+        bool isFile = false;
+        const QString folder = folderOf(shortcut.target, drives, before, isFile);
         if (folder.isEmpty())
             continue;
+        if (isFile && listFile && listFile(shortcut.target))
+            files.append({shortcut.target, file.lastMs});
         const bool seen = std::ranges::any_of(
             folders, [&](const TimedPath& existing) { return existing.path.compare(folder, Qt::CaseInsensitive) == 0; });
         if (!seen)
@@ -301,15 +302,19 @@ QStringList Reader::read(const QList<TimedPath>& history, int max, const ListFil
         return {};
     const LocalDrives drives;
     const Known before = std::exchange(m_known, {});
-    const Listing listing {listFile, files};
     // The folders of what was opened through Win顺 (or the folders themselves).
     QList<TimedPath> ours;
+    QList<TimedPath> ourFiles;
     for (const TimedPath& item : history) {
         if (ours.size() >= max)
             break;
-        const QString folder = entryOf(QDir::toNativeSeparators(item.path), drives, before, listing);
+        bool isFile = false;
+        const QString path = QDir::toNativeSeparators(item.path);
+        const QString folder = folderOf(path, drives, before, isFile);
         if (folder.isEmpty())
             continue;
+        if (isFile && listFile && listFile(path))
+            ourFiles.append({path, item.lastMs});
         const auto existing = std::ranges::find_if(
             ours, [&](const TimedPath& e) { return e.path.compare(folder, Qt::CaseInsensitive) == 0; });
         if (existing == ours.end())
@@ -317,7 +322,11 @@ QStringList Reader::read(const QList<TimedPath>& history, int max, const ListFil
         else if (item.lastMs > existing->lastMs)
             existing->lastMs = item.lastMs;
     }
-    return mergeRecent(shortcutFolders(max, drives, before, listing), ours, max);
+    QList<TimedPath> windowsFiles;
+    const QList<TimedPath> windows = shortcutFolders(max, drives, before, listFile, windowsFiles);
+    if (files)
+        *files = mergeRecent(windowsFiles, ourFiles, max);
+    return mergeRecent(windows, ours, max);
 }
 
 void Reader::recheck()

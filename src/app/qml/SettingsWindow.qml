@@ -6984,6 +6984,22 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #686
+                    sub: true
+                    title: qsTr("鼠标停在历史按钮上就展开")
+                    keywords: qsTr("悬停;鼠标;停留;自动展开;历史;history;hover").split(";")
+                    description: qsTr("停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着")
+
+                    ToggleSwitch {
+                        objectName: "queryHistoryHoverToggle"
+                        dpr: window.dpr
+                        enabled: window.editor.recordHistory
+                        checked: window.editor.queryHistoryHover
+                        Accessible.name: qsTr("鼠标停在历史按钮上就展开")
+                        onToggled: (on) => window.editor.queryHistoryHover = on
+                    }
+                }
+
                 SettingRow {
                     title: qsTr("清除搜索和最近使用记录")
                     keywords: qsTr("历史;最近;删除;清空;history").split(";")

@@ -1352,6 +1352,14 @@ void SettingsEditor::setQueryHistoryKeys(const QString& keys)
     commit();
 }
 
+void SettingsEditor::setQueryHistoryHover(bool on)
+{
+    if (m_settings.queryHistoryHover == on)
+        return;
+    m_settings.queryHistoryHover = on;
+    commit();
+}
+
 void SettingsEditor::setLogoRightClick(const QString& action)
 {
     if (m_settings.logoRightClick == action

@@ -2746,7 +2746,7 @@ bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringLis
 //    was taken elsewhere, and the same with that window minimized (GitHub
 //    #553, #561). Two Explorer windows of the probe's own, closed after.
 // GitHub #686, each with its flag: 6. --type-round, typing in the file list;
-// 7. --recent-round, a file used lately listed as one; 8. --hover-round, the
+// 7. --recent-round, a file used lately under 最近's 文件 pill; 8. --hover-round, the
 // pointer resting on the bar.
 // --no-double-ctrl leaves out 2 and 3, beside a running Win顺.
 // Into dialog-live.json, with a picture of each.
@@ -3240,15 +3240,19 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
         bar->toggleFocus();
         check(waitFor(inBar, 3000), "the bar did not take the keyboard again");
         bar->toggleQuickView(DialogBar::RecentView);
-        const auto listed = [&] {
+        const auto listed = [&](const QString& path, bool folder) {
             for (int at = 0; at < bar->results()->rowCount(); ++at) {
                 const SearchResult* row = bar->results()->at(at);
-                if (row && samePath(row->path, typedFile))
-                    return !row->isDir;
+                if (row && samePath(row->path, path))
+                    return row->isDir == folder;
             }
             return false;
         };
-        const bool file = waitFor(listed, 5000);
+        const QString itsFolder = QDir::toNativeSeparators(QFileInfo(typedFile).absolutePath());
+        check(waitFor([&] { return listed(itsFolder, true); }, 5000) && !listed(typedFile, false),
+            "the Recent view does not show the file's folder, folders alone");
+        bar->setRecentGroup(u"files"_s); // the 文件 pill
+        const bool file = waitFor([&] { return listed(typedFile, false); }, 5000);
         part.insert(u"file_listed"_s, file);
         QJsonArray rows;
         for (int at = 0; at < bar->results()->rowCount(); ++at) {

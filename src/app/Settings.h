@@ -375,6 +375,7 @@ struct Settings {
     bool mergeFileScope = false;
     bool appsTab = false; // 程序 among the launcher's tabs: the apps as a grid of icons (GitHub #296)
     QString queryHistoryKeys = QStringLiteral("ctrl"); // ctrl | alt | off, local Up/Down navigation
+    bool queryHistoryHover = false; // the history button's list opens as the pointer rests on it (GitHub #686)
     QString logoRightClick = QStringLiteral("menu"); // menu | top | center | restore
     // The Logo at the search box's left end (GitHub #433). Off: the words
     // start there; the grip still moves the window, a pinned box says so by

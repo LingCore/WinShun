@@ -378,6 +378,8 @@ void DialogBar::setRecordHistory(bool on)
     m_recordHistory = on;
     if (!m_recordHistory) {
         m_recent.clear();
+        m_recentFiles.clear();
+        recentChanged();
         ensureQuickViewAvailable();
     }
     if (hasRecent() != hadRecent)
@@ -393,6 +395,8 @@ void DialogBar::historyCleared()
     if (!m_recent.isEmpty()) {
         const bool hadRecent = hasRecent();
         m_recent.clear();
+        m_recentFiles.clear();
+        recentChanged();
         ensureQuickViewAvailable();
         if (hasRecent() != hadRecent)
             emit quickViewsChanged();
@@ -477,9 +481,8 @@ void DialogBar::setDialog(HWND dialog)
         // Files listed for the dialog before (it may have opened them): not
         // until this one's kind is known (lookAround).
         if (!m_recentFiles.isEmpty()) {
-            m_recent.removeIf([this](const QString& path) { return m_recentFiles.contains(dialogbar::recentKey(path)); });
             m_recentFiles.clear();
-            emit quickViewsChanged();
+            recentChanged();
         }
         m_dialog = dialog;
         m_dialogApp = programOf(dialog);
@@ -728,12 +731,17 @@ void DialogBar::setQuickViewShown(dialogbar::QuickView view)
     const bool groupChanged = view != dialogbar::QuickView::Favorites && !m_favoriteGroup.isEmpty();
     if (groupChanged)
         m_favoriteGroup.clear();
+    const bool recentChosen = view != dialogbar::QuickView::Recent && !m_recentGroup.isEmpty();
+    if (recentChosen)
+        m_recentGroup.clear();
     if (m_quickView != view) {
         m_quickView = view;
         emit quickViewChanged();
     }
     if (groupChanged)
         emit favoriteGroupChanged();
+    if (recentChosen)
+        emit recentGroupChanged();
 }
 
 void DialogBar::setHover(bool on)
@@ -841,10 +849,63 @@ void DialogBar::ensureQuickViewAvailable()
         resetQuickView();
 }
 
-bool DialogBar::showFavoriteGroupStrip() const noexcept
+bool DialogBar::showGroupStrip() const noexcept
 {
-    return m_window && ((m_window->isActive() && !m_listHeld) || m_peek) && m_query.trimmed().isEmpty()
-        && m_quickView == dialogbar::QuickView::Favorites && !m_favoriteGroups.isEmpty();
+    if (!m_window || !((m_window->isActive() && !m_listHeld) || m_peek) || !m_query.trimmed().isEmpty())
+        return false;
+    return (m_quickView == dialogbar::QuickView::Favorites && !m_favoriteGroups.isEmpty())
+        || (m_quickView == dialogbar::QuickView::Recent && !m_recentFiles.isEmpty());
+}
+
+QVariantList DialogBar::recentGroups() const
+{
+    if (m_recentFiles.isEmpty())
+        return {};
+    return {QVariantMap {{u"id"_s, QString()}, {u"name"_s, tr("文件夹")}, {u"count"_s, static_cast<int>(m_recent.size())}},
+        QVariantMap {{u"id"_s, u"files"_s}, {u"name"_s, tr("文件")}, {u"count"_s, static_cast<int>(m_recentFiles.size())}}};
+}
+
+void DialogBar::recentChanged()
+{
+    if (m_recentFiles.isEmpty() && !m_recentGroup.isEmpty()) {
+        m_recentGroup.clear();
+        emit recentGroupChanged();
+    }
+    emit recentGroupsChanged();
+}
+
+void DialogBar::setRecentGroup(const QString& groupId)
+{
+    const QString next = !m_recentFiles.isEmpty() && groupId == u"files" ? groupId : QString();
+    if (next == m_recentGroup)
+        return;
+    m_recentGroup = next;
+    emit recentGroupChanged();
+    if (m_quickView == dialogbar::QuickView::Recent && m_query.trimmed().isEmpty()) {
+        showSuggestions();
+        if (m_window && m_window->isVisible())
+            place();
+    }
+}
+
+void DialogBar::stepGroup(int delta)
+{
+    if (!showGroupStrip())
+        return;
+    const bool favorites = m_quickView == dialogbar::QuickView::Favorites;
+    const QVariantList groups = favorites ? m_favoriteGroups : recentGroups();
+    const QString current = favorites ? m_favoriteGroup : m_recentGroup;
+    qsizetype at = 0;
+    for (qsizetype i = 0; i < groups.size(); ++i) {
+        if (groups[i].toMap().value(u"id"_s).toString() == current)
+            at = i;
+    }
+    const qsizetype count = groups.size(); // round and round
+    const QString next = groups[((at + delta) % count + count) % count].toMap().value(u"id"_s).toString();
+    if (favorites)
+        setFavoriteGroup(next);
+    else
+        setRecentGroup(next);
 }
 
 void DialogBar::rebuildFavoriteGroups()
@@ -1077,8 +1138,11 @@ void DialogBar::setSuggestionSources(SuggestionSources sources)
         m_favoriteGroupIds.clear();
         rebuildFavoriteGroups();
     }
-    if (!m_suggestSources.recent)
+    if (!m_suggestSources.recent) {
         m_recent.clear();
+        m_recentFiles.clear();
+        recentChanged();
+    }
     if (!m_suggestSources.any())
         m_suggestionsAsked = false;
     ensureQuickViewAvailable();
@@ -1337,13 +1401,14 @@ void DialogBar::showSuggestions(bool refresh)
     }
     inputs.recent = m_recent;
     inputs.recentFiles = m_recentFiles;
+    inputs.showRecentFiles = !m_recentGroup.isEmpty();
     inputs.recentTag = tr("最近");
     inputs.foldersOnly = foldersOnly();
     inputs.maxExplorer = kMaxExplorer;
     inputs.maxAllRecent = kMaxAllRecent;
     dialogbar::SuggestionList list = dialogbar::buildSuggestions(inputs, m_suggestSources, nameOf, m_quickView);
     setRows(std::move(list.rows), std::move(list.tags), {}, refresh);
-    if (m_window && m_window->isVisible() && showFavoriteGroupStrip() != (m_groupStripHeight > 0))
+    if (m_window && m_window->isVisible() && showGroupStrip() != (m_groupStripHeight > 0))
         place();
 }
 
@@ -1359,7 +1424,7 @@ void DialogBar::lookAround()
         QString clipboard;
         bool clipboardIsDir = false;
         QStringList extensions;
-        QSet<QString> recentFiles; // dialogbar::recentKey of those in `recent`
+        QStringList recentFiles;
     };
     const HWND dialog = m_dialog;
     const bool foldersOnly = this->foldersOnly();
@@ -1389,17 +1454,14 @@ void DialogBar::lookAround()
         if (recordHistory && sources.recent) {
             m_recentReader.recheck(); // this list may wait: whether each is there, asked now
             // Beside a dialog that opens files, the files used lately that it
-            // shows, newest first among the folders (GitHub #686).
+            // shows too, apart from the folders (GitHub #686).
             std::function<bool(const QString&)> listFile;
             if (listFiles) {
                 listFile = [&found](const QString& path) {
                     return found.extensions.isEmpty() || dialogbar::hasExtension(path, found.extensions);
                 };
             }
-            QStringList files;
-            found.recent = m_recentReader.read(history, kMaxRecent, listFile, &files);
-            for (const QString& file : std::as_const(files))
-                found.recentFiles.insert(dialogbar::recentKey(file));
+            found.recent = m_recentReader.read(history, kMaxRecent, listFile, listFiles ? &found.recentFiles : nullptr);
         }
         if (sources.favorites) {
             for (const Favorite& f : favorites) { // one on a network drive or share is kept unasked
@@ -1440,8 +1502,11 @@ void DialogBar::lookAround()
             const bool changed = found.explorer != m_explorer || found.explorerKinds != m_explorerKinds;
             m_explorer = found.explorer;
             m_explorerKinds = found.explorerKinds;
-            m_recent = found.recent;
-            m_recentFiles = found.recentFiles;
+            if (m_recent != found.recent || m_recentFiles != found.recentFiles) {
+                m_recent = found.recent;
+                m_recentFiles = found.recentFiles;
+                recentChanged();
+            }
             m_favoritesThere = found.favorites;
             m_favoriteGroupIds = found.favoriteGroupIds;
             m_clipboard = found.clipboard;
@@ -1595,17 +1660,18 @@ void DialogBar::goTo(QString path, filedialog::Destination destination, bool rec
             m_history->record(recorded, typed, QDateTime::currentMSecsSinceEpoch());
             emit historyRecorded();
         }
-        // As the next look around lists them: a file beside a dialog that
-        // opens files, else a folder; not one on a network drive, there for a
-        // moment and then gone.
+        // As the next look around lists them: the folder, and beside a dialog
+        // that opens files the file used too; not one on a network drive,
+        // there for a moment and then gone.
         const bool file = m_opens && !foldersOnly()
             && (destination == filedialog::Destination::OpenFile || destination == filedialog::Destination::FileName);
-        const QString used = destination == filedialog::Destination::Folder ? recorded : file ? native : parentOf(native);
-        if (m_suggestSources.recent && LocalDrives().contain(used)) {
+        const QString folder = destination == filedialog::Destination::Folder ? recorded : parentOf(native);
+        if (m_suggestSources.recent && LocalDrives().contain(folder)) {
             const bool hadRecent = hasRecent();
-            dialogbar::prependRecent(m_recent, used, kMaxRecent);
+            dialogbar::prependRecent(m_recent, folder, kMaxRecent);
             if (file)
-                m_recentFiles.insert(dialogbar::recentKey(used));
+                dialogbar::prependRecent(m_recentFiles, native, kMaxRecent);
+            recentChanged();
             if (hasRecent() != hadRecent)
                 emit quickViewsChanged();
         }
@@ -1881,7 +1947,7 @@ void DialogBar::place()
         barTop = std::max<int>(work.top, std::min<int>(frame.top, work.bottom - physical(panelHeight())));
     }
 
-    const int groupBar = showFavoriteGroupStrip() ? kGroupStripHeight : 0;
+    const int groupBar = showGroupStrip() ? kGroupStripHeight : 0;
     const int wanted = (m_window->isActive() && !m_listHeld) || m_peek ? std::min(m_results.count(), kMaxRows) : 0;
     const auto fit = [groupBar](int room) { return std::max(0, (room - kListChrome - groupBar) / s_metrics.barRow); };
     // Over the taskbar (#362; the bar is topmost, as the taskbar): down to the screen's bottom edge.

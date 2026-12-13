@@ -74,6 +74,8 @@ class Launcher : public QObject {
     Q_PROPERTY(QStringList queryHistory READ queryHistory NOTIFY queryHistoryChanged FINAL)
     Q_PROPERTY(bool queryHistoryEnabled READ queryHistoryEnabled NOTIFY historyChanged FINAL)
     Q_PROPERTY(QString historyKeys READ historyKeys NOTIFY historyChanged FINAL)
+    // Settings::queryHistoryHover (GitHub #686).
+    Q_PROPERTY(bool historyHover READ historyHover NOTIFY historyChanged FINAL)
     Q_PROPERTY(QString logoRightClick READ logoRightClick NOTIFY logoRightClickChanged FINAL)
     // The Logo at the search box's left end (Settings::searchLogo, GitHub #433).
     Q_PROPERTY(bool searchLogo READ searchLogo NOTIFY searchLogoChanged FINAL)
@@ -798,6 +800,8 @@ public:
     int queryHistoryCount() const { return int(m_queryHistory.items().size()); }
     QString historyKeys() const { return m_historyKeys; }
     void setHistoryKeys(const QString& keys);
+    bool historyHover() const { return m_historyHover; }
+    void setHistoryHover(bool on);
     QString logoRightClick() const { return m_logoRightClick; }
     void setLogoRightClick(const QString& action);
     bool searchLogo() const { return m_searchLogo; }
@@ -1618,6 +1622,7 @@ private:
     bool m_queryRecorded = false;
     bool m_mergeFileScope = false;
     QString m_historyKeys = QStringLiteral("ctrl");
+    bool m_historyHover = false;
     QString m_logoRightClick = QStringLiteral("menu");
     bool m_searchLogo = true;
     ResultModel m_results;

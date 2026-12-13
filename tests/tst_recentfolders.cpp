@@ -172,9 +172,10 @@ private slots:
         QCOMPARE(reader.read({}, 10), QStringList {contracts});
     }
 
-    // Beside a dialog that opens files, a file it shows is listed itself and
-    // named as one (GitHub #686); any other counts as its folder, as ever.
-    void filesADialogShowsAreListedThemselves()
+    // Beside a dialog that opens files, the files it shows are named apart,
+    // newest first (GitHub #686). The folders are listed as ever: a file
+    // opened takes no folder's place, nor any of the room for folders.
+    void filesADialogShowsAreNamedApart()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -193,17 +194,20 @@ private slots:
         Reader reader(shortcuts);
         const Reader::ListFile pictures = [](const QString& path) { return path.endsWith(u".jpg"_s, Qt::CaseInsensitive); };
         QStringList files;
-        QCOMPARE(reader.read({}, 10, pictures, &files), (QStringList {photo, folder}));
+        QCOMPARE(reader.read({}, 10, pictures, &files), QStringList {folder});
         QCOMPARE(files, QStringList {photo});
-        // Without it, folders alone, as before.
-        QCOMPARE(reader.read({}, 10), QStringList {folder});
 
-        // A file opened through Win顺 counts too, newest first.
+        // A file opened through Win顺 counts too, newest first; each list has
+        // its own room, so one folder leaves the files theirs.
         const Reader::ListFile every = [](const QString&) { return true; };
-        files.clear();
         const QList<TimedPath> history {{report, QDateTime::currentMSecsSinceEpoch() + 1000}};
-        QCOMPARE(reader.read(history, 10, every, &files), (QStringList {report, photo}));
-        QVERIFY(files.contains(report) && files.contains(photo));
+        QCOMPARE(reader.read(history, 10, every, &files), QStringList {folder});
+        QCOMPARE(files, (QStringList {report, photo}));
+        QCOMPARE(reader.read(history, 1, every, &files), QStringList {folder});
+        QCOMPARE(files, QStringList {report});
+
+        // None asked for: none named, the folders the same.
+        QCOMPARE(reader.read(history, 10), QStringList {folder});
     }
 
     // Launching a portable program of the user's is no visit to its folder.

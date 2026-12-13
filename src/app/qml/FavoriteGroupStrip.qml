@@ -5,7 +5,8 @@ import WinShun
 
 // Compact single-row horizontal pill strip for switching single-level favorite
 // groups (used by FavoriteTiles, empty-query list view, and DialogBar's
-// Favorites quick view). Hidden by callers whenever no groups exist.
+// Favorites quick view; DialogBar's 最近 has its folders and files so too).
+// Hidden by callers whenever no groups exist.
 Item {
     id: strip
 
@@ -16,6 +17,8 @@ Item {
     // hovered target pill's id ("" for none).
     property string dropTargetId: ""
     property bool showCounts: false
+    // The first pill stands for every group (全部), drawn as such by the styles.
+    property bool firstIsAll: true
     property int chipHeight: Math.min(22, Math.max(18, height - 4))
     property Item hoveredChip: null
     property string hoveredTip
@@ -81,7 +84,7 @@ Item {
 
                     required property int index
                     required property var modelData
-                    readonly property bool isAll: index === 0
+                    readonly property bool isAll: strip.firstIsAll && index === 0
                     readonly property bool active: modelData.id === strip.current
                     readonly property bool dropTarget: strip.dropTargetId.length > 0 && modelData.id === strip.dropTargetId
                     readonly property real lead: surface.out("leadingInset", 0) > 0 ? surface.out("leadingInset", 0) : 8
@@ -152,7 +155,10 @@ Item {
                             strip.hoveredTip = qsTr("%1 · %2 项").arg(pill.modelData.name).arg(pill.modelData.count)
                         }
                         onExited: if (strip.hoveredChip === pill) strip.hoveredChip = null
-                        onClicked: strip.selected(pill.modelData.id)
+                        onClicked: {
+                            strip.hoveredChip = null // no tip over what it just listed
+                            strip.selected(pill.modelData.id)
+                        }
                     }
                 }
             }

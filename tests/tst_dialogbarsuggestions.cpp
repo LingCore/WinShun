@@ -344,28 +344,35 @@ private slots:
     }
 
     // GitHub #686: beside a dialog that opens files, the files used lately of
-    // the type it shows are listed among the recent folders, as files.
-    void recentFilesAmongTheFolders()
+    // the type it shows are a part of 最近 of their own, so that they take no
+    // room from the folders there, nor in the list of everything.
+    void recentFilesApartFromTheFolders()
     {
         QVERIFY(hasExtension(u"C:\\a\\报告.DOCX"_s, {u"docx"_s}));
         QVERIFY(!hasExtension(u"docx"_s, {u"docx"_s}));
         QVERIFY(!hasExtension(u"a.xdocx"_s, {u"docx"_s}));
 
         SuggestionInputs in;
-        in.recent = {u"D:\\Work\\报告.docx"_s, u"D:\\Pictures"_s};
-        in.recentFiles = {recentKey(u"d:/work/报告.DOCX"_s)}; // the same file, however written
+        in.recent = {u"D:\\Work"_s, u"D:\\Pictures"_s};
+        in.recentFiles = {u"D:\\Work\\报告.docx"_s};
         in.recentTag = u"最近"_s;
-        const SuggestionList list = buildSuggestions(in, {}, leafName, QuickView::Recent);
-        QCOMPARE(list.rows.size(), 2);
-        QVERIFY(!list.rows[0].isDir);
-        QCOMPARE(list.rows[0].name, u"报告.docx"_s);
-        QVERIFY(list.rows[0].recent);
-        QVERIFY(list.rows[1].isDir);
+        for (const QuickView view : {QuickView::Recent, QuickView::All}) {
+            const SuggestionList folders = buildSuggestions(in, {}, leafName, view);
+            QCOMPARE(folders.rows.size(), 2);
+            QVERIFY(folders.rows[0].isDir && folders.rows[1].isDir);
+        }
+
+        in.showRecentFiles = true; // the 文件 pill of 最近
+        const SuggestionList files = buildSuggestions(in, {}, leafName, QuickView::Recent);
+        QCOMPARE(files.rows.size(), 1);
+        QVERIFY(!files.rows[0].isDir);
+        QCOMPARE(files.rows[0].name, u"报告.docx"_s);
+        QVERIFY(files.rows[0].recent);
+        QCOMPARE(buildSuggestions(in, {}, leafName, QuickView::All).rows.size(), 2);
 
         in.foldersOnly = true; // a folder picker takes no file
-        const SuggestionList folders = buildSuggestions(in, {}, leafName, QuickView::Recent);
-        QCOMPARE(folders.rows.size(), 1);
-        QCOMPARE(folders.rows[0].path, u"D:\\Pictures"_s);
+        const SuggestionList picker = buildSuggestions(in, {}, leafName, QuickView::Recent);
+        QCOMPARE(picker.rows.size(), 2);
     }
 
     // GitHub #552: the bar reads the launcher's keywords.

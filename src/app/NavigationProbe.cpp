@@ -3082,6 +3082,54 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
             key(field, Qt::Key_Escape);
             check(!popup->isVisible() && window->isVisible(), u"Escape closes only the history popup"_s);
 
+            // Resting on the button (GitHub #686; off by default): the list up
+            // while the pointer is there, the box's keys its own; a click keeps it.
+            {
+                StandInPointer pointer;
+                QObject* picker = nullptr;
+                for (QObject* one : window->findChildren<QObject*>(u"queryHistoryPicker"_s)) {
+                    if (one->property("popupName").toString() == u"queryHistoryPopup")
+                        picker = one; // the box's (the panel has its own)
+                }
+                const auto wait = [window](int ms) {
+                    QElapsedTimer timer;
+                    timer.start();
+                    while (timer.elapsed() < ms)
+                        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+                    window->grabWindow();
+                };
+                const auto rest = [&] {
+                    pointer.moveOnto(window, field); // away, then onto the button
+                    wait(400);
+                    pointer.moveOnto(window, button);
+                    wait(600);
+                };
+                rest();
+                check(picker && !popup->isVisible(), u"with hover off, resting on the history button opens nothing"_s);
+                launcher.setHistoryHover(true);
+                rest();
+                auto* rows = item(popup->contentItem(), u"queryHistoryList"_s);
+                check(popup->isVisible() && picker && picker->property("peeking").toBool() && rows
+                        && rows->property("currentIndex").toInt() == -1,
+                    u"with hover on, resting on the history button opens the list, no row the keys'"_s);
+                pointer.moveOnto(window, field);
+                wait(600);
+                check(!popup->isVisible(), u"the pointer gone, the list closes"_s);
+                rest();
+                key(field, Qt::Key_Down);
+                settle(window);
+                check(!popup->isVisible(), u"a key closes the hovered list and is the box's"_s);
+                rest();
+                QMetaObject::invokeMethod(button, "clicked");
+                pointer.moveOnto(window, field);
+                wait(600);
+                check(popup->isVisible() && picker && !picker->property("peeking").toBool() && rows
+                        && rows->property("currentIndex").toInt() == 0,
+                    u"a click on the button keeps the hovered list, its first row the keys'"_s);
+                key(field, Qt::Key_Escape);
+                launcher.setHistoryHover(false);
+            }
+
             // As a menu under its button: the right edges in line, the top under
             // the search bar. Many rows: the scroll bar beside the rows' buttons,
             // not over them; a notch of the wheel moves whole rows, never back;
