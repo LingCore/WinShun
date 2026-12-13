@@ -70,6 +70,55 @@ bool listsFiles(HWND window)
     return length > 0 && listsFilesClass({name, static_cast<std::size_t>(length)});
 }
 
+// Arke draws a drag inside its own window (GPUI): no Windows drag for the
+// pie to come into, until another window is under the pointer (a launcher's
+// toolbar over it), which it takes as out of its window and hands its files to
+// Windows (its workspace/drag_watch.rs; 0.12.3).
+bool inArke(HWND window)
+{
+    const HWND root = window ? ::GetAncestor(window, GA_ROOT) : nullptr;
+    wchar_t name[32] {};
+    return root && ::GetClassNameW(root, name, static_cast<int>(std::size(name))) > 0 && std::wstring_view(name) == L"ArkeWindow";
+}
+
+// That other window: all but unseen (alpha 1: one at 0 is not there to the
+// pointer), never active, round `at` by `reach` each way, while Arke's drag is
+// started. On the listener thread, which answers for it.
+HWND coverPointer(POINT at, LONG reach)
+{
+    static const ATOM registered = [] {
+        WNDCLASSEXW wc {sizeof(WNDCLASSEXW)};
+        wc.lpfnWndProc = ::DefWindowProcW;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"WinShun.DragCover";
+        return ::RegisterClassExW(&wc);
+    }();
+    const HWND cover = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+        MAKEINTATOM(registered), L"", WS_POPUP, at.x - reach, at.y - reach, 2 * reach, 2 * reach, nullptr, nullptr,
+        ::GetModuleHandleW(nullptr), nullptr);
+    if (cover) {
+        ::SetLayeredWindowAttributes(cover, 0, 1, LWA_ALPHA);
+        ::ShowWindow(cover, SW_SHOWNOACTIVATE);
+    }
+    return cover;
+}
+
+// The pointer moved as input, as a mouse moves it (physical pixels).
+bool movePointer(POINT to)
+{
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = std::max(2, ::GetSystemMetrics(SM_CXVIRTUALSCREEN));
+    const int height = std::max(2, ::GetSystemMetrics(SM_CYVIRTUALSCREEN));
+    INPUT move {};
+    move.type = INPUT_MOUSE;
+    move.mi.dx = MulDiv(to.x - left, 65535, width - 1);
+    move.mi.dy = MulDiv(to.y - top, 65535, height - 1);
+    move.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    move.mi.dwExtraInfo = kOwnInput;
+    return ::SendInput(1, &move, sizeof(INPUT)) == 1;
+}
+
 // Window classes identify the input boundary without keeping titles or file names.
 std::string windowClass(HWND window)
 {
@@ -957,22 +1006,25 @@ void KeyListener::onDrag(const RAWMOUSE& mouse)
             m_dragFound = false;
             m_dragLooked = time;
             m_dragConflictLogged = false;
+            m_pressedWindow = ::WindowFromPoint(pt);
+            m_pressedInArke = inArke(m_pressedWindow);
             // Held on a list of files, the key is the pie's from now on: it
-            // may come before the hand moves (startDrag).
-            if (listsFiles(::WindowFromPoint(pt)))
+            // may come before the hand moves, and Arke's own drag goes on
+            // without Windows' (startDrag).
+            if (listsFiles(m_pressedWindow) || m_pressedInArke)
                 guardDragKey(true);
         } else if (flags & (kAnyButtonDown & ~down)) {
             m_pressed = false; // another button too: not a plain drag
             guardDragKey(false);
             guardDragPages(false);
-            m_starting = false;
+            endStartDrag();
         }
         if (flags & up) {
             const bool dragged = m_pressed && (m_dragging || m_dragFound);
             m_pressed = false;
             guardDragKey(false);
             guardDragPages(false); // the pie lets go of them itself too; never left held
-            m_starting = false;
+            endStartDrag();
             if (dragged && m_callbacks.leftButtonUp)
                 m_callbacks.leftButtonUp();
         }
@@ -1016,8 +1068,9 @@ void KeyListener::onDragKeyPressed()
 {
     if (m_starting)
         return;
-    // Held on a file, not moved yet: no drag to bring the pie into.
-    if (m_dragKeyGuarded && m_pressed && !m_dragging && !m_dragFound) {
+    // Held on a file, with no drag to bring the pie into: not moved yet, or
+    // Arke's own, which stays its own while the pointer is in its window.
+    if (m_dragKeyGuarded && m_pressed && !m_dragFound && (m_pressedInArke ? !oleDrag().capture : !m_dragging)) {
         startDrag();
         return;
     }
@@ -1046,8 +1099,7 @@ void KeyListener::onDragKeyPressed()
 // A drag of files is an OLE drag: while DoDragDrop runs, the source's thread
 // has captured the mouse with OLE's own window. Its thread is the one of the
 // window pressed on; else the one in front. A window dragged by its title
-// bar (Aero Shake), a selection rectangle, a slider: no. (Safe here: this
-// thread has no window that WindowFromPoint would ask.) Total Commander
+// bar (Aero Shake), a selection rectangle, a slider: no. Total Commander
 // drags files inside its own window by itself, its main window holding the
 // capture, and starts an OLE drag only once the pointer is over another
 // program's window: such as the pie, which is shown (unseen until
@@ -1064,7 +1116,8 @@ KeyListener::DragSource KeyListener::oleDrag() const
         ::GetClassNameW(info.hwndCapture, name, 32);
         return std::wstring_view(name) == (totalCommander ? L"TTOTAL_CMD" : L"CLIPBRDWNDCLASS") ? info.hwndCapture : nullptr;
     };
-    const HWND pressed = m_pressed ? ::WindowFromPoint(m_pressedAt) : nullptr;
+    // As pressed on: a cover may be over that point now (coverPointer).
+    const HWND pressed = m_pressed ? m_pressedWindow : nullptr;
     const DWORD pressedThread = pressed ? ::GetWindowThreadProcessId(pressed, nullptr) : 0;
     HWND capture = pressed ? captureOf(pressedThread, false) : nullptr;
     if (!capture)
@@ -1152,7 +1205,8 @@ void KeyListener::guardDragPages(bool on)
 // The key pressed while a file is held but not moved: the program has not
 // begun a drag (it waits for the pointer to leave the drag rectangle), so the
 // pointer is moved just past it, and put back (SetCursorPos, which OLE
-// follows) once the drag has begun.
+// follows) once the drag has begun. In Arke a cover goes over the pointer
+// first (coverPointer), and it moves on until Arke's next look sees it.
 void KeyListener::startDrag()
 {
     ::GetPhysicalCursorPos(&m_startFrom);
@@ -1163,6 +1217,15 @@ void KeyListener::startDrag()
         to.x = m_startFrom.x - 6 * slop; // by the screen's right edge
     m_starting = true;
     m_startTicks = 0;
+    if (m_pressedInArke) {
+        m_cover = coverPointer(m_startFrom, 12 * slop);
+        if (m_dragging) { // dragged already: a jiggle a tick is all it takes
+            m_startTo = m_startFrom;
+            ::SetTimer(m_window.load(), kStartDragTimer, kStartDragTickMs, nullptr);
+            return;
+        }
+    }
+    m_startTo = to;
     // As input, in steps: Total Commander takes no drag from SetCursorPos.
     const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
     const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -1186,20 +1249,21 @@ void KeyListener::startDrag()
 
 void KeyListener::onStartDragTimer()
 {
-    const HWND window = m_window.load();
     if (!m_starting || !m_pressed) {
-        ::KillTimer(window, kStartDragTimer);
-        m_starting = false;
+        endStartDrag();
         return;
     }
     ++m_startTicks;
     // Total Commander holds its capture from the press on: its own drag
     // begins at the move, given a moment.
     const DragSource source = m_startTicks >= 2 ? oleDrag() : DragSource {};
-    if (!source.capture && m_startTicks < kStartDragTicks)
+    if (!source.capture && m_startTicks < kStartDragTicks) {
+        // Arke looks at the pointer only as it moves, once its drag is drawn.
+        if (m_cover)
+            movePointer({m_startTo.x + (m_startTicks % 2), m_startTo.y});
         return;
-    ::KillTimer(window, kStartDragTimer);
-    m_starting = false;
+    }
+    endStartDrag();
     ::SetCursorPos(m_startFrom.x, m_startFrom.y);
     if (!source.capture) {
         log(std::format("Drop pie input: its key on a file list, but no drag began within {} ms; source {}",
@@ -1212,6 +1276,15 @@ void KeyListener::onStartDragTimer()
         log(std::format("Key log: the drop pie's key on a file held: a drag begun for it in {} ms",
             m_startTicks * kStartDragTickMs));
     m_callbacks.dragMenu(m_startFrom, source.capture, source.pid);
+}
+
+void KeyListener::endStartDrag()
+{
+    if (!std::exchange(m_starting, false))
+        return;
+    ::KillTimer(m_window.load(), kStartDragTimer);
+    if (const HWND cover = std::exchange(m_cover, nullptr))
+        ::DestroyWindow(cover);
 }
 
 // The key was held back, but no drag came of it: typed after all, where it

@@ -242,6 +242,7 @@ private:
     void guardDragPages(bool on);
     void startDrag();
     void onStartDragTimer();
+    void endStartDrag(); // the timer and the cover, if a drag is being started
     void replayDragKey();
     void listenToMouse(bool on);
     bool registerKeyboard(HWND window);
@@ -290,6 +291,12 @@ private:
     bool m_starting = false;
     int m_startTicks = 0;
     POINT m_startFrom {};
+    POINT m_startTo {}; // where the pointer was taken for it
+    // The window pressed on, and whether it is Arke's, whose drag is no
+    // Windows drag inside it; the window put over the pointer to make it one.
+    HWND m_pressedWindow = nullptr;
+    bool m_pressedInArke = false;
+    HWND m_cover = nullptr;
     bool m_mouseOn = false; // listener thread only
     std::array<Recent, 10> m_recent {}; // listener thread only; a ring
     std::size_t m_recentNext = 0;
