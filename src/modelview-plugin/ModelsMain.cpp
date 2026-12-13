@@ -1,7 +1,8 @@
-// winshun.models: FBX preview. Resident in Win顺 (搜索框输入“模型”, a .fbx's
-// 预览模型), and a program of its own when a double-clicked .fbx starts it
-// (only once the user has asked for that in the window: Association.h). A
-// second launch hands its files to the window already open.
+// winshun.models: FBX and OBJ preview. Resident in Win顺 (搜索框输入“模型”, a
+// model file's 预览模型), and a program of its own when a double-clicked
+// model file starts it: each start registers the file types and the menu
+// items, and the window's switch takes them back (Association.h). A second
+// launch hands its files to the window already open.
 #include "../app/UiLanguage.h"
 #include "Association.h"
 #include "ModelTool.h"
@@ -431,8 +432,8 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         if (picking || !showWindow())
             return;
         picking = true;
-        const QString file = ws::shell::pickFile(reinterpret_cast<HWND>(window->winId()), Text::tr("打开 FBX 模型"),
-            {{Text::tr("FBX 模型"), u"*.fbx"_s}, {Text::tr("所有文件"), u"*.*"_s}});
+        const QString file = ws::shell::pickFile(reinterpret_cast<HWND>(window->winId()), Text::tr("打开模型文件"),
+            {{Text::tr("模型文件（FBX、OBJ）"), u"*.fbx *.obj"_s}, {Text::tr("所有文件"), u"*.*"_s}});
         picking = false;
         tool.openPath(file);
     }, Qt::QueuedConnection);
@@ -465,24 +466,41 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
             qWarning().noquote() << "Cannot listen for further files:" << server.errorString();
     }
 
-    // The switch "double-click a .fbx to open it here".
+    // "Double-click a model file to open it here": on from the start, and the
+    // window's switch turns it off and on again (its state kept in window.ini).
+    const auto opensFbxWanted = [&] {
+        if (geometryFile.isEmpty())
+            return true;
+        QSettings kept(geometryFile, QSettings::IniFormat);
+        return kept.value(u"opensFbx"_s, true).toBool();
+    };
+    const auto rememberOpensFbx = [&](bool on) {
+        if (geometryFile.isEmpty())
+            return;
+        QSettings kept(geometryFile, QSettings::IniFormat);
+        kept.setValue(u"opensFbx"_s, on);
+    };
     const Association association(exe);
     const QString linkArguments = u"--app-dir "_s + quoted(appDir)
         + (dataDir.isEmpty() ? QString() : u" --data-dir "_s + quoted(dataDir));
     if (!preview) {
-        association.refresh(linkArguments);
+        if (opensFbxWanted())
+            association.ensure(linkArguments);
+        else
+            association.clear();
         tool.showOpensFbx(association.isSet());
         QObject::connect(&tool, &ModelTool::opensFbxRequested, &app, [&](bool on) {
             if (on)
                 association.set(linkArguments);
             else
                 association.clear();
+            rememberOpensFbx(on);
             tool.showOpensFbx(association.isSet());
             if (!window)
                 return;
-            const QString said = !on ? Text::tr("已取消：双击 .fbx 不再用这里打开")
+            const QString said = !on ? Text::tr("已取消：双击模型文件不再用这里打开")
                 : association.isSet()
-                ? Text::tr("好了。双击 .fbx 时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终")
+                ? Text::tr("好了。双击模型文件时如果出现的是别的程序：右键 →「打开方式」→ 选「Win顺 模型预览」→ 始终")
                 : Text::tr("没能登记到 Windows");
             QMetaObject::invokeMethod(window, "say", Q_ARG(QVariant, said));
         });
@@ -514,13 +532,17 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
                         typed = typed.mid(1, typed.size() - 2);
                     QJsonArray items;
                     const QFileInfo file(typed);
-                    if (file.isAbsolute() && file.isFile() && file.suffix().compare(u"fbx", Qt::CaseInsensitive) == 0) {
+                    const QString suffix = file.suffix();
+                    const bool model = suffix.compare(u"fbx"_s, Qt::CaseInsensitive) == 0
+                        || suffix.compare(u"obj"_s, Qt::CaseInsensitive) == 0;
+                    if (file.isAbsolute() && file.isFile() && model) {
                         items.append(QJsonObject {{u"id"_s, u"path"_s}, {u"title"_s, file.fileName()},
                             {u"subtitle"_s, QDir::toNativeSeparators(file.absoluteFilePath())}, {u"icon"_s, u"ph:cube"_s},
                             {u"data"_s, QJsonObject {{u"path"_s, file.absoluteFilePath()}}}});
                     }
-                    items.append(QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Text::tr("打开 FBX 模型…")},
-                        {u"subtitle"_s, Text::tr("选择一个 .fbx 文件，旋转、移动、缩放着看")}, {u"icon"_s, u"ph:cube"_s}});
+                    items.append(QJsonObject {{u"id"_s, u"open"_s}, {u"title"_s, Text::tr("打开模型文件…")},
+                        {u"subtitle"_s, Text::tr("选择一个 .fbx 或 .obj 文件，旋转、移动、缩放着看")},
+                        {u"icon"_s, u"ph:cube"_s}});
                     protocol->respond(id, QJsonObject {{u"items"_s, items}});
                 } else if (method == u"action"_s) {
                     QStringList files;
@@ -556,7 +578,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         for (const QString& file : launchFiles)
             tool.openPath(file);
     } else {
-        // --preview-models: --input <fbx> (more than once for tabs),
+        // --preview-models: --input <model> (more than once for tabs),
         // --output <folder>, --width/--height, --wireframe/--no-grid/
         // --no-axes/--no-textures/--linked: window.png and report.json there.
         for (qsizetype i = 0; i + 1 < arguments.size(); ++i) {

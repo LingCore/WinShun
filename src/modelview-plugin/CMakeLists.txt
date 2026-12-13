@@ -1,13 +1,14 @@
-# winshun.models: FBX model preview. The loader, camera, renderer and the
-# file association are a library without a window (the tests drive them); the
-# window is the app DLL behind a small WinShunModels.exe, as 开发工具 is behind
-# WinShunDevTools.exe.
+# winshun.models: FBX and OBJ model preview. The loaders, camera, renderer
+# and the file association are a library without a window (the tests drive
+# them); the window is the app DLL behind a small WinShunModels.exe, as
+# 开发工具 is behind WinShunDevTools.exe.
 set(app_dir ${PROJECT_SOURCE_DIR}/src/app)
 set(ufbx_dir ${PROJECT_SOURCE_DIR}/third_party/ufbx)
 
 qt_add_library(wsmodelview STATIC
     ModelScene.h
     FbxLoader.cpp FbxLoader.h
+    ObjLoader.cpp ObjLoader.h
     Tga.cpp Tga.h
     Camera.cpp Camera.h
     Renderer.cpp Renderer.h
@@ -71,5 +72,6 @@ qt_add_resources(WinShunModelsApp "models_icons" PREFIX /fonts BASE "${PROJECT_S
 
 qt_add_lupdate(WinShunModelsApp LUPDATE_TARGET models_lupdate
     TS_FILES i18n/models_en.ts i18n/models_ru.ts
-    SOURCES ModelsMain.cpp ModelTool.cpp FbxLoader.cpp Renderer.cpp qml/ModelWindow.qml qml/ModelToolbar.qml)
+    SOURCES ModelsMain.cpp ModelTool.cpp FbxLoader.cpp ObjLoader.cpp Renderer.cpp qml/ModelWindow.qml
+        qml/ModelToolbar.qml)
 winshun_translations(WinShunModelsApp models_translation i18n/models)

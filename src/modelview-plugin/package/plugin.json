@@ -2,23 +2,23 @@
   "manifest": 1,
   "id": "winshun.models",
   "name": {"zh": "模型预览", "en": "Model preview"},
-  "version": "1.0.4",
-  "description": {"zh": "打开 FBX 模型看看：左键旋转、右键平移、滚轮缩放，多个模型各开一个标签页。右键 .fbx 选「预览模型」；想双击 .fbx 直接打开，在窗口右上角打开开关就行。", "en": "Look at an FBX model: drag to turn it, right-drag to move it, the wheel to zoom; each model in its own tab. Right-click a .fbx for Preview model, or turn on the switch in the window to have a double-click open it."},
+  "version": "1.1.0",
+  "description": {"zh": "打开 FBX、OBJ 模型看看：左键旋转、右键平移、滚轮缩放，多个模型各开一个标签页。装好后，双击模型文件就用它打开，右键菜单里也有「预览模型」；不想要就在窗口右上角关掉开关。", "en": "Look at an FBX or OBJ model: drag to turn it, right-drag to move it, the wheel to zoom; each model in its own tab. Once installed, double-clicking a model file opens it and right-clicking one offers Preview model; turn the switch off in the window to stop."},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
   "minWinShun": "0.22.0",
-  "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "lazy", "idleExitSec": 0, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
-  "permissions": ["ui", {"files:read": ["你打开预览的 FBX 模型和它用到的贴图 / FBX models you open here, and their textures"]}],
+  "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "eager", "idleExitSec": 0, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
+  "permissions": ["ui", {"files:read": ["你打开预览的 FBX、OBJ 模型和它用到的贴图 / FBX and OBJ models you open here, and their textures"]}],
   "commands": [{
     "id": "models",
-    "keyword": ["模型", "fbx", "model"],
+    "keyword": ["模型", "fbx", "obj", "model"],
     "title": {"zh": "模型预览", "en": "Model preview"},
-    "description": {"zh": "打开 FBX 模型，旋转、平移、缩放查看", "en": "Open an FBX model; turn it, move it, zoom in"},
-    "hint": {"zh": "Enter 选一个 FBX 文件", "en": "Enter to pick an FBX file"},
+    "description": {"zh": "打开 FBX、OBJ 模型，旋转、平移、缩放查看", "en": "Open an FBX or OBJ model; turn it, move it, zoom in"},
+    "hint": {"zh": "Enter 选一个模型文件", "en": "Enter to pick a model file"},
     "icon": "ph:cube",
     "triggers": [
-      {"files": {"kind": "file", "max": 8, "extensions": ["fbx"], "title": {"zh": "预览模型", "en": "Preview model"}}}
+      {"files": {"kind": "file", "max": 8, "extensions": ["fbx", "obj"], "title": {"zh": "预览模型", "en": "Preview model"}}}
     ]
   }]
 }

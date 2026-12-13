@@ -1,5 +1,6 @@
 #include "FbxLoader.h"
 
+#include "ObjLoader.h"
 #include "Tga.h"
 
 #include <QCoreApplication>
@@ -326,6 +327,11 @@ LoadResult loadFbx(const QString& path)
         result.error = tooBig();
     }
     return result;
+}
+
+LoadResult loadModel(const QString& path)
+{
+    return QFileInfo(path).suffix().compare(u"obj"_s, Qt::CaseInsensitive) == 0 ? loadObj(path) : loadFbx(path);
 }
 
 } // namespace ws::models

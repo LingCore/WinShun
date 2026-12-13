@@ -16,4 +16,7 @@ struct LoadResult {
 // Y is up whatever the program that saved it calls up. Any thread.
 LoadResult loadFbx(const QString& path);
 
+// Reads a model file by its suffix: FBX here, Wavefront OBJ in ObjLoader.
+LoadResult loadModel(const QString& path);
+
 } // namespace ws::models

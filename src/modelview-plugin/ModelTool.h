@@ -29,7 +29,7 @@ class ModelTool : public QObject {
     Q_PROPERTY(QString summary READ summary NOTIFY sceneChanged)
     Q_PROPERTY(QString warning READ warning NOTIFY sceneChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY sceneChanged)
-    // A double-click on a .fbx opens this viewer (the user's own choice).
+    // A double-click on a model file opens this viewer (the user's own choice).
     Q_PROPERTY(bool opensFbx READ opensFbx NOTIFY opensFbxChanged)
 
 public:

@@ -200,7 +200,7 @@ void ModelTool::readNext()
         m_busy = true;
         tab->saved = QFileInfo(tab->path).lastModified();
         m_worker = std::jthread([this, id, path = tab->path] {
-            LoadResult result = loadFbx(path);
+            LoadResult result = loadModel(path);
             // Dropped by Qt if this object goes before it is delivered.
             QMetaObject::invokeMethod(
                 this, [this, id, result = std::move(result)] { finished(id, result); }, Qt::QueuedConnection);

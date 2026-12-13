@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import WinShun
 
 // The model preview: a tab per open file, the model turned with the mouse,
-// what it is at the foot. A .fbx dropped or opened in Explorer comes here too.
+// what it is at the foot. A model file dropped or opened in Explorer comes
+// here too.
 Window {
     id: window
 
@@ -244,7 +245,7 @@ Window {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("打开或拖入 FBX 模型")
+                text: qsTr("打开或拖入模型文件")
                 font.pixelSize: Theme.fontTitle
                 color: Theme.text
             }
