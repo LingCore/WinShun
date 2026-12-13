@@ -673,6 +673,17 @@ private slots:
         SystemTheme::setGlassAppearance(100, 100);
         QCOMPARE(look->property("cardFill").value<QColor>(), solid);
         QCOMPARE(solid.alphaF(), 1.0);
+        // The search row, the status bar and a view beside the rows are the
+        // window's own glass at every setting, never a slab of their own
+        // (卡片清晰度 up used to turn the two bars solid white).
+        QVERIFY(look->property("paneClear").toBool());
+        for (const bool backdrop : {true, false}) {
+            SystemTheme::setBackdropOn(backdrop);
+            for (const int level : {0, 50, 100}) {
+                SystemTheme::setGlassAppearance(level, level);
+                QCOMPARE(look->property("layer").value<QColor>().alphaF(), 0.0);
+            }
+        }
     }
 
     void styleRoundTrip()

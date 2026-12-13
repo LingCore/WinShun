@@ -398,8 +398,7 @@ Window {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: visible ? Math.max(44, footerRow.implicitHeight + 14) : 0
-        color: Theme.backdrop && SystemTheme.materials && SystemTheme.uiStyle !== "tactile"
-               ? Qt.alpha(Theme.background, 0.72) : Theme.background
+        color: Theme.layer // a status bar, as the launcher's
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("状态栏")
 

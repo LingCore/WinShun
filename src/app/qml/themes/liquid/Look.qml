@@ -42,8 +42,11 @@ QtObject {
         const amount = SystemTheme.glassClarity / 100
         return amount <= 0.5 ? base * (0.65 + 0.7 * amount) : base + (1 - base) * (amount - 0.5) * 2
     }
-    readonly property color layer: backdrop ? (dark ? Qt.rgba(0.12, 0.12, 0.12, surfaceAlpha(0.40)) : Qt.rgba(1, 1, 1, surfaceAlpha(0.50)))
-                                          : dark ? "#272727" : "#FAFAFA"
+    // One sheet of glass: the search row, the status bar and a view beside the
+    // rows are the window's own, a hairline apart. A white slab of their own
+    // read as three windows, and went solid with 卡片清晰度 up.
+    readonly property color layer: "transparent"
+    readonly property bool paneClear: true
     readonly property color layerEdge: dark ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(0, 0, 0, 0.06)
     readonly property color divider: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.07)
     readonly property color windowEdge: dark ? "#555555" : "#BEBEBE"

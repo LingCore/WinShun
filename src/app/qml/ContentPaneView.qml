@@ -15,7 +15,9 @@ Rectangle {
     property int hoveredTab: -1
     property int pressedTab: -1
     signal searchFocusRequested()
-    color: Theme.background
+    // Beside the rows it may be the window's own surface (liquid's glass);
+    // over them (compact) it has to hide them.
+    color: !root.compact && Theme.tok("paneClear", false) ? "transparent" : Theme.background
     objectName: "contentPaneView"
 
     function handleKey(event) {

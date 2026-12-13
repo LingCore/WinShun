@@ -8489,16 +8489,16 @@
         <translation>Четкость карточек</translation>
     </message>
     <message>
-        <source>越高，窗口背后的颜色越明显；文字和按钮保持清晰</source>
-        <translation>Чем выше, тем заметнее цвет за окном; текст и кнопки остаются читаемыми</translation>
+        <source>越高越通透，搜索栏、状态栏和结果一起变</source>
+        <translation>Чем выше, тем прозрачнее всё окно, включая строки поиска и состояния</translation>
     </message>
     <message>
-        <source>越高，卡片和工具栏的底色越实，更容易阅读</source>
-        <translation>Чем выше, тем более непрозрачными становятся карточки и панели инструментов, и их легче читать</translation>
+        <source>越高，卡片的底色越实，更容易阅读</source>
+        <translation>Чем выше, тем непрозрачнее карточки и тем легче их читать</translation>
     </message>
     <message>
-        <source>透明度;通透;玻璃;opacity;transparency;glass</source>
-        <translation>прозрачность;стекло;непрозрачность;opacity;transparency;glass</translation>
+        <source>透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass</source>
+        <translation>прозрачность;стекло;непрозрачность;строка поиска;строка состояния;белый;opacity;transparency;glass</translation>
     </message>
     <message>
         <source>清晰度;卡片;玻璃;clarity;surface;glass</source>

@@ -3788,8 +3788,8 @@ Window {
                     sub: true
                     shown: SystemTheme.backdropSystem && window.editor.uiStyle === "liquid" && window.editor.transparency === "on"
                     title: qsTr("透明程度")
-                    description: qsTr("越高，窗口背后的颜色越明显；文字和按钮保持清晰")
-                    keywords: qsTr("透明度;通透;玻璃;opacity;transparency;glass").split(";")
+                    description: qsTr("越高越通透，搜索栏、状态栏和结果一起变")
+                    keywords: qsTr("透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass").split(";")
                     SettingSlider {
                         objectName: "glassTransparencyControl"
                         label: glassTransparencyRow.title
@@ -3806,7 +3806,7 @@ Window {
                     sub: true
                     shown: glassTransparencyRow.shown
                     title: qsTr("卡片清晰度")
-                    description: qsTr("越高，卡片和工具栏的底色越实，更容易阅读")
+                    description: qsTr("越高，卡片的底色越实，更容易阅读")
                     keywords: qsTr("清晰度;卡片;玻璃;clarity;surface;glass").split(";")
                     SettingSlider {
                         objectName: "glassClarityControl"

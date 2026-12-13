@@ -8464,16 +8464,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Card clarity</translation>
     </message>
     <message>
-        <source>越高，窗口背后的颜色越明显；文字和按钮保持清晰</source>
-        <translation>Higher reveals more background colour; text and buttons stay clear</translation>
+        <source>越高越通透，搜索栏、状态栏和结果一起变</source>
+        <translation>Higher is more see-through: search bar, status bar and results together</translation>
     </message>
     <message>
-        <source>越高，卡片和工具栏的底色越实，更容易阅读</source>
-        <translation>Higher makes cards and toolbars more opaque and easier to read</translation>
+        <source>越高，卡片的底色越实，更容易阅读</source>
+        <translation>Higher makes cards more opaque and easier to read</translation>
     </message>
     <message>
-        <source>透明度;通透;玻璃;opacity;transparency;glass</source>
-        <translation>opacity;transparency;glass;透明度;玻璃</translation>
+        <source>透明度;通透;玻璃;搜索栏;状态栏;顶栏;底栏;白色;opacity;transparency;glass</source>
+        <translation>opacity;transparency;glass;search bar;status bar;white;透明度;玻璃</translation>
     </message>
     <message>
         <source>清晰度;卡片;玻璃;clarity;surface;glass</source>
