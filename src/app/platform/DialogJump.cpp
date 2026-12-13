@@ -87,12 +87,25 @@ QLatin1StringView kindName(HWND dialog)
         : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : "none"_L1;
 }
 
+// The file manager a folder was taken from, in the diagnostics: by its name
+// in the settings.
+QLatin1StringView managerId(filemanager::Kind kind)
+{
+    for (const auto& [named, id] : filemanager::kSettingNames) {
+        if (named == kind)
+            return QLatin1StringView(id);
+    }
+    return kind == filemanager::Kind::Tessoa ? "tessoa"_L1 : "rustyfiles"_L1;
+}
+
 // `folder`: where it was to go. Whether the dialog then shows that folder is
 // told too, where the dialog says where it is ("went" is only what the way
 // taken answered): "the window flickers and does not go" on Windows 10 could
-// not be repeated here either.
+// not be repeated here either. `from`: whose folder it was, when a file
+// manager's ("Ctrl+G goes to the wrong folder" told nothing of where it was
+// read: GitHub #679).
 void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::steady_clock::time_point began,
-    const std::wstring& folder = {})
+    const std::wstring& folder = {}, QLatin1StringView from = {})
 {
     if (!diagnostics::enabled())
         return;
@@ -107,6 +120,8 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
         {u"capture"_s, known ? className(info.hwndCapture) : u"?"_s}};
     if (const std::wstring here = folder.empty() ? std::wstring() : filedialog::currentFolder(dialog); !here.empty())
         details.insert(u"arrived"_s, sameFolder(here, folder));
+    if (!from.isEmpty())
+        details.insert(u"from"_s, from);
     diagnostics::record(u"dialog-move"_s, std::move(details));
 }
 
@@ -563,7 +578,7 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
     }
     const auto began = std::chrono::steady_clock::now();
     const bool went = filedialog::goTo(dialog, folder);
-    recordMove("auto"_L1, dialog, went, began, folder);
+    recordMove("auto"_L1, dialog, went, began, folder, managerId(folders.front().shownIn));
     if (!went) {
         qWarning() << "The file dialog did not go to the file manager's folder by itself";
         return;
@@ -585,8 +600,11 @@ void DialogJump::jump()
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
     m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
         std::vector<std::wstring> folders;
-        for (const auto& folder : filemanager::openFolders())
+        std::vector<filemanager::Kind> shownIn;
+        for (const auto& folder : filemanager::openFolders()) {
             folders.push_back(elevated ? folder.path : jumptargets::destination(folder.path, false));
+            shownIn.push_back(folder.shownIn);
+        }
         *told = true;
         if (folders.empty()) {
             recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);
@@ -610,7 +628,8 @@ void DialogJump::jump()
         const std::wstring folder = jumptargets::next(folders, filedialog::currentFolder(dialog), sent);
         const auto began = std::chrono::steady_clock::now();
         const bool went = filedialog::goTo(dialog, folder);
-        recordMove("ctrl+g"_L1, dialog, went, began, folder);
+        const auto from = shownIn[std::ranges::find(folders, folder) - folders.begin()]; // next() is one of them
+        recordMove("ctrl+g"_L1, dialog, went, began, folder, managerId(from));
         if (went)
             noteSent(dialog, folder, folders.front());
         else

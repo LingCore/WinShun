@@ -1226,9 +1226,15 @@ std::vector<ExplorerTab> explorerTabs(ShellListing* listing = nullptr)
             || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))
             || FAILED(browser->GetWindow(&tab)) || !tab)
             continue;
+        // Other file managers put their windows in the shell's list too (Arke
+        // does, for a cloud folder any of its tabs shows: GitHub #679). No
+        // Explorer windows: each is asked what it shows by its own interface.
+        const HWND frame = folderview::frameOf(tab);
+        if (const std::optional<Kind> kind = kindOf(frame); kind && *kind != Kind::Explorer)
+            continue;
         std::wstring path = folderPath(browser.Get());
         if (!path.empty())
-            tabs.push_back({folderview::frameOf(tab), tab, std::move(path)});
+            tabs.push_back({frame, tab, std::move(path)});
     }
     if (listing && limit.passed())
         listing->gaveUp = true; // at the last window

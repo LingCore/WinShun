@@ -36,6 +36,7 @@
 #include <tlhelp32.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <atomic>
@@ -646,6 +647,51 @@ std::optional<DWORD> integrityLevel(HANDLE process)
     const PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(label)->Label.Sid;
     return *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1);
 }
+// What Arke puts in the shell's window list for a pane in a cloud folder
+// (GitHub #679, its crates/platform/src/windows/folder_visit.rs): a window of
+// its own with a browser behind it that names the folder the pane shows, a
+// tab behind the one on top included.
+class AnnouncedBrowser final
+    : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDispatch,
+          IServiceProvider, Microsoft::WRL::ChainInterfaces<IShellBrowser, IOleWindow>> {
+public:
+    AnnouncedBrowser(HWND window, Microsoft::WRL::ComPtr<IShellView> view)
+        : m_window(window)
+        , m_view(std::move(view))
+    {
+    }
+
+    IFACEMETHODIMP GetTypeInfoCount(UINT* count) override { *count = 0; return S_OK; }
+    IFACEMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) override { return E_NOTIMPL; }
+    IFACEMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) override { return E_NOTIMPL; }
+    IFACEMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) override { return E_NOTIMPL; }
+
+    IFACEMETHODIMP QueryService(REFGUID service, REFIID iid, void** object) override
+    {
+        return service == SID_STopLevelBrowser ? QueryInterface(iid, object) : E_NOINTERFACE;
+    }
+
+    IFACEMETHODIMP GetWindow(HWND* window) override { *window = m_window; return S_OK; }
+    IFACEMETHODIMP ContextSensitiveHelp(BOOL) override { return E_NOTIMPL; }
+    IFACEMETHODIMP QueryActiveShellView(IShellView** view) override { return m_view.CopyTo(view); }
+    IFACEMETHODIMP InsertMenusSB(HMENU, LPOLEMENUGROUPWIDTHS) override { return E_NOTIMPL; }
+    IFACEMETHODIMP SetMenuSB(HMENU, HOLEMENU, HWND) override { return E_NOTIMPL; }
+    IFACEMETHODIMP RemoveMenusSB(HMENU) override { return E_NOTIMPL; }
+    IFACEMETHODIMP SetStatusTextSB(LPCWSTR) override { return E_NOTIMPL; }
+    IFACEMETHODIMP EnableModelessSB(BOOL) override { return E_NOTIMPL; }
+    IFACEMETHODIMP TranslateAcceleratorSB(MSG*, WORD) override { return E_NOTIMPL; }
+    IFACEMETHODIMP BrowseObject(PCUIDLIST_RELATIVE, UINT) override { return E_NOTIMPL; }
+    IFACEMETHODIMP GetViewStateStream(DWORD, IStream**) override { return E_NOTIMPL; }
+    IFACEMETHODIMP GetControlWindow(UINT, HWND*) override { return E_NOTIMPL; }
+    IFACEMETHODIMP SendControlMsg(UINT, UINT, WPARAM, LPARAM, LRESULT*) override { return E_NOTIMPL; }
+    IFACEMETHODIMP OnViewWindowActive(IShellView*) override { return S_OK; }
+    IFACEMETHODIMP SetToolbarItems(LPTBBUTTONSB, UINT, UINT) override { return E_NOTIMPL; }
+
+private:
+    HWND m_window;
+    Microsoft::WRL::ComPtr<IShellView> m_view;
+};
+
 } // namespace
 
 class TestShellLaunch : public QObject {
@@ -1607,7 +1653,7 @@ private slots:
         if (::FindWindowW(kClass, nullptr))
             QSKIP("Arke is running on this PC");
         ws::filemanager::setProgramMemory({});
-        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         QVERIFY(SUCCEEDED(com));
         auto uninitialize = qScopeGuard([] { ::CoUninitialize(); });
         QTemporaryDir temporary(QDir::tempPath() + u"/WinShun Arke-XXXXXX"_s);
@@ -1681,7 +1727,38 @@ private slots:
         QVERIFY(ws::filemanager::installed(Kind::Arke)); // running: this program stands for it
         QCOMPARE(ws::filemanager::frontFolder(window), native(front));
         QCOMPARE(fake.requests.constLast().value(u"selection").toBool(true), false); // never its selected items
+
+        // Arke is also in the shell's window list, for a cloud folder a pane
+        // of it shows, here the one of the tab behind (GitHub #679: Ctrl+G
+        // went there whatever tab was on top). That is no Explorer window:
+        // Arke's own answer says what it shows.
+        Microsoft::WRL::ComPtr<IShellItem> cloudItem;
+        Microsoft::WRL::ComPtr<IShellFolder> cloudFolder;
+        Microsoft::WRL::ComPtr<IShellView> cloudView;
+        QVERIFY(SUCCEEDED(::SHCreateItemFromParsingName(native(behind).c_str(), nullptr, IID_PPV_ARGS(&cloudItem))));
+        QVERIFY(SUCCEEDED(cloudItem->BindToHandler(nullptr, BHID_SFObject, IID_PPV_ARGS(&cloudFolder))));
+        QVERIFY(SUCCEEDED(cloudFolder->CreateViewObject(window, IID_PPV_ARGS(&cloudView))));
+        const auto announced = Microsoft::WRL::Make<AnnouncedBrowser>(window, cloudView);
+        Microsoft::WRL::ComPtr<IShellWindows> shellWindows;
+        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&shellWindows))));
+        long cookie = 0;
+        QVERIFY(SUCCEEDED(shellWindows->Register(static_cast<IDispatch*>(announced.Get()),
+            static_cast<long>(reinterpret_cast<INT_PTR>(window)), SWC_BROWSER, &cookie)));
+        auto revoke = qScopeGuard([&] { shellWindows->Revoke(cookie); });
+
         const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
+        const QString mine = QDir::toNativeSeparators(temporary.path());
+        QStringList told; // those of this test, in the order they are gone to
+        for (const ws::filemanager::Folder& folder : folders) {
+            if (const QString path = QString::fromStdWString(folder.path); path.startsWith(mine, Qt::CaseInsensitive)) {
+                QVERIFY2(folder.shownIn == Kind::Arke, qPrintable(path + u" taken for another program's"_s));
+                told.append(path);
+            }
+        }
+        QCOMPARE(told.value(0), QDir::toNativeSeparators(front));
+        // Nor is it a tab to show a file's place in.
+        QVERIFY(!ws::filemanager::revealInExplorerTab(native(behind), {native(behind + u"/无.txt"_s)}));
+
         QStringList inArke;
         for (const ws::filemanager::Folder& folder : folders) {
             if (folder.shownIn == Kind::Arke)
