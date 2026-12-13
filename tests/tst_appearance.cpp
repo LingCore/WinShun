@@ -393,6 +393,48 @@ private slots:
         QVERIFY(!up());
     }
 
+    // GitHub #688: a tip with no room in a short window (the dialog bar with
+    // its list closed) is a window of its own; with the window grown (the list
+    // open) it is drawn inside again, and that window must not stay up, empty.
+    void hoverTipWindowGoesWithItsBubble()
+    {
+        SystemTheme::setHoverTips(true);
+        popupTypes();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    x: 12000; y: 12000; width: 320; height: 44; visible: true\n" // off the screen
+            "    property alias tip: hoverTip\n"
+            "    property Item button: target\n"
+            "    QtObject {\n"
+            "        id: stubHost\n"
+            "        function screenArea(at) { return Qt.rect(12000, 12000, 900, 700) }\n"
+            "        function prepareMenuWindow(window) {}\n"
+            "    }\n"
+            "    Rectangle { id: target; x: 260; y: 6; width: 32; height: 32 }\n"
+            "    HoverTip { id: hoverTip; host: stubHost; delay: 20; linger: 20; text: \"recent\" }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"HoverTipHostTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* tip = window->property("tip").value<QObject*>();
+        QVERIFY(tip);
+        tip->setProperty("target", window->property("button"));
+        QTRY_VERIFY_WITH_TIMEOUT(tip->property("shown").toBool(), 2000);
+        QVERIFY(tip->property("detached").toBool());
+        auto* popup = tip->findChild<QQuickWindow*>(u"hoverTipWindow"_s);
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->isVisible());
+        window->setProperty("height", 300);
+        QTRY_VERIFY_WITH_TIMEOUT(!tip->property("detached").toBool() && tip->property("shown").toBool(), 2000);
+        QVERIFY(!popup->isVisible());
+        window->setProperty("height", 44);
+        QTRY_VERIFY_WITH_TIMEOUT(tip->property("detached").toBool() && popup->isVisible(), 2000);
+    }
+
     // A chord shown beside a menu's entry does what the entry does while the
     // menu is up, for the menu's row (website feedback d2e51511: Ctrl+C there
     // only closed the menu). Ctrl going down for it leaves the menu up; a

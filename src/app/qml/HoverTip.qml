@@ -139,8 +139,8 @@ Item {
         const p = anchor.mapToItem(parent, 0, 0)
         placedAt = Qt.point(p.x, p.y)
         const fitsAbove = p.y - bubble.height - gap >= Math.max(4, ceiling)
-        detached = host !== null && !fitsAbove && p.y + anchor.height + gap + bubble.height > parent.height - 4
-        if (detached) {
+        const outside = host !== null && !fitsAbove && p.y + anchor.height + gap + bubble.height > parent.height - 4
+        if (outside) {
             if (!detachedPopup)
                 detachedPopup = Qt.createComponent("HoverTipWindow.qml").createObject(tip, { tip: tip }) as Window
             const at = anchor.mapToGlobal(0, 0)
@@ -153,10 +153,12 @@ Item {
                 const below = Math.max(at.y + anchor.height + gap, edge + 4)
                 popup.y = Math.round(Math.max(area.y, below + popup.height <= area.y + area.height ? below : at.y - popup.height - gap))
             }
+            detached = true // its window is in place before it shows
             return
         }
         bubbleX = Math.max(8, Math.min(p.x + (anchor.width - fullWidth) / 2, parent.width - fullWidth - 8))
         bubbleY = fitsAbove ? p.y - bubble.height - gap : p.y + anchor.height + gap
+        detached = false
     }
 
     // The wait before showing, or after the mouse left before hiding.

@@ -11,6 +11,9 @@ Window {
     color: Theme.menuBackground
     width: Math.ceil(tip.fullWidth)
     height: tip.bubble ? Math.ceil(tip.bubble.height) : 1
-    visible: tip.shown && tip.anchor !== null && tip.anchor.Window.window !== null && tip.anchor.Window.window.visible
+    // Only while the bubble is drawn here: kept once made, and back inside a
+    // window grown (the dialog bar's list opening) it would stand empty (#688).
+    visible: tip.detached && tip.shown && tip.anchor !== null && tip.anchor.Window.window !== null
+             && tip.anchor.Window.window.visible
     Component.onCompleted: { tip.host.prepareMenuWindow(this); Qt.callLater(tip.place) }
 }
