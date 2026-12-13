@@ -1,0 +1,319 @@
+// Copies made on another computer, as Remote Desktop brings them: offered
+// first and their data asked for later (delayed rendering), which can fail at
+// first; and carrying Win顺's own mark when that computer runs Win顺 too.
+//
+// The tests run in a window station of their own, which has a clipboard of its
+// own: the user's is neither read nor replaced (the program starts itself
+// again there, and runs nothing when that cannot be done).
+
+#include "platform/ClipboardWatcher.h"
+
+#include <QCoreApplication>
+#include <QTest>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <latch>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include <windows.h>
+
+using namespace ws;
+using namespace Qt::StringLiterals;
+
+namespace {
+
+HGLOBAL globalOf(const void* data, std::size_t size)
+{
+    const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size);
+    if (memory) {
+        std::memcpy(::GlobalLock(memory), data, size);
+        ::GlobalUnlock(memory);
+    }
+    return memory;
+}
+
+void setText(const QString& text)
+{
+    ::SetClipboardData(CF_UNICODETEXT, globalOf(text.utf16(), (text.size() + 1) * sizeof(char16_t)));
+}
+
+// The other program: a window on a thread of its own that puts things on the
+// clipboard when told, and renders them when asked.
+class Owner {
+public:
+    Owner()
+    {
+        std::latch ready(1);
+        m_thread = std::thread([this, &ready] {
+            WNDCLASSW wc {};
+            wc.lpfnWndProc = &Owner::proc;
+            wc.hInstance = ::GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"WinShun.Test.ClipOwner";
+            ::RegisterClassW(&wc);
+            m_window = ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+            ::SetWindowLongPtrW(m_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            ready.count_down();
+            MSG msg;
+            while (::GetMessageW(&msg, nullptr, 0, 0) > 0)
+                ::DispatchMessageW(&msg);
+        });
+        ready.wait();
+    }
+
+    ~Owner()
+    {
+        ::PostMessageW(m_window, WM_CLOSE, 0, 0);
+        m_thread.join();
+    }
+
+    // Text offered without its data; the first `refusals` askings get none.
+    void offerLater(const QString& text, int refusals)
+    {
+        run([&] {
+            m_text = text;
+            m_refusals = refusals;
+            m_asked = 0;
+            ::SetClipboardData(CF_UNICODETEXT, nullptr);
+        });
+    }
+
+    // Text with a mark of `format` holding `id`, as a Win顺 writes one.
+    void offerMarked(const QString& text, const std::wstring& format, qint64 id)
+    {
+        run([&] {
+            setText(text);
+            ::SetClipboardData(::RegisterClipboardFormatW(format.c_str()), globalOf(&id, sizeof id));
+        });
+    }
+
+    int asked() const { return m_asked.load(); }
+
+private:
+    static constexpr UINT kRun = WM_APP + 1;
+
+    // `what` on the owner's thread, with the clipboard opened and emptied.
+    void run(const std::function<void()>& what)
+    {
+        ::SendMessageW(m_window, kRun, 0, reinterpret_cast<LPARAM>(&what));
+    }
+
+    static LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam)
+    {
+        auto* self = reinterpret_cast<Owner*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
+        switch (msg) {
+        case kRun:
+            for (int attempt = 0; attempt < 100 && !::OpenClipboard(window); ++attempt)
+                ::Sleep(10);
+            ::EmptyClipboard();
+            (*reinterpret_cast<const std::function<void()>*>(lParam))();
+            ::CloseClipboard();
+            return 0;
+        case WM_RENDERFORMAT:
+            if (self && wParam == CF_UNICODETEXT) {
+                ++self->m_asked;
+                if (self->m_refusals > 0)
+                    --self->m_refusals;
+                else
+                    setText(self->m_text);
+            }
+            return 0;
+        case WM_DESTROY:
+            ::PostQuitMessage(0);
+            return 0;
+        default:
+            return ::DefWindowProcW(window, msg, wParam, lParam);
+        }
+    }
+
+    HWND m_window = nullptr;
+    std::thread m_thread;
+    QString m_text; // the owner's thread's
+    int m_refusals = 0;
+    std::atomic<int> m_asked = 0;
+};
+
+// What the watcher was told.
+struct Heard {
+    std::mutex mutex;
+    QStringList captured;
+    QList<qint64> reused;
+
+    ClipboardWatcher::Callbacks callbacks()
+    {
+        return {.captured =
+                    [this](ClipCapture capture) {
+                        const std::lock_guard lock(mutex);
+                        captured.append(capture.text);
+                    },
+            .reused =
+                [this](qint64 id) {
+                    const std::lock_guard lock(mutex);
+                    reused.append(id);
+                }};
+    }
+    QStringList texts()
+    {
+        const std::lock_guard lock(mutex);
+        return captured;
+    }
+    QList<qint64> ids()
+    {
+        const std::lock_guard lock(mutex);
+        return reused;
+    }
+};
+
+// The name of the mark this computer's Win顺 puts on what it writes.
+std::wstring ownMark()
+{
+    std::wstring found;
+    for (int attempt = 0; attempt < 100 && !::OpenClipboard(nullptr); ++attempt)
+        ::Sleep(10);
+    for (UINT format = ::EnumClipboardFormats(0); format; format = ::EnumClipboardFormats(format)) {
+        wchar_t name[256] {};
+        if (::GetClipboardFormatNameW(format, name, 256) > 0 && std::wstring_view(name).starts_with(L"WinShun.ClipboardEntry"))
+            found = name;
+    }
+    ::CloseClipboard();
+    return found;
+}
+
+bool onTheUsersStation()
+{
+    wchar_t name[256] {};
+    DWORD needed = 0;
+    return !::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_NAME, name, sizeof name, &needed)
+        || ::_wcsicmp(name, L"WinSta0") == 0;
+}
+
+// This program again, on a window station of its own; its exit code.
+int runOnOwnStation()
+{
+    const HWINSTA station = ::CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
+    wchar_t name[256] {};
+    DWORD needed = 0;
+    if (!station || !::GetUserObjectInformationW(station, UOI_NAME, name, sizeof name, &needed)) {
+        std::printf("SKIP   : no window station of its own (error %lu): the user's clipboard is left alone\n", ::GetLastError());
+        return 0;
+    }
+    const HWINSTA users = ::GetProcessWindowStation();
+    ::SetProcessWindowStation(station);
+    const HDESK desktop = ::CreateDesktopW(L"clip", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    ::SetProcessWindowStation(users);
+    if (!desktop) {
+        std::printf("SKIP   : no desktop on it (error %lu): the user's clipboard is left alone\n", ::GetLastError());
+        return 0;
+    }
+    std::wstring where = std::wstring(name) + L"\\clip";
+    STARTUPINFOW startup {sizeof startup};
+    startup.lpDesktop = where.data();
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = ::GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = ::GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = ::GetStdHandle(STD_ERROR_HANDLE);
+    for (const HANDLE handle : {startup.hStdInput, startup.hStdOutput, startup.hStdError})
+        ::SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    std::wstring command = ::GetCommandLineW();
+    PROCESS_INFORMATION process {};
+    if (!::CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process)) {
+        std::printf("FAIL!  : could not start on the window station (error %lu)\n", ::GetLastError());
+        return 1;
+    }
+    DWORD code = 1;
+    if (::WaitForSingleObject(process.hProcess, 120'000) == WAIT_OBJECT_0)
+        ::GetExitCodeProcess(process.hProcess, &code);
+    else
+        ::TerminateProcess(process.hProcess, 1);
+    ::CloseHandle(process.hThread);
+    ::CloseHandle(process.hProcess);
+    ::CloseDesktop(desktop);
+    ::CloseWindowStation(station);
+    return static_cast<int>(code);
+}
+
+} // namespace
+
+class ClipRemoteTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { QVERIFY(!onTheUsersStation()); }
+
+    // Remote Desktop fetches the data from the other computer only when asked;
+    // asked too soon, or while another program asks, it gives none.
+    void aDelayedCopyRefusedAtFirstIsRecorded()
+    {
+        Owner remote;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        remote.offerLater(u"from the other computer"_s, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts(), QStringList {u"from the other computer"_s}, 5000);
+        QCOMPARE(remote.asked(), 3);
+        QTest::qWait(500); // the rendering counts as a change: still one entry
+        QCOMPARE(heard.texts().size(), 1);
+    }
+
+    void aCopyRefusedForGoodIsGivenUp()
+    {
+        Owner remote;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        remote.offerLater(u"never comes"_s, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(remote.asked() >= 2, 3000);
+        QTest::qWait(5000);
+        const int asked = remote.asked();
+        QVERIFY2(asked <= 5, qPrintable(QString::number(asked)));
+        QTest::qWait(1500);
+        QCOMPARE(remote.asked(), asked); // no asking without end
+        QVERIFY(heard.texts().isEmpty());
+    }
+
+    // The other computer's Win顺 pastes from its history: its mark comes
+    // along. Taken for this one's own write it was not recorded, and another
+    // entry of this history moved to the top.
+    void anotherComputersMarkIsACopy()
+    {
+        Owner remote;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        remote.offerMarked(u"pasted over there"_s, L"WinShun.ClipboardEntry", 12345);
+        QTRY_COMPARE(heard.texts(), QStringList {u"pasted over there"_s});
+        QVERIFY(heard.ids().isEmpty());
+    }
+
+    // This computer's own write, put back by a program that borrowed the
+    // clipboard, is still its history entry.
+    void thisComputersMarkIsItsOwnEntry()
+    {
+        Owner other;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        std::atomic<int> written = -1;
+        watcher.write({.text = u"mine"_s, .id = 7}, [&](auto sequence) { written = sequence ? 1 : 0; });
+        QTRY_COMPARE(written.load(), 1);
+        const std::wstring mark = ownMark();
+        QVERIFY(!mark.empty());
+        other.offerMarked(u"mine"_s, mark, 7);
+        QTRY_COMPARE(heard.ids(), QList<qint64> {7});
+        QVERIFY(heard.texts().isEmpty());
+    }
+};
+
+int main(int argc, char** argv)
+{
+    if (onTheUsersStation())
+        return runOnOwnStation();
+    QCoreApplication app(argc, argv);
+    ClipRemoteTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_clipremote.moc"

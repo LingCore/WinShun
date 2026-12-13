@@ -1450,6 +1450,24 @@ add_test(NAME tst_cliplifecycle COMMAND tst_cliplifecycle -o -,txt
 set_tests_properties(tst_cliplifecycle PROPERTIES RUN_SERIAL TRUE
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Copies as Remote Desktop brings them (delayed rendering, another computer's
+# Win顺 mark), on a window station and so a clipboard of the test's own.
+qt_add_executable(tst_clipremote tst_clipremote.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/ClipboardWatcher.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/TextRecognizer.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/PaddleOcr.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/OcrTable.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/OcrFiles.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/CrashRecord.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ClipImage.cpp)
+target_include_directories(tst_clipremote PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_clipremote PRIVATE winshun_options wscore wscapture Qt6::Gui Qt6::Test
+    wsonnx windowsapp user32 gdi32 shell32 ole32 version)
+set_target_properties(tst_clipremote PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_clipremote COMMAND tst_clipremote)
+set_tests_properties(tst_clipremote PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The index service (src/service) through its pipe client (ServiceVolumeAccess),
 # started as `WinShunService.exe --console --pipe <random>` on a real volume
 # (as administrator): the MFT the same as read directly, the journal
