@@ -13,8 +13,8 @@
   "commands": [{"id": "provider", "title": {"zh": "搜索中的系统开关", "en": "System switches in search"}}],
   "settings": [
     {"key": "powerCommands", "type": "bool", "default": true,
-     "title": {"zh": "搜索结果里的电源命令", "en": "Power commands in search"},
-     "hint": {"zh": "关机、重启电脑、睡眠、休眠、锁定屏幕、注销；除锁屏外都要再按一次 Enter 确认", "en": "Shut down, restart, sleep, hibernate, lock screen and sign out; all but lock ask for a second Enter"}},
+     "title": {"zh": "搜索结果里的系统命令", "en": "System commands in search"},
+     "hint": {"zh": "关机、重启电脑、睡眠、休眠、锁定屏幕、注销、清空回收站；除锁屏外都会先让你确认", "en": "Shut down, restart, sleep, hibernate, lock screen, sign out and empty the Recycle Bin; all but lock ask first"}},
     {"key": "keepAwakeScreen", "type": "bool", "default": true,
      "title": {"zh": "保持唤醒时屏幕常亮", "en": "Keep the screen on while keeping awake"},
      "hint": {"zh": "关掉后电脑照样不睡眠，屏幕按 Windows 的设置照常熄灭，适合下载、跑任务", "en": "Off: the computer still does not sleep, and the screen turns off as Windows has it; for downloads and background tasks"}},

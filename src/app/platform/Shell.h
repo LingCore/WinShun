@@ -131,6 +131,10 @@ bool openTerminalProgram(const QString& id, const QString& program, const QStrin
 // A command or shell location ("%windir%\system32\control.exe /name X",
 // "ms-settings:display"): a place in Windows (see SystemCatalog).
 void run(const QString& command, std::function<void(bool)> done = {});
+// 清空回收站, every drive's: Windows asks first in its own box and shows its
+// progress. `done` runs on the worker thread with what to tell the user,
+// nothing when it was done or the user said no.
+void emptyRecycleBin(std::function<void(const QString& problem)> done);
 // What a custom command asks for besides running (GitHub #112).
 struct CommandOptions {
     // No console window: for a console program, a .bat/.cmd or a .ps1 (the

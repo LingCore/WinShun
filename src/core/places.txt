@@ -425,6 +425,15 @@ open = winshun:power/signout
 keywords = 注销; 退出登录; 切换用户; 登出; sign out; signout; log off; logoff; logout
 icon = ph:sign-out
 
+# 清空回收站（GitHub #696）：同样随“系统开关”插件提供。删之前由 Windows 自己
+# 问一次（和资源管理器里“清空回收站”同一个框），所以不用再按第二次 Enter，
+# 也能收藏到空搜索框上点一下用。
+[empty-recycle-bin]
+name = 清空回收站 | Empty Recycle Bin
+open = winshun:recycle-bin/empty
+keywords = 清空回收站; 清理回收站; 倒垃圾; empty recycle bin; empty trash
+icon = ph:trash
+
 # Win顺 自己的网页（GitHub #254）：搜 winshun、反馈、issue 就能到，不用翻书签。
 # icon = winshun 是 Win顺 自己的图标。项目主页已经有网页快捷方式 winshun。
 [winshun-issues]

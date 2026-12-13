@@ -14737,12 +14737,20 @@ private slots:
         const auto hasPower = [&] {
             return std::ranges::any_of(*catalog.places(), [](const PlaceInfo& p) { return isPowerCommand(p.command); });
         };
+        // 清空回收站 comes and goes with them (GitHub #696).
+        const auto hasEmptyBin = [&] {
+            return std::ranges::any_of(*catalog.places(), [](const PlaceInfo& p) { return p.command == kEmptyRecycleBinCommand; });
+        };
         QVERIFY(!hasPower());
+        QVERIFY(!hasEmptyBin());
         QVERIFY(std::ranges::any_of(*catalog.places(), [](const PlaceInfo& p) { return p.switchId == u"bluetooth"; }));
         QSignalSpy catalogChanged(&catalog, &SystemCatalog::changed);
         catalog.setPowerCommands(true);
         QCOMPARE(catalogChanged.size(), 1);
         QVERIFY(hasPower());
+        QVERIFY(hasEmptyBin());
+        QVERIFY(comesWithSwitches(kEmptyRecycleBinCommand));
+        QVERIFY(!powerCommandNeedsConfirm(kEmptyRecycleBinCommand)); // Windows asks, not a second Enter
         catalog.setPowerCommands(true);
         QCOMPARE(catalogChanged.size(), 1); // nothing new, no new search
         SearchEngine engine(&service, &apps, &catalog);
@@ -14894,6 +14902,7 @@ private slots:
         catalog.setPowerCommands(false);
         QCOMPARE(catalogChanged.size(), 2);
         QVERIFY(!hasPower());
+        QVERIFY(!hasEmptyBin());
         for (const QString& text : {u"关机"_s, u"shutdown"_s, u"gj"_s, u"重启"_s, u"锁屏"_s, u"注销"_s}) {
             listed = order(text);
             for (const QStringView power : {u"关机", u"重启电脑", u"睡眠", u"休眠", u"锁定屏幕", u"注销"})

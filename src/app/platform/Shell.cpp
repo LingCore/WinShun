@@ -945,6 +945,26 @@ void run(const QString& command, std::function<void(bool)> done)
     });
 }
 
+void emptyRecycleBin(std::function<void(const QString& problem)> done)
+{
+    ::AllowSetForegroundWindow(ASFW_ANY); // Windows' question comes to the front
+    runOnShellThread([done = std::move(done)] {
+        QString problem;
+        HRESULT hr = S_OK;
+        SHQUERYRBINFO bin {sizeof bin};
+        if (SUCCEEDED(::SHQueryRecycleBinW(nullptr, &bin)) && bin.i64NumItems == 0)
+            problem = QCoreApplication::translate("ws::shell", "回收站是空的");
+        else
+            hr = ::SHEmptyRecycleBinW(nullptr, nullptr, 0);
+        if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+            qWarning().noquote() << u"Recycle bin: not emptied (0x%1)"_s.arg(static_cast<quint32>(hr), 8, 16, QChar(u'0'));
+            problem = QCoreApplication::translate("ws::shell", "Windows 没能清空回收站");
+        }
+        if (done)
+            done(problem);
+    });
+}
+
 void launchApp(const QString& launchPath, bool asAdministrator, std::function<void(bool)> done)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);

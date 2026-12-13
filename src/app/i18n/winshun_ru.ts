@@ -17508,6 +17508,10 @@
 <context>
     <name>ws::Launcher</name>
     <message>
+        <source>清空</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
         <source>这一项暂不可用，请稍后重试</source>
         <translation>Сейчас недоступно. Повторите попытку позже</translation>
     </message>
@@ -20213,6 +20217,10 @@
 <context>
     <name>ws::ResultModel</name>
     <message>
+        <source>永久删除回收站里的东西 · Windows 会先问一次</source>
+        <translation>Безвозвратно удаляет содержимое корзины · Windows сначала спросит</translation>
+    </message>
+    <message>
         <source>关闭电脑 · 需二次确认</source>
         <translation>Выключить компьютер · нужно подтверждение дважды</translation>
     </message>
@@ -22402,6 +22410,17 @@
     <message>
         <source>请按下组合键…</source>
         <translation>Нажмите комбинацию клавиш…</translation>
+    </message>
+</context>
+<context>
+    <name>ws::shell</name>
+    <message>
+        <source>Windows 没能清空回收站</source>
+        <translation>Windows не удалось очистить корзину</translation>
+    </message>
+    <message>
+        <source>回收站是空的</source>
+        <translation>Корзина пуста</translation>
     </message>
 </context>
 </TS>

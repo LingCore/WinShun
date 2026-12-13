@@ -89,6 +89,11 @@ inline constexpr QStringView kPowerCommandPrefix = u"winshun:power/";
 bool isPowerCommand(QStringView command) noexcept;
 QStringView powerCommandAction(QStringView command) noexcept;
 bool powerCommandNeedsConfirm(QStringView command) noexcept;
+// The place "清空回收站" of places.txt (GitHub #696), carried out by Win顺
+// (shell::emptyRecycleBin): Windows asks before anything is deleted.
+inline constexpr QStringView kEmptyRecycleBinCommand = u"winshun:recycle-bin/empty";
+// Listed only while 系统开关 is on and its commands are (setPowerCommands).
+bool comesWithSwitches(QStringView command) noexcept;
 
 // Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390): its
 // settings ("winshun/settings"), each plugin's ("winshun/settings/plugin/

@@ -236,6 +236,8 @@ QString appOrigin(const SearchResult& r)
             return ResultModel::tr("复制过的文字、图片和文件");
         if (r.target == ws::kGuideCommand)
             return ResultModel::tr("能做什么、怎么做，点一下就试");
+        if (r.target == ws::kEmptyRecycleBinCommand)
+            return ResultModel::tr("永久删除回收站里的东西 · Windows 会先问一次");
         if (ws::isPowerCommand(r.target)) { // Win顺's own power/session actions (GitHub #428)
             const QStringView action = ws::powerCommandAction(r.target);
             if (action == u"shutdown")
@@ -589,7 +591,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return !r->isApp() || r->hasCopyableTarget() || !plugin::fileOf(*r).isEmpty();
     case SettingsActionRole:
         return r->isSettings() || (r->isPlace() && (r->target == ws::kRestartElevatedCommand || r->target == ws::kClipboardCommand
-            || ws::isPowerCommand(r->target)));
+            || ws::comesWithSwitches(r->target)));
     case SelectedRole:
         return m_selected.contains(r->path);
     case ModifiedRole:

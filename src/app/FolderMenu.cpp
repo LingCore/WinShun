@@ -1221,6 +1221,14 @@ void FolderMenu::trigger(int index)
                 } else {
                     emit notice(tr("请在搜索框中搜索“%1”并二次确认执行").arg(place->name));
                 }
+            } else if (place->command == ws::kEmptyRecycleBinCommand) { // Windows asks (GitHub #696)
+                shell::emptyRecycleBin([self = QPointer(this)](const QString& problem) {
+                    if (!problem.isEmpty())
+                        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, problem] {
+                            if (self)
+                                emit self->notice(problem);
+                        }, Qt::QueuedConnection);
+                });
             } else
                 shell::run(place->command);
             break;

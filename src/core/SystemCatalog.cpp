@@ -869,7 +869,7 @@ void SystemCatalog::setPowerCommands(bool on)
 void SystemCatalog::merge()
 {
     const bool withoutPower = !m_powerCommands && m_read
-        && std::ranges::any_of(*m_read, [](const PlaceInfo& place) { return isPowerCommand(place.command); });
+        && std::ranges::any_of(*m_read, [](const PlaceInfo& place) { return comesWithSwitches(place.command); });
     if (m_own.empty() && !withoutPower) {
         m_places = m_read;
         return;
@@ -877,7 +877,7 @@ void SystemCatalog::merge()
     // Win顺's own also while Windows' are still being read (just started).
     auto both = m_read ? std::make_shared<PlaceList>(*m_read) : std::make_shared<PlaceList>();
     if (withoutPower)
-        std::erase_if(*both, [](const PlaceInfo& place) { return isPowerCommand(place.command); });
+        std::erase_if(*both, [](const PlaceInfo& place) { return comesWithSwitches(place.command); });
     both->insert(both->end(), m_own.begin(), m_own.end());
     m_places = std::move(both);
 }
@@ -923,6 +923,11 @@ QStringView powerCommandAction(QStringView command) noexcept
 bool powerCommandNeedsConfirm(QStringView command) noexcept
 {
     return isPowerCommand(command) && powerCommandAction(command) != u"lock";
+}
+
+bool comesWithSwitches(QStringView command) noexcept
+{
+    return isPowerCommand(command) || command == kEmptyRecycleBinCommand;
 }
 
 void SystemCatalog::refresh(bool force)

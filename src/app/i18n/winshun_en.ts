@@ -17423,6 +17423,10 @@ Content index: %5</translation>
 <context>
     <name>ws::Launcher</name>
     <message>
+        <source>清空</source>
+        <translation>Empty</translation>
+    </message>
+    <message>
         <source>这一项暂不可用，请稍后重试</source>
         <translation>This item is temporarily unavailable. Try again later.</translation>
     </message>
@@ -20075,6 +20079,10 @@ Content index: %5</translation>
 <context>
     <name>ws::ResultModel</name>
     <message>
+        <source>永久删除回收站里的东西 · Windows 会先问一次</source>
+        <translation>Deletes what is in the Recycle Bin for good · Windows asks first</translation>
+    </message>
+    <message>
         <source>关闭电脑 · 需二次确认</source>
         <translation>Shut down computer · press twice to confirm</translation>
     </message>
@@ -22239,6 +22247,17 @@ Content index: %5</translation>
     <message>
         <source>请按下组合键…</source>
         <translation>Press a key combination…</translation>
+    </message>
+</context>
+<context>
+    <name>ws::shell</name>
+    <message>
+        <source>Windows 没能清空回收站</source>
+        <translation>Windows could not empty the Recycle Bin</translation>
+    </message>
+    <message>
+        <source>回收站是空的</source>
+        <translation>The Recycle Bin is empty</translation>
     </message>
 </context>
 </TS>

@@ -5549,6 +5549,8 @@ void Launcher::refreshKeyHints()
             enter = isPowerArmed(r->target) ? tr("确认%1").arg(r->name)
                   : !ws::powerCommandNeedsConfirm(r->target) ? tr("锁定")
                   : tr("执行");
+        } else if (r->target == ws::kEmptyRecycleBinCommand) {
+            enter = tr("清空");
         } else if (r->isCommand() && keychord::isCommand(r->target)) {
             enter = tr("按下快捷键"); // which one, the row says (快捷键 · Ctrl+Shift+N)
         } else if (runline::isPath(r->path)) {
@@ -7557,6 +7559,18 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
             emit elevatedRestartRequested();
             return;
         }
+        if (place.target == ws::kEmptyRecycleBinCommand) { // Windows asks before deleting (GitHub #696)
+            emit dismissRequested();
+            shell::emptyRecycleBin([self = QPointer(this), name = place.name](const QString& problem) {
+                if (problem.isEmpty())
+                    return;
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [self, name, problem] {
+                    if (self)
+                        emit self->unseenNotice(name, problem);
+                }, Qt::QueuedConnection);
+            });
+            return;
+        }
         if (ws::isPowerCommand(place.target)) { // Win顺's own power/session commands (GitHub #428)
             const auto powerAction = power::parseAction(ws::powerCommandAction(place.target).toString());
             if (!powerAction) {
@@ -7958,9 +7972,9 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
                 continue; // not remembered (see performWeb)
             }
             if (r.isPlace()) {
-                if (admin || drawsSwitch(r) || ws::isPowerCommand(r.target) || r.target == ws::kRestartElevatedCommand
+                if (admin || drawsSwitch(r) || ws::comesWithSwitches(r.target) || r.target == ws::kRestartElevatedCommand
                     || r.target == ws::kClipboardCommand)
-                    continue; // switches, power/elevation actions and the clipboard are never batch-opened with others
+                    continue; // switches, power/elevation actions, emptying the bin and the clipboard are never batch-opened
                 if (ws::isOwnCommand(r.target)) // Win顺's own (GitHub #389, #390, #601): never the shell
                     openOwnPlace(r.target);
                 else
@@ -8860,6 +8874,13 @@ QVariantList Launcher::menuItems(int row) const
         items.append(entry(Open, label, u"Enter"_s, u"\uE7E8"_s)); // Power
         items.append(separator);
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        return items;
+    }
+    if (r->isPlace() && r->target == ws::kEmptyRecycleBinCommand) { // no command of its own to copy
+        items.append(entry(Open, tr("清空"), u"Enter"_s, u"\uE74D"_s)); // Delete
+        items.append(separator);
+        items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems();
         return items;
     }
     if (r->isPlace()) {
