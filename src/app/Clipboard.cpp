@@ -1377,6 +1377,7 @@ void Clipboard::failPaste(const QString& message)
 
 void Clipboard::handleShown()
 {
+    offerSpot(false);
     m_flash.clear();
     m_flashTimer.stop();
     dropUndo();
@@ -1415,6 +1416,7 @@ void Clipboard::handleHidden()
     }
     setSeen(false); // a document's handler unloaded
     setPinned(false);
+    offerSpot(false);
     m_model.clearSelection();
     dropUndo();
     setField(nullptr, {}); // a paste on its way back to it has its own
@@ -2599,6 +2601,20 @@ void Clipboard::selectRange(int from, int to, bool add)
 void Clipboard::clearSelection()
 {
     m_model.clearSelection();
+}
+
+void Clipboard::offerSpot(bool offer)
+{
+    if (std::exchange(m_spotOffered, offer) != offer)
+        emit spotOfferedChanged();
+}
+
+void Clipboard::keepSpot()
+{
+    if (!m_spotOffered)
+        return;
+    offerSpot(false);
+    emit keepSpotRequested();
 }
 
 int Clipboard::selectAll()

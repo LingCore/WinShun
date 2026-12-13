@@ -200,6 +200,9 @@ public:
     // Also detaches temporary taskbar/file-manager placement; saved per mode.
     Q_INVOKABLE void centerOnScreen();
     Q_INVOKABLE void restoreDraggedPosition();
+    // Where it stands now becomes its spot, as if dragged there from it
+    // (剪贴板打开位置 › 上次的位置, chosen from the window itself).
+    void keepHere();
     // Its rows and type changed size (界面大小): a window up now (the
     // clipboard, pinned) is fitted on its screen again.
     void resized();
@@ -241,6 +244,7 @@ signals:
     void windowResized(QSize previousSize, QSize size);
     void sizeResetRequested();
     void panelFilledChanged();
+    void userMoved(); // its user dragged it elsewhere (not the panel)
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -291,6 +295,7 @@ private:
     void setAbove(bool above);
     void setMoving(bool moving);
     void rememberSpot(); // after a move
+    QScreen* takeSpot(); // the spot from where the window is; its screen, null if none
     void savePanel(); // the panel's size and spot, after a move or a resize
     void fillPanel(QScreen* screen); // over the work area, to the physical pixel
     void setPanelFilled(bool filled, bool remember);

@@ -78,6 +78,7 @@ private:
     struct Rows {
         int count = -1;
         int selected = 0;
+        int keptLeft = 0;
         int revision = 0;
         std::vector<std::pair<int, QJsonObject>> rows;
         friend bool operator==(const Rows&, const Rows&) = default;

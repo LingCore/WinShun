@@ -61,12 +61,13 @@ bool DisplayRows::isSelected(int row) const
     return it != m_rows.cend() && it->value(u"order"_s).toInt() > 0;
 }
 
-bool DisplayRows::begin(int count, int selected, int revision)
+bool DisplayRows::begin(int count, int selected, int revision, int keptLeft)
 {
     if (count < 0 || count > clipdisplay::kMaxRows || selected < 0 || selected > count)
         return false;
     m_expected = count;
     m_pendingSelected = selected;
+    m_pendingKeptLeft = keptLeft;
     m_pendingRevision = revision;
     m_pending.clear();
     return true;
@@ -128,7 +129,8 @@ bool DisplayRows::commit()
     m_expected = -1;
     if (oldCount != count())
         emit countChanged();
-    if (m_selected != m_pendingSelected) {
+    if (m_selected != m_pendingSelected || m_keptLeft != m_pendingKeptLeft) {
+        m_keptLeft = m_pendingKeptLeft;
         m_selected = m_pendingSelected;
         emit selectionChanged();
     }

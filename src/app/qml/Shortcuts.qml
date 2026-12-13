@@ -92,6 +92,7 @@ QtObject {
           text: qsTr("查找分组：输入名称，Enter 进入，Esc 返回内容搜索"),
           when: c => clipKey(c, "FindGroup", "Ctrl+G").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "Shift+↑ ↓", text: qsTr("选中多条，也可 Ctrl+单击、Shift+单击；按选的顺序一起粘贴") },
+        { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "Ctrl+A", text: qsTr("全选；固定和分组里的，再按一次加上") },
         { where: "clipboard", group: qsTr("移动与选择"), brief: true,
           keys: c => { const k = clipKey(c, "TogglePreview", "Alt+P"); return k.length > 0 ? "→  " + k : "→" },
           text: qsTr("打开或关闭预览"), setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
@@ -113,6 +114,7 @@ QtObject {
           when: c => clipKey(c, "ToggleWindowPin", "Ctrl+T").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("管理"), keys: "Ctrl++ / - / 0", text: qsTr("放大、缩小或恢复剪贴板大小（看大图时缩放图片）"), setting: { page: "clipboard", tab: 0, part: "clipboardUiSizeRow" } },
         { where: "clipboard", group: qsTr("管理"), keys: "Shift+F10", text: qsTr("右键菜单") },
+        { where: "clipboard", group: qsTr("管理"), keys: qsTr("拖动顶部"), text: qsTr("移动窗口；要每次都开在那里，选“上次的位置”"), setting: { page: "clipboard", tab: 0, part: "clipboardOpenAtRow" } },
         { where: "clipboard", group: qsTr("管理"), keys: "Esc", text: qsTr("关闭；选中了多条时先取消选择") }
     ]
 

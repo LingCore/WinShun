@@ -462,7 +462,8 @@ private:
     void applySettings(bool initial);
     void stepUiSize(int delta, bool fromDialogBar = false);
     void stepClipboardUiSize(int delta);
-    void applyKeyListener(bool force = false);
+    void offerClipboardSpot(); // the clipboard window dragged: keep it there next time?
+    void keepClipboardSpot();    void applyKeyListener(bool force = false);
     // GitHub #243: Win顺's plain hotkeys (F1, PrintScreen alone) as the
     // service's UIAccess listener tells of them over an administrator's
     // window, and when which they are changes.

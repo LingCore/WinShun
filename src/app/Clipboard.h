@@ -173,6 +173,9 @@ class Clipboard : public QObject {
     Q_PROPERTY(bool flashing READ flashing NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString separatorName READ separatorName NOTIFY separatorChanged FINAL)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged FINAL)
+    // Just dragged, while it opens elsewhere next time: the footer offers to
+    // keep it there (GitHub #682: 剪贴板打开位置 was not found).
+    Q_PROPERTY(bool spotOffered READ spotOffered NOTIFY spotOfferedChanged FINAL)
     // Where Enter pastes, when it is a field of Win顺's own ("搜索框"); empty
     // for the program that was in front.
     Q_PROPERTY(QString fieldName READ fieldName NOTIFY fieldChanged FINAL)
@@ -518,6 +521,9 @@ public:
     }
     Q_INVOKABLE void turnOn(); // the history, from the window's button
     Q_INVOKABLE void openShortcutSettings() { emit shortcutSettingsRequested(); } // the shortcut panel's last row
+    bool spotOffered() const { return m_spotOffered; }
+    void offerSpot(bool offer = true);
+    Q_INVOKABLE void keepSpot(); // the footer's button
     // Ctrl++ / Ctrl+- / Ctrl+0: step 剪贴板大小 (+1 larger, -1 smaller, 0 reset to follow).
     Q_INVOKABLE void adjustUiSize(int delta) { emit uiSizeStepRequested(delta); }
     void flash(const QString& message);
@@ -539,6 +545,8 @@ signals:
     void lanSendRequested(const QString& text, const QStringList& files);
     void lanSendSetupRequested(bool update);
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts
+    void spotOfferedChanged();
+    void keepSpotRequested(); // App: where it stands is where it opens from now on
     void uiSizeStepRequested(int delta); // Ctrl++ / Ctrl+- / Ctrl+0 (App::stepClipboardUiSize)
     void quickPasteFailed(const QString& message); // no panel to show a failure in: App's notification
     void saveProblem(const QString& message); // saveAsFiles, the panel gone: App's notification
@@ -778,6 +786,7 @@ private:
     bool m_pasteElevated = true;
     bool m_holding = false; // beginSteps .. endSteps
     bool m_holdHint = false;
+    bool m_spotOffered = false;
     bool m_holdPicked = false; // pickHeld: the rows picked (if any) are what letting go pastes
     bool m_heldOther = false; // picked with Shift: the other way of pasting
     QString m_holdKeys;

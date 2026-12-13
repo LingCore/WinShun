@@ -2413,6 +2413,18 @@
         <source>来源</source>
         <translation>Источник</translation>
     </message>
+    <message>
+        <source>已选 %1 条，再按 Ctrl+A 加上固定和分组里的 %2 条</source>
+        <translation>Выбрано: %1 · Ctrl+A ещё раз: +%2 из групп</translation>
+    </message>
+    <message>
+        <source>记住这个位置</source>
+        <translation>Открывать здесь</translation>
+    </message>
+    <message>
+        <source>以后剪贴板都开在这里；设置 › 剪贴板里可以改回</source>
+        <translation>Буфер обмена будет открываться здесь; вернуть: Настройки › Буфер обмена</translation>
+    </message>
 </context>
 <context>
     <name>ClipboardWindow</name>
@@ -13199,6 +13211,18 @@
         <source>遮住或显示内容</source>
         <translation>Скрыть или показать содержимое</translation>
     </message>
+    <message>
+        <source>全选；固定和分组里的，再按一次加上</source>
+        <translation>Выбрать всё; ещё раз — и закреплённые, и из групп</translation>
+    </message>
+    <message>
+        <source>拖动顶部</source>
+        <translation>Тянуть за верх</translation>
+    </message>
+    <message>
+        <source>移动窗口；要每次都开在那里，选“上次的位置”</source>
+        <translation>Переместить окно; чтобы открывать всегда там, выберите «Где оно было в последний раз»</translation>
+    </message>
 </context>
 <context>
     <name>ShortcutsButton</name>
@@ -14929,6 +14953,10 @@
         <source>蓝牙</source>
         <comment>an example typed in the search box</comment>
         <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>以后都开在这里，设置 › 剪贴板里可以改回</source>
+        <translation>Теперь окно открывается здесь; вернуть: Настройки › Буфер обмена</translation>
     </message>
 </context>
 <context>

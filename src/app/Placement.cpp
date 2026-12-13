@@ -1108,15 +1108,27 @@ void Placement::rememberSpot()
         setTaskbar({});
         m_dropped = true;
         m_left = m_window->x();
-        return;
+    } else if (QScreen* screen = takeSpot()) {
+        glideTo(settleOn(screen));
     }
+    emit userMoved();
+}
+
+void Placement::keepHere()
+{
+    if (m_window && !m_panel)
+        takeSpot();
+}
+
+QScreen* Placement::takeSpot()
+{
     const QRect frame = m_window->geometry();
     QScreen* screen = QGuiApplication::screenAt(frame.center());
     if (!screen)
         screen = m_window->screen();
     const QRect area = screen ? screen->availableGeometry() : QRect();
     if (area.isEmpty())
-        return;
+        return nullptr;
     const int anchorWidth = m_anchorWidth > 0 ? std::min(m_anchorWidth, frame.width()) : frame.width();
     QPointF anchor((frame.x() + anchorWidth / 2.0 - area.x()) / area.width(),
         qreal(frame.y() - area.y()) / area.height());
@@ -1128,7 +1140,7 @@ void Placement::rememberSpot()
         anchor.ry() = kHome.y();
     m_anchor = {std::clamp(anchor.x(), 0.0, 1.0), std::clamp(anchor.y(), 0.0, 1.0)};
     save();
-    glideTo(settleOn(screen));
+    return screen;
 }
 
 void Placement::glideTo(const QPoint& target)

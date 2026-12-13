@@ -238,34 +238,39 @@ private slots:
     void searchLimitsIt()
     {
         Fixture f;
-        f.show({ClipFilter::Category::All, 0, u"苹果"_s}, u"苹果"_s);
-        QCOMPARE(f.model.count(), 2); // 苹果 (pinned) and 苹果派 (in 工作)
-        QCOMPARE(f.model.selectListed(false), 0);
-        QVERIFY(f.picked().isEmpty());
         f.show({ClipFilter::Category::All, 0, u"香蕉"_s}, u"香蕉"_s);
         QCOMPARE(f.model.selectListed(false), 1);
         QCOMPARE(f.picked(), (QStringList {u"香蕉"_s}));
     }
 
-    void nothingToPickKeepsThePicks()
+    // GitHub #682: a history imported from Ditto is all in a group, and Ctrl+A
+    // did nothing. Only pinned and grouped listed: those are what is picked.
+    void onlyKeptOnesListedArePicked()
     {
         Fixture f;
-        f.model.toggle(1);
-        QCOMPARE(f.picked().size(), 1);
-        f.show({ClipFilter::Category::All, 0, u"梨"_s}, u"梨"_s); // only a pinned one
-        QCOMPARE(f.model.selectListed(false), 0);
-        QCOMPARE(f.picked().size(), 1);
+        f.show({ClipFilter::Category::All, 0, u"苹果"_s}, u"苹果"_s);
+        QCOMPARE(f.model.count(), 2); // 苹果 (pinned) and 苹果派 (in 工作)
+        QCOMPARE(f.model.selectListed(false), 2);
+        QCOMPARE(f.picked().size(), 2);
+        QCOMPARE(f.model.keptLeft(), 0);
     }
 
-    void againChangesNothing()
+    // Pressed again: the pinned and grouped ones with the history's.
+    void againTakesTheKeptOnesToo()
     {
         Fixture f;
         QSignalSpy spy(&f.model, &ClipModel::selectionChanged);
+        QCOMPARE(f.model.keptLeft(), 0);
         QCOMPARE(f.model.selectListed(false), 3);
-        QCOMPARE(spy.size(), 1);
-        QCOMPARE(f.model.selectListed(false), 3);
-        QCOMPARE(spy.size(), 1);
-        QCOMPARE(f.model.selectedCount(), 3);
+        QCOMPARE(f.model.keptLeft(), 3); // what a second press adds
+        QCOMPARE(f.model.selectListed(false), 6);
+        QCOMPARE(f.model.keptLeft(), 0);
+        QCOMPARE(f.model.selectListed(false), 6);
+        QCOMPARE(spy.size(), 2);
+        // Another pick is not the history's Ctrl+A: nothing is said of it.
+        f.model.clearSelection();
+        f.model.toggle(1);
+        QCOMPARE(f.model.keptLeft(), 0);
     }
 
     // 删除全部, then Ctrl+Z: one remove, one restore; the pinned and the

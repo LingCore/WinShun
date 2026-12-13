@@ -21,6 +21,7 @@ class DisplayRows : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(int keptLeft READ keptLeft NOTIFY selectionChanged) // ClipModel::keptLeft
     Q_PROPERTY(QColor highlightColor MEMBER m_highlight NOTIFY highlightColorChanged)
     Q_PROPERTY(int highlightWeight MEMBER m_highlightWeight NOTIFY highlightColorChanged)
     Q_PROPERTY(QStringList notePalette MEMBER m_notePalette NOTIFY highlightColorChanged)
@@ -31,6 +32,7 @@ public:
     QHash<int, QByteArray> roleNames() const override { return m_roles; }
     int count() const { return m_count; }
     int selectedCount() const { return m_selected; }
+    int keptLeft() const { return m_keptLeft; }
     // Of a row that is held; 0 and false of one that is not.
     Q_INVOKABLE qint64 idAt(int row) const;
     Q_INVOKABLE bool isSelected(int row) const;
@@ -41,7 +43,7 @@ public:
     // `revision` changes when the list itself did (entries came, went or
     // moved): the views start over; else the rows held are replaced and
     // those that differ are told.
-    bool begin(int count, int selected, int revision);
+    bool begin(int count, int selected, int revision, int keptLeft = 0);
     bool append(int from, const QJsonArray& rows);
     bool commit();
 
@@ -65,6 +67,7 @@ private:
     QStringList m_notePalette;
     int m_count = 0, m_revision = -1;
     int m_selected = 0, m_pendingSelected = 0, m_pendingRevision = 0, m_expected = -1;
+    int m_keptLeft = 0, m_pendingKeptLeft = 0;
     mutable bool m_asked = false;
 };
 

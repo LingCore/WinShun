@@ -8372,6 +8372,7 @@ Window {
                     parts: ({
                         captureKeywordError: captureKeywordError, // the probe's (--settings-reopen-check)
                         clipboardUiSizeRow: clipboardUiSizeRow,
+                        clipboardOpenAtRow: clipboardOpenAtRow,
                         clipboardWinVRow: clipboardWinVRow,
                         clipboardHotkeyRow: clipboardHotkeyRow,
                         pastePlainHotkeyRow: pastePlainHotkeyRow,

@@ -15133,6 +15133,88 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output)
     // A message has the line to itself ("已恢复 3 条"): the key is back with the count.
     check(clipboard.flashing() && !key->isVisible(), "the key stands beside a message");
 
+    // GitHub #682: Ctrl+A says what it left out, and takes it pressed again.
+    clipboard.handleShown(); // the list afresh: no message over the line
+    settle(window);
+    const auto press = [&](int code, Qt::KeyboardModifiers modifiers) {
+        for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, code, modifiers);
+            QCoreApplication::sendEvent(window, &event);
+        }
+        settle(window);
+    };
+    // A shown line of the footer with these words, whole in it.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> line = [&](QQuickItem* item, const QString& words) -> QQuickItem* {
+        if (item->isVisible() && item->property("text").toString().contains(words))
+            return item;
+        for (QQuickItem* child : item->childItems()) {
+            if (QQuickItem* found = line(child, words))
+                return found;
+        }
+        return nullptr;
+    };
+    const auto whole = [&](QQuickItem* item) {
+        const QRectF at = item->mapRectToItem(footer, QRectF(0, 0, item->width(), item->height()));
+        return at.left() >= 0 && at.right() <= footer->width() && at.top() >= 0 && at.bottom() <= footer->height();
+    };
+    press(Qt::Key_A, Qt::ControlModifier);
+    check(clipboard.items()->selectedCount() == 3 && clipboard.items()->keptLeft() == 2, "Ctrl+A did not take the three in no group");
+    QQuickItem* const said = line(footer, u"Ctrl+A"_s);
+    check(said && whole(said) && !said->property("truncated").toBool(), "the footer does not say, whole, that Ctrl+A again takes the rest");
+    check(saveGrab(window, output.filePath(u"clipboard-select-kept.png"_s)), "the window did not render the picked line");
+    press(Qt::Key_A, Qt::ControlModifier);
+    check(clipboard.items()->selectedCount() == 5 && !line(footer, u"Ctrl+A"_s), "Ctrl+A again did not take all five");
+    press(Qt::Key_Delete, Qt::NoModifier);
+    check(store.clips().empty(), "Delete did not take all five");
+    clipboard.undo();
+    // All of them in groups, as a history imported from Ditto is: the first Ctrl+A.
+    std::vector<qint64> all;
+    for (const Clip& c : store.clips())
+        all.push_back(c.id);
+    store.setGroup(all, group);
+    clipboard.handleShown();
+    settle(window);
+    press(Qt::Key_A, Qt::ControlModifier);
+    check(clipboard.items()->selectedCount() == 5, "a history all in a group: Ctrl+A picked nothing");
+
+    // Dragged, while it opens elsewhere next time: a key in the footer keeps it there.
+    clipboard.handleShown();
+    int kept = 0;
+    QObject::connect(&clipboard, &Clipboard::keepSpotRequested, &clipboard, [&] { ++kept; });
+    clipboard.offerSpot();
+    settle(window);
+    QQuickItem* const spot = visualNamed(window->contentItem(), u"clipSpotKey"_s);
+    check(spot && spot->isVisible() && whole(spot), "no whole 记住这个位置 key in the footer");
+    check(saveGrab(window, output.filePath(u"clipboard-spot.png"_s)), "the window did not render the offer");
+    if (spot) {
+        const QPointF at = spot->mapToScene(QPointF(spot->width() / 2, spot->height() / 2));
+        for (const auto& [type, buttons] : {std::pair {QEvent::MouseButtonPress, Qt::MouseButtons(Qt::LeftButton)},
+                 {QEvent::MouseButtonRelease, Qt::MouseButtons()}}) {
+            QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, buttons, {});
+            QCoreApplication::sendEvent(window, &event);
+        }
+        settle(window);
+    }
+    check(kept == 1 && spot && !spot->isVisible(), "a click on the key did not keep the spot, or the key stayed");
+
+    // The window: opened by the pointer, dragged (told of), kept: it opens there again.
+    int dragged = 0;
+    QObject::connect(&placement, &Placement::userMoved, &placement, [&] { ++dragged; });
+    window->setOpacity(0); // on the screen for this, unseen
+    placement.setWindow(window);
+    QScreen* const screen = QGuiApplication::primaryScreen();
+    const QRect work = screen->availableGeometry();
+    placement.attach(QRect(work.topLeft() + QPoint(80, 80), QSize(1, 0)), screen);
+    settle(window);
+    placement.adoptDisplayGeometry(window->geometry().translated(140, 60));
+    const QPoint there = window->position();
+    check(dragged == 1, "a drag of the window was not told of");
+    placement.keepHere();
+    placement.placeOn(screen);
+    settle(window);
+    check((window->position() - there).manhattanLength() <= 2,
+        "kept, the window does not open where it was dragged to");
+
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
     say(u"clipboard clear: the key takes what is in no group from any tab, leaves 固定 and the groups, and Ctrl+Z brings it back"_s);

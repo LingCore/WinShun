@@ -534,7 +534,7 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query)
     // go), listed or not.
     const qsizetype picked = m_selected.size();
     m_selected.removeIf([this](qint64 id) { return !m_store->clip(id); });
-    if (m_selected.size() != picked)
+    if (m_selected.size() != picked || (!same && !m_selected.isEmpty())) // keptLeft is of what is listed
         emit selectionChanged();
     if (count() != before)
         emit countChanged();
@@ -670,7 +670,15 @@ std::vector<qint64> ClipModel::listedIds(bool grouped) const
 
 int ClipModel::selectListed(bool grouped)
 {
-    const std::vector<qint64> ids = listedIds(grouped);
+    std::vector<qint64> ids = listedIds(grouped);
+    // The pinned and grouped ones too when pressed again (the others picked
+    // already), or at once when nothing else is listed: a history imported
+    // from Ditto is all in a group, and Ctrl+A did nothing (GitHub #682).
+    if (!grouped) {
+        const QSet<qint64> had(m_selected.begin(), m_selected.end());
+        if (std::ranges::all_of(ids, [&](qint64 id) { return had.contains(id); }))
+            ids = listedIds(true);
+    }
     if (ids.empty())
         return 0;
     QList<qint64> picked(ids.begin(), ids.end());
@@ -679,6 +687,13 @@ int ClipModel::selectListed(bool grouped)
         selectionEdited(); // one repaint for all of them
     }
     return static_cast<int>(ids.size());
+}
+
+int ClipModel::keptLeft() const
+{
+    if (m_selected.isEmpty() || !std::ranges::equal(listedIds(false), m_selected))
+        return 0;
+    return static_cast<int>(listedIds(true).size()) - static_cast<int>(m_selected.size());
 }
 
 std::vector<const Clip*> ClipModel::selection() const

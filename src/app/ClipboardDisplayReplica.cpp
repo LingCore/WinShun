@@ -316,7 +316,8 @@ void DisplayReplica::dispatch(const QJsonObject& object)
     } else if (type == u"state") {
         applyState(object);
     } else if (type == u"modelBegin") {
-        if (!m_rows.begin(object.value(u"count"_s).toInt(-1), object.value(u"selected"_s).toInt(), object.value(u"revision"_s).toInt()))
+        if (!m_rows.begin(object.value(u"count"_s).toInt(-1), object.value(u"selected"_s).toInt(), object.value(u"revision"_s).toInt(),
+                object.value(u"keptLeft"_s).toInt()))
             failed();
     } else if (type == u"modelRows") {
         if (!m_rows.append(object.value(u"from"_s).toInt(-1), object.value(u"rows"_s).toArray())) failed();

@@ -34,7 +34,7 @@ QVariant call(Clipboard* object, const QString& name, const QVariantList& values
         u"heldRow"_s, u"paste"_s, u"quickPaste"_s, u"copy"_s, u"dragOut"_s, u"copyText"_s,
         u"togglePin"_s, u"remove"_s, u"undo"_s, u"moveToGroup"_s, u"canMove"_s, u"moveRow"_s,
         u"addGroup"_s, u"enterGroup"_s, u"renameGroup"_s, u"toggleSelected"_s, u"selectRange"_s, u"clearSelection"_s,
-        u"selectAll"_s, u"cycleCategory"_s, u"moveTab"_s, u"cycleSeparator"_s, u"close"_s, u"wantKeys"_s, u"wantFocus"_s,
+        u"selectAll"_s, u"keepSpot"_s, u"cycleCategory"_s, u"moveTab"_s, u"cycleSeparator"_s, u"close"_s, u"wantKeys"_s, u"wantFocus"_s,
         u"turnOn"_s, u"preview"_s, u"menuItems"_s, u"categoryMenuItems"_s, u"trigger"_s,
         u"triggerCategory"_s, u"groupNameRequested"_s, u"pasteText"_s, u"setNote"_s, u"setText"_s,
         u"adjustUiSize"_s, u"chooseSource"_s, u"clearHistory"_s};
@@ -401,6 +401,7 @@ void ClipboardDisplay::synchronize()
     Rows rows;
     rows.count = count;
     rows.selected = model->selectedCount();
+    rows.keptLeft = model->keptLeft();
     rows.revision = m_revision;
     for (const clipdisplay::Span& span : {spans.head, spans.around}) {
         for (int i = span.from; i < span.to; ++i) {
@@ -412,7 +413,8 @@ void ClipboardDisplay::synchronize()
     }
     // Asked for: answered whatever it holds, the view waits for it.
     if (std::exchange(m_rowsAsked, false) || rows != m_rows) {
-        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, count}, {u"selected"_s, rows.selected}, {u"revision"_s, m_revision}});
+        send({{u"type"_s, u"modelBegin"_s}, {u"count"_s, count}, {u"selected"_s, rows.selected},
+            {u"keptLeft"_s, rows.keptLeft}, {u"revision"_s, m_revision}});
         for (std::size_t at = 0; at < rows.rows.size();) {
             // One frame: rows that follow one another, kRowsPerFrame at most.
             const int from = rows.rows[at].first;

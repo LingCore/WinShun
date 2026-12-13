@@ -1304,6 +1304,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         showShortcutSettings();
     });
     connect(m_clipboard.get(), &Clipboard::uiSizeStepRequested, this, &App::stepClipboardUiSize);
+    connect(m_clipboard.get(), &Clipboard::keepSpotRequested, this, &App::keepClipboardSpot);
     // 打开时显示这里 in a tab's menu (GitHub #404): the same setting as 设置 › 剪贴板 › 打开时显示.
     connect(m_clipboard.get(), &Clipboard::openTabChosen, this, [this](const QString& key) {
         if (m_settings.clipboardOpenTab == key)
@@ -1975,6 +1976,7 @@ bool App::createClipWindow()
     m_clipDisplay = std::make_unique<ClipboardDisplay>(m_clipboard.get(), window, m_clipPlacement.get(), m_clipDisplayProbe);
     window->setProperty("displayController", QVariant::fromValue<QObject*>(m_clipDisplay.get()));
     connect(m_clipDisplay.get(), &ClipboardDisplay::geometryEdited, m_clipPlacement.get(), &Placement::adoptDisplayGeometry);
+    connect(m_clipPlacement.get(), &Placement::userMoved, this, &App::offerClipboardSpot);
     connect(m_clipDisplay.get(), &ClipboardDisplay::focusLost, this, [this] { hideClipboard(true, "display-lost-focus"); });
     connect(m_clipDisplay.get(), &ClipboardDisplay::lost, this, [this] {
         if (!m_clipDisplayWanted || !m_clipWindow) return;
@@ -2393,6 +2395,33 @@ void App::stepUiSize(int delta, bool fromDialogBar)
     } else if (m_launcher) {
         m_launcher->notifyUiSize(message, uisize::index(next.size));
     }
+}
+
+// GitHub #682: dragged out of the way, it came back beside the mouse next time,
+// and 剪贴板打开位置 › 上次的位置 was not found. Offered in the window, a few times
+// in all.
+void App::offerClipboardSpot()
+{
+    constexpr int kOffers = 3;
+    if (m_settings.clipboardOpenAt == u"last" || !m_clipWindow || !m_clipWindow->isVisible() || m_clipboard->spotOffered())
+        return;
+    ini::Store& state = ini::Store::of(statePath());
+    const int offered = state.value(u"Hints/KeepClipboardSpot"_s).toInt();
+    if (offered >= kOffers)
+        return;
+    state.setValue(u"Hints/KeepClipboardSpot"_s, offered + 1);
+    m_clipboard->offerSpot();
+}
+
+void App::keepClipboardSpot()
+{
+    m_settings.clipboardOpenAt = u"last"_s;
+    m_settings.save();
+    if (m_settingsEditor) // its copy must not bring the old value back with its next change
+        m_settingsEditor->setSettings(m_settings);
+    m_backup->soon();
+    m_clipPlacement->keepHere();
+    m_clipboard->flash(tr("以后都开在这里，设置 › 剪贴板里可以改回"));
 }
 
 void App::stepClipboardUiSize(int delta)
