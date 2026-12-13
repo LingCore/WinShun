@@ -5,7 +5,7 @@ import WinShun
 // Back / Forward icon button for a window title bar (TitleBar.leadingTools).
 // Flat until hovered, dims quietly when there is nowhere to go, and opens a
 // history dropdown on right-click or press-and-hold (as web browsers do).
-// With no iconName and no menu: the key under TitleBar's icon (iconAction).
+// With no iconName and no menu: the key under TitleBar's icon (SettingsWindow's logo).
 Item {
     id: button
 

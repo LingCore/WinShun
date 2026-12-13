@@ -266,6 +266,64 @@ private slots:
                        "engine: give the object an id of its own and point the property at it):"_s
                        + problems.join(QString())));
     }
+
+    // A plugin builds a few of Win顺's controls into its own module, by name
+    // (src/*-plugin/CMakeLists.txt). A shared control naming another one the
+    // list leaves out still compiles, and the window then fails to open, "X is
+    // not a type" (0.91.0: TitleBar naming TitleNavButton, every plugin's window).
+    void pluginsListEveryControlTheirQmlNames()
+    {
+        QSet<QString> controls; // Win顺's own
+        for (const QString& path : qmlFiles(u"/src/app/qml"_s)) {
+            if (QFileInfo(path).dir().dirName() == u"qml")
+                controls.insert(QFileInfo(path).completeBaseName());
+        }
+        static const QRegularExpression word(uR"(\b[A-Z]\w+\b)"_s);
+        static const QRegularExpression comment(uR"(^[ \t]*#[^\n]*)"_s, QRegularExpression::MultilineOption);
+        static const QRegularExpression object(uR"((?:^|[:{;])[ \t]*([A-Z]\w+)[ \t]*\{)"_s,
+            QRegularExpression::MultilineOption);
+        static const QRegularExpression inlined(uR"(\bcomponent[ \t]+([A-Z]\w+)[ \t]*:)"_s); // a file's own
+        QStringList missing;
+        int plugins = 0;
+        QDirIterator lists(kRoot + u"/src"_s, {u"CMakeLists.txt"_s}, QDir::Files, QDirIterator::Subdirectories);
+        while (lists.hasNext()) {
+            const QString list = lists.next();
+            QString cmake = read(list);
+            if (!cmake.contains(u"app_dir}/qml/"_s))
+                continue;
+            ++plugins;
+            cmake.remove(comment);
+            QSet<QString> listed;
+            for (auto match = word.globalMatch(cmake); match.hasNext();) {
+                const QString name = match.next().captured();
+                if (controls.contains(name))
+                    listed.insert(name);
+            }
+            const QString folder = QFileInfo(list).path().mid(kRoot.size());
+            QStringList files = qmlFiles(folder);
+            QSet<QString> own;
+            for (const QString& path : std::as_const(files))
+                own.insert(QFileInfo(path).completeBaseName());
+            for (const QString& name : std::as_const(listed))
+                files.append(kRoot + u"/src/app/qml/"_s + name + u".qml"_s);
+            for (const QString& path : std::as_const(files)) {
+                const QString code = withoutComments(read(path));
+                QSet<QString> declared;
+                for (auto match = inlined.globalMatch(code); match.hasNext();)
+                    declared.insert(match.next().captured(1));
+                for (auto match = object.globalMatch(code); match.hasNext();) {
+                    const QString name = match.next().captured(1);
+                    if (controls.contains(name) && !listed.contains(name) && !own.contains(name) && !declared.contains(name))
+                        missing.append(u"\n  %1: %2 names %3"_s.arg(folder.mid(1), path.mid(kRoot.size() + 1), name));
+                }
+            }
+        }
+        QVERIFY2(plugins >= 5, "the plugins' lists were not found");
+        missing.removeDuplicates();
+        QVERIFY2(missing.isEmpty(),
+            qPrintable(u"a control a plugin's window names but does not build in (the window will not open):"_s
+                       + missing.join(QString())));
+    }
 };
 
 QTEST_GUILESS_MAIN(QmlSignaturesTest)

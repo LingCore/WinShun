@@ -47,7 +47,7 @@
 
 ## QML / JavaScript、无障碍树（UIA）与列表性能
 
-- **插件窗口漏编一个 QML 类型，编译照过、运行才打不开**：插件的 QML 模块是逐个列文件的（`*-plugin/CMakeLists.txt`），共享控件后来多依赖一个类型（`Hook.qml` → C++ 的 `StyleHook.cpp`，`HoverTip.qml` → `HoverTipBody/Window.qml`），只测逻辑库的测试发现不了（#641 合入前窗口根本开不出来）→ 带自己窗口的插件加一个真把窗口开起来的测试：`tst_modelview` 的 `windowOpensAndDrawsTheModel`（`windeployqt` 出一个 Qt 目录，跑 `--preview-*`，并要求 stderr 里没有 `qrc:/`）。
+- **插件窗口漏编一个 QML 类型，编译照过、运行才打不开**：插件的 QML 模块是逐个列文件的（`*-plugin/CMakeLists.txt`），共享控件后来多依赖一个类型（`Hook.qml` → C++ 的 `StyleHook.cpp`，`HoverTip.qml` → `HoverTipBody/Window.qml`），只测逻辑库的测试发现不了（#641 合入前窗口根本开不出来）→ 带自己窗口的插件加一个真把窗口开起来的测试：`tst_modelview` 的 `windowOpensAndDrawsTheModel`（`windeployqt` 出一个 Qt 目录，跑 `--preview-*`，并要求 stderr 里没有 `qrc:/`）。改共享控件时另跑静态守卫 `ctest -R ^tst_qmlsignatures$`：它核对各插件清单里有没有共享控件和插件自己的 QML 点名的 Win顺 控件（`TitleBar.qml` 点名 `TitleNavButton`，五个插件的窗口都打不开）。只在本体用的部件由本体经 `Component` 属性传进共享控件，不在里面点名。
 - **`win::bringToFront` 之前要先 `show()`**：它只在原生层补 `ShowWindow`，Qt 仍认为窗口没开：`visibleChanged` 从不发出，关窗时该做的事（释放模型和图形设备、存窗口大小、独立进程退出）全都不做，界面上看不出异样 → 先 `window->show()` 再 `bringToFront(window)`。查法：量关窗 20 秒后的私有内存有没有掉下来。
 - **Qt 6.8 起的增量垃圾回收会在空闲时崩（#490）**：JavaScript 引擎默认在事件之间分步回收（`QV4::MemoryManager::onEventLoop` → `GCStateMachine::transition`），0.50.0 有一例托盘里空闲、电脑睡眠唤醒后 `c0000005` 崩在这里，KDE Plasma 等基于 Qt 6.8+ 的程序也有同类报告 → 每个带 QML 引擎的进程在建引擎前调 `ws::qmlruntime::prepare()`（`QmlRuntime.h`，设 `QV4_GC_TIMELIMIT=0`，一次回收完，和 6.8 之前一样）；新增带 QML 的进程（插件的 `*Main.cpp`）照做。没有 Qt 的 PDB 时，崩溃栈的偏移可用 `dumpbin /exports Qt6Qml.dll` 找最近的导出函数定位到模块内的大致位置。
 

@@ -3626,6 +3626,7 @@ int runEditWindow(const QStringList& args)
     if (!window) { say(component.errorString()); return 3; }
     frame.setWindow(window);
     editor.attach(window);
+    const bool eraser = args.contains(u"--eraser"_s);
     QImage picture(720, 420, QImage::Format_RGB32);
     picture.fill(QColor(248, 249, 251));
     {
@@ -3634,9 +3635,20 @@ int runEditWindow(const QStringList& args)
         QFont font = QGuiApplication::font();
         font.setPixelSize(22);
         painter.setFont(font);
-        painter.drawText(32, 52, u"贴图编辑 · 界面风格预览"_s);
-        painter.fillRect(QRect(32, 90, 300, 180), QColor(79, 157, 255));
-        painter.fillRect(QRect(360, 90, 300, 180), QColor(63, 191, 127));
+        if (eraser) { // a short list to mark up
+            painter.drawText(40, 58, u"周五发版清单"_s);
+            int y = 128;
+            for (const QString& row : {u"核对版本号和发布说明"_s, u"补拍新功能截图"_s, u"安装包和便携包各装一遍"_s,
+                     u"更新插件库"_s}) {
+                painter.drawRect(QRect(40, y - 17, 18, 18));
+                painter.drawText(76, y, row);
+                y += 64;
+            }
+        } else {
+            painter.drawText(32, 52, u"贴图编辑 · 界面风格预览"_s);
+            painter.fillRect(QRect(32, 90, 300, 180), QColor(79, 157, 255));
+            painter.fillRect(QRect(360, 90, 300, 180), QColor(63, 191, 127));
+        }
     }
     bool ok = editor.openImage(picture);
     if (!ok)
@@ -3675,6 +3687,32 @@ int runEditWindow(const QStringList& args)
             settle(window, 2);
         }
         say(u"edit window hollow arrow: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    }
+    // --eraser: a few marks, then the eraser in hand: its button lit on the
+    // toolbar and 清除全部 in the panel (edit-window.png).
+    if (ok && eraser) {
+        auto* model = editor.model();
+        const auto mark = [model](annot::Kind kind, QPoint from, QPoint to) {
+            const auto& tools = annot::tools();
+            for (qsizetype i = 0; i < tools.size(); ++i) {
+                if (tools[i].kind == kind)
+                    model->setTool(int(i));
+            }
+            model->pressSecond(from, {});
+            model->move(to, {});
+            model->release(to);
+        };
+        mark(annot::Kind::Rect, {66, 168}, {320, 214});
+        mark(annot::Kind::Arrow, {540, 130}, {340, 184});
+        mark(annot::Kind::Number, {430, 250}, {430, 250});
+        model->setErasing(true);
+        settle(window, 2);
+        pump(300);
+        settle(window, 2);
+        auto* key = visualItem(window->contentItem(), u"captureToolbarEraser"_s); // delegates: the visual tree
+        auto* all = visualItem(window->contentItem(), u"eraserClearAll"_s);
+        ok = model->itemCount() == 3 && key && key->property("checked").toBool() && all && all->isVisible();
+        say(u"edit window eraser: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     }
     ok = saveGrab(window, out.filePath(u"edit-window.png"_s)) && ok;
     say(u"edit window: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
