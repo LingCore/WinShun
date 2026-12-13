@@ -180,6 +180,33 @@ private slots:
             qPrintable(afterFamilies.join(u", "_s) + u' ' + QString::fromUtf8(QJsonDocument(wrong).toJson())));
     }
 
+    // A monitor dropping and coming back every 2 s for hours (GitHub #690's
+    // diagnostics: 15 985 records, everything else pushed out) is written once
+    // per arrangement in ten minutes, the rest counted.
+    void flappingScreenIsCounted()
+    {
+        diagnostics::ScreenJournal journal;
+        const QJsonArray one {u"laptop"_s};
+        const QJsonArray two {u"laptop"_s, u"hdmi"_s};
+        constexpr int kChanges = 1800; // an hour of them
+        int written = 0, counted = 0;
+        for (int i = 0; i < kChanges; ++i) {
+            if (const std::optional<int> skipped = journal.change(i % 2 ? one : two, i * 2000LL)) {
+                ++written;
+                counted += *skipped;
+            }
+        }
+        QCOMPARE(written, 12);
+        QCOMPARE(journal.changes(), kChanges);
+        // A quarter of an hour later an unplug and a replug are written again,
+        // the first with those not yet told.
+        const qint64 later = kChanges * 2000LL + 15 * 60 * 1000;
+        const std::optional<int> unplugged = journal.change(one, later);
+        QVERIFY(unplugged);
+        QCOMPARE(written + counted + *unplugged, kChanges);
+        QCOMPARE(journal.change(two, later + 1000).value_or(-1), 0);
+    }
+
     // What an export's summary.json holds of the display (diagnostics::display,
     // App's export on the GUI thread), with the fonts the rows were seen in.
     void displaySummary()
@@ -214,6 +241,7 @@ private slots:
         QCOMPARE(display[u"font"_s][u"family"_s].toString(), m_puhuiti);
         QVERIFY2(display[u"font_bold"_s][u"weight"_s].toInt() >= QFont::Bold, qPrintable(json));
         QVERIFY(!display[u"screens"_s].toArray().isEmpty());
+        QCOMPARE(display[u"screen_changes"_s].toInt(-1), 0);
         QVERIFY(!display[u"adapters"_s].toArray().isEmpty());
         QVERIFY(!display[u"user_locale"_s].toString().isEmpty());
         QVERIFY(display[u"uptime_minutes"_s].toInteger(-1) >= 0);

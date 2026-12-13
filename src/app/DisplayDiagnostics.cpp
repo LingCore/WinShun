@@ -37,7 +37,9 @@ constexpr qint64 kFontChangesApartMs = 2000; // an installer broadcasts once for
 
 // The GUI thread's, as all below but the window counters.
 QJsonObject g_uiFont;
-QJsonArray g_screens; // as last recorded
+QJsonArray g_screens; // as last seen
+ScreenJournal g_screenJournal;
+constexpr qint64 kScreensWrittenOnceMs = 10 * 60 * 1000;
 
 struct TextWatch {
     QElapsedTimer since; // the last check
@@ -161,7 +163,12 @@ void recordScreens()
     if (now == g_screens)
         return; // one change often comes as several signals
     g_screens = now;
-    record(u"screens"_s, {{u"screens"_s, now}});
+    if (const std::optional<int> counted = g_screenJournal.change(now, static_cast<qint64>(::GetTickCount64()))) {
+        QJsonObject details {{u"screens"_s, now}};
+        if (*counted > 0)
+            details[u"counted"_s] = *counted; // changes between, not written one by one
+        record(u"screens"_s, details);
+    }
 }
 
 // The display adapters showing the desktop, by name (several on a laptop with two GPUs).
@@ -325,6 +332,18 @@ void remember(TextWatch& watch, const QFont& font)
 
 } // namespace
 
+std::optional<int> ScreenJournal::change(const QJsonArray& arrangement, qint64 ms)
+{
+    ++m_changes;
+    m_written.removeIf([ms](const auto& written) { return ms - written.second >= kScreensWrittenOnceMs; });
+    if (std::ranges::any_of(m_written, [&](const auto& written) { return written.first == arrangement; })) {
+        ++m_counted;
+        return std::nullopt;
+    }
+    m_written.append({arrangement, ms});
+    return std::exchange(m_counted, 0);
+}
+
 void setUiFont(const QJsonObject& loaded)
 {
     g_uiFont = loaded;
@@ -463,6 +482,7 @@ QJsonObject display(const QString& renderer, bool backdrop)
     out[u"font_smoothing"_s] = !smoothing ? u"off"_s
         : smoothingType == FE_FONTSMOOTHINGCLEARTYPE ? u"cleartype"_s : u"standard"_s;
     out[u"screens"_s] = screens();
+    out[u"screen_changes"_s] = std::max(0, g_screenJournal.changes() - 1); // the first is the start's
     // The scale Windows took at sign-in and the taskbar's own, which a screen
     // changed since (a remote virtual screen: GitHub #506) parts from them.
     out[u"system_dpi"_s] = static_cast<int>(::GetDpiForSystem());

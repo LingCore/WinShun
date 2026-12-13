@@ -1,7 +1,12 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
+
+#include <optional>
+#include <utility>
 
 class QFont;
 class QQuickWindow;
@@ -16,9 +21,27 @@ namespace ws::diagnostics {
 // asked for: recorded once and kept for the summary.
 void setUiFont(const QJsonObject& loaded);
 
+// Which screen arrangements go into the journal. A monitor that dropped and
+// came back every other second for hours (GitHub #690's diagnostics) had each
+// change written and pushed everything else out: an arrangement written in the
+// last ten minutes is only counted.
+class ScreenJournal {
+public:
+    // Whether to write `arrangement`, taken on at `ms`: if so, how many
+    // changes were only counted since the one written before.
+    std::optional<int> change(const QJsonArray& arrangement, qint64 ms);
+    int changes() const { return m_changes; } // all of them, written or not
+
+private:
+    QList<std::pair<QJsonArray, qint64>> m_written; // those of the last ten minutes, when
+    int m_changes = 0;
+    int m_counted = 0;
+};
+
 // Screens added, removed, rescaled or resized: each new arrangement is
-// recorded. And each time Qt empties its font caches (fontDatabaseChanged:
-// an application font added or removed), which Windows' WM_FONTCHANGE does not.
+// recorded (ScreenJournal). And each time Qt empties its font caches
+// (fontDatabaseChanged: an application font added or removed), which Windows'
+// WM_FONTCHANGE does not.
 void watchDisplay();
 
 // A font a result row highlights in (ResultModel::elidedHtml: the GUI thread,
