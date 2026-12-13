@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.91.0**
+
+- 🧽 **截图标注加橡皮擦**：点一下或划过画好的标注就删掉（`X`），也可以“清除全部”。
+- 📋 **剪贴板**：导入的记录能 `Ctrl+A` 全选删除；把窗口拖开后可以“记住这个位置”（#682）。
+- 🔄 **结果自动刷新补齐**：框空着的“最近修改”和搜索面板也会刷新，开着内容搜索时也照常。设置窗口左上角的 Logo 点一下回到搜索框。
+
+详见 [0.91.0 发布说明](docs/release-notes/v0.91.0.md)。
+
 **0.90.0**
 
 - ⌨️ **结果上直接设全局快捷键**：右键“设置全局快捷键…”，在那一行按下就生效（#678）。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - **新增俄语界面**。在「外观」里切换语言，即时生效（#659）。
 - **插件窗口可以折叠**。支持收起到标题栏、添加常用操作和快捷键（#653）。
 
-详见 [0.88.0 发布说明](docs/release-notes/v0.88.0.md)。
-
-**0.87.0**
-
-- ⌨️ **给文件操作设快捷键**。在“结果列表 › 操作习惯”中添加常用编辑器或设置终端快捷键。选中结果就能用，无需关联后缀名。
-- 📁 **打开 WSL 文件时自动启动发行版**，修复跨权限窗口时 Ctrl+G 找不到映射网络盘的问题。
-- 📷 **截图支持圆角**，修复“识别表格”点了没反应、打码有色条和标注工具条跳动。鼠标手势可调触发角停留时间。
-
-详见 [0.87.0 发布说明](docs/release-notes/v0.87.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.88.0 发布说明](docs/release-notes/v0.88.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.91.0**
+
+- 🧽 **An eraser for screenshot markup**: click or sweep over annotations to remove them (`X`), or Clear all.
+- 📋 **Clipboard**: imported clips can all be picked with `Ctrl+A` and deleted; drag the window aside and keep it there with Remember this position (#682).
+- 🔄 **Results refresh in more places**: the recent list of an empty box and the search panel too, with content search on as well. The logo in Settings now takes you back to the search box.
+
+See the [0.91.0 release notes](docs/release-notes/v0.91.0.md).
+
 **0.90.0**
 
 - ⌨️ **Set a global hotkey right on a result**: right-click, Set global hotkey, press the keys on that row (#678).
@@ -514,15 +522,7 @@ See the [0.89.0 release notes](docs/release-notes/v0.89.0.md).
 - **Russian interface**. Switch languages in Appearance without restarting (#659).
 - **Plugin windows** can collapse to a title bar and offer keyboard shortcuts (#653).
 
-See the [0.88.0 release notes](docs/release-notes/v0.88.0.md).
-
-**0.87.0**
-
-- ⌨️ **Set shortcuts for file actions** in Result list › Behavior. Open a terminal or send the selected result to your editor without changing file associations.
-- 📁 **Opening a WSL result starts its distribution** if needed. Ctrl+G can reach mapped drives across elevation levels.
-- 📷 **Round the corners of a screenshot**. Table recognition responds again, redactions lose the color streaks and the annotation toolbar stays put. Mouse gestures adds a corner delay setting.
-
-See the [0.87.0 release notes](docs/release-notes/v0.87.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.88.0 release notes](docs/release-notes/v0.88.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
