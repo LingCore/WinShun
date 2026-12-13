@@ -141,11 +141,17 @@ public:
     // limits above allow; never given back, that was Win顺's memory at rest
     // (GitHub #459).
     static constexpr std::size_t kKeptBytes = std::size_t {64} << 20;
+    // The same for this computer's memory, which is what App keeps: 64 MB, less
+    // where the whole memory is small (a quarter of a gigabyte of memory per
+    // megabyte kept, 16 MB at the least). Read once.
+    static std::size_t keptBytes() noexcept;
     // The same while Windows is short of memory (IdleTrim::Keep::ShortOfMemory):
     // the long runs given back then do not wait in memory for their few large
     // reads, other programs take them, and the reads are from a disk that is
-    // busy for those.
-    static constexpr std::size_t kKeptBytesShort = 2 * kKeptBytes;
+    // busy for those. Twice the above.
+    static std::size_t keptBytesShort() noexcept { return 2 * keptBytes(); }
+    // What `keptBytes()` reads the computer for, for a test to try other sizes.
+    static std::size_t keptBytesFor(std::uint64_t totalPhys) noexcept;
 
     // What stays while the memory is given back: these windows' pages
     // together, and of more than kKeptBytes the scattered ones, which cost a

@@ -307,6 +307,34 @@ private slots:
         QCOMPARE(large.pages(), pages({{100'000, 100'000 + most}})); // still learnt: read back ahead at a press
     }
 
+    // How much stays is this computer's: 64 MB, less where the memory is small,
+    // and twice that when the memory is short.
+    void keptBytesFollowTheComputer()
+    {
+        constexpr std::size_t mb = std::size_t {1} << 20;
+        const std::size_t bytes = HotPages::keptBytes();
+        QVERIFY(bytes >= 16 * mb);
+        QVERIFY(bytes <= 64 * mb);
+        QCOMPARE(HotPages::keptBytesShort(), 2 * bytes);
+        QCOMPARE(HotPages::keptBytes(), bytes); // read once, and the same after
+    }
+
+    // A quarter of a gigabyte of memory per megabyte kept, 16 MB at the least
+    // and 64 at the most.
+    void keptBytesByComputerMemory()
+    {
+        constexpr std::size_t mb = std::size_t {1} << 20;
+        const auto gb = [](std::uint64_t n) { return n << 30; };
+        QCOMPARE(HotPages::keptBytesFor(0), 16 * mb);
+        QCOMPARE(HotPages::keptBytesFor(gb(2)), 16 * mb); // 8 MB asked, the least
+        QCOMPARE(HotPages::keptBytesFor(gb(4)), 16 * mb); // exactly a 16th of a gigabyte per MB
+        QCOMPARE(HotPages::keptBytesFor(gb(8)), 32 * mb);
+        QCOMPARE(HotPages::keptBytesFor(gb(12)), 48 * mb);
+        QCOMPARE(HotPages::keptBytesFor(gb(16)), 64 * mb); // the most
+        QCOMPARE(HotPages::keptBytesFor(gb(32)), 64 * mb);
+        QCOMPARE(HotPages::keptBytesFor(std::uint64_t {1} << 62), 64 * mb); // a huge one: no overflow
+    }
+
     void committedFiltersFreedAndDecommittedPages()
     {
         PageSet gone;

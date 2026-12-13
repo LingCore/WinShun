@@ -294,6 +294,27 @@ unsigned long PinnedPages::refused() const
     return m_refused;
 }
 
+std::size_t HotPages::keptBytesFor(std::uint64_t totalPhys) noexcept
+{
+    constexpr std::size_t mb = std::size_t {1} << 20;
+    // A quarter of a gigabyte of memory per megabyte kept, 16 MB at the least
+    // and 64 at the most; 1 GB keeps it at 16, so does anything below.
+    return static_cast<std::size_t>(std::clamp<std::uint64_t>(totalPhys / 256, 16 * mb, 64 * mb));
+}
+
+std::size_t HotPages::keptBytes() noexcept
+{
+    // Once: the computer's memory does not change while Win顺 runs.
+    static const std::size_t bytes = [] {
+        MEMORYSTATUSEX memory {};
+        memory.dwLength = sizeof memory;
+        if (!::GlobalMemoryStatusEx(&memory))
+            return std::size_t {64} << 20;
+        return keptBytesFor(memory.ullTotalPhys);
+    }();
+    return bytes;
+}
+
 PageSet HotPages::kept(std::initializer_list<const HotPages*> windows, std::size_t most)
 {
     PageSet all;

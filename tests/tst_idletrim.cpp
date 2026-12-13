@@ -483,12 +483,13 @@ private slots:
         ws::diagnostics::initialize({});
     }
 
-    // Plugin processes idle below the main launcher's 32 MiB threshold (e.g. ~28 MB
-    // on 1080p screens, GitHub #546) must trim when configured with a lower threshold.
+    // Plugin processes idle below the launcher's threshold (16 MiB in App, 32 by
+    // default; e.g. ~28 MB on 1080p screens, GitHub #546) must trim when
+    // configured with a lower threshold.
     void lowerTrimAboveThresholdTrimsModestWorkingSet()
     {
         // Start from a clean, trimmed working set so our 14 MB allocation sits cleanly
-        // between the plugin threshold (4 MiB) and the default threshold (32 MiB).
+        // between the plugin threshold (4 MiB) and the launcher's (16 MiB).
         {
             ws::IdleTrim baseline([]() -> const char* { return nullptr; }, [] { return false; });
             baseline.setMemoryLoad([] { return kRoomToSpare; });

@@ -157,7 +157,7 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 | `encoding` | stdout 的编码：`utf-8`（默认）或 `oem`（Windows PowerShell 5.1 不设编码时的输出；模板已经把输出设成 UTF-8，不需要） |
 | `timeoutMs` | 一次查询的上限：常驻默认 1500，一次性默认 3000，最大 10000 |
 | `debounceMs` | 防抖：打字停下这么久才查询。一次性插件默认 120（每键都起进程太浪费）；常驻插件默认 0（每键都问），每次查询都联网的设上它（翻译用 300），停顿时进程照样先起来 |
-| `idleExitSec` | 常驻插件空闲多久退出，默认 600；`0` 不退 |
+| `idleExitSec` | 常驻插件空闲多久退出，默认 600；`0` 不退。有窗口开着时不退（主程序为它渲染的，或它自己画的：JSON 窗口那样），免得关掉正在编辑的东西 |
 | `start` | 常驻：`lazy`（默认，第一次用到时起）或 `eager`（启用且配置、权限应用完成后异步启动；用于快捷键、后台接收和推送，不再固定等待 10 秒） |
 | `memoryMB` | 作业对象的内存上限（每个进程，含它启动的子进程），默认 512，最大 16384（0.49.0 起；更早的 Win顺 最大 2048，多写的按 2048 算）。显卡上的模型占的显存在 Windows 上也算进进程的提交内存 |
 | `sandbox` | `normal`（默认：中完整性，和你一样）或 `strict`（低完整性：写不了用户目录，只能写自己的数据文件夹；给不需要写文件的 exe 插件） |
@@ -286,7 +286,7 @@ C++ SDK 的 `initialized()` 在回答完 `initialize` 后调一次：`eager` 插
 
 `winshun/tool` 和 Win顺 给 AI 的 MCP 工具同名同参数：`search_files`、`search_content`、`recent_files`、`list_folder`、`get_file_info`、`open_item`、`show_in_folder`、`clipboard_history`、`clipboard_get`、`read_file_text`、`index_status`，另有只给插件的 `list_documents`（内容索引里有文字的文件，分页，带一个文件变了就变的 `stamp`）和 `list_files`（0.47.0 起：名称索引里某几种扩展名的全部文件，`{"extensions": ["zip", "7z"], "folders": […], "include_system": false, "cursor": 0, "limit": 1000}`，每项是 `path` 和索引里记着的 `size`、`modified`（1970 年起的秒数），没列完时带 `next_cursor`，下一页把它当 `cursor` 传回来；只列本机磁盘上的，系统和程序文件夹默认不列；`search_files` 按名字找、最多 200 条，要“全部列出来自己建索引”时用它）；按 manifest 的权限放行（`winshun:search`、`winshun:open`、`clipboard:read`；`list_files` 要 `winshun:search`，`read_file_text` 和 `list_documents` 要 `winshun:content`；`index_status` 总可以）。结果和 MCP 的 `structuredContent` 一样。
 
-超时：每次查询一个计时器（`timeoutMs`），到点这次的结果作废；常驻插件连续 3 次超时当挂死，结束后退避重启（1 → 5 → 30 秒）；5 分钟内崩 3 次就停用，卡片上红字说明。空闲 `idleExitSec` 后收到 `shutdown`。每条响应最多 200 条结果，一行最多 16 MB。
+超时：每次查询一个计时器（`timeoutMs`），到点这次的结果作废；常驻插件连续 3 次超时当挂死，结束后退避重启（1 → 5 → 30 秒）；5 分钟内崩 3 次就停用，卡片上红字说明。空闲 `idleExitSec` 后收到 `shutdown`（有窗口开着时不发）。每条响应最多 200 条结果，一行最多 16 MB。
 
 ### 使用主程序原生界面（零 UI SDK，`hostUi`）
 

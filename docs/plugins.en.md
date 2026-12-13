@@ -153,7 +153,7 @@ Top level:
 | `encoding` | stdout's encoding: `utf-8` (default) or `oem` (Windows PowerShell 5.1 without an encoding set; the templates set UTF-8) |
 | `timeoutMs` | one query's budget: resident 1500, once 3000, at most 10000 |
 | `debounceMs` | asks only once typing pauses this long: once plugins default to 120; resident ones to 0 (every key), and one that goes online for every query sets it (Translate: 300) — the process still starts at the first key |
-| `idleExitSec` | resident: idle seconds before exit, default 600; `0` never |
+| `idleExitSec` | resident: idle seconds before exit, default 600; `0` never. Not while a window of its own or of the host's is on screen (the JSON window, say), so what is being edited stays |
 | `start` | resident: `lazy` (default, on first use) or `eager` (started asynchronously once enabled, configured and permitted; for hotkeys, background receiving and push, without a fixed ten-second delay) |
 | `memoryMB` | the job's memory limit (each process, its child processes too), default 512, at most 16384 (0.49.0; older Win顺 at most 2048, more is taken as 2048). A model in video memory counts towards the process's commit on Windows too |
 | `sandbox` | `normal` (medium integrity, as you) or `strict` (low integrity: cannot write your folders, only its own data folder; for exe plugins that write nothing) |
@@ -287,7 +287,7 @@ The C++ SDK's `initialized()` runs once, after `initialize` was answered: an `ea
 
 `winshun/tool` takes the same names and arguments as Win顺's MCP tools: `search_files`, `search_content`, `recent_files`, `list_folder`, `get_file_info`, `open_item`, `show_in_folder`, `clipboard_history`, `clipboard_get`, `read_file_text`, `index_status`, and, for plugins only, `list_documents` (the files whose text the content index holds, a page at a time, each with a `stamp` that changes when the file does) and `list_files` (after 0.46.0: every file of some extensions in the name index, `{"extensions": ["zip", "7z"], "folders": […], "include_system": false, "cursor": 0, "limit": 1000}`; each item is a `path` with the `size` and `modified` (seconds since 1970) the index holds, and `next_cursor` comes while there are more, to pass back as `cursor`; local drives only, system and program folders left out unless asked; `search_files` finds by name, 200 at most: this is for a plugin that lists them all to keep an index of its own); gated by the manifest's permissions (`winshun:search`, `winshun:open`, `clipboard:read`; `winshun:search` for `list_files` too, `winshun:content` for `read_file_text` and `list_documents`; `index_status` always). The result is the MCP `structuredContent`.
 
-Timeouts: one timer per query (`timeoutMs`); a late answer is dropped. A resident plugin that misses three in a row is restarted with backoff (1 → 5 → 30 s); three crashes in five minutes turn it off, with the reason on its card. After `idleExitSec` it gets `shutdown`. At most 200 rows per answer, 16 MB per line.
+Timeouts: one timer per query (`timeoutMs`); a late answer is dropped. A resident plugin that misses three in a row is restarted with backoff (1 → 5 → 30 s); three crashes in five minutes turn it off, with the reason on its card. After `idleExitSec` it gets `shutdown` (not while a window of its is on screen). At most 200 rows per answer, 16 MB per line.
 
 ### Host-rendered native UI (zero UI SDK, `hostUi`)
 

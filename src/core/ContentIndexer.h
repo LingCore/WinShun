@@ -415,6 +415,7 @@ private:
     // Whether a pass would read any of these files (ContentIndex's listener):
     // of a type read, as far as their names tell. Takes a read lock of the index.
     bool readsAny(std::span<const EntryId> files);
+    static int documentProcessLimit() noexcept; // extractors this computer can keep, before memory is looked at
     static int documentProcesses() noexcept; // documents read at once, at most
     static std::uint64_t largeDocumentBytes() noexcept; // documents this large are read one at a time
     void tidy(std::size_t added); // merges after `added` files were read (by passes or searches)
@@ -470,7 +471,10 @@ private:
     std::unordered_map<EntryId, std::chrono::steady_clock::time_point> m_recentReads;
     std::uint64_t m_generation = 0; // of the FileIndex the ids above are from
     Lookout m_lookout; // the files a pass looks at
-    DocExtractor m_documents {documentProcesses(), DocExtractor::Priority::Background, largeDocumentBytes()};
+    // Sized by the computer, not by the memory of the moment: the queue's room
+    // (documentProcesses) goes down and up with the memory, and a pool made
+    // small when the pass began would stay small after the memory came free.
+    DocExtractor m_documents {documentProcessLimit(), DocExtractor::Priority::Background, largeDocumentBytes()};
     std::jthread m_thread; // last: started once the members above exist
 };
 

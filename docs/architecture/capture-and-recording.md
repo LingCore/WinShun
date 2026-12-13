@@ -30,7 +30,7 @@
     - **闲置释放设备**（`releaseOverlayGraphics`）：未曾截图的启动预热在 `trimOverlayGraphics` 后 **15 秒**即释放；真实截图后默认 **2 分钟**（`setGraphicsKeptFor` 可自定义）无新截图时，关闭 `persistentGraphics` / `persistentSceneGraph`、调 `releaseResources()` 并重置 `m_grabber`（连同 HDR WGC 设备），释放全部设备、交换链与场景图并回调 `reclaimMemory()`（同步执行 QML GC、`trimComponentCache()`、`PhosphorGlyph::clearMaskCache()`、`QPixmapCache::clear()` 与 `IdleTrim::freed()`）；下次截图重建设备约 0.35 s，`show()` 重新设为常驻。
     - 可执行桩嵌入 `SegmentHeap` 清单（同 `WinShunOcrSearch` / `WinShunDevTools` / `WinShunGestures`），释放大块图像/OCR/QML 内存后可归还提交内存。
   - **`IdleGraphics`（`releaseIdleGraphics`）与设置页卸载**：编辑、OCR、公式、设置、长截图、录屏、演示窗口在隐藏满 20 秒后关闭 `persistentSceneGraph` / `persistentGraphics`、调用 `releaseResources()` 并回调 `reclaimMemory()`；设置窗同时卸载各标签页（`CaptureOptions.unloadTabs()`），再次打开时按当前页重建；截图遮罩按上一条策略在短时间内保留设备并在闲置后释放。
-  - **`IdleTrim` 与 `HotPages`**：插件 `IdleTrim` 阈值设为 `4 MiB`（`setTrimAbove`，避免 1080p 下 ~28 MB 达不到主程序 32 MiB 门槛而不整理）；`HotPages::learn` 排除 `Capture::transientBlocks()` 中的冻结屏 DIB 与最近截图，系统内存紧张（已用 ≥ 70% 且可用 < 4 GB）时常驻热页上限收紧至 `24 MiB`。配合 `UiStallWatch`、`CaptureDiagnostics`、`GraphicsLoss` 与 `DisplayPulse`（解除布防即关闭 `D3DKMT` 适配器句柄）定位卡顿与驱动异常。
+  - **`IdleTrim` 与 `HotPages`**：插件 `IdleTrim` 阈值设为 `4 MiB`（`setTrimAbove`；主程序是 `16 MiB`，截图进程闲置时的增长更小，用更小的数才及时整理）；`HotPages::learn` 排除 `Capture::transientBlocks()` 中的冻结屏 DIB 与最近截图，系统内存紧张（已用 ≥ 70% 且可用 < 4 GB）时常驻热页上限收紧至 `24 MiB`。配合 `UiStallWatch`、`CaptureDiagnostics`、`GraphicsLoss` 与 `DisplayPulse`（解除布防即关闭 `D3DKMT` 适配器句柄）定位卡顿与驱动异常。
 
 ## 2. 框选遮罩与多屏捕获
 

@@ -602,7 +602,7 @@ Host::Plugin& Host::plugin(const QString& id)
         });
         connect(&raw->idle, &QTimer::timeout, this, [this, raw] {
             if (raw->phase == Plugin::Phase::Ready && !raw->inflight && raw->actions.empty()
-                && (!raw->session || raw->session->pending() == 0) && !hasHostWindow(raw->id)) {
+                && (!raw->session || raw->session->pending() == 0) && !hasWindow(raw->id)) {
                 log(u"%1: 空闲，退出"_s.arg(raw->id));
                 stopResident(*raw, false);
             } else if (raw->phase == Plugin::Phase::Ready)
@@ -1471,7 +1471,7 @@ void Host::evictIfCrowded(const QString& starting)
                 continue;
             ++running;
             if (id == starting || p->inflight || !p->actions.empty() || !p->settingsPending.empty()
-                || (p->session && p->session->pending() > 0) || hasHostWindow(id))
+                || (p->session && p->session->pending() > 0) || hasWindow(id))
                 continue;
             const Entry* e = entry(id);
             if (e && e->manifest->runtime && e->manifest->runtime->start == StartWhen::Eager)
@@ -2600,9 +2600,48 @@ void Host::shutdown(bool grace)
     failCommandCalls({}, u"Win顺 正在退出"_s);
 }
 
+namespace {
+
+struct WindowsOfProcess {
+    DWORD pid = 0;
+    bool visible = false;
+};
+
+BOOL CALLBACK noteVisibleWindow(HWND window, LPARAM param)
+{
+    auto* found = reinterpret_cast<WindowsOfProcess*>(param);
+    DWORD owner = 0;
+    ::GetWindowThreadProcessId(window, &owner);
+    if (owner != found->pid || !::IsWindowVisible(window))
+        return TRUE;
+    found->visible = true;
+    return FALSE; // one is all it takes
+}
+
+} // namespace
+
+bool Host::ownWindowUp(quint32 pid) const
+{
+    if (m_ownWindowQuery)
+        return m_ownWindowQuery(pid);
+    if (pid == 0) // it runs inside the runner: no window of its own
+        return false;
+    WindowsOfProcess found {static_cast<DWORD>(pid), false};
+    ::EnumWindows(&noteVisibleWindow, reinterpret_cast<LPARAM>(&found));
+    return found.visible;
+}
+
 bool Host::hasHostWindow(const QString& id) const
 {
     return m_hasHostWindow && m_hasHostWindow(id);
+}
+
+bool Host::hasWindow(const QString& id) const
+{
+    if (hasHostWindow(id))
+        return true;
+    const auto it = m_plugins.find(id);
+    return it != m_plugins.end() && ownWindowUp(it->second->pid);
 }
 
 void Host::noteUserTrigger(const QString& id)
@@ -2631,7 +2670,7 @@ bool Host::quiet(const QString& id) const
     const bool calls = std::ranges::any_of(m_commandCalls, [&id](const auto& call) { return call.second->pluginId == id; });
     return p.phase == Plugin::Phase::Ready && !p.inflight && !p.pending && !p.waiting && p.actions.empty() && p.toolCalls.empty()
         && p.settingsPending.empty() && p.settingsInFlight.empty() && p.runs.empty() && !(p.session && p.session->pending() > 0)
-        && !calls && !(p.report && p.report->tone == u"busy") && !hasHostWindow(id);
+        && !calls && !(p.report && p.report->tone == u"busy") && !hasWindow(id);
 }
 
 Host::State Host::state(const QString& id) const

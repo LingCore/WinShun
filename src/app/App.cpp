@@ -947,7 +947,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             || (m_launcher && m_launcher->pinned() && launcherShown()) || (m_dialogBar && m_dialogBar->isShown());
     }, [this](IdleTrim::Keep keep) {
         // What the launcher and the clipboard need to come up stays (HotPages),
-        // up to HotPages::kKeptBytes.
+        // up to m_keptMost: HotPages::keptBytes() for this computer, less for a probe.
         if (keep == IdleTrim::Keep::Lean)
             return HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get()}, m_keptMost.load());
         // Windows short of memory: more of those, what a use of the launcher
@@ -957,13 +957,23 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         // time under the first search (GitHub #471). The settings' pages, the
         // pictures and all else go as ever (GitHub #500).
         PageSet pages = HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get(), m_usePages.get()},
-            HotPages::kKeptBytesShort);
+            HotPages::keptBytesShort());
         if (const std::shared_ptr<FileIndex> index = m_index ? m_index->index() : nullptr) {
             const auto lock = index->longReadLock();
             pages = pages.united(PageSet::within(index->searchBlocks()));
         }
         return pages;
     });
+    // Above the floor it grew past: 16 MiB, half of IdleTrim's default 32. A
+    // plugin's process sets its own, lower still (4: a window of rows, or the
+    // capture editor), its idle footprint being smaller. What the launcher
+    // takes between two of these is mostly rows and windows already closed;
+    // left there, it is what the next opening then reads from the disk.
+    m_idleTrim->setTrimAbove(std::size_t {16} << 20);
+    // Qt's cache of drawn pictures: 4 MB, against the 10 it starts with. The
+    // two thumbnail caches hold the rows' pictures, and all of them are emptied
+    // when Win顺 is left.
+    QPixmapCache::setCacheLimit(4 * 1024);
     // Stuck, with nothing to say where (GitHub #111): from now on the journal has it.
     // With the other threads' calls: showing a window, this thread waits for
     // the one that draws it, and what that one waited for (the disk, the

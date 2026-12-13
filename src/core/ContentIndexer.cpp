@@ -1058,12 +1058,26 @@ std::vector<EntryId> ContentIndexer::crowdedFolders(const FileIndex& index, std:
     return crowded; // sorted, as the files were
 }
 
-int ContentIndexer::documentProcesses() noexcept
+int ContentIndexer::documentProcessLimit() noexcept
 {
     // Each takes a processor while it reads (at idle priority), and the
     // memory of the document it reads. Here (32 logical processors) 8 read
     // 5815 documents in 21 s, 4 in 28 s: a few large PDFs take seconds each.
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 4, 2, 8);
+}
+
+int ContentIndexer::documentProcesses() noexcept
+{
+    // Short of memory (IdleTrim's two readings, as the app has them), one at a
+    // time: a document of drawings took 1.2 GB to read, and eight of those
+    // while the rest of the computer waits for what is left is worse than the
+    // minutes they save.
+    MEMORYSTATUSEX memory {};
+    memory.dwLength = sizeof memory;
+    if (::GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad >= 70
+        && memory.ullAvailPhys < std::uint64_t {4} << 30)
+        return 1;
+    return documentProcessLimit();
 }
 
 std::uint64_t ContentIndexer::largeDocumentBytes() noexcept
@@ -1307,7 +1321,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     }
     const std::vector<Queue*> documentQueues {&largeDocuments, &documents};
     const std::size_t documentFiles = documents.files.size() + largeDocuments.files.size();
-    const int documentThreads = documentFiles == 0 ? 0 : documentProcesses();
+    const int documentThreads = documentFiles == 0 ? 0 : documentProcessLimit();
     const int readerThreads
         = static_cast<int>(std::min(work.size() - documentFiles, static_cast<std::size_t>(readers(true))));
 
