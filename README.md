@@ -153,7 +153,7 @@
 
 | 下载哪个 | 适合谁 |
 |---|---|
-| **安装版** `WinShun-版本号-x64-setup.exe` | 大多数人。“为所有用户安装”带索引服务，最快；“只为我安装”不要管理员权限，只索引你选的文件夹 |
+| **安装版** `WinShun-版本号-x64-setup.exe` | 大多数人。选“为所有用户安装”（管理员账户默认就是它，一个人用的电脑也一样）：带索引服务，最快；“只为我安装”给没有管理员权限的账户，只索引你选的文件夹 |
 | **便携版** `WinShun-版本号-x64-portable.zip` | 不想安装。解压后运行 `WinShun.exe`，设置和索引都在旁边的 `data` 文件夹，可以整个带走；不要了就在设置 › 常规里点“清理并退出”，再删文件夹 |
 | **离线安装版** `WinShun-版本号-x64-offline-setup.exe` | 没网的电脑。自带增强文字识别组件 |
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`，再 `scoop install winshun` |
@@ -440,7 +440,7 @@ Get it from the [Releases page](https://github.com/LingCore/WinShun/releases/lat
 
 | Download | For |
 |---|---|
-| **Setup** `WinShun-<version>-x64-setup.exe` | Most people. “For all users” comes with the index service, the fastest; “for me only” needs no administrator and indexes only the folders you choose |
+| **Setup** `WinShun-<version>-x64-setup.exe` | Most people. Take “for all users” (the default for an administrator account, also on a computer only you use): it comes with the index service, the fastest; “for me only” is for accounts without administrator rights and indexes only the folders you choose |
 | **Portable** `WinShun-<version>-x64-portable.zip` | No installer. Unzip and run `WinShun.exe`; settings and index live in the `data` folder beside it, so the whole folder can travel |
 | **Offline setup** `WinShun-<version>-x64-offline-setup.exe` | PCs without internet. Includes enhanced text recognition |
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`, then `scoop install winshun` |

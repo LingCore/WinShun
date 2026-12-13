@@ -35,16 +35,21 @@
 ; The texts of Inno's own dialog for this (PrivilegesRequiredOverride* in
 ; Default.isl / ChineseSimplified.isl), worded for Win顺. Text1 when all users
 ; comes first, Text2 when "only me" does.
+; Each button says what it gets (command links: the line after %n is its
+; note). "只为我安装" alone read as the choice for a PC one person uses (GitHub
+; #695): the one without the index service, double-tap dead over Task Manager.
 english.InstallModeTitle=Select install mode
-chinesesimplified.InstallModeTitle=选择安装模式
-english.InstallModeText1=%1 can be installed for all users or for you only.%n%nAll users (needs an administrator): with the index service, which indexes whole disks and is the fastest.%nOnly me (no administrator needed): without the service, only the folders you choose are indexed. Choose this on a work computer.
-english.InstallModeText2=%1 can be installed for you only or for all users.%n%nAll users (needs an administrator): with the index service, which indexes whole disks and is the fastest.%nOnly me (no administrator needed): without the service, only the folders you choose are indexed. Choose this on a work computer.
-english.InstallModeAllUsers=Install for &all users (needs an administrator)
-english.InstallModeCurrentUser=Install for &me only (no administrator needed)
-chinesesimplified.InstallModeText1=%1 可以为所有用户安装，也可以只为您安装。%n%n为所有用户安装：带索引服务，索引整个磁盘，最快。%n只为我安装：不装服务，只索引你选的文件夹。公司电脑选这个。
-chinesesimplified.InstallModeText2=%1 可以只为您安装，也可以为所有用户安装。%n%n为所有用户安装：带索引服务，索引整个磁盘，最快。%n只为我安装：不装服务，只索引你选的文件夹。公司电脑选这个。
-chinesesimplified.InstallModeAllUsers=为所有用户安装(&A)（需要管理员）
-chinesesimplified.InstallModeCurrentUser=只为我安装(&M)（不需要管理员）
+chinesesimplified.InstallModeTitle=选择安装方式
+english.InstallModeText1=Install %1 for all users, also on a computer only you use.
+english.InstallModeText2=This account has no administrator rights. Without an administrator's password, take the first.
+english.InstallModeAllUsersRecommended=Install for &all users (recommended)%nSearches whole disks, fastest; double-tap works in Task Manager too
+english.InstallModeAllUsers=Install for &all users%nNeeds an administrator's password; searches whole disks
+english.InstallModeCurrentUser=Install for &me only%nNo administrator needed, but searches only folders you choose
+chinesesimplified.InstallModeText1=推荐为所有用户安装 %1，只有您一个人用的电脑也一样。
+chinesesimplified.InstallModeText2=这个账户没有管理员权限。没有管理员密码就选第一项。
+chinesesimplified.InstallModeAllUsersRecommended=为所有用户安装(&A)（推荐）%n搜整个磁盘，最快；任务管理器里也能双击唤出
+chinesesimplified.InstallModeAllUsers=为所有用户安装(&A)%n要输入管理员密码。能搜整个磁盘
+chinesesimplified.InstallModeCurrentUser=只为我安装(&M)%n不用管理员权限，但只能搜您选的文件夹
 ; All users was chosen, but the run with administrator rights did not start.
 english.InstallModeNoAdmin=Setup did not get administrator rights, so it cannot install for all users.%n%nInstall %1 for you only instead (no administrator needed)?
 chinesesimplified.InstallModeNoAdmin=没有拿到管理员权限，不能为所有用户安装。%n%n改为只为您安装 %1 吗？（不需要管理员）
@@ -206,7 +211,7 @@ begin
   if AllUsersFirst then
   begin
     Text := FmtMessage(CustomMessage('InstallModeText1'), ['{#SetupSetting("AppName")}']);
-    First := CustomMessage('InstallModeAllUsers');
+    First := CustomMessage('InstallModeAllUsersRecommended');
     Second := CustomMessage('InstallModeCurrentUser');
     Shield := IDYES;
   end
@@ -217,6 +222,9 @@ begin
     Second := CustomMessage('InstallModeAllUsers');
     Shield := IDNO;
   end;
+  // A command link's note starts at a line feed; %n's CR LF leaves a blank line.
+  StringChangeEx(First, #13#10, #10, True);
+  StringChangeEx(Second, #13#10, #10, True);
   InstallModeNote('dialog: first = ' + First + ', second = ' + Second);
   Choice := 0;
 #ifdef InstallModeProbe
