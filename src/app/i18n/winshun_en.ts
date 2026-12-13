@@ -18749,6 +18749,30 @@ Content index: %5</translation>
         <source>用 %1 打开</source>
         <translation>Open with %1</translation>
     </message>
+    <message>
+        <source>设置全局快捷键…</source>
+        <translation>Set global hotkey…</translation>
+    </message>
+    <message>
+        <source>给“%1”设全局快捷键：按下就生效，Esc 取消</source>
+        <translation>Press keys for “%1” · Esc cancels</translation>
+    </message>
+    <message>
+        <source>给“%1”设全局快捷键：按下就生效并加入收藏夹，Esc 取消</source>
+        <translation>Press keys for “%1” (to favorites) · Esc</translation>
+    </message>
+    <message>
+        <source>已去掉“%1”的快捷键</source>
+        <translation>Removed the hotkey of “%1”</translation>
+    </message>
+    <message>
+        <source>按 %1 打开“%2”（已加入收藏夹）</source>
+        <translation>%1 now opens “%2” (added to favorites)</translation>
+    </message>
+    <message>
+        <source>按 %1 打开“%2”</source>
+        <translation>%1 now opens “%2”</translation>
+    </message>
 </context>
 <context>
     <name>ws::OcrModel</name>
@@ -22048,6 +22072,17 @@ Content index: %5</translation>
     <message>
         <source>“%1”不是电脑上的文件，没法预览</source>
         <translation>“%1” is not a file on this PC, so it cannot be previewed</translation>
+    </message>
+</context>
+<context>
+    <name>RowHotkeyBox</name>
+    <message>
+        <source>按新的组合键，退格键去掉</source>
+        <translation>Press new keys; Backspace removes</translation>
+    </message>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>Press a key combination…</translation>
     </message>
 </context>
 </TS>

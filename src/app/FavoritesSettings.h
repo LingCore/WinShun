@@ -97,6 +97,9 @@ public:
     // (another favorite has these keys), or empty. Why Windows or Win顺 will
     // not have it comes from the app afterwards (setHotkeyErrors).
     Q_INVOKABLE QString setHotkey(int index, const QString& hotkey);
+    // Why `keys` cannot be the shortcut of the favorite at `index` (-1: one
+    // not in `favorites` yet): another of them has these keys; empty if free.
+    static QString hotkeyTaken(const FavoriteList& favorites, qsizetype index, const QString& keys);
     // By the favorites' paths, case folded: why each one's shortcut does not work.
     void setHotkeyErrors(QHash<QString, QString> errors);
     Q_INVOKABLE QString createGroup(const QString& name, bool select = true); // empty on success, else error message

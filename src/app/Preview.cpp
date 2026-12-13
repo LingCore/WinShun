@@ -8764,6 +8764,186 @@ bool checkAppAlias(QQmlEngine* engine, const QDir& output)
     return passed;
 }
 
+// 设置全局快捷键 from a result's row (--preview-plugins <dir> --row-hotkey,
+// GitHub #678): the box over the row records, keeps the row as a favorite,
+// refuses keys another has (or Windows would not give), Esc leaves all as it
+// was, Backspace takes the keys away. The row of apps' menu has it too:
+// --home-apps checks that, its row showing only on the taskbar.
+bool checkRowHotkey(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    const QString notes = QDir::toNativeSeparators(temporary.filePath(u"会议纪要.txt"_s));
+    {
+        QFile file(notes);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+    }
+    IndexService index(temporary.path(), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    AppInfo word;
+    word.name = u"Word"_s;
+    word.id = u"Microsoft.Office.WINWORD.EXE.15"_s;
+    word.target = uR"(C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE)"_s;
+    word.prepare();
+    AppInfo wordPad = word;
+    wordPad.name = u"WordPad"_s;
+    wordPad.id = wordPad.target = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s)) + uR"(\System32\cmd.exe)"_s;
+    wordPad.portable = true; // a file there is, for its icon
+    wordPad.prepare();
+    apps.setApps(std::make_shared<const AppList>(AppList {word, wordPad}));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    launcher.setFavorites(&favorites);
+    const auto letGo = qScopeGuard([&] { launcher.setFavorites(nullptr); });
+    // What the app would say of keys another program has.
+    launcher.setHotkeyCheck([&](const QString& path) {
+        const qsizetype at = favorites.indexOf(path);
+        return at >= 0 && favorites.items()[at].hotkey == u"Ctrl+Alt+T" ? u"“Ctrl+Alt+T” 已被其他程序或系统占用，请换一个。"_s : QString();
+    });
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << "row hotkey:" << component.errorString();
+        return false;
+    }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        if (!okay)
+            say(u"row hotkey: %1 FAILED (%2)"_s.arg(what, launcher.statusText()));
+        passed = okay && passed;
+    };
+    const QString wordPath = word.launchPath();
+    const QString padPath = wordPad.launchPath();
+
+    const auto menuKeys = [&](const QVariantList& items, int action) -> std::optional<QString> {
+        for (const QVariant& item : items) {
+            if (item.toMap().value(u"action"_s).toInt() == action && !item.toMap().value(u"separator"_s).toBool())
+                return item.toMap().value(u"shortcut"_s).toString();
+        }
+        return std::nullopt;
+    };
+    SearchResult notesRow {.name = u"会议纪要.txt"_s, .path = notes};
+    launcher.results()->assign({notesRow}, {});
+    check(menuKeys(launcher.menuItems(0), Launcher::SetHotkey).has_value(), u"设置全局快捷键 in a file's menu"_s);
+    const auto rowOf = [&](const QString& path) { return launcher.results()->indexOf(path); };
+    launcher.setQuery(u"word"_s);
+    for (int i = 0; i < 100 && (rowOf(wordPath) < 0 || rowOf(padPath) < 0); ++i)
+        pump(20);
+    settle(window);
+    check(rowOf(wordPath) >= 0 && rowOf(padPath) >= 0, u"the two apps found"_s);
+    check(menuKeys(launcher.menuItems(rowOf(wordPath)), Launcher::SetHotkey) == std::optional(QString()),
+        u"设置全局快捷键 in an app's menu, no keys yet"_s);
+
+    auto* box = visualNamed(window->contentItem(), u"rowHotkeyBox"_s);
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    check(box && field, u"the box and the search field"_s);
+    if (!box || !field)
+        return false;
+    const auto press = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent down(QEvent::KeyPress, code, modifiers);
+        QCoreApplication::sendEvent(window, &down);
+        QKeyEvent up(QEvent::KeyRelease, code, modifiers);
+        QCoreApplication::sendEvent(window, &up);
+        pump(80);
+    };
+    const auto start = [&](int row) {
+        QMetaObject::invokeMethod(window, "startHotkey", Q_ARG(QVariant, row));
+        settle(window);
+    };
+    const auto keysOf = [&](const QString& path) -> std::optional<QString> {
+        const qsizetype at = favorites.indexOf(path);
+        return at < 0 ? std::nullopt : std::optional(favorites.items()[at].hotkey);
+    };
+    constexpr auto kCtrlAlt = Qt::ControlModifier | Qt::AltModifier;
+
+    start(rowOf(wordPath));
+    check(box->isVisible() && box->property("recording").toBool() && launcher.recordingHotkey()
+            && launcher.statusText().contains(u"Word"),
+        u"the box records over the row, the footer says for what"_s);
+    check(box->x() + box->width() <= window->width() && box->y() >= 0 && box->y() + box->height() <= window->height(),
+        u"the box lies within the window"_s);
+    check(saveGrab(window, output.filePath(u"row-hotkey-recording.png"_s)), u"the box's picture"_s);
+    press(Qt::Key_E, kCtrlAlt);
+    check(!box->isVisible() && !launcher.recordingHotkey() && keysOf(wordPath) == std::optional(u"Ctrl+Alt+E"_s),
+        u"keys pressed: kept as a favorite with them"_s);
+    check(launcher.statusText().contains(u"Ctrl+Alt+E"), u"the footer says so"_s);
+    check(window->activeFocusItem() == field, u"the search box has the keyboard again"_s);
+    pump(1500); // the favorites changed: the list refreshed
+    check(launcher.statusText().contains(u"Ctrl+Alt+E"), u"the refresh keeps what the footer said"_s);
+    check(menuKeys(launcher.menuItems(rowOf(wordPath)), Launcher::SetHotkey) == std::optional(u"Ctrl+Alt+E"_s),
+        u"the menu shows its keys"_s);
+
+    // Keys another favorite has, and keys Windows would not give: nothing
+    // changes, and the box waits for others.
+    start(rowOf(padPath));
+    press(Qt::Key_E, kCtrlAlt);
+    check(box->isVisible() && launcher.recordingHotkey() && !keysOf(padPath) && launcher.statusText().contains(u"Word"),
+        u"another favorite's keys: refused, said, still recording"_s);
+    press(Qt::Key_T, kCtrlAlt);
+    check(box->isVisible() && launcher.recordingHotkey() && !keysOf(padPath) && launcher.statusText().contains(u"占用"),
+        u"keys not to be had: not kept, said, still recording"_s);
+    // The favorites changing refreshes the list a moment later: the box stays
+    // on its row, and the footer keeps saying why.
+    pump(1500);
+    const QRectF boxAt(box->position(), box->size());
+    QVariant rowVariant;
+    QMetaObject::invokeMethod(window, "rowItemAt", Q_RETURN_ARG(QVariant, rowVariant), Q_ARG(QVariant, rowOf(padPath)));
+    auto* rowItem = rowVariant.value<QQuickItem*>();
+    check(rowItem && box->isVisible()
+            && boxAt.intersects(rowItem->mapRectToScene(QRectF(0, 0, rowItem->width(), rowItem->height()))),
+        u"the box stays on its row through a refresh"_s);
+    check(launcher.statusText().contains(u"占用"), u"the refresh keeps the footer's reason"_s);
+    check(saveGrab(window, output.filePath(u"row-hotkey-taken.png"_s)), u"the refusal's picture"_s);
+    press(Qt::Key_Escape);
+    check(!box->isVisible() && !launcher.recordingHotkey() && !keysOf(padPath) && window->activeFocusItem() == field,
+        u"Esc leaves it as it was"_s);
+
+    pump(1500);
+    start(rowOf(wordPath));
+    check(box->property("hotkey").toString() == u"Ctrl+Alt+E", u"the box starts from its keys"_s);
+    press(Qt::Key_Backspace);
+    check(!box->isVisible() && keysOf(wordPath) == std::optional(QString()), u"Backspace takes the keys away"_s);
+
+    // A shortcut to press keys takes none of its own.
+    Favorite pressing;
+    pressing.kind = Favorite::Kind::Command;
+    pressing.path = u"winshun-command:row-hotkey-test"_s;
+    pressing.name = u"新建文件夹"_s;
+    pressing.command = u"winshun:keys/Ctrl+Shift+N"_s;
+    check(favorites.add(pressing) && favorites.items()[favorites.indexOf(pressing.path)].pressesKeys(), u"the shortcut to press"_s);
+    SearchResult keysRow {.name = pressing.name, .path = pressing.path};
+    keysRow.app = AppKind::Tool;
+    keysRow.target = pressing.command;
+    launcher.results()->assign({keysRow}, {});
+    settle(window);
+    check(!menuKeys(launcher.menuItems(0), Launcher::SetHotkey).has_value(), u"no 设置全局快捷键 for a shortcut to press"_s);
+
+    window->hide();
+    say(u"row hotkey: %1"_s.arg(passed ? u"all checks passed"_s : u"FAILED"_s));
+    return passed;
+}
+
 // A command typed in 文件, 文件夹, a kind of file or 应用 (a user in the chat,
 // 2026-11-30: "fy" translated in 全部 only, not with the 文件夹 or 文件 chip
 // on): 全部 runs it, and the scope left comes back once it is gone from the
@@ -17294,12 +17474,12 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     key(Qt::Key_Right);
     check(homeIndex() == 1, u"↑ then → is not the second app (%1)"_s.arg(homeIndex()));
     key(Qt::Key_O, Qt::ControlModifier); // the menu's own key
-    check(menuOpen() && entries().size() == 8, u"Ctrl+O on an app did not open its menu"_s);
+    check(menuOpen() && entries().size() == 9, u"Ctrl+O on an app did not open its menu"_s);
     key(Qt::Key_Escape);
     check(!menuOpen() && homeIndex() == 1, u"Esc did not close the menu and leave the keyboard on the app"_s);
     emit launcher.contextMenuKeyPressed(false); // the Menu key, as App hands it on
     settle(window, 2);
-    check(entries() == QStringList({entry(Launcher::HomeOpen), entry(Launcher::HomeHide), u"—"_s, on(Launcher::HomeShowFrequent),
+    check(entries() == QStringList({entry(Launcher::HomeOpen), entry(Launcher::HomeHide), entry(Launcher::HomeHotkey), u"—"_s, on(Launcher::HomeShowFrequent),
                          entry(Launcher::HomeShowFavorites), entry(Launcher::HomeShowNone), u"—"_s, entry(Launcher::HomeSettings)}),
         u"the Menu key on an app did not open its menu: %1"_s.arg(entries().join(u' ')));
     say(u"menu of an app: %1"_s.arg(texts.join(u" | "_s)));
@@ -17330,8 +17510,24 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     // the heading's line, and from the ⋯: the row's alone.
     first = named(u"homeApp-0"_s);
     mouse(first, Qt::RightButton);
-    check(entries().value(0) == entry(Launcher::HomeOpen) && entries().size() == 8 && window->property("homeMenuIndex").toInt() == 0,
+    check(entries().value(0) == entry(Launcher::HomeOpen) && entries().size() == 9 && window->property("homeMenuIndex").toInt() == 0,
         u"a right click on an app is not its menu: %1"_s.arg(entries().join(u' ')));
+    // 设置全局快捷键 there (GitHub #678): recorded under the app, kept with it.
+    check(choose(Launcher::HomeHotkey), u"设置全局快捷键 could not be chosen"_s);
+    QQuickItem* hotkeyBox = named(u"rowHotkeyBox"_s);
+    check(hotkeyBox && hotkeyBox->isVisible() && launcher.recordingHotkey()
+            && hotkeyBox->y() + hotkeyBox->height() <= window->height(),
+        u"the box does not record under the app"_s);
+    check(saveGrab(window, output.filePath(u"home-hotkey.png"_s)), u"render the box under the app"_s);
+    const QString hotkeyFor = launcher.frequentApps().value(0).toMap().value(u"name"_s).toString();
+    key(Qt::Key_F9, Qt::ControlModifier);
+    const auto withKeys = std::ranges::find(favorites.items(), hotkeyFor, &Favorite::name);
+    check(hotkeyBox && !hotkeyBox->isVisible() && withKeys != favorites.items().end() && withKeys->hotkey == u"Ctrl+F9",
+        u"the app's keys are not kept (%1)"_s.arg(launcher.statusText()));
+    if (withKeys != favorites.items().end())
+        favorites.remove(withKeys->path); // the rest of the check counts the favorites
+    settle(window);
+    mouse(named(u"homeApp-0"_s), Qt::RightButton);
     key(Qt::Key_Escape);
     check(!menuOpen(), u"Esc did not close the menu"_s);
     mouse(more->parentItem(), Qt::RightButton);
@@ -17367,7 +17563,7 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
         u"the row is not the favorite apps in their order: %1"_s.arg(shown().join(u", "_s)));
     check(saveGrab(window, output.filePath(u"home-favorites.png"_s)), u"render the favorite apps"_s);
     mouse(named(u"homeApp-1"_s), Qt::RightButton);
-    check(entries().value(1) == entry(Launcher::HomeUnfavorite) && entries().value(4) == on(Launcher::HomeShowFavorites),
+    check(entries().value(1) == entry(Launcher::HomeUnfavorite) && entries().value(5) == on(Launcher::HomeShowFavorites),
         u"a favorite app's menu: %1"_s.arg(entries().join(u' ')));
     check(choose(Launcher::HomeUnfavorite), u"从收藏夹移除 could not be chosen"_s);
     check(shown() == names({6, 3}) && favorites.items().size() == 2, u"the app unfavorited is still in the row: %1"_s.arg(shown().join(u", "_s)));
@@ -20631,6 +20827,8 @@ int runResults(const QStringList& args)
         return finish(window, checkSearchCaret(&engine, out) && saved);
     if (args.contains(u"--app-alias"_s))
         return finish(window, checkAppAlias(&engine, out) && saved);
+    if (args.contains(u"--row-hotkey"_s))
+        return finish(window, checkRowHotkey(&engine, out) && saved);
     if (args.contains(u"--keyword-scope"_s))
         return finish(window, checkKeywordScope(&engine, out) && saved);
     if (args.contains(u"--style-windows"_s))

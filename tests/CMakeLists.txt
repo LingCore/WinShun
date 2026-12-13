@@ -677,6 +677,13 @@ add_test(NAME tst_pluginfavoritereopen COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_pluginfavoritereopen PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# 设置全局快捷键 from a result's row (GitHub #678): recorded over the row in
+# the search window, kept as a favorite, refused keys change nothing.
+add_test(NAME tst_rowhotkey COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/row-hotkey" --row-hotkey --renderer d3d11)
+set_tests_properties(tst_rowhotkey PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The keys for a row (Ctrl+Enter, F2, Ctrl+O; Delete in the clipboard) go to
 # the row under the pointer when the mouse moved there after the keyboard
 # last did; arrows, typing, a tremor and picked rows keep the keyboard's. The

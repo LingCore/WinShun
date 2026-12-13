@@ -76,8 +76,13 @@ Rectangle {
         font.weight: Theme.fontStrong
         text: qsTr("请同时按住 Ctrl、Alt 或 Win")
     }
+    TextMetrics {
+        id: prompted
+        font.pixelSize: Theme.fontBody
+        text: recorder.prompt
+    }
     // Keep the keycaps inside the field when a chord has several modifiers.
-    implicitWidth: Math.max(keyMode ? keyMinimumWidth : Math.max(150, widest.width, widest2.width) + 28,
+    implicitWidth: Math.max(keyMode ? keyMinimumWidth : Math.max(150, widest.width, widest2.width, prompted.width) + 28,
                             keycaps.implicitWidth + 24)
     implicitHeight: [32, 36, 40][Theme.step]
     radius: Theme.controlRadius

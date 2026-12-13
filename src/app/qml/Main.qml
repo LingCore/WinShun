@@ -959,6 +959,7 @@ Window {
             leftPath = launcher.results.pathAt(view.currentIndex)
             leftRowY = view.currentItem ? view.currentItem.y - view.contentY : 0
             endRename(false)
+            hotkeyBox.close()
             closeContextMenu()
             footer.sortMenuOpen = false // not still open when the launcher comes back
             nameTip.dismiss()
@@ -1495,6 +1496,7 @@ Window {
         }
         function onResultsReplaced() {
             window.endRename(false) // another list: the row is not where the box is
+            hotkeyBox.close()
             nameTip.dismiss() // another row under the pointer, maybe
             pointerKeys.keysMoved() // other rows under a pointer that did not move
             window.selectionAnchor = -1
@@ -2560,14 +2562,20 @@ Window {
         sourceComponent: ContextMenu {
             host: window.launcher
             onTriggered: (row, action) => {
-                if (window.contextMenu.key === window.homeMenuKey) // the row of apps' (openHomeMenu): a HomeAction
-                    window.launcher.triggerHomeMenu(window.homeMenuIndex, action)
-                else if (action === Launcher.SystemMenu) // 更多选项: the system's menu where this one was
+                if (window.contextMenu.key === window.homeMenuKey) { // the row of apps' (openHomeMenu): a HomeAction
+                    if (action === Launcher.HomeHotkey)
+                        window.startHomeHotkey(window.homeMenuIndex)
+                    else
+                        window.launcher.triggerHomeMenu(window.homeMenuIndex, action)
+                } else if (action === Launcher.SystemMenu) { // 更多选项: the system's menu where this one was
                     window.openSystemMenu(row, Qt.point(x, y))
-                else if (action === Launcher.Rename || action === Launcher.SetAlias)
+                } else if (action === Launcher.Rename || action === Launcher.SetAlias) {
                     window.startRename(row, action === Launcher.SetAlias)
-                else
+                } else if (action === Launcher.SetHotkey) {
+                    window.startHotkey(row)
+                } else {
                     window.launcher.trigger(row, action)
+                }
             }
         }
     }
@@ -2580,6 +2588,7 @@ Window {
         id: renameBox
         objectName: "renameBox"
         property bool alias: false
+        property int row: -1 // the row it stands on
         parent: window.contentItem
         visible: false
         z: 900
@@ -2604,6 +2613,16 @@ Window {
             window.launcher.cancelRename()
             return
         }
+        renameBox.row = index
+        placeRenameBox(item)
+        renameBox.alias = window.launcher.renameAlias()
+        renameBox.maximumLength = window.launcher.renameMaxLength()
+        renameBox.text = window.launcher.renameName()
+        renameBox.visible = true
+        renameBox.takeFocus()
+        renameBox.select(0, window.launcher.renameStem())
+    }
+    function placeRenameBox(item) {
         // Its text where the name's is (a row says where), the whole width of a
         // tile; up to where the row's name may go, its end or the list's. Under
         // the name, so that it stays in sight (GitHub #335): over a row's folder
@@ -2621,12 +2640,41 @@ Window {
         renameBox.width = Math.round((item.nameRight === undefined ? right // a tile's or a panel row's width
             : Math.max(right, Math.min(at.x + 240, list.x + view.width - 12))) - at.x) // room to type in a narrow window
         renameBox.y = Math.round(below + renameBox.height <= list.y + view.height || above < list.y ? below : above)
-        renameBox.alias = window.launcher.renameAlias()
-        renameBox.maximumLength = window.launcher.renameMaxLength()
-        renameBox.text = window.launcher.renameName()
-        renameBox.visible = true
-        renameBox.takeFocus()
-        renameBox.select(0, window.launcher.renameStem())
+    }
+    // A refresh (files changed, the favorites) moves rows under a box open on
+    // one: the box goes with its row, and away with a row that is gone.
+    Connections {
+        target: window.launcher.results
+        function onRowsInserted() { Qt.callLater(window.followRows) }
+        function onRowsRemoved() { Qt.callLater(window.followRows) }
+        function onModelReset() { Qt.callLater(window.followRows) }
+        function onDataChanged() { Qt.callLater(window.followRows) }
+    }
+    function rowItemAt(index) { return index < 0 ? null : isTileRow(index) ? favoriteTiles.tileAt(index) : view.itemAtIndex(index) }
+    function followRows() {
+        if (!renameBox.visible && !hotkeyBox.visible)
+            return
+        view.forceLayout()
+        if (renameBox.visible) {
+            const row = window.launcher.renameRow(renameBox.row)
+            const item = rowItemAt(row)
+            if (item) {
+                renameBox.row = row
+                placeRenameBox(item)
+            } else {
+                endRename(false)
+            }
+        }
+        if (hotkeyBox.visible && hotkeyBox.row >= 0) {
+            const row = window.launcher.hotkeyRow(hotkeyBox.row)
+            const item = rowItemAt(row)
+            if (item) {
+                hotkeyBox.row = row
+                hotkeyBox.placeOn(item)
+            } else {
+                hotkeyBox.close()
+            }
+        }
     }
     function endRename(take) {
         if (!renameBox.visible)
@@ -2639,6 +2687,44 @@ Window {
             window.launcher.cancelRename()
         renameBox.visible = false
         searchBar.field.forceActiveFocus()
+    }
+
+    // 设置全局快捷键 (GitHub #678): the box over a row or an app of the home
+    // row (RowHotkeyBox); a press or the wheel elsewhere puts it away.
+    MouseArea {
+        anchors.fill: parent
+        z: 899
+        enabled: hotkeyBox.visible
+        acceptedButtons: Qt.AllButtons
+        onPressed: (mouse) => { hotkeyBox.close(); mouse.accepted = false }
+        onWheel: (wheel) => { hotkeyBox.close(); wheel.accepted = false }
+    }
+    RowHotkeyBox {
+        id: hotkeyBox
+        objectName: "rowHotkeyBox"
+        parent: window.contentItem
+        dpr: window.dpr
+        launcher: window.launcher
+        onClosed: searchBar.field.forceActiveFocus()
+    }
+    function startHotkey(index) {
+        if (index < 0 || index >= view.count || !window.launcher.beginHotkey(index))
+            return
+        view.currentIndex = index
+        view.positionViewAtIndex(index, ListView.Contain)
+        showHotkeyBox(index, rowItemAt(index))
+    }
+    function startHomeHotkey(index) {
+        if (window.launcher.beginHomeHotkey(index))
+            showHotkeyBox(-1, homeTiles.itemAt(index))
+    }
+    function showHotkeyBox(row, item) {
+        if (!item) {
+            window.launcher.cancelHotkey()
+            return
+        }
+        endRename(false)
+        hotkeyBox.openOn(row, item)
     }
 
     onPureEmptyChanged: if (!pureEmpty) uiSizeToast.dismiss()

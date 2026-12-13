@@ -674,16 +674,23 @@ QString FavoritesSettings::setHotkey(int index, const QString& hotkey)
     const QString keys = hotkey.trimmed();
     if (f.pressesKeys() || f.hotkey == keys)
         return {};
-    if (!keys.isEmpty()) {
-        const QString wanted = hotkeys::normalized(keys);
-        for (qsizetype i = 0; i < m_store->items().size(); ++i) {
-            const Favorite& other = m_store->items()[i];
-            if (i != index && !other.hotkey.isEmpty() && hotkeys::normalized(other.hotkey) == wanted)
-                return tr("%1 已用于收藏“%2”，请换一个，或先去掉那一项的快捷键。").arg(keys, other.name);
-        }
-    }
+    if (const QString taken = hotkeyTaken(m_store->items(), index, keys); !taken.isEmpty())
+        return taken;
     f.hotkey = keys;
     m_store->update(index, f); // the app registers it (Favorites::changed), and says why when it cannot
+    return {};
+}
+
+QString FavoritesSettings::hotkeyTaken(const FavoriteList& favorites, qsizetype index, const QString& keys)
+{
+    if (keys.isEmpty())
+        return {};
+    const QString wanted = hotkeys::normalized(keys);
+    for (qsizetype i = 0; i < favorites.size(); ++i) {
+        const Favorite& other = favorites[i];
+        if (i != index && !other.hotkey.isEmpty() && hotkeys::normalized(other.hotkey) == wanted)
+            return tr("%1 已用于收藏“%2”，请换一个，或先去掉那一项的快捷键。").arg(keys, other.name);
+    }
     return {};
 }
 

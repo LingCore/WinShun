@@ -335,6 +335,7 @@ set(qml_files
     qml/KeyCap.qml
     qml/Chip.qml
     qml/HotkeyRecorder.qml
+    qml/RowHotkeyBox.qml
     qml/Gleaning.qml
     qml/WarmPalette.qml
     qml/AuthorClock.qml

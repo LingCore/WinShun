@@ -12,6 +12,7 @@
 #include "CommandLaunch.h"
 #include "Crawler.h"
 #include "Details.h"
+#include "FavoritesSettings.h"
 #include "FileIconProvider.h"
 #include "FileIndex.h"
 #include "FilePreview.h"
@@ -43,6 +44,7 @@
 #include "platform/Power.h"
 #include "platform/Shell.h"
 #include "platform/ShellContextMenu.h"
+#include "platform/ShortcutCapture.h"
 #include "platform/WindowEffects.h"
 #include "platform/WindowSearch.h"
 
@@ -783,6 +785,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
 
 Launcher::~Launcher()
 {
+    m_keyCapture.reset(); // its thread posts to the window, which may outlast this
     m_windowsUsesWorker.request_stop();
     if (m_windowsUsesWorker.joinable())
         m_windowsUsesWorker.join();
@@ -3131,6 +3134,8 @@ QVariantList Launcher::homeMenuItems(int index) const
             items.append(entry(HomeUnfavorite, tr("从收藏夹移除"), u""_s)); // Unfavorite
         else
             items.append(entry(HomeHide, tr("不在常用应用里显示"), u"ph:eye-slash"_s));
+        if (const std::optional<Favorite> kept = hotkeyFavorite(homeFavorite(index)))
+            items.append(entry(HomeHotkey, tr("设置全局快捷键…"), u"\uE765"_s, kept->hotkey)); // KeyboardClassic
         items.append(separator);
     }
     items.append(choice(HomeShowFrequent, tr("显示打开最多的应用"), FrequentHome));
@@ -3173,6 +3178,8 @@ void Launcher::triggerHomeMenu(int index, int action)
         break;
     case HomeSettings:
         emit homeAppsSettingsRequested();
+        break;
+    case HomeHotkey: // Main.qml's box (beginHomeHotkey)
         break;
     }
 }
@@ -3551,7 +3558,10 @@ void Launcher::search(bool more)
     }
     const char* why = std::exchange(m_searchWhy, nullptr);
     const bool wasReplacing = m_replacePending && m_replaceClock.isValid();
-    m_flash.clear();
+    // A search its user asked for drops the footer's message; a refresh of the
+    // same rows keeps it (已加入收藏夹 is followed by one at once).
+    if (!why)
+        m_flash.clear();
     m_contentDebounce.stop();
     m_slowSearch.stop();
     m_searchSlow = false;
@@ -7397,7 +7407,8 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     case SystemMenu:
     case Rename:
     case SetAlias:
-        break; // not for a file, or done above (SystemMenu: trigger; Rename, SetAlias: Main.qml's box)
+    case SetHotkey:
+        break; // not for a file, or done above (SystemMenu: trigger; Rename, SetAlias, SetHotkey: Main.qml's box)
     }
 }
 
@@ -7454,6 +7465,7 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
     case RemoveFavorite:
     case FavoriteFolder:
     case EditFavorite:
+    case SetHotkey:
     case OpenTerminal:
     case OpenTerminalAdmin:
         break;
@@ -7568,6 +7580,7 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
     case RemoveFavorite:
     case FavoriteFolder:
     case EditFavorite:
+    case SetHotkey:
     case OpenTerminal:
     case OpenTerminalAdmin:
     case SwitchOn:
@@ -7741,6 +7754,7 @@ void Launcher::performWeb(const SearchResult& web, Action action)
     case RemoveFavorite:
     case FavoriteFolder:
     case EditFavorite:
+    case SetHotkey:
     case OpenTerminal:
     case OpenTerminalAdmin:
         break;
@@ -8419,6 +8433,130 @@ void Launcher::forgetRow(const SearchResult& result)
     }
 }
 
+// 设置全局快捷键 (GitHub #678): over a row, or an app of the home row, the
+// favorite it stands for gets the keys pressed, kept first when it is none.
+
+std::optional<Favorite> Launcher::hotkeyFavorite(const std::optional<Favorite>& of) const
+{
+    if (!of || !m_favorites)
+        return std::nullopt;
+    const qsizetype at = m_favorites->indexOf(of->path);
+    const Favorite favorite = at < 0 ? *of : m_favorites->items()[at];
+    return favorite.pressesKeys() ? std::nullopt : std::optional(favorite);
+}
+
+std::optional<Favorite> Launcher::homeFavorite(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(m_frequent.size()))
+        return std::nullopt;
+    const FrequentApp& app = m_frequent[static_cast<std::size_t>(index)];
+    SearchResult row {.name = app.name, .path = app.path};
+    row.app = AppKind::Desktop; // kept as an app's row is
+    return favoriteOf(row);
+}
+
+int Launcher::rowShowing(const QString& path, int was) const
+{
+    const SearchResult* r = m_results.at(was);
+    return r && r->path == path ? was : m_results.indexOf(path);
+}
+
+bool Launcher::beginHotkey(int row)
+{
+    const SearchResult* r = m_results.at(row);
+    return r && !(m_results.isSelected(row) && m_results.selectedCount() > 1) && beginHotkeyFor(favoriteOf(*r));
+}
+
+bool Launcher::beginHomeHotkey(int index)
+{
+    return beginHotkeyFor(homeFavorite(index));
+}
+
+bool Launcher::beginHotkeyFor(const std::optional<Favorite>& of)
+{
+    m_hotkeyFor = hotkeyFavorite(of);
+    if (!m_hotkeyFor)
+        return false;
+    // Long: the box waits as long as its user likes.
+    flash(m_favorites->contains(m_hotkeyFor->path)
+            ? tr("给“%1”设全局快捷键：按下就生效，Esc 取消").arg(m_hotkeyFor->name)
+            : tr("给“%1”设全局快捷键：按下就生效并加入收藏夹，Esc 取消").arg(m_hotkeyFor->name),
+        1min);
+    return true;
+}
+
+bool Launcher::finishHotkey(const QString& keys)
+{
+    if (!m_hotkeyFor || !m_favorites) {
+        cancelHotkey();
+        return true;
+    }
+    const Favorite wanted = *m_hotkeyFor;
+    const QString pressed = keys.trimmed();
+    qsizetype at = m_favorites->indexOf(wanted.path);
+    if (at < 0 && pressed.isEmpty()) { // nothing to take away
+        cancelHotkey();
+        return true;
+    }
+    if (const QString taken = FavoritesSettings::hotkeyTaken(m_favorites->items(), at, pressed); !taken.isEmpty()) {
+        flash(taken, 8s);
+        return false;
+    }
+    const bool added = at < 0;
+    Favorite favorite = added ? wanted : m_favorites->items()[at];
+    const QString was = std::exchange(favorite.hotkey, pressed);
+    {
+        // The app registers it at once (Favorites::changed) and keeps quiet:
+        // the box says why when it cannot.
+        const QScopedValueRollback saving(m_savingHotkey, true);
+        if (added) {
+            favorite.group = activeEmptyAddGroup();
+            m_favorites->add(favorite);
+        } else {
+            m_favorites->update(at, favorite);
+        }
+        const QString why = !pressed.isEmpty() && m_hotkeyCheck ? m_hotkeyCheck(favorite.path) : QString();
+        if (!why.isEmpty()) { // keys that cannot be had change nothing
+            if (added) {
+                m_favorites->remove(favorite.path);
+            } else if (at = m_favorites->indexOf(favorite.path); at >= 0) {
+                favorite.hotkey = was;
+                m_favorites->update(at, favorite);
+            }
+            flash(why, 8s);
+            return false;
+        }
+    }
+    m_hotkeyFor.reset();
+    flash(pressed.isEmpty() ? tr("已去掉“%1”的快捷键").arg(favorite.name)
+            : added         ? tr("按 %1 打开“%2”（已加入收藏夹）").arg(pressed, favorite.name)
+                            : tr("按 %1 打开“%2”").arg(pressed, favorite.name),
+        8s);
+    return true;
+}
+
+void Launcher::cancelHotkey()
+{
+    if (!m_hotkeyFor)
+        return;
+    m_hotkeyFor.reset();
+    // The line saying how goes with the box.
+    m_flashTimer.stop();
+    m_flash.clear();
+    emit statusChanged();
+}
+
+void Launcher::setRecordingHotkey(bool recording)
+{
+    if (m_recordingHotkey == recording)
+        return;
+    m_recordingHotkey = recording;
+    m_keyCapture.reset();
+    if (recording)
+        m_keyCapture = captureForWindow(m_window, [launcher = QPointer(this)] { return launcher && launcher->m_recordingHotkey; });
+    emit recordingHotkeyChanged();
+}
+
 QVariantList Launcher::menuItems(int row) const
 {
     m_menuFileCommands.clear(); // this menu's, filled by fileCommandItems
@@ -8541,6 +8679,9 @@ QVariantList Launcher::menuItems(int row) const
         } else {
             items.append(entry(AddFavorite, tr("加入收藏夹"), QString(), u"\uE734"_s)); // FavoriteStar
         }
+        // Its keys beside it, if it has some.
+        if (const std::optional<Favorite> kept = hotkeyFavorite(favoriteOf(*r)))
+            items.append(entry(SetHotkey, tr("设置全局快捷键…"), kept->hotkey, u"\uE765"_s)); // KeyboardClassic
         if (const QString folder = r->isApp() || r->isDir ? QString() : folderOf(r->path);
             !folder.isEmpty() && !m_favorites->contains(folder)) {
             items.append(entry(FavoriteFolder, tr("收藏所在的文件夹"), QString(), u"\uE8B7"_s)); // Folder

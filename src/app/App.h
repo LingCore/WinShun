@@ -501,6 +501,10 @@ private:
     // folder: the launcher in it, the newest first; pressed again with the
     // box still in it, it closes. Anything else: opened as Enter on its row.
     void applyFavoriteHotkeys();
+    // A shortcut being recorded, in the settings or over a result's row: Win顺
+    // lets go of its own meanwhile (applyRecordingHotkey, when that changes).
+    bool recordingHotkey() const;
+    void applyRecordingHotkey();
     void favoriteHotkey(const QString& keys);
     void openPluginFavorite(const QString& path); // as Enter on its row, the launcher shown for one that types words
     // The settings' list of them (SettingsEditor::clipboardEntryHotkeys):

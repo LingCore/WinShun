@@ -3,6 +3,8 @@
 #include "KeyListener.h" // KeyboardRawInputAside
 
 #include <QCoreApplication>
+#include <QKeyEvent>
+#include <QWindow>
 #include <QtLogging>
 
 #include <latch>
@@ -209,6 +211,24 @@ Qt::KeyboardModifiers ShortcutCapture::modifiers() const
     if (isDown(VK_LWIN) || isDown(VK_RWIN))
         held |= Qt::MetaModifier;
     return held;
+}
+
+std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording)
+{
+    if (!window)
+        return nullptr;
+    auto capture = std::make_unique<ShortcutCapture>(reinterpret_cast<HWND>(window->winId()),
+        [window, recording = std::move(recording)](const ShortcutCapture::Key& key) {
+            QMetaObject::invokeMethod(window, [window, recording, key] {
+                if (!recording())
+                    return; // the recording ended meanwhile
+                // With the scan code: which Ctrl of the two, for the double tap's key.
+                QKeyEvent event(key.press ? QEvent::KeyPress : QEvent::KeyRelease, key.key, key.modifiers,
+                    key.scanCode, 0, 0, QString(), key.autoRepeat);
+                QCoreApplication::sendEvent(window, &event);
+            }, Qt::QueuedConnection);
+        });
+    return capture->isActive() ? std::move(capture) : nullptr;
 }
 
 } // namespace ws

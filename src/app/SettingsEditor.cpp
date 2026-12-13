@@ -53,7 +53,6 @@
 #include <QFont>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QKeyEvent>
 #include <QLocale>
 #include <QQmlEngine>
 #include <QQmlIncubator>
@@ -1390,23 +1389,10 @@ void SettingsEditor::setRecordingHotkey(bool recording)
         return;
     m_recordingHotkey = recording;
     m_capture.reset();
-    if (recording && m_window) {
-        // The recorder gets its keys from the keyboard itself, ahead of Qt,
-        // Windows and other programs (see ShortcutCapture), as ordinary key events.
-        m_capture = std::make_unique<ShortcutCapture>(reinterpret_cast<HWND>(m_window->winId()),
-            [this](const ShortcutCapture::Key& key) {
-                QMetaObject::invokeMethod(this, [this, key] {
-                    if (!m_recordingHotkey || !m_window)
-                        return; // the recording ended meanwhile
-                    // With the scan code: which Ctrl of the two, for the double tap's key.
-                    QKeyEvent event(key.press ? QEvent::KeyPress : QEvent::KeyRelease, key.key, key.modifiers,
-                        key.scanCode, 0, 0, QString(), key.autoRepeat);
-                    QCoreApplication::sendEvent(m_window, &event);
-                }, Qt::QueuedConnection);
-            });
-        if (!m_capture->isActive())
-            m_capture.reset(); // Qt's own key events then, which lack Alt+Space
-    }
+    // The recorder gets its keys from the keyboard itself, ahead of Qt,
+    // Windows and other programs (see ShortcutCapture), as ordinary key events.
+    if (recording)
+        m_capture = captureForWindow(m_window, [editor = QPointer(this)] { return editor && editor->m_recordingHotkey; });
     emit recordingHotkeyChanged();
 }
 

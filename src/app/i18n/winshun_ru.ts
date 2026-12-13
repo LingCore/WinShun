@@ -18881,6 +18881,30 @@
         <source>用 %1 打开</source>
         <translation>Открыть в %1</translation>
     </message>
+    <message>
+        <source>设置全局快捷键…</source>
+        <translation>Назначить горячую клавишу…</translation>
+    </message>
+    <message>
+        <source>给“%1”设全局快捷键：按下就生效，Esc 取消</source>
+        <translation>Клавиши для «%1» · Esc</translation>
+    </message>
+    <message>
+        <source>给“%1”设全局快捷键：按下就生效并加入收藏夹，Esc 取消</source>
+        <translation>Клавиши для «%1», в избранное · Esc</translation>
+    </message>
+    <message>
+        <source>已去掉“%1”的快捷键</source>
+        <translation>Горячая клавиша для «%1» убрана</translation>
+    </message>
+    <message>
+        <source>按 %1 打开“%2”（已加入收藏夹）</source>
+        <translation>%1 открывает «%2» (добавлено в избранное)</translation>
+    </message>
+    <message>
+        <source>按 %1 打开“%2”</source>
+        <translation>%1 открывает «%2»</translation>
+    </message>
 </context>
 <context>
     <name>ws::OcrModel</name>
@@ -22211,6 +22235,17 @@
     <message>
         <source>“%1”不是电脑上的文件，没法预览</source>
         <translation>«%1» — не файл на этом ПК, поэтому его нельзя предварительно просмотреть</translation>
+    </message>
+</context>
+<context>
+    <name>RowHotkeyBox</name>
+    <message>
+        <source>按新的组合键，退格键去掉</source>
+        <translation>Новое сочетание; Backspace — убрать</translation>
+    </message>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>Нажмите комбинацию клавиш…</translation>
     </message>
 </context>
 </TS>

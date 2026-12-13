@@ -43,6 +43,7 @@ class Crawler;
 class FilePreview;
 class History;
 class IndexService;
+class ShortcutCapture;
 class Switches;
 class SystemCatalog;
 namespace plugin {
@@ -75,6 +76,8 @@ class Launcher : public QObject {
     Q_PROPERTY(QString logoRightClick READ logoRightClick NOTIFY logoRightClickChanged FINAL)
     // The Logo at the search box's left end (Settings::searchLogo, GitHub #433).
     Q_PROPERTY(bool searchLogo READ searchLogo NOTIFY searchLogoChanged FINAL)
+    // A row's shortcut being recorded (beginHotkey).
+    Q_PROPERTY(bool recordingHotkey READ recordingHotkey WRITE setRecordingHotkey NOTIFY recordingHotkeyChanged FINAL)
     Q_PROPERTY(ws::ResultModel* results READ results CONSTANT FINAL)
     // Settings::favoriteTiles: with nothing typed in 全部, the favorites'
     // rows are the first tileRows rows, drawn as tiles over the list
@@ -404,6 +407,7 @@ public:
         CutItem, // 剪切: a file's or folder's row, or the rows picked (Ctrl+X): moved to where they are pasted
         PasteInto, // 粘贴: the files on the clipboard into a folder's row, by Windows' own paste
         OpenWithProgram,
+        SetHotkey, // 设置全局快捷键: its keys recorded over the row (GitHub #678; Main.qml's box, beginHotkey)
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -419,7 +423,7 @@ public:
     enum HomeApps { FrequentHome, FavoriteHome, NoHome }; // Settings::homeApps: frequent | favorites | none
     Q_ENUM(HomeApps)
     // What the menu of the row of apps offers (homeMenuItems, triggerHomeMenu).
-    enum HomeAction { HomeOpen, HomeHide,HomeUnfavorite, HomeShowFrequent, HomeShowFavorites, HomeShowNone, HomeSettings };
+    enum HomeAction { HomeOpen, HomeHide,HomeUnfavorite, HomeShowFrequent, HomeShowFavorites, HomeShowNone, HomeSettings, HomeHotkey };
     Q_ENUM(HomeAction)
 
     Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places, SearchEngine* engine, History* history,
@@ -932,10 +936,33 @@ public:
     Q_INVOKABLE bool beginRename(int row, bool alias = false);
     Q_INVOKABLE bool finishRename(const QString& name);
     Q_INVOKABLE void cancelRename() { m_renaming.reset(); }
+    // Where the row being renamed, or getting a shortcut, is now: `was` while
+    // it still shows it, else where a refresh took it; -1 when it is gone.
+    Q_INVOKABLE int renameRow(int was) const { return m_renaming ? rowShowing(m_renaming->path, was) : -1; }
+    Q_INVOKABLE int hotkeyRow(int was) const { return m_hotkeyFor ? rowShowing(m_hotkeyFor->path, was) : -1; }
     Q_INVOKABLE QString renameName() const { return m_renaming ? m_renaming->name : QString(); }
     Q_INVOKABLE int renameStem() const;
     Q_INVOKABLE bool renameAlias() const { return m_renaming && m_aliasing; }
     Q_INVOKABLE int renameMaxLength() const; // characters the box takes
+    // 设置全局快捷键 over a row, or over an app of the row on an empty box
+    // (GitHub #678): the favorite it stands for gets the keys pressed, kept
+    // first when it is none yet. beginHotkey: false when it can be none (a
+    // shortcut that presses keys takes none of its own). finishHotkey takes
+    // the keys ("": the shortcut taken away): false, with the reason flashed
+    // and nothing changed, when they cannot be used (the box stays).
+    Q_INVOKABLE bool beginHotkey(int row);
+    Q_INVOKABLE bool beginHomeHotkey(int index);
+    Q_INVOKABLE QString hotkeyNow() const { return m_hotkeyFor ? m_hotkeyFor->hotkey : QString(); }
+    Q_INVOKABLE bool finishHotkey(const QString& keys);
+    Q_INVOKABLE void cancelHotkey();
+    bool savingHotkey() const { return m_savingHotkey; } // finishHotkey says why keys are not taken
+    // Why the app could not register a favorite's shortcut (empty: it could),
+    // asked after the store changed.
+    void setHotkeyCheck(std::function<QString(const QString& path)> check) { m_hotkeyCheck = std::move(check); }
+    // The box records: the app lets go of its own shortcuts, and the keys come
+    // from the keyboard itself (ShortcutCapture), as in the settings.
+    bool recordingHotkey() const { return m_recordingHotkey; }
+    void setRecordingHotkey(bool recording);
     Q_INVOKABLE void showSystemMenu(int row, const QVariant& globalPos = {});
     bool systemMenuOpen() const { return m_systemMenuOpen; }
     // Open, or asked for a moment ago: the context-menu event the Menu
@@ -1190,6 +1217,7 @@ signals:
     void quickFilterSettingsRequested(const QString& draft); // ... at the quick filters, `draft` as a new one's query
     void fileChoiceChanged();
     void favoriteSettingsRequested(const QString& path); // ... on its 收藏夹 page, at this favorite
+    void recordingHotkeyChanged();
     void favoritesChanged();
     void favoriteGroupsChanged();
     void favoriteGroupChanged();
@@ -1904,6 +1932,17 @@ private:
     bool m_systemMenuOpen = false; // the shell's menu is up (its loop runs inside runSystemMenu)
     std::optional<SearchResult> m_renaming; // the row whose name is being typed (beginRename)
     bool m_aliasing = false; // ... for Win顺 to call its app, not for the file (#505)
+    // The favorite of `of`: the one kept at its path, else `of`; none when it
+    // takes no shortcut of its own.
+    std::optional<Favorite> hotkeyFavorite(const std::optional<Favorite>& of) const;
+    std::optional<Favorite> homeFavorite(int index) const; // of an app of the home row
+    int rowShowing(const QString& path, int was) const; // renameRow, hotkeyRow
+    bool beginHotkeyFor(const std::optional<Favorite>& of);
+    std::optional<Favorite> m_hotkeyFor; // beginHotkey: the favorite getting the keys
+    std::function<QString(const QString& path)> m_hotkeyCheck; // setHotkeyCheck
+    bool m_savingHotkey = false; // finishHotkey is changing the favorites
+    bool m_recordingHotkey = false;
+    std::unique_ptr<ShortcutCapture> m_keyCapture; // while recording
     bool m_systemCommand = false; // see systemCommandRunning
     int m_shellOpsInFlight = 0; // active IFileOperation (recycle / rename) calls keeping the launcher up for shell dialogs
     QElapsedTimer m_systemMenuAsked; // since showSystemMenu was last called

@@ -7,7 +7,10 @@
 #include <atomic>
 #include <bitset>
 #include <functional>
+#include <memory>
 #include <thread>
+
+class QWindow;
 
 namespace ws {
 
@@ -60,5 +63,11 @@ private:
     std::atomic<bool> m_active {false};
     std::jthread m_thread;
 };
+
+// A capture for the recorders in `window` (HotkeyRecorder.qml): its keys come
+// to it as ordinary key events, on the GUI thread, while `recording` says so.
+// Null when the hook could not be set: Qt's own key events then, which lack
+// Alt+Space.
+std::unique_ptr<ShortcutCapture> captureForWindow(QWindow* window, std::function<bool()> recording);
 
 } // namespace ws

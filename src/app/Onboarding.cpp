@@ -231,18 +231,9 @@ void Onboarding::updateKeyCapture()
     m_keyCapture.reset();
     if ((!m_recording && !m_testing) || !m_window || !m_window->isActive())
         return;
-    m_keyCapture = std::make_unique<ShortcutCapture>(reinterpret_cast<HWND>(m_window->winId()),
-        [this](const ShortcutCapture::Key& key) {
-            QMetaObject::invokeMethod(this, [this, key] {
-                if ((!m_recording && !m_testing) || !m_window || !m_window->isActive())
-                    return;
-                QKeyEvent event(key.press ? QEvent::KeyPress : QEvent::KeyRelease, key.key, key.modifiers,
-                    QString(), key.autoRepeat);
-                QCoreApplication::sendEvent(m_window, &event);
-            }, Qt::QueuedConnection);
-        });
-    if (!m_keyCapture->isActive())
-        m_keyCapture.reset();
+    m_keyCapture = captureForWindow(m_window, [guide = QPointer(this)] {
+        return guide && (guide->m_recording || guide->m_testing) && guide->m_window && guide->m_window->isActive();
+    });
 }
 
 void Onboarding::beginTest(bool capture)
