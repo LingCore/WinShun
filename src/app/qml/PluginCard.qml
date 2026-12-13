@@ -76,6 +76,8 @@ Rectangle {
     // The tip of the "i" by the name: who made it, how it stands, what it may do.
     readonly property string infoText: {
         const lines = []
+        if (descriptionText.truncated) // folded
+            lines.push(description, "")
         if (author.length > 0)
             lines.push(qsTr("作者：%1").arg(author))
         if (status.length > 0 && !noteworthy)
@@ -266,9 +268,16 @@ Rectangle {
                         text: card.infoText
                     }
                 }
-                Item { // its keywords as keys to press, then what it does: one line
+                Item { // its keywords as keys to press, then what it does: one line folded, all of it unfolded
+                    id: about
+
+                    // Unfolded, a description that does not fit beside the keys goes under them.
+                    readonly property bool below: card.expanded && capsRow.visible
+                        && descriptionText.implicitWidth > width - capsRow.width - 8
+
                     width: parent.width
-                    height: capsRow.visible ? 24 : descriptionText.implicitHeight
+                    height: below ? capsRow.height + 6 + descriptionText.implicitHeight
+                                  : Math.max(capsRow.visible ? 24 : 0, descriptionText.implicitHeight)
                     visible: capsRow.visible || card.description.length > 0
 
                     Row {
@@ -317,15 +326,18 @@ Rectangle {
                     }
                     Text {
                         id: descriptionText
-                        anchors.left: capsRow.visible ? capsRow.right : parent.left
-                        anchors.leftMargin: capsRow.visible ? 8 : 0
+                        objectName: "pluginDescription"
+                        anchors.left: capsRow.visible && !about.below ? capsRow.right : parent.left
+                        anchors.leftMargin: capsRow.visible && !about.below ? 8 : 0
                         anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: about.below ? capsRow.height + 6 : card.onPixel((about.height - height) / 2)
                         text: card.description
                         textFormat: Text.PlainText
                         color: Theme.subtext
                         font.pixelSize: Theme.fontCaption
+                        wrapMode: card.expanded ? Text.Wrap : Text.NoWrap
                         elide: Text.ElideRight
+                        lineHeight: card.expanded ? 1.15 : 1
                     }
                 }
                 Column { // where it stands, only when that needs a look (the tip by the name says it otherwise)
@@ -563,11 +575,21 @@ Rectangle {
                 Column {
                     id: keywordGrid
 
+                    // One column of command names: as wide as the longest of them, a
+                    // third of the card at most (a longer one wraps, its row growing).
+                    readonly property real labelWidth: {
+                        let widest = 84
+                        for (const k of card.keywords)
+                            widest = Math.max(widest, Math.ceil(commandMetrics.advanceWidth(k.title)) + 1)
+                        return Math.min(widest, Math.max(84, Math.floor(width / 3)))
+                    }
                     // The shortcut beside the keyword where both fit, under it otherwise.
-                    readonly property bool wide: width >= 560
+                    readonly property bool wide: width - labelWidth >= 476
 
                     width: parent.width
                     spacing: 6
+
+                    FontMetrics { id: commandMetrics; font.pixelSize: Theme.fontCaption }
 
                     Repeater {
                         model: card.keywords
@@ -599,25 +621,30 @@ Rectangle {
 
                                 // Where the keyword's box ends: at the shortcut beside it, or the line's end.
                                 readonly property real boxRight: keywordGrid.wide ? hotkeyRecorder.x - 12 : width
+                                // The name's line: the box's height, or a wrapped name's; the box in its middle.
+                                readonly property real rowHeight: Math.max(32, Theme.snapUp(keywordLabel.implicitHeight, card.dpr))
+                                readonly property real boxY: Theme.snap((rowHeight - 32) / 2, card.dpr)
 
                                 width: parent.width
-                                height: keywordGrid.wide ? 32 : 32 + 6 + 32
+                                height: keywordGrid.wide ? rowHeight : rowHeight + 6 + 32
 
                                 Text {
                                     id: keywordLabel
-                                    y: Theme.snap((32 - height) / 2, card.dpr)
-                                    width: 84
+                                    objectName: "pluginKeywordLabel-" + card.pluginId + "/" + keywordCell.modelData.command
+                                    y: Theme.snap((keywordLine.rowHeight - height) / 2, card.dpr)
+                                    width: keywordGrid.labelWidth
                                     text: keywordCell.modelData.title
                                     textFormat: Text.PlainText
                                     color: Theme.text
                                     font.pixelSize: Theme.fontCaption
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.Wrap
                                 }
                                 InputBox {
                                     dpr: card.dpr
                                     id: keywordBox
                                     objectName: "pluginKeyword-" + card.pluginId + "/" + keywordCell.modelData.command
                                     x: keywordLabel.width + 8
+                                    y: keywordLine.boxY
                                     width: (resetButton.visible ? resetButton.x - 4 : keywordLine.boxRight) - x
                                     implicitHeight: 32
                                     text: keywordCell.modelData.keyword
@@ -635,6 +662,7 @@ Rectangle {
                                     objectName: "pluginKeywordReset-" + card.pluginId + "/" + keywordCell.modelData.command
                                     visible: keywordCell.modelData.user
                                     x: keywordLine.boxRight - width
+                                    y: keywordLine.boxY
                                     implicitHeight: 32
                                     flat: true
                                     text: qsTr("默认")
@@ -644,7 +672,7 @@ Rectangle {
                                     id: hotkeyRecorder
                                     objectName: "pluginCommandHotkey-" + card.pluginId + "/" + keywordCell.modelData.command
                                     x: keywordGrid.wide ? Theme.snap(parent.width - width, card.dpr) : keywordBox.x
-                                    y: keywordGrid.wide ? 0 : 32 + 6
+                                    y: keywordGrid.wide ? keywordLine.boxY : keywordLine.rowHeight + 6
                                     width: Math.min(Theme.snapUp(implicitWidth, card.dpr), parent.width - keywordBox.x) // whole pixels: its edges stay sharp
                                     implicitHeight: 32
                                     hotkey: keywordCell.modelData.hotkey
@@ -774,31 +802,35 @@ Rectangle {
                         // A text of several lines: its box the row's width, under the title.
                         readonly property bool wide: kind === "text" && modelData.multiline === true
                         readonly property real titleHeight: wide ? Math.ceil(settingTitle.implicitHeight) + 6 : 0
+                        // The line of the title and the control beside it: taller for a wrapped title.
+                        readonly property real lineHeight: wide ? titleHeight + settingControl.implicitHeight
+                            : Math.max(36, settingControl.implicitHeight, Math.ceil(settingTitle.implicitHeight))
+                        // Where the error and the hint begin, clear of both.
+                        readonly property real under: Math.max(settingControl.y + settingControl.height + 4, lineHeight)
 
                         width: settingsColumn.width
-                        height: (wide ? titleHeight + settingControl.implicitHeight : Math.max(36, settingControl.implicitHeight))
-                                + (settingError.visible ? settingError.implicitHeight + 4 : 0)
+                        height: lineHeight + (settingError.visible ? settingError.implicitHeight + 4 : 0)
                                 + (settingHint.visible ? settingHint.implicitHeight + 4 : 0)
 
                         Text {
                             id: settingTitle
+                            objectName: "pluginSettingTitle-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                             anchors.left: parent.left
                             anchors.right: settingRow.wide ? parent.right : settingControl.left
                             anchors.rightMargin: settingRow.wide ? 0 : 12
-                            y: settingRow.wide ? 0 : Math.round((Math.max(36, settingControl.implicitHeight) - height) / 2)
+                            y: settingRow.wide ? 0 : Math.round((settingRow.lineHeight - height) / 2)
                             text: settingRow.modelData.title ?? ""
                             textFormat: Text.PlainText
                             color: Theme.text
                             font.pixelSize: Theme.fontCaption
-                            elide: Text.ElideRight
+                            wrapMode: Text.Wrap
                         }
                         Text { // a shortcut Windows would not give the plugin: why (GitHub #518)
                             id: settingError
                             objectName: "pluginSettingError-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.top: settingControl.bottom
-                            anchors.topMargin: 4
+                            y: settingRow.under
                             visible: text.length > 0
                             text: settingRow.modelData.hotkeyError ?? ""
                             textFormat: Text.PlainText
@@ -808,10 +840,10 @@ Rectangle {
                         }
                         Text {
                             id: settingHint
+                            objectName: "pluginSettingHint-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.top: settingError.visible ? settingError.bottom : settingControl.bottom
-                            anchors.topMargin: 4
+                            y: settingError.visible ? settingError.y + settingError.height + 4 : settingRow.under
                             visible: text.length > 0
                             text: settingRow.modelData.hint ?? ""
                             textFormat: Text.PlainText
@@ -826,7 +858,8 @@ Rectangle {
                             readonly property Item control: controlLoader.item as Item
 
                             anchors.right: parent.right
-                            y: settingRow.titleHeight
+                            y: settingRow.wide ? settingRow.titleHeight // middle of a line a title made taller
+                                               : Math.round((settingRow.lineHeight - Math.max(36, implicitHeight)) / 2)
                             implicitWidth: control ? control.implicitWidth : 0
                             implicitHeight: control ? control.implicitHeight : 0
                             width: settingRow.wide ? settingRow.width : implicitWidth
@@ -1010,6 +1043,7 @@ Rectangle {
                                     spacing: 8
 
                                     Text {
+                                        id: pathText
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, 260)
                                         text: String(settingRow.modelData.value ?? "").length > 0 ? String(settingRow.modelData.value) : qsTr("未设置")
@@ -1017,6 +1051,15 @@ Rectangle {
                                         color: String(settingRow.modelData.value ?? "").length > 0 ? Theme.text : Theme.faint
                                         font.pixelSize: Theme.fontCaption
                                         elide: Text.ElideMiddle
+
+                                        HoverHandler { id: pathHover }
+                                        HoverTip { // the whole path, when the middle is left out
+                                            target: pathHover.hovered && pathText.truncated ? pathText : null
+                                            dpr: card.dpr
+                                            kind: "path"
+                                            maxWidth: 420
+                                            text: pathText.text
+                                        }
                                     }
                                     FlatButton {
                                         dpr: card.dpr

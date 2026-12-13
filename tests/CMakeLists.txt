@@ -287,6 +287,14 @@ add_test(NAME tst_pluginsliders COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_pluginsliders PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# A plugin's page says all it has to say (PR #693): its description, a
+# command's name, a setting's title and the running plugin's own line, none of
+# them cut; its tile may cut them short.
+add_test(NAME tst_plugintexts COMMAND $<TARGET_FILE:WinShun>
+    --preview-plugins "${CMAKE_CURRENT_BINARY_DIR}/plugin-texts.png" --text-check --scale 1.5)
+set_tests_properties(tst_plugintexts PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Combo menus share the theme frame, corner setting, inner padding and control gap.
 foreach(combo_style IN ITEMS fluent brand tactile liquid)
     foreach(combo_corners IN ITEMS round square)

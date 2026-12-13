@@ -435,6 +435,122 @@ int finish(QQuickWindow* window, bool saved, QObject* controller = nullptr)
 
 QQuickItem* visualNamed(QQuickItem* item, const QString& name);
 
+// --text-check (GitHub PR #693): the words on a plugin's own page are all
+// there. A tile may cut them short, for a click opens the page; on the page
+// nothing may be: what the plugin does, a command's name, a setting's title,
+// and what the running plugin says of itself (winshun/status).
+bool checkPluginTexts(QQuickWindow* window, const QString& pluginId, const QString& description, const QString& out)
+{
+    bool ok = true;
+    const auto check = [&](bool good, const QString& what) {
+        say((good ? u"ok: "_s : u"FAILED: "_s) + what);
+        ok = ok && good;
+    };
+    // The plugin's tile, or its card: the one of the two that folds (`expanded`).
+    const std::function<QQuickItem*(QQuickItem*, bool)> itemOf = [&](QQuickItem* item, bool card) -> QQuickItem* {
+        if (item->property("pluginId").toString() == pluginId && item->property("report").isValid()
+            && item->property("expanded").isValid() == card)
+            return item;
+        for (QQuickItem* child : item->childItems()) {
+            if (QQuickItem* found = itemOf(child, card))
+                return found;
+        }
+        return nullptr;
+    };
+    // As long as a running plugin's line can be: to set up a service, step by step.
+    QString report = u"还差硅基流动的密钥（免费）：① 点“获取密钥”，登录后新建或复制一个 API 密钥；② 粘贴到下面的密钥框，按 Enter，会自动测试。"_s;
+    while (report.size() < plugin::Host::kReportText)
+        report += u"没填之前不联网，离线的可以先装本地模型。"_s;
+    report.truncate(plugin::Host::kReportText);
+    const auto speak = [&](QQuickItem* owner) {
+        owner->setProperty("report", report);
+        owner->setProperty("reportTone", u"warn"_s);
+        owner->setProperty("reportActions", QVariantList {QVariantMap {{u"id"_s, u"key"_s}, {u"title"_s, u"获取密钥"_s}},
+            QVariantMap {{u"id"_s, u"local"_s}, {u"title"_s, u"打开本地模型"_s}}});
+        pump(300);
+        settle(window);
+    };
+    const auto cut = [](const QQuickItem* text) { return !text || text->property("truncated").toBool(); };
+    const auto lines = [](const QQuickItem* text) { return text ? text->property("lineCount").toInt() : 0; };
+
+    QQuickItem* tile = itemOf(window->contentItem(), false);
+    check(tile, u"the plugin's tile"_s);
+    if (!tile)
+        return false;
+    speak(tile);
+    QQuickItem* tileWords = visualNamed(tile, u"pluginDescription"_s);
+    QQuickItem* tileReport = visualNamed(tile, u"pluginReportText"_s);
+    check(tileWords && cut(tileWords) && tile->property("infoText").toString().contains(description),
+        u"a tile cuts a long description short, and its tip says all of it"_s);
+    check(tileReport && cut(tileReport) && lines(tileReport) == 2, u"a tile shows two lines of what the plugin says"_s);
+    const QString base = out.endsWith(u".png"_s, Qt::CaseInsensitive) ? out.chopped(4) : out;
+    check(saveGrab(window, base + u"-tile.png"_s), u"grab the tile"_s);
+
+    // 详情, clicked: the plugin's page.
+    QQuickItem* details = visualNamed(window->contentItem(), u"pluginDetails-"_s + pluginId);
+    check(details, u"the tile's 详情"_s);
+    if (!details)
+        return false;
+    const QPointF at = details->mapToScene(QPointF(details->width() / 2, details->height() / 2));
+    QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+    QCoreApplication::sendEvent(window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+    QCoreApplication::sendEvent(window, &release);
+    pump(200);
+    QQuickItem* card = itemOf(window->contentItem(), true);
+    check(card && card->property("expanded").toBool(), u"详情 opens the plugin's page"_s);
+    if (!card)
+        return false;
+    card->setProperty("animated", false); // no frames are drawn here to run it
+    speak(card);
+    QQuickItem* words = visualNamed(card, u"pluginDescription"_s);
+    QQuickItem* said = visualNamed(card, u"pluginReportText"_s);
+    QQuickItem* command = visualNamed(card, u"pluginKeywordLabel-"_s + pluginId + u"/dict"_s);
+    QQuickItem* setting = visualNamed(card, u"pluginSettingTitle-"_s + pluginId + u"/style"_s);
+    check(!cut(words) && lines(words) > 1, u"the page says all of what the plugin does (%1 lines)"_s.arg(lines(words)));
+    check(!cut(said) && lines(said) > 2, u"... all of what the running plugin says (%1 lines)"_s.arg(lines(said)));
+    check(!cut(command), u"... a command's whole name"_s);
+    check(!cut(setting), u"... a setting's whole title"_s);
+    check(saveGrab(window, out), u"grab %1"_s.arg(out));
+
+    // Its buttons: under a long line, beside a short one.
+    QQuickItem* button = visualNamed(card, u"pluginReportAction_key"_s);
+    const auto under = [&] { return button && said && button->mapToScene({}).y() >= said->mapToScene(QPointF(0, said->height())).y(); };
+    check(under(), u"a long line takes the width, its buttons under it"_s);
+    card->setProperty("report", u"正在建立索引：312 / 926 个文件"_s);
+    pump(200);
+    settle(window);
+    check(button && !under(), u"a short one keeps them beside it"_s);
+
+    // As narrow as the settings window gets: the page beside its sidebar.
+    window->setWidth(600);
+    card->setProperty("report", report);
+    pump(300);
+    settle(window);
+    check(!cut(words) && !cut(said) && !cut(command) && !cut(setting) && under(),
+        u"narrow: nothing cut, the buttons under the line (card %1 wide)"_s.arg(card->width()));
+    // Names on two lines stay in their rows: clear of the hint under one, and
+    // of the boxes above and below the other.
+    const QQuickItem* hint = visualNamed(card, u"pluginSettingHint-"_s + pluginId + u"/style"_s);
+    const qreal titleEnd = setting ? setting->mapToScene(QPointF(0, setting->height())).y() : 0;
+    check(lines(setting) == 2 && hint && titleEnd <= hint->mapToScene({}).y(),
+        u"narrow: the setting's title ends above its hint (%1, %2)"_s.arg(titleEnd).arg(hint ? hint->mapToScene({}).y() : -1));
+    const QQuickItem* above = visualNamed(card, u"pluginCommandHotkey-"_s + pluginId + u"/main"_s);
+    const QQuickItem* below = visualNamed(card, u"pluginCommandHotkey-"_s + pluginId + u"/dict"_s);
+    check(lines(command) == 2 && above && below && command->mapToScene({}).y() >= above->mapToScene(QPointF(0, above->height())).y()
+            && command->mapToScene(QPointF(0, command->height())).y() <= below->mapToScene({}).y(),
+        u"narrow: a command's two lines stay in its row"_s);
+    check(saveGrab(window, base + u"-narrow.png"_s), u"grab narrow"_s);
+
+    // Folded again (as the settings search lists it): cut short there, all of it in the tip.
+    card->setProperty("expanded", false);
+    pump(200);
+    settle(window);
+    check(cut(words) && card->property("infoText").toString().contains(description),
+        u"folded, a cut description is all in the tip"_s);
+    return ok;
+}
+
 int runPlugins(const QStringList& args)
 {
     const QString out = valueAfter(args, kFlag);
@@ -536,6 +652,42 @@ int runPlugins(const QStringList& args)
         rangesHost->setEnabled(rangesPlugin, true);
         rangesHost->setEnabled(hiddenOnlyPlugin, true);
     }
+    // --text-check: one plugin that starts nothing, with more to say than one
+    // line holds in every place a plugin's words go (checkPluginTexts).
+    const bool textCheck = args.contains(u"--text-check"_s) && !keywordCheck && !sliderCheck;
+    const QString textPlugin = u"test.longtext"_s;
+    const QString longDescription = u"lt 翻译整句、ld 离线查词和在线查词：整句是中文或英文时直接推送一行译文；离线词库第一次使用时下载，之后查词不联网。"
+        "翻译服务可以选智谱 GLM、硅基流动、DeepL、百度，或本机的“本地模型”插件；密钥存在 Windows 凭据管理器里，不写进设置文件。"
+        "Shift+Enter 换成另一种语言。"_s;
+    std::unique_ptr<plugin::Host> textHost;
+    if (textCheck) {
+        const QString folder = Settings::profile() + u"/plugins/"_s + textPlugin;
+        QDir().mkpath(folder);
+        QFile manifest(folder + u"/plugin.json"_s);
+        const auto command = [](const QString& id, const QString& title, const QString& keyword) {
+            return QJsonObject {{u"id"_s, id}, {u"title"_s, title}, {u"keyword"_s, keyword}, {u"run"_s, QJsonObject {{u"folder"_s, u"C:\\"_s}}}};
+        };
+        const auto option = [](const QString& value, const QString& title) { return QJsonObject {{u"value"_s, value}, {u"title"_s, title}}; };
+        const QJsonObject plugin {{u"manifest"_s, 1}, {u"id"_s, textPlugin}, {u"version"_s, u"1.0.0"_s}, {u"name"_s, u"长文字"_s},
+            {u"description"_s, longDescription},
+            {u"commands"_s, QJsonArray {command(u"main"_s, u"翻译"_s, u"lt"_s), command(u"dict"_s, u"English and Japanese dictionary"_s, u"ld"_s)}},
+            {u"settings"_s, QJsonArray {QJsonObject {{u"key"_s, u"style"_s}, {u"type"_s, u"choice"_s}, {u"default"_s, u"a"_s},
+                {u"title"_s, u"Also look the word up online when the offline dictionaries have nothing"_s},
+                {u"hint"_s, u"查不到时才联网"_s},
+                {u"options"_s, QJsonArray {option(u"a"_s, u"直译（逐句对照）"_s), option(u"b"_s, u"意译（读起来像母语写的）"_s)}}}}}};
+        if (!manifest.open(QIODevice::WriteOnly) || manifest.write(QJsonDocument(plugin).toJson()) < 0) {
+            say(u"text check: the plugin could not be written"_s);
+            return 3;
+        }
+        manifest.close();
+        settings.pluginConfig(textPlugin).enabled = true;
+        plugin::Host::Options options;
+        options.userPluginDir = Settings::profile() + u"/plugins"_s;
+        options.version = QStringLiteral(WINSHUN_VERSION);
+        textHost = std::make_unique<plugin::Host>(options);
+        textHost->catalog().scan();
+        textHost->setEnabled(textPlugin, true);
+    }
     // --real <id>[,<id>…]: Win顺's own plugins as built beside this program
     // (library-plugins\<id>), copied into the preview's profile and run by a
     // real host: their cards with what the plugins themselves say
@@ -549,7 +701,7 @@ int runPlugins(const QStringList& args)
     // --open-choice <key>: that choice's menu open on the first one's card.
     const QStringList realIds = valueAfter(args, u"--real").split(u',', Qt::SkipEmptyParts);
     std::unique_ptr<plugin::Host> realHost;
-    if (!realIds.isEmpty() && !keywordCheck && !sliderCheck) {
+    if (!realIds.isEmpty() && !keywordCheck && !sliderCheck && !textCheck) {
         const QString appDir = QCoreApplication::applicationDirPath();
         const QString userDir = Settings::profile() + u"/plugins"_s;
         for (const QString& id : realIds) {
@@ -654,6 +806,8 @@ int runPlugins(const QStringList& args)
         tell(settings);
         editor->plugins()->setHost(rangesHost.get());
         QObject::connect(editor, &SettingsEditor::edited, rangesHost.get(), tell);
+    } else if (textCheck) {
+        editor->plugins()->setHost(textHost.get());
     } else {
         editor->plugins()->loadPreview(args.contains(u"--elevated"_s), manyLogs ? 8 : 2, args.contains(u"--host-normal"_s)); // the `elevated` shield and the restart note
     }
@@ -747,6 +901,8 @@ int runPlugins(const QStringList& args)
         realHost->shutdown(false);
         return finish(window, ok);
     }
+    if (textCheck)
+        return finish(window, checkPluginTexts(window, textPlugin, longDescription, out));
     // --filter <words>: the 插件库 filtered by them, as a link to one plugin
     // leaves it (a chat report, 2026-11-27: "44 个插件" over one tile, and
     // nothing to say why). The row says how many are listed, the box has an
@@ -855,6 +1011,17 @@ int runPlugins(const QStringList& args)
         check(count && count->isVisible() && count->property("text").toString().contains(u"2,315"_s),
             u"a tile's count: %1"_s.arg(count ? count->property("text").toString() : u"none"_s));
         check(saveGrab(window, out), u"grab %1"_s.arg(out));
+        // Why an install failed, cut short on its tile: all of it in the tip.
+        if (const std::vector<QQuickItem*> tiles = allTiles(); !tiles.empty()) {
+            const QString why = u"装不上：存不进插件文件夹 C:\\Users\\Public\\Documents\\WinShun\\plugins\\lingcore.translate。"_s.repeated(4);
+            tiles.front()->setProperty("problem", why);
+            pump(200);
+            const QQuickItem* said = visualNamed(tiles.front(), u"pluginProblem"_s);
+            check(said && said->property("truncated").toBool() && tiles.front()->property("infoText").toString().contains(why),
+                u"a long reason is all in the tile's tip"_s);
+            tiles.front()->setProperty("problem", QString());
+            pump(100);
+        }
 
         QQuickItem* productivity = named(u"galleryCategory-productivity"_s);
         check(productivity != nullptr, u"the 效率 chip"_s);

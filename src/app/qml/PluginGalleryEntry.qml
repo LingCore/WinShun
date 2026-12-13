@@ -71,6 +71,8 @@ Rectangle {
         const lines = []
         if (descriptionText.truncated)
             lines.push(description, "")
+        if (problemText.truncated) // why it did not install, all of it
+            lines.push(problemText.text, "")
         if (reviewLabel.length > 0)
             lines.push(reviewLabel)
         if (author.length > 0)
@@ -295,6 +297,8 @@ Rectangle {
         }
 
         Text { // why the last try did not install it, or why it cannot be installed yet
+            id: problemText
+            objectName: "pluginProblem"
             visible: text.length > 0 && !entry.busy
             width: parent.width
             text: entry.problem.length > 0 ? entry.problem

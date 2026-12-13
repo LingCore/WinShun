@@ -13,7 +13,10 @@ Item {
     property real progress: -1 // 0…1; below 0: no bar
     property var actions: [] // [{id, title}]
     property bool buttons: true
-    property int maximumLineCount: 3
+    // Lines at most; 0: all of it. A line often says what to do, step by step,
+    // with the last step last: cut it only where a click shows the rest
+    // (PluginTile), for there is no other place to read it (PR #693).
+    property int maximumLineCount: 0
     property real dpr: Screen.devicePixelRatio
 
     readonly property bool hasBar: progress >= 0
@@ -32,8 +35,13 @@ Item {
 
     Item {
         id: line
+        // Words that would take over two lines beside the buttons get the whole
+        // width, the buttons under them (as a Windows InfoBar does).
+        readonly property bool stacked: keys.visible && label.implicitWidth > 2 * (width - label.x - keys.width - 10)
+
         width: parent.width
-        height: Theme.snapUp(Math.max(keys.visible ? keys.height : 16, label.implicitHeight), report.dpr)
+        height: Theme.snapUp(stacked ? label.implicitHeight + 6 + keys.height
+                                     : Math.max(keys.visible ? keys.height : 16, label.implicitHeight), report.dpr)
 
         Rectangle {
             id: dot
@@ -53,24 +61,26 @@ Item {
         }
         Text {
             id: label
+            objectName: "pluginReportText"
             anchors.left: dot.right
             anchors.leftMargin: 8
-            anchors.right: keys.visible ? keys.left : parent.right
-            anchors.rightMargin: keys.visible ? 10 : 0
-            y: lineCount > 1 ? 0 : Theme.snap((line.height - implicitHeight) / 2, report.dpr)
+            anchors.right: keys.visible && !line.stacked ? keys.left : parent.right
+            anchors.rightMargin: keys.visible && !line.stacked ? 10 : 0
+            y: line.stacked || lineCount > 1 ? 0 : Theme.snap((line.height - implicitHeight) / 2, report.dpr)
             text: report.text
             textFormat: Text.PlainText
             color: report.tone === "error" ? Theme.danger : report.tone === "warn" ? Theme.caution : Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap
-            maximumLineCount: report.maximumLineCount
+            maximumLineCount: report.maximumLineCount > 0 ? report.maximumLineCount : 2147483647
             elide: Text.ElideRight
             lineHeight: 1.15
         }
         Row {
             id: keys
             visible: report.buttons && report.actions.length > 0
-            anchors.right: parent.right
+            x: line.stacked ? label.x : parent.width - width
+            y: line.stacked ? Theme.snap(label.height + 6, report.dpr) : 0
             spacing: 6
 
             Repeater {

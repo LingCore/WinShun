@@ -208,6 +208,7 @@ Rectangle {
 
         Text { // what it does
             id: descriptionText
+            objectName: "pluginDescription"
             width: parent.width
             height: Theme.snapUp(implicitHeight, tile.dpr)
             visible: tile.description.length > 0
