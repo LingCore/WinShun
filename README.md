@@ -64,10 +64,10 @@
 | 🔍 | [搜文件](docs/使用说明.md#搜文件) | 按名字、拼音、首字母找；本机磁盘、U 盘、NAS 和共享文件夹、WSL 都能搜 |
 | 📄 | [搜文件里的字](docs/使用说明.md#搜文件里的文字) | Word、Excel、PPT、PDF、WPS 和文本、代码，结果显示命中的那一行；可以用正则表达式，也能直接写 `*.docx`、`ext:py` 指定只读哪类文件 |
 | 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开：按类型、时间、大小、位置、名称筛选，常用条件可存成一点就用的快捷筛选，按列排序，大图浏览 |
-| 👀 | [预览](docs/使用说明.md#按空格预览文件) | 在资源管理器和桌面选中文件按**空格**，不打开就能看图片、文档、PDF、视频；搜索框里按 `Alt+P` |
+| 👀 | [预览](docs/使用说明.md#按空格预览文件) | 在资源管理器和桌面选中文件按**空格**，不打开就能看图片、文档、PDF、视频，还能固定在旁边当预览窗格；搜索框里按 `Alt+P` |
 | 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到；解压就用的便携软件也能加进来，应用可以起别名；可以加一个把应用排成图标网格的“应用”标签，还能切换已打开的窗口 |
 | 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览、单条快捷键与自定义面板快捷键；能从 CopyQ、Ditto 搬过来 |
-| 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框；`Ctrl+G` 转到文件管理器正开着的文件夹 |
+| 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框，在文件列表里直接打字就搜；`Ctrl+G` 转到文件管理器正开着的文件夹 |
 | 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹，可一层层走进子文件夹；在文件列表里直接打字就搜 |
 | ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
 | 🔎 | [任务栏搜索框](docs/使用说明.md#任务栏搜索框) ² | 在 Windows 10 / 11 任务栏上放一个 Win顺 的搜索框 |
@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.92.0**
+
+- 🎯 **选中文件点一下归位**：快捷键或鼠标手势呼出收藏圆盘，点文件夹就移过去（#687）；空格预览能固定在文件夹旁边当预览窗格（#691）。
+- ⌨️ **打开、另存为窗口里直接打字就搜**，“打开”窗口的“最近”还能直接打开用过的文件（#686）。
+- 🪟 **开始菜单里改文件夹名不再被打断**；搜索框能清空回收站（#696），远程桌面复制的内容不再漏记（#694）。
+
+详见 [0.92.0 发布说明](docs/release-notes/v0.92.0.md)。
+
 **0.91.0**
 
 - 🧽 **截图标注加橡皮擦**：点一下或划过画好的标注就删掉（`X`），也可以“清除全部”。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 📖 **翻译插件带离线词典**，输入 dict 加单词查本地英语、日语词库（感谢 @ra9fael，#665）。
 - 🎮 **游戏里的截图键不再被吞**（#676）；修复部分 26H2 电脑上任务栏搜索框消失。Arke 里按空格可用 Win顺 预览（#669）。
 
-详见 [0.89.0 发布说明](docs/release-notes/v0.89.0.md)。
-
-**0.88.0**
-
-- **Arke 里直接打字搜索**。在「系统整合 › 文件管理器」打开开关，即可搜索当前分栏的文件夹（#666）。
-- **新增俄语界面**。在「外观」里切换语言，即时生效（#659）。
-- **插件窗口可以折叠**。支持收起到标题栏、添加常用操作和快捷键（#653）。
-
-详见 [0.88.0 发布说明](docs/release-notes/v0.88.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.89.0 发布说明](docs/release-notes/v0.89.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -351,10 +351,10 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 🔍 | [File search](docs/features.en.md#file-search) | By name, pinyin or initials; local drives, USB drives, NAS and network shares, WSL |
 | 📄 | [Text inside files](docs/features.en.md#full-text-search) | Word, Excel, PowerPoint, PDF, WPS, text and code, showing the matching line; regular expressions too, and `*.docx` or `ext:py` typed among the words picks which files to read |
 | 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it: filter by kind, date, size, folder and name, save your own quick filters, sort by column, large icons |
-| 👀 | [Preview](docs/features.en.md#in-file-explorer) | Select a file in File Explorer or on the desktop and press **Space** to see pictures, documents, PDFs and videos without opening them; `Alt+P` in the search box |
+| 👀 | [Preview](docs/features.en.md#in-file-explorer) | Select a file in File Explorer or on the desktop and press **Space** to see pictures, documents, PDFs and videos without opening them, and pin it beside the folder as a preview pane; `Alt+P` in the search box |
 | 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages; portable programs you only unzipped too, and apps under names of your own; an optional Apps tab shows the apps as a grid of icons and switches to open windows |
 | 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews, per-entry shortcuts and customizable panel shortcuts; imports from CopyQ and Ditto |
-| 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog; `Ctrl+G` jumps to the folder open in your file manager |
+| 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog, and typing in its file list searches; `Ctrl+G` jumps to the folder open in your file manager |
 | 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders and the folders inside them; type in a file list to search |
 | ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; sort them by name, date, type or size with a click; your own commands too, also in the right-click menu of files, key combinations pressed by a keyword, and plugins' functions |
 | 🔎 | [Taskbar search box](docs/features.en.md#taskbar-search-box) ² | A WinShun search box on the Windows 10 / 11 taskbar |
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.92.0**
+
+- 🎯 **Put selected files away in one click**: a shortcut or mouse gesture brings up the favorites pie (#687), and the Space preview can be pinned beside a folder (#691).
+- ⌨️ **Type to search in Open and Save dialogs**; beside Open, Recent also opens files used lately (#686).
+- 🪟 **Renaming a folder in the Start menu is no longer interrupted**; empty the recycle bin from the box (#696), and copies over Remote Desktop are kept (#694).
+
+See the [0.92.0 release notes](docs/release-notes/v0.92.0.md).
+
 **0.91.0**
 
 - 🧽 **An eraser for screenshot markup**: click or sweep over annotations to remove them (`X`), or Clear all.
@@ -514,15 +522,7 @@ See the [0.90.0 release notes](docs/release-notes/v0.90.0.md).
 - 📖 **Offline dictionaries in Translate**: type dict and a word (thanks @ra9fael, #665).
 - 🎮 **Games receive the first press of a capture key** (#676), the taskbar box is back on some 26H2 PCs, and Arke can preview with WinShun on Space (#669).
 
-See the [0.89.0 release notes](docs/release-notes/v0.89.0.md).
-
-**0.88.0**
-
-- **Type to search in Arke**. Enable it under Integration → File managers to search the active pane (#666).
-- **Russian interface**. Switch languages in Appearance without restarting (#659).
-- **Plugin windows** can collapse to a title bar and offer keyboard shortcuts (#653).
-
-See the [0.88.0 release notes](docs/release-notes/v0.88.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.89.0 release notes](docs/release-notes/v0.89.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
