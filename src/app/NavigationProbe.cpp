@@ -2842,7 +2842,7 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
             u"Enter on the command's own row says the words go as they are: "_s + enterHint());
         typed(u"ed"_s);
         check(launcher.results()->count() >= 1 && launcher.results()->pathAt(0) == editor.path,
-            u"its keyword alone is the command, as before"_s);
+            u"its keyword alone is the command, as before: "_s + launcher.results()->pathAt(0));
         typed(u"pl report"_s);
         launcher.setCurrentRow(0);
         settle(window);

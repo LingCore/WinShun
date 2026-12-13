@@ -127,8 +127,9 @@ using LeftOutDrives = QList<LeftOutDrive>;
 // and it is open. One found only by words of its caption (SearchResult::
 // windowByTitle: a browser's tab that happens to say them) goes after the
 // programs that lead the list, so that a program typed for is not behind a
-// tab (GitHub #591), and first as before when no program leads.
-void placeWindows(SearchResults& results, SearchResults windows);
+// tab (GitHub #591), and first as before when no program leads. The first
+// `ahead` rows (the one the typed keyword names) stay before them all.
+void placeWindows(SearchResults& results, SearchResults windows, qsizetype ahead = 0);
 
 class SearchEngine : public QObject {
     Q_OBJECT

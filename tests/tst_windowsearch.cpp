@@ -105,6 +105,41 @@ private slots:
         }
     }
 
+    // What the words typed name by its keyword, a command or a favorite, stays
+    // first: a window whose program merely has those letters ("ed" in Edge's
+    // msedge) is listed after it.
+    void aTypedKeywordStaysAheadOfTheWindows()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.filePath(u"index"_s), options);
+        SearchEngine engine(&service);
+        QSignalSpy received(&engine, &SearchEngine::resultsReady);
+        SearchResult window;
+        window.app = AppKind::Window;
+        window.path = u"winshun-window:1/2/3"_s;
+        window.name = u"新标签页 - Edge"_s;
+        const FavoriteList favorites {
+            {Favorite::Kind::Command, u"winshun-command:editor"_s, u"编辑器"_s, u"ed"_s, u"D:\\Editor.exe {query}"_s},
+            {Favorite::Kind::Folder, u"C:\\Windows"_s, u"系统"_s, u"win"_s},
+        };
+        for (const auto& [text, first] : {std::pair {u"ed"_s, favorites[0].path}, std::pair {u"ed 报告"_s, favorites[0].path},
+                 std::pair {u"win"_s, favorites[1].path}}) {
+            received.clear();
+            SearchEngine::Request request;
+            request.text = text;
+            request.favorites = favorites;
+            request.openWindows = [&] { return SearchResults {window}; };
+            engine.submit(std::move(request));
+            QVERIFY(received.wait(5000));
+            const auto rows = received.last().at(1).value<SearchResults>();
+            QCOMPARE(rows.size(), 2);
+            QCOMPARE(rows.first().path, first);
+            QVERIFY(rows.last().isWindow());
+        }
+    }
+
     // GitHub #591: a browser's tab that happens to say the words typed is
     // not ahead of the program typed for; a window of the program itself is.
     void windowsFoundByTitleComeAfterThePrograms()

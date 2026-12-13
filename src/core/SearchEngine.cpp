@@ -2484,7 +2484,14 @@ void SearchEngine::runNameSearch(const Job& job)
         SearchResults windows = request.openWindows();
         windowsTime = Clock::now() - windowsBegan;
         total += windows.size();
-        placeWindows(results, std::move(windows));
+        // What the words name by its keyword, a command or a favorite, stays
+        // first, ahead of any window.
+        qsizetype named = typedCommandKeyword(request.favorites, request.text);
+        if (named < 0)
+            named = typedFavoriteKeyword(request.favorites, request.text);
+        const bool keyed = named >= 0 && !results.isEmpty()
+            && pathtext::samePath(results.first().path, request.favorites[named].path);
+        placeWindows(results, std::move(windows), keyed ? 1 : 0);
     }
 
     // The rows of the query before stay on screen (dimmed) until these come;
@@ -2521,18 +2528,20 @@ void SearchEngine::runNameSearch(const Job& job)
     }
 }
 
-void placeWindows(SearchResults& results, SearchResults windows)
+void placeWindows(SearchResults& results, SearchResults windows, qsizetype ahead)
 {
     // Stable: each group keeps the order it came in (best match first, then front to back).
     const auto byTitle = std::stable_partition(windows.begin(), windows.end(),
         [](const SearchResult& window) { return !window.windowByTitle; });
-    const auto programs = std::ranges::find_if_not(results, &SearchResult::isProgram) - results.begin();
+    const auto rest = results.begin() + std::clamp<qsizetype>(ahead, 0, results.size());
+    const auto programs = std::find_if_not(rest, results.end(), [](const SearchResult& r) { return r.isProgram(); });
     SearchResults placed;
     placed.reserve(windows.size() + results.size());
+    std::move(results.begin(), rest, std::back_inserter(placed));
     std::move(windows.begin(), byTitle, std::back_inserter(placed));
-    std::move(results.begin(), results.begin() + programs, std::back_inserter(placed));
+    std::move(rest, programs, std::back_inserter(placed));
     std::move(byTitle, windows.end(), std::back_inserter(placed));
-    std::move(results.begin() + programs, results.end(), std::back_inserter(placed));
+    std::move(programs, results.end(), std::back_inserter(placed));
     results = std::move(placed);
 }
 
