@@ -1233,7 +1233,7 @@ std::vector<Entry> buildCatalog()
         if (e.key == u"Taskbar/SearchBox")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "任务栏上的 Win顺");
         else if (e.key == u"Launcher/FolderMenu")
-            e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "在资源管理器或桌面弹出文件夹快捷菜单");
+            e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "在空白处弹出文件夹快捷菜单");
         else if (e.key == u"Launcher/FolderMenuDouble" || e.key == u"Launcher/FolderMenuMiddle")
             e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "触发方式");
         else if (e.key == u"Launcher/FolderMenuExplorer" || e.key == u"Launcher/FolderMenuDesktop" || e.key == u"Launcher/FolderMenuArke")

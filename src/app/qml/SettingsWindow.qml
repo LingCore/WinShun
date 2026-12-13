@@ -7737,7 +7737,7 @@ Window {
 
                 SettingRow {
                     id: folderMenuRow
-                    title: qsTr("在资源管理器或桌面弹出文件夹快捷菜单")
+                    title: qsTr("在空白处弹出文件夹快捷菜单")
                     keywords: qsTr("双击;空白;空白处;收藏;收藏夹;最近;文件夹菜单;文件夹快捷菜单;资源管理器;桌面;Listary;double-click;folder menu").split(";")
                     // Off: its rows go, as under every other switch (GitHub #493).
                     unlocks: {
@@ -7748,7 +7748,7 @@ Window {
                         return rows
                     }
                     description: qsTr("在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开")
-                    tip: qsTr("Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单")
+                    tip: qsTr("Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7786,7 +7786,9 @@ Window {
                     sub: true
                     shown: window.editor.folderMenu
                     title: qsTr("触发位置")
-                    description: qsTr("至少保留一项")
+                    // Opus shows nothing of its rows from outside: it runs the
+                    // menu itself once set up, in the row right below (#685).
+                    description: opusMenuRow.shown ? qsTr("至少保留一项；Directory Opus 见下一行") : qsTr("至少保留一项")
                     keywords: qsTr("空白;文件夹菜单;资源管理器;桌面;位置;Listary").split(";")
 
                     ScopeTabs {
@@ -7805,6 +7807,133 @@ Window {
                             else if (index === 1) window.editor.folderMenuDesktop = on
                             else if (index === 2) window.editor.folderMenuArke = on
                         }
+                    }
+                }
+
+                SettingRow {
+                    id: opusMenuRow
+                    sub: true
+                    // on | stale | off | taken | manual | busy (SettingsEditor::opusFolderMenu)
+                    readonly property string setup: window.editor.opusFolderMenu
+                    property bool copied: false
+                    property bool confirming: false // Opus runs: it restarts after a second click
+                    shown: window.editor.folderMenu && window.editor.fileManagers.indexOf("dopus") >= 0
+                    title: qsTr("在 Directory Opus 的空白处也弹出")
+                    keywords: qsTr("双击;中键;空白;此电脑;文件夹菜单;Directory Opus;Opus;dopus").split(";")
+                    description: {
+                        let text
+                        switch (setup) {
+                        case "on":
+                            text = qsTr("已在 Opus 的设置里加好，按“触发方式”弹出")
+                            break
+                        case "stale":
+                            text = qsTr("Opus 里设的是别处或旧版 Win顺 的命令（旧版的不支持中键，在“此电脑”里也不弹），更新一下就好")
+                            break
+                        case "off":
+                            text = qsTr("要在 Opus 的设置里加一条命令，Win顺 可以替你加")
+                            break
+                        case "taken":
+                            text = qsTr("Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来")
+                                .arg(window.editor.opusFolderMenuTaken)
+                            break
+                        case "busy":
+                            text = qsTr("正在设置 Opus…")
+                            break
+                        default:
+                            text = qsTr("Opus 还没有设置文件（运行一次 Opus 就有了），或 Win顺 认不出它：照下面的步骤在 Opus 里设一次")
+                        }
+                        const problem = window.editor.opusFolderMenuProblem
+                        return problem ? text + "\n" + problem : text
+                    }
+                    // By hand: when Win顺 cannot do it, or could not this time.
+                    readonly property bool byHand: setup === "manual"
+                        || (setup !== "busy" && window.editor.opusFolderMenuProblem !== "")
+                    bodyShown: byHand
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: opusMenuRow.setup !== "manual"
+                        enabled: opusMenuRow.setup !== "busy"
+                        flat: opusMenuRow.setup === "on" && !opusMenuRow.confirming
+                        text: opusMenuRow.confirming ? qsTr("会重启 Opus，再点一次")
+                            : opusMenuRow.setup === "on" ? qsTr("取消设置")
+                            : opusMenuRow.setup === "stale" ? qsTr("更新", "动词：把 Opus 里的命令换成这一份 Win顺 的")
+                            : opusMenuRow.setup === "taken" ? qsTr("换成 Win顺 的菜单")
+                            : opusMenuRow.setup === "busy" ? qsTr("正在设置…")
+                            : qsTr("自动设置")
+                        onClicked: {
+                            window.editor.refreshOpusFolderMenu()
+                            if (window.editor.opusRunning && !opusMenuRow.confirming) {
+                                opusMenuRow.confirming = true
+                                opusConfirmReset.restart()
+                                return
+                            }
+                            opusMenuRow.confirming = false
+                            window.editor.setOpusFolderMenu(opusMenuRow.setup !== "on")
+                        }
+                    }
+                    FlatButton { // one button on the right: after a failed try it goes under the steps
+                        dpr: window.dpr
+                        visible: opusMenuRow.setup === "manual"
+                        flat: true
+                        text: qsTr("打开 Opus 设置")
+                        onClicked: window.editor.openOpusPreferences()
+                    }
+
+                    Timer {
+                        id: opusConfirmReset
+                        interval: 4000
+                        onTriggered: opusMenuRow.confirming = false
+                    }
+
+                    body: Column {
+                        width: parent.width
+                        spacing: 8
+
+                        Text {
+                            width: parent.width
+                            text: qsTr("1. 打开 Opus 的“首选项 › 文件显示栏 › 鼠标 › 背景事件”（英文版：Preferences › File Displays › Mouse › Background Events），勾上“左键双击”下的“默认”\n2. 把它右边的命令（预填的 Go UP BACK 是回上一级）换成下面这条，点“确定”")
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            lineHeight: 1.3
+                            wrapMode: Text.Wrap
+                        }
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: opusCommand
+                                width: parent.width - copyOpusCommand.width - parent.spacing
+                                    - (openOpusPrefs.visible ? openOpusPrefs.width + parent.spacing : 0)
+                                text: window.editor.opusFolderMenuCommand()
+                                readOnly: true
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: copyOpusCommand
+                                text: opusMenuRow.copied ? qsTr("已复制") : qsTr("复制")
+                                onClicked: {
+                                    window.editor.copyText(opusCommand.text)
+                                    opusMenuRow.copied = true
+                                    copiedReset.restart()
+                                }
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: openOpusPrefs
+                                visible: opusMenuRow.setup !== "manual" // there it is on the right
+                                text: qsTr("打开 Opus 设置")
+                                onClicked: window.editor.openOpusPreferences()
+                            }
+                        }
+                    }
+
+                    Timer {
+                        id: copiedReset
+                        interval: 2000
+                        onTriggered: opusMenuRow.copied = false
                     }
                 }
 
@@ -7989,132 +8118,6 @@ Window {
                                 onToggled: (index, on) => window.editor[modelData.setting] = on
                             }
                         }
-                    }
-                }
-                SettingRow {
-                    id: opusMenuRow
-                    sub: true
-                    // on | stale | off | taken | manual | busy (SettingsEditor::opusFolderMenu)
-                    readonly property string setup: window.editor.opusFolderMenu
-                    property bool copied: false
-                    property bool confirming: false // Opus runs: it restarts after a second click
-                    shown: window.editor.folderMenu && window.editor.fileManagers.indexOf("dopus") >= 0
-                    title: qsTr("在 Directory Opus 的空白处也弹出")
-                    keywords: qsTr("双击;中键;空白;此电脑;文件夹菜单;Directory Opus;Opus;dopus").split(";")
-                    description: {
-                        let text
-                        switch (setup) {
-                        case "on":
-                            text = qsTr("已在 Opus 的设置里加好，按“触发方式”弹出")
-                            break
-                        case "stale":
-                            text = qsTr("Opus 里设的是别处或旧版 Win顺 的命令（旧版的不支持中键，在“此电脑”里也不弹），更新一下就好")
-                            break
-                        case "off":
-                            text = qsTr("要在 Opus 的设置里加一条命令，Win顺 可以替你加")
-                            break
-                        case "taken":
-                            text = qsTr("Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来")
-                                .arg(window.editor.opusFolderMenuTaken)
-                            break
-                        case "busy":
-                            text = qsTr("正在设置 Opus…")
-                            break
-                        default:
-                            text = qsTr("Opus 还没有设置文件（运行一次 Opus 就有了），或 Win顺 认不出它：照下面的步骤在 Opus 里设一次")
-                        }
-                        const problem = window.editor.opusFolderMenuProblem
-                        return problem ? text + "\n" + problem : text
-                    }
-                    // By hand: when Win顺 cannot do it, or could not this time.
-                    readonly property bool byHand: setup === "manual"
-                        || (setup !== "busy" && window.editor.opusFolderMenuProblem !== "")
-                    bodyShown: byHand
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: opusMenuRow.setup !== "manual"
-                        enabled: opusMenuRow.setup !== "busy"
-                        flat: opusMenuRow.setup === "on" && !opusMenuRow.confirming
-                        text: opusMenuRow.confirming ? qsTr("会重启 Opus，再点一次")
-                            : opusMenuRow.setup === "on" ? qsTr("取消设置")
-                            : opusMenuRow.setup === "stale" ? qsTr("更新", "动词：把 Opus 里的命令换成这一份 Win顺 的")
-                            : opusMenuRow.setup === "taken" ? qsTr("换成 Win顺 的菜单")
-                            : opusMenuRow.setup === "busy" ? qsTr("正在设置…")
-                            : qsTr("自动设置")
-                        onClicked: {
-                            window.editor.refreshOpusFolderMenu()
-                            if (window.editor.opusRunning && !opusMenuRow.confirming) {
-                                opusMenuRow.confirming = true
-                                opusConfirmReset.restart()
-                                return
-                            }
-                            opusMenuRow.confirming = false
-                            window.editor.setOpusFolderMenu(opusMenuRow.setup !== "on")
-                        }
-                    }
-                    FlatButton { // one button on the right: after a failed try it goes under the steps
-                        dpr: window.dpr
-                        visible: opusMenuRow.setup === "manual"
-                        flat: true
-                        text: qsTr("打开 Opus 设置")
-                        onClicked: window.editor.openOpusPreferences()
-                    }
-
-                    Timer {
-                        id: opusConfirmReset
-                        interval: 4000
-                        onTriggered: opusMenuRow.confirming = false
-                    }
-
-                    body: Column {
-                        width: parent.width
-                        spacing: 8
-
-                        Text {
-                            width: parent.width
-                            text: qsTr("1. 打开 Opus 的“首选项 › 文件显示栏 › 鼠标 › 背景事件”（英文版：Preferences › File Displays › Mouse › Background Events），勾上“左键双击”下的“默认”\n2. 把它右边的命令（预填的 Go UP BACK 是回上一级）换成下面这条，点“确定”")
-                            color: Theme.subtext
-                            font.pixelSize: Theme.fontCaption
-                            lineHeight: 1.3
-                            wrapMode: Text.Wrap
-                        }
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: opusCommand
-                                width: parent.width - copyOpusCommand.width - parent.spacing
-                                    - (openOpusPrefs.visible ? openOpusPrefs.width + parent.spacing : 0)
-                                text: window.editor.opusFolderMenuCommand()
-                                readOnly: true
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: copyOpusCommand
-                                text: opusMenuRow.copied ? qsTr("已复制") : qsTr("复制")
-                                onClicked: {
-                                    window.editor.copyText(opusCommand.text)
-                                    opusMenuRow.copied = true
-                                    copiedReset.restart()
-                                }
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: openOpusPrefs
-                                visible: opusMenuRow.setup !== "manual" // there it is on the right
-                                text: qsTr("打开 Opus 设置")
-                                onClicked: window.editor.openOpusPreferences()
-                            }
-                        }
-                    }
-
-                    Timer {
-                        id: copiedReset
-                        interval: 2000
-                        onTriggered: opusMenuRow.copied = false
                     }
                 }
 

@@ -2772,7 +2772,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {PluginSettings::tr("API 密钥"), pluginsPage, 0}, // a plugin's own setting
         {QCoreApplication::translate("PasteFileCard", "粘贴为文件"), pluginsPage, 0}, // a built-in card
         // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
-        {QCoreApplication::translate("SettingsWindow", "在资源管理器或桌面弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
+        {QCoreApplication::translate("SettingsWindow", "在空白处弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
         {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), integrationPage, 2},
         {QCoreApplication::translate("SettingsWindow", "收藏夹里显示的类型"), integrationPage, 2},
         {QCoreApplication::translate("SettingsWindow", "收藏夹显示方式"), integrationPage, 2},

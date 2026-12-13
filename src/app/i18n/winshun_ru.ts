@@ -479,10 +479,6 @@
         <translation>Место срабатывания</translation>
     </message>
     <message>
-        <source>在资源管理器或桌面弹出文件夹快捷菜单</source>
-        <translation>Быстрое меню папок в Проводнике или на рабочем столе</translation>
-    </message>
-    <message>
         <source>触发方式</source>
         <translation>Способ активации</translation>
     </message>
@@ -1853,6 +1849,10 @@
     <message>
         <source>在 Arke 的空白处双击</source>
         <translation>Двойной щелчок по пустому месту в Arke</translation>
+    </message>
+    <message>
+        <source>在空白处弹出文件夹快捷菜单</source>
+        <translation>Быстрое меню папок на пустом месте</translation>
     </message>
 </context>
 <context>
@@ -8249,10 +8249,6 @@
         <translation>winshun://search/отчет открывает поиск с уже введенным «отчет»; winshun://settings открывает настройки. Ссылка только вводит слова или показывает настройки, не открывает и не запускает файлы</translation>
     </message>
     <message>
-        <source>在资源管理器或桌面弹出文件夹快捷菜单</source>
-        <translation>Быстрое меню папок в Проводнике или на рабочем столе</translation>
-    </message>
-    <message>
         <source>双击;空白;空白处;收藏;收藏夹;最近;文件夹菜单;文件夹快捷菜单;资源管理器;桌面;Listary;double-click;folder menu</source>
         <translation>двойной клик;пустое место;избранное;недавние;меню папок;меню быстрого доступа;Проводник;рабочий стол;Listary</translation>
     </message>
@@ -11977,10 +11973,6 @@
         <translation>Двойной клик или нажатие средней кнопки мыши в пустом месте показывают меню часто используемых папок; выбор открывает папку в текущем окне</translation>
     </message>
     <message>
-        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单</source>
-        <translation>Если Listary запущен, он обрабатывает запрос автоматически, чтобы избежать появления двух меню</translation>
-    </message>
-    <message>
         <source>触发方式</source>
         <translation>Способ активации</translation>
     </message>
@@ -12783,6 +12775,18 @@
     <message>
         <source>打开搜索框</source>
         <translation>Открыть строку поиска</translation>
+    </message>
+    <message>
+        <source>在空白处弹出文件夹快捷菜单</source>
+        <translation>Быстрое меню папок на пустом месте</translation>
+    </message>
+    <message>
+        <source>至少保留一项；Directory Opus 见下一行</source>
+        <translation>Хотя бы один; Directory Opus — строкой ниже</translation>
+    </message>
+    <message>
+        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
+        <translation>Если Listary запущен, он обрабатывает запрос автоматически, чтобы избежать появления двух меню. В других файловых менеджерах, например Total Commander, пустое место не распознаётся: используйте горячую клавишу ниже</translation>
     </message>
 </context>
 <context>

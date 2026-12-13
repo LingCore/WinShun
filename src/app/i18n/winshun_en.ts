@@ -479,10 +479,6 @@
         <translation>Trigger location</translation>
     </message>
     <message>
-        <source>在资源管理器或桌面弹出文件夹快捷菜单</source>
-        <translation>Folder quick menu in File Explorer or on the desktop</translation>
-    </message>
-    <message>
         <source>触发方式</source>
         <translation>Trigger method</translation>
     </message>
@@ -1852,6 +1848,10 @@
     <message>
         <source>在 Arke 的空白处双击</source>
         <translation>Double-click on blank space in Arke</translation>
+    </message>
+    <message>
+        <source>在空白处弹出文件夹快捷菜单</source>
+        <translation>Folder quick menu on blank space</translation>
     </message>
 </context>
 <context>
@@ -8224,10 +8224,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>winshun://search/report opens the search box with “report” typed; winshun://settings opens the settings. A link only types words or shows the settings; it never opens or runs files</translation>
     </message>
     <message>
-        <source>在资源管理器或桌面弹出文件夹快捷菜单</source>
-        <translation>Folder quick menu in File Explorer or on the desktop</translation>
-    </message>
-    <message>
         <source>双击;空白;空白处;收藏;收藏夹;最近;文件夹菜单;文件夹快捷菜单;资源管理器;桌面;Listary;double-click;folder menu</source>
         <translation>double click;blank;empty space;favorites;recent;folder menu;folder quick menu;File Explorer;desktop;Listary</translation>
     </message>
@@ -11949,10 +11945,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Double-click or middle-click blank space to show a menu of your usual folders; picking one opens it in the current window</translation>
     </message>
     <message>
-        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单</source>
-        <translation>Automatically left to Listary while it runs to avoid showing two menus</translation>
-    </message>
-    <message>
         <source>触发方式</source>
         <translation>Trigger method</translation>
     </message>
@@ -12755,6 +12747,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>打开搜索框</source>
         <translation>Open the search bar</translation>
+    </message>
+    <message>
+        <source>在空白处弹出文件夹快捷菜单</source>
+        <translation>Folder quick menu on blank space</translation>
+    </message>
+    <message>
+        <source>至少保留一项；Directory Opus 见下一行</source>
+        <translation>Keep at least one; Directory Opus: next row</translation>
+    </message>
+    <message>
+        <source>Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单。Total Commander 等别的文件管理器里认不出空白处，用下面的快捷键弹出</source>
+        <translation>Automatically left to Listary while it runs to avoid showing two menus. In other file managers such as Total Commander blank space cannot be told apart: use the hotkey below</translation>
     </message>
 </context>
 <context>
