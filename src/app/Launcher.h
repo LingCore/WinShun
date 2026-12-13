@@ -29,6 +29,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -79,6 +80,9 @@ class Launcher : public QObject {
     // A row's shortcut being recorded (beginHotkey).
     Q_PROPERTY(bool recordingHotkey READ recordingHotkey WRITE setRecordingHotkey NOTIFY recordingHotkeyChanged FINAL)
     Q_PROPERTY(ws::ResultModel* results READ results CONSTANT FINAL)
+    // A menu is open on a row (Main.qml): the list is not refreshed by itself
+    // under it (自动刷新结果).
+    Q_PROPERTY(bool rowsHeld MEMBER m_rowsHeld FINAL)
     // Settings::favoriteTiles: with nothing typed in 全部, the favorites'
     // rows are the first tileRows rows, drawn as tiles over the list
     // (Main.qml), which leaves them out; favoriteTiles holds their copies.
@@ -784,6 +788,8 @@ public:
     // or rewritten.
     void setLiveRefresh(bool on);
     bool liveRefresh() const { return m_liveRefresh; }
+    // The longest a content scan may have taken to be run again as files change.
+    void setContentRescanLimit(std::chrono::milliseconds limit) { m_rescanLimit = limit; }
     bool mergeFileScope() const { return m_mergeFileScope; }
     void setMergeFileScope(bool merged);
     QStringList queryHistory() const { return m_recordHistory ? m_queryHistory.items() : QStringList(); }
@@ -1365,11 +1371,13 @@ private:
         QStringList paths;
     };
     mutable std::vector<MenuFileCommand> m_menuFileCommands;
-    // After a keyword's list changed by itself (onPluginResults): the
+    // After a list changed by itself (onPluginResults, or files changed): the
     // keyboard kept on its row (currentRowMoved), and for a moment a click
     // or a number key on a row that changed, or Enter on one that went, does
-    // nothing. Forgotten when another list comes or the window hides.
-    void followCurrentRow(const QStringList& before, const QString& currentPath);
+    // nothing. `holdRow`: kept on the row number, not on the file (a list by
+    // time with no row chosen). Forgotten when another list comes or the
+    // window hides.
+    void followCurrentRow(const QStringList& before, const QString& currentPath, bool holdRow = false);
     bool rowJustChanged(int row) const;
     void forgetRowChanges();
     // A plugin has Win顺 carry out a declarative `open` (an item's default
@@ -2060,11 +2068,13 @@ private:
     // search under way, and at most once a second. A user's computer told of
     // index changes hundreds of times a second (2026-11-10): each one started
     // the typed query anew, and its rows stayed dimmed for seconds.
-    void searchFor(const char* why);
+    void searchFor(const char* why, bool filesChanged = false);
     void searchAgainNow();
     QTimer m_searchAgain;
     QElapsedTimer m_lastSearchAgain;
     const char* m_searchAgainWhy = nullptr;
+    bool m_filesAsked = false; // the search to come is for files changed (自动刷新结果) ...
+    bool m_otherAsked = false; // ... or for something else
     bool m_indexSettled = false; // ready and not refreshing, as last told
 
     // 自动刷新结果: the file index counts the times it was written to
@@ -2079,10 +2089,20 @@ private:
     };
     FileStamp fileStamp() const;
     void watchFiles();
+    bool newestOnTop() const; // the list is by time, the latest first
     bool m_liveRefresh = false;
+    bool m_rowsHeld = false; // a row's menu is open (Main.qml): the rows stay as they are
     FileStamp m_filesSeen;
-    bool m_liveSearchAsked = false; // the search to come is for files changed
-    bool m_followRefresh = false;   // its rows: the keyboard stays on its file (onResults)
+    // Why searchAgainNow calls search(): files changed, or that and no more.
+    enum class Refresh : std::uint8_t { No, Files, FilesOnly };
+    Refresh m_refreshFor = Refresh::No;
+    bool m_followFiles = false; // its rows are for files changed (onResults)
+    bool m_scanAgain = true;    // ... and whether their contents are read again
+    // How long the last whole content scan took: a quick one (an index) is run
+    // again as files change, a slow one (a disk read through) is not.
+    QElapsedTimer m_scanClock;
+    std::chrono::milliseconds m_lastScan = std::chrono::milliseconds::max();
+    std::chrono::milliseconds m_rescanLimit {100};
 
     // Plugins. The query ids are the launcher's own (keyword mode has no
     // engine request); the merge places their rows (plugin::Merge).

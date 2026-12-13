@@ -576,6 +576,11 @@ Window {
         // goes after it (never above the row the keyboard is on).
         value: window.hintIndex >= 0 ? view.count - 1 : view.currentIndex
     }
+    Binding { // a row's menu open: the list does not refresh itself under it
+        target: window.launcher
+        property: "rowsHeld"
+        value: window.menuOpen
+    }
     Binding { // with the fewest rows: kept room for below the window
         target: window.placement
         property: "roomNeeded"

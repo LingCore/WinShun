@@ -279,6 +279,7 @@ Item {
     // Nothing typed: which start list. Else the order; not for a plugin
     // command's list, which is in the plugin's.
     readonly property bool atStart: !panelOrder && launcher.query.trim().length === 0 && launcher.scope !== Launcher.Content
+                                    && !(launcher.scope === Launcher.Files && launcher.fileType >= 0) // a kind's files, sorted
     // The panel's big pictures: the chips order the panel (its columns' order, Launcher.panelSortChoice).
     readonly property bool panelOrder: launcher.panel && launcher.gallery
     readonly property int shownSort: panelOrder ? launcher.panelSortChoice : launcher.sort

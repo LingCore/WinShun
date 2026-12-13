@@ -790,7 +790,7 @@ QString ResultModel::elidedHtml(
 }
 void ResultModel::assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights)
 {
-    if (m_folderSizes) m_folderSizes->reset();
+    if (m_folderSizes && !m_sizesKept) m_folderSizes->reset();
     const int oldCount = count();
     const int newCount = static_cast<int>(items.size());
     const int common = std::min(oldCount, newCount);

@@ -259,6 +259,10 @@ private slots:
         // No row, or no keyboard: nothing.
         QCOMPARE(followRow(before, request, -1, u"recv"_s, false, false).kind, RowFollow::Kind::Stay);
         QCOMPARE(followRow(before, request, 0, QString(), false, false).kind, RowFollow::Kind::Stay);
+        // The row number was what was meant (the newest of a list by time): it
+        // stays there, Enter waiting when another file came onto it.
+        QCOMPARE(followRow(before, request, 0, u"recv"_s, false, false, true).kind, RowFollow::Kind::Wait);
+        QCOMPARE(followRow(before, before, 0, u"recv"_s, false, false, true).kind, RowFollow::Kind::Stay);
     }
 };
 

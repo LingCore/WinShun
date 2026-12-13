@@ -2764,8 +2764,9 @@ void Launcher::setSort(Sort sort)
         emit sortChanged();
     if (sort == before)
         return;
-    // A quick filter named alone (":nobin") lists what it lets through, in this order too.
-    if (!m_window || !m_window->isVisible() || (searchText().isEmpty() && typedQuick().filters.isEmpty()) || m_keyword)
+    // Not the start list, in its own order: a quick filter named alone (":nobin")
+    // and a kind of file chosen list theirs in this one.
+    if (!m_window || !m_window->isVisible() || showsStartList() || (m_scope == Content && searchText().isEmpty()) || m_keyword)
         return; // hidden: handleShown() searches
     // 内容, every match on screen: put in the other order, not searched again
     // (that would read the files once more).
@@ -2868,7 +2869,8 @@ SortOrder Launcher::nameOrder() const
 bool Launcher::showsStartList() const
 {
     return m_scope != Content && m_scope != Apps && searchText().isEmpty() && !m_panel && !m_filePrefix
-        && typedQuick().filters.isEmpty(); // a quick filter named alone lists its own (GitHub #392)
+        && typedQuick().filters.isEmpty() // a quick filter named alone lists its own (GitHub #392)
+        && !(m_scope == Files && m_fileType >= 0); // and a kind of file chosen, its files
 }
 
 void Launcher::switchOrder()
@@ -3474,8 +3476,9 @@ void Launcher::handleHidden()
     m_searchSlow = false;
     m_replaceClock.invalidate(); // nobody waits for those rows now
     m_searchAgain.stop(); // showing the window searches again
-    m_liveSearchAsked = false;
-    m_followRefresh = false;
+    m_filesAsked = false;
+    m_otherAsked = false;
+    m_followFiles = false;
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();
@@ -3499,8 +3502,9 @@ void Launcher::handleHidden()
     m_deferredSearchRefresh = false;
 }
 
-void Launcher::searchFor(const char* why)
+void Launcher::searchFor(const char* why, bool filesChanged)
 {
+    (filesChanged ? m_filesAsked : m_otherAsked) = true;
     m_searchAgainWhy = why;
     if (m_searchAgain.isActive())
         return; // one on its way takes this too
@@ -3517,11 +3521,19 @@ void Launcher::searchAgainNow()
         m_searchAgain.start(100);
         return;
     }
-    if (!m_window || !m_window->isVisible())
-        return; // showing the window searches again anyway
+    if (!m_window || !m_window->isVisible()) {
+        m_filesAsked = m_otherAsked = false; // showing the window searches again anyway
+        return;
+    }
+    if (m_rowsHeld && !m_otherAsked) {
+        m_searchAgain.start(100); // a menu opened on a row meanwhile
+        return;
+    }
     m_lastSearchAgain.start();
     m_searchWhy = std::exchange(m_searchAgainWhy, nullptr);
-    m_followRefresh = std::exchange(m_liveSearchAsked, false);
+    const bool files = std::exchange(m_filesAsked, false);
+    const bool other = std::exchange(m_otherAsked, false);
+    m_refreshFor = !files ? Refresh::No : other ? Refresh::Files : Refresh::FilesOnly;
     search();
 }
 
@@ -3557,6 +3569,7 @@ void Launcher::search(bool more)
         m_openedWords.clear();
     }
     const char* why = std::exchange(m_searchWhy, nullptr);
+    const Refresh refreshFor = std::exchange(m_refreshFor, Refresh::No);
     const bool wasReplacing = m_replacePending && m_replaceClock.isValid();
     // A search its user asked for drops the footer's message; a refresh of the
     // same rows keeps it (已加入收藏夹 is followed by one at once).
@@ -3639,13 +3652,23 @@ void Launcher::search(bool more)
         }
         return;
     }
+    // Searched again for files written, added or gone (自动刷新结果): the
+    // keyboard is kept where it was meant (onResults). For that alone, what
+    // files do not change stays as it is: the plugins' and sites' rows, and the
+    // contents, unless their last scan was quick (reading a disk through takes
+    // as long as it takes, the names waiting behind it at every change).
+    m_followFiles = refreshFor != Refresh::No && m_refresh;
+    const bool filesOnly = refreshFor == Refresh::FilesOnly && m_refresh;
     // The plugins are asked first: a keyword makes the list theirs, and
     // then neither names nor contents are searched (nothing waits for them
     // either way: the window shows with whatever it has). As typed: the
     // space after a keyword is what opens its command (Catalog::match).
-    startPluginQuery(m_query, std::move(keyword));
-    suggest(); // after the plugins: a plugin's keyword takes the list, and no site is asked
+    if (!filesOnly) {
+        startPluginQuery(m_query, std::move(keyword));
+        suggest(); // after the plugins: a plugin's keyword takes the list, and no site is asked
+    }
     m_withContent = m_contentEnabled && m_scope == All && !contentNeedle().isEmpty();
+    m_scanAgain = !filesOnly || !m_scanComplete || m_lastScan < m_rescanLimit;
     m_unconfirmed.clear();
     // Quietly, unless the rows came from a content scan that was cut short
     // (window hidden mid-scan): that one still shows as the search it is.
@@ -3756,7 +3779,7 @@ void Launcher::search(bool more)
             request.folders = {m_folderFilter};
         request.browse = true;
     }
-    if (m_panel || m_filePrefix || !text.isEmpty() || !typedQuick().filters.isEmpty())
+    if (!showsStartList()) // the start list is in its own order
         request.order = nameOrder();
     // With no start list, nothing opened shows before something is typed.
     if (m_recordHistory && !(text.isEmpty() && m_startList == NoStartList)) {
@@ -4301,6 +4324,7 @@ void Launcher::startContentSearch()
     m_requestId = m_engine->submit(contentRequest());
     m_pending = true;
     m_contentRunning = true;
+    m_scanClock.start();
     refreshStatus();
 }
 
@@ -4431,7 +4455,9 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     // Content search starts only now: a new request cancels the running one,
     // and the name search must finish first. Before the rows change, so the
     // view knows more are on the way and does not shrink in between.
-    if (m_withContent) {
+    if (m_withContent && !m_scanAgain) {
+        m_unconfirmed.clear(); // not read again: the content matches stay
+    } else if (m_withContent) {
         if (m_refresh || m_contentAtOnce)
             startContentSearch();
         else
@@ -4456,21 +4482,29 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
             }
         }
     }
-    // Rows that came by themselves, for files changed (自动刷新结果): new ones
-    // may come in above the keyboard's, and it stays on its file, as it does
-    // for a plugin's list (followCurrentRow), not on the row number.
-    const bool follow = m_refresh && !m_panel && std::exchange(m_followRefresh, false);
+    // Rows that came by themselves, for files changed (自动刷新结果): rows may
+    // come in above the keyboard's. By time with no row chosen, the newest
+    // stays the selected one, as one watching the top of the list wants; else
+    // the keyboard stays on its file. Either way Enter waits a moment when the
+    // file under it changed (followCurrentRow).
+    const bool follow = m_refresh && std::exchange(m_followFiles, false);
     QStringList before;
     QString currentPath;
+    bool holdRow = false;
     if (follow) {
         if (const SearchResult* current = m_results.at(m_currentRow))
             currentPath = current->path;
         for (int i = 0; i < m_results.count(); ++i)
             before.append(m_results.at(i)->path);
+        const bool chosen = !m_chosenPath.isEmpty() && pathtext::samePath(currentPath, m_chosenPath);
+        const bool previewed = m_panel ? m_panelPreviewOpen : m_preview && m_preview->isOpen();
+        holdRow = !chosen && !previewed && newestOnTop() && m_currentRow == m_results.defaultRow();
     }
+    m_results.setSizesKept(follow); // the folders' sizes are not worked out again each time
     showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    m_results.setSizesKept(false);
     if (follow)
-        followCurrentRow(before, currentPath);
+        followCurrentRow(before, currentPath, holdRow);
     refreshStatus();
     emit namesShown();
 }
@@ -4568,6 +4602,7 @@ void Launcher::onContentProgress(quint64 id, int scanned, int total, bool finish
         finishLeftOut(false);
     } else if (finished) {
         m_scanComplete = true;
+        m_lastScan = std::chrono::milliseconds(m_scanClock.elapsed());
         m_loadingMore = false;
         // Stopped at its limit before every file was read: more to list.
         m_moreContent = scanned < total;
@@ -8157,25 +8192,35 @@ Launcher::FileStamp Launcher::fileStamp() const
     return {index.get(), index ? index->writeCount() : 0};
 }
 
-// Called every half second while the window is up (m_statusPoll).
+// Called every half second while the window is up (m_statusPoll). What cannot
+// be refreshed for now leaves the change unseen, to be looked at again.
 void Launcher::watchFiles()
 {
-    if (!m_liveRefresh || !m_window || !m_window->isVisible())
+    if (!m_liveRefresh || !m_window || !m_window->isVisible() || m_window->windowStates().testFlag(Qt::WindowMinimized))
+        return;
+    // Only a list of files: not the apps, the contents (their own index), a
+    // plugin's command or a line to run. With nothing typed, the recent items
+    // and the favorites are the user's own record, not the disk's; the newest
+    // files (最近修改) and what the panel lists are the disk's.
+    if (m_keyword || m_scope == Content || m_scope == Apps || (showsStartList() && m_startList != RecentlyModified) || runLine())
+        return;
+    // Not yet: a menu is open on a row, or a search is to show. While the index
+    // is built or read again, the state change that ends it searches once.
+    if (m_rowsHeld || m_systemMenuOpen || !m_indexSettled || !m_haveResults || m_replacePending || m_contentDebounce.isActive())
         return;
     const FileStamp now = fileStamp();
     if (std::exchange(m_filesSeen, now) == now)
         return;
-    // Only a list of files: not the apps, the contents (those wait for their
-    // own index), a plugin's command, the lines being typed or run. Nothing
-    // typed is the start list, unless a type or a filter made it a search.
-    // While the index is built or read again, the state change that ends it
-    // searches once, not at every block of it.
-    if (!m_indexSettled || !m_haveResults || m_replacePending || m_keyword || m_scope == Content || m_scope == Apps)
-        return;
-    if (searchText().isEmpty() && !filtersActive() && m_fileType < 0)
-        return;
-    m_liveSearchAsked = true; // searchAgainNow: the keyboard follows its file
-    searchFor("the files changed");
+    searchFor("the files changed", true);
+}
+
+bool Launcher::newestOnTop() const
+{
+    if (showsStartList())
+        return m_startList == RecentlyModified;
+    if (const SortOrder order = nameOrder(); order.key != SortKey::Rank) // by a column: by its times only
+        return order.descending && (order.key == SortKey::Modified || order.key == SortKey::Created);
+    return rankBy() == RankBy::Newest;
 }
 
 bool Launcher::canRememberAdmin(const SearchResult& r) const
@@ -9741,7 +9786,7 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
 // notification (openedFromToast) does the first row stay first, once: the
 // list opens as it was when hidden, and the request the notification was
 // about comes in on top a moment later. Enter waits a moment there too.
-void Launcher::followCurrentRow(const QStringList& before, const QString& currentPath)
+void Launcher::followCurrentRow(const QStringList& before, const QString& currentPath, bool holdRow)
 {
     const int count = m_results.count();
     if (!m_rowClock.isValid())
@@ -9757,7 +9802,8 @@ void Launcher::followCurrentRow(const QStringList& before, const QString& curren
     const bool standIn = m_currentGone.isValid() && m_currentGone.elapsed() < 800;
     const bool openedForIt = m_toastOpened.isValid() && m_toastOpened.elapsed() < kToastOpenMs && m_keyword
                              && m_keyword->pluginId == m_toastPlugin;
-    const navigation::RowFollow follow = navigation::followRow(before, after, m_currentRow, currentPath, standIn, openedForIt);
+    const navigation::RowFollow follow
+        = navigation::followRow(before, after, m_currentRow, currentPath, standIn, openedForIt, holdRow);
     if (follow.kind == navigation::RowFollow::Kind::Stay)
         return;
     const QScopedValueRollback following(m_following, true);
@@ -9769,6 +9815,7 @@ void Launcher::followCurrentRow(const QStringList& before, const QString& curren
         m_currentGone.start();
         if (m_currentRow != 0)
             emit currentRowMoved(m_currentRow < count ? -1 : count - 1); // -1: only closes a menu opened on it
+        followPreview(); // the selected row shows another file
         return;
     }
     emit currentRowMoved(follow.row);

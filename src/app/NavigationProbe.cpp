@@ -4793,12 +4793,133 @@ bool checkLiveRefresh(QQmlEngine* engine, const QDir& output)
     }
     check(waitFor([&] { return listed() && launcher.results()->count() == 3; }, 8000), u"a file removed is gone from the list"_s);
 
-    // 4. Not with the window shut: nothing is searched for nobody.
+    // 4. Nothing typed, 最近修改: the files written last, listed as they are
+    // written (feedback 2026-12-13: a txt saved on the desktop did not come up
+    // until the window was opened again).
+    FileTime clock = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch()) - 1000;
+    const auto written = [&](const char* name) {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        files->setModified(files->findChild(folder, name), clock += 10);
+    };
+    const auto top = [&] { return launcher.results()->pathAt(0); };
+    const auto topIs = [&](const char* name) { return listed() && top().endsWith(QLatin1String(name)); };
+    const auto selected = [&] { return launcher.results()->pathAt(launcher.currentRow()); };
+    const auto comesToTop = [&](const char* name, const QString& what) {
+        const bool ok = waitFor([&] { return topIs(name); }, 10000);
+        check(ok, u"%1 (top: %2)"_s.arg(what, top()));
+    };
+    written("liveref.txt");
+    written("liveref-a.txt");
+    written("liveref-b.txt");
+    launcher.setStartList(Launcher::RecentlyModified);
+    launcher.setQuery({});
+    comesToTop("liveref-b.txt", u"最近修改: the newest file is on top"_s);
+    settle(window);
+    written("liveref-a.txt");
+    comesToTop("liveref-a.txt", u"nothing typed: a file written comes to the top by itself"_s);
+    // No row chosen: the newest is the selected one, as watched; Enter does not
+    // open what came under it a moment ago.
+    launcher.trigger(launcher.currentRow(), Launcher::Open);
+    check(launcher.statusText() == QCoreApplication::translate("ws::Launcher", "这一行刚刚变了，看清楚再按一次"),
+        u"Enter on a row that has just changed is held back (the footer says: %1)"_s.arg(launcher.statusText()));
+    settle(window);
+    check(launcher.currentRow() == 0, u"no row chosen: the newest stays selected (row %1)"_s.arg(launcher.currentRow()));
+    // A row the user went to is followed (gone to after a moment: onto a row
+    // that had just changed, it would not count as chosen).
+    wait(1000);
+    key(field, Qt::Key_Down);
+    settle(window);
+    const QString mine = selected();
+    written("liveref.txt");
+    comesToTop("liveref.txt", u"a second write comes up too"_s);
+    settle(window);
+    check(selected() == mine, u"a chosen row stays chosen (was %1, now %2)"_s.arg(mine, selected()));
+    // A menu open on a row: the rows stay until it is shut.
+    QMetaObject::invokeMethod(window, "openContextMenu", Q_ARG(QVariant, 0), Q_ARG(QVariant, QVariant()));
+    check(waitFor([&] { return window->property("menuOpen").toBool(); }, 3000), u"a row's menu opens"_s);
+    written("liveref-b.txt");
+    wait(3000);
+    check(top().endsWith(u"liveref.txt"_s) && window->property("menuOpen").toBool(),
+        u"a menu open: the rows stay, the menu with them (top %1, open %2)"_s.arg(top()).arg(window->property("menuOpen").toBool()));
+    check(QMetaObject::invokeMethod(window, "closeContextMenu", Q_ARG(QVariant, false)), u"the menu is shut"_s);
+    comesToTop("liveref-b.txt", u"the menu shut: what changed meanwhile is listed"_s);
+
+    // A kind of file chosen, nothing typed: that kind's files, not the start
+    // list (最近打开 here): sorted as chosen, and refreshed.
+    launcher.setStartList(Launcher::RecentlyOpened);
+    launcher.setFileTypes({{u"文本"_s, {u"txt"_s}, u"text"_s, u"txt"_s}});
+    launcher.chooseFileType(0);
+    launcher.setSort(Launcher::NewestFirst);
+    comesToTop("liveref-b.txt", u"a kind chosen: the newest first"_s);
+    written("liveref-a.txt");
+    comesToTop("liveref-a.txt", u"a kind chosen, nothing typed: a file written comes to the top"_s);
+    written("liveref-b.txt");
+    comesToTop("liveref-b.txt", u"a kind chosen: and again"_s);
+    launcher.setSort(Launcher::ByName);
+    comesToTop("liveref-a.txt", u"a kind chosen, nothing typed: sorted by name when chosen so"_s);
+    launcher.setSort(Launcher::BestMatch);
+    launcher.chooseFileType(-1);
+    settle(window);
+
+    // 5. The panel lists every file with nothing typed, the newest first.
+    launcher.setPanel(true);
+    comesToTop("liveref-b.txt", u"the panel lists the files"_s);
+    settle(window);
+    written("liveref-a.txt");
+    comesToTop("liveref-a.txt", u"panel: a file written comes to the top by itself"_s);
+    // By a column, the chosen file is followed as rows come in above it.
+    launcher.sortBy(1); // by name
+    check(waitFor([&] { return topIs("liveref-a.txt") && launcher.results()->count() == 3; }, 8000), u"panel: by name"_s);
+    settle(window);
+    auto* panelView = window->property("view").value<QObject*>();
+    check(panelView != nullptr, u"the panel's list is there"_s);
+    if (!panelView) return false;
+    panelView->setProperty("currentIndex", 1);
+    launcher.chooseRow(1);
+    settle(window);
+    const QString panelRow = selected();
+    addFile("liveref-0.txt");
+    comesToTop("liveref-0.txt", u"panel by name: the new file is listed"_s);
+    settle(window);
+    check(selected() == panelRow, u"panel by name: the chosen file stays selected (was %1, now %2)"_s.arg(panelRow, selected()));
+    launcher.setPanel(false);
+    settle(window);
+
+    // 6. 全部 with contents searched. A quick scan (an index) runs again with
+    // the names; after a slow one a change lists the names alone: on a real disk
+    // a scan runs for as long as the disk takes, the names waiting behind it.
+    int scans = 0;
+    QObject::connect(&search, &SearchEngine::contentProgress, &launcher,
+        [&](quint64, int, int, bool finished) { scans += finished ? 1 : 0; });
+    launcher.setContentOptions(true, {u"txt"_s}, {}, false, false);
+    launcher.setScope(Launcher::All);
+    launcher.setQuery(u"liveref"_s);
+    check(waitFor([&] { return listed() && scans >= 1; }, 10000), u"contents are searched after the names"_s);
+    const auto listedName = [&](const char* name) {
+        addFile(name);
+        const QString path = u"Q:\\"_s + QLatin1String(name);
+        const bool ok = waitFor([&] { return listed() && launcher.results()->indexOf(path) >= 0; }, 10000);
+        wait(1500);
+        return ok;
+    };
+    wait(1500);
+    launcher.setContentRescanLimit(std::chrono::seconds(30));
+    int scanned = scans;
+    check(listedName("liveref-f.txt"), u"contents on: the new name is listed"_s);
+    check(scans > scanned, u"a quick scan runs again as files change (%1 scans, was %2)"_s.arg(scans).arg(scanned));
+    launcher.setContentRescanLimit(std::chrono::milliseconds(0));
+    scanned = scans;
+    check(listedName("liveref-g.txt"), u"after a slow scan: the new name is listed"_s);
+    check(scans == scanned, u"after a slow scan: a change does not read every file again (%1 scans, was %2)"_s.arg(scans).arg(scanned));
+
+    // 7. Not with the window shut: nothing is searched for nobody.
+    const int shown = launcher.results()->count();
     launcher.handleHidden();
     window->hide();
     addFile("liveref-e.txt");
     wait(3500);
-    check(launcher.results()->count() == 3, u"shut: the list is left alone"_s);
+    check(launcher.results()->count() == shown, u"shut: the list is left alone"_s);
 
     QFile report(output.filePath(u"live-refresh.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;
@@ -4874,6 +4995,7 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
     // is what each refresh costs.
     constexpr int kFolders = 1000;
     constexpr int kPerFolder = 1000;
+    const FileTime now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
     EntryId folder = kNoEntry;
     {
         const auto files = index.index();
@@ -4882,10 +5004,10 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
         for (int d = 0; d < kFolders; ++d) {
             const EntryId dir = files->add(folder, "dir" + std::to_string(d), EntryFlag::Directory);
             for (int f = 0; f < kPerFolder; ++f)
-                files->add(dir, "file-" + std::to_string(f) + ".dat", 0);
+                files->setModified(files->add(dir, "file-" + std::to_string(f) + ".dat", 0), now - 2'000'000 + d * kPerFolder + f);
         }
         for (int i = 0; i < 5; ++i)
-            files->add(folder, "liveref-seed-" + std::to_string(i) + ".txt", 0);
+            files->setModified(files->add(folder, "liveref-seed-" + std::to_string(i) + ".txt", 0), now - 100 + i);
     }
     launcher.setQuery(u"liveref"_s);
     check(waitFor([&] { return !launcher.searching() && !launcher.stale() && launcher.results()->count() == 5; }, 20000),
@@ -4899,6 +5021,7 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
         qint64 stallMs = 0;
         int rows = 0;
     };
+    FileTime written = 0;
     // A writer that takes the lock a hundred times a second for twenty files
     // each, a fifth of the bursts adding one the words match: a busy disk (the
     // computer that told the index of changes hundreds of times a second).
@@ -4918,14 +5041,13 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
         std::atomic<double> writerCpu {0};
         const auto files = index.index();
         std::thread writer([&] {
-            int n = 0;
             while (!stop.load()) {
                 {
                     const auto lock = files->writeLock();
                     for (int i = 0; i < 20; ++i)
-                        files->add(folder, "other-" + std::to_string(n++) + ".dat", 0);
+                        files->setModified(files->add(folder, "other-" + std::to_string(written++) + ".dat", 0), now + written);
                     if (bursts.load() % 5 == 0)
-                        files->add(folder, "liveref-s" + std::to_string(n++) + ".txt", 0);
+                        files->setModified(files->add(folder, "liveref-s" + std::to_string(written++) + ".txt", 0), now + written);
                 }
                 ++bursts;
                 ::Sleep(10);
@@ -4954,30 +5076,50 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
         phase.rows = launcher.results()->count();
         return phase;
     };
-    run(false, 3); // warmed up: the index just loaded, the first searches and the window's first frames cost more than any later second
-    const Phase off = run(false, 8);
-    // The rows the writer made match "liveref" too: they are what the list should be holding after.
-    const Phase on = run(true, 8);
-    const auto line = [](const char* name, const Phase& p) {
+    const auto line = [](const QString& name, const Phase& p) {
         return QStringLiteral("%1: %2 bursts, %3 searches in %4 s, app CPU %5 s (%6 % of a core), longest wait %7 ms, %8 rows")
-            .arg(QLatin1String(name)).arg(p.bursts).arg(p.searches).arg(p.wall, 0, 'f', 1).arg(p.appCpu, 0, 'f', 2)
+            .arg(name).arg(p.bursts).arg(p.searches).arg(p.wall, 0, 'f', 1).arg(p.appCpu, 0, 'f', 2)
             .arg(p.appCpu / p.wall * 100, 0, 'f', 1).arg(p.stallMs).arg(p.rows);
     };
-    note(line("off", off));
-    note(line("on", on));
-
-    check(off.searches == 0 && off.rows == 5, u"off: the writer's files do not touch the list (%1 searches, %2 rows)"_s.arg(off.searches).arg(off.rows));
-    check(on.bursts >= 100 && on.searches >= 3 && on.searches <= on.wall + 3,
-        u"on: searched again by itself, at most once a second (%1 searches in %2 s)"_s.arg(on.searches).arg(on.wall, 0, 'f', 1));
-    check(on.rows > 5, u"on: the matching files the writer made are listed (%1 rows)"_s.arg(on.rows));
-    check(on.appCpu - off.appCpu < 0.15 * on.wall,
-        u"on: the cost is under 15 % of a core over off (%1 s against %2 s)"_s.arg(on.appCpu, 0, 'f', 2).arg(off.appCpu, 0, 'f', 2));
-    check(on.stallMs < 250, u"on: the window never waits more than 250 ms (%1 ms; off %2 ms)"_s.arg(on.stallMs).arg(off.stallMs));
-
+    QJsonArray lines;
+    // One list, off and on: what it costs to keep it fresh.
+    const auto measure = [&](const QString& name, int warmUp, int seconds) {
+        run(false, warmUp);
+        const Phase off = run(false, seconds);
+        const Phase on = run(true, seconds);
+        for (const QString& text : {line(name + u" off"_s, off), line(name + u" on"_s, on)}) {
+            note(text);
+            lines.append(text);
+        }
+        check(off.searches == 0, u"%1, off: the writer's files do not touch the list (%2 searches)"_s.arg(name).arg(off.searches));
+        check(on.bursts >= 100 && on.searches >= 3 && on.searches <= on.wall + 3,
+            u"%1, on: searched again by itself, at most once a second (%2 searches in %3 s)"_s.arg(name).arg(on.searches).arg(on.wall, 0, 'f', 1));
+        check(on.appCpu - off.appCpu < 0.15 * on.wall,
+            u"%1, on: the cost is under 15 % of a core over off (%2 s against %3 s)"_s.arg(name).arg(on.appCpu, 0, 'f', 2).arg(off.appCpu, 0, 'f', 2));
+        check(on.stallMs < 250, u"%1, on: the window never waits more than 250 ms (%2 ms; off %3 ms)"_s.arg(name).arg(on.stallMs).arg(off.stallMs));
+        return on;
+    };
+    const auto settled = [&] {
+        check(waitFor([&] { return !launcher.searching() && !launcher.stale(); }, 20000), u"the list is shown"_s);
+    };
+    launcher.setLiveRefresh(false);
+    // Words typed. The first list is warmed up longer: the index just loaded,
+    // the first searches and the window's first frames cost more than any later second.
+    const Phase words = measure(u"words"_s, 3, 8);
+    check(words.rows > 5, u"on: the matching files the writer made are listed (%1 rows)"_s.arg(words.rows));
+    // Nothing typed: the newest files, and the panel's list of all of them.
+    launcher.setLiveRefresh(false);
+    launcher.setStartList(Launcher::RecentlyModified);
+    launcher.setQuery({});
+    settled();
+    measure(u"newest files"_s, 1, 8);
+    launcher.setLiveRefresh(false);
+    launcher.setPanel(true);
+    settled();
+    measure(u"panel"_s, 1, 8);
     QFile report(output.filePath(u"live-refresh-stress.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;
-    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows},
-                     {u"off"_s, line("off", off)}, {u"on"_s, line("on", on)}}).toJson());
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}, {u"lists"_s, lines}}).toJson());
     return check.passed;
 }
 }

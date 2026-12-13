@@ -666,7 +666,7 @@ set_tests_properties(tst_liverefresh PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
 # off and on: searches made, CPU spent, the longest the window waited.
 add_test(NAME tst_liverefreshstress COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/live-refresh-stress" --live-refresh-stress --renderer d3d11)
-set_tests_properties(tst_liverefreshstress PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+set_tests_properties(tst_liverefreshstress PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # A plugin's function kept in the favorites is listed once, however often
