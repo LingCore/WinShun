@@ -3,7 +3,7 @@ import WinShun
 
 // The author LingCore's avatar: a chibi holding a cursor. It pops up to say
 // hello whenever AuthorClock plays (each time the page opens) and sways
-// gently, at one slow pace, while the page is open. Under
+// gently, at one slow pace, while the page is open and in front. Under
 // the pointer it grows and holds still. Pressed, it plays a short sound
 // (resources/gleaning/ikun.mp3) and beats along: it swells at each loud
 // moment and settles between them. Every press bumps it at once; one
@@ -18,6 +18,8 @@ Item {
     property real size: 70
     readonly property real t: AuthorClock.elapsed
     readonly property bool lively: SystemTheme.animations && visible
+    property bool awake: Window.active // it sways only in the window in front, as the sky behind moves
+    readonly property bool beating: clip.playing || beat !== 1
     property real beat: 1 // the scale the sound gives it; exactly 1 at rest
     // 15% larger under the pointer.
     property real lift: area.containsMouse && SystemTheme.animations ? 1.15 : 1
@@ -63,24 +65,32 @@ Item {
         }
     }
 
-    // The sound: up to a fifth larger at its loudest, quiet moments
-    // counting for little. It swells within a few frames and shrinks at a
-    // steady pace (from the largest in a sixth of a second), so it never
-    // jumps and lands on exactly 1 when the sound ends.
-    FrameAnimation {
-        running: avatar.lively || clip.playing || avatar.beat !== 1 || avatar.swayAmount !== 0
-        onTriggered: {
-            const dt = frameTime
-            const sway = avatar.lively && !area.containsMouse ? 1 : 0
-            avatar.swayAmount = sway > avatar.swayAmount ? Math.min(sway, avatar.swayAmount + dt / 1.2)
-                                                         : Math.max(sway, avatar.swayAmount - dt / 0.25)
-            avatar.swayPhase = (avatar.swayPhase + dt * 2 * Math.PI / 2.4) % (2 * Math.PI)
+    // Moves the sway and the beat on by dt seconds. The sound: up to a fifth
+    // larger at its loudest, quiet moments counting for little. It swells
+    // within a few frames and shrinks at a steady pace (from the largest in a
+    // sixth of a second), so it never jumps and lands on exactly 1 when the
+    // sound ends.
+    function advance(dt) {
+        const sway = lively && awake && !area.containsMouse ? 1 : 0
+        swayAmount = sway > swayAmount ? Math.min(sway, swayAmount + dt / 1.2) : Math.max(sway, swayAmount - dt / 0.25)
+        swayPhase = (swayPhase + dt * 2 * Math.PI / 2.4) % (2 * Math.PI)
 
-            const target = clip.playing && SystemTheme.animations ? 1 + 0.2 * Math.pow(clip.level(), 1.5) : 1
-            const b = avatar.beat
-            avatar.beat = target > b ? b + (target - b) * Math.min(1, dt * 30)
-                                     : Math.max(target, b - dt * 1.5)
-        }
+        const target = clip.playing && SystemTheme.animations ? 1 + 0.2 * Math.pow(clip.level(), 1.5) : 1
+        beat = target > beat ? beat + (target - beat) * Math.min(1, dt * 30) : Math.max(target, beat - dt * 1.5)
+    }
+
+    // The beat follows the display. Swaying alone moves at the sky's 30 a
+    // second (GleaningScene): at the display's rate the whole window was drawn
+    // again 240 times a second on a 240 Hz laptop (GitHub #690's diagnostics).
+    FrameAnimation {
+        running: avatar.beating
+        onTriggered: avatar.advance(frameTime)
+    }
+    Timer {
+        interval: 33
+        repeat: true
+        running: !avatar.beating && ((avatar.lively && avatar.awake) || avatar.swayAmount !== 0)
+        onTriggered: avatar.advance(interval / 1000)
     }
 
     Item {

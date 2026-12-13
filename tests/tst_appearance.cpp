@@ -71,6 +71,22 @@ void popupTypes()
     Q_UNUSED(registered)
 }
 
+// SoundClip as a component that makes no sound (AuthorAvatar's).
+class SilentClip : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString source MEMBER source)
+    Q_PROPERTY(bool playing READ no CONSTANT)
+    Q_PROPERTY(bool available READ no CONSTANT)
+
+public:
+    QString source;
+    bool no() const { return false; }
+    Q_INVOKABLE void prepare() {}
+    Q_INVOKABLE void play() {}
+    Q_INVOKABLE void stop() {}
+    Q_INVOKABLE double level() const { return 0; }
+};
+
 // What the system icon font draws of a Glyph (GlyphFont.qml, made by the
 // Glyph where PhosphorGlyph.fontDrawn); empty when there is no such part, or
 // the font has no such glyph.
@@ -433,6 +449,49 @@ private slots:
         QVERIFY(!popup->isVisible());
         window->setProperty("height", 44);
         QTRY_VERIFY_WITH_TIMEOUT(tip->property("detached").toBool() && popup->isVisible(), 2000);
+    }
+
+    // The 拾穗计划 page's avatar sways for as long as the page is open. It drew
+    // the whole settings window at the display's rate, 240 times a second on a
+    // laptop, in front or not (GitHub #690's diagnostics): now at the sky's
+    // rate, and not at all while its window is not the one in front.
+    void swayingAvatarIsCheap()
+    {
+        popupTypes();
+        static const int stub = qmlRegisterType<SilentClip>("WinShun", 1, 0, "SoundClip");
+        static const int clock = qmlRegisterSingletonType(
+            qmlFolder().resolved(QUrl(u"AuthorClock.qml"_s)), "WinShun", 1, 0, "AuthorClock");
+        Q_UNUSED(stub)
+        Q_UNUSED(clock)
+        if (!SystemTheme().animations())
+            QSKIP("Windows' animation effects are off: the avatar stays still");
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    x: 12000; y: 12000; width: 120; height: 120; visible: true\n" // off the screen
+            "    property alias avatar: author\n"
+            "    AuthorAvatar { id: author }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"AuthorAvatarTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* avatar = window->property("avatar").value<QObject*>();
+        QVERIFY(avatar);
+        avatar->setProperty("awake", true); // as if its window were the one in front
+        QTRY_VERIFY_WITH_TIMEOUT(avatar->property("swayAmount").toDouble() == 1, 3000);
+
+        QSignalSpy moved(avatar, SIGNAL(swayPhaseChanged()));
+        QTest::qWait(1000);
+        QVERIFY2(moved.count() >= 15 && moved.count() <= 40, qPrintable(u"%1 a second"_s.arg(moved.count())));
+
+        QVERIFY(avatar->setProperty("awake", false)); // another window came in front
+        QTRY_VERIFY_WITH_TIMEOUT(avatar->property("swayAmount").toDouble() == 0, 2000);
+        moved.clear();
+        QTest::qWait(300);
+        QCOMPARE(moved.count(), 0);
     }
 
     // A chord shown beside a menu's entry does what the entry does while the
