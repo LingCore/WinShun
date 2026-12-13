@@ -56,6 +56,8 @@ namespace ws {
 
 namespace preview { struct DoubleTapActionsProbe; struct IdleOpenProbe; struct ForegroundUseProbe; struct ClipboardAnimationProbe; struct SearchShadowProbe; struct LauncherSettingsProbe; struct EntryHotkeyProbe; struct CommandHotkeyProbe; }
 
+namespace admintap { enum class Listener : std::uint8_t; }
+
 namespace piedrop {
 class FileOperations;
 }
@@ -913,6 +915,10 @@ private:
     void rustyfilesStateOff(); // Rustyfiles was asked, its state pipe off (filemanager::setRustyfilesOff)
     bool m_rustyfilesOffLogged = false; // this run
     void adminTapCheck();
+    // Who hears a double tap over an administrator's window now.
+    admintap::Listener tapListener() const;
+    // The line under the double tap in the settings (SettingsEditor::doubleTapNote).
+    void refreshDoubleTapNote();
     QTimer m_adminTapDwell;
     HWND m_adminTapWindow = nullptr; // what came to the front last
     bool m_adminTapShownThisRun = false;

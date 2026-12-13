@@ -12377,6 +12377,18 @@
         <translation>Нажмите %1 дважды, чтобы выполнить выбранное действие</translation>
     </message>
     <message>
+        <source>管理员窗口里双击没反应</source>
+        <translation>Двойное нажатие не работает в окнах администратора</translation>
+    </message>
+    <message>
+        <source>管理员;任务管理器;注册表;没反应;提权;索引服务;admin;task manager;registry</source>
+        <translation>администратор;диспетчер задач;реестр;не реагирует;права;служба индекса;admin;task manager;registry</translation>
+    </message>
+    <message>
+        <source>查看索引服务</source>
+        <translation>Показать службу индекса</translation>
+    </message>
+    <message>
         <source>双击后做什么</source>
         <translation>Действие при двойном нажатии</translation>
     </message>
@@ -14552,6 +14564,34 @@
     <message>
         <source>索引服务已更新。</source>
         <translation>Индексный сервис обновлен.</translation>
+    </message>
+    <message>
+        <source>这个账户装不了索引服务（需要管理员权限）。</source>
+        <translation>Эта учётная запись не может установить службу индекса (нужны права администратора). </translation>
+    </message>
+    <message>
+        <source>这份 Win顺 是“只为我安装”的，不带索引服务。</source>
+        <translation>WinShun установлен только для вас, без службы индекса. </translation>
+    </message>
+    <message>
+        <source>还没装索引服务，装上就好。</source>
+        <translation>Служба индекса не установлена: установите её. </translation>
+    </message>
+    <message>
+        <source>索引服务没有在运行（可能被优化或安全软件停用了）。</source>
+        <translation>Служба индекса не запущена (возможно, отключена оптимизатором или антивирусом). </translation>
+    </message>
+    <message>
+        <source>索引服务的版本太旧。</source>
+        <translation>Служба индекса слишком старая. </translation>
+    </message>
+    <message>
+        <source>索引服务在运行，但没有接上按键监听。可以在“常规 › 诊断日志”导出诊断日志发给作者。</source>
+        <translation>Служба индекса работает, но прослушивание клавиш не подключилось. Экспортируйте диагностику в «Общие › Диагностические логи» и отправьте автору. </translation>
+    </message>
+    <message>
+        <source>任务管理器、注册表编辑器这类管理员窗口在前面时，Windows 不让普通程序听到按键：%1组合键在那些窗口里照常能用。</source>
+        <translation>В окнах администратора (диспетчер задач, редактор реестра) Windows не передаёт клавиши обычным программам. %1Сочетания клавиш там по-прежнему работают.</translation>
     </message>
     <message>
         <source>索引服务可以更新了</source>

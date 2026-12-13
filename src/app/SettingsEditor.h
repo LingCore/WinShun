@@ -42,6 +42,9 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString doubleTapAction READ doubleTapAction WRITE setDoubleTapAction NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList doubleTapActions READ doubleTapActions NOTIFY doubleTapActionsChanged FINAL)
     Q_PROPERTY(QString doubleTapKey READ doubleTapKey WRITE setDoubleTapKey NOTIFY changed FINAL) // ctrl | alt | shift
+    // Why a double tap goes unheard over administrators' windows now, said
+    // under it; empty while it is heard there (App::refreshDoubleTapNote).
+    Q_PROPERTY(QString doubleTapNote READ doubleTapNote NOTIFY doubleTapNoteChanged FINAL)
     Q_PROPERTY(QString doubleCtrlKey READ doubleCtrlKey WRITE setDoubleCtrlKey NOTIFY changed FINAL) // both | left | right
     // The Ctrl PowerToys' Find My Mouse also opens on with a double tap,
     // when that is one Win顺 listens to as well: left | right; empty when
@@ -523,6 +526,14 @@ public:
     void setDoubleTapAction(const QString& action);
     QVariantList doubleTapActions() const;
     void setDoubleTapPluginActions(const QVariantList& actions);
+    QString doubleTapNote() const { return m_doubleTapNote; }
+    void setDoubleTapNote(const QString& note) // set by the app
+    {
+        if (note == m_doubleTapNote)
+            return;
+        m_doubleTapNote = note;
+        emit doubleTapNoteChanged();
+    }
     QString doubleTapKey() const { return m_settings.doubleTapKey; }
     void setDoubleTapKey(const QString& key);
     QString doubleCtrlKey() const { return m_settings.doubleCtrlKey; }
@@ -1530,6 +1541,7 @@ signals:
     void numberKeysNoteChanged();
     void doubleCtrlClashChanged();
     void doubleTapActionsChanged();
+    void doubleTapNoteChanged();
     void trayActionsChanged();
     void opusFolderMenuChanged();
     void opusRestarted(); // setOpusFolderMenu started Opus again: it came to the front
@@ -1599,6 +1611,7 @@ private:
     QString m_clipboardQuickPasteError;
     QString m_doubleCtrlClash;
     QVariantList m_doubleTapPluginActions;
+    QString m_doubleTapNote;
     QString m_folderMenuHotkeyError;
     QString m_pastePlainHotkeyError;
     bool m_screenshotInstalled = false;

@@ -2972,6 +2972,11 @@ int runSettings(const QStringList& args)
         SystemTheme::setBackdropOn(editor->transparency() == u"on");
         SystemTheme::setUiSize(editor->uiSize());
     });
+    // --double-tap-note: the line under 双击修饰键呼出 as with no index service
+    // (GitHub #695), which a PC with one never shows.
+    if (args.contains(u"--double-tap-note"_s))
+        editor->setDoubleTapNote(App::tr("任务管理器、注册表编辑器这类管理员窗口在前面时，Windows 不让普通程序听到按键：%1组合键在那些窗口里照常能用。")
+                                     .arg(App::tr("还没装索引服务，装上就好。")));
     // --ocr-missing: 增强文字识别 and its models as on a computer without
     // them, whatever this one has (their 下载并安装, 从本地安装 and
     // 复制下载地址, GitHub #595): an empty components folder beside the

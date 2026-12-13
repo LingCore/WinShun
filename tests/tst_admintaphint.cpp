@@ -40,6 +40,20 @@ private slots:
         QCOMPARE(decide(f), Verdict::Show);
     }
 
+    // The settings' line under the double tap (GitHub #695): there while the
+    // tap goes unheard, not while the service's listener may still answer.
+    void settingsSayWhenItGoesUnheard()
+    {
+        for (const bool settled : {false, true}) {
+            QVERIFY(!unheardThere(Listener::Hears, settled));
+            QVERIFY(unheardThere(Listener::None, settled));
+            QVERIFY(unheardThere(Listener::Off, settled));
+            QVERIFY(unheardThere(Listener::Old, settled));
+        }
+        QVERIFY(!unheardThere(Listener::Connecting, false));
+        QVERIFY(unheardThere(Listener::Connecting, true));
+    }
+
     void eachConditionAlone_data()
     {
         QTest::addColumn<int>("which");

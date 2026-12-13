@@ -74,6 +74,14 @@ enum class Verdict : std::uint8_t {
     NoTray, // nowhere to show it: asked again later
 };
 
+// Whether a double tap goes unheard over administrators' windows now, worth
+// saying under it in the settings; not while the service's listener may still
+// be on its way (`settled` false).
+inline bool unheardThere(Listener l, bool settled)
+{
+    return l != Listener::Hears && (l != Listener::Connecting || settled);
+}
+
 inline bool told(const QStringList& shown, const QString& program)
 {
     return shown.contains(program, Qt::CaseInsensitive);

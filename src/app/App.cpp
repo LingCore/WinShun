@@ -2575,7 +2575,14 @@ void App::applyKeyListener(bool force)
             m_keyListenerMade.start();
             if ((doubleTap || !plainKeys.empty()) && m_keyListener->isActive())
                 m_serviceKeyListener = std::make_unique<ServiceKeyListener>(m_keyListener->window(),
-                    [listener = m_keyListener.get()](DWORD pid) { listener->setServiceProcess(pid); }, plainKeys);
+                    [this, listener = m_keyListener.get()](DWORD pid) {
+                        listener->setServiceProcess(pid);
+                        // Its first heartbeat follows at once: the settings'
+                        // line about it is right again after that.
+                        QMetaObject::invokeMethod(
+                            this, [this] { QTimer::singleShot(1500ms, this, &App::refreshDoubleTapNote); }, Qt::QueuedConnection);
+                    },
+                    plainKeys);
         }
     }
     if (m_keyListener) {
@@ -2666,6 +2673,7 @@ void App::applySettings(bool initial)
     applyFolderMenu(); // before the listener, which tells it double clicks
     applyDropPie(); // likewise its key
     applyKeyListener();
+    refreshDoubleTapNote();
     applyDialogs();
     applyClipboard(initial);
     applyTaskbar(initial);
@@ -6265,6 +6273,12 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             display[u"materials"_s] = win::materialsEnabled(); // 透明效果 on, no high contrast
             display[u"energy_saver"_s] = win::energySaverOn();
             context[u"display"_s] = display;
+            // "A double tap does nothing over Task Manager" (GitHub #695): who
+            // hears it there (admintap::Listener), and whether it is heard at all.
+            context[u"double_tap"_s] = QJsonObject {{u"enabled"_s, m_settings.anyDoubleTap()},
+                {u"key"_s, m_settings.doubleTapKey}, {u"elevated"_s, integrity::processElevated()},
+                {u"listening"_s, m_keyListener && m_keyListener->isActive()},
+                {u"over_administrator_windows"_s, QString::fromLatin1(admintap::name(tapListener()))}};
             if (m_clipWatcher)
                 context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
             // "Win顺 uses a lot of memory" (GitHub #459): what holds the memory
@@ -9923,6 +9937,51 @@ QString programTitle(HWND window, const std::shared_ptr<const AppList>& apps)
 
 } // namespace
 
+// The service's UIAccess listener for the double tap's key; an old one (from
+// before double Alt or Shift); a service that runs and has not answered yet;
+// one stopped or disabled; none. An elevated Win顺 hears every key itself.
+admintap::Listener App::tapListener() const
+{
+    using admintap::Listener;
+    if (integrity::processElevated() || (m_keyListener && m_keyListener->serviceTells()))
+        return Listener::Hears;
+    if (m_keyListener && m_keyListener->serviceActive())
+        return Listener::Old;
+    const ntfs::ServiceState state = ntfs::ServiceVolumeAccess::state();
+    return state == ntfs::ServiceState::NotInstalled ? Listener::None
+        : state == ntfs::ServiceState::Disabled || state == ntfs::ServiceState::Stopped ? Listener::Off
+                                                                                        : Listener::Connecting;
+}
+
+// Windows gives the keys typed over an administrator's window to no program
+// with normal rights: without the index service's listener a double tap does
+// nothing there and says nothing (GitHub #695). The settings say why.
+void App::refreshDoubleTapNote()
+{
+    if (!m_settingsEditor)
+        return;
+    using admintap::Listener;
+    const bool settled = m_keyListenerMade.isValid() && m_keyListenerMade.elapsed() >= kAdminTapSettleMs;
+    const Listener listener = m_keyListener && m_settings.anyDoubleTap() ? tapListener() : Listener::Hears;
+    if (!admintap::unheardThere(listener, settled)) {
+        m_settingsEditor->setDoubleTapNote({});
+        return;
+    }
+    QString why;
+    if (listener == Listener::None) {
+        why = !userIsAdministrator() ? tr("这个账户装不了索引服务（需要管理员权限）。")
+            : !QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s)
+            ? tr("这份 Win顺 是“只为我安装”的，不带索引服务。")
+            : tr("还没装索引服务，装上就好。");
+    } else {
+        why = listener == Listener::Off ? tr("索引服务没有在运行（可能被优化或安全软件停用了）。")
+            : listener == Listener::Old ? tr("索引服务的版本太旧。")
+                                        : tr("索引服务在运行，但没有接上按键监听。可以在“常规 › 诊断日志”导出诊断日志发给作者。");
+    }
+    m_settingsEditor->setDoubleTapNote(
+        tr("任务管理器、注册表编辑器这类管理员窗口在前面时，Windows 不让普通程序听到按键：%1组合键在那些窗口里照常能用。").arg(why));
+}
+
 // Any window came to the front: one of a program run as administrator is
 // looked at once it has stayed there a moment (adminTapCheck). Nothing to
 // look at when there is nothing to say: no double tap, Win顺 elevated (it
@@ -9950,19 +10009,7 @@ void App::adminTapCheck()
         return; // the usual case: not even logged
     f.elevated = integrity::elevated(front);
     f.doubleTap = m_settings.anyDoubleTap() && m_keyListener->isActive();
-    // Who hears the tap there: the service's UIAccess listener for this key;
-    // an old one (from before double Alt or Shift); a service that runs and
-    // has not answered yet; one stopped or disabled; none.
-    if (integrity::processElevated() || m_keyListener->serviceTells()) {
-        f.listener = Listener::Hears;
-    } else if (m_keyListener->serviceActive()) {
-        f.listener = Listener::Old;
-    } else {
-        const ntfs::ServiceState state = ntfs::ServiceVolumeAccess::state();
-        f.listener = state == ntfs::ServiceState::NotInstalled ? Listener::None
-            : state == ntfs::ServiceState::Disabled || state == ntfs::ServiceState::Stopped ? Listener::Off
-                                                                                               : Listener::Connecting;
-    }
+    f.listener = tapListener();
     f.settled = m_keyListenerMade.isValid() && m_keyListenerMade.elapsed() >= kAdminTapSettleMs;
     f.trayShown = m_messages && m_messages->trayVisible();
     f.program = foreground::programOf(front);
@@ -11285,6 +11332,7 @@ void App::refreshIndexAccess()
     }
     state.note = notes.join(u'\n');
     m_settingsEditor->setIndexAccessState(state);
+    refreshDoubleTapNote(); // the same service makes the double tap heard everywhere
 }
 
 void App::installIndexService(bool install)

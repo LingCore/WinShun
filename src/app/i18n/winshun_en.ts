@@ -12349,6 +12349,18 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Tap %1 twice to perform the action selected below</translation>
     </message>
     <message>
+        <source>管理员窗口里双击没反应</source>
+        <translation>Double tap does nothing over administrator windows</translation>
+    </message>
+    <message>
+        <source>管理员;任务管理器;注册表;没反应;提权;索引服务;admin;task manager;registry</source>
+        <translation>administrator;task manager;registry;no response;elevated;index service;管理员;任务管理器</translation>
+    </message>
+    <message>
+        <source>查看索引服务</source>
+        <translation>Show the index service</translation>
+    </message>
+    <message>
         <source>双击后做什么</source>
         <translation>Double-tap action</translation>
     </message>
@@ -14514,6 +14526,34 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>索引服务已更新。</source>
         <translation>The index service is updated.</translation>
+    </message>
+    <message>
+        <source>这个账户装不了索引服务（需要管理员权限）。</source>
+        <translation>This account cannot install the index service (it takes administrator rights). </translation>
+    </message>
+    <message>
+        <source>这份 Win顺 是“只为我安装”的，不带索引服务。</source>
+        <translation>This WinShun was installed for you only, which has no index service. </translation>
+    </message>
+    <message>
+        <source>还没装索引服务，装上就好。</source>
+        <translation>The index service is not installed; installing it fixes this. </translation>
+    </message>
+    <message>
+        <source>索引服务没有在运行（可能被优化或安全软件停用了）。</source>
+        <translation>The index service is not running (an optimizer or security program may have disabled it). </translation>
+    </message>
+    <message>
+        <source>索引服务的版本太旧。</source>
+        <translation>The index service is too old. </translation>
+    </message>
+    <message>
+        <source>索引服务在运行，但没有接上按键监听。可以在“常规 › 诊断日志”导出诊断日志发给作者。</source>
+        <translation>The index service runs but its key listener did not connect. Export the diagnostics under General › Diagnostic logs and send them to the author. </translation>
+    </message>
+    <message>
+        <source>任务管理器、注册表编辑器这类管理员窗口在前面时，Windows 不让普通程序听到按键：%1组合键在那些窗口里照常能用。</source>
+        <translation>Over administrator windows such as Task Manager or Registry Editor, Windows lets no ordinary program hear the keys. %1A key combination still works there.</translation>
     </message>
     <message>
         <source>索引服务可以更新了</source>

@@ -3238,6 +3238,22 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #695: said only while it is so
+                    id: doubleTapNoteRow
+                    objectName: "doubleTapNoteRow"
+                    sub: true
+                    shown: window.editor.doubleTapNote.length > 0
+                    title: qsTr("管理员窗口里双击没反应")
+                    description: window.editor.doubleTapNote
+                    keywords: qsTr("管理员;任务管理器;注册表;没反应;提权;索引服务;admin;task manager;registry").split(";")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("查看索引服务")
+                        onClicked: window.showPlace("indexService")
+                    }
+                }
+
                 SettingRow {
                     id: doubleTapActionRow
                     sub: true
