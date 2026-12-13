@@ -185,6 +185,14 @@
         <translation>Новая группа: следующие номера снова считаются с 1</translation>
     </message>
     <message>
+        <source>清除全部</source>
+        <translation>Удалить всё</translation>
+    </message>
+    <message>
+        <source>删掉画的所有标注，按 Ctrl+Z 可以撤销</source>
+        <translation>Удалить все пометки; Ctrl+Z вернёт их</translation>
+    </message>
+    <message>
         <source>上移一层</source>
         <translation>Вверх на один слой</translation>
     </message>
@@ -380,6 +388,14 @@
         <translation>Переместить панель инструментов</translation>
     </message>
     <message>
+        <source>橡皮擦</source>
+        <translation>Ластик</translation>
+    </message>
+    <message>
+        <source>橡皮擦：点一下或划过画好的标注，把它删掉</source>
+        <translation>Ластик: щёлкните или проведите по пометкам, чтобы удалить их</translation>
+    </message>
+    <message>
         <source>公式</source>
         <translation>Формула</translation>
     </message>
@@ -566,6 +582,10 @@
     <message>
         <source>写完文字（Enter 换行；序号旁的字 Enter 就写完）</source>
         <translation>Завершить текст (Enter — перенос строки; для слов под номером Enter — завершить ввод)</translation>
+    </message>
+    <message>
+        <source>橡皮擦：点或划过标注删掉它；面板里可清除全部</source>
+        <translation>Ластик: щёлкните или проведите по пометкам; на панели есть «Удалить всё»</translation>
     </message>
     <message>
         <source>保存到原文件</source>
@@ -959,6 +979,10 @@
     <message>
         <source>关掉“%1”</source>
         <translation>Выключить «%1»</translation>
+    </message>
+    <message>
+        <source>收起橡皮擦</source>
+        <translation>Убрать ластик</translation>
     </message>
     <message>
         <source>隐藏工具条</source>
@@ -2046,6 +2070,10 @@
     <message>
         <source>撤销</source>
         <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>橡皮擦</source>
+        <translation>Ластик</translation>
     </message>
     <message>
         <source>重做</source>

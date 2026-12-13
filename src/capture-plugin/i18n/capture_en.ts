@@ -185,6 +185,14 @@
         <translation>New group: the next numbers count from 1 again</translation>
     </message>
     <message>
+        <source>清除全部</source>
+        <translation>Clear all</translation>
+    </message>
+    <message>
+        <source>删掉画的所有标注，按 Ctrl+Z 可以撤销</source>
+        <translation>Remove all annotations; Ctrl+Z brings them back</translation>
+    </message>
+    <message>
         <source>上移一层</source>
         <translation>Up one layer</translation>
     </message>
@@ -380,6 +388,14 @@
         <translation>Move toolbar</translation>
     </message>
     <message>
+        <source>橡皮擦</source>
+        <translation>Eraser</translation>
+    </message>
+    <message>
+        <source>橡皮擦：点一下或划过画好的标注，把它删掉</source>
+        <translation>Eraser: click or drag over annotations to remove them</translation>
+    </message>
+    <message>
         <source>公式</source>
         <translation>Formula</translation>
     </message>
@@ -566,6 +582,10 @@
     <message>
         <source>写完文字（Enter 换行；序号旁的字 Enter 就写完）</source>
         <translation>Finish the text (Enter breaks the line; for the words by a number, Enter finishes them)</translation>
+    </message>
+    <message>
+        <source>橡皮擦：点或划过标注删掉它；面板里可清除全部</source>
+        <translation>Eraser: click or drag over annotations; its panel has Clear all</translation>
     </message>
     <message>
         <source>保存到原文件</source>
@@ -959,6 +979,10 @@
     <message>
         <source>关掉“%1”</source>
         <translation>Turn off “%1”</translation>
+    </message>
+    <message>
+        <source>收起橡皮擦</source>
+        <translation>Put the eraser away</translation>
     </message>
     <message>
         <source>隐藏工具条</source>
@@ -2046,6 +2070,10 @@
     <message>
         <source>撤销</source>
         <translation>Undo</translation>
+    </message>
+    <message>
+        <source>橡皮擦</source>
+        <translation>Eraser</translation>
     </message>
     <message>
         <source>重做</source>

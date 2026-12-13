@@ -858,7 +858,7 @@ void CaptureEditor::mouseReleased(qreal x, qreal y, int button)
 
 void CaptureEditor::mouseDoubleClicked(qreal x, qreal y)
 {
-    if (!m_open || m_space)
+    if (!m_open || m_space || m_model.erasing()) // the eraser's second click goes on to its release
         return;
     // The second press began a gesture that the double click replaces.
     if (m_model.gestureActive() && !m_model.pathActive())
@@ -1052,7 +1052,7 @@ bool CaptureEditor::editorTakes(QKeyCombination combination) const
                 return true;
         }
         switch (key) {
-        case Qt::Key_I: case Qt::Key_Z: case Qt::Key_Escape: case Qt::Key_Return: case Qt::Key_Enter:
+        case Qt::Key_I: case Qt::Key_X: case Qt::Key_Z: case Qt::Key_Escape: case Qt::Key_Return: case Qt::Key_Enter:
         case Qt::Key_Delete: case Qt::Key_Backspace: case Qt::Key_BracketLeft: case Qt::Key_BracketRight:
         case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
         case Qt::Key_PageUp: case Qt::Key_PageDown: case Qt::Key_Home: case Qt::Key_End:

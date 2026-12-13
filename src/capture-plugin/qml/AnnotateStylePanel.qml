@@ -816,6 +816,15 @@ Item {
             onClicked: panel.annot.smartRedact()
         }
 
+        WordButton { // the eraser's one choice: all of it at once
+            objectName: "eraserClearAll"
+            visible: panel.p.erasing === true
+            enabled: panel.p.canClear === true
+            words: qsTr("清除全部")
+            tip: qsTr("删掉画的所有标注，按 Ctrl+Z 可以撤销")
+            onClicked: panel.annot.clearAll()
+        }
+
         Separator { visible: panel.showObject }
         Row { // the selected object: a layer up, a layer down, away
             visible: panel.showObject

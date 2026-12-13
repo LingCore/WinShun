@@ -216,8 +216,10 @@ CaptureSession::CaptureSession(QObject* parent)
     connect(&m_annot, &AnnotationModel::toolChanged, this, [this] {
         if (m_toolQuiet || !m_annot.active())
             return;
-        m_handTool = m_annot.tool();
         m_toolArmed = false;
+        if (m_annot.erasing())
+            return; // no tool to keep for the next capture: the one before stays
+        m_handTool = m_annot.tool();
         if (m_handTool >= 0)
             m_lastTool = m_handTool;
     });
@@ -266,6 +268,8 @@ QStringList CaptureSession::keyHintRows() const
         if (kind != annot::Kind::Text && kind != annot::Kind::Number && kind != annot::Kind::Redact)
             rows.append(u"shift"_s);
         rows.append({u"width"_s, u"undo"_s, u"delete"_s, u"toolOff"_s, u"hide"_s});
+    } else if (m_annot.active() && m_annot.erasing()) {
+        rows = {u"undo"_s, u"eraserOff"_s, u"hide"_s};
     } else {
         rows = {u"copy"_s};
         if (m_annot.keys().has(KeyAction::Save)) // none when the user cleared it (#187)
@@ -1026,7 +1030,7 @@ bool CaptureSession::magnifierWanted() const
         return true;
     if (m_annot.picking())
         return true;
-    if (m_annot.tool() >= 0 || m_annot.editingText() || m_annot.editingNumber() || m_annot.pathActive())
+    if (m_annot.tool() >= 0 || m_annot.erasing() || m_annot.editingText() || m_annot.editingNumber() || m_annot.pathActive())
         return false;
     bool theirs = false; // an object under the pointer, a handle of the selected one
     cursorShapeAt(m_cursorScreen, m_cursorAt, &theirs);
@@ -1370,6 +1374,10 @@ void CaptureSession::doubleClick(int screen, QPoint p)
         publish();
         return;
     }
+    // With the eraser two quick clicks are two clicks: the second one's press
+    // is erasing already, so it goes on to its release.
+    if (m_annot.erasing() && m_phase == Phase::Annotating)
+        return;
     // A text or a number under it opens for editing; on any annotation it
     // never copies (3.6). On the bare picture it does, with a tool on too:
     // nobody has to put the tool down first.

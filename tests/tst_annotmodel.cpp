@@ -440,6 +440,79 @@ private slots:
         QCOMPARE(m.document().items[0].points, (QList<QPointF> {{50.5, 50.5}, {250.5, 100.5}}));
     }
 
+    // The eraser: a press or a drag takes away what its tip touches (a whole
+    // drag is one undo step), nothing is drawn; 清除全部 takes all at once.
+    void eraserTakesWhatItTouches()
+    {
+        Rig rig;
+        auto& m = rig.model;
+        Screen screen(m);
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, {20, 20}, {80, 80});
+        m.setTool(toolIndex(Kind::Line));
+        drag(m, {150, 20}, {150, 120});
+        drag(m, {250, 20}, {250, 120});
+        drag(m, {350, 20}, {350, 120});
+        QCOMPARE(m.itemCount(), 4);
+        const Document drawn = m.document();
+
+        QVERIFY(m.key(Qt::Key_X, {}));
+        QVERIFY(m.erasing());
+        QCOMPARE(m.tool(), -1);
+        QVERIFY(m.panelVisible());
+        QCOMPARE(m.panel().value(u"canClear"_s).toBool(), true);
+
+        // Where nothing is: nothing taken, nothing drawn.
+        click(m, {200, 200});
+        QCOMPARE(m.document(), drawn);
+
+        // One quick drag over two lines, one move: both gone, one step.
+        press(m, {120, 60});
+        m.move({280, 60}, {});
+        m.release({280, 60});
+        QCOMPARE(m.itemCount(), 2);
+        CHECK_SCREEN(screen);
+        m.undo();
+        QCOMPARE(m.document(), drawn);
+        CHECK_SCREEN(screen);
+        m.redo();
+        QCOMPARE(m.itemCount(), 2);
+        m.undo();
+
+        // Esc while the button is held puts back what it took.
+        press(m, {150, 60});
+        QCOMPARE(m.itemCount(), 3);
+        QVERIFY(m.escape());
+        m.release({150, 60});
+        QCOMPARE(m.document(), drawn);
+        QVERIFY(m.erasing());
+
+        // Two quick clicks of it are two clicks: the capture is not copied by them.
+        QVERIFY(m.doubleClick({200, 200}, true));
+
+        m.clearAll();
+        QCOMPARE(m.itemCount(), 0);
+        QCOMPARE(m.panel().value(u"canClear"_s).toBool(), false);
+        CHECK_SCREEN(screen);
+        m.undo();
+        QCOMPARE(m.document(), drawn);
+
+        // Put away by Esc, and by taking up a tool.
+        QVERIFY(m.escape());
+        QVERIFY(!m.erasing());
+        m.setErasing(true);
+        m.setTool(toolIndex(Kind::Pen));
+        QVERIFY(!m.erasing());
+        QCOMPARE(m.tool(), toolIndex(Kind::Pen));
+        // And the tool's key again, not the eraser's, when the user gave X to an action of their own (#455).
+        m.setTool(-1);
+        CaptureKeys keys;
+        keys.set(KeyAction::Hang, QKeyCombination(Qt::Key_X));
+        m.setKeys(keys);
+        QVERIFY(!m.key(Qt::Key_X, {}));
+        QCOMPARE(m.eraserKeyText(), QString());
+    }
+
     void connectedLines()
     {
         Rig rig;
@@ -1571,7 +1644,7 @@ private slots:
         QVERIFY(m.key(Qt::Key_R, {}));
         QVERIFY(m.key(Qt::Key_E, {}));
         QCOMPARE(m.tool(), toolIndex(Kind::Ellipse));
-        QVERIFY(!m.key(Qt::Key_X, {}));
+        QVERIFY(!m.key(Qt::Key_J, {})); // no one's
     }
 
     // #57: typing goes on straight into a label to the right of a number put down,

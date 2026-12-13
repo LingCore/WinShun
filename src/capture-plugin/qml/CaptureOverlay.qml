@@ -172,7 +172,8 @@ Window {
             // white beside one of black so that it shows on any picture. Not
             // on a selection too small to divide, nor with a tool in hand.
             model: overlay.session.gridLines && overlay.selection.width >= 48 && overlay.selection.height >= 48
-                   && (overlay.annotation === null || overlay.annotation.tool < 0) ? [[1, 0], [2, 0], [0, 1], [0, 2]] : []
+                   && (overlay.annotation === null || (overlay.annotation.tool < 0 && !overlay.annotation.erasing))
+                   ? [[1, 0], [2, 0], [0, 1], [0, 2]] : []
 
             delegate: Item {
                 id: third
@@ -248,7 +249,8 @@ Window {
         screenModel: overlay.screenModel
         area: overlay.annotationArea
         shown: overlay.selectedHere && !overlay.screenModel.adjusting && !overlay.session.sizeEditing
-               && overlay.annotation !== null && overlay.annotation.tool < 0 && !overlay.annotation.gestureActive
+               && overlay.annotation !== null && overlay.annotation.tool < 0 && !overlay.annotation.erasing
+               && !overlay.annotation.gestureActive
     }
 
     CaptureKeyHints { // the keys for now, in a bottom corner (under the toolbar and the magnifier)

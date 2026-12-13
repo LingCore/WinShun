@@ -313,12 +313,24 @@ Item {
     // ---- the buttons, each made where the rows above name it ----
 
     readonly property var parts: ({
-        undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
+        eraser: eraserPart, undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
         qr: qrPart, long: longPart, record: recordPart, delay: delayPart, round: roundPart, pin: pinPart, hang: hangPart,
         save: savePart,
         help: helpPart, cancel: cancelPart, copy: copyPart
     })
 
+    Component { // in hand as a tool is: a second click, its key, Esc or a tool puts it away
+        id: eraserPart
+        ActionButton {
+            objectName: "captureToolbarEraser"
+            glyph: bar.buttons.glyphs.eraser
+            name: qsTr("橡皮擦")
+            tipText: qsTr("橡皮擦：点一下或划过画好的标注，把它删掉")
+            tipKeys: bar.annot ? bar.annot.eraserKeyText : ""
+            checked: bar.annot !== null && bar.annot.erasing
+            onClicked: bar.annot.erasing = !bar.annot.erasing
+        }
+    }
     Component {
         id: undoPart
         ActionButton {
@@ -807,7 +819,7 @@ Item {
     component SelectButton: Item {
         id: select
 
-        readonly property bool current: bar.annot !== null && bar.annot.tool < 0
+        readonly property bool current: bar.annot !== null && bar.annot.tool < 0 && !bar.annot.erasing
         property string tipText: qsTr("选择：点选画好的标注，再移动、修改或删除")
         property string tipKeys: "Esc"
 

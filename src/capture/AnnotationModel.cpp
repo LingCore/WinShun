@@ -61,6 +61,7 @@ constexpr int kMaxNumber = 99999;
 constexpr int kNotch = 120;
 constexpr qint64 kNotchMs = 60;
 constexpr int kMaxNotches = 8; // steps one event may take (a free-spinning wheel)
+constexpr int kEraserSize = 20; // the eraser's tip across, logical px
 
 bool usesWidth(Kind kind)
 {
@@ -414,6 +415,7 @@ struct AnnotationModel::Private {
     annot::StrokeSampler strokeSampler;
     QPoint pressAt;
     QPoint last;
+    QPoint erasedTo; // Erase: how far along the way the tip has been looked under
     Qt::KeyboardModifiers modifiers;
     annot::Item before; // Draw: the item as the press made it; Reshape: the item before
     int handle = -1; // Reshape: of the item (BoxHandle, LineHandle); Crop: a Handle of Geometry.h
@@ -463,6 +465,7 @@ struct AnnotationModel::Private {
     // its value is no longer this.
     struct Shown {
         int tool = -1;
+        bool erasing = false;
         bool canUndo = false;
         bool canRedo = false;
         QString undoLabel;
@@ -605,6 +608,7 @@ void AnnotationModel::reset()
     m_stack.clear();
     m_compositor->clear();
     m_tool = -1;
+    m_erasing = false;
     m_picked.clear();
     m_editing.reset();
     d->editPointer = QPoint(-1, -1);
@@ -725,12 +729,13 @@ annot::Document AnnotationModel::committed() const
 
 void AnnotationModel::setTool(int tool)
 {
-    if (tool < -1 || tool >= int(annot::tools().size()) || tool == m_tool)
+    if (tool < -1 || tool >= int(annot::tools().size()) || (tool == m_tool && !m_erasing))
         return;
     finishPath();
     if (m_gesture != Gesture::None)
         cancelGesture();
     commitPending();
+    m_erasing = false;
     m_numberEdit.reset();
     // An object of another kind is let go of: the panel then shows the new
     // tool's style, which is what the next drawing gets.
@@ -748,6 +753,42 @@ void AnnotationModel::setTool(int tool)
     // text is read for it now, if the scan did not start on its own.
     if (toolKind() == Kind::Redact && !d->smart.ready && !d->smart.scanning)
         smartStart(false);
+    sync();
+}
+
+// The eraser is no tool (it draws nothing, has no style of its own): the
+// tool is put down for it, and any tool taken up puts it away (setTool).
+void AnnotationModel::setErasing(bool on)
+{
+    if (on == m_erasing || (on && !active()))
+        return;
+    finishPath();
+    if (m_gesture != Gesture::None)
+        cancelGesture();
+    commitPending();
+    m_numberEdit.reset();
+    m_picking = false;
+    m_picked.clear();
+    if (on)
+        m_tool = -1;
+    m_erasing = on;
+    d->wheelSum = 0;
+    sync();
+}
+
+void AnnotationModel::clearAll()
+{
+    if (!active() || m_gesture != Gesture::None)
+        return;
+    finishPath();
+    commitPending();
+    m_numberEdit.reset();
+    m_picked.clear();
+    QList<quint32> ids;
+    for (const annot::Item& item : std::as_const(m_document.items))
+        ids.append(item.id);
+    if (!ids.isEmpty())
+        push(std::make_unique<annot::RemoveItems>(ids));
     sync();
 }
 
@@ -790,7 +831,7 @@ QString AnnotationModel::redoLabel() const
 
 bool AnnotationModel::panelVisible() const
 {
-    return active() && (m_tool >= 0 || !m_picked.isEmpty() || m_editing.has_value());
+    return active() && (m_tool >= 0 || m_erasing || !m_picked.isEmpty() || m_editing.has_value());
 }
 
 QVariantMap AnnotationModel::panel() const
@@ -806,6 +847,10 @@ QVariantMap AnnotationModel::panel() const
         m[u"selected"_s] = false;
         m[u"canRaise"_s] = false;
         m[u"canLower"_s] = false;
+        if (m_erasing) { // the eraser's row: 清除全部 alone
+            m[u"erasing"_s] = true;
+            m[u"canClear"_s] = !m_document.items.isEmpty();
+        }
         return m;
     }
     const Kind kind = target->kind;
@@ -1159,7 +1204,7 @@ int AnnotationModel::cropHandleAt(QPoint p) const
     if (!m_editor || m_gesture != Gesture::None || m_editing || m_document.crop.isEmpty())
         return 0;
     const QRect crop = m_document.crop;
-    if (crop.contains(p) && (m_tool >= 0 || itemAt(p)))
+    if (crop.contains(p) && (m_tool >= 0 || m_erasing || itemAt(p)))
         return 0;
     const Handle h = ws::capture::handleAt(crop, p, reach());
     return h == Handle::None || h == Handle::Move ? 0 : int(h);
@@ -1391,8 +1436,9 @@ void AnnotationModel::keepValid()
 void AnnotationModel::sync()
 {
     Private::Shown& s = d->shown;
-    if (m_tool != s.tool) {
+    if (m_tool != s.tool || m_erasing != s.erasing) {
         s.tool = m_tool;
+        s.erasing = m_erasing;
         emit toolChanged();
     }
     const bool undo = canUndo();
@@ -1566,6 +1612,11 @@ bool AnnotationModel::pressSecond(QPoint p, Qt::KeyboardModifiers modifiers)
         return true;
     }
     d->reopenWords = false;
+    if (m_erasing) {
+        startErase(p);
+        sync();
+        return true;
+    }
     if (const std::optional<Kind> kind = toolKind()) {
         // 3.6, step 4: the selected objects move, a text is edited, a number
         // picked up; anything else inside the selection is drawn on.
@@ -1627,6 +1678,54 @@ bool AnnotationModel::pressSecond(QPoint p, Qt::KeyboardModifiers modifiers)
         sync();
     }
     return false;
+}
+
+qreal AnnotationModel::eraserRadius() const
+{
+    return kEraserSize * factor() / 2; // as wide on the screen at any zoom
+}
+
+void AnnotationModel::startErase(QPoint p)
+{
+    m_picked.clear();
+    d->command.reset();
+    d->applied = false;
+    d->dragging = false;
+    d->pressAt = d->last = d->erasedTo = p;
+    m_gesture = Gesture::Erase;
+    eraseTo(p);
+}
+
+// Looked under at steps no longer than the tip's radius, so a quick drag jumps
+// over nothing. All that one drag takes is one removal (one undo step, and Esc
+// mid-drag puts all of it back): made again, with the new ones, as it grows.
+void AnnotationModel::eraseTo(QPoint p)
+{
+    const qreal radius = eraserRadius();
+    const QPointF from(d->erasedTo);
+    const QPointF way = QPointF(p) - from;
+    d->erasedTo = p;
+    const int steps = std::max(1, static_cast<int>(std::ceil(std::hypot(way.x(), way.y()) / radius)));
+    annot::Document left = m_document; // what is still there
+    QList<quint32> hit;
+    for (int i = 1; i <= steps; ++i) {
+        const QPointF at = from + way * (qreal(i) / steps);
+        while (const std::optional<quint32> id = annot::hitTest(left, at, radius)) {
+            hit.append(*id);
+            left.items.removeIf([&](const annot::Item& item) { return item.id == *id; });
+        }
+    }
+    if (hit.isEmpty())
+        return;
+    annot::Change change;
+    if (d->command) {
+        hit = static_cast<const annot::RemoveItems*>(d->command.get())->ids + hit;
+        change = d->command->revert(m_document);
+    }
+    d->command = std::make_unique<annot::RemoveItems>(hit);
+    change.merge(d->command->apply(m_document));
+    d->applied = true;
+    touched(change);
 }
 
 void AnnotationModel::startDraw(Kind kind, QPoint p, Qt::KeyboardModifiers modifiers)
@@ -1875,7 +1974,7 @@ annot::Item AnnotationModel::strokeTo(const annot::Item& stroke, QPoint p, bool 
 void AnnotationModel::move(QPoint p, Qt::KeyboardModifiers modifiers)
 {
     if (m_gesture == Gesture::None
-        || (!d->command && m_gesture != Gesture::Marquee && m_gesture != Gesture::MoveEditing))
+        || (!d->command && m_gesture != Gesture::Marquee && m_gesture != Gesture::MoveEditing && m_gesture != Gesture::Erase))
         return;
     d->last = p;
     d->modifiers = modifiers;
@@ -1889,6 +1988,10 @@ void AnnotationModel::move(QPoint p, Qt::KeyboardModifiers modifiers)
 // and applied again, the old place and the new one drawn again (3.7).
 void AnnotationModel::updateGesture()
 {
+    if (m_gesture == Gesture::Erase) {
+        eraseTo(d->last);
+        return;
+    }
     if (!d->command && m_gesture != Gesture::Marquee && m_gesture != Gesture::MoveEditing)
         return;
     const bool constrain = d->modifiers & Qt::ShiftModifier;
@@ -2001,6 +2104,7 @@ void AnnotationModel::updateGesture()
         touched(change);
         break;
     }
+    case Gesture::Erase: // eraseTo(), above
     case Gesture::None:
         break;
     }
@@ -2179,6 +2283,9 @@ void AnnotationModel::finishGesture()
         m_stack.pushApplied(std::move(command), now());
         break;
     }
+    case Gesture::Erase:
+        m_stack.pushApplied(std::move(command), now());
+        break;
     case Gesture::Marquee:
     case Gesture::MoveEditing:
     case Gesture::None:
@@ -2221,6 +2328,7 @@ int AnnotationModel::cursorAt(QPoint p) const
         return cursorFor(Handle(d->handle));
     case Gesture::Marquee:
     case Gesture::Draw:
+    case Gesture::Erase:
         return Qt::CrossCursor;
     case Gesture::None:
         break;
@@ -2243,6 +2351,8 @@ int AnnotationModel::cursorAt(QPoint p) const
         return handleCursor(*find(single()), handle);
     if (const int crop = cropHandleAt(p); crop != 0)
         return cursorFor(Handle(crop));
+    if (m_erasing)
+        return room().contains(p) || itemAt(p) ? Qt::CrossCursor : -1;
     if (const std::optional<Kind> kind = toolKind()) {
         if (onSelected(p))
             return Qt::SizeAllCursor;
@@ -2262,6 +2372,8 @@ AnnotationModel::BrushTip AnnotationModel::brushTipAt(QPoint p) const
 {
     if (m_picking || m_gesture == Gesture::Marquee || cursorAt(p) != Qt::CrossCursor)
         return {};
+    if (m_erasing) // a faint disc, what it takes away under it
+        return {std::max(1, qRound(2 * eraserRadius() / dpr())), qRgba(255, 255, 255, 96)};
     const std::optional<Kind> kind = toolKind();
     if (!kind)
         return {};
@@ -2289,6 +2401,8 @@ bool AnnotationModel::doubleClick(QPoint p, bool finishes)
         return true;
     if (!active())
         return false;
+    if (m_erasing) // two quick clicks of the eraser are two clicks: nothing is copied or opened
+        return true;
     // The capture's double click finishes it with a tool on too (no stepping
     // out of the tool first). Its first click was only a click: what that put
     // down is taken back, an empty text box, a dot of the pen, a number.
@@ -2336,6 +2450,8 @@ bool AnnotationModel::doubleClick(QPoint p, bool finishes)
 
 bool AnnotationModel::wheel(int angleDelta, qint64 nowMs)
 {
+    if (m_erasing)
+        return true; // one size: the wheel does nothing else under the eraser either
     if (!styleTarget())
         return false;
     if (angleDelta == 0 || m_gesture != Gesture::None)
@@ -2393,7 +2509,7 @@ bool AnnotationModel::key(int key, Qt::KeyboardModifiers modifiers)
         return true;
     }
 
-    enum class Action { None, Tool, Undo, Redo, Delete, Nudge, Smaller, Bigger, Lower, Raise, Pick, SelectAll, Duplicate };
+    enum class Action { None, Tool, Erase, Undo, Redo, Delete, Nudge, Smaller, Bigger, Lower, Raise, Pick, SelectAll, Duplicate };
     Action action = Action::None;
     int toolIndex = -1;
     QPoint delta;
@@ -2415,6 +2531,9 @@ bool AnnotationModel::key(int key, Qt::KeyboardModifiers modifiers)
             switch (key) {
             case Qt::Key_I:
                 action = Action::Pick;
+                break;
+            case Qt::Key_X: // the eraser, as a tool's letter (#455: the user's own key keeps it)
+                action = m_keys.captureTakesLetter(key) ? Action::None : Action::Erase;
                 break;
             case Qt::Key_Delete:
             case Qt::Key_Backspace:
@@ -2483,6 +2602,9 @@ bool AnnotationModel::key(int key, Qt::KeyboardModifiers modifiers)
     switch (action) {
     case Action::Tool:
         setTool(m_tool == toolIndex ? -1 : toolIndex); // the key that opened a tool closes it
+        return true;
+    case Action::Erase:
+        setErasing(!m_erasing);
         return true;
     case Action::Undo:
         undo();
@@ -2566,7 +2688,7 @@ bool AnnotationModel::escape(bool exitTool)
     }
     // Step back cleanly to neutral selection mode before handing Esc to the
     // host (which parks/discards edits or closes the editor, GitHub #415).
-    if (exitTool && m_tool >= 0) {
+    if (exitTool && (m_tool >= 0 || m_erasing)) {
         m_picked.clear();
         setTool(-1);
         return true;

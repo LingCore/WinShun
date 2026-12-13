@@ -118,6 +118,8 @@ Item {
         case "undo": return { keys: ["Ctrl+Z", "Ctrl+Y"], text: qsTr("撤销 / 重做") }
         case "delete": return { keys: ["Delete"], text: qsTr("删除选中的对象") }
         case "toolOff": return { keys: [toolKey, "Esc"], text: tool ? qsTr("关掉“%1”").arg(tool.name) : "" }
+        case "eraserOff": return { keys: [annot ? annot.eraserKeyText : "", "Esc"].filter(key => key.length > 0),
+                                   text: qsTr("收起橡皮擦") }
         case "hide": return { keys: ["H"], text: qsTr("隐藏工具条") }
         }
         return { keys: [], text: "" }

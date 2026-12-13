@@ -911,7 +911,8 @@ private slots:
         namespace toolbar = ws::capture::toolbar;
         const toolbar::Rows own = toolbar::defaultRows();
         QCOMPARE(own[0], (QStringList {u"rect"_s, u"ellipse"_s, u"arrow"_s, u"pen"_s, u"text"_s, u"number"_s, u"mosaic"_s,
-                             u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s, u"copy"_s}));
+                             u"eraser"_s, u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s,
+                             u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"table"_s, u"formula"_s,
                              u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);
@@ -947,6 +948,12 @@ private slots:
         const toolbar::Rows updated = toolbar::rowsFrom(toolbar::joined(older));
         QCOMPARE(updated[0].mid(1, 2), (QStringList {u"ocr"_s, u"table"_s}));
         QVERIFY(!updated[1].contains(u"table"_s));
+        // One saved before the eraser: it comes after 打码, in the row that one is in.
+        toolbar::Rows before = own;
+        before[0].removeAll(u"eraser"_s);
+        before[0].removeAll(u"mosaic"_s);
+        before[1].prepend(u"mosaic"_s);
+        QCOMPARE(toolbar::rowsFrom(toolbar::joined(before))[1].first(2), (QStringList {u"mosaic"_s, u"eraser"_s}));
         // Where the user put it since is where it stays.
         toolbar::Rows apart = own;
         apart[1].removeAll(u"table"_s);

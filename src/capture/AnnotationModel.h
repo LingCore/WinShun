@@ -48,6 +48,10 @@ class AnnotationModel : public QObject {
 
     // The tool's index in annot::tools() (the toolbar's order); -1: none.
     Q_PROPERTY(int tool READ tool WRITE setTool NOTIFY toolChanged FINAL)
+    // The eraser is in hand (no tool then): a press or a drag takes away what
+    // its round tip touches, one undo step for the whole drag.
+    Q_PROPERTY(bool erasing READ erasing WRITE setErasing NOTIFY toolChanged FINAL)
+    Q_PROPERTY(QString eraserKeyText READ eraserKeyText NOTIFY keysChanged FINAL) // "X"; empty: the user's own key has it (#455)
     // [{kind, name (translated), letter, digit, glyph}] in the toolbar's order.
     Q_PROPERTY(QVariantList tools READ toolList NOTIFY keysChanged FINAL) // a letter goes to the user's own key (#455)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged FINAL)
@@ -214,6 +218,11 @@ public:
 
     int tool() const { return m_tool; }
     void setTool(int tool); // index into annot::tools(); -1: none; ends a text under way
+    bool erasing() const { return m_erasing; }
+    void setErasing(bool on); // the eraser taken up (puts the tool down) or put away
+    QString eraserKeyText() const { return m_keys.captureTakesLetter(Qt::Key_X) ? QString() : QStringLiteral("X"); }
+    // The eraser's 清除全部: every annotation, in one step undo brings back.
+    Q_INVOKABLE void clearAll();
     bool pathActive() const;
     Q_INVOKABLE bool finishPath(bool closed = false);
     QVariantList toolList() const;
@@ -412,7 +421,7 @@ signals:
     void notice(const QString& text);
 
 private:
-    enum class Gesture { None, Draw, Move, MoveEditing, Reshape, Crop, Marquee };
+    enum class Gesture { None, Draw, Move, MoveEditing, Reshape, Crop, Marquee, Erase };
     // What a style change goes to (3.5): the text being typed, else the
     // selected object, else the tool.
     struct Target {
@@ -469,6 +478,9 @@ private:
     void startCrop(int handle, QPoint p);
     void startMarquee(QPoint p, Qt::KeyboardModifiers modifiers);
     void startReshape(int handle, QPoint p, Qt::KeyboardModifiers modifiers);
+    void startErase(QPoint p);
+    void eraseTo(QPoint p); // what the tip touches on the way from where it was
+    qreal eraserRadius() const; // image px
     void updateGesture();
     void finishGesture();
     annot::Item shapeTo(QPoint p, bool constrain) const;
@@ -517,6 +529,7 @@ private:
     annot::CommandStack m_stack;
     std::unique_ptr<annot::Compositor> m_compositor;
     int m_tool = -1;
+    bool m_erasing = false;
     Gesture m_gesture = Gesture::None;
     QList<quint32> m_picked; // the selected objects, in the order they were picked
     std::optional<Editing> m_editing;

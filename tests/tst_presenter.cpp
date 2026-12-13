@@ -128,6 +128,8 @@ private slots:
         QCOMPARE(command(Qt::Key_9, Qt::KeypadModifier, false), Command::Blocked);
         QCOMPARE(command(Qt::Key_G, none, false), Command::Blocked);
         QCOMPARE(command(Qt::Key_I, none, false), Command::Blocked);
+        QCOMPARE(command(Qt::Key_X, Qt::ShiftModifier, false), Command::Blocked); // the capture's eraser
+        QCOMPARE(command(Qt::Key_X, none, false), Command::Laser);
         QCOMPARE(command(Qt::Key_W, Qt::ControlModifier, false), Command::None);
         QCOMPARE(command(Qt::Key_X, Qt::AltModifier, false), Command::None);
         QCOMPARE(command(Qt::Key_R, none, false), Command::None); // the model's tool

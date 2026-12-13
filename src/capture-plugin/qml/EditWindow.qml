@@ -168,7 +168,7 @@ Window {
             // The pointer is near the crop's edge: its handles show.
             readonly property real near: 28
             readonly property bool nearEdge: {
-                if (!hover.hovered || window.annotation.tool >= 0)
+                if (!hover.hovered || window.annotation.tool >= 0 || window.annotation.erasing)
                     return false
                 // The pointer is the view's; this item is x, y in it.
                 const px = hover.point.position.x - x
