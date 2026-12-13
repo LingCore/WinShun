@@ -112,6 +112,8 @@
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QPainter>
+#include <QLinearGradient>
+#include <QSurfaceFormat>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QMutex>
@@ -25784,6 +25786,28 @@ void prepare(const QStringList& args)
     Settings::useProfile(QDir::temp().filePath(u"WinShun-preview-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)));
 }
 
+// --glass: a picture does not hold what DWM blurs behind a see-through window,
+// so lay each over a made-up blurred desktop: whatever hides it is solid.
+static void layOnStandInDesktop(const QString& folder)
+{
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    for (const QFileInfo& file : QDir(folder).entryInfoList({u"*.png"_s}, QDir::Files)) {
+        const QImage grabbed(file.filePath());
+        if (grabbed.isNull() || !grabbed.hasAlphaChannel())
+            continue;
+        QImage desktop(grabbed.size(), QImage::Format_RGB32);
+        QLinearGradient colours(0, 0, grabbed.width(), grabbed.height());
+        colours.setColorAt(0, dark ? QColor(u"#1E4A5C"_s) : QColor(u"#8FD6EA"_s));
+        colours.setColorAt(0.55, dark ? QColor(u"#232B52"_s) : QColor(u"#B9D7F2"_s));
+        colours.setColorAt(1, dark ? QColor(u"#5A2A3C"_s) : QColor(u"#F2A99C"_s));
+        QPainter painter(&desktop);
+        painter.fillRect(desktop.rect(), colours);
+        painter.drawImage(0, 0, grabbed);
+        painter.end();
+        desktop.save(file.filePath(), "PNG");
+    }
+}
+
 int run(const QStringList& args)
 {
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
@@ -25811,8 +25835,29 @@ int run(const QStringList& args)
     g_previous = qInstallMessageHandler(countWarnings);
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-    SystemTheme::setBackdropAvailable(false); // plain colours, as a window without Mica
-    return runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : pluginUiMode ? runPluginUi(args) : settingsMode ? runSettings(args) : runPlugins(args);
+    // --glass [--glass-levels 透明程度,卡片清晰度]: the windows see-through as a
+    // user has them, and every picture of the run over a stand-in desktop.
+    const bool glass = args.contains(u"--glass"_s);
+    QTimer seeThrough; // a preview's window never has the focus: as when just opened
+    if (glass) {
+        QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+        format.setAlphaBufferSize(8);
+        QSurfaceFormat::setDefaultFormat(format);
+        const QStringList levels = valueAfter(args, u"--glass-levels", u"50,50"_s).split(u',');
+        SystemTheme::setGlassAppearance(levels.value(0).toInt(), levels.value(1).toInt());
+        QObject::connect(&seeThrough, &QTimer::timeout, [] {
+            for (QWindow* window : QGuiApplication::allWindows()) {
+                if (window->property("arriving").isValid())
+                    window->setProperty("arriving", true);
+            }
+        });
+        seeThrough.start(50);
+    }
+    SystemTheme::setBackdropAvailable(glass); // else plain colours, as a window without Mica
+    const int code = runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : pluginUiMode ? runPluginUi(args) : settingsMode ? runSettings(args) : runPlugins(args);
+    if (glass && (resultsMode || settingsMode || cardsMode || pluginUiMode))
+        layOnStandInDesktop(valueAfter(args, resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag));
+    return code;
 }
 
 } // namespace ws::preview
