@@ -12748,6 +12748,10 @@ Double-click grip: expand/collapse search panel</translation>
         <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
         <translation>This PC keeps its own favorites and groups: none sent to other PCs, none taken from them</translation>
     </message>
+    <message>
+        <source>打开搜索框</source>
+        <translation>Open the search bar</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>

@@ -12776,6 +12776,10 @@
         <source>这台电脑的收藏和分组自己管：不发给别的电脑，也不收它们的</source>
         <translation>У этого компьютера своё избранное и группы: они не отправляются и не принимаются</translation>
     </message>
+    <message>
+        <source>打开搜索框</source>
+        <translation>Открыть строку поиска</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>

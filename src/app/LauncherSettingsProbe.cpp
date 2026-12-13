@@ -20,6 +20,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QMutex>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -348,6 +349,38 @@ struct LauncherSettingsProbe {
             pump(300);
         } else {
             ok = false;
+        }
+
+        // Round 5: and back, by the logo in the settings' title bar.
+        app.showSettings();
+        pump(800);
+        QQuickWindow* settings = app.m_settingsWindow;
+        QQuickItem* key = settings ? settings->findChild<QQuickItem*>(u"titleBarIconKey"_s) : nullptr;
+        if (key) {
+            const QPointF at = key->mapToScene(QPointF(key->width() / 2, key->height() / 2));
+            const auto hwnd = reinterpret_cast<HWND>(settings->winId());
+            POINT on {LONG(std::lround(at.x() * settings->devicePixelRatio())), LONG(std::lround(at.y() * settings->devicePixelRatio()))};
+            ::ClientToScreen(hwnd, &on);
+            const LRESULT hit = ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(on.x, on.y));
+            QMouseEvent press(QEvent::MouseButtonPress, at, settings->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(settings, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, settings->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(settings, &release);
+            pump(800);
+            const bool settingsGone = !windowShown(settings);
+            const bool launcherUp = windowShown(app.m_window);
+            const bool launcherInFront = app.m_window && app.m_window->isActive();
+            const bool passed = hit == HTCLIENT && settingsGone && launcherUp && launcherInFront;
+            ok = ok && passed;
+            std::fprintf(stderr, "settings->launcher (logo): %s hit=%d settingsGone=%d launcherUp=%d active=%d\n",
+                passed ? "passed" : "FAILED", int(hit), int(settingsGone), int(launcherUp), int(launcherInFront));
+            rounds.append(QJsonObject {{u"name"_s, u"settings-logo"_s}, {u"hit"_s, int(hit)}, {u"settings_gone"_s, settingsGone},
+                {u"launcher_up"_s, launcherUp}, {u"launcher_active"_s, launcherInFront}});
+            app.hideLauncher();
+            pump(300);
+        } else {
+            ok = false;
+            std::fprintf(stderr, "settings->launcher (logo): FAILED: no titleBarIconKey\n");
         }
 
         QFile file(output.filePath(u"launcher-settings.json"_s));

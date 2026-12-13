@@ -14,6 +14,10 @@ Item {
     property string iconSource
     property string iconGlyph
     property real iconX: 16
+    // Set: the icon is a key, and this is its name (the settings' logo: to the search box).
+    property string iconAction
+    property bool warm: false // that key's hover in the warm scene (拾穗计划)
+    readonly property alias iconKey: iconKey
     property color foreground: Theme.text
     // The close button asks (closeRequested) instead of closing the window, for a window that
     // empties itself first (EditWindow). Not by refusing the window's closing: that also stops
@@ -33,6 +37,7 @@ Item {
     readonly property real titleSpace: Math.max(0, toolRow.x - titleText.x - 24)
 
     signal closeRequested()
+    signal iconClicked()
 
     readonly property bool maximized: Window.visibility === Window.Maximized
     // Dimmed while the window is inactive, as Windows does.
@@ -43,9 +48,24 @@ Item {
     Component.onCompleted: {
         frame.addDragArea(bar)
         frame.addControl(buttons)
+        frame.addControl(iconKey)
         frame.addControl(toolRow)
         frame.addControl(leadingToolRow)
         frame.setMaximizeButton(maximize)
+    }
+
+    TitleNavButton { // under the icon, when the icon is a key
+        id: iconKey
+        objectName: "titleBarIconKey"
+        visible: bar.labelled && bar.iconAction.length > 0
+        x: bar.iconX + 8 - width / 2
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 28
+        menu: false
+        warm: bar.warm
+        dpr: Screen.devicePixelRatio
+        accessibleName: bar.iconAction
+        onClicked: bar.iconClicked()
     }
 
     Image {
@@ -58,7 +78,7 @@ Item {
         readonly property int pixels: Math.round(16 * dpr)
 
         x: bar.iconX
-        y: Math.round((bar.height - 16) / 2)
+        y: Theme.snap((bar.height - 16) / 2 + iconKey.contentOffsetY, dpr)
         width: pixels / dpr
         height: pixels / dpr
         source: bar.iconGlyph.length > 0 ? "" : (bar.iconSource.length > 0 ? bar.iconSource : bar.frame.icon)

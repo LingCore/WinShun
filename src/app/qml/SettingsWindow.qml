@@ -1716,6 +1716,13 @@ Window {
         frame: window.frame
         title: window.title + " - " + Qt.application.displayName
         iconX: navList.x + 16 // over the categories' icons, the title over their names
+        iconAction: qsTr("打开搜索框")
+        warm: window.warm
+        onIconClicked: {
+            titleKeyTip.dismiss()
+            window.close()
+            window.editor.tryFeature("search")
+        }
         foreground: window.warm ? WarmPalette.ink : Theme.text
         leadingToolsX: nav.width // icon ink sits at nav.width + 8, lined up with the page title and cards below
         leadingTools: [
@@ -1775,13 +1782,16 @@ Window {
         }
     }
 
-    HoverTip { // shared gliding tooltip for the title bar's Back / Forward keys
+    HoverTip { // shared gliding tooltip for the title bar's logo and Back / Forward keys
+        id: titleKeyTip
         target: historyMenu.open ? null
+                : titleBar.iconKey.hovered ? titleBar.iconKey
                 : backButton.hovered ? backButton
                 : forwardButton.hovered ? forwardButton
                 : null
-        text: backButton.hovered ? backButton.accessibleName : forwardButton.accessibleName
-        shortcut: backButton.hovered ? "Alt+←" : "Alt+→"
+        text: titleBar.iconKey.hovered ? titleBar.iconAction
+              : backButton.hovered ? backButton.accessibleName : forwardButton.accessibleName
+        shortcut: titleBar.iconKey.hovered ? window.openKeys : backButton.hovered ? "Alt+←" : "Alt+→"
         dpr: window.dpr
     }
 

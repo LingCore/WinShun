@@ -5,6 +5,7 @@ import WinShun
 // Back / Forward icon button for a window title bar (TitleBar.leadingTools).
 // Flat until hovered, dims quietly when there is nowhere to go, and opens a
 // history dropdown on right-click or press-and-hold (as web browsers do).
+// With no iconName and no menu: the key under TitleBar's icon (iconAction).
 Item {
     id: button
 
@@ -12,6 +13,8 @@ Item {
     property string accessibleName
     property bool active: true
     property bool warm: false
+    property bool menu: true // false: a plain key, no right-click or press-and-hold
+    readonly property real contentOffsetY: warm ? 0 : surface.out("contentOffsetY", 0)
     property color ink: Theme.subtext
     property color strongInk: Theme.text
     property real dpr: 1
@@ -51,7 +54,7 @@ Item {
 
     Glyph {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: button.warm ? 0 : surface.out("contentOffsetY", 0)
+        anchors.verticalCenterOffset: button.contentOffsetY
         inkScale: button.warm ? 1 : surface.out("contentScale", 1)
         iconName: button.iconName
         size: 16
@@ -76,14 +79,15 @@ Item {
         id: area
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: button.menu ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
         cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPressed: (mouse) => {
             if (!button.active)
                 return
             if (mouse.button === Qt.LeftButton) {
                 button.heldMenu = false
-                holdTimer.restart()
+                if (button.menu)
+                    holdTimer.restart()
             }
         }
         onReleased: holdTimer.stop()
