@@ -2159,6 +2159,93 @@ private slots:
         restore.dismiss();
     }
 
+    // Only a shell that cannot start what opens folders is passed by (GitHub
+    // #689): a failure after the window was made must not open it again.
+    void openingAgainOnlyWhenNothingCouldStart()
+    {
+        for (const HRESULT nothingOpened : {REGDB_E_CLASSNOTREG, CO_E_SERVER_EXEC_FAILURE, CO_E_APPNOTFOUND, E_ACCESSDENIED,
+                 HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)})
+            QVERIFY2(ws::shell::cannotStartOpener(nothingOpened), qPrintable(QString::number(nothingOpened, 16)));
+        // What a window taken over by another program comes back as, and a success.
+        for (const HRESULT opened : {E_FAIL, E_ABORT, S_OK, S_FALSE, HRESULT_FROM_WIN32(ERROR_TIMEOUT)})
+            QVERIFY2(!ws::shell::cannotStartOpener(opened), qPrintable(QString::number(opened, 16)));
+    }
+
+    // Opt-in live check (GitHub #689): the folder opens once and the file is
+    // selected in it, also where a tab bar such as QTTabBar takes the window
+    // the shell opens into a tab of a window already there; stood in for here
+    // by closing each new window of the folder at once and taking the window
+    // there instead.
+    void revealOpensTheFolderOnce_data()
+    {
+        QTest::addColumn<bool>("takeOver");
+        QTest::newRow("the shell's window left alone") << false;
+        QTest::newRow("taken into a tab bar") << true;
+    }
+
+    void revealOpensTheFolderOnce()
+    {
+        QFETCH(bool, takeOver);
+        if (qEnvironmentVariableIntValue("WINSHUN_EXPLORER_TABS_TEST") != 1)
+            QSKIP("Set WINSHUN_EXPLORER_TABS_TEST=1: opens a File Explorer window for a moment");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString host = temporary.filePath(u"ws689host"_s);
+        const QString target = temporary.filePath(u"ws689target"_s);
+        const QString file = target + u"/报告.txt"_s;
+        QVERIFY(QDir().mkpath(host) && QDir().mkpath(target));
+        QVERIFY(QFile(file).open(QIODevice::WriteOnly));
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        QVERIFY(QProcess::startDetached(u"explorer.exe"_s, {QDir::toNativeSeparators(host)}));
+        HWND tab = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((tab = explorerTabShowing(host)) != nullptr, 10000);
+        const auto close = qScopeGuard([tab] { closeExplorerTab(tab); });
+        const HWND frame = ::GetAncestor(tab, GA_ROOT);
+
+        std::atomic<int> opened {0}; // new windows of the folder
+        std::jthread tabBar([&](std::stop_token stop) {
+            const bool own = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+            std::vector<HWND> seen;
+            while (!stop.stop_requested()) {
+                for (HWND w = ::FindWindowExW(nullptr, nullptr, L"CabinetWClass", nullptr); w;
+                    w = ::FindWindowExW(nullptr, w, L"CabinetWClass", nullptr)) {
+                    wchar_t title[MAX_PATH] {};
+                    ::GetWindowTextW(w, title, MAX_PATH);
+                    if (w == frame || std::ranges::find(seen, w) != seen.end() || !::wcsstr(title, L"ws689target"))
+                        continue;
+                    seen.push_back(w);
+                    ++opened;
+                    if (takeOver) {
+                        ::PostMessageW(w, WM_CLOSE, 0, 0);
+                        ws::filemanager::goTo(tab, QDir::toNativeSeparators(target).toStdWString());
+                    }
+                }
+                ::Sleep(5);
+            }
+            if (own)
+                ::CoUninitialize();
+        });
+
+        ws::shell::reveal(QDir::toNativeSeparators(file));
+        QTRY_VERIFY_WITH_TIMEOUT(opened.load() == 1, 10000);
+        HWND shown = tab;
+        if (!takeOver)
+            QTRY_VERIFY_WITH_TIMEOUT((shown = explorerTabShowing(target)) != nullptr, 10000);
+        const auto closeOpened = qScopeGuard([shown, tab] {
+            if (shown != tab)
+                closeExplorerTab(shown);
+        });
+        verifySelectedInSight(shown, file);
+        if (QTest::currentTestFailed())
+            return;
+        QTest::qWait(3000);
+        QCOMPARE(opened.load(), 1); // nothing opened it again
+    }
+
     // Opt-in live check (it opens a real Explorer window, on folders of its
     // own, and closes the tabs it made): a folder shown in a tab behind
     // another one is where "open file location" selects, with that tab brought

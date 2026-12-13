@@ -34,6 +34,11 @@ void revealInExplorer(const QString& path);
 // from elevated processes: opening a folder from one then fails with "class
 // not registered" (GitHub #568).
 bool perUserVerbHandler(const std::wstring& shellClass);
+// Whether a shell call failed because what opens folders could not be started
+// (its HRESULT): explorer.exe then opens them instead. Any other failure came
+// once Explorer had made its window (a tab bar such as QTTabBar takes it
+// over), and opening again would pop the folder up once more (GitHub #689).
+bool cannotStartOpener(long result);
 // The file manager open() takes folders to and reveal() shows items in
 // (Settings::fileManager): Explorer at first. Explorer takes over when the
 // one chosen does not start.

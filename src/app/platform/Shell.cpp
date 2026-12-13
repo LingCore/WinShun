@@ -1099,6 +1099,20 @@ void runElevated(const std::wstring& program, const std::wstring& args,
     });
 }
 
+bool cannotStartOpener(long result)
+{
+    switch (static_cast<HRESULT>(result)) {
+    case REGDB_E_CLASSNOTREG:
+    case CO_E_SERVER_EXEC_FAILURE:
+    case CO_E_APPNOTFOUND:
+    case E_ACCESSDENIED:
+    case __HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION):
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool perUserVerbHandler(const std::wstring& shellClass)
 {
     wchar_t handler[64] = {};
@@ -1140,7 +1154,8 @@ bool folderVerbOutOfReach()
 // `files` of `folder` shown by a new explorer.exe, started with the user's
 // normal rights: Explorer itself opens the folder and selects the first, and
 // the others once its window is there. For when the shell cannot be asked
-// from here (folderVerbOutOfReach) or refused.
+// from here (folderVerbOutOfReach) or cannot start what opens folders
+// (cannotStartOpener).
 void selectByExplorerProgram(const std::wstring& folder, const std::vector<std::wstring>& files)
 {
     wchar_t windows[MAX_PATH] = {};
@@ -1154,6 +1169,49 @@ void selectByExplorerProgram(const std::wstring& folder, const std::vector<std::
         ::Sleep(150); // its window lists the folder a moment after it opens
 }
 
+// SHOpenFolderAndSelectItems for `files` of `folder`, with the window it opens
+// looked after: a tab bar such as QTTabBar takes it into a tab of a window
+// already there, the shell never selects and in the end reports a failure
+// (GitHub #689). After a moment, while the shell is still at it (or has failed
+// that way), the files are selected in the window that shows the folder; five
+// seconds at most, so that nothing comes forward long after.
+HRESULT openAndSelect(const std::wstring& folder, const std::vector<std::wstring>& files)
+{
+    PIDLIST_ABSOLUTE parent = ::ILCreateFromPathW(folder.c_str());
+    std::vector<PIDLIST_ABSOLUTE> items;
+    std::vector<PCUITEMID_CHILD> children;
+    for (const std::wstring& file : files) {
+        if (PIDLIST_ABSOLUTE pidl = ::ILCreateFromPathW(file.c_str())) {
+            items.push_back(pidl);
+            children.push_back(::ILFindLastID(pidl));
+        }
+    }
+    HRESULT result = E_INVALIDARG;
+    if (parent && !children.empty()) {
+        std::jthread lookingAfter([&](std::stop_token stop) {
+            const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            const ULONGLONG started = ::GetTickCount64();
+            for (ULONGLONG next = 900; !stop.stop_requested() && next < 5000; ::Sleep(100)) {
+                if (::GetTickCount64() - started < next)
+                    continue;
+                if (filemanager::revealInExplorerTab(folder, files))
+                    break;
+                next += 400;
+            }
+            if (SUCCEEDED(com))
+                ::CoUninitialize();
+        });
+        result = ::SHOpenFolderAndSelectItems(parent, static_cast<UINT>(children.size()), children.data(), 0);
+        if (SUCCEEDED(result) || cannotStartOpener(result))
+            lookingAfter.request_stop(); // selected by the shell, or nothing opened to look after
+        lookingAfter.join();
+    }
+    for (PIDLIST_ABSOLUTE pidl : items)
+        ::ILFree(pidl);
+    ::ILFree(parent);
+    return result;
+}
+
 // Explorer windows, one per folder, with all of its items selected. On the
 // shell thread.
 void selectInExplorer(const std::vector<std::wstring>& paths)
@@ -1165,9 +1223,9 @@ void selectInExplorer(const std::vector<std::wstring>& paths)
         const QFileInfo info(QString::fromStdWString(path));
         if (info.isRoot()) { // a drive: nothing above it to select it in
             PIDLIST_ABSOLUTE pidl = outOfReach ? nullptr : ::ILCreateFromPathW(path.c_str());
-            const bool shown = pidl && SUCCEEDED(::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0));
+            const HRESULT shown = pidl ? ::SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0) : E_INVALIDARG;
             ::ILFree(pidl);
-            if (!shown)
+            if (!pidl || cannotStartOpener(shown))
                 executeUnelevated(path, {}, {}); // through Explorer, with the user's rights
             continue;
         }
@@ -1185,24 +1243,11 @@ void selectInExplorer(const std::vector<std::wstring>& paths)
             selectByExplorerProgram(folder, files);
             continue;
         }
-        PIDLIST_ABSOLUTE parent = ::ILCreateFromPathW(folder.c_str());
-        if (!parent)
-            continue;
-        std::vector<PIDLIST_ABSOLUTE> items;
-        std::vector<PCUITEMID_CHILD> children;
-        for (const std::wstring& file : files) {
-            if (PIDLIST_ABSOLUTE pidl = ::ILCreateFromPathW(file.c_str())) {
-                items.push_back(pidl);
-                children.push_back(::ILFindLastID(pidl));
-            }
-        }
-        const bool shown = !children.empty()
-            && SUCCEEDED(::SHOpenFolderAndSelectItems(parent, static_cast<UINT>(children.size()), children.data(), 0));
-        for (PIDLIST_ABSOLUTE pidl : items)
-            ::ILFree(pidl);
-        ::ILFree(parent);
-        if (!shown && !children.empty())
-            selectByExplorerProgram(folder, files); // the shell refused: Explorer's own program
+        const HRESULT shown = openAndSelect(folder, files);
+        if (cannotStartOpener(shown))
+            selectByExplorerProgram(folder, files); // nothing opened: Explorer's own program
+        else if (FAILED(shown))
+            qWarning("WinShun: the shell did not select in the window it opened (0x%08lx)", static_cast<unsigned long>(shown));
     }
 }
 
