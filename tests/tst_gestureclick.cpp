@@ -34,6 +34,7 @@
 #include <windows.h>
 
 #include <shellapi.h>
+#include <shellscalingapi.h>
 #include <shlobj.h>
 
 using namespace gestures;
@@ -63,6 +64,13 @@ LRESULT CALLBACK targetProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         std::printf("%s %ld\n", message == WM_MBUTTONDOWN ? "mdown" : "mup", ::GetMessageTime());
         std::fflush(stdout);
         return 0;
+    case WM_DPICHANGED: { // as a program that knows of screens of other scales takes it
+        const RECT& to = *reinterpret_cast<const RECT*>(lParam);
+        ::SetWindowPos(window, nullptr, to.left, to.top, to.right - to.left, to.bottom - to.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        std::printf("dpi %d\n", static_cast<int>(LOWORD(wParam)));
+        std::fflush(stdout);
+        return 0;
+    }
     case WM_TIMER: // never left behind
     case WM_CLOSE:
         ::PostQuitMessage(0);
@@ -413,6 +421,97 @@ private slots:
                 && about((now.left + now.right) / 2, to.x),
             qPrintable(u"restored to %1..%2 with the pointer at %3"_s.arg(now.left).arg(now.right).arg(to.x)), 2000);
         QVERIFY(to.y >= now.top && to.y < now.bottom);
+    }
+
+    // Dragged onto a screen of another scale the window changes its size on the
+    // way; it stays under the pointer where it was taken, and changes once.
+    void aWindowDraggedOntoAScreenOfAnotherScale()
+    {
+        if (m_someoneThere)
+            QSKIP("someone is using the mouse or the keyboard");
+        std::vector<HMONITOR> monitors;
+        ::EnumDisplayMonitors(nullptr, nullptr,
+            [](HMONITOR monitor, HDC, LPRECT, LPARAM list) -> BOOL {
+                reinterpret_cast<std::vector<HMONITOR>*>(list)->push_back(monitor);
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&monitors));
+        const auto dpiOf = [](HMONITOR monitor) {
+            UINT x = 96, y = 96;
+            ::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
+            return x;
+        };
+        const HMONITOR first = ::MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        const auto other = std::ranges::find_if(monitors, [&](HMONITOR m) { return dpiOf(m) != dpiOf(first); });
+        if (other == monitors.end())
+            QSKIP("needs a second screen of another scale");
+        MONITORINFO there {sizeof there};
+        QVERIFY(::GetMonitorInfoW(*other, &there));
+
+        Target target;
+        QVERIFY2(target.start({u"--window"_s, u"framed"_s}), "the test's window did not come up");
+        const HWND window = target.window;
+        EngineOptions options;
+        options.handInput = kHand;
+        Engine engine(std::move(options));
+        Settings settings;
+        settings.rules = defaultRules();
+        settings.altDrag = true;
+        engine.configure(std::move(settings), Look {});
+        engine.start();
+        const auto stopEngine = qScopeGuard([&] { engine.stop(); });
+        POINT before {};
+        ::GetCursorPos(&before);
+        const auto pointerBack = qScopeGuard([&] { ::SetCursorPos(before.x, before.y); });
+        RECT box {};
+        QVERIFY(::GetWindowRect(window, &box));
+        const UINT startDpi = ::GetDpiForWindow(window);
+        const POINT grab {box.left + (box.right - box.left) / 4, box.top + (box.bottom - box.top) / 2};
+        Pointer pointer;
+        pointer.moveTo(grab.x, grab.y);
+        QTest::qWait(100);
+        if (::WindowFromPoint(grab) != window)
+            QSKIP("another window covers the test's own");
+
+        const auto key = [](BYTE vk, DWORD flags) { ::keybd_event(vk, 0, flags, kHand); };
+        key(VK_MENU, 0);
+        bool held = false;
+        const auto letGo = qScopeGuard([&] {
+            if (held)
+                middleButton(false);
+            key(0xE8, 0);
+            key(0xE8, KEYEVENTF_KEYUP);
+            key(VK_MENU, KEYEVENTF_KEYUP);
+        });
+        held = true;
+        middleButton(true);
+        QTest::qWait(60);
+        const POINT to {(there.rcWork.left + there.rcWork.right) / 2, (there.rcWork.top + there.rcWork.bottom) / 2};
+        // Slowly across the edge between the screens, where the size changes.
+        for (int i = 1; i <= 200; ++i) {
+            pointer.moveTo(grab.x + (to.x - grab.x) * i / 200, grab.y + (to.y - grab.y) * i / 200);
+            QTest::qWait(8);
+        }
+        QTest::qWait(300);
+        held = false;
+        middleButton(false);
+        QTest::qWait(500);
+
+        POINT at {};
+        ::GetCursorPos(&at);
+        RECT now {};
+        QVERIFY(::GetWindowRect(window, &now));
+        const UINT endDpi = ::GetDpiForWindow(window);
+        target.line("never", 100); // read what it said
+        const qsizetype changes = target.said.count("dpi ");
+        const double share = double(at.x - now.left) / (now.right - now.left);
+        qInfo("dpi %u -> %u, %lld change(s); window %ld,%ld %ldx%ld -> %ld,%ld %ldx%ld; pointer %ld,%ld at %.2f of its width", startDpi,
+            endDpi, static_cast<long long>(changes), box.left, box.top, box.right - box.left, box.bottom - box.top, now.left, now.top,
+            now.right - now.left, now.bottom - now.top, at.x, at.y, share);
+        QCOMPARE(endDpi, dpiOf(*other));
+        QCOMPARE(changes, 1);
+        QVERIFY2(std::abs(share - 0.25) < 0.03, "the window slid from under the pointer");
+        QVERIFY(at.y >= now.top && at.y < now.bottom);
     }
 
     // A window run as administrator in front, the engine with normal rights:

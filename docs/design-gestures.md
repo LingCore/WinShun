@@ -146,7 +146,7 @@
 - `tst_gestures` 里的 `selectingIsToldByDragOrDoubleClickOverText`、`barButtonsAreRulesInTheirOrder`：划词工具条什么时候弹、按钮的存取和顺序。
 - 划词工具条（Win10 1809 虚拟机，真输入）：记事本里拖选、双击弹出，空白处拖、拖标题栏、拖桌面不弹；点别处、按键、Esc、滚轮、往上拖时的位置；二维码后剪贴板原样、复制拿到选中的字；IE 网页里弹出并复制；删到只剩一个按钮；关掉开关后不弹；右键菜单和右键手势照常。Chromium 浏览器没在虚拟机里测。
 - `tst_gestureclick`（真钩子，#588）：引擎连同鼠标钩子跑起来，对着测试自己另一个进程里的小窗口按一下右键（输入带 `EngineOptions::handInput` 标记，引擎当成手按的）：松开前窗口什么都收不到，松开后收到按下和松开，两者的时间隔开（同一瞬间发完时 Windows 11 26H2 的桌面和托盘图标不出右键菜单）。会移动指针，3 秒内有人动过键盘鼠标就跳过。
-- Alt + 中键拖动（#717）：`tst_gestures` 的 `aWindowDraggedByTheMiddleButton`、`theSameShareOfTheWindowStaysUnderThePointer`（纯逻辑）；`tst_gestureclick` 的 `aWindowFollowsAltAndTheMiddleButton`（真钩子：拖动、只点一下、最大化还原）。
+- Alt + 中键拖动（#717）：`tst_gestures` 的 `aWindowDraggedByTheMiddleButton`、`theSameShareOfTheWindowStaysUnderThePointer`（纯逻辑）；`tst_gestureclick` 的 `aWindowFollowsAltAndTheMiddleButton`（真钩子：拖动、只点一下、最大化还原）和 `aWindowDraggedOntoAScreenOfAnotherScale`（拖到缩放不同的另一块屏幕，只改一次大小、指针不脱手；只有一块屏时跳过）。
 - `tst_plugin`：`hidden` 设置不上卡片、照常传给插件和更新；`power` 没权限时拒绝。
 - 带键的手势（真输入）：临时程序只跑引擎（让它认带测试标记的模拟输入），对着记录按键、点击、菜单状态和输入法状态的测试窗口：Shift / Alt + 右键画、组合，动作在松键后才到且不带修饰键；按着键连画两次做两次；没设对应手势的 Ctrl、Ctrl+Shift + 右键原样到窗口；只点一下时补发的点击带 Shift；松开 Shift 输入法不变、松开 Alt 不进菜单（单按 Shift、Alt 作对照会变）；按着超过 5 秒不做，之后的手势照常。
 - Win10 虚拟机（真输入）：默认手势、画圈、角落手势、选中文字（记事本、Edge）复制/搜索/翻译、触发角、摩擦边、右键 + 滚轮、Esc 反悔、关机倒数取消、设置窗口画手势和改动作。
