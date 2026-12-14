@@ -107,6 +107,10 @@ struct Formats {
     UINT embedSource = ::RegisterClipboardFormatW(L"Embed Source");
     // WPS's own copy of what was copied (GitHub #367).
     UINT wpsDocument = ::RegisterClipboardFormatW(L"Kingsoft WPS 9.0 Format");
+    // What a web page puts beside the text in formats of its own (GitHub #698):
+    // Chrome, Edge and every program built on Chromium, and Firefox.
+    UINT chromiumData = ::RegisterClipboardFormatW(L"Chromium Web Custom MIME Data Format");
+    UINT firefoxData = ::RegisterClipboardFormatW(L"application/x-moz-custom-clipdata");
     // Not for clipboard history (Windows' own documented formats).
     UINT excludeMonitoring = ::RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
     UINT canIncludeInHistory = ::RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
@@ -145,7 +149,8 @@ QJsonArray diagnosticFormats(const Formats& f, bool& truncated, DWORD& error)
         {f.html, "HTML Format"}, {f.rtf, "Rich Text Format"}, {f.png, "PNG"}, {f.pngMime, "image/png"},
         {f.dropEffect, "Preferred DropEffect"}, {f.mathMl, "MathML"}, {f.objectDescriptor, "Object Descriptor"},
         {f.embeddedObject, "Embedded Object"}, {f.embedSource, "Embed Source"},
-        {f.wpsDocument, "Kingsoft WPS 9.0 Format"}, {f.excludeMonitoring, "ExcludeClipboardContentFromMonitorProcessing"},
+        {f.wpsDocument, "Kingsoft WPS 9.0 Format"}, {f.chromiumData, "Chromium Web Custom MIME Data Format"},
+        {f.firefoxData, "application/x-moz-custom-clipdata"}, {f.excludeMonitoring, "ExcludeClipboardContentFromMonitorProcessing"},
         {f.canIncludeInHistory, "CanIncludeInClipboardHistory"}, {f.viewerIgnore, "Clipboard Viewer Ignore"},
         {f.ours, "WinShun.ClipboardEntry"},
     };
@@ -465,16 +470,18 @@ QString objectFormatName(UINT format)
     return kept.contains(name) ? name : QString();
 }
 
-// The name a word processor's own copy of copied text is kept under; empty
-// for the rest. WPS's RTF and HTML hold a formula only as a picture, its
-// document package the formula itself, which pastes back into WPS as one
-// (GitHub #367); its descriptor goes with it. Word's equation: its MathML,
-// for programs that read an equation from that. The text, RTF and HTML are
-// kept as ever, for everything else.
+// The name a program's own copy of copied text is kept under; empty for the
+// rest. WPS's RTF and HTML hold a formula only as a picture, its document
+// package the formula itself, which pastes back into WPS as one (GitHub #367);
+// its descriptor goes with it. Word's equation: its MathML, for programs that
+// read an equation from that. A web editor's chips (a #topic, a mention) are
+// only in the page's own formats, the text and HTML having spaces where they
+// were (GitHub #698). The text, RTF and HTML are kept as ever, for everything
+// else.
 QString documentFormatName(UINT format)
 {
     static const QStringList kept {u"Kingsoft Data Descriptor"_s, u"Kingsoft WPS 9.0 Format"_s, u"MathML"_s,
-        u"MathML Presentation"_s};
+        u"MathML Presentation"_s, u"Chromium Web Custom MIME Data Format"_s, u"application/x-moz-custom-clipdata"_s};
     QString name = registeredName(format);
     return kept.contains(name) ? name : QString();
 }
@@ -1101,7 +1108,8 @@ void ClipboardWatcher::read()
                     capture.html = withoutTrailingNuls(timedRead(u"html", [&] { return readBytes(f.html, kMaxFormatBytes); }, f.html));
                 if (::IsClipboardFormatAvailable(f.rtf))
                     capture.rtf = withoutTrailingNuls(timedRead(u"rtf", [&] { return readBytes(f.rtf, kMaxFormatBytes); }, f.rtf));
-                if (::IsClipboardFormatAvailable(f.wpsDocument) || ::IsClipboardFormatAvailable(f.mathMl))
+                if (::IsClipboardFormatAvailable(f.wpsDocument) || ::IsClipboardFormatAvailable(f.mathMl)
+                    || ::IsClipboardFormatAvailable(f.chromiumData) || ::IsClipboardFormatAvailable(f.firefoxData))
                     keptFormats = timedRead(u"document_formats", [] { return readKeptFormats(documentFormatName); });
                 else if (options.images && capture.text.size() <= kLookUpTo
                     && options.copiesAsPicture.contains(appName(openedOwnerExe), Qt::CaseInsensitive))

@@ -1,6 +1,8 @@
-// Copies made on another computer, as Remote Desktop brings them: offered
-// first and their data asked for later (delayed rendering), which can fail at
-// first; and carrying Win顺's own mark when that computer runs Win顺 too.
+// Copies as other programs put them on the clipboard, heard by the watcher.
+// Made on another computer, as Remote Desktop brings them: offered first and
+// their data asked for later (delayed rendering), which can fail at first; and
+// carrying Win顺's own mark when that computer runs Win顺 too. Made in a web
+// editor: with a format of the page's own beside the text (GitHub #698).
 //
 // The tests run in a window station of their own, which has a clipboard of its
 // own: the user's is neither read nor replaced (the program starts itself
@@ -39,6 +41,25 @@ HGLOBAL globalOf(const void* data, std::size_t size)
 void setText(const QString& text)
 {
     ::SetClipboardData(CF_UNICODETEXT, globalOf(text.utf16(), (text.size() + 1) * sizeof(char16_t)));
+}
+
+UINT formatNamed(const QString& name)
+{
+    return ::RegisterClipboardFormatW(reinterpret_cast<const wchar_t*>(name.utf16()));
+}
+
+// What the clipboard has under `name` now; null when it has none.
+QByteArray clipboardData(const QString& name)
+{
+    for (int attempt = 0; attempt < 100 && !::OpenClipboard(nullptr); ++attempt)
+        ::Sleep(10);
+    QByteArray bytes;
+    if (const HANDLE memory = ::GetClipboardData(formatNamed(name))) {
+        bytes = QByteArray(static_cast<const char*>(::GlobalLock(memory)), static_cast<qsizetype>(::GlobalSize(memory)));
+        ::GlobalUnlock(memory);
+    }
+    ::CloseClipboard();
+    return bytes;
 }
 
 // The other program: a window on a thread of its own that puts things on the
@@ -87,6 +108,16 @@ public:
         run([&] {
             setText(text);
             ::SetClipboardData(::RegisterClipboardFormatW(format.c_str()), globalOf(&id, sizeof id));
+        });
+    }
+
+    // Text with other formats beside it, each by its registered name.
+    void offerFormats(const QString& text, const std::vector<std::pair<QString, QByteArray>>& formats)
+    {
+        run([&] {
+            setText(text);
+            for (const auto& [name, data] : formats)
+                ::SetClipboardData(formatNamed(name), globalOf(data.constData(), static_cast<std::size_t>(data.size())));
         });
     }
 
@@ -140,6 +171,7 @@ private:
 struct Heard {
     std::mutex mutex;
     QStringList captured;
+    ClipCapture last;
     QList<qint64> reused;
 
     ClipboardWatcher::Callbacks callbacks()
@@ -148,6 +180,7 @@ struct Heard {
                     [this](ClipCapture capture) {
                         const std::lock_guard lock(mutex);
                         captured.append(capture.text);
+                        last = std::move(capture);
                     },
             .reused =
                 [this](qint64 id) {
@@ -243,6 +276,16 @@ class ClipRemoteTest : public QObject {
 private slots:
     void initTestCase() { QVERIFY(!onTheUsersStation()); }
 
+    // The station may be the next clipboard test's too (tst_pinclipboard runs
+    // only on an empty one): left as found. Never the user's.
+    void cleanupTestCase()
+    {
+        if (!onTheUsersStation() && ::OpenClipboard(nullptr)) {
+            ::EmptyClipboard();
+            ::CloseClipboard();
+        }
+    }
+
     // Remote Desktop fetches the data from the other computer only when asked;
     // asked too soon, or while another program asks, it gives none.
     void aDelayedCopyRefusedAtFirstIsRecorded()
@@ -286,6 +329,39 @@ private slots:
         remote.offerMarked(u"pasted over there"_s, L"WinShun.ClipboardEntry", 12345);
         QTRY_COMPARE(heard.texts(), QStringList {u"pasted over there"_s});
         QVERIFY(heard.ids().isEmpty());
+    }
+
+    // A web editor's chips are only in the format its page wrote; the text and
+    // HTML have spaces where they were. Kept, and put back with the paste.
+    void aWebEditorsOwnFormatsAreKept()
+    {
+        const QString chromium = u"Chromium Web Custom MIME Data Format"_s;
+        const QString firefox = u"application/x-moz-custom-clipdata"_s;
+        const QByteArray chips = QByteArray("\x10\0\0\0chips\0\x01\x02", 12);
+        const QByteArray moz = QByteArray("\0\0\0\x01moz", 7);
+        Owner editor;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        editor.offerFormats(u"words    "_s,
+            {{u"HTML Format"_s, QByteArray("Version:0.9\r\n<div>words    </div>")}, {chromium, chips}, {firefox, moz},
+                {u"Chromium internal source URL"_s, QByteArray("https://example.com/")}, {u"A.Private.Format"_s, "x"}});
+        QTRY_COMPARE(heard.texts(), QStringList {u"words    "_s});
+        ClipCapture capture;
+        {
+            const std::lock_guard lock(heard.mutex);
+            capture = heard.last;
+        }
+        QStringList names;
+        for (const ClipFormat& format : unpackClipFormats(capture.formats))
+            names.append(format.name);
+        QCOMPARE(names, (QStringList {chromium, firefox}));
+        std::atomic<int> written = -1;
+        watcher.write({.text = capture.text, .html = capture.html, .formats = capture.formats, .id = 3},
+            [&](auto sequence) { written = sequence ? 1 : 0; });
+        QTRY_COMPARE(written.load(), 1);
+        QCOMPARE(clipboardData(chromium).first(chips.size()), chips);
+        QCOMPARE(clipboardData(firefox).first(moz.size()), moz);
     }
 
     // This computer's own write, put back by a program that borrowed the

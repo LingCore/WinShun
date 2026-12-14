@@ -1802,6 +1802,38 @@ private slots:
         QCOMPARE(store.payload(edited).text, u"a+b+c"_s);
     }
 
+    // A web editor keeps what its page cannot say in words in a format of its
+    // own (GitHub #698), and reads that before the HTML. So those formats go
+    // with the copy that brought them: a later copy of the same words with its
+    // own HTML drops them, the words alone (from a plain editor) keep them.
+    void ownFormatsGoWithTheirHtml()
+    {
+        const QByteArray packed = packClipFormats({{u"Chromium Web Custom MIME Data Format"_s, QByteArray("chips")}});
+        const auto copied = [](const QByteArray& html, const QByteArray& formats) {
+            ClipCapture c = text(u"words   "_s, u"Chrome"_s);
+            c.html = html;
+            c.formats = formats;
+            return c;
+        };
+        QTemporaryDir dir;
+        qint64 id = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            id = store.add(copied("<p>words</p>", packed), kStart);
+            QCOMPARE(store.add(copied({}, {}), kStart + 1), id);
+            QVERIFY(store.clip(id)->formats);
+            QCOMPARE(store.payload(id).formats, packed);
+            QCOMPARE(store.add(copied("<b>words</b>", {}), kStart + 2), id);
+            QVERIFY(!store.clip(id)->formats);
+            QVERIFY(store.payload(id).formats.isEmpty());
+        }
+        ClipStore store(dir.path()); // the disk says the same
+        QVERIFY(store.open(kStart + 3));
+        QVERIFY(!store.clip(id)->formats);
+        QVERIFY(store.payload(id).formats.isEmpty());
+    }
+
     // A history from before projects (and kept formats): the columns are
     // added, nothing is lost.
     // Whether copied text shows more than its words (GitHub #367): WPS gives

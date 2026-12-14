@@ -922,11 +922,14 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         const bool newProject = same->kind == ClipKind::Image && !capture.project.isEmpty();
         same->project = same->project || newProject;
         const bool project = same->project;
-        // An equation's or WPS's text's formats: the new ones; none (its
-        // picture or text alone, from somewhere else) keeps the old, as HTML
-        // and RTF.
+        // A program's own formats (an equation's, WPS's, a web editor's): the
+        // new ones. A picture or words alone, from somewhere else, keep the
+        // old, as HTML and RTF; words with HTML of their own do not, for a
+        // program that reads its own format would paste the old copy.
         const QByteArray formats = same->kind != ClipKind::Files ? capture.formats : QByteArray();
-        same->formats = same->formats || !formats.isEmpty();
+        const bool newFormats = !formats.isEmpty() || !capture.html.isEmpty();
+        if (newFormats)
+            same->formats = !formats.isEmpty();
         // A text's look: the one it has stays (the same words look the same
         // again, and its thumbnail is kept by the time it was first copied).
         const bool newLook = hasLook(same->kind) && !same->look && !capture.look.isEmpty();
@@ -939,7 +942,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         }
         moveToFront(static_cast<std::size_t>(same - m_clips.begin()));
         m_writer->post([this, context = m_context.get(), id, now, capture, screenshot, project, newProject, formats,
-                           newLook](QSqlDatabase& db) {
+                           newFormats, newLook](QSqlDatabase& db) {
             bool projectSaved = true;
             if (newProject)
                 projectSaved = writeProject(id, capture.project);
@@ -947,7 +950,8 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
                 writeLook(db, context, id, capture);
             QSqlQuery query(db);
             query.prepare(u"UPDATE clips SET used = ?, source = ?, sourcePath = ?, html = COALESCE(?, html), "
-                          u"rtf = COALESCE(?, rtf), screenshot = ?, project = ?, formats = COALESCE(?, formats) WHERE id = ?"_s);
+                          u"rtf = COALESCE(?, rtf), screenshot = ?, project = ?, "
+                          u"formats = CASE WHEN ? THEN ? ELSE formats END WHERE id = ?"_s);
             query.addBindValue(now);
             query.addBindValue(text(capture.source));
             query.addBindValue(text(capture.sourcePath));
@@ -955,6 +959,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
             query.addBindValue(blob(capture.rtf));
             query.addBindValue(screenshot ? 1 : 0);
             query.addBindValue(project && (projectSaved || QFile::exists(projectPath(id))) ? 1 : 0);
+            query.addBindValue(newFormats ? 1 : 0);
             query.addBindValue(blob(formats));
             query.addBindValue(id);
             run(query, "Updating an entry");
