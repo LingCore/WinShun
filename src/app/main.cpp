@@ -366,7 +366,8 @@ int main(int argc, char* argv[])
     const QCommandLineOption quit(u"quit"_s, u"Exit the running instance (saves its index)."_s);
     const QCommandLineOption settings(u"settings"_s, u"Open the settings window."_s);
     const QCommandLineOption takeAutostart(u"take-autostart"_s,
-        u"If WinShun starts at login, start this copy instead, then exit (run by the installer)."_s);
+        u"If WinShun starts at login, start this copy instead; then exit, unless --background is given too "
+        u"(as the installer does)."_s);
     const QCommandLineOption uninstallCleanup(u"uninstall-cleanup"_s,
         u"Remove what this copy registered with Windows (autostart, Explorer menus, PATH, Opus, Win+V/S, index service), "
         u"then exit; run by Scoop before it deletes the files. Settings and data stay."_s);
@@ -402,27 +403,30 @@ int main(int argc, char* argv[])
         return ws::uninstall::cleanup(parser.isSet(showResult));
 
     // The installer, once it has installed this copy: an autostart set up by
-    // a portable copy (or the version before) now starts it. Through the
-    // Task Scheduler API like the switch in the app; schtasks /Change would
-    // ask for the user's password. Run as the user who started Setup, with
-    // normal rights (GitHub #21): the task is theirs and runs Win顺 so (a
-    // process without administrator rights may not register a task that has
-    // them: writeTask). The 管理员直读 mode's elevated task is written again
-    // by the copy that runs as administrator, when it next starts. One that
-    // starts this copy elevated already, as the mode wants, is left as it
-    // is (GitHub #400): written here it would come down to normal rights,
-    // and a login before the elevated copy's next start would ask UAC.
+    // a portable copy (or the version before) now starts it. Done on the way
+    // of the start it asks for as well (--background), as Setup waits for no
+    // Win顺 (GitHub #699). Through the Task Scheduler API like the switch in
+    // the app; schtasks /Change would ask for the user's password. Run as the
+    // user who started Setup, with normal rights (GitHub #21): the task is
+    // theirs and runs Win顺 so (a process without administrator rights may
+    // not register a task that has them: writeTask). The 管理员直读 mode's
+    // elevated task is written again by the copy that runs as administrator,
+    // when it next starts. One that starts this copy elevated already, as the
+    // mode wants, is left as it is (GitHub #400): written here it would come
+    // down to normal rights, and a login before the elevated copy's next
+    // start would ask UAC.
     if (parser.isSet(takeAutostart)) {
         if (ws::autostart::isSetUp() || parser.isSet(hadAutostart)) {
             ws::Settings stored;
             stored.load();
             const bool elevated = stored.indexAccess == u"direct" && ws::userIsAdministrator();
-            if (elevated && ws::autostart::taskElevated() == true)
-                return 0;
-            ws::autostart::setElevated(elevated);
-            ws::autostart::setEnabled(true);
+            if (!elevated || ws::autostart::taskElevated() != true) {
+                ws::autostart::setElevated(elevated);
+                ws::autostart::setEnabled(true);
+            }
         }
-        return 0;
+        if (!parser.isSet(background))
+            return 0;
     }
 
     // Single instance: hand the request to the copy that is already running.

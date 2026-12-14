@@ -277,10 +277,12 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 ; The rest as the user who started Setup, with normal rights (runasoriginaluser):
 ; WinShun runs so, and its autostart task and settings are that user's, not
 ; the administrator's who answered UAC for a standard user (GitHub #21).
+; Setup never waits for Win顺 itself (GitHub #699: one that did not come to
+; an end left Setup on "finishing" for good).
 ; An autostart set up earlier (a portable copy, the version before) now
-; starts this copy; PrepareToInstall removed this copy's old task, which
-; may have been that administrator's (--had-autostart: write one anyway).
-Filename: "{app}\{#AppExe}"; Parameters: "--take-autostart {code:TakeAutostartArgs}"; Flags: runhidden waituntilterminated runasoriginaluser
+; starts this copy (--take-autostart); PrepareToInstall removed this copy's
+; old task, which may have been that administrator's (--had-autostart: write
+; one anyway).
 ; Started at once, in the tray, while the last page is up: the first start of
 ; new files is slow (the antivirus reads each one: seconds, tens of them at
 ; times), and nothing would show for that long after Finish. Finish then has the running
@@ -289,7 +291,7 @@ Filename: "{app}\{#AppExe}"; Parameters: "--take-autostart {code:TakeAutostartAr
 ; but kept back until that "show" (--setup-page): up at once, after this page,
 ; and only once. Not runhidden: a hidden start would hide the first window it
 ; shows later on.
-Filename: "{app}\{#AppExe}"; Parameters: "--background{code:SetupPageArgs}"; Flags: nowait runasoriginaluser
+Filename: "{app}\{#AppExe}"; Parameters: "--background --take-autostart{code:TakeAutostartArgs}{code:SetupPageArgs}"; Flags: nowait runasoriginaluser
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 #endif
 
@@ -580,8 +582,10 @@ begin
   if not WinShunRunning() then
     exit;
   ClosedWinShun := True;
+  // Not waited for: the loop below waits for it with the running copy, and
+  // ends both when they take too long (GitHub #699).
   if FileExists(Exe) then
-    Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    Exec(Exe, '--quit', '', SW_HIDE, ewNoWait, ResultCode)
 #ifndef TestInstall
   else
     PostMessage(FindWindowByClassName(MessageWindowClass), WM_CLOSE, 0, 0)
@@ -1148,7 +1152,7 @@ end;
 function TakeAutostartArgs(Param: String): String;
 begin
   if HadAutostart then
-    Result := '--had-autostart'
+    Result := ' --had-autostart'
   else
     Result := '';
 end;
