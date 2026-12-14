@@ -146,8 +146,11 @@ public:
     void restack();
     // A window of its own with no launcher to go by (空格预览, QuickLook):
     // centred on `screen`, larger than beside the search box, and where its
-    // user drags it for as long as it stays open.
+    // user drags it, then and the next times (setSpot).
     void setStandalone(QScreen* screen);
+    // Where its user last put it (spotOf), from an earlier run or said by
+    // spotChosen: its middle goes there, on whatever screen it opens.
+    void setSpot(std::optional<QPointF> spot) { m_spot = spot; }
     QScreen* screen() const { return m_screen; } // ... that screen
     // 空格预览 固定 (GitHub #691): the window of its own kept at `pane`, its
     // size too whatever the file (where its user moves or sizes it from then
@@ -264,6 +267,7 @@ signals:
     void selectionChanged(); // text picked, or none any more (hasSelection)
     void closedByUser();
     void openRequested(const QString& path); // 打开: the launcher opens it, as Enter would
+    void spotChosen(const QPointF& spot); // its user moved 空格预览's window there
 
 private:
     struct Loaded; // what the worker found out
@@ -277,6 +281,7 @@ private:
     void placeAgain(); // the window, if it is up: its size or its place is another now
     QRect placeBeside(QSize wanted); // the window's place by the launcher (logical)
     QRect placeCentred(QSize wanted); // ... with none (setStandalone)
+    void noteMoved(); // moved or sized by its user since it was last placed there
     void startHandlerOnceStayed(quint64 generation, const QUuid& handler);
     void startHandler(quint64 generation, const QUuid& handler);
     void handlerFailed(quint64 generation);
@@ -333,7 +338,8 @@ private:
     bool m_standalone = false;
     QPointer<QScreen> m_screen; // setStandalone
     QRect m_placed; // where placeCentred put it last
-    std::optional<QPoint> m_draggedTo; // its middle, once its user moved it
+    std::optional<QPoint> m_keptAt; // its middle while it stays open: moved there, or unpinned there
+    std::optional<QPointF> m_spot; // setSpot
     std::optional<QRect> m_pane; // pinned: where it stays
     int m_footerHeight = 0; // setFooterHeight
     QSize m_userSize; // setUserSize; empty: none

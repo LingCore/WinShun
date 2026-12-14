@@ -615,9 +615,10 @@ void FilePreview::close()
 {
     if (!m_open)
         return;
+    noteMoved(); // moved, and closed with nothing placed again in between
     m_open = false;
     m_side = PreviewSide::None;
-    m_draggedTo.reset(); // the next one opens in the middle again
+    m_keptAt.reset();
     m_placed = {};
     m_pane.reset();
     ++m_generation;
@@ -1229,8 +1230,8 @@ void FilePreview::setStandalone(QScreen* screen)
 {
     m_standalone = true;
     m_builtInOnly = true;
-    if (m_screen != screen) { // another monitor: its middle, not where it was dragged on the last
-        m_draggedTo.reset();
+    if (m_screen != screen) { // another monitor: not where it was moved to on the last
+        m_keptAt.reset();
         m_placed = {};
     }
     m_screen = screen;
@@ -1238,6 +1239,7 @@ void FilePreview::setStandalone(QScreen* screen)
 
 void FilePreview::pin(const QRect& pane)
 {
+    noteMoved(); // a move before the pane is kept, though the pane goes beside the folder
     m_pane = pane;
     if (std::exchange(m_enlarged, false))
         emit enlargedChanged();
@@ -1249,26 +1251,43 @@ void FilePreview::pin(const QRect& pane)
 
 void FilePreview::unpin()
 {
+    noteMoved(); // the pane moved: remembered, as any move
     m_pane.reset();
     if (m_window && m_window->isVisible()) {
-        m_draggedTo = m_window->geometry().center(); // it stays about where it is
+        m_keptAt = m_window->geometry().center(); // it stays about where it is
         m_placed = m_window->geometry();
     }
 }
 
+void FilePreview::noteMoved()
+{
+    if (!m_standalone || !m_window || !m_window->isVisible() || !m_placed.isValid() || m_window->geometry() == m_placed)
+        return;
+    m_placed = m_window->geometry();
+    m_keptAt = m_placed.center();
+    if (m_pane && !m_enlarged)
+        m_pane = m_placed; // the pane moved or sized: there from now on
+    if (const QScreen* on = QGuiApplication::screenAt(*m_keptAt)) {
+        m_spot = spotOf(on->availableGeometry(), *m_keptAt);
+        emit spotChosen(*m_spot);
+    }
+}
+
 // 空格预览's window: in the middle of the screen the folder is on (where its
-// user dragged it, once they have), as large as the file is worth looking at.
+// user put it, once they have), as large as the file is worth looking at.
 QRect FilePreview::placeCentred(QSize wanted)
 {
-    QScreen* screen = m_screen ? m_screen.data() : QGuiApplication::primaryScreen();
+    noteMoved();
+    // Moved to another monitor: there for as long as it stays open.
+    QScreen* screen = m_keptAt ? QGuiApplication::screenAt(*m_keptAt) : nullptr;
+    if (!screen)
+        screen = m_screen ? m_screen.data() : QGuiApplication::primaryScreen();
     if (!screen)
         return {};
     const QRect area = screen->availableGeometry();
-    if (m_window && m_window->isVisible() && m_placed.isValid() && m_window->geometry() != m_placed) {
-        m_draggedTo = m_window->geometry().center();
-        if (m_pane && !m_enlarged)
-            m_pane = m_window->geometry(); // the pane moved or sized: there from now on
-    }
+    const std::optional<QPoint> at = m_keptAt ? m_keptAt
+        : m_spot ? std::optional(pointOf(area, *m_spot))
+                 : std::nullopt;
     if (m_enlarged)
         return enlargedPreview(area, {});
     if (m_pane)
@@ -1278,7 +1297,7 @@ QRect FilePreview::placeCentred(QSize wanted)
     constexpr int kPad = 32;
     const QSize most(area.width() * 80 / 100, area.height() - 2 * kGap - area.height() / 20);
     if (!m_userSize.isEmpty())
-        return centredPreview(area, chosenPreview(m_userSize, area.size()), m_draggedTo);
+        return centredPreview(area, chosenPreview(m_userSize, area.size()), at);
     const qreal dpr = screen->devicePixelRatio();
     QSize want(640, 480); // a folder, a file's facts, a reason there is nothing
     switch (m_kind) {
@@ -1311,7 +1330,7 @@ QRect FilePreview::placeCentred(QSize wanted)
     default:
         break;
     }
-    return centredPreview(area, want.boundedTo(most), m_draggedTo);
+    return centredPreview(area, want.boundedTo(most), at);
 }
 
 bool FilePreview::screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const

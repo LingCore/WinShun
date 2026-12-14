@@ -325,6 +325,17 @@ private slots:
         // Larger than the screen: as much as there is room for.
         QCOMPARE(centredPreview(area, QSize(4000, 3000)), area.adjusted(8, 8, -8, -8));
     }
+
+    // GitHub #691: where it was put is kept as a share of the screen.
+    void keptWhereItWasPut()
+    {
+        const QRect area(1920, 0, 1920, 1040);
+        const QPoint put(3360, 260);
+        const QPointF spot = spotOf(area, put);
+        QCOMPARE(pointOf(area, spot), put);
+        // A smaller screen at the left, later: the same place on it.
+        QCOMPARE(pointOf(QRect(-1280, 0, 1280, 680), spot), QPoint(-320, 170));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestPreviewPlacement)

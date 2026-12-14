@@ -379,6 +379,38 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         check(opened == QStringList {file}, u"打开 asks for the file shown, got: "_s + opened.join(u'|'));
         check(!look->isOpen(), u"and closes the preview"_s);
 
+        // GitHub #691: put aside, it opens there again, in the next run too.
+        {
+            const auto openOn = [&](FilePreview* preview) {
+                preview->show({.path = file, .name = u"打开 me.txt"_s});
+                for (int i = 0; i < 100 && (preview->reading() || !lookWindow->isVisible()); ++i)
+                    wait(20);
+                wait(50);
+            };
+            const auto rect = [](const QRect& r) {
+                return u"%1,%2 %3×%4"_s.arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+            };
+            openOn(look);
+            const QRect middle = lookWindow->geometry();
+            lookWindow->setPosition(middle.topLeft() + QPoint(40, 30)); // as its user drags it
+            wait(50);
+            const QRect aside = lookWindow->geometry();
+            check(aside != middle, u"#691: the window moved"_s);
+            quickLook.close(); // Space again, nothing asked of the window in between
+            openOn(look);
+            check(lookWindow->geometry() == aside,
+                u"#691: opens where it was put: %1, got %2"_s.arg(rect(aside), rect(lookWindow->geometry())));
+            quickLook.close();
+
+            QuickLook again(profile.filePath(u"quicklook-state.ini"_s));
+            again.preview()->setBuiltInOnly(true);
+            again.preview()->setWindowFactory([lookWindow] { return lookWindow; });
+            openOn(again.preview());
+            check(lookWindow->geometry() == aside,
+                u"#691: the next run opens it there: %1, got %2"_s.arg(rect(aside), rect(lookWindow->geometry())));
+            again.close();
+        }
+
         // A background Arke window, without launching Arke or taking the focus.
         WNDCLASSW arke {};
         arke.hInstance = ::GetModuleHandleW(nullptr);

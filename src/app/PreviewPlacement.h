@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPointF>
 #include <QRect>
 #include <QSize>
 
@@ -118,6 +119,18 @@ inline QRect centredPreview(const QRect& area, QSize size, std::optional<QPoint>
     rect.moveLeft(std::clamp(rect.left(), inner.left(), inner.left() + inner.width() - rect.width()));
     rect.moveTop(std::clamp(rect.top(), inner.top(), inner.top() + inner.height() - rect.height()));
     return rect;
+}
+
+// Where 空格预览's user put its window, as remembered for the next time it opens
+// (GitHub #691): the window's middle as a share of the work area, so the same
+// place on a screen of any size; and back to a point of the work area.
+inline QPointF spotOf(const QRect& area, QPoint middle)
+{
+    return {qreal(middle.x() - area.x()) / area.width(), qreal(middle.y() - area.y()) / area.height()};
+}
+inline QPoint pointOf(const QRect& area, QPointF spot)
+{
+    return {area.x() + qRound(spot.x() * area.width()), area.y() + qRound(spot.y() * area.height())};
 }
 
 // 空格预览 固定 (GitHub #691): a pane beside `folder`, the folder window, and as
