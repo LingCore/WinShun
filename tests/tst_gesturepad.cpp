@@ -229,6 +229,26 @@ private slots:
     // its lines did not. The test above names the settings it knows; this one
     // takes every writable property of the editor, so a setting added later and
     // left out of the list fails here without anyone remembering to add it.
+    // GitHub #721: a gesture dragged elsewhere in the list is kept there.
+    void aMovedGestureIsKeptInItsPlace()
+    {
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.useSample();
+        const std::vector<gestures::Rule> before = editor.rules()->saved();
+        QVERIFY(before.size() >= 3);
+        QJsonObject saved;
+        connect(&editor, &GestureEditor::saveRequested, this, [&](const QJsonObject& values) { saved = values; });
+        editor.moveRule(0, 2);
+        QTRY_VERIFY(!saved.isEmpty()); // saved a moment later
+        const auto kept = gestures::parseRules(saved.value(u"rules"_s).toString().toStdString());
+        QVERIFY(kept);
+        QCOMPARE(kept->size(), before.size());
+        QVERIFY((*kept)[0] == before[1] && (*kept)[1] == before[2] && (*kept)[2] == before[0]);
+        editor.moveRule(2, 0);
+        QVERIFY(editor.rules()->saved() == before);
+    }
+
     void everyWritableSettingOfTheWindowIsKept()
     {
         using ws::gestureseditor::GestureEditor;

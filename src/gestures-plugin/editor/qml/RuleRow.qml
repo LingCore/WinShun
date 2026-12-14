@@ -29,8 +29,12 @@ Item {
     required property bool provisional
     required property string name // its own words for the hint; empty for none
 
+    required property int index
+
     required property GestureEditor editor
     required property ActionPicker picker
+    required property QtObject order // the list's drag: from, to, count, drop()
+    property Flickable flick: null // the page's, scrolled while the row is dragged past its edge
     property string app // the program the list is for ("" : all)
     property bool showSelection: true // false on the page that is only of gestures with words selected
     property real dpr: Screen.devicePixelRatio
@@ -57,8 +61,83 @@ Item {
         }
     }
 
+    // Dragged by its handle: it follows the pointer within the list, the rows it passes make way (GitHub #721).
+    readonly property bool dragged: order.from === index
+    property real scrolled: 0 // the page scrolled since the drag began
+    readonly property real dragY: Math.max(-index * height, Math.min((order.count - 1 - index) * height,
+                                                                     dragger.activeTranslation.y + scrolled))
+    readonly property real shift: order.from < 0 || dragged ? 0
+        : order.from < index && index <= order.to ? -height
+        : order.from > index && index >= order.to ? height : 0
+    property real offset: shift
+
+    Behavior on offset {
+        enabled: !row.dragged && row.order.from >= 0 && SystemTheme.animations
+        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+    }
+
     width: parent ? parent.width : 0
     height: Theme.snap(56, row.dpr)
+    z: dragged ? 2 : 0
+    transform: Translate { y: row.dragged ? row.dragY : row.offset }
+    onDragYChanged: if (dragged) order.to = Math.max(0, Math.min(order.count - 1, index + Math.round(dragY / height)))
+
+    Timer { // held near the page's top or bottom: it scrolls on
+        interval: 16
+        repeat: true
+        running: dragger.active && row.flick !== null
+        onTriggered: {
+            const y = row.flick.mapFromItem(null, dragger.centroid.scenePosition).y
+            const step = y < 40 ? -8 : y > row.flick.height - 40 ? 8 : 0
+            const next = Math.max(0, Math.min(Math.max(0, row.flick.contentHeight - row.flick.height), row.flick.contentY + step))
+            row.scrolled += next - row.flick.contentY
+            row.flick.contentY = next
+        }
+    }
+
+    Rectangle { // lifted while dragged
+        visible: row.dragged
+        anchors.fill: parent
+        anchors.margins: row.edge
+        radius: Theme.insetCardRadius
+        color: Theme.card
+        border.width: row.edge
+        border.color: Theme.cardBorder
+    }
+
+    Item { // the handle
+        id: grip
+        objectName: "ruleGrip_" + row.index
+        x: 4
+        width: 20
+        height: parent.height
+
+        Glyph {
+            anchors.centerIn: parent
+            glyph: "ph:dots-six-vertical"
+            size: 16
+            color: gripHover.hovered || dragger.active ? Theme.text : Theme.faint
+        }
+        HoverHandler {
+            id: gripHover
+            cursorShape: dragger.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        }
+        DragHandler {
+            id: dragger
+            target: null
+            xAxis.enabled: false
+            enabled: row.order.count > 1
+            onActiveChanged: {
+                if (active) {
+                    row.scrolled = 0
+                    row.order.to = row.index
+                    row.order.from = row.index
+                } else {
+                    row.order.drop()
+                }
+            }
+        }
+    }
 
     Hook { // separates rows inside a card (Theme.separator); the first row has none above it
         x: row.edge
@@ -97,7 +176,7 @@ Item {
 
     Rectangle { // the gesture: a tag, not a button; the keys held with it on a line of their own above
         id: tile
-        x: row.width < 560 ? 14 : 18
+        x: row.width < 560 ? 26 : 28
         anchors.verticalCenter: parent.verticalCenter
         width: row.width < 560 ? 56 : 64
         height: Math.max(32, tileText.implicitHeight + 6)

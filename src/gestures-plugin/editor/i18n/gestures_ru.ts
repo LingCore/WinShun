@@ -674,6 +674,10 @@
         <translation>Выделите область текстом — скопируется</translation>
     </message>
     <message>
+        <source>在起笔的地方</source>
+        <translation>Там, где начат жест</translation>
+    </message>
+    <message>
         <source>不用选中文字</source>
         <translation>Не нужно выделять текст</translation>
     </message>

@@ -1413,6 +1413,7 @@ void Engine::began(POINT down, HWND under, MouseButton button, Modifiers modifie
     m_target.under = under;
     m_target.root = under ? ::GetAncestor(under, GA_ROOT) : nullptr;
     m_target.at = down;
+    m_target.from = down;
     m_target.context.program = programOfWindow(m_target.root);
     m_target.context.button = button;
     m_target.context.modifiers = modifiers;
@@ -1829,7 +1830,7 @@ void Engine::dragTo(POINT at)
 // instant, the desktop and the taskbar of Windows 11 26H2 opened no menu for
 // a right click, while programs' own menus came (GitHub #588). Waited for on
 // the window thread; the mouse hook has its own.
-void Engine::sendButton(DWORD down, DWORD up, DWORD data)
+void Engine::sendButton(DWORD down, DWORD up, DWORD data, bool replayed)
 {
     const auto send = [&](DWORD flag) -> UINT {
         if (!flag)
@@ -1847,8 +1848,35 @@ void Engine::sendButton(DWORD down, DWORD up, DWORD data)
     if (down && up)
         ::Sleep(kClickHoldMs);
     const UINT sentUp = send(up);
-    if (down == MOUSEEVENTF_RIGHTDOWN && up)
+    if (replayed && down == MOUSEEVENTF_RIGHTDOWN && up)
         noteReplay(sentDown, sentUp, sentDown ? 0 : downError);
+}
+
+void Engine::sendWheel(int notches)
+{
+    for (int i = 0; i < std::abs(notches); ++i) {
+        INPUT in {};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        in.mi.mouseData = static_cast<DWORD>(notches > 0 ? WHEEL_DELTA : -WHEEL_DELTA);
+        in.mi.dwExtraInfo = kOwnInput;
+        ::SendInput(1, &in, sizeof in);
+    }
+}
+
+// A mouse action is for what the gesture was drawn from (GitHub #721): the
+// pointer goes back there, the buttons or the wheel are sent as a hand's, and
+// it returns to where the hand left it once the click has been taken.
+void Engine::whereBegun(const Target& target, const std::function<void()>& act)
+{
+    const POINT to = target.from.value_or(target.at);
+    POINT was {};
+    const bool moved = ::GetCursorPos(&was) && (was.x != to.x || was.y != to.y) && ::SetCursorPos(to.x, to.y);
+    act();
+    if (moved) {
+        ::Sleep(kClickHoldMs);
+        ::SetCursorPos(was.x, was.y);
+    }
 }
 
 // The press held back, sent again: with its release (a click), or alone
@@ -1857,7 +1885,7 @@ void Engine::replayButton(MouseButton button, bool click)
 {
     switch (button) {
     case MouseButton::Right:
-        sendButton(MOUSEEVENTF_RIGHTDOWN, click ? MOUSEEVENTF_RIGHTUP : 0, 0);
+        sendButton(MOUSEEVENTF_RIGHTDOWN, click ? MOUSEEVENTF_RIGHTUP : 0, 0, true);
         break;
     case MouseButton::Middle:
         sendButton(MOUSEEVENTF_MIDDLEDOWN, click ? MOUSEEVENTF_MIDDLEUP : 0, 0);
@@ -2340,6 +2368,15 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         break;
     }
     case Builtin::Refresh: keysTo(root, {VK_F5}); break;
+    case Builtin::LeftClick: whereBegun(target, [&] { sendButton(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0); }); break;
+    case Builtin::RightClick: whereBegun(target, [&] { sendButton(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0); }); break;
+    case Builtin::MiddleClick: whereBegun(target, [&] { sendButton(MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0); }); break;
+    case Builtin::MouseBack: whereBegun(target, [&] { sendButton(MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON1); }); break;
+    case Builtin::MouseForward: whereBegun(target, [&] { sendButton(MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON2); }); break;
+    case Builtin::WheelUp:
+    case Builtin::WheelDown:
+    case Builtin::ScrollUp:
+    case Builtin::ScrollDown: whereBegun(target, [&] { sendWheel(wheelNotches(builtin)); }); break;
     case Builtin::Top: keysTo(root, {VK_CONTROL, VK_HOME}); break;
     case Builtin::Bottom: keysTo(root, {VK_CONTROL, VK_END}); break;
     case Builtin::NewTab: keysTo(root, {VK_CONTROL, 'T'}); break;

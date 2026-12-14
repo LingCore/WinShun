@@ -30,6 +30,21 @@ Column {
         mode: list.mode
         app: list.app
     }
+    QtObject { // a gesture dragged by its handle: its place, and the place it takes when let go
+        id: dragOrder
+        property int from: -1
+        property int to: -1
+        readonly property int count: rows.count
+        function drop() {
+            const moved = rows.itemAt(from)
+            const there = rows.itemAt(to)
+            const changed = from >= 0 && to >= 0 && from !== to
+            from = -1
+            to = -1
+            if (changed && moved && there)
+                list.editor.moveRule(moved.sourceRow, there.sourceRow)
+        }
+    }
     RulesFilter { // the shortcuts, on the page of words selected
         id: shortcutFilter
         sourceModel: list.editor.rules
@@ -200,6 +215,8 @@ Column {
             delegate: RuleRow {
                 editor: list.editor
                 picker: list.picker
+                order: dragOrder
+                flick: list.flick
                 app: list.app
                 showSelection: list.mode !== 1
                 dpr: list.dpr

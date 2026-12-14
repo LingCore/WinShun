@@ -136,6 +136,8 @@ enum class Builtin {
     Close, Minimize, Maximize, Topmost, Desktop, TaskView, LastWindow, ExcludeProgram,
     // 文字
     Copy, Cut, Paste, Undo, Redo, SelectAll, WebSearch, FindInWinShun, Translate, QrCode,
+    // 鼠标 (GitHub #721): where the gesture began
+    LeftClick, RightClick, MiddleClick, MouseBack, MouseForward, WheelUp, WheelDown, ScrollUp, ScrollDown,
     // Win顺
     Search, Screenshot, PinPicture, ReadText,
     // 系统
@@ -143,7 +145,7 @@ enum class Builtin {
     SignOut,
 };
 
-enum class Category { Page, Tabs, Window, Text, WinShun, System };
+enum class Category { Page, Tabs, Window, Text, Mouse, WinShun, System };
 
 struct BuiltinInfo {
     Builtin builtin;
@@ -160,6 +162,9 @@ const wchar_t* categoryTitle(Category category, bool chinese);
 
 // Done on the words selected where the gesture is drawn.
 bool takesSelection(Builtin builtin);
+// The notches a wheel action turns, up positive: ±1 for 滚轮向上/下一格, ±5
+// for 向上/下滚五格; 0 for the others.
+int wheelNotches(Builtin builtin);
 // Asked first, with a few seconds to change one's mind: 关机 重启 注销 睡眠.
 bool asksFirst(Builtin builtin);
 // Done by the screenshot plugin: the id its `cap` list has for it ("start",

@@ -67,6 +67,15 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::FindInWinShun, "findwinshun", Category::Text, L"用 Win顺 搜", L"Find with WinShun"},
     {Builtin::Translate, "translate", Category::Text, L"翻译", L"Translate"},
     {Builtin::QrCode, "qrcode", Category::Text, L"生成二维码", L"Show a QR code"},
+    {Builtin::LeftClick, "leftclick", Category::Mouse, L"左键单击", L"Left click"},
+    {Builtin::RightClick, "rightclick", Category::Mouse, L"右键单击", L"Right click"},
+    {Builtin::MiddleClick, "middleclick", Category::Mouse, L"中键单击", L"Middle click"},
+    {Builtin::MouseBack, "mouseback", Category::Mouse, L"鼠标后退键", L"Back button"},
+    {Builtin::MouseForward, "mouseforward", Category::Mouse, L"鼠标前进键", L"Forward button"},
+    {Builtin::WheelUp, "wheelup", Category::Mouse, L"滚轮向上一格", L"Wheel up one notch"},
+    {Builtin::WheelDown, "wheeldown", Category::Mouse, L"滚轮向下一格", L"Wheel down one notch"},
+    {Builtin::ScrollUp, "scrollup", Category::Mouse, L"向上滚五格", L"Scroll up five notches"},
+    {Builtin::ScrollDown, "scrolldown", Category::Mouse, L"向下滚五格", L"Scroll down five notches"},
     {Builtin::Search, "search", Category::WinShun, L"Win顺 搜索框", L"WinShun search"},
     {Builtin::Screenshot, "screenshot", Category::WinShun, L"截图", L"Screenshot"},
     {Builtin::PinPicture, "pin", Category::WinShun, L"贴图", L"Pin a picture"},
@@ -582,6 +591,7 @@ const wchar_t* categoryTitle(Category category, bool chinese)
     case Category::Tabs: return chinese ? L"标签页" : L"Tabs";
     case Category::Window: return chinese ? L"窗口" : L"Windows";
     case Category::Text: return chinese ? L"文字" : L"Text";
+    case Category::Mouse: return chinese ? L"鼠标" : L"Mouse";
     case Category::WinShun: return L"Win顺";
     case Category::System: return chinese ? L"系统" : L"System";
     }
@@ -592,6 +602,17 @@ bool takesSelection(Builtin builtin)
 {
     return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate
         || builtin == Builtin::QrCode;
+}
+
+int wheelNotches(Builtin builtin)
+{
+    switch (builtin) {
+    case Builtin::WheelUp: return 1;
+    case Builtin::WheelDown: return -1;
+    case Builtin::ScrollUp: return 5;
+    case Builtin::ScrollDown: return -5;
+    default: return 0;
+    }
 }
 
 const char* screenshotItem(Builtin builtin)

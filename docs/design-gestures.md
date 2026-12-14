@@ -45,6 +45,7 @@
   | 类别 | 动作 |
   |---|---|
   | 网页 | 后退 `back`、前进 `forward`、刷新 `refresh`、回到顶部 `top`、到底部 `bottom` |
+  | 鼠标（#721，起笔处做，指针回原位） | `leftclick` `rightclick` `middleclick` `mouseback` `mouseforward` `wheelup` `wheeldown`（一格） `scrollup` `scrolldown`（五格） |
   | 标签页 | 新建 `newtab`、关闭 `closetab`、重新打开关掉的 `reopentab`、上一个 `prevtab`、下一个 `nexttab` |
   | 窗口 | 关闭 `close`、最小化 `minimize`、最大化/还原 `maximize`、置顶/取消置顶 `topmost`、显示桌面 `desktop`、任务视图 `taskview`、切到上一个窗口 `lastwindow` |
   | 文字 | 复制 `copy`、剪切 `cut`、粘贴 `paste`、撤销 `undo`、重做 `redo`、全选 `selectall`、网页搜索 `websearch`、用 Win顺 搜 `findwinshun`、翻译 `translate`、生成二维码 `qrcode` |

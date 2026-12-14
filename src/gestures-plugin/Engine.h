@@ -134,6 +134,7 @@ private:
         HWND under = nullptr; // the window under the pointer (a gesture's, where it began)
         HWND root = nullptr; // its top-level window
         POINT at {}; // where it ended
+        std::optional<POINT> from; // where a gesture began, a mouse action's place; none: at
         Context context;
         std::wstring words; // the words selected there, for an action on them
         bool wordsRead = false; // asked for with a copy allowed already: none means none
@@ -211,7 +212,9 @@ private:
     void keysTo(HWND root, const std::vector<std::uint16_t>& keys);
     void sendKeys(const std::vector<std::uint16_t>& keys);
     void typeText(const std::wstring& words);
-    void sendButton(DWORD down, DWORD up, DWORD data);
+    void sendButton(DWORD down, DWORD up, DWORD data, bool replayed = false);
+    void sendWheel(int notches);
+    void whereBegun(const Target& target, const std::function<void()>& act); // a mouse action
     void replayButton(MouseButton button, bool click);
     void note(POINT at, NoteIcon icon, const std::wstring& text, const std::wstring& lead = {});
 

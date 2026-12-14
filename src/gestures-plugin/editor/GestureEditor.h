@@ -112,6 +112,8 @@ public:
     Q_INVOKABLE void setTriggerButton(int row, const QString& buttonId, const QString& app);
     Q_INVOKABLE QVariantList buttonChoices(int row) const; // [{text, glyph, button}]: trigger button scopes available
     Q_INVOKABLE void remove(int row, const QString& app);
+    // A gesture dragged to where another is (GitHub #721).
+    Q_INVOKABLE void moveRule(int from, int to) { m_rules.move(from, to); }
     // A trigger that is one rule everywhere (a corner, an edge, the wheel), or a program's: {has, kind, title, icon, note, id}.
     Q_INVOKABLE QVariantMap slot(const QString& on, const QString& app) const;
     Q_INVOKABLE void setSlot(const QString& on, const QString& app, const QString& kind, const QString& value,

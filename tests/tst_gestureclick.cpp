@@ -59,6 +59,14 @@ LRESULT CALLBACK targetProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         std::printf("up %ld\n", ::GetMessageTime());
         std::fflush(stdout);
         return 0;
+    case WM_LBUTTONDOWN: // where on the screen, for the mouse actions (GitHub #721)
+        std::printf("ldown %ld %ld\n", ::GetMessagePos() & 0xFFFF, ::GetMessagePos() >> 16);
+        std::fflush(stdout);
+        return 0;
+    case WM_MOUSEWHEEL:
+        std::printf("wheel %d\n", GET_WHEEL_DELTA_WPARAM(wParam));
+        std::fflush(stdout);
+        return 0;
     case WM_MBUTTONDOWN:
     case WM_MBUTTONUP:
         std::printf("%s %ld\n", message == WM_MBUTTONDOWN ? "mdown" : "mup", ::GetMessageTime());
@@ -723,6 +731,69 @@ private slots:
         QCOMPARE(draw({{0, 240}, {64, 0}}), u"down-right"_s);
         // ↓→↓ is not set, and nothing near it is: nothing is done.
         QCOMPARE(draw({{0, 150}, {150, 0}, {0, 150}}), QString());
+    }
+
+    // GitHub #721: a mouse action is done where the gesture began, the
+    // pointer back where the hand left it.
+    void aMouseActionHappensWhereTheGestureBegan()
+    {
+        if (m_someoneThere)
+            QSKIP("someone is using the mouse or the keyboard");
+        Target target;
+        QVERIFY(target.start());
+        const auto read = [&] { // what the window has said by now
+            target.process.waitForReadyRead(300);
+            target.said += target.process.readAllStandardOutput();
+            return target.said;
+        };
+
+        EngineOptions options;
+        options.handInput = kHand;
+        Engine engine(std::move(options));
+        Settings settings;
+        for (const auto& [on, builtin] : {std::pair {"D", Builtin::LeftClick}, std::pair {"R", Builtin::ScrollUp}}) {
+            Rule rule;
+            rule.on = on;
+            rule.action = builtinAction(builtin);
+            settings.rules.push_back(rule);
+        }
+        settings.trail = false;
+        engine.configure(std::move(settings), Look {});
+        engine.start();
+        const auto stopEngine = qScopeGuard([&] { engine.stop(); });
+
+        POINT before {};
+        ::GetCursorPos(&before);
+        const auto pointerBack = qScopeGuard([&] { ::SetCursorPos(before.x, before.y); });
+        RECT box {};
+        QVERIFY(::GetWindowRect(target.window, &box));
+        const POINT middle {(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+        Pointer pointer;
+        const auto draw = [&](int dx, int dy) {
+            pointer.moveTo(middle.x, middle.y);
+            QTest::qWait(60);
+            if (::WindowFromPoint(middle) != target.window)
+                return false;
+            rightButton(true);
+            QTest::qWait(30);
+            pointer.stroke(dx, dy);
+            QTest::qWait(30);
+            rightButton(false);
+            QTest::qWait(500);
+            return true;
+        };
+
+        if (!draw(0, 240)) // ends below the window
+            QSKIP("another window covers the test's own");
+        const QByteArray clicked = "ldown " + QByteArray::number(middle.x) + ' ' + QByteArray::number(middle.y);
+        QVERIFY2(read().contains(clicked), target.said.constData());
+        POINT after {};
+        ::GetCursorPos(&after);
+        QVERIFY2(std::abs(after.x - middle.x) <= 2 && std::abs(after.y - (middle.y + 240)) <= 2,
+            qPrintable(u"the pointer is at %1,%2"_s.arg(after.x).arg(after.y)));
+
+        QVERIFY(draw(320, 0)); // ends right of it
+        QCOMPARE(read().count("wheel 120"), 5);
     }
 
     // Through the real hook, slanted: 运行命令; an address with {query} and a

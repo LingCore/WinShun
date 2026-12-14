@@ -83,6 +83,8 @@ public:
     // What sets it off ("key:Ctrl+Alt+T"); the caller has made sure no other rule is for it.
     void setTrigger(int row, const std::string& on);
     void removeAt(int row);
+    // Row `from` to where row `to` is now (GitHub #721): the order the pages list them in.
+    void move(int from, int to);
     // The bar's buttons numbered 1, 2 … as they stand.
     void renumberBar();
     // A rule for several programs, shown under `app`: split, the one for `app` alone put right

@@ -517,6 +517,24 @@ private slots:
         QCOMPARE(parseAction(L"截图"), builtinAction(Builtin::Screenshot));
     }
 
+    // GitHub #721: the mouse's buttons and wheel as actions, kept by name.
+    void mouseActions()
+    {
+        const auto read = parseRules("{\"version\": 2, \"rules\": [{\"on\": \"D\", \"do\": \"leftclick\"},"
+                                     "{\"on\": \"U\", \"do\": \"scrollup\"}, {\"on\": \"R\", \"do\": \"mouseback\"}]}");
+        QVERIFY(read && read->size() == 3);
+        QCOMPARE((*read)[0].action, builtinAction(Builtin::LeftClick));
+        QCOMPARE((*read)[1].action, builtinAction(Builtin::ScrollUp));
+        QCOMPARE((*read)[2].action, builtinAction(Builtin::MouseBack));
+        QVERIFY(parseRules(rulesJson(*read)).value() == *read);
+        QCOMPARE(actionTitle(builtinAction(Builtin::MiddleClick), true), std::wstring(L"中键单击"));
+        QCOMPARE(wheelNotches(Builtin::WheelUp), 1);
+        QCOMPARE(wheelNotches(Builtin::ScrollDown), -5);
+        QCOMPARE(wheelNotches(Builtin::LeftClick), 0);
+        // 后退 stays the pages' back, not the mouse's button.
+        QCOMPARE(parseAction(L"后退"), builtinAction(Builtin::Back));
+    }
+
     // The places offered by name, and a folder by its path.
     void placesAndFolders()
     {

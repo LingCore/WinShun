@@ -527,6 +527,27 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
                 settle(window, 2);
             }
         }
+        // --drag ruleGrip_0,112: the first such item held and dragged that far down; a picture while held
+        // (<png>.drag.png), then let go and the order said (GitHub #721).
+        if (const QString drag = option(u"--drag"_s); !drag.isEmpty()) {
+            if (QQuickItem* item = findItem(window->contentItem(), drag.section(u',', 0, 0))) {
+                const QPointF from = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+                const QPointF to = from + QPointF(0, drag.section(u',', 1, 1).toDouble());
+                sendMouse(window, QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+                sendMouse(window, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+                for (int i = 1; i <= 10; ++i) {
+                    sendMouse(window, QEvent::MouseMove, from + (to - from) * (i / 10.0), Qt::NoButton, Qt::LeftButton);
+                    pump(30);
+                }
+                settle(window, 2);
+                window->grabWindow().save(path + u".drag.png"_s, "PNG");
+                sendMouse(window, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+                settle(window, 3);
+                say(u"rules now: %1"_s.arg(QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
+            } else {
+                say(u"no item named %1"_s.arg(drag));
+            }
+        }
         // --click-at 120,90: a left click there (the window's logical pixels); the tab it leaves open said.
         if (const QString clickAt = option(u"--click-at"_s); !clickAt.isEmpty()) {
             const QPointF at(clickAt.section(u',', 0, 0).toDouble(), clickAt.section(u',', 1, 1).toDouble());

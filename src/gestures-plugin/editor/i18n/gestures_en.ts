@@ -674,6 +674,10 @@
         <translation>Box some text to copy it</translation>
     </message>
     <message>
+        <source>在起笔的地方</source>
+        <translation>Where the gesture began</translation>
+    </message>
+    <message>
         <source>不用选中文字</source>
         <translation>No selection needed</translation>
     </message>

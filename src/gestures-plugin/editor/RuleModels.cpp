@@ -147,6 +147,13 @@ QString actionIcon(const gestures::Action& action)
         case gestures::Builtin::FindInWinShun: return u"ph:file-magnifying-glass"_s;
         case gestures::Builtin::Translate: return u"ph:translate"_s;
         case gestures::Builtin::QrCode: return u"ph:qr-code"_s;
+        case gestures::Builtin::LeftClick: return u"ph:mouse-left-click"_s;
+        case gestures::Builtin::RightClick: return u"ph:mouse-right-click"_s;
+        case gestures::Builtin::MiddleClick: return u"ph:mouse-middle-click"_s;
+        case gestures::Builtin::WheelUp:
+        case gestures::Builtin::WheelDown:
+        case gestures::Builtin::ScrollUp:
+        case gestures::Builtin::ScrollDown: return u"ph:mouse-scroll"_s;
         default: break;
         }
         switch (gestures::info(action.builtin).category) {
@@ -154,6 +161,7 @@ QString actionIcon(const gestures::Action& action)
         case gestures::Category::Tabs: return u"ph:browsers"_s;
         case gestures::Category::Window: return u"ph:app-window"_s;
         case gestures::Category::Text: return u"ph:text-aa"_s;
+        case gestures::Category::Mouse: return u"ph:mouse"_s;
         case gestures::Category::WinShun: return u"ph:magnifying-glass"_s;
         case gestures::Category::System: return u"ph:power"_s;
         }
@@ -171,6 +179,8 @@ QString builtinNote(gestures::Builtin builtin)
         return Text::tr("把复制的图钉在屏幕上");
     if (builtin == gestures::Builtin::ReadText)
         return Text::tr("框一下就复制文字");
+    if (gestures::info(builtin).category == gestures::Category::Mouse)
+        return Text::tr("在起笔的地方");
     return {};
 }
 
@@ -321,6 +331,26 @@ int RulesModel::find(const gestures::Rule& probe) const
             return static_cast<int>(i);
     }
     return -1;
+}
+
+void RulesModel::move(int from, int to)
+{
+    const int count = static_cast<int>(m_rules.size());
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to)
+        return;
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    gestures::Rule rule = std::move(m_rules[static_cast<std::size_t>(from)]);
+    m_rules.erase(m_rules.begin() + from);
+    m_rules.insert(m_rules.begin() + to, std::move(rule));
+    if (m_provisional == from) // the row in progress goes with its rule
+        m_provisional = to;
+    else if (from < m_provisional && to >= m_provisional)
+        --m_provisional;
+    else if (from > m_provisional && m_provisional >= 0 && to <= m_provisional)
+        ++m_provisional;
+    endMoveRows();
+    emit dataChanged(index(std::min(from, to)), index(std::max(from, to)), {SourceRowRole});
+    emit edited();
 }
 
 int RulesModel::add(gestures::Rule rule, bool provisional)
