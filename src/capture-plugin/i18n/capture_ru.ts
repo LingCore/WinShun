@@ -4,8 +4,8 @@
 <context>
     <name>AnnotateLayer</name>
     <message>
-        <source>再按一次关掉 · [ ] 改粗细 · H 隐藏工具条</source>
-        <translation>Нажмите клавишу снова, чтобы выключить · [ ] изменение толщины · H скрывает панель инструментов</translation>
+        <source>再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条</source>
+        <translation>Нажмите клавишу снова, чтобы выключить · колесо или [ ] — толщина · H скрывает панель инструментов</translation>
     </message>
     <message>
         <source>按 H 显示工具条</source>
@@ -950,7 +950,7 @@
     </message>
     <message>
         <source>细一档 / 粗一档</source>
-        <translation>Тончее / густое</translation>
+        <translation>Тоньше / толще</translation>
     </message>
     <message>
         <source>字号小一档 / 大一档</source>

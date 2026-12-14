@@ -4,8 +4,8 @@
 <context>
     <name>AnnotateLayer</name>
     <message>
-        <source>再按一次关掉 · [ ] 改粗细 · H 隐藏工具条</source>
-        <translation>Press the key again to turn it off · [ ] changes the size · H hides the toolbar</translation>
+        <source>再按一次关掉 · 滚轮或 [ ] 改粗细 · H 隐藏工具条</source>
+        <translation>Press the key again to turn it off · wheel or [ ] changes the size · H hides the toolbar</translation>
     </message>
     <message>
         <source>按 H 显示工具条</source>

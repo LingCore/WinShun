@@ -111,7 +111,8 @@ Item {
                                   text: qsTr("最近选区 %1/%2").arg(session.recalledSelection + 1).arg(session.selectionHistoryCount) }
         case "shift": return { keys: ["Shift"], text: toolKind <= 1 || toolKind === 9 ? qsTr("按住画正方形、正圆")
                                                    : toolKind <= 3 ? qsTr("按住让线吸附 15°") : qsTr("按住画直线") }
-        case "width": return { keys: ["[", "]"], text: toolKind === 6 || toolKind === 7 ? qsTr("字号小一档 / 大一档")
+        // The wheel first: what was drawn last is selected, and the wheel sizes it (GitHub #719).
+        case "width": return { keys: [qsTr("滚轮"), "[", "]"], text: toolKind === 6 || toolKind === 7 ? qsTr("字号小一档 / 大一档")
                                                    : toolKind === 8 && annot.panel.shape !== "brush"
                                                        ? (annot.panel.mode === "blur" ? qsTr("模糊弱一档 / 强一档") : qsTr("格子小一档 / 大一档"))
                                                    : toolKind === 9 ? qsTr("遮罩浅一档 / 深一档") : qsTr("细一档 / 粗一档") }

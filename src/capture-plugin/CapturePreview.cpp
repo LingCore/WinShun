@@ -3081,6 +3081,8 @@ int runKeyHints(const QStringList& args)
     QTranslator translator;
     if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
+    if (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s))
+        QCoreApplication::installTranslator(&translator);
     const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
     const QSize logical(1280, 800);
     const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
