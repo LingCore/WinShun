@@ -142,7 +142,8 @@ class DialogBar : public QObject {
     Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
     // 最近 beside a dialog that opens files: the folders, or the files used
     // lately (GitHub #686). Two pills, none while there is no such file; ""
-    // (the folders, again each time 最近 opens) or "files".
+    // (the folders) or "files". The one chosen is there the next time, as the
+    // favorite group is (GitHub #708; setStateFile).
     Q_PROPERTY(QVariantList recentGroups READ recentGroups NOTIFY recentGroupsChanged FINAL)
     Q_PROPERTY(QString recentGroup READ recentGroup WRITE setRecentGroup NOTIFY recentGroupChanged FINAL)
     Q_PROPERTY(int groupStripHeight READ groupStripHeight NOTIFY layoutChanged FINAL)
@@ -235,6 +236,8 @@ public:
     void setSuggestOnFocus(bool on);
     // Settings::dialogBarHover (GitHub #686).
     void setHover(bool on);
+    // state.ini: where the tabs chosen over the list are kept.
+    void setStateFile(const QString& file);
     bool hover() const { return m_hover; }
     bool peeking() const { return m_peek; }
     // The pointer resting on the box (AllView: what the focus would list) or
@@ -518,6 +521,8 @@ private:
     SearchResults m_favoritesThere;
     QStringList m_favoriteGroupIds; // parallel to m_favoritesThere
     QVariantList m_favoriteGroups;
+    QString m_stateFile;
+    QString m_favoriteChoice; // m_favoriteGroup while the group is listed here
     QString m_favoriteGroup;
     QString m_clipboard; // a file or folder whose path was copied
     bool m_clipboardIsDir = false;

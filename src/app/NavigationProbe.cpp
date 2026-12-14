@@ -1583,6 +1583,14 @@ bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output)
                 .arg(list->property("currentIndex").toInt()));
         key(field, Qt::Key_Escape);
         window->hide();
+
+        // The tab chosen over 最近 is there the next time (GitHub #708).
+        const QString state = profile.filePath(u"bar-state.ini"_s);
+        bar.setStateFile(state);
+        bar.setRecentGroup(u"files"_s);
+        DialogBar again(&demo.search, &demo.history, &favorites, {});
+        again.setStateFile(state);
+        check(again.recentGroup() == u"files", u"dialog bar: 最近's tab chosen is kept"_s);
     }
     return writeChecks(check, output, u"pointer-row-keys.json"_s);
 }

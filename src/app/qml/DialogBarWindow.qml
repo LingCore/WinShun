@@ -865,6 +865,9 @@ Window {
             current: recent ? window.bar.recentGroup : window.bar.favoriteGroup
             firstIsAll: !recent
             dpr: window.dpr
+            // Up by hover, the pills pick as the buttons above them do; not
+            // with the list above, which moves them as it changes height.
+            hoverSelects: window.bar.peeking && !window.active && !window.bar.listAbove
             onSelected: (groupId) => {
                 if (recent)
                     window.bar.recentGroup = groupId

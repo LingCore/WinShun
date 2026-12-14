@@ -7610,6 +7610,7 @@ void App::applyDialogs()
                 if (m_dialogJump)
                     m_dialogJump->go(dialog, std::move(path), destination);
             });
+        m_dialogBar->setStateFile(Settings::dataDir() + u"\\state.ini"_s);
         connect(m_dialogBar.get(), &DialogBar::excludeAppRequested, this, &App::excludeFromDialogBar);
         connect(m_dialogBar.get(), &DialogBar::typingDialogChanged, this, &App::tellTypingDialog);
         connect(m_dialogBar.get(), &DialogBar::hoverRequested, this, [this](bool on) {

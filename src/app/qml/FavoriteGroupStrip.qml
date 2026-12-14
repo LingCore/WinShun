@@ -25,6 +25,16 @@ Item {
 
     signal selected(string groupId)
 
+    // The pointer resting on a pill picks it, as a click (the dialog bar
+    // with 悬停打开列表, GitHub #708).
+    property bool hoverSelects: false
+    property string restingOn
+    Timer {
+        id: dwell
+        interval: 150 // as from one of the bar's lists to the next
+        onTriggered: strip.selected(strip.restingOn)
+    }
+
     function ensureVisible(item) {
         if (!item)
             return
@@ -154,8 +164,21 @@ Item {
                             strip.hoveredChip = pill
                             strip.hoveredTip = qsTr("%1 · %2 项").arg(pill.modelData.name).arg(pill.modelData.count)
                         }
-                        onExited: if (strip.hoveredChip === pill) strip.hoveredChip = null
+                        // Moved on it, not come up under a pointer at rest.
+                        onPositionChanged: {
+                            if (!strip.hoverSelects || pill.active || (dwell.running && strip.restingOn === pill.modelData.id))
+                                return
+                            strip.restingOn = pill.modelData.id
+                            dwell.restart()
+                        }
+                        onExited: {
+                            if (strip.restingOn === pill.modelData.id)
+                                dwell.stop()
+                            if (strip.hoveredChip === pill)
+                                strip.hoveredChip = null
+                        }
                         onClicked: {
+                            dwell.stop()
                             strip.hoveredChip = null // no tip over what it just listed
                             strip.selected(pill.modelData.id)
                         }

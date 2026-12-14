@@ -4,6 +4,7 @@
 #include "Query.h"
 #include "RecentFolders.h"
 #include "SearchEngine.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "platform/DialogOwner.h"
 #include "platform/WindowEffects.h"
@@ -725,23 +726,22 @@ void DialogBar::resetQuickView()
     setQuickViewShown(dialogbar::QuickView::All);
 }
 
-// The view shown: the favorite group chosen goes with the favorites.
+// The view shown. The tabs chosen over 收藏 and 最近 stay chosen (GitHub #708).
 void DialogBar::setQuickViewShown(dialogbar::QuickView view)
 {
-    const bool groupChanged = view != dialogbar::QuickView::Favorites && !m_favoriteGroup.isEmpty();
-    if (groupChanged)
-        m_favoriteGroup.clear();
-    const bool recentChosen = view != dialogbar::QuickView::Recent && !m_recentGroup.isEmpty();
-    if (recentChosen)
-        m_recentGroup.clear();
     if (m_quickView != view) {
         m_quickView = view;
         emit quickViewChanged();
     }
-    if (groupChanged)
-        emit favoriteGroupChanged();
-    if (recentChosen)
-        emit recentGroupChanged();
+}
+
+void DialogBar::setStateFile(const QString& file)
+{
+    m_stateFile = file;
+    const ini::Store& state = ini::Store::of(m_stateFile);
+    m_favoriteChoice = state.value(u"DialogBar/FavoriteGroup"_s).toString();
+    m_recentGroup = state.value(u"DialogBar/RecentTab"_s).toString() == u"files" ? u"files"_s : QString();
+    rebuildFavoriteGroups();
 }
 
 void DialogBar::setHover(bool on)
@@ -867,19 +867,17 @@ QVariantList DialogBar::recentGroups() const
 
 void DialogBar::recentChanged()
 {
-    if (m_recentFiles.isEmpty() && !m_recentGroup.isEmpty()) {
-        m_recentGroup.clear();
-        emit recentGroupChanged();
-    }
     emit recentGroupsChanged();
 }
 
 void DialogBar::setRecentGroup(const QString& groupId)
 {
-    const QString next = !m_recentFiles.isEmpty() && groupId == u"files" ? groupId : QString();
+    const QString next = groupId == u"files" ? groupId : QString();
     if (next == m_recentGroup)
         return;
     m_recentGroup = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"DialogBar/RecentTab"_s, next);
     emit recentGroupChanged();
     if (m_quickView == dialogbar::QuickView::Recent && m_query.trimmed().isEmpty()) {
         showSuggestions();
@@ -939,16 +937,11 @@ void DialogBar::rebuildFavoriteGroups()
                 next.append(QVariantMap {{u"id"_s, kUngroupedFavoriteFilter.toString()}, {u"name"_s, tr("未分组")}, {u"count"_s, ungrouped}});
         }
     }
-    QString nextSelected = m_favoriteGroup;
-    if (next.isEmpty()) {
-        nextSelected.clear();
-    } else if (!nextSelected.isEmpty()) {
-        const bool stillThere = std::ranges::any_of(next, [&](const QVariant& item) {
-            return item.toMap().value(u"id"_s).toString() == nextSelected;
-        });
-        if (!stillThere)
-            nextSelected.clear();
-    }
+    // The group chosen, where it has something to list here; else all of them.
+    const bool listed = std::ranges::any_of(next, [&](const QVariant& item) {
+        return item.toMap().value(u"id"_s).toString() == m_favoriteChoice;
+    });
+    QString nextSelected = listed ? m_favoriteChoice : QString();
     const bool groupsChanged = next != m_favoriteGroups;
     const bool selChanged = nextSelected != m_favoriteGroup;
     m_favoriteGroups = std::move(next);
@@ -972,6 +965,9 @@ void DialogBar::setFavoriteGroup(const QString& groupId)
     if (next == m_favoriteGroup)
         return;
     m_favoriteGroup = next;
+    m_favoriteChoice = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"DialogBar/FavoriteGroup"_s, next);
     emit favoriteGroupChanged();
     if (m_quickView == dialogbar::QuickView::Favorites && m_query.trimmed().isEmpty()) {
         showSuggestions();
@@ -1401,7 +1397,7 @@ void DialogBar::showSuggestions(bool refresh)
     }
     inputs.recent = m_recent;
     inputs.recentFiles = m_recentFiles;
-    inputs.showRecentFiles = !m_recentGroup.isEmpty();
+    inputs.showRecentFiles = !m_recentGroup.isEmpty() && !m_recentFiles.isEmpty();
     inputs.recentTag = tr("最近");
     inputs.foldersOnly = foldersOnly();
     inputs.maxExplorer = kMaxExplorer;
