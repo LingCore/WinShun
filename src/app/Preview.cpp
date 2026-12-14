@@ -10487,6 +10487,20 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
     checkSearchMenuKeys(launcher, places, window, filePreview, output);
     checkFolderSteps(launcher, index, window, output);
     checkDialogSearchKeys(index, engine, output);
+    // The panel's list shows the pictures' thumbnails too, as the search box's rows.
+    {
+        const auto shown = [&] {
+            auto* item = visualNamed(window->contentItem(), u"panelThumbnail"_s);
+            return item && item->isVisible() && item->property("ready").toBool();
+        };
+        QElapsedTimer wait;
+        wait.start();
+        while (!shown() && wait.elapsed() < 3000)
+            pump(50);
+        settle(window);
+        check(shown(), "the panel's list shows no picture thumbnail");
+        check(saveGrab(window, output.filePath(u"files-list-thumbnails.png"_s)), "could not render the panel's list");
+    }
     launcher.setGallery(true);
     settle(window);
     pump(1200);

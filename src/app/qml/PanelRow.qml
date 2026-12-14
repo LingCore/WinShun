@@ -21,6 +21,7 @@ Item {
     required property string path
     required property bool isDir
     required property string icon
+    required property string thumbnail // a picture's, video's, PDF's; "" for none (see ResultRow)
     required property string snippetHtml
     required property int line
     required property string location
@@ -130,7 +131,7 @@ Item {
         readonly property real dpr: row.dpr
         readonly property int pixels: Math.round(20 * dpr)
 
-        visible: !row.styledIcon
+        visible: !row.styledIcon && !thumbnailImage.ready
         x: row.nameX + 1 / 64
         y: row.onPixel((row.height - height) / 2) + 1 / 64
         width: pixels / dpr
@@ -153,13 +154,27 @@ Item {
         width: iconImage.width
         height: iconImage.height
         opacity: iconImage.opacity
-        active: row.styledIcon
+        active: row.styledIcon && !thumbnailImage.ready
         sourceComponent: Hook {
             part: Theme.typeIcon
             kind: row.typeKind
             size: iconImage.width
             hueIndex: row.typeKind === "folder" ? -2 : -1
             dpr: row.dpr
+        }
+    }
+    Item { // a picture's, video's, PDF's thumbnail over the icon, a little larger: the densest rows are 30 high
+        x: row.onPixel(row.nameX - 2)
+        y: row.onPixel((row.height - height) / 2)
+        width: 24
+        height: 24
+        opacity: iconImage.opacity
+
+        FileThumbnail {
+            id: thumbnailImage
+            objectName: "panelThumbnail"
+            dpr: row.dpr
+            source: row.thumbnail
         }
     }
 
