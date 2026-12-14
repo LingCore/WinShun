@@ -337,6 +337,28 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
     launcher.setScope(Launcher::Content);
     check(!filePreview.isOpen() && launcher.contentPane()->tab() == ContentPane::PreviewTab,
         u"entering content details still hands the floating preview to its embedded tab"_s);
+    // GitHub #687: the few words by the pointer, whole, taking neither the
+    // focus nor the mouse, and gone by themselves.
+    {
+        QQmlComponent noteComponent(engine, u"WinShun"_s, u"PointerNote"_s);
+        std::unique_ptr<QObject> noteRoot(noteComponent.create());
+        auto* note = qobject_cast<QQuickWindow*>(noteRoot.get());
+        check(note, u"the pointer note loads: "_s + noteComponent.errorString());
+        if (note) {
+            const QString words = QCoreApplication::translate("ws::App", "先在文件夹里选中文件，再按快捷键");
+            QMetaObject::invokeMethod(note, "present", Q_ARG(QString, words));
+            note->show();
+            wait(80);
+            check(note->grabWindow().save(output.filePath(u"pointer-note.png"_s)), u"pointer note screenshot"_s);
+            const auto* label = note->contentItem()->childItems().value(0);
+            check(label && label->x() >= 8 && label->x() + label->width() <= note->width() - 8,
+                u"the pointer note shows its words whole"_s);
+            check(note->flags().testFlag(Qt::WindowDoesNotAcceptFocus) && note->flags().testFlag(Qt::WindowTransparentForInput),
+                u"the pointer note takes neither focus nor mouse"_s);
+            wait(2000);
+            check(!note->isVisible(), u"the pointer note goes by itself"_s);
+        }
+    }
     // 空格预览's 打开, pressed in its window: the preview closes, and the file
     // it showed is what gets opened.
     {

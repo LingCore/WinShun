@@ -14065,8 +14065,8 @@
         <translation>«%1» уже занято: %2. Выберите другое сочетание.</translation>
     </message>
     <message>
-        <source>先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。</source>
-        <translation>Сначала выделите файлы в Проводнике, на рабочем столе или в Directory Opus, затем нажмите сочетание клавиш.</translation>
+        <source>先在文件夹里选中文件，再按快捷键</source>
+        <translation>Сначала выделите файлы в папке, затем нажмите сочетание клавиш</translation>
     </message>
     <message>
         <source>收藏圆盘还没准备好，请稍后再按一次。</source>

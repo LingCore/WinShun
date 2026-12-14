@@ -650,6 +650,7 @@ App::~App()
     m_mcpContentEngine.reset();
     delete m_noticeWindow.data();
     m_noticeFrame.reset();
+    delete m_pointerNote.data();
     delete m_folderMenuWindow; // before its view-model and the QML engine
     m_folderMenu.reset();
     delete m_dropPieWindow; // likewise
@@ -2943,8 +2944,8 @@ void App::dropPieForSelection()
                 return;
             }
             qInfo().noquote() << u"Drop pie: its shortcut with %1"_s.arg(files ? u"nothing selected"_s : u"no file window in front"_s);
-            self->m_messages->showNotification(tr("收藏圆盘"),
-                tr("先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。"));
+            // Not a balloon: a gesture drawn without selecting left one up for long (GitHub #687).
+            self->showPointerNote(tr("先在文件夹里选中文件，再按快捷键"));
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -6928,7 +6929,7 @@ void App::giveMemoryBack()
     QPixmapCache::clear();
     win::trimD3d11Device(m_window);
     win::trimD3d11Device(m_clipWindow);
-    for (QQuickWindow* secondary : {m_barWindow.data(), m_folderMenuWindow.data(), m_dropPieWindow.data(), m_noticeWindow.data()})
+    for (QQuickWindow* secondary : {m_barWindow.data(), m_folderMenuWindow.data(), m_dropPieWindow.data(), m_noticeWindow.data(), m_pointerNote.data()})
         win::releaseWindowGraphics(secondary);
     if (m_qml) {
         m_qml->collectGarbage();
@@ -13135,6 +13136,39 @@ void App::settingsAnswered(int answer, bool always)
                       << (how == mcp::SettingsAnswer::Allowed ? "allowed" : how == mcp::SettingsAnswer::Refused ? "refused" : "no answer in time");
     if (ask->done)
         ask->done(how, always);
+}
+
+void App::showPointerNote(const QString& words)
+{
+    if (!m_pointerNote) {
+        QQmlComponent component(m_qml.get(), u"WinShun"_s, u"PointerNote"_s);
+        QObject* object = component.create();
+        auto* window = qobject_cast<QQuickWindow*>(object);
+        if (!window) {
+            qWarning().noquote() << component.errorString();
+            delete object;
+            return;
+        }
+        window->create();
+        styleWindow(window);
+        m_pointerNote = window;
+    }
+    QQuickWindow* window = m_pointerNote;
+    win::setDarkFrame(window, isDarkMode());
+    QMetaObject::invokeMethod(window, "present", Q_ARG(QString, words));
+    // Below and right of the pointer, on the other side of it at a screen's edge.
+    QScreen* screen = screenWithMouse();
+    const QRect area = screen->availableGeometry();
+    const QPoint at = QCursor::pos();
+    constexpr int kAway = 16;
+    const int x = at.x() + kAway + window->width() <= area.right() ? at.x() + kAway : at.x() - kAway - window->width();
+    const int y = at.y() + kAway + window->height() <= area.bottom() ? at.y() + kAway : at.y() - kAway - window->height();
+    window->setScreen(screen);
+    window->setPosition(x, y);
+    window->setProperty("_q_showWithoutActivating", true);
+    window->show();
+    window->setProperty("_q_showWithoutActivating", QVariant());
+    ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 // SettingsNotice.qml: the batch said in the corner of the work area (of the

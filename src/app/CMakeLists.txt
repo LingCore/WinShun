@@ -377,6 +377,7 @@ set(qml_files
     qml/ScreenshotConfirm.qml
     qml/SettingsConfirm.qml
     qml/SettingsNotice.qml
+    qml/PointerNote.qml
 )
 set_source_files_properties(qml/Theme.qml qml/Gleaning.qml qml/WarmPalette.qml qml/AuthorClock.qml qml/SearchKeys.qml qml/Shortcuts.qml
     qml/SearchSyntax.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

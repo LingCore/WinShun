@@ -813,6 +813,7 @@ private:
     Q_INVOKABLE void settingsAnswered(int answer, bool always);
     // The small notice shown after a change was made, in either mode (batch.toVariant()).
     void showSettingsChangedNotice(const SettingsBatch& batch);
+    void showPointerNote(const QString& words); // PointerNote.qml, by the pointer for a moment
     // Hotkeys, Win+V, PrtScn: what the last apply of a setting reported, by
     // the setting's key, for the answer to change_settings.
     void noteApplyProblem(const QString& key, const QString& problem);
@@ -1220,6 +1221,7 @@ private:
     std::unique_ptr<SettingsAskSlot> m_settingsAsk;
     std::unique_ptr<WindowFrame> m_noticeFrame; // the notice after an AI changed settings: made once, kept
     QPointer<QQuickWindow> m_noticeWindow;
+    QPointer<QQuickWindow> m_pointerNote; // showPointerNote: made once, kept
     std::optional<SettingsBatch> m_settingsBatch;
     quint64 m_settingsBatchIds = 0;
     QHash<QString, QString> m_applyProblems; // noteApplyProblem
