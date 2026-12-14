@@ -24489,6 +24489,8 @@ QJsonObject guiThreadIdle(int ms)
 
 // --plugin-exit-check <plugin_fake.exe> (GitHub #715): the 插件 page's
 // questions answered while the plugin's program takes its time to leave.
+// --exit-plugin <id> --exit-newer <package>: with a real one instead, put there
+// by --runtime-plugins (an older capture plugin, say), updated to that package.
 constexpr QStringView kSlowExitPlugin = u"probe.slowexit";
 
 bool writeSlowExitPlugin(const QString& folder, const QString& fake, const QString& version)
@@ -24525,19 +24527,18 @@ bool checkPluginExit(App& app, const QStringList& args, const QDir& out)
             pump(20);
         return done();
     };
-    const QString folder = QDir(Settings::profile() + u"/plugins"_s).filePath(kSlowExitPlugin.toString());
-    const QString program = QDir::toNativeSeparators(folder + u"/fake.exe"_s);
-    const auto running = [&] {
+    const QString id = valueAfter(args, u"--exit-plugin", kSlowExitPlugin.toString());
+    const QString folder = QDir(Settings::profile() + u"/plugins"_s).filePath(id);
+    const QString within = QDir::toNativeSeparators(folder + u"/"_s);
+    const auto running = [&] { // a program of its folder
         const win32::UniqueHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
         PROCESSENTRY32W entry {sizeof(entry)};
         for (BOOL more = Process32FirstW(snapshot.get(), &entry); more; more = Process32NextW(snapshot.get(), &entry)) {
-            if (_wcsicmp(entry.szExeFile, L"fake.exe") != 0)
-                continue;
             const win32::UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
             wchar_t path[1024];
             DWORD length = DWORD(std::size(path));
             if (process.valid() && QueryFullProcessImageNameW(process.get(), 0, path, &length)
-                && QString::fromWCharArray(path, int(length)).compare(program, Qt::CaseInsensitive) == 0)
+                && QString::fromWCharArray(path, int(length)).startsWith(within, Qt::CaseInsensitive))
                 return true;
         }
         return false;
@@ -24569,14 +24570,23 @@ bool checkPluginExit(App& app, const QStringList& args, const QDir& out)
         pump(300);
         QMetaObject::invokeMethod(button, "clicked");
     };
-    const QString newer = out.filePath(u"slowexit-1.0.1"_s);
-    check(writeSlowExitPlugin(newer, valueAfter(args, u"--plugin-exit-check"), u"1.0.1"_s), u"the newer version"_s);
+    QString newer = valueAfter(args, u"--exit-newer");
+    if (newer.isEmpty()) {
+        newer = out.filePath(u"slowexit-1.0.1"_s);
+        check(writeSlowExitPlugin(newer, valueAfter(args, u"--plugin-exit-check"), u"1.0.1"_s), u"the newer version"_s);
+    }
+    std::optional<plugin::install::Candidate> candidate = plugin::install::inspect(newer);
+    if (!check(candidate && candidate->manifest, u"the newer version reads"_s))
+        return false;
+    const QString version = candidate->manifest->version;
+    plugin::install::discard(*candidate);
+    const QString before = installed();
     editor->plugins()->install(newer);
     accept(u"update"_s);
-    check(wait([&] { return installed() == u"1.0.1"; }), u"updated while its program ran"_s);
+    check(wait([&] { return installed() == version; }), u"updated while its program ran: "_s + before + u" -> "_s + installed());
     app.showLauncher(u"slowexit again"_s);
     check(wait(running), u"the new version runs"_s);
-    editor->plugins()->uninstall(kSlowExitPlugin.toString());
+    editor->plugins()->uninstall(id);
     accept(u"uninstall"_s);
     check(wait([&] { return !QFileInfo::exists(folder); }), u"uninstalled while its program ran"_s);
     pump(500);
