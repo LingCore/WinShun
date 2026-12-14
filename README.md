@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.93.0**
+
+- 📋 **网页编辑器里的 #话题、@提及能原样粘回**，不再只剩空格（#698）。
+- 📁 **按大小排序时文件夹也一起排**，行上显示估算大小（#701）。
+- 🛠️ **安装和卸载不再卡在最后一步**（#699）；插件页被省略号截掉的文字整段显示（#693）。
+
+详见 [0.93.0 发布说明](docs/release-notes/v0.93.0.md)。
+
 **0.92.0**
 
 - 🎯 **选中文件点一下归位**：快捷键或鼠标手势呼出收藏圆盘，点文件夹就移过去（#687）；空格预览能固定在文件夹旁边当预览窗格（#691）。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 🔀 **多台电脑同步时收藏可以分开**（关掉“收藏也同步”）；Arke 里拖文件按 `` ` `` 也能弹出收藏圆盘。
 - 🧊 **模型预览能打开 OBJ**（感谢 @csdjk，#680）；修复 Arke 打开坚果云文件夹后 Ctrl+G 总跳到那里（#679）。
 
-详见 [0.90.0 发布说明](docs/release-notes/v0.90.0.md)。
-
-**0.89.0**
-
-- 🔄 **结果列表自己刷新**。搜索窗口开着时，新建、改名、删除的文件直接反映出来（默认开，可关）。
-- 📖 **翻译插件带离线词典**，输入 dict 加单词查本地英语、日语词库（感谢 @ra9fael，#665）。
-- 🎮 **游戏里的截图键不再被吞**（#676）；修复部分 26H2 电脑上任务栏搜索框消失。Arke 里按空格可用 Win顺 预览（#669）。
-
-详见 [0.89.0 发布说明](docs/release-notes/v0.89.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.90.0 发布说明](docs/release-notes/v0.90.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.93.0**
+
+- 📋 **#topics and @mentions copied in web editors paste back** as they were, not as spaces (#698).
+- 📁 **Sorting by size includes folders**, with their estimated size on the row (#701).
+- 🛠️ **Setup and uninstall no longer hang on the last step** (#699); plugin pages show text that was cut off in full (#693).
+
+See the [0.93.0 release notes](docs/release-notes/v0.93.0.md).
+
 **0.92.0**
 
 - 🎯 **Put selected files away in one click**: a shortcut or mouse gesture brings up the favorites pie (#687), and the Space preview can be pinned beside a folder (#691).
@@ -514,15 +522,7 @@ See the [0.91.0 release notes](docs/release-notes/v0.91.0.md).
 - 🔀 **Favorites can stay apart while syncing** PCs (turn off Sync favorites too); the drop pie now works in Arke.
 - 🧊 **Model preview opens OBJ** (thanks @csdjk, #680); Ctrl+G no longer keeps jumping to a cloud folder opened in Arke (#679).
 
-See the [0.90.0 release notes](docs/release-notes/v0.90.0.md).
-
-**0.89.0**
-
-- 🔄 **Results refresh on their own** while the search window is open (on by default).
-- 📖 **Offline dictionaries in Translate**: type dict and a word (thanks @ra9fael, #665).
-- 🎮 **Games receive the first press of a capture key** (#676), the taskbar box is back on some 26H2 PCs, and Arke can preview with WinShun on Space (#669).
-
-See the [0.89.0 release notes](docs/release-notes/v0.89.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.90.0 release notes](docs/release-notes/v0.90.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
