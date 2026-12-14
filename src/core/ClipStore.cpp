@@ -1,6 +1,7 @@
 #include "ClipStore.h"
 
 #include "LinkPage.h"
+#include "MarkPlace.h"
 #include "SecretText.h"
 #include "Pinyin.h"
 #include "Wtf8.h"
@@ -376,13 +377,20 @@ QString clipSourceWord(QStringView name)
 
 QList<std::pair<qsizetype, qsizetype>> ClipMatcher::spans(QStringView text) const
 {
+    // The longest word first, so a short one does not take its place.
+    std::vector<const Term*> order;
+    order.reserve(static_cast<std::size_t>(m_terms.size()));
+    for (const Term& term : m_terms)
+        order.push_back(&term);
+    std::ranges::stable_sort(order, std::ranges::greater {}, [](const Term* term) { return term->text.size(); });
     QList<std::pair<qsizetype, qsizetype>> spans;
-    for (const Term& term : m_terms) {
-        qsizetype start = 0;
-        qsizetype length = 0;
-        if (find(term, text, &start, &length))
+    for (const Term* term : order) {
+        qsizetype start = placeToMark(text, term->text, spans);
+        qsizetype length = term->text.size();
+        if (start >= 0 || find(*term, text, &start, &length)) // else as pinyin
             spans.append({start, length});
     }
+    std::ranges::sort(spans);
     return spans;
 }
 

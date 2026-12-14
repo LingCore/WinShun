@@ -9,6 +9,7 @@
 #include "FileIconProvider.h"
 #include "FuzzyMatch.h"
 #include "KeyChord.h"
+#include "MarkPlace.h"
 #include "ThumbnailProvider.h"
 #include "PathText.h"
 #include "Pinyin.h"
@@ -93,16 +94,19 @@ bool passesAutoFuzzyName(const QString& name, const QString& term)
 
 // Where the terms are in a name: as they are, read as pinyin ("bg" for 报告),
 // or as discrete FZF character positions when the row/term matched fuzzily
-// (or via word initials such as "hsm" -> HiBit Startup Manager.exe).
+// (or via word initials such as "hsm" -> HiBit Startup Manager.exe). The
+// longest first, so a short word does not take its place (placeToMark).
 QList<std::pair<qsizetype, qsizetype>> nameMatches(const QString& name, const QStringList& terms,
     bool rowFuzzy = false, const QStringList& fuzzyTerms = {}, bool allowInitials = false)
 {
     QList<std::pair<qsizetype, qsizetype>> ranges;
-    for (const QString& term : terms) {
+    QStringList longestFirst = terms;
+    std::ranges::stable_sort(longestFirst, std::ranges::greater {}, &QString::size);
+    for (const QString& term : std::as_const(longestFirst)) {
         if (term.isEmpty())
             continue;
         const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
-        const qsizetype i = name.indexOf(term, 0, Qt::CaseInsensitive);
+        const qsizetype i = placeToMark(name, term, ranges);
         if (i >= 0) {
             ranges.append({i, term.size()});
             continue;

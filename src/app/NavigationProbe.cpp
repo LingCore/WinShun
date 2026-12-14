@@ -15,6 +15,7 @@
 #include "PointerAfterKeys.h"
 #include "PluginReadme.h"
 #include "PluginSettings.h"
+#include "ResultModel.h"
 #include "Host.h"
 #include "Preview.h"
 #include "SearchEngine.h"
@@ -58,6 +59,7 @@
 #include <QQuickItem>
 #include <QQuickTextDocument>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QScopeGuard>
@@ -1312,6 +1314,19 @@ bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output)
 {
     Checks check;
     StandInPointer pointer;
+    // GitHub #716: a short word marked where no other word is.
+    {
+        ResultModel model;
+        model.setThumbnails(false);
+        model.setHighlightColor(Qt::red);
+        SearchResult row;
+        row.name = u"Cheat Engine"_s;
+        row.path = u"D:\\Cheat Engine\\Cheat Engine.exe"_s;
+        model.assign({row}, {u"cheat"_s, u"e"_s});
+        const QString marked = model.data(model.index(0), ResultModel::NameHtmlRole).toString();
+        static const QRegularExpression engine(u"</font> <font[^>]*>(<b>)?E(</b>)?</font>ngine"_s);
+        check(marked.contains(engine), u"highlight: \"cheat e\" marks the E of Engine: "_s + marked);
+    }
     // Files that are there (Ctrl+Enter shows only those), the newest first:
     // the made-up reports would be forgotten as gone.
     QTemporaryDir folder;

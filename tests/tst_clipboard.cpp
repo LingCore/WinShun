@@ -701,6 +701,14 @@ private slots:
         const ClipMatcher matcher(u"hy 十点"_s);
         const QString line = u"下周三的会议改到十点"_s;
         QCOMPARE(matcher.spans(line), (QList<std::pair<qsizetype, qsizetype>> {{4, 2}, {8, 2}}));
+
+        // GitHub #716: a short word is marked where no other word is, at a
+        // word's start for preference, in whichever order they are typed.
+        using Spans = QList<std::pair<qsizetype, qsizetype>>;
+        QCOMPARE(ClipMatcher(u"cheat e"_s).spans(u"Cheat Engine"), (Spans {{0, 5}, {6, 1}}));
+        QCOMPARE(ClipMatcher(u"e cheat"_s).spans(u"Cheat Engine"), (Spans {{0, 5}, {6, 1}}));
+        QCOMPARE(ClipMatcher(u"tr e"_s).spans(u"Tree Editor"), (Spans {{0, 2}, {5, 1}}));
+        QCOMPARE(ClipMatcher(u"net e"_s).spans(u"cabinet"), (Spans {{4, 3}, {5, 1}})); // nowhere else: inside it
     }
 
     // "固定" listed first in its own order (pinnedFirst), a group in its own
