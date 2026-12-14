@@ -6520,6 +6520,14 @@
 <context>
     <name>PreviewWindow</name>
     <message>
+        <source>看源码</source>
+        <translation>Показать исходный текст</translation>
+    </message>
+    <message>
+        <source>按排版显示</source>
+        <translation>Показать с оформлением</translation>
+    </message>
+    <message>
         <source>再按空格或 Esc 关闭，方向键看别的文件</source>
         <translation>Закрыть Space или Esc; стрелки показывают другие файлы</translation>
     </message>

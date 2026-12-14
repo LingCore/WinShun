@@ -7,12 +7,14 @@
 #include <QObject>
 #include <QPointer>
 #include <QQuickImageProvider>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QRect>
 #include <QSize>
 #include <QStringList>
 #include <QStringListModel>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
@@ -98,6 +100,13 @@ class FilePreview : public QObject {
     // A document shown without its formatting (its text, or only what is
     // known of it): why, which PreviewBody says under it.
     Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
+    // A Markdown file (GitHub #691): shown laid out unless its user chose
+    // the source (toggleMarkdownSource) or words searched for are in it
+    // (the source's lines mark them); `markdown`: it can be laid out.
+    Q_PROPERTY(bool markdown READ markdown NOTIFY contentChanged FINAL)
+    Q_PROPERTY(bool markdownRendered READ markdownRendered NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QString markdownText READ markdownText NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QUrl markdownBase READ markdownBase NOTIFY contentChanged FINAL) // its folder
 
 public:
     enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video };
@@ -219,7 +228,21 @@ public:
     Q_INVOKABLE void setSelection(int fromRow, int fromPos, int toRow, int toPos);
     Q_INVOKABLE QString selectedText() const;
     Q_INVOKABLE void copySelection() const; // to the clipboard; nothing picked: nothing
-    bool hasSelection() const { return m_selFromRow != m_selToRow || m_selFromPos != m_selToPos; }
+    bool hasSelection() const { return !m_picked.isEmpty() || m_selFromRow != m_selToRow || m_selFromPos != m_selToPos; }
+    bool markdown() const { return m_kind == Text && !m_markdown.isEmpty() && m_firstMarkRow < 0; }
+    bool markdownRendered() const { return markdown() && !s_markdownSource; }
+    QString markdownText() const { return markdownRendered() ? m_markdown : QString(); }
+    QUrl markdownBase() const { return m_markdownBase; }
+    // The source instead, or laid out again: every preview's from then on.
+    Q_INVOKABLE void toggleMarkdownSource();
+    // Kept by the app: what was chosen last, and where a new choice goes.
+    static void setMarkdownSource(bool source, std::function<void(bool)> keep);
+    // The words picked in the laid out view (Ctrl+C and the header's 复制).
+    Q_INVOKABLE void setPickedText(const QString& text);
+    Q_INVOKABLE void styleMarkdown(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
+        const QColor& rule) const;
+    // A link clicked in it: a web or mail address is opened, nothing else.
+    Q_INVOKABLE void openLink(const QString& link) const;
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
     bool slow() const { return m_slow; }
@@ -331,6 +354,11 @@ private:
     int m_selFromRow = 0, m_selFromPos = 0, m_selToRow = 0, m_selToPos = 0; // empty when equal
     int m_lineCount = 0;
     int m_textRows = 0;
+    QString m_markdown; // the source to lay out; none: not a Markdown file (or too long)
+    QUrl m_markdownBase;
+    QString m_picked; // setPickedText
+    static inline bool s_markdownSource = false;
+    static inline std::function<void(bool)> s_keepMarkdownSource;
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes
     bool m_overLauncher = false; // no room beside it: in front of it

@@ -433,6 +433,43 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             again.close();
         }
 
+        // GitHub #691: a Markdown file laid out, its source a button away.
+        {
+            const QString notes = QDir::toNativeSeparators(profile.filePath(u"说明.md"_s));
+            QFile written(notes);
+            check(written.open(QIODevice::WriteOnly)
+                    && written.write("# 标题 Title\n\n一段正文，**加粗**、`行内代码` 和[链接](https://example.com)。\n\n"
+                                     "![徽章](https://img.shields.io/badge/x-y-green)\n\n- 第一项\n- 第二项\n\n"
+                                     "| 名称 | 大小 |\n| --- | --- |\n| a.txt | 2 KB |\n\n```sh\nwinget install WinShun\n```\n") > 0,
+                u"a Markdown file to preview"_s);
+            written.close();
+            look->show({.path = notes, .name = u"说明.md"_s});
+            for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
+                wait(20);
+            wait(150);
+            auto* page = named(lookWindow->contentItem(), u"previewMarkdownText");
+            check(look->markdownRendered() && page && page->isVisible(), u"#691: a .md is laid out"_s);
+            check(!look->markdownText().contains(u"shields.io"), u"#691: no picture from the internet"_s);
+            check(lookWindow->grabWindow().save(output.filePath(u"markdown.png"_s)), u"markdown screenshot"_s);
+            if (page) {
+                QMetaObject::invokeMethod(page, "selectAll");
+                wait(50);
+                const QString picked = look->selectedText();
+                check(picked.contains(u"标题 Title") && picked.contains(u"winget install WinShun") && !picked.contains(u'#'),
+                    u"#691: what is picked is the words as laid out, got: "_s + picked.left(60));
+            }
+            auto* source = named(lookWindow->contentItem(), u"previewSource");
+            check(source && source->isVisible(), u"#691: a button shows the source"_s);
+            if (source)
+                QMetaObject::invokeMethod(source, "clicked");
+            wait(100);
+            check(!look->markdownRendered() && look->lineCount() > 0 && !look->hasSelection(), u"#691: the source"_s);
+            check(lookWindow->grabWindow().save(output.filePath(u"markdown-source.png"_s)), u"markdown source screenshot"_s);
+            look->toggleMarkdownSource();
+            check(look->markdownRendered(), u"#691: laid out again"_s);
+            quickLook.close();
+        }
+
         // A background Arke window, without launching Arke or taking the focus.
         WNDCLASSW arke {};
         arke.hInstance = ::GetModuleHandleW(nullptr);

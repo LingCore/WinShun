@@ -3,6 +3,7 @@
 #include "DocExtractor.h"
 #include "Documents.h"
 #include "SyntaxSpans.h"
+#include "MarkdownPreview.h"
 #include "SystemTheme.h"
 #include "UiSize.h"
 
@@ -16,6 +17,7 @@
 #include "platform/Integrity.h"
 #include "platform/JumpTargets.h"
 #include "platform/PreviewHost.h"
+#include "platform/Shell.h"
 #include "platform/WindowEffects.h"
 #include "VideoView.h"
 
@@ -26,6 +28,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QQuickItem>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QTransform>
@@ -291,6 +294,8 @@ struct FilePreview::Loaded {
     int firstMark = -1;
     int lineCount = 0;
     int rows = 0; // Text: lines as shown, long ones wrapped (about)
+    QString markdown; // a Markdown file's source to lay out, and its folder
+    QUrl markdownBase;
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
     Plain plain = Formatted;
@@ -536,6 +541,7 @@ void FilePreview::show(const Item& item)
 void FilePreview::setSelection(int fromRow, int fromPos, int toRow, int toPos)
 {
     const bool had = hasSelection();
+    m_picked.clear();
     m_selFromRow = fromRow;
     m_selFromPos = fromPos;
     m_selToRow = toRow;
@@ -550,8 +556,48 @@ void FilePreview::copySelection() const
         QGuiApplication::clipboard()->setText(text);
 }
 
+void FilePreview::setPickedText(const QString& text)
+{
+    const bool had = hasSelection();
+    m_picked = text;
+    m_picked.replace(QChar::ParagraphSeparator, u'\n').replace(QChar::LineSeparator, u'\n').remove(QChar::ObjectReplacementCharacter);
+    if (hasSelection() != had)
+        emit selectionChanged();
+}
+
+void FilePreview::toggleMarkdownSource()
+{
+    s_markdownSource = !s_markdownSource;
+    if (s_keepMarkdownSource)
+        s_keepMarkdownSource(s_markdownSource);
+    setSelection(0, 0, 0, 0);
+    emit contentChanged();
+}
+
+void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
+{
+    s_markdownSource = source;
+    s_keepMarkdownSource = std::move(keep);
+}
+
+void FilePreview::styleMarkdown(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
+    const QColor& rule) const
+{
+    if (document && document->textDocument() && width > 0)
+        markdownpreview::style(*document->textDocument(), m_markdownBase, width, link, code, rule);
+}
+
+void FilePreview::openLink(const QString& link) const
+{
+    const QString scheme = QUrl(link).scheme().toLower();
+    if (scheme == u"http" || scheme == u"https" || scheme == u"mailto")
+        shell::openUrl(link);
+}
+
 QString FilePreview::selectedText() const
 {
+    if (!m_picked.isEmpty())
+        return m_picked;
     if (m_selFromRow == m_selToRow && m_selFromPos == m_selToPos)
         return {};
     const QStringList rows = m_lines.stringList();
@@ -647,6 +693,7 @@ void FilePreview::close()
     m_spans.clear();
     m_marks.clear();
     m_firstMarkRow = -1;
+    m_markdown.clear();
     setSelection(0, 0, 0, 0);
     m_images->set({}, {});
     m_imageUrl.clear();
@@ -805,7 +852,7 @@ void FilePreview::load(const Item& item, bool followed)
         return count;
     };
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, textTypes, noHandler, generation, stale, split, drives = m_drives] {
+    lane->worker.post([self, lane, item, textTypes, noHandler, generation, stale, split, language, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -955,6 +1002,10 @@ void FilePreview::load(const Item& item, bool followed)
                     loaded->kind = Text;
                     step("its lines and their colours");
                     const int count = split(head.text, *loaded);
+                    if (language == syntax::Language::Markdown && head.text.size() <= markdownpreview::kMostChars) {
+                        loaded->markdown = markdownpreview::withoutRemoteImages(head.text);
+                        loaded->markdownBase = QUrl::fromLocalFile(QFileInfo(path).absolutePath() + u'/');
+                    }
                     QString encoding;
                     switch (head.encoding) {
                     case filetext::HeadEncoding::Utf8: encoding = u"UTF-8"_s; break;
@@ -1065,6 +1116,8 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_spans = loaded->spans;
     m_marks = loaded->marks;
     m_firstMarkRow = loaded->firstMark;
+    m_markdown = loaded->markdown;
+    m_markdownBase = loaded->markdownBase;
     ++m_revision;
     setSelection(0, 0, 0, 0);
     m_lineCount = loaded->lineCount;
@@ -1091,6 +1144,7 @@ void FilePreview::showReading()
     m_shown = m_item;
     m_source = m_item.path;
     m_kind = Loading;
+    m_markdown.clear();
     m_plain = Formatted;
     m_message.clear();
     m_summary.clear();

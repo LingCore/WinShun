@@ -1004,6 +1004,9 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         = std::make_unique<Launcher>(m_index.get(), m_apps.get(), m_places.get(), m_engine.get(), m_history.get());
     m_launcher->setFavorites(m_favorites.get());
     m_launcher->setSwitches(nullptr, statePath());
+    // Markdown laid out or as source, as last chosen in any preview (GitHub #691).
+    FilePreview::setMarkdownSource(ini::Store::of(statePath()).value(u"Preview/MarkdownSource"_s).toBool(),
+        [](bool source) { ini::Store::of(statePath()).setValue(u"Preview/MarkdownSource"_s, source); });
     m_preview = std::make_unique<FilePreview>();
     m_preview->setWindowFactory([this] { return createPreviewWindow(); });
     m_launcher->setPreview(m_preview.get());

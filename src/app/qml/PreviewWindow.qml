@@ -132,6 +132,26 @@ Window {
                     dpr: window.dpr
                 }
             }
+            // A Markdown file's source, or laid out again (GitHub #691).
+            FlatButton {
+                id: sourceButton
+                objectName: "previewSource"
+                dpr: window.dpr
+                visible: window.preview.markdown
+                flat: true
+                width: 32
+                height: 32
+                glyph: window.preview.markdownRendered ? "ph:code" : "ph:article"
+                Accessible.name: window.preview.markdownRendered ? qsTr("看源码") : qsTr("按排版显示")
+                onClicked: window.preview.toggleMarkdownSource()
+                Component.onCompleted: window.frame.addControl(sourceButton)
+
+                HoverTip {
+                    target: sourceButton.hovered ? sourceButton : null
+                    text: sourceButton.Accessible.name
+                    dpr: window.dpr
+                }
+            }
             // 空格预览 固定 (GitHub #691): a preview pane beside the folder.
             FlatButton {
                 id: pinButton

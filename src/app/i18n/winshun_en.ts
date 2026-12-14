@@ -6506,6 +6506,14 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PreviewWindow</name>
     <message>
+        <source>看源码</source>
+        <translation>Show the source</translation>
+    </message>
+    <message>
+        <source>按排版显示</source>
+        <translation>Show it laid out</translation>
+    </message>
+    <message>
         <source>再按空格或 Esc 关闭，方向键看别的文件</source>
         <translation>Space or Esc closes it; the arrows show other files</translation>
     </message>

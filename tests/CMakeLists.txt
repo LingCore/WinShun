@@ -529,6 +529,16 @@ add_test(NAME tst_previewplacement COMMAND tst_previewplacement -o -,txt)
 set_tests_properties(tst_previewplacement PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# A Markdown file's preview (GitHub #691): no picture from the internet, the
+# document styled.
+qt_add_executable(tst_markdownpreview tst_markdownpreview.cpp ${PROJECT_SOURCE_DIR}/src/app/MarkdownPreview.cpp)
+target_include_directories(tst_markdownpreview PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_markdownpreview PRIVATE winshun_options Qt6::Gui Qt6::Test)
+set_target_properties(tst_markdownpreview PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_markdownpreview COMMAND tst_markdownpreview -o -,txt)
+set_tests_properties(tst_markdownpreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
+
 # The preview's name for a kind of file, a type left behind by a removed
 # program among them (types of the test's own under HKCU, taken out again).
 qt_add_executable(tst_filetypename tst_filetypename.cpp

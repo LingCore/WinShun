@@ -100,7 +100,7 @@ Item {
     ListView {
         id: lines
         objectName: "previewTextLines"
-        readonly property bool shown: body.preview.kind === FilePreview.Text
+        readonly property bool shown: body.preview.kind === FilePreview.Text && !body.preview.markdownRendered
         readonly property int digits: Math.max(2, String(body.preview.lineCount).length)
         readonly property real numberWidth: digitMetrics.advanceWidth * digits + 12
 
@@ -317,6 +317,84 @@ Item {
         anchors.right: parent.right
         anchors.top: lines.top
         anchors.bottom: lines.bottom
+    }
+
+    // A Markdown file laid out (GitHub #691), picked with the mouse as the
+    // lines are; FilePreview.styleMarkdown colours it once it has the source.
+    Flickable {
+        id: markdown
+        objectName: "previewMarkdown"
+        readonly property bool shown: body.preview.markdownRendered
+        visible: shown
+        anchors.fill: parent
+        anchors.topMargin: 8
+        anchors.bottomMargin: why.visible ? why.height : 8
+        clip: true
+        contentWidth: width
+        contentHeight: page.implicitHeight + 16
+        acceptedButtons: Qt.NoButton // the mouse picks words; the wheel and touch scroll
+        boundsBehavior: Flickable.StopAtBounds
+
+        Connections {
+            target: body.preview
+            function onContentChanged() { markdown.contentY = 0 }
+        }
+
+        TextEdit {
+            id: page
+            objectName: "previewMarkdownText"
+            x: body.padding
+            width: markdown.width - 2 * body.padding
+            textFormat: TextEdit.MarkdownText
+            text: body.preview.markdownText
+            baseUrl: body.preview.markdownBase
+            wrapMode: TextEdit.Wrap
+            readOnly: true
+            activeFocusOnPress: false
+            selectByMouse: true
+            persistentSelection: true
+            color: Theme.text
+            selectionColor: Theme.textSelection
+            selectedTextColor: Theme.text
+            font.pixelSize: Theme.uiBody + 1
+            font.contextFontMerging: true
+
+            function restyle() {
+                if (markdown.shown)
+                    body.preview.styleMarkdown(textDocument, width, Theme.accent, Theme.tagFill, Qt.alpha(Theme.subtext, 0.35))
+            }
+            onTextChanged: Qt.callLater(restyle)
+            onWidthChanged: Qt.callLater(restyle)
+            onColorChanged: Qt.callLater(restyle)
+            onSelectedTextChanged: body.preview.setPickedText(selectedText)
+            onLinkActivated: (link) => body.preview.openLink(link)
+        }
+
+        // Held beyond the top or bottom edge, the pick runs on.
+        PointHandler {
+            id: held
+            acceptedButtons: Qt.LeftButton
+        }
+        Timer {
+            interval: 30
+            repeat: true
+            running: held.active && (held.point.position.y < 0 || held.point.position.y > markdown.height)
+            onTriggered: {
+                const y = held.point.position.y
+                const step = Math.min(60, 4 + Math.abs(y < 0 ? y : y - markdown.height) / 4)
+                markdown.contentY = Math.max(0, Math.min(markdown.contentHeight - markdown.height,
+                                                         markdown.contentY + (y < 0 ? -step : step)))
+                page.moveCursorSelection(page.positionAt(held.point.position.x - page.x, y + markdown.contentY))
+            }
+        }
+    }
+    ListScrollBar {
+        dpr: body.dpr
+        visible: markdown.shown && markdown.contentHeight > markdown.height
+        flickable: markdown
+        anchors.right: parent.right
+        anchors.top: markdown.top
+        anchors.bottom: markdown.bottom
     }
 
     // A document through its preview handler: drawn by the handler in a
