@@ -5824,6 +5824,34 @@ int runSettings(const QStringList& args)
         say(u"entry hotkey settings: 设置快捷键… shows the entry's row recording; Ctrl+Alt+K goes to the app for it"_s);
         return finish(window, okay, editor);
     }
+    if (args.contains(u"--clipboard-list-options"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"clipboard"_s), Q_ARG(QVariant, 0));
+        window->resize(QSize(window->minimumWidth(), 840));
+        settle(window);
+        auto* hover = visualNamed(window->contentItem(), u"clipboardHoverPreviewSwitch"_s);
+        auto* buttons = visualNamed(window->contentItem(), u"clipboardRowButtonsSwitch"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!hover || !buttons || !content)
+            return finish(window, false, editor);
+        flick->setProperty("contentY", hover->mapToItem(content, QPointF()).y() - 130);
+        settle(window);
+        for (auto* toggle : {hover, buttons, hover}) {
+            const bool enabled = !toggle->property("checked").toBool();
+            QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, enabled));
+            settle(window, 2);
+            Settings read;
+            read.load();
+            if (read.clipboardHoverPreview != hover->property("checked").toBool()
+                || read.clipboardRowButtons != buttons->property("checked").toBool()
+                || toggle->property("checked").toBool() != enabled)
+                return finish(window, false, editor);
+        }
+        auto* sizes = visualNamed(window->contentItem(), u"clipboardSizeChoices"_s);
+        const bool fits = sizes && sizes->mapToScene(QPointF(sizes->width(), 0)).x() <= window->width();
+        if (!fits)
+            qWarning("clipboard size choices extend outside the settings window");
+        return finish(window, saveGrab(window, out.filePath(u"clipboard-options.png"_s)) && fits, editor);
+    }
     if (args.contains(u"--arke-typing"_s)) {
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"integration"_s), Q_ARG(QVariant, 1));
         window->resize(QSize(920, 690));
@@ -13501,8 +13529,10 @@ bool saveSimpleLookPoster(ClipStore& store, Clipboard& clipboard, QQuickWindow* 
     return saved;
 }
 
-bool checkClipboardInteractions(
-    QQmlEngine* engine, const QDir& output, const QString& galleryImage, bool sizingOnly = false, bool simplePoster = false)
+enum class ClipboardCheck { All, Sizing, Header };
+
+bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QString& galleryImage,
+    ClipboardCheck mode = ClipboardCheck::All, bool simplePoster = false)
 {
     QTemporaryDir temporary;
     ClipStore store(temporary.path());
@@ -13543,6 +13573,94 @@ bool checkClipboardInteractions(
     if (!row || !page) { check(false, "production clipboard row missing"); return false; }
     auto* logo = visualNamed(window->contentItem(), u"clipboardSearchLogo"_s);
     auto* searchField = visualNamed(window->contentItem(), u"clipboardSearchField"_s);
+    if (mode == ClipboardCheck::Header) { // #704: no field, Logo or buttons, but still a drag area and a key target
+        auto* groupButton = visualNamed(page, u"clipboardGroupButton"_s);
+        if (!searchField || !logo || !groupButton)
+            return false;
+        auto* header = searchField->parentItem();
+        const qreal full = header->height();
+        const auto press = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+            QKeyEvent down(QEvent::KeyPress, code, modifiers), up(QEvent::KeyRelease, code, modifiers);
+            QCoreApplication::sendEvent(window, &down);
+            QCoreApplication::sendEvent(window, &up);
+            settle(window);
+        };
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (int i = 1; i <= 5; ++i)
+            store.add(ClipCapture {.kind = ClipKind::Text, .text = u"Report %1 • Monday"_s.arg(i)}, now + i);
+        clipboard.handleShown();
+        clipboard.setListWidth(360);
+        clipboard.setLayoutOptions(true, false, false);
+        clipboard.setSearchLogo(false);
+        settle(window);
+        check(header->height() == full && groupButton->isVisible(), "keep the header buttons");
+        clipboard.setSimple(true);
+        clipboard.setSearchLogo(true);
+        settle(window);
+        check(header->height() == full && logo->isVisible(), "keep the Logo");
+        const int before = window->height();
+        clipboard.setSearchLogo(false);
+        settle(window);
+        auto* entries = visualNamed(page, u"clipboardEntries"_s);
+        press(Qt::Key_Down);
+        check(entries && entries->property("currentIndex").toInt() == 1, "arrow keys must still move the selection");
+        const qreal strip = header->height();
+        say(u"clipboard header: %1 -> %2, window %3x%4 -> %3x%5"_s.arg(full).arg(strip).arg(window->width()).arg(before).arg(window->height()));
+        check(strip > 0 && strip <= full / 2 && before - window->height() == full - strip, "empty header still takes a full row");
+        check(saveGrab(window, output.filePath(u"clipboard-strip.png"_s)), "empty header did not render");
+        auto* selected = visualNamed(page, u"clipboardRow-1"_s);
+        check(selected && selected->property("showActions").toBool(), "row buttons default to on");
+        clipboard.setListOptions(false, false);
+        settle(window);
+        check(selected && !selected->property("showActions").toBool()
+                && !selected->property("actions").value<QQuickItem*>(), "hidden buttons still take room");
+        check(saveGrab(window, output.filePath(u"clipboard-no-buttons.png"_s)), "list without buttons did not render");
+        const auto hoverFirst = [&](int x) {
+            check(QMetaObject::invokeMethod(page, "hoverRow", Q_ARG(int, 0), Q_ARG(QPointF, QPointF(x, 42))), "hover event");
+            pump(500);
+        };
+        hoverFirst(40);
+        check(!page->property("hoverShown").toBool() && page->property("hoverIndex").toInt() < 0, "disabled hover opened a preview");
+        press(Qt::Key_P, Qt::AltModifier);
+        hoverFirst(41);
+        check(page->property("previewOpen").toBool() && page->property("hoverIndex").toInt() == 0, "manual preview must still follow");
+        press(Qt::Key_P, Qt::AltModifier);
+        clipboard.setListOptions(true, true);
+        hoverFirst(42);
+        check(page->property("hoverShown").toBool(), "enabled hover did not open a preview");
+        clipboard.setListOptions(false, true);
+        check(!page->property("hoverShown").toBool(), "turning off hover must dismiss the popup");
+        for (const bool searchFar : {false, true}) {
+            clipboard.setLayoutOptions(true, searchFar, false);
+            if (searchFar)
+                clipboard.setWindowHeight(before);
+            settle(window);
+            if (searchFar)
+                check(window->height() == before && header->y() + strip == page->height()
+                        && saveGrab(window, output.filePath(u"clipboard-strip-bottom.png"_s)), "fixed height with header at bottom");
+            const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+            const QPointF at = header->mapToScene(QPointF(header->width() / 2, searchFar ? 2.0 : strip - 2));
+            POINT point {qRound(at.x() * window->devicePixelRatio()), qRound(at.y() * window->devicePixelRatio())};
+            ::ClientToScreen(hwnd, &point);
+            check(::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCAPTION, "empty header must drag");
+            press(Qt::Key_G, Qt::ControlModifier);
+            check(header->height() == full && searchField->opacity() == 1 && !searchField->property("readOnly").toBool(),
+                "Ctrl+G must restore the field");
+            auto* hint = visualNamed(page, u"clipboardSearchPlaceholder"_s);
+            check(hint && !hint->property("truncated").toBool(), "group search prompt is truncated");
+            if (!searchFar)
+                check(saveGrab(window, output.filePath(u"clipboard-find-group.png"_s)), "temporary search did not render");
+            press(Qt::Key_Escape);
+            check(header->height() == strip && searchField->hasFocus() && searchField->property("readOnly").toBool(),
+                "Esc must fold the header and keep the keys");
+        }
+        clipboard.setState(true, true, {});
+        settle(window);
+        check(header->height() == full && saveGrab(window, output.filePath(u"clipboard-paused.png"_s)), "keep the recording paused badge");
+        check(!watcher.running(), "header probe must not use the native clipboard");
+        window->hide();
+        return ok;
+    }
     check(logo && logo->isVisible() && logo->property("status").toInt() == 1
             && logo->property("source").toUrl() == QUrl(u"qrc:/branding/logo.svg"_s),
         "clipboard search must load the shared program logo");
@@ -14018,7 +14136,7 @@ bool checkClipboardInteractions(
     } else {
         check(false, "clipboard search logo and field must be present");
     }
-    if (sizingOnly) {
+    if (mode == ClipboardCheck::Sizing) {
         const bool passed = checkClipboardSizing(window, clipboard, placement, store, page, output);
         check(!watcher.running(), "sizing probe must never capture or write the native clipboard");
         window->hide();
@@ -21038,8 +21156,10 @@ int runResults(const QStringList& args)
         return checkDropPieFavorite(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-picking"_s))
         return checkDropPiePicking(&engine, out) ? std::min(g_warnings, 100) : 4;
-    if (args.contains(u"--clipboard-sizing"_s))
-        return checkClipboardInteractions(&engine, out, {}, true) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-header"_s) || args.contains(u"--clipboard-sizing"_s)) {
+        const auto mode = args.contains(u"--clipboard-header"_s) ? ClipboardCheck::Header : ClipboardCheck::Sizing;
+        return checkClipboardInteractions(&engine, out, {}, mode) ? std::min(g_warnings, 100) : 4;
+    }
     if (args.contains(u"--clipboard-file"_s))
         return checkClipboardFilePreview(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-pin-files"_s))
@@ -21320,7 +21440,7 @@ int runResults(const QStringList& args)
     if (args.contains(u"--footer-status"_s))
         return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))
-        return finish(window, checkClipboardInteractions(&engine, out, {}, false, args.contains(u"--simple-poster"_s)) && saved);
+        return finish(window, checkClipboardInteractions(&engine, out, {}, ClipboardCheck::All, args.contains(u"--simple-poster"_s)) && saved);
     if (args.contains(u"--shortcut-panel"_s))
         return finish(window, checkShortcutPanels(&engine, out) && saved);
     if (args.contains(u"--search-logo"_s)) {

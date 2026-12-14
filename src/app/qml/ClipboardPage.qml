@@ -458,6 +458,8 @@ Item {
     // The list and keyboard selection never move under the pointer (#174).
     property int hoverIndex: -1 // -1: the current row
     property int hoverCandidate: -1
+    readonly property bool hoverEnabled: previewOpen || (clipboard.hoverPreview ?? true)
+    onHoverEnabledChanged: if (!hoverEnabled) clearHover()
     property bool hoverShown: false
     property rect hoverRect: Qt.rect(0, 0, 0, 0)
     property point hoverPos: Qt.point(-1, -1) // the last real mouse move, global
@@ -472,7 +474,7 @@ Item {
     }
     function hoverRow(index: int, globalPos: point) {
         // A wheel moving rows under a still mouse sends the same position.
-        if (globalPos.x === hoverPos.x && globalPos.y === hoverPos.y)
+        if (!hoverEnabled || (globalPos.x === hoverPos.x && globalPos.y === hoverPos.y))
             return
         hoverPos = globalPos
         hoverLeaveTimer.stop()
@@ -1039,7 +1041,9 @@ Item {
             id: header
             y: page.placed(page.headerFrom, height)
             width: parent.width
-            height: page.metrics.headerHeight
+            // With nothing to show, leave a drag strip inside the resize edge (#704).
+            readonly property bool dragOnly: page.simple && !page.fieldShown && !icon.visible && !pausedTag.visible
+            height: dragOnly ? Math.ceil(tabs.edge) + 10 : page.metrics.headerHeight
 
             // The pointer over the header: Windows takes its drag area as a
             // title bar, so QML hears of the pointer there only from the frame.
@@ -1060,6 +1064,7 @@ Item {
             // less above and below in a low row (密集, GitHub #480).
             Hook {
                 id: fieldPart
+                visible: !header.dragOnly
                 anchors.fill: parent
                 anchors.margins: Theme.fieldInset
                 anchors.topMargin: Theme.fieldInsetYIn(header.height)
@@ -1098,6 +1103,8 @@ Item {
                 anchors.rightMargin: pausedTag.visible ? 16 : page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter
                 focus: true
+                // Keep receiving keys, but give the entire strip to native dragging.
+                height: header.dragOnly ? 0 : implicitHeight
                 // The letters showing: the keys are letters, not an input method's words.
                 readOnly: numberHints.jumping || !page.fieldShown
                 opacity: page.fieldShown ? 1 : 0
@@ -1461,6 +1468,7 @@ Item {
                         clickAction: page.clipboard.clickAction
                         pictureSize: page.clipboard.pictureSize
                         simple: page.simple
+                        rowButtons: page.clipboard.rowButtons ?? true
                         searching: page.clipboard.query.length > 0
                         metrics: page.metrics
                         dpr: page.dpr

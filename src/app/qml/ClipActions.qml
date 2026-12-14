@@ -57,6 +57,7 @@ Item {
         }
         RowAction { // a click pastes already (clickToPaste): the preview here instead
             id: pasteAction
+            visible: host !== null && host.rowButtons
             readonly property ClipRow host: bar.host
             dpr: bar.dpr
             shared: true
@@ -68,6 +69,7 @@ Item {
         }
         RowAction {
             id: pinAction
+            visible: host !== null && host.rowButtons
             readonly property ClipRow host: bar.host
             dpr: bar.dpr
             shared: true
@@ -79,6 +81,7 @@ Item {
         }
         RowAction {
             id: removeAction
+            visible: bar.host !== null && bar.host.rowButtons
             dpr: bar.dpr
             shared: true
             small: bar.host !== null && bar.host.metrics.dense

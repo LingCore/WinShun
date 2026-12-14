@@ -2803,6 +2803,7 @@ void App::applySettings(bool initial)
     const QString clipboardSize = m_settings.clipboardUiSize == u"follow" ? m_settings.uiSize : m_settings.clipboardUiSize;
     const bool clipboardResized = clipboardSize != m_clipboard->uiSize();
     m_clipboard->setRowOptions(m_settings.clipboardClickAction, m_settings.clipboardPictureSize, clipboardSize);
+    m_clipboard->setListOptions(m_settings.clipboardHoverPreview, m_settings.clipboardRowButtons);
     m_clipboard->setPastePlain(m_settings.clipboardPlainByDefault);
     m_clipboard->setTypeTextPaste(m_settings.clipboardTypeTextPaste);
     if (clipboardResized && m_clipPlacement)

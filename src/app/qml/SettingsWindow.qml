@@ -8866,12 +8866,38 @@ Window {
                 }
 
                 SettingRow {
+                    title: qsTr("悬停预览")
+                    description: qsTr("鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览")
+
+                    ToggleSwitch {
+                        objectName: "clipboardHoverPreviewSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardHoverPreview
+                        onToggled: (on) => window.editor.clipboardHoverPreview = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("显示行内按钮")
+                    description: qsTr("在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键")
+
+                    ToggleSwitch {
+                        objectName: "clipboardRowButtonsSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardRowButtons
+                        onToggled: (on) => window.editor.clipboardRowButtons = on
+                    }
+                }
+
+                SettingRow {
                     id: clipboardUiSizeRow
                     title: qsTr("剪贴板大小")
                     keywords: qsTr("字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;font size;dense").split(";")
                     description: qsTr("剪贴板文字和行高，可以和搜索框不同；在剪贴板里按 Ctrl++ / Ctrl+- 可快速调整，Ctrl+0 恢复跟随。密集是每条一行的小字")
 
-                    ScopeTabs {
+                    body: PageTabs {
+                        objectName: "clipboardSizeChoices"
+                        width: parent.width
                         readonly property var sizes: ["follow", "dense", "compact", "standard", "roomy"]
                         labels: [qsTr("跟随界面大小"), qsTr("密集"), qsTr("紧凑"), qsTr("标准"), qsTr("宽松")]
                         current: Math.max(0, sizes.indexOf(window.editor.clipboardUiSize))

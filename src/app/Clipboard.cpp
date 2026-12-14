@@ -644,6 +644,15 @@ void Clipboard::setSimple(bool on)
     emit layoutOptionsChanged();
 }
 
+void Clipboard::setListOptions(bool hoverPreview, bool rowButtons)
+{
+    if (m_hoverPreview == hoverPreview && m_rowButtons == rowButtons)
+        return;
+    m_hoverPreview = hoverPreview;
+    m_rowButtons = rowButtons;
+    emit layoutOptionsChanged();
+}
+
 void Clipboard::setSearchLogo(bool on)
 {
     if (on == m_searchLogo)

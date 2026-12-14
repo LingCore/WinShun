@@ -386,6 +386,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString clipboardSearchBoxSide READ clipboardSearchBoxSide WRITE setClipboardSearchBoxSide NOTIFY changed FINAL) // near | far
     Q_PROPERTY(bool clipboardSearchBox READ clipboardSearchBox WRITE setClipboardSearchBox NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardSimple READ clipboardSimple WRITE setClipboardSimple NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardHoverPreview READ clipboardHoverPreview WRITE setClipboardHoverPreview NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardRowButtons READ clipboardRowButtons WRITE setClipboardRowButtons NOTIFY changed FINAL)
     Q_PROPERTY(QStringList clipboardExcludedApps READ clipboardExcludedApps NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardCount READ clipboardCount NOTIFY clipboardCountChanged FINAL)
     Q_PROPERTY(bool clipboardImporting READ clipboardImporting NOTIFY clipboardImportChanged FINAL)
@@ -1029,6 +1031,10 @@ public:
     bool clipboardSearchBox() const { return m_settings.clipboardSearchBox; }
     bool clipboardSimple() const { return m_settings.clipboardSimple; }
     void setClipboardSimple(bool on);
+    bool clipboardHoverPreview() const { return m_settings.clipboardHoverPreview; }
+    void setClipboardHoverPreview(bool on);
+    bool clipboardRowButtons() const { return m_settings.clipboardRowButtons; }
+    void setClipboardRowButtons(bool on);
     void setClipboardSearchBox(bool on);
     QStringList clipboardExcludedApps() const { return m_settings.clipboardExcludedApps; }
     int clipboardCount() const { return m_clipboardCount; }

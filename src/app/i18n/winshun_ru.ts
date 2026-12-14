@@ -435,6 +435,14 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>悬停预览</source>
+        <translation>Просмотр при наведении</translation>
+    </message>
+    <message>
+        <source>显示行内按钮</source>
+        <translation>Кнопки в строке</translation>
+    </message>
+    <message>
         <source>对选中的文件弹出收藏圆盘</source>
         <translation>Круг избранного для выделенных файлов</translation>
     </message>
@@ -2415,7 +2423,7 @@
     </message>
     <message>
         <source>输入分组名，回车进入</source>
-        <translation>Введите имя группы, Enter для перехода</translation>
+        <translation>Имя группы → Enter</translation>
     </message>
     <message>
         <source>在“%1”中搜索</source>
@@ -7408,6 +7416,22 @@
 </context>
 <context>
     <name>SettingsWindow</name>
+    <message>
+        <source>悬停预览</source>
+        <translation>Просмотр при наведении</translation>
+    </message>
+    <message>
+        <source>显示行内按钮</source>
+        <translation>Кнопки в строке</translation>
+    </message>
+    <message>
+        <source>鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览</source>
+        <translation>При наведении открывается окно просмотра. Боковую панель всегда можно открыть средней кнопкой мыши или сочетанием клавиш.</translation>
+    </message>
+    <message>
+        <source>在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键</source>
+        <translation>Показывать кнопки для выбранной записи и при наведении. Контекстное меню и сочетания клавиш остаются доступными.</translation>
+    </message>
     <message>
         <source>空格</source>
         <translation>Пробел</translation>

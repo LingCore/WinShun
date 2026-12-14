@@ -1093,6 +1093,12 @@ std::vector<Entry> buildCatalog()
                     "As Windows' own clipboard: each entry shows only what was copied (no type sign, source, time, screenshot tag or picture name), "
                     "the window's buttons and its footer are hidden; their shortcuts still work."},
         &Settings::clipboardSimple));
+    add(boolean({"Clipboard/HoverPreview", QT_TRANSLATE_NOOP("AiSettings", "悬停预览"), "clipboard", 0,
+                    "Show a preview when hovering over a clipboard entry. Manual preview remains available."},
+        &Settings::clipboardHoverPreview));
+    add(boolean({"Clipboard/RowButtons", QT_TRANSLATE_NOOP("AiSettings", "显示行内按钮"), "clipboard", 0,
+                    "Show action buttons on the selected or hovered clipboard entry."},
+        &Settings::clipboardRowButtons));
     add(choice({"Clipboard/PictureSize", QT_TRANSLATE_NOOP("AiSettings", "图片缩略图"), "clipboard", 0,
                    "How large a picture's thumbnail is in the clipboard list, and with it how high its row."},
         &Settings::clipboardPictureSize,

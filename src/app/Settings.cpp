@@ -1596,6 +1596,8 @@ void Settings::load()
         clipboardSearchBoxSide = d.clipboardSearchBoxSide;
     clipboardSearchBox = readOrDefault(s, u"Clipboard/SearchBox"_s, d.clipboardSearchBox);
     clipboardSimple = readOrDefault(s, u"Clipboard/Simple"_s, d.clipboardSimple);
+    clipboardHoverPreview = readOrDefault(s, u"Clipboard/HoverPreview"_s, d.clipboardHoverPreview);
+    clipboardRowButtons = readOrDefault(s, u"Clipboard/RowButtons"_s, d.clipboardRowButtons);
     clipboardExcludedApps = readOrDefault(s, u"Clipboard/ExcludedApps"_s, d.clipboardExcludedApps);
     clipboardNumberKeys = readOrDefault(s, u"Clipboard/NumberKeys"_s, d.clipboardNumberKeys).trimmed().toLower();
     if (clipboardNumberKeys != u"ctrl" && clipboardNumberKeys != u"off")
@@ -2035,6 +2037,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/SearchBoxSide"_s, clipboardSearchBoxSide);
     s.setValue(u"Clipboard/SearchBox"_s, clipboardSearchBox);
     s.setValue(u"Clipboard/Simple"_s, clipboardSimple);
+    s.setValue(u"Clipboard/HoverPreview"_s, clipboardHoverPreview);
+    s.setValue(u"Clipboard/RowButtons"_s, clipboardRowButtons);
     s.setValue(u"Clipboard/ExcludedApps"_s, clipboardExcludedApps);
     s.setValue(u"Clipboard/NumberKeys"_s, clipboardNumberKeys);
     s.setValue(u"Clipboard/QuickPaste"_s, clipboardQuickPaste);

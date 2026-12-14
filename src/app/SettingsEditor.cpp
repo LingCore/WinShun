@@ -3262,6 +3262,22 @@ void SettingsEditor::setClipboardSimple(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardHoverPreview(bool on)
+{
+    if (m_settings.clipboardHoverPreview == on)
+        return;
+    m_settings.clipboardHoverPreview = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardRowButtons(bool on)
+{
+    if (m_settings.clipboardRowButtons == on)
+        return;
+    m_settings.clipboardRowButtons = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardImages(bool on)
 {
     if (m_settings.clipboardImages == on)

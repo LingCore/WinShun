@@ -140,6 +140,8 @@ class Clipboard : public QObject {
     // tag, a picture without its name), the top row no buttons (their keys
     // stay), the footer only while it has something to say.
     Q_PROPERTY(bool simple READ simple NOTIFY layoutOptionsChanged FINAL)
+    Q_PROPERTY(bool hoverPreview READ hoverPreview NOTIFY layoutOptionsChanged FINAL)
+    Q_PROPERTY(bool rowButtons READ rowButtons NOTIFY layoutOptionsChanged FINAL)
     // The Logo at its search box's left end: as the launcher's (Settings::searchLogo, GitHub #547).
     Q_PROPERTY(bool searchLogo READ searchLogo NOTIFY layoutOptionsChanged FINAL)
     // Its hotkey held after it opened the window (GitHub #107, App,
@@ -272,6 +274,9 @@ public:
     void setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox = true);
     bool simple() const { return m_simple; }
     void setSimple(bool on);
+    bool hoverPreview() const { return m_hoverPreview; }
+    bool rowButtons() const { return m_rowButtons; }
+    void setListOptions(bool hoverPreview, bool rowButtons);
     bool searchLogo() const { return m_searchLogo; }
     void setSearchLogo(bool on);
     bool holdToStep() const { return m_holdToStep; }
@@ -782,6 +787,8 @@ private:
     bool m_searchFar = false;
     bool m_searchBox = true;
     bool m_simple = false;
+    bool m_hoverPreview = true;
+    bool m_rowButtons = true;
     bool m_searchLogo = true;
     bool m_holdToStep = false;
     bool m_pasteElevated = true;

@@ -74,7 +74,8 @@ Item {
     // ... also while its handle is held: dragged, the row keeps them. Told by
     // the lent buttons (not read from them: which set the row has follows this).
     property bool handleHeld: false
-    readonly property bool showActions: current || area.containsMouse || handleHeld
+    property bool rowButtons: true
+    readonly property bool showActions: handleHeld || ((rowButtons || movable) && (current || area.containsMouse))
 
     readonly property int titleSize: simple ? metrics.uiBody : metrics.uiTitle // simple: the body's, as Windows' own history
     readonly property bool badgeWanted: hotkey.length > 0 || groupName.length > 0 || (screenshot && !simple)

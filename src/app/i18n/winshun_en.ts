@@ -435,6 +435,14 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>悬停预览</source>
+        <translation>Preview on hover</translation>
+    </message>
+    <message>
+        <source>显示行内按钮</source>
+        <translation>Show row buttons</translation>
+    </message>
+    <message>
         <source>对选中的文件弹出收藏圆盘</source>
         <translation>Favorites pie for the selected files</translation>
     </message>
@@ -2408,7 +2416,7 @@
     </message>
     <message>
         <source>输入分组名，回车进入</source>
-        <translation>Find a group, Enter to open</translation>
+        <translation>Group name, then Enter</translation>
     </message>
     <message>
         <source>在“%1”中搜索</source>
@@ -7391,6 +7399,22 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>SettingsWindow</name>
+    <message>
+        <source>悬停预览</source>
+        <translation>Preview on hover</translation>
+    </message>
+    <message>
+        <source>显示行内按钮</source>
+        <translation>Show row buttons</translation>
+    </message>
+    <message>
+        <source>鼠标停在一条记录上时弹出预览。关掉后仍可用中键或快捷键打开侧边预览</source>
+        <translation>Hover over an entry for a preview. You can still open the side preview with a middle click or a shortcut.</translation>
+    </message>
+    <message>
+        <source>在选中或指向的记录上显示操作按钮。关掉后仍可用右键菜单和快捷键</source>
+        <translation>Show buttons on the selected entry and the one under the pointer. The context menu and shortcuts still work.</translation>
+    </message>
     <message>
         <source>空格</source>
         <translation>Space</translation>
