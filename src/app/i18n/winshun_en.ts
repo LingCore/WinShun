@@ -3750,6 +3750,10 @@
 <context>
     <name>Footer</name>
     <message>
+        <source>设置</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
         <source>最近打开</source>
         <translation>Opened</translation>
     </message>

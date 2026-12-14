@@ -18634,7 +18634,53 @@ bool checkFooterUpdate(QQmlEngine* qmlEngine, const QDir& output, int width)
     check(!update->isVisible(), u"gone: 新版本 stays with no newer version"_s);
     check(qAbs(left(hints) + hints->width() - hintsEndBefore) < 0.01, u"gone: the key hints did not come back"_s);
     QObject::disconnect(connection);
-    say(u"footer update: 新版本 before the info button while a newer version waits, names it, a click asks for the update dialog"_s);
+
+    // The gear at the very end (GitHub #700): after the info button, named by
+    // its tip, and a click opens the settings.
+    auto* gear = visualNamed(footer, u"footerSettings"_s);
+    if (!gear) {
+        check(false, u"gear: the footer has none"_s);
+        return false;
+    }
+    int opened = 0;
+    const auto opening = QObject::connect(&launcher, &Launcher::settingsRequested, window, [&] { ++opened; });
+    check(gear->isVisible(), u"gear: hidden"_s);
+    check(qAbs(left(gear) + gear->width() - (footer->width() - 6)) < 0.01,
+        u"gear: not at the footer's end (%1 of %2)"_s.arg(left(gear) + gear->width()).arg(footer->width()));
+    check(left(info) + info->width() <= left(gear) && left(gear) - (left(info) + info->width()) <= 4,
+        u"gear: not right after the info button"_s);
+    const QPointF onGear = gear->mapToScene(QPointF(gear->width() / 2, gear->height() / 2));
+    moveTo(onGear);
+    pump(600);
+    settle(window, 1);
+    check(tip->property("shown").toBool() && tip->property("shortcut").toString() == u"Ctrl+,"_s,
+        u"gear: resting on it shows no tip with its key"_s);
+    check(saveGrab(window, output.filePath(u"footer-gear-tip.png"_s)), u"gear: the tip did not render"_s);
+    QMouseEvent gearPress(QEvent::MouseButtonPress, onGear, window->mapToGlobal(onGear), Qt::LeftButton, Qt::LeftButton, {});
+    QCoreApplication::sendEvent(window, &gearPress);
+    QMouseEvent gearRelease(QEvent::MouseButtonRelease, onGear, window->mapToGlobal(onGear), Qt::LeftButton, {}, {});
+    QCoreApplication::sendEvent(window, &gearRelease);
+    pump(40);
+    check(opened == 1, u"gear: a click opened the settings %1 times"_s.arg(opened));
+    QObject::disconnect(opening);
+
+    // The panel's footer has it too, before the list / pictures switch.
+    moveTo(QPointF(window->width() - 4, 4));
+    launcher.setPanel(true);
+    window->resize(std::max(width, 1000), 640);
+    settle(window);
+    QQuickItem* panelGear = shownNamed(window->contentItem(), u"footerSettings"_s);
+    check(panelGear && panelGear != gear, u"gear: the panel's footer has none"_s);
+    if (panelGear) {
+        const QQuickItem* panelFooter = panelGear->parentItem()->parentItem();
+        const qreal end = panelGear->mapToItem(panelFooter, QPointF(panelGear->width(), 0)).x();
+        check(end < panelFooter->width() - 40, u"gear: it covers the list / pictures switch (ends %1 of %2)"_s.arg(end)
+                                                   .arg(panelFooter->width()));
+    }
+    check(saveGrab(window, output.filePath(u"footer-panel.png"_s)), u"gear: the panel did not render"_s);
+    launcher.setPanel(false);
+    say(u"footer update: 新版本 before the info button while a newer version waits, names it, a click asks for the update dialog; "
+        u"the gear after it opens the settings"_s);
     return ok;
 }
 

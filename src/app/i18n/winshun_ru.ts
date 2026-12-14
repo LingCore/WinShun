@@ -3758,6 +3758,10 @@
 <context>
     <name>Footer</name>
     <message>
+        <source>设置</source>
+        <translation>Настройки</translation>
+    </message>
+    <message>
         <source>最近打开</source>
         <translation>Недавние</translation>
     </message>
