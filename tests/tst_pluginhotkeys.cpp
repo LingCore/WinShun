@@ -146,11 +146,13 @@ private slots:
         QVERIFY(!available(key));
         QVERIFY(registry.replace(u"first"_s, {key.toLower()}).isEmpty());
         QCOMPARE(registry.replace(u"second"_s, {key}).value(key).toInt(), ERROR_HOTKEY_ALREADY_REGISTERED);
+        QCOMPARE(registry.holder(key.toLower()), u"first"_s); // who to name in that error
         registry.remove(u"second"_s);
         QVERIFY(!available(key));
         QVERIFY(registry.replace(u"first"_s, QStringList(33, u"A"_s)).contains(u"invalid"_s));
         QVERIFY(!available(key)); // malformed requests preserve the last working shortcut
         registry.remove(u"first"_s);
+        QVERIFY(registry.holder(key).isEmpty());
         QVERIFY(available(key));
         QVERIFY(registry.replace(u"second"_s, {key}).isEmpty());
     }

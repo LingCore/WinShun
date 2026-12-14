@@ -4150,6 +4150,10 @@ Original video kept at: %2</translation>
 <context>
     <name>ws::captureplugin::CaptureApp</name>
     <message>
+        <source>“%1” 已用于另一个截图快捷键，请换一个。</source>
+        <translation>“%1” is already used by another screenshot shortcut. Please choose another.</translation>
+    </message>
+    <message>
         <source>截当前窗口</source>
         <translation>Capture current window</translation>
     </message>

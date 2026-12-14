@@ -325,12 +325,22 @@ bool MessageWindow::registerHotkey(int id, const QString& shortcut)
     UINT vk = 0;
     if (!parseHotkey(shortcut, &modifiers, &vk))
         return false;
-    return plainkeys::registerHotkey(m_hwnd, id, modifiers, vk); // F1 alone also over administrators' windows (#243)
+    if (!plainkeys::registerHotkey(m_hwnd, id, modifiers, vk)) // F1 alone also over administrators' windows (#243)
+        return false;
+    m_hotkeys.insert(id, hotkeys::normalized(shortcut));
+    return true;
 }
 
 void MessageWindow::unregisterHotkey(int id)
 {
     plainkeys::unregisterHotkey(m_hwnd, id);
+    m_hotkeys.remove(id);
+}
+
+int MessageWindow::hotkeyHolder(const QString& shortcut) const
+{
+    const QString wanted = hotkeys::normalized(shortcut);
+    return wanted.isEmpty() ? 0 : m_hotkeys.key(wanted, 0);
 }
 
 bool MessageWindow::sendToRunningInstance(const QString& command)

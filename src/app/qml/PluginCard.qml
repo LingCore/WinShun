@@ -565,7 +565,9 @@ Rectangle {
 
                 Text {
                     width: parent.width
-                    text: card.keywords.every(k => k.runs)
+                    text: card.keywords.every(k => k.own)
+                          ? qsTr("关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改")
+                          : card.keywords.every(k => k.runs)
                           ? qsTr("关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，不经过搜索框（录制时按 Backspace 清除）")
                           : qsTr("关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字（录制时按 Backspace 清除）")
                     color: Theme.subtext
@@ -675,9 +677,33 @@ Rectangle {
                                     y: keywordGrid.wide ? keywordLine.boxY : keywordLine.rowHeight + 6
                                     width: Math.min(Theme.snapUp(implicitWidth, card.dpr), parent.width - keywordBox.x) // whole pixels: its edges stay sharp
                                     implicitHeight: 32
-                                    hotkey: keywordCell.modelData.hotkey
+                                    // Kept by the plugin itself: that one, changed in its settings.
+                                    opensElsewhere: keywordCell.modelData.own
+                                    hotkey: keywordCell.modelData.own ? keywordCell.modelData.ownHotkey : keywordCell.modelData.hotkey
+                                    onOpened: card.plugins.showSettings(card.pluginId)
                                     onRecordingChanged: card.plugins.recordingHotkey = recording
                                     onRecorded: (hotkey) => card.plugins.setCommandHotkey(card.pluginId, keywordCell.modelData.command, hotkey)
+                                }
+                            }
+                            Row { // other keys recorded here before the plugin kept one itself: they work beside it
+                                objectName: "pluginCommandOtherHotkey-" + card.pluginId + "/" + keywordCell.modelData.command
+                                visible: keywordCell.modelData.own && keywordCell.modelData.hotkey.length > 0
+                                spacing: 8
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("以前在这里录的 %1 也还能用").arg(keywordCell.modelData.hotkey)
+                                    textFormat: Text.PlainText
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.fontCaption
+                                }
+                                FlatButton {
+                                    objectName: "pluginCommandOtherHotkeyClear-" + card.pluginId + "/" + keywordCell.modelData.command
+                                    dpr: card.dpr
+                                    implicitHeight: 32
+                                    flat: true
+                                    text: qsTr("清除")
+                                    onClicked: card.plugins.setCommandHotkey(card.pluginId, keywordCell.modelData.command, "")
                                 }
                             }
                             Text { // the shortcut does not work: why

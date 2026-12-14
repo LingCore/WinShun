@@ -51,6 +51,12 @@ bool commandHotkeyChordFree();
 bool seedCommandHotkey(Settings& settings);
 bool checkCommandHotkey(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --runtime-plugins <a folder holding winshun.capture>
+// --capture-card-key-check: the screenshot's shortcut is one thing, kept by
+// the plugin; the same keys recorded on its card too are not a conflict, and
+// a real one names who has the keys. No key is sent, no window shown.
+bool checkCaptureCardKey(App& app, const QDir& output);
+
 // --probe-runtime <folder> --favorite-hotkey-check: a favorite's own
 // shortcut that works anywhere (Favorite::hotkey, GitHub #619) pressed for
 // real: the launcher in that folder, the newest file first, and away again.

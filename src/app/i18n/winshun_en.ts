@@ -5250,6 +5250,18 @@
 <context>
     <name>PluginCard</name>
     <message>
+        <source>关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改</source>
+        <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, starts it at once; click it to change it in the plugin’s settings</translation>
+    </message>
+    <message>
+        <source>以前在这里录的 %1 也还能用</source>
+        <translation>%1, recorded here before, works too</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
         <source>作者：%1</source>
         <translation>Author: %1</translation>
     </message>
@@ -13917,6 +13929,58 @@ Double-click grip: expand/collapse search panel</translation>
 </context>
 <context>
     <name>ws::App</name>
+    <message>
+        <source>“呼出搜索框”</source>
+        <translation>“Open the search box”</translation>
+    </message>
+    <message>
+        <source>“搜索面板”</source>
+        <translation>“Search panel”</translation>
+    </message>
+    <message>
+        <source>“打开设置”</source>
+        <translation>“Open settings”</translation>
+    </message>
+    <message>
+        <source>“收藏圆盘”</source>
+        <translation>“Favorites pie”</translation>
+    </message>
+    <message>
+        <source>“剪贴板”</source>
+        <translation>“Clipboard”</translation>
+    </message>
+    <message>
+        <source>“文件夹菜单”</source>
+        <translation>“Folder menu”</translation>
+    </message>
+    <message>
+        <source>“粘贴为纯文本”</source>
+        <translation>“Paste as plain text”</translation>
+    </message>
+    <message>
+        <source>剪贴板的数字粘贴</source>
+        <translation>the clipboard’s number keys</translation>
+    </message>
+    <message>
+        <source>剪贴板里的一条内容</source>
+        <translation>a clipboard entry</translation>
+    </message>
+    <message>
+        <source>Win顺 的另一项功能</source>
+        <translation>another WinShun feature</translation>
+    </message>
+    <message>
+        <source>收藏“%1”</source>
+        <translation>the favorite “%1”</translation>
+    </message>
+    <message>
+        <source>插件“%1”</source>
+        <translation>the plugin “%1”</translation>
+    </message>
+    <message>
+        <source>“%1” 已用于%2，请换一个。</source>
+        <translation>“%1” is already used by %2. Please choose another.</translation>
+    </message>
     <message>
         <source>先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。</source>
         <translation>Select the files in Explorer, on the desktop or in Directory Opus first, then press the shortcut.</translation>

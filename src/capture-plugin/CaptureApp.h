@@ -257,6 +257,7 @@ private:
     std::optional<bool> m_pinKeepLooked; // applyPinKeep: the folder was looked at for this setting
     std::unique_ptr<RawClicks> m_clicks; // while a recording shows the clicks
     QStringList m_reportedHotkeys; // what Win顺 was told it holds (applyHotkeys)
+    std::optional<QString> m_reportedCaptureKey; // and as the command "capture"'s own
     bool m_hostHotkeys = false;
     quint64 m_hotkeyRevision = 0;
     QTimer m_guardWatch; // 再按一次, 不响应: whether a game is in front, while either is the choice (applyHotkeys)

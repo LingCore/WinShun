@@ -745,6 +745,7 @@ namespace {
 constexpr UINT kCommandKey = VK_F19;
 constexpr UINT kCommandSpareKey = VK_F18; // of the command with no keyword: never registered
 const QString kCommandPlugin = u"test.keys"_s;
+const QString kCapturePlugin = u"winshun.capture"_s;
 } // namespace
 
 struct CommandHotkeyProbe {
@@ -777,7 +778,104 @@ struct CommandHotkeyProbe {
     static qsizetype favoritesRegistered(App& app) { return app.m_favoriteHotkeys.size(); }
     static QString favoriteError(App& app, const QString& path) { return app.m_favoriteHotkeyErrors.value(path.toCaseFolded()); }
     static QString error(App& app, const QString& command) { return app.m_commandHotkeyErrors.value(kCommandPlugin + u'/' + command); }
+    // --capture-card-key-check: what goes wrong is read here, never told in a balloon.
+    static void quiet(App& app) { app.m_aiApplying = true; }
+    static bool captureReported(App& app) { return app.m_pluginHotkeys.contains(kCapturePlugin); }
+    static QString captureCardKey(App& app)
+    {
+        for (const auto& [command, keys] : app.m_settings.pluginConfig(kCapturePlugin).hotkeys) {
+            if (command == u"capture")
+                return keys;
+        }
+        return {};
+    }
+    static void setCaptureCardKey(App& app, const QString& keys)
+    {
+        app.m_settings.pluginConfig(kCapturePlugin).hotkeys = {{u"capture"_s, keys}};
+        app.applyCommandHotkeys();
+    }
+    static void enableCapture(App& app, bool on)
+    {
+        app.m_settings.pluginConfig(kCapturePlugin).enabled = on;
+        app.applyPlugins();
+    }
+    static QString panelKeyProblem(App& app, const QString& keys)
+    {
+        app.m_settings.panelHotkey = keys;
+        app.applyHotkey();
+        return app.m_applyProblems.value(u"Launcher/PanelHotkey"_s);
+    }
+    static QString hotkeyProblems(App& app)
+    {
+        QStringList all = app.m_commandHotkeyErrors.values();
+        all += app.m_settingHotkeyErrors.values();
+        return all.join(u" | "_s);
+    }
 };
+
+bool checkCaptureCardKey(App& app, const QDir& output)
+{
+    // The plugin's own shortcut (capture.ini, --probe-hotkey's default) and another.
+    const QString own = u"Ctrl+Alt+Shift+F24"_s;
+    const QString other = u"Ctrl+Alt+Shift+F20"_s;
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "capture card key: FAILED: %s\n", what);
+        }
+        return condition;
+    };
+    const auto finish = [&] {
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"capture-card-key.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "capture card key: %s\n", ok ? "passed" : "FAILED");
+        return ok && saved;
+    };
+    const auto waitFor = [](const auto& done) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < 20'000)
+            pump(50);
+        return done();
+    };
+    const auto problems = [&](const QString& step) {
+        pump(1500); // register_hotkeys answered
+        const QString said = CommandHotkeyProbe::hotkeyProblems(app);
+        report.insert(step, said);
+        return said;
+    };
+    CommandHotkeyProbe::quiet(app);
+    if (!check(waitFor([&] { return CommandHotkeyProbe::captureReported(app); }), "the screenshot plugin never reported its shortcuts"))
+        return finish();
+    check(problems(u"at_start"_s).isEmpty() && !chordFree(VK_F24), "the plugin's own shortcut is not held");
+
+    // Recorded on the card as well, the plugin up: what the user's picture shows.
+    CommandHotkeyProbe::setCaptureCardKey(app, own);
+    if (!check(problems(u"card_same"_s).isEmpty(), "the same keys on the card are said to be taken"))
+        return finish();
+
+    // The same, the card's read first: Win顺 starting (here the plugin's).
+    CommandHotkeyProbe::enableCapture(app, false);
+    check(waitFor([&] { return !CommandHotkeyProbe::captureReported(app); }), "the plugin did not stop");
+    CommandHotkeyProbe::enableCapture(app, true);
+    check(waitFor([&] { return CommandHotkeyProbe::captureReported(app); }), "the plugin did not come back");
+    check(problems(u"restarted"_s).isEmpty(), "the same keys, the card's first, are said to be taken");
+    report.insert(u"card_key_kept"_s, CommandHotkeyProbe::captureCardKey(app));
+    check(CommandHotkeyProbe::captureCardKey(app).isEmpty() && !chordFree(VK_F24), "the card's copy of the plugin's keys is still kept");
+
+    CommandHotkeyProbe::setCaptureCardKey(app, other);
+    check(problems(u"card_other"_s).isEmpty() && !chordFree(VK_F20) && !chordFree(VK_F24), "other keys on the card do not work beside the plugin's");
+    check(CommandHotkeyProbe::captureCardKey(app) == other, "other keys on the card are not kept");
+
+    const QString panel = CommandHotkeyProbe::panelKeyProblem(app, own);
+    report.insert(u"panel_same"_s, panel);
+    check(panel.contains(u"截图"_s) && !panel.contains(u"其他程序"_s), "keys the screenshot holds: who has them is not said");
+    CommandHotkeyProbe::panelKeyProblem(app, {});
+    return finish();
+}
 
 bool commandHotkeyChordFree()
 {

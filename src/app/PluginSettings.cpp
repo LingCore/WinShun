@@ -835,7 +835,9 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             if (kept != config->hotkeys.cend())
                 hotkey = kept->second;
         }
+        const QHash<QString, QString> own = m_ownShortcuts.value(id);
         c.keywords.push_back(QVariantMap {{u"command"_s, command.id}, {u"title"_s, title},
+            {u"own"_s, own.contains(command.id)}, {u"ownHotkey"_s, own.value(command.id)},
             {u"keyword"_s, overridden ? user : command.keywords.join(u' ')}, {u"defaults"_s, command.keywords.join(u' ')},
             {u"inUse"_s, catalog.keywordsOf(id, command.id).join(u' ')}, {u"conflict"_s, conflict}, {u"user"_s, overridden},
             {u"hotkey"_s, hotkey}, {u"runs"_s, !command.shortcutRuns.isEmpty()}, // its shortcut: runs at once
@@ -1174,6 +1176,14 @@ void PluginSettings::setCommandHotkey(const QString& id, const QString& command,
         return;
     }
     m_editor->commit(); // App::applyCommandHotkeys registers it, and says why when it cannot
+    rebuild();
+}
+
+void PluginSettings::setOwnShortcuts(QHash<QString, QHash<QString, QString>> shortcuts)
+{
+    if (m_ownShortcuts == shortcuts)
+        return;
+    m_ownShortcuts = std::move(shortcuts);
     rebuild();
 }
 
@@ -1932,7 +1942,8 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
     const QVariantMap strict = permission({}, tr("在严格沙箱里运行：低完整性，不是管理员，写不了你的文件（只能写它自己的数据文件夹）；内存上限 %1 MB").arg(64), true);
     const auto keyword = [](const QString& command, const QString& title, const QString& kw, const QString& defaults, const QString& conflict, bool user) {
         return QVariantMap {{u"command"_s, command}, {u"title"_s, title}, {u"keyword"_s, kw}, {u"defaults"_s, defaults}, {u"inUse"_s, conflict.isEmpty() ? kw : QString()},
-            {u"conflict"_s, conflict}, {u"user"_s, user}, {u"hotkey"_s, QString()}, {u"hotkeyError"_s, QString()}};
+            {u"conflict"_s, conflict}, {u"user"_s, user}, {u"hotkey"_s, QString()}, {u"hotkeyError"_s, QString()},
+            {u"own"_s, false}, {u"ownHotkey"_s, QString()}};
     };
     std::vector<PluginListModel::Card> cards;
     {

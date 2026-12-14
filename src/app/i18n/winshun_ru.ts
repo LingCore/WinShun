@@ -5261,6 +5261,18 @@
 <context>
     <name>PluginCard</name>
     <message>
+        <source>关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改</source>
+        <translation>Ключевые слова (через пробел). Горячая клавиша запускает плагин мгновенно из любого места; щёлкните по ней, чтобы изменить в настройках плагина</translation>
+    </message>
+    <message>
+        <source>以前在这里录的 %1 也还能用</source>
+        <translation>%1, записанное здесь раньше, тоже работает</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
         <source>作者：%1</source>
         <translation>Автор: %1</translation>
     </message>
@@ -13945,6 +13957,58 @@
 </context>
 <context>
     <name>ws::App</name>
+    <message>
+        <source>“呼出搜索框”</source>
+        <translation>«Открыть окно поиска»</translation>
+    </message>
+    <message>
+        <source>“搜索面板”</source>
+        <translation>«Панель поиска»</translation>
+    </message>
+    <message>
+        <source>“打开设置”</source>
+        <translation>«Открыть настройки»</translation>
+    </message>
+    <message>
+        <source>“收藏圆盘”</source>
+        <translation>«Круг избранного»</translation>
+    </message>
+    <message>
+        <source>“剪贴板”</source>
+        <translation>«Буфер обмена»</translation>
+    </message>
+    <message>
+        <source>“文件夹菜单”</source>
+        <translation>«Меню папок»</translation>
+    </message>
+    <message>
+        <source>“粘贴为纯文本”</source>
+        <translation>«Вставить как обычный текст»</translation>
+    </message>
+    <message>
+        <source>剪贴板的数字粘贴</source>
+        <translation>цифровые клавиши буфера обмена</translation>
+    </message>
+    <message>
+        <source>剪贴板里的一条内容</source>
+        <translation>запись буфера обмена</translation>
+    </message>
+    <message>
+        <source>Win顺 的另一项功能</source>
+        <translation>другая функция WinShun</translation>
+    </message>
+    <message>
+        <source>收藏“%1”</source>
+        <translation>избранное «%1»</translation>
+    </message>
+    <message>
+        <source>插件“%1”</source>
+        <translation>плагин «%1»</translation>
+    </message>
+    <message>
+        <source>“%1” 已用于%2，请换一个。</source>
+        <translation>«%1» уже занято: %2. Выберите другое сочетание.</translation>
+    </message>
     <message>
         <source>先在资源管理器、桌面或 Directory Opus 里选中要放的文件，再按这个快捷键。</source>
         <translation>Сначала выделите файлы в Проводнике, на рабочем столе или в Directory Opus, затем нажмите сочетание клавиш.</translation>

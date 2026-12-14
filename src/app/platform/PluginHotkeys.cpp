@@ -44,6 +44,13 @@ int PluginHotkeys::allocateId()
     return id;
 }
 
+QString PluginHotkeys::holder(const QString& keys) const
+{
+    const QString wanted = hotkeys::normalized(keys);
+    const auto held = std::ranges::find_if(m_keys, [&](const auto& entry) { return entry.second.normalized == wanted; });
+    return wanted.isEmpty() || held == m_keys.end() ? QString() : held->second.owner;
+}
+
 bool PluginHotkeys::valid(const QStringList& keys)
 {
     return keys.size() <= 32 && std::ranges::all_of(keys, [](const QString& key) { return key.size() <= 64; });

@@ -9,6 +9,7 @@
 #include "JsonRpc.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -40,8 +41,9 @@ public:
         std::function<void(const QJsonObject&)> settingsUpdate; // this plugin's declared settings only
         std::function<void(const QJsonObject& params)> status; // winshun/status: how it stands, for its card
         // winshun/hotkeys: the shortcuts it registers itself (the screenshot's),
-        // which Win顺 then leaves to it.
-        std::function<void(const QStringList& keys)> hotkeys;
+        // which Win顺 then leaves to it. `commands`: those of its commands whose
+        // shortcut it keeps in its own settings, each with its keys now ("": none).
+        std::function<void(const QStringList& keys, const QHash<QString, QString>& commands)> hotkeys;
         std::function<void(const QStringList& ids)> systemSwitchesChanged;
         // winshun/tool: answer with respond() or respondError(), by id.
         std::function<void(const QJsonValue& id, const QString& tool, const QJsonObject& arguments)> toolCall;

@@ -1583,7 +1583,9 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
         emit settingsUpdateRequested(id, values);
     };
     handlers.status = [this, id](const QJsonObject& params) { onStatus(id, params); };
-    handlers.hotkeys = [this, id](const QStringList& keys) { emit hotkeysChanged(id, keys); };
+    handlers.hotkeys = [this, id](const QStringList& keys, const QHash<QString, QString>& commands) {
+        emit hotkeysChanged(id, keys, commands);
+    };
     handlers.systemSwitchesChanged = [this, id](const QStringList& ids) {
         const Entry* e = entry(id);
         if (e && m_catalog.enabled(id) && e->manifest->systemSwitches
@@ -1939,7 +1941,7 @@ void Host::onInstanceExited(std::uint64_t instance, quint32 code, const QStringL
     if (p.instance != instance)
         return;
     emit processExited(p.id, code);
-    emit hotkeysChanged(p.id, {}); // the process held them
+    emit hotkeysChanged(p.id, {}, {}); // the process held them
     if (std::exchange(p.report, std::nullopt))
         emit reportChanged(p.id); // and what it said of itself
     traceEvent(p.id, u"进程退出（代码 %1）"_s.arg(code));

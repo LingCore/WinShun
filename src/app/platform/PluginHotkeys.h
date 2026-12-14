@@ -33,6 +33,8 @@ public:
     // A malformed request (see valid) changes nothing. Empty releases.
     QJsonObject replace(const QString& owner, const QStringList& keys);
     void remove(const QString& owner);
+    // Whose registration these keys are (however spelled); empty: nobody's here.
+    QString holder(const QString& keys) const;
     // Temporarily release all held shortcuts (e.g. while recording a shortcut
     // in settings), then re-register them on resume. Returns per-owner Windows
     // error maps for any shortcut that could not be re-registered on resume.

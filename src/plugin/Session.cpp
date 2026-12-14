@@ -104,7 +104,13 @@ void Session::receive(const QByteArray& line)
                     if (key.isString() && keys.size() < 32)
                         keys.append(key.toString().left(64));
                 }
-                m_handlers.hotkeys(keys);
+                QHash<QString, QString> commands;
+                const QJsonObject kept = message->params.value(u"commands"_s).toObject();
+                for (auto it = kept.begin(); it != kept.end() && commands.size() < 32; ++it) {
+                    if (it.value().isString())
+                        commands.insert(it.key(), it.value().toString().left(64));
+                }
+                m_handlers.hotkeys(keys, commands);
             }
         }
         else if (method == u"systemSwitches/changed" && m_handlers.systemSwitchesChanged) {

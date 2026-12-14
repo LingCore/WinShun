@@ -20,16 +20,20 @@ Rectangle {
     // Tab goes to keyPressed (whoever takes it calls stop()); Esc cancels,
     // Backspace clears.
     property bool tapMode: false
+    // The keys are kept somewhere else: shown here, a click or Enter goes
+    // there (opened) instead of recording.
+    property bool opensElsewhere: false
     property int keyMinimumWidth: 140 // keyMode: the narrowest the box gets (a page lines its boxes up with it)
     property string prompt: qsTr("请按下组合键…")
     property string placeholder: qsTr("点击设置快捷键")
-    readonly property bool recording: activeFocus
+    readonly property bool recording: activeFocus && !opensElsewhere
     property string partial // modifiers held so far, or a hint
     property bool partialIsHint: false
     property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
 
     signal recorded(string hotkey)
     signal keyPressed(int key, int modifiers, int scanCode)
+    signal opened()
 
     function modifierNames(modifiers) {
         const names = [] // in Windows' own order: Win + Ctrl + Alt + Shift
@@ -91,14 +95,14 @@ Rectangle {
     // by what it holds.
     Accessible.role: Accessible.Button
     Accessible.name: recording ? qsTr("正在录制快捷键") : hotkey.length > 0 ? hotkey : qsTr("录制快捷键")
-    Accessible.onPressAction: recording ? stop() : forceActiveFocus()
+    Accessible.onPressAction: opensElsewhere ? opened() : recording ? stop() : forceActiveFocus()
     color: "transparent"
 
     Hook { // the style's field (Theme.inputField): recording is its focus
         id: field
         anchors.fill: parent
         part: Theme.inputField
-        focused: recorder.recording
+        focused: recorder.activeFocus
         hovered: area.containsMouse
         dpr: recorder.dpr
     }
@@ -119,6 +123,12 @@ Rectangle {
     }
 
     Keys.onPressed: (event) => {
+        if (opensElsewhere) {
+            event.accepted = event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space
+            if (event.accepted)
+                opened()
+            return
+        }
         event.accepted = true
         const mods = modifierNames(event.modifiers)
         if (tapMode) {
@@ -280,7 +290,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: recorder.recording ? recorder.stop() : recorder.forceActiveFocus()
+        onClicked: recorder.opensElsewhere ? recorder.opened() : recorder.recording ? recorder.stop() : recorder.forceActiveFocus()
     }
 
 }

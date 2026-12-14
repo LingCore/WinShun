@@ -3439,7 +3439,12 @@ private slots:
         spec.runtimeExtra = {{u"timeoutMs"_s, 5000}};
         QVERIFY(!f.install(spec).isEmpty());
         QStringList hotkeys;
-        QObject::connect(f.host.get(), &Host::hotkeysChanged, f.host.get(), [&](const QString&, const QStringList& keys) { hotkeys = keys; });
+        QHash<QString, QString> kept; // the commands whose shortcut the plugin keeps itself
+        QObject::connect(f.host.get(), &Host::hotkeysChanged, f.host.get(),
+            [&](const QString&, const QStringList& keys, const QHash<QString, QString>& commands) {
+                hotkeys = keys;
+                kept = commands;
+            });
         std::uint64_t call = 0;
         int cancelled = 0;
         ToolBridge bridge;
@@ -3449,6 +3454,7 @@ private slots:
         f.host->setToolBridge(std::move(bridge));
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY(QTest::qWaitFor([&] { return call && !hotkeys.isEmpty(); }, 5000));
+        QCOMPARE(kept, (QHash<QString, QString> {{u"run"_s, u"Ctrl+Shift+9"_s}}));
         int replies = 0;
         bool success = true;
         QVERIFY(f.host->request(spec.id, u"unanswered"_s, {}, [&](bool ok, const QJsonValue&) { ++replies; success = ok; }));
@@ -3458,7 +3464,7 @@ private slots:
         const bool ended = ::TerminateProcess(runner, 9);
         ::CloseHandle(runner);
         QVERIFY(ended);
-        QVERIFY2(QTest::qWaitFor([&] { return replies == 1 && hotkeys.isEmpty() && cancelled == 1 && f.exitCodes.size() == 1; }, 1000),
+        QVERIFY2(QTest::qWaitFor([&] { return replies == 1 && hotkeys.isEmpty() && kept.isEmpty() && cancelled == 1 && f.exitCodes.size() == 1; }, 1000),
             qPrintable(f.logs.join(u'\n')));
         QVERIFY(!success);
         QCOMPARE(f.failures.size(), 1u);

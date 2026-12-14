@@ -2,6 +2,7 @@
 
 #include "NotificationTurns.h"
 
+#include <QHash>
 #include <QString>
 
 #include <windows.h>
@@ -106,6 +107,8 @@ public:
     void watchClipboard(bool on);
     bool registerHotkey(int id, const QString& shortcut); // "Alt+Space", "Ctrl+Shift+F"
     void unregisterHotkey(int id);
+    // The id these keys are registered under here (however spelled); 0: none.
+    int hotkeyHolder(const QString& shortcut) const;
 
     // Returns true when another instance received the command.
     static bool sendToRunningInstance(const QString& command);
@@ -145,6 +148,7 @@ private:
     void dropHeld();
     bool m_trayVisible = false;
     UINT m_taskbarCreated = 0;
+    QHash<int, QString> m_hotkeys; // registered, by id, as hotkeys::normalized spells them
 };
 
 } // namespace ws

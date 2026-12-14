@@ -314,7 +314,8 @@ struct Server {
                 dataDir = params["dataDir"].toString();
                 respond(id, json::Value::Object {{"protocolVersion", params["protocolVersion"].toString()}, {"name", "fake"}});
                 if (has(L"--hotkeys"))
-                    notify("winshun/hotkeys", {{"keys", json::Value::Array {"Ctrl+Shift+9"}}});
+                    notify("winshun/hotkeys", {{"keys", json::Value::Array {"Ctrl+Shift+9"}},
+                        {"commands", json::Value(json::Value::Object {{"run", "Ctrl+Shift+9"}})}});
                 if (has(L"--status")) // GitHub #458: how its work stands, for its card
                     notify("winshun/status", {{"text", "indexing 3 / 12"}, {"progress", 0.25},
                         {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "pause"}, {"title", "Pause"}})}}});

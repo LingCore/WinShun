@@ -310,8 +310,8 @@ signals:
     // clipboard (本地模型's 复制接口地址).
     void statusCopy(const QString& pluginId, const QString& text);
     // winshun/hotkeys: the shortcuts a plugin registers itself; empty when it
-    // says so, or its process ended.
-    void hotkeysChanged(const QString& pluginId, const QStringList& keys);
+    // says so, or its process ended. `commands`: Session::Handlers::hotkeys.
+    void hotkeysChanged(const QString& pluginId, const QStringList& keys, const QHash<QString, QString>& commands);
     void settingsUpdateRequested(const QString& pluginId, const QJsonObject& settings);
     // winshun/status: state(pluginId).report is another (or gone). Not a
     // stateChanged(): it comes every second while an index is built.

@@ -1314,6 +1314,36 @@ int runPlugins(const QStringList& args)
             record(u"Ctrl+Alt+Shift+F12"_s); // the longest a chord gets, for the picture
             check("the longest chord", u"Ctrl+Alt+Shift+F12"_s, QString());
         }
+        // A command whose shortcut the plugin keeps itself (the screenshot's,
+        // setOwnShortcuts): that one is shown and takes no recording; the keys
+        // recorded on the card above stay, on a line of their own that clears
+        // them.
+        {
+            editor->plugins()->setOwnShortcuts({{wordsPlugin, {{u"main"_s, u"Ctrl+1"_s}}}});
+            pump(200);
+            const auto part = [&](const QString& name) { return visualNamed(window->contentItem(), name + key); };
+            const auto check = [&](const char* what, bool other) {
+                QQuickItem* r = part(u"pluginCommandHotkey-"_s);
+                QQuickItem* old = part(u"pluginCommandOtherHotkey-"_s);
+                if (r)
+                    r->forceActiveFocus();
+                const bool ok = r && old && r->property("hotkey").toString() == u"Ctrl+1" && r->property("opensElsewhere").toBool()
+                    && !r->property("recording").toBool() && !editor->plugins()->recordingHotkey() && old->isVisible() == other;
+                say(u"the plugin's own shortcut, %1: box [%2], recording %3, the other keys' line %4: %5"_s
+                        .arg(QString::fromUtf8(what), r ? r->property("hotkey").toString() : u"?"_s,
+                            r && r->property("recording").toBool() ? u"yes"_s : u"no"_s,
+                            old && old->isVisible() ? u"shown"_s : u"gone"_s, ok ? u"passed"_s : u"FAILED"_s));
+                keywords = keywords && ok;
+            };
+            check("with other keys recorded before", true);
+            keywords = saveGrab(window, out + u"-own.png"_s) && keywords;
+            if (QQuickItem* clear = part(u"pluginCommandOtherHotkeyClear-"_s))
+                QMetaObject::invokeMethod(clear, "clicked");
+            pump(200);
+            check("those cleared", false);
+            editor->plugins()->setOwnShortcuts({});
+            pump(200);
+        }
         // A shortcut of its own setting Windows would not give the plugin
         // (GitHub #518; App's to say: setSettingHotkeyErrors): why, in red
         // under the recorder, the hint under that, all inside the row.
@@ -25810,7 +25840,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
-                    || args.contains(u"--capture-shortcut-check"_s)
+                    || args.contains(u"--capture-shortcut-check"_s) || args.contains(u"--capture-card-key-check"_s)
                     || args.contains(u"--favorite-hotkey-check"_s)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
@@ -25845,6 +25875,8 @@ int runRuntime(const QStringList& args)
             return 4;
         if (args.contains(u"--live"_s))
             return runLive(app, out); // its profile: probeProfile
+        if (args.contains(u"--capture-card-key-check"_s))
+            return checkCaptureCardKey(app, out) ? 0 : 4;
         if (compareCapture) {
             const bool passed = probeCaptureHotkeys(app, probeHotkey, true, out, report);
             QFile result(out.filePath(u"capture-shortcut.json"_s));

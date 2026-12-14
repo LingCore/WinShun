@@ -1179,9 +1179,22 @@ void CaptureApp::applyHotkeys()
     // taskbar search's second key, and its quick paste's digits. One it held
     // is free a moment after it is told: tried once more then, and the
     // problems said after that.
-    if (declared != m_reportedHotkeys) {
+    // The command "capture" (plugin.json) has its shortcut here, in the
+    // plugin's own settings: told too, so Win顺's card shows this one.
+    std::optional<QString> captureKey;
+    if (m_capture) {
+        const QString& key = m_settings.options().hotkey;
+        UINT modifiers = 0;
+        UINT vk = 0;
+        captureKey = hotkeys::parse(key, &modifiers, &vk) ? key : QString();
+    }
+    if (declared != m_reportedHotkeys || captureKey != m_reportedCaptureKey) {
         m_reportedHotkeys = declared;
-        m_protocol.notify(u"winshun/hotkeys"_s, {{u"keys"_s, QJsonArray::fromStringList(declared)}});
+        m_reportedCaptureKey = captureKey;
+        QJsonObject params {{u"keys"_s, QJsonArray::fromStringList(declared)}};
+        if (captureKey)
+            params.insert(u"commands"_s, QJsonObject {{u"capture"_s, *captureKey}});
+        m_protocol.notify(u"winshun/hotkeys"_s, params);
         if (failed) {
             QTimer::singleShot(300, this, &CaptureApp::applyHotkeys);
             return;
@@ -1193,6 +1206,8 @@ void CaptureApp::applyHotkeys()
                 if (revision != m_hotkeyRevision)
                     return; // a recording, edit or shutdown overtook this reply
                 const auto errors = result.toObject().value(u"errors"_s).toObject();
+                // Who has a key, where it is Win顺 itself (its words, its language).
+                const auto reasons = result.toObject().value(u"reasons"_s).toObject();
                 const auto& o = m_settings.options();
                 // A key set twice: the later row is the one without it, as
                 // when the plugin registers them itself.
@@ -1205,9 +1220,12 @@ void CaptureApp::applyHotkeys()
                     taken.append(normal);
                     if (errors.value(key).toInt() == ERROR_INVALID_PARAMETER) // parses, but not a shortcut Win顺 takes
                         return QCoreApplication::translate("ws::captureplugin::CaptureApp", "无法识别“%1”，请重新设置。").arg(key);
-                    return key.isEmpty() || (!normal.isEmpty() && !again && error.isEmpty() && !errors.contains(key))
-                        ? QString()
-                        : hotkeyProblem(key);
+                    if (again)
+                        return QCoreApplication::translate("ws::captureplugin::CaptureApp", "“%1” 已用于另一个截图快捷键，请换一个。").arg(key);
+                    if (key.isEmpty() || (!normal.isEmpty() && error.isEmpty() && !errors.contains(key)))
+                        return QString();
+                    const QString reason = reasons.value(key).toString();
+                    return reason.isEmpty() ? hotkeyProblem(key) : reason;
                 };
                 problems.hotkey = problem(o.hotkey);
                 problems.pinsHotkey = problem(o.pinsHotkey);
