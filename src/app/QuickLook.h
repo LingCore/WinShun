@@ -68,6 +68,9 @@ public:
     // in front then. The same file again closes it; in Arke, where Space is a
     // switch, any file does, and the preview follows what is selected there.
     void previewFile(HWND owner, const QString& path);
+    // What Space leaves alone (GitHub #691; spacepreview::skipped). Only
+    // opening asks: an open preview follows the selection onto anything.
+    void setSkipped(bool folders, const QStringList& types);
     bool external() const { return m_external; } // ... and such a preview is what is up
     // The keys to hold as hotkeys while it is up (no hook looks at that
     // program's), and one of them pressed.
@@ -124,6 +127,8 @@ private:
     bool m_external = false; // another program's (previewFile)
     bool m_follows = false; // ... whose selection it follows (Arke)
     QString m_asked; // ... the file it last named
+    bool m_folders = true; // setSkipped
+    QStringList m_skipTypes;
     unsigned m_held = 0; // HeldKeys, as last told
     // Used and let go on the worker's thread. The worker last: its thread is
     // joined before anything it reports to goes.

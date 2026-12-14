@@ -288,6 +288,12 @@ void QuickLook::close()
         emit stateChanged();
 }
 
+void QuickLook::setSkipped(bool folders, const QStringList& types)
+{
+    m_folders = folders;
+    m_skipTypes = types;
+}
+
 void QuickLook::togglePin()
 {
     if (!m_preview->isOpen() || !canPin())
@@ -342,6 +348,10 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
         if (shown.path.isEmpty())
             shown.message = tr("“%1”不是电脑上的文件，没法预览").arg(shown.name);
         if (m_waiting) {
+            if (!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders)) {
+                close(); // not a kind to open (another program's asking is)
+                return;
+            }
             m_waiting = false;
             if (!m_external)
                 countForHint();

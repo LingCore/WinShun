@@ -7611,6 +7611,7 @@ Window {
                     keywords: qsTr("空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek").split(";")
                     description: qsTr("在资源管理器、Directory Opus 或桌面选中文件按空格，不打开就能看内容")
                     tip: qsTr("再按空格或 Esc 关闭，方向键换下一个；按住空格看，松开就关。点标题栏的图钉，它固定在文件夹窗口旁边。重命名、地址栏、打字定位文件时空格照常；开着 QuickLook 或 Seer 时由它们来预览")
+                    unlocks: [spacePreviewFoldersRow, spacePreviewSkipRow]
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -7619,6 +7620,73 @@ Window {
                         Accessible.name: qsTr("按空格预览文件")
                         onToggled: (on) => window.editor.spacePreview = on
                     }
+                }
+
+                SettingRow { // GitHub #691
+                    id: spacePreviewFoldersRow
+                    sub: true
+                    shown: window.editor.spacePreview
+                    title: qsTr("文件夹也预览")
+                    keywords: qsTr("文件夹;目录;空格;预览;不弹;folder;preview").split(";")
+                    description: qsTr("关掉后，选中文件夹按空格不弹预览")
+                    tip: qsTr("只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "spacePreviewFoldersToggle"
+                        checked: window.editor.spacePreviewFolders
+                        Accessible.name: qsTr("文件夹也预览")
+                        onToggled: (on) => window.editor.spacePreviewFolders = on
+                    }
+                }
+
+                SettingRow { // GitHub #691
+                    id: spacePreviewSkipRow
+                    sub: true
+                    shown: window.editor.spacePreview
+                    title: qsTr("不预览的文件类型")
+                    keywords: qsTr("类型;扩展名;后缀;格式;排除;空格;预览;不弹;type;extension;preview").split(";")
+                    values: window.editor.spacePreviewSkipTypes
+                    description: qsTr("这些扩展名的文件按空格不弹预览，例如 exe、lnk")
+                    tip: qsTr("只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示")
+
+                    body: [
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            visible: window.editor.spacePreviewSkipTypes.length > 0
+
+                            Repeater {
+                                model: window.editor.spacePreviewSkipTypes
+
+                                delegate: Chip {
+                                    required property int index
+                                    required property string modelData
+                                    text: modelData
+                                    marked: spacePreviewSkipRow.valueFound(modelData)
+                                    onRemoveClicked: window.editor.removeSpacePreviewSkipType(index)
+                                }
+                            }
+                        },
+                        Row {
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: previewSkipInput
+                                objectName: "spacePreviewSkipInput"
+                                width: 240
+                                placeholder: qsTr("例如 exe, lnk")
+                                onAccepted: if (window.editor.addSpacePreviewSkipTypes(text)) clear()
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                text: qsTr("添加")
+                                enabled: previewSkipInput.text.trim().length > 0
+                                onClicked: if (window.editor.addSpacePreviewSkipTypes(previewSkipInput.text)) previewSkipInput.clear()
+                            }
+                        }
+                    ]
                 }
 
                 SettingRow { // GitHub #669

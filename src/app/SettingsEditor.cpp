@@ -77,6 +77,18 @@ using namespace Qt::StringLiterals;
 namespace ws {
 
 namespace {
+// "exe, .lnk *.url" into a list of extensions; whether any were new.
+bool addExtensions(QStringList& list, const QString& text)
+{
+    bool added = false;
+    for (const QString& ext : Settings::fileExtensions(text)) {
+        if (list.contains(ext))
+            continue;
+        list.append(ext);
+        added = true;
+    }
+    return added;
+}
 
 QString displayPath(const QString& path)
 {
@@ -2252,6 +2264,30 @@ void SettingsEditor::setSpacePreview(bool on)
     if (m_settings.spacePreview == on)
         return;
     m_settings.spacePreview = on;
+    commit();
+}
+
+void SettingsEditor::setSpacePreviewFolders(bool on)
+{
+    if (m_settings.spacePreviewFolders == on)
+        return;
+    m_settings.spacePreviewFolders = on;
+    commit();
+}
+
+bool SettingsEditor::addSpacePreviewSkipTypes(const QString& text)
+{
+    if (!addExtensions(m_settings.spacePreviewSkipTypes, text))
+        return false;
+    commit();
+    return true;
+}
+
+void SettingsEditor::removeSpacePreviewSkipType(int index)
+{
+    if (index < 0 || index >= m_settings.spacePreviewSkipTypes.size())
+        return;
+    m_settings.spacePreviewSkipTypes.removeAt(index);
     commit();
 }
 
@@ -5199,16 +5235,10 @@ void SettingsEditor::removeExcludedName(int index)
 
 bool SettingsEditor::addExcludedTypes(const QString& text)
 {
-    bool added = false;
-    for (const QString& ext : Settings::fileExtensions(text)) {
-        if (m_settings.excludedTypes.contains(ext))
-            continue;
-        m_settings.excludedTypes.append(ext);
-        added = true;
-    }
-    if (added)
-        commit();
-    return added;
+    if (!addExtensions(m_settings.excludedTypes, text))
+        return false;
+    commit();
+    return true;
 }
 
 void SettingsEditor::removeExcludedType(int index)

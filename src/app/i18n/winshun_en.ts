@@ -451,6 +451,14 @@
         <translation>Preview a file with Space</translation>
     </message>
     <message>
+        <source>文件夹也预览</source>
+        <translation>Preview folders too</translation>
+    </message>
+    <message>
+        <source>不预览的文件类型</source>
+        <translation>File types not previewed</translation>
+    </message>
+    <message>
         <source>自动遮住密钥和令牌</source>
         <translation>Hide keys and tokens automatically</translation>
     </message>
@@ -7485,6 +7493,42 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>按空格预览文件</source>
         <translation>Preview a file with Space</translation>
+    </message>
+    <message>
+        <source>文件夹也预览</source>
+        <translation>Preview folders too</translation>
+    </message>
+    <message>
+        <source>不预览的文件类型</source>
+        <translation>File types not previewed</translation>
+    </message>
+    <message>
+        <source>关掉后，选中文件夹按空格不弹预览</source>
+        <translation>Off: Space on a selected folder opens no preview</translation>
+    </message>
+    <message>
+        <source>只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示</source>
+        <translation>Only affects opening with Space: an open preview still shows the folders you move to with the arrows</translation>
+    </message>
+    <message>
+        <source>这些扩展名的文件按空格不弹预览，例如 exe、lnk</source>
+        <translation>Space opens no preview for files with these extensions, such as exe or lnk</translation>
+    </message>
+    <message>
+        <source>只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示</source>
+        <translation>Only affects opening with Space: an open preview still shows these files when you move to them with the arrows</translation>
+    </message>
+    <message>
+        <source>例如 exe, lnk</source>
+        <translation>e.g. exe, lnk</translation>
+    </message>
+    <message>
+        <source>文件夹;目录;空格;预览;不弹;folder;preview</source>
+        <translation>folder;directory;Space;preview</translation>
+    </message>
+    <message>
+        <source>类型;扩展名;后缀;格式;排除;空格;预览;不弹;type;extension;preview</source>
+        <translation>type;extension;format;exclude;skip;Space;preview</translation>
     </message>
     <message>
         <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>

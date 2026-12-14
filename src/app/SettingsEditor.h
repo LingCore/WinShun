@@ -105,6 +105,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool explorerTypingFrame READ explorerTypingFrame WRITE setExplorerTypingFrame NOTIFY changed FINAL)
     Q_PROPERTY(bool desktopTyping READ desktopTyping WRITE setDesktopTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool spacePreview READ spacePreview WRITE setSpacePreview NOTIFY changed FINAL)
+    Q_PROPERTY(bool spacePreviewFolders READ spacePreviewFolders WRITE setSpacePreviewFolders NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList spacePreviewSkipTypes READ spacePreviewSkipTypes NOTIFY changed FINAL)
     Q_PROPERTY(bool opusTyping READ opusTyping WRITE setOpusTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool oneCommanderTyping READ oneCommanderTyping WRITE setOneCommanderTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool arkeTyping READ arkeTyping WRITE setArkeTyping NOTIFY changed FINAL)
@@ -633,6 +635,11 @@ public:
     void setDesktopTyping(bool on);
     bool spacePreview() const { return m_settings.spacePreview; }
     void setSpacePreview(bool on);
+    bool spacePreviewFolders() const { return m_settings.spacePreviewFolders; }
+    void setSpacePreviewFolders(bool on);
+    QStringList spacePreviewSkipTypes() const { return m_settings.spacePreviewSkipTypes; }
+    Q_INVOKABLE bool addSpacePreviewSkipTypes(const QString& text); // "exe, .lnk *.url"
+    Q_INVOKABLE void removeSpacePreviewSkipType(int index);
     bool opusTyping() const { return m_settings.opusTyping; }
     void setOpusTyping(bool on);
     bool oneCommanderTyping() const { return m_settings.oneCommanderTyping; }

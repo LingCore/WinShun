@@ -1196,6 +1196,9 @@ void Settings::load()
     explorerTypingFrame = readOrDefault(s, u"Launcher/ExplorerTypingFrame"_s, d.explorerTypingFrame);
     desktopTyping = readOrDefault(s, u"Launcher/DesktopTyping"_s, d.desktopTyping);
     spacePreview = readOrDefault(s, u"Launcher/SpacePreview"_s, d.spacePreview);
+    spacePreviewFolders = readOrDefault(s, u"Launcher/SpacePreviewFolders"_s, d.spacePreviewFolders);
+    spacePreviewSkipTypes =
+        fileExtensions(readOrDefault(s, u"Launcher/SpacePreviewSkipTypes"_s, d.spacePreviewSkipTypes).join(u' '));
     opusTyping = readOrDefault(s, u"Launcher/OpusTyping"_s, d.opusTyping);
     oneCommanderTyping = readOrDefault(s, u"Launcher/OneCommanderTyping"_s, d.oneCommanderTyping);
     arkeTyping = readOrDefault(s, u"Launcher/ArkeTyping"_s, d.arkeTyping);
@@ -1821,6 +1824,8 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/ExplorerTypingFrame"_s, explorerTypingFrame);
     s.setValue(u"Launcher/DesktopTyping"_s, desktopTyping);
     s.setValue(u"Launcher/SpacePreview"_s, spacePreview);
+    s.setValue(u"Launcher/SpacePreviewFolders"_s, spacePreviewFolders);
+    s.setValue(u"Launcher/SpacePreviewSkipTypes"_s, spacePreviewSkipTypes);
     s.setValue(u"Launcher/OpusTyping"_s, opusTyping);
     s.setValue(u"Launcher/OneCommanderTyping"_s, oneCommanderTyping);
     s.setValue(u"Launcher/ArkeTyping"_s, arkeTyping);

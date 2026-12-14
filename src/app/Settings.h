@@ -503,6 +503,10 @@ struct Settings {
     // there, it is left to a name being typed or renamed, and to QuickLook or
     // Seer while one runs.
     bool spacePreview = true;
+    // What Space does not open (GitHub #691): folders when off, and files with
+    // one of these extensions (as fileExtensions keeps them).
+    bool spacePreviewFolders = true;
+    QStringList spacePreviewSkipTypes;
     // A second key that opens the result as Enter does (GitHub #293); local,
     // empty: none. Never Space, nor the preview's (previewkeys::normalizedOpen).
     QString openHotkey;

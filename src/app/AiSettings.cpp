@@ -318,6 +318,12 @@ std::vector<Entry> buildCatalog()
                     "Space on a file selected in File Explorer, Directory Opus or on the desktop shows it in a preview window (as macOS Quick Look); "
                     "Space or Esc closes it, the arrows move through the files. Left to QuickLook or Seer while one runs. On by default."},
         &Settings::spacePreview));
+    add(boolean({"Launcher/SpacePreviewFolders", QT_TRANSLATE_NOOP("AiSettings", "文件夹也预览"), "files_and_dialogs", 1,
+                    "Off: Space on a selected folder opens no preview. An open preview still follows the selection onto folders. On by default."},
+        &Settings::spacePreviewFolders));
+    add(list({"Launcher/SpacePreviewSkipTypes", QT_TRANSLATE_NOOP("AiSettings", "不预览的文件类型"), "files_and_dialogs", 1,
+                 "File extensions (without dot, like exe or lnk) Space opens no preview for. An open preview still follows the selection onto them. Empty by default."},
+        &Settings::spacePreviewSkipTypes, ListKind::Extensions));
     add(boolean({"Launcher/OpusTyping",QT_TRANSLATE_NOOP("AiSettings", "在 Directory Opus 里直接打字搜索"),
                     "files_and_dialogs", 1,
                     "In a Directory Opus file display, letters and digits open Win顺 to search that tab's folder. "

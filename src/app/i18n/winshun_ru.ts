@@ -451,6 +451,14 @@
         <translation>Предпросмотр файла по пробелу</translation>
     </message>
     <message>
+        <source>文件夹也预览</source>
+        <translation>Предпросмотр и для папок</translation>
+    </message>
+    <message>
+        <source>不预览的文件类型</source>
+        <translation>Типы файлов без предпросмотра</translation>
+    </message>
+    <message>
         <source>自动遮住密钥和令牌</source>
         <translation>Автоматически скрывать ключи и токены</translation>
     </message>
@@ -7502,6 +7510,42 @@
     <message>
         <source>按空格预览文件</source>
         <translation>Предварительный просмотр файла с помощью Space</translation>
+    </message>
+    <message>
+        <source>文件夹也预览</source>
+        <translation>Предпросмотр и для папок</translation>
+    </message>
+    <message>
+        <source>不预览的文件类型</source>
+        <translation>Типы файлов без предпросмотра</translation>
+    </message>
+    <message>
+        <source>关掉后，选中文件夹按空格不弹预览</source>
+        <translation>Если выключено, пробел на выбранной папке не открывает предпросмотр</translation>
+    </message>
+    <message>
+        <source>只管按空格打开：预览已经开着时，方向键换到文件夹上照样显示</source>
+        <translation>Касается только открытия пробелом: уже открытый предпросмотр покажет и папку, на которую вы перейдёте стрелками</translation>
+    </message>
+    <message>
+        <source>这些扩展名的文件按空格不弹预览，例如 exe、lnk</source>
+        <translation>Пробел не открывает предпросмотр для файлов с этими расширениями, например exe или lnk</translation>
+    </message>
+    <message>
+        <source>只管按空格打开：预览已经开着时，方向键换到这些文件上照样显示</source>
+        <translation>Касается только открытия пробелом: уже открытый предпросмотр покажет и эти файлы, когда вы перейдёте к ним стрелками</translation>
+    </message>
+    <message>
+        <source>例如 exe, lnk</source>
+        <translation>например: exe, lnk</translation>
+    </message>
+    <message>
+        <source>文件夹;目录;空格;预览;不弹;folder;preview</source>
+        <translation>папка;каталог;пробел;предпросмотр;folder;preview</translation>
+    </message>
+    <message>
+        <source>类型;扩展名;后缀;格式;排除;空格;预览;不弹;type;extension;preview</source>
+        <translation>тип;расширение;формат;исключить;пробел;предпросмотр;type;preview</translation>
     </message>
     <message>
         <source>空格;预览;快速预览;预览窗格;固定;看一眼;资源管理器;桌面;Directory Opus;DOpus;QuickLook;Seer;Quick Look;preview;space;peek</source>

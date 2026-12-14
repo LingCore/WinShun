@@ -5,6 +5,8 @@
 
 #include <QtTest>
 
+using namespace Qt::StringLiterals;
+
 using namespace ws::spacepreview;
 
 namespace {
@@ -185,6 +187,19 @@ private slots:
         QVERIFY(!concerns(0x70)); // F1
         QVERIFY(!concerns(0x10)); // Shift
         QVERIFY(!concerns(0x09)); // Tab
+    }
+    // GitHub #691: folders and types left out of 空格预览.
+    void leftOutTypes()
+    {
+        using ws::spacepreview::skipped;
+        const QStringList types {u"exe"_s, u"lnk"_s};
+        QVERIFY(skipped(u"C:\\a\\Setup.EXE", false, types, true));
+        QVERIFY(skipped(u"C:\\a\\x.lnk", false, types, true));
+        QVERIFY(!skipped(u"C:\\a.exe\\readme", false, types, true)); // no extension of its own
+        QVERIFY(!skipped(u"C:\\a\\notes.txt", false, types, false));
+        QVERIFY(!skipped(u"", false, types, false)); // nothing on disk
+        QVERIFY(!skipped(u"C:\\a\\folder.exe", true, types, true)); // a folder is no .exe
+        QVERIFY(skipped(u"C:\\a\\folder", true, {}, false));
     }
 };
 

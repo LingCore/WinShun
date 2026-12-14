@@ -14,6 +14,9 @@
 
 #include "SearchTyping.h"
 
+#include <QStringList>
+#include <QStringView>
+
 #include <bitset>
 #include <cstdint>
 
@@ -155,5 +158,17 @@ private:
     std::uint32_t m_spaceAt = 0;
     std::uint32_t m_downAt = 0; // the last press taken, or its last repeat
 };
+
+// What Space leaves alone (GitHub #691): folders unless they are previewed,
+// and files whose extension (without the dot, any case) is in `types`.
+inline bool skipped(QStringView path, bool folder, const QStringList& types, bool folders)
+{
+    if (folder)
+        return !folders;
+    const qsizetype dot = path.lastIndexOf(u'.');
+    if (dot < 0 || path.lastIndexOf(u'\\') > dot || path.lastIndexOf(u'/') > dot)
+        return false;
+    return types.contains(path.mid(dot + 1), Qt::CaseInsensitive);
+}
 
 } // namespace ws::spacepreview

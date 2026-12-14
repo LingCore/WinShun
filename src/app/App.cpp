@@ -4832,9 +4832,12 @@ void App::applyQuickLook()
         }
         return;
     }
-    if (m_quickLook)
+    if (m_quickLook) {
+        m_quickLook->setSkipped(m_settings.spacePreviewFolders, m_settings.spacePreviewSkipTypes);
         return;
+    }
     m_quickLook = std::make_unique<QuickLook>(statePath());
+    m_quickLook->setSkipped(m_settings.spacePreviewFolders, m_settings.spacePreviewSkipTypes);
     FilePreview* preview = m_quickLook->preview();
     preview->setWindowFactory([this] { return createQuickLookWindow(); });
     preview->setDark(isDarkMode());
