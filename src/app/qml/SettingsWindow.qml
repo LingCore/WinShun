@@ -4572,6 +4572,8 @@ Window {
                             }
                         }
                     }, Text { // some files only: by name, on the next tab (GitHub #374)
+                        width: parent.width
+                        wrapMode: Text.WordWrap
                         text: qsTr("只想跳过某些文件？到“名称和类型”里按文件名（可用 *）或扩展名跳过") + "  ›"
                         color: filesLink.pressed ? Theme.subtext : Theme.accent
                         font.pixelSize: Theme.fontCaption
