@@ -232,6 +232,10 @@ public:
         // roots in the given priority order (excluded folders on demand).
         QString walkFolder;
         QStringList walkFolders;
+        // An explicit count walks to the end but keeps at most limit rows.
+        // An indexed subtree (such as WinShun's plugins) must not count twice.
+        bool countWalk = false;
+        std::wstring skipWalkTree;
         // One-off reveal of entries left out in the index (NameLeftOut): runs
         // on the names lane and reports via driveResults / driveProgress.
         NameSet nameSet = NameSet::Shown;
@@ -354,7 +358,7 @@ signals:
     // A walk (Request::walkFolder): its rows as they are found, best of each
     // batch first, and how many files and folders it has looked at.
     void driveResults(quint64 requestId, const ws::SearchResults& results);
-    void driveProgress(quint64 requestId, int seen, bool finished);
+    void driveProgress(quint64 requestId, int seen, bool finished, int unlisted = 0, bool incomplete = false);
 
 private:
     struct Job {

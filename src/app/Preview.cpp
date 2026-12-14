@@ -19275,7 +19275,7 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
 // --excluded-recovery: production Main.qml/Panel.qml/Launcher/SearchEngine
 // covering excluded-folder discovery & one-off walk, everythingCompat hidden
 // matches, skipped file reveal / auto-unhide, and typed excluded paths.
-bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output)
+bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output, bool countData)
 {
     QTemporaryDir temporary;
     if (!temporary.isValid()) return false;
@@ -19388,6 +19388,91 @@ bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output)
         passed = passed && okay;
         if (!okay) say(u"excluded recovery failed: "_s + name);
     };
+
+    if (countData) { // #705: both the index and the extra folder exceed a page.
+        const QString data = temporary.filePath(u"data"_s);
+        const QString plugins = data + u"/plugins"_s;
+        if (!QDir().mkpath(plugins))
+            return false;
+        const auto makeFile = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write("words outside the name") > 0;
+        };
+        if (!makeFile(plugins + u"/already.log"_s) || !makeFile(data + u"/other.txt"_s))
+            return false;
+        for (int i = 0; i < 300; ++i) {
+            if (!makeFile(data + u"/extra-%1.log"_s.arg(i)))
+                return false;
+        }
+        {
+            const auto files = index.index();
+            const auto lock = files->writeLock();
+            const auto indexed = ensureFolder(*files, temporary.filePath(u"indexed"_s));
+            for (int i = 0; i < 300; ++i)
+                files->add(indexed, "indexed-" + std::to_string(i) + ".log", 0);
+            files->add(ensureFolder(*files, plugins), "already.log", 0);
+        }
+        const OwnFolders own {.data = Settings::excludedCompareKey(data), .index = {}, .plugins = Settings::excludedCompareKey(plugins)};
+        const QString kind = u"own-data"_s;
+        launcher.setExcludedFolders({excludedRoot}, {}, false, std::nullopt, own);
+        launcher.setScope(Launcher::Files);
+        launcher.setQuery(u"ext:log"_s);
+        const auto settled = [&] { return !launcher.searching() && !launcher.busy(); };
+        check(u"compact_unchanged"_s, waitFor(settled) && findHint(kind).isEmpty());
+        launcher.setPanel(true);
+        window->resize(640, 480);
+        check(u"indexed_only"_s, waitFor(settled) && launcher.totalMatches() == 301);
+        settle(window);
+        auto* button = visualNamed(window->contentItem(), u"panelContentSearch"_s);
+        check(u"offer_with_pages"_s, !findHint(kind).isEmpty() && button && button->isVisible());
+        for (const QString& name : {u"panelFilterSize"_s, u"panelFilterFolder"_s, u"panelQuickFilterAdd"_s}) {
+            auto* filter = visualNamed(window->contentItem(), name);
+            check(name, filter && filter->isVisible() && std::ranges::none_of(filter->childItems(), [](QQuickItem* item) {
+                return item->isVisible() && item->property("truncated").toBool();
+            }));
+        }
+        check(u"before"_s, saveGrab(window, output.filePath(u"count-before.png"_s)));
+        if (!passed)
+            return false;
+        QElapsedTimer timer;
+        timer.start();
+        check(u"click_count"_s, QMetaObject::invokeMethod(button, "clicked"));
+        check(u"count_every_match_once"_s, waitFor(settled) && launcher.totalMatches() == 601 && findHint(kind).isEmpty()
+            && launcher.statusText().contains(u"44"_s));
+        say(u"data count: %1 matches, %2 listed, %3 ms including delivery"_s.arg(launcher.totalMatches())
+                .arg(launcher.results()->count()).arg(timer.elapsed()));
+        launcher.loadMore();
+        check(u"count_survives_paging"_s, waitFor(settled) && launcher.totalMatches() == 601
+            && hasPath(QDir::toNativeSeparators(plugins + u"/already.log"_s)));
+        settle(window);
+        check(u"after"_s, saveGrab(window, output.filePath(u"count-after.png"_s)));
+        launcher.setQuery(u"ext:txt"_s);
+        check(u"new_query_resets"_s, waitFor(settled) && launcher.totalMatches() == 1 && !findHint(kind).isEmpty());
+        launcher.searchLeftOut(kind);
+        check(u"merged_list"_s, waitFor(settled) && launcher.totalMatches() == 2 && hasPath(indexedDoc)
+            && hasPath(QDir::toNativeSeparators(data + u"/other.txt"_s)));
+        launcher.setFolderFilter(QFileInfo(indexedDoc).absolutePath());
+        check(u"stay_in_scope"_s, waitFor(settled) && launcher.totalMatches() == 1 && findHint(kind).isEmpty());
+        launcher.setFolderFilter({});
+        launcher.setQuery(u"*.txt"_s);
+        check(u"wildcard"_s, waitFor(settled) && !findHint(kind).isEmpty());
+        launcher.searchLeftOut(kind);
+        launcher.stopLeftOut();
+        check(u"stopped"_s, waitFor(settled) && launcher.totalMatches() == 1);
+        launcher.setQuery(u"notes"_s);
+        check(u"ordinary_query"_s, waitFor(settled) && findHint(kind).isEmpty());
+        launcher.setFileTypes({FileType {.name = u"Logs"_s, .extensions = {u"log"_s}}});
+        launcher.chooseFileType(0);
+        check(u"selected_type"_s, waitFor(settled) && !findHint(kind).isEmpty());
+        launcher.chooseFileType(-1);
+        launcher.setScope(Launcher::All);
+        launcher.setQuery(u"ext:txt"_s);
+        check(u"all_scope"_s, waitFor(settled) && !findHint(kind).isEmpty());
+        launcher.searchLeftOut(kind);
+        check(u"all_total"_s, waitFor(settled) && launcher.totalMatches() == 2);
+        window->hide();
+        return passed;
+    }
 
     // 1. Default mode: searching members-agy.png gives 0 rows + excluded-folders hint #0.
     launcher.setScope(Launcher::All);
@@ -21247,9 +21332,9 @@ int runResults(const QStringList& args)
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkSearchWorkload(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
-    if (args.contains(u"--excluded-recovery"_s)) {
+    if (args.contains(u"--excluded-recovery"_s) || args.contains(u"--data-count"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
-        return checkExcludedRecovery(&engine, out) ? std::min(g_warnings, 100) : 4;
+        return checkExcludedRecovery(&engine, out, args.contains(u"--data-count"_s)) ? std::min(g_warnings, 100) : 4;
     }
     if (args.contains(u"--live-refresh-stress"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);

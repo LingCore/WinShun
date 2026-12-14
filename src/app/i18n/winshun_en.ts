@@ -17593,6 +17593,30 @@ Run it with normal rights to preview this file</translation>
 <context>
     <name>ws::Launcher</name>
     <message>
+        <source>正在统计 Win顺 数据目录…</source>
+        <translation>Counting WinShun data…</translation>
+    </message>
+    <message>
+        <source>未统计 Win顺 数据目录</source>
+        <translation>WinShun data excluded</translation>
+    </message>
+    <message>
+        <source>这次也统计</source>
+        <translation>Include this time</translation>
+    </message>
+    <message>
+        <source> · 数据目录未查完</source>
+        <translation> · Data scan incomplete</translation>
+    </message>
+    <message>
+        <source> · 数据目录另有 %1 项计入但未列出</source>
+        <translation> · WinShun data included (%1 not shown)</translation>
+    </message>
+    <message>
+        <source> · 含 Win顺 数据目录</source>
+        <translation> · Includes WinShun data</translation>
+    </message>
+    <message>
         <source>清空</source>
         <translation>Empty</translation>
     </message>

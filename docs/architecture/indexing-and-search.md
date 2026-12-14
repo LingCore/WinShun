@@ -78,6 +78,7 @@
   - `History` 按 14 天半衰期衰减，请求带不可变快照供工作线程读取；含汉字零命中时 `homophoneQueries` 展开最多 8 个拼音查询复搜并标 `approximate`；读音按音节用 `'` 隔开（“年度报高”→ `nian'du'bao'gao`），每个输入的字只对名称里的一个字，不会把字母连起来重新拆分（#615：“中行仪”不再配到“中心供应”）。
   - 结果不满一屏时 `Launcher::leftOutHints` 统一挂出单次补搜入口（超大文件、系统目录、未列文本类型、未收录外接盘、普通用户范围外、自动内容搜索延迟项及排除项）。
   - 一条都没找到时，另外逐个列出不在索引里的本机磁盘（“D 盘没收录”：未勾选、普通用户模式下没有选中文件夹在上面、整盘排除），文件名搜索提供 `这次也搜它`（`Request::walkFolder` 现场遍历）及第二个入口（搜索范围… / 加入索引 / 排除设置…）；显式“内容”标签无结果时同样列出未收录盘并提供对应设置/加入入口（不提供仅搜文件名的“这次也搜它”）；输入了文件夹或按文件夹筛选时不列。来源是 `SearchEngine::unindexedDrives`（drives 线程，3 秒缓存，仅由 Shown 文件名搜索或显式内容搜索触发，不破坏“全部”的自动内容补充）：外接盘照旧读卷标，本机盘不读卷标（免得每敲几个键唤醒休眠硬盘），跳过 `subst` 盘符，且要等 `IndexService` 进入 `Ready`（卷已规划）才列，避免启动、首次建立时把所有盘都报成没收录。诊断包 `drives` 列出每个本地盘符的类型、外接、是否系统盘（`system_disk`）、文件系统、未就绪错误码与是否在索引里，并附 `unready_volumes` 与 `environment.portable_os`（`isPortableOperatingSystem`），配合 `index_drives_setting`、`index_scope` 判断“某盘文件搜不到”。
+  - 完整面板按类型统计时，`own-data` 提示不受已显示行数限制。点“这次也统计”才由 `runDriveWalk` 按文件名补查数据目录。`countWalk` 走完整棵树，`skipWalkTree` 跳过已收录的插件子树，只回传一页记录和未列出的匹配数。`Launcher` 单独保存补查数量，翻页或刷新时保留，换条件时清空。目录读取失败或提前停止时标明未完成。
   - 可选 `EverythingIpc` 响应 Everything 1.4 `WM_COPYDATA`/`WM_USER` 子集查询。
 
 ## 5. 内容索引与文档提取

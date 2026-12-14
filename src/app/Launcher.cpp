@@ -190,6 +190,7 @@ constexpr QLatin1StringView kLevelHint("level");
 constexpr QLatin1StringView kHiddenFoldersHint("hidden-folders");
 constexpr QLatin1StringView kExcludedFilesHint("excluded-files");
 constexpr QLatin1StringView kExcludedFoldersHint("excluded-folders");
+constexpr QLatin1StringView kOwnDataHint("own-data");
 constexpr QLatin1StringView kExcludedSettingsHint("excluded-settings");
 constexpr QLatin1StringView kExcludedFileSettingsHint("excluded-file-settings");
 constexpr QLatin1StringView kScopeSettingsHint("scope-settings");
@@ -1580,6 +1581,8 @@ QVariantList Launcher::leftOutHints() const
             text = tr("正在读取已跳过的文件…");
         else if (m_hintRunning == kExcludedFoldersHint)
             text = tr("正在搜排除目录… 已看 %Ln 项", nullptr, m_walkSeen);
+        else if (m_hintRunning == kOwnDataHint)
+            text = tr("正在统计 Win顺 数据目录…");
         else
             text = tr("正在搜 %1… 已看 %Ln 项", nullptr, m_walkSeen).arg(QDir::toNativeSeparators(walkedPath(m_hintRunning)));
         add(m_hintRunning, text, tr("停止"));
@@ -1602,6 +1605,15 @@ QVariantList Launcher::leftOutHints() const
     // excluded folders / skipped files before content size-limit hints.
     const bool noLocalResults = m_results.count() == 0 || m_webFallbackOnly;
     const bool sparseResults = noLocalResults || m_results.count() < m_maxRows;
+    // A type count is useful precisely when there are already many matches.
+    // Stay in the chosen drives/folders, and never offer this on ordinary keystrokes.
+    const bool countData = m_panel && (m_scope == All || m_scope == Files) && m_countByType
+        && !onlyTypingFolder && m_queryError.isEmpty()
+        && std::ranges::any_of(applicableExcludedFolders(), [&](const ExcludedFolder* entry) {
+            return entry->own() && (m_shownTypeFolders.isEmpty() || pathtext::inChosenFolders(m_shownTypeFolders, entry->path));
+        });
+    if (countData && !m_hintsTaken.contains(kOwnDataHint))
+        add(kOwnDataHint, tr("未统计 Win顺 数据目录"), tr("这次也统计"));
     OutsideTarget outside;
     if (m_scope != Content && !m_moreNames) {
         if (!onlyTypingFolder && sparseResults) {
@@ -1653,7 +1665,9 @@ QVariantList Launcher::leftOutHints() const
             }
         } else if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty()
             && !m_hintsTaken.contains(kExcludedFoldersHint)) {
-            const std::vector<const ExcludedFolder*> excluded = applicableExcludedFolders();
+            auto excluded = applicableExcludedFolders();
+            if (countData)
+                std::erase_if(excluded, [](const ExcludedFolder* entry) { return entry->own(); });
             if (excluded.size() == 1 && excluded.front()->own()) {
                 add(kExcludedFoldersHint, tr("Win顺 自己的数据文件夹没搜"), tr("这次也搜它"));
             } else if (excluded.size() == 1) {
@@ -1895,16 +1909,21 @@ void Launcher::searchLeftOut(const QString& kind)
         if (m_panel)
             request.filter = panelFilter();
         request.limit = kPage;
-        for (const ExcludedFolder* entry : applicableExcludedFolders())
-            request.walkFolders.append(entry->path);
+        const bool separateData = m_hintsTaken.contains(kOwnDataHint) || std::ranges::any_of(offered, [](const QVariant& hint) {
+            return hint.toMap().value(u"kind"_s) == kOwnDataHint;
+        });
+        for (const ExcludedFolder* entry : applicableExcludedFolders()) {
+            if (!entry->own() || !separateData)
+                request.walkFolders.append(entry->path);
+        }
         request.regex = regexTerms();
         m_walkRunning = true;
         m_walkSeen = 0;
-    } else if (kind.startsWith(kDriveHint) || kind.startsWith(kFolderHint)) {
+    } else if (kind == kOwnDataHint || kind.startsWith(kDriveHint) || kind.startsWith(kFolderHint)) {
         // A folder typed as a path: the words after it are what is looked for
         // (typed in a folder's window, on a drive, or in a panel folder filter: nameText).
         const pathtext::TypedPath typed = pathtext::splitTyped(searchText());
-        request.text = kind.startsWith(kFolderHint) && !typed.folder.isEmpty() ? typed.name.trimmed() : nameText();
+        request.text = !kind.startsWith(kDriveHint) && !typed.folder.isEmpty() ? typed.name.trimmed() : nameText();
         request.scope = m_scope == Folders ? ws::Scope::Folders : ws::Scope::Files; // 全部: its files and folders
         request.extensions = fileExtensions();
         request.typeFolders = fileTypeFolders();
@@ -1912,7 +1931,14 @@ void Launcher::searchLeftOut(const QString& kind)
         if (m_panel)
             request.filter = panelFilter();
         request.limit = kPage;
-        request.walkFolder = walkedPath(kind);
+        if (kind == kOwnDataHint) {
+            request.walkFolder = QString::fromStdWString(m_ownFolders.data);
+            request.skipWalkTree = m_ownFolders.plugins;
+            request.countWalk = true;
+            m_dataIncomplete = true; // also if a refresh or closing the panel interrupts the walk
+        } else {
+            request.walkFolder = walkedPath(kind);
+        }
         request.regex = regexTerms();
         request.fuzzyMode = fuzzyModeFromName(m_fuzzyMode);
         m_walkRunning = true;
@@ -1968,6 +1994,11 @@ void Launcher::finishLeftOut(bool stopped)
 {
     const QString kind = std::exchange(m_hintRunning, QString());
     const int hits = m_hintHits;
+    if (kind == kOwnDataHint) {
+        m_dataIncomplete = m_dataIncomplete || stopped;
+        refreshStatus(); // keep the combined count and its scope in the footer
+        return;
+    }
     if (kind == kLargeHint)
         m_leftOut.large.clear();
     else if (kind == kSystemHint)
@@ -3648,6 +3679,10 @@ void Launcher::search(bool more)
         m_drives.clear();
         m_hintsTaken.clear();
         m_leftOutFound.clear();
+        m_extraNames = 0;
+        m_dataUnlisted = 0;
+        m_dataIncomplete = false;
+        m_countByType = false;
         m_approximate = false;
         m_approximateFuzzy = false;
     }
@@ -4494,6 +4529,12 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     m_approximate = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate; });
     m_approximateFuzzy = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate && r.fuzzy; });
     const ParsedQuery query = ws::parseQuery(nameText(), regexTerms()); // typed in a folder, its words each (GitHub #110)
+    const auto byType = [](const ParsedQuery& part) {
+        return !part.extensions.empty() || std::ranges::any_of(part.terms, [](const QueryTerm& term) {
+            return term.wildcard && !term.negated && term.text.starts_with("*.");
+        });
+    };
+    m_countByType = !fileExtensions().isEmpty() || byType(query) || std::ranges::any_of(query.alternatives, byType);
     QStringList highlights = query.highlights;
     QStringList fuzzyHighlights = query.fuzzyHighlights;
     if (m_approximate && !m_approximateFuzzy) {
@@ -4772,6 +4813,7 @@ void Launcher::onDriveResults(quint64 id, const SearchResults& results)
         m_webFallbackOnly = false;
     }
     m_hintHits += static_cast<int>(fresh.size());
+    m_extraNames += static_cast<int>(fresh.size());
     const int at = grouped && ownFolder ? m_results.elsewhereRow() : -1;
     if (at < 0) {
         m_results.append(fresh);
@@ -4783,13 +4825,18 @@ void Launcher::onDriveResults(quint64 id, const SearchResults& results)
         emit betterFirstRow();
 }
 
-void Launcher::onDriveProgress(quint64 id, int seen, bool finished)
+void Launcher::onDriveProgress(quint64 id, int seen, bool finished, int unlisted, bool incomplete)
 {
     if (id != m_requestId)
         return;
     m_walkSeen = seen;
     if (finished) {
         m_walkRunning = false;
+        if (m_hintRunning == kOwnDataHint) {
+            m_dataUnlisted = unlisted;
+            m_extraNames += unlisted;
+            m_dataIncomplete = incomplete;
+        }
         if (!m_hintRunning.isEmpty())
             finishLeftOut(false);
     }
@@ -5411,8 +5458,17 @@ void Launcher::refreshStatus()
     }
     // The panel says how many there are in all (a browse of 3 million files
     // lists 256 at a time): a figure worth reading there.
-    if (m_panel && m_haveResults && !m_replacePending && !m_keyword && m_scope != Content && m_totalMatches > 0) {
-        const QString count = tr("共 %Ln 项", nullptr, totalMatches());
+    if (m_panel && m_haveResults && !m_replacePending && !m_keyword && m_scope != Content
+        && (totalMatches() > 0 || m_hintsTaken.contains(kOwnDataHint))) {
+        QString count = tr("共 %Ln 项", nullptr, totalMatches());
+        if (m_hintsTaken.contains(kOwnDataHint)) {
+            if (m_dataIncomplete)
+                count += tr(" · 数据目录未查完");
+            else if (m_dataUnlisted > 0)
+                count += tr(" · 数据目录另有 %1 项计入但未列出").arg(m_dataUnlisted);
+            else
+                count += tr(" · 含 Win顺 数据目录");
+        }
         s = s.isEmpty() ? count : count + u" · "_s + s;
     }
     // 内容 there too (GitHub #476): the files listed with the words in them,
@@ -8510,6 +8566,8 @@ void Launcher::forgetRow(const SearchResult& result)
         if (m_results.remove(result.path) && m_scope != Content) {
             if (contentRow)
                 --m_contentHits;
+            else if (m_leftOutFound.remove(result.path) && m_extraNames > 0)
+                --m_extraNames;
             else if (m_totalMatches > 0)
                 --m_totalMatches;
         }

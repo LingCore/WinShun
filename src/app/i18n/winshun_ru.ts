@@ -5021,11 +5021,11 @@
     </message>
     <message>
         <source>不限</source>
-        <translation>Любой</translation>
+        <translation>Все</translation>
     </message>
     <message>
         <source>快捷筛选</source>
-        <translation>Быстрые фильтры</translation>
+        <translation>Мои фильтры</translation>
     </message>
     <message>
         <source>新建快捷筛选</source>
@@ -5105,7 +5105,7 @@
     </message>
     <message>
         <source>位置</source>
-        <translation>Расположение</translation>
+        <translation>Папка</translation>
     </message>
     <message>
         <source>名称</source>
@@ -17677,6 +17677,30 @@
 </context>
 <context>
     <name>ws::Launcher</name>
+    <message>
+        <source>正在统计 Win顺 数据目录…</source>
+        <translation>Подсчёт данных WinShun…</translation>
+    </message>
+    <message>
+        <source>未统计 Win顺 数据目录</source>
+        <translation>Без папки данных WinShun</translation>
+    </message>
+    <message>
+        <source>这次也统计</source>
+        <translation>Учесть сейчас</translation>
+    </message>
+    <message>
+        <source> · 数据目录未查完</source>
+        <translation> · Данные проверены не полностью</translation>
+    </message>
+    <message>
+        <source> · 数据目录另有 %1 项计入但未列出</source>
+        <translation> · С данными WinShun (скрыто %1)</translation>
+    </message>
+    <message>
+        <source> · 含 Win顺 数据目录</source>
+        <translation> · С данными WinShun</translation>
+    </message>
     <message>
         <source>清空</source>
         <translation>Очистить</translation>

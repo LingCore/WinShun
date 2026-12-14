@@ -2583,7 +2583,7 @@ LeftOutDrives SearchEngine::unindexedDrives()
 // zero-allocation nameMayMatch() pre-filter on every entry. USB sticks and
 // spinning disks are read one folder at a time (handles closed between folders
 // so a removable drive can eject); local SSDs walk in parallel on scanPool().
-// Stops at Request::limit rows: more would be a list nobody reads through.
+// Stops at Request::limit rows unless asked to count the rest as well.
 void SearchEngine::runDriveWalk(const Job& job)
 {
     const Request& request = job.request;
@@ -2640,6 +2640,8 @@ void SearchEngine::runDriveWalk(const Job& job)
         int score;
     };
     std::mutex emitMutex;
+    std::atomic<int> found {0};
+    std::atomic<bool> incomplete {false};
     const auto emitBatch = [&](std::vector<Hit>& batch, int totalSeen, bool finished) {
         std::lock_guard emitLock(emitMutex);
         if (stale())
@@ -2662,11 +2664,11 @@ void SearchEngine::runDriveWalk(const Job& job)
         batch.clear();
         if (!rows.isEmpty())
             emit driveResults(job.id, rows);
-        emit driveProgress(job.id, totalSeen, finished);
+        const int unlisted = finished && request.countWalk ? std::max(0, found.load() - request.limit) : 0;
+        emit driveProgress(job.id, totalSeen, finished, unlisted, incomplete.load());
     };
 
     std::atomic<int> seen {0};
-    std::atomic<int> found {0};
     std::atomic<bool> stopWalk {false};
     std::mutex batchMutex;
     std::vector<Hit> sharedBatch;
@@ -2718,11 +2720,9 @@ void SearchEngine::runDriveWalk(const Job& job)
         if (score < 0)
             return;
         const int prev = found.fetch_add(1, std::memory_order_relaxed);
-        if (prev >= request.limit) {
-            stopWalk.store(true, std::memory_order_relaxed);
+        if (prev >= request.limit)
             return;
-        }
-        if (prev + 1 >= request.limit)
+        if (prev + 1 >= request.limit && !request.countWalk)
             stopWalk.store(true, std::memory_order_relaxed);
         score -= std::min(depth + 1, 12); // as a name search ranks depth
         SearchResult r;
@@ -2816,6 +2816,9 @@ void SearchEngine::runDriveWalk(const Job& job)
                         if (name == L"." || name == L"..")
                             continue;
                         const bool isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                        if (isDir && !request.skipWalkTree.empty()
+                            && win32::equalsIgnoreCase(folder + L'\\' + std::wstring(name), request.skipWalkTree))
+                            continue;
                         // Windows' own folders at the root hold nothing of the user's.
                         if (isDir && driveRoot && depth == 0
                             && (name == L"System Volume Information" || name == L"$RECYCLE.BIN"))
@@ -2830,6 +2833,10 @@ void SearchEngine::runDriveWalk(const Job& job)
                         if (stopWalk.load(std::memory_order_relaxed))
                             break;
                     } while (::FindNextFileW(find.get(), &fd));
+                    if (request.countWalk && ::GetLastError() != ERROR_NO_MORE_FILES)
+                        incomplete.store(true);
+                } else if (request.countWalk && ::GetLastError() != ERROR_FILE_NOT_FOUND) {
+                    incomplete.store(true);
                 }
 
                 seen.fetch_add(localSeen, std::memory_order_relaxed);
