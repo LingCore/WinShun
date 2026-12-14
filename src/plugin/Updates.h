@@ -105,6 +105,11 @@ struct SignedList {
 // no .sig beside it is trusted (WINSHUN_PLUGIN_INDEX: development).
 SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const QList<signing::PublicKey>& keys);
 
+// Waits, `waitMs` at most, for `id`'s program to leave once asked
+// (Host::stop). It runs events meanwhile, the user's clicks and keys aside:
+// not to be called from a button's handler, whose button may go in them.
+void waitForExit(Host& host, const QString& id, int waitMs);
+
 // Puts `candidate` in the place of the plugin of its id in `userDir`: its
 // program is asked to leave (up to `waitMs`, the event loop running), then
 // install::place(), then the candidate's folder is discarded. Empty on

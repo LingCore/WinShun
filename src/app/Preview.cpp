@@ -23477,8 +23477,10 @@ bool probeWsPlugin(App& app, const QStringList& args, const QDir& out, QJsonObje
         if (!window || !window->isVisible())
             return nullptr;
         settle(window, 2);
-        QQuickItem* card = visualNamed(window->contentItem(), u"pluginDialogCard"_s);
-        QQuickItem* dialog = card ? card->parentItem() : nullptr;
+        // Above its card: the dialog itself (its content is loaded on demand).
+        QQuickItem* dialog = visualNamed(window->contentItem(), u"pluginDialogCard"_s);
+        while (dialog && !dialog->property("kind").isValid())
+            dialog = dialog->parentItem();
         return dialog && dialog->property("open").toBool() ? dialog : nullptr;
     };
     const auto questionKind = [&] {
@@ -24483,6 +24485,102 @@ QJsonObject guiThreadIdle(int ms)
     const double cpu = cpuMs() - before;
     QObject::disconnect(counting);
     return {{u"ms"_s, ms}, {u"wakes"_s, wakes}, {u"gui_cpu_ms"_s, cpu}};
+}
+
+// --plugin-exit-check <plugin_fake.exe> (GitHub #715): the 插件 page's
+// questions answered while the plugin's program takes its time to leave.
+constexpr QStringView kSlowExitPlugin = u"probe.slowexit";
+
+bool writeSlowExitPlugin(const QString& folder, const QString& fake, const QString& version)
+{
+    QDir().mkpath(folder);
+    QFile::remove(folder + u"/fake.exe"_s);
+    if (!QFile::copy(fake, folder + u"/fake.exe"_s))
+        return false;
+    const QJsonObject manifest {{u"manifest"_s, 1}, {u"id"_s, kSlowExitPlugin.toString()}, {u"version"_s, version},
+        {u"name"_s, QJsonObject {{u"zh"_s, u"退出慢的探针插件"_s}}},
+        {u"runtime"_s, QJsonObject {{u"mode"_s, u"resident"_s}, {u"program"_s, u"fake.exe"_s},
+            {u"args"_s, QJsonArray {u"--serve"_s, u"--slow-shutdown"_s, u"800"_s}}}},
+        {u"commands"_s, QJsonArray {QJsonObject {{u"id"_s, u"main"_s}, {u"title"_s, u"慢退出"_s},
+            {u"keyword"_s, QJsonArray {u"slowexit"_s}}}}}};
+    QFile file(folder + u"/plugin.json"_s);
+    return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(manifest).toJson()) > 0;
+}
+
+bool checkPluginExit(App& app, const QStringList& args, const QDir& out)
+{
+    // A Qt fatal message ends the program: no box of Windows' on the screen.
+    ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    bool passed = true;
+    const auto check = [&](bool ok, const QString& what) {
+        say((ok ? u"ok: "_s : u"FAILED: "_s) + what);
+        passed &= ok;
+        return ok;
+    };
+    const auto wait = [](const auto& done) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < 8000)
+            pump(20);
+        return done();
+    };
+    const QString folder = QDir(Settings::profile() + u"/plugins"_s).filePath(kSlowExitPlugin.toString());
+    const QString program = QDir::toNativeSeparators(folder + u"/fake.exe"_s);
+    const auto running = [&] {
+        const win32::UniqueHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+        PROCESSENTRY32W entry {sizeof(entry)};
+        for (BOOL more = Process32FirstW(snapshot.get(), &entry); more; more = Process32NextW(snapshot.get(), &entry)) {
+            if (_wcsicmp(entry.szExeFile, L"fake.exe") != 0)
+                continue;
+            const win32::UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
+            wchar_t path[1024];
+            DWORD length = DWORD(std::size(path));
+            if (process.valid() && QueryFullProcessImageNameW(process.get(), 0, path, &length)
+                && QString::fromWCharArray(path, int(length)).compare(program, Qt::CaseInsensitive) == 0)
+                return true;
+        }
+        return false;
+    };
+    const auto installed = [&]() -> QString {
+        QFile file(folder + u"/plugin.json"_s);
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object().value(u"version"_s).toString()
+                                              : QString();
+    };
+    app.showLauncher(u"slowexit go"_s);
+    if (!check(wait(running), u"the slow plugin runs"_s))
+        return false;
+    app.showSettings();
+    if (!check(wait([] { return productionSettingsWindow() != nullptr; }), u"the settings window opens"_s))
+        return false;
+    QQuickWindow* window = productionSettingsWindow();
+    win::setCloaked(window, true); // nothing on the user's screen
+    pump(500);
+    auto* editor = window->property("editor").value<SettingsEditor*>();
+    // Its button pressed as a click does, once the question has faded in.
+    const auto accept = [&](const QString& what) {
+        QQuickItem* button = nullptr;
+        const bool there = wait([&] {
+            button = visualNamed(window->contentItem(), u"pluginDialogAccept"_s);
+            return button && button->isVisible();
+        });
+        if (!check(there, what + u": its question"_s))
+            return;
+        pump(300);
+        QMetaObject::invokeMethod(button, "clicked");
+    };
+    const QString newer = out.filePath(u"slowexit-1.0.1"_s);
+    check(writeSlowExitPlugin(newer, valueAfter(args, u"--plugin-exit-check"), u"1.0.1"_s), u"the newer version"_s);
+    editor->plugins()->install(newer);
+    accept(u"update"_s);
+    check(wait([&] { return installed() == u"1.0.1"; }), u"updated while its program ran"_s);
+    app.showLauncher(u"slowexit again"_s);
+    check(wait(running), u"the new version runs"_s);
+    editor->plugins()->uninstall(kSlowExitPlugin.toString());
+    accept(u"uninstall"_s);
+    check(wait([&] { return !QFileInfo::exists(folder); }), u"uninstalled while its program ran"_s);
+    pump(500);
+    return passed;
 }
 
 bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
@@ -25585,6 +25683,12 @@ int runRuntime(const QStringList& args)
         }
     }
 
+    if (args.contains(u"--plugin-exit-check"_s)) { // a plugin slow to leave (GitHub #715)
+        if (!writeSlowExitPlugin(Settings::profile() + u"/plugins/"_s + kSlowExitPlugin.toString(),
+                valueAfter(args, u"--plugin-exit-check"), u"1.0.0"_s))
+            return 4;
+        settings.pluginConfig(kSlowExitPlugin.toString()).enabled = true;
+    }
     const QDir plugins(valueAfter(args, u"--runtime-plugins"));
     if (args.contains(u"--runtime-plugins"_s)) {
         for (const QFileInfo& folder : plugins.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -25851,7 +25955,8 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--select-all-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
-                    || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s))
+                    || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s)
+                    || args.contains(u"--plugin-exit-check"_s))
                 && profile.fileName().startsWith(u"WinShun-preview-")
                 && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
                 QDir(profile.absoluteFilePath()).removeRecursively();
@@ -25871,8 +25976,10 @@ int runRuntime(const QStringList& args)
         since.start();
         if (!app.start({.background = true, .clipboardDisplayProbe = args.contains(u"--clipboard-display-probe"_s),
                 .settingsProbe = args.contains(u"--settings-reopen-check"_s) || args.contains(u"--settings-motion-check"_s)
-                    || args.contains(u"--settings-memory-check"_s)}))
+                    || args.contains(u"--settings-memory-check"_s) || args.contains(u"--plugin-exit-check"_s)}))
             return 4;
+        if (args.contains(u"--plugin-exit-check"_s))
+            return checkPluginExit(app, args, out) ? 0 : 4;
         if (args.contains(u"--live"_s))
             return runLive(app, out); // its profile: probeProfile
         if (args.contains(u"--capture-card-key-check"_s))

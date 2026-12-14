@@ -383,6 +383,13 @@ add_test(NAME tst_wsplugin COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_wsplugin PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The 插件 page's 更新 and 卸载 answered while the plugin's program takes its
+# time to leave (GitHub #715): the real App, isolated, its window cloaked.
+add_test(NAME tst_pluginexit COMMAND $<TARGET_FILE:WinShun>
+    --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/plugin-exit" --plugin-exit-check $<TARGET_FILE:plugin_fake>)
+set_tests_properties(tst_pluginexit PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The settings pages are made when needed: opening makes the page on show only
 # (and does not eagerly fill other pages in the background), each way in from
 # elsewhere makes its own, and a word typed builds all of them (results in page

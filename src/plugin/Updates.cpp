@@ -296,6 +296,18 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
     return out;
 }
 
+void waitForExit(Host& host, const QString& id, int waitMs)
+{
+    const QDeadlineTimer deadline(waitMs);
+    while (!deadline.hasExpired()) {
+        const Host::State::Status status = host.state(id).status;
+        if (status != Host::State::Status::Running && status != Host::State::Status::Starting)
+            return;
+        // Not the user's input: a click meanwhile would find the plugin half gone.
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
+    }
+}
+
 QString replace(Host& host, install::Candidate& candidate, const QString& userDir, int waitMs, const QString& asideForeignTo)
 {
     if (!candidate.manifest)
@@ -303,13 +315,7 @@ QString replace(Host& host, install::Candidate& candidate, const QString& userDi
     const QString id = candidate.manifest->id;
     host.stop(id); // its program, if running, lets go of its folder
     // A moment for the process to leave (shutdown is asked for, then the job ends it).
-    const QDeadlineTimer deadline(waitMs);
-    while (!deadline.hasExpired()) {
-        const Host::State::Status s = host.state(id).status;
-        if (s != Host::State::Status::Running && s != Host::State::Status::Starting)
-            break;
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    }
+    waitForExit(host, id, waitMs);
     QString error;
     const QString placed = install::place(candidate, userDir, &error, asideForeignTo);
     install::discard(candidate);

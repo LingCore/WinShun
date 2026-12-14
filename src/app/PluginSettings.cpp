@@ -1269,23 +1269,27 @@ void PluginSettings::pickFileSetting(const QString& id, const QString& key)
 
 void PluginSettings::installFromFolder()
 {
-    const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
-    const QString folder = shell::pickFolder(owner, tr("选择插件文件夹（里面有 plugin.json）"));
-    if (!folder.isEmpty())
-        install(folder);
+    afterTheHandler([this] {
+        const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
+        const QString folder = shell::pickFolder(owner, tr("选择插件文件夹（里面有 plugin.json）"));
+        if (!folder.isEmpty())
+            installFrom(folder, {}, {});
+    });
 }
 
 void PluginSettings::installFromArchive()
 {
-    const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
-    const QString file = shell::pickFile(owner, tr("选择插件压缩包"), {{tr("插件压缩包"), u"*.zip;*.wsplugin"_s}, {tr("所有文件"), u"*.*"_s}});
-    if (!file.isEmpty())
-        install(file);
+    afterTheHandler([this] {
+        const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
+        const QString file = shell::pickFile(owner, tr("选择插件压缩包"), {{tr("插件压缩包"), u"*.zip;*.wsplugin"_s}, {tr("所有文件"), u"*.*"_s}});
+        if (!file.isEmpty())
+            installFrom(file, {}, {});
+    });
 }
 
 void PluginSettings::install(const QString& given)
 {
-    installFrom(given, {}, {});
+    afterTheHandler([this, given] { installFrom(given, {}, {}); });
 }
 
 PluginInstalled PluginSettings::notInstalled(const QString& id, const QString& message)
@@ -1376,6 +1380,11 @@ void PluginSettings::openPendingFolder()
 }
 
 void PluginSettings::confirmInstall()
+{
+    afterTheHandler([this] { installPending(); });
+}
+
+void PluginSettings::installPending()
 {
     if (!m_pendingInstall)
         return;
@@ -1504,6 +1513,11 @@ void PluginSettings::uninstall(const QString& id)
 
 void PluginSettings::confirmUninstall(const QString& id, bool withData)
 {
+    afterTheHandler([this, id, withData] { uninstallNow(id, withData); });
+}
+
+void PluginSettings::uninstallNow(const QString& id, bool withData)
+{
     if (!m_host)
         return;
     const plugin::Entry* e = m_host->catalog().find(id);
@@ -1520,13 +1534,7 @@ void PluginSettings::confirmUninstall(const QString& id, bool withData)
             m_updates->release(id);
     });
     m_host->stop(id);
-    const QDeadlineTimer deadline(2500);
-    while (!deadline.hasExpired()) {
-        const plugin::Host::State::Status s = m_host->state(id).status;
-        if (s != plugin::Host::State::Status::Running && s != plugin::Host::State::Status::Starting)
-            break;
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    }
+    plugin::updates::waitForExit(*m_host, id, 2500);
     const QString error = plugin::install::remove(m_userDir, m_dataRoot, id, withData);
     if (m_updates && error.isEmpty())
         m_updates->forget(id);

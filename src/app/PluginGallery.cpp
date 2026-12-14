@@ -939,12 +939,16 @@ void PluginGallery::applyNow(const QString& id)
 {
     if (m_preview || !m_updates)
         return;
-    const QString problem = m_updates->applyNow(id);
-    if (problem.isEmpty())
-        m_problems.remove(id);
-    else
-        m_problems.insert(id, problem);
-    m_settings->rebuild();
+    // Once the button's handler has returned: stopping the plugin runs events,
+    // in which its row is made anew (see PluginSettings, GitHub #715).
+    QMetaObject::invokeMethod(this, [this, id] {
+        const QString problem = m_updates->applyNow(id);
+        if (problem.isEmpty())
+            m_problems.remove(id);
+        else
+            m_problems.insert(id, problem);
+        m_settings->rebuild();
+    }, Qt::QueuedConnection);
 }
 
 QString PluginGallery::networkProblem(const gallery::Fetched& fetched) const
