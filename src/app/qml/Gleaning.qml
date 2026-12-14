@@ -58,12 +58,23 @@ QtObject {
         return works.filter(w => w.id !== thisApp && !seen.includes(w.id)).map(w => w.id)
     }
 
+    // How a work is paid for, the tag on its card: its own `price`, else 开源 or 付费.
+    function priceTag(work: var): string {
+        return work.price ?? (work.openSource ? qsTr("开源") : qsTr("付费"))
+    }
+
     // New works go here; open source ones are listed before paid ones. A work
     // added here is new to everyone who has opened the settings before (see
-    // Settings::gleaningSeenWorks): nothing else to do.
-    //   summary: one short line (about ten characters), the rest is cut off
-    //   url:     homepage, repository or shop page; "" when there is none yet
-    //   icon:    the work's own coloured logo without a plate, drawn on a tile
+    // Settings::gleaningSeenWorks): the next time the settings window opens it
+    // tells them of it once (NewWorkDialog). Nothing else to do.
+    //   summary:  one short line (about ten characters), the rest is cut off
+    //   url:      homepage, repository or shop page; "" when there is none yet
+    //   icon:     the work's own coloured logo without a plate, drawn on a tile
+    // Optional, for that one telling (NewWorkDialog):
+    //   intro:    a sentence or two in the author's own voice, what it is for
+    //   features: up to four short lines, what it does
+    //   shortcuts: pairs of key labels and the action, browsed inside the card
+    //   price:    the tag when 开源 or 付费 would not say it, e.g. qsTr("免费 + 买断")
     readonly property var works: [
         {
             id: "winshun",
@@ -77,6 +88,11 @@ QtObject {
             id: "macshun",
             name: qsTr("Mac顺"),
             summary: qsTr("把 Windows 的顺手带到 Mac"),
+            shortcuts: [
+                { keys: ["Win", "E"], action: qsTr("打开访达") },
+                { keys: ["Alt", "Tab"], action: qsTr("切换应用") },
+                { keys: ["Win", "V"], action: qsTr("查看剪贴板历史") }
+            ],
             openSource: true,
             url: "https://github.com/LingCore/MacShun",
             icon: "qrc:/qt/qml/WinShun/gleaning/macshun.png"

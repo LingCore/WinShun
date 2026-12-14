@@ -3958,6 +3958,26 @@
         <source>把 Windows 的顺手带到 Mac</source>
         <translation>Удобство Windows теперь на Mac</translation>
     </message>
+    <message>
+        <source>开源</source>
+        <translation>Открытый код</translation>
+    </message>
+    <message>
+        <source>付费</source>
+        <translation>Платно</translation>
+    </message>
+    <message>
+        <source>打开访达</source>
+        <translation>Открыть Finder</translation>
+    </message>
+    <message>
+        <source>切换应用</source>
+        <translation>Сменить приложение</translation>
+    </message>
+    <message>
+        <source>查看剪贴板历史</source>
+        <translation>История буфера обмена</translation>
+    </message>
 </context>
 <context>
     <name>GleaningPage</name>
@@ -3968,14 +3988,6 @@
     <message>
         <source>新</source>
         <translation>Новое</translation>
-    </message>
-    <message>
-        <source>开源</source>
-        <translation>Открытый код</translation>
-    </message>
-    <message>
-        <source>付费</source>
-        <translation>Платно</translation>
     </message>
     <message>
         <source>正在使用</source>
@@ -4692,6 +4704,33 @@
     <message>
         <source>创建于 %1</source>
         <translation>Создано: %1</translation>
+    </message>
+</context>
+<context>
+    <name>NewWorkDialog</name>
+    <message>
+        <source>打扰一下</source>
+        <translation>Можно на минутку?</translation>
+    </message>
+    <message>
+        <source>我做了几款新软件，想请你看看。</source>
+        <translation>Хочу показать вам мои новые программы.</translation>
+    </message>
+    <message>
+        <source>我做了一款新软件，想请你看看。</source>
+        <translation>Хочу показать вам мою новую программу.</translation>
+    </message>
+    <message>
+        <source>只在发布新作品时弹窗，每款一次，不会反复打扰。</source>
+        <translation>О каждой новой программе я расскажу только один раз.</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>Понятно</translation>
+    </message>
+    <message>
+        <source>去官网看看</source>
+        <translation>Открыть сайт</translation>
     </message>
 </context>
 <context>
@@ -22680,6 +22719,13 @@
     <message>
         <source>请按下组合键…</source>
         <translation>Нажмите комбинацию клавиш…</translation>
+    </message>
+</context>
+<context>
+    <name>WorkShortcuts</name>
+    <message>
+        <source>换一招</source>
+        <translation>Ещё совет</translation>
     </message>
 </context>
 <context>

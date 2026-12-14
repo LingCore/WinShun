@@ -3948,7 +3948,27 @@
     </message>
     <message>
         <source>把 Windows 的顺手带到 Mac</source>
-        <translation>Windows ease, now on the Mac</translation>
+        <translation>Windows shortcuts on your Mac</translation>
+    </message>
+    <message>
+        <source>开源</source>
+        <translation>Open source</translation>
+    </message>
+    <message>
+        <source>付费</source>
+        <translation>Paid</translation>
+    </message>
+    <message>
+        <source>打开访达</source>
+        <translation>Open Finder</translation>
+    </message>
+    <message>
+        <source>切换应用</source>
+        <translation>Switch apps</translation>
+    </message>
+    <message>
+        <source>查看剪贴板历史</source>
+        <translation>Show clipboard history</translation>
     </message>
 </context>
 <context>
@@ -3960,14 +3980,6 @@
     <message>
         <source>新</source>
         <translation>New</translation>
-    </message>
-    <message>
-        <source>开源</source>
-        <translation>Open source</translation>
-    </message>
-    <message>
-        <source>付费</source>
-        <translation>Paid</translation>
     </message>
     <message>
         <source>正在使用</source>
@@ -4681,6 +4693,33 @@
     <message>
         <source>创建于 %1</source>
         <translation>Created %1</translation>
+    </message>
+</context>
+<context>
+    <name>NewWorkDialog</name>
+    <message>
+        <source>打扰一下</source>
+        <translation>Got a moment?</translation>
+    </message>
+    <message>
+        <source>我做了几款新软件，想请你看看。</source>
+        <translation>I made a few new apps I’d love to show you.</translation>
+    </message>
+    <message>
+        <source>我做了一款新软件，想请你看看。</source>
+        <translation>I made a new app I’d love to show you.</translation>
+    </message>
+    <message>
+        <source>只在发布新作品时弹窗，每款一次，不会反复打扰。</source>
+        <translation>You’ll only see this once for each new app I release.</translation>
+    </message>
+    <message>
+        <source>知道了</source>
+        <translation>Got it</translation>
+    </message>
+    <message>
+        <source>去官网看看</source>
+        <translation>Visit the website</translation>
     </message>
 </context>
 <context>
@@ -22517,6 +22556,13 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>请按下组合键…</source>
         <translation>Press a key combination…</translation>
+    </message>
+</context>
+<context>
+    <name>WorkShortcuts</name>
+    <message>
+        <source>换一招</source>
+        <translation>Next tip</translation>
     </message>
 </context>
 <context>

@@ -300,6 +300,8 @@ set(qml_files
     qml/PixelFrame.qml
     qml/DonateMoveDialog.qml
     qml/DonateSideKey.qml
+    qml/NewWorkDialog.qml
+    qml/WorkShortcuts.qml
     qml/SettingsSection.qml
     qml/SettingsSectionLead.qml
     qml/SettingsContext.qml
@@ -407,6 +409,7 @@ set(gleaning_images
     ${PROJECT_SOURCE_DIR}/resources/gleaning/avatar.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/winshun.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/macshun.png
+    ${PROJECT_SOURCE_DIR}/resources/gleaning/postcard.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/ghxi.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/qq-group.svg
     ${PROJECT_SOURCE_DIR}/resources/gleaning/wechat-reward.png

@@ -38,6 +38,8 @@ Flickable {
     // when the page is left, so the next visit shows nothing special.
     property var fresh: []
     readonly property int arriveDelay: 350 // the page's opening animation has played
+    // The settings window is about to tell of the new works itself (NewWorkDialog): no 新, no pulse here.
+    property bool holdNew: false
 
     // Each time the page opens, the avatar pops up to say hello.
     onVisibleChanged: {
@@ -56,7 +58,7 @@ Flickable {
         interval: page.arriveDelay
         onTriggered: {
             const seen = page.editor.gleaningSeenWorks;
-            if (seen.length === 0) // the first opening of the settings has not noted the works yet (SettingsWindow)
+            if (seen.length === 0 || page.holdNew) // the first opening of the settings has not noted the works yet (SettingsWindow)
                 return;
             const unseen = Gleaning.unseen(seen);
             if (unseen.length === 0)
@@ -215,7 +217,7 @@ Flickable {
                     textColor: "white"
                     text: qsTr("新")
                 }
-                Tag { text: work.modelData.openSource ? qsTr("开源") : qsTr("付费") }
+                Tag { text: Gleaning.priceTag(work.modelData) }
                 Tag { visible: work.current; text: qsTr("正在使用") }
                 Tag {
                     readonly property int users: page.updater.userCounts[work.modelData.id] ?? 0

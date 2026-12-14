@@ -475,8 +475,9 @@ struct Settings {
     // author (DonateMoveDialog), put back by the arrow beside it there (GitHub #402).
     bool donateOnGleaningPage = false;
     // The works of the 拾穗计划 page (Gleaning.works, by id) the user has been
-    // shown there: the works not in it are new, and the page's entry in the
-    // settings' list wears a 新 until the page is opened. Bookkeeping, per
+    // shown: the works not in it are new, told of once in a card as the
+    // settings window opens (NewWorkDialog), the page's entry in the settings'
+    // list wearing a 新 until then or until the page is opened. Bookkeeping, per
     // computer. Empty until the settings window is first opened, which puts
     // the works then there into it: a new install, or an update, brings a
     // badge for what was always on the page, but not for a work added later.

@@ -40,6 +40,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -47,6 +48,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QProcess>
 #include <QThread>
 #include <QInputMethodEvent>
@@ -60,12 +62,14 @@
 #include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QSet>
 #include <QSettings>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -76,6 +80,7 @@
 #include <functional>
 #include <memory>
 #include <dwmapi.h>
+#include <psapi.h>
 
 using namespace Qt::StringLiterals;
 
@@ -3740,6 +3745,259 @@ bool checkGleaningNew(QQuickWindow* window, SettingsEditor* editor, const QDir& 
 
     check(!window->isActive(), u"the probe leaves desktop focus untouched"_s);
     QFile report(output.filePath(u"gleaning-new.json"_s));
+    if (!report.open(QIODevice::WriteOnly))
+        return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
+// A new work told of once (--gleaning-announce, NewWorkDialog): the first
+// opening of the settings takes the works there as seen and tells of none; a
+// work added later is told of the next time the window opens, a moment after
+// it has come up, and noted as shown that moment (no 新 left in the list); Esc
+// closes it and the next opening says nothing. With the update dialog up
+// first it waits for the next opening, nothing noted. Then a made-up work
+// with every field (intro, four features, a price tag of its own), for the
+// picture: the card fits the window, its keys on it. The window is hidden and
+// shown again as the app does. Written to gleaning-announce.json.
+bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const QDir& output)
+{
+    Checks check;
+    const auto wait = [window](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        settle(window);
+    };
+    const auto saved = [] {
+        Settings settings;
+        settings.load();
+        return settings.gleaningSeenWorks;
+    };
+    QQuickItem* root = window->contentItem();
+    auto* dialog = item(root, u"newWork"_s);
+    check(dialog && !item(root, u"newWorkCard"_s), u"the dialog is there, its card not made yet"_s);
+    if (!dialog)
+        return false;
+    const auto isOpen = [dialog] { return dialog->property("open").toBool(); };
+    const auto waitOpen = [&](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms && !isOpen())
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return clock.elapsed();
+    };
+    const auto reopen = [&] {
+        window->hide();
+        wait(100);
+        window->show();
+    };
+    const auto visibleCount = [&](const QString& name) {
+        const std::function<qsizetype(QQuickItem*)> count = [&](QQuickItem* from) -> qsizetype {
+            qsizetype found = from->objectName() == name && from->isVisible() ? 1 : 0;
+            for (auto* child : from->childItems())
+                found += count(child);
+            return found;
+        };
+        return count(root);
+    };
+    const auto badge = [&] {
+        auto* nav = item(root, u"navItem_gleaning"_s);
+        auto* found = nav ? item(nav, u"navBadge"_s) : nullptr;
+        return found && found->isVisible();
+    };
+
+    wait(900);
+    const QStringList first = editor->gleaningSeenWorks();
+    check(!first.isEmpty() && saved() == first && !isOpen(), u"the first opening notes the works on the page and tells of none"_s);
+    QString added; // a work besides this program's, made new as an update would
+    for (const QString& id : first)
+        if (id != u"winshun"_s)
+            added = id;
+    check(!added.isEmpty(), u"the page has a work besides this program's to be new"_s);
+    if (added.isEmpty())
+        return false;
+    const auto forget = [&] {
+        Settings now;
+        now.load();
+        now.gleaningSeenWorks.removeAll(added);
+        now.save();
+        editor->setSettings(now);
+    };
+
+    if (auto* engine = qmlEngine(dialog))
+        engine->setIncubationController(window->incubationController());
+    // Windows can stop presenting a fully offscreen window. Only for
+    // --gleaning-frames, expose a corner of the rightmost screen, ignoring input.
+    const bool measure = QCoreApplication::arguments().contains(u"--gleaning-frames"_s);
+    if (measure) {
+        QPoint corner = window->screen()->geometry().bottomRight();
+        for (const auto* screen : window->screen()->virtualSiblings()) {
+            const auto point = screen->geometry().bottomRight();
+            if (point.x() > corner.x() || (point.x() == corner.x() && point.y() > corner.y()))
+                corner = point;
+        }
+        window->setFlag(Qt::WindowTransparentForInput);
+        window->setPosition(corner);
+    }
+    forget();
+    reopen();
+    const qint64 after = waitOpen(2000);
+    check(isOpen() && after >= 450, u"a moment after the window opens, not as it comes up, the new work is told of (%1 ms)"_s.arg(after));
+    check(saved().contains(added) && editor->gleaningSeenWorks().contains(added), u"noted as shown the moment it comes up, saved"_s);
+    check(window->property("modalOpen").toBool(), u"the settings shortcuts are suspended while the card is up"_s);
+    if (measure) {
+        // No forced grabs or busy loop inside either sample.
+        const auto privateKiB = [] {
+            PROCESS_MEMORY_COUNTERS_EX counters {};
+            return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))
+                ? static_cast<qint64>(counters.PrivateUsage / 1024) : 0;
+        };
+        const auto observe = [window](int ms) {
+            QEventLoop loop;
+            int frames = 0;
+            QElapsedTimer gap;
+            qint64 longest = 0;
+            QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
+                if (frames++)
+                    longest = std::max(longest, gap.restart());
+                else
+                    gap.start();
+            });
+            QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+            loop.exec();
+            note(u"%1 ms: %2 frames, longest gap between notifications %3 ms"_s.arg(ms).arg(frames).arg(longest));
+            return frames;
+        };
+        const auto before = privateKiB();
+        const int arriving = observe(750);
+        const auto extra = privateKiB() - before;
+        observe(1200);
+        check(window->isExposed() && arriving > 0, u"the renderer presented the card"_s);
+        note(u"new work: process private commit change during arrival %1 KiB"_s.arg(extra));
+    } else {
+        wait(600);
+    }
+    auto* single = item(root, u"newWorkCard"_s);
+    check(single && visibleCount(u"newWorkBlock"_s) == 1, u"its card shows the one work"_s);
+    auto* visit = item(root, u"newWorkVisit"_s);
+    check(visit && visit->isVisible(), u"with 去官网看看, the work having an address"_s);
+    check(!badge(), u"no 新 left on the list's entry"_s);
+    check(window->grabWindow().save(output.filePath(u"gleaning-announce.png"_s)), u"capture it"_s);
+    if (measure) {
+        if (auto* sky = item(dialog, u"newWorkLandscape"_s)) {
+            const auto at = sky->mapToScene(sky->boundingRect().center());
+            QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, {});
+            QCoreApplication::sendEvent(window, &move);
+            QEventLoop loop;
+            QTimer::singleShot(170, &loop, &QEventLoop::quit);
+            loop.exec();
+            check(window->grabWindow().save(output.filePath(u"gleaning-announce-sky.png"_s)), u"capture the sky under the pointer"_s);
+        }
+    }
+    if (single && added == u"macshun") {
+        QPointer<QQuickItem> examples = item(dialog, u"workShortcuts"_s);
+        QPointer<QQuickItem> next = item(dialog, u"workNextShortcut"_s);
+        check(examples && next && next->isVisible(), u"the work offers shortcut examples"_s);
+        if (examples && next) {
+            const auto showing = [&] { return examples ? examples->property("description").toString() : QString(); };
+            const auto firstTip = showing();
+            const auto size = single->size();
+            const auto at = next->mapToScene(next->boundingRect().center());
+            const auto global = window->mapToGlobal(at);
+            QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+            wait(240);
+            check(isOpen() && next && !firstTip.isEmpty() && showing() != firstTip, u"a click advances the example in place"_s);
+            if (!next)
+                return false;
+            key(next, Qt::Key_Space);
+            wait(240);
+            check(showing().startsWith(u"Win + V") && single->size() == size,
+                u"the longest tip fits without moving the card"_s);
+            check(window->grabWindow().save(output.filePath(u"gleaning-announce-tip.png"_s)), u"capture the last tip"_s);
+            if (!next)
+                return false;
+            key(next, Qt::Key_Return);
+            check(isOpen() && showing() == firstTip, u"the last example wraps to the first"_s);
+            key(dialog, Qt::Key_Tab);
+            check(next->hasFocus(), u"Tab reaches the next example"_s);
+            key(dialog, Qt::Key_Backtab, Qt::ShiftModifier);
+            check(visit && visit->hasFocus(), u"backward traversal wraps within the card"_s);
+        }
+    }
+    key(dialog, Qt::Key_Escape);
+    wait(300);
+    check(!isOpen(), u"Esc closes it"_s);
+    check(!item(root, u"newWorkCard"_s), u"closing releases the card while settings stays open"_s);
+
+    reopen();
+    wait(1500);
+    check(!isOpen(), u"the next opening tells of nothing"_s);
+
+    forget();
+    reopen();
+    QMetaObject::invokeMethod(window, "showUpdateDialog"); // as App::showUpdate: right after the window shows
+    wait(1500);
+    check(!isOpen() && !saved().contains(added), u"with the update dialog up it waits, nothing noted"_s);
+    reopen();
+    check(waitOpen(2000) < 2000 && isOpen() && saved().contains(added), u"and tells of it at the next opening"_s);
+    wait(300);
+    key(dialog, Qt::Key_Escape);
+    wait(300);
+
+    // Every field, for the picture.
+    const QVariantMap sample {
+        {u"id"_s, u"sample"_s},
+        {u"name"_s, u"新作品（示例）"_s},
+        {u"summary"_s, u"一句话说清它是做什么的"_s},
+        {u"openSource"_s, false},
+        {u"price"_s, u"免费 + 买断"_s},
+        {u"url"_s, u"https://lcstp.com"_s},
+        {u"icon"_s, u"qrc:/qt/qml/WinShun/gleaning/winshun.png"_s},
+        {u"intro"_s, u"这是我第一款收费的软件：基础功能免费，买断一次解锁全部功能。卖软件的收入让我能一直做下去。"_s},
+        {u"features"_s, QStringList {u"打开就能用，不用注册账号"_s, u"基础功能一直免费"_s, u"买断一次，解锁全部功能"_s,
+                             u"支持 Windows 10 和 Windows 11"_s}},
+    };
+    QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QVariant, QVariant(QVariantList {sample})));
+    wait(600);
+    auto* card = item(root, u"newWorkCard"_s);
+    auto* ok = item(root, u"newWorkOk"_s);
+    visit = item(root, u"newWorkVisit"_s);
+    check(card && ok && visit && isOpen(), u"the made-up work is shown"_s);
+    if (card && ok && visit) {
+        const QRectF at = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+        check(at.top() >= 8 && at.bottom() <= window->height() - 8,
+            u"the card fits the window (y %1 to %2 of %3)"_s.arg(at.top()).arg(at.bottom()).arg(window->height()));
+        const auto inside = [&](QQuickItem* key) {
+            return at.contains(key->mapRectToScene(QRectF(0, 0, key->width(), key->height())));
+        };
+        check(inside(ok) && inside(visit) && ok->height() == visit->height(), u"its two keys are on it, of one height"_s);
+        check(visibleCount(u"newWorkFeature"_s) == 4 && visibleCount(u"newWorkIntro"_s) == 1, u"its intro and four features show"_s);
+        auto* price = item(card, u"newWorkPrice"_s);
+        check(price && price->isVisible(), u"with its own price tag"_s);
+    }
+    check(window->grabWindow().save(output.filePath(u"gleaning-announce-full.png"_s)), u"capture it"_s);
+    window->resize(window->minimumSize());
+    wait(300);
+    check(card && card->height() <= window->height() && visit
+            && visit->mapToScene({0, visit->height()}).y() <= window->height(),
+        u"the card and site button still fit at the minimum window size"_s);
+    check(window->grabWindow().save(output.filePath(u"gleaning-announce-small.png"_s)), u"capture the small window"_s);
+    auto* view = item(dialog, u"newWorkContent"_s);
+    key(dialog, Qt::Key_PageDown);
+    wait(250);
+    check(view && view->property("contentY").toReal() > 0 && view->property("atYEnd").toBool(),
+        u"Page Down reveals the last feature at minimum height"_s);
+    key(dialog, Qt::Key_Return);
+    wait(300);
+    check(!isOpen() && !window->property("modalOpen").toBool(), u"Enter dismisses and restores settings shortcuts"_s);
+
+    check(!window->isActive(), u"the probe leaves desktop focus untouched"_s);
+    QFile report(output.filePath(u"gleaning-announce.json"_s));
     if (!report.open(QIODevice::WriteOnly))
         return false;
     report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
