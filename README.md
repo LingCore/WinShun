@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.95.0**
+
+- 📝 **Markdown 按排版预览**，预览窗口记住位置；文件夹和指定的扩展名可以不弹（#691）。
+- 🖱️ **手势能点鼠标、滚滚轮**，手势列表可拖动排序（#721）；Alt + 中键拖动窗口（#717，需手势插件 2.11.0）。
+- 🔎 **能搜 Win顺 自己的数据文件夹**（#714）；修好点预览标题栏后文档一直打不开（#718）。
+
+详见 [0.95.0 发布说明](docs/release-notes/v0.95.0.md)。
+
 **0.94.1**
 
 - 🛠️ **更新、卸载插件不再闪退**（#715，截图与录屏最容易碰到）。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 📁 **按大小排序时文件夹也一起排**，行上显示估算大小（#701）。
 - 🛠️ **安装和卸载不再卡在最后一步**（#699）；插件页被省略号截掉的文字整段显示（#693）。
 
-详见 [0.93.0 发布说明](docs/release-notes/v0.93.0.md)。
-
-**0.92.0**
-
-- 🎯 **选中文件点一下归位**：快捷键或鼠标手势呼出收藏圆盘，点文件夹就移过去（#687）；空格预览能固定在文件夹旁边当预览窗格（#691）。
-- ⌨️ **打开、另存为窗口里直接打字就搜**，“打开”窗口的“最近”还能直接打开用过的文件（#686）。
-- 🪟 **开始菜单里改文件夹名不再被打断**；搜索框能清空回收站（#696），远程桌面复制的内容不再漏记（#694）。
-
-详见 [0.92.0 发布说明](docs/release-notes/v0.92.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.93.0 发布说明](docs/release-notes/v0.93.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +492,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.95.0**
+
+- 📝 **Markdown previews laid out**, the preview opens where you left it, and folders or chosen extensions can be left alone (#691).
+- 🖱️ **Gestures can click and scroll**, and the list is reordered by dragging (#721); Alt + middle-drag moves a window (#717, gestures plugin 2.11.0).
+- 🔎 **WinShun's own data folder can be searched** (#714); a preview no longer sticks after a click on its title bar (#718).
+
+See the [0.95.0 release notes](docs/release-notes/v0.95.0.md).
+
 **0.94.1**
 
 - 🛠️ **Updating or removing a plugin no longer crashes WinShun** (#715, the screenshot plugin most of all).
@@ -514,15 +522,7 @@ See the [0.94.0 release notes](docs/release-notes/v0.94.0.md).
 - 📁 **Sorting by size includes folders**, with their estimated size on the row (#701).
 - 🛠️ **Setup and uninstall no longer hang on the last step** (#699); plugin pages show text that was cut off in full (#693).
 
-See the [0.93.0 release notes](docs/release-notes/v0.93.0.md).
-
-**0.92.0**
-
-- 🎯 **Put selected files away in one click**: a shortcut or mouse gesture brings up the favorites pie (#687), and the Space preview can be pinned beside a folder (#691).
-- ⌨️ **Type to search in Open and Save dialogs**; beside Open, Recent also opens files used lately (#686).
-- 🪟 **Renaming a folder in the Start menu is no longer interrupted**; empty the recycle bin from the box (#696), and copies over Remote Desktop are kept (#694).
-
-See the [0.92.0 release notes](docs/release-notes/v0.92.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.93.0 release notes](docs/release-notes/v0.93.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
