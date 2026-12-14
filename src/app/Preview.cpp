@@ -3761,6 +3761,8 @@ int runSettings(const QStringList& args)
         return finish(window, checkDonatePlace(window, editor, out));
     if (args.contains(u"--gleaning-new"_s)) // the badge and the pulse for a work the 拾穗计划 page has not shown
         return finish(window, checkGleaningNew(window, editor, out));
+    if (args.contains(u"--gleaning-announce"_s)) // a work new on the 拾穗计划 page told of once (NewWorkDialog)
+        return finish(window, checkGleaningAnnounce(window, editor, out));
     if (args.contains(u"--update-failed"_s)) // the update dialog after a failed install
         return finish(window, checkUpdateFailed(window, updater, out));
     if (args.contains(u"--update-notes"_s)) { // <release-notes.md>: the update dialog as it shows that version

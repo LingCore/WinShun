@@ -61,6 +61,9 @@ bool checkDonatePlace(QQuickWindow* window, SettingsEditor* editor, const QDir& 
 // list, taken off and moved to the work's card, with a pulse, when the page is
 // opened (--gleaning-new).
 bool checkGleaningNew(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
+// A work new on the 拾穗计划 page told of once, as the settings window opens
+// (NewWorkDialog, --gleaning-announce).
+bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 // The update dialog after a failed install (--update-failed): blocked here
 // (security software) and a package that did not check out, each with its
 // words, 打开下载页 and 重试, the buttons in one row inside the card.

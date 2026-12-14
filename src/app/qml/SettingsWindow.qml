@@ -210,7 +210,7 @@ Window {
     readonly property bool warm: currentPage === gleaningPage && !searching
     readonly property bool searching: settingsSearch.active
     readonly property bool modalOpen: updateDialog.open || readmeDialog.open || notesDialog.open
-                                      || pluginDialog.open || donateDialog.open || webDialog.active
+                                      || pluginDialog.open || donateDialog.open || newWorkDialog.open || webDialog.active
     readonly property bool pluginDetailActive: !searching && currentPage === pluginsPage
                                                && ((currentTab === 0 && (pluginsSlot.item?.parts.pluginsSection.detailOpen ?? false))
                                                    || (currentTab === 1 && (pluginsSlot.item?.parts.pluginGallerySection.detailOpen ?? false)))
@@ -300,6 +300,8 @@ Window {
         donateWays.close()
         donateDialog.release() // their cards: made again when next pointed at
         donateWays.release()
+        newWorkWait.stop()
+        newWorkDialog.close()
         webEditing = -2
         webReturnFocus = null
         closePopups()
@@ -1663,9 +1665,12 @@ Window {
             if (warm)
                 AuthorClock.play()
             // The first opening: the works on the 拾穗计划 page now are not new
-            // (a new install, or an update to this release); only those added later are.
+            // (a new install, or an update to this release); only those added later are,
+            // told of once by NewWorkDialog when the window has settled.
             if (editor.gleaningSeenWorks.length === 0)
                 Qt.callLater(() => editor.markGleaningSeen(Gleaning.works.map(w => w.id)))
+            else if (Gleaning.unseen(editor.gleaningSeenWorks).length > 0)
+                newWorkWait.restart()
         } else {
             resetForReopen()
         }
@@ -2162,6 +2167,7 @@ Window {
         anchors.bottom: parent.bottom
         editor: window.editor
         updater: window.updater
+        holdNew: newWorkWait.running || newWorkDialog.open
         edgePullY: window.warm ? window.edgePullY : 0
         onContentYChanged: {
             if (gleaningWheelScroll.writing || !visible)
@@ -10106,6 +10112,39 @@ Window {
         onMaking: window.editor.hurryIncubation(window, true)
         onOpenChanged: if (!open && donateDialog.open) donateDialog.refocus()
         Component.onCompleted: window.frame.addPopup(donateWays)
+    }
+
+    // A work new on the 拾穗计划 page, told of once (NewWorkDialog): a moment
+    // after the window opens, when it has settled and what opened it (the
+    // update dialog, a page asked for) has had its turn. With another dialog
+    // up by then it waits for the next opening, nothing noted; otherwise the
+    // works are noted as shown before it comes up, so that closing the window,
+    // or the program ending, never brings it again.
+    Timer {
+        id: newWorkWait
+        interval: 600
+        onTriggered: window.announceNewWorks()
+    }
+    function announceNewWorks() {
+        const seen = editor.gleaningSeenWorks
+        const fresh = seen.length > 0 ? Gleaning.unseen(seen) : []
+        if (!visible || fresh.length === 0)
+            return
+        if (updateDialog.open || pluginDialog.open || readmeDialog.open || notesDialog.open
+                || donateDialog.open || donateWays.open || webEditing >= -1)
+            return
+        editor.markGleaningSeen(Gleaning.works.map(w => w.id))
+        newWorkDialog.ask(Gleaning.works.filter(w => fresh.includes(w.id)))
+    }
+
+    NewWorkDialog {
+        id: newWorkDialog
+        z: 1
+        Accessible.role: Accessible.Dialog
+        anchors.fill: parent
+        onVisit: (url) => window.editor.openUrl(url)
+        onMaking: window.editor.hurryIncubation(window, true)
+        Component.onCompleted: window.frame.addPopup(newWorkDialog)
     }
 
     Image { // the window as it looked before a theme or language change, fading out (see changeAppearance)
