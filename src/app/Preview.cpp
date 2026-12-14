@@ -5852,6 +5852,28 @@ int runSettings(const QStringList& args)
             qWarning("clipboard size choices extend outside the settings window");
         return finish(window, saveGrab(window, out.filePath(u"clipboard-options.png"_s)) && fits, editor);
     }
+    if (args.contains(u"--arke-preview"_s)) {
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"integration"_s), Q_ARG(QVariant, 1));
+        window->resize(QSize(window->minimumWidth(), window->minimumHeight()));
+        settle(window, 3);
+        auto* row = visualNamed(window->contentItem(), u"arkePreviewRow"_s);
+        auto* button = visualNamed(window->contentItem(), u"arkePreviewButton"_s);
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        if (!row || !button || !content)
+            return finish(window, false, editor);
+        row->setProperty("shown", true); // both states without writing Arke's settings or the clipboard
+        bool ok = true;
+        for (bool connected : {false, true}) {
+            row->setProperty("connected", connected);
+            settle(window, 3);
+            flick->setProperty("contentY", row->mapToItem(content, QPointF()).y() - 32);
+            settle(window, 3);
+            const QRectF bounds = button->mapRectToScene(button->boundingRect());
+            ok &= button->isVisible() && QRectF(QPointF(), window->size()).contains(bounds);
+            ok &= saveGrab(window, out.filePath(connected ? u"arke-connected.png"_s : u"arke-setup.png"_s));
+        }
+        return finish(window, ok, editor);
+    }
     if (args.contains(u"--arke-typing"_s)) {
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"integration"_s), Q_ARG(QVariant, 1));
         window->resize(QSize(920, 690));

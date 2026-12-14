@@ -2103,6 +2103,19 @@ private slots:
         QVERIFY(!pathtext::arkeAccepted({}));
     }
 
+    void arkePreviewCommand()
+    {
+        const QString exe = u"C:\\Program Files\\Win顺\\WinShunSearch.exe"_s;
+        const QString quoted = u'"' + exe + u'"';
+        QVERIFY(pathtext::arkePreviewMatches(quoted + u" --preview {file}"_s, exe));
+        QVERIFY(pathtext::arkePreviewMatches(exe.toLower() + u" --preview"_s, exe)); // Arke adds {file}
+        QVERIFY(pathtext::arkePreviewMatches(u"  "_s + quoted + u"  --preview   "_s, exe));
+        QVERIFY(!pathtext::arkePreviewMatches(quoted + u" --preview-other {file}"_s, exe));
+        QVERIFY(!pathtext::arkePreviewMatches(u"other.exe "_s + quoted + u" --preview {file}"_s, exe));
+        QVERIFY(!pathtext::arkePreviewMatches(quoted + u" --preview old.txt {file}"_s, exe));
+        QVERIFY(!pathtext::arkePreviewMatches(quoted + u" --preview {file}"_s, u"D:\\WinShunSearch.exe"_s));
+    }
+
     // What Space in Arke previews next (GitHub #669): the selection of the
     // active pane of the window asked about, as its "state" answer has it.
     void arkeSelected()

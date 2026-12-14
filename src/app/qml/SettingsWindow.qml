@@ -7601,19 +7601,25 @@ Window {
 
                 SettingRow { // GitHub #669
                     id: arkePreviewRow
+                    objectName: "arkePreviewRow"
+                    property bool connected: window.editor.arkePreviewConnected
+                    property string problem
+                    onConnectedChanged: problem = ""
                     shown: window.editor.fileManagers.indexOf("arke") >= 0
-                    title: qsTr("在 Arke 里按空格用 Win顺 预览")
-                    keywords: qsTr("Arke;空格;预览;快速预览;preview;space;Quick Look").split(";")
-                    description: window.editor.arkePreviewConnected
-                        ? qsTr("已接上：在 Arke 里按空格预览，再按或按 Esc 关闭")
-                        : qsTr("命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”")
-                    tip: qsTr("在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空")
+                    title: qsTr("Arke 空格预览")
+                    stackControl: width - 52 - arkePreviewButton.implicitWidth < 260
+                    keywords: qsTr("Arke;空格预览;空格;预览;快速预览;预览窗格;固定;preview;space;Quick Look").split(";")
+                    description: problem || (connected
+                        ? qsTr("已连接。在 Arke 按空格预览，点图钉可固定在窗口旁")
+                        : qsTr("在 Arke 设置的“集成”里，粘贴到“空格键用的预览程序”并按回车。此项独立生效"))
+                    tip: qsTr("预览跟随当前 Arke 窗口的选中项。固定后切到其他软件也能看，回到 Arke 按空格或 Esc 关闭。清空预览程序一栏可恢复 Arke 自带预览")
 
                     FlatButton {
+                        id: arkePreviewButton
                         objectName: "arkePreviewButton"
                         dpr: window.dpr
-                        text: window.editor.arkePreviewConnected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
-                        onClicked: window.editor.connectArkePreview()
+                        text: arkePreviewRow.connected ? qsTr("重新复制") : qsTr("复制并打开 Arke 设置")
+                        onClicked: arkePreviewRow.problem = window.editor.connectArkePreview()
                     }
                 }
 

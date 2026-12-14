@@ -12805,24 +12805,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Add program…</translation>
     </message>
     <message>
-        <source>在 Arke 里按空格用 Win顺 预览</source>
-        <translation>Preview with WinShun when pressing Space in Arke</translation>
+        <source>Arke 空格预览</source>
+        <translation>Space preview in Arke</translation>
     </message>
     <message>
-        <source>Arke;空格;预览;快速预览;preview;space;Quick Look</source>
-        <translation>Arke;space;preview;quick preview;Quick Look</translation>
+        <source>Arke;空格预览;空格;预览;快速预览;预览窗格;固定;preview;space;Quick Look</source>
+        <translation>Arke;space preview;space;preview;quick preview;preview pane;pin;Quick Look</translation>
     </message>
     <message>
-        <source>已接上：在 Arke 里按空格预览，再按或按 Esc 关闭</source>
-        <translation>Connected: press Space in Arke to preview; Space again or Esc closes it</translation>
+        <source>已连接。在 Arke 按空格预览，点图钉可固定在窗口旁</source>
+        <translation>Connected. Press Space in Arke to preview. Pin the preview to keep it beside Arke.</translation>
     </message>
     <message>
-        <source>命令会复制好，粘贴到 Arke 设置 ›“集成”里的“空格键用的预览程序”</source>
-        <translation>Copies a command to paste into Arke under Settings › Integration, “Preview program for Space”</translation>
+        <source>在 Arke 设置的“集成”里，粘贴到“空格键用的预览程序”并按回车。此项独立生效</source>
+        <translation>In Arke settings, open Integration. Paste the command into “Preview program for Space” and press Enter. This works independently of the WinShun Space shortcut.</translation>
     </message>
     <message>
-        <source>在 Arke 里换选中的文件，预览跟着换。想换回 Arke 自己的预览，把那一栏清空</source>
-        <translation>The preview follows the selection in Arke. To get Arke’s own preview back, empty that field</translation>
+        <source>预览跟随当前 Arke 窗口的选中项。固定后切到其他软件也能看，回到 Arke 按空格或 Esc 关闭。清空预览程序一栏可恢复 Arke 自带预览</source>
+        <translation>The preview follows the selection in this Arke window. Pin it to keep it visible in other apps. Press Space or Esc in Arke to close it. Clear the preview program field to restore Arke’s own preview.</translation>
     </message>
     <message>
         <source>重新复制</source>
@@ -20626,6 +20626,14 @@ Run it with normal rights to preview this file</translation>
 </context>
 <context>
     <name>ws::SettingsEditor</name>
+    <message>
+        <source>没能复制命令，请重试</source>
+        <translation>Couldn’t copy the command. Try again.</translation>
+    </message>
+    <message>
+        <source>命令已复制，请手动打开 Arke 设置，在“集成”里粘贴到“空格键用的预览程序”</source>
+        <translation>Command copied. Open Arke settings manually and paste it under Integration › Preview program for Space.</translation>
+    </message>
     <message>
         <source>对选中的文件弹出收藏圆盘</source>
         <translation>Favorites pie for the selected files</translation>

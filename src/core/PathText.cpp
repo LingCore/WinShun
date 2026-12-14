@@ -6,6 +6,7 @@
 #include "Wtf8.h"
 
 #include <QCollator>
+#include <QDir>
 #include <QDirListing>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -686,6 +687,20 @@ QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList
     if (!select.isEmpty())
         request.insert(u"select"_s, QJsonArray::fromStringList(select));
     return QJsonDocument(request).toJson(QJsonDocument::Compact);
+}
+
+bool arkePreviewMatches(const QString& command, const QString& program)
+{
+    // Arke ends an unquoted path at the first .exe followed by whitespace.
+    // With no path placeholder it appends {file} itself.
+    static const QRegularExpression split(uR"re(^(?:"([^"]+)"|(.+?\.[eE][xX][eE])(?=\s|$))\s*(.*)$)re"_s);
+    const auto match = split.match(command.trimmed());
+    if (!match.hasMatch())
+        return false;
+    const QString path = match.captured(1).isEmpty() ? match.captured(2) : match.captured(1).trimmed();
+    const QString args = match.captured(3).simplified();
+    return samePath(QDir::toNativeSeparators(path), program)
+        && (args == u"--preview" || args == u"--preview {file}");
 }
 
 bool arkeAccepted(const QByteArray& reply)

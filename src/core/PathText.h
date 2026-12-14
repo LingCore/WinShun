@@ -224,6 +224,8 @@ QByteArray arkeStateRequest(bool selection = false);
 QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList& select = {});
 // Arke's answer to that says it will ({"v":1,"ok":true}).
 bool arkeAccepted(const QByteArray& reply);
+// Arke's external_preview runs this copy of WinShunSearch.exe on the selected file.
+bool arkePreviewMatches(const QString& command, const QString& program);
 
 // Rustyfiles (GitHub #549) tells what its windows show through a named pipe,
 // once its user turns that on (Settings › Advanced › "Let scripts read the

@@ -1937,7 +1937,7 @@ namespace {
 // pressed on.
 QString arkePreviewProgram()
 {
-    return u'"' + QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s) + u'"';
+    return QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s);
 }
 
 } // namespace
@@ -1947,15 +1947,21 @@ void SettingsEditor::refreshArkePreview()
     const QString set = m_fileManagers.contains(u"arke"_s)
         ? filemanager::arkeSettings().value(u"external_preview").toString()
         : QString();
-    const bool connected = set.contains(arkePreviewProgram(), Qt::CaseInsensitive) && set.contains(u"--preview"_s);
+    const bool connected = pathtext::arkePreviewMatches(set, arkePreviewProgram());
     if (std::exchange(m_arkePreviewConnected, connected) != connected)
         emit arkePreviewChanged();
 }
 
-void SettingsEditor::connectArkePreview()
+QString SettingsEditor::connectArkePreview()
 {
-    shell::copyText(arkePreviewProgram() + u" --preview {file}"_s);
-    filemanager::runInArke("open_settings");
+    const QString command = u'"' + arkePreviewProgram() + u"\" --preview {file}"_s;
+    shell::copyText(command);
+    const auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard->ownsClipboard() || clipboard->text() != command)
+        return tr("没能复制命令，请重试");
+    if (!filemanager::runInArke("open_settings"))
+        return tr("命令已复制，请手动打开 Arke 设置，在“集成”里粘贴到“空格键用的预览程序”");
+    return {};
 }
 
 void SettingsEditor::hurryIncubation(QObject* window, bool on)

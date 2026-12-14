@@ -658,7 +658,7 @@ public:
     void setFolderMenuArke(bool on);
     bool arkePreviewConnected() const { return m_arkePreviewConnected; }
     // The command for it copied, and Arke's settings opened to paste it into.
-    Q_INVOKABLE void connectArkePreview();
+    Q_INVOKABLE QString connectArkePreview(); // empty on success, otherwise what to do next
     bool folderMenuFavorites() const { return m_settings.folderMenuFavorites; }
     void setFolderMenuFavorites(bool on);
     bool folderMenuRecent() const { return m_settings.folderMenuRecent; }
