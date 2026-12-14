@@ -1672,7 +1672,7 @@ QVariantList Launcher::leftOutHints() const
             if (countData)
                 std::erase_if(excluded, [](const ExcludedFolder* entry) { return entry->own(); });
             if (excluded.size() == 1 && excluded.front()->own()) {
-                add(kExcludedFoldersHint, tr("Win顺 自己的数据文件夹没搜"), tr("这次也搜它"));
+                add(kExcludedFoldersHint, tr("Win顺 自己的数据文件夹没搜"), tr("这次也搜它"), kOwnDataSettingsHint, tr("搜索范围…"));
             } else if (excluded.size() == 1) {
                 add(kExcludedFoldersHint, tr("排除目录 %1 没搜").arg(excluded.front()->label), tr("这次也搜它"),
                     kExcludedSettingsHint, tr("排除设置…"));
@@ -1680,7 +1680,9 @@ QVariantList Launcher::leftOutHints() const
                 const QString text = excluded.front()->priority == 0
                     ? tr("%1 等 %Ln 个排除目录没搜", nullptr, static_cast<int>(excluded.size())).arg(excluded.front()->label)
                     : tr("另有 %Ln 个排除目录没搜", nullptr, static_cast<int>(excluded.size()));
-                add(kExcludedFoldersHint, text, tr("也搜这些"), kExcludedSettingsHint, tr("排除设置…"));
+                // The data folder among them: its switch is first in 排除目录, the list below it.
+                const bool own = std::ranges::any_of(excluded, [](const ExcludedFolder* entry) { return entry->own(); });
+                add(kExcludedFoldersHint, text, tr("也搜这些"), own ? kOwnDataSettingsHint : kExcludedSettingsHint, tr("排除设置…"));
             }
         }
         // Nothing found, and one of the computer's own disks is not in the

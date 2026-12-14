@@ -8620,8 +8620,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Nothing in these folders appears in results; manual input and environment variables like %TEMP% are supported</translation>
     </message>
     <message>
-        <source>Win顺 自己的数据文件夹默认不收录：可以打开下面的开关，或在搜索框里输入它的路径临时搜一次</source>
-        <translation>WinShun&apos;s own data folder is left out unless asked: turn on the switch below, or type its path in the search box to search it once</translation>
+        <source>Win顺 自己的数据文件夹默认不收录：可以打开上面的开关，或在搜索框里输入它的路径临时搜一次</source>
+        <translation>WinShun&apos;s own data folder is left out unless asked: turn on the switch above, or type its path in the search box to search it once</translation>
     </message>
     <message>
         <source>选择不需要搜索的文件夹</source>

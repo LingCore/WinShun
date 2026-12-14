@@ -4428,6 +4428,20 @@ Window {
                 title: qsTr("排除目录")
                 glyph: "\uE8F8"
 
+                SettingRow { // GitHub #714
+                    objectName: "searchOwnDataRow"
+                    title: qsTr("也搜索 Win顺 自己的数据文件夹")
+                    keywords: qsTr("数据目录;data;日志;剪贴板;设置文件").split(";")
+                    description: qsTr("剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现")
+
+                    ToggleSwitch {
+                        objectName: "searchOwnDataSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.searchOwnData
+                        onToggled: (on) => window.editor.searchOwnData = on
+                    }
+                }
+
                 SettingRow {
                     id: excludedFoldersRow
                     property string problem
@@ -4439,7 +4453,7 @@ Window {
 
                     title: qsTr("不搜索的文件夹")
                     keywords: qsTr("排除;忽略;隐藏;黑名单;手动输入;环境变量;exclude").split(";")
-                    tip: qsTr("Win顺 自己的数据文件夹默认不收录：可以打开下面的开关，或在搜索框里输入它的路径临时搜一次")
+                    tip: qsTr("Win顺 自己的数据文件夹默认不收录：可以打开上面的开关，或在搜索框里输入它的路径临时搜一次")
                     values: window.editor.excludedPaths
                     // GitHub #351: indexed all the same for the programs asking over the Everything interface.
                     description: window.editor.everythingCompat
@@ -4590,20 +4604,6 @@ Window {
                             onClicked: window.showTab(1)
                         }
                     }]
-                }
-
-                SettingRow { // GitHub #714
-                    objectName: "searchOwnDataRow"
-                    title: qsTr("也搜索 Win顺 自己的数据文件夹")
-                    keywords: qsTr("数据目录;data;日志;剪贴板;设置文件").split(";")
-                    description: qsTr("剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现")
-
-                    ToggleSwitch {
-                        objectName: "searchOwnDataSwitch"
-                        dpr: window.dpr
-                        checked: window.editor.searchOwnData
-                        onToggled: (on) => window.editor.searchOwnData = on
-                    }
                 }
             }
 
