@@ -77,7 +77,7 @@ namespace ws::preview {
 // while Windows is short of memory is not held in memory, and the bar has no
 // pages of its own kept or read back ahead.
 // --idle-open-kept: at most so much stays when the memory is given back,
-// instead of HotPages::kKeptBytes: what an opening costs with less kept.
+// instead of what Win顺 keeps (HotPages::keptBytes()): what an opening costs with less kept.
 // --idle-open-memory-load: IdleTrim reads Windows' memory as this much in use
 // (IdleTrim::kShortOfMemoryLoad and up: the hot pages and the file index's
 // names stay, the rest is given back), with --idle-open-memory-available <GB>

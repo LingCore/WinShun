@@ -8,7 +8,7 @@
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
   "minWinShun": "0.22.0",
-  "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "lazy", "idleExitSec": 0, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
+  "runtime": {"mode": "resident", "program": "WinShunModels.exe", "start": "lazy", "idleExitSec": 600, "sandbox": "normal", "timeoutMs": 5000, "memoryMB": 2048},
   "permissions": ["ui", {"files:read": ["你打开预览的 FBX、OBJ 模型和它用到的贴图 / FBX and OBJ models you open here, and their textures"]}],
   "commands": [{
     "id": "models",

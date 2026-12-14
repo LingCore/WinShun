@@ -7241,6 +7241,26 @@ private slots:
         QCOMPARE(f.startedPids.size(), 2u);
     }
 
+    // A plugin with a window of its own on screen (the JSON window, the models
+    // one: its own Qt, not the host's) is being used: idle seconds must not
+    // close what is open, unsaved edits with it.
+    void idleExitWaitsForItsOwnWindow()
+    {
+        Fixture f;
+        Spec spec;
+        spec.runtimeExtra = {{u"idleExitSec"_s, 1}};
+        QVERIFY(!f.install(spec).isEmpty());
+        QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
+        QVERIFY(f.waitFinal(1));
+        bool shown = true;
+        f.host->setOwnWindowQuery([&shown](quint32) { return shown; });
+        QTest::qWait(2500); // more than two idle timeouts
+        QVERIFY(f.exitCodes.empty());
+        QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Running);
+        shown = false; // the window closed: the next timeout lets it go
+        QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 1; }, 5000));
+    }
+
     void residentCap()
     {
         Fixture f;

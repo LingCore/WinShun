@@ -196,8 +196,9 @@ public:
     // What is held in memory now, bytes (0 with room to spare). Any thread.
     std::size_t pinnedBytes() const { return m_pinned.bytes(); }
     // Private working-set growth above the last trim's floor before trimming
-    // again; 32 MiB by default for the main process, lower (e.g. 4 MiB) for
-    // lighter plugin processes whose whole idle footprint is below 32 MiB.
+    // again; 32 MiB by default, 16 MiB for the main process (App), lower still
+    // (e.g. 4 MiB) for lighter plugin processes whose whole idle footprint is
+    // below that.
     void setTrimAbove(std::size_t bytes) noexcept { m_trimAbove = bytes; }
     // Another reading of memory(), for a test.
     void setMemory(std::function<Memory()> memory) { m_memory = std::move(memory); }
