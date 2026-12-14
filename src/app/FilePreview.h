@@ -19,6 +19,7 @@
 
 #include "PictureFile.h"
 #include "PreviewPlacement.h"
+#include "Unc.h"
 
 #include <atomic>
 #include <functional>
@@ -62,6 +63,9 @@ class FilePreview : public QObject {
     Q_PROPERTY(QString name READ name NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString path READ path NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString iconUrl READ iconUrl NOTIFY contentChanged FINAL)
+    // What the file is read from: its path, or the share behind a drive
+    // letter this process does not have (GitHub #702).
+    Q_PROPERTY(QString source READ source NOTIFY contentChanged FINAL)
     // A line under the name: the type, the size, when written, and per kind
     // the picture's size, the text's encoding ("UTF-8 · 120 行"), …
     Q_PROPERTY(QString summary READ summary NOTIFY contentChanged FINAL)
@@ -189,6 +193,10 @@ public:
     QString name() const { return m_shown.name; }
     QString path() const { return m_shown.path; }
     QString iconUrl() const;
+    QString source() const { return m_source; }
+    // Why a file's attributes cannot be read (Windows' `error`), as the window
+    // says it.
+    static QString unreadable(unsigned long error, unsigned driveType, bool elevated, const QString& path);
     QString summary() const { return m_summary; }
     QString imageUrl() const { return m_imageUrl; }
     QSize imageSize() const { return m_imageSize; }
@@ -246,6 +254,8 @@ public:
     // before it is read (one that does not return is a place that does not
     // answer).
     static void setReadProbe(std::function<void(const QString& path)> probe);
+    // For the checks: the drive letters as this process has them.
+    void setDrives(unc::DiskProbe drives) { m_drives = std::move(drives); }
 
 signals:
     void contentChanged();
@@ -284,12 +294,14 @@ private:
     bool m_builtInOnly = false;
     bool m_dark = false;
     QStringList m_textExtensions;
+    unc::DiskProbe m_drives = unc::DiskProbe::windows(); // setDrives
 
     bool m_open = false;
     std::optional<extpreview::Engine> m_external; // open in QuickLook or Seer
     QElapsedTimer m_externalSince; // its window comes a moment after it is asked
     Item m_item; // the file asked for
     Item m_shown; // the one drawn: m_item's once it is read (reading)
+    QString m_source; // source()
     bool m_reading = false;
     std::atomic<quint64> m_generation {0};
     QDeadlineTimer m_handlerNotBefore; // load(followed): when its handler may start (expired: at once)

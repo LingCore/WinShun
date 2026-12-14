@@ -47,7 +47,7 @@ Item {
             objectName: "previewVideo"
             anchors.fill: parent
             anchors.margins: 8
-            source: root.shown ? root.preview.path : ""
+            source: root.shown ? root.preview.source : ""
         }
         Text {
             anchors.centerIn: parent

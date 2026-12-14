@@ -17092,6 +17092,16 @@ Content index: %5</translation>
         <translation>The file is not there; it may have been moved or deleted</translation>
     </message>
     <message>
+        <source>看不到 %1 盘：Win顺 正以管理员身份运行
+改用普通权限运行就能预览</source>
+        <translation>WinShun is running as administrator, so it cannot see drive %1.
+Run it with normal rights to preview this file</translation>
+    </message>
+    <message>
+        <source>读不到这个文件（错误 %1）</source>
+        <translation>This file cannot be read (error %1)</translation>
+    </message>
+    <message>
         <source>空文件夹</source>
         <translation>Empty folder</translation>
     </message>

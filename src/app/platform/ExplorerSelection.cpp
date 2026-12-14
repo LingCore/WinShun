@@ -3,6 +3,7 @@
 #include "ComCallLimit.h"
 #include "FileManagers.h"
 #include "FolderViewHit.h"
+#include "JumpTargets.h"
 
 #include <ole2.h> // before exdisp.h: WIN32_LEAN_AND_MEAN keeps it out of windows.h
 
@@ -26,6 +27,14 @@ namespace {
 // Explorer answers in a few milliseconds; one that is busy (a network folder,
 // a slow extension) is not waited for.
 constexpr auto kAnswerLimit = std::chrono::milliseconds(500);
+
+// GetFileAttributesW of a path a file manager names: a drive letter this
+// process does not have (run as administrator, without the user's network
+// drives) is asked by its share (GitHub #702).
+DWORD attributesOf(const std::wstring& path)
+{
+    return ::GetFileAttributesW(jumptargets::destination(path, false).c_str());
+}
 
 ComPtr<IShellBrowser> browserIn(IDispatch* window)
 {
@@ -115,7 +124,7 @@ std::optional<std::vector<std::wstring>> selectedFiles(HWND front)
         std::vector<std::wstring> files;
         for (const QString& path : paths) {
             std::wstring one = path.toStdWString();
-            if (::GetFileAttributesW(one.c_str()) != INVALID_FILE_ATTRIBUTES)
+            if (attributesOf(one) != INVALID_FILE_ATTRIBUTES)
                 files.push_back(std::move(one));
         }
         return files;
@@ -200,7 +209,7 @@ std::optional<Item> Reader::readOpus(HWND view)
     // Inside a zip, on a phone, on an FTP site Opus names what the disk does
     // not have. A zip file itself is a file, as it is on the disk.
     const std::wstring path = m_found->opusShown.toStdWString();
-    if (const DWORD attributes = ::GetFileAttributesW(path.c_str()); attributes != INVALID_FILE_ATTRIBUTES) {
+    if (const DWORD attributes = attributesOf(path); attributes != INVALID_FILE_ATTRIBUTES) {
         item.path = path;
         item.folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
@@ -226,7 +235,7 @@ std::optional<Item> Reader::readArke(HWND window)
     m_found->opusShown = selected->at(at);
     const std::wstring path = m_found->opusShown.toStdWString();
     if (m_found->arkeItem.path != path) { // the disk asked only for another one
-        const DWORD attributes = ::GetFileAttributesW(path.c_str());
+        const DWORD attributes = attributesOf(path);
         m_found->arkeItem = {path, QFileInfo(m_found->opusShown).fileName().toStdWString(),
             attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0};
     }

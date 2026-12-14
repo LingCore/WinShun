@@ -14,6 +14,7 @@
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardWatcher.h"
+#include "platform/Integrity.h"
 
 #include <QDateTime>
 #include <QBuffer>
@@ -354,6 +355,77 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         }
         check(opened == QStringList {file}, u"打开 asks for the file shown, got: "_s + opened.join(u'|'));
         check(!look->isOpen(), u"and closes the preview"_s);
+
+        // A network drive's letter Win顺 does not have (run as administrator,
+        // where the letters of the user's sign-in are not there; GitHub #702):
+        // read from the share behind it, shown and opened by the letter.
+        wchar_t letter = L'Z';
+        for (; letter > L'A'; --letter) {
+            const wchar_t root[] {letter, L':', L'\\', L'\0'};
+            if (::GetDriveTypeW(root) == DRIVE_NO_ROOT_DIR)
+                break;
+        }
+        const QString share = QDir::toNativeSeparators(profile.path());
+        const QString onDrive = QString(QChar(letter)) + u":\\打开 me.txt"_s;
+        unc::DiskProbe drives = unc::DiskProbe::windows();
+        drives.mappedDrive = [letter, share = share.toStdWString()](std::wstring_view path) {
+            return !path.empty() && path.front() == letter ? share + std::wstring(path.substr(2)) : std::wstring();
+        };
+        look->setDrives(drives);
+        const auto read = [&](const FilePreview::Item& item) {
+            look->show(item);
+            for (int i = 0; i < 100 && look->reading(); ++i)
+                wait(20);
+        };
+        read({.path = onDrive, .name = u"打开 me.txt"_s});
+        check(look->kind() == FilePreview::Text && look->lineAt(0) == u"text"_s,
+            u"a file on a drive letter not seen here is read from its share, got: "_s + look->message());
+        check(look->path() == onDrive, u"and keeps its drive letter, got: "_s + look->path());
+        check(look->source() == share + u"\\打开 me.txt"_s, u"what is read is the share's file, got: "_s + look->source());
+        // The window at its narrowest (PreviewWindow.qml's minimum), for a look.
+        const auto picture = [&](const QString& name) {
+            lookWindow->resize(360, 280);
+            wait(80);
+            lookWindow->grabWindow().save(output.filePath(name));
+        };
+        picture(u"mapped-drive-read.png"_s);
+        opened.clear();
+        look->openFile();
+        check(opened == QStringList {onDrive}, u"打开 too, got: "_s + opened.join(u'|'));
+        QDir(profile.path()).mkpath(u"in there/folder"_s);
+        read({.path = QString(QChar(letter)) + u":\\in there"_s, .name = u"in there"_s});
+        check(look->kind() == FilePreview::Facts && !look->facts().isEmpty(),
+            u"a folder there, got: "_s + look->message());
+
+        // A letter Windows keeps no share for: said what can be said.
+        drives.mappedDrive = [](std::wstring_view) { return std::wstring(); };
+        look->setDrives(drives);
+        // Its warning is what the log gets: kept here, not counted against the run.
+        static QString logged;
+        static QtMessageHandler counted = nullptr;
+        counted = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& message) {
+            if (message.startsWith(u"WinShun: the preview cannot read a file"_s))
+                logged = message; // the reading thread's; looked at once its answer is here
+            else if (counted)
+                counted(type, context, message);
+        });
+        read({.path = onDrive, .name = u"打开 me.txt"_s});
+        qInstallMessageHandler(counted);
+        check(look->kind() == FilePreview::Message
+                && look->message() == FilePreview::unreadable(ERROR_PATH_NOT_FOUND, DRIVE_NO_ROOT_DIR, integrity::processElevated(), onDrive),
+            u"a letter with no share: "_s + look->message());
+        check(logged.contains(u"error 3, drive type 1"_s) && !logged.contains(u"me.txt"_s),
+            u"the log says why, never which file: "_s + logged);
+        const QString gone = FilePreview::unreadable(ERROR_PATH_NOT_FOUND, DRIVE_FIXED, true, onDrive);
+        const QString unseen = FilePreview::unreadable(ERROR_PATH_NOT_FOUND, DRIVE_NO_ROOT_DIR, true, onDrive);
+        const QString refused = FilePreview::unreadable(ERROR_ACCESS_DENIED, DRIVE_REMOTE, false, onDrive);
+        check(FilePreview::unreadable(ERROR_PATH_NOT_FOUND, DRIVE_NO_ROOT_DIR, false, onDrive) == gone
+                && unseen != gone && unseen.contains(QString(QChar(letter))) && refused != gone && refused.contains(u'5'),
+            u"each reason has its words: "_s + unseen + u" / "_s + refused);
+        read({.path = onDrive, .name = u"打开 me.txt"_s, .message = unseen});
+        picture(u"mapped-drive-unseen.png"_s);
+        read({.path = onDrive, .name = u"打开 me.txt"_s, .message = refused});
+        picture(u"mapped-drive-refused.png"_s);
         look->setWindowFactory({});
     }
     QFile report(output.filePath(u"preview-interactions.json"_s));

@@ -17174,6 +17174,16 @@
         <translation>Файл не найден; возможно, он перемещен или удален</translation>
     </message>
     <message>
+        <source>看不到 %1 盘：Win顺 正以管理员身份运行
+改用普通权限运行就能预览</source>
+        <translation>WinShun запущен от имени администратора и поэтому не видит диск %1.
+Запустите его с обычными правами, чтобы посмотреть файл</translation>
+    </message>
+    <message>
+        <source>读不到这个文件（错误 %1）</source>
+        <translation>Не удается прочитать файл (ошибка %1)</translation>
+    </message>
+    <message>
         <source>空文件夹</source>
         <translation>Пустая папка</translation>
     </message>

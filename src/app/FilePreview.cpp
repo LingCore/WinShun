@@ -13,6 +13,8 @@
 #include "platform/ComWorker.h"
 #include "platform/ExternalPreview.h"
 #include "platform/FileTypeName.h"
+#include "platform/Integrity.h"
+#include "platform/JumpTargets.h"
 #include "platform/PreviewHost.h"
 #include "platform/WindowEffects.h"
 #include "VideoView.h"
@@ -292,6 +294,8 @@ struct FilePreview::Loaded {
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
     Plain plain = Formatted;
+    QString source; // what was read (FilePreview::source)
+    bool isDir = false;
 };
 
 // A file is read on its thread, one after another. `since` and `step` say
@@ -480,7 +484,19 @@ void FilePreview::setTextExtensions(QStringList extensions)
 
 QString FilePreview::iconUrl() const
 {
-    return m_shown.path.isEmpty() || m_shown.inPlace() ? QString() : FileIconProvider::iconUrl(m_shown.path, m_shown.isDir);
+    return m_shown.path.isEmpty() || m_shown.inPlace() ? QString() : FileIconProvider::iconUrl(m_source, m_shown.isDir);
+}
+
+QString FilePreview::unreadable(unsigned long error, unsigned driveType, bool elevated, const QString& path)
+{
+    // A letter Explorer has and this process does not: one connected with the
+    // user's normal rights and not kept by Windows (no share to read it by).
+    if (elevated && driveType == DRIVE_NO_ROOT_DIR && path.size() > 1 && path[1] == u':')
+        return QCoreApplication::translate("ws::FilePreview", "看不到 %1 盘：Win顺 正以管理员身份运行\n改用普通权限运行就能预览")
+            .arg(path[0].toUpper());
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        return QCoreApplication::translate("ws::FilePreview", "找不到这个文件，可能已被移动或删除");
+    return QCoreApplication::translate("ws::FilePreview", "读不到这个文件（错误 %1）").arg(error);
 }
 
 bool FilePreview::showsElsewhere() const
@@ -571,6 +587,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_host->hide();
         m_item = {};
         m_shown = {};
+        m_source.clear();
         m_noHandlerFor.clear();
         m_reading = false;
         m_kind = Message;
@@ -616,6 +633,7 @@ void FilePreview::close()
         m_window->hide();
     m_item = {};
     m_shown = {};
+    m_source.clear();
     m_noHandlerFor.clear();
     m_reading = false;
     m_kind = Loading;
@@ -786,7 +804,7 @@ void FilePreview::load(const Item& item, bool followed)
         return count;
     };
     Lane* const lane = laneForNext();
-    lane->worker.post([self, lane, item, textTypes, noHandler, generation, stale, split] {
+    lane->worker.post([self, lane, item, textTypes, noHandler, generation, stale, split, drives = m_drives] {
         if (stale())
             return;
         // What the thread is at, until this file is done with (however it ends).
@@ -809,7 +827,15 @@ void FilePreview::load(const Item& item, bool followed)
             }
         }
         auto loaded = std::make_shared<Loaded>();
-        const std::wstring native = QString(item.path).replace(u'/', u'\\').toStdWString();
+        // What is read: the file asked for, or, on a drive letter this process
+        // does not have (run as administrator, without the user's network
+        // drives), the share behind it (GitHub #702).
+        step("its drive");
+        const std::wstring asked = QString(item.path).replace(u'/', u'\\').toStdWString();
+        const std::wstring native = item.inPlace() ? asked : jumptargets::destination(asked, false, drives);
+        const QString path = native == asked ? item.path : QString::fromStdWString(native);
+        loaded->source = path;
+        loaded->isDir = item.isDir;
         WIN32_FILE_ATTRIBUTE_DATA data {};
         step("the file's attributes");
         if (!item.message.isEmpty()) {
@@ -829,13 +855,23 @@ void FilePreview::load(const Item& item, bool followed)
                         : QCoreApplication::translate("ws::FilePreview", "插件提供的文字 · %1 行")).arg(count);
             }
         } else if (!::GetFileAttributesExW(native.c_str(), GetFileExInfoStandard, &data)) {
-            loaded->message = QCoreApplication::translate("ws::FilePreview", "找不到这个文件，可能已被移动或删除");
+            const DWORD error = ::GetLastError();
+            const bool lettered = asked.size() > 1 && asked[1] == L':';
+            const UINT type = lettered ? drives.driveType(std::wstring {asked[0], L':', L'\\'}) : DRIVE_UNKNOWN;
+            const bool elevated = integrity::processElevated();
+            // Why, in the log for whoever reports it: never the file's name. Not
+            // for a file that is simply no longer on a disk of this PC.
+            if (type != DRIVE_FIXED || (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND))
+                qWarning("WinShun: the preview cannot read a file: error %lu, drive type %u%s%s", error, type,
+                    path != item.path ? ", by its share" : "", elevated ? ", run as administrator" : "");
+            loaded->message = unreadable(error, path != item.path ? DRIVE_REMOTE : type, elevated, item.path);
         } else {
             const bool isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            loaded->isDir = isDir;
             const qint64 bytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
             const QString suffix = isDir ? QString() : QFileInfo(item.path).suffix().toLower();
             step("the name of its type (the shell)");
-            const QString type = fileTypeName(item.path, isDir);
+            const QString type = fileTypeName(path, isDir);
             const QString modified = timeText(data.ftLastWriteTime);
             QStringList summary {type};
             if (!isDir)
@@ -851,7 +887,7 @@ void FilePreview::load(const Item& item, bool followed)
             if (isDir) {
                 step("counting what the folder holds");
                 bool more = false;
-                const auto [folders, files] = countFolder(item.path, &more, stale);
+                const auto [folders, files] = countFolder(path, &more, stale);
                 const QString holds = folders + files == 0 ? QCoreApplication::translate("ws::FilePreview", "空文件夹")
                     : more ? QCoreApplication::translate("ws::FilePreview", "%1 项以上").arg(kFolderItemsCounted)
                     : folders == 0 ? QCoreApplication::translate("ws::FilePreview", "%n 个文件", nullptr, files)
@@ -873,7 +909,7 @@ void FilePreview::load(const Item& item, bool followed)
                     summary.insert(1, durationText(props.duration));
                 if (!stale()) {
                     step("its thumbnail (the shell)");
-                    loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx);
+                    loaded->image = FileIconProvider::largeImage(path, kThumbnailPx);
                 }
                 done = true;
             } else if (!cloudOnly && isPicture(suffix)) {
@@ -905,7 +941,7 @@ void FilePreview::load(const Item& item, bool followed)
                     loaded->image = std::move(image);
                     done = true;
                 }
-            } else if (!cloudOnly && (isText(suffix, textTypes) || suffix.isEmpty() || noHandler || !PreviewHost::handlerFor(item.path))) {
+            } else if (!cloudOnly && (isText(suffix, textTypes) || suffix.isEmpty() || noHandler || !PreviewHost::handlerFor(path))) {
                 // A text kind; or no extension, or nothing else would show
                 // it: text if it reads as text.
                 step("reading its text");
@@ -941,23 +977,23 @@ void FilePreview::load(const Item& item, bool followed)
             step("where it came from, and its preview handler");
             const bool fromInternet = !done && !isDir && !cloudOnly && fromTheInternet(native);
             if (!done && !isDir && !cloudOnly && !noHandler && !fromInternet) {
-                if (const std::optional<QUuid> handler = PreviewHost::handlerFor(item.path)) {
+                if (const std::optional<QUuid> handler = PreviewHost::handlerFor(path)) {
                     loaded->kind = Handler;
                     loaded->handler = *handler;
                     // Under the handler's window until that has drawn (Word
                     // and Edge take their time): the thumbnail Windows has
                     // of it already, else its icon. Never one made now.
                     step("its thumbnail, if Windows has one (the shell)");
-                    loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx, true);
+                    loaded->image = FileIconProvider::largeImage(path, kThumbnailPx, true);
                     done = true;
                 }
             }
             // Not drawn by a handler, though it has one or is a document that
             // should: why, said under it.
             if (!done && !isDir && !cloudOnly) {
-                if (noHandler || PreviewHost::gaveUpOn(item.path))
+                if (noHandler || PreviewHost::gaveUpOn(path))
                     loaded->plain = HandlerFailed;
-                else if (const bool has = PreviewHost::handlerFor(item.path).has_value(); has && fromInternet)
+                else if (const bool has = PreviewHost::handlerFor(path).has_value(); has && fromInternet)
                     loaded->plain = FromInternet;
                 else if (!has && isDocumentPath(native))
                     loaded->plain = NoHandler;
@@ -995,7 +1031,7 @@ void FilePreview::load(const Item& item, bool followed)
                     fact(QCoreApplication::translate("ws::FilePreview", "状态"), QCoreApplication::translate("ws::FilePreview", "仅在云端，未下载到这台电脑"));
                 else if (loaded->plain == Formatted && !stale()) {
                     step("its thumbnail (the shell)");
-                    loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx);
+                    loaded->image = FileIconProvider::largeImage(path, kThumbnailPx);
                 }
             }
             summary.removeAll(QString());
@@ -1016,6 +1052,8 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     setWaiting(false);
     m_reading = false;
     m_shown = m_item;
+    m_shown.isDir = loaded->isDir;
+    m_source = loaded->source;
     m_kind = loaded->kind;
     m_plain = loaded->plain;
     m_summary = loaded->summary;
@@ -1050,6 +1088,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
 void FilePreview::showReading()
 {
     m_shown = m_item;
+    m_source = m_item.path;
     m_kind = Loading;
     m_plain = Formatted;
     m_message.clear();
@@ -1335,7 +1374,7 @@ void FilePreview::startHandler(quint64 generation, const QUuid& handler)
         int left, top, right, bottom;
         if (!screenRect(m_handlerArea, &left, &top, &right, &bottom))
             return false;
-        m_host->show(generation, m_item.path, handler, left, top, right, bottom, reinterpret_cast<HWND>(m_handlerArea->window()->winId()), m_dark);
+        m_host->show(generation, m_source, handler, left, top, right, bottom, reinterpret_cast<HWND>(m_handlerArea->window()->winId()), m_dark);
         return true;
     };
     if (start())
@@ -1366,7 +1405,7 @@ void FilePreview::showFormatted()
     if (m_plain == FromInternet) {
         // As 解除锁定 in the file's properties does: its mark of the web goes.
         // (Office's handlers refuse a marked file whoever asks.)
-        const std::wstring mark = QString(m_item.path).replace(u'/', u'\\').toStdWString() + L":Zone.Identifier";
+        const std::wstring mark = QString(m_source).replace(u'/', u'\\').toStdWString() + L":Zone.Identifier";
         if (!::DeleteFileW(mark.c_str())) {
             m_plain = StaysLocked;
             emit contentChanged();
@@ -1374,7 +1413,7 @@ void FilePreview::showFormatted()
         }
     } else if (m_plain == HandlerFailed) {
         m_noHandlerFor.clear();
-        PreviewHost::tryAgain(m_item.path);
+        PreviewHost::tryAgain(m_source);
     } else {
         return;
     }
