@@ -194,6 +194,7 @@ constexpr QLatin1StringView kOwnDataHint("own-data");
 constexpr QLatin1StringView kExcludedSettingsHint("excluded-settings");
 constexpr QLatin1StringView kExcludedFileSettingsHint("excluded-file-settings");
 constexpr QLatin1StringView kScopeSettingsHint("scope-settings");
+constexpr QLatin1StringView kOwnDataSettingsHint("own-data-settings"); // 也搜索 Win顺 自己的数据文件夹
 
 // What a hint that walks the disk walks: a drive's root, or a folder.
 QString walkedPath(const QString& kind)
@@ -1644,9 +1645,11 @@ QVariantList Launcher::leftOutHints() const
                 else
                     add(kExcludedSettingsHint, tr("这个文件夹在排除目录里，未建索引"), tr("排除设置…"));
                 break;
-            case OutsideTarget::Kind::OwnFolder: // never indexed: no settings to send to
+            case OutsideTarget::Kind::OwnFolder: // searched always when asked for in 搜索范围 (GitHub #714)
                 if (!m_hintsTaken.contains(walkKind))
-                    add(walkKind, tr("这是 Win顺 自己的文件夹，未建索引"), tr("这次也搜它"));
+                    add(walkKind, tr("这是 Win顺 自己的文件夹，未建索引"), tr("这次也搜它"), kOwnDataSettingsHint, tr("搜索范围…"));
+                else
+                    add(kOwnDataSettingsHint, tr("这是 Win顺 自己的文件夹，未建索引"), tr("搜索范围…"));
                 break;
             case OutsideTarget::Kind::NotChosen:
                 if (!m_hintsTaken.contains(walkKind))
@@ -1836,6 +1839,10 @@ void Launcher::searchLeftOut(const QString& kind)
     }
     if (kind == kScopeSettingsHint) {
         emit folderSettingsRequested();
+        return;
+    }
+    if (kind == kOwnDataSettingsHint) {
+        emit ownDataSettingsRequested();
         return;
     }
     if (kind == kFoldersHint || kind == kFoldersDismissHint) {

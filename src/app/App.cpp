@@ -1087,6 +1087,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // Only the chosen folders are indexed (GitHub #52): the notes under the results.
     connect(m_launcher.get(), &Launcher::folderSettingsRequested, this, [this] { showSettingsFor(u"Index/Folders"_s); });
     connect(m_launcher.get(), &Launcher::excludedSettingsRequested, this, [this] { showSettingsFor(u"Index/ExcludedPaths"_s); });
+    connect(m_launcher.get(), &Launcher::ownDataSettingsRequested, this, [this] { showSettingsFor(u"Index/SearchOwnData"_s); });
     connect(m_launcher.get(), &Launcher::excludedFilesSettingsRequested, this, [this] { showSettingsFor(u"Index/ExcludedTypes"_s); });
     // Not a setting the AI settings know of: the section, by its row's title (SettingsWindow.qml).
     connect(m_launcher.get(), &Launcher::shareSettingsRequested, this, [this] {

@@ -19632,11 +19632,19 @@ bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output, bool countData)
         check(u"own_typed_hint"_s, waitFor([&] {
             return !launcher.searching() && textOf(ownHint) == u"这是 Win顺 自己的文件夹，未建索引"_s;
         }));
-        check(u"own_typed_no_settings"_s, findHint(ownHint).value(u"kind2"_s).toString().isEmpty());
+        // The switch that keeps it searched (GitHub #714): a link to it.
+        const QString ownSettings = u"own-data-settings"_s;
+        check(u"own_typed_settings"_s, findHint(ownHint).value(u"kind2"_s).toString() == ownSettings);
         wait(60);
         check(u"own_typed_screenshot"_s, saveGrab(window, output.filePath(u"own-folder-typed.png"_s)));
         launcher.searchLeftOut(ownHint);
         check(u"own_typed_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(ownTarget); }));
+        int ownSettingsCalls = 0;
+        const auto ownConnection = QObject::connect(&launcher, &Launcher::ownDataSettingsRequested, &launcher, [&] { ++ownSettingsCalls; });
+        check(u"own_typed_settings_stays"_s, waitFor([&] { return !findHint(ownSettings).isEmpty(); }));
+        launcher.searchLeftOut(ownSettings);
+        check(u"own_settings_asked"_s, ownSettingsCalls == 1);
+        QObject::disconnect(ownConnection);
 
         // Explorer's 用 Win顺 搜索此处 on it: walked at once, nothing to click.
         launcher.setQuery({});

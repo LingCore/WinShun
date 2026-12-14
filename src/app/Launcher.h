@@ -1294,6 +1294,7 @@ signals:
     void uiSizeNotified(const QString& message, int level); // for pureEmpty where Footer is hidden
     void folderSettingsRequested(); // the settings' page of the chosen folders
     void excludedSettingsRequested(); // the settings' section of excluded folders
+    void ownDataSettingsRequested(); // the switch that searches Win顺's data folder
     void excludedFilesSettingsRequested(); // the settings' section of skipped file types & names
     void shareSettingsRequested(); // the settings' section of network and WSL folders (GitHub #114)
     void folderAddRequested(const QString& path); // a folder not indexed, to be (the app adds it as the settings do)
