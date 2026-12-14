@@ -1723,24 +1723,39 @@ Window {
     // settings (预览跟随: 选中的行), Launcher.previewHover does nothing.
     property point previewHoverPos: Qt.point(-1, -1) // the last real mouse move, global
     property int previewHoverRow: -1
+    // The preview that follows the rows, on the screen; empty with none.
+    function previewArea(): rect {
+        if (window.launcher.panelPreviewOpen)
+            return panelLoader.item?.previewArea() ?? Qt.rect(0, 0, 0, 0)
+        return window.launcher.previewWindowArea()
+    }
+    PointerAim { id: previewAim }
     function rowHoverMoved(index, globalPos) {
         // A wheel moving rows under a still mouse sends the same position.
         if (globalPos.x === previewHoverPos.x && globalPos.y === previewHoverPos.y)
             return
         previewHoverPos = globalPos
+        // On its way to the preview: the rows passed are left alone, one
+        // it stops on is taken (GitHub #713).
+        const passing = previewAim.heading(globalPos, previewArea())
         if (Qt.application.keyboardModifiers & (Qt.ControlModifier | Qt.ShiftModifier))
             return
-        if (index === previewHoverRow && previewHoverTimer.running)
+        if (!passing && !previewHoverTimer.aiming && index === previewHoverRow && previewHoverTimer.running)
             return // dwell starts on entering the row, not on the last mouse movement
         if (index !== previewHoverRow)
             window.launcher.previewPointerMoved() // a Word file only passed over does not start Word
         previewHoverRow = index
+        previewHoverTimer.aiming = passing
         previewHoverTimer.restart()
     }
     Timer {
         id: previewHoverTimer
-        interval: 200 // resting on a row, not passing over it (GitHub #324)
-        onTriggered: window.launcher.previewHover(window.previewHoverRow)
+        property bool aiming // the pointer heads for the preview
+        interval: aiming ? 300 : 200 // resting on a row, not passing over it (GitHub #324)
+        onTriggered: {
+            if (!aiming || !previewAim.over(window.previewArea())) // else gone on into it
+                window.launcher.previewHover(window.previewHoverRow)
+        }
     }
     // A click on a system switch's own switch: it toggles, whatever the row asks.
     function rowSwitchClicked(index) {

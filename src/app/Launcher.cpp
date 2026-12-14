@@ -6866,6 +6866,12 @@ void Launcher::previewHover(int row)
         m_preview->follow(previewItem(m_results.at(row)));
 }
 
+QRectF Launcher::previewWindowArea() const
+{
+    const QQuickWindow* window = m_preview && m_preview->isOpen() ? m_preview->window() : nullptr;
+    return window && window->isVisible() ? QRectF(window->geometry()) : QRectF();
+}
+
 void Launcher::previewPointerMoved()
 {
     if (m_previewFollowsPointer && m_panelPreviewOpen)

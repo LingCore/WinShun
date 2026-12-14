@@ -1079,6 +1079,8 @@ public:
     // The mouse went on to another row: the file followed last, if its
     // handler has not started yet, did not stay (FilePreview::postponeHandler).
     Q_INVOKABLE void previewPointerMoved();
+    // The preview window on the screen (menu aim); empty with none up.
+    Q_INVOKABLE QRectF previewWindowArea() const;
     // Ctrl+C with text picked in the preview: true when it was copied.
     Q_INVOKABLE bool copyPreviewSelection();
     Q_INVOKABLE bool closePreview();

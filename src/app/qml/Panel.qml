@@ -220,6 +220,13 @@ Item {
     readonly property int resetColumnsAction: -1 // the other actions are the column's index
 
     // A second call while it is open closes it (the opener toggles what it opened).
+    // The pane beside the rows, on the screen (menu aim, Main.qml).
+    function previewArea(): rect {
+        if (!details.visible)
+            return Qt.rect(0, 0, 0, 0)
+        const at = details.mapToGlobal(0, 0)
+        return Qt.rect(at.x, at.y, details.width, details.height)
+    }
     function openColumns(globalPos, fromKeyboard) {
         if (columnMenuOpen) {
             closeColumns()

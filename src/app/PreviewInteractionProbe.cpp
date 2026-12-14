@@ -197,6 +197,29 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
     QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, 0));
     wait(70);
     check(page->property("previewOpen").toBool() && !hoverWindow(), u"manual preview remains available and dismisses the transient one"_s);
+    // Menu aim (GitHub #713): on its way to the preview beside the rows the
+    // pointer passes them; the preview stays with the row it came from.
+    {
+        wait(200);
+        QRectF area;
+        check(QMetaObject::invokeMethod(page, "previewArea", Q_RETURN_ARG(QRectF, area)) && !area.isEmpty(),
+            u"the preview beside the rows has a place on the screen"_s);
+        const auto shown = [&] { return page->property("previewIndex").toInt(); };
+        QPointF at(area.left() - 300, area.top() + 40);
+        hover(0, at);
+        check(shown() == 0, u"the preview starts with the current row"_s);
+        hover(1, at += {30, 6});
+        for (int step = 0; step < 4; ++step) { // 240 ms over two rows, past the 120 ms dwell
+            wait(60);
+            hover(1 + step / 2, at += {40, 8});
+        }
+        check(shown() == 0, u"rows passed on the way to the preview do not take it"_s);
+        wait(350);
+        check(shown() == 2, u"stopped on one of them, it is taken after all"_s);
+        hover(1, at += {0, 40});
+        wait(200);
+        check(shown() == 1, u"moving down the list follows as before"_s);
+    }
     window->hide();
     clipboard.handleHidden();
     window->show();

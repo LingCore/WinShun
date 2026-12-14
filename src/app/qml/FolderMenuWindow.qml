@@ -45,11 +45,12 @@ Window {
     property int dwellLevel: -1
     property int dwellRow: -1
     property point restingCursor
-    // Where the pointer has been lately, and the row it passed on its way
-    // to the next column (aimLevel, aimRow), chosen only if it stops there.
-    property var trace: []
+    // The row the pointer passed on its way to the next column (aimLevel,
+    // aimRow), chosen only if it stops there (pointerAim: menu aim).
+    property point lastCursor
     property int aimLevel: -1
     property int aimRow: -1
+    PointerAim { id: pointerAim }
     property Item hoveredEntry: null
     property string hoveredText
     property bool hoveredCut: false // its name does not fit (FolderMenuColumn's entry.cut)
@@ -122,7 +123,7 @@ Window {
         aim.stop()
         dwellLevel = dwellRow = -1
         aimLevel = aimRow = -1
-        trace = []
+        pointerAim.forget()
         pages = []
         highlighted = -1
         pointerLevel = pointerRow = -1
@@ -469,13 +470,12 @@ Window {
             tipLevel = level
         }
         const at = folderMenu.cursorPos()
-        const last = trace.length > 0 ? trace[trace.length - 1] : null
-        const still = last !== null && last.x === at.x && last.y === at.y
-        record(at)
+        const still = at.x === lastCursor.x && at.y === lastCursor.y
+        lastCursor = at
+        const passing = pointerAim.heading(at, nextColumn(level, i), frameRect(level))
         if (at.x === restingCursor.x && at.y === restingCursor.y) return
         if (same && still) return // told again, not moved: as it was
-        const from = apex(at)
-        if (aiming(level, i, at, from)) {
+        if (passing) {
             aimLevel = level
             aimRow = i
             aim.restart()
@@ -551,35 +551,17 @@ Window {
                 menu.closeAfter(level, i)
         }
     }
-    // Menu aim: the pointer heading for the column after this one, inside
-    // the triangle from where it was a few pixels ago to that column's near
-    // corners, passes the rows on its way; one is chosen only if it stops.
-    function apex(at) {
-        for (let k = trace.length - 1; k >= 0; --k) {
-            const p = trace[k]
-            if (Math.abs(p.x - at.x) + Math.abs(p.y - at.y) >= 5) return p
-        }
-        return null
+    // Menu aim: the pointer heading for the column after this one passes the
+    // rows on its way; one is chosen only if it stops there (PointerAim).
+    function frameRect(level): rect {
+        const frame = frameAt(visualOf(level))
+        return frame === null ? Qt.rect(0, 0, 0, 0) : Qt.rect(frame.x, frame.y, frame.width, frame.height)
     }
-    function record(at) {
-        const last = trace.length > 0 ? trace[trace.length - 1] : null
-        if (last === null || last.x !== at.x || last.y !== at.y)
-            trace = trace.concat([Qt.point(at.x, at.y)]).slice(-6)
-    }
-    function aiming(level, i, at, from) {
-        if (from === null || level >= depth - 1 || i === pages[level].from) return false
-        const own = frameAt(visualOf(level))
+    // ... that column, from row i of `level`; empty where there is none to head for.
+    function nextColumn(level, i): rect {
+        if (level >= depth - 1 || i === pages[level].from) return Qt.rect(0, 0, 0, 0)
         const next = frameAt(visualOf(level + 1))
-        if (own === null || next === null || !next.visible) return false
-        if (from.x < own.x || from.x >= own.x + own.width || from.y < own.y || from.y >= own.y + own.height) return false
-        const nearX = next.x >= own.x ? next.x : next.x + next.width
-        const a = Qt.point(nearX, next.y - 6)
-        const b = Qt.point(nearX, next.y + next.height + 6)
-        const side = (p, q, r) => (p.x - r.x) * (q.y - r.y) - (q.x - r.x) * (p.y - r.y)
-        const d1 = side(at, from, a)
-        const d2 = side(at, a, b)
-        const d3 = side(at, b, from)
-        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))
+        return next === null || !next.visible ? Qt.rect(0, 0, 0, 0) : frameRect(level + 1)
     }
     Timer { // stopped on a row it passed: chosen after all
         id: aim

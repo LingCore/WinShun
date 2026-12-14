@@ -1,8 +1,9 @@
 // The drop pie's geometry (PieGeometry): the chips round the middle, which
 // sector a direction chooses, moving or copying, where the pie goes near a
 // screen's edges and the window around it, and the columns of a folder's
-// folders beside it.
+// folders beside it. And menu aim (PointerAim), which shares its triangle.
 #include "PieGeometry.h"
+#include "PointerAim.h"
 
 #include <QtTest>
 
@@ -424,6 +425,37 @@ private slots:
 
     // The way from the pie to a tall column beside it and lower down: on
     // them, never in the gap under the pie that is near neither.
+    // A list left of a preview, GitHub #713: the pointer on its way there.
+    void aimAtWhatIsBeside()
+    {
+        using ws::pointeraim::towards;
+        const QRectF preview(400, 100, 300, 500);
+        const QPointF from(100, 300);
+        QVERIFY(towards(from, {140, 300}, preview)); // straight across
+        QVERIFY(towards(from, {140, 320}, preview)); // down a little, over the next rows
+        QVERIFY(!towards(from, {101, 340}, preview)); // down the list: the rows are wanted
+        QVERIFY(!towards(from, {60, 300}, preview)); // away
+        QVERIFY(towards({800, 300}, {760, 300}, preview)); // what is left of the pointer
+        QVERIFY(towards({500, 20}, {500, 60}, preview)); // below it
+        QVERIFY(towards({500, 700}, {500, 660}, preview)); // above it
+        QVERIFY(!towards({500, 300}, {510, 300}, preview)); // over it already
+        QVERIFY(!towards(from, {140, 300}, QRectF())); // nothing there
+    }
+
+    // Told the places as they come: from a few pixels back, not the last shake.
+    void aimKeepsWhereItCameFrom()
+    {
+        const QRectF preview(400, 100, 300, 500);
+        ws::PointerAim aim;
+        QVERIFY(!aim.heading({100, 300}, preview)); // nowhere yet
+        QVERIFY(aim.heading({120, 302}, preview));
+        QVERIFY(aim.heading({121, 303}, preview)); // a pixel more: still from 100, 300
+        QVERIFY(!aim.heading({121, 340}, preview)); // turned down the list
+        QVERIFY(!aim.heading({161, 340}, preview, QRectF(0, 0, 60, 900))); // came from outside `within`
+        aim.forget();
+        QVERIFY(!aim.heading({200, 300}, preview));
+    }
+
     void hullBetween()
     {
         const QRectF pie(0, 0, 200, 200);

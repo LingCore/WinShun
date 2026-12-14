@@ -9,6 +9,7 @@
 #include "FolderMenu.h"
 #include "History.h"
 #include "IndexService.h"
+#include "ContentPane.h"
 #include "Launcher.h"
 #include "Placement.h"
 #include "PointerAfterKeys.h"
@@ -1499,6 +1500,48 @@ bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output)
         check(first == 2 && after == 1 && listed() == QList<qint64> {ids[0], ids[3]},
             u"clipboard: after an arrow, Delete is the keyboard's entry (row %1 → %2, left %3)"_s.arg(first).arg(after).arg(left.join(u',')));
         window->hide();
+    }
+
+    // Menu aim (GitHub #713): on its way to the preview beside the rows the
+    // pointer passes them; the preview stays with the row it came from.
+    {
+        DemoSearch demo(engine, true);
+        check(demo.window != nullptr, u"panel preview: loads: "_s + demo.error);
+        if (!demo.window) return false;
+        FilePreview preview;
+        preview.setBuiltInOnly(true);
+        demo.launcher.setPreview(&preview);
+        demo.launcher.togglePreview(0);
+        settle(demo.window);
+        QRectF area;
+        QMetaObject::invokeMethod(demo.window, "previewArea", Q_RETURN_ARG(QRectF, area));
+        check(demo.launcher.panelPreviewOpen() && !area.isEmpty(), u"panel preview: beside the rows"_s);
+        const auto hover = [&](int row, QPointF at) {
+            QMetaObject::invokeMethod(demo.window, "rowHoverMoved", Q_ARG(QVariant, row), Q_ARG(QVariant, at));
+        };
+        const auto shows = [&](int row) {
+            return demo.launcher.contentPane()->isPreviewingResult(demo.launcher.results()->pathAt(row));
+        };
+        const auto pump = [](int milliseconds) {
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < milliseconds)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        };
+        QPointF at(area.left() - 300, area.top() + 40);
+        hover(0, at);
+        hover(1, at += {30, 6});
+        for (int step = 0; step < 4; ++step) { // 240 ms over two rows, past the 200 ms dwell
+            pump(60);
+            hover(1 + step / 2, at += {40, 8});
+        }
+        check(shows(0), u"panel preview: rows passed on the way to it do not take it"_s);
+        pump(500);
+        check(shows(2), u"panel preview: stopped on one of them, it is taken"_s);
+        hover(1, at += {0, 40});
+        pump(350);
+        check(shows(1), u"panel preview: moving down the list follows as before"_s);
+        demo.window->hide();
     }
 
     // The dialog bar: Ctrl+O on the row under the pointer.

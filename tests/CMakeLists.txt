@@ -849,6 +849,8 @@ set_tests_properties(tst_shelllaunch PROPERTIES
 # Folder-menu commands use the production shell worker and temporary files.
 qt_add_executable(tst_foldermenu tst_foldermenu.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FolderMenu.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/PointerAim.cpp ${PROJECT_SOURCE_DIR}/src/app/PointerAim.h
+    ${PROJECT_SOURCE_DIR}/src/app/PieGeometry.cpp
     ${PROJECT_SOURCE_DIR}/src/app/WindowFrame.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FileIconProvider.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ThumbnailProvider.cpp
@@ -1608,9 +1610,11 @@ set_tests_properties(tst_everything PROPERTIES
 
 # The drop pie (DropPie): its chips round the middle, the direction that
 # chooses one, and the folders' names shortened to fit.
-qt_add_executable(tst_piegeometry tst_piegeometry.cpp ${PROJECT_SOURCE_DIR}/src/app/PieGeometry.cpp)
+qt_add_executable(tst_piegeometry tst_piegeometry.cpp ${PROJECT_SOURCE_DIR}/src/app/PieGeometry.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/PointerAim.cpp)
 target_include_directories(tst_piegeometry PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_piegeometry PRIVATE winshun_options Qt6::Core Qt6::Test)
+target_link_libraries(tst_piegeometry PRIVATE winshun_options Qt6::Gui Qt6::Qml Qt6::Test)
+set_target_properties(tst_piegeometry PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 qt_add_executable(tst_pielabels tst_pielabels.cpp ${PROJECT_SOURCE_DIR}/src/app/PieLabels.cpp)
 target_include_directories(tst_pielabels PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_pielabels PRIVATE winshun_options Qt6::Gui Qt6::Test)
