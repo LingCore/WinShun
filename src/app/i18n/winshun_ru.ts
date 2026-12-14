@@ -6458,7 +6458,7 @@
     </message>
     <message>
         <source>关掉空格预览</source>
-        <translation>Отключить предварительный просмотр</translation>
+        <translation>Отключить просмотр</translation>
     </message>
     <message>
         <source>知道了</source>

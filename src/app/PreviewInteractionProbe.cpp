@@ -426,6 +426,38 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         picture(u"mapped-drive-unseen.png"_s);
         read({.path = onDrive, .name = u"打开 me.txt"_s, .message = refused});
         picture(u"mapped-drive-refused.png"_s);
+
+        // Narrow (dragged, or a small picture's size): the header's 打开 is its
+        // icon alone, and the file's name keeps its room.
+        read({.path = file, .name = u"打开 me.txt"_s});
+        auto* openKey = named(lookWindow->contentItem(), u"previewOpen");
+        auto* title = named(lookWindow->contentItem(), u"previewName");
+        picture(u"narrow-header.png"_s);
+        check(openKey && openKey->property("text").toString().isEmpty() && openKey->width() <= 32,
+            u"narrow, 打开 is its icon alone"_s);
+        check(title && !title->property("truncated").toBool(), u"and the name is whole"_s);
+        lookWindow->resize(640, 480);
+        wait(80);
+        check(openKey && !openKey->property("text").toString().isEmpty() && openKey->width() > 32,
+            u"with room, 打开 has its word"_s);
+        lookWindow->grabWindow().save(output.filePath(u"wide-header.png"_s));
+        // The first few previews' line about 空格预览, at the narrowest: all of
+        // it, its keys within the window.
+        auto* bar = named(lookWindow->contentItem(), u"previewHint");
+        check(bar, u"the window has its hint"_s);
+        if (bar) {
+            bar->setProperty("visible", true);
+            picture(u"narrow-hint.png"_s);
+            auto* words = named(bar, u"previewHintText");
+            auto* off = named(bar, u"previewHintOff");
+            check(words && !words->property("truncated").toBool() && words->property("contentWidth").toReal() <= words->width() + 1,
+                u"narrow, the hint is whole"_s);
+            check(off && off->mapToScene({0, 0}).x() >= 0, u"and its keys are within the window"_s);
+            lookWindow->resize(820, 480);
+            wait(80);
+            lookWindow->grabWindow().save(output.filePath(u"wide-hint.png"_s));
+            check(off && bar->height() == off->height() + 12, u"with room, the hint is beside its keys"_s);
+        }
         look->setWindowFactory({});
     }
     QFile report(output.filePath(u"preview-interactions.json"_s));

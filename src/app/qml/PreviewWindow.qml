@@ -21,6 +21,8 @@ Window {
 
     readonly property int padding: 16
     readonly property real dpr: Screen.devicePixelRatio
+    // Dragged narrow, or a small picture's size: the header's words give way to the file's name.
+    readonly property bool narrow: width < 480
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     // See-through to Mica, as the launcher; drawn as active though it never is (WindowFrame::setNoActivate).
@@ -64,6 +66,7 @@ Window {
             spacing: 1
 
             Text {
+                objectName: "previewName"
                 width: parent.width
                 text: window.preview.name
                 textFormat: Text.PlainText
@@ -118,9 +121,16 @@ Window {
                 flat: true
                 height: 32
                 glyph: "" // OpenInNewWindow
-                text: qsTr("打开")
+                text: window.narrow ? "" : qsTr("打开")
+                Accessible.name: qsTr("打开")
                 onClicked: window.preview.openFile()
                 Component.onCompleted: window.frame.addControl(openButton)
+
+                HoverTip {
+                    target: window.narrow && openButton.hovered ? openButton : null
+                    text: openButton.Accessible.name
+                    dpr: window.dpr
+                }
             }
             // 空格预览 固定 (GitHub #691): a preview pane beside the folder.
             FlatButton {
@@ -199,7 +209,9 @@ Window {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: visible ? offButton.height + 12 : 0
+        // No room for the sentence beside the keys: a line of its own above them.
+        readonly property bool stacked: hintText.implicitWidth > width - window.padding - 12 - hintButtons.width - 8
+        height: visible ? offButton.height + 12 + (stacked ? hintText.height + 8 : 0) : 0
         onHeightChanged: window.preview.setFooterHeight(height)
         Component.onCompleted: window.preview.setFooterHeight(height)
 
@@ -210,14 +222,14 @@ Window {
             dpr: window.dpr
         }
         Text {
-            anchors.left: parent.left
-            anchors.leftMargin: window.padding
-            anchors.right: hintButtons.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
+            id: hintText
+            objectName: "previewHintText"
+            x: window.padding
+            y: hintBar.stacked ? 8 : window.onPixel((hintBar.height - height) / 2)
+            width: hintBar.stacked ? hintBar.width - 2 * window.padding : hintButtons.x - 12 - x
             text: qsTr("再按空格或 Esc 关闭，方向键看别的文件")
             textFormat: Text.PlainText
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption
         }
@@ -225,7 +237,8 @@ Window {
             id: hintButtons
             anchors.right: parent.right
             anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 6
             spacing: 4
 
             FlatButton {
