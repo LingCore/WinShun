@@ -103,9 +103,21 @@ Column {
 
             ToggleSwitch {
                 objectName: "barSwitch"
+                enabled: !list.editor.barOnly
                 dpr: list.dpr
                 checked: list.editor.bar
                 onToggled: (on) => list.editor.bar = on
+            }
+        }
+        SettingRow {
+            title: qsTr("仅使用划词工具条")
+            description: qsTr("开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留")
+
+            ToggleSwitch {
+                objectName: "barOnlySwitch"
+                dpr: list.dpr
+                checked: list.editor.barOnly
+                onToggled: (on) => list.editor.barOnly = on
             }
         }
         Repeater {

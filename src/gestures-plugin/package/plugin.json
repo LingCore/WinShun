@@ -23,6 +23,7 @@
     {"key": "rules", "type": "text", "hidden": true, "title": {"zh": "手势", "en": "Gestures"}, "default": ""},
     {"key": "buttons", "type": "text", "hidden": true, "title": {"zh": "触发按键", "en": "Trigger buttons"}, "default": "right"},
     {"key": "bar", "type": "bool", "hidden": true, "title": {"zh": "选中文字后弹出工具条", "en": "A toolbar when words are selected"}, "default": false},
+    {"key": "barOnly", "type": "bool", "hidden": true, "title": {"zh": "仅使用划词工具条", "en": "Use only the selection toolbar"}, "default": false},
     {"key": "left", "type": "text", "hidden": true, "title": {"zh": "← 向左（1.0）", "en": "← Left (1.0)"}, "default": "后退"},
     {"key": "right", "type": "text", "hidden": true, "title": {"zh": "→ 向右（1.0）", "en": "→ Right (1.0)"}, "default": "前进"},
     {"key": "up", "type": "text", "hidden": true, "title": {"zh": "↑ 向上（1.0）", "en": "↑ Up (1.0)"}, "default": "回到顶部"},

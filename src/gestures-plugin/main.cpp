@@ -108,8 +108,8 @@ gestures::Settings settingsFrom(const Json& s)
         out.cornerDwellMs = gestures::clampCornerDwell(static_cast<int>(s["cornerDelay"].toInt()));
     if (s["brightnessStep"].isNumber())
         out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
-    if (s["bar"].isBool())
-        out.bar = s["bar"].toBool();
+    out.barOnly = s["barOnly"].toBool();
+    out.bar = out.barOnly || s["bar"].toBool();
     return out;
 }
 
@@ -260,13 +260,17 @@ protected:
         (void)q;
         const bool zh = chinese();
         const bool paused = m_engine && m_engine->paused();
-        const gestures::Settings s = settingsFrom(settings());
+        const gestures::Settings s = gestures::activeSettings(settingsFrom(settings()));
         Items items;
         Item status("status", "");
         if (paused) {
             status.title = zh ? "鼠标手势已暂停" : "Mouse gestures paused";
             status.subtitle = zh ? "Enter 恢复" : "Enter to resume";
             status.icon = kPlayIcon;
+        } else if (s.barOnly) {
+            status.title = zh ? "仅使用划词工具条" : "Selection toolbar only";
+            status.subtitle = zh ? "选中文字后使用 · Enter 暂停" : "Select text to use the toolbar · Enter to pause";
+            status.icon = kPauseIcon;
         } else {
             const std::string btns = triggerButtonNames(s.buttons, zh);
             status.title = zh ? "按住" + btns + "画出手势" : "Hold " + btns + " and draw";
@@ -334,6 +338,7 @@ private:
         state.set("cornerDelay", g.cornerDwellMs);
         state.set("brightnessStep", g.brightnessStep);
         state.set("bar", g.bar);
+        state.set("barOnly", g.barOnly);
         state.set("paused", m_engine && m_engine->paused());
         state.set("appearance", appearance());
         {

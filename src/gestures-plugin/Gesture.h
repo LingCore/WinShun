@@ -510,7 +510,12 @@ struct Settings {
     bool fullScreen = false; // gestures, corners and edges over a full-screen window too
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
     bool bar = false; // the bar of buttons by words just selected (划词工具条)
+    bool barOnly = false;
 };
+
+// Only the engine and the launcher's status list see this copy. Keep every
+// configured rule and trigger button in the editor and in storage.
+Settings activeSettings(Settings settings);
 
 // ---- mouse button & chord state machine (hook thread) ----
 

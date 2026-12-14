@@ -1286,6 +1286,15 @@ std::vector<Rule> barButtons(const std::vector<Rule>& rules)
     return buttons;
 }
 
+Settings activeSettings(Settings settings)
+{
+    if (settings.barOnly) {
+        settings.buttons.clear();
+        settings.rules = barButtons(settings.rules);
+    }
+    return settings;
+}
+
 void SelectWatch::down(int x, int y, std::int64_t ms, bool textPointer, bool shift, const Limits& limits)
 {
     const bool twice = m_before && ms - m_ms <= limits.doubleMs && std::abs(x - m_x) <= limits.doubleX

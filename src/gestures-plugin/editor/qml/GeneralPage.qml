@@ -149,7 +149,7 @@ Column {
         }
         SettingRow {
             title: qsTr("暂停鼠标手势")
-            description: qsTr("暂停后鼠标按键、角落和屏幕边都和平常一样；在 Win顺 里输入“手势”也能暂停和恢复")
+            description: qsTr("暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复")
 
             ToggleSwitch {
                 dpr: page.dpr

@@ -261,6 +261,10 @@
 <context>
     <name>GeneralPage</name>
     <message>
+        <source>暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复</source>
+        <translation>Пауза отключает и панель выделения. Для паузы или возобновления введите «gestures» в WinShun.</translation>
+    </message>
+    <message>
         <source>手势</source>
         <translation>Жесты</translation>
     </message>
@@ -387,6 +391,14 @@
 </context>
 <context>
     <name>GestureList</name>
+    <message>
+        <source>仅使用划词工具条</source>
+        <translation>Только панель выделения</translation>
+    </message>
+    <message>
+        <source>开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留</source>
+        <translation>Включает панель и отключает жесты, действия в углах, у краёв экрана, колёсиком и сочетания клавиш плагина. Правила сохраняются.</translation>
+    </message>
     <message>
         <source>划词工具条</source>
         <translation>Панель выделения</translation>

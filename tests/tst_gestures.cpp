@@ -1922,6 +1922,31 @@ private slots:
         QVERIFY(!watch.up(500, 100, true, limits));
     }
 
+    void onlyTheSelectionBarKeepsOtherTriggersOut()
+    {
+        Settings saved;
+        saved.bar = true;
+        saved.rules = defaultRules();
+        for (auto& rule : defaultBarRules())
+            saved.rules.push_back(std::move(rule));
+        saved.buttons = {MouseButton::Right, MouseButton::Middle, MouseButton::X1};
+        saved.excluded = {L"editor.exe"};
+        const auto all = rulesJson(saved.rules);
+        QVERIFY(!saved.barOnly);
+        saved.barOnly = true;
+        const auto live = activeSettings(saved);
+        QVERIFY(live.buttons.empty());
+        QVERIFY(live.bar);
+        QCOMPARE(live.excluded, saved.excluded);
+        QCOMPARE(rulesJson(live.rules), rulesJson(barButtons(saved.rules)));
+        GestureSession session;
+        for (auto button : saved.buttons)
+            QVERIFY(!session.wantsTriggerCheck(button, live.buttons, false));
+        saved.barOnly = false;
+        QCOMPARE(rulesJson(activeSettings(saved).rules), all);
+        QCOMPARE(activeSettings(saved).buttons, saved.buttons);
+    }
+
     void barButtonsAreRulesInTheirOrder()
     {
         QCOMPARE(triggerKind("bar:1"), TriggerKind::Bar);

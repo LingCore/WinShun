@@ -204,9 +204,15 @@ private slots:
         editor.addExcluded(u"mstsc.exe"_s);
         QCOMPARE(QString::fromStdString(kept["exclude"].toString()), u"mstsc.exe"_s);
         // The selection bar: turned on, it saves its usual buttons too.
-        editor.setBar(true);
+        editor.setBarOnly(true);
+        QVERIFY(kept["barOnly"].toBool() && editor.barOnly());
         QVERIFY(kept["bar"].isBool() && kept["bar"].toBool());
         QVERIFY(kept["rules"].toString().find("bar:4") != std::string::npos);
+        const auto allRules = kept["rules"].toString();
+        editor.applyState({{u"barOnly"_s, true}, {u"bar"_s, true}}, true);
+        editor.setBarOnly(false);
+        QVERIFY(!kept["barOnly"].toBool() && editor.bar());
+        QCOMPARE(kept["rules"].toString(), allRules);
         editor.restoreDefaults();
         QTRY_VERIFY(kept["rules"].isString()); // the rules are saved once the edit is done
         QCOMPARE(lost, 0);

@@ -261,6 +261,10 @@
 <context>
     <name>GeneralPage</name>
     <message>
+        <source>暂停后划词工具条也会关闭。在 Win顺 里输入“手势”可暂停或恢复</source>
+        <translation>Pausing also stops the selection toolbar. Type “gestures” in WinShun to pause or resume.</translation>
+    </message>
+    <message>
         <source>手势</source>
         <translation>Gestures</translation>
     </message>
@@ -387,6 +391,14 @@
 </context>
 <context>
     <name>GestureList</name>
+    <message>
+        <source>仅使用划词工具条</source>
+        <translation>Use only the selection toolbar</translation>
+    </message>
+    <message>
+        <source>开启后自动打开工具条，停用画手势、角落、屏幕边、滚轮和插件快捷键。原有规则会保留</source>
+        <translation>Turns the toolbar on and disables gestures, corners, edges, wheel actions and plugin shortcuts. Your rules are saved.</translation>
+    </message>
     <message>
         <source>划词工具条</source>
         <translation>Selection toolbar</translation>

@@ -274,6 +274,18 @@ void GestureEditor::setBar(bool on)
     emit saveRequested({{u"bar"_s, on}});
 }
 
+void GestureEditor::setBarOnly(bool on)
+{
+    if (m_barOnly == on)
+        return;
+    if (on)
+        setBar(true); // also create the usual buttons on first use
+    m_barOnly = on;
+    remember(m_pendingBarOnly, onOff(on));
+    emit barOnlyChanged();
+    emit saveRequested({{u"barOnly"_s, on}});
+}
+
 int GestureEditor::addBarButton()
 {
     m_rules.discardProvisional();
@@ -435,6 +447,7 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     flag("trail", m_trail, m_pendingTrail, m_heardTrail, &GestureEditor::trailChanged);
     flag("fullScreen", m_fullScreen, m_pendingFullScreen, m_heardFullScreen, &GestureEditor::fullScreenChanged);
     flag("bar", m_bar, m_pendingBar, m_heardBar, &GestureEditor::barChanged);
+    flag("barOnly", m_barOnly, m_pendingBarOnly, m_heardBarOnly, &GestureEditor::barOnlyChanged);
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);
     flag("cornersInExcluded", m_cornersInExcluded, m_pendingCornersInExcluded, m_heardCornersInExcluded,
         &GestureEditor::cornersInExcludedChanged);

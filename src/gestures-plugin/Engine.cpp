@@ -547,8 +547,9 @@ std::shared_ptr<const Engine::Shared> Engine::shared() const
     return m_shared;
 }
 
-void Engine::configure(Settings settings, Look look)
+void Engine::configure(Settings configured, Look look)
 {
+    Settings settings = activeSettings(std::move(configured));
     auto next = std::make_shared<Shared>();
     next->corners = anyFor(settings.rules, TriggerKind::Corner);
     next->edges = anyFor(settings.rules, TriggerKind::Edge);
