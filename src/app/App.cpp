@@ -9970,6 +9970,8 @@ void CALLBACK App::foregroundChanged(HWINEVENTHOOK, DWORD, HWND window, LONG, LO
             app->adminTapFront(window);
         if (app)
             app->clipboardFrontMoved();
+        if (app && app->m_quickLook && app->m_quickLook->external())
+            app->m_quickLook->holdKeys();
         // Another program's window in front while Qt still has one of ours
         // active (no focusWindowChanged comes): the digits are its again.
         if (app && app->quickPasteSuspended() != app->m_quickPasteSuspended)

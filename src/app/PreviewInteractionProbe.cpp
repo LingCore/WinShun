@@ -356,6 +356,52 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         check(opened == QStringList {file}, u"打开 asks for the file shown, got: "_s + opened.join(u'|'));
         check(!look->isOpen(), u"and closes the preview"_s);
 
+        // A background Arke window, without launching Arke or taking the focus.
+        WNDCLASSW arke {};
+        arke.hInstance = ::GetModuleHandleW(nullptr);
+        arke.lpfnWndProc = ::DefWindowProcW;
+        arke.lpszClassName = L"ArkeWindow";
+        const ATOM atom = ::RegisterClassW(&arke);
+        // Message-only so no other instance can mistake the fixture for an installed Arke.
+        HWND owner = atom ? ::CreateWindowExW(0, arke.lpszClassName,
+            L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, arke.hInstance, nullptr) : nullptr;
+        check(owner, u"test Arke owner"_s);
+        if (owner) {
+            unsigned held = 0;
+            const auto keys = QObject::connect(&quickLook, &QuickLook::heldKeysChanged, &quickLook,
+                [&](unsigned value) { held = value; });
+            quickLook.previewFile(owner, file);
+            for (int i = 0; i < 100 && !look->isOpen(); ++i)
+                wait(5);
+            auto* pin = named(lookWindow->contentItem(), u"previewPin");
+            check(pin && pin->isVisible() && quickLook.canPin(), u"Arke offers the pane"_s);
+            if (pin)
+                QMetaObject::invokeMethod(pin, "clicked");
+            check(quickLook.pinned() && !held, u"Arke pins without holding another app's keys"_s);
+            quickLook.heldKey(VK_ESCAPE);
+            wait(350);
+            check(quickLook.pinned() && look->isOpen(), u"background Arke survives a late Escape"_s);
+            if (look->isOpen()) {
+                lookWindow->resize(lookWindow->minimumSize());
+                wait(60);
+                check(lookWindow->grabWindow().save(output.filePath(u"arke-pane.png"_s)), u"Arke pane screenshot"_s);
+                quickLook.previewFile(owner, file);
+                check(!quickLook.isShowing() && !quickLook.pinned(), u"Space again in Arke dismisses the pane"_s);
+                quickLook.previewFile(owner, file);
+                for (int i = 0; i < 100 && !look->isOpen(); ++i)
+                    wait(5);
+                quickLook.togglePin();
+                check(quickLook.pinned(), u"Arke pins again"_s);
+            }
+            ::DestroyWindow(owner);
+            wait(350);
+            check(!quickLook.isShowing() && !quickLook.pinned(), u"closing Arke closes its pane"_s);
+            quickLook.close();
+            QObject::disconnect(keys);
+        }
+        if (atom)
+            ::UnregisterClassW(arke.lpszClassName, arke.hInstance);
+
         // A network drive's letter Win顺 does not have (run as administrator,
         // where the letters of the user's sign-in are not there; GitHub #702):
         // read from the share behind it, shown and opened by the letter.

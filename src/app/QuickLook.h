@@ -45,7 +45,7 @@ class QuickLook : public QObject {
     // 空格预览 off for whoever did not want it.
     Q_PROPERTY(bool hint READ hint NOTIFY hintChanged FINAL)
     Q_PROPERTY(bool pinned READ pinned NOTIFY pinnedChanged FINAL)
-    // Not another program's (previewFile): that one closes as its program has it.
+    // Only external owners whose selection we can follow (Arke) have a pane.
     Q_PROPERTY(bool canPin READ canPin NOTIFY stateChanged FINAL)
 
 public:
@@ -77,6 +77,7 @@ public:
         HoldCopy = 4, // Ctrl+C: text is picked in the preview
     };
     void heldKey(unsigned vk);
+    void holdKeys(); // on foreground changes too: never hold another program's keys
 
     bool isShowing() const; // up, or about to be
     bool hasTextPicked() const;
@@ -87,7 +88,7 @@ public:
     Q_INVOKABLE void turnOff();
 
     bool pinned() const { return m_pinned; }
-    bool canPin() const { return !m_external; }
+    bool canPin() const { return !m_external || m_follows; }
     Q_INVOKABLE void togglePin();
 
 signals:
@@ -103,7 +104,7 @@ private:
     void looked(quint64 session, std::optional<explorerselection::Item> item, int tookMs = 0);
     void watch(); // while open: what is in front, what is selected
     void watchOpus(); // ... in Directory Opus
-    void holdKeys(); // heldKeysChanged, when they changed
+    bool externalInFront() const;
     void typeAfterClosing(unsigned vk);
     void countForHint();
 

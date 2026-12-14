@@ -217,7 +217,7 @@ void QuickLook::previewFile(HWND owner, const QString& path)
 
 void QuickLook::heldKey(unsigned vk)
 {
-    if (!m_external || !isShowing())
+    if (!externalInFront()) // a hotkey already queued when the user switched windows
         return;
     if (vk == VK_ESCAPE)
         close();
@@ -227,10 +227,18 @@ void QuickLook::heldKey(unsigned vk)
         typeAfterClosing(vk); // Delete, F2
 }
 
+bool QuickLook::externalInFront() const
+{
+    if (!m_external || !isShowing())
+        return false;
+    const HWND front = ::GetForegroundWindow();
+    return front && (front == m_root || m_preview->owns(front));
+}
+
 void QuickLook::holdKeys()
 {
     unsigned keys = 0;
-    if (m_external && isShowing())
+    if (externalInFront())
         keys = HoldEscape | (holdsFile() ? HoldFileKeys : 0u) | (hasTextPicked() ? HoldCopy : 0u);
     if (std::exchange(m_held, keys) != keys)
         emit heldKeysChanged(keys);
@@ -238,6 +246,8 @@ void QuickLook::holdKeys()
 
 void QuickLook::open(HWND root, HWND tab)
 {
+    if (m_external)
+        close(); // a pane attached to Arke does not carry over to Explorer
     ++m_session;
     m_external = m_follows = false;
     m_watch.setInterval(kWatchEvery);
@@ -273,7 +283,7 @@ void QuickLook::close()
 
 void QuickLook::togglePin()
 {
-    if (!m_preview->isOpen() || m_external)
+    if (!m_preview->isOpen() || !canPin())
         return;
     m_pinned = !m_pinned;
     if (m_pinned) {
@@ -346,11 +356,15 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
 void QuickLook::watch()
 {
     const auto gone = [this] { return !::IsWindow(m_root) || ::IsIconic(m_root) || !::IsWindowVisible(m_root); };
-    if (!m_preview->isOpen() || (!m_pinned && gone())) {
+    if (!m_preview->isOpen() || (!m_pinned && gone()) || (m_follows && !::IsWindow(m_root))) {
         close();
         return;
     }
+    if (m_external)
+        holdKeys();
     const HWND front = ::GetForegroundWindow();
+    if (m_follows && !front)
+        return;
     if (front && !m_preview->owns(front))
         m_rootInFront = front == m_root;
     if (front && front != m_root) {
@@ -361,6 +375,8 @@ void QuickLook::watch()
             if (m_rootInFront && !gone() && !((::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON)) & 0x8000))
                 ::SetForegroundWindow(m_root);
         } else if (m_pinned) {
+            if (m_external)
+                return; // keep Arke's last selection without polling or switching to another file manager
             // Kept over other programs; in another folder window, its files from now on.
             const std::optional<HWND> files = filesOf(front);
             if (!files)
