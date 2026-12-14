@@ -11398,6 +11398,9 @@ void App::refreshIndexAccess()
         : kind == ntfs::VolumeAccess::Kind::Direct       ? tr("现在：索引整个磁盘。管理员直读时总是索引整个磁盘")
         : serviceOnItsWay ? tr("现在：索引整个磁盘。装了索引服务、没有停用它时总是索引整个磁盘，它暂时没在运行也一样")
                           : tr("现在：索引整个磁盘");
+    // The third choice greyed: what to change for it to be there.
+    if (!state.foldersPossible)
+        state.scopeStatus += u'\n' + tr("要只索引选中的文件夹：把“磁盘”页的“索引方式”改为“遍历”");
     QStringList notes;
     if (m_settings.indexAccess == u"direct" && !state.elevated) {
         notes << (state.administrator ? tr("“管理员直读”要以管理员身份运行；这次是以普通权限启动的，点“以管理员身份重新启动”。")
