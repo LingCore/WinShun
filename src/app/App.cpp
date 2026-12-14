@@ -1854,6 +1854,15 @@ bool App::createWindow()
     // Its width is its user's: dragged at the left or right edge, both edges
     // move (the centre stays); a double click there goes back to 760.
     m_placement->rememberWidth(760, 640);
+    // Off the middle, it was dragged there: said in the diagnostics, for a
+    // report of a window that comes up off centre (GitHub #712).
+    const auto noteSpot = [this](const QString& by) {
+        const QPointF spot = m_placement->spot();
+        if (spot.x() != 0.5)
+            diagnostics::record(u"launcher-spot"_s, {{u"by"_s, by}, {u"x"_s, spot.x()}, {u"top"_s, spot.y()}});
+    };
+    noteSpot(u"saved"_s);
+    connect(m_placement.get(), &Placement::userMoved, this, [noteSpot] { noteSpot(u"drag"_s); });
     m_frame->setSideSizing(true);
     connect(m_frame.get(), &WindowFrame::sideGrabbed, m_placement.get(), &Placement::beginSizing);
     connect(m_frame.get(), &WindowFrame::sideDoubleClicked, m_placement.get(), &Placement::resetWidth);

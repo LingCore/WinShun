@@ -196,6 +196,8 @@ public:
 
     // Glides back to the home spot and stays there from now on.
     Q_INVOKABLE void moveHome();
+    // Where it was last put: its centre and top, as fractions of the work area.
+    QPointF spot() const { return m_anchor; }
     // Centre on the current monitor's work area, preserving size and content.
     // Also detaches temporary taskbar/file-manager placement; saved per mode.
     Q_INVOKABLE void centerOnScreen();

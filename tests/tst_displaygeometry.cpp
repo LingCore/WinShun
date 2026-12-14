@@ -211,6 +211,52 @@ private slots:
         }
     }
 
+    // GitHub #712: opened on one monitor after another, whatever their scales,
+    // it comes up in the middle each time. As App shows the search window:
+    // placed while hidden, shown cloaked, slid in; as wide as Main.qml binds it.
+    void launcherOpensInTheMiddleOfEveryScreen()
+    {
+        const QList<QScreen*> screens = QGuiApplication::screens();
+        if (screens.size() < 2)
+            QSKIP("One monitor only: nothing to move between");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        QWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(760, 420);
+        window.create();
+        ws::win::setCloaked(&window, true); // never seen
+        ws::Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+        connect(&placement, &ws::Placement::boxWidthChanged, &window, [&] { window.setWidth(placement.boxWidth()); });
+        placement.rememberWidth(760, 640);
+        placement.setWindow(&window);
+        placement.setContentSize({760, 420});
+        QList<QScreen*> order;
+        for (int round = 0; round < 2; ++round)
+            order += screens;
+        order += QList<QScreen*>(screens.rbegin(), screens.rend());
+        for (QScreen* screen : order) {
+            placement.placeOn(screen);
+            window.show();
+            placement.slideIn();
+            QTest::qWait(500);
+            const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+            RECT box {};
+            QVERIFY(::GetWindowRect(hwnd, &box));
+            MONITORINFO monitor {sizeof monitor};
+            QVERIFY(::GetMonitorInfoW(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor));
+            const RECT& work = monitor.rcWork;
+            const QString where = u"%1 (x%2): window %3..%4 wide %5, work area %6..%7"_s.arg(screen->name())
+                .arg(screen->devicePixelRatio()).arg(box.left).arg(box.right).arg(box.right - box.left)
+                .arg(work.left).arg(work.right);
+            qInfo().noquote() << where;
+            QVERIFY2(screen->geometry().contains(window.geometry().center()), qPrintable(where));
+            QVERIFY2(std::abs((box.left + box.right) - (work.left + work.right)) <= 4, qPrintable(where));
+            QVERIFY2(std::abs((box.right - box.left) - 760 * screen->devicePixelRatio()) <= 2, qPrintable(where));
+            window.hide();
+            QTest::qWait(100);
+        }
+    }
     void fileManagerAvoidanceIsTemporary()
     {
         QTemporaryDir temporary;
@@ -224,6 +270,7 @@ private slots:
         source.setGeometry(area.x() + 4, area.y() + 4, area.width() / 3, area.height() - 8);
         source.create();
         QWindow window;
+        window.setFlags(Qt::FramelessWindowHint); // as the launcher: a frame's width rounds with the scale
         window.resize(760, 400);
         window.create();
         const QString statePath = temporary.filePath(u"state.ini"_s);
@@ -284,6 +331,7 @@ private slots:
         const auto list = fixture({source.x() + source.width() / 5, source.y() + 80, source.width() - source.width() / 5,
             source.height() - 110});
         QWindow window;
+        window.setFlags(Qt::FramelessWindowHint);
         window.resize(760, 400);
         window.create();
         ws::Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
