@@ -219,6 +219,23 @@ bool pageShown()
     return shownPage() != nullptr;
 }
 
+// Whether `upper` is somewhere over `lower` on the screen.
+bool isOver(HWND upper, HWND lower)
+{
+    for (HWND w = ::GetWindow(lower, GW_HWNDPREV); w; w = ::GetWindow(w, GW_HWNDPREV)) {
+        if (w == upper)
+            return true;
+    }
+    return false;
+}
+
+// A window as the preview's: on top, never active, off the screen.
+struct HostWindow {
+    HWND handle = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"STATIC", L"preview",
+        WS_POPUP | WS_THICKFRAME | WS_VISIBLE, -4000, 100, 400, 400, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    ~HostWindow() { ::DestroyWindow(handle); }
+};
+
 // A window's title as its own program has it (the page is in the server's process).
 QString titleOf(HWND window)
 {
@@ -324,6 +341,41 @@ private slots:
         QCOMPARE(titleOf(page), u"page"_s);
         host.hide();
         QTRY_VERIFY(!pageShown());
+    }
+
+    // GitHub #718: a press on the preview window's title bar (or an edge) brings
+    // it in front without moving it. The document, in a window of its own over
+    // it, went behind: the preview said it was opening it, for good.
+    void thePageStaysOverItsWindowRaisedByAPress()
+    {
+        ws::PreviewHost host;
+        QSignalSpy failed(&host, &ws::PreviewHost::failed);
+        Server server;
+        QVERIFY(server.ready());
+        HostWindow window;
+        QVERIFY(window.handle);
+        host.show(1, m_file.fileName(), kHandler, -4000, 140, -3600, 500, window.handle, false);
+        QTRY_VERIFY_WITH_TIMEOUT(pageShown() || !failed.isEmpty(), 15'000);
+        QCOMPARE(failed.size(), 0);
+        const HWND popup = ::GetParent(shownPage());
+        QVERIFY(popup);
+        QTRY_VERIFY(isOver(popup, window.handle));
+
+        // What a window that takes no focus does with such a press
+        // (WindowFrame): straight to Windows' move loop, ended here at once.
+        ::PostMessageW(window.handle, WM_LBUTTONUP, 0, 0);
+        ::SendMessageW(window.handle, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+        QTest::qWait(300);
+        QVERIFY(isOver(popup, window.handle));
+
+        // Raised any other way, too; and it is left alone once hidden.
+        ::SetWindowPos(window.handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        QTRY_VERIFY(isOver(popup, window.handle));
+        host.hide();
+        QTRY_VERIFY(!pageShown());
+        ::SetWindowPos(window.handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        QTest::qWait(200);
+        QVERIFY(!pageShown());
     }
 
 private:

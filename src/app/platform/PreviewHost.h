@@ -62,8 +62,10 @@ signals:
 private:
     struct Worker;
     std::shared_ptr<Worker> worker();
+    void lieOver(HWND window, HWND popup); // `window` watched (keepPopupOver); nullptr: none
 
     std::shared_ptr<Worker> m_worker;
+    HWND m_over = nullptr; // the window watched
     QTimer m_watchdog;
     quint64 m_waiting = 0; // the ticket the watchdog waits on
     QElapsedTimer m_since; // since show(): the handler's program counts as ours for a few seconds

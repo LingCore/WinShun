@@ -6,6 +6,7 @@
 #include <QScopeGuard>
 
 #include <windows.h>
+#include <commctrl.h>
 #include <objbase.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -43,6 +44,33 @@ constexpr UINT kWaitChildMs = 50;
 constexpr int kWaitChildTimes = 60; // 3 s: then shown as it is
 constexpr UINT kIdleMs = 60'000;
 constexpr wchar_t kClass[] = L"WinShun.PreviewHost";
+
+// The popup put just over `window`, the preview's (and so under what is just
+// above that one: the launcher), at `rect` or where it is.
+void placeOver(HWND popup, HWND window, const RECT* rect, UINT more = 0)
+{
+    const HWND after = window ? ::GetWindow(window, GW_HWNDPREV) : nullptr;
+    UINT flags = SWP_NOACTIVATE | more;
+    if (after == popup)
+        flags |= SWP_NOZORDER; // there already
+    if (!rect)
+        flags |= SWP_NOMOVE | SWP_NOSIZE;
+    ::SetWindowPos(popup, after ? after : HWND_TOPMOST, rect ? rect->left : 0, rect ? rect->top : 0,
+        rect ? rect->right - rect->left : 0, rect ? rect->bottom - rect->top : 0, flags);
+}
+
+// On the window the popup lies over. A press on its title bar or an edge
+// brings it in front without moving it (GitHub #718), and the popup, which no
+// window owns (see the class), would stay behind: put over it again. Asked of
+// the popup's thread without waiting for it. The reference data: the popup.
+LRESULT CALLBACK keepPopupOver(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR popup)
+{
+    if (message == WM_WINDOWPOSCHANGED && !(reinterpret_cast<const WINDOWPOS*>(lParam)->flags & SWP_NOZORDER))
+        placeOver(reinterpret_cast<HWND>(popup), window, nullptr, SWP_ASYNCWINDOWPOS);
+    else if (message == WM_NCDESTROY)
+        ::RemoveWindowSubclass(window, &keepPopupOver, id);
+    return ::DefSubclassProc(window, message, wParam, lParam);
+}
 
 // How many times a handler did not answer in time since it last did. Given up
 // on after twice, for as long as Win顺 runs (the MAPI mail handler without
@@ -428,7 +456,7 @@ struct PreviewHost::Worker {
             visuals->SetTextColor(r.dark ? RGB(243, 243, 243) : RGB(27, 27, 27));
         }
         above = r.window;
-        place(hwnd, r.rect, r.window);
+        placeOver(hwnd, r.window, &r.rect); // still hidden
         handler = made;
         // Physical pixels, the popup's client area; never empty (PowerToys'
         // handlers put off DoPreview until it is not).
@@ -478,19 +506,6 @@ struct PreviewHost::Worker {
         return hr;
     }
 
-    // Over the preview window's content area, just above it (and so under
-    // the launcher, which is just above the preview window). Still hidden.
-    // (Again on every move: the preview window itself may have gone in
-    // front of the launcher meanwhile, FilePreview::showWindow.)
-    static void place(HWND hwnd, const RECT& r, HWND window)
-    {
-        const HWND after = window ? ::GetWindow(window, GW_HWNDPREV) : nullptr;
-        UINT flags = SWP_NOACTIVATE;
-        if (after == hwnd)
-            flags |= SWP_NOZORDER; // there already
-        ::SetWindowPos(hwnd, after ? after : HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
-    }
-
     void doMove()
     {
         if (busy)
@@ -503,7 +518,7 @@ struct PreviewHost::Worker {
         const HWND hwnd = popup.load();
         if (!rect)
             return;
-        place(hwnd, *rect, above);
+        placeOver(hwnd, above, &*rect);
         if (handler) {
             RECT client {0, 0, std::max(1L, rect->right - rect->left), std::max(1L, rect->bottom - rect->top)};
             busy = true;
@@ -640,6 +655,7 @@ PreviewHost::PreviewHost()
         // into a server that hangs cannot even be released); the next file
         // gets a new thread. Its popup goes out of sight without waiting.
         const quint64 ticket = std::exchange(m_waiting, 0);
+        lieOver(nullptr, nullptr);
         if (m_worker) {
             if (const HWND hwnd = m_worker->popup.load())
                 ::ShowWindowAsync(hwnd, SW_HIDE);
@@ -664,6 +680,7 @@ PreviewHost::PreviewHost()
 
 PreviewHost::~PreviewHost()
 {
+    lieOver(nullptr, nullptr);
     if (m_worker) {
         {
             std::lock_guard lock(m_worker->mutex);
@@ -732,7 +749,16 @@ void PreviewHost::show(quint64 ticket, const QString& path, const QUuid& handler
     m_since.start();
     m_server = serverProgram(handler);
     m_watchdog.start();
+    lieOver(window, w->popup.load());
     w->post(kShow);
+}
+
+void PreviewHost::lieOver(HWND window, HWND popup)
+{
+    const auto id = reinterpret_cast<UINT_PTR>(this);
+    if (m_over && m_over != window)
+        ::RemoveWindowSubclass(m_over, &keepPopupOver, id);
+    m_over = window && ::SetWindowSubclass(window, &keepPopupOver, id, reinterpret_cast<DWORD_PTR>(popup)) ? window : nullptr;
 }
 
 void PreviewHost::move(int left, int top, int right, int bottom)
@@ -754,6 +780,7 @@ void PreviewHost::hide()
 {
     m_watchdog.stop();
     m_waiting = 0;
+    lieOver(nullptr, nullptr);
     if (!m_worker)
         return;
     {
