@@ -8519,6 +8519,22 @@ Window {
                 }
 
                 SettingRow {
+                    objectName: "clipboardCopySoundRow"
+                    sub: true
+                    shown: window.editor.clipboard
+                    title: qsTr("复制提示音")
+                    keywords: qsTr("声音;音效;提示音;复制音;响一声;sound;beep").split(";")
+                    description: qsTr("记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上")
+                    tip: qsTr("打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clipboardCopySound
+                        onToggled: (on) => window.editor.clipboardCopySound = on
+                    }
+                }
+
+                SettingRow {
                     sub: true
                     shown: window.editor.clipboard
                     title: qsTr("记录图片")

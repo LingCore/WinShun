@@ -449,6 +449,7 @@ qt_add_qml_module(WinShun
         ClipModel.cpp ClipModel.h
         Clipboard.cpp Clipboard.h
         ColorSwatch.cpp ColorSwatch.h
+        CopySound.cpp CopySound.h
         DialogBar.cpp DialogBar.h
         FavoritesSettings.cpp FavoritesSettings.h
         UserAppsSettings.cpp UserAppsSettings.h # 搜索范围 › 应用 (#505)

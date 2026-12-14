@@ -575,6 +575,7 @@ signals:
     // pin waits for the second (App: the screenshot plugin).
     void clipboardWriteStarted();
     void clipboardWritten(qint64 sequence);
+    void copied(); // something of Win顺's is on the clipboard to be pasted: a copy, not a paste
     // The window takes the focus after all (App), from the program that kept
     // it: before handing over to another program (a link opened), which may
     // come to the front only from the one in front.

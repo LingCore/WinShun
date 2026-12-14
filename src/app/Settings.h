@@ -725,6 +725,7 @@ struct Settings {
     // left as they are, hidden from the list, or cleaned out (MissingFiles, GitHub #54)
     QString clipboardMissingFiles = QStringLiteral("keep");
     bool clipboardImages = true;
+    bool clipboardCopySound = false; // a soft pop as something is copied (CopySound), while the history is on
     // Win顺 screenshots handed over via clipboard_add_image (winshun.capture):
     // "all" (copy, pin and save), "copied" (only screenshots explicitly copied),
     // or "off" (never recorded into clipboard history; copying still writes the system clipboard).

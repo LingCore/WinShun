@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "TriggerJournal.h"
 #include "Win32Util.h"
+#include "CopySound.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/HoldWatch.h"
 #include "platform/HotPages.h"
@@ -520,6 +521,7 @@ private:
     // Keys recorded for an entry in the settings; empty takes them away.
     void setEntryHotkey(qint64 id, const QString& hotkey);
     void clipCaptured(const ClipCapture& capture);
+    void soundCopy(); // 复制提示音, a copy just taken (CopySound)
     void applyTaskbar(bool initial = false); // the [Taskbar] settings: Win+S, typing in the Start menu
     void applyTaskbarHotkeys(); // Win+S and Win+Shift+S; where Win+S stands, for the settings
     // The taskbar button was clicked (`clicked`), or Win+S pressed: the
@@ -871,6 +873,7 @@ private:
     std::unique_ptr<Launcher> m_launcher;
     std::unique_ptr<ClipStore> m_clipStore; // the clipboard history
     std::unique_ptr<Clipboard> m_clipboard; // its window's view-model
+    CopySound m_copySound;
     std::unique_ptr<ClipImportJob> m_clipImport; // an import of Ditto's, a text or a CSV file, while one runs
     std::unique_ptr<MissingFiles> m_missingFiles; // its entries of files that are gone (GitHub #54)
     std::unique_ptr<FilePreview> m_preview; // Alt+P on a result

@@ -1260,6 +1260,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // The screenshot plugin's 贴图 reads the clipboard: told when a copy of ours
     // is on its way there, it reads once it has landed — not the picture before
     // it, or its own capture, as a pin pressed meanwhile used to.
+    // The watcher passes over Win顺's own writes: a copy made here sounds too.
+    connect(m_clipboard.get(), &Clipboard::copied, this, &App::soundCopy);
     connect(m_clipboard.get(), &Clipboard::clipboardWriteStarted, this, [this] {
         if (m_pluginHost)
             m_pluginHost->notify(u"winshun.capture"_s, u"clipboard-write"_s, {{u"state"_s, u"started"_s}});
@@ -5830,6 +5832,14 @@ void App::clipCaptured(const ClipCapture& capture)
     m_clipboard->historyChanged();
     if (m_settingsEditor)
         m_settingsEditor->setClipboardCount(static_cast<int>(m_clipStore->clips().size()));
+    if (!capture.initial) // what was there already as the watching began is no copy
+        soundCopy();
+}
+
+void App::soundCopy()
+{
+    if (m_settings.clipboardCopySound && m_settings.clipboard && !m_clipboardPaused && m_copySound.due(CopySound::userIdle()))
+        CopySound::play();
 }
 
 void App::restartExplorer()
@@ -6144,6 +6154,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             return true;
         });
         connect(editor, &SettingsEditor::explorerRestartRequested, this, &App::restartExplorer);
+        connect(editor, &SettingsEditor::copySoundRequested, this, &CopySound::play);
         connect(editor, &SettingsEditor::settingsPlaceRequested, this,
             [this](const QString& command) { showSettingsAt(winshunuri::parse(command)); }, Qt::QueuedConnection);
         connect(editor, &SettingsEditor::featureRequested, this, &App::tryFeature, Qt::QueuedConnection);

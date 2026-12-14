@@ -1,3 +1,4 @@
+#include "../src/app/CopySound.h"
 #include "ClipMisread.h"
 #include "ClipStore.h"
 #include "LinkPage.h"
@@ -72,6 +73,20 @@ class ClipboardTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // 复制提示音: heard for a copy the user just made, once for one written
+    // twice, never for a program writing the clipboard with nobody there.
+    void copySoundIsForTheUsersOwnCopies()
+    {
+        using namespace std::chrono_literals;
+        ws::CopySound sound;
+        const ws::CopySound::Clock::time_point start = ws::CopySound::Clock::now();
+        QVERIFY(sound.due(20ms, start));
+        QVERIFY(!sound.due(20ms, start + 100ms)); // the same copy written again
+        QVERIFY(sound.due(20ms, start + 400ms));
+        QVERIFY(!sound.due(6s, start + 10s)); // nobody at the keyboard or mouse
+        QVERIFY(sound.due(4s, start + 10s)); // and it did not count as heard
+    }
+
     void closedHistoryReleasesMemoryAndKeepsPendingWrites()
     {
         QTemporaryDir dir;

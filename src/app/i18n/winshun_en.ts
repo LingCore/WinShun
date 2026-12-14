@@ -1343,6 +1343,10 @@
         <translation>Keep pictures</translation>
     </message>
     <message>
+        <source>复制提示音</source>
+        <translation>Copy sound</translation>
+    </message>
+    <message>
         <source>记录截图</source>
         <translation>Keep screenshots</translation>
     </message>
@@ -8982,6 +8986,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>记录图片</source>
         <translation>Keep pictures</translation>
+    </message>
+    <message>
+        <source>复制提示音</source>
+        <translation>Copy sound</translation>
+    </message>
+    <message>
+        <source>声音;音效;提示音;复制音;响一声;sound;beep</source>
+        <translation>sound;audio;beep;copy sound;tick</translation>
+    </message>
+    <message>
+        <source>记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上</source>
+        <translation>A soft pop as a copy is taken, so after Ctrl+C there is no guessing whether it worked</translation>
+    </message>
+    <message>
+        <source>打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”</source>
+        <translation>You hear it once as you turn it on. Copies that are not recorded (password managers and the like) stay silent; it follows the volume of Windows’ System sounds</translation>
     </message>
     <message>
         <source>记录截图</source>

@@ -1025,6 +1025,9 @@ std::vector<Entry> buildCatalog()
     add(recording({"Clipboard/Images", QT_TRANSLATE_NOOP("AiSettings", "记录图片"), "clipboard", 0,
                     "The clipboard history keeps copied pictures too (independent of Win顺 screenshots when the screenshot plugin is on). Turning it on starts recording them, so that asks the user."},
         &Settings::clipboardImages));
+    add(boolean({"Clipboard/CopySound", QT_TRANSLATE_NOOP("AiSettings", "复制提示音"), "clipboard", 0,
+                    "A soft sound as something is copied and taken into the clipboard history, so the user hears that the copy worked. Windows' system sounds volume sets how loud."},
+        &Settings::clipboardCopySound));
     add(choice({"Clipboard/Screenshots", QT_TRANSLATE_NOOP("AiSettings", "记录截图"), "clipboard", 0,
                    "Which Win顺 screenshots (from the winshun.capture plugin) are recorded in the clipboard history (and screenshot history). Independent of Clipboard/Images. Recording more than before asks the user."},
         &Settings::clipboardScreenshots,

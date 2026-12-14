@@ -1343,6 +1343,10 @@
         <translation>Сохранять изображения</translation>
     </message>
     <message>
+        <source>复制提示音</source>
+        <translation>Звук копирования</translation>
+    </message>
+    <message>
         <source>记录截图</source>
         <translation>Сохранять скриншоты</translation>
     </message>
@@ -9007,6 +9011,22 @@
     <message>
         <source>记录图片</source>
         <translation>Сохранять картинки</translation>
+    </message>
+    <message>
+        <source>复制提示音</source>
+        <translation>Звук копирования</translation>
+    </message>
+    <message>
+        <source>声音;音效;提示音;复制音;响一声;sound;beep</source>
+        <translation>звук;сигнал;щелчок;копирование;sound;beep</translation>
+    </message>
+    <message>
+        <source>记下一次复制时轻响一声，按了 Ctrl+C 不用再猜有没有复制上</source>
+        <translation>Тихий щелчок при каждом копировании: после Ctrl+C не нужно гадать, скопировалось ли</translation>
+    </message>
+    <message>
+        <source>打开时先响一声。密码管理器等不记录的复制不响；音量跟着 Windows 的“系统声音”</source>
+        <translation>При включении звук проигрывается один раз. Незаписываемые копирования (менеджеры паролей и т. п.) беззвучны; громкость — как у «Системных звуков» Windows</translation>
     </message>
     <message>
         <source>记录截图</source>

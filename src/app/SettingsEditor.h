@@ -357,6 +357,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(int clipboardMaxDays READ clipboardMaxDays WRITE setClipboardMaxDays NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardMissingFiles READ clipboardMissingFiles WRITE setClipboardMissingFiles NOTIFY changed FINAL) // keep | hide | clean
     Q_PROPERTY(bool clipboardImages READ clipboardImages WRITE setClipboardImages NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardCopySound READ clipboardCopySound WRITE setClipboardCopySound NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardScreenshots READ clipboardScreenshots WRITE setClipboardScreenshots NOTIFY changed FINAL) // all | copied | off
     Q_PROPERTY(QString clipboardClickAction READ clipboardClickAction WRITE setClipboardClickAction NOTIFY changed FINAL) // select | copy | paste
     Q_PROPERTY(bool clipboardPlainByDefault READ clipboardPlainByDefault WRITE setClipboardPlainByDefault NOTIFY changed FINAL)
@@ -975,6 +976,8 @@ public:
     void setClipboardMissingFiles(const QString& mode);
     bool clipboardImages() const { return m_settings.clipboardImages; }
     void setClipboardImages(bool on);
+    bool clipboardCopySound() const { return m_settings.clipboardCopySound; }
+    void setClipboardCopySound(bool on);
     QString clipboardScreenshots() const { return m_settings.clipboardScreenshots; }
     void setClipboardScreenshots(const QString& mode);
     QString clipboardClickAction() const { return m_settings.clipboardClickAction; }
@@ -1561,6 +1564,7 @@ signals:
     void clipboardBackupChanged();
     void clipboardBackupRequested(const QString& path);
     void clipboardRestoreRequested(const QString& path);
+    void copySoundRequested(); // 复制提示音 switched on: to be heard once
     void explorerRestartRequested(); // Win+V changes hands when Explorer starts again
     void giveBackRequested(const QString& letter);
     void edited(const ws::Settings& settings);

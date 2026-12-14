@@ -1702,6 +1702,7 @@ void Clipboard::onWritten(std::optional<DWORD> sequence)
     }
     if (m_into == Into::Clipboard || m_into == Into::ClipboardThenGo) {
         m_pasting = false;
+        emit copied();
         // Copied only (Ctrl+C on an entry, 复制 in its menu) while Photoshop
         // is in front, the clipboard over it without the focus: it has not
         // left the front, its own Ctrl+V would paste what it read as it came

@@ -3270,6 +3270,16 @@ void SettingsEditor::setClipboardImages(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardCopySound(bool on)
+{
+    if (m_settings.clipboardCopySound == on)
+        return;
+    m_settings.clipboardCopySound = on;
+    commit();
+    if (on)
+        emit copySoundRequested();
+}
+
 void SettingsEditor::setClipboardScreenshots(const QString& mode)
 {
     if (m_settings.clipboardScreenshots == mode || (mode != u"all" && mode != u"copied" && mode != u"off"))
