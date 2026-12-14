@@ -2408,6 +2408,35 @@ private slots:
         QVERIFY(StyleMemory::fromJson(styles.toJson()) == styles);
     }
 
+    // GitHub #719: with a tool on, a click on a shape drawn earlier picks it
+    // (the wheel then sizes it); a drag from it still draws.
+    void aClickPicksAnEarlierShapeUnderATool()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(40, 40), QPoint(120, 100));
+        const quint32 rect = m.document().items.last().id;
+        m.setTool(toolIndex(Kind::Arrow));
+        drag(m, QPoint(200, 60), QPoint(300, 160));
+        const int rectWidth = findItem(m.document(), rect)->style.width;
+        click(m, pointOn(m, rect));
+        QCOMPARE(m.document().items.size(), 2); // nothing drawn by the click
+        QCOMPARE(m.selectedCount(), 1);
+        QCOMPARE(m.selection()[0].toMap().value(u"id"_s).toUInt(), rect);
+        QCOMPARE(m.tool(), toolIndex(Kind::Arrow)); // the tool stays
+        QVERIFY(m.wheel(120, 0));
+        QVERIFY(findItem(m.document(), rect)->style.width > rectWidth);
+        // Beside every shape: let go, as before.
+        click(m, QPoint(350, 250));
+        QCOMPARE(m.selectedCount(), 0);
+        QCOMPARE(m.document().items.size(), 2);
+        // A drag that begins on the rectangle's edge draws over it.
+        const QPoint edge = pointOn(m, rect);
+        drag(m, edge, edge + QPoint(60, 120));
+        QCOMPARE(m.document().items.size(), 3);
+    }
+
     void wheelSteps()
     {
         Rig rig;

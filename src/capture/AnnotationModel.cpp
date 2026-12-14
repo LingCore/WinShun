@@ -2192,8 +2192,17 @@ void AnnotationModel::finishGesture()
             return;
         }
     }
-    if (!command || !applied)
+    // A click that drew nothing, on a shape drawn earlier: that one is
+    // picked, the tool staying, to be sized, moved or deleted (GitHub #719).
+    const auto pickUnder = [this] {
+        if (const std::optional<quint32> hit = itemAt(d->pressAt))
+            m_picked = {*hit};
+    };
+    if (!command || !applied) {
+        if (command && gesture == Gesture::Draw && shortDrag)
+            pickUnder();
         return; // nothing was drawn: a click
+    }
     switch (gesture) {
     case Gesture::Draw: {
         auto* add = static_cast<annot::AddItems*>(command.get());
@@ -2211,6 +2220,8 @@ void AnnotationModel::finishGesture()
             nothing = shortDrag || annot::lassoPath(item).boundingRect().isEmpty();
         if (nothing) {
             touched(add->revert(m_document));
+            if (shortDrag)
+                pickUnder();
             return;
         }
         // A drag that ended on the number, or barely off it, drew no arrow:
