@@ -11932,7 +11932,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         files->add(root, "假日视频.mp4", 0);
         files->add(root, "报告.txt", 0);
         const auto work = files->add(root, "__work__", EntryFlag::Directory);
-        files->add(work, "direct.csv", 0);
+        files->setSize(files->add(work, "direct.csv", 0), packSize(3'500'000));
         files->add(files->add(work, "sub", EntryFlag::Directory), "nested.CSV", 0);
         files->add(root, "outside.csv", 0);
     }
@@ -12057,6 +12057,15 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
             "#392: a quick filter's own order was not in force");
         query(u":bigq 照片"_s); // typed on: still its order
         check(launcher.sort() == Launcher::LargestFirst, "#392: a quick filter's own order went with a word typed");
+        // Sorted by size, a folder's row says what it holds (GitHub #701).
+        query(u"work"_s);
+        launcher.setSort(Launcher::LargestFirst);
+        settle();
+        const auto* model = launcher.results();
+        check(first() == u"T:\\__work__"_s
+                && model->data(model->index(0), ResultModel::SizeRole).toString() == u"≈ "_s + sizeText(3'500'000),
+            "#701: a folder sorted by size does not show its size");
+        launcher.setSort(Launcher::BestMatch);
         query({});
         check(launcher.sort() == Launcher::BestMatch, "#392: the order chosen was not given back after the quick filter");
         query(u":bigq"_s);

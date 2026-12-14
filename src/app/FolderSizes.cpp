@@ -18,6 +18,11 @@ void FolderSizes::reset()
     m_values.clear();
 }
 
+QString FolderSizes::estimateText(std::uint64_t bytes)
+{
+    return tr("≈ %1").arg(sizeText(bytes));
+}
+
 QString FolderSizes::text(const QString& path)
 {
     if (const auto value = m_values.constFind(path); value != m_values.cend()) return *value;
@@ -38,8 +43,7 @@ QString FolderSizes::text(const QString& path)
         if (cancelled()) return;
         QMetaObject::invokeMethod(this, [this, path, generation, bytes] {
             if (generation != m_generation) return;
-            const QString text = bytes
-                ? tr("≈ %1").arg(sizeText(*bytes)) : tr("未知");
+            const QString text = bytes ? estimateText(*bytes) : tr("未知");
             m_values.insert(path, text);
             emit changed(path);
         }, Qt::QueuedConnection);

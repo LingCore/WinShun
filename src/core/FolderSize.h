@@ -51,4 +51,53 @@ inline std::optional<std::uint64_t> indexedFolderSize(const FileIndex& index, En
     return bytes;
 }
 
+// The same estimate for every folder of the index at once, by EntryId and
+// packed as a file's size is (packSize; kUnknownSize where none is known):
+// for sorting by size (GitHub #701), where walking each matched folder would
+// walk its subfolders again for every folder above them. One pass over the
+// entries adds each file into its folder, then each folder, its subfolders
+// first, into the one it is in. Caller holds a read lock.
+inline std::vector<FileSize> indexedFolderSizes(const FileIndex& index)
+{
+    constexpr std::uint8_t kKnown = 1, kUnknown = 2;
+    const std::size_t count = index.slotCount();
+    std::vector<std::uint64_t> bytes(count);
+    std::vector<std::uint32_t> subfolders(count); // not yet added into their folder
+    std::vector<std::uint8_t> seen(count);
+    for (std::size_t id = 0; id < count; ++id) {
+        const EntryScan& e = index.scan(static_cast<EntryId>(id));
+        if (e.isDeleted() || e.parent >= count)
+            continue;
+        if (e.isDir()) {
+            ++subfolders[e.parent];
+        } else if (const FileSize size = index.size(static_cast<EntryId>(id)); size != kUnknownSize) {
+            bytes[e.parent] += unpackSize(size);
+            seen[e.parent] |= kKnown;
+        } else {
+            seen[e.parent] |= kUnknown;
+        }
+    }
+    std::vector<EntryId> ready;
+    for (std::size_t id = 0; id < count; ++id) {
+        const EntryScan& e = index.scan(static_cast<EntryId>(id));
+        if (e.isDir() && !e.isDeleted() && subfolders[id] == 0)
+            ready.push_back(static_cast<EntryId>(id));
+    }
+    std::vector<FileSize> sizes(count, kUnknownSize);
+    while (!ready.empty()) {
+        const EntryId id = ready.back();
+        ready.pop_back();
+        if (seen[id] != kUnknown)
+            sizes[id] = packSize(bytes[id]);
+        const EntryScan& e = index.scan(id);
+        if (e.isDeleted() || e.parent >= count)
+            continue;
+        bytes[e.parent] += bytes[id];
+        seen[e.parent] |= seen[id];
+        if (--subfolders[e.parent] == 0)
+            ready.push_back(e.parent);
+    }
+    return sizes;
+}
+
 } // namespace ws

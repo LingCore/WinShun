@@ -3116,6 +3116,16 @@ private slots:
         QCOMPARE(names(out).last(), u"d.txt"_s);
         QCOMPARE(out.hits.front().size, packSize(100));
 
+        // A folder by what is in it (GitHub #701), among the files: work
+        // holds 2 000 500 bytes, old 50 300, the empty sub none; d.txt's
+        // size is not known.
+        o.order = {SortKey::Size, true};
+        QCOMPARE(names(searchNames(index, everything, o, pool, {})),
+            (QStringList {u"work"_s, u"b.txt"_s, u"old"_s, u"c.txt"_s, u"f.log"_s, u"e.txt"_s, u"a.txt"_s, u"sub"_s, u"d.txt"_s}));
+        o.order = {SortKey::Size, false};
+        QCOMPARE(names(searchNames(index, everything, o, pool, {})),
+            (QStringList {u"sub"_s, u"a.txt"_s, u"e.txt"_s, u"f.log"_s, u"c.txt"_s, u"old"_s, u"b.txt"_s, u"work"_s, u"d.txt"_s}));
+
         // By time: a time not known last either way.
         o.order = {SortKey::Modified, true};
         out = searchNames(index, txt, o, pool, {});
@@ -7362,6 +7372,44 @@ private slots:
         const EntryId folder = index.findPath(L"C:\\work");
         QCOMPARE(index.remove(folder), sizes.size() + 1);
         QCOMPARE(index.liveCount(), std::size_t {1});
+    }
+
+    // Every folder's size in one pass (sorting by size, GitHub #701) is what
+    // walking each folder says: nested folders, files of unknown size, and
+    // what was removed or moved.
+    void folderSizesAllAtOnce()
+    {
+        FileIndex index;
+        std::vector<EntryId> folders {index.addRoot("C:"), index.addRoot("D:")};
+        std::vector<EntryId> files;
+        for (int i = 0; i < 400; ++i) {
+            const EntryId in = folders[static_cast<std::size_t>(i * 7) % folders.size()];
+            if (i % 3 == 0) {
+                folders.push_back(index.add(in, "d" + std::to_string(i), EntryFlag::Directory));
+                continue;
+            }
+            files.push_back(index.add(in, "f" + std::to_string(i), 0));
+            if (i % 5 != 0)
+                index.setSize(files.back(), packSize(static_cast<std::uint64_t>(i) * 1009));
+        }
+        const EntryId blind = index.add(folders[0], "blind", EntryFlag::Directory);
+        index.add(blind, "unknown", 0);
+        const EntryId hollow = index.add(folders[0], "hollow", EntryFlag::Directory);
+        for (std::size_t i = 0; i < files.size(); i += 17)
+            index.remove(files[i]);
+        QVERIFY(index.remove(folders[5]) > 0);
+        QVERIFY(index.move(folders[9], hollow, "moved"));
+        folders.push_back(blind);
+        folders.push_back(hollow);
+
+        const std::vector<FileSize> all = indexedFolderSizes(index);
+        for (const EntryId id : folders) {
+            if (index.scan(id).isDeleted())
+                continue;
+            const std::optional<std::uint64_t> one = indexedFolderSize(index, id);
+            QCOMPARE(all[id], one ? packSize(*one) : kUnknownSize);
+        }
+        QCOMPARE(all[blind], kUnknownSize);
     }
 
     // An index that cannot be saved says at which step and why (a user's log
@@ -12154,6 +12202,13 @@ private slots:
             EntryId folder = index->addRoot(top.left(2).toStdString());
             for (const QString& name : top.mid(3).split(u'\\', Qt::SkipEmptyParts))
                 folder = index->add(folder, name.toStdString(), EntryFlag::Directory);
+            // What the index holds in the two folders: their sizes (GitHub #701).
+            const auto holding = [&](const char* name, std::uint64_t bytes) {
+                const EntryId dir = index->add(folder, name, EntryFlag::Directory);
+                index->setSize(index->add(dir, "held.dat", 0), packSize(bytes));
+            };
+            holding("zqdir-old", 5000);
+            holding("zqdir-new", 10);
         }
         SearchEngine engine(&service);
         QSignalSpy spy(&engine, &SearchEngine::resultsReady);
@@ -12200,6 +12255,22 @@ private slots:
         // A longer list only adds to the end of a shorter one (the next page).
         QCOMPARE(search(RankBy::Newest, {}, KindOrder::FilesFirst, 3),
             (L {u"zqfile-top.bin"_s, u"zqfile-mid.txt"_s, u"zqfile-low.md"_s}));
+        // By size the folders go by what is in them (GitHub #701): a typed
+        // folder's listing, and a search of the whole index.
+        QCOMPARE(search(RankBy::Match, {SortKey::Size, true}, KindOrder::FoldersFirst).mid(0, 2),
+            (L {u"zqdir-old"_s, u"zqdir-new"_s}));
+        QCOMPARE(search(RankBy::Match, {SortKey::Size, false}, KindOrder::FoldersFirst).mid(0, 2),
+            (L {u"zqdir-new"_s, u"zqdir-old"_s}));
+        spy.clear();
+        SearchEngine::Request anywhere;
+        anywhere.text = u"zqdir"_s;
+        anywhere.order = {SortKey::Size, true};
+        engine.submit(std::move(anywhere));
+        QVERIFY(spy.wait(5000));
+        QList<std::pair<QString, std::int64_t>> found;
+        for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+            found.append({r.name, r.size});
+        QCOMPARE(found, (QList<std::pair<QString, std::int64_t>> {{u"zqdir-old"_s, 5000}, {u"zqdir-new"_s, 10}}));
     }
 
     // GitHub #49 as users meet it: F1 in the index, but what was opened

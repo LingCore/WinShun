@@ -201,7 +201,8 @@ struct SearchResult {
     std::uint32_t modified = 0;
     std::uint32_t created = 0;
     // A file's size in bytes (as the index has it: within a hundred-thousandth
-    // past 16 MB, FileSize); -1 for a folder, or when not known.
+    // past 16 MB, FileSize); -1 when not known. A folder's only in a search
+    // sorted by size: the estimate of what the index holds in it (FolderSize.h).
     std::int64_t size = -1;
     // A folder the index holds nothing in (GitHub #391): marked 空文件夹, so
     // as not to be gone into for nothing. Never one that is hidden, on a

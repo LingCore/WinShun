@@ -603,8 +603,14 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
             return QString();
         return QDateTime::fromSecsSinceEpoch(r->modified).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
     case SizeRole:
-        if (r->isDir && !r->offline && !r->missing && m_folderSizesEnabled && m_folderSizes)
-            return m_folderSizes->text(r->path);
+        // A folder's: as the sort by size found it (GitHub #701), else worked
+        // out for the panel's rows.
+        if (r->isDir && !r->offline && !r->missing) {
+            if (r->size >= 0)
+                return FolderSizes::estimateText(static_cast<std::uint64_t>(r->size));
+            if (m_folderSizesEnabled && m_folderSizes)
+                return m_folderSizes->text(r->path);
+        }
         return (r->isApp() && !r->isPlugin()) || r->isDir || r->size < 0 ? QString() : sizeText(static_cast<std::uint64_t>(r->size));
     case OfflineRole:
         return r->offline;

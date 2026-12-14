@@ -1,11 +1,13 @@
 #include "NameSearch.h"
 
+#include "FolderSize.h"
 #include "TextUtil.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 
@@ -537,8 +539,13 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     const bool prefer = !options.preferred.empty() && !options.foldersOnly && options.rankBy == RankBy::Match
         && options.order.key == SortKey::Rank;
     const EntryFilter& filter = options.filter;
-    // The size of each match is read only when something asks for it.
-    const bool wantSize = filter.bySize() || options.order.key == SortKey::Size;
+    // The size of each match is read only when something asks for it. Sorted
+    // by size, a folder is as large as what is in it (GitHub #701): every
+    // folder's worked out once, by the first thread that matches one.
+    const bool bySize = options.order.key == SortKey::Size;
+    const bool wantSize = filter.bySize() || bySize;
+    std::once_flag folderSizesOnce;
+    std::vector<FileSize> folderSizes;
     const std::size_t slotCount = index.slotCount();
     const std::size_t slices = (slotCount + kSliceSize - 1) / kSliceSize;
     // Small result lists keep one heap per worker, reused across slices.
@@ -704,6 +711,10 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     .inside = inside.has_value(),
                     .fuzzy = matched.fuzzy,
                     .size = size};
+                if (bySize && e.isDir()) {
+                    std::call_once(folderSizesOnce, [&] { folderSizes = indexedFolderSizes(index); });
+                    hit.size = folderSizes[id];
+                }
                 if (!heap.mayAccept(hit))
                     continue;
                 if (inside) {

@@ -17,6 +17,7 @@ class FolderSizes : public QObject {
 public:
     explicit FolderSizes(std::function<std::shared_ptr<FileIndex>()> index, QObject* parent = nullptr);
     QString text(const QString& path);
+    static QString estimateText(std::uint64_t bytes); // "≈ 1.2 GB"
     void reset();
 signals:
     void changed(const QString& path);
