@@ -4954,8 +4954,8 @@
         <translation>Search is ready. You can install capture later.</translation>
     </message>
     <message>
-        <source>之后都能在设置里改。</source>
-        <translation>Change anytime in Settings.</translation>
+        <source>之后都能在设置里改：点搜索框左上角的 Logo 打开。</source>
+        <translation>Change anytime in Settings: click the logo at the top left of the search box.</translation>
     </message>
     <message>
         <source>稍后安装</source>

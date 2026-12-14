@@ -547,7 +547,7 @@ Window {
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 text: window.setup.captureReady ? qsTr("设置已保存。还能做什么？在搜索框打“帮助”。")
-                    : window.setup.committed ? qsTr("搜索已准备好，截图也可稍后安装。") : qsTr("之后都能在设置里改。")
+                    : window.setup.committed ? qsTr("搜索已准备好，截图也可稍后安装。") : window.page === 0 ? qsTr("之后都能在设置里改：点搜索框左上角的 Logo 打开。") : ""
             }
             Row {
                 id: buttons

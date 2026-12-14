@@ -22770,9 +22770,6 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
     }
     check(u"page_one_groups"_s, setup->page() == 0 && visible(u"onboardingSearch"_s) && visible(u"onboardingActivation"_s)
         && !visible(u"onboardingClipboard"_s) && !visible(u"onboardingCapture"_s));
-    check(u"next_button"_s, navigate(u"onboardingNext"_s));
-    check(u"page_two_groups"_s, setup->page() == 1 && !visible(u"onboardingSearch"_s) && !visible(u"onboardingActivation"_s)
-        && visible(u"onboardingClipboard"_s) && visible(u"onboardingCapture"_s));
     if (auto* summary = visualNamed(window->contentItem(), u"onboardingSummary"_s)) {
         report.insert(u"summary_geometry"_s, QJsonObject {{u"width"_s, summary->width()}, {u"height"_s, summary->height()},
             {u"implicit_height"_s, summary->implicitHeight()}, {u"visible"_s, summary->isVisible()},
@@ -22791,10 +22788,19 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
                     ++count;
             }
         }
-        check(u"page_two_summary_painted"_s, summary->isVisible() && summary->height() > 0 && count > 12);
+        check(u"page_one_summary_painted"_s, summary->isVisible() && summary->height() > 0 && count > 12);
+        // Two lines at most, beside the buttons: not cut off in any language.
+        check(u"page_one_summary_whole"_s, !summary->property("truncated").toBool());
     } else {
-        check(u"page_two_summary_painted"_s, false);
+        check(u"page_one_summary_painted"_s, false);
     }
+    // The keys to open it by, all of them inside their card in any language.
+    auto* activation = visualNamed(window->contentItem(), u"onboardingActivationChoice"_s);
+    check(u"activation_choice_fits"_s,
+        activation && activation->implicitWidth() <= activation->parentItem()->width() + 0.5);
+    check(u"next_button"_s, navigate(u"onboardingNext"_s));
+    check(u"page_two_groups"_s, setup->page() == 1 && !visible(u"onboardingSearch"_s) && !visible(u"onboardingActivation"_s)
+        && visible(u"onboardingClipboard"_s) && visible(u"onboardingCapture"_s));
     for (const QString& name : {u"onboardingClipboardToggle"_s, u"onboardingCaptureToggle"_s}) {
         auto* toggle = visualNamed(window->contentItem(), name);
         check(name + u"_visible"_s, toggle && toggle->isVisible() && toggle->width() >= toggle->implicitWidth()

@@ -4886,19 +4886,19 @@
     </message>
     <message>
         <source>双击 Ctrl</source>
-        <translation>Двойной Ctrl</translation>
+        <translation>Ctrl ×2</translation>
     </message>
     <message>
         <source>双击 Alt</source>
-        <translation>Двойной Alt</translation>
+        <translation>Alt ×2</translation>
     </message>
     <message>
         <source>双击 Shift</source>
-        <translation>Двойной Shift</translation>
+        <translation>Shift ×2</translation>
     </message>
     <message>
         <source>快捷键</source>
-        <translation>Горячая клавиша</translation>
+        <translation>Сочетание</translation>
     </message>
     <message>
         <source>试试按键</source>
@@ -4965,8 +4965,8 @@
         <translation>Поиск готов. Вы можете установить модуль снимков позже.</translation>
     </message>
     <message>
-        <source>之后都能在设置里改。</source>
-        <translation>Это всегда можно изменить в настройках.</translation>
+        <source>之后都能在设置里改：点搜索框左上角的 Logo 打开。</source>
+        <translation>Настройки открываются щелчком по логотипу в окне поиска.</translation>
     </message>
     <message>
         <source>稍后安装</source>
