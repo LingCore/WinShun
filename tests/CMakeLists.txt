@@ -1472,6 +1472,7 @@ target_include_directories(tst_clipremote PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_clipremote PRIVATE winshun_options wscore wscapture Qt6::Gui Qt6::Test
     wsonnx windowsapp user32 gdi32 shell32 ole32 version)
 set_target_properties(tst_clipremote PROPERTIES WIN32_EXECUTABLE FALSE)
+target_compile_definitions(tst_clipremote PRIVATE WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME tst_clipremote COMMAND tst_clipremote)
 set_tests_properties(tst_clipremote PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

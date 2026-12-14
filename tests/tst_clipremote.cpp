@@ -2,7 +2,8 @@
 // Made on another computer, as Remote Desktop brings them: offered first and
 // their data asked for later (delayed rendering), which can fail at first; and
 // carrying Win顺's own mark when that computer runs Win顺 too. Made in a web
-// editor: with a format of the page's own beside the text (GitHub #698).
+// editor: with a format of the page's own beside the text (GitHub #698). A
+// table copied with no text at all (GitHub #711).
 //
 // The tests run in a window station of their own, which has a clipboard of its
 // own: the user's is neither read nor replaced (the program starts itself
@@ -10,7 +11,11 @@
 
 #include "platform/ClipboardWatcher.h"
 
-#include <QCoreApplication>
+#include "CfHtml.h"
+
+#include <QGuiApplication>
+#include <QFile>
+#include <QImage>
 #include <QTest>
 
 #include <atomic>
@@ -118,6 +123,17 @@ public:
             setText(text);
             for (const auto& [name, data] : formats)
                 ::SetClipboardData(formatNamed(name), globalOf(data.constData(), static_cast<std::size_t>(data.size())));
+        });
+    }
+
+    // Only these formats, no text: by registered name, or a standard one's number.
+    void offerOnly(const std::vector<std::pair<QString, QByteArray>>& formats, const QByteArray& dib = {})
+    {
+        run([&] {
+            for (const auto& [name, data] : formats)
+                ::SetClipboardData(formatNamed(name), globalOf(data.constData(), static_cast<std::size_t>(data.size())));
+            if (!dib.isEmpty())
+                ::SetClipboardData(CF_DIB, globalOf(dib.constData(), static_cast<std::size_t>(dib.size())));
         });
     }
 
@@ -364,6 +380,78 @@ private slots:
         QCOMPARE(clipboardData(firefox).first(moz.size()), moz);
     }
 
+    // PowerPoint, cells or a whole table copied: HTML and its own format, no
+    // text. Recorded by the table's words, tab-separated as Excel copies, with
+    // both formats kept for pasting back a table (GitHub #711).
+    void aTableWithoutTextIsRecorded()
+    {
+        const QByteArray html = cfhtml::make(
+            "<table><col span=2><tr><td><p><span\r\n style='x'>4</span></p></td><td><p>5 &amp; 6</p></td></tr>"
+            "<tr><td><p>7</p></td><td><p>first\r\nline</p><p>second</p></td></tr></table>");
+        const QByteArray native = QByteArray("\x01\x02""art", 5);
+        const QString table = u"Art::Table ClipFormat"_s;
+        Owner office;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        office.offerOnly({{u"HTML Format"_s, html}, {table, native}});
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts(), QStringList {u"4\t5 & 6\n7\tfirst line second"_s}, 5000);
+        ClipCapture capture;
+        {
+            const std::lock_guard lock(heard.mutex);
+            capture = heard.last;
+        }
+        QCOMPARE(capture.kind, ClipKind::Text);
+        QCOMPARE(capture.html.first(html.size()), html);
+        const QList<ClipFormat> kept = unpackClipFormats(capture.formats);
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(kept.first().name, table);
+        std::atomic<int> written = -1;
+        watcher.write({.text = capture.text, .html = capture.html, .formats = capture.formats, .id = 3},
+            [&](auto sequence) { written = sequence ? 1 : 0; });
+        QTRY_COMPARE(written.load(), 1);
+        QCOMPARE(clipboardData(table).first(native.size()), native);
+        QCOMPARE(clipboardData(u"HTML Format"_s).first(html.size()), html);
+    }
+
+    // What PowerPoint 16 put on the clipboard for one column of a table.
+    void aColumnCopiedInPowerPointIsRecorded()
+    {
+        QFile file(QStringLiteral(WINSHUN_TEST_DATA "/clipboard/powerpoint-column.html"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        Owner office;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        office.offerOnly({{u"HTML Format"_s, file.readAll()}});
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts(), QStringList {u"2\n5\n8"_s}, 5000);
+    }
+
+    // A browser's "copy image" offers HTML around a bitmap: still the picture.
+    // HTML alone, with words and no table, is recorded by the words.
+    void htmlWithoutTextBesideAPictureStaysThePicture()
+    {
+        QImage image(4, 3, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        BITMAPINFOHEADER header {sizeof(BITMAPINFOHEADER), 4, -3, 1, 32, BI_RGB};
+        QByteArray dib(reinterpret_cast<const char*>(&header), sizeof header);
+        dib.append(reinterpret_cast<const char*>(image.constBits()), image.sizeInBytes());
+        Owner browser;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        browser.offerOnly({{u"HTML Format"_s, cfhtml::make("<img src=\"https://example.com/a.png\" alt=\"words\">")}}, dib);
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts().size(), 1, 5000);
+        {
+            const std::lock_guard lock(heard.mutex);
+            QCOMPARE(heard.last.kind, ClipKind::Image);
+            QCOMPARE(heard.last.width, 4);
+        }
+        browser.offerOnly({{u"HTML Format"_s, cfhtml::make("<div>one<br>two</div><style>p{}</style>")}});
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts().size(), 2, 5000);
+        QCOMPARE(heard.texts().last(), u"one\ntwo"_s);
+    }
+
     // This computer's own write, put back by a program that borrowed the
     // clipboard, is still its history entry.
     void thisComputersMarkIsItsOwnEntry()
@@ -387,7 +475,8 @@ int main(int argc, char** argv)
 {
     if (onTheUsersStation())
         return runOnOwnStation();
-    QCoreApplication app(argc, argv);
+    qputenv("QT_QPA_PLATFORM", "offscreen"); // no window: only the fonts a text document wants
+    QGuiApplication app(argc, argv);
     ClipRemoteTest test;
     return QTest::qExec(&test, argc, argv);
 }

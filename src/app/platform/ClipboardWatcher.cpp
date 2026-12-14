@@ -14,6 +14,9 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QScopeGuard>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextTable>
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -21,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <cwchar>
 #include <latch>
 #include <memory>
@@ -57,6 +61,7 @@ constexpr qsizetype kMaxText = 2 * 1024 * 1024; // characters: 4 MB, Windows' ow
 // Word may build a whole second representation on its UI thread when asked
 // for HTML, RTF or an OLE descriptor. The byte limit only applies afterwards.
 constexpr qsizetype kFormattedUpTo = 64 * 1024; // UTF-16 units; longer copies keep just their text
+constexpr SIZE_T kMaxWordsFromHtml = 4 * 1024 * 1024; // of HTML read for its words (no text copied)
 constexpr SIZE_T kMaxFormatBytes = 16 * 1024 * 1024;
 constexpr qsizetype kMaxObjectBytes = 32 * 1024 * 1024; // an equation's or an object's formats all together
 // Text with a formula or a picture among its words keeps a picture of how it
@@ -476,12 +481,13 @@ QString objectFormatName(UINT format)
 // its descriptor goes with it. Word's equation: its MathML, for programs that
 // read an equation from that. A web editor's chips (a #topic, a mention) are
 // only in the page's own formats, the text and HTML having spaces where they
-// were (GitHub #698). The text, RTF and HTML are kept as ever, for everything
-// else.
+// were (GitHub #698). A table from PowerPoint: what pastes back into it as one
+// (GitHub #711). The text, RTF and HTML are kept as ever, for everything else.
 QString documentFormatName(UINT format)
 {
     static const QStringList kept {u"Kingsoft Data Descriptor"_s, u"Kingsoft WPS 9.0 Format"_s, u"MathML"_s,
-        u"MathML Presentation"_s, u"Chromium Web Custom MIME Data Format"_s, u"application/x-moz-custom-clipdata"_s};
+        u"MathML Presentation"_s, u"Chromium Web Custom MIME Data Format"_s, u"application/x-moz-custom-clipdata"_s,
+        u"Art::Table ClipFormat"_s};
     QString name = registeredName(format);
     return kept.contains(name) ? name : QString();
 }
@@ -494,6 +500,94 @@ QString pictureFormatName(UINT format)
     if (format == CF_DIB)
         return u"CF_DIB"_s;
     return format == CF_ENHMETAFILE ? u"CF_ENHMETAFILE"_s : QString();
+}
+
+// A block's words as one line each: a <br> ends a line, a picture is nothing.
+QString blockWords(const QTextBlock& block)
+{
+    QString words = block.text();
+    words.replace(QChar::LineSeparator, u'\n');
+    words.replace(QChar::Nbsp, u' ');
+    words.remove(QChar::ObjectReplacementCharacter);
+    return words;
+}
+
+// The words of `frame`, a line a paragraph; a table's rows a line each, its
+// cells tab-separated, as Excel copies them.
+void appendWords(const QTextFrame* frame, QStringList& lines, bool& table)
+{
+    for (auto it = frame->begin(); !it.atEnd(); ++it) {
+        const QTextFrame* child = it.currentFrame();
+        if (!child) {
+            lines.append(blockWords(it.currentBlock()));
+        } else if (const auto* grid = qobject_cast<const QTextTable*>(child)) {
+            table = true;
+            for (int row = 0; row < grid->rows(); ++row) {
+                QStringList cells;
+                for (int column = 0; column < grid->columns(); ++column) {
+                    // A merged cell's words once, where it starts.
+                    const QTextTableCell cell = grid->cellAt(row, column);
+                    QStringList paragraphs;
+                    if (cell.row() == row && cell.column() == column) {
+                        for (auto inside = cell.begin(); !inside.atEnd(); ++inside) {
+                            const QString words = blockWords(inside.currentBlock()).simplified();
+                            if (!words.isEmpty())
+                                paragraphs.append(words);
+                        }
+                    }
+                    cells.append(paragraphs.join(u' '));
+                }
+                lines.append(cells.join(u'\t'));
+            }
+        } else {
+            appendWords(child, lines, table);
+        }
+    }
+}
+
+// The words of an "HTML Format" copy that came with none of its own
+// (PowerPoint's table cells, GitHub #711); `table`: there is one in it.
+QString htmlWords(const QByteArray& copied, bool& table)
+{
+    // The part copied, by the header's byte offsets; else from the first tag.
+    const auto offset = [&](const char* name) {
+        qsizetype at = copied.indexOf(name);
+        if (at < 0)
+            return qsizetype(-1);
+        at += qsizetype(std::strlen(name));
+        qsizetype value = 0;
+        for (; at < copied.size() && copied[at] >= '0' && copied[at] <= '9' && value <= copied.size(); ++at)
+            value = value * 10 + (copied[at] - '0');
+        return value;
+    };
+    qsizetype from = offset("StartFragment:");
+    qsizetype to = offset("EndFragment:");
+    if (from < 0 || to <= from || to > copied.size()) {
+        from = copied.indexOf('<');
+        to = copied.size();
+    }
+    if (from < 0)
+        return {};
+    QString html = QString::fromUtf8(copied.sliced(from, to - from)).trimmed();
+    // Rows or cells copied out of a table come without it.
+    for (const QStringView part : {u"<tr", u"<td", u"<th", u"<col", u"<tbody", u"<thead"}) {
+        if (html.startsWith(part, Qt::CaseInsensitive)) {
+            html = u"<table>"_s + html + u"</table>"_s;
+            break;
+        }
+    }
+    // Only words are wanted: nothing the page points to is fetched.
+    struct Words : QTextDocument {
+        QVariant loadResource(int, const QUrl&) override { return {}; }
+    } document;
+    document.setHtml(html);
+    QStringList lines;
+    appendWords(document.rootFrame(), lines, table);
+    while (!lines.isEmpty() && lines.constFirst().trimmed().isEmpty())
+        lines.removeFirst();
+    while (!lines.isEmpty() && lines.constLast().trimmed().isEmpty())
+        lines.removeLast();
+    return lines.join(u'\n');
 }
 
 QStringView appName(QStringView exe)
@@ -1114,6 +1208,26 @@ void ClipboardWatcher::read()
                 else if (options.images && capture.text.size() <= kLookUpTo
                     && options.copiesAsPicture.contains(appName(openedOwnerExe), Qt::CaseInsensitive))
                     keptFormats = timedRead(u"picture_formats", [] { return readKeptFormats(pictureFormatName); });
+            }
+        }
+    }
+    // No text at all, only HTML: PowerPoint's table cells, or a whole table of
+    // its (GitHub #711). Recorded by its words, as a table copy from Excel is.
+    // HTML round a picture (a browser's "copy image") stays the picture.
+    if (capture.text.isEmpty() && !hasText && ::IsClipboardFormatAvailable(f.html)) {
+        QByteArray html = withoutTrailingNuls(
+            timedRead(u"html", [&] { return readBytes(f.html, kMaxWordsFromHtml, nullptr, &refused); }, f.html));
+        bool table = false;
+        QString words = timedRead(u"html_words", [&] { return htmlWords(html, table); });
+        const bool pictured = ::IsClipboardFormatAvailable(CF_ENHMETAFILE)
+            || std::ranges::any_of(imageFormats(), [](UINT format) { return ::IsClipboardFormatAvailable(format) != FALSE; });
+        if (!words.trimmed().isEmpty() && (table || !pictured)) {
+            diagnostic[u"words_from_html"_s] = true;
+            capture.kind = kindOfText(words);
+            capture.text = std::move(words);
+            if (capture.text.size() <= kFormattedUpTo) {
+                capture.html = std::move(html);
+                keptFormats = timedRead(u"document_formats", [] { return readKeptFormats(documentFormatName); });
             }
         }
     }

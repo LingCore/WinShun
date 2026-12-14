@@ -6,3 +6,5 @@
 /tests/data/signed-index/* -text
 /tests/fixtures/archives/* -text
 /tests/data/copyq/** -text
+# What a program put on the clipboard, byte for byte: its header counts bytes.
+tests/data/clipboard/*.html -text
