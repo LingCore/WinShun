@@ -22,6 +22,7 @@
 #include "JournalBudget.h"
 #include "KeyListenerProtocol.h"
 #include "KeyPresses.h"
+#include "SaveDue.h"
 #include "ShortcutAgain.h"
 #include "TapTeller.h"
 #include "FileIndex.h"
@@ -17953,6 +17954,142 @@ private slots:
         QCOMPARE(ContentIndexer::orderOf(true, false, true), O::kCrowded);
         QCOMPARE(ContentIndexer::orderOf(false, true, true), O::kCrowded);
         QVERIFY(O::kKnown < O::kProfile && O::kProfile < O::kOther && O::kOther < O::kHidden && O::kHidden < O::kCrowded);
+    }
+
+    // GitHub #714: Win顺's data folder in the index when asked for: found by
+    // name; not in a list with nothing typed; its files never read for words
+    // unless the folder itself is searched; its plugins as they were.
+    void ownDataFolderIsSearchedByName()
+    {
+        using namespace std::chrono_literals;
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tree.path());
+        const QString data = top + u"\\data"_s;
+        const QString history = data + u"\\history.wsown"_s;
+        const QString plugin = data + u"\\plugins\\demo\\readme.wsown"_s;
+        const QString note = top + u"\\user\\note.wsown"_s;
+        for (const QString& path : {history, plugin, note}) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("needle\n") > 0);
+        }
+        CrawlRules rules; // as Settings::crawlRules() has them with searchOwnData
+        rules.lowPriorityPaths = {data.toStdWString(), (data + u"\\plugins"_s).toStdWString()};
+        auto options = walkedOptions(std::vector {top.toStdWString()}, rules);
+        options.content.enabled = true;
+        options.content.documents = false;
+        options.content.includeLowPriority = true;
+        options.content.extensions = {u"wsown"_s};
+        options.content.unread = {.data = data.toStdWString(), .index = {}, .plugins = (data + u"\\plugins"_s).toStdWString()};
+        options.contentTiming.start = 0ms;
+        options.contentTiming.gather = 0ms;
+        options.contentTiming.interval = 1h;
+        options.contentTiming.cooldown = 0ms;
+        options.contentTiming.settle = 20ms;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QTRY_COMPARE_WITH_TIMEOUT(service.contentIndex()->stats().documents, std::size_t {2}, 15'000);
+
+        SearchEngine engine(&service);
+        quint64 asked = 0;
+        QStringList found;
+        bool done = false;
+        connect(&engine, &SearchEngine::resultsReady, this, [&](quint64 id, const SearchResults& rows, auto, auto) {
+            if (id != asked)
+                return;
+            for (const auto& row : rows)
+                found.append(row.path);
+            done = true;
+        });
+        connect(&engine, &SearchEngine::contentResults, this, [&](quint64 id, const SearchResults& rows) {
+            if (id == asked) {
+                for (const auto& row : rows)
+                    found.append(row.path);
+            }
+        });
+        bool scanned = false;
+        connect(&engine, &SearchEngine::contentProgress, this, [&](quint64 id, quint64, quint64, bool complete) {
+            if (id == asked && complete)
+                scanned = true;
+        });
+        const auto names = [&](SearchEngine::Request request) {
+            done = false;
+            found.clear();
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 5'000); }();
+            return found;
+        };
+        SearchEngine::Request request;
+        request.scope = Scope::Files;
+        request.text = u"history"_s;
+        QVERIFY(names(request).contains(history));
+        request.text.clear();
+        request.browse = true; // the panel with nothing typed
+        request.limit = 100;
+        const QStringList all = names(request);
+        QVERIFY2(!all.contains(history), qPrintable(all.join(u' ')));
+        QVERIFY(all.contains(note) && all.contains(plugin));
+
+        const auto words = [&](SearchEngine::Request content) {
+            scanned = false;
+            found.clear();
+            asked = engine.submit(content);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(scanned, 10'000); }();
+            found.removeDuplicates();
+            found.sort();
+            return found;
+        };
+        SearchEngine::Request content;
+        content.scope = Scope::Content;
+        content.text = u"needle"_s;
+        content.contentExtensions = {u"wsown"_s};
+        content.contentInLowPriority = true;
+        content.contentThreads = 1;
+        QStringList expected {note, plugin};
+        expected.sort();
+        QCOMPARE(words(content), expected);
+        content.contentFolders = {data};
+        QVERIFY(words(content).contains(history)); // asked for by its folder: read
+        service.shutdown();
+    }
+
+    // Win顺 writes into its data folder all the time, the index among it: with
+    // that folder indexed, those writes alone are no reason to save the index.
+    void ownWritesAreNoReasonToSave()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tree.path());
+        const QString data = top + u"\\data"_s;
+        QVERIFY(QDir().mkpath(data) && QDir().mkpath(top + u"\\user"_s));
+        auto options = walkedOptions(std::vector {top.toStdWString()});
+        options.content.unread = {.data = data.toStdWString(), .index = {}, .plugins = (data + u"\\plugins"_s).toStdWString()};
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.saveSnapshot() && !service.unsaved().walked, 10'000);
+
+        const auto written = [&](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write("x") == 1;
+        };
+        const auto indexed = [&](const QString& path) {
+            const auto index = service.index();
+            const auto lock = index->readLock();
+            return index->findPath(path.toStdWString()) != kNoEntry;
+        };
+        QVERIFY(written(data + u"\\log.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexed(data + u"\\log.txt"_s), 10'000);
+        QVERIFY(!service.unsaved().walked);
+        QVERIFY(written(top + u"\\user\\mine.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexed(top + u"\\user\\mine.txt"_s), 10'000);
+        QVERIFY(service.unsaved().walked);
+        service.shutdown();
     }
 
     void localContentFolders()

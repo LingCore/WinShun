@@ -174,6 +174,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool pasteFileCtrlV READ pasteFileCtrlV WRITE setPasteFileCtrlV NOTIFY changed FINAL)
     Q_PROPERTY(bool pasteFileMenu READ pasteFileMenu WRITE setPasteFileMenu NOTIFY changed FINAL)
     Q_PROPERTY(bool includeRemovableDrives READ includeRemovableDrives WRITE setIncludeRemovableDrives NOTIFY changed FINAL)
+    Q_PROPERTY(bool searchOwnData READ searchOwnData WRITE setSearchOwnData NOTIFY changed FINAL)
     Q_PROPERTY(bool rescanOnStartup READ rescanOnStartup WRITE setRescanOnStartup NOTIFY changed FINAL)
     // 索引方式 (Settings::indexAccess, GitHub #21): auto | service | direct |
     // walk, and, as the app has it (setIndexAccessState): the way in use
@@ -750,6 +751,8 @@ public:
     Q_INVOKABLE void setOpusFolderMenu(bool on);
     bool includeRemovableDrives() const { return m_settings.includeRemovableDrives; }
     void setIncludeRemovableDrives(bool on);
+    bool searchOwnData() const { return m_settings.searchOwnData; }
+    void setSearchOwnData(bool on);
     bool rescanOnStartup() const { return m_settings.rescanOnStartup; }
     void setRescanOnStartup(bool on);
     QString indexAccess() const { return m_settings.indexAccess; }

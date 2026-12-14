@@ -1427,6 +1427,14 @@ void SettingsEditor::setIncludeRemovableDrives(bool on)
     commit();
 }
 
+void SettingsEditor::setSearchOwnData(bool on)
+{
+    if (m_settings.searchOwnData == on)
+        return;
+    m_settings.searchOwnData = on;
+    commit();
+}
+
 void SettingsEditor::setRescanOnStartup(bool on)
 {
     if (m_settings.rescanOnStartup == on)
@@ -4803,7 +4811,7 @@ QVariantList SettingsEditor::folders() const
         return std::ranges::find_if(
             m_folderStatuses, [&](const IndexService::FolderStatus& s) { return win32::equalsIgnoreCase(s.path, key); });
     };
-    const OwnFolders own = m_settings.ownFolders();
+    const OwnFolders own = m_settings.unindexedFolders();
     QVariantList list;
     for (qsizetype i = 0; i < m_settings.indexFolders.size(); ++i) {
         const QString path = rawDisplayPath(m_settings.indexFolders[i]);

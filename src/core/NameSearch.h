@@ -80,6 +80,8 @@ struct TypeCounts {
     std::vector<std::size_t> types; // as TypeTally::types
 };
 
+struct OwnFolders;
+
 struct NameSearchOptions {
     std::size_t limit = 100;
     bool foldersOnly = false;
@@ -122,6 +124,9 @@ struct NameSearchOptions {
     // `countOnly` nothing else is wanted: no hits are kept.
     const TypeTally* tally = nullptr;
     bool countOnly = false;
+    // Win顺's own folders (UnderOwn), left out: a list with nothing typed
+    // would be its clipboard pictures and logs. Not owned; null: none.
+    const OwnFolders* leaveOut = nullptr;
 };
 
 struct NameSearchOutput {

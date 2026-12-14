@@ -1860,6 +1860,45 @@ private slots:
         QVERIFY(settings.ownFolders().index.empty());
     }
 
+    // GitHub #714: asked for (off until then), the data folder's names are in
+    // the index, ranked with the program folders; a moved index stays out.
+    void ownDataFolderSearchedWhenAsked()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(!settings.searchOwnData);
+        settings.excludedPaths = {u"D:\\Work\\Skipped"_s}; // not %TEMP%, which the profile is in: that would win
+        const std::wstring data = QDir::toNativeSeparators(QDir(profile.path()).absolutePath()).toStdWString();
+        const std::wstring name = QDir(profile.path()).dirName().toStdWString();
+        QVERIFY(ws::Crawler(settings.crawlRules()).isExcludedPath(data + L"\\history.txt"));
+        QCOMPARE(settings.unindexedFolders(), settings.ownFolders());
+
+        settings.searchOwnData = true;
+        const ws::Crawler crawler(settings.crawlRules());
+        QVERIFY(!crawler.isExcludedPath(data + L"\\history.txt"));
+        QVERIFY(!crawler.isExcludedPath(data + L"\\clipboard\\1.png"));
+        QVERIFY(crawler.dirPriorityFlags(data, name) & ws::EntryFlag::LowPriority);
+        QVERIFY(crawler.dirPriorityFlags(data + L"\\plugins", L"plugins") & ws::EntryFlag::LowPriority);
+        QVERIFY(!settings.unindexedFolders().holds(data + L"\\history.txt"));
+        // The folders themselves are still told apart: what is in them is never read.
+        QVERIFY(settings.ownFolders().holds(data + L"\\history.txt"));
+
+        QTemporaryDir indexes;
+        settings.indexFolder = indexes.path();
+        const std::wstring moved = QDir::toNativeSeparators(indexes.path()).toStdWString();
+        QVERIFY(ws::Crawler(settings.crawlRules()).isExcludedPath(moved + L"\\index.bin"));
+        QVERIFY(settings.unindexedFolders().holds(moved + L"\\index.bin"));
+
+        settings.indexFolder.clear();
+        settings.save();
+        ws::Settings again;
+        again.load();
+        QVERIFY(again.searchOwnData);
+    }
+
     void opusTyping()
     {
         QTemporaryDir profile;

@@ -74,6 +74,9 @@ public:
         // (IndexService::Options::hidden): their files are not read either.
         CrawlRules hidden;
         std::vector<std::wstring> localFolders; // empty: all indexed local folders
+        // Win顺's own folders (Settings::ownFolders): where the index holds
+        // them for their names (searchOwnData), their files are not read.
+        OwnFolders unread;
 
         bool operator==(const Options&) const = default;
     };
@@ -332,6 +335,7 @@ public:
     private:
         ContentIndexer* m_indexer = nullptr;
         std::vector<std::wstring> m_localFolders;
+        OwnFolders m_unread;
         std::uint64_t m_scopeRevision = 0;
         std::vector<std::wstring> m_roots; // "C:\"
         std::vector<std::wstring> m_remote; // "\\nas\docs" (Volume::remote; unc::contains)

@@ -1017,6 +1017,7 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
     m_content = std::make_shared<ContentIndex>(indexfolder::contentPath(m_folder));
     m_watchWrites.store(m_options.content.enabled && m_options.content.local);
     m_contentFilter.store(std::make_shared<const ContentFilter>(ContentIndexer::filterOf(m_options.content)));
+    m_own.store(std::make_shared<const OwnFolders>(m_options.content.unread));
     m_contentShares.store(contentSharesOf(m_options.shares));
     ContentIndexer::Source source;
     source.index = [this] { return m_index.load(); };
@@ -1156,6 +1157,7 @@ void IndexService::setOptions(Options options)
         const bool watchWrites = options.content.enabled && options.content.local;
         const bool watchChanged = m_watchWrites.exchange(watchWrites) != watchWrites;
         m_contentFilter.store(std::make_shared<const ContentFilter>(ContentIndexer::filterOf(options.content)));
+        m_own.store(std::make_shared<const OwnFolders>(options.content.unread));
         m_options.content = options.content;
         m_contentIndexer->setOptions(std::move(options.content));
         if (watchChanged) {
@@ -3809,7 +3811,10 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
     const bool trackContent = m_watchWrites.load();
     applyChanges(*m_index.load(), changes, *crawler, m_shutdown.get_token(), {}, &links,
         trackContent ? &contentNotify : nullptr);
-    m_dirty = true;
+    // Win顺 writing in its own folders (in the index when asked for) is no
+    // reason to save it: the save writes there too.
+    if (const auto own = m_own.load(); std::ranges::any_of(changes, [&](const FsChange& c) { return !own->holds(c.path); }))
+        m_dirty = true;
     const bool wakeForPrune = autoLinkTouched && !scope->set();
     const bool wakeForLinks = !links.empty() && !scope->set();
     // Not here: walking or pruning them changes what is watched (ensureWatcher),

@@ -1453,6 +1453,7 @@ void Settings::load()
     excludedTypes = fileExtensions(readOrDefault(s, u"Index/ExcludedTypes"_s, d.excludedTypes).join(u' '));
     excludedFileNames = fileNamePatterns(readOrDefault(s, u"Index/ExcludedFileNames"_s, d.excludedFileNames).join(u';'));
     includeRemovableDrives = readOrDefault(s, u"Index/IncludeRemovableDrives"_s, d.includeRemovableDrives);
+    searchOwnData = readOrDefault(s, u"Index/SearchOwnData"_s, d.searchOwnData);
     selectedDrives.reset();
     if (s.contains(u"Index/Drives"_s)) {
         selectedDrives = QStringList{};
@@ -1977,6 +1978,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Index/ExcludedTypes"_s, excludedTypes);
     s.setValue(u"Index/ExcludedFileNames"_s, excludedFileNames);
     s.setValue(u"Index/IncludeRemovableDrives"_s, includeRemovableDrives);
+    s.setValue(u"Index/SearchOwnData"_s, searchOwnData);
     if (selectedDrives)
         s.setValue(u"Index/Drives"_s, *selectedDrives);
     else
@@ -2126,6 +2128,14 @@ OwnFolders Settings::ownFolders() const
     return own;
 }
 
+OwnFolders Settings::unindexedFolders() const
+{
+    OwnFolders own = ownFolders();
+    if (searchOwnData)
+        own.data.clear();
+    return own;
+}
+
 CrawlRules Settings::crawlRules() const
 {
     CrawlRules rules;
@@ -2138,12 +2148,15 @@ CrawlRules Settings::crawlRules() const
     // Our own files churn constantly (OwnFolders). But not the plugins
     // installed there (GitHub #406): found by name, as anything of the
     // user's, ranked with the program folders. Each one's .data folder too:
-    // a plugin's own files, written now and then.
+    // a plugin's own files, written now and then. With searchOwnData the data
+    // folder is found by name as well, ranked the same.
     const OwnFolders own = ownFolders();
-    for (const std::wstring& path : {own.data, own.index}) {
+    for (const std::wstring& path : {unindexedFolders().data, own.index}) {
         if (!path.empty())
             rules.excludedPaths.push_back(path);
     }
+    if (searchOwnData && !own.data.empty())
+        rules.lowPriorityPaths.push_back(own.data);
     rules.keptPaths.push_back(own.plugins);
     rules.lowPriorityPaths.push_back(own.plugins);
     for (const QString& n : excludedNames) {

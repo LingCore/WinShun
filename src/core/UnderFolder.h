@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Crawler.h"
 #include "FileIndex.h"
 
 #include <algorithm>
@@ -56,6 +57,29 @@ private:
     const FileIndex& m_index;
     std::vector<EntryId> m_folders;
     std::array<Slot, 4096> m_cache {};
+};
+
+// Whether an entry is one of Win顺's own that the index holds (OwnFolders:
+// in the data folder but not its plugins): names to be found, not things to
+// read or to list unasked. Use under a FileIndex read lock.
+class UnderOwn {
+public:
+    UnderOwn(const FileIndex& index, const OwnFolders& own)
+        : m_own(index, named({own.data, own.index}))
+        , m_plugins(index, named({own.plugins}))
+    {
+    }
+
+    bool operator()(EntryId id) { return m_own(id) && !m_plugins(id) && !m_plugins.contains(id); }
+
+private:
+    static std::vector<std::wstring> named(std::vector<std::wstring> folders)
+    {
+        std::erase_if(folders, [](const std::wstring& f) { return f.empty(); });
+        return folders;
+    }
+    UnderFolder m_own;
+    UnderFolder m_plugins;
 };
 
 } // namespace ws

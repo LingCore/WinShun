@@ -690,6 +690,9 @@ std::vector<Entry> buildCatalog()
     add(recording({"Index/IncludeRemovableDrives", QT_TRANSLATE_NOOP("AiSettings", "包括 U 盘和移动硬盘"), "scope", 2,
                     "Also indexes USB sticks and external drives while they are plugged in. Turning it on makes their files searchable, so that asks the user."},
         &Settings::includeRemovableDrives));
+    add(recording({"Index/SearchOwnData", QT_TRANSLATE_NOOP("AiSettings", "也搜索 Win顺 自己的数据文件夹"), "scope", 2,
+                    "Also finds by name what is in Win顺's own data folder (clipboard pictures, logs, settings, the index). Its files are never searched by content. Turning it on makes those names searchable, so that asks the user."},
+        &Settings::searchOwnData));
     add(boolean({"Index/RescanOnStartup", QT_TRANSLATE_NOOP("AiSettings", "启动时检查文件变化"), "scope", 2,
                     "Checks for files changed while Win顺 was not running, each time it starts."},
         &Settings::rescanOnStartup));

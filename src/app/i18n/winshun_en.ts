@@ -1889,6 +1889,10 @@
         <source>鼠标停在历史按钮上就展开</source>
         <translation>Open search history when the pointer rests on its button</translation>
     </message>
+    <message>
+        <source>也搜索 Win顺 自己的数据文件夹</source>
+        <translation>Also search WinShun&apos;s own data folder</translation>
+    </message>
 </context>
 <context>
     <name>AppearancePreview</name>
@@ -8616,8 +8620,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Nothing in these folders appears in results; manual input and environment variables like %TEMP% are supported</translation>
     </message>
     <message>
-        <source>Win顺 自己的数据文件夹本来就不收录；要找里面的文件，在搜索框里输入它的路径，临时搜一次</source>
-        <translation>WinShun&apos;s own data folder is not indexed either; to find a file in it, type its path in the search box and search it once</translation>
+        <source>Win顺 自己的数据文件夹默认不收录：可以打开下面的开关，或在搜索框里输入它的路径临时搜一次</source>
+        <translation>WinShun&apos;s own data folder is left out unless asked: turn on the switch below, or type its path in the search box to search it once</translation>
     </message>
     <message>
         <source>选择不需要搜索的文件夹</source>
@@ -12927,6 +12931,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>停在搜索框右上角的时钟图标上列出搜索历史，移开就收起；点一下图标则一直开着</source>
         <translation>Rest the pointer on the clock icon at the top right of the search box to list your search history; move away and it closes. Click the icon to keep it open.</translation>
+    </message>
+    <message>
+        <source>也搜索 Win顺 自己的数据文件夹</source>
+        <translation>Also search WinShun&apos;s own data folder</translation>
+    </message>
+    <message>
+        <source>数据目录;data;日志;剪贴板;设置文件</source>
+        <translation>data folder;data;logs;clipboard;settings file</translation>
+    </message>
+    <message>
+        <source>剪贴板图片、日志、设置和索引都在里面。打开后按名称能搜到，排在后面；不按内容搜，什么都没输入时的列表里也不出现</source>
+        <translation>Clipboard pictures, logs, settings and the index are in it. On: they are found by name and listed after other results; their contents are not searched, and they do not show while nothing is typed</translation>
     </message>
 </context>
 <context>

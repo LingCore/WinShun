@@ -317,6 +317,7 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
     options.content.includeLowPriority = settings.contentInLowPriority;
     options.content.documents = settings.contentDocuments;
     options.content.hidden = options.hidden;
+    options.content.unread = settings.ownFolders();
     for (const QString& path : settings.contentFolders)
         options.content.localFolders.push_back(Settings::indexFolderPath(path));
     if (folders)
@@ -11416,7 +11417,7 @@ void App::tellLauncherFolders()
         chosen.push_back(QString::fromStdWString(path));
     m_launcher->setChosenFolders(m_foldersInEffect, chosen, m_settings.folderHintDismissed);
     m_launcher->setExcludedFolders(m_settings.excludedPaths, m_settings.excludedNames, m_settings.everythingCompat,
-        m_settings.selectedDrives, m_settings.ownFolders());
+        m_settings.selectedDrives, m_settings.unindexedFolders());
 }
 
 void App::addFolderFromLauncher(const QString& path)

@@ -37,6 +37,8 @@ struct CrawlRules {
 // clipboard, logs and the index, written all the time) and, moved elsewhere,
 // the index's. The plugins installed in the data folder are indexed all the
 // same (GitHub #406). As the index names them; empty: none.
+// Asked for (Settings::searchOwnData, GitHub #714), the data folder's names
+// are indexed; its files are still not read for words (UnderOwn).
 struct OwnFolders {
     std::wstring data;
     std::wstring index; // moved out of data
