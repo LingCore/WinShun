@@ -867,15 +867,28 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
     const pathtext::TypedPath typed = regexTerms ? pathtext::TypedPath() : pathtext::splitTyped(text);
     struct Token { QString text; bool quotedLiteral; };
     std::vector<Token> tokens;
-    if (typed.folder.isEmpty()) {
-        for (const Piece& span : spans) {
-            const QString raw = text.sliced(span.start, span.end - span.start);
+    const auto addWords = [&](const QString& from, const std::vector<Piece>& words) {
+        for (const Piece& span : words) {
+            const QString raw = from.sliced(span.start, span.end - span.start);
             const QString word = queryWords(raw).value(0);
             if (!word.isEmpty())
                 tokens.push_back({word, raw.startsWith(u'"')});
         }
+    };
+    if (typed.folder.isEmpty()) {
+        addWords(text, spans);
     } else {
-        tokens.push_back({(typed.folder.endsWith(u'\\') ? typed.folder : typed.folder + u'\\') + typed.name.trimmed(), false});
+        const QString folder = typed.folder.endsWith(u'\\') ? typed.folder : typed.folder + u'\\';
+        const QString rest = typed.name.trimmed();
+        // No name starts with a space: after "\ " the folder's path has ended,
+        // and several words there are words, as 内容 reads them ("D:\ 报告 2025").
+        if (!typed.name.isEmpty() && typed.name.front().isSpace()
+            && (rest.startsWith(u'!') || std::ranges::any_of(rest, [](QChar c) { return c.isSpace(); }))) {
+            tokens.push_back({folder, false});
+            addWords(typed.name, pieces(typed.name));
+        } else {
+            tokens.push_back({folder + rest, false});
+        }
     }
     const QDateTime now = QDateTime::currentDateTime();
     for (auto [token, quotedLiteral] : tokens) {
