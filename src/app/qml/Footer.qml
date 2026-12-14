@@ -14,10 +14,8 @@ import WinShun
 // hints on the right (the three used most; the info button after them lists the rest;
 // before it 新版本 while a newer Win顺 waits),
 // then a button that clears the recent items (while there are some to clear),
-// the settings' gear (the Logo opens them too, but nothing about it says so,
-// GitHub #700), and in the panel at the very right its 列表 / 大图 switch.
-// The divider above shows work going on. Window movement belongs to the
-// visible header handles.
+// and in the panel at the very right its 列表 / 大图 switch. The divider above
+// shows work going on. Window movement belongs to the visible header handles.
 Item {
     id: footer
 
@@ -40,7 +38,8 @@ Item {
     // lay over what is typed there (GitHub #576); it goes under the window then.
     property real tipTop: 0
 
-    readonly property real hintsRight: tools.width > 0 ? tools.x - 8 : viewSwitch.visible ? viewSwitch.x - 10 : width - 18
+    readonly property real hintsRight: updateMark.visible ? updateMark.x - 8 : info.visible ? info.x - 8
+        : clearHistory.visible ? clearHistory.x - 8 : viewSwitch.visible ? viewSwitch.x - 10 : width - 18
 
     implicitHeight: compact ? 32 : Theme.footerHeight
 
@@ -412,133 +411,110 @@ Item {
         KeyHint { dpr: footer.dpr; id: tabHint; objectName: "footerTabHint"; readonly property bool wanted: label.length > 0 && label !== qsTranslate("ws::Launcher", "切换范围"); visible: wanted; keys: hints.keyHints.tabKeys || "Tab"; label: hints.keyHints.tab ?? "" }
     }
 
-    // The right end's buttons, the hidden ones taking no room.
-    Row {
-        id: tools
+    // A newer Win顺 is out (Launcher.updateVersion, while the tray icon has its
+    // badge): said here too, the place seen by who has the tray icon off or
+    // folded away, or was not there for the notice. A click shows what is new.
+    RowAction {
+        id: updateMark // not "update": the divider's update() above would find the button
+        objectName: "footerUpdate"
+        dpr: footer.dpr
+        visible: footer.launcher.updateVersion.length > 0
+        role: "footer"
+        iconSize: 18
+        iconName: "arrow-circle-up"
+        accent: true
+        // Its word while that costs no key hint and no word of the status
+        // (worked out from the icon alone: not from its own width, which
+        // depends on it); else the icon, in the accent's colour, says it.
+        readonly property real wordWidth: Math.ceil(wordMetrics.advanceWidth) + 12 // more than the icon alone
+        readonly property real anchorX: info.visible ? info.x : clearHistory.visible ? clearHistory.x
+                                        : viewSwitch.visible ? viewSwitch.x : footer.width
+        readonly property bool wordFits: hints.statusNeeds + hints.allWidth + wordWidth
+            <= anchorX - anchors.rightMargin - 32 - 8 - (order.visible ? 16 + order.width + 14 : 18) - 12
+        text: footer.compact || !wordFits ? "" : wordMetrics.text
+
+        TextMetrics {
+            id: wordMetrics
+            font.pixelSize: Theme.fontCaption
+            text: qsTr("新版本")
+        }
+        tip: qsTr("Win顺 %1 可以更新了，点这里看更新内容").arg(footer.launcher.updateVersion)
+        anchors.right: info.visible ? info.left : clearHistory.visible ? clearHistory.left
+                       : viewSwitch.visible ? viewSwitch.left : parent.right
+        anchors.rightMargin: info.visible || clearHistory.visible ? 2 : viewSwitch.visible ? 10 : 6
+        anchors.verticalCenter: parent.verticalCenter
+        Accessible.role: Accessible.Button
+        Accessible.name: updateMark.tip
+        onClicked: {
+            tip.dismiss()
+            footer.launcher.openUpdate()
+        }
+        Component.onCompleted: footer.frame.addControl(updateMark) // a button, not part of the drag area
+    }
+
+    // The launcher's other shortcuts, when it is clicked.
+    ShortcutsButton {
+        id: info
+        objectName: "shortcutsButton"
+        visible: footer.launcher.shortcutHelp
+
+        readonly property string modifier: footer.launcher.numberKeys === "alt" ? "Alt" : "Ctrl"
+        where: "launcher"
+        context: ({
+            previewKey: footer.launcher.previewHotkey,
+            openKey: footer.launcher.openHotkey,
+            historyModifier: !footer.launcher.queryHistoryEnabled || footer.launcher.historyKeys === "off" ? "" : footer.launcher.historyKeys === "alt" ? "Alt" : "Ctrl",
+            numberModifier: footer.launcher.numberKeys === "off" ? "" : modifier,
+            // typed in a folder's window (GitHub #110): where switchTypingFolder takes it
+            folderTyping: footer.launcher.typingFolder.length > 0
+                          && footer.launcher.scope !== Launcher.Content && !footer.launcher.panel
+        })
+
+        host: footer.launcher
+        frame: footer.frame
+        anchors.right: clearHistory.visible ? clearHistory.left : viewSwitch.visible ? viewSwitch.left : parent.right
+        anchors.rightMargin: clearHistory.visible ? 2 : viewSwitch.visible ? 10 : 6
+        anchors.verticalCenter: parent.verticalCenter
+    }
+
+    // Two clicks, as a row's delete button: the first arms it.
+    RowAction {
+        dpr: footer.dpr
+        id: clearHistory
+        objectName: "clearHistoryButton"
+
+        property bool armed: false
+
+        visible: footer.launcher.canClearHistory
+        role: "footer"
+        iconSize: 18 // match the footer's other icons (ShortcutsButton, sort, FileViewSwitch)
         anchors.right: viewSwitch.visible ? viewSwitch.left : parent.right
         anchors.rightMargin: viewSwitch.visible ? 8 : 6
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 2
-
-        // A newer Win顺 is out (Launcher.updateVersion, while the tray icon has
-        // its badge): said here too, the place seen by who has the tray icon off
-        // or folded away, or was not there for the notice. A click shows what
-        // is new.
-        RowAction {
-            id: updateMark // not "update": the divider's update() above would find the button
-            objectName: "footerUpdate"
-            dpr: footer.dpr
-            visible: footer.launcher.updateVersion.length > 0
-            role: "footer"
-            iconSize: 18
-            iconName: "arrow-circle-up"
-            accent: true
-            // Its word while that costs no key hint and no word of the status
-            // (worked out from the icon alone: not from its own width, which
-            // depends on it); else the icon, in the accent's colour, says it.
-            readonly property real wordWidth: Math.ceil(wordMetrics.advanceWidth) + 12 // more than the icon alone
-            // Where it ends: the row's end, less the buttons after it.
-            readonly property real rightEdge: [info, clearHistory, settingsKey].reduce(
-                (edge, button) => button.visible ? edge - button.width - tools.spacing : edge,
-                viewSwitch.visible ? viewSwitch.x - 8 : footer.width - 6)
-            readonly property bool wordFits: hints.statusNeeds + hints.allWidth + wordWidth
-                <= rightEdge - 32 - 8 - (order.visible ? 16 + order.width + 14 : 18) - 12
-            text: footer.compact || !wordFits ? "" : wordMetrics.text
-
-            TextMetrics {
-                id: wordMetrics
-                font.pixelSize: Theme.fontCaption
-                text: qsTr("新版本")
-            }
-            tip: qsTr("Win顺 %1 可以更新了，点这里看更新内容").arg(footer.launcher.updateVersion)
-            Accessible.role: Accessible.Button
-            Accessible.name: updateMark.tip
-            onClicked: {
-                tip.dismiss()
-                footer.launcher.openUpdate()
-            }
-            Component.onCompleted: footer.frame.addControl(updateMark) // a button, not part of the drag area
-        }
-
-        // The launcher's other shortcuts, when it is clicked.
-        ShortcutsButton {
-            id: info
-            objectName: "shortcutsButton"
-            visible: footer.launcher.shortcutHelp
-
-            readonly property string modifier: footer.launcher.numberKeys === "alt" ? "Alt" : "Ctrl"
-            where: "launcher"
-            context: ({
-                previewKey: footer.launcher.previewHotkey,
-                openKey: footer.launcher.openHotkey,
-                historyModifier: !footer.launcher.queryHistoryEnabled || footer.launcher.historyKeys === "off" ? "" : footer.launcher.historyKeys === "alt" ? "Alt" : "Ctrl",
-                numberModifier: footer.launcher.numberKeys === "off" ? "" : modifier,
-                // typed in a folder's window (GitHub #110): where switchTypingFolder takes it
-                folderTyping: footer.launcher.typingFolder.length > 0
-                              && footer.launcher.scope !== Launcher.Content && !footer.launcher.panel
-            })
-
-            host: footer.launcher
-            frame: footer.frame
-        }
-
-        // Two clicks, as a row's delete button: the first arms it.
-        RowAction {
-            dpr: footer.dpr
-            id: clearHistory
-            objectName: "clearHistoryButton"
-
-            property bool armed: false
-
-            visible: footer.launcher.canClearHistory
-            role: "footer"
-            iconSize: 18 // match the footer's other icons (ShortcutsButton, sort, FileViewSwitch)
-            iconName: "broom"
-            tip: armed ? "" : qsTr("清除最近使用记录")
-            text: armed ? qsTr("确认清除") : ""
-            danger: armed
-            onClicked: {
-                tip.dismiss()
-                if (armed) {
-                    armed = false
-                    footer.launcher.clearHistory()
-                } else {
-                    armed = true
-                    disarm.restart()
-                }
-            }
-            onVisibleChanged: armed = false
-            Component.onCompleted: footer.frame.addControl(clearHistory) // a button, not part of the drag area
-
-            Timer {
-                id: disarm
-                interval: 3000
-                onTriggered: clearHistory.armed = false
+        iconName: "broom"
+        tip: armed ? "" : qsTr("清除最近使用记录")
+        text: armed ? qsTr("确认清除") : ""
+        danger: armed
+        onClicked: {
+            tip.dismiss()
+            if (armed) {
+                armed = false
+                footer.launcher.clearHistory()
+            } else {
+                armed = true
+                disarm.restart()
             }
         }
+        onVisibleChanged: armed = false
+        Component.onCompleted: footer.frame.addControl(clearHistory) // a button, not part of the drag area
 
-        // Not in a dialog's search box: it has no room to spare, and is not
-        // where one looks for the settings.
-        RowAction {
-            id: settingsKey
-            objectName: "footerSettings"
-            dpr: footer.dpr
-            visible: !footer.compact
-            role: "footer"
-            iconSize: 18
-            iconName: "gear-six"
-            tip: qsTr("设置")
-            tipShortcut: "Ctrl+,"
-            Accessible.role: Accessible.Button
-            Accessible.name: settingsKey.tip
-            Accessible.onPressAction: footer.launcher.openSettings()
-            onClicked: {
-                tip.dismiss()
-                footer.launcher.openSettings()
-            }
-            Component.onCompleted: footer.frame.addControl(settingsKey) // a button, not part of the drag area
+        Timer {
+            id: disarm
+            interval: 3000
+            onTriggered: clearHistory.armed = false
         }
     }
+
     FileViewSwitch {
         id: viewSwitch
         visible: footer.launcher.panel
@@ -557,12 +533,10 @@ Item {
         host: footer.launcher
         ceiling: footer.tipTop
         dpr: footer.dpr
-        // The button the pointer rests on, else the order's chips.
-        readonly property RowAction button: updateMark.tipWanted ? updateMark : clearHistory.tipWanted ? clearHistory
-                                            : settingsKey.tipWanted ? settingsKey : null
         // Not while the sort menu is open: the tip would cover its last row (#44).
-        target: button ?? (order.tipWanted && order.visible && !sortMenu.open ? order : null)
-        text: button ? button.tip : order.tip
-        shortcut: button ? button.tipShortcut : "Ctrl+S"
+        target: updateMark.tipWanted ? updateMark : clearHistory.tipWanted ? clearHistory
+                : order.tipWanted && order.visible && !sortMenu.open ? order : null
+        text: updateMark.tipWanted ? updateMark.tip : clearHistory.tipWanted ? clearHistory.tip : order.tip
+        shortcut: updateMark.tipWanted || clearHistory.tipWanted ? "" : "Ctrl+S"
     }
 }
