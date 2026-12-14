@@ -2219,6 +2219,7 @@ Window {
             }
 
             PageTabs { // while searching, the rows that fit are shown from all of them
+                width: Math.min(implicitWidth, parent.width) // narrower than them: more lines
                 visible: !window.searching && labels.length > 0
                 labels: window.pageTabs[window.currentPage] ?? []
                 current: window.currentTab

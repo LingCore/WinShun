@@ -166,6 +166,29 @@ class AppearanceTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // What a Hook was given before its part was made reaches the part: a
+    // part's own "property var segments: []" comes to life as it completes,
+    // and used to take the place of what had been written (page tabs placed
+    // before their style's part lost the mark under the current one).
+    void hookStateSetBeforeItsPart()
+    {
+        qmlFolder();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport WinShun\n"
+                          "StyleHook { width: 100; height: 40; currentIndex: 1\n"
+                          "    segments: [{ x: 0, width: 40 }, { x: 40, width: 40 }]\n"
+                          "    part: Component { Item { property var segments: []; property int currentIndex: -1 } } }\n",
+            QUrl());
+        std::unique_ptr<QObject> made(component.create());
+        QVERIFY2(made, qPrintable(component.errorString()));
+        QQuickItem* part = made->property("item").value<QQuickItem*>();
+        QVERIFY(part);
+        QCOMPARE(part->property("currentIndex").toInt(), 1);
+        const QVariant segments = part->property("segments");
+        QCOMPARE((segments.canConvert<QJSValue>() ? segments.value<QJSValue>().toVariant() : segments).toList().size(), qsizetype(2));
+    }
+
     void inactiveBackdrop()
     {
         if (!win::backdropSupported()) QSKIP("Native backdrop needs Windows 11 22H2");

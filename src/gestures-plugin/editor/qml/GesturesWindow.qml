@@ -98,6 +98,7 @@ Window {
             }
             PageTabs {
                 id: pageTabs
+                width: Math.min(implicitWidth, parent.width) // narrower than them: more lines
                 objectName: "gesturesTabs"
                 labels: window.tabs
                 current: window.page

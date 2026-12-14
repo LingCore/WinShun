@@ -4743,6 +4743,11 @@ int runSettings(const QStringList& args)
             saved = saveGrab(window, out.filePath(name + u"-bottom.png"_s)) && saved;
         };
         grab(0, u"folders-admin"_s);
+        // Every tab of the page is in the window, at the narrowest width too.
+        int tabs = 0;
+        for (; QQuickItem* tab = visualNamed(window->contentItem(), u"pageTab%1"_s.arg(tabs)); ++tabs)
+            check(tab->isVisible() && tab->mapToScene({tab->width(), 0}).x() <= window->width(), "a page tab is cut off");
+        check(tabs == 6, "the search scope page's tabs were not found");
         editor->setAllDrives(false);
         for (const auto& value : editor->drives())
             editor->setDriveSelected(value.toMap().value(u"root"_s).toString(), false);

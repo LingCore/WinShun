@@ -67,6 +67,7 @@ Window {
             }
             PageTabs {
                 id: groupTabs
+                width: Math.min(implicitWidth, parent.width) // narrower than them: more lines
                 objectName: "captureGroupTabs"
                 labels: options.groups.map(group => group.title)
                 current: options.currentGroup

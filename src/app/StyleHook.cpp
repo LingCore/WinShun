@@ -527,6 +527,13 @@ void StyleHook::rebuild()
         applyExtraTo(made, 0);
 
     m_part->completeCreate();
+    // A part's own "property var segments: []" is applied as it completes,
+    // over what was written above: the list is written again, with a change
+    // made meanwhile, before m_item was there to take it.
+    for (const TargetBinding& binding : m_targets) {
+        if (binding.prop == PropSegments && (m_extraOverrideMask & propBit(binding.prop)) == 0)
+            mo->property(binding.metaIndex).write(made, propValue(binding.prop));
+    }
     if (made->size() != QSizeF(width(), height()))
         made->setSize(QSizeF(width(), height()));
 
