@@ -2889,14 +2889,16 @@ void App::applyHotkey()
 // hold a file with the left button and press the key).
 void App::dropPieForSelection()
 {
-    if (integrity::processElevated()) { // the pie is a helper's then, which takes drops only
-        m_messages->showNotification(tr("收藏圆盘"), tr("Win顺 以管理员身份运行时，圆盘只能用拖放呼出。"));
+    // As administrator the pie is a helper's (the user's rights, to take
+    // drops): what is selected is read here all the same, and handed to it.
+    const bool helped = integrity::processElevated();
+    if (helped ? !m_dropPieHelper : !m_dropPie)
         return;
-    }
-    if (!m_dropPie)
-        return;
-    if (m_dropPie->picking()) {
-        m_dropPie->cancel(); // its shortcut again: away
+    if (helped ? m_dropPieHelper->picking() : m_dropPie->picking()) { // its shortcut again: away
+        if (helped)
+            m_dropPieHelper->pick({}, {});
+        else
+            m_dropPie->cancel();
         return;
     }
     const HWND front = ::GetForegroundWindow();
@@ -2909,10 +2911,13 @@ void App::dropPieForSelection()
         if (SUCCEEDED(com))
             ::CoUninitialize();
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, files = std::move(files), at] {
-            if (!self || !self->m_dropPie)
+            if (!self)
                 return;
             if (files && !files->empty()) {
-                self->m_dropPie->openFor(at, *files);
+                if (self->m_dropPie)
+                    self->m_dropPie->openFor(at, *files);
+                else if (self->m_dropPieHelper && !self->m_dropPieHelper->pick(at, *files))
+                    self->m_messages->showNotification(tr("收藏圆盘"), tr("收藏圆盘还没准备好，请稍后再按一次。"));
                 return;
             }
             qInfo().noquote() << u"Drop pie: its shortcut with %1"_s.arg(files ? u"nothing selected"_s : u"no file window in front"_s);

@@ -13898,8 +13898,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Select the files in Explorer, on the desktop or in Directory Opus first, then press the shortcut.</translation>
     </message>
     <message>
-        <source>Win顺 以管理员身份运行时，圆盘只能用拖放呼出。</source>
-        <translation>While WinShun runs as administrator, the pie only comes up during a drag.</translation>
+        <source>收藏圆盘还没准备好，请稍后再按一次。</source>
+        <translation>The favorites pie is not ready yet; press the shortcut again in a moment.</translation>
     </message>
     <message>
         <source>收藏圆盘</source>

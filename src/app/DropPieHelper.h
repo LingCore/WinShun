@@ -11,6 +11,8 @@
 #include <QStringList>
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace ws {
 
@@ -30,6 +32,11 @@ public:
     ~DropPieHelper() override;
     void update(const Settings& settings);
     void retry(); // now, not at the next try: the shell is back (TaskbarCreated), or 重试
+    // 对选中的文件弹出 (GitHub #687) while Win顺 runs as administrator: the pie
+    // is the helper's, at `at` for `files`, so the move or copy is done with
+    // the user's own rights; no files puts it away. False: it is not up.
+    bool pick(POINT at, const std::vector<std::wstring>& files);
+    bool picking() const; // its pie is up for files picked
     // The helper's word that another program has the pie's key: shown only
     // when this says so (once ever, App::keyTakenFirstTime).
     void setKeyTakenGate(std::function<bool()> gate) { m_keyTakenGate = std::move(gate); }

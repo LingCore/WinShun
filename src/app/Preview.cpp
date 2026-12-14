@@ -11400,6 +11400,22 @@ void checkDropPieHelper(const QDir& output)
     const bool relayedFavorite = favorites.contains(file) && snapshotted
         && indexOfFavorite(snapshotted->favorites, file) >= 0
         && waitFor(folders(3)) && !QFile::exists(helper->profilePath() + u"/favorite-request.json"_s);
+    // 对选中的文件弹出 while Win顺 runs as administrator: the files are read
+    // there and handed to the helper's pie (GitHub #687); again, it goes.
+    POINT at {};
+    ::GetPhysicalCursorPos(&at);
+    QFile picked(file);
+    const bool written = picked.open(QIODevice::WriteOnly) && picked.write("x") == 1;
+    picked.close();
+    pump(600); // the lines so far relayed
+    const int linesBefore = helper->state().value(u"relayed_lines"_s).toInt();
+    const bool opened = helper->pick(at, {file.toStdWString()})
+        && waitFor([](const QJsonObject& state) { return state.value(u"picking"_s).toBool(); }) && helper->picking();
+    const bool closed = helper->pick(at, {}) && waitFor([](const QJsonObject& state) { return !state.value(u"picking"_s).toBool(); });
+    pump(600);
+    const int pickLines = helper->state().value(u"relayed_lines"_s).toInt() - linesBefore; // what its pie said
+    say(u"drop pie: the helper's pie for files picked: opened %1, closed %2"_s.arg(written && opened).arg(closed));
+    passed = passed && written && opened && closed;
     // Ended from outside (or crashed): started again by itself (GitHub #172).
     // Its two log lines (the exit, then running again) are expected here.
     const qint64 first = helper->state().value(u"pid"_s).toInteger();
@@ -11441,7 +11457,7 @@ void checkDropPieHelper(const QDir& output)
     pump(600);
     state = helper->state();
     const int relayed = state.value(u"relayed_lines"_s).toInt();
-    const bool relayedAll = relayed == 4;
+    const bool relayedAll = relayed == 4 + pickLines;
     qunsetenv("WINSHUN_LOG_INFO");
     g_warnings = before + std::max(0, g_warnings - before - 5 - relayed);
     win32::UniqueHandle child(::OpenProcess(SYNCHRONIZE, FALSE, DWORD(state.value(u"pid"_s).toInteger())));

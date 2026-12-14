@@ -13926,8 +13926,8 @@
         <translation>Сначала выделите файлы в Проводнике, на рабочем столе или в Directory Opus, затем нажмите сочетание клавиш.</translation>
     </message>
     <message>
-        <source>Win顺 以管理员身份运行时，圆盘只能用拖放呼出。</source>
-        <translation>Когда Win顺 запущен от имени администратора, круг вызывается только при перетаскивании.</translation>
+        <source>收藏圆盘还没准备好，请稍后再按一次。</source>
+        <translation>Круг избранного ещё не готов: нажмите сочетание клавиш ещё раз чуть позже.</translation>
     </message>
     <message>
         <source>收藏圆盘</source>

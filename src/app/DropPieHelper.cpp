@@ -22,6 +22,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -229,6 +230,25 @@ void DropPieHelper::retry()
     start();
 }
 
+bool DropPieHelper::pick(POINT at, const std::vector<std::wstring>& files)
+{
+    if (!m_process.valid() || ::WaitForSingleObject(m_process.get(), 0) != WAIT_TIMEOUT
+        || !QFile::exists(m_profile.filePath(u"ready"_s)))
+        return false;
+    QJsonArray paths;
+    for (const std::wstring& file : files)
+        paths.append(QString::fromStdWString(file));
+    // The shortcut just pressed was this process's: the helper may take the front.
+    ::AllowSetForegroundWindow(::GetProcessId(m_process.get()));
+    return save(m_profile.filePath(u"pick.json"_s),
+        QJsonDocument(QJsonObject {{u"x"_s, int(at.x)}, {u"y"_s, int(at.y)}, {u"files"_s, paths}}).toJson(QJsonDocument::Compact));
+}
+
+bool DropPieHelper::picking() const
+{
+    return state().value(u"running"_s).toBool() && state().value(u"picking"_s).toBool();
+}
+
 void DropPieHelper::start()
 {
     if (!m_profile.isValid() || (m_process.valid() && ::WaitForSingleObject(m_process.get(), 0) == WAIT_TIMEOUT)) return;
@@ -245,6 +265,7 @@ void DropPieHelper::start()
     m_shellSince = startedAt(shell);
     QFile::remove(m_profile.filePath(u"stop"_s));
     QFile::remove(m_profile.filePath(u"ready"_s));
+    QFile::remove(m_profile.filePath(u"pick.json"_s)); // asked of the last run
     QFile::remove(m_profile.filePath(u"helper.log"_s)); // the last run's, read already
     m_logRead = 0;
     const QString args = u"--drop-pie-helper %1 --profile \"%2\""_s.arg(::GetCurrentProcessId()).arg(m_profile.path());
@@ -475,7 +496,7 @@ int runDropPieHelper(const QStringList& arguments)
     const auto ready = [&] {
         QJsonObject state {{u"pid"_s, qint64(::GetCurrentProcessId())},
             {u"elevated"_s, integrity::processElevated()}, {u"folders"_s, pie.noFolders() ? 0 : pie.sectors().size()},
-            {u"theme"_s, settings.theme}, {u"keyboard_input"_s, keyboardInput(listener.window())}};
+            {u"theme"_s, settings.theme}, {u"keyboard_input"_s, keyboardInput(listener.window())}, {u"picking"_s, pie.picking()}};
         if (keyRefused) state.insert(u"key_refused"_s, qint64(keyRefused));
         const QByteArray next = QJsonDocument(state).toJson(QJsonDocument::Compact);
         if (next != written && save(profile + u"/ready"_s, next)) written = next;
@@ -487,6 +508,19 @@ int runDropPieHelper(const QStringList& arguments)
         const QByteArray next = read(profile + u"/favorites.json"_s);
         if (!next.isEmpty() && next != previous) { previous = next; favorites.load(); }
         appearance();
+        // 对选中的文件弹出 (DropPieHelper::pick).
+        const QString pickPath = profile + u"/pick.json"_s;
+        if (const QByteArray asked = read(pickPath); !asked.isEmpty()) {
+            QFile::remove(pickPath);
+            const QJsonObject json = QJsonDocument::fromJson(asked).object();
+            std::vector<std::wstring> files;
+            for (const QJsonValue& file : json.value(u"files"_s).toArray())
+                files.push_back(file.toString().toStdWString());
+            if (files.empty())
+                pie.cancel();
+            else
+                pie.openFor({json.value(u"x"_s).toInt(), json.value(u"y"_s).toInt()}, files);
+        }
         ready();
     });
     QTimer lifetime;
@@ -497,6 +531,7 @@ int runDropPieHelper(const QStringList& arguments)
     });
     lifetime.start();
     QObject::connect(&pie, &DropPie::sectorsChanged, &engine, ready);
+    QObject::connect(&pie, &DropPie::pickingChanged, &engine, ready);
     ready();
     return QCoreApplication::exec();
 }
