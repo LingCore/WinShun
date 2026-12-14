@@ -2315,4 +2315,45 @@ void GestureSession::reset()
     m_chordsSet = false;
 }
 
+void WindowDrag::press(int x, int y, int startDistance) noexcept
+{
+    m_state = State::Pressed;
+    m_x = x;
+    m_y = y;
+    m_start = startDistance;
+}
+
+WindowDrag::Step WindowDrag::move(int x, int y) noexcept
+{
+    if (m_state == State::Moving)
+        return Step::Move;
+    if (m_state != State::Pressed || (std::abs(x - m_x) < m_start && std::abs(y - m_y) < m_start))
+        return Step::None;
+    m_state = State::Moving;
+    return Step::Begin;
+}
+
+WindowDrag::Step WindowDrag::release() noexcept
+{
+    const State was = std::exchange(m_state, State::Idle);
+    return was == State::Moving ? Step::End : was == State::Pressed ? Step::Click : Step::None;
+}
+
+Grab grabAt(int x, int y, const Rect& window, int width, int height)
+{
+    const auto share = [](int from, int side, int newSide) {
+        return side <= 0 ? 0 : static_cast<int>(std::lround(static_cast<double>(std::clamp(from, 0, side)) * newSide / side));
+    };
+    const int w = std::max(width, 1);
+    const int h = std::max(height, 1);
+    return {share(x - window.left, window.right - window.left, w), share(y - window.top, window.bottom - window.top, h), w, h};
+}
+
+Rect draggedTo(const Grab& grab, int x, int y, int width, int height)
+{
+    const int left = x - static_cast<int>(std::lround(static_cast<double>(grab.x) * width / grab.width));
+    const int top = y - static_cast<int>(std::lround(static_cast<double>(grab.y) * height / grab.height));
+    return {left, top, left + width, top + height};
+}
+
 } // namespace gestures

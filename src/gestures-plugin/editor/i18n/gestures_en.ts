@@ -388,6 +388,14 @@
         <source>恢复默认</source>
         <translation>Restore defaults</translation>
     </message>
+    <message>
+        <source>Alt + 中键拖动移动窗口</source>
+        <translation>Alt + middle-drag moves a window</translation>
+    </message>
+    <message>
+        <source>按住 Alt 和鼠标中键拖动，指针下面的窗口跟着走，最大化的先还原；只点一下不拖，仍是原来的点击。开着时 Alt + 中键拖动不再画手势。不少 3D 软件用它转视角，可以加进下面的排除名单</source>
+        <translation>Hold Alt and drag with the middle button to move the window under the pointer; a maximized one is restored first, and a click without dragging is still a click. Alt + middle-drag draws no gesture then. Many 3D programs use it to turn the view: add them to the list below</translation>
+    </message>
 </context>
 <context>
     <name>GestureList</name>

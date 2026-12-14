@@ -356,6 +356,16 @@ void GestureEditor::setCornersInExcluded(bool on)
     emit saveRequested({{u"cornersInExcluded"_s, on}});
 }
 
+void GestureEditor::setAltDrag(bool on)
+{
+    if (m_altDrag == on)
+        return;
+    m_altDrag = on;
+    remember(m_pendingAltDrag, onOff(on));
+    emit altDragChanged();
+    emit saveRequested({{u"altDrag"_s, on}});
+}
+
 void GestureEditor::setCornerDelay(int ms)
 {
     const int clamped = gestures::clampCornerDwell(ms);
@@ -451,6 +461,7 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);
     flag("cornersInExcluded", m_cornersInExcluded, m_pendingCornersInExcluded, m_heardCornersInExcluded,
         &GestureEditor::cornersInExcludedChanged);
+    flag("altDrag", m_altDrag, m_pendingAltDrag, m_heardAltDrag, &GestureEditor::altDragChanged);
     if (state.value(u"cornerDelay"_s).isDouble()) {
         const int incoming = gestures::clampCornerDwell(state.value(u"cornerDelay"_s).toInt(gestures::kDefaultCornerDwellMs));
         const QString text = QString::number(incoming);

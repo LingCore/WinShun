@@ -152,12 +152,22 @@ private:
     bool edgeWheeled(const Shared& s, POINT pt, int delta);
     void touchEdge(int edge, POINT pt);
     bool eligible(POINT pt, MouseButton button, HWND& under, std::wstring& program, Modifiers& modifiers);
+    // The top-level window under `pt` a press there may be taken from (null:
+    // left alone), the window itself in `under` and its program.
+    HWND takeableAt(POINT pt, HWND& under, std::wstring& program);
+    // Alt + the middle button moves a window (WindowDrag). No value: the
+    // message is not part of that; else whether it is held back.
+    std::optional<bool> dragWindow(WPARAM message, const MSLLHOOKSTRUCT& info);
+    HWND movableAt(POINT pt);
+    void dragPointerTo(POINT pt);
     bool frontEligible(std::wstring* program);
     void endPress();
 
     // The window thread.
     void windowThread(std::promise<bool>* ready);
     LRESULT onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+    void dragBegan(HWND root, POINT down);
+    void dragTo(POINT at);
     void began(POINT down, HWND under, MouseButton button, Modifiers modifiers);
     void render();
     void hideTrail();
@@ -245,6 +255,15 @@ private:
     POINT m_touchedAt {};
     WheelNotches m_edgeNotches;
     SelectWatch m_select; // the left button's presses, while the bar is on
+    WindowDrag m_drag;
+    HWND m_dragRoot = nullptr; // the window it was taken on, and where
+    POINT m_dragDown {};
+
+    // The pointer's latest place while a window is dragged, and whether the
+    // window thread has been told: it moves the window there, skipping those
+    // it had no time for.
+    std::atomic<std::uint64_t> m_dragAt {0};
+    std::atomic_bool m_dragPosted {false};
 
     // Window thread only.
     SelectWatch::Span m_span; // what was last selected over, for offerBar
@@ -287,6 +306,8 @@ private:
     HBITMAP m_bitmap = nullptr;
     void* m_bits = nullptr;
     SIZE m_capacity {};
+    HWND m_moving = nullptr; // the window being dragged
+    Grab m_grab;
     ULONG_PTR m_gdiplus = 0;
     Cards m_cards;
     EdgeMark m_edgeMark;

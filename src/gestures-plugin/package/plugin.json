@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.gestures",
   "name": {"zh": "鼠标手势", "en": "Mouse gestures"},
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": {"zh": "按住右键、中键或侧键画一下，或配合另一个鼠标键做组合手势：后退、关窗口、切标签页；选中文字后弹出工具条、画一下或按快捷键：复制、搜索、翻译、生成二维码；画个圈、推到屏幕角落、在屏幕边上来回蹭、贴着屏幕边滚滚轮、按住手势键滚滚轮，都能设成按键、打开程序、输入文字或关机重启。可以只在某个程序里、某个角落里生效。要在管理员身份运行的窗口里用，让 Win顺 也以管理员身份运行", "en":"Hold the right, middle or side button and draw, or combine with a second mouse button: back, close the window, switch tabs. Select words and a toolbar comes up, or draw or press a shortcut: copy, search, translate, a QR code. Circles, the screen's corners and edges, the wheel at a screen edge or with a trigger button held can press keys, open programs, type text, shut down or restart. A rule can hold in one program or one corner only. For windows run as administrator, run WinShun as administrator too"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -37,6 +37,7 @@
     {"key": "cornerDelay", "type": "number", "title": {"zh": "角落停留多久才触发", "en": "Time in a corner before it triggers"}, "hint": {"zh": "鼠标推到角落后要停留这么久才执行，防止手滑碰到（100–2000 毫秒，默认 150）", "en": "How long the pointer stays in a corner before its rule is done, so that a slip does not trigger it (100–2000 ms, 150 by default)"}, "min": 100, "max": 2000, "step": 50, "unit": "ms", "default": 150},
     {"key": "trail", "type": "bool", "title": {"zh": "画出轨迹和将要做的事", "en": "Draw the trail and what it will do"}, "hint": {"zh": "也管“已复制”这类小提示", "en": "Also the small notes such as “Copied”"}, "default": true},
     {"key": "fullScreen", "type": "bool", "title": {"zh": "全屏的程序里也用手势", "en": "Gestures in full-screen programs too"}, "hint": {"zh": "关着时，游戏、放幻灯片、全屏看视频时右键和平常一样，角落和屏幕边也不触发", "en": "Off: in games, slide shows and full-screen video the right button is plain, and the corners and edges do nothing"}, "default": false},
+    {"key": "altDrag", "type": "bool", "title": {"zh": "Alt + 中键拖动移动窗口", "en": "Alt + middle-drag moves a window"}, "hint": {"zh": "按住 Alt 和鼠标中键拖动，指针下面的窗口跟着走，最大化的先还原；只点一下不拖，仍是原来的点击。开着时 Alt + 中键拖动不再画手势。不少 3D 软件用它转视角，可以加进排除名单。默认关着", "en": "Hold Alt and drag with the middle button to move the window under the pointer; a maximized one is restored first, and a click without dragging is still a click. Alt + middle-drag draws no gesture then. Many 3D programs use it to turn the view: list them among the programs left alone. Off by default"}, "default": false},
     {"key": "brightnessStep", "type": "number", "title": {"zh": "亮度调节步长", "en": "Brightness step"}, "hint": {"zh": "每次“亮度加”或“亮度减”调整的百分比（1%–25%）", "en": "Percentage change per Brightness up or down action (1%–25%)"}, "min": 1, "max": 25, "step": 1, "unit": "%", "default": 5}
   ]
 }

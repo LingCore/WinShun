@@ -511,6 +511,7 @@ struct Settings {
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
     bool bar = false; // the bar of buttons by words just selected (划词工具条)
     bool barOnly = false;
+    bool altDrag = false; // Alt + the middle button moves the window under the pointer (WindowDrag)
 };
 
 // Only the engine and the launcher's status list see this copy. Keep every
@@ -750,5 +751,48 @@ private:
     int m_sum = 0;
     int m_where = -1;
 };
+
+// ---- Alt + middle button: the window under the pointer follows it ----
+
+// The setting "altDrag" (GitHub #717). The press is held back; once the
+// pointer has gone `startDistance` pixels the window goes with it until the
+// button is let go; let go before that, the click is sent on to the program.
+class WindowDrag {
+public:
+    enum class State { Idle, Pressed, Moving };
+    enum class Step { None, Begin, Move, End, Click };
+
+    State state() const noexcept { return m_state; }
+    void press(int x, int y, int startDistance) noexcept;
+    // The pointer moved: Begin once it has gone far enough, Move from then on.
+    Step move(int x, int y) noexcept;
+    // The middle button let go: End when the window was moving, else Click.
+    Step release() noexcept;
+    // The release never came (a secure desktop came up) or another button was
+    // pressed: the window stays where it is.
+    void drop() noexcept { m_state = State::Idle; }
+
+private:
+    State m_state = State::Idle;
+    int m_x = 0;
+    int m_y = 0;
+    int m_start = 0;
+};
+
+// Where the pointer holds the window it moves: (x, y) from its corner, of
+// `width` by `height`.
+struct Grab {
+    int x = 0;
+    int y = 0;
+    int width = 1;
+    int height = 1;
+};
+// (x, y) in `window`, as that window will be once it is `width` by `height`
+// (a maximized one restored): the same share of each side.
+Grab grabAt(int x, int y, const Rect& window, int width, int height);
+// Where the window goes with the pointer at (x, y) while it is `width` by
+// `height`: what it is by now may differ (crossed to a screen of another
+// DPI), and the same share of each side stays under the pointer.
+Rect draggedTo(const Grab& grab, int x, int y, int width, int height);
 
 } // namespace gestures

@@ -37,6 +37,8 @@ class GestureEditor : public QObject {
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // The corners and edges work in the programs left alone too (GitHub #651).
     Q_PROPERTY(bool cornersInExcluded READ cornersInExcluded WRITE setCornersInExcluded NOTIFY cornersInExcludedChanged)
+    // Alt + the middle button drags the window under the pointer (GitHub #717).
+    Q_PROPERTY(bool altDrag READ altDrag WRITE setAltDrag NOTIFY altDragChanged)
     // How long the pointer stays in a corner before its rule is done, ms.
     Q_PROPERTY(int cornerDelay READ cornerDelay WRITE setCornerDelay NOTIFY cornerDelayChanged)
     // Enabled trigger mouse buttons ("right", "middle", "x1", "x2"), at least one.
@@ -71,6 +73,7 @@ public:
     bool paused() const { return m_paused; }
     int brightnessStep() const { return m_brightnessStep; }
     bool cornersInExcluded() const { return m_cornersInExcluded; }
+    bool altDrag() const { return m_altDrag; }
     int cornerDelay() const { return m_cornerDelay; }
     QStringList buttons() const;
     QStringList excluded() const { return m_excluded; }
@@ -84,6 +87,7 @@ public:
     void setPaused(bool on);
     void setBrightnessStep(int step);
     void setCornersInExcluded(bool on);
+    void setAltDrag(bool on);
     void setCornerDelay(int ms);
     void setChinese(bool chinese);
     void setWindow(QWindow* window) { m_window = window; }
@@ -146,6 +150,7 @@ signals:
     void pausedChanged();
     void brightnessStepChanged();
     void cornersInExcludedChanged();
+    void altDragChanged();
     void cornerDelayChanged();
     void buttonsChanged();
     void excludedChanged();
@@ -183,6 +188,7 @@ private:
     bool m_paused = false;
     int m_brightnessStep = 5;
     bool m_cornersInExcluded = false;
+    bool m_altDrag = false;
     int m_cornerDelay = gestures::kDefaultCornerDwellMs;
     std::vector<gestures::MouseButton> m_buttons = gestures::defaultTriggerButtons();
     QStringList m_excluded;
@@ -201,6 +207,7 @@ private:
     QStringList m_pendingPaused;
     QStringList m_pendingBrightnessStep;
     QStringList m_pendingCornersInExcluded;
+    QStringList m_pendingAltDrag;
     QStringList m_pendingCornerDelay;
     // What the plugin said last, per setting: an answer that still says that carries a change of
     // another setting (the answers are of everything), not a change of this one.
@@ -212,6 +219,7 @@ private:
     QString m_heardPaused;
     QString m_heardBrightnessStep;
     QString m_heardCornersInExcluded;
+    QString m_heardAltDrag;
     QString m_heardCornerDelay;
 };
 

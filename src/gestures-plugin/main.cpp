@@ -108,6 +108,7 @@ gestures::Settings settingsFrom(const Json& s)
         out.cornerDwellMs = gestures::clampCornerDwell(static_cast<int>(s["cornerDelay"].toInt()));
     if (s["brightnessStep"].isNumber())
         out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
+    out.altDrag = s["altDrag"].toBool();
     out.barOnly = s["barOnly"].toBool();
     out.bar = out.barOnly || s["bar"].toBool();
     return out;
@@ -335,6 +336,7 @@ private:
         state.set("trail", g.trail);
         state.set("fullScreen", g.fullScreen);
         state.set("cornersInExcluded", g.cornersInExcluded);
+        state.set("altDrag", g.altDrag);
         state.set("cornerDelay", g.cornerDwellMs);
         state.set("brightnessStep", g.brightnessStep);
         state.set("bar", g.bar);

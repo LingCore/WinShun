@@ -7,7 +7,8 @@
 // The click lands on a window of this test's own, in a process of its own
 // (the engine leaves its own process's windows alone); the test's input
 // carries a mark the engine reads as a hand's (EngineOptions::handInput).
-// Likewise gestures drawn with a hook or a tick in them: done as meant.
+// Likewise gestures drawn with a hook or a tick in them: done as meant, and
+// a window dragged by Alt + the middle button (GitHub #717).
 // It moves the pointer, so it is skipped while someone is using the PC.
 
 #include "Engine.h"
@@ -57,6 +58,11 @@ LRESULT CALLBACK targetProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         std::printf("up %ld\n", ::GetMessageTime());
         std::fflush(stdout);
         return 0;
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+        std::printf("%s %ld\n", message == WM_MBUTTONDOWN ? "mdown" : "mup", ::GetMessageTime());
+        std::fflush(stdout);
+        return 0;
     case WM_TIMER: // never left behind
     case WM_CLOSE:
         ::PostQuitMessage(0);
@@ -66,7 +72,8 @@ LRESULT CALLBACK targetProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
 }
 
-int targetWindow()
+// `framed`: a window with a title and a sizing border, which can be maximized.
+int targetWindow(bool framed)
 {
     WNDCLASSW c {};
     c.lpfnWndProc = targetProc;
@@ -77,8 +84,11 @@ int targetWindow()
     ::RegisterClassW(&c);
     RECT work {};
     ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const HWND window = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, c.lpszClassName, L"", WS_POPUP,
-        work.left + 40, work.top + 40, 160, 120, nullptr, nullptr, c.hInstance, nullptr);
+    const HWND window = framed
+        ? ::CreateWindowExW(WS_EX_TOPMOST, c.lpszClassName, L"WinShun gesture test", WS_OVERLAPPEDWINDOW, work.left + 40,
+              work.top + 40, 420, 320, nullptr, nullptr, c.hInstance, nullptr)
+        : ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, c.lpszClassName, L"", WS_POPUP, work.left + 40,
+              work.top + 40, 160, 120, nullptr, nullptr, c.hInstance, nullptr);
     if (!window)
         return 1;
     ::ShowWindow(window, SW_SHOWNOACTIVATE);
@@ -99,6 +109,53 @@ void rightButton(bool down)
     in.mi.dwExtraInfo = kHand;
     ::SendInput(1, &in, sizeof in);
 }
+
+void middleButton(bool down)
+{
+    INPUT in {};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = down ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP;
+    in.mi.dwExtraInfo = kHand;
+    ::SendInput(1, &in, sizeof in);
+}
+
+// The test's window in a process of its own, and what it says.
+struct Target {
+    QProcess process;
+    QByteArray said;
+    HWND window = nullptr;
+
+    ~Target()
+    {
+        process.kill();
+        process.waitForFinished(3000);
+    }
+
+    bool start(const QStringList& arguments = {u"--window"_s})
+    {
+        process.start(QCoreApplication::applicationFilePath(), arguments);
+        const qint64 handle = process.waitForStarted(5000) ? line("ready ", 5000) : -1;
+        window = handle > 0 ? reinterpret_cast<HWND>(static_cast<quintptr>(handle)) : nullptr;
+        return window != nullptr;
+    }
+
+    // The number after the first line that starts with `word`, -1 when none came in `ms`.
+    qint64 line(const char* word, int ms)
+    {
+        QElapsedTimer waited;
+        waited.start();
+        for (;;) {
+            for (const QByteArray& l : said.split('\n')) {
+                if (l.startsWith(word))
+                    return l.mid(qsizetype(std::strlen(word))).trimmed().toLongLong();
+            }
+            if (waited.elapsed() >= ms)
+                return -1;
+            process.waitForReadyRead(20);
+            said += process.readAllStandardOutput();
+        }
+    }
+};
 
 DWORD quietFor()
 {
@@ -209,31 +266,9 @@ private slots:
         if (m_someoneThere)
             QSKIP("someone is using the mouse or the keyboard");
 
-        QProcess target;
-        target.start(QCoreApplication::applicationFilePath(), {u"--window"_s});
-        const auto closeTarget = qScopeGuard([&] {
-            target.kill();
-            target.waitForFinished(3000);
-        });
-        QVERIFY(target.waitForStarted(5000));
-        QByteArray said;
-        const auto line = [&](const char* word, int ms) -> qint64 {
-            QElapsedTimer waited;
-            waited.start();
-            for (;;) {
-                for (const QByteArray& l : said.split('\n')) {
-                    if (l.startsWith(word))
-                        return l.mid(qsizetype(std::strlen(word))).trimmed().toLongLong();
-                }
-                if (waited.elapsed() >= ms)
-                    return -1;
-                target.waitForReadyRead(20);
-                said += target.readAllStandardOutput();
-            }
-        };
-        const qint64 handle = line("ready ", 5000);
-        QVERIFY2(handle > 0, "the test's window did not come up");
-        const HWND window = reinterpret_cast<HWND>(static_cast<quintptr>(handle));
+        Target target;
+        QVERIFY2(target.start(), "the test's window did not come up");
+        const HWND window = target.window;
 
         QStringList log;
         EngineOptions options;
@@ -263,15 +298,121 @@ private slots:
             if (held)
                 rightButton(false);
         });
-        QCOMPARE(line("down ", 80), qint64(-1)); // held back: it may yet be a gesture
+        QCOMPARE(target.line("down ", 80), qint64(-1)); // held back: it may yet be a gesture
         rightButton(false);
         held = false;
 
-        const qint64 down = line("down ", 2000);
-        const qint64 up = line("up ", 2000);
+        const qint64 down = target.line("down ", 2000);
+        const qint64 up = target.line("up ", 2000);
         QVERIFY2(down >= 0 && up >= 0, qPrintable(u"the click was not sent again (%1)"_s.arg(log.join(u"; "_s))));
         // Windows stamps input with a clock of about 16 ms a step: the two apart at all is a step or more.
         QVERIFY2(up - down >= 10, qPrintable(u"the release came %1 ms after the press"_s.arg(up - down)));
+    }
+
+    // Alt + the middle button (setting "altDrag", GitHub #717): the window
+    // under the pointer goes with it, a maximized one restored first; let go
+    // without moving, the program gets its middle click.
+    void aWindowFollowsAltAndTheMiddleButton()
+    {
+        if (m_someoneThere)
+            QSKIP("someone is using the mouse or the keyboard");
+
+        Target target;
+        QVERIFY2(target.start({u"--window"_s, u"framed"_s}), "the test's window did not come up");
+        const HWND window = target.window;
+
+        QStringList log;
+        std::mutex mutex;
+        EngineOptions options;
+        options.log = [&](const std::string& words) {
+            const std::scoped_lock lock(mutex);
+            log << QString::fromStdString(words);
+        };
+        options.handInput = kHand;
+        Engine engine(std::move(options));
+        Settings settings;
+        settings.rules = defaultRules();
+        settings.altDrag = true;
+        engine.configure(std::move(settings), Look {});
+        engine.start();
+        const auto stopEngine = qScopeGuard([&] { engine.stop(); });
+
+        POINT before {};
+        ::GetCursorPos(&before);
+        const auto pointerBack = qScopeGuard([&] { ::SetCursorPos(before.x, before.y); });
+        RECT box {};
+        QVERIFY(::GetWindowRect(window, &box));
+        const POINT grab {box.left + 120, box.top + 100};
+        Pointer pointer;
+        pointer.moveTo(grab.x, grab.y);
+        QTest::qWait(100);
+        if (::WindowFromPoint(grab) != window)
+            QSKIP("another window covers the test's own");
+
+        // Alt, with a key of no meaning before it is let go: alone, it would open the menu of the program in front.
+        const auto key = [](BYTE vk, DWORD flags) { ::keybd_event(vk, 0, flags, kHand); };
+        key(VK_MENU, 0);
+        bool held = false;
+        const auto letGo = qScopeGuard([&] {
+            if (held)
+                middleButton(false);
+            key(0xE8, 0);
+            key(0xE8, KEYEVENTF_KEYUP);
+            key(VK_MENU, KEYEVENTF_KEYUP);
+        });
+        const auto press = [&](bool down) {
+            held = down;
+            middleButton(down);
+        };
+        const auto about = [](LONG a, LONG b) { return std::abs(a - b) <= 2; };
+
+        // Dragged: the window goes as far as the pointer, and the program hears nothing of it.
+        POINT from {};
+        ::GetCursorPos(&from);
+        press(true);
+        QTest::qWait(60);
+        pointer.stroke(120, 80);
+        QTest::qWait(100);
+        press(false);
+        POINT to {};
+        ::GetCursorPos(&to);
+        RECT now {};
+        QTRY_VERIFY2_WITH_TIMEOUT(::GetWindowRect(window, &now) && about(now.left, box.left + to.x - from.x)
+                && about(now.top, box.top + to.y - from.y),
+            qPrintable(u"at %1,%2 from %3,%4; %5"_s.arg(now.left).arg(now.top).arg(box.left).arg(box.top).arg(log.join(u"; "_s))), 2000);
+        QCOMPARE(now.right - now.left, box.right - box.left);
+        QCOMPARE(target.line("mdown ", 200), qint64(-1));
+
+        // Let go without moving: the program's middle click.
+        pointer.moveTo((now.left + now.right) / 2, now.top + 150);
+        QTest::qWait(100);
+        press(true);
+        QTest::qWait(60);
+        press(false);
+        QVERIFY2(target.line("mdown ", 2000) >= 0 && target.line("mup ", 2000) >= 0, "the click was not sent on");
+
+        // A maximized window is restored first, held at the same share of its width.
+        ::ShowWindow(window, SW_MAXIMIZE);
+        QTRY_VERIFY(::IsZoomed(window));
+        QTest::qWait(400);
+        RECT big {};
+        QVERIFY(::GetWindowRect(window, &big));
+        const POINT upper {(big.left + big.right) / 2, big.top + 200};
+        pointer.moveTo(upper.x, upper.y);
+        QTest::qWait(100);
+        if (::WindowFromPoint(upper) != window)
+            QSKIP("another window covers the test's own");
+        press(true);
+        QTest::qWait(60);
+        pointer.stroke(60, 60);
+        QTest::qWait(150);
+        press(false);
+        ::GetCursorPos(&to);
+        QTRY_VERIFY_WITH_TIMEOUT(!::IsZoomed(window), 2000);
+        QTRY_VERIFY2_WITH_TIMEOUT(::GetWindowRect(window, &now) && about(now.right - now.left, box.right - box.left)
+                && about((now.left + now.right) / 2, to.x),
+            qPrintable(u"restored to %1..%2 with the pointer at %3"_s.arg(now.left).arg(now.right).arg(to.x)), 2000);
+        QVERIFY(to.y >= now.top && to.y < now.bottom);
     }
 
     // A window run as administrator in front, the engine with normal rights:
@@ -612,7 +753,7 @@ int main(int argc, char** argv)
 {
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc > 1 && std::strcmp(argv[1], "--window") == 0)
-        return targetWindow();
+        return targetWindow(argc > 2 && std::strcmp(argv[2], "framed") == 0);
     if (argc > 3 && std::strcmp(argv[1], "--admin-hand") == 0)
         return adminHand(std::atoi(argv[2]), std::atoi(argv[3]));
     QCoreApplication app(argc, argv);

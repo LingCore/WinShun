@@ -1978,6 +1978,56 @@ private slots:
         QVERIFY(barButtons(defaultRules()).empty());
         QVERIFY(!Settings {}.bar);
     }
+
+    // Alt + the middle button on a window (setting "altDrag", GitHub #717).
+    void aWindowDraggedByTheMiddleButton()
+    {
+        using Step = WindowDrag::Step;
+        QVERIFY(!Settings {}.altDrag); // off until turned on: 3D programs use Alt + middle drag
+        WindowDrag drag;
+        drag.press(100, 100, 6);
+        QCOMPARE(drag.state(), WindowDrag::State::Pressed);
+        QCOMPARE(drag.move(104, 97), Step::None); // a hand not quite still
+        QCOMPARE(drag.move(106, 100), Step::Begin);
+        QCOMPARE(drag.move(101, 100), Step::Move); // back near where it began: still a drag
+        QCOMPARE(drag.release(), Step::End);
+        QCOMPARE(drag.state(), WindowDrag::State::Idle);
+        QCOMPARE(drag.move(300, 300), Step::None);
+
+        drag.press(100, 100, 6);
+        QCOMPARE(drag.release(), Step::Click); // let go without moving: the program's click
+        QCOMPARE(drag.release(), Step::None);
+
+        drag.press(100, 100, 6);
+        drag.drop();
+        QCOMPARE(drag.release(), Step::None);
+    }
+
+    void theSameShareOfTheWindowStaysUnderThePointer()
+    {
+        const Rect window {100, 200, 900, 800};
+        const Grab grab = grabAt(400, 240, window, 800, 600);
+        QCOMPARE(grab.x, 300);
+        QCOMPARE(grab.y, 40);
+        Rect to = draggedTo(grab, 500, 300, 800, 600);
+        QCOMPARE(to.left, 200);
+        QCOMPARE(to.top, 260);
+        // On a screen left of the main one.
+        to = draggedTo(grab, -1500, -20, 800, 600);
+        QCOMPARE(to.left, -1800);
+        QCOMPARE(to.top, -60);
+        // Crossed to a screen of another DPI and grown by half.
+        to = draggedTo(grab, 2000, 500, 1200, 900);
+        QCOMPARE(to.left, 2000 - 450);
+        QCOMPARE(to.top, 500 - 60);
+        // Maximized on a 2560 x 1400 screen, restored to 800 x 600.
+        const Grab restored = grabAt(1280, 70, {-8, -8, 2568, 1408}, 800, 600);
+        QCOMPARE(restored.x, 400);
+        QCOMPARE(restored.y, 33);
+        // Never outside the window it is taken on.
+        QCOMPARE(grabAt(0, 0, window, 800, 600).x, 0);
+        QCOMPARE(grabAt(5000, 5000, window, 800, 600).x, 800);
+    }
 };
 
 QTEST_GUILESS_MAIN(GesturesTest)

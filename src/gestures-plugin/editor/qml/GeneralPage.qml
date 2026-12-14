@@ -77,6 +77,18 @@ Column {
                 onToggled: (on) => page.editor.fullScreen = on
             }
         }
+        SettingRow { // GitHub #717
+            objectName: "altDragRow"
+            title: qsTr("Alt + 中键拖动移动窗口")
+            description: qsTr("按住 Alt 和鼠标中键拖动，指针下面的窗口跟着走，最大化的先还原；只点一下不拖，仍是原来的点击。开着时 Alt + 中键拖动不再画手势。不少 3D 软件用它转视角，可以加进下面的排除名单")
+
+            ToggleSwitch {
+                objectName: "altDragSwitch"
+                dpr: page.dpr
+                checked: page.editor.altDrag
+                onToggled: (on) => page.editor.altDrag = on
+            }
+        }
         SettingRow {
             title: qsTr("亮度调节步长")
             description: qsTr("每次“亮度加”或“亮度减”调整的百分比（1%–25%），滚轮也可微调")
