@@ -428,28 +428,39 @@ SettingsSection {
     }
 
     SettingRow { // one row for making a plugin and sharing it
+        id: makeRow
         shown: !gallerySection.detailOpen
         title: qsTr("自己做插件")
         tip: qsTr("从能运行的模板开始，也可以把开发提示和模板一起交给 AI。创建后仍由你决定是否启用插件。做了好用的插件，可以投稿到插件库，给大家用。")
         keywords: qsTr("投稿;发布;提交;开发;share;publish;submit;AI;模板;创建;贡献;Python;PowerShell").split(";")
         description: qsTr("从模板开始，做好可以投稿")
 
-        FlatButton {
-            dpr: gallerySection.dpr
-            flat: true
-            text: qsTr("怎么投稿")
-            glyph: "" // Link
-            onClicked: gallerySection.gallery.openRepository()
-        }
-        FlatButton {
-            dpr: gallerySection.dpr
-            text: qsTr("复制 AI 开发提示")
-            onClicked: gallerySection.plugins.copyDevelopmentPrompt()
-        }
-        FlatButton {
-            dpr: gallerySection.dpr
-            text: qsTr("创建插件")
-            onClicked: gallerySection.showDeveloper()
+        // In one line; onto more where a language's words do not fit the card.
+        Flow {
+            width: Math.min(repositoryButton.implicitWidth + promptButton.implicitWidth + createButton.implicitWidth + 2 * spacing,
+                            makeRow.width - makeRow.leftInset - 18)
+            spacing: 8
+
+            FlatButton {
+                id: repositoryButton
+                dpr: gallerySection.dpr
+                flat: true
+                text: qsTr("怎么投稿")
+                glyph: "" // Link
+                onClicked: gallerySection.gallery.openRepository()
+            }
+            FlatButton {
+                id: promptButton
+                dpr: gallerySection.dpr
+                text: qsTr("复制 AI 开发提示")
+                onClicked: gallerySection.plugins.copyDevelopmentPrompt()
+            }
+            FlatButton {
+                id: createButton
+                dpr: gallerySection.dpr
+                text: qsTr("创建插件")
+                onClicked: gallerySection.showDeveloper()
+            }
         }
     }
 }

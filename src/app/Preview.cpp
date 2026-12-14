@@ -551,8 +551,12 @@ bool checkPluginTexts(QQuickWindow* window, const QString& pluginId, const QStri
     return ok;
 }
 
+void applyPreviewLanguage(QTranslator& translator, const QStringList& args); // below
+
 int runPlugins(const QStringList& args)
 {
+    QTranslator translator;
+    applyPreviewLanguage(translator, args);
     const QString out = valueAfter(args, kFlag);
     const bool dark = args.contains(u"--dark"_s);
     const bool dialog = args.contains(u"--dialog"_s);
@@ -836,6 +840,8 @@ int runPlugins(const QStringList& args)
     QTimer watchdog;
     armWatchdog(watchdog, 60);
     showOffScreen(window);
+    if (const int width = valueAfter(args, u"--width").toInt(); width > 0 && width >= window->minimumWidth())
+        window->resize(width, window->height()); // narrower than usual, down to the window's least
     settle(window);
     say(u"showing %1x%2"_s.arg(window->width()).arg(window->height()));
     pump(500); // the bindings settle (sizes, the asynchronous icons)
@@ -24583,7 +24589,8 @@ bool checkPluginExit(App& app, const QStringList& args, const QDir& out)
     const QString before = installed();
     editor->plugins()->install(newer);
     accept(u"update"_s);
-    check(wait([&] { return installed() == version; }), u"updated while its program ran: "_s + before + u" -> "_s + installed());
+    const bool updated = wait([&] { return installed() == version; }); // the words below after it
+    check(updated, u"updated while its program ran: "_s + before + u" -> "_s + installed());
     app.showLauncher(u"slowexit again"_s);
     check(wait(running), u"the new version runs"_s);
     editor->plugins()->uninstall(id);
