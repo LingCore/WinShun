@@ -438,14 +438,19 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             const QString notes = QDir::toNativeSeparators(profile.filePath(u"说明.md"_s));
             QFile written(notes);
             check(written.open(QIODevice::WriteOnly)
-                    && written.write("# 标题 Title\n\n一段正文，**加粗**、`行内代码` 和[链接](https://example.com)。\n\n"
-                                     "![徽章](https://img.shields.io/badge/x-y-green)\n\n- 第一项\n- 第二项\n\n"
-                                     "| 名称 | 大小 |\n| --- | --- |\n| a.txt | 2 KB |\n\n```sh\nwinget install WinShun\n```\n") > 0,
+                    && written.write("# 发版清单\n\n周五前做完这几件事。安装**只要一行命令**，细节见[使用说明](https://example.com)，"
+                                     "配置在 `WinShun.ini` 里。\n\n<img src=\"https://img.shields.io/badge/x-y-green\">\n\n"
+                                     "- 更新界面截图\n- 写发布说明\n\n"
+                                     "| 安装包 | 适合 |\n| --- | --- |\n| 安装版 | 大多数人 |\n| 便携版 | 解压即用 |\n\n"
+                                     "```sh\nwinget install LingCore.WinShun\n```\n") > 0,
                 u"a Markdown file to preview"_s);
             written.close();
             look->show({.path = notes, .name = u"说明.md"_s});
             for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
                 wait(20);
+            wait(150);
+            // A window the whole page fits in (the steps above left it small).
+            lookWindow->resize(660, 440);
             wait(150);
             auto* page = named(lookWindow->contentItem(), u"previewMarkdownText");
             check(look->markdownRendered() && page && page->isVisible(), u"#691: a .md is laid out"_s);
@@ -455,7 +460,7 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
                 QMetaObject::invokeMethod(page, "selectAll");
                 wait(50);
                 const QString picked = look->selectedText();
-                check(picked.contains(u"标题 Title") && picked.contains(u"winget install WinShun") && !picked.contains(u'#'),
+                check(picked.contains(u"发版清单") && picked.contains(u"winget install LingCore.WinShun") && !picked.contains(u'#'),
                     u"#691: what is picked is the words as laid out, got: "_s + picked.left(60));
             }
             auto* source = named(lookWindow->contentItem(), u"previewSource");
