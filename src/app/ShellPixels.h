@@ -33,4 +33,16 @@ inline QImage fromShellPixels(QImage image)
     return image;
 }
 
+// Opaque black in all four corners. A folder's picture has a folder's shape,
+// its corners clear; Windows' thumbnail cache can hand out one in which what
+// was clear is black, and then the folder's icon is drawn instead.
+inline bool blackCorners(const QImage& image)
+{
+    if (image.isNull())
+        return false;
+    const int right = image.width() - 1, bottom = image.height() - 1;
+    const auto black = [&](int x, int y) { return image.pixel(x, y) == qRgba(0, 0, 0, 255); };
+    return black(0, 0) && black(right, 0) && black(0, bottom) && black(right, bottom);
+}
+
 } // namespace ws

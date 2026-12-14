@@ -1,5 +1,6 @@
 #include "Favorites.h"
 #include "FileIconProvider.h"
+#include "ShellPixels.h"
 #include "SiteIconImage.h"
 #include "ThumbnailHost.h"
 #include "ThumbnailProvider.h"
@@ -62,6 +63,23 @@ private slots:
     // as any program, or on Windows 10 with no icon at all, and stayed so
     // until Win顺 was started again, when the same search did it again
     // (a 0.69.0 report: 网易云音乐's row without its icon).
+    // A folder's picture whose clear parts Windows' thumbnail cache turned
+    // black (2026-12-14, seen in 空格预览 of a folder): told by its corners.
+    void aFolderPictureBackedInBlackIsTold()
+    {
+        QImage clear(8, 8, QImage::Format_ARGB32_Premultiplied);
+        clear.fill(Qt::transparent);
+        QVERIFY(!blackCorners(clear));
+        QImage black(8, 8, QImage::Format_ARGB32_Premultiplied);
+        black.fill(qRgba(0, 0, 0, 255));
+        for (int i = 2; i < 6; ++i)
+            black.setPixel(i, i, qRgba(255, 200, 40, 255));
+        QVERIFY(blackCorners(black));
+        black.setPixel(0, 0, qRgba(0, 0, 0, 0)); // one clear corner: as made
+        QVERIFY(!blackCorners(black));
+        QVERIFY(!blackCorners(QImage()));
+    }
+
     void theFirstIconsAskedTogetherAreTheirOwn()
     {
         const QString system = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s)) + u"\\System32\\"_s;

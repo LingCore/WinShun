@@ -394,13 +394,17 @@ QImage shellThumbnail(const std::wstring& path, int size, bool cachedOnly = fals
         if (image.width() > size || image.height() > size)
             image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
-    if (cachedOnly || (!image.isNull() && std::max(image.width(), image.height()) >= size))
-        return image;
     const QString file = QString::fromStdWString(path);
+    // A folder's that came out black where it is clear is none (blackCorners).
+    const auto usable = [&file](const QImage& picture) {
+        return blackCorners(picture) && QFileInfo(file).isDir() ? QImage() : picture;
+    };
+    if (cachedOnly || (!image.isNull() && std::max(image.width(), image.height()) >= size))
+        return usable(image);
     if (!ThumbnailProvider::hasThumbnailType(file) && !thumbnailhost::typeHasHandler(file) && !QFileInfo(file).isDir())
         return image;
-    QImage made = thumbnailhost::make(file, size).image;
-    return made.isNull() ? image : made;
+    const QImage made = thumbnailhost::make(file, size).image;
+    return usable(made.isNull() ? image : made);
 }
 
 // A place's icon (see placeIconUrl): "<module>,<index>", where a negative
