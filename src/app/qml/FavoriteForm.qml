@@ -445,6 +445,7 @@ Item {
                 id: hotkeyRecorder
                 objectName: "favoriteHotkeyRecorder" // FavoritesSection.recordingKeys
                 dpr: form.dpr
+                width: Math.min(implicitWidth, parent.width)
                 hotkey: form.favorite.hotkey ?? ""
                 onRecorded: (hotkey) => form.hotkeyError = form.favorites.setHotkey(form.index, hotkey)
             }

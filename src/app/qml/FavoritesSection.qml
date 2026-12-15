@@ -45,6 +45,17 @@ SettingsSection {
     property int dragFrom: -1
     property int dragTo: -1
     readonly property int rowHeight: 58
+    // A row's buttons are their icons, with tips, where their words would
+    // squeeze the name away (a narrow window, long words). Measured from the
+    // words, not from the buttons, whose width it decides.
+    readonly property bool compactRows: listBox.width > 0 && listBox.width - 76
+        - buttonText.advanceWidth(qsTr("打开")) - buttonText.advanceWidth(qsTr("编辑"))
+        - buttonText.advanceWidth(qsTr("移除")) < 250
+
+    FontMetrics {
+        id: buttonText
+        font.pixelSize: Theme.fontBody
+    }
     readonly property int selectedGroupIndex: {
         const id = favorites ? favorites.selectedGroup : ""
         if (id.length === 0 || id === favorites.ungroupedKey)
@@ -293,6 +304,8 @@ SettingsSection {
         HotkeyRecorder {
             id: dropPieHotkeyRecorder
             objectName: "dropPieHotkeyRecorder"
+            // No wider than the row, under its words in a narrow window.
+            width: Math.min(implicitWidth, dropPieHotkeyRow.width - dropPieHotkeyRow.leftInset - 18)
             hotkey: section.editor.dropPieHotkey
             onRecorded: (hotkey) => section.editor.dropPieHotkey = hotkey
         }
@@ -1436,19 +1449,29 @@ SettingsSection {
                                 onClicked: section.favorites.repick(favRow.storeIndex)
                             }
                             FlatButton {
+                                id: openButton
                                 dpr: section.dpr
                                 // Keys pressed here would go to this window, a plugin's 截图翻译 be done over it.
                                 visible: !favRow.modelData.missing && !favRow.modelData.pressesKeys && favRow.modelData.kind !== "plugin"
                                 implicitHeight: 32
                                 flat: true
-                                text: qsTr("打开")
+                                text: section.compactRows ? "" : qsTr("打开")
+                                glyph: section.compactRows ? "ph:arrow-square-out" : ""
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("打开")
                                 onClicked: section.favorites.open(favRow.storeIndex)
+                                HoverTip { target: section.compactRows && openButton.hovered ? openButton : null; dpr: section.dpr; text: qsTr("打开") }
                             }
                             FlatButton {
+                                id: editButton
                                 dpr: section.dpr
                                 implicitHeight: 32
                                 flat: true
-                                text: qsTr("编辑")
+                                text: section.compactRows ? "" : qsTr("编辑")
+                                glyph: section.compactRows ? "\uE70F" : "" // pencil
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("编辑")
+                                HoverTip { target: section.compactRows && editButton.hovered ? editButton : null; dpr: section.dpr; text: qsTr("编辑") }
                                 onClicked: {
                                     section.addingApps = false
                                     section.addingAddress = false
@@ -1461,10 +1484,15 @@ SettingsSection {
                                 }
                             }
                             FlatButton {
+                                id: removeButton
                                 dpr: section.dpr
                                 implicitHeight: 32
                                 flat: true
-                                text: qsTr("移除")
+                                text: section.compactRows ? "" : qsTr("移除")
+                                glyph: section.compactRows ? "\uE711" : "" // a cross: off the list, the file stays
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("移除")
+                                HoverTip { target: section.compactRows && removeButton.hovered ? removeButton : null; dpr: section.dpr; text: qsTr("移除") }
                                 onClicked: {
                                     const removed = favRow.storeIndex
                                     if (section.editing === removed)
