@@ -286,9 +286,9 @@ private slots:
         {
             Store store(folder);
             QVERIFY(store.open("m"));
-            for (unsigned f = 0; f < 20000; ++f) {
-                store.add(file("C:\\docs\\f" + std::to_string(f) + ".docx", 1, {a, a, a, a, a, a, a, a, a, a, a, a}));
-                if (f % 500 == 499)
+            for (unsigned f = 0; f < 80000; ++f) {
+                store.add(file("C:\\docs\\f" + std::to_string(f) + ".docx", 1, {a}));
+                if (f % 2000 == 1999)
                     QVERIFY(store.flush());
             }
             QVERIFY(store.flush());
@@ -307,7 +307,7 @@ private slots:
 
         Store store(folder);
         bool threw = false;
-        QVERIFY(limit(processCommit() + (6 << 20))); // the index needs about 18 MB of heap
+        QVERIFY(limit(processCommit() + (3 << 20))); // the index needs about 20 MB of heap
         try {
             store.open("m");
         } catch (const std::bad_alloc&) {
@@ -321,7 +321,7 @@ private slots:
 
         // Memory is there again: the index on disk is whole, and loads.
         QVERIFY(store.open("m"));
-        QCOMPARE(store.files(), std::size_t {20000});
+        QCOMPARE(store.files(), std::size_t {80000});
         QCOMPARE(store.search(a, 1).size(), std::size_t {1});
         ::CloseHandle(job);
     }

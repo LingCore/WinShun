@@ -80,22 +80,19 @@ public:
 
 private:
     struct Segment;
+    // What is held on the heap for a file: where its record is. Its passages
+    // (where, snippet, vector) are read from the mapped record when they are
+    // wanted (a search), not copied into structures of their own: those were
+    // a third of a kilobyte a file and more, in a plugin that has a memory
+    // limit and an index that grows with every document.
     struct File {
-        std::string path;
+        std::string_view path; // in the mapped record, as long as the segment is
         std::uint32_t stamp = 0;
         std::uint32_t segment = 0;
         std::size_t offset = 0; // the record in the segment
         std::size_t size = 0;
-        std::uint32_t firstPassage = 0;
         std::uint32_t passages = 0;
         bool live = true;
-    };
-    struct Passage {
-        const std::int8_t* vector;
-        float scale;
-        std::uint32_t file;
-        std::string_view where;
-        std::string_view snippet;
     };
 
     bool load(); // the segments in the folder, in order
@@ -112,8 +109,8 @@ private:
     std::uint32_t m_dims = 0;
     std::vector<Segment*> m_segments;
     std::vector<File> m_files;
-    std::vector<Passage> m_passages;
     std::unordered_map<std::string, std::uint32_t> m_byPath; // lower-case path -> live file
+    std::size_t m_passageCount = 0; // of all the records in m_files, dead ones too
     std::size_t m_deadPassages = 0;
     std::vector<std::string> m_pending; // records to write
     std::uint32_t m_pendingDims = 0;

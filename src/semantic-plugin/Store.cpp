@@ -18,9 +18,9 @@ constexpr std::uint8_t kRemovedRecord = 2;
 constexpr std::size_t kMostSegments = 24;
 constexpr std::size_t kTopPassages = 400;
 
-std::string keyOf(const std::string& path)
+std::string keyOf(std::string_view path)
 {
-    std::string key = path;
+    std::string key(path);
     std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return key;
 }
@@ -165,8 +165,8 @@ void Store::unmapAll()
         delete s;
     m_segments.clear();
     m_files.clear();
-    m_passages.clear();
     m_byPath.clear();
+    m_passageCount = 0;
     m_deadPassages = 0;
 }
 
@@ -280,7 +280,7 @@ try {
     for (std::uint32_t i = 0; i < records && r.ok; ++i) {
         const std::uint8_t* start = r.p;
         const auto type = r.get<std::uint8_t>();
-        const std::string path8(r.text(r.get<std::uint16_t>()));
+        const std::string_view path8 = r.text(r.get<std::uint16_t>());
         const auto stamp = r.get<std::uint32_t>();
         if (!r.ok)
             break;
@@ -301,30 +301,26 @@ try {
         file.stamp = stamp;
         file.segment = index;
         file.offset = static_cast<std::size_t>(start - segment->base);
-        file.firstPassage = static_cast<std::uint32_t>(m_passages.size());
         const auto count = r.get<std::uint16_t>();
         if (count > 0 && dims == 0) { // passages without a vector size: damaged, as above
             r.ok = false;
             break;
         }
         const auto fileIndex = static_cast<std::uint32_t>(m_files.size());
+        // Looked through once, to know the whole record is there: a search
+        // then reads it without asking again how long each part is.
         for (std::uint16_t k = 0; k < count && r.ok; ++k) {
-            Passage p {};
-            p.where = r.text(r.get<std::uint8_t>());
-            p.snippet = r.text(r.get<std::uint16_t>());
-            p.scale = r.get<float>();
-            p.vector = reinterpret_cast<const std::int8_t*>(r.skip(dims));
-            p.file = fileIndex;
-            if (r.ok)
-                m_passages.push_back(p);
+            r.text(r.get<std::uint8_t>()); // where
+            r.text(r.get<std::uint16_t>()); // snippet
+            r.get<float>(); // scale
+            r.skip(dims); // the vector
         }
-        if (!r.ok) {
-            m_passages.resize(file.firstPassage);
+        if (!r.ok)
             break;
-        }
         file.passages = count;
         file.size = static_cast<std::size_t>(r.p - start);
-        m_files.push_back(std::move(file));
+        m_passageCount += count;
+        m_files.push_back(file);
         m_byPath[key] = fileIndex;
     }
     m_segments.push_back(segment.release());
@@ -351,7 +347,7 @@ std::unordered_map<std::string, std::uint32_t> Store::stamps() const
     std::unordered_map<std::string, std::uint32_t> out;
     out.reserve(m_byPath.size());
     for (const auto& [key, index] : m_byPath)
-        out.emplace(m_files[index].path, m_files[index].stamp);
+        out.emplace(std::string(m_files[index].path), m_files[index].stamp);
     return out;
 }
 
@@ -364,7 +360,7 @@ std::size_t Store::files() const
 std::size_t Store::passages() const
 {
     const std::shared_lock lock(m_mutex);
-    return m_passages.size() - m_deadPassages;
+    return m_passageCount - m_deadPassages;
 }
 
 std::size_t Store::pending() const
@@ -473,7 +469,7 @@ bool Store::compactIfWorth()
         // whole index: hundreds of MB at once for tens of thousands of files).
         // Nothing else takes the write lock but the thread that is here.
         const std::shared_lock lock(m_mutex);
-        const std::size_t total = m_passages.size();
+        const std::size_t total = m_passageCount;
         const bool many = m_segments.size() > kMostSegments;
         const bool dead = m_deadPassages > 1000 && m_deadPassages * 3 > total;
         const bool deadFiles = m_files.size() > 2 * m_byPath.size() + 1000;
@@ -505,30 +501,57 @@ std::vector<Hit> Store::search(const std::vector<float>& query, std::size_t file
         return {};
     std::vector<std::int8_t> q(m_dims);
     const float qScale = quantize(query, q.data());
-    std::vector<std::pair<float, std::uint32_t>> scored;
-    scored.reserve(m_passages.size() - m_deadPassages);
-    for (std::uint32_t i = 0; i < m_passages.size(); ++i) {
-        const Passage& p = m_passages[i];
-        if (!m_files[p.file].live)
+    // The best passages so far, the worst of them on top: every passage of every
+    // file is scored straight from the mapped record, and only these are kept.
+    struct Candidate {
+        float score;
+        std::uint32_t file;
+        const std::uint8_t* at; // the passage in its record
+    };
+    const auto better = [](const Candidate& a, const Candidate& b) { return a.score > b.score; };
+    std::vector<Candidate> best;
+    best.reserve(kTopPassages);
+    for (std::uint32_t i = 0; i < m_files.size(); ++i) {
+        const File& f = m_files[i];
+        if (!f.live || f.passages == 0)
             continue;
-        scored.emplace_back(static_cast<float>(dot(q.data(), p.vector, m_dims)) * p.scale * qScale, i);
+        const std::uint8_t* const base = m_segments[f.segment]->base + f.offset;
+        // The record: type, path (2 + length), stamp (4), passage count (2), the passages.
+        Reader r {base + 9 + f.path.size(), base + f.size};
+        for (std::uint32_t k = 0; k < f.passages; ++k) {
+            const std::uint8_t* const at = r.p;
+            r.text(r.get<std::uint8_t>()); // where
+            r.text(r.get<std::uint16_t>()); // snippet
+            const float scale = r.get<float>();
+            const auto* vector = reinterpret_cast<const std::int8_t*>(r.skip(m_dims));
+            if (!r.ok)
+                break;
+            const float score = static_cast<float>(dot(q.data(), vector, m_dims)) * scale * qScale;
+            if (best.size() < kTopPassages) {
+                best.push_back({score, i, at});
+                std::push_heap(best.begin(), best.end(), better);
+            } else if (score > best.front().score) {
+                std::pop_heap(best.begin(), best.end(), better);
+                best.back() = {score, i, at};
+                std::push_heap(best.begin(), best.end(), better);
+            }
+        }
     }
-    const std::size_t top = std::min(scored.size(), kTopPassages);
-    std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(top), scored.end(),
-        [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::sort(best.begin(), best.end(), better);
     // A file ranks by its best passage; one with more passages among the
     // best goes a little higher (it is about the subject, not in passing).
     std::vector<Hit> hits;
     std::unordered_map<std::uint32_t, std::size_t> at;
-    for (std::size_t i = 0; i < top; ++i) {
-        const Passage& p = m_passages[scored[i].second];
-        const auto [it, added] = at.emplace(p.file, hits.size());
+    for (const Candidate& c : best) {
+        const auto [it, added] = at.emplace(c.file, hits.size());
         if (added) {
+            const File& f = m_files[c.file];
+            Reader r {c.at, m_segments[f.segment]->base + f.offset + f.size};
             Hit h;
-            h.path = m_files[p.file].path;
-            h.where = std::string(p.where);
-            h.snippet = std::string(p.snippet);
-            h.score = scored[i].first;
+            h.path = std::string(f.path);
+            h.where = std::string(r.text(r.get<std::uint8_t>()));
+            h.snippet = std::string(r.text(r.get<std::uint16_t>()));
+            h.score = c.score;
             hits.push_back(std::move(h));
         }
         ++hits[it->second].passages;
