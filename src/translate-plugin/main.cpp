@@ -254,7 +254,7 @@ protected:
         if (a.trigger == "status" && a.action == "localmodel")
             return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
         if (a.command == "dict" && a.action == "download")
-            startDictionaryDownload(a.item["data"]["japanese"].toBool() ? wsplugin::dict::Book::Japanese : wsplugin::dict::Book::English);
+            startDictionaryDownload(wsplugin::dict::bookFromId(a.item["data"]["book"].toString()));
         if ((a.command == "dict" || a.command == "dictol") && a.action == "online") {
             const std::string term = a.item["data"]["onlineTerm"].toString();
             if (!term.empty())
@@ -293,6 +293,7 @@ private:
         const std::string locale = chinese() ? "zh" : "en";
         status(chinese() ? "正在下载离线词库…" : "Downloading the offline dictionary…", 0, "busy");
         m_dictionaryWorker = std::thread([this, book, root, locale] {
+            const std::string host = book == wsplugin::dict::Book::Chinese ? "mdbg.net" : "GitHub";
             std::string error;
             auto lastProgress = Clock::now();
             const auto progress = [this, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
@@ -317,7 +318,8 @@ private:
                 // say so, and that Enter tries again, instead of the internal code.
                 const bool network = error.starts_with("Dictionary download incomplete");
                 status(network
-                        ? (locale == "zh" ? "词库没下载完整，可能连不上 GitHub；回车可重试" : "The dictionary did not finish downloading, possibly because GitHub is unreachable. Press Enter to retry")
+                        ? (locale == "zh" ? "词库没下载完整，可能连不上 " + host + "；回车可重试"
+                                        : "The dictionary did not finish downloading, possibly because " + host + " is unreachable. Press Enter to retry")
                         : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error,
                     -1, "error");
             }

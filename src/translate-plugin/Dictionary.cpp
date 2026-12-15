@@ -27,6 +27,10 @@ const Source kEnglish {"ECDICT",
     "https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/ecdict.csv", 66009548};
 const Source kJapanese {"JMdict",
     "https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261208010459/jmdict-eng-3.6.2%2B20261208010459.json.zip", 11589109};
+// MDBG, where CC-CEDICT is published: the current file under one address, so
+// no size to expect; the ZIP's CRC and a floor on its contents check it.
+const Source kChinese {"CC-CEDICT", "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.zip", 0};
+constexpr std::uintmax_t kLeastCedictBytes = 5'000'000; // 9.9 MB in 2026
 
 using Database = std::unique_ptr<sqlite3, decltype(&sqlite3_close)>;
 using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
@@ -284,6 +288,35 @@ void importJapanese(std::istream& input, Importer& importer, sqlite3* db, const 
     const std::string serializedTags = tags.dump();
     bind(statement.get(), 1, serializedTags);
     insert(statement.get());
+}
+
+// A line: "traditional simplified [pin1 yin1] /sense/sense/".
+void importChinese(std::istream& input, Importer& importer, const std::atomic_bool& canceled)
+{
+    std::string line;
+    while (std::getline(input, line)) {
+        checkCanceled(canceled);
+        if (line.empty() || line.front() == '#')
+            continue;
+        const auto first = line.find(' ');
+        const auto open = line.find(" [", first == std::string::npos ? 0 : first + 1);
+        const auto close = open == std::string::npos ? open : line.find("] /", open);
+        const auto last = line.rfind('/');
+        if (close == std::string::npos || last == std::string::npos || last <= close + 2)
+            throw std::runtime_error("Unreadable CC-CEDICT line");
+        const std::string traditional = line.substr(0, first);
+        const std::string simplified = line.substr(first + 1, open - first - 1);
+        Json::Array senses;
+        for (std::size_t at = close + 3; at < last;) {
+            const auto end = line.find('/', at);
+            if (end > at)
+                senses.push_back(line.substr(at, end - at));
+            at = end + 1;
+        }
+        importer.add(Json::Object {{"t", traditional}, {"s", simplified}, {"p", line.substr(open + 2, close - open - 2)},
+                         {"d", Json(std::move(senses))}},
+            {traditional, simplified});
+    }
 }
 
 struct TemporaryFiles {
@@ -567,13 +600,238 @@ void japaneseRows(Items& rows, const Json& entry, const std::string& term, const
     }
 }
 
+// "trad|simp[pin1]" inside a sense, as CC-CEDICT refers to a word: "simp (pīn)".
+std::string readableSense(const std::string& sense)
+{
+    std::string out;
+    std::size_t at = 0;
+    for (;;) {
+        const auto open = sense.find('[', at);
+        const auto close = open == std::string::npos ? open : sense.find(']', open);
+        if (close == std::string::npos)
+            break;
+        const std::string inside = sense.substr(open + 1, close - open - 1);
+        out += sense.substr(at, open - at);
+        at = close + 1;
+        if (inside.empty() || !englishQuery(inside)) {
+            out += '[' + inside + ']';
+            continue;
+        }
+        if (!out.empty() && out.back() != ' ' && out.back() != '(')
+            out += ' ';
+        out += '(' + pinyin(inside) + ')';
+    }
+    out += sense.substr(at);
+    // The traditional form of a pair is left out.
+    for (auto bar = out.find('|'); bar != std::string::npos; bar = out.find('|')) {
+        std::size_t start = bar;
+        while (start > 0 && static_cast<unsigned char>(out[start - 1]) >= 0x80)
+            --start;
+        out.erase(start, bar - start + 1);
+    }
+    return out;
+}
+
+// "CL:家[jia1],個|个[ge4]": the measure words, "家 jiā、个 gè".
+std::string measureWords(const std::string& list, bool chinese)
+{
+    std::string out;
+    for (std::size_t at = 0; at < list.size();) {
+        const auto comma = list.find(',', at);
+        std::string one = list.substr(at, comma == std::string::npos ? comma : comma - at);
+        at = comma == std::string::npos ? list.size() : comma + 1;
+        std::string reading;
+        if (const auto open = one.find('['); open != std::string::npos) {
+            reading = pinyin(one.substr(open + 1, one.find(']', open) - open - 1));
+            one.erase(open);
+        }
+        if (const auto bar = one.find('|'); bar != std::string::npos)
+            one.erase(0, bar + 1);
+        out += (out.empty() ? "" : chinese ? "、" : ", ") + one + (reading.empty() ? "" : " " + reading);
+    }
+    return out;
+}
+
+struct Reading {
+    std::string numbered; // pinyin as CC-CEDICT writes it
+    std::vector<std::string> senses;
+    std::vector<std::string> measures;
+};
+
+// The word as CC-CEDICT has it, simplified or traditional: none when it has not.
+Items chineseRows(const std::string& root, const std::string& term, bool chinese, const Options& options)
+{
+    auto db = open(databasePath(root, Book::Chinese), false);
+    auto statement = prepare(db.get(), "SELECT DISTINCT entries.id,payload FROM terms JOIN entries ON entries.id=terms.entry WHERE term=?1 ORDER BY entries.id LIMIT 32");
+    bind(statement.get(), 1, term);
+    std::vector<Reading> readings;
+    std::vector<std::string> traditional, simplified;
+    const auto note = [&term](std::vector<std::string>& forms, const std::string& form) {
+        if (form != term && std::find(forms.begin(), forms.end(), form) == forms.end())
+            forms.push_back(form);
+    };
+    int result;
+    while ((result = sqlite3_step(statement.get())) == SQLITE_ROW) {
+        const auto entry = Json::parse(column(statement.get(), 1));
+        if (!entry)
+            throw std::runtime_error("Unreadable dictionary entry");
+        note(traditional, (*entry)["t"].toString());
+        note(simplified, (*entry)["s"].toString());
+        const std::string numbered = (*entry)["p"].toString();
+        auto found = std::find_if(readings.begin(), readings.end(), [&](const Reading& r) { return r.numbered == numbered; });
+        if (found == readings.end())
+            found = readings.insert(readings.end(), Reading {numbered});
+        for (const auto& value : (*entry)["d"].toArray()) {
+            const std::string sense = value.toString();
+            if (sense.starts_with("CL:"))
+                found->measures.push_back(measureWords(sense.substr(3), chinese));
+            else
+                found->senses.push_back(readableSense(sense));
+        }
+    }
+    if (result != SQLITE_DONE)
+        throw std::runtime_error(sqlite3_errmsg(db.get()));
+    if (readings.empty())
+        return {};
+    // "variant of" the word itself (a second traditional form of it) goes
+    // when the word has senses of its own.
+    for (Reading& reading : readings) {
+        const auto itself = [&](const std::string& sense) {
+            const auto of = sense.find("variant of ");
+            return of != std::string::npos && of <= 4 && sense.substr(of + 11).starts_with(term + " (");
+        };
+        if (!std::all_of(reading.senses.begin(), reading.senses.end(), itself))
+            std::erase_if(reading.senses, itself);
+    }
+    // A name's reading (capitalized) after the words'.
+    std::stable_partition(readings.begin(), readings.end(), [](const Reading& r) {
+        return r.numbered.empty() || r.numbered.front() < 'A' || r.numbered.front() > 'Z';
+    });
+    const auto list = [](const std::vector<std::string>& forms) {
+        std::string out;
+        for (const auto& form : forms)
+            out += (out.empty() ? "" : " / ") + form;
+        return out;
+    };
+    std::string about = "CC-CEDICT · CC BY-SA 4.0";
+    if (!traditional.empty())
+        about += (chinese ? " · 繁 " : " · Traditional ") + list(traditional);
+    else if (!simplified.empty())
+        about += (chinese ? " · 简 " : " · Simplified ") + list(simplified);
+    const bool sections = readings.size() > 1;
+    Items rows {Item("word", term + (sections ? "" : "  " + pinyin(readings.front().numbered)), about)
+                    .withIcon(kIcon).withCopy(term)
+                    .withActions({{"copy", chinese ? "复制单词" : "Copy word", "Enter"}})};
+    rows.back().presentation = "word";
+    constexpr std::size_t kLine = 90; // about what two lines of a row show
+    for (std::size_t i = 0; i < readings.size() && i < 6; ++i) {
+        const Reading& reading = readings[i];
+        if (sections) {
+            rows.push_back(Item("reading" + std::to_string(i), pinyin(reading.numbered)).withIcon(kIcon).invalid());
+            rows.back().presentation = "heading";
+        }
+        std::string line;
+        int lines = 0;
+        for (const auto& sense : reading.senses) {
+            if (!line.empty() && line.size() + sense.size() > kLine) {
+                definition(rows, line, {});
+                line.clear();
+                if (++lines >= options.rowsPerSource)
+                    break;
+            }
+            line += (line.empty() ? "" : "; ") + sense;
+        }
+        definition(rows, line, {});
+        for (const auto& measure : reading.measures)
+            definition(rows, measure, chinese ? "量词" : "CL");
+    }
+    return rows;
+}
+
+Item downloadRow(Book book, const std::string& term, bool chinese)
+{
+    // Downloaded size, and what the index takes on disk once built (measured on the real files).
+    const std::string down = book == Book::English ? "66" : book == Book::Japanese ? "12" : "4";
+    const std::string disk = book == Book::English ? "120" : book == Book::Japanese ? "150" : "22";
+    const std::string install = chinese
+        ? "Enter 下载并建立索引（下载约 " + down + " MB，占用约 " + disk + " MB），之后查词不联网 · 来源和许可见插件 README"
+        : "Enter downloads and indexes it (" + down + " MB download, about " + disk + " MB on disk); later lookups work offline · Sources and licenses: plugin README";
+    Item download("download", chinese ? std::string("下载") + source(book).name + "离线词库"
+                                      : std::string("Download the offline ") + source(book).name + " dictionary", install);
+    download.withIcon(kIcon).withCopy(term).withData(Json::Object {{"book", bookId(book)}, {"onlineTerm", term}})
+        .withActions({{"download", chinese ? "下载词库" : "Download dictionary", "Enter"}});
+    if (book == Book::English)
+        download.actions.push_back({"online", chinese ? "在线查词" : "Look up online", "Ctrl+Enter"});
+    return download;
+}
+
 } // namespace
 
-const Source& source(Book book) { return book == Book::Japanese ? kJapanese : kEnglish; }
+const char* bookId(Book book)
+{
+    return book == Book::English ? "en" : book == Book::Japanese ? "ja" : "zh";
+}
+
+Book bookFromId(std::string_view id)
+{
+    return id == "ja" ? Book::Japanese : id == "zh" ? Book::Chinese : Book::English;
+}
+
+std::string pinyin(const std::string& numbered)
+{
+    static const char* const vowels[][6] = {
+        {"a", "ā", "á", "ǎ", "à", "a"}, {"A", "Ā", "Á", "Ǎ", "À", "A"}, {"e", "ē", "é", "ě", "è", "e"},
+        {"E", "Ē", "É", "Ě", "È", "E"}, {"i", "ī", "í", "ǐ", "ì", "i"}, {"I", "Ī", "Í", "Ǐ", "Ì", "I"},
+        {"o", "ō", "ó", "ǒ", "ò", "o"}, {"O", "Ō", "Ó", "Ǒ", "Ò", "O"}, {"u", "ū", "ú", "ǔ", "ù", "u"},
+        {"U", "Ū", "Ú", "Ǔ", "Ù", "U"}, {"ü", "ǖ", "ǘ", "ǚ", "ǜ", "ü"}, {"Ü", "Ǖ", "Ǘ", "Ǚ", "Ǜ", "Ü"}};
+    static const char* const combining[] = {"", "Ì", "Ì", "Ì", "Ì", ""}; // tones 1-4
+    std::string out;
+    std::size_t at = 0;
+    while (at <= numbered.size()) {
+        const auto space = numbered.find(' ', at);
+        std::string syllable = numbered.substr(at, space == std::string::npos ? space : space - at);
+        at = space == std::string::npos ? numbered.size() + 1 : space + 1;
+        for (const auto& [from, to] : {std::pair {"u:", "ü"}, std::pair {"U:", "Ü"}})
+            for (auto found = syllable.find(from); found != std::string::npos; found = syllable.find(from))
+                syllable.replace(found, 2, to);
+        const int tone = syllable.size() > 1 && syllable.back() >= '1' && syllable.back() <= '5' ? syllable.back() - '0' : 0;
+        if (tone)
+            syllable.pop_back();
+        if (tone >= 1 && tone <= 4) {
+            // On a or e; else the o of ou; else the last vowel.
+            std::size_t where = std::string::npos;
+            const char* const* marked = nullptr;
+            const auto take = [&](std::size_t found, const char* const* row) {
+                where = found;
+                marked = row;
+            };
+            for (int i = 0; i < 4 && !marked; ++i)
+                if (const auto found = syllable.find(vowels[i][0]); found != std::string::npos)
+                    take(found, vowels[i]);
+            for (const char* ou : {"ou", "Ou"})
+                if (const auto found = syllable.find(ou); !marked && found != std::string::npos)
+                    take(found, vowels[*ou == 'o' ? 6 : 7]);
+            if (!marked)
+                for (const auto& row : vowels)
+                    if (const auto found = syllable.rfind(row[0]); found != std::string::npos
+                        && (where == std::string::npos || found > where))
+                        take(found, row);
+            if (marked)
+                syllable.replace(where, std::string_view(marked[0]).size(), marked[tone]);
+            else if (const auto nasal = syllable.find_first_of("nmNM"); nasal != std::string::npos)
+                syllable.insert(nasal + 1, combining[tone]); // "ng2", "m4"
+        }
+        out += (out.empty() ? "" : " ") + syllable;
+    }
+    return out;
+}
+
+const Source& source(Book book) { return book == Book::Japanese ? kJapanese : book == Book::Chinese ? kChinese : kEnglish; }
 
 std::filesystem::path databasePath(const std::string& root, Book book)
 {
-    return std::filesystem::path(winshun::wide(root)) / (book == Book::Japanese ? L"jmdict.sqlite" : L"ecdict.sqlite");
+    return std::filesystem::path(winshun::wide(root))
+        / (book == Book::Japanese ? L"jmdict.sqlite" : book == Book::Chinese ? L"cedict.sqlite" : L"ecdict.sqlite");
 }
 
 bool ready(const std::string& root, Book book)
@@ -597,172 +855,187 @@ bool englishQuery(const std::string& text)
     return std::none_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x80; });
 }
 
-Items lookup(const winshun::Query& query, const std::string& root, bool chinese, const Options& options)
+namespace {
+
+// One book's rows for the word: none when it has not got it.
+Items bookRows(Book book, const std::string& term, const std::string& root, bool chinese, const Options& options)
 {
-    std::string term = winshun::trim(query.text);
-    bool japanese = japaneseQuery(term);
-    if (term.empty())
-        return {Item("hint", chinese ? "输入英语、日语或其他语言词条" : "Type a word in any supported language").withIcon(kIcon).invalid()};
-    if (!japanese && hasUtf8Range(term, 0x3400, 0x9fff) && ready(root, Book::Japanese)) {
-        try {
-            auto db = open(databasePath(root, Book::Japanese), false);
-            auto statement = prepare(db.get(), "SELECT 1 FROM terms WHERE term=?1 LIMIT 1");
-            (void)sqlite3_bind_text(statement.get(), 1, term.data(), static_cast<int>(term.size()), SQLITE_TRANSIENT);
-            japanese = sqlite3_step(statement.get()) == SQLITE_ROW;
-        } catch (const std::exception&) {
-            japanese = false;
-        }
+    const bool japanese = book == Book::Japanese;
+    auto db = open(databasePath(root, book), false);
+    Json tags;
+    if (japanese) {
+        auto metadata = prepare(db.get(), "SELECT value FROM metadata WHERE key='tags'");
+        if (sqlite3_step(metadata.get()) != SQLITE_ROW)
+            throw std::runtime_error("JMdict index is missing tag metadata");
+        const auto parsedTags = Json::parse(column(metadata.get(), 0));
+        if (!parsedTags || !parsedTags->isObject())
+            throw std::runtime_error("JMdict tag metadata is invalid");
+        tags = *parsedTags;
     }
-    if (!japanese && !englishQuery(term))
-        return {Item("unsupported-language", chinese ? "暂不支持该语言的本地词典" : "No local dictionary is available for this language", term).withIcon(kIcon).invalid()};
-    const Book book = japanese ? Book::Japanese : Book::English;
-    if (!ready(root, book)) {
-        // Downloaded size, and what the index takes on disk once built (measured on the real files).
-        const std::string install = chinese
-            ? std::string("Enter 下载并建立索引（下载约 ") + (japanese ? "12" : "66") + " MB，占用约 " + (japanese ? "150" : "120")
-                + " MB），之后查词不联网 · 来源和许可见插件 README"
-            : std::string("Enter downloads and indexes it (") + (japanese ? "12" : "66") + " MB download, about " + (japanese ? "150" : "120")
-                + " MB on disk); later lookups work offline · Sources and licenses: plugin README";
-        Item download("download", chinese ? std::string("下载") + source(book).name + "离线词库" : std::string("Download the offline ") + source(book).name + " dictionary",
-            install);
-        download.withIcon(kIcon).withCopy(term).withData(Json::Object {{"japanese", japanese}, {"onlineTerm", term}})
-            .withActions({{"download", chinese ? "下载词库" : "Download dictionary", "Enter"}});
-        if (!japanese)
-            download.actions.push_back({"online", chinese ? "在线查词" : "Look up online", "Ctrl+Enter"});
-        return {std::move(download)};
-    }
-    try {
-        auto db = open(databasePath(root, book), false);
-        Json tags;
-        if (japanese) {
-            auto metadata = prepare(db.get(), "SELECT value FROM metadata WHERE key='tags'");
-            if (sqlite3_step(metadata.get()) != SQLITE_ROW)
-                throw std::runtime_error("JMdict index is missing tag metadata");
-            const auto parsedTags = Json::parse(column(metadata.get(), 0));
-            if (!parsedTags || !parsedTags->isObject())
-                throw std::runtime_error("JMdict tag metadata is invalid");
-            tags = *parsedTags;
-        }
-        auto statement = prepare(db.get(), "SELECT DISTINCT entries.id,payload,terms.term=?1 COLLATE BINARY AS exact FROM terms JOIN entries ON entries.id=terms.entry WHERE term=?1 COLLATE NOCASE ORDER BY exact DESC,entries.id LIMIT 8");
-        if (const int bound = sqlite3_bind_text(statement.get(), 1, term.c_str(), static_cast<int>(term.size()), SQLITE_TRANSIENT);
-            bound != SQLITE_OK)
-            throw std::runtime_error("Cannot bind dictionary lookup term: " + std::to_string(bound));
-        Items rows {Item("word", term, japanese ? "JMdict · EDRDG" : "")
-                        .withIcon(kIcon).withCopy(term)};
-        rows.back().presentation = "word";
-        bool firstEnglishEntry = true;
-        bool exactEnglishMatch = false;
-        std::string matchedEnglishWord;
-        int result;
-        while ((result = sqlite3_step(statement.get())) == SQLITE_ROW) {
-            const auto entry = Json::parse(column(statement.get(), 1));
-            if (!entry)
-                throw std::runtime_error("Unreadable dictionary entry");
-            const bool exact = japanese || sqlite3_column_int(statement.get(), 2) != 0;
-            if (!japanese) {
-                if (firstEnglishEntry) {
-                    exactEnglishMatch = exact;
-                    matchedEnglishWord = (*entry)["word"].toString();
-                    firstEnglishEntry = false;
-                }
-                if (exactEnglishMatch && !exact)
-                    continue;
-                if (!exactEnglishMatch && (*entry)["word"].toString() != matchedEnglishWord)
-                    continue;
+    auto statement = prepare(db.get(), "SELECT DISTINCT entries.id,payload,terms.term=?1 COLLATE BINARY AS exact FROM terms JOIN entries ON entries.id=terms.entry WHERE term=?1 COLLATE NOCASE ORDER BY exact DESC,entries.id LIMIT 8");
+    if (const int bound = sqlite3_bind_text(statement.get(), 1, term.c_str(), static_cast<int>(term.size()), SQLITE_TRANSIENT);
+        bound != SQLITE_OK)
+        throw std::runtime_error("Cannot bind dictionary lookup term: " + std::to_string(bound));
+    Items rows {Item("word", term, japanese ? "JMdict · EDRDG" : "")
+                    .withIcon(kIcon).withCopy(term)};
+    rows.back().presentation = "word";
+    bool firstEnglishEntry = true;
+    bool exactEnglishMatch = false;
+    std::string matchedEnglishWord;
+    int result;
+    while ((result = sqlite3_step(statement.get())) == SQLITE_ROW) {
+        const auto entry = Json::parse(column(statement.get(), 1));
+        if (!entry)
+            throw std::runtime_error("Unreadable dictionary entry");
+        const bool exact = japanese || sqlite3_column_int(statement.get(), 2) != 0;
+        if (!japanese) {
+            if (firstEnglishEntry) {
+                exactEnglishMatch = exact;
+                matchedEnglishWord = (*entry)["word"].toString();
+                firstEnglishEntry = false;
             }
-            if (japanese) {
-                japaneseRows(rows, *entry, term, tags);
-            } else {
-                rows[0].title = (*entry)["word"].toString();
-                const std::string phonetic = phoneticText((*entry)["phonetic"].toString());
-                if (!phonetic.empty())
-                    rows[0].title += "  " + phonetic;
-                rows[0].copy = (*entry)["word"].toString();
-                auto appendMeanings = [&](const std::string& raw, const std::string& label, bool enabled) {
-                    if (!enabled || raw.empty())
-                        return;
-                    const std::string heading = label == "zh" ? "ECDICT · 英汉 · MIT" : "ECDICT · 英英 · MIT";
-                    rows.push_back(Item("source-" + label, heading).withIcon(kIcon).invalid());
-                    rows.back().presentation = "heading";
-                    rows.back().withPreview("ECDICT · MIT");
-                    const auto meanings = splitMeanings(raw);
-                    const auto displayMeaning = [&](const std::string& text, const std::string& partOfSpeech) {
-                        const std::string speech = speechLabel(partOfSpeech);
-                        if (speech.empty())
-                            return text;
-                        const std::string brackets = label == "zh" ? "【" + speech + "】 " : "[" + speech + "] ";
-                        return brackets + text;
-                    };
-                    std::vector<std::string> groups;
-                    std::map<std::string, std::vector<std::string>> grouped;
-                    std::map<std::string, std::string> domains;
-                    for (const std::string& meaning : meanings) {
-                        std::string partOfSpeech;
-                        std::string text = meaning;
-                        const auto space = meaning.find(' ');
-                        if (space != std::string::npos && space > 0 && space <= 8 && meaning[space - 1] == '.') {
-                            partOfSpeech = meaning.substr(0, space);
-                            text = winshun::trim(meaning.substr(space + 1));
-                        } else if (meaning.front() == '[') {
-                            const auto close = meaning.find(']');
-                            if (close != std::string::npos && close <= 10
-                                && (close + 1 == meaning.size() || meaning[close + 1] == ' ')) {
-                                partOfSpeech = speechLabel((*entry)["pos"].toString());
-                                if (!domains[partOfSpeech].empty())
-                                    domains[partOfSpeech] += " · ";
-                                domains[partOfSpeech] += meaning.substr(0, close + 1);
-                                text = winshun::trim(meaning.substr(close + 1));
-                            }
+            if (exactEnglishMatch && !exact)
+                continue;
+            if (!exactEnglishMatch && (*entry)["word"].toString() != matchedEnglishWord)
+                continue;
+        }
+        if (japanese) {
+            japaneseRows(rows, *entry, term, tags);
+        } else {
+            rows[0].title = (*entry)["word"].toString();
+            const std::string phonetic = phoneticText((*entry)["phonetic"].toString());
+            if (!phonetic.empty())
+                rows[0].title += "  " + phonetic;
+            rows[0].copy = (*entry)["word"].toString();
+            auto appendMeanings = [&](const std::string& raw, const std::string& label, bool enabled) {
+                if (!enabled || raw.empty())
+                    return;
+                const std::string heading = label == "zh" ? "ECDICT · 英汉 · MIT" : "ECDICT · 英英 · MIT";
+                rows.push_back(Item("source-" + label, heading).withIcon(kIcon).invalid());
+                rows.back().presentation = "heading";
+                rows.back().withPreview("ECDICT · MIT");
+                const auto meanings = splitMeanings(raw);
+                const auto displayMeaning = [&](const std::string& text, const std::string& partOfSpeech) {
+                    const std::string speech = speechLabel(partOfSpeech);
+                    if (speech.empty())
+                        return text;
+                    const std::string brackets = label == "zh" ? "【" + speech + "】 " : "[" + speech + "] ";
+                    return brackets + text;
+                };
+                std::vector<std::string> groups;
+                std::map<std::string, std::vector<std::string>> grouped;
+                std::map<std::string, std::string> domains;
+                for (const std::string& meaning : meanings) {
+                    std::string partOfSpeech;
+                    std::string text = meaning;
+                    const auto space = meaning.find(' ');
+                    if (space != std::string::npos && space > 0 && space <= 8 && meaning[space - 1] == '.') {
+                        partOfSpeech = meaning.substr(0, space);
+                        text = winshun::trim(meaning.substr(space + 1));
+                    } else if (meaning.front() == '[') {
+                        const auto close = meaning.find(']');
+                        if (close != std::string::npos && close <= 10
+                            && (close + 1 == meaning.size() || meaning[close + 1] == ' ')) {
+                            partOfSpeech = speechLabel((*entry)["pos"].toString());
+                            if (!domains[partOfSpeech].empty())
+                                domains[partOfSpeech] += " · ";
+                            domains[partOfSpeech] += meaning.substr(0, close + 1);
+                            text = winshun::trim(meaning.substr(close + 1));
                         }
-                        if (partOfSpeech.empty())
-                            partOfSpeech = (*entry)["pos"].toString();
-                        partOfSpeech = speechLabel(partOfSpeech);
-                        if (!grouped.contains(partOfSpeech))
-                            groups.push_back(partOfSpeech);
-                        grouped[partOfSpeech].push_back(std::move(text));
                     }
-                    std::size_t emitted = 0;
-                    for (const auto& partOfSpeech : groups) {
-                        if (emitted >= static_cast<std::size_t>(options.rowsPerSource))
-                            break;
-                        const auto& senses = grouped[partOfSpeech];
-                        if (label == "en") {
-                            for (const auto& sense : senses) {
-                                if (emitted >= static_cast<std::size_t>(options.rowsPerSource))
-                                    break;
-                                definition(rows, displayMeaning(sense, partOfSpeech), {});
-                                ++emitted;
-                            }
-                        } else {
-                            std::string combined;
-                            for (const auto& sense : senses) {
-                                if (!combined.empty())
-                                    combined += "；";
-                                combined += sense;
-                            }
-                            definition(rows, displayMeaning(combined, partOfSpeech), {}, domains[partOfSpeech]);
+                    if (partOfSpeech.empty())
+                        partOfSpeech = (*entry)["pos"].toString();
+                    partOfSpeech = speechLabel(partOfSpeech);
+                    if (!grouped.contains(partOfSpeech))
+                        groups.push_back(partOfSpeech);
+                    grouped[partOfSpeech].push_back(std::move(text));
+                }
+                std::size_t emitted = 0;
+                for (const auto& partOfSpeech : groups) {
+                    if (emitted >= static_cast<std::size_t>(options.rowsPerSource))
+                        break;
+                    const auto& senses = grouped[partOfSpeech];
+                    if (label == "en") {
+                        for (const auto& sense : senses) {
+                            if (emitted >= static_cast<std::size_t>(options.rowsPerSource))
+                                break;
+                            definition(rows, displayMeaning(sense, partOfSpeech), {});
                             ++emitted;
                         }
+                    } else {
+                        std::string combined;
+                        for (const auto& sense : senses) {
+                            if (!combined.empty())
+                                combined += "；";
+                            combined += sense;
+                        }
+                        definition(rows, displayMeaning(combined, partOfSpeech), {}, domains[partOfSpeech]);
+                        ++emitted;
                     }
-                };
-                appendMeanings((*entry)["translation"].toString(), "zh", options.showChinese);
-                appendMeanings((*entry)["definition"].toString(), "en", options.showEnglish);
-            }
+                }
+            };
+            appendMeanings((*entry)["translation"].toString(), "zh", options.showChinese);
+            appendMeanings((*entry)["definition"].toString(), "en", options.showEnglish);
         }
-        if (result != SQLITE_DONE)
-            throw std::runtime_error(sqlite3_errmsg(db.get()));
-        if (rows.size() == 1) {
-            if (!japanese)
-                return {Item("online", chinese ? "在线查词" : "Look up online", term)
+    }
+    if (result != SQLITE_DONE)
+        throw std::runtime_error(sqlite3_errmsg(db.get()));
+    if (rows.size() == 1)
+        return {};
+    if (!japanese)
+        rows[0].withData(Json::Object {{"onlineTerm", term}})
+            .withActions({{"copy", chinese ? "复制单词" : "Copy word", "Enter"},
+                {"online", chinese ? "在线查词" : "Look up online", "Ctrl+Enter"}});
+    return rows;
+}
+
+} // namespace
+
+Items lookup(const winshun::Query& query, const std::string& root, bool chinese, const Options& options)
+{
+    const std::string term = winshun::trim(query.text);
+    if (term.empty())
+        return {Item("hint", chinese ? "输入英语、中文或日语词条" : "Type an English, Chinese or Japanese word").withIcon(kIcon).invalid()};
+    const bool kana = japaneseQuery(term);
+    const bool han = !kana && hasUtf8Range(term, 0x3400, 0x9fff);
+    if (!kana && !han && !englishQuery(term))
+        return {Item("unsupported-language", chinese ? "暂不支持该语言的本地词典" : "No local dictionary is available for this language", term).withIcon(kIcon).invalid()};
+    const auto notFound = [&] {
+        return Item("empty", chinese ? "词库中没有这个词" : "No entry in this dictionary", term).withIcon(kIcon).invalid();
+    };
+    try {
+        if (han) {
+            // Chinese first; a Japanese word written the same under it.
+            const bool installed = ready(root, Book::Chinese);
+            Items rows = installed ? chineseRows(root, term, chinese, options) : Items {};
+            Items japanese = ready(root, Book::Japanese) ? bookRows(Book::Japanese, term, root, chinese, options) : Items {};
+            if (rows.empty()) {
+                rows = std::move(japanese);
+            } else if (!japanese.empty()) {
+                rows.push_back(Item("japanese", chinese ? "JMdict · 日语 · EDRDG" : "JMdict · Japanese · EDRDG").withIcon(kIcon).invalid());
+                rows.back().presentation = "heading";
+                for (std::size_t i = 1; i < japanese.size(); ++i) {
+                    japanese[i].id = "japanese" + std::to_string(i); // its own, beside the Chinese rows'
+                    rows.push_back(std::move(japanese[i]));
+                }
+            }
+            if (!installed)
+                rows.push_back(downloadRow(Book::Chinese, term, chinese));
+            else if (rows.empty())
+                rows.push_back(notFound());
+            return rows;
+        }
+        const Book book = kana ? Book::Japanese : Book::English;
+        if (!ready(root, book))
+            return {downloadRow(book, term, chinese)};
+        Items rows = bookRows(book, term, root, chinese, options);
+        if (!rows.empty())
+            return rows;
+        if (book == Book::English)
+            return {Item("online", chinese ? "在线查词" : "Look up online", term)
                     .withIcon(kIcon).withData(Json::Object {{"onlineTerm", term}})
                     .withActions({{"online", chinese ? "在线查词" : "Look up online", "Ctrl+Enter"}})};
-            return {Item("empty", chinese ? "词库中没有这个词" : "No entry in this dictionary", term).withIcon(kIcon).invalid()};
-        }
-        if (!japanese)
-            rows[0].withData(Json::Object {{"onlineTerm", term}})
-                .withActions({{"copy", chinese ? "复制单词" : "Copy word", "Enter"},
-                    {"online", chinese ? "在线查词" : "Look up online", "Ctrl+Enter"}});
-        return rows;
+        return {notFound()};
     } catch (const std::exception& error) {
         return {Item("error", std::string(chinese ? "离线词库无法读取：" : "Cannot read the offline dictionary: ") + error.what()).withIcon(kIcon).invalid()};
     }
@@ -854,6 +1127,8 @@ bool importFile(Book book, const std::filesystem::path& input, const std::string
             Importer importer(db.get(), progress, canceled);
             if (book == Book::Japanese)
                 importJapanese(stream, importer, db.get(), canceled);
+            else if (book == Book::Chinese)
+                importChinese(stream, importer, canceled);
             else
                 importEnglish(stream, importer, canceled);
             if (stream.bad() || importer.count == 0)
@@ -871,13 +1146,13 @@ bool importFile(Book book, const std::filesystem::path& input, const std::string
     }
 }
 
-bool extractJson(const std::filesystem::path& archive, const std::filesystem::path& json,
+bool extractFile(const std::filesystem::path& archive, std::string_view suffix, const std::filesystem::path& output,
     const std::atomic_bool& canceled, std::string& error)
 {
     try {
         std::ifstream zip(archive, std::ios::binary | std::ios::ate);
         if (!zip)
-            throw std::runtime_error("Cannot read the JMdict ZIP");
+            throw std::runtime_error("Cannot read the dictionary ZIP");
         const auto size = static_cast<mz_uint64>(zip.tellg());
         mz_zip_archive reader {};
         reader.m_pIO_opaque = &zip;
@@ -889,23 +1164,23 @@ bool extractJson(const std::filesystem::path& archive, const std::filesystem::pa
             return static_cast<size_t>(input.gcount());
         };
         if (!mz_zip_reader_init(&reader, size, 0))
-            throw std::runtime_error("Cannot read the JMdict ZIP");
+            throw std::runtime_error("Cannot read the dictionary ZIP");
         const auto endZip = [](mz_zip_archive* value) { mz_zip_reader_end(value); };
         const std::unique_ptr<mz_zip_archive, decltype(endZip)> guard(&reader, endZip);
-        // The release names its one file after the version (jmdict-eng-3.6.2.json),
-        // not after the tag the URL carries: take the JSON file, whatever it is called.
+        // JMdict's release names its file after the version (jmdict-eng-3.6.2.json),
+        // not after the tag the URL carries: taken by its ending.
         int index = -1;
         for (mz_uint i = 0, count = mz_zip_reader_get_num_files(&reader); i < count && index < 0; ++i) {
             if (mz_zip_reader_is_file_a_directory(&reader, i))
                 continue;
             char name[512] {};
             mz_zip_reader_get_filename(&reader, i, name, sizeof name);
-            if (const std::string_view view(name); view.ends_with(".json"))
+            if (const std::string_view view(name); view.ends_with(suffix))
                 index = static_cast<int>(i);
         }
         if (index < 0)
-            throw std::runtime_error("The JMdict ZIP holds no JSON file");
-        std::ofstream extracted(json, std::ios::binary | std::ios::trunc);
+            throw std::runtime_error("The dictionary ZIP does not hold its data file");
+        std::ofstream extracted(output, std::ios::binary | std::ios::trunc);
         struct Extract { std::ofstream& file; const std::atomic_bool& canceled; } context {extracted, canceled};
         const bool ok = mz_zip_reader_extract_to_callback(&reader, static_cast<mz_uint>(index),
             [](void* opaque, mz_uint64, const void* buffer, size_t count) -> size_t {
@@ -918,7 +1193,7 @@ bool extractJson(const std::filesystem::path& archive, const std::filesystem::pa
         extracted.close();
         checkCanceled(canceled);
         if (!ok || extracted.fail())
-            throw std::runtime_error("Cannot extract the JMdict JSON");
+            throw std::runtime_error("Cannot extract the dictionary data");
         return true;
     } catch (const std::exception& exception) {
         error = exception.what();
@@ -929,11 +1204,10 @@ bool extractJson(const std::filesystem::path& archive, const std::filesystem::pa
 bool download(Book book, const std::string& root, const std::atomic_bool& canceled,
     std::string& error, const Progress& progress)
 {
-    const bool japanese = book == Book::Japanese;
     const auto destination = databasePath(root, book);
     const std::filesystem::path archive(destination.wstring() + L".download");
-    const std::filesystem::path json(destination.wstring() + L".json");
-    TemporaryFiles cleanup {{archive, json}};
+    const std::filesystem::path extracted(destination.wstring() + L".source");
+    TemporaryFiles cleanup {{archive, extracted}};
     try {
         std::filesystem::create_directories(destination.parent_path());
         std::ofstream output(archive, std::ios::binary | std::ios::trunc);
@@ -948,13 +1222,16 @@ bool download(Book book, const std::string& root, const std::atomic_bool& cancel
         });
         output.close();
         checkCanceled(canceled);
-        if (response.error || response.status != 200 || bytes != source(book).bytes || output.fail())
+        if (response.error || response.status != 200 || (source(book).bytes && bytes != source(book).bytes) || output.fail())
             throw std::runtime_error("Dictionary download incomplete: HTTP " + std::to_string(response.status)
                 + ", error " + std::to_string(response.error));
         progress(bytes, true, 0);
-        if (japanese && !extractJson(archive, json, canceled, error))
+        const bool zipped = book != Book::English;
+        if (zipped && !extractFile(archive, book == Book::Japanese ? ".json" : ".u8", extracted, canceled, error))
             throw std::runtime_error(error);
-        const bool imported = importFile(book, japanese ? json : archive, root, canceled, error, progress);
+        if (book == Book::Chinese && std::filesystem::file_size(extracted) < kLeastCedictBytes)
+            throw std::runtime_error("Dictionary download incomplete");
+        const bool imported = importFile(book, zipped ? extracted : archive, root, canceled, error, progress);
         if (!imported)
             throw std::runtime_error(error);
         return true;
