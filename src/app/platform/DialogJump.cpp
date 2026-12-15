@@ -281,11 +281,14 @@ void DialogJump::follow(HWND foreground)
     // Left for a file manager, straight or by way of the taskbar, the task
     // switcher or the Start menu (each in front for a moment): on the way
     // back the dialog may go to the folder shown there.
-    // Clover's own window in front (its tab strip clicked) is the tab it shows.
-    const HWND held = filemanager::cloverShownTab(foreground);
-    if (const HWND window = held ? held : foreground; filemanager::kindOf(window).has_value()) {
+    // Clover in front is a tab's Explorer window, or Clover's own (its tab
+    // strip clicked). The window used is Clover's either way: the tab it
+    // shows may be another by the time it is asked.
+    const HWND root = ::GetAncestor(foreground, GA_ROOT);
+    const bool clover = filemanager::cloverShownTab(root) != nullptr;
+    if (clover || filemanager::kindOf(foreground).has_value()) {
         // Its folder is the one to go to, also once it is put away (GitHub #561).
-        filemanager::noteUsed(window);
+        filemanager::noteUsed(clover ? root : foreground);
         if (m_autoJump && m_lastDialog && ::IsWindow(m_lastDialog)
             && std::ranges::find(m_wentToManager, m_lastDialog) == m_wentToManager.end())
             m_wentToManager.push_back(m_lastDialog);

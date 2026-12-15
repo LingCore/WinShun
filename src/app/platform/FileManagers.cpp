@@ -1654,42 +1654,22 @@ std::wstring explorerAddressFolder(HWND frame)
     return {};
 }
 
-// Clover keeps a File Explorer window per tab in its own, without WS_CHILD
-// (Clover_WidgetWin_0 > Clover_WidgetWin_1 > CabinetWClass, measured on
-// 3.5.6): no top-level windows, which the shell's list tells in the order the
-// tabs were opened. The one shown: shown by its own and its parents' styles
-// (as it stays while Clover is minimized), then named by its parent, as
-// Clover's windows carry the shown tab's name, then on top.
+// Clover 3.5.6, as measured: each tab is a holder (Clover_WidgetWin_1) with a
+// File Explorer window in it that has no WS_CHILD, so no top-level window,
+// and the shell's list tells them in the order the tabs were opened. The
+// shown tab's holder is a child of Clover's window (Clover_WidgetWin_0); the
+// others are taken out to the desktop, hidden. Minimized, Clover hides the
+// shown one too, so visibility tells nothing: its place does.
 HWND cloverShownTab(HWND frame)
 {
-    wchar_t name[32] {};
-    if (!frame || !::GetClassNameW(frame, name, static_cast<int>(std::size(name))) || !folderview::isCloverClass(name)
-        || ::GetAncestor(frame, GA_ROOT) != frame)
+    if (!frame) // FindWindowEx would search the desktop's own, where the holders taken out are
         return nullptr;
-    struct Search {
-        HWND frame;
-        HWND shown = nullptr;
-        int rank = -1;
-    } search {frame};
-    ::EnumChildWindows(
-        frame,
-        [](HWND child, LPARAM param) -> BOOL {
-            auto& search = *reinterpret_cast<Search*>(param);
-            if (kindOf(child) != Kind::Explorer)
-                return TRUE;
-            bool visible = true;
-            for (HWND up = child; up && up != search.frame; up = ::GetAncestor(up, GA_PARENT))
-                visible = visible && (::GetWindowLongPtrW(up, GWL_STYLE) & WS_VISIBLE);
-            const std::wstring title = caption(child);
-            const bool named = !title.empty() && title == caption(::GetAncestor(child, GA_PARENT));
-            if (const int rank = (visible ? 2 : 0) + (named ? 1 : 0); rank > search.rank) { // the first: on top
-                search.shown = child;
-                search.rank = rank;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&search));
-    return search.shown;
+    for (HWND holder = ::FindWindowExW(frame, nullptr, L"Clover_WidgetWin_1", nullptr); holder;
+        holder = ::FindWindowExW(frame, holder, L"Clover_WidgetWin_1", nullptr)) {
+        if (const HWND tab = ::FindWindowExW(holder, nullptr, L"CabinetWClass", nullptr))
+            return tab;
+    }
+    return nullptr;
 }
 
 namespace {
@@ -1858,10 +1838,8 @@ std::vector<Folder> openFolders()
     if (!used || !::IsWindow(used)) {
         HWND gone = used;
         g_usedLast.compare_exchange_strong(gone, nullptr, std::memory_order_relaxed); // closed: a handle may be given out again
-    } else if (const HWND top = ::GetAncestor(used, GA_ROOT); top != search.first && (::IsIconic(top) || !::IsWindowVisible(top))) {
-        // For a tab of Clover's, Clover is what is put away (a tab left
-        // behind in it is hidden too), and the tab it shows by now is the one.
-        const HWND held = cloverShownTab(top);
+    } else if (used != search.first && (::IsIconic(used) || !::IsWindowVisible(used))) {
+        const HWND held = cloverShownTab(used); // Clover's: the tab it shows by now
         const HWND window = held ? held : used;
         if (const std::optional<Kind> kind = kindOf(window)) {
             if (std::wstring front = frontFolder(window); isFolder(front))

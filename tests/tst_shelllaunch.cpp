@@ -1087,11 +1087,13 @@ private slots:
         QVERIFY(!told()); // no folder on disk
     }
 
-    // Clover keeps each tab's File Explorer window in its own window, without
-    // WS_CHILD (the tree as measured on 3.5.6), so none of them is a top-level
-    // one: the folder to go to is the shown tab's, not the first one opened (a
-    // Windows 10 user's Ctrl+G always went to the first tab). Stand-ins here,
-    // which the shell's list does not tell of: read from their address bars.
+    // Clover 3.5.6, as measured: each tab is a holder (Clover_WidgetWin_1, a
+    // child window) with a File Explorer window in it that has no WS_CHILD.
+    // The shown tab's holder is in Clover's window (Clover_WidgetWin_0), the
+    // others are taken out to the desktop, hidden. The folder to go to is the
+    // shown tab's, not the first one opened (a Windows 10 user's Ctrl+G always
+    // went to the first tab). Stand-ins here, which the shell's list does not
+    // tell of: read from their address bars.
     void cloverShownTabIsGoneTo()
     {
         QTemporaryDir fixture;
@@ -1113,18 +1115,19 @@ private slots:
             WS_POPUP, -32000, -32000, 0, 0, nullptr, nullptr, module, nullptr);
         QVERIFY(clover);
         const auto destroy = qScopeGuard([&] { ::DestroyWindow(clover); });
-        const HWND holder = ::CreateWindowExW(0, L"Clover_WidgetWin_1", L"", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10,
-            clover, nullptr, module, nullptr);
-        QVERIFY(holder);
+        std::vector<HWND> holders;
         std::vector<HWND> tabs;
         const auto closeTabs = qScopeGuard([&] {
-            for (const HWND tab : tabs)
-                ::DestroyWindow(tab);
+            for (const HWND holder : holders)
+                ::DestroyWindow(holder); // those taken out are not Clover's children any more
         });
         for (qsizetype i = 0; i < folders.size(); ++i) {
-            const HWND tab = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"CabinetWClass",
-                QFileInfo(folders[i]).fileName().toStdWString().c_str(), WS_POPUP, -32000, -32000, 0, 0, nullptr,
+            const HWND holder = ::CreateWindowExW(0, L"Clover_WidgetWin_1", L"", WS_CHILD, 0, 0, 10, 10, clover,
                 nullptr, module, nullptr);
+            QVERIFY(holder);
+            holders.push_back(holder);
+            const HWND tab = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"CabinetWClass", L"", WS_POPUP,
+                -32000, -32000, 0, 0, nullptr, nullptr, module, nullptr);
             QVERIFY(tab);
             tabs.push_back(tab);
             ::SetParent(tab, holder); // no WS_CHILD added, as Clover does it
@@ -1136,8 +1139,6 @@ private slots:
             }
             ::SetWindowTextW(crumbs, (u"地址: "_s + folders[i]).toStdWString().c_str());
         }
-        QVERIFY(::GetAncestor(tabs[0], GA_PARENT) == holder);
-        QVERIFY(::GetAncestor(tabs[0], GA_ROOT) == clover);
         // Which of the two comes first among the folders (others may be open).
         const auto goneTo = [&] {
             for (const ws::filemanager::Folder& folder : ws::filemanager::openFolders()) {
@@ -1146,14 +1147,14 @@ private slots:
             }
             return QString();
         };
-        const auto titled = [&](const wchar_t* name) {
-            ::SetWindowTextW(holder, name);
-            ::SetWindowTextW(clover, (std::wstring(name) + L" - Clover").c_str());
-        };
-        const auto show = [&](int shown) {
-            ::ShowWindow(tabs[1 - shown], SW_HIDE);
+        const auto show = [&](int shown) { // as a click on that tab does
+            const int other = 1 - shown;
+            ::ShowWindow(tabs[other], SW_HIDE);
+            ::ShowWindow(holders[other], SW_HIDE);
+            ::SetParent(holders[other], nullptr);
+            ::SetParent(holders[shown], clover);
+            ::ShowWindow(holders[shown], SW_SHOWNA);
             ::ShowWindow(tabs[shown], SW_SHOWNA);
-            titled(shown == 0 ? L"first" : L"second");
         };
         show(1);
         ::ShowWindow(clover, SW_SHOWNOACTIVATE);
@@ -1162,14 +1163,18 @@ private slots:
         QCOMPARE(goneTo(), folders[0]);
         show(1);
         QCOMPARE(goneTo(), folders[1]);
-        // Should Clover leave the tabs behind shown too: the one it names,
-        // also with the other on top.
-        ::ShowWindow(tabs[0], SW_SHOWNA);
-        ::SetWindowPos(tabs[0], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // A holder taken out is not a Clover window of its own, wherever it
+        // is among the windows.
+        ::SetWindowPos(holders[0], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         QCOMPARE(goneTo(), folders[1]);
-        // Its own window (the tab strip clicked) stands for the tab it shows.
         QVERIFY(ws::filemanager::cloverShownTab(clover) == tabs[1]);
+        QVERIFY(!ws::filemanager::cloverShownTab(holders[0]));
         QVERIFY(!ws::filemanager::cloverShownTab(tabs[1]));
+        // Minimized, Clover hides the shown tab too, in its place.
+        ::ShowWindow(clover, SW_SHOWMINNOACTIVE);
+        ::ShowWindow(tabs[1], SW_HIDE);
+        ::ShowWindow(holders[1], SW_HIDE);
+        QVERIFY(ws::filemanager::cloverShownTab(clover) == tabs[1]);
     }
 
     // Windows' own Open dialog, in another process, taken to a folder through

@@ -109,13 +109,6 @@ Hit classifyWindow(HWND root);
 // Clover 3.5.6). Class and style reads only: any thread.
 HWND frameOf(HWND window);
 
-// Clover's windows (Clover_WidgetWin_0 is its top-level one, _1 the child
-// that holds the tabs' Explorer windows).
-constexpr bool isCloverClass(std::wstring_view name) noexcept
-{
-    return name.starts_with(L"Clover_WidgetWin");
-}
-
 // The windows Directory Opus shows a folder's files in, by class: each tab
 // (dopus.filedisplaycontainer) has two, and the keyboard and the mouse are
 // in the one its view uses (measured on 13.25, GitHub #621) —
