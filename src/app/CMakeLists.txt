@@ -126,6 +126,7 @@ qt_add_executable(WinShun WIN32
     platform/Foreground.cpp platform/Foreground.h
     platform/HoldWatch.cpp platform/HoldWatch.h
     platform/Http.cpp platform/Http.h
+    platform/PageRead.cpp platform/PageRead.h
     platform/HardFaults.h
     platform/HotPages.cpp platform/HotPages.h
     platform/IdleTrim.cpp platform/IdleTrim.h
