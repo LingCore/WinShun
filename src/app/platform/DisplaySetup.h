@@ -40,4 +40,16 @@ bool isPacingSwitch(QStringView name);
 // nvlddmkm, igfx …). [{time (UTC), provider, id, level}]
 QJsonArray displayEvents(int days = 14, int most = 40);
 
+// What Windows says about drawing its materials (Mica, acrylic): two of the
+// three answers its own XAML acrylic falls back on (the third, energy saver, is
+// WindowEffects' energySaverOn), each a yes or no, left out when Windows would
+// not say (GitHub #690: after a start every window, the taskbar too, was a
+// plain colour with "transparency effects" on and no energy saver):
+//   supported - the composition engine can draw effects (CompositionCapabilities)
+//   fast      - and at a speed worth it; no on a software or failing renderer
+//   advanced  - the transparency setting, as UISettings reads it
+// {supported, fast, advanced}, or {error: "0x…"} for what could not be read.
+// Own thread, own apartment and dispatcher queue: callable from any thread.
+QJsonObject windowEffects();
+
 } // namespace ws::diagnostics

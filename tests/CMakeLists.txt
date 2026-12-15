@@ -1565,7 +1565,8 @@ set_tests_properties(tst_displaypulse PROPERTIES
 # pacing switches, the System log's graphics events, read from this PC.
 qt_add_executable(tst_displaysetup tst_displaysetup.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/DisplaySetup.cpp)
 target_include_directories(tst_displaysetup PRIVATE ${PROJECT_SOURCE_DIR}/src/app/platform)
-target_link_libraries(tst_displaysetup PRIVATE winshun_options Qt6::Core Qt6::Test advapi32 setupapi user32 wevtapi)
+target_link_libraries(tst_displaysetup PRIVATE winshun_options Qt6::Core Qt6::Test advapi32 setupapi user32 wevtapi
+    windowsapp) # windowEffects: Windows.UI.Composition and ViewManagement, through C++/WinRT
 set_target_properties(tst_displaysetup PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_displaysetup COMMAND tst_displaysetup -o -,txt)
 set_tests_properties(tst_displaysetup PROPERTIES

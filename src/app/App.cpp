@@ -6693,6 +6693,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                 display[u"graphics_settings"_s] = diagnostics::graphicsSettings();
                 display[u"driver_settings"_s] = diagnostics::driverSettings();
                 display[u"display_events"_s] = diagnostics::displayEvents();
+                // Whether Windows says it draws its materials (GitHub #690): beside "materials" and "energy_saver".
+                display[u"effects"_s] = diagnostics::windowEffects();
                 context[u"display"_s] = display;
                 // Who may refuse to start Win顺's programs (a plugin's "错误 5").
                 context[u"security"_s] = QJsonObject {{u"products"_s, diagnostics::securityProducts()},

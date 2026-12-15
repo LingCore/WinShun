@@ -1,3 +1,10 @@
+// C++/WinRT before Qt's headers: Qt's "signals" and "slots" macros would
+// rewrite what is in it.
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.ViewManagement.h>
+
 #include "DisplaySetup.h"
 
 #include <QDateTime>
@@ -8,11 +15,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <cstring>
+#include <future>
+#include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include <windows.h>
+#include <objbase.h>
 #include <setupapi.h>
 #include <winevt.h>
 
@@ -340,6 +352,116 @@ QJsonArray displayEvents(int days, int most)
     if (context)
         ::EvtClose(context);
     ::EvtClose(results);
+    return out;
+}
+
+namespace {
+
+struct EffectsRead {
+    std::optional<bool> supported;
+    std::optional<bool> fast;
+    std::optional<bool> advanced;
+    QString error; // the first thing Windows refused, as its HRESULT
+};
+
+QString hresultText(const winrt::hresult_error& e)
+{
+    return u"0x"_s + QString::number(static_cast<quint32>(e.code().value), 16).rightJustified(8, u'0').toUpper();
+}
+
+// CompositionCapabilities::GetForCurrentView answers on a thread that has a
+// dispatcher queue ("Access is denied ... the dispatcher queue for current
+// thread is empty" without): one on a thread of its own, asked there.
+void readCapabilities(EffectsRead& read)
+{
+    using namespace winrt::Windows::System;
+    using winrt::Windows::UI::Composition::CompositionCapabilities;
+    // Shared with the queue's thread, which may answer after the wait is over.
+    struct Answer {
+        std::optional<bool> supported;
+        std::optional<bool> fast;
+        QString error;
+        winrt::handle done {::CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    };
+    auto answer = std::make_shared<Answer>();
+    const DispatcherQueueController controller = DispatcherQueueController::CreateOnDedicatedThread();
+    const bool queued = controller.DispatcherQueue().TryEnqueue([answer] {
+        try {
+            const CompositionCapabilities capabilities = CompositionCapabilities::GetForCurrentView();
+            answer->supported = capabilities.AreEffectsSupported();
+            answer->fast = capabilities.AreEffectsFast();
+        } catch (const winrt::hresult_error& e) {
+            answer->error = hresultText(e);
+        }
+        ::SetEvent(answer->done.get());
+    });
+    if (queued && ::WaitForSingleObject(answer->done.get(), 3000) == WAIT_OBJECT_0) {
+        read.supported = answer->supported;
+        read.fast = answer->fast;
+        if (read.error.isEmpty())
+            read.error = answer->error;
+        controller.ShutdownQueueAsync().get(); // its thread ends with the queue
+    } else if (read.error.isEmpty()) {
+        read.error = queued ? u"timeout"_s : u"no-queue"_s;
+    }
+}
+
+EffectsRead readEffects()
+{
+    // C++/WinRT keeps each factory it has asked for in a static. A thread of
+    // ours that was the only one in the multithreaded apartment takes the
+    // apartment with it when it ends, and the second read then called through
+    // a factory that was gone (an access violation in the test): the apartment
+    // stays for the rest of the process.
+    static const CO_MTA_USAGE_COOKIE keepApartment = [] {
+        CO_MTA_USAGE_COOKIE cookie = nullptr;
+        ::CoIncrementMTAUsage(&cookie);
+        return cookie;
+    }();
+    Q_UNUSED(keepApartment)
+    EffectsRead read;
+    try {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try {
+            read.advanced = winrt::Windows::UI::ViewManagement::UISettings().AdvancedEffectsEnabled();
+        } catch (const winrt::hresult_error& e) {
+            read.error = hresultText(e);
+        }
+        readCapabilities(read);
+    } catch (const winrt::hresult_error& e) {
+        if (read.error.isEmpty())
+            read.error = hresultText(e);
+    } catch (...) {
+        if (read.error.isEmpty())
+            read.error = u"exception"_s;
+    }
+    return read;
+}
+
+} // namespace
+
+QJsonObject windowEffects()
+{
+    // A thread of its own for the apartment's sake: the caller's may be set up
+    // otherwise (Qt's own is a single-threaded one), and one that would not
+    // come back must not hold an export up.
+    auto promise = std::make_shared<std::promise<EffectsRead>>();
+    std::future<EffectsRead> future = promise->get_future();
+    std::thread([promise] { promise->set_value(readEffects()); }).detach();
+    QJsonObject out;
+    if (future.wait_for(std::chrono::seconds(6)) != std::future_status::ready) {
+        out.insert(u"error"_s, u"timeout"_s);
+        return out;
+    }
+    const EffectsRead read = future.get();
+    if (read.supported)
+        out.insert(u"supported"_s, *read.supported);
+    if (read.fast)
+        out.insert(u"fast"_s, *read.fast);
+    if (read.advanced)
+        out.insert(u"advanced"_s, *read.advanced);
+    if (!read.error.isEmpty())
+        out.insert(u"error"_s, read.error);
     return out;
 }
 
