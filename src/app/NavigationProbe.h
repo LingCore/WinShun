@@ -9,6 +9,9 @@ namespace ws { class SettingsEditor; class Updater; }
 
 namespace ws::preview {
 bool checkPureSearch(QQmlEngine* engine, const QDir& output);
+// The note over rows that are guesses (--approximate-note): the search window's
+// and the dialog bar's; writes approximate-note.json and its pictures.
+bool checkApproximateNote(QQmlEngine* engine, const QDir& output);
 // Two-line results as drawn, in the box typed into a folder and in the
 // launcher: a name's gap to its folder smaller than the gap to the next
 // result, measured on the rendered ink (GitHub #245).

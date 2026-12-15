@@ -21447,6 +21447,8 @@ int runResults(const QStringList& args)
         return checkSearchExperience(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--pure-search"_s))
         return checkPureSearch(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--approximate-note"_s))
+        return checkApproximateNote(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--apps-grid"_s))
         return checkAppsGrid(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--icon-stand-in"_s))
@@ -22990,6 +22992,58 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
         UnionRect(&combined, &dialog, &panel);
         QGuiApplication::primaryScreen()->grabWindow(0, combined.left, combined.top,
             combined.right - combined.left, combined.bottom - combined.top).save(out.filePath(u"dialog-with-search.png"_s));
+    }
+    // --file-dialog-approximate [words]: words that name no file but are found
+    // by the fuzzy fallback (wsh: the letters of WinShun-dialog-…): the bar's
+    // line over the list says so, under the box and above the rows, and goes
+    // once the words name a file again.
+    if (args.contains(u"--file-dialog-approximate"_s)) {
+        QJsonObject part;
+        const QString words = valueAfter(args, u"--file-dialog-approximate", u"wsh"_s);
+        bar->setQuery(words);
+        waiting.restart();
+        while ((bar->approximateNote().isEmpty() || bar->rows() <= 0 || bar->noteHeight() <= 0) && waiting.elapsed() < 10000)
+            pump(50);
+        pump(300);
+        auto* line = window->findChild<QQuickItem*>(u"dialogApproximateNote"_s);
+        auto* lineText = window->findChild<QQuickItem*>(u"dialogApproximateText"_s);
+        auto* shownList = window->findChild<QQuickItem*>(u"dialogResults"_s);
+        const auto top = [window](QQuickItem* of) { return of ? of->mapToItem(window->contentItem(), QPointF(0, 0)).y() : -1.0; };
+        part.insert(u"words"_s, words);
+        part.insert(u"note"_s, bar->approximateNote());
+        part.insert(u"note_height"_s, bar->noteHeight());
+        part.insert(u"rows"_s, bar->rows());
+        part.insert(u"list_above"_s, bar->listAbove());
+        part.insert(u"window_height"_s, window->height());
+        part.insert(u"bar_height"_s, bar->barHeight());
+        part.insert(u"line_visible"_s, line && line->isVisible());
+        part.insert(u"line_top"_s, top(line));
+        part.insert(u"line_height"_s, line ? line->height() : -1);
+        part.insert(u"list_top"_s, top(shownList));
+        part.insert(u"text_truncated"_s, lineText && lineText->property("truncated").toBool());
+        const qreal lineTop = top(line);
+        const bool placed = line && line->isVisible() && shownList && !bar->approximateNote().isEmpty()
+            && bar->noteHeight() == DialogBar::kNoteHeight && bar->rows() > 0
+            && top(shownList) >= lineTop + line->height() - 0.5
+            && (bar->listAbove() ? lineTop >= 0 : lineTop >= bar->barHeight() - 0.5)
+            && lineTop + line->height() + shownList->height() <= window->height() + 1;
+        report.insert(u"dialog_approximate"_s, part);
+        report.insert(u"dialog_approximate_placed"_s, placed);
+        if (!saveGrab(window, out.filePath(u"dialog-approximate-note.png"_s)))
+            return false;
+        RECT dialogBox {}, panelBox {};
+        if (GetWindowRect(target, &dialogBox) && GetWindowRect(reinterpret_cast<HWND>(window->winId()), &panelBox)) {
+            RECT combined {};
+            UnionRect(&combined, &dialogBox, &panelBox);
+            QGuiApplication::primaryScreen()->grabWindow(0, combined.left, combined.top,
+                combined.right - combined.left, combined.bottom - combined.top).save(out.filePath(u"dialog-approximate-with-dialog.png"_s));
+        }
+        bar->setQuery(QFileInfo(selected).completeBaseName()); // a name again: the line goes, its room with it
+        waiting.restart();
+        while ((!bar->approximateNote().isEmpty() || bar->noteHeight() != 0) && waiting.elapsed() < 10000)
+            pump(50);
+        report.insert(u"dialog_approximate_gone_after_name"_s, bar->approximateNote().isEmpty() && bar->noteHeight() == 0);
+        return placed && bar->approximateNote().isEmpty() && bar->noteHeight() == 0; // the jump is another check's
     }
     // The production controller hands focus back and calls DialogJump::go.
     // The fixture's independent observer confirms Blender actually changed;

@@ -1353,7 +1353,11 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
         }
     }
     const ParsedQuery parsed = parseQuery(named.words); // not its keywords: they name no part of a name
-    setRows(std::move(rows), std::move(tags), parsed.highlights, false, parsed.fuzzyHighlights);
+    // Nothing is named as typed and every row a guess: a line over the list
+    // says so, else they pass for hits and Enter takes the dialog to one. Not
+    // with a program found by its name, first in the list: that one is a hit.
+    const Approximation approximation = m_foundAppPrograms > 0 ? Approximation::None : approximationOf(rows);
+    setRows(std::move(rows), std::move(tags), parsed.highlights, false, parsed.fuzzyHighlights, approximation);
 }
 
 void DialogBar::browse(const pathtext::TypedPath& typed)
@@ -1379,8 +1383,21 @@ void DialogBar::browse(const pathtext::TypedPath& typed)
     });
 }
 
+QString DialogBar::approximateNote() const
+{
+    switch (m_approximation) {
+    case Approximation::Fuzzy:
+        return tr("没找到，下面是相近的：");
+    case Approximation::Reading:
+        return tr("没找到，下面是读音相近的：");
+    case Approximation::None:
+        break;
+    }
+    return {};
+}
+
 void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList& highlights, bool refresh,
-    const QStringList& fuzzyHighlights)
+    const QStringList& fuzzyHighlights, Approximation approximation)
 {
     m_listPending = false;
     // Then a key pressed for these rows: once the view has them (resultsReplaced).
@@ -1398,7 +1415,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
     }
     // A look around that found nothing new: the selection stays.
     const int appPrograms = std::exchange(m_foundAppPrograms, 0); // onResults': the first rows of these
-    bool same = refresh && !m_nothingFound && tags == m_tags && rows.size() == m_results.count();
+    bool same = refresh && !m_nothingFound && approximation == m_approximation && tags == m_tags && rows.size() == m_results.count();
     for (qsizetype i = 0; same && i < rows.size(); ++i) {
         const SearchResult* shown = m_results.at(static_cast<int>(i));
         same = shown && shown->path == rows[i].path && shown->isDir == rows[i].isDir;
@@ -1406,6 +1423,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
     if (same)
         return;
     m_nothingFound = rows.isEmpty();
+    m_approximation = approximation;
     m_appPrograms = appPrograms;
     m_tags = std::move(tags);
     m_results.assign(std::move(rows), highlights, fuzzyHighlights);
@@ -2017,8 +2035,11 @@ void DialogBar::place()
     }
 
     const int groupBar = showGroupStrip() ? kGroupStripHeight : 0;
+    const int noteBar = groupBar == 0 && m_approximation != Approximation::None ? kNoteHeight : 0; // typed, so no pills
     const int wanted = (m_window->isActive() && !m_listHeld) || m_peek ? std::min(m_results.count(), kMaxRows) : 0;
-    const auto fit = [groupBar](int room) { return std::max(0, (room - kListChrome - groupBar) / s_metrics.barRow); };
+    const auto fit = [stripBar = groupBar + noteBar](int room) {
+        return std::max(0, (room - kListChrome - stripBar) / s_metrics.barRow);
+    };
     // Over the taskbar (#362; the bar is topmost, as the taskbar): down to the screen's bottom edge.
     const bool overTaskbar = barTop + bar > work.bottom;
     int bottom = overTaskbar ? at->monitor.bottom : work.bottom;
@@ -2031,8 +2052,9 @@ void DialogBar::place()
         above = true;
     }
     const int shownGroupBar = rows > 0 ? groupBar : 0;
-    // The list (with optional group strip), or the line that asks (asking): below, else above.
-    const int list = (rows > 0 ? kListChrome + rows * s_metrics.barRow : 0) + shownGroupBar;
+    const int shownNote = rows > 0 ? noteBar : 0;
+    // The list (with optional group strip or note), or the line that asks (asking): below, else above.
+    const int list = (rows > 0 ? kListChrome + rows * s_metrics.barRow : 0) + shownGroupBar + shownNote;
     const bool asked = asking();
     const int extra = list > 0 ? list : asked ? s_metrics.askHeight : 0;
     if (list == 0 && asked) {
@@ -2043,9 +2065,10 @@ void DialogBar::place()
             bottom = at->monitor.bottom;
     }
     const int top = above ? barTop - physical(extra) : barTop;
-    if (rows != m_rows || shownGroupBar != m_groupStripHeight || above != m_listAbove) {
+    if (rows != m_rows || shownGroupBar != m_groupStripHeight || shownNote != m_noteHeight || above != m_listAbove) {
         m_rows = rows;
         m_groupStripHeight = shownGroupBar;
+        m_noteHeight = shownNote;
         m_listAbove = above;
         emit layoutChanged();
     }

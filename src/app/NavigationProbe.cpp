@@ -1310,6 +1310,125 @@ QQuickItem* rowOf(QObject* view, int index)
 }
 } // namespace
 
+// --approximate-note: nothing is named as typed, so the rows are guesses and a
+// note over them says so (a gray 12 px line was read past: 659208 listed
+// 658499-208.xlsx and was taken for found). The search window's note, drawn
+// as it is and measured; the dialog bar's, as far as off screen goes (its room
+// comes from DialogBar::place, in front of a real dialog: --probe-runtime
+// --file-dialog-window … --file-dialog-approximate). Pictures: approximate-note-*.png.
+bool checkApproximateNote(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    DemoSearch demo(engine, false);
+    check(demo.window != nullptr, u"approximate note: the search window loads: "_s + demo.error);
+    if (!demo.window) return false;
+    QQuickWindow* window = demo.window;
+    Launcher& launcher = demo.launcher;
+    QQuickItem* root = window->contentItem();
+    const auto waitFor = [&](const auto& done) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < 6000)
+            settle(window);
+        return done();
+    };
+    auto* note = item(root, u"launcherApproximateNote"_s);
+    auto* text = item(root, u"launcherApproximateText"_s);
+    auto* list = item(root, u"launcherResults"_s);
+    auto* field = item(root, u"searchField"_s);
+    check(note && text && list && field, u"approximate note: its controls are drawn"_s);
+    if (!note || !text || !list || !field) return false;
+    check(launcher.approximateHeading().isEmpty() && !note->isVisible() && window->property("headingHeight").toInt() == 0,
+        u"approximate note: files named as typed, no note and no room for one"_s);
+
+    const auto measure = [&](const QString& query, const QString& word, const QString& picture) {
+        launcher.setQuery(query);
+        const bool shown = waitFor([&] { return !launcher.approximateHeading().isEmpty() && note->isVisible() && list->height() > 0; });
+        check(shown, u"approximate note: %1 is a guess, the note shows"_s.arg(query));
+        if (!shown)
+            return;
+        settle(window);
+        const QString heading = launcher.approximateHeading();
+        check(heading.contains(word) && text->property("text").toString() == heading,
+            u"approximate note: it says [%1]"_s.arg(heading));
+        const QRectF noteBox(note->mapToItem(root, QPointF(0, 0)), QSizeF(note->width(), note->height()));
+        const QRectF listBox(list->mapToItem(root, QPointF(0, 0)), QSizeF(list->width(), list->height()));
+        check(note->height() >= 28 && qFuzzyCompare(note->height(), window->property("headingHeight").toReal()),
+            u"approximate note: %1 px high (a hint row's, not a caption's)"_s.arg(note->height()));
+        const int pixels = text->property("font").value<QFont>().pixelSize();
+        check(pixels >= 14, u"approximate note: its text is %1 px, the body's size"_s.arg(pixels));
+        check(text->property("color").value<QColor>() == field->property("color").value<QColor>(),
+            u"approximate note: in the typed text's colour, not the caption gray"_s);
+        check(!text->property("truncated").toBool() && noteBox.right() <= window->width(), u"approximate note: not cut off"_s);
+        check(listBox.top() >= noteBox.bottom() - 0.5, u"approximate note: the rows start under it, nothing overlaps"_s);
+        if (QQuickItem* first = rowOf(list, 0))
+            check(first->mapToItem(root, QPointF(0, 0)).y() >= noteBox.bottom() - 0.5, u"approximate note: the first row is under it"_s);
+        else
+            check(false, u"approximate note: a first row is drawn"_s);
+        // Seen: the fill under the words is not the window's own.
+        const QImage shot = window->grabWindow();
+        const qreal dpr = shot.devicePixelRatio();
+        const auto at = [&](qreal x, qreal y) { return shot.pixelColor(qRound(x * dpr), qRound(y * dpr)); };
+        const QColor band = at(noteBox.left() + 14, noteBox.center().y());
+        const QColor beside = at(noteBox.left() + 1, noteBox.center().y());
+        const int apart = qAbs(band.red() - beside.red()) + qAbs(band.green() - beside.green()) + qAbs(band.blue() - beside.blue());
+        check(apart >= 6, u"approximate note: the band is a fill of its own (%1 apart)"_s.arg(apart));
+        check(shot.save(output.filePath(picture)), u"approximate note: picture "_s + picture);
+    };
+    measure(u"26q3"_s, u"相近"_s, u"approximate-note-fuzzy.png"_s);
+    window->resize(440, 560); // the narrowest the box is used at
+    settle(window);
+    measure(u"26q3"_s, u"相近"_s, u"approximate-note-narrow.png"_s);
+    window->resize(1060, 560);
+    settle(window);
+    measure(u"销售报高"_s, u"读音"_s, u"approximate-note-reading.png"_s);
+
+    launcher.setQuery(u"报告"_s);
+    check(waitFor([&] { return launcher.approximateHeading().isEmpty() && !note->isVisible(); }),
+        u"approximate note: files named as typed again, the note goes"_s);
+    check(window->property("headingHeight").toInt() == 0, u"approximate note: and its room with it"_s);
+
+    // The dialog bar: what it would say (the line's room is in front of a real dialog).
+    {
+        QTemporaryDir profile;
+        Favorites favorites(profile.filePath(u"favorites.json"_s));
+        DialogBar bar(&demo.search, &demo.history, &favorites, {});
+        bar.results()->setThumbnails(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> barRoot(component.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+        auto* barWindow = qobject_cast<QQuickWindow*>(barRoot.get());
+        check(barWindow != nullptr, u"approximate note: the dialog bar loads: "_s + component.errorString());
+        if (!barWindow)
+            return false;
+        bar.setWindow(barWindow);
+        barWindow->resize(760, 360);
+        showOffscreen(barWindow);
+        const auto barWaits = [&](const auto& done) {
+            QElapsedTimer limit;
+            limit.start();
+            while (!done() && limit.elapsed() < 6000)
+                settle(barWindow);
+            return done();
+        };
+        check(item(barWindow->contentItem(), u"dialogApproximateNote"_s) && item(barWindow->contentItem(), u"dialogApproximateText"_s),
+            u"approximate note: the bar has its line"_s);
+        bar.setQuery(u"报告"_s);
+        check(barWaits([&] { return bar.results()->rowCount() > 0; }) && bar.approximateNote().isEmpty() && bar.noteHeight() == 0,
+            u"approximate note: the bar, files named as typed: no line"_s);
+        bar.setQuery(u"26q3"_s);
+        check(barWaits([&] { return !bar.approximateNote().isEmpty(); }) && bar.approximateNote().contains(u"相近"_s),
+            u"approximate note: the bar says a fuzzy guess is one: [%1]"_s.arg(bar.approximateNote()));
+        bar.setQuery(u"销售报高"_s);
+        check(barWaits([&] { return bar.approximateNote().contains(u"读音"_s); }),
+            u"approximate note: the bar says a reading is one: [%1]"_s.arg(bar.approximateNote()));
+        bar.setQuery(u"报告"_s);
+        check(barWaits([&] { return bar.approximateNote().isEmpty() && bar.results()->rowCount() > 0; }),
+            u"approximate note: the bar, typed on to files named: the line goes"_s);
+        barWindow->hide();
+    }
+    return writeChecks(check, output, u"approximate-note.json"_s);
+}
+
 // --pointer-row-keys: with the keyboard on one row and the pointer moved onto
 // another, the keys for a row (Ctrl+Enter, F2, Ctrl+O; Delete in the
 // clipboard) take the pointer's; the arrows, typing, a hand's tremor and

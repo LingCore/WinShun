@@ -16721,6 +16721,14 @@
 <context>
     <name>ws::DialogBar</name>
     <message>
+        <source>没找到，下面是相近的：</source>
+        <translation>Не найдено; вот близкие варианты:</translation>
+    </message>
+    <message>
+        <source>没找到，下面是读音相近的：</source>
+        <translation>Не найдено; вот похожие по звучанию:</translation>
+    </message>
+    <message>
         <source>输入的路径</source>
         <translation>Введенный путь</translation>
     </message>
@@ -18352,12 +18360,12 @@
         <translation>Не показывать снова</translation>
     </message>
     <message>
-        <source>没有叫“%1”的，按读音找到：</source>
-        <translation>Ничего не называется «%1»; найдено по звучанию:</translation>
+        <source>没找到叫“%1”的，下面是读音相近的：</source>
+        <translation>«%1» не найдено; вот похожие по звучанию:</translation>
     </message>
     <message>
-        <source>没有直接匹配“%1”的结果，按模糊匹配找到：</source>
-        <translation>Нет прямого совпадения «%1»; найдено по частичному совпадению:</translation>
+        <source>没找到“%1”，下面是相近的：</source>
+        <translation>«%1» не найдено; вот близкие варианты:</translation>
     </message>
     <message>
         <source>已始终开启模糊匹配（常规结果仍排在前面）</source>

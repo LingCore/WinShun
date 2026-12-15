@@ -1799,8 +1799,8 @@ QString Launcher::approximateHeading() const
     static const QRegularExpression kSpaces(u"\\s+"_s);
     const QString shown = QString(m_shownText).replace(kSpaces, u" "_s);
     return m_approximateFuzzy
-        ? tr("没有直接匹配“%1”的结果，按模糊匹配找到：").arg(shown)
-        : tr("没有叫“%1”的，按读音找到：").arg(shown);
+        ? tr("没找到“%1”，下面是相近的：").arg(shown)
+        : tr("没找到叫“%1”的，下面是读音相近的：").arg(shown);
 }
 
 // A hint taken up: the same query over that part alone. The content parts
@@ -4535,8 +4535,9 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     // fallback: the heading says so (approximateHeading). Homophone highlights
     // are expanded to pinyin; fuzzy fallback keeps the typed query terms for
     // discrete FZF character highlighting.
-    m_approximate = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate; });
-    m_approximateFuzzy = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate && r.fuzzy; });
+    const Approximation approximation = approximationOf(results);
+    m_approximate = approximation != Approximation::None;
+    m_approximateFuzzy = approximation == Approximation::Fuzzy;
     const ParsedQuery query = ws::parseQuery(nameText(), regexTerms()); // typed in a folder, its words each (GitHub #110)
     const auto byType = [](const ParsedQuery& part) {
         return !part.extensions.empty() || std::ranges::any_of(part.terms, [](const QueryTerm& term) {

@@ -126,9 +126,9 @@ class Launcher : public QObject {
     // computer's own disks too). While one runs, it alone, with how far it is
     // and 停止 (searchLeftOut, stopLeftOut).
     Q_PROPERTY(QVariantList leftOutHints READ leftOutHints NOTIFY statusChanged FINAL)
-    // The rows were found by how their names read, not as typed
-    // (SearchResult::approximate): the heading over them, "没有叫“年度报高”的，
-    // 按读音找到："; empty otherwise.
+    // The rows are guesses, not what was typed (SearchResult::approximate;
+    // approximationOf): the heading over them, "没找到叫“年度报高”的，下面是读音
+    // 相近的："; empty otherwise. Main.qml draws it as a note, not a caption.
     Q_PROPERTY(QString approximateHeading READ approximateHeading NOTIFY statusChanged FINAL)
     // How far the content scan is, 0–1 (the footer's divider fills); -1 while
     // that is not known (busy: the divider shows work going on).

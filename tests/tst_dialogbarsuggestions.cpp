@@ -432,6 +432,30 @@ private slots:
         // Unknown keywords stay words.
         QCOMPARE(kindQuery(u":nothing 报告"_s, types, u"folder", filters, false).words, u":nothing 报告"_s);
     }
+
+    // Nothing named as typed: the rows are guesses and the bar says so (they
+    // look like hits otherwise: 659208 listed 658499-208.xlsx). Rows that an
+    // always-on fuzzy match adds sit among the real ones and are no fallback.
+    void rowsFoundByFallbackSayHow()
+    {
+        SearchResult direct;
+        direct.path = u"D:\\合同\\659208.xlsx"_s;
+        SearchResult reading = direct;
+        reading.approximate = true;
+        SearchResult fuzzy = direct;
+        fuzzy.approximate = true;
+        fuzzy.fuzzy = true;
+        SearchResult alwaysOn = direct;
+        alwaysOn.fuzzy = true;
+
+        QCOMPARE(approximationOf({}), Approximation::None);
+        QCOMPARE(approximationOf({direct}), Approximation::None);
+        QCOMPARE(approximationOf({direct, alwaysOn}), Approximation::None);
+        QCOMPARE(approximationOf({reading, reading}), Approximation::Reading);
+        QCOMPARE(approximationOf({fuzzy, fuzzy}), Approximation::Fuzzy);
+        QCOMPARE(approximationOf({direct, reading}), Approximation::Reading); // a favorite listed first does not hide it
+        QCOMPARE(approximationOf({reading, fuzzy}), Approximation::Fuzzy);
+    }
 };
 
 QTEST_GUILESS_MAIN(DialogBarSuggestionsTest)

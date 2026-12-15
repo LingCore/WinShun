@@ -320,6 +320,27 @@ struct SearchResult {
 
 using SearchResults = QList<SearchResult>;
 
+// How an answer's rows were found. None: by what was typed (rows an always-on
+// fuzzy match adds are listed among those, not a fallback). Otherwise nothing
+// is named as typed and every row is a guess: Reading (by how the names sound)
+// or Fuzzy (FZF skipping letters). The window says so in a heading over them
+// (Launcher::approximateHeading), the dialog bar in a line of its own: rows
+// that look like hits are taken for hits.
+enum class Approximation : std::uint8_t { None, Reading, Fuzzy };
+
+inline Approximation approximationOf(const SearchResults& rows) noexcept
+{
+    Approximation found = Approximation::None;
+    for (const SearchResult& r : rows) {
+        if (!r.approximate)
+            continue;
+        if (r.fuzzy)
+            return Approximation::Fuzzy;
+        found = Approximation::Reading;
+    }
+    return found;
+}
+
 } // namespace ws
 
 Q_DECLARE_METATYPE(ws::SearchResult)

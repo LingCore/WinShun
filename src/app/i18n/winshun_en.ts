@@ -16654,6 +16654,14 @@ Content index: %5</translation>
 <context>
     <name>ws::DialogBar</name>
     <message>
+        <source>没找到，下面是相近的：</source>
+        <translation>Not found; these are close:</translation>
+    </message>
+    <message>
+        <source>没找到，下面是读音相近的：</source>
+        <translation>Not found; these sound similar:</translation>
+    </message>
+    <message>
         <source>输入的路径</source>
         <translation>Typed path</translation>
     </message>
@@ -18251,12 +18259,12 @@ Run it with normal rights to preview this file</translation>
         <translation>Don&apos;t show again</translation>
     </message>
     <message>
-        <source>没有叫“%1”的，按读音找到：</source>
-        <translation>Nothing is named “%1”; found by how it sounds:</translation>
+        <source>没找到叫“%1”的，下面是读音相近的：</source>
+        <translation>Nothing named “%1” found; these sound similar:</translation>
     </message>
     <message>
-        <source>没有直接匹配“%1”的结果，按模糊匹配找到：</source>
-        <translation>No direct match for “%1”; found with fuzzy matching:</translation>
+        <source>没找到“%1”，下面是相近的：</source>
+        <translation>“%1” not found; these are close:</translation>
     </message>
     <message>
         <source>已始终开启模糊匹配（常规结果仍排在前面）</source>

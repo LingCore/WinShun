@@ -20,10 +20,12 @@ Window {
     // The window's, read once here and passed down (GitHub #111).
     readonly property real dpr: Screen.devicePixelRatio
     readonly property int groupStripHeight: bar.groupStripHeight
+    readonly property int noteHeight: bar.noteHeight // the line that says the rows are guesses; with the pills never
+    readonly property int stripHeight: groupStripHeight + noteHeight // over the rows
     readonly property int listHeight: bar.rows > 0 ? bar.rows * bar.rowHeight + 9 : 0
     readonly property bool asking: bar.asking && bar.rows === 0 && groupStripHeight === 0
-    // What is above or below the box: the list (and optional group pills), or the line that asks.
-    readonly property int extraHeight: (listHeight + groupStripHeight) > 0 ? listHeight + groupStripHeight : asking ? bar.askHeight : 0
+    // What is above or below the box: the list (and optional group pills or note), or the line that asks.
+    readonly property int extraHeight: (listHeight + stripHeight) > 0 ? listHeight + stripHeight : asking ? bar.askHeight : 0
     readonly property bool typed: bar.query.trim().length > 0
     readonly property ContextMenu contextMenu: menuLoader.item
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
@@ -877,6 +879,52 @@ Window {
         }
     }
 
+    Item { // the rows are guesses (bar.approximateNote): in the body's size and colour on a tag's fill, with its mark; a gray line was read past and the rows taken for hits
+        id: guessNote
+        objectName: "dialogApproximateNote"
+        visible: window.noteHeight > 0
+        y: window.bar.listAbove ? 0 : window.bar.barHeight + 1
+        width: window.width
+        height: window.noteHeight
+        Accessible.role: Accessible.StaticText
+        Accessible.name: window.bar.approximateNote
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.rowInset
+            anchors.rightMargin: Theme.rowInset
+            anchors.topMargin: 2
+            anchors.bottomMargin: 2
+            radius: Theme.smallControlRadius
+            color: Theme.tagFill
+        }
+
+        Glyph {
+            id: noteMark
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.rowInset + 10
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "ph:approximate-equals"
+            size: 18
+            color: Theme.text
+        }
+
+        Text {
+            objectName: "dialogApproximateText"
+            anchors.left: noteMark.right
+            anchors.leftMargin: 8
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.rowInset + 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: window.bar.approximateNote
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.text
+            font.pixelSize: Theme.uiBody
+            Accessible.ignored: true
+        }
+    }
+
     Item { // asks once: go by itself as a dialog opens, as the user comes back to it, or not
         id: ask
         visible: window.asking
@@ -956,7 +1004,7 @@ Window {
         id: list
         objectName: "dialogResults"
         visible: window.bar.rows > 0
-        y: window.bar.listAbove ? window.groupStripHeight : window.bar.barHeight + 1 + window.groupStripHeight
+        y: window.bar.listAbove ? window.stripHeight : window.bar.barHeight + 1 + window.stripHeight
         width: window.width
         height: Math.max(0, window.listHeight - 1)
         topMargin: 4
