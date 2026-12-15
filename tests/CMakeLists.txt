@@ -2059,6 +2059,23 @@ target_include_directories(tst_semantic PRIVATE ${PROJECT_SOURCE_DIR}/src/semant
 target_link_libraries(tst_semantic PRIVATE winshun_options Qt6::Test Qt6::Network winhttp)
 add_dependencies(tst_semantic WinShunSemantic) # its process is spoken to too
 
+# Exercise the staged resident plugin over its real pipes and a local HTTP server.
+qt_add_executable(tst_downloadplugin tst_downloadplugin.cpp)
+target_link_libraries(tst_downloadplugin PRIVATE wsplugin Qt6::Network Qt6::Test)
+target_compile_definitions(tst_downloadplugin PRIVATE
+    WINSHUN_DOWNLOAD_DIR="${CMAKE_BINARY_DIR}/library-plugins/winshun.download")
+target_include_directories(tst_downloadplugin PRIVATE "${CMAKE_BINARY_DIR}/src/download-plugin")
+target_link_libraries(tst_downloadplugin PRIVATE crypt32 shell32)
+add_dependencies(tst_downloadplugin download_plugin)
+find_program(WINSHUN_DOWNLOAD_NODE NAMES node node.exe)
+if(WINSHUN_DOWNLOAD_NODE)
+    add_test(NAME tst_downloadconnect COMMAND "${WINSHUN_DOWNLOAD_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/download-connect.mjs")
+endif()
+set_target_properties(tst_downloadplugin PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_downloadplugin COMMAND tst_downloadplugin)
+set_tests_properties(tst_downloadplugin PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # winshun.localsend's pieces (src/localsend-plugin, the wslocalsend library):
 # names from other devices made safe, files written whole or not at all,
 # LocalSend's HTTP and JSON, a receiver and a sender talking TLS on 127.0.0.1.

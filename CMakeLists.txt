@@ -68,6 +68,7 @@ add_subdirectory(src/tools-plugin)
 add_subdirectory(src/kill-plugin)
 add_subdirectory(src/semantic-plugin)
 add_subdirectory(src/localsend-plugin)
+add_subdirectory(src/download-plugin)
 add_subdirectory(src/sync-plugin)
 add_subdirectory(src/break-plugin)
 add_subdirectory(src/explorer-tabs-plugin)
@@ -240,7 +241,7 @@ add_custom_target(library_plugins ALL
     # The table model of 复制为表格 (src/capture-plugin/CMakeLists.txt), PaddleOCR's.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${WS_TABLE_MODEL}" "${library_plugins_dir}/winshun.capture/table/slanet-plus.onnx"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/paddleocr.txt"
-    DEPENDS WinShunSemantic WinShunLocalSend WinShunSync WinShunBreak WinShunExplorerTabs WinShunGestures WinShunGesturesEditor WinShunExpander WinShunTopmost WinShunArchive WinShunBookmarks WinShunTranslate WinShunLocalModel WinShunCloudBackup WinShunCapture WinShunCaptureApp WinShunOcrSearch WinShunOcrSearchApp
+    DEPENDS download_plugin WinShunSemantic WinShunLocalSend WinShunSync WinShunBreak WinShunExplorerTabs WinShunGestures WinShunGesturesEditor WinShunExpander WinShunTopmost WinShunArchive WinShunBookmarks WinShunTranslate WinShunLocalModel WinShunCloudBackup WinShunCapture WinShunCaptureApp WinShunOcrSearch WinShunOcrSearchApp
         WinShunDevTools WinShunDevToolsApp WinShunModels WinShunModelsApp
     COMMENT "Staging the library plugins into ${library_plugins_dir}"
     VERBATIM)

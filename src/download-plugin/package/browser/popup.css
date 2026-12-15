@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #1d2026);
+  --ink: light-dark(#191f2b, #f2f5fa);
+  --muted: light-dark(#57657a, #aebacd);
+  --line: light-dark(#e4e9ef, #373e4a);
+  --panel: light-dark(#f3f6fa, #292f39);
+  --accent: light-dark(#165cc5, #8cbbff);
+  --ok: light-dark(#087359, #6addba);
+  --error: light-dark(#a54320, #ffb199);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  width: 394px; margin: 0; padding: 15px 16px 10px;
+  background: var(--bg); color: var(--ink);
+  font: 13px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+header, .row, .toggles, .title, label, article, form { display: flex; align-items: center; gap: 9px }
+h1, h2, p { margin: 0 }
+h1 { font-weight: 650; font-size: 17px }
+h2 { font-size: 14px }
+button, input { font: inherit; color: inherit }
+button {
+  white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg)
+}
+button:hover, summary:hover { filter: brightness(.93); text-decoration: underline }
+button:disabled { opacity: .55; cursor: default }
+.main { background: #165fc7; color: white; border-color: transparent }
+.link, #status { padding: 4px; border-color: transparent; color: var(--accent); background: transparent }
+#status, #clear { margin-left: auto }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 6px 1px 0; background: currentColor }
+#status[data-state="ok"] { color: var(--ok) }
+#status[data-state="offline"], #note.error { color: var(--error) }
+section, .toggles { background: var(--panel); border-radius: 12px; padding: 12px; margin-top: 14px }
+p { margin: 5px 0 12px; color: var(--muted) }
+details { margin-top: 10px }
+summary, label, input[type=checkbox] { cursor: pointer }
+form { margin: 9px 0 4px }
+input[type=password] { min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 7px; padding: 6px }
+.toggles { justify-content: space-around }
+input[type=checkbox] {
+  appearance: none; margin: 0; padding: 3px; width: 31px; height: 18px;
+  border-radius: 18px; background: var(--muted)
+}
+input[type=checkbox]::before {
+  display: block; content: ""; width: 12px; height: 12px; background: white; border-radius: 50%
+}
+input:checked[type=checkbox] { background: #165fc7 }
+input:checked[type=checkbox]::before { transform: translateX(13px) }
+.title { margin: 12px 0 4px }
+#count { background: var(--panel); color: var(--muted); font-size: 12px; padding: 0 7px; border-radius: 10px }
+main { max-height: 270px; overflow: auto }
+main p { margin: 20px auto 26px; text-align: center }
+article { padding: 11px 0; border-top: 1px solid var(--line) }
+article:first-child { border: none }
+.info { min-width: 0; flex: 1 }
+.info strong, small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+small, footer { color: var(--muted); font-size: 12px }
+small { margin-top: 4px }
+footer { padding-top: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere }

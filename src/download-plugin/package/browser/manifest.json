@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Win顺 · 下载管理",
+  "version": "1.2.2",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl/+dkoqDe6YBWiR7efW6+hO/zsiJR/7ffva/NLXzqXBqI4VLg+6EHKHIMHaBMc8FCHBcBRuPwMjY5vaSL3XnzNmeyUBKMncxCuKuWIKJ752pskMvMkbVB8rMsgT9H80SWT58r35enypaSzv67eymC61ADXvXUApexpVXQx7q/FUGAYr4cAMFw6rTW3J/qWk/+llYBEzntDP87+jISej+FcH0OFP7kcb7TT3NB/vji9AHuMQl5yUTNBIVjgID0LES3oO5Qd5ndrMwxHZvh+Ly58c3uciyaBCmlPzCtO80GoOgfnrdywAwqHsrJvAp2d/OD+bdiSiPhbvvgQbDaNSJjQIDAQAB",
+  "minimum_chrome_version": "120",
+  "description": "将浏览器文件下载交给本机 Win顺，发现当前标签页的视频直链和流媒体清单。",
+  "permissions": ["alarms", "downloads", "storage", "webRequest", "webNavigation", "scripting", "activeTab", "nativeMessaging"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {"default_popup": "popup.html", "default_title": "Win顺 · 下载与视频"},
+  "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
+  "incognito": "not_allowed"
+}

@@ -29,7 +29,7 @@ Win顺 采用多进程、最小权限设计：日常界面保持普通用户权�
 | `src/plugin/` | 插件宿主（`Host`）、清单权限校验、`WinShunPluginHost.exe` 与插件市场客户端。 |
 | `src/plugins-sdk/` | 官方插件开发 SDK 与示例（见 [DEVELOPMENT.md](../src/plugins-sdk/DEVELOPMENT.md)）。 |
 | `src/capture/` | 截图、标注、智能打码、长截图、录屏与演示共享库（供 `capture-plugin` 使用）。 |
-| `src/*-plugin/` | 官方 C++ 插件源码（20 个目录，连同 `plugins/` 下的零代码插件 `winshun.go` 共 21 个官方插件：4 个随包 + 17 个插件库）。 |
+| `src/*-plugin/` | 21 个官方 C++ 插件及零代码插件 `winshun.web`。连同 `plugins/` 下的 `winshun.go`，共 23 个官方插件，其中 4 个随包、19 个可选。 |
 | `src/mcp/`、`src/cli/` | 内置 MCP 服务、`WinShunMcp.exe` 中继与 `bin/ws.exe` 命令行工具。 |
 | `src/stub/`、`src/updater/` | `WinShunSearch.exe` 任务栏存根与 `WinShunUpdate.exe` 增量更新器。 |
 | `integrations/`、`plugins/` | 外部程序集成扩展（如 Blender 文件对话框扩展）与内置脚本插件清单。 |

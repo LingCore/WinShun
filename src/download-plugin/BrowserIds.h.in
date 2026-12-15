@@ -1,0 +1,11 @@
+#pragma once
+
+namespace downloads::native {
+inline constexpr auto chromeId = "@WINSHUN_DOWNLOAD_CHROME_ID@";
+inline constexpr auto edgeId = "@WINSHUN_DOWNLOAD_EDGE_ID@";
+// Never authorize the unpacked extension alongside a store installation.
+inline constexpr auto developmentId = "njambfjljjeodcddcfclcekclncnkdpa";
+inline constexpr auto mappingName = L"Local\\WinShun.Download.Browser.v1";
+inline constexpr auto hostName = "com.winshun.download";
+inline constexpr bool development = !*chromeId && !*edgeId;
+} // namespace downloads::native

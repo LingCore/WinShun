@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Win顺 · 下载管理</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header><img src="icon48.png" width="32" height="32" alt="">
+    <h1>下载管理</h1><button id="status" aria-expanded="false" aria-controls="pair">检查连接</button>
+  </header>
+  <section id="pair" hidden>
+    <strong id="connectionTitle">正在连接 Win顺</strong>
+    <p id="connectionInfo"></p>
+    <button id="test" class="main">重新连接</button>
+    <button id="reset" class="link">断开此浏览器</button>
+    <details id="legacy"><summary>仅使用旧版插件时手动配对</summary>
+      <p>将配对码粘贴到 Win顺 的「下载管理 → 浏览器配对码」。新版无需填写。</p>
+      <button id="copy">复制配对码</button>
+      <form><input id="code" type="password" autocomplete="off" placeholder="粘贴另一浏览器的配对码" aria-label="配对码" required><button>连接</button></form>
+    </details>
+  </section>
+  <div class="toggles">
+    <label><input type="checkbox" id="auto" role="switch">自动接管下载</label>
+    <label><input type="checkbox" id="sniff" role="switch">视频嗅探</label>
+  </div>
+  <div class="title"><h2>当前页面</h2><span id="count">0</span><button id="clear" class="link">清空列表</button></div>
+  <main></main>
+  <footer id="note" role="status" aria-live="polite"></footer>
+  <template id="item">
+    <article>
+      <div class="info"><strong dir="auto"></strong><small></small></div>
+      <button class="link">复制链接</button><button class="main">下载</button>
+    </article>
+  </template>
+</body>
+</html>
