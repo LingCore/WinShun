@@ -11,6 +11,8 @@
 #include <QRegularExpression>
 #include <QTest>
 
+#include <windows.h>
+
 using namespace Qt::StringLiterals;
 
 class DisplaySetupTest : public QObject {
@@ -121,6 +123,35 @@ private slots:
         }
     }
 
+    // GitHub #690: Windows left every window, its own taskbar included, as a
+    // plain colour while its settings said transparency was on. What it says
+    // about its effects is a yes or no each, left out when it would not say.
+    void windowEffectsAreYesOrNo()
+    {
+        const QJsonObject effects = ws::diagnostics::windowEffects();
+        qInfo().noquote() << QJsonDocument(effects).toJson(QJsonDocument::Compact);
+        const QStringList known {u"supported"_s, u"fast"_s, u"advanced"_s, u"error"_s};
+        for (auto it = effects.begin(); it != effects.end(); ++it) {
+            QVERIFY2(known.contains(it.key()), qPrintable(it.key()));
+            QVERIFY2(it.key() == u"error"_s ? it->isString() : it->isBool(), qPrintable(it.key()));
+        }
+        // Not all of it unreadable on a Windows 10 1809 or later.
+        QVERIFY2(effects.contains(u"advanced"_s) || effects.contains(u"supported"_s),
+            qPrintable(effects[u"error"_s].toString()));
+        // Read from the same setting as Settings > Personalization > Colors:
+        // with transparency on (the value is absent until it is first set) and
+        // no high contrast theme, "advanced" is yes.
+        HIGHCONTRASTW contrast {sizeof contrast};
+        const bool highContrast = ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0)
+            && (contrast.dwFlags & HCF_HIGHCONTRASTON);
+        DWORD transparency = 1;
+        DWORD size = sizeof transparency;
+        ::RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &transparency, &size);
+        if (effects.contains(u"advanced"_s) && !highContrast)
+            QCOMPARE(effects[u"advanced"_s].toBool(), transparency != 0);
+    }
+
     // In an export, on its own thread, but not to hold it up.
     void allOfItIsQuick()
     {
@@ -130,6 +161,7 @@ private slots:
         ws::diagnostics::graphicsSettings();
         ws::diagnostics::driverSettings();
         ws::diagnostics::displayEvents();
+        ws::diagnostics::windowEffects();
         qInfo() << "took" << timer.elapsed() << "ms";
         QVERIFY(timer.elapsed() < 3000);
     }
