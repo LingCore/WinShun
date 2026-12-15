@@ -1656,6 +1656,12 @@ add_test(NAME tst_droppiefavorite COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/drop-pie-favorite" --drop-pie-favorite --renderer d3d11)
 set_tests_properties(tst_droppiefavorite PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# A drop on the drop pie from a source that deletes its files once Drop returns
+# (a mail program's attachments), and from an asynchronous one (File Explorer).
+add_test(NAME tst_droppiesources COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/drop-pie-sources" --drop-pie-sources --renderer d3d11)
+set_tests_properties(tst_droppiesources PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # Whether Windows takes every point over the pie's window for the pie's
 # (GitHub #150): a drag reaches it only there. By both renderers, revealed
 # and as it waits for a drag with nothing of it drawn. Each shows the real
