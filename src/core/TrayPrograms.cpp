@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -443,7 +444,7 @@ Registered registered()
     return remembered()->registered;
 }
 
-std::vector<std::size_t> running(const AppList& apps, const SearchResults& windows)
+std::vector<TrayApp> running(const AppList& apps, const SearchResults& windows)
 {
     const std::shared_ptr<const Remembered> known = remembered();
     if (!known->registered.known || known->programs.isEmpty() || apps.empty())
@@ -464,14 +465,92 @@ std::vector<std::size_t> running(const AppList& apps, const SearchResults& windo
         if (const auto app = appForPrepared(prepared, normalPath(window.target)))
             withWindow.insert(*app);
     }
-    std::set<std::size_t> found;
+    std::map<std::size_t, QStringList> found; // by app, in the list's order
     for (const QString& program : live) {
         if (program == own || !known->programs.contains(program))
             continue;
         if (const auto app = appForPrepared(prepared, program); app && !withWindow.contains(*app))
-            found.insert(*app);
+            found[*app].append(program);
     }
-    return {found.begin(), found.end()};
+    std::vector<TrayApp> result;
+    result.reserve(found.size());
+    for (const auto& [app, programs] : found)
+        result.push_back({app, programs});
+    return result;
+}
+
+std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& windows)
+{
+    constexpr quint32 kCaption = WS_CAPTION; // border and dialog frame, both
+    constexpr quint32 kResizable = WS_THICKFRAME | WS_MAXIMIZEBOX;
+    constexpr quint32 kNotAMainWindow = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    constexpr int kLeastWidth = 300;
+    constexpr int kLeastHeight = 200;
+    std::optional<std::size_t> best;
+    qint64 bestArea = 0;
+    for (std::size_t i = 0; i < windows.size(); ++i) {
+        const WindowFacts& w = windows[i];
+        if (w.visible || w.owned || (w.style & kCaption) != kCaption || !(w.style & kResizable) || (w.exStyle & kNotAMainWindow)
+            || w.title.trimmed().isEmpty() || w.width < kLeastWidth || w.height < kLeastHeight)
+            continue;
+        if (const qint64 area = static_cast<qint64>(w.width) * w.height; area > bestArea) {
+            best = i;
+            bestArea = area;
+        }
+    }
+    return best;
+}
+
+bool showHiddenWindow(const QStringList& programs)
+{
+    if (programs.isEmpty())
+        return false;
+    struct Context {
+        QSet<QString> wanted;
+        QHash<DWORD, QString> paths;
+        std::vector<WindowFacts> facts;
+    } context;
+    context.wanted = QSet<QString>(programs.cbegin(), programs.cend());
+    ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& c = *reinterpret_cast<Context*>(data);
+        DWORD pid = 0;
+        ::GetWindowThreadProcessId(window, &pid);
+        if (!pid)
+            return TRUE;
+        auto path = c.paths.find(pid);
+        if (path == c.paths.end())
+            path = c.paths.insert(pid, programOf(pid));
+        if (!c.wanted.contains(*path))
+            return TRUE;
+        RECT rect {};
+        ::GetWindowRect(window, &rect);
+        std::array<wchar_t, 256> title; // another process's caption, read without a message to it
+        const int length = ::GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
+        WindowFacts facts;
+        facts.handle = reinterpret_cast<quintptr>(window);
+        facts.style = static_cast<quint32>(::GetWindowLongPtrW(window, GWL_STYLE));
+        facts.exStyle = static_cast<quint32>(::GetWindowLongPtrW(window, GWL_EXSTYLE));
+        facts.width = rect.right - rect.left;
+        facts.height = rect.bottom - rect.top;
+        facts.visible = ::IsWindowVisible(window);
+        facts.owned = ::GetWindow(window, GW_OWNER) != nullptr;
+        facts.title = QString::fromWCharArray(title.data(), length);
+        c.facts.push_back(std::move(facts));
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&context));
+
+    const std::optional<std::size_t> at = hiddenMainWindow(context.facts);
+    if (!at)
+        return false;
+    const HWND window = reinterpret_cast<HWND>(context.facts[*at].handle);
+    // Asked, not sent: a program whose thread hangs must not hold Win顺 up.
+    ::ShowWindowAsync(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+    for (int waited = 0; waited < 400 && !::IsWindowVisible(window); waited += 10)
+        ::Sleep(10);
+    if (!::IsWindowVisible(window))
+        return false;
+    ::SetForegroundWindow(window);
+    return true;
 }
 
 } // namespace ws::tray

@@ -17833,7 +17833,10 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     std::vector<std::size_t> inTray;
     const Launcher::TrayPrograms fromProbe = [&](const AppList&, const SearchResults&) {
         const std::scoped_lock hold(trayLock);
-        return inTray;
+        std::vector<tray::TrayApp> apps;
+        for (const std::size_t i : inTray)
+            apps.push_back({i, {}});
+        return apps;
     };
     launcher.setTrayPrograms(fromProbe);
     const auto setInTray = [&](std::vector<std::size_t> apps) {
@@ -17913,14 +17916,14 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     }
     { // the real thing, on this PC (said, not checked: it is this PC's own tray)
         const SearchResults windows = windowsearch::snapshot(windowsearch::Own::Included);
-        std::vector<std::size_t> real = tray::running(*installed, windows); // the first reads the registry
+        std::vector<tray::TrayApp> real = tray::running(*installed, windows); // the first reads the registry
         QElapsedTimer timer;
         timer.start();
         for (int i = 0; i < 20; ++i)
             real = tray::running(*installed, windows);
         QStringList names;
-        for (const std::size_t i : real)
-            names.append((*installed)[i].name);
+        for (const tray::TrayApp& inTray : real)
+            names.append((*installed)[inTray.app].name);
         const tray::Registered known = tray::registered();
         say(u"tray::running on this PC: %1 app(s) (%2) of %3 remembered tray program(s), %4 ms a scan"_s.arg(real.size())
                 .arg(names.join(u", "_s)).arg(known.programs.size()).arg(timer.nsecsElapsed() / 20.0 / 1000000.0, 0, 'f', 2));

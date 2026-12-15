@@ -169,6 +169,49 @@ private slots:
         QVERIFY(!tray::appFor(apps, u"D:\\Foo\\Bar\\x.exe"_s, pcFolders()));
     }
 
+    void theHiddenMainWindowIsTheCaptionedResizableOne()
+    {
+        // WeChat's windows as they were read off it, 2026-12-15 (150 %): the login window of a second start,
+        // the message windows of the system and of its tray icon (the latter captioned, larger, no sizing frame),
+        // and the main window, hidden.
+        const auto window = [](quint32 style, int width, int height, bool visible, const QString& title, quint32 exStyle = 0x100,
+                                bool owned = false) {
+            tray::WindowFacts facts;
+            facts.style = style;
+            facts.exStyle = exStyle;
+            facts.width = width;
+            facts.height = height;
+            facts.visible = visible;
+            facts.owned = owned;
+            facts.title = title;
+            return facts;
+        };
+        std::vector<tray::WindowFacts> weixin {
+            window(0x96C40000, 442, 581, true, u"微信"_s), // the login window
+            window(0x04C00000, 202, 56, false, {}), // DisplayICC_SystemMessageWindow
+            window(0x86C70000, 1320, 1217, false, u"微信"_s), // the main window
+            window(0x04C00000, 1920, 1117, false, u"WxTrayIconMessageWindow"_s),
+        };
+        QCOMPARE(tray::hiddenMainWindow(weixin), std::optional<std::size_t>(2));
+
+        // None of them fits: nothing is shown, the program is started.
+        QVERIFY(!tray::hiddenMainWindow({weixin[0], weixin[1], weixin[3]}));
+        QVERIFY(!tray::hiddenMainWindow({}));
+        // Each reason by itself: a window with an owner, a tool window, one that cannot be activated, no title, too small.
+        constexpr quint32 resizable = 0x86C70000;
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 900, 700, false, u"x"_s, 0x100, true)}));
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 900, 700, false, u"x"_s, 0x80)}));
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 900, 700, false, u"x"_s, 0x08000000)}));
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 900, 700, false, {})}));
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 250, 700, false, u"x"_s)}));
+        QVERIFY(!tray::hiddenMainWindow({window(resizable, 900, 150, false, u"x"_s)}));
+        // One a frame to maximize by, not to drag the edge by (a dialog-like main window): still one.
+        QCOMPARE(tray::hiddenMainWindow({window(0x86CF0000 & ~0x40000u, 800, 600, false, u"x"_s)}), std::optional<std::size_t>(0));
+        // The largest of several.
+        QCOMPARE(tray::hiddenMainWindow({window(resizable, 800, 600, false, u"a"_s), window(resizable, 1000, 800, false, u"b"_s)}),
+            std::optional<std::size_t>(1));
+    }
+
     void aPackagedAppOwnsItsFolder()
     {
         const AppList apps {packagedApp(u"Telegram"_s, u"C:\\Program Files\\WindowsApps\\Telegram.Desktop_5.0_x64__abc"_s),

@@ -3399,6 +3399,15 @@ QStringList windowKeys(const SearchResults& windows)
     return keys;
 }
 
+std::vector<std::size_t> appsOf(const std::vector<tray::TrayApp>& inTray)
+{
+    std::vector<std::size_t> apps;
+    apps.reserve(inTray.size());
+    for (const tray::TrayApp& t : inTray)
+        apps.push_back(t.app);
+    return apps;
+}
+
 QStringList trayKeys(const std::shared_ptr<const AppList>& apps, const std::vector<std::size_t>& inTray)
 {
     QStringList keys;
@@ -3421,11 +3430,26 @@ void Launcher::setTrayPrograms(TrayPrograms programs)
 // The apps 运行 lists after the windows: kept in the notification area, running,
 // with none of their own (ws::tray::running, or a probe's own). What is shown
 // is the last answer, for five seconds; none is shown before the first.
-std::vector<std::size_t> Launcher::trayAppsNow(const std::shared_ptr<const AppList>& apps) const
+std::vector<tray::TrayApp> Launcher::trayAppsNow(const std::shared_ptr<const AppList>& apps) const
 {
     if (!apps || m_trayFor != apps || !m_trayAge.isValid() || m_trayAge.hasExpired(5000))
         return {};
     return m_trayApps;
+}
+
+// An app that is in the tray with no window of its own (运行 lists it): its main
+// window is hidden, not gone, and the tray icon shows it. So does Enter, when
+// one is there to show; starting the app again would not do what the icon does
+// (WeChat then opens its login window, a second process, instead of the chat).
+bool Launcher::showTrayWindow(const SearchResult& app) const
+{
+    if (!m_trayFor)
+        return false;
+    for (const tray::TrayApp& inTray : m_trayApps) {
+        if (inTray.app < m_trayFor->size() && (*m_trayFor)[inTray.app].launchPath() == app.path)
+            return tray::showHiddenWindow(inTray.programs);
+    }
+    return false;
 }
 
 void Launcher::scanTrayAsync(const std::shared_ptr<const AppList>& apps, const SearchResults& windows)
@@ -3437,7 +3461,7 @@ void Launcher::scanTrayAsync(const std::shared_ptr<const AppList>& apps, const S
     m_trayScanning.store(true, std::memory_order_release);
     QPointer<Launcher> self(this);
     m_trayWorker = std::jthread([self, apps, windows, ask = m_trayPrograms](std::stop_token stop) {
-        std::vector<std::size_t> found = ask ? ask(*apps, windows) : tray::running(*apps, windows);
+        std::vector<tray::TrayApp> found = ask ? ask(*apps, windows) : tray::running(*apps, windows);
         if (stop.stop_requested() || !self)
             return;
         QMetaObject::invokeMethod(self, [self, apps, found = std::move(found)]() mutable {
@@ -3491,7 +3515,7 @@ void Launcher::showApps()
     const SearchResults running = windowsearch::snapshot(windowsearch::Own::Included); // 运行: the windows open on this desktop
     const std::shared_ptr<const AppList> appList = m_apps->apps();
     scanTrayAsync(appList, running); // ... and the apps in the tray, with none: the last answer, a new one on its way
-    std::vector<std::size_t> inTray = trayAppsNow(appList);
+    std::vector<std::size_t> inTray = appsOf(trayAppsNow(appList));
     counts[RunningApps] = static_cast<int>(running.size() + inTray.size());
     if (m_appsView == RunningApps)
         rows = text.trimmed().isEmpty() ? running : windowsearch::matching(running, text, regexTerms());
@@ -3588,7 +3612,7 @@ void Launcher::runningTicked()
     const SearchResults windows = windowsearch::snapshot(windowsearch::Own::Included);
     const std::shared_ptr<const AppList> apps = m_apps->apps();
     scanTrayAsync(apps, windows); // its answer shows itself when it differs
-    if (windowKeys(windows) + trayKeys(apps, trayAppsNow(apps)) != m_runningShown)
+    if (windowKeys(windows) + trayKeys(apps, appsOf(trayAppsNow(apps))) != m_runningShown)
         showApps();
 }
 
@@ -7685,6 +7709,10 @@ void Launcher::performApp(const SearchResult& app, Action action, bool fromSearc
             return;
         }
         remember(app.path, fromSearch ? m_shownText : QString());
+        if (app.inTray && action == Open && showTrayWindow(app)) { // before the launcher gives up the front
+            emit dismissRequested();
+            break;
+        }
         // A terminal found while typing in a folder opens in that folder (terminalTypedIn).
         if (!fromSearch || !openTerminalTypedIn(app, action == RunAsAdmin))
             shell::launchApp(app.path, action == RunAsAdmin, reportFailure(app.name));

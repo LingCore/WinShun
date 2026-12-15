@@ -13,6 +13,7 @@
 #include "FilePreview.h"
 #include "SearchEngine.h"
 #include "SearchTypes.h"
+#include "TrayPrograms.h"
 #include "WebShortcut.h"
 #include "WebSuggester.h"
 
@@ -704,7 +705,7 @@ public:
     // The apps of the list that are running in the notification area with no
     // window of their own, by index, which 应用 › 运行 lists after the windows
     // (GitHub #738): ws::tray::running unless a probe puts its own in.
-    using TrayPrograms = std::function<std::vector<std::size_t>(const AppList&, const SearchResults& windows)>;
+    using TrayPrograms = std::function<std::vector<tray::TrayApp>(const AppList&, const SearchResults& windows)>;
     void setTrayPrograms(TrayPrograms programs);
     void setResultOptions(KindOrder kindOrder, bool showModified, bool showFileSize, bool thumbnails, const QString& numberKeys);
     // 优先显示的文件类型 (Settings::preferredTypes): searched again in the new order when shown.
@@ -2020,11 +2021,12 @@ private:
     // shown as it comes.
     TrayPrograms m_trayPrograms;
     std::shared_ptr<const AppList> m_trayFor;
-    std::vector<std::size_t> m_trayApps;
+    std::vector<tray::TrayApp> m_trayApps;
     QElapsedTimer m_trayAge;
     std::atomic<bool> m_trayScanning {false};
     std::jthread m_trayWorker;
-    std::vector<std::size_t> trayAppsNow(const std::shared_ptr<const AppList>& apps) const;
+    std::vector<tray::TrayApp> trayAppsNow(const std::shared_ptr<const AppList>& apps) const;
+    bool showTrayWindow(const SearchResult& app) const; // the window it hid, as its tray icon would show it
     void scanTrayAsync(const std::shared_ptr<const AppList>& apps, const SearchResults& windows);
     void runningTicked();
     bool m_appsLeft = false; // 程序 was left because its tab went for a while (the panel, a dialog's bar)

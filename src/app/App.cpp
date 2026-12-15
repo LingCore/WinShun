@@ -7476,6 +7476,7 @@ void App::dumpLauncher(const QString& file) const
             {u"size"_s, static_cast<double>(r->size)}, {u"sizeText"_s, model->data(at, ResultModel::SizeRole).toString()},
             {u"modified"_s, static_cast<double>(r->modified)},
             {u"modifiedDate"_s, model->data(at, ResultModel::ModifiedDateRole).toString()}, {u"app"_s, r->isApp()},
+            {u"window"_s, r->isWindow()}, {u"inTray"_s, r->inTray}, // 应用 › 运行: a window, or a program kept in the tray
             {u"elsewhere"_s, r->elsewhere}};
         if (!r->switchId.isEmpty()) { // a system switch's row: its title, what it asks, and its state as the row draws it
             static constexpr const char16_t* kAvailability[] {u"unknown", u"ready", u"noDevice", u"denied", u"blocked", u"unsupported"};

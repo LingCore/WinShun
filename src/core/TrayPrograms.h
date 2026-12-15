@@ -65,11 +65,45 @@ struct Registered {
 };
 Registered registered();
 
+// An app in the notification area, by its index in the list of apps, and the
+// programs of it that run now (normal paths, what showHiddenWindow looks
+// among).
+struct TrayApp {
+    std::size_t app = 0;
+    QStringList programs;
+
+    friend bool operator==(const TrayApp&, const TrayApp&) = default;
+};
+
 // The apps of `apps` that are in the notification area now, running, and have
-// no window in `windows` (a window row's program stands for its app too): by
-// index, in the list's order. Win顺's own program is left out. A scan takes a
-// snapshot of every process (some 7 ms with 300 of them, 10 ms in all): ask
-// it off the GUI thread. Safe from any thread.
-std::vector<std::size_t> running(const AppList& apps, const SearchResults& windows);
+// no window in `windows` (a window row's program stands for its app too), in
+// the list's order. Win顺's own program is left out. A scan takes a snapshot
+// of every process (some 7 ms with 300 of them, 10 ms in all): ask it off the
+// GUI thread. Safe from any thread.
+std::vector<TrayApp> running(const AppList& apps, const SearchResults& windows);
+
+// What is known of a top-level window without asking it anything.
+struct WindowFacts {
+    quintptr handle = 0;
+    quint32 style = 0; // GWL_STYLE
+    quint32 exStyle = 0; // GWL_EXSTYLE
+    int width = 0; // as it would be shown, hidden or not
+    int height = 0;
+    bool visible = false;
+    bool owned = false; // has an owner window
+    QString title;
+};
+
+// The main window a program hid when it went to the tray, among its windows,
+// by index: one that is not shown, has no owner, a caption, a frame to resize
+// it by, a title and some size, and is no tool window. The largest of such
+// (WeChat has, beside its main window, a captioned message window for its
+// icon that is larger and lacks the sizing frame).
+std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& windows);
+
+// Shows the window a program of `programs` hid, as its tray icon would, and
+// brings it to the front (the caller must hold the foreground). False when
+// there is none, so that the app is started instead.
+bool showHiddenWindow(const QStringList& programs);
 
 } // namespace ws::tray
