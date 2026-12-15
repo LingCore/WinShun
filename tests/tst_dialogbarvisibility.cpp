@@ -313,13 +313,13 @@ private slots:
         QCOMPARE(barTopUnder(1072, 1000, 1072, 6, 66), std::nullopt); // down to the screen's edge
     }
 
-    // The line that asks under the bar ("以后自动转到资源管理器的文件夹？") is
-    // part of it: a dialog low on the screen left it room only above the bar,
-    // over the dialog's buttons. At 150% as above, the line 60 px. The bar and
-    // the line go in the work area or over the taskbar; the bar comes up over
-    // the dialog's edge for the line by a quarter of itself at most; else not
-    // under the dialog (beside it, or the dialog is made room by), and the line
-    // never goes above where the screen has room under the bar.
+    // The line that asks under the bar ("以后自动转到资源管理器的文件夹？"): a
+    // dialog low on the screen left it room only above the bar, over the
+    // dialog's buttons. At 150% as above, the line 60 px. The bar and the line
+    // go in the work area or over the taskbar; the bar comes up over the
+    // dialog's edge for the line by a quarter of itself at most; else nothing
+    // (place() then puts the bar alone, still under the dialog, and does not
+    // ask this time: the bar does not leave the buttons for a side).
     void theLineThatAsksHasRoomUnderTheBar()
     {
         using namespace ws::dialogbar;
@@ -327,15 +327,27 @@ private slots:
         QCOMPARE(barTopUnder(900, 1000, 1072, 6, 66, 60), std::optional<int>(906)); // the line over the taskbar
         QCOMPARE(barTopUnder(950, 1000, 1072, 6, 66, 60), std::optional<int>(946)); // a little over the dialog's edge
         QCOMPARE(barTopUnder(970, 1000, 1072, 6, 66, 60), std::nullopt); // would cover its buttons
-        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 60), std::nullopt); // maximised: no room for the line
-        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 0), std::optional<int>(1006)); // the bar alone, as before
-        QVERIFY(fitsUnder(900, 1000, 1072, 6, 66, false, 60));
-        QVERIFY(!fitsUnder(970, 1000, 1072, 6, 66, false, 60));
-        QVERIFY(fitsUnder(970, 1000, 1072, 6, 66, false)); // the bar alone does
+        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 60), std::nullopt); // against the taskbar: no room for the line
+        QCOMPARE(barTopUnder(970, 1000, 1072, 6, 66, 0), std::optional<int>(976)); // the bar alone: still under it
+        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 0), std::optional<int>(1006));
+        QVERIFY(fitsUnder(970, 1000, 1072, 6, 66, false)); // the side is chosen by the bar alone
 
-        QVERIFY(!askGoesAbove(972, 60, 1072)); // the bar in the work area
-        QVERIFY(!askGoesAbove(1012, 60, 1072)); // the line down to the screen's edge, over the taskbar
-        QVERIFY(askGoesAbove(1020, 60, 1072)); // not even on the screen
+        // Beside a dialog (the line goes below the bar in the work area, else above it).
+        QVERIFY(!askGoesAbove(300, 60, 1000));
+        QVERIFY(askGoesAbove(960, 60, 1000));
+    }
+
+    // Beside a dialog the bar is level with the dialog's bottom edge, by its
+    // buttons and the file name (150%: bar 66, work area 0 to 1000): the
+    // shortest way from them, not at the top, across the dialog's height.
+    void theBarBesideTheDialogIsByItsButtons()
+    {
+        using ws::dialogbar::barTopBeside;
+        QCOMPARE(barTopBeside(900, 0, 1000, 66), 834); // its bottom on the dialog's
+        QCOMPARE(barTopBeside(1000, 0, 1000, 66), 934); // a dialog against the taskbar
+        QCOMPARE(barTopBeside(1100, 0, 1000, 66), 934); // reaching past the work area: kept in it
+        QCOMPARE(barTopBeside(40, 0, 1000, 66), 0); // a dialog higher than the bar is: kept in the work area
+        QCOMPARE(barTopBeside(500, 30, 1000, 66), 434);
     }
 
     // Another program's strip against the dialog (Pulse's jump bar, topmost as

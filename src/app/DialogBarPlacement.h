@@ -17,7 +17,7 @@ enum class Side { Auto, Below, Left, Right };
 // hidden or elsewhere). `ask`: the line that asks a question under the bar
 // counts too, down to the screen's edge as the bar itself: it is not to cover
 // the dialog's own bottom, the buttons there, so the bar comes up for it by
-// that quarter at most, else nothing.
+// that quarter at most, else nothing (the bar alone is then put without it).
 inline std::optional<int> barTopUnder(int frameBottom, int workBottom, int screenBottom, int gap, int bar, int ask = 0)
 {
     if (frameBottom + gap + bar + ask <= workBottom)
@@ -69,22 +69,29 @@ inline void keepTaken(Taken& kept, const Taken& now)
 // Whether the bar counts as fitting under the dialog (chooseSide): over a
 // taskbar too (barTopUnder), unless `preferBeside` (another program's strip is
 // what sends it there, and its side is free to pick): beside the dialog then,
-// rather than over the taskbar's icons. `ask` as in barTopUnder.
-inline bool fitsUnder(
-    int frameBottom, int workBottom, int screenBottom, int gap, int bar, bool preferBeside, int ask = 0)
+// rather than over the taskbar's icons.
+inline bool fitsUnder(int frameBottom, int workBottom, int screenBottom, int gap, int bar, bool preferBeside)
 {
     if (preferBeside && frameBottom + gap + bar > workBottom)
         return false;
-    return barTopUnder(frameBottom, workBottom, screenBottom, gap, bar, ask).has_value();
+    return barTopUnder(frameBottom, workBottom, screenBottom, gap, bar).has_value();
+}
+
+// Where the bar's top goes beside a dialog (physical pixels): level with the
+// dialog's bottom edge, where its buttons and the file name are: the shortest
+// way from them, as under it. Its list opens upward from there where it has
+// more room.
+inline int barTopBeside(int frameBottom, int workTop, int workBottom, int bar)
+{
+    return std::clamp(frameBottom - bar, workTop, std::max(workTop, workBottom - bar));
 }
 
 // Whether the line that asks goes above a bar ending at `barBottom`: no room
-// for its `height` below on the screen, over the taskbar as the bar goes
-// (barTopUnder). Above, it would lie over the dialog's bottom, the buttons in
-// it, rather than over the taskbar's icons for the moment it asks.
-inline bool askGoesAbove(int barBottom, int height, int screenBottom)
+// for its `height` below in `bottom` (the work area's, or the screen's where
+// it may go over the taskbar as the bar does, barTopUnder).
+inline bool askGoesAbove(int barBottom, int height, int bottom)
 {
-    return barBottom + height > screenBottom;
+    return barBottom + height > bottom;
 }
 
 // Physical pixels throughout. Below (Auto or set) while the bar itself fits

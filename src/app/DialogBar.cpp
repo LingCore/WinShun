@@ -180,16 +180,12 @@ std::optional<int> barTopUnder(const Placing& at, int ask = 0)
 // the list opening upward; a side set if it fits there; else where it is if
 // that still fits, else the first that fits of below, right and left; below
 // if none does (chooseSide). Under another program's strip (`stripUnder`) with
-// nothing but a taskbar left, a bar free to pick goes beside instead. The line
-// that asks (`ask`, logical pixels) is part of the bar: where it does not fit
-// under the dialog it would cover its buttons.
-DialogBar::Place sideFor(
-    const Placing& at, DialogBar::Place set, DialogBar::Place current, bool stripUnder, int ask)
+// nothing but a taskbar left, a bar free to pick goes beside instead.
+DialogBar::Place sideFor(const Placing& at, DialogBar::Place set, DialogBar::Place current, bool stripUnder)
 {
     const qreal scale = at.screen->devicePixelRatio();
     const bool under = dialogbar::fitsUnder(at.frame.bottom, at.work.bottom, at.monitor.bottom, qRound(kGap * scale),
-        qRound(DialogBar::metrics().barHeight * scale), stripUnder && set == DialogBar::Place::Auto,
-        qRound(ask * scale));
+        qRound(DialogBar::metrics().barHeight * scale), stripUnder && set == DialogBar::Place::Auto);
     return dialogbar::chooseSide(under, at.work.bottom - at.frame.bottom, at.frame.left - at.work.left,
         at.work.right - at.frame.right, qRound((kGap + minimumPanelHeight()) * scale),
         qRound((kGap + kSideWidth) * scale), set, current);
@@ -680,7 +676,7 @@ void DialogBar::makeRoom()
         return;
     const Placing around = aroundStrips(*at, m_taken); // the dialog's own frame is what moves
     if (m_place == Place::Auto
-        && (barTopUnder(around, askRoom()) || fitsBy(around, Place::Right) || fitsBy(around, Place::Left)))
+        && (barTopUnder(around) || fitsBy(around, Place::Right) || fitsBy(around, Place::Left)))
         return;
     const Place side = m_place == Place::Auto ? Place::Below : m_place;
     if (fitsBy(around, side))
@@ -1983,31 +1979,41 @@ void DialogBar::place()
     const auto physical = [scale](int logical) { return qRound(logical * scale); };
     const auto logical = [scale](int physical) { return static_cast<int>(physical / scale); };
 
-    m_side = sideFor(*at, m_place, m_side, m_taken.below > 0, askRoom());
+    m_side = sideFor(*at, m_place, m_side, m_taken.below > 0);
     const int gap = physical(kGap);
     const int bar = physical(s_metrics.barHeight);
-    const int askRoomBelow = physical(askRoom());
+    const int askPx = physical(s_metrics.askHeight);
+    // Room for the line that asks, with the bar kept under the dialog: where it has none (the dialog low on
+    // the screen) it is not asked this time, rather than lie over the dialog's buttons or send the bar off
+    // to a side, far from them. Beside the dialog it has room (in the work area, else above the bar).
+    bool askFits = true;
     int width = 0;
     int x = 0;
     int barTop = 0;
     if (m_side == Place::Below) {
-        // Over the taskbar where the work area ends (#362), the line that asks too; only the bar
-        // where there is no room for it: it then goes above the bar, nothing else is left.
-        if (const std::optional<int> under = barTopUnder(*at, askRoom()))
+        // Over the taskbar where the work area ends (#362), the line that asks too.
+        if (const std::optional<int> under = barTopUnder(*at, askRoom())) {
             barTop = *under;
-        else if (const std::optional<int> bare = barTopUnder(*at))
-            barTop = *bare;
-        else
-            barTop = frame.top - gap - bar >= work.top ? frame.top - gap - bar : std::max<int>(work.top, frame.top);
+        } else {
+            askFits = false;
+            if (const std::optional<int> bare = barTopUnder(*at))
+                barTop = *bare;
+            else
+                barTop = frame.top - gap - bar >= work.top ? frame.top - gap - bar : std::max<int>(work.top, frame.top);
+        }
         width = std::min<int>(std::max<int>(frame.right - frame.left, physical(kMinWidth)), work.right - work.left);
-        if (barTop + bar + askRoomBelow > work.bottom)
+        if (barTop + bar + (askFits ? physical(askRoom()) : 0) > work.bottom)
             width = std::min(width, physical(kTaskbarWidth));
         x = std::clamp<int>(frame.left, work.left, work.right - width);
     } else {
         width = std::min<int>(physical(kSideWidth), work.right - work.left);
         x = std::clamp<int>(m_side == Place::Right ? frame.right + gap : frame.left - gap - width, work.left,
             work.right - width);
-        barTop = std::max<int>(work.top, std::min<int>(frame.top, work.bottom - physical(panelHeight())));
+        barTop = dialogbar::barTopBeside(frame.bottom, work.top, work.bottom, bar); // by its buttons
+    }
+    if (askFits != m_askFits) {
+        m_askFits = askFits;
+        emit askingChanged();
     }
 
     const int groupBar = showGroupStrip() ? kGroupStripHeight : 0;
@@ -2027,14 +2033,13 @@ void DialogBar::place()
     const int shownGroupBar = rows > 0 ? groupBar : 0;
     // The list (with optional group strip), or the line that asks (asking): below, else above.
     const int list = (rows > 0 ? kListChrome + rows * s_metrics.barRow : 0) + shownGroupBar;
-    const int extra = list > 0 ? list : m_asking ? s_metrics.askHeight : 0;
-    if (list == 0 && m_asking) {
-        // Under the dialog: under the bar, over the taskbar if need be, rather than above it over
-        // the dialog's buttons. Beside it nothing is covered: in the work area, else above the bar.
-        const bool overTaskbarToo = m_side == Place::Below;
-        above = dialogbar::askGoesAbove(
-            barTop + bar, physical(s_metrics.askHeight), overTaskbarToo ? at->monitor.bottom : work.bottom);
-        if (!above && barTop + bar + physical(s_metrics.askHeight) > work.bottom)
+    const bool asked = asking();
+    const int extra = list > 0 ? list : asked ? s_metrics.askHeight : 0;
+    if (list == 0 && asked) {
+        // Under the dialog it has room (askFits): under the bar, over the taskbar if need be. Beside it
+        // nothing is covered: below the bar in the work area, else above it.
+        above = m_side != Place::Below && dialogbar::askGoesAbove(barTop + bar, askPx, work.bottom);
+        if (!above && barTop + bar + askPx > work.bottom)
             bottom = at->monitor.bottom;
     }
     const int top = above ? barTop - physical(extra) : barTop;

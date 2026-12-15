@@ -347,7 +347,7 @@ public:
     bool listAbove() const { return m_listAbove; }
     int barHeight() const { return s_metrics.barHeight; }
     int askHeight() const { return s_metrics.askHeight; }
-    bool asking() const { return m_asking; }
+    bool asking() const { return m_asking && m_askFits; } // shown: where the bar has room for it (place())
     int rowHeight() const { return s_metrics.barRow; }
     QString statusFlash() const { return m_statusFlash; }
     void flash(const QString& message);
@@ -509,6 +509,7 @@ private:
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     bool m_askAutoJump = false;
     bool m_asking = false;
+    bool m_askFits = true; // the line that asks has room by the dialog as it is now
     QString m_browsed; // see browsedFolder
     std::atomic<int> m_listings {0}; // the newest browse() wins
     bool m_nothingFound = false;
