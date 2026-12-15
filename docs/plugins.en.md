@@ -402,6 +402,8 @@ The user right-clicks a result row and picks "Add to favorites". The row then sh
 
 Effects (an action's answer, in order): `hide` (default), `keep`, `setQuery {text}`, `notify {text}`, `copy {text}`, `open {path, args, cwd | url}` (the same as an item's `open`, and held to the processes permission the same way; `url` takes `winshun:settings` too), `replace {items}` (a second-level list), `reveal {path}` (the file or folder selected in the file manager; a drive letter's path only; new in this version, older ones skip it).
 
+In `setQuery` text, write the keyword your manifest declares (`dictol apple`): where the user has renamed that command's keyword, WinShun puts theirs in (on a row's `setQuery`, in an action's effects, a notification's click and a status button alike; from 0.96.0, older versions use the text as written).
+
 ### Long text results (#117)
 
 A row whose title is the payload (a translation, a calculation: no `open`, `search` or `setQuery`, a `copy` given, `valid` not false) that is too long for its one line makes a text area appear under the list, showing the current row's full text wrapped (about 6 lines, then it scrolls inside). The area is as tall as the longest such text among the current results needs, so the window does not change height as the selection moves, only when the results change; it grows within the screen's work area. On any other row (say one that opens a URL) the area is empty. The text can be selected with the mouse, and Ctrl+C copies the selection. A row that opens something keeps its elided title: there the title is only a name. No new field: row heights, number badges and keyboard behaviour stay as they are, and Enter/Ctrl+C still use `copy`.

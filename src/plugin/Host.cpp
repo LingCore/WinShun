@@ -1131,7 +1131,7 @@ bool Host::query(const QString& text, Scope scope, std::uint64_t queryId, const 
     for (const Match& m : matches) {
         if (m.command->zeroCode()) {
             emit queryTaken(queryId, m.entry->id);
-            const Items items = runZeroCode(*m.command, m.text, m_options.locale);
+            const Items items = inUsersKeywords(m.entry->id, runZeroCode(*m.command, m.text, m_options.locale));
             emit results(queryId, m.entry->id, m.command->id, items, false, true);
             emit queryFinished(queryId, m.entry->id);
             any = true;
@@ -1158,7 +1158,7 @@ bool Host::query(const QString& text, Scope scope, std::uint64_t queryId, const 
         q.limit = m.kind == Match::Kind::Push ? m.maxItems : kMaxItems;
         any = true;
         if (const auto answer = cached(cacheKey(p.id, q))) {
-            emit results(queryId, p.id, q.commandId, *answer, false, true);
+            emit results(queryId, p.id, q.commandId, inUsersKeywords(p.id, *answer), false, true);
             emit queryFinished(queryId, p.id);
             continue;
         }
@@ -1295,7 +1295,7 @@ void Host::statusAction(const QString& pluginId, const QString& actionId)
     p.session->request(u"action"_s, params, [this, pluginId](const jsonrpc::Message& response) {
         if (response.failed)
             return;
-        for (const Effect& effect : parseEffects(response.result)) {
+        for (const Effect& effect : inUsersKeywords(pluginId, parseEffects(response.result))) {
             if (effect.kind == Effect::Kind::Notify && !effect.text.isEmpty())
                 emit notice(pluginId, effect.text);
             if (effect.kind == Effect::Kind::Open && effect.open.kind == Open::Kind::Url) {
@@ -1569,7 +1569,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
         if (!q.inflight || q.inflight->queryId != queryId)
             return;
         const QueryResult result = parseResult(params.value(u"items"_s));
-        emit results(queryId, id, q.inflight->commandId, result.items, true, params.value(u"replace"_s).toBool());
+        emit results(queryId, id, q.inflight->commandId, inUsersKeywords(id, result.items), true, params.value(u"replace"_s).toBool());
     };
     handlers.log = [this, id](const QString& level, const QString& text) { log(u"%1 [%2] %3"_s.arg(id, level, text)); };
     handlers.notify = [this, id](const QString& text) { emit notice(id, text); };
@@ -1728,7 +1728,7 @@ void Host::onQueryReply(const QString& id, std::uint64_t queryId, const jsonrpc:
     const QueryResult result = parseResult(response.result);
     if (p.lastQuery)
         remember(id, *p.lastQuery, result);
-    emit results(queryId, id, commandId, result.items, false, true);
+    emit results(queryId, id, commandId, inUsersKeywords(id, result.items), false, true);
     emit queryFinished(queryId, id);
     // Asked again in a while (a list that changes by itself: progress, devices
     // coming and going), unless the launcher moved on meanwhile.
@@ -2156,7 +2156,7 @@ void Host::finishOnce(Plugin& p, std::uint64_t instance, quint32 code, const QSt
     } else if (run->kind == RunKind::Query) {
         const QueryResult result = parseOutput(run->output);
         remember(p.id, run->query, result);
-        emit results(run->queryId, p.id, run->commandId, result.items, false, true);
+        emit results(run->queryId, p.id, run->commandId, inUsersKeywords(p.id, result.items), false, true);
         emit queryFinished(run->queryId, p.id);
         // `rerun`: started again then, as a query waiting for its debounce
         // (cancel() and cancelAll() forget it), at most once a second.
@@ -2175,7 +2175,7 @@ void Host::finishOnce(Plugin& p, std::uint64_t instance, quint32 code, const QSt
             const QJsonDocument document = QJsonDocument::fromJson(trimmed);
             effects = parseEffects(document.isArray() ? QJsonValue(document.array()) : QJsonValue(document.object()));
         }
-        emit actionDone(run->requestId, p.id, effects, true, {});
+        emit actionDone(run->requestId, p.id, inUsersKeywords(p.id, std::move(effects)), true, {});
     }
 }
 
@@ -2225,7 +2225,7 @@ void Host::showToast(Plugin& p)
     // No click effects: nothing to do on a click (parseEffects would make
     // that a Hide). Of the rest only what cannot surprise (ToastPolicy): its
     // own list, a local file or folder, a copy with clipboard:write.
-    const Effects asked = toast.click.isEmpty() ? Effects {} : parseEffects(QJsonValue(toast.click));
+    const Effects asked = toast.click.isEmpty() ? Effects {} : inUsersKeywords(p.id, parseEffects(QJsonValue(toast.click)));
     const QString id = p.id;
     const Effects click = toastClick(asked, [this, &id](const QString& query) { return opensOwnList(id, query); },
         e->manifest->permissions.has(Permission::ClipboardWrite));
@@ -2261,6 +2261,22 @@ bool Host::opensOwnList(const QString& id, const QString& query) const
     }
     const std::optional<Match> alone = m_catalog.hint(query);
     return alone && alone->entry && alone->entry->id == id;
+}
+
+Items Host::inUsersKeywords(const QString& id, Items items) const
+{
+    for (Item& item : items)
+        if (!item.setQuery.isEmpty())
+            item.setQuery = m_catalog.inUsersKeywords(id, item.setQuery);
+    return items;
+}
+
+Effects Host::inUsersKeywords(const QString& id, Effects effects) const
+{
+    for (Effect& effect : effects)
+        if (effect.kind == Effect::Kind::SetQuery)
+            effect.text = m_catalog.inUsersKeywords(id, effect.text);
+    return effects;
 }
 
 // ---- actions ------------------------------------------------------------------
@@ -2358,7 +2374,7 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
             emit actionDone(requestId, pluginId, {}, false, response.error.value(u"message"_s).toString());
             return;
         }
-        emit actionDone(requestId, pluginId, parseEffects(response.result), true, {});
+        emit actionDone(requestId, pluginId, inUsersKeywords(pluginId, parseEffects(response.result)), true, {});
     });
     p.actions[requestId] = rpcId;
     const std::uint64_t instance = p.instance;

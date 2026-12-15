@@ -392,6 +392,10 @@ private:
     void onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click, bool silent);
     void showToast(Plugin& p);
     bool opensOwnList(const QString& id, const QString& query) const; // a toast click's setQuery (ToastPolicy)
+    // What a plugin sends for the search box, with the user's keyword where it
+    // wrote one its manifest declares (Catalog::inUsersKeywords).
+    Items inUsersKeywords(const QString& id, Items items) const;
+    Effects inUsersKeywords(const QString& id, Effects effects) const;
 
     // Once plugins.
     void launchOnce(Plugin& p, const Pending& q);

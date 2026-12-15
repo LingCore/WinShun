@@ -6035,6 +6035,34 @@ private slots:
         }
     }
 
+    // A plugin writes the keyword it declares; the user has renamed it: theirs
+    // goes in, so that "look this up" does not turn into a file search.
+    void aPluginsQueryFollowsTheUsersKeyword()
+    {
+        Fixture f;
+        Spec spec;
+        spec.args = {u"--toast"_s};
+        spec.permissions = {u"notifications"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->setKeywordOverrides({{u"test.fake/main"_s, {u"ff"_s}}});
+        const Catalog& catalog = f.host->catalog();
+        const auto written = [&](const QString& query) { return catalog.inUsersKeywords(u"test.fake"_s, query); };
+        QCOMPARE(written(u"fk apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"FK apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"fk"_s), u"ff"_s);
+        QCOMPARE(written(u"ff apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"fkx apple"_s), u"fkx apple"_s);
+        QCOMPARE(catalog.inUsersKeywords(u"test.other"_s, u"fk apple"_s), u"fk apple"_s);
+        std::vector<Effects> clicks;
+        QObject::connect(f.host.get(), &Host::toastRequested,
+            [&](const QString&, const QString&, const QString&, const Effects& click, bool) { clicks.push_back(click); });
+        QVERIFY(f.host->query(u"ff a"_s, Scope::All, 1));
+        QVERIFY2(QTest::qWaitFor([&] { return clicks.size() == 1; }, 6000), qPrintable(f.logs.join(u'\n')));
+        const auto set = std::ranges::find(clicks[0], Effect::Kind::SetQuery, &Effect::kind);
+        QVERIFY(set != clicks[0].end()); // the plugin's own list still
+        QCOMPARE(set->text, u"ff a"_s);
+    }
+
     // Toasts (winshun/notify with "toast"): with the notifications
     // permission, at most one per kToastGapMs (the newest waiting wins),
     // the words capped, a click's effects parsed; nothing of them logged.

@@ -456,6 +456,8 @@ def on_ui_event(ev, plugin):
 
 effects（动作的回答，按顺序执行）：`hide`（收起窗口，默认）、`keep`（留着）、`setQuery {text}`、`notify {text}`、`copy {text}`、`open {path, args, cwd | url}`（和 item 的 `open` 同款，同样受 processes 权限约束；`url` 同样认 `winshun:settings`）、`replace {items}`（原地换成这些结果，做二级列表）、`reveal {path}`（在文件管理器里选中这个文件或文件夹，只认盘符开头的路径；新版 Win顺 才有，旧版不认识会跳过）。
 
+`setQuery` 的文字里写清单声明的关键字就行（如 `dictol apple`）：用户改过这个命令的关键字时，Win顺 换成用户现在用的那个（行上的 `setQuery`、动作回答、通知点击和状态按钮都一样；0.96.0 起，更早的版本原样填入）。
+
 ### 长文字结果（#117）
 
 标题本身就是内容的行（翻译、计算结果：没有 `open`、`search`、`setQuery`，写了 `copy`，`valid` 不是 false）若有一行放不下，列表下面会多出一块文字区，把当前行的全文换行显示（最多约 6 行，更长的在区内滚动）。区的高度按这批结果里最长的那条定，所以上下移动选择时窗口不会忽高忽低，只在结果变化时才变；窗口在屏幕可用区域内增高。选中的是别的行（比如打开网址的行）时，区是空的。文字可用鼠标选中，有选中时 Ctrl+C 复制选中的部分。会打开东西的行标题只是名字，照旧截断。不用加字段，行高、序号和键盘操作都不变；Enter、Ctrl+C 仍按 `copy`。
