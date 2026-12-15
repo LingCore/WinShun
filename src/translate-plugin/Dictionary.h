@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string_view>
 
 namespace wsplugin::dict {
@@ -37,6 +38,10 @@ bool englishQuery(const std::string& text);
 // CC-CEDICT's pinyin ("yin2 hang2", "lu:4") with its tones marked.
 std::string pinyin(const std::string& numbered);
 winshun::Items lookup(const winshun::Query& query, const std::string& root, bool chinese, const Options& options = {});
+// The row under the translation of a single word: what the dictionary has of
+// it, Enter looks it up there (action "dictionary", data.word). None for more
+// than a word, or for one an installed dictionary does not have.
+std::optional<winshun::Item> wordRow(const std::string& text, const std::string& root, bool chinese, const Options& options = {});
 std::string onlineTerm(const winshun::Query& query);
 winshun::Items parseOnlineResponse(const std::string& body, const std::string& term, bool chinese);
 winshun::Items lookupOnline(const winshun::Query& query, bool chinese, const std::atomic_bool* canceled = nullptr);

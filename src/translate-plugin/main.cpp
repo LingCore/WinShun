@@ -88,6 +88,7 @@ struct Job {
     std::string key; // the command, the text and the settings it is for
     std::string text;
     std::string target;
+    wsplugin::dict::Options dictionary; // for the row under a single word's translation
     bool local = false;
     Clock::time_point started = Clock::now();
     std::atomic_bool canceled = false;
@@ -140,7 +141,9 @@ protected:
         const tr::Settings s = serviceFor(tr::settingsFrom(settings()), q);
         if (auto early = gate(q, s, chinese()))
             return *early;
-        return once(q, s, chinese(), q.source == "command" ? kCommandBudgetMs : kBudgetMs, links()).items;
+        Outcome outcome = once(q, s, chinese(), q.source == "command" ? kCommandBudgetMs : kBudgetMs, links());
+        addDictionaryRow(outcome, q, s, chinese(), dictionaryOptions(settings()));
+        return outcome.items;
     }
 
     void queryAsync(const winshun::Query& q, std::function<void(Json)> reply) override
@@ -180,10 +183,11 @@ protected:
             reply(itemsAnswer(Outcome {wsplugin::dict::lookup(q, root, zh, options), false}));
             return;
         }
-        m_worker = std::thread([this, q, snapshot, zh, settingsLinks, reply = std::move(reply)] {
+        const wsplugin::dict::Options dictionary = dictionaryOptions(settingsSnapshot);
+        m_worker = std::thread([this, q, snapshot, zh, settingsLinks, dictionary, reply = std::move(reply)] {
             Json answer;
             try {
-                answer = respond(q, serviceFor(snapshot, q), zh, settingsLinks);
+                answer = respond(q, serviceFor(snapshot, q), zh, settingsLinks, dictionary);
             } catch (const std::exception&) {
                 answer = itemsAnswer({{tr::failedRow(zh ? "无法完成请求" : "Could not complete the request", zh)}});
             }
@@ -259,6 +263,11 @@ protected:
             const std::string term = a.item["data"]["onlineTerm"].toString();
             if (!term.empty())
                 return {winshun::effect::setQuery("dictol " + term)};
+        }
+        if (a.command == "tr" && a.action == "dictionary") {
+            // "dict": Win顺 puts the user's keyword for it in its place.
+            if (const std::string word = a.item["data"]["word"].toString(); !word.empty())
+                return {winshun::effect::setQuery("dict " + word)};
         }
         if (a.command == "dict" && a.action == "copy")
             return {winshun::effect::copy(a.item["copy"].toString()), winshun::effect::hide()};
@@ -444,14 +453,28 @@ private:
         return settings.provider == "none" || (tr::needsKey(settings) && settings.key.empty());
     }
 
-    Json respond(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
+    Json respond(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks,
+        const wsplugin::dict::Options& dictionary)
     {
         if (auto early = gate(q, settings, zh))
             return itemsAnswer({std::move(*early)});
         // Typed in the launcher, to a chat service: a job that streams.
         if (q.source != "command" && tr::chatService(settings))
-            return fromJob(q, settings, zh, settingsLinks);
-        return itemsAnswer(once(q, settings, zh, q.source == "command" ? kCommandBudgetMs : kBudgetMs, settingsLinks));
+            return fromJob(q, settings, zh, settingsLinks, dictionary);
+        Outcome outcome = once(q, settings, zh, q.source == "command" ? kCommandBudgetMs : kBudgetMs, settingsLinks);
+        addDictionaryRow(outcome, q, settings, zh, dictionary);
+        return itemsAnswer(outcome);
+    }
+
+    // Under a translation typed in the launcher: the dictionary's row, when
+    // what was translated is a single word.
+    void addDictionaryRow(Outcome& outcome, const winshun::Query& q, const tr::Settings& settings, bool zh,
+        const wsplugin::dict::Options& dictionary) const
+    {
+        if (q.command != "tr" || q.source == "command" || !outcome.cacheable) // cacheable: a translation came
+            return;
+        if (auto row = wsplugin::dict::wordRow(tr::translationInput(q.text, settings.target).text, dataDir(), zh, dictionary))
+            outcome.items.push_back(std::move(*row));
     }
 
     // The rows for what a service answered (or did not).
@@ -557,7 +580,8 @@ private:
     // The launcher's query to a chat service: the job for this text (started
     // when there is none), its outcome when it has one within a moment, else
     // what has come so far and `rerun` (the job's refresh() asks sooner).
-    Json fromJob(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
+    Json fromJob(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks,
+        const wsplugin::dict::Options& dictionary)
     {
         const tr::TranslationInput input = q.command == "aidict"
             ? tr::TranslationInput {winshun::trim(q.text), settings.target.empty() ? "auto" : settings.target}
@@ -580,6 +604,7 @@ private:
                 job->text = text;
                 job->target = target;
                 job->local = settings.provider == "local";
+                job->dictionary = dictionary;
                 m_job = job;
                 fresh = true;
             }
@@ -667,6 +692,7 @@ private:
         if (job.canceled)
             return;
         Outcome outcome = conclude(q, settings, response, &stream, job.text, job.target, zh, settingsLinks);
+        addDictionaryRow(outcome, q, settings, zh, job.dictionary);
         {
             const std::lock_guard lock(job.mutex);
             job.outcome = std::move(outcome);

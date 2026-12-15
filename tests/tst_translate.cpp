@@ -353,6 +353,56 @@ private slots:
     // Typed with nothing set up: no request goes out, and the rows say what
     // is missing and where the key is got. The dictionary of a model that
     // only translates (Hunyuan-MT) says to take a general one.
+    // A single word translated: under it a row that looks it up in the
+    // dictionary, with what the dictionary says of it (GitHub #731).
+    void protocolOffersTheDictionaryForOneWord()
+    {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile u8(data.filePath(u"cedict_ts.u8"_s));
+        QVERIFY(u8.open(QIODevice::WriteOnly));
+        u8.write("銀行 银行 [yin2 hang2] /bank/\n");
+        u8.close();
+        std::string error;
+        std::atomic_bool canceled = false;
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::Chinese, std::filesystem::path(u8.fileName().toStdWString()),
+                     data.path().toStdString(), canceled, error), error.c_str());
+        LocalModelsStandIn service;
+        QVERIFY(service.listening);
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted());
+        plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+            {"settings", Json::Object {{"provider", "openai"}, {"apiKey", "fixture"}, {"endpoint", service.endpoint()}}}}, 1);
+        QVERIFY(plugin.answered(1));
+        int id = 1;
+        const auto rows = [&](const char* text) {
+            ++id;
+            plugin.send("query", Json::Object {{"queryId", id}, {"command", "tr"}, {"text", text}}, id);
+            return plugin.answered(id) ? plugin.replies[id]["result"]["items"].toArray().size() : std::size_t(0);
+        };
+        QCOMPARE(rows("银行"), std::size_t(3));
+        QCOMPARE(plugin.item(id, 2)["title"].toString(), std::string("查词典：银行"));
+        QCOMPARE(plugin.item(id, 2)["subtitle"].toString(), std::string("yín háng · bank"));
+        QCOMPARE(plugin.item(id, 2)["actions"].toArray()[0]["id"].toString(), std::string("dictionary"));
+        const int asked = id;
+        plugin.send("action", Json::Object {{"command", "tr"}, {"action", "dictionary"}, {"item", plugin.item(asked, 2)}}, 90);
+        QVERIFY(plugin.answered(90));
+        QCOMPARE(plugin.replies[90]["result"]["effects"].toArray()[0]["type"].toString(), std::string("setQuery"));
+        QCOMPARE(plugin.replies[90]["result"]["effects"].toArray()[0]["text"].toString(), std::string("dict 银行"));
+        QCOMPARE(rows("我喜欢苹果。"), std::size_t(2)); // a sentence
+        QCOMPARE(rows("苹果"), std::size_t(2)); // a word the dictionary has not
+        QCOMPARE(rows("two words"), std::size_t(2));
+        QCOMPARE(rows("apple."), std::size_t(3)); // its dictionary not there yet: offered
+        QCOMPARE(plugin.item(id, 2)["title"].toString(), std::string("查词典：apple"));
+        QVERIFY(plugin.item(id, 2)["subtitle"].toString().find("下载") != std::string::npos);
+        // Asked by an AI or the ws command line: the translation alone.
+        plugin.send("query", Json::Object {{"queryId", 50}, {"command", "tr"}, {"text", "银行"}, {"source", "command"}}, 50);
+        QVERIFY(plugin.answered(50));
+        QCOMPARE(plugin.replies[50]["result"]["items"].toArray().size(), std::size_t(2));
+        plugin.send("shutdown", Json::Object {}, 99);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+    }
+
     void protocolSaysWhatIsMissing()
     {
         QTemporaryDir data;
@@ -1530,7 +1580,7 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const auto u8 = data.filePath(u"cedict_ts.u8"_s);
         QVERIFY(write(u8, "# CC-CEDICT\r\n#! entries=8\r\n"
                           "銀行 银行 [yin2 hang2] /bank/CL:家[jia1],個|个[ge4]/\r\n"
-                          "行 行 [hang2] /row/line/profession/\r\n"
+                          "行 行 [hang2] /row/line/\r\n"
                           "行 行 [xing2] /to walk/to go/capable; see 行走[xing2 zou3]/\r\n"
                           "行 行 [Xing2] /surname Xing/\r\n"
                           "蘋果 苹果 [Ping2 guo3] /Apple (American tech company)/\r\n"
@@ -1559,9 +1609,10 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(rows[0].copy, std::string("银行"));
         QCOMPARE(titles("銀行", false), (QStringList {u"銀行  yín háng"_s, u"bank"_s, u"[CL] 家 jiā, 个 gè"_s}));
         QCOMPARE(rows[0].subtitle, std::string("CC-CEDICT · CC BY-SA 4.0 · Simplified 银行"));
-        // Read two ways, a section each; a surname's after the words.
-        QCOMPARE(titles("行"), (QStringList {u"行"_s, u"háng"_s, u"row; line; profession"_s,
-            u"xíng"_s, u"to walk; to go; capable; see 行走 (xíng zǒu)"_s, u"Xíng"_s, u"surname Xing"_s}));
+        // Read two ways, a section each: the reading with more to it first (the
+        // file's order puts rare ones ahead), a surname's after the words.
+        QCOMPARE(titles("行"), (QStringList {u"行"_s, u"xíng"_s, u"to walk; to go; capable; see 行走 (xíng zǒu)"_s,
+            u"háng"_s, u"row; line"_s, u"Xíng"_s, u"surname Xing"_s}));
         QCOMPARE(rows[1].presentation, std::string("heading"));
         QCOMPARE(titles("苹果"), (QStringList {u"苹果"_s, u"píng guǒ"_s, u"apple"_s, u"[量词] 个 gè"_s,
             u"Píng guǒ"_s, u"Apple (American tech company)"_s}));

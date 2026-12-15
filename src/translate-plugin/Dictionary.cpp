@@ -703,10 +703,14 @@ Items chineseRows(const std::string& root, const std::string& term, bool chinese
         if (!std::all_of(reading.senses.begin(), reading.senses.end(), itself))
             std::erase_if(reading.senses, itself);
     }
-    // A name's reading (capitalized) after the words'.
-    std::stable_partition(readings.begin(), readings.end(), [](const Reading& r) {
-        return r.numbered.empty() || r.numbered.front() < 'A' || r.numbered.front() > 'Z';
-    });
+    // The file sorts readings by their letters and tones, rare ones often
+    // first (打: dá, a dozen, before dǎ): the one with the most senses leads,
+    // a name's (capitalized) comes after the words'.
+    const auto rank = [](const Reading& r) {
+        const bool name = !r.numbered.empty() && r.numbered.front() >= 'A' && r.numbered.front() <= 'Z';
+        return std::pair(name, -static_cast<std::ptrdiff_t>(r.senses.size()));
+    };
+    std::stable_sort(readings.begin(), readings.end(), [&](const Reading& a, const Reading& b) { return rank(a) < rank(b); });
     const auto list = [](const std::vector<std::string>& forms) {
         std::string out;
         for (const auto& form : forms)
@@ -753,9 +757,11 @@ Item downloadRow(Book book, const std::string& term, bool chinese)
     // Downloaded size, and what the index takes on disk once built (measured on the real files).
     const std::string down = book == Book::English ? "66" : book == Book::Japanese ? "12" : "4";
     const std::string disk = book == Book::English ? "120" : book == Book::Japanese ? "150" : "22";
+    // Short enough to be read whole on one line: the sizes are what the choice
+    // turns on. Sources and licenses are in the plugin's README and the rows.
     const std::string install = chinese
-        ? "Enter 下载并建立索引（下载约 " + down + " MB，占用约 " + disk + " MB），之后查词不联网 · 来源和许可见插件 README"
-        : "Enter downloads and indexes it (" + down + " MB download, about " + disk + " MB on disk); later lookups work offline · Sources and licenses: plugin README";
+        ? "Enter 下载（约 " + down + " MB，占用约 " + disk + " MB），之后查词不联网"
+        : "Enter downloads " + down + " MB (" + disk + " MB on disk); then works offline";
     Item download("download", chinese ? std::string("下载") + source(book).name + "离线词库"
                                       : std::string("Download the offline ") + source(book).name + " dictionary", install);
     download.withIcon(kIcon).withCopy(term).withData(Json::Object {{"book", bookId(book)}, {"onlineTerm", term}})
@@ -1039,6 +1045,56 @@ Items lookup(const winshun::Query& query, const std::string& root, bool chinese,
     } catch (const std::exception& error) {
         return {Item("error", std::string(chinese ? "离线词库无法读取：" : "Cannot read the offline dictionary: ") + error.what()).withIcon(kIcon).invalid()};
     }
+}
+
+std::optional<Item> wordRow(const std::string& text, const std::string& root, bool chinese, const Options& options)
+{
+    // One word: an English one, or up to eight Chinese or Japanese
+    // characters, a full stop after it or not.
+    std::string word = winshun::trim(text);
+    for (bool cut = true; cut;) {
+        cut = false;
+        for (const char* mark : {".", "!", "?", ",", ";", ":", "。", "！", "？", "，", "；", "："})
+            if (const std::string_view ending(mark); word.ends_with(ending)) {
+                word.erase(word.size() - ending.size());
+                cut = true;
+            }
+    }
+    std::size_t letters = 0, wide = 0;
+    bool cjk = false;
+    for (const char c : word) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte >= 0xc0)
+            ++wide;
+        else if (byte < 0x80 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '\''))
+            ++letters;
+        else if (byte < 0x80)
+            return std::nullopt; // a space, a digit, a sign: more than a word
+    }
+    cjk = hasUtf8Range(word, 0x3040, 0x30ff) || hasUtf8Range(word, 0x3400, 0x9fff);
+    if (word.empty() || (wide > 0 && !cjk) || (cjk ? wide + letters > 8 : letters > 40))
+        return std::nullopt;
+    winshun::Query query;
+    query.text = word;
+    const Items found = lookup(query, root, chinese, options);
+    if (found.empty())
+        return std::nullopt;
+    std::string about;
+    if (found.front().presentation == "word") {
+        if (const auto gap = found.front().title.find("  "); gap != std::string::npos)
+            about = found.front().title.substr(gap + 2); // the reading
+        const auto meaning = std::find_if(found.begin(), found.end(), [](const Item& row) { return row.presentation == "definition"; });
+        if (meaning != found.end())
+            about += (about.empty() ? "" : " · ") + meaning->title;
+    } else if (found.front().id == "download" && (!cjk || wide <= 4)) {
+        about = chinese ? "离线词典：读音和释义；第一次要下载词库" : "Offline dictionary: pronunciation and meanings; downloaded the first time";
+    } else {
+        return std::nullopt;
+    }
+    Item row("dictionary", (chinese ? "查词典：" : "Look up: ") + word, tr::cut(about, 120));
+    row.withIcon(kIcon).withData(Json::Object {{"word", word}})
+        .withActions({{"dictionary", chinese ? "查词典" : "Look up in the dictionary", "Enter"}});
+    return row;
 }
 
 std::string onlineTerm(const winshun::Query& query)
