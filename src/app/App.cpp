@@ -1101,6 +1101,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         });
     });
     connect(m_launcher.get(), &Launcher::folderAddRequested, this, &App::addFolderFromLauncher);
+    connect(m_launcher.get(), &Launcher::excludeFolderRequested, this, &App::excludeFolderFromLauncher);
+    connect(m_launcher.get(), &Launcher::restoreFolderRequested, this, &App::restoreFolderFromLauncher);
     connect(m_launcher.get(), &Launcher::folderNoteDismissed, this, [this] {
         if (m_settings.folderHintDismissed)
             return;
@@ -11505,6 +11507,38 @@ void App::addFolderFromLauncher(const QString& path)
         m_launcher->flash(tr("已加入索引，几秒后就能直接搜到"));
     } else if (!problem.isEmpty()) {
         m_messages->showNotification(tr("没能加入索引"), problem);
+    }
+}
+
+void App::excludeFolderFromLauncher(const QString& folder, const QString& replacing)
+{
+    QString problem;
+    if (m_settingsEditor) { // open: its copy of the settings is the one to change
+        if (!replacing.isEmpty())
+            m_settingsEditor->removeExcludedFolder(replacing);
+        problem = m_settingsEditor->addExcludedPath(folder);
+    } else {
+        bool added = false;
+        const bool removed = !replacing.isEmpty() && SettingsEditor::removeExcludedPathFrom(m_settings, replacing);
+        problem = SettingsEditor::addExcludedPathTo(m_settings, folder, added);
+        if (added || removed) {
+            m_settings.save();
+            applySettings(false);
+            m_backup->soon();
+        }
+    }
+    if (!problem.isEmpty())
+        m_messages->showNotification(tr("没能排除这个文件夹"), problem);
+}
+
+void App::restoreFolderFromLauncher(const QString& folder)
+{
+    if (m_settingsEditor) {
+        m_settingsEditor->removeExcludedFolder(folder);
+    } else if (SettingsEditor::removeExcludedPathFrom(m_settings, folder)) {
+        m_settings.save();
+        applySettings(false);
+        m_backup->soon();
     }
 }
 

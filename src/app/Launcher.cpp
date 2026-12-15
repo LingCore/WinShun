@@ -194,6 +194,9 @@ constexpr QLatin1StringView kExcludedFilesHint("excluded-files");
 constexpr QLatin1StringView kExcludedFoldersHint("excluded-folders");
 constexpr QLatin1StringView kOwnDataHint("own-data");
 constexpr QLatin1StringView kExcludedSettingsHint("excluded-settings");
+// 不再搜索此文件夹 done (excludeFolder): the note's 撤销, and its 改成上一级.
+constexpr QLatin1StringView kExcludedNowHint("excluded-now");
+constexpr QLatin1StringView kExcludedWiderHint("excluded-wider");
 constexpr QLatin1StringView kExcludedFileSettingsHint("excluded-file-settings");
 constexpr QLatin1StringView kScopeSettingsHint("scope-settings");
 constexpr QLatin1StringView kOwnDataSettingsHint("own-data-settings"); // 也搜索 Win顺 自己的数据文件夹
@@ -1591,6 +1594,13 @@ QVariantList Launcher::leftOutHints() const
         add(m_hintRunning, text, tr("停止"));
         return hints;
     }
+    // 不再搜索此文件夹 just done: the way back, and a folder up when there is one
+    // that is no root. First, and while the search settles too.
+    if (!m_excludedNow.isEmpty()) {
+        const bool wider = !pathtext::excludeAbove(m_excludedNow).isEmpty();
+        add(kExcludedNowHint, tr("已不再搜索“%1”").arg(folderLabel(m_excludedNow)), tr("撤销"),
+            wider ? QString(kExcludedWiderHint) : QString(), wider ? tr("改成上一级") : QString());
+    }
     if (!hintsSettled())
         return hints;
     // Typed in a folder's window, only that folder searched (GitHub #110):
@@ -1850,6 +1860,14 @@ void Launcher::searchLeftOut(const QString& kind)
     }
     if (kind == kExcludedFileSettingsHint) {
         emit excludedFilesSettingsRequested();
+        return;
+    }
+    if (kind == kExcludedNowHint) {
+        restoreExcludedFolder();
+        return;
+    }
+    if (kind == kExcludedWiderHint) {
+        widenExcludedFolder();
         return;
     }
     if (kind == kScopeSettingsHint) {
@@ -3577,6 +3595,7 @@ void Launcher::handleHidden()
     }
     m_hintRunning.clear(); // whatever was asked is over; the hint is not offered again (m_hintsTaken)
     m_hereFolder.clear();
+    m_excludedNow.clear(); // its note is for the window it was said in
     if (m_plugins)
         m_plugins->cancelAll(); // nobody is looking: whatever they were asked is moot
     m_pluginPending.clear();
@@ -3710,6 +3729,7 @@ void Launcher::search(bool more)
         m_nameLeftOut = {};
         m_webFallbackOnly = false;
         m_drives.clear();
+        m_excludedNow.clear(); // a search of its own: the folder is out of it, the note has said it
         m_hintsTaken.clear();
         m_leftOutFound.clear();
         m_extraNames = 0;
@@ -7407,6 +7427,11 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         performApp(r, action, fromSearch);
         return;
     }
+    if (action == ExcludeFolder) {
+        if (const QString folder = excludableFolder(r); !folder.isEmpty())
+            excludeFolder(folder, {});
+        return;
+    }
     const bool needsFile
         = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle
         || action == OpenTerminal || action == OpenTerminalAdmin || action == OpenWithProgram;
@@ -8645,19 +8670,79 @@ void Launcher::forgetRow(const SearchResult& result)
 {
     m_history->remove(result.path);
     emit historyChanged();
+    removeRowsOf(result.path);
+}
+
+void Launcher::removeRowsOf(const QString& path)
+{
     // Content search can list multiple line matches for the same file path.
-    for (int rowIndex = m_results.indexOf(result.path); rowIndex >= 0; rowIndex = m_results.indexOf(result.path)) {
+    for (int rowIndex = m_results.indexOf(path); rowIndex >= 0; rowIndex = m_results.indexOf(path)) {
         const SearchResult* row = m_results.at(rowIndex);
         const bool contentRow = row && row->line > 0;
-        if (m_results.remove(result.path) && m_scope != Content) {
+        if (m_results.remove(path) && m_scope != Content) {
             if (contentRow)
                 --m_contentHits;
-            else if (m_leftOutFound.remove(result.path) && m_extraNames > 0)
+            else if (m_leftOutFound.remove(path) && m_extraNames > 0)
                 --m_extraNames;
             else if (m_totalMatches > 0)
                 --m_totalMatches;
         }
     }
+}
+
+// 不再搜索此文件夹 (the menu of a file's or folder's row): the folder it would
+// leave out of the search, empty when it may not be. A root is left to the
+// settings; a folder left out already (a row shown by 这次也显示, or inside
+// one) and Win顺's own data folder have nothing to add.
+QString Launcher::excludableFolder(const SearchResult& r) const
+{
+    if (r.path.isEmpty() || r.isApp() || r.isPlugin() || r.isWeb() || r.isPlace() || r.clipId > 0)
+        return {};
+    const QString folder = pathtext::excludeTarget(r.path, r.isDir);
+    const std::wstring key = folder.isEmpty() ? std::wstring() : Settings::excludedCompareKey(folder);
+    if (key.empty() || m_ownFolders.holds(key) || (m_excludedCrawler && m_excludedCrawler->isExcludedPath(key)))
+        return {};
+    return folder;
+}
+
+// `folder` is left out of the search as the settings leave one out (the app
+// does that, and the index drops it a moment later: the list is searched
+// again then). Its rows go from the list now, and the note under the rows
+// offers the way back (撤销) and a folder up (改成上一级: `replacing` is the
+// one it takes the place of).
+void Launcher::excludeFolder(const QString& folder, const QString& replacing)
+{
+    m_excludedNow = folder;
+    QStringList gone;
+    for (int row = 0; row < m_results.count(); ++row) {
+        const SearchResult* r = m_results.at(row);
+        if (r && !r->path.isEmpty() && !r->isApp() && !r->isPlugin() && !r->isWeb() && !r->isPlace() && r->clipId == 0
+            && pathtext::inChosenFolders({folder}, r->path) && !gone.contains(r->path))
+            gone.append(r->path);
+    }
+    for (const QString& path : std::as_const(gone))
+        removeRowsOf(path);
+    m_results.setSelection({});
+    flash(tr("已不再搜索“%1”").arg(folderLabel(folder))); // the note under the rows says it too, and has the way back
+    emit excludeFolderRequested(folder, replacing);
+    refreshStatus();
+}
+
+void Launcher::restoreExcludedFolder()
+{
+    const QString folder = std::exchange(m_excludedNow, {});
+    if (folder.isEmpty())
+        return;
+    flash(tr("已恢复搜索“%1”，几秒后就能搜到").arg(folderLabel(folder)), std::chrono::seconds(4));
+    emit restoreFolderRequested(folder);
+    refreshStatus();
+}
+
+void Launcher::widenExcludedFolder()
+{
+    const QString was = m_excludedNow;
+    if (const QString above = pathtext::excludeAbove(was); !above.isEmpty())
+        excludeFolder(above, was);
 }
 
 // 设置全局快捷键 (GitHub #678): over a row, or an app of the home row, the
@@ -9143,6 +9228,15 @@ QVariantList Launcher::menuItems(int row) const
     if (r->recent) {
         items.append(separator);
         items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
+    }
+    // Out of the search: the folder the row is in (or is), with the groups that take a row out of lists.
+    if (m_results.selectedCount() <= 1) {
+        if (const QString excludable = excludableFolder(*r); !excludable.isEmpty()) {
+            if (!r->recent)
+                items.append(separator);
+            items.append(entry(ExcludeFolder, r->isDir ? tr("不再搜索此文件夹") : tr("不再搜索所在文件夹"), QString(),
+                u"ph:folder-simple-minus"_s));
+        }
     }
     if (recyclable(*r)) {
         items.append(separator);

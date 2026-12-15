@@ -419,6 +419,7 @@ public:
         PasteInto, // 粘贴: the files on the clipboard into a folder's row, by Windows' own paste
         OpenWithProgram,
         SetHotkey, // 设置全局快捷键: its keys recorded over the row (GitHub #678; Main.qml's box, beginHotkey)
+        ExcludeFolder, // 不再搜索此文件夹: a file's or folder's row; the app adds the folder to the excluded ones (excludeFolderRequested)
         PluginAction = 100,
         PluginFileAction = 200
     };
@@ -1307,6 +1308,11 @@ signals:
     void excludedFilesSettingsRequested(); // the settings' section of skipped file types & names
     void shareSettingsRequested(); // the settings' section of network and WSL folders (GitHub #114)
     void folderAddRequested(const QString& path); // a folder not indexed, to be (the app adds it as the settings do)
+    // 不再搜索此文件夹: the app adds `folder` to the excluded folders as the
+    // settings do, first taking `replacing` out when it is not empty (改成上一级:
+    // the one just added); 撤销 takes `folder` out again. Both say so with flash().
+    void excludeFolderRequested(const QString& folder, const QString& replacing);
+    void restoreFolderRequested(const QString& folder);
     void folderNoteDismissed(); // 不再提示
     void filtersChanged();
     void panelSortChanged();
@@ -1524,6 +1530,15 @@ private:
     void onRenamed(const SearchResult& was, const QString& newName, bool ok);
     void finishAlias(const SearchResult& was, const QString& name); // #505: see beginRename
     void forgetRow(const SearchResult& result); // out of the list (its count) and the history
+    void removeRowsOf(const QString& path); // every row of that path out of the list, with its count
+    // 不再搜索此文件夹: the folder a row would leave out, empty when none may be
+    // (a root, a folder left out already, Win顺's own); the folder out of the
+    // list and the app asked (`replacing`: excludeFolderRequested); the note
+    // that offers 撤销 and 改成上一级 (m_excludedNow).
+    QString excludableFolder(const SearchResult& r) const;
+    void excludeFolder(const QString& folder, const QString& replacing);
+    void restoreExcludedFolder();
+    void widenExcludedFolder();
     void forgetMissing(const SearchResult& r, Action action); // an action's file not there: said so, out of the history
     std::function<void(bool)> reportFailure(const QString& name);
     void onRecycled(const SearchResult& result, bool ok);
@@ -1746,6 +1761,7 @@ private:
     // (setExcludedFolders).
     QStringList m_excludedPathsRaw;
     QStringList m_excludedNamesRaw;
+    QString m_excludedNow; // the folder 不再搜索此文件夹 just left out: its note stays until the next search
     bool m_everythingCompat = false;
     std::optional<QStringList> m_selectedDrives;
     OwnFolders m_ownFolders;

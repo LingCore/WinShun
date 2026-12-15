@@ -15217,6 +15217,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Could not add it to the index</translation>
     </message>
     <message>
+        <source>没能排除这个文件夹</source>
+        <translation>Could not leave this folder out of the search</translation>
+    </message>
+    <message>
         <source>你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对。</source>
         <translation>You have no administrator rights on this computer, so the index service cannot be installed. WinShun indexes the folders you choose and checks them regularly.</translation>
     </message>
@@ -19239,6 +19243,30 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>从最近使用中移除</source>
         <translation>Remove from recent</translation>
+    </message>
+    <message>
+        <source>不再搜索此文件夹</source>
+        <translation>Stop searching this folder</translation>
+    </message>
+    <message>
+        <source>不再搜索所在文件夹</source>
+        <translation>Stop searching the folder it is in</translation>
+    </message>
+    <message>
+        <source>已不再搜索“%1”</source>
+        <translation>No longer searching “%1”</translation>
+    </message>
+    <message>
+        <source>撤销</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>改成上一级</source>
+        <translation>Use the folder above</translation>
+    </message>
+    <message>
+        <source>已恢复搜索“%1”，几秒后就能搜到</source>
+        <translation>Searching “%1” again; its files can be found in a few seconds</translation>
     </message>
     <message>
         <source>已从最近使用中移除</source>

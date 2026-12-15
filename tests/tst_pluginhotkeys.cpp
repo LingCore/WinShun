@@ -97,6 +97,55 @@ private slots:
         QCOMPARE(vk, UINT('A'));
     }
 
+    // The keys beside the letters (Ctrl+] and the like): people choose them
+    // because no other program takes them (3ds Max has Ctrl+`, an editor has
+    // Ctrl+], a player has F1). Each one is the same virtual key the
+    // keyboard sends, whatever the layout puts on it.
+    void punctuationKeys_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<UINT>("virtualKey");
+        QTest::addColumn<bool>("withShiftAlone");
+        QTest::newRow("backquote") << u"`"_s << UINT(VK_OEM_3) << true; // Shift+` was allowed before (#294)
+        QTest::newRow("minus") << u"-"_s << UINT(VK_OEM_MINUS) << false;
+        QTest::newRow("equal") << u"="_s << UINT(VK_OEM_PLUS) << false;
+        QTest::newRow("bracket-left") << u"["_s << UINT(VK_OEM_4) << false;
+        QTest::newRow("bracket-right") << u"]"_s << UINT(VK_OEM_6) << false;
+        QTest::newRow("backslash") << u"\\"_s << UINT(VK_OEM_5) << false;
+        QTest::newRow("semicolon") << u";"_s << UINT(VK_OEM_1) << false;
+        QTest::newRow("apostrophe") << u"'"_s << UINT(VK_OEM_7) << false;
+        QTest::newRow("comma") << u","_s << UINT(VK_OEM_COMMA) << false;
+        QTest::newRow("period") << u"."_s << UINT(VK_OEM_PERIOD) << false;
+        QTest::newRow("slash") << u"/"_s << UINT(VK_OEM_2) << false;
+    }
+
+    void punctuationKeys()
+    {
+        QFETCH(QString, key);
+        QFETCH(UINT, virtualKey);
+        QFETCH(bool, withShiftAlone);
+        struct Modifier {
+            QString name;
+            UINT flag;
+        };
+        for (const Modifier& modifier : {Modifier {u"Ctrl"_s, MOD_CONTROL}, Modifier {u"Alt"_s, MOD_ALT}, Modifier {u"Win"_s, MOD_WIN}}) {
+            const QString chord = modifier.name + u'+' + key;
+            QVERIFY2(ws::hotkeys::allowed(chord), qPrintable(chord));
+            QVERIFY2(PluginHotkeys::allowed(chord), qPrintable(chord));
+            QCOMPARE(ws::hotkeys::normalized(chord), modifier.name.toLower() + u'+' + key);
+            UINT modifiers = 0, vk = 0;
+            QVERIFY2(ws::hotkeys::parse(chord, &modifiers, &vk), qPrintable(chord));
+            QCOMPARE(modifiers, UINT(modifier.flag | MOD_NOREPEAT));
+            QCOMPARE(vk, virtualKey);
+        }
+        QVERIFY(ws::hotkeys::allowed(u"Ctrl+Shift+"_s + key));
+        QCOMPARE(ws::hotkeys::normalized(u"Shift+Ctrl+"_s + key), u"ctrl+shift+"_s + key); // spelled in one order
+        QVERIFY(!ws::hotkeys::allowed(key)); // a key that types, alone, would take it from every program
+        // Shift alone makes the character typed with it (Shift+, is 《 in Chinese input): not given away but for ` (#294).
+        QCOMPARE(ws::hotkeys::allowed(u"Shift+"_s + key), withShiftAlone);
+        QVERIFY(ws::hotkeys::normalized(u"Ctrl+"_s + key + u"+A"_s).isEmpty()); // two keys
+    }
+
     // Only a hotkey of Shift and a key leaves the program in front with a
     // Shift pressed alone (an input method's switch): that one is masked.
     void shiftAloneIsMasked()

@@ -53,6 +53,16 @@ bool checkPasteFolder(App& app, const QStringList& args, const QDir& output);
 // pages still to come are listed and picked as they come, and a row taken
 // off by hand ends it.
 bool checkSelectAll(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --exclude-folder-check --idle-open-index <files>
+// (<files>: a folder of the caller's with exclprobe\noisy\exclprobe-a.txt,
+// exclprobe\noisy\sub\exclprobe-b.txt and exclprobe\keep\exclprobe-c.txt): 不再搜索
+// 此文件夹 on a file's row in the real app. The folder is in the settings, in
+// memory and on disk, and its rows go from the list at once; the index drops
+// its files (the time it takes is reported) and keeps the other folder's;
+// 撤销 takes it out of the settings and the index has the files again; 改成上一级
+// and 撤销 through the note, with three changes of the index's rules in a
+// row, leave every file in the index.
+bool checkExcludeFolder(App& app, const QStringList& args, const QDir& output);
 
 } // namespace preview
 } // namespace ws

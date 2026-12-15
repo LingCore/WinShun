@@ -44,6 +44,9 @@ Rectangle {
         return names
     }
 
+    readonly property string marks: "-=[]\\;',./" // HotkeyText.h's kPunctuationKeys
+    readonly property string shiftedMarks: "_+{}|:\"<>?" // what each types with Shift held, in the same order
+
     // The key part, in the spelling the app's hotkey parser understands.
     function keyName(key) {
         if (key >= Qt.Key_A && key <= Qt.Key_Z) return String.fromCharCode(key)
@@ -55,6 +58,13 @@ Rectangle {
         if (key === Qt.Key_PageUp) return "PgUp"
         if (key === Qt.Key_PageDown) return "PgDown"
         if (key === Qt.Key_QuoteLeft || key === Qt.Key_AsciiTilde) return "`"
+        if (key < 128) { // the marks beside the letters, by the mark on them: Qt's key codes are the marks' own
+            const ch = String.fromCharCode(key)
+            if (marks.indexOf(ch) >= 0) return ch
+            // Without the capture Qt names the key by what Shift makes of it (the right bracket key arrives as a right brace)
+            const typedWithShift = shiftedMarks.indexOf(ch)
+            if (typedWithShift >= 0) return marks[typedWithShift]
+        }
         const shiftedDigit = ")!@#$%^&*(".indexOf(String.fromCharCode(key)) // from Qt, without the capture, Shift+1 arrives as "!"
         if (key < 128 && shiftedDigit >= 0) return String(shiftedDigit)
         return ""
