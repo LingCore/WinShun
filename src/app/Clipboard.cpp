@@ -1711,7 +1711,8 @@ void Clipboard::onWritten(std::optional<DWORD> sequence)
     }
     if (m_into == Into::Clipboard || m_into == Into::ClipboardThenGo) {
         m_pasting = false;
-        emit copied();
+        if (!m_write.quiet)
+            emit copied();
         // Copied only (Ctrl+C on an entry, 复制 in its menu) while Photoshop
         // is in front, the clipboard over it without the focus: it has not
         // left the front, its own Ctrl+V would paste what it read as it came
@@ -2281,14 +2282,14 @@ void Clipboard::copyFormula(const QString& text, ClipFormula formula, const QByt
 }
 
 void Clipboard::copyImage(const QImage& image, bool remember, bool screenshot, QByteArray project, QString imageOrigin,
-    std::optional<QString> words)
+    std::optional<QString> words, bool quiet)
 {
     if (image.isNull())
         return;
     // Its encoding comes before the write, a whole screen taking a moment:
     // announced from here, that wait is part of the write for a pin meanwhile.
     emit clipboardWriteStarted();
-    encodeImage(image, remember, screenshot, std::move(project), true, std::move(imageOrigin), std::move(words));
+    encodeImage(image, remember, screenshot, std::move(project), true, std::move(imageOrigin), std::move(words), quiet);
 }
 
 void Clipboard::recordImage(const QImage& image, QByteArray project, bool screenshot, std::optional<QString> words)
@@ -2299,7 +2300,7 @@ void Clipboard::recordImage(const QImage& image, QByteArray project, bool screen
 }
 
 void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, QString imageOrigin,
-    std::optional<QString> words)
+    std::optional<QString> words, bool quiet)
 {
     if (image.isNull())
         return;
@@ -2311,7 +2312,7 @@ void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot,
     if (m_recognizer.engine() == u"windows")
         words.reset();
     m_imageEncoder = std::jthread([this, image, remember, screenshot, project = std::move(project), toClipboard,
-                                      imageOrigin = std::move(imageOrigin), words = std::move(words)]() mutable {
+                                      imageOrigin = std::move(imageOrigin), words = std::move(words), quiet]() mutable {
         // A code's content with the words, as a reading here adds it (GitHub #305).
         if (words)
             words = capture::withQrCodes(*words, image);
@@ -2324,19 +2325,22 @@ void Clipboard::encodeImage(const QImage& image, bool remember, bool screenshot,
         // made, to write them, cost a second copy of a full screen and its time.
         QMetaObject::invokeMethod(this,
             [this, png, pixels = toClipboard ? image : QImage(), hash, size = image.size(), remember, screenshot, project, toClipboard,
-                imageOrigin, words] { storeImage(png, pixels, hash, size, remember, screenshot, project, toClipboard, imageOrigin, words); },
+                imageOrigin, words, quiet] {
+                storeImage(png, pixels, hash, size, remember, screenshot, project, toClipboard, imageOrigin, words, quiet);
+            },
             Qt::QueuedConnection);
     });
 }
 
 void Clipboard::storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember,
-    bool screenshot, const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words)
+    bool screenshot, const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words,
+    bool quiet)
 {
     if (png.isEmpty())
         return;
     if (toClipboard && m_pasting) { // a paste from the window still under way: right after it
-        QTimer::singleShot(50ms, this, [this, png, image, hash, size, remember, screenshot, project, imageOrigin, words] {
-            storeImage(png, image, hash, size, remember, screenshot, project, true, imageOrigin, words);
+        QTimer::singleShot(50ms, this, [this, png, image, hash, size, remember, screenshot, project, imageOrigin, words, quiet] {
+            storeImage(png, image, hash, size, remember, screenshot, project, true, imageOrigin, words, quiet);
         });
         return;
     }
@@ -2344,6 +2348,7 @@ void Clipboard::storeImage(const QByteArray& png, const QImage& image, const QBy
     write.imageData = png;
     write.image = image;
     write.imageOrigin = imageOrigin;
+    write.quiet = quiet;
     if (remember && m_recording && !m_paused) { // a copy like any other: in the history, on top
         ClipCapture capture;
         capture.kind = ClipKind::Image;

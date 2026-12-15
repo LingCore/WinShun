@@ -93,7 +93,8 @@ public:
     // most; the newest waiting; after kHeldMostMs it is dropped). A click
     // right after a plugin's replaced another owner's runs nothing, as which
     // one was clicked cannot be told. Runs on the GUI thread.
-    void showNotification(const QString& title, const QString& text, std::function<void()> onClick = {}, const QString& owner = {});
+    void showNotification(const QString& title, const QString& text, std::function<void()> onClick = {}, const QString& owner = {},
+        bool silent = false);
     // The one on the screen, if any; a plugin's waiting is dropped too (it
     // goes before a screenshot or a recording).
     void hideNotification();
@@ -141,6 +142,7 @@ private:
         std::function<void()> onClick;
         QString owner;
         std::uint64_t since = 0; // GetTickCount64
+        bool silent = false;
     };
     std::optional<Held> m_held = std::nullopt;
     void holdUntil(std::uint64_t until, std::uint64_t now); // the timer that shows it (showHeld) once Win顺's own goes

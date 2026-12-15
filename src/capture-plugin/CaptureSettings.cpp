@@ -186,6 +186,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.lineDoubleClick = lineAction == u"pin" || lineAction == u"ocr" ? lineAction : u"edit"_s;
     o.lineStyle = readOrDefault(s, u"Capture/LineStyle"_s, d.lineStyle).trimmed().toLower() == u"twine" ? u"twine"_s : u"glass"_s;
     o.pinOnCopy = readOrDefault(s, u"Capture/PinOnCopy"_s, d.pinOnCopy);
+    o.shutterSound = readOrDefault(s, u"Capture/ShutterSound"_s, d.shutterSound);
     const auto mouse = [&](const QString& key, const QString& fallback, bool allowBack) {
         const QString v = readOrDefault(s, key, fallback).trimmed().toLower();
         return mouseActions().contains(v) || (allowBack && v == u"back") ? v : fallback;
@@ -320,6 +321,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/LineDoubleClick"_s, lineDoubleClick);
     s.setValue(u"Capture/LineStyle"_s, lineStyle);
     s.setValue(u"Capture/PinOnCopy"_s, pinOnCopy);
+    s.setValue(u"Capture/ShutterSound"_s, shutterSound);
     s.setValue(u"Capture/MouseDoubleLeft"_s, mouseDoubleLeft);
     s.setValue(u"Capture/MouseRight"_s, mouseRight);
     s.setValue(u"Capture/MouseMiddle"_s, mouseMiddle);

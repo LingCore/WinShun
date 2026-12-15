@@ -6048,14 +6048,16 @@ private slots:
         struct Toast {
             QString plugin, title, text;
             Effects click;
+            bool silent;
             qint64 at;
         };
         std::vector<Toast> toasts;
         QElapsedTimer clock;
         clock.start();
-        QObject::connect(f.host.get(), &Host::toastRequested, [&](const QString& plugin, const QString& title, const QString& text, const Effects& click) {
-            toasts.push_back({plugin, title, text, click, clock.elapsed()});
-        });
+        QObject::connect(f.host.get(), &Host::toastRequested,
+            [&](const QString& plugin, const QString& title, const QString& text, const Effects& click, bool silent) {
+                toasts.push_back({plugin, title, text, click, silent, clock.elapsed()});
+            });
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(QTest::qWaitFor([&] { return toasts.size() == 1; }, 6000), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(toasts[0].plugin, u"test.fake"_s);
@@ -6078,6 +6080,9 @@ private slots:
         QVERIFY(f.waitFinal(3));
         QVERIFY(QTest::qWaitFor([&] { return toasts.size() == 2; }, 5000));
         QCOMPARE(toasts[1].title, u"插件「假插件」：t:c"_s);
+        // Without Windows' sound only when asked (GitHub #727).
+        QVERIFY(!toasts[0].silent);
+        QVERIFY(toasts[1].silent);
         const qint64 gap = toasts[1].at - toasts[0].at;
         QVERIFY2(gap >= Host::kToastGapMs - 100, qPrintable(QString::number(gap)));
         QTest::qWait(600);

@@ -3436,6 +3436,7 @@ void App::setUpAppTools()
             }
             const bool copy = arguments.value(u"copy"_s).toBool(true);
             const bool screenshot = arguments.value(u"screenshot"_s).toBool();
+            const bool quiet = arguments.value(u"quiet"_s).toBool(); // the plugin sounded its copy itself
             const QString imageOrigin = arguments.value(u"origin"_s).toString();
             if (imageOrigin.toUtf8().size() > 96 || imageOrigin.contains(QChar::Null)) {
                 done(toolError(u"origin must be at most 96 UTF-8 bytes without NUL"_s));
@@ -3466,7 +3467,7 @@ void App::setUpAppTools()
                 }).detach();
                 return;
             }
-            std::thread([self, file, project, copy, screenshot, imageOrigin, words = std::move(words), done = std::move(done)]() mutable {
+            std::thread([self, file, project, copy, screenshot, quiet, imageOrigin, words = std::move(words), done = std::move(done)]() mutable {
                 QImage image = readHandedPicture(file);
                 QByteArray bytes;
                 if (!project.isEmpty()) {
@@ -3477,7 +3478,7 @@ void App::setUpAppTools()
                 QFile::remove(file);
                 if (!project.isEmpty())
                     QFile::remove(project);
-                QMetaObject::invokeMethod(qApp, [self, image = std::move(image), bytes = std::move(bytes), copy, screenshot, imageOrigin,
+                QMetaObject::invokeMethod(qApp, [self, image = std::move(image), bytes = std::move(bytes), copy, screenshot, quiet, imageOrigin,
                                                     words = std::move(words), done = std::move(done)]() mutable {
                     if (!self)
                         return;
@@ -3487,7 +3488,7 @@ void App::setUpAppTools()
                     }
                     const bool remember = self->m_settings.shouldRecordClipboardImage(copy, screenshot, self->m_clipboardPaused);
                     if (copy)
-                        self->m_clipboard->copyImage(image, remember, screenshot, std::move(bytes), imageOrigin, std::move(words));
+                        self->m_clipboard->copyImage(image, remember, screenshot, std::move(bytes), imageOrigin, std::move(words), quiet);
                     else if (remember)
                         self->m_clipboard->recordImage(image, std::move(bytes), screenshot, std::move(words));
                     done({{{u"kept"_s, remember}}});
@@ -12293,7 +12294,7 @@ void App::createPluginHost()
     // top (openedFromToast). Nothing once the plugin is off. Win顺's own
     // notifications win over it (MessageWindow: it waits while one is up).
     connect(m_pluginHost.get(), &plugin::Host::toastRequested, this,
-        [this](const QString& id, const QString& title, const QString& text, const plugin::Effects& click) {
+        [this](const QString& id, const QString& title, const QString& text, const plugin::Effects& click, bool silent) {
             std::function<void()> onClick;
             if (!click.isEmpty()) {
                 onClick = [this, id, click] {
@@ -12315,7 +12316,7 @@ void App::createPluginHost()
                     m_launcher->applyPluginEffects(id, effects);
                 };
             }
-            m_messages->showNotification(title, text, std::move(onClick), id);
+            m_messages->showNotification(title, text, std::move(onClick), id, silent);
         });
     // A button on its card that shows its list (云备份's 查看备份): the
     // launcher with those words, over the settings window it was clicked in.

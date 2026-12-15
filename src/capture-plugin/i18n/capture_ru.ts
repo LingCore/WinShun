@@ -1423,6 +1423,18 @@
         <translation>Копировать сразу после выбора</translation>
     </message>
     <message>
+        <source>截图时响快门声</source>
+        <translation>Звук затвора при снимке экрана</translation>
+    </message>
+    <message>
+        <source>复制或保存截图时响一声。开着时复制提示音不会跟着再响一次；音量跟着 Windows 的“系统声音”。</source>
+        <translation>Щелчок при копировании или сохранении снимка. Пока включено, звук копирования не добавляется; громкость — как у системных звуков Windows.</translation>
+    </message>
+    <message>
+        <source>提示音;声音;快门;sound;shutter</source>
+        <translation>звук;затвор;щелчок;sound;shutter</translation>
+    </message>
+    <message>
         <source>框选时显示放大镜</source>
         <translation>Показывать увеличительное стекло при выделении</translation>
     </message>

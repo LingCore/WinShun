@@ -387,7 +387,8 @@ struct Server {
                         json::Value(json::Value::Object {{"type", "open"}, {"url", "https://example.com/"}}),
                         json::Value(json::Value::Object {{"type", "open"}, {"path", "C:\\Windows"}}),
                         json::Value(json::Value::Object {{"type", "notify"}, {"text", "n"}})};
-                    notify("winshun/notify", {{"toast", true}, {"title", "t:" + text}, {"text", "body " + text}, {"click", std::move(click)}});
+                    notify("winshun/notify", {{"toast", true}, {"title", "t:" + text}, {"text", "body " + text}, {"click", std::move(click)},
+                                                {"silent", text == "c"}});
                 }
                 json::Value::Object result;
                 if (has(L"--rerun")) {

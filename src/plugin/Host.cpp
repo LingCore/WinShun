@@ -319,6 +319,7 @@ struct Host::Plugin {
         QString title;
         QString text;
         QJsonArray click;
+        bool silent = false;
     };
     std::optional<Toast> toastWaiting;
     QTimer toastGap;
@@ -1572,7 +1573,9 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     };
     handlers.log = [this, id](const QString& level, const QString& text) { log(u"%1 [%2] %3"_s.arg(id, level, text)); };
     handlers.notify = [this, id](const QString& text) { emit notice(id, text); };
-    handlers.toast = [this, id](const QString& title, const QString& text, const QJsonArray& click) { onToast(id, title, text, click); };
+    handlers.toast = [this, id](const QString& title, const QString& text, const QJsonArray& click, bool silent) {
+        onToast(id, title, text, click, silent);
+    };
     handlers.progress = [this, id](std::uint64_t queryId, const QString& text) {
         Plugin& q = plugin(id);
         if (q.inflight && q.inflight->queryId == queryId)
@@ -2178,7 +2181,7 @@ void Host::finishOnce(Plugin& p, std::uint64_t instance, quint32 code, const QSt
 
 // ---- toasts (winshun/notify with "toast") ----------------------------------------
 
-void Host::onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click)
+void Host::onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click, bool silent)
 {
     Plugin& p = plugin(id);
     const Entry* e = entry(id);
@@ -2201,7 +2204,7 @@ void Host::onToast(const QString& id, const QString& title, const QString& text,
     QJsonArray clickRead;
     for (qsizetype i = 0; i < click.size() && i < kToastClickMost; ++i)
         clickRead.append(click.at(i));
-    p.toastWaiting = Plugin::Toast {capped(title, 64), capped(text, 200), clickRead};
+    p.toastWaiting = Plugin::Toast {capped(title, 64), capped(text, 200), clickRead, silent};
     const qint64 since = p.lastToast.isValid() ? p.lastToast.elapsed() : kToastGapMs;
     if (since >= kToastGapMs) {
         p.toastGap.stop();
@@ -2245,7 +2248,7 @@ void Host::showToast(Plugin& p)
     // notification without one is taken away instead of shown).
     const ToastFrom from = e->source == Entry::Source::Bundled ? ToastFrom::Bundled : ToastFrom::User;
     emit toastRequested(p.id, toastTitle(from, p.id, e->manifest->name.pick(m_options.locale), toast.title, m_options.locale),
-        words.isEmpty() ? heading : words, click);
+        words.isEmpty() ? heading : words, click, toast.silent);
 }
 
 // `query` opens one of this plugin's commands: its keyword (with a space for

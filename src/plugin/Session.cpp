@@ -80,7 +80,8 @@ void Session::receive(const QByteArray& line)
         } else if (method == u"winshun/notify") {
             const QJsonObject& params = message->params;
             if (params.value(u"toast"_s).toBool() && m_handlers.toast)
-                m_handlers.toast(params.value(u"title"_s).toString(), params.value(u"text"_s).toString(), params.value(u"click"_s).toArray());
+                m_handlers.toast(params.value(u"title"_s).toString(), params.value(u"text"_s).toString(), params.value(u"click"_s).toArray(),
+                    params.value(u"silent"_s).toBool()); // the plugin has sounded it itself
             else if (m_handlers.notify)
                 m_handlers.notify(params.value(u"text"_s).toString());
         } else if (method == u"winshun/progress") {

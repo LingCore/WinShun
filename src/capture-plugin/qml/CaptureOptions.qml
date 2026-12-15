@@ -692,6 +692,12 @@ Column {
                         title: qsTr("选好就复制")
                         description: qsTr("松开鼠标或点选窗口后立即复制并结束，不出工具条，不能标注和调整。关闭时可继续编辑，再按 Enter 复制，或按保存键保存。只想给某个键这样用，在“快捷键”分类设“截图并直接复制”。")
                     }
+                    ToggleRow { // GitHub #727
+                        key: "captureShutterSound"
+                        title: qsTr("截图时响快门声")
+                        description: qsTr("复制或保存截图时响一声。开着时复制提示音不会跟着再响一次；音量跟着 Windows 的“系统声音”。")
+                        keywords: qsTr("提示音;声音;快门;sound;shutter").split(";")
+                    }
                     Repeater { // 截当前窗口 / 截当前屏幕: what each does with the picture at once
                         model: [["captureWindowAction", qsTr("截当前窗口后"), qsTr("“截当前窗口”截的是最前面的那个窗口，不用框选。在托盘菜单“截图 › 其他截图方式”里，或在搜索框输入 cap 选它；收藏后可以在 Win顺 设置里给它设快捷键。")],
                             ["captureScreenAction", qsTr("截当前屏幕后"), qsTr("“截当前屏幕”截的是鼠标所在的整块屏幕，入口和快捷键的设法同上。选“留下标注”时停在截图界面，可以接着调整和标注。")]]

@@ -167,10 +167,16 @@ qt_add_resources(WinShunCaptureApp "capture_phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
           "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
+# 截图时响快门声 (tools/make_shutter_sound.py).
+qt_add_resources(WinShunCaptureApp "capture_sounds"
+    PREFIX /sounds
+    BASE "${PROJECT_SOURCE_DIR}/resources/sounds"
+    FILES "${PROJECT_SOURCE_DIR}/resources/sounds/shutter.wav")
+
 target_include_directories(WinShunCaptureApp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${app_dir} ${app_dir}/platform ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(WinShunCaptureApp PRIVATE
     wscapture wsformula Qt6::Gui Qt6::Qml Qt6::Quick wsonnx
     advapi32 comctl32 d2d1 dwmapi dxgi gdi32 imm32 ole32 oleaut32 psapi shcore shell32 shlwapi user32 uxtheme windowscodecs
-    mfplat mfreadwrite mfuuid delayimp)
+    mfplat mfreadwrite mfuuid delayimp winmm)
 target_link_options(WinShunCaptureApp PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
