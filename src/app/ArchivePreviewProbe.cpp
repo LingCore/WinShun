@@ -72,7 +72,7 @@ bool writeZip(const QString& path, const QList<QPair<QString, int>>& names)
 
 } // namespace
 
-bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& fixtures, bool narrow)
+bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& fixtures, bool narrow, int width)
 {
     // Windows come up in the middle of the screen: never on the user's.
     if (QGuiApplication::platformName() != u"offscreen")
@@ -127,6 +127,8 @@ bool checkArchivePreview(QQmlEngine* engine, const QDir& output, const QString& 
     look.setStandalone(QGuiApplication::primaryScreen());
     if (narrow)
         look.setUserSize(QSize(360, 420)); // the narrowest an edge can be dragged to, and then some height
+    else if (width > 0)
+        look.setUserSize(QSize(width, 560)); // a wider one, for a picture (--width)
 
     const auto showFile = [&](const QString& path) {
         const QString native = QDir::toNativeSeparators(path);
