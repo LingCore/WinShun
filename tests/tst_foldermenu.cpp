@@ -579,6 +579,42 @@ private slots:
         QCOMPARE(notice.size(), 0);
     }
 
+    // A web favorite (添加网址): listed with the others, chosen it asks for its
+    // page in the browser chosen for web pages, not run as a command line.
+    void webPageFavorite()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const HWND previous = ::GetForegroundWindow();
+        auto restore = qScopeGuard([previous] {
+            if (previous && ::IsWindow(previous))
+                ::SetForegroundWindow(previous);
+        });
+        QWindow source;
+        source.setTitle(u"WinShun folder menu test"_s);
+        source.resize(320, 160);
+        source.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&source));
+        win::bringToFront(&source);
+        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), reinterpret_cast<HWND>(source.winId()), 3000);
+
+        Favorites favorites(temporary.filePath(u"favorites.json"_s));
+        QVERIFY(favorites.add(addressFavorite(u"https://www.zhihu.com/"_s, u"知乎"_s)));
+        QWindow menuWindow;
+        FolderMenu menu(nullptr, &favorites);
+        menu.setWindow(&menuWindow);
+        menu.setRecordHistory(false);
+        menu.setGroups(true, false, false);
+        QSignalSpy changed(&menu, &FolderMenu::entriesChanged);
+        QSignalSpy pages(&menu, &FolderMenu::webPageRequested);
+        changed.clear();
+        menu.hotkeyPressed();
+        QVERIFY(changed.wait(5000));
+        menu.trigger(entry(menu, u"知乎"_s));
+        QCOMPARE(pages.size(), 1);
+        QCOMPARE(pages.first().first().toString(), u"https://www.zhihu.com/"_s);
+    }
+
     // Copy path (GitHub #137): on the desktop the folder is the Desktop
     // directory; the entry puts it on the clipboard as plain native text, and
     // its switch hides it. Where there is no folder (the hotkey over a window

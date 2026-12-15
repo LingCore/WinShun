@@ -516,6 +516,8 @@ public:
     // perhaps away: as openMenuFavorite, and what goes wrong said by a
     // notification then (unseenNotice), not in a status line nobody sees.
     void openFavoriteAway(const QString& path);
+    // A site's row, a web favorite: in the browser chosen, said in the log.
+    void openWebPage(const QString& url, bool suggestion = false) const;
     // A favorite folder by its own shortcut: the box in that folder (its
     // path typed), what is newest in it first for as long as the box stays
     // in it. The order its user chose is not changed (chosenSort), and

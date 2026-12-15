@@ -7530,6 +7530,7 @@ void App::applyFolderMenu()
             pressFavoriteKeys(command, name, reinterpret_cast<HWND>(window));
         });
         connect(menu.get(), &FolderMenu::pluginFavoriteRequested, this, &App::openPluginFavorite);
+        connect(menu.get(), &FolderMenu::webPageRequested, this, [this](const QString& url) { m_launcher->openWebPage(url); });
         connect(menu.get(), &FolderMenu::appsExpandedRequested, this, [this](bool expanded) {
             if (std::exchange(m_settings.folderMenuAppsExpanded, expanded) == expanded)
                 return;

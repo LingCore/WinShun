@@ -1588,7 +1588,11 @@ Window {
     // FileDropTarget): on 收藏夹 added, on 插件 installed, on 搜索范围 › 文件夹
     // indexed (GitHub #52; the first problem stays shown).
     FileDropTarget {
+        id: fileDrop
         window: window
+        // A browser's link: taken on 收藏夹 (FavoritesSettings.addLink).
+        acceptsLinks: window.currentPage === window.favoritesPage && !window.searching
+        onLinkDropped: (url, title) => window.part(window.favoritesPage, "favoritesSection").favorites.addLink(url, title)
         onDropped: (urls) => {
             if (window.searching)
                 return
@@ -8176,7 +8180,7 @@ Window {
                                 { title: qsTr("文件"), setting: "folderMenuFavoriteFiles" },
                                 { title: qsTr("应用"), setting: "folderMenuFavoriteApps" },
                                 { title: qsTr("系统位置"), setting: "folderMenuFavoritePlaces" },
-                                { title: qsTr("命令和插件功能"), setting: "folderMenuFavoriteCommands" }
+                                { title: qsTr("命令、网址和插件功能"), setting: "folderMenuFavoriteCommands" }
                             ]
                             delegate: ScopeTabs {
                                 required property var modelData
@@ -8591,6 +8595,7 @@ Window {
                 width: parent.width
                 favorites: window.editor.favorites
                 editor: window.editor
+                linksDroppable: fileDrop.linksSupported
                 onRevealChoices: (choices) => {
                     window.layoutNow()
                     window.revealRow(choices)

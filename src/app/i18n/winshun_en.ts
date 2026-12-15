@@ -3198,6 +3198,26 @@
         <source>创建</source>
         <translation>Create</translation>
     </message>
+    <message>
+        <source>网址</source>
+        <translation>Address</translation>
+    </message>
+    <message>
+        <source>从浏览器地址栏复制过来即可，只写域名也行</source>
+        <translation>Copy it from your browser’s address bar; a domain alone will do</translation>
+    </message>
+    <message>
+        <source>不填就用网页标题</source>
+        <translation>Empty: the page’s title</translation>
+    </message>
+    <message>
+        <source>可选，例如 zh</source>
+        <translation>Optional, e.g. zh</translation>
+    </message>
+    <message>
+        <source>自动使用网站自己的图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取</source>
+        <translation>Uses the site’s own icon; or choose a PNG, ICO or SVG, or take one from a program or shortcut</translation>
+    </message>
 </context>
 <context>
     <name>FavoriteGroupStrip</name>
@@ -3252,8 +3272,8 @@
         <translation>Pie for the selected files</translation>
     </message>
     <message>
-        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。</source>
-        <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands, system locations and lightweight single-level groups, or drop files and folders here.</translation>
+        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、网址、命令、系统位置和单层分组。</source>
+        <translation>With nothing typed, favorites are listed first (or shown as icon tiles); type just a keyword and press Enter to open one. Apps, files, folders, web addresses, commands, system locations and one level of groups.</translation>
     </message>
     <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·），或点一下鼠标中键。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
@@ -3428,8 +3448,8 @@
         <translation>Choose again</translation>
     </message>
     <message>
-        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里</source>
-        <translation>Right-click a search result → Add to favorites, click “Add app” or “Add folder”, or drop files and folders here</translation>
+        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹、浏览器里的链接拖到这里</source>
+        <translation>Right-click a search result and choose “Add to favorites”, click “Add app” or “Add web address”, or drag files, folders and browser links here</translation>
     </message>
     <message>
         <source>拖文件时按 ` 键或点中键，弹出收藏圆盘</source>
@@ -3440,8 +3460,8 @@
         <translation>%1. Folder favorites go 8 to a page (you have %2): Tab turns to the next page, Shift+Tab back to the one before</translation>
     </message>
     <message>
-        <source>命令和插件功能</source>
-        <translation>Commands and plugin functions</translation>
+        <source>命令、网址和插件功能</source>
+        <translation>Commands, web addresses and plugin features</translation>
     </message>
     <message numerus="yes">
         <source>%n 项，拖动把手或点列头排序</source>
@@ -3495,8 +3515,8 @@
         <translation>Add command</translation>
     </message>
     <message>
-        <source>收藏;常用;书签;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;group;category;icon;shortcut;keys</source>
-        <translation>favorites;bookmark;pin;group;category;keyword;custom command;command;arguments;command icon;custom icon;icon;shortcut;key combination;keys</translation>
+        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys</source>
+        <translation>favorites;bookmark;web address;link;website;url;pin;group;category;keyword;custom command;command;arguments;command icon;custom icon;icon;shortcut;key combination;keys</translation>
     </message>
     <message>
         <source>添加快捷键</source>
@@ -3573,6 +3593,22 @@
     <message>
         <source>“%1”分组里还没有收藏。点上方按钮添加或拖入文件会自动归入此分组，也可在“全部”中编辑已有收藏并选择分组</source>
         <translation>No favorites in “%1” yet. Items added or dropped here join this group automatically, or edit existing favorites under All to assign them.</translation>
+    </message>
+    <message>
+        <source>文件、文件夹和浏览器里的链接都可以拖到这里。</source>
+        <translation> Files, folders and links from your browser can be dragged here.</translation>
+    </message>
+    <message>
+        <source>文件和文件夹可以拖到这里；Win顺 以管理员身份运行时，Windows 不让浏览器里的链接拖进来，用“添加网址”粘贴。</source>
+        <translation> Files and folders can be dragged here. While Win顺 runs as administrator, Windows does not let links be dragged in from a browser: paste them with “Add web address”.</translation>
+    </message>
+    <message>
+        <source>添加网址</source>
+        <translation>Add web address</translation>
+    </message>
+    <message>
+        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹拖到这里</source>
+        <translation>Right-click a search result and choose “Add to favorites”, click “Add app” or “Add web address”, or drag files and folders here</translation>
     </message>
 </context>
 <context>
@@ -11549,8 +11585,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>folder menu;favorites;types;hide;filter;folders;files;apps;system settings;custom commands;plugin functions;plugins;collapse;expand;fold</translation>
     </message>
     <message>
-        <source>命令和插件功能</source>
-        <translation>Commands and plugin functions</translation>
+        <source>命令、网址和插件功能</source>
+        <translation>Commands, web addresses and plugin features</translation>
     </message>
     <message>
         <source>在 Directory Opus 的空白处也弹出</source>
@@ -17339,6 +17375,18 @@ Content index: %5</translation>
         <source>请点“快捷键”框，再按下要按的组合键</source>
         <translation>Click the “Shortcut” box, then press the key combination</translation>
     </message>
+    <message>
+        <source>请填写网址，例如 %1</source>
+        <translation>Enter a web address, for example %1</translation>
+    </message>
+    <message>
+        <source>这个网址已经收藏过了：%1</source>
+        <translation>This address is already in the favorites: %1</translation>
+    </message>
+    <message>
+        <source>只能收藏网页链接、文件和文件夹</source>
+        <translation>Only web links, files and folders can be added</translation>
+    </message>
 </context>
 <context>
     <name>ws::FilePreview</name>
@@ -20779,6 +20827,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>能做什么、怎么做，点一下就试</source>
         <translation>What it can do and how, with a click to try</translation>
+    </message>
+    <message>
+        <source>网址 · %1</source>
+        <translation>Web address · %1</translation>
     </message>
 </context>
 <context>

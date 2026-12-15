@@ -1,5 +1,8 @@
 #include "UiLanguage.h"
 #include "Preview.h"
+
+#include "FileDropTarget.h"
+#include "WebFavorites.h"
 #include "PluginUiPreview.h"
 #include "PreviewInteractionProbe.h"
 #include "NavigationProbe.h"
@@ -434,6 +437,7 @@ int finish(QQuickWindow* window, bool saved, QObject* controller = nullptr)
 // ---- --preview-plugins ------------------------------------------------------------------
 
 QQuickItem* visualNamed(QQuickItem* item, const QString& name);
+Microsoft::WRL::ComPtr<IDataObject> draggedLink(const QString& url, const QString& title);
 
 // --text-check (GitHub PR #693): the words on a plugin's own page are all
 // there. A tile may cut them short, for a click opens the page; on the page
@@ -6091,7 +6095,7 @@ int runSettings(const QStringList& args)
     for (int page = 0; page < pages.size(); ++page) {
         if (args.contains(u"--command-form"_s) || args.contains(u"--keys-form"_s))
             break;
-        if (onePage && page != wantedPage)
+        if ((onePage && page != wantedPage) || (args.contains(u"--web-favorites"_s) && page != favoritesPage))
             continue;
         const QVariantList pageTabs = tabs.value(page).toList();
         const int count = std::max<int>(1, static_cast<int>(pageTabs.size()));
@@ -6394,6 +6398,99 @@ int runSettings(const QStringList& args)
                 qWarning("preview: a favorite's own shortcut was not recorded, refused, shown or cleared as it should be");
             return finish(window, saved && ok);
         }
+        // 收藏夹 › 添加网址 (--web-favorites): an address as one types it, kept with
+        // https and named by its page (a stand-in reader), its form to change
+        // it, links as a browser drops them, the same page refused twice.
+        if (args.contains(u"--web-favorites"_s)) {
+            QObject* section = partOf(window, favoritesPage, "favoritesSection");
+            if (!section) {
+                qWarning("preview: favorites section missing");
+                return finish(window, false);
+            }
+            webfavorites::setPageReader([](const QString& url) {
+                linkpage::Page page;
+                if (url.contains(u"zhihu"))
+                    page.title = u"知乎 - 有问题，就会有答案"_s;
+                return page;
+            });
+            const auto restoreReader = qScopeGuard([] { webfavorites::setPageReader({}); });
+            const auto say_ = [&](const char* what) {
+                qWarning("preview: web favorites: %s", what);
+            };
+            const auto waitFor = [&](const auto& ready, int ms) {
+                QElapsedTimer timer;
+                timer.start();
+                while (!ready() && timer.elapsed() < ms)
+                    pump(50);
+                return ready();
+            };
+            const auto top = [&] {
+                flick->setProperty("contentY", 0.0);
+                settle(window, 3);
+            };
+            const qsizetype before = favorites.items().size();
+            window->setHeight(1500); // the form and the list both in the picture
+            section->setProperty("editing", -1);
+            section->setProperty("addingAddress", true);
+            settle(window, 3);
+            auto* sectionItem = qobject_cast<QQuickItem*>(section);
+            QQuickItem* form = visualNamed(sectionItem, u"favoriteForm"_s);
+            QQuickItem* address = form ? visualNamed(form, u"favoriteAddress"_s) : nullptr;
+            if (!address) {
+                say_("no address field in the add form");
+                return finish(window, false);
+            }
+            address->setProperty("text", u"zhihu.com"_s);
+            if (!waitFor([&] { return !form->property("pageTitle").toString().isEmpty(); }, 3000))
+                say_("the page's title did not reach the form");
+            pump(3000); // the site's icon (the real one, from the network)
+            top();
+            saved = saveGrab(window, out.filePath(u"web-favorite-add.png"_s)) && saved;
+            QMetaObject::invokeMethod(form, "save");
+            settle(window, 3);
+            const Favorite added = favorites.items().size() == before + 1 ? favorites.items().last() : Favorite();
+            if (added.command != u"https://zhihu.com"_s || added.name != u"知乎 - 有问题，就会有答案"_s)
+                say_("the address was not kept as typed with its page's title");
+            auto* settings = editor->favorites();
+            if (settings->saveAddress(-1, {}, {}, u"https://zhihu.com/"_s).isEmpty())
+                say_("the same page was kept twice");
+            if (settings->saveAddress(-1, {}, {}, u"这不是网址"_s).isEmpty())
+                say_("words were kept as an address");
+            // Dropped on the window as a browser drags them: its drop target
+            // takes them on this page and hands them to 收藏夹.
+            auto* target = window->findChild<FileDropTarget*>();
+            const auto drop = [&](const QString& url, const QString& title) {
+                const auto data = draggedLink(url, title);
+                if (!target || !data || target->take(data.Get(), {0, 0}, DROPEFFECT_COPY | DROPEFFECT_LINK) != DROPEFFECT_LINK)
+                    say_("the window did not take a browser's link");
+                settle(window, 3);
+            };
+            drop(u"https://github.com/LingCore/WinShun"_s, u"LingCore/WinShun：Windows 上的快速启动器"_s);
+            drop(u"https://www.bilibili.com/"_s, {});
+            if (favorites.items().size() != before + 3 || favorites.items().last().name != u"bilibili.com"_s)
+                say_("the dropped links were not kept");
+            settings->addLink(u"https://www.bilibili.com"_s, {});
+            if (favorites.items().size() != before + 3)
+                say_("a dropped link already kept was added again");
+            pump(3000);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"web-favorites.png"_s)) && saved;
+            section->setProperty("editing", static_cast<int>(before));
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"web-favorite-form.png"_s)) && saved;
+            section->setProperty("editing", -1);
+            // As an administrator's window says it: no links dragged in.
+            section->setProperty("linksDroppable", false);
+            top();
+            saved = saveGrab(window, out.filePath(u"web-favorites-elevated.png"_s)) && saved;
+            return finish(window, saved);
+        }
+
         // 收藏夹 with a plugin's functions kept (--plugin-favorite): one whose plugin is installed,
         // its row named after it and with no 打开 (keys it presses would go to this window); one
         // whose plugin is gone, dimmed. Both taken away again.
@@ -20069,6 +20166,193 @@ bool checkUnindexedDrives(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// What Chrome and Edge offer for a link dragged out: its address, and a
+// shortcut file named after the page.
+Microsoft::WRL::ComPtr<IDataObject> draggedLink(const QString& url, const QString& title)
+{
+    Microsoft::WRL::ComPtr<IDataObject> data;
+    if (FAILED(::SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data))))
+        return {};
+    const auto put = [&](const wchar_t* name, const void* bytes, std::size_t size) {
+        HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+        std::memcpy(::GlobalLock(memory), bytes, size);
+        ::GlobalUnlock(memory);
+        FORMATETC format {static_cast<CLIPFORMAT>(::RegisterClipboardFormatW(name)), nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        STGMEDIUM medium {};
+        medium.tymed = TYMED_HGLOBAL;
+        medium.hGlobal = memory;
+        if (FAILED(data->SetData(&format, &medium, TRUE)))
+            ::GlobalFree(memory);
+    };
+    put(CFSTR_INETURLW, url.utf16(), (url.size() + 1) * sizeof(char16_t));
+    if (!title.isEmpty()) {
+        FILEGROUPDESCRIPTORW group {};
+        group.cItems = 1;
+        (title + u".url"_s).left(MAX_PATH - 1).toWCharArray(group.fgd[0].cFileName);
+        put(CFSTR_FILEDESCRIPTORW, &group, sizeof group);
+    }
+    return data;
+}
+
+// --web-favorite: production Main.qml/Launcher/SearchEngine, web pages kept in
+// the favorites. An address typed is added from its menu and named by its
+// page (a stand-in reader: no network for the titles), a site's row added by
+// its name is listed once, its favorite; opening is said in the log only.
+bool checkWebFavorite(QQmlEngine* qml, const QDir& output)
+{
+    qputenv("WINSHUN_WEB_DRYRUN", "1");
+    webfavorites::setPageReader([](const QString& url) {
+        linkpage::Page page;
+        if (url.contains(u"github.com"))
+            page.title = u"LingCore 的开源项目：Win顺"_s;
+        return page;
+    });
+    const auto restoreReader = qScopeGuard([] { webfavorites::setPageReader({}); });
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    siteicons::setFolder(temporary.filePath(u"icons"_s)); // the sites' own, fetched as the app fetches them
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {};
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    launcher.setWebShortcuts({{.keyword = u"zh"_s, .name = u"知乎"_s, .url = u"https://www.zhihu.com/"_s}});
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    favorites.load();
+    launcher.setFavorites(&favorites);
+    launcher.setStartOptions(5, true);
+    launcher.setFavoriteTiles(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready, int ms = 15000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms) wait(10);
+        return ready();
+    };
+    const auto settled = [&] { wait(30); return waitFor([&] { return !launcher.searching() && !launcher.stale(); }); };
+    const auto type = [&](const QString& words) {
+        launcher.setQuery(words);
+        return settled();
+    };
+    const auto rows = [&](const auto& matches) {
+        QList<int> found;
+        for (int i = 0; i < launcher.results()->count(); ++i)
+            if (const SearchResult* r = launcher.results()->at(i); r && matches(*r))
+                found.append(i);
+        return found;
+    };
+    const auto offers = [&](int row, int action) {
+        for (const QVariant& item : launcher.menuItems(row))
+            if (item.toMap().value(u"action"_s).toInt() == action && !item.toMap().value(u"text"_s).toString().isEmpty())
+                return true;
+        return false;
+    };
+    const auto address = [](const SearchResult& r) { return r.isWeb() && r.keyword.isEmpty(); };
+    const auto kept = [](const SearchResult& r) { return r.isCommand(); };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"web favorite failed: "_s + name);
+    };
+    index.start();
+    check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
+    launcher.setScope(Launcher::All);
+    showOffScreen(window);
+    launcher.handleShown();
+    check(u"first_shown"_s, settled());
+
+    // An address typed: its row's menu keeps it.
+    check(u"typed"_s, type(u"github.com/LingCore"_s));
+    const QList<int> typed = rows(address);
+    check(u"address_row"_s, typed.size() == 1 && offers(typed.value(0), Launcher::AddFavorite));
+    launcher.trigger(typed.value(0), Launcher::AddFavorite);
+    check(u"added"_s, favorites.items().size() == 1 && favorites.items().value(0).opensAddress()
+          && favorites.items().value(0).command == u"https://github.com/LingCore"_s);
+    check(u"named_by_page"_s, waitFor([&] { return favorites.items().value(0).name == u"LingCore 的开源项目：Win顺"_s; }, 3000));
+    check(u"retyped"_s, settled() && type(u""_s) && type(u"github.com/LingCore"_s));
+    const QList<int> again = rows(address);
+    check(u"row_says_kept"_s, again.size() == 1 && launcher.results()->at(again.value(0))->favorite
+          && offers(again.value(0), Launcher::RemoveFavorite) && offers(again.value(0), Launcher::EditFavorite)
+          && !offers(again.value(0), Launcher::AddFavorite));
+    check(u"screenshot_typed"_s, saveGrab(window, output.filePath(u"web-favorite-typed.png"_s)));
+
+    // Found by its name: its favorite, said to be a web address, opened as one.
+    check(u"named"_s, type(u"开源项目"_s));
+    const QList<int> mine = rows(kept);
+    check(u"favorite_row"_s, mine.size() == 1);
+    launcher.setCurrentRow(mine.value(0));
+    check(u"enter_opens_site"_s, launcher.keyHints().value(u"enter"_s).toString() == Launcher::tr("打开网站"));
+    check(u"menu"_s, offers(mine.value(0), Launcher::Open) && offers(mine.value(0), Launcher::CopyPath)
+          && offers(mine.value(0), Launcher::EditFavorite));
+    report.insert(u"subtitle"_s, launcher.results()->data(launcher.results()->index(mine.value(0)), ResultModel::FolderRole).toString());
+    check(u"screenshot_named"_s, saveGrab(window, output.filePath(u"web-favorite-row.png"_s)));
+    // Enter on it: the page asked for (WINSHUN_WEB_DRYRUN: said, not opened) and the box put away.
+    int dismissed = 0;
+    const auto counting = QObject::connect(&launcher, &Launcher::dismissRequested, [&] { ++dismissed; });
+    launcher.trigger(mine.value(0), Launcher::Open);
+    QObject::disconnect(counting);
+    check(u"enter_dismisses"_s, dismissed == 1);
+
+    // A site of 网页搜索, kept from its row: listed once, its favorite.
+    check(u"site"_s, type(u"知乎"_s));
+    const auto site = [](const SearchResult& r) { return r.isWeb() && r.keyword == u"zh"_s; };
+    check(u"site_row"_s, rows(site).size() == 1 && offers(rows(site).value(0), Launcher::AddFavorite));
+    launcher.trigger(rows(site).value(0), Launcher::AddFavorite);
+    check(u"site_added"_s, favorites.items().size() == 2 && favorites.items().value(1).name == u"知乎"_s);
+    check(u"site_retyped"_s, settled() && type(u""_s) && type(u"知乎"_s));
+    check(u"listed_once"_s, rows(site).isEmpty() && rows(kept).size() == 1);
+    check(u"keyword_still_the_site"_s, type(u"zh"_s) && rows(site).size() == 1);
+
+    // Nothing typed: both as tiles, with their sites' icons once those arrive.
+    check(u"blank"_s, type(u""_s) && waitFor([&] { return launcher.favoriteTiles()->count() == 2; }, 3000));
+    wait(8000);
+    check(u"screenshot_tiles"_s, saveGrab(window, output.filePath(u"web-favorite-tiles.png"_s)));
+
+    // Taken out again from its own row.
+    check(u"remove_query"_s, type(u"开源项目"_s));
+    launcher.trigger(rows(kept).value(0), Launcher::RemoveFavorite);
+    check(u"removed"_s, favorites.items().size() == 1);
+
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"web-favorite.json"_s));
+    if (result.open(QIODevice::WriteOnly))
+        result.write(QJsonDocument(report).toJson());
+    return passed;
+}
+
 // --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
 // plugin's function kept in the favorites (局域网传输, the command's own row)
 // came once more each time the window was closed and opened again
@@ -21540,6 +21824,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--unindexed-drives"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--web-favorite"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkWebFavorite(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     if (args.contains(u"--plugin-favorite-reopen"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);

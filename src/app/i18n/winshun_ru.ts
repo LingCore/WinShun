@@ -3205,6 +3205,26 @@
         <source>创建</source>
         <translation>Создать</translation>
     </message>
+    <message>
+        <source>网址</source>
+        <translation>Адрес</translation>
+    </message>
+    <message>
+        <source>从浏览器地址栏复制过来即可，只写域名也行</source>
+        <translation>Скопируйте из адресной строки браузера; достаточно и домена</translation>
+    </message>
+    <message>
+        <source>不填就用网页标题</source>
+        <translation>Пусто — заголовок страницы</translation>
+    </message>
+    <message>
+        <source>可选，例如 zh</source>
+        <translation>Необязательно, напр. zh</translation>
+    </message>
+    <message>
+        <source>自动使用网站自己的图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取</source>
+        <translation>Используется значок самого сайта; можно выбрать PNG, ICO, SVG или взять значок из программы или ярлыка</translation>
+    </message>
 </context>
 <context>
     <name>FavoriteGroupStrip</name>
@@ -3259,8 +3279,8 @@
         <translation>Круг для выделенных файлов</translation>
     </message>
     <message>
-        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。</source>
-        <translation>Когда ничего не введено, избранное отображается первым (можно переключить на плитки иконок). Введите ключевое слово и нажмите Enter для открытия. Поддерживаются приложения, файлы, папки, команды, системные папки и одноуровневые группы; также можно перетащить файлы или папки сюда.</translation>
+        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、网址、命令、系统位置和单层分组。</source>
+        <translation>Пока ничего не введено, избранное показывается первым (можно плитками значков); введите только ключевое слово и нажмите Enter, чтобы открыть. Приложения, файлы, папки, веб-адреса, команды, системные расположения и один уровень групп.</translation>
     </message>
     <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·），或点一下鼠标中键。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
@@ -3435,8 +3455,8 @@
         <translation>Выбрать заново</translation>
     </message>
     <message>
-        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里</source>
-        <translation>ПКМ на результате → «В избранное», кнопки «Добавить...» или просто перетащите файлы сюда</translation>
+        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹、浏览器里的链接拖到这里</source>
+        <translation>Щёлкните результат поиска правой кнопкой и выберите «Добавить в избранное», нажмите «Добавить приложение» или «Добавить веб-адрес» либо перетащите сюда файлы, папки и ссылки из браузера</translation>
     </message>
     <message>
         <source>拖文件时按 ` 键或点中键，弹出收藏圆盘</source>
@@ -3447,8 +3467,8 @@
         <translation>%1. Папки отображаются по 8 на странице (всего %2): Tab — вперед, Shift+Tab — назад</translation>
     </message>
     <message>
-        <source>命令和插件功能</source>
-        <translation>Команды и функции плагинов</translation>
+        <source>命令、网址和插件功能</source>
+        <translation>Команды, веб-адреса и функции плагинов</translation>
     </message>
     <message numerus="yes">
         <source>%n 项，拖动把手或点列头排序</source>
@@ -3503,8 +3523,8 @@
         <translation>Добавить команду</translation>
     </message>
     <message>
-        <source>收藏;常用;书签;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;group;category;icon;shortcut;keys</source>
-        <translation>избранное;закладки;закрепить;группа;категория;ключевое слово;команда;аргументы;иконка;ярлык;горячие клавиши;сочетание клавиш;favorites;bookmark;pin;group;category;keyword;custom command;command;arguments;icon;shortcut;keys</translation>
+        <source>收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys</source>
+        <translation>избранное;закладки;адрес;ссылка;сайт;url;закрепить;группа;категория;ключевое слово;команда;аргументы;значок;сочетание клавиш;клавиши;command;favorites;bookmark;shortcut</translation>
     </message>
     <message>
         <source>添加快捷键</source>
@@ -3581,6 +3601,22 @@
     <message>
         <source>“%1”分组里还没有收藏。点上方按钮添加或拖入文件会自动归入此分组，也可在“全部”中编辑已有收藏并选择分组</source>
         <translation>В группе «%1» пока нет элементов. Добавьте или перетащите файлы сюда, чтобы они попали в эту группу, либо измените группу для существующих элементов во вкладке «Все».</translation>
+    </message>
+    <message>
+        <source>文件、文件夹和浏览器里的链接都可以拖到这里。</source>
+        <translation> Сюда можно перетаскивать файлы, папки и ссылки из браузера.</translation>
+    </message>
+    <message>
+        <source>文件和文件夹可以拖到这里；Win顺 以管理员身份运行时，Windows 不让浏览器里的链接拖进来，用“添加网址”粘贴。</source>
+        <translation> Сюда можно перетаскивать файлы и папки. Пока Win顺 работает от имени администратора, Windows не даёт перетащить ссылку из браузера: вставьте её через «Добавить веб-адрес».</translation>
+    </message>
+    <message>
+        <source>添加网址</source>
+        <translation>Добавить веб-адрес</translation>
+    </message>
+    <message>
+        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹拖到这里</source>
+        <translation>Щёлкните результат поиска правой кнопкой и выберите «Добавить в избранное», нажмите «Добавить приложение» или «Добавить веб-адрес» либо перетащите сюда файлы и папки</translation>
     </message>
 </context>
 <context>
@@ -11576,8 +11612,8 @@
         <translation>меню папки;избранное;типы;скрыть;фильтр;папки;файлы;приложения;параметры системы;команды;плагины;свернуть;развернуть;favorites;apps;plugins;hide;fold;collapse</translation>
     </message>
     <message>
-        <source>命令和插件功能</source>
-        <translation>Команды и функции плагинов</translation>
+        <source>命令、网址和插件功能</source>
+        <translation>Команды, веб-адреса и функции плагинов</translation>
     </message>
     <message>
         <source>在 Directory Opus 的空白处也弹出</source>
@@ -17421,6 +17457,18 @@
         <source>请点“快捷键”框，再按下要按的组合键</source>
         <translation>Нажмите поле «Комбинация клавиш», затем нажмите нужную комбинацию клавиш</translation>
     </message>
+    <message>
+        <source>请填写网址，例如 %1</source>
+        <translation>Введите веб-адрес, например %1</translation>
+    </message>
+    <message>
+        <source>这个网址已经收藏过了：%1</source>
+        <translation>Этот адрес уже есть в избранном: %1</translation>
+    </message>
+    <message>
+        <source>只能收藏网页链接、文件和文件夹</source>
+        <translation>Добавить можно только веб-ссылки, файлы и папки</translation>
+    </message>
 </context>
 <context>
     <name>ws::FilePreview</name>
@@ -20919,6 +20967,10 @@
     <message>
         <source>能做什么、怎么做，点一下就试</source>
         <translation>Что умеет и как, попробуйте нажатием</translation>
+    </message>
+    <message>
+        <source>网址 · %1</source>
+        <translation>Веб-адрес · %1</translation>
     </message>
 </context>
 <context>

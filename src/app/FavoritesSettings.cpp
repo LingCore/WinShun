@@ -14,7 +14,10 @@
 #include "ShareLister.h"
 #include "SystemCatalog.h"
 #include "Unc.h"
+#include "WebFavorites.h"
+#include "WebShortcut.h"
 #include "platform/Shell.h"
+#include "platform/SiteIcons.h"
 
 #include <QBuffer>
 #include <QCollator>
@@ -174,6 +177,13 @@ FavoritesSettings::FavoritesSettings(SettingsEditor* editor, QObject* parent)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
         refresh();
         emit availableAppsChanged();
+    });
+    // A web favorite's site sent its icon: its row, and the form's picture.
+    connect(siteicons::notifier(), &siteicons::Notifier::fetched, this, [this] {
+        ++m_siteIconsArrived;
+        emit siteIconArrived();
+        if (std::ranges::any_of(m_items, [](const QVariant& item) { return item.toMap().value(u"web"_s).toBool(); }))
+            refresh();
     });
 }
 
@@ -377,7 +387,8 @@ void FavoritesSettings::refresh()
             missing = places && windowsPlacesRead(*places) && !place; // not read yet: not known to be missing
         } else if (f.kind == Favorite::Kind::Command) {
             icon = FileIconProvider::commandIconUrl(f.command, f.workingDirectory, f.icon, dark());
-            shownPath = f.pressesKeys() ? tr("快捷键 %1").arg(f.command.mid(keychord::kCommandPrefix.size())) : f.command;
+            shownPath = f.pressesKeys() ? tr("快捷键 %1").arg(f.command.mid(keychord::kCommandPrefix.size()))
+                : f.opensAddress()      ? displayWebUrl(f.command) : f.command;
             missing = false;
         } else if (f.kind == Favorite::Kind::Plugin) {
             const QString pluginId = pluginFavoritePath(f.path).pluginId;
@@ -421,6 +432,7 @@ void FavoritesSettings::refresh()
             {u"searchFiles"_s, f.searchFiles},
             {u"fileMenu"_s, f.fileMenu},
             {u"pressesKeys"_s, f.pressesKeys()},
+            {u"web"_s, f.opensAddress()},
             {u"keys"_s, f.pressesKeys() ? f.command.mid(keychord::kCommandPrefix.size()) : QString()},
             {u"modifiedText"_s, modifiedText},
             {u"sizeText"_s, sizeText},
@@ -793,6 +805,76 @@ QString FavoritesSettings::saveKeys(int index, const QString& name, const QStrin
     return {};
 }
 
+QString FavoritesSettings::saveAddress(int index, const QString& name, const QString& keyword, const QString& address,
+    const QString& icon, const QVariant& group)
+{
+    if (!m_store || index < -1 || index >= m_store->items().size()
+        || (index >= 0 && !m_store->items()[index].opensAddress()))
+        return tr("这一项已经不在了");
+    const QString url = addressFrom(address);
+    if (url.isEmpty())
+        return tr("请填写网址，例如 %1").arg(u"https://www.zhihu.com"_s);
+    if (const qsizetype kept = indexOfAddress(m_store->items(), url); kept >= 0 && kept != index)
+        return tr("这个网址已经收藏过了：%1").arg(m_store->items()[kept].name);
+    const QString word = keyword.trimmed();
+    if (const QString error = validateKeyword(index, word); !word.isEmpty() && !error.isEmpty())
+        return error;
+    if (!icon.isEmpty() && favoriteIconPng(icon).isEmpty())
+        return tr("图标读不了，请重新选择或恢复自动提取");
+    Favorite f = index >= 0 ? m_store->items()[index] : addressFavorite(url);
+    f.command = url;
+    f.name = name.trimmed().isEmpty() ? addressFavorite(url).name : name.trimmed();
+    f.keyword = word;
+    f.icon = icon;
+    f.workingDirectory.clear();
+    f.silent = f.runAsAdmin = f.searchFiles = f.fileMenu = false;
+    if (group.isValid() && !group.isNull()) {
+        const QString g = group.toString();
+        f.group = g.isEmpty() || m_store->indexOfGroup(g) >= 0 ? g : QString();
+    } else if (index < 0) {
+        f.group = activeAddGroup();
+    }
+    if (index < 0)
+        m_store->add(f);
+    else
+        m_store->update(index, f);
+    if (name.trimmed().isEmpty())
+        webfavorites::nameByPage(m_store, f.path);
+    return {};
+}
+
+QString FavoritesSettings::addressFrom(const QString& text) const
+{
+    return typedWebAddress(text).value_or(QString());
+}
+
+void FavoritesSettings::lookUpTitle(const QString& url)
+{
+    webfavorites::readTitle(url, this, [this, url](const QString& title) { emit titleRead(url, title); });
+}
+
+void FavoritesSettings::addLink(const QString& url, const QString& title)
+{
+    if (!m_store)
+        return;
+    const QString address = addressFrom(url);
+    if (address.isEmpty()) {
+        setMessage(tr("只能收藏网页链接、文件和文件夹"));
+        return;
+    }
+    if (indexOfAddress(m_store->items(), address) >= 0) {
+        setMessage(tr("它已经在收藏夹里了"));
+        return;
+    }
+    Favorite f = addressFavorite(address, title);
+    f.group = activeAddGroup();
+    if (!m_store->add(f))
+        return;
+    setMessage(tr("已添加 %n 项", "", 1));
+    if (title.trimmed().isEmpty())
+        webfavorites::nameByPage(m_store, f.path);
+}
+
 QString FavoritesSettings::keysOf(int key, int modifiers) const
 {
     const std::optional<keychord::Chord> chord = keychord::fromQt(key, Qt::KeyboardModifiers::fromInt(modifiers));
@@ -1121,6 +1203,14 @@ void FavoritesSettings::open(int index)
         return;
     switch (f.kind) {
     case Favorite::Kind::Command:
+        if (f.opensAddress()) { // in the browser chosen for web pages, as from the search box
+            const QString browser = m_editor->m_settings.webBrowser;
+            if (browser.isEmpty())
+                shell::openUrl(f.command);
+            else
+                shell::openUrlWith(browser, f.command);
+            break;
+        }
         shell::runCustom(f.command, f.workingDirectory, {}, {}, {f.silent, f.runAsAdmin});
         break;
     case Favorite::Kind::App:

@@ -113,6 +113,7 @@ qt_add_executable(WinShun WIN32
     platform/Credentials.cpp platform/Credentials.h
     platform/DialogJump.cpp platform/DialogJump.h platform/JumpTargets.h
     platform/DragOut.cpp platform/DragOut.h
+    platform/DropData.cpp platform/DropData.h
     platform/ExternalPreview.cpp platform/ExternalPreview.h
     platform/ExplorerSelection.cpp platform/ExplorerSelection.h # the file selected, for 空格预览 (GitHub #637)
     platform/FileDialog.cpp platform/FileDialog.h
@@ -126,6 +127,7 @@ qt_add_executable(WinShun WIN32
     platform/Foreground.cpp platform/Foreground.h
     platform/HoldWatch.cpp platform/HoldWatch.h
     platform/Http.cpp platform/Http.h
+    platform/PageRead.cpp platform/PageRead.h
     platform/HardFaults.h
     platform/HotPages.cpp platform/HotPages.h
     platform/IdleTrim.cpp platform/IdleTrim.h
@@ -456,6 +458,7 @@ qt_add_qml_module(WinShun
         CopySound.cpp CopySound.h
         DialogBar.cpp DialogBar.h
         FavoritesSettings.cpp FavoritesSettings.h
+        WebFavorites.cpp WebFavorites.h
         UserAppsSettings.cpp UserAppsSettings.h # 搜索范围 › 应用 (#505)
         FileDropTarget.cpp FileDropTarget.h
         OpeningKeys.cpp OpeningKeys.h # typing seen during 自动直达延迟, input methods' keys too (PR #541)

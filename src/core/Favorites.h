@@ -70,6 +70,7 @@ struct Favorite {
     bool isFileOrFolder() const noexcept { return kind == Kind::Folder || kind == Kind::File; }
     bool isPortableApp() const noexcept; // an app kept by its program file path rather than shell:AppsFolder
     bool pressesKeys() const noexcept; // a command that is a shortcut to press
+    bool opensAddress() const; // a command that is a web address (添加网址)
     friend bool operator==(const Favorite&, const Favorite&) = default;
 };
 
@@ -96,8 +97,22 @@ bool favoriteMatchesGroupFilter(const Favorite& favorite, QStringView filter) no
 
 // The favorite a row stands for: a file's or folder's (a content match's:
 // its file), an app's or a place's, a plugin row's that can be kept
-// (PluginRow::favorite); none for a web shortcut's or any other plugin row.
+// (PluginRow::favorite), a web page's (打开网址, a site's row; not a search
+// for words, which changes with them); none for any other plugin row.
 std::optional<Favorite> favoriteOf(const SearchResult& row);
+
+// A web address as a favorite keeps it and a command line may be: http or
+// https, something after it, no spaces.
+bool isWebAddress(QStringView text);
+// A new favorite that opens `url`, named `name`, else after its site. It is
+// a command whose line is the address: an older Win顺 opens it the same way.
+Favorite addressFavorite(const QString& url, const QString& name = {});
+// The favorite that opens this page, written however ("https://a.com" and
+// "https://A.com/" are one); -1: none.
+qsizetype indexOfAddress(const FavoriteList& favorites, QStringView url);
+// The favorite that stands for a row: a web row's by its address, any other
+// by its path; -1: not kept.
+qsizetype indexOfRow(const FavoriteList& favorites, const SearchResult& row);
 
 // "winshun-plugin:<plugin>/<command>/<item>", each part there and the
 // plugin's id one a plugin can have: a plugin favorite's path.

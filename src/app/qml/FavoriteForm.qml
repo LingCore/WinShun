@@ -5,7 +5,8 @@ import WinShun
 // and its place in the list for the keyboard (上移, 下移; the mouse drags the
 // grip). FavoritesSettings checks and saves it, or says what is wrong. Enter
 // saves, Esc puts it away. A shortcut (a command that presses keys,
-// KeyChord.h) has its keys recorded instead of a command line.
+// KeyChord.h) has its keys recorded instead of a command line; a web
+// address (添加网址) has the address in place of one.
 Item {
     id: form
     property real dpr: Screen.devicePixelRatio // the window's, passed by a host that has it (GitHub #111)
@@ -33,7 +34,13 @@ Item {
     property string previewDirectory
     readonly property bool command: favorite.kind === "command"
     readonly property bool pressesKeys: command && (favorite.pressesKeys ?? false)
-    readonly property bool runsCommand: command && !pressesKeys // a command line, its folder and options
+    readonly property bool web: command && (favorite.web ?? false)
+    readonly property bool runsCommand: command && !pressesKeys && !web // a command line, its folder and options
+    // The address typed, as it would be kept ("zhihu.com" with https://); empty: not one yet.
+    readonly property string address: web ? form.favorites.addressFrom(addressField.text) : ""
+    // Its page's title once read: what an empty name becomes.
+    property string pageTitle
+    property string titleOf // the address pageTitle is the title of
     // A shortcut's keys, as KeyChord writes them ("Ctrl+Shift+N").
     property string keys
     property string groupId
@@ -74,6 +81,10 @@ Item {
             return
         form.error = form.pressesKeys
             ? form.favorites.saveKeys(form.index, nameField.text, keywordField.text, form.keys, form.iconData, form.groupId)
+            : form.web
+            ? form.favorites.saveAddress(form.index, nameField.text.trim().length > 0 || form.titleOf !== form.address
+                                                     ? nameField.text : form.pageTitle,
+                                         keywordField.text, addressField.text, form.iconData, form.groupId)
             : form.command
             ? form.favorites.saveCommand(form.index, nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.groupId)
             : form.favorites.save(form.index, nameField.text, keywordField.text, form.groupId)
@@ -99,7 +110,7 @@ Item {
     function changed() {
         error = ""
         if (ready)
-            edited(nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.keys, form.groupId)
+            edited(nameField.text, keywordField.text, form.web ? addressField.text : commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.keys, form.groupId)
     }
 
     onKeysChanged: form.changed()
@@ -119,8 +130,26 @@ Item {
         }
     }
 
+    // Once the address settles (typed, or pasted), the page's title and icon.
+    Timer {
+        id: addressDelay
+        interval: 600
+        onTriggered: {
+            form.previewCommand = form.address
+            if (form.address.length > 0 && form.address !== form.titleOf
+                    && (form.index < 0 || form.address !== form.favorite.command))
+                form.favorites.lookUpTitle(form.address)
+        }
+    }
+
     Connections {
         target: form.favorites
+        function onTitleRead(url, title) {
+            if (url === form.address) {
+                form.titleOf = url
+                form.pageTitle = title
+            }
+        }
         function onCommandIconReady(request, icon, error) {
             if (request !== form.iconRequest)
                 return
@@ -139,7 +168,8 @@ Item {
     Component.onCompleted: {
         nameField.text = form.draft ? form.draft.name : !form.command && form.favorite.name === form.favorite.ownName ? "" : form.favorite.name
         keywordField.text = form.draft ? form.draft.keyword : form.favorite.keyword
-        commandField.text = form.pressesKeys ? "" : form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
+        commandField.text = form.pressesKeys || form.web ? "" : form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
+        addressField.text = !form.web ? "" : form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
         directoryField.text = form.draft ? form.draft.directory ?? "" : form.favorite.workingDirectory ?? ""
         form.keys = form.draft ? form.draft.keys ?? "" : form.favorite.keys ?? ""
         const defaultGroup = form.index < 0 && form.favorites.selectedGroup.length > 0
@@ -150,10 +180,14 @@ Item {
         form.administrator = form.draft ? form.draft.administrator ?? false : form.favorite.administrator ?? false
         form.searchFiles = form.draft ? form.draft.searchFiles ?? false : form.favorite.searchFiles ?? false
         form.fileMenu = form.draft ? form.draft.fileMenu ?? false : form.favorite.fileMenu ?? false
-        form.previewCommand = form.pressesKeys ? "winshun:keys/" : commandField.text // a shortcut's icon: the keyboard
+        // A shortcut's icon: the keyboard.
+        form.previewCommand = form.pressesKeys ? "winshun:keys/" : form.web ? form.address : commandField.text
         form.previewDirectory = directoryField.text
         form.ready = true
-        nameField.takeFocus()
+        if (form.web && form.index < 0)
+            addressField.takeFocus()
+        else
+            nameField.takeFocus()
     }
 
     // A box with its label above and, if any, a hint below.
@@ -248,6 +282,19 @@ Item {
         width: parent.width - 28
         spacing: 14
 
+        Field {
+            id: addressField
+            objectName: "favoriteAddress"
+            visible: form.web
+            width: parent.width
+            label: qsTr("网址")
+            // The address outside qsTr: lupdate reads "//" in QML strings wrongly (docs/pitfalls.md).
+            placeholder: "https://www.zhihu.com"
+            hint: qsTr("从浏览器地址栏复制过来即可，只写域名也行")
+            onTextChanged: { form.changed(); addressDelay.restart() }
+            onAccepted: form.save()
+        }
+
         Text {
             visible: !form.command
             width: parent.width
@@ -267,8 +314,9 @@ Item {
                 objectName: "favoriteName"
                 width: parent.width - keywordField.width - parent.spacing
                 label: qsTr("名称")
-                placeholder: form.favorite.ownName
-                hint: form.pressesKeys ? qsTr("例如：新建文件夹")
+                placeholder: !form.web ? form.favorite.ownName
+                    : form.titleOf === form.address ? form.pageTitle : form.favorite.ownName
+                hint: form.pressesKeys ? qsTr("例如：新建文件夹") : form.web ? qsTr("不填就用网页标题")
                     : form.command ? qsTr("例如：用 VS Code 打开") : qsTr("不填就用它自己的名字")
                 onTextChanged: form.changed()
                 onAccepted: form.save()
@@ -278,9 +326,10 @@ Item {
                 objectName: "favoriteKeyword"
                 width: 200
                 label: qsTr("关键词")
-                placeholder: form.pressesKeys ? qsTr("例如 xj") : form.command ? qsTr("例如 code") : qsTr("可选，例如 gz")
+                placeholder: form.pressesKeys ? qsTr("例如 xj") : form.web ? qsTr("可选，例如 zh")
+                    : form.command ? qsTr("例如 code") : qsTr("可选，例如 gz")
                 hint: form.pressesKeys || form.favorite.kind === "plugin" ? qsTr("只输入它，按 Enter 执行")
-                    : form.command ? qsTr("输入它，再按 Enter 运行") : qsTr("只输入它，按 Enter 就打开")
+                    : form.command && !form.web ? qsTr("输入它，再按 Enter 运行") : qsTr("只输入它，按 Enter 就打开")
                 onTextChanged: form.changed()
                 onAccepted: form.save()
             }
@@ -396,6 +445,7 @@ Item {
                 id: hotkeyRecorder
                 objectName: "favoriteHotkeyRecorder" // FavoritesSection.recordingKeys
                 dpr: form.dpr
+                width: Math.min(implicitWidth, parent.width)
                 hotkey: form.favorite.hotkey ?? ""
                 onRecorded: (hotkey) => form.hotkeyError = form.favorites.setHotkey(form.index, hotkey)
             }
@@ -583,13 +633,15 @@ Item {
                         sourceSize.height: height
                         asynchronous: true
                         smooth: false
-                        source: form.favorites.commandIconUrl(form.previewCommand, form.previewDirectory, form.iconData, Theme.dark)
+                        // Asked again when a site's icon arrives.
+                        source: form.favorites.siteIconsArrived >= 0
+                                ? form.favorites.commandIconUrl(form.previewCommand, form.previewDirectory, form.iconData, Theme.dark) : ""
                         Accessible.ignored: true
                     }
                     Glyph {
                         anchors.centerIn: parent
                         visible: iconPreview.status !== Image.Ready
-                        glyph: "\uE756"
+                        glyph: form.web ? "ph:globe" : "\uE756"
                         size: 28
                         color: Theme.subtext
                     }
@@ -628,6 +680,8 @@ Item {
                               ? qsTr("自定义图标已随收藏保存，移动或删除原文件也不受影响")
                               : form.pressesKeys
                               ? qsTr("自动使用键盘图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取")
+                              : form.web
+                              ? qsTr("自动使用网站自己的图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取")
                               : qsTr("自动使用程序图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取")
                         color: Theme.subtext
                         font.pixelSize: Theme.fontCaption

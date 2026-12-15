@@ -4,6 +4,7 @@
 
 #include "AppCatalog.h"
 #include "DisplayDiagnostics.h"
+#include "Favorites.h"
 #include "Elide.h"
 #include "FileIndex.h"
 #include "FileIconProvider.h"
@@ -211,6 +212,8 @@ QString appOrigin(const SearchResult& r)
         }
         return r.recent ? ResultModel::tr("运行过的命令") : ResultModel::tr("运行命令");
     }
+    if (r.isCommand() && isWebAddress(r.target)) // a web favorite (添加网址)
+        return ResultModel::tr("网址 · %1").arg(displayWebUrl(r.target));
     if (r.isCommand())
         return ResultModel::tr("自定义命令 · %1").arg(r.words.isEmpty() ? r.target : r.words);
     switch (r.app) {
@@ -320,6 +323,7 @@ ResultModel::ResultModel(QObject* parent)
             const SearchResult* r = at(row);
             const bool shows = r
                 && ((r->isWeb() && siteIconKey(r->icon) == site)
+                    || (r->isCommand() && r->icon.isEmpty() && siteIconKey(r->target) == site)
                     || (r->plugin && r->plugin->icon.startsWith(u"site:") && siteIconKey(r->plugin->icon.mid(5)) == site));
             if (shows)
                 emit dataChanged(index(row), index(row), {IconRole});
