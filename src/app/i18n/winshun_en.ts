@@ -9282,6 +9282,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>PowerToys&apos; Find My Mouse also comes on a double right Ctrl: both show up together.</translation>
     </message>
     <message>
+        <source>Pulse 的全局搜索也是双击 Ctrl，两边会一起出来。可在 Pulse 设置里关掉“连按两次 Ctrl 呼出”，或给 Win顺 换个键。</source>
+        <translation>Pulse&apos;s quick search also comes on a double Ctrl: both show up together. Turn off “Press Ctrl twice to open” in Pulse&apos;s settings, or give WinShun another key.</translation>
+    </message>
+    <message>
         <source>Win顺 改用右 Ctrl</source>
         <translation>Use the right Ctrl for WinShun</translation>
     </message>
@@ -22036,6 +22040,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来</source>
         <translation>PowerToys' Find My Mouse uses this double tap too: both will come up.</translation>
+    </message>
+    <message>
+        <source>Pulse 的全局搜索也是双击 Ctrl，两边会一起出来</source>
+        <translation>Pulse's quick search comes on a double Ctrl too: both will come up.</translation>
     </message>
     <message>
         <source>单按 Win 键会打开开始菜单，换一个</source>

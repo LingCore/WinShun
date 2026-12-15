@@ -1227,6 +1227,17 @@ QString findMyMouseCtrl()
     }
 }
 
+// Whether a Pulse that runs now has its quick search come on a double Ctrl,
+// by its preferences (pathtext::pulseDoubleCtrl). PulseHostWindow is there as
+// long as it runs, in the notification area too.
+bool pulseTakesDoubleCtrl()
+{
+    if (!::FindWindowW(L"PulseHostWindow", nullptr))
+        return false;
+    QFile file(qEnvironmentVariable("LOCALAPPDATA") + u"/Pulse/app.json"_s);
+    return file.open(QIODevice::ReadOnly) && pathtext::pulseDoubleCtrl(file.readAll());
+}
+
 } // namespace
 
 QString SettingsEditor::clipboardDoubleTapProblem() const
@@ -1242,6 +1253,8 @@ QString SettingsEditor::clipboardDoubleTapProblem() const
         const char16_t side = tapkey::side(key);
         if (!clash.isEmpty() && (side == 0 || (side == u'l') == (clash == u"left")))
             return tr("PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来");
+        if (pulseTakesDoubleCtrl())
+            return tr("Pulse 的全局搜索也是双击 Ctrl，两边会一起出来");
     }
     return {};
 }
@@ -1254,9 +1267,11 @@ void SettingsEditor::refreshDoubleCtrlClash()
         if (m_settings.doubleCtrlKey != u"both" && m_settings.doubleCtrlKey != clash)
             clash.clear();
     }
-    if (clash == m_doubleCtrlClash)
+    const bool pulse = m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl" && pulseTakesDoubleCtrl();
+    if (clash == m_doubleCtrlClash && pulse == m_pulseCtrlClash)
         return;
     m_doubleCtrlClash = clash;
+    m_pulseCtrlClash = pulse;
     emit doubleCtrlClashChanged();
 }
 

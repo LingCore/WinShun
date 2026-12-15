@@ -3352,9 +3352,9 @@ Window {
                     sub: true
                     shown: window.editor.doubleCtrl
                     title: qsTr("用哪个 %1").arg(window.tapKey)
-                    keywords: qsTr("左 Ctrl;右 Ctrl;左 Alt;右 Alt;左 Shift;右 Shift;左边;右边;冲突;PowerToys;查找鼠标;left ctrl;right ctrl;left alt;right alt;left shift;right shift").split(";")
+                    keywords: qsTr("左 Ctrl;右 Ctrl;左 Alt;右 Alt;左 Shift;右 Shift;左边;右边;冲突;PowerToys;查找鼠标;left ctrl;right ctrl;left alt;right alt;left shift;right shift").split(";").concat("Pulse")
                     description: qsTr("同一个 %1 连按两下才算。和别的软件撞了时，可以只用一边").arg(window.tapKey)
-                    bodyShown: window.editor.doubleCtrlClash.length > 0
+                    bodyShown: window.editor.doubleCtrlClash.length > 0 || window.editor.pulseCtrlClash
 
                     ScopeTabs {
                         labels: [qsTr("左右都行"), qsTr("左 %1").arg(window.tapKey), qsTr("右 %1").arg(window.tapKey)]
@@ -3362,31 +3362,46 @@ Window {
                         onActivated: (index) => window.editor.doubleCtrlKey = ["both", "left", "right"][index]
                     }
 
-                    // PowerToys' Find My Mouse comes on the same double tap: say so, one click away from the other side.
-                    body: Row {
-                        readonly property string other: window.editor.doubleCtrlClash === "left" ? "right" : "left"
-                        visible: window.editor.doubleCtrlClash.length > 0
-                        width: parent.width
-                        spacing: 8
+                    body: [
+                        // PowerToys' Find My Mouse comes on the same double tap: say so, one click away from the other side.
+                        Grid {
+                            readonly property string other: window.editor.doubleCtrlClash === "left" ? "right" : "left"
+                            // Beside a long button (Russian, the window narrow) the words had a sliver: under them then.
+                            readonly property real beside: width - clashButton.width - columnSpacing
+                            visible: window.editor.doubleCtrlClash.length > 0
+                            width: parent.width
+                            columns: beside >= 220 ? 2 : 1
+                            columnSpacing: 8
+                            rowSpacing: 6
+                            verticalItemAlignment: Grid.AlignVCenter
 
+                            Text {
+                                width: Math.min(implicitWidth, parent.columns === 2 ? parent.beside : parent.width)
+                                text: window.editor.doubleCtrlClash === "left"
+                                      ? qsTr("PowerToys 的“查找鼠标”也是双击左 Ctrl，两边会一起出来。")
+                                      : qsTr("PowerToys 的“查找鼠标”也是双击右 Ctrl，两边会一起出来。")
+                                color: Theme.subtext
+                                font.pixelSize: Theme.fontCaption
+                                wrapMode: Text.Wrap
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: clashButton
+                                text: parent.other === "right" ? qsTr("Win顺 改用右 Ctrl") : qsTr("Win顺 改用左 Ctrl")
+                                onClicked: window.editor.doubleCtrlKey = parent.other
+                            }
+                        },
+                        // Pulse's quick search comes on either Ctrl: no side of ours keeps clear of it.
                         Text {
-                            width: Math.min(implicitWidth, parent.width - clashButton.width - parent.spacing)
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: window.editor.doubleCtrlClash === "left"
-                                  ? qsTr("PowerToys 的“查找鼠标”也是双击左 Ctrl，两边会一起出来。")
-                                  : qsTr("PowerToys 的“查找鼠标”也是双击右 Ctrl，两边会一起出来。")
+                            objectName: "pulseCtrlClash"
+                            visible: window.editor.pulseCtrlClash
+                            width: parent.width
+                            text: qsTr("Pulse 的全局搜索也是双击 Ctrl，两边会一起出来。可在 Pulse 设置里关掉“连按两次 Ctrl 呼出”，或给 Win顺 换个键。")
                             color: Theme.subtext
                             font.pixelSize: Theme.fontCaption
                             wrapMode: Text.Wrap
                         }
-                        FlatButton {
-                            dpr: window.dpr
-                            id: clashButton
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: parent.other === "right" ? qsTr("Win顺 改用右 Ctrl") : qsTr("Win顺 改用左 Ctrl")
-                            onClicked: window.editor.doubleCtrlKey = parent.other
-                        }
-                    }
+                    ]
                 }
 
                 SettingRow {

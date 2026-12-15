@@ -9308,6 +9308,10 @@
         <translation>PowerToys&apos; Find My Mouse также активируется двойным нажатием правого Ctrl: оба появляются сразу</translation>
     </message>
     <message>
+        <source>Pulse 的全局搜索也是双击 Ctrl，两边会一起出来。可在 Pulse 设置里关掉“连按两次 Ctrl 呼出”，或给 Win顺 换个键。</source>
+        <translation>Быстрый поиск Pulse тоже вызывается двойным нажатием Ctrl: появляются оба окна. Отключите «Press Ctrl twice to open» в настройках Pulse или назначьте WinShun другую клавишу.</translation>
+    </message>
+    <message>
         <source>Win顺 改用右 Ctrl</source>
         <translation>Использовать правый Ctrl для WinShun</translation>
     </message>
@@ -22196,6 +22200,10 @@
     <message>
         <source>PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来</source>
         <translation>В PowerToys «Найти мышь» также срабатывает двойной нажатие этой клавиши: оба вызовутся.</translation>
+    </message>
+    <message>
+        <source>Pulse 的全局搜索也是双击 Ctrl，两边会一起出来</source>
+        <translation>Быстрый поиск Pulse тоже вызывается двойным нажатием Ctrl: появятся оба окна.</translation>
     </message>
     <message>
         <source>单按 Win 键会打开开始菜单，换一个</source>
