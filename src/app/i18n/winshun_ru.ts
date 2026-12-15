@@ -20800,12 +20800,12 @@
     <message>
         <source>M月d日</source>
         <extracomment>A date this year, as QLocale::toString formats it: &quot;Oct 3&quot;</extracomment>
-        <translation>МММ д</translation>
+        <translation>d MMM</translation>
     </message>
     <message>
         <source>yyyy年M月d日</source>
         <extracomment>An earlier date, as QLocale::toString formats it: &quot;Mar 5, 2024&quot;</extracomment>
-        <translation>МММ д, гггг</translation>
+        <translation>d MMM yyyy</translation>
     </message>
     <message>
         <source>修改于 %1</source>
@@ -20814,7 +20814,7 @@
     </message>
     <message>
         <source>yyyy年M月d日 HH:mm</source>
-        <translation>МММ д, гггг, ч:mm AM</translation>
+        <translation>d MMM yyyy, HH:mm</translation>
     </message>
     <message>
         <source>第 %1 行</source>
