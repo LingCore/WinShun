@@ -53,7 +53,12 @@ Status extract(Source& source, const Options& options, doctext::DocText& out)
     Status status = Status::Unsupported;
     if (head.starts_with("PK\x03\x04")) {
         Zip zip(source, options.unpackBudget);
-        status = zip.ok() ? extractOoxml(zip, writer, out) : Status::Broken;
+        if (!zip.ok())
+            status = Status::Broken;
+        else if (zip.find("META-INF/container.xml")) // an EPUB; Office's packages have none
+            status = extractEpub(zip, writer, codePage);
+        else
+            status = extractOoxml(zip, writer, out);
     } else if (Cfb::isCfb(head)) {
         Cfb cfb(source);
         if (!cfb.ok())

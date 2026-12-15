@@ -10,12 +10,12 @@ namespace ws {
 
 // The document formats a content search reads through WinShunExtract.exe
 // (DocExtractor): Office Open XML, Office 97–2003, WPS's own names for the
-// same formats, and PDF. Which of them a file really is comes from its first
-// bytes (a .wps may be Word 97 or Office Open XML, a .xls an HTML table).
-// Sorted, for binary search.
-inline constexpr std::array<std::string_view, 28> kDocumentExtensions {"doc", "docm", "docx", "dot", "dotm", "dotx",
-    "dps", "dpt", "et", "ett", "pdf", "pot", "potm", "potx", "pps", "ppsm", "ppsx", "ppt", "pptm", "pptx", "wps", "wpt",
-    "xls", "xlsm", "xlsx", "xlt", "xltm", "xltx"};
+// same formats, PDF and EPUB e-books. Which of them a file really is comes
+// from its first bytes (a .wps may be Word 97 or Office Open XML, a .xls an
+// HTML table). Sorted, for binary search.
+inline constexpr std::array<std::string_view, 29> kDocumentExtensions {"doc", "docm", "docx", "dot", "dotm", "dotx",
+    "dps", "dpt", "epub", "et", "ett", "pdf", "pot", "potm", "potx", "pps", "ppsm", "ppsx", "ppt", "pptm", "pptx", "wps",
+    "wpt", "xls", "xlsm", "xlsx", "xlt", "xltm", "xltx"};
 static_assert(std::ranges::is_sorted(kDocumentExtensions));
 
 inline bool isDocumentExtension(std::string_view lowercase) noexcept

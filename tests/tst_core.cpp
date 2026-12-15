@@ -16646,7 +16646,8 @@ private slots:
         QCOMPARE(limits.of(L"D:\\Reports\\Q3.xlsx"), std::int64_t {400});
         QVERIFY(isDocumentPath(L"C:\\a\\Report.DOCX") && isDocumentPath(L"x.et") && !isDocumentPath(L"x.docxx"));
         QVERIFY(!isDocumentPath(L"C:\\a.pdf\\notes") && !isDocumentPath(L"C:\\a\\pdf") && !isDocumentPath(L"a.pdf\u00e9"));
-        QCOMPARE(documentExtensions().size(), qsizetype {28});
+        QCOMPARE(documentExtensions().size(), qsizetype {29});
+        QVERIFY(isDocumentPath(L"D:\\Books\\三体.EPUB") && ContentSizeLimits::kindOf("epub") == ContentSizeLimits::Document);
         QCOMPARE(limits.of(L"C:\\src\\main.CPP"), std::int64_t {20});
         QCOMPARE(limits.of(L"C:\\a.b\\data.json"), std::int64_t {30});
         QCOMPARE(limits.of(L"C:\\a.json\\README"), std::int64_t {100}); // no extension: text
@@ -18957,6 +18958,104 @@ private slots:
         QVERIFY(extractBytes(cfb.left(1024)).status != extract::Status::Ok);
     }
 
+    // An e-book (官网: epub 内容搜索): the title, the authors, then the pages
+    // in the spine's order, whatever order the manifest has them in, with the
+    // names written as URLs (%E7…); the table of contents the spine does not
+    // list, styles and scripts are not text.
+    void extractEpub()
+    {
+        const std::string container
+            = R"(<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">)"
+              R"(<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)";
+        const auto opf = [](const std::string& spine) {
+            return R"(<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">)"
+                   R"(<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>三体</dc:title><dc:creator>刘慈欣</dc:creator>)"
+                   R"(<meta property="x">不是正文</meta></metadata><manifest>)"
+                   R"(<item id="css" href="style.css" media-type="text/css"/>)"
+                   R"(<item id="c2" href="Text/%E7%AC%AC%E4%BA%8C%E7%AB%A0.xhtml" media-type="application/xhtml+xml"/>)"
+                   R"(<item id="c1" href="text/Ch1.xhtml" media-type="application/xhtml+xml"/>)"
+                   R"(<item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>)"
+                   R"(<item id="font" href="f.otf" media-type="font/otf"/></manifest>)"
+                + spine + "</package>";
+        };
+        const std::string spine = R"(<spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="gone"/></spine>)";
+        const std::string chapter1
+            = R"(<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">)"
+              R"(<html xmlns="http://www.w3.org/1999/xhtml"><head><title>一</title>)"
+              R"(<style>p{color:red}</style></head><body><h1>科学边界</h1><p>汪淼&amp;史强 &#x4E09;体</p></body></html>)";
+        const std::string chapter2 = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>红岸基地</p><script>var x = "脚本";</script></body></html>)";
+        const std::string nav = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><nav><a href="x">目录NAV</a></nav></body></html>)";
+        const auto book = [&](const std::string& package, std::vector<std::pair<std::string, std::string>> more = {}) {
+            std::vector<std::pair<std::string, std::string>> entries {{"mimetype", "application/epub+zip"},
+                {"META-INF/container.xml", container}, {"OEBPS/content.opf", package}, {"OEBPS/text/Ch1.xhtml", chapter1},
+                {"OEBPS/Text/第二章.xhtml", chapter2}, {"OEBPS/nav.xhtml", nav}, {"OEBPS/style.css", "p { x: 1 }"}};
+            entries.insert(entries.end(), more.begin(), more.end());
+            return makeZip(entries);
+        };
+        const auto lines = [](const Extracted& e) { return QString::fromUtf8(e.text.text).split(u'\n', Qt::SkipEmptyParts); };
+
+        Extracted out = extractBytes(book(opf(spine)));
+        QCOMPARE(out.status, extract::Status::Ok);
+        QCOMPARE(lines(out), (QStringList {u"三体"_s, u"刘慈欣"_s, u"一"_s, u"科学边界"_s, u"汪淼&史强 三体"_s, u"红岸基地"_s}));
+
+        // No spine: the manifest's pages, as they stand (the contents too).
+        out = extractBytes(book(opf("")));
+        QCOMPARE(out.status, extract::Status::Ok);
+        const QString all = QString::fromUtf8(out.text.text);
+        QVERIFY(all.contains(u"红岸基地"_s) && all.contains(u"科学边界"_s) && all.contains(u"目录NAV"_s));
+        QVERIFY(!all.contains(u"脚本"_s) && !all.contains(u"不是正文"_s) && !all.contains(u"p{color"_s));
+
+        // The size limit cuts it, as it does any document.
+        out = extractBytes(book(opf(spine)), 30);
+        QVERIFY(out.text.truncated);
+
+        // Copy protection: pages named in encryption.xml are scrambled, not text. Fonts listed there
+        // (the open font obfuscation) are no reason to refuse the book.
+        const std::string fontOnly
+            = R"(<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptedData><CipherData>)"
+              R"(<CipherReference URI="OEBPS/f.otf"/></CipherData></EncryptedData></encryption>)";
+        QCOMPARE(extractBytes(book(opf(spine), {{"META-INF/encryption.xml", fontOnly}})).status, extract::Status::Ok);
+        const std::string allPages
+            = R"(<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptedData><CipherData><CipherReference URI="OEBPS/text/ch1.xhtml"/></CipherData></EncryptedData>)"
+              R"(<EncryptedData><CipherData><CipherReference URI="OEBPS/Text/%E7%AC%AC%E4%BA%8C%E7%AB%A0.xhtml"/></CipherData></EncryptedData></encryption>)";
+        QCOMPARE(extractBytes(book(opf(spine), {{"META-INF/encryption.xml", allPages}})).status, extract::Status::Encrypted);
+        const std::string onePage
+            = R"(<encryption><EncryptedData><CipherData><CipherReference URI="OEBPS/text/ch1.xhtml"/></CipherData></EncryptedData></encryption>)";
+        out = extractBytes(book(opf(spine), {{"META-INF/encryption.xml", onePage}}));
+        QCOMPARE(out.status, extract::Status::Ok);
+        QVERIFY(!QString::fromUtf8(out.text.text).contains(u"科学边界"_s) && QString::fromUtf8(out.text.text).contains(u"红岸基地"_s));
+
+        // A page scrambled without being listed reads as bytes: not text. A UTF-16 page is.
+        const std::string binary = std::string("\x01\x02\x00\x03", 4) + "<p>红岸基地</p>";
+        std::vector<std::pair<std::string, std::string>> scrambledBook {{"mimetype", "application/epub+zip"},
+            {"META-INF/container.xml", container}, {"OEBPS/content.opf", opf(spine)}, {"OEBPS/text/Ch1.xhtml", chapter1},
+            {"OEBPS/Text/第二章.xhtml", binary}};
+        out = extractBytes(makeZip(scrambledBook));
+        QCOMPARE(out.status, extract::Status::Ok);
+        QVERIFY(!QString::fromUtf8(out.text.text).contains(u"红岸基地"_s) && QString::fromUtf8(out.text.text).contains(u"科学边界"_s));
+        std::string utf16("\xFF\xFE", 2);
+        for (const char16_t c : std::u16string_view(u"<p>红岸基地</p>")) {
+            utf16.push_back(static_cast<char>(c & 0xFF));
+            utf16.push_back(static_cast<char>(c >> 8));
+        }
+        scrambledBook.back().second = utf16;
+        out = extractBytes(makeZip(scrambledBook));
+        QVERIFY(QString::fromUtf8(out.text.text).contains(u"红岸基地"_s));
+
+        // Not a package: no root file, a root file that is not there.
+        QCOMPARE(extractBytes(makeZip({{"mimetype", "application/epub+zip"}, {"META-INF/container.xml", "<container/>"}})).status,
+            extract::Status::Broken);
+        QCOMPARE(extractBytes(makeZip({{"META-INF/container.xml", container}})).status, extract::Status::Broken);
+        // A package without pages has its title and nothing more.
+        const std::string noPages = R"(<package><metadata><dc:title xmlns:dc="d">无页之书</dc:title></metadata><manifest>)"
+                                    R"(<item id="css" href="s.css" media-type="text/css"/></manifest></package>)";
+        out = extractBytes(makeZip({{"META-INF/container.xml", container}, {"OEBPS/content.opf", noPages}}));
+        QCOMPARE(out.status, extract::Status::Ok);
+        QCOMPARE(lines(out), (QStringList {u"无页之书"_s}));
+        // Office's packages are still Office's.
+        QCOMPARE(extractBytes(makeZip({{"_rels/.rels", "<Relationships/>"}})).status, extract::Status::Unsupported);
+    }
+
     void docTextSerialization()
     {
         doctext::DocText doc;
@@ -19144,6 +19243,21 @@ private slots:
         QVERIFY(overLimit.large && !text.large);
         QCOMPARE(ContentIndexer::readFile(pdf, 0, {}, nullptr).outcome, ContentIndexer::Outcome::Skipped);
         QCOMPARE(ContentIndexer::readFile(bad, 0, {}, &extractor).outcome, ContentIndexer::Outcome::Empty);
+
+        // An e-book (官网: epub 内容搜索) goes the same way: by its name to the real process, which finds it
+        // out from its bytes.
+        const std::wstring epub = write(u"三体.epub"_s,
+            makeZip({{"mimetype", "application/epub+zip"},
+                {"META-INF/container.xml",
+                    R"(<container><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"},
+                {"book.opf",
+                    R"(<package><metadata xmlns:dc="d"><dc:title>三体</dc:title></metadata><manifest>)"
+                    R"(<item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="p"/></spine></package>)"},
+                {"p.xhtml", R"(<html><body><p>红岸基地的信号</p></body></html>)"}}));
+        const ContentIndexer::FileText book = ContentIndexer::readFile(epub, 0, {}, &extractor);
+        QCOMPARE(book.outcome, ContentIndexer::Outcome::Indexed);
+        QVERIFY(book.document && QString::fromStdString(book.document->text).contains(u"红岸基地的信号"_s));
+        QVERIFY(hasAll(book.keys, u"红岸基地"_s));
         extractor.closeIdle();
     }
 

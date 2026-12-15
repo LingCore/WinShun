@@ -35,6 +35,7 @@ add_library(wsextract STATIC
     Cfb.cpp Cfb.h
     Doc.cpp
     DocText.h
+    Epub.cpp
     Extract.cpp Extract.h
     Formats.h
     Markup.cpp

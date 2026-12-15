@@ -18,6 +18,8 @@ Status extractDoc(Cfb& cfb, Writer& out); // Word 97–2003
 Status extractXls(Cfb& cfb, Writer& out, unsigned codePage); // Excel 97–2003, 5.0/95
 Status extractPpt(Cfb& cfb, Writer& out); // PowerPoint 97–2003
 Status extractPdf(Source& source, Writer& out);
+// An e-book: the title, the authors and the pages' text in reading order.
+Status extractEpub(Zip& zip, Writer& out, unsigned codePage);
 // A text file under a document's name: HTML or XML (an "xls" exported by a
 // web system), or plain text (a "csv" saved as xls).
 Status extractMarkup(std::string_view bytes, Writer& out, unsigned codePage);
