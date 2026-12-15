@@ -8,7 +8,7 @@
 
 每次复制都是同样 18 种格式：`DataObject`、`Object Descriptor`、`Rich Text Format`、`HTML Format`、`CF_TEXT`、`CF_UNICODETEXT`、`CF_ENHMETAFILE`、`CF_METAFILEPICT`、`Embed Source`、`Native`、`OwnerLink`、`Link Source`、`Link Source Descriptor`、`ObjectLink`、`Hyperlink`、`Ole Private Data`、`CF_LOCALE`、`CF_OEMTEXT`。
 
-- `HTML Format` 在这个无人值守的测试桌面上取不到：`GetClipboardData` 返回空（要 11–100 ms，`GetLastError` 为 0）；改用 OLE（`OleGetClipboard`），HGLOBAL、流、存储三种方式的 `GetData` 都返回“剪贴板数据无效”（`0x800401D3`）；换成 `Range.Copy`、让 Word 可见也一样。真实的 Ctrl+C 没法试（这个桌面上 Word 拿不到前台，连格式都不放）。**真实桌面上是否一样没验证**，这次能带格式的只有 RTF。为了弄清楚，程序在你复制 Word 表格时会多问一次 HTML 并把结果记进诊断包的 `clipboard.word_html_probe`（见下），不用手工试验。
+- `HTML Format` 在这个无人值守的测试桌面上取不到：`GetClipboardData` 返回空（要 11–100 ms，`GetLastError` 为 0）；改用 OLE（`OleGetClipboard`），HGLOBAL、流、存储三种方式的 `GetData` 都返回“剪贴板数据无效”（`0x800401D3`）；换成 `Range.Copy`、让 Word 可见也一样。真实的 Ctrl+C 没法试（这个桌面上 Word 拿不到前台，连格式都不放）。**真实桌面上也一样**（见下面的“真实桌面实测”），这次能带格式的只有 RTF。程序在复制 Word 表格时仍会多问一次 HTML 并把结果记进诊断包的 `clipboard.word_html_probe`，用来看别的 Word 版本是否不同。
 - 全空的 3×3 表格，文字是 `\t\t\r\n\t\t\r\n\t\t\r\n`，被当成“没有文字”，旧代码又不读富格式也不取图，整条丢掉。
 - 一张行内图、浮动图或表格里的图，在文字里只是一个空格，没法靠文字判断有没有图。
 - 图片让 RTF 暴涨（RTF 把每张图再按位图写一遍），其余对象不会：文本框 44 KB、形状 44 KB、艺术字 70 KB。
@@ -60,7 +60,20 @@
 | Excel | 3×3 表格进 A1:C3，和直接从 Word 复制粘贴一样；全空表格什么都不填；40×6 进 A1:F40。 |
 | PowerPoint | **文本框**，里面是用制表符隔开的文字，不是 PowerPoint 表格。 |
 
-没验证到：PowerPoint 里直接 Ctrl+V Word 的表格会得到什么。我的测试环境里 PowerPoint 对 Word 直接复制的内容一律报“剪贴板为空或不能粘到这里”（`Shapes.Paste` 和 `View.Paste` 都一样），没法对照。PowerPoint 做成表格大概要用 Word 的 HTML，而 HTML 在这个测试桌面上取不到（见上），所以没法确认。Ditto 取不到内存块时会改读流，这里流和存储两种方式也试过，Word 的 HTML 同样取不到，不是取法的问题。
+没验证到：PowerPoint 里直接 Ctrl+V Word 的表格会得到什么。我的测试环境里 PowerPoint 对 Word 直接复制的内容一律报“剪贴板为空或不能粘到这里”（`Shapes.Paste` 和 `View.Paste` 都一样），没法对照。PowerPoint 做成表格大概要用 Word 的 HTML，而 HTML 在真实桌面上也取不到（见下面的“真实桌面实测”），所以没法确认，目前也没有办法做成表格。Ditto 取不到内存块时会改读流，这里流和存储两种方式也试过，Word 的 HTML 同样取不到，不是取法的问题。
+
+## 真实桌面实测（2026-12-15，Word 16.0，用户的真实桌面）
+
+用 Win顺 的监听代码（不是用户装的那个，另起一个只读的旁听程序）旁听真实剪贴板，起一个 Word 复制 3×3 带格式表格；用户空闲 45 s 以上才开始，复制前后只记数字。
+
+| 项 | 结果 |
+|---|---|
+| 程序调用的复制（`Selection.Copy`），从另一个进程用 OLE 取 HTML | 内存块、流两种方式都返回“剪贴板数据无效”（`0x800401D3`） |
+| 真实 Ctrl+C（Word 在前台，前台已确认），同样取 HTML | 同上 |
+| 监听代码的诊断 `word_html_probe` | `probes` 3、`readable` 0、`unreadable` 3、`last_bytes` 0、`last_elapsed_us` 约 7700、`last_error` 0 |
+| 监听代码对这三次复制 | 都记下了文字和 RTF（48 KB，含 `\trowd`），占剪贴板 8–27 ms |
+
+所以 Word 16.0 在真实桌面上也不把 HTML 给剪贴板读取者；“用 Word 的 HTML 把表格粘进 PowerPoint 变成表格”这条路在这台电脑上走不通。别的 Word 版本是否不同，由诊断回答。
 
 ## 诊断里记什么，怎么读
 
