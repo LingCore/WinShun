@@ -1641,6 +1641,12 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         // every program read its own back (GitHub #111). The clipboard's too:
         // the first hotkey after a while away may be its.
         m_idleTrim->resumed();
+        // The hotkeys are Windows' to keep (GitHub #736): registered again
+        // at once, before another program waking up asks for the same keys,
+        // and twice more once the session has settled.
+        recheckHotkeys(u"resume"_s, true);
+        QTimer::singleShot(5s, this, [this] { recheckHotkeys(u"resume+5s"_s, false); });
+        QTimer::singleShot(30s, this, [this] { recheckHotkeys(u"resume+30s"_s, false); });
         // Before the prewarm below draws at it, and again once the displays
         // have had time to come back.
         for (const auto after : {2s, 12s, 40s})
@@ -2912,6 +2918,41 @@ void App::applyHotkey()
         m_settingsEditor->setSettingsHotkeyError(settingsError);
         m_settingsEditor->setDropPieHotkeyError(pieError);
     }
+}
+
+// A registered hotkey is Windows' to keep, and a program only learns that one
+// is gone when its keys stop coming: after a sleep Alt+Space did nothing while
+// the tray icon went on working (GitHub #736). Each is registered again; the
+// ones Windows had let go are told, in the log and the diagnostics (which of
+// "all along", "the keys were free" and "another program holds them" it was
+// is what the next report needs). One another program holds is given its
+// error as at start: the key's row in the settings and a notification, which
+// say why it does not work. Not while keys are recorded: they are let go then.
+void App::recheckHotkeys(const QString& when, bool recordAlways)
+{
+    if (!m_messages || recordingHotkey())
+        return;
+    QStringList restored;
+    QStringList taken;
+    qsizetype held = 0;
+    for (const MessageWindow::HotkeyCheck& check : m_messages->recheckHotkeys()) {
+        switch (check.state) {
+        case hotkeycheck::State::Held: ++held; break;
+        case hotkeycheck::State::Restored: restored.append(check.shortcut); break;
+        case hotkeycheck::State::Taken: taken.append(check.shortcut); break;
+        }
+    }
+    if (!recordAlways && restored.isEmpty() && taken.isEmpty())
+        return;
+    diagnostics::record(u"hotkeys-recheck"_s,
+        {{u"when"_s, when}, {u"held"_s, static_cast<int>(held)}, {u"restored"_s, restored.join(u' ')},
+            {u"taken"_s, taken.join(u' ')}});
+    if (!restored.isEmpty() || !taken.isEmpty()) {
+        qWarning().noquote() << "Hotkeys at" << when << ": gone and registered again:" << restored
+                             << "- gone, another program holds them:" << taken;
+    }
+    if (!taken.isEmpty())
+        applyRecordingHotkey(); // every family again: the ones that fail say so
 }
 
 // The drop pie for the files selected in the window in front, by its

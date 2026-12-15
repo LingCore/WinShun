@@ -344,6 +344,22 @@ int MessageWindow::hotkeyHolder(const QString& shortcut) const
     return wanted.isEmpty() ? 0 : m_hotkeys.key(wanted, 0);
 }
 
+std::vector<MessageWindow::HotkeyCheck> MessageWindow::recheckHotkeys()
+{
+    std::vector<HotkeyCheck> checks;
+    for (auto it = m_hotkeys.cbegin(); it != m_hotkeys.cend(); ++it) {
+        UINT modifiers = 0;
+        UINT vk = 0;
+        if (!parseHotkey(it.value(), &modifiers, &vk))
+            continue;
+        HotkeyCheck& check = checks.emplace_back();
+        check.id = it.key();
+        check.shortcut = it.value();
+        check.state = hotkeycheck::recheck(m_hwnd, check.id, modifiers, vk, &check.error);
+    }
+    return checks;
+}
+
 bool MessageWindow::sendToRunningInstance(const QString& command)
 {
     // The running copy may still be starting: this window comes once the
