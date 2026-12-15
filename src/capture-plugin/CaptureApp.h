@@ -139,7 +139,7 @@ private:
     bool closeOcrBubble(); // whether it was up
     // `window` (logical size) beside `where` (physical, virtual desktop) on its monitor.
     void placeNear(QQuickWindow* window, const QRect& where);
-    void notifySaved(const QString& path, const QString& error, bool toSource = false);
+    void notifySaved(const QString& path, const QString& error, bool toSource = false, bool silent = false);
     void saveToSource(capture::PinWindow* pin, const QImage& image, const QString& path);
     // `slot`: its place among several pinned at once (pinimage::cascaded).
     void pinPicture(const QString& path, bool screenshot, int slot = 0, bool sourceFile = false);
@@ -185,12 +185,16 @@ private:
     // Into the clipboard history (copy: and onto the clipboard), as a
     // screenshot when it is one; with its annotations to edit again.
     // `read`: the picture's lines of text if they have been read already (Capture::Callbacks::Read).
+    // `quiet`: heard already (shutter()), so Win顺 does not sound the copy too.
     void copyImage(const QImage& image, const QByteArray& project, bool copy, bool screenshot, const QString& imageOrigin = {},
-        const std::optional<QList<capture::RedactLine>>& read = {});
+        const std::optional<QList<capture::RedactLine>>& read = {}, bool quiet = false);
+    // 截图时响快门声 (GitHub #727): made if wanted; whether it was.
+    bool shutter();
     void copyText(const QString& text);
     // A click: `file` selected in its folder (reveal), else `folder` opened;
     // an older host, without reveal, opens `folder` (#194).
-    void notify(const QString& title, const QString& text, const QString& folder = {}, const QString& file = {});
+    // `silent`: without Windows' notification sound.
+    void notify(const QString& title, const QString& text, const QString& folder = {}, const QString& file = {}, bool silent = false);
     void searchText(const QString& text, bool web);
 
     // ---- hotkeys, on a window of its own ----

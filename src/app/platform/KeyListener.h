@@ -28,6 +28,30 @@ namespace ws {
 // told this way: there the key works once the drag has begun.
 bool listsFilesClass(std::wstring_view name) noexcept;
 
+// The middle button while a file is held (GitHub #723): the drop pie's, for
+// keyboards whose key under Esc takes Fn, and taken from the program, which
+// would end its drag on it. `wanted` while a file is held; a press taken has
+// its release taken too, whenever it comes.
+struct MiddleTake {
+    bool wanted = false;
+    bool taken = false;
+
+    // Whether to swallow the mouse `message`: `primaryHeld` as the button that
+    // holds the file is down, `own` for input of Win顺's (a click put back).
+    bool take(UINT message, bool primaryHeld, bool own) noexcept
+    {
+        if (own)
+            return false;
+        if (message == WM_MBUTTONDOWN && wanted && primaryHeld)
+            return taken = true;
+        if (message == WM_MBUTTONUP && taken) {
+            taken = false;
+            return true;
+        }
+        return false;
+    }
+};
+
 // Global "double-tap Ctrl" (or Alt, or Shift) detection through Raw Input. The mouse is
 // listened to as well, from a press of the key until a second tap can no
 // longer follow: a key held for a click, a drag or the wheel is not a tap.
@@ -230,7 +254,10 @@ private:
     void onMouse(const RAWMOUSE& mouse);
     void onDrag(const RAWMOUSE& mouse);
     void onDragKey(const RAWKEYBOARD& key);
-    void onDragKeyPressed();
+    void onDragKeyPressed(bool middle = false); // the key, or the middle button
+    static LRESULT CALLBACK mouseHook(int code, WPARAM wParam, LPARAM lParam); // m_middleHook
+    void guardMiddle(bool on);
+    void replayMiddle();
     // The window holding the mouse for an OLE drag, and its process; none
     // when no drag is under way.
     struct DragSource {
@@ -282,6 +309,11 @@ private:
     bool m_dragFound = false; // an OLE drag seen while the button is held; listener thread only
     std::uint32_t m_dragLooked = 0; // when it was last looked for (message time)
     bool m_dragKeyGuarded = false; // the drop pie's key held back from the drag's source
+    // The middle button with it (guardMiddle): a low-level hook on this thread
+    // while a file is held, and whether the drag being started is for it.
+    MiddleTake m_middle;
+    HHOOK m_middleHook = nullptr;
+    bool m_startedByMiddle = false;
     bool m_dragConflictLogged = false; // at most one hotkey-conflict note per primary-button press
     bool m_dragKeyRefusedTold = false; // dragKeyRefused, once
     bool m_dragPagesGuarded = false; // the pie's Tab and Shift+Tab are hotkeys of this window; listener thread only

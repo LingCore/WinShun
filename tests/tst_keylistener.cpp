@@ -523,6 +523,25 @@ private slots:
             QVERIFY2(!listsFilesClass(name), qPrintable(QString::fromWCharArray(name)));
     }
 
+    // The middle button while a file is held brings up the drop pie (GitHub
+    // #723): taken, press and release both, since Windows ends a drag on it.
+    // Not otherwise, nor Win顺's own click put back.
+    void theMiddleButtonWhileAFileIsHeld()
+    {
+        MiddleTake middle;
+        QVERIFY(!middle.take(WM_MBUTTONDOWN, true, false)); // nothing held: the program's
+        middle.wanted = true;
+        QVERIFY(!middle.take(WM_MBUTTONDOWN, false, false)); // no left button: no file held
+        QVERIFY(!middle.take(WM_MBUTTONDOWN, true, true)); // Win顺's own
+        QVERIFY(!middle.take(WM_MOUSEMOVE, true, false));
+        QVERIFY(middle.take(WM_MBUTTONDOWN, true, false));
+        middle.wanted = false; // the left button let go first
+        QVERIFY(middle.taken);
+        QVERIFY(middle.take(WM_MBUTTONUP, false, false)); // its release too
+        QVERIFY(!middle.taken);
+        QVERIFY(!middle.take(WM_MBUTTONUP, false, false)); // a release of no press taken
+    }
+
     // Registered through plainkeys: a plain function key is relayed, one with
     // a modifier is not (Windows gives it over administrators' windows too);
     // deliver() posts the WM_HOTKEY Windows would have, to its holder.

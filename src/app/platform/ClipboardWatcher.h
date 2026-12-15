@@ -43,6 +43,7 @@ struct ClipWrite {
     // moves to the top instead of a new one being added. 0 for several
     // entries joined, which are not recorded at all.
     qint64 id = 0;
+    bool quiet = false; // its sound was made already (a screenshot's shutter): no 复制提示音
 
     bool empty() const
     {

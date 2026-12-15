@@ -491,6 +491,9 @@ Command readCommand(const QJsonValue& value, int index, bool hasRuntime, Check& 
     c.shortcutRuns = stringField(o, u"shortcutRuns"_s, where, check);
     if (!c.shortcutRuns.isEmpty() && !hasRuntime)
         check.fail(where + u".shortcutRuns 需要插件进程"_s);
+    if (o.contains(u"shortcutTakesSelection"_s) && !o.value(u"shortcutTakesSelection"_s).isBool())
+        check.fail(where + u".shortcutTakesSelection 要是布尔值"_s);
+    c.shortcutTakesSelection = o.value(u"shortcutTakesSelection"_s).toBool();
     if (c.icon.endsWith(u".svg"_s, Qt::CaseInsensitive))
         check.fail(where + u".icon 是 SVG：Win顺 不带 SVG 支持，请用 PNG"_s);
     if (o.contains(u"keyword"_s)) {

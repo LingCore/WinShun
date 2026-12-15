@@ -72,6 +72,18 @@ std::optional<Match> find(const std::vector<Phrase>& phrases, std::wstring_view 
 // Code points in `text` (a surrogate pair is one): the Backspaces it takes.
 std::size_t codePoints(std::wstring_view text);
 
+// What putting `phrase` in for `abbreviation` does about the key that ended
+// it (`endChars`: what that key types; none with "instant"), and what a
+// Backspace right after takes out and types back. With `dropSpace`, a space
+// that ended it only triggers (GitHub #726): not typed after the phrase, yet
+// typed back by the Backspace.
+struct Ending {
+    bool sendKey = false; // the key that ended it goes on to the program
+    std::size_t undoErase = 0; // Backspaces; 0: not to be taken back
+    std::wstring undoText;
+};
+Ending ending(std::wstring_view abbreviation, std::wstring_view phrase, std::wstring_view endChars, bool dropSpace);
+
 // Program names from "a.exe; b": lower case, file names only, ".exe" added
 // where there is no extension, each once.
 std::vector<std::wstring> programList(std::wstring_view text);

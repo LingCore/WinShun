@@ -76,6 +76,7 @@
 
 #include <dwmapi.h>
 #include <objbase.h>
+#include <mmsystem.h>
 
 #include <algorithm>
 
@@ -245,6 +246,20 @@ void copyMathMl(const QString& mathMl)
     QGuiApplication::clipboard()->setMimeData(data);
 }
 
+// 快门声 (GitHub #727), in this DLL's resources (made by
+// tools/make_shutter_sound.py). At the volume of Windows' 系统声音, as
+// Win顺's 复制提示音; not waited for.
+void playShutter()
+{
+    static const QByteArray sound = [] {
+        QFile file(u":/sounds/shutter.wav"_s);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }();
+    // SND_ASYNC plays from this memory after the call returns: `sound` stays.
+    if (!sound.isEmpty())
+        ::PlaySoundW(reinterpret_cast<LPCWSTR>(sound.constData()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
+}
+
 } // namespace
 
 CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObject* parent)
@@ -319,6 +334,7 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     connect(&m_applyLater, &QTimer::timeout, this, &CaptureApp::apply);
     connect(&m_settings, &CaptureSettings::changed, &m_applyLater, qOverload<>(&QTimer::start));
     connect(&m_settings, &CaptureSettings::recordingHotkeyChanged, this, &CaptureApp::applyHotkeys);
+    connect(&m_settings, &CaptureSettings::shutterSoundTurnedOn, this, [] { playShutter(); });
     m_guardWatch.setInterval(250);
     m_guardWatch.setTimerType(Qt::CoarseTimer);
     connect(&m_guardWatch, &QTimer::timeout, this, [this] {
@@ -709,7 +725,7 @@ void CaptureApp::apply()
         capture::Capture::Callbacks callbacks;
         callbacks.copy = [this](const QImage& image, const QByteArray& project, const QString& origin,
                              const capture::Capture::Callbacks::Read& read) {
-            copyImage(image, project, true, true, origin, read);
+            copyImage(image, project, true, true, origin, read, shutter());
             hangOnLine(image, project);
         };
         // Ctrl+S and F3: in the screenshot history too, the clipboard left alone.
@@ -748,7 +764,9 @@ void CaptureApp::apply()
         };
         callbacks.copyColor = [this](const QString& hex) { copyText(hex); };
         callbacks.saveFolder = [this] { return m_settings.options().saveFolder; };
-        callbacks.saved = [this](const QString& path, const QString& error) { notifySaved(path, error); };
+        callbacks.saved = [this](const QString& path, const QString& error) {
+            notifySaved(path, error, false, error.isEmpty() && shutter());
+        };
         callbacks.ended = [this] {
             m_stallWatch.reset();
             m_idleTrim->poke();
@@ -2183,7 +2201,7 @@ void CaptureApp::editOcrText(const QString& text)
     captureOcr().showText(text);
 }
 
-void CaptureApp::notifySaved(const QString& path, const QString& error, bool toSource)
+void CaptureApp::notifySaved(const QString& path, const QString& error, bool toSource, bool silent)
 {
     if (!error.isEmpty()) {
         notify(toSource ? tr("没能保存到原文件") : tr("截图没能保存"), error);
@@ -2197,7 +2215,7 @@ void CaptureApp::notifySaved(const QString& path, const QString& error, bool toS
         : capture::isPdfExtension(path) ? tr("已保存为 PDF")
                                         : tr("截图已保存");
     notify(heading, tr("点击打开所在文件夹"), QDir::toNativeSeparators(folder),
-        target.show == saved::Show::File ? QDir::toNativeSeparators(target.path) : QString());
+        target.show == saved::Show::File ? QDir::toNativeSeparators(target.path) : QString(), silent);
 }
 
 void CaptureApp::saveToSource(capture::PinWindow* pin, const QImage& image, const QString& path)
@@ -3528,7 +3546,7 @@ void CaptureApp::menuChosen(const QString& id)
 // ---- Win顺's side ---------------------------------------------------------------
 
 void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool copy, bool screenshot, const QString& imageOrigin,
-    const std::optional<QList<capture::RedactLine>>& read)
+    const std::optional<QList<capture::RedactLine>>& read, bool quiet)
 {
     if (image.isNull())
         return;
@@ -3544,7 +3562,7 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
     }
     const QString base = QDir(m_dataDir).filePath(u"out/%1-%2"_s.arg(::GetCurrentProcessId()).arg(m_nextOut++));
     QPointer<CaptureApp> self(this);
-    std::thread([self, image, project, copy, screenshot, base, imageOrigin, words] {
+    std::thread([self, image, project, copy, screenshot, base, imageOrigin, words, quiet] {
         const QString file = base + u".wimg"_s;
         bool ok = false;
         QString projectFile;
@@ -3558,7 +3576,7 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
         } catch (...) {
             ok = false;
         }
-        QMetaObject::invokeMethod(qApp, [self, image, copy, screenshot, file, projectFile, ok, imageOrigin, words] {
+        QMetaObject::invokeMethod(qApp, [self, image, copy, screenshot, file, projectFile, ok, imageOrigin, words, quiet] {
             if (!self)
                 return;
             const auto fallback = [image, copy, file, projectFile, imageOrigin] {
@@ -3581,6 +3599,8 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
                 return;
             }
             QJsonObject arguments {{u"file"_s, QDir::toNativeSeparators(file)}, {u"copy"_s, copy}, {u"screenshot"_s, screenshot}};
+            if (quiet)
+                arguments.insert(u"quiet"_s, true);
             if (!imageOrigin.isEmpty())
                 arguments.insert(u"origin"_s, imageOrigin);
             if (!projectFile.isEmpty())
@@ -3607,9 +3627,19 @@ void CaptureApp::copyText(const QString& text)
     });
 }
 
-void CaptureApp::notify(const QString& title, const QString& text, const QString& folder, const QString& file)
+bool CaptureApp::shutter()
+{
+    if (!m_settings.options().shutterSound)
+        return false;
+    playShutter();
+    return true;
+}
+
+void CaptureApp::notify(const QString& title, const QString& text, const QString& folder, const QString& file, bool silent)
 {
     QJsonObject params {{u"toast"_s, true}, {u"title"_s, title}, {u"text"_s, text}};
+    if (silent)
+        params.insert(u"silent"_s, true);
     // A click goes to one place, the first the host knows: reveal, else open.
     QJsonArray click;
     if (!file.isEmpty())

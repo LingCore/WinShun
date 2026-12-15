@@ -779,7 +779,10 @@ int runPlugins(const QStringList& args)
             realHost->setEnabled(e.id, realIds.contains(e.id));
     }
     auto* editor = new SettingsEditor(settings, u"software"_s, &engine);
-    editor->plugins()->setLocale(u"zh"_s);
+    // The plugins' own texts in the asked language too (--real's manifests).
+    editor->plugins()->setLocale(args.contains(u"--english"_s) ? u"en"_s
+            : args.contains(u"--russian"_s)                    ? u"ru"_s
+                                                                : u"zh"_s);
     if (realHost) {
         // The settings as App::applyPlugins tells the host: the INI's.
         const auto tell = [&realHost](const Settings& now) {
@@ -3030,7 +3033,7 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         {u"终端"_s, resultsPage, 2},
         {english ? u"terminal"_s : QCoreApplication::translate("SettingsWindow", "在终端中打开"), resultsPage, 2},
         // "Favorites" also matches the opening-menu option; use this page's exact setting title.
-        {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键，弹出收藏圆盘"), favoritesPage, 0},
+        {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键或点中键，弹出收藏圆盘"), favoritesPage, 0},
         {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), scopePage, 3},
         // Where the search box's link to the data folder lands (GitHub #714).
         {QCoreApplication::translate("SettingsWindow", "也搜索 Win顺 自己的数据文件夹"), scopePage, 0},
@@ -4425,6 +4428,26 @@ int runSettings(const QStringList& args)
             "failure was hidden with automatic backups off");
         check(button->isEnabled(), "export did not become available after failure");
         saved = saveGrab(window, out.filePath(u"backup-failure.png"_s)) && saved;
+
+        // 自动备份设置 on: 保留几份 under it (GitHub #728), its choice kept.
+        Settings automatic = settings;
+        automatic.backupFolder = QDir::fromNativeSeparators(Settings::dataDir()) + u"/synced"_s;
+        editor->setSettings(automatic);
+        settle(window, 3);
+        auto* keepRow = window->findChild<QQuickItem*>(u"backupKeepRow"_s);
+        check(keepRow && keepRow->isVisible(), "保留几份 is not there with automatic backups on");
+        if (keepRow) {
+            QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(keepRow)));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"backup-keep.png"_s)) && saved;
+        }
+        editor->setBackupKeep(3);
+        check(editor->backupKeep() == 3, "3 份 was not taken");
+        editor->setBackupKeep(7);
+        check(editor->backupKeep() == 3, "a count not offered was taken");
+        editor->setSettings(settings);
+        settle(window, 3);
+        check(!keepRow || !keepRow->isVisible(), "保留几份 stays with automatic backups off");
 
         // 多台电脑同步: the switch, and what its row says in each state
         // (SettingsSync::state(), set here by hand).

@@ -1423,6 +1423,18 @@
         <translation>Copy as soon as it is picked</translation>
     </message>
     <message>
+        <source>截图时响快门声</source>
+        <translation>Shutter sound on a screenshot</translation>
+    </message>
+    <message>
+        <source>复制或保存截图时响一声。开着时复制提示音不会跟着再响一次；音量跟着 Windows 的“系统声音”。</source>
+        <translation>A click when a screenshot is copied or saved. While it is on, the copy sound does not play as well; the volume follows Windows&apos; System Sounds.</translation>
+    </message>
+    <message>
+        <source>提示音;声音;快门;sound;shutter</source>
+        <translation>sound;shutter;click;beep</translation>
+    </message>
+    <message>
         <source>框选时显示放大镜</source>
         <translation>Show the magnifier while selecting</translation>
     </message>
@@ -1589,7 +1601,7 @@
     <message>
         <source>关闭</source>
         <comment>capture history</comment>
-        <translation>Close</translation>
+        <translation>Off</translation>
     </message>
     <message>
         <source>%1 次</source>

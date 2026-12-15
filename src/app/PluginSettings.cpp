@@ -841,6 +841,7 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             {u"keyword"_s, overridden ? user : command.keywords.join(u' ')}, {u"defaults"_s, command.keywords.join(u' ')},
             {u"inUse"_s, catalog.keywordsOf(id, command.id).join(u' ')}, {u"conflict"_s, conflict}, {u"user"_s, overridden},
             {u"hotkey"_s, hotkey}, {u"runs"_s, !command.shortcutRuns.isEmpty()}, // its shortcut: runs at once
+            {u"takesSelection"_s, command.shortcutTakesSelection},
             {u"hotkeyError"_s, hotkey.isEmpty() ? QString() : m_commandHotkeyErrors.value(id + u'/' + command.id)}});
     }
     c.permissions = permissionRows(id);

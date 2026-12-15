@@ -266,6 +266,24 @@ QStringList Catalog::keywordsOf(QStringView id, QStringView command) const
     return m_effective.value(id.toString() + u'/' + command.toString());
 }
 
+QString Catalog::inUsersKeywords(QStringView id, const QString& query) const
+{
+    const Entry* entry = find(id);
+    if (!entry || !entry->manifest)
+        return query;
+    const qsizetype space = query.indexOf(u' ');
+    const QString word = query.left(space); // all of it without a space
+    const Command* declaring = nullptr;
+    for (const Command& command : entry->manifest->commands) {
+        if (keywordsOf(id, command.id).contains(word, Qt::CaseInsensitive))
+            return query;
+        if (command.keywords.contains(word, Qt::CaseInsensitive))
+            declaring = &command;
+    }
+    const QStringList now = declaring ? keywordsOf(id, declaring->id) : QStringList();
+    return now.isEmpty() ? query : now.first() + query.mid(word.size());
+}
+
 void Catalog::rebuildIndex()
 {
     // Who waits for the user's OK first (see setConfirmed): the index

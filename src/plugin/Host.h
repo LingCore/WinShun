@@ -326,7 +326,8 @@ signals:
     // that cannot surprise, one of each (toastClick: its own list, a local
     // file or folder, a copy with clipboard:write; empty: nothing to do),
     // carried out while the plugin is on, as an action's are.
-    void toastRequested(const QString& pluginId, const QString& title, const QString& text, const ws::plugin::Effects& click);
+    void toastRequested(
+        const QString& pluginId, const QString& title, const QString& text, const ws::plugin::Effects& click, bool silent);
     // `pluginId`: whose action it was, so the launcher carries out a
     // plugin-supplied `open` effect only while that plugin is on, whatever asked.
     void actionDone(std::uint64_t requestId, const QString& pluginId, const ws::plugin::Effects& effects, bool ok, const QString& error);
@@ -388,9 +389,13 @@ private:
     void onRefresh(const QString& id);
     void onStatus(const QString& id, const QJsonObject& params);
     void onToolCall(const QString& id, const QJsonValue& requestId, const QString& tool, const QJsonObject& arguments);
-    void onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click);
+    void onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click, bool silent);
     void showToast(Plugin& p);
     bool opensOwnList(const QString& id, const QString& query) const; // a toast click's setQuery (ToastPolicy)
+    // What a plugin sends for the search box, with the user's keyword where it
+    // wrote one its manifest declares (Catalog::inUsersKeywords).
+    Items inUsersKeywords(const QString& id, Items items) const;
+    Effects inUsersKeywords(const QString& id, Effects effects) const;
 
     // Once plugins.
     void launchOnce(Plugin& p, const Pending& q);

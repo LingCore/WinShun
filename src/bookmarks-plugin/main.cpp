@@ -17,14 +17,19 @@ int main()
     const winshun::Json settings = winshun::onceSettings();
     const bool chinese = winshun::env("WS_LOCALE") == "zh";
     const std::string extraFile = winshun::trim(settings["extraFile"].toString());
-    const std::vector<std::string> firefox = bm::placesFiles(winshun::env("APPDATA"), winshun::env("LOCALAPPDATA"));
+    // Each browser's switch, on unless turned off (GitHub #724).
+    const auto on = [&](const char* key) { return !settings[key].isBool() || settings[key].toBool(); };
+    const bm::Browsers browsers {.chrome = on("chrome"), .edge = on("edge")};
+    const std::vector<std::string> firefox = on("firefox")
+        ? bm::placesFiles(winshun::env("APPDATA"), winshun::env("LOCALAPPDATA"))
+        : std::vector<std::string>();
 
     // `bh words`: the pages opened in those browsers (GitHub #160), once the
     // user has turned it on. Changing by the minute, it is kept half as long.
     if (q.command == "history") {
         winshun::Items rows = bm::historyOff(chinese);
         if (settings["history"].toBool()) {
-            std::vector<std::string> files = bm::historyFiles(winshun::env("LOCALAPPDATA"), extraFile);
+            std::vector<std::string> files = bm::historyFiles(winshun::env("LOCALAPPDATA"), extraFile, browsers);
             files.insert(files.end(), firefox.begin(), firefox.end());
             if (bm::isPlaces(extraFile)) // the setting names a Firefox-like browser's places.sqlite
                 files.push_back(extraFile);
@@ -41,7 +46,7 @@ int main()
     }
 
     std::vector<bm::Entry> entries;
-    std::vector<std::string> files = bm::bookmarkFiles(winshun::env("LOCALAPPDATA"), extraFile);
+    std::vector<std::string> files = bm::bookmarkFiles(winshun::env("LOCALAPPDATA"), extraFile, browsers);
     files.insert(files.end(), firefox.begin(), firefox.end());
     for (const std::string& path : files) {
         const std::vector<bm::Entry> found = bm::isPlaces(path) ? bm::readPlaces(path, bm::browserOf(path, chinese), chinese)

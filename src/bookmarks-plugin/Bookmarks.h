@@ -46,14 +46,22 @@ std::vector<Entry> parseFile(const std::string& content, const std::string& brow
 // open); empty when it cannot be read. Never writes.
 std::string readFile(const std::string& path);
 
-// The files of these names (each with its leading backslash) in every
-// profile of Chrome and Edge under `localAppData`, those that are there.
-std::vector<std::string> profileFiles(const std::string& localAppData, std::initializer_list<const wchar_t*> names);
+// Which of Chrome and Edge are searched: their switches in the settings
+// (GitHub #724). The other bookmarks file the settings name is read either way.
+struct Browsers {
+    bool chrome = true;
+    bool edge = true;
+};
 
-// Chrome's and Edge's Bookmarks and AccountBookmarks of every profile under
-// `localAppData`, then `extraFile` when it is an existing file, and the
-// AccountBookmarks beside it.
-std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile);
+// The files of these names (each with its leading backslash) in every
+// profile of those browsers under `localAppData`, those that are there.
+std::vector<std::string> profileFiles(
+    const std::string& localAppData, std::initializer_list<const wchar_t*> names, Browsers browsers = {});
+
+// Their Bookmarks and AccountBookmarks of every profile under `localAppData`,
+// then `extraFile` when it is an existing file, and the AccountBookmarks
+// beside it.
+std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile, Browsers browsers = {});
 
 // The rows for the typed `text`: at most 50, the best ranked ones first. A
 // word of letters also matches as the pinyin of Chinese characters in the title

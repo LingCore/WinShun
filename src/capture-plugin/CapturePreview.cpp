@@ -234,7 +234,8 @@ int runSettings(const QStringList& args)
     if (!temporary.isValid())
         return 4;
     QTranslator translator;
-    if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+    if ((args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
+        || (args.contains(u"--russian"_s) && translator.load(u":/i18n/capture_ru.qm"_s)))
         QCoreApplication::installTranslator(&translator);
     CaptureSettings editor(temporary.filePath(u"capture.ini"_s));
     WindowFrame frame(false);

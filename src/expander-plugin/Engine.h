@@ -40,6 +40,7 @@ namespace expander {
 struct Settings {
     std::vector<Phrase> phrases;
     bool instant = false; // an abbreviation's last letter, not the key after it, puts the phrase in
+    bool dropSpace = false; // a space that ends an abbreviation is not typed after the phrase
     std::vector<std::wstring> excluded; // programList()
 };
 

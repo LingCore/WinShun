@@ -250,12 +250,17 @@ static bool isFile(const std::wstring& path)
     return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-std::vector<std::string> profileFiles(const std::string& localAppData, std::initializer_list<const wchar_t*> names)
+std::vector<std::string> profileFiles(
+    const std::string& localAppData, std::initializer_list<const wchar_t*> names, Browsers browsers)
 {
     std::vector<std::string> files;
     if (!localAppData.empty()) {
-        for (const char* browser : {"\\Google\\Chrome\\User Data", "\\Microsoft\\Edge\\User Data"}) {
-            const std::wstring root = winshun::wide(localAppData + browser);
+        const std::pair<bool, const char*> known[] {
+            {browsers.chrome, "\\Google\\Chrome\\User Data"}, {browsers.edge, "\\Microsoft\\Edge\\User Data"}};
+        for (const auto& [wanted, folder] : known) {
+            if (!wanted)
+                continue;
+            const std::wstring root = winshun::wide(localAppData + folder);
             WIN32_FIND_DATAW found;
             const HANDLE find = ::FindFirstFileW((root + L"\\*").c_str(), &found);
             if (find == INVALID_HANDLE_VALUE)
@@ -276,13 +281,13 @@ std::vector<std::string> profileFiles(const std::string& localAppData, std::init
     return files;
 }
 
-std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile)
+std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile, Browsers browsers)
 {
     // Bookmarks is the local list; AccountBookmarks holds the account's after
     // signing in (Chrome writes it beside the same profile, and it may be the
     // only one there). Both are read; the same URL in both is shown once, by
     // search().
-    std::vector<std::string> files = profileFiles(localAppData, {L"\\Bookmarks", L"\\AccountBookmarks"});
+    std::vector<std::string> files = profileFiles(localAppData, {L"\\Bookmarks", L"\\AccountBookmarks"}, browsers);
     if (!extraFile.empty() && isFile(winshun::wide(extraFile))) {
         files.push_back(extraFile);
         // The setting names one browser's Bookmarks file; its account list
@@ -433,8 +438,8 @@ winshun::Items search(const std::vector<Entry>& entries, const std::string& text
         return rows;
     if (entries.empty()) {
         rows.push_back(winshun::Item("none", chinese ? "没有找到书签文件" : "No bookmarks file found",
-                                     chinese ? "Chrome、Edge、Firefox 的会自动读；其他浏览器的在设置里指定"
-                                             : "Chrome's, Edge's and Firefox's are read on their own; name another browser's in the settings")
+                                     chinese ? "设置里打开着的 Chrome、Edge、Firefox 会自动读；其他浏览器的在设置里指定"
+                                             : "Chrome, Edge and Firefox are read when switched on in the settings; name another browser's file there")
                            .withIcon(kGlyph)
                            .invalid());
     } else {

@@ -140,6 +140,10 @@ public:
 
     // The keywords in use: effective after overrides and conflicts.
     QStringList keywordsOf(QStringView id, QStringView command) const;
+    // A query a plugin wrote with a keyword its manifest declares ("dict
+    // apple"), with the keyword the user has for that command now. As written
+    // when its first word is one in use, or none of the plugin's.
+    QString inUsersKeywords(QStringView id, const QString& query) const;
     std::vector<KeywordConflict> conflicts() const { return m_conflicts; }
 
     // What `text` triggers among the enabled plugins: at most one keyword

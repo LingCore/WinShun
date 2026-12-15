@@ -13,7 +13,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -353,6 +355,156 @@ private slots:
     // Typed with nothing set up: no request goes out, and the rows say what
     // is missing and where the key is got. The dictionary of a model that
     // only translates (Hunyuan-MT) says to take a general one.
+    // Enter on 下载词库 keeps the box open: the row says how far it is, then
+    // the word's rows are there; a download that fails says why, in the row,
+    // which still downloads.
+    void protocolDownloadsWithTheBoxLeftOpen()
+    {
+        // A file of CC-CEDICT's size, so that the check on it passes.
+        std::string text = "銀行 银行 [yin2 hang2] /bank/\n";
+        for (int i = 0; text.size() < 5'200'000; ++i)
+            text += "詞 词" + std::to_string(i) + " [ci2] /a made-up entry to make up the size of the file/\n";
+        mz_zip_archive writer {};
+        void* buffer = nullptr;
+        size_t size = 0;
+        QVERIFY(mz_zip_writer_init_heap(&writer, 0, 0));
+        QVERIFY(mz_zip_writer_add_mem(&writer, "cedict_ts.u8", text.data(), text.size(), MZ_BEST_SPEED));
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&writer, &buffer, &size));
+        const QByteArray zip(static_cast<const char*>(buffer), static_cast<qsizetype>(size));
+        mz_free(buffer);
+        mz_zip_writer_end(&writer);
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QPointer<QTcpSocket> waiting;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                    if (socket->readAll().contains("\r\n\r\n"))
+                        waiting = socket; // answered when the test says
+                });
+            }
+        });
+        const auto answer = [&](const QByteArray& status, const QByteArray& body) {
+            waiting->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            waiting->disconnectFromHost();
+            waiting = nullptr;
+        };
+        qputenv("WINSHUN_TEST_CEDICT_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()) + "/cedict.zip");
+        const auto unset = qScopeGuard([] { qunsetenv("WINSHUN_TEST_CEDICT_URL"); });
+
+        for (const bool fails : {false, true}) {
+            QTemporaryDir data;
+            QVERIFY(data.isValid());
+            Runner plugin;
+            QVERIFY(plugin.process.waitForStarted());
+            plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+                {"settings", Json::Object {{"provider", "none"}}}}, 1);
+            QVERIFY(plugin.answered(1));
+            int id = 1;
+            const auto first = [&] {
+                ++id;
+                plugin.send("query", Json::Object {{"queryId", id}, {"command", "dict"}, {"text", "银行"}}, id);
+                return plugin.answered(id) ? plugin.item(id) : Json();
+            };
+            const Json offered = first();
+            QCOMPARE(offered["id"].toString(), std::string("download"));
+            // Asked again while it stands: Win顺 takes a refresh() only for an
+            // answer that asked for one.
+            QCOMPARE(plugin.replies[id]["result"]["rerun"].toInt(), 1LL);
+            plugin.send("action", Json::Object {{"command", "dict"}, {"action", "download"}, {"item", offered}}, 500);
+            QVERIFY(plugin.answered(500));
+            QCOMPARE(plugin.replies[500]["result"]["effects"].toArray().size(), std::size_t(1));
+            QCOMPARE(plugin.replies[500]["result"]["effects"].toArray()[0]["type"].toString(), std::string("keep"));
+            QVERIFY(QTest::qWaitFor([&] { return !waiting.isNull(); }, 10000));
+            const Json busy = first();
+            QCOMPARE(busy["id"].toString(), std::string("downloading"));
+            QCOMPARE(plugin.replies[id]["result"]["rerun"].toInt(), 1LL);
+            QVERIFY(busy["title"].toString().find("CC-CEDICT") != std::string::npos);
+            const int refreshes = plugin.refreshes;
+            if (fails) {
+                answer("404 Not Found", {});
+            } else {
+                // Half of it, a wait, then a little more: the row says how much
+                // has come, not the title over again nor "0" for a small file.
+                waiting->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(zip.size()) + "\r\n\r\n");
+                waiting->write(zip.first(zip.size() / 2));
+                QTest::qWait(1200);
+                waiting->write(zip.mid(zip.size() / 2, 1000));
+                QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes > refreshes; }, 10000));
+                const std::string line = first()["subtitle"].toString();
+                QVERIFY2(line.starts_with("已下载 ") && line.ends_with(" MB") && line != "已下载 0.0 MB", line.c_str());
+                waiting->write(zip.mid(zip.size() / 2 + 1000));
+                waiting->disconnectFromHost();
+                waiting = nullptr;
+            }
+            // The box is asked to query again when it is over, either way.
+            QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes > refreshes && first()["id"].toString() != "downloading"; }, 30000));
+            const Json after = first();
+            if (fails) {
+                QCOMPARE(after["id"].toString(), std::string("download"));
+                QVERIFY2(after["subtitle"].toString().find("mdbg.net") != std::string::npos, after["subtitle"].toString().c_str());
+                QCOMPARE(after["actions"].toArray()[0]["id"].toString(), std::string("download"));
+            } else {
+                QCOMPARE(after["title"].toString(), std::string("银行  yín háng"));
+                QVERIFY(!plugin.replies[id]["result"]["rerun"].isNumber()); // nothing left to wait for
+            }
+            plugin.send("shutdown", Json::Object {}, 999);
+            QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+        }
+    }
+
+    // A single word translated: under it a row that looks it up in the
+    // dictionary, with what the dictionary says of it (GitHub #731).
+    void protocolOffersTheDictionaryForOneWord()
+    {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile u8(data.filePath(u"cedict_ts.u8"_s));
+        QVERIFY(u8.open(QIODevice::WriteOnly));
+        u8.write("銀行 银行 [yin2 hang2] /bank/\n");
+        u8.close();
+        std::string error;
+        std::atomic_bool canceled = false;
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::Chinese, std::filesystem::path(u8.fileName().toStdWString()),
+                     data.path().toStdString(), canceled, error), error.c_str());
+        LocalModelsStandIn service;
+        QVERIFY(service.listening);
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted());
+        plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+            {"settings", Json::Object {{"provider", "openai"}, {"apiKey", "fixture"}, {"endpoint", service.endpoint()}}}}, 1);
+        QVERIFY(plugin.answered(1));
+        int id = 1;
+        const auto rows = [&](const char* text) {
+            ++id;
+            plugin.send("query", Json::Object {{"queryId", id}, {"command", "tr"}, {"text", text}}, id);
+            return plugin.answered(id) ? plugin.replies[id]["result"]["items"].toArray().size() : std::size_t(0);
+        };
+        QCOMPARE(rows("银行"), std::size_t(3));
+        QCOMPARE(plugin.item(id, 2)["title"].toString(), std::string("查词典：银行"));
+        QCOMPARE(plugin.item(id, 2)["subtitle"].toString(), std::string("yín háng · bank"));
+        QCOMPARE(plugin.item(id, 2)["actions"].toArray()[0]["id"].toString(), std::string("dictionary"));
+        const int asked = id;
+        plugin.send("action", Json::Object {{"command", "tr"}, {"action", "dictionary"}, {"item", plugin.item(asked, 2)}}, 90);
+        QVERIFY(plugin.answered(90));
+        QCOMPARE(plugin.replies[90]["result"]["effects"].toArray()[0]["type"].toString(), std::string("setQuery"));
+        QCOMPARE(plugin.replies[90]["result"]["effects"].toArray()[0]["text"].toString(), std::string("dict 银行"));
+        QCOMPARE(rows("我喜欢苹果。"), std::size_t(2)); // a sentence
+        QCOMPARE(rows("苹果"), std::size_t(2)); // a word the dictionary has not
+        QCOMPARE(rows("two words"), std::size_t(2));
+        QCOMPARE(rows("apple."), std::size_t(3)); // its dictionary not there yet: offered
+        QCOMPARE(plugin.item(id, 2)["title"].toString(), std::string("查词典：apple"));
+        QVERIFY(plugin.item(id, 2)["subtitle"].toString().find("下载") != std::string::npos);
+        // Asked by an AI or the ws command line: the translation alone.
+        plugin.send("query", Json::Object {{"queryId", 50}, {"command", "tr"}, {"text", "银行"}, {"source", "command"}}, 50);
+        QVERIFY(plugin.answered(50));
+        QCOMPARE(plugin.replies[50]["result"]["items"].toArray().size(), std::size_t(2));
+        plugin.send("shutdown", Json::Object {}, 99);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+    }
+
     void protocolSaysWhatIsMissing()
     {
         QTemporaryDir data;
@@ -393,8 +545,7 @@ private slots:
         QVERIFY(plugin.answered(2, 1000));
         QCOMPARE(plugin.item(2)["id"].toString(), std::string("download"));
         QCOMPARE(plugin.item(2)["actions"].toArray()[0]["id"].toString(), std::string("download"));
-        QVERIFY(plugin.item(2)["data"]["japanese"].isBool());
-        QVERIFY(!plugin.item(2)["data"]["japanese"].toBool());
+        QCOMPARE(plugin.item(2)["data"]["book"].toString(), std::string("en"));
         QCOMPARE(plugin.item(2)["actions"].toArray()[1]["id"].toString(), std::string("online"));
         plugin.send("action", Json::Object {{"command", "dict"}, {"action", "online"}, {"item", plugin.item(2)}}, 5);
         QVERIFY(plugin.answered(5));
@@ -402,7 +553,7 @@ private slots:
         QCOMPARE(plugin.replies[5]["result"]["effects"].toArray()[0]["text"].toString(), std::string("dictol hello"));
         plugin.send("query", Json::Object {{"queryId", 2}, {"command", "dict"}, {"text", "ねこ"}}, 3);
         QVERIFY(plugin.answered(3, 1000));
-        QVERIFY(plugin.item(3)["data"]["japanese"].toBool());
+        QCOMPARE(plugin.item(3)["data"]["book"].toString(), std::string("ja"));
         plugin.send("shutdown", Json::Object {}, 4);
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
@@ -1417,8 +1568,8 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
 )csv"));
         std::string error;
         std::atomic_bool canceled = false;
-        QVERIFY2(wsplugin::dict::importFile(false, std::filesystem::path(csv.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), false));
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::English, std::filesystem::path(csv.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::English));
         winshun::Query query;
         query.text = "hello";
         auto rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
@@ -1467,11 +1618,12 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const QByteArray jmdict = R"json({"version":"test","languages":["eng"],"dictDate":"test","commonOnly":false,"dictRevisions":[],"tags":{"n":"noun (common)","v1":"Ichidan verb"},"words":[{"id":"1","kanji":[{"common":true,"text":"猫","tags":[]}],"kana":[{"common":true,"text":"ねこ","tags":[],"appliesToKanji":["*"]}],"sense":[{"partOfSpeech":["n"],"appliesToKanji":["*"],"appliesToKana":["*"],"related":[],"antonym":[],"field":[],"dialect":[],"misc":[],"info":[],"languageSource":[],"gloss":[{"lang":"eng","gender":null,"type":null,"text":"cat"}]}]}]})json";
         QVERIFY(write(json, jmdict));
         error.clear();
-        QVERIFY2(wsplugin::dict::importFile(true, std::filesystem::path(json.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), true));
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::Japanese, std::filesystem::path(json.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::Japanese));
         query.text = "猫";
         rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
-        QCOMPARE(rows.size(), std::size_t(2));
+        QCOMPARE(rows.size(), std::size_t(3)); // and the Chinese dictionary offered under it
+        QCOMPARE(rows[2].id, std::string("download"));
         QCOMPARE(rows[0].subtitle, std::string("JMdict · EDRDG"));
         QVERIFY(rows[1].title.find("cat") != std::string::npos);
         QVERIFY(rows[1].subtitle.find("ねこ") != std::string::npos);
@@ -1483,12 +1635,124 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const auto broken = data.filePath(u"broken.csv"_s);
         QVERIFY(write(broken, "word,translation\nhello,broken\n"));
         error.clear();
-        QVERIFY(!wsplugin::dict::importFile(false, std::filesystem::path(broken.toStdWString()), data.path().toStdString(), canceled, error));
+        QVERIFY(!wsplugin::dict::importFile(wsplugin::dict::Book::English, std::filesystem::path(broken.toStdWString()), data.path().toStdString(), canceled, error));
         QVERIFY(!error.empty());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), false));
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::English));
         query.text = "hello";
         rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
         QVERIFY(rows[2].title.find("话；消息") != std::string::npos);
+    }
+
+    // CC-CEDICT writes tones as numbers and ü as "u:".
+    void pinyinGetsToneMarks_data()
+    {
+        QTest::addColumn<QString>("numbered");
+        QTest::addColumn<QString>("marked");
+        const std::pair<const char*, const char*> rows[] {{"yin2 hang2", "yín háng"}, {"Ping2 guo3", "Píng guǒ"},
+            {"lu:4", "lǜ"}, {"nu:3 er2", "nǚ ér"}, {"liu2 gui4", "liú guì"}, {"xue2 xi2", "xué xí"}, {"dou1", "dōu"},
+            {"zher4 r5", "zhèr r"}, {"ma5", "ma"}, {"T xu4", "T xù"}, {"Ou1 zhou1", "Ōu zhōu"}};
+        for (const auto& [numbered, marked] : rows)
+            QTest::newRow(numbered) << QString::fromUtf8(numbered) << QString::fromUtf8(marked);
+    }
+
+    void pinyinGetsToneMarks()
+    {
+        QFETCH(QString, numbered);
+        QFETCH(QString, marked);
+        QCOMPARE(QString::fromStdString(wsplugin::dict::pinyin(numbered.toStdString())), marked);
+    }
+
+    void chineseDictionaryImportsAndLooksUp()
+    {
+        using wsplugin::dict::Book;
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const auto write = [](const QString& path, const QByteArray& contents) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+        };
+        const std::string root = data.path().toStdString();
+        winshun::Query query;
+        query.text = "银行";
+        auto rows = wsplugin::dict::lookup(query, root, true);
+        QCOMPARE(rows.size(), std::size_t(1)); // not installed: offered
+        QCOMPARE(rows[0].id, std::string("download"));
+        QCOMPARE(rows[0].data["book"].toString(), std::string("zh"));
+
+        const auto u8 = data.filePath(u"cedict_ts.u8"_s);
+        QVERIFY(write(u8, "# CC-CEDICT\r\n#! entries=8\r\n"
+                          "銀行 银行 [yin2 hang2] /bank/CL:家[jia1],個|个[ge4]/\r\n"
+                          "行 行 [hang2] /row/line/\r\n"
+                          "行 行 [xing2] /to walk/to go/capable; see 行走[xing2 zou3]/\r\n"
+                          "行 行 [Xing2] /surname Xing/\r\n"
+                          "蘋果 苹果 [Ping2 guo3] /Apple (American tech company)/\r\n"
+                          "蘋果 苹果 [ping2 guo3] /apple/CL:個|个[ge4]/\r\n"
+                          "傘 伞 [san3] /umbrella; e.g. 打傘|打伞[da3 san3] \"to hold an umbrella\"/\r\n"
+                          "貓 猫 [mao1] /cat/\r\n"
+                          "了解 了解 [liao3 jie3] /to understand/\r\n"
+                          "瞭解 了解 [liao3 jie3] /variant of 了解|了解[liao3 jie3]/\r\n"
+                          "裏 里 [li3] /variant of 裡|里[li3]/\r\n"));
+        std::string error;
+        std::atomic_bool canceled = false;
+        QVERIFY2(wsplugin::dict::importFile(Book::Chinese, std::filesystem::path(u8.toStdWString()), root, canceled, error), error.c_str());
+        QVERIFY(wsplugin::dict::ready(root, Book::Chinese));
+
+        const auto titles = [&](const char* word, bool chinese = true) {
+            query.text = word;
+            rows = wsplugin::dict::lookup(query, root, chinese);
+            QStringList all;
+            for (const auto& row : rows)
+                all.append((row.partOfSpeech.empty() ? QString() : u'[' + QString::fromStdString(row.partOfSpeech) + u"] "_s)
+                    + QString::fromStdString(row.title));
+            return all;
+        };
+        QCOMPARE(titles("银行"), (QStringList {u"银行  yín háng"_s, u"bank"_s, u"[量词] 家 jiā、个 gè"_s}));
+        QCOMPARE(rows[0].subtitle, std::string("CC-CEDICT · CC BY-SA 4.0 · 繁 銀行"));
+        QCOMPARE(rows[0].copy, std::string("银行"));
+        QCOMPARE(titles("銀行", false), (QStringList {u"銀行  yín háng"_s, u"bank"_s, u"[CL] 家 jiā, 个 gè"_s}));
+        QCOMPARE(rows[0].subtitle, std::string("CC-CEDICT · CC BY-SA 4.0 · Simplified 银行"));
+        // Read two ways, a section each: the reading with more to it first (the
+        // file's order puts rare ones ahead), a surname's after the words.
+        QCOMPARE(titles("行"), (QStringList {u"行"_s, u"xíng"_s, u"to walk; to go; capable; see 行走 (xíng zǒu)"_s,
+            u"háng"_s, u"row; line"_s, u"Xíng"_s, u"surname Xing"_s}));
+        QCOMPARE(rows[1].presentation, std::string("heading"));
+        QCOMPARE(titles("苹果"), (QStringList {u"苹果"_s, u"píng guǒ"_s, u"apple"_s, u"[量词] 个 gè"_s,
+            u"Píng guǒ"_s, u"Apple (American tech company)"_s}));
+        QCOMPARE(titles("伞").value(1), u"umbrella; e.g. 打伞 (dǎ sǎn) \"to hold an umbrella\""_s);
+        // A traditional form's "variant of" itself says nothing beside the
+        // word's own senses; alone, it is all there is.
+        QCOMPARE(titles("了解"), (QStringList {u"了解  liǎo jiě"_s, u"to understand"_s}));
+        QCOMPARE(titles("里"), (QStringList {u"里  lǐ"_s, u"variant of 里 (lǐ)"_s}));
+        QCOMPARE(titles("没有这个词"), (QStringList {u"词库中没有这个词"_s}));
+
+        // A Japanese word too: the Chinese first, the Japanese under it.
+        const auto json = data.filePath(u"fixture.json"_s);
+        QVERIFY(write(json, R"json({"tags":{"n":"noun (common)"},"words":[{"id":"1","kanji":[{"text":"猫"}],"kana":[{"text":"ねこ","appliesToKanji":["*"]}],"sense":[{"partOfSpeech":["n"],"appliesToKanji":["*"],"appliesToKana":["*"],"field":[],"dialect":[],"misc":[],"info":[],"gloss":[{"lang":"eng","text":"cat (ja)"}]}]}]})json"));
+        QVERIFY2(wsplugin::dict::importFile(Book::Japanese, std::filesystem::path(json.toStdWString()), root, canceled, error), error.c_str());
+        QCOMPARE(titles("猫"), (QStringList {u"猫  māo"_s, u"cat"_s, u"JMdict · 日语 · EDRDG"_s, u"[n.] cat (ja)"_s}));
+    }
+
+    // Before the Chinese dictionary is installed, a word Japanese has too is
+    // shown, and the Chinese one is offered under it.
+    void aJapaneseWordStillShowsWithoutTheChineseDictionary()
+    {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const std::string root = data.path().toStdString();
+        QFile json(data.filePath(u"fixture.json"_s));
+        QVERIFY(json.open(QIODevice::WriteOnly));
+        json.write(R"json({"tags":{},"words":[{"id":"1","kanji":[{"text":"猫"}],"kana":[{"text":"ねこ","appliesToKanji":["*"]}],"sense":[{"partOfSpeech":["n"],"appliesToKanji":["*"],"appliesToKana":["*"],"field":[],"dialect":[],"misc":[],"info":[],"gloss":[{"lang":"eng","text":"cat"}]}]}]})json");
+        json.close();
+        std::string error;
+        std::atomic_bool canceled = false;
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::Japanese, std::filesystem::path(json.fileName().toStdWString()), root, canceled, error), error.c_str());
+        winshun::Query query;
+        query.text = "猫";
+        const auto rows = wsplugin::dict::lookup(query, root, true);
+        QCOMPARE(rows.size(), std::size_t(3));
+        QCOMPARE(rows[0].subtitle, std::string("JMdict · EDRDG"));
+        QCOMPARE(rows[2].id, std::string("download"));
+        QCOMPARE(rows[2].data["book"].toString(), std::string("zh"));
     }
 
     void onlineDictionaryParsesDefinitionsAndProvenance()
@@ -1743,14 +2007,14 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         for (const char* name : {"jmdict-eng-3.6.2.json", "jmdict-eng-3.6.2+20261208010459.json", "nested/data.json"}) {
             QVERIFY2(place(zipOf(name, payload)), name);
             std::string error;
-            QVERIFY2(wsplugin::dict::extractJson(archive, json, canceled, error), name);
+            QVERIFY2(wsplugin::dict::extractFile(archive, ".json", json, canceled, error), name);
             QFile extracted(data.filePath(u"jmdict.json"_s));
             QVERIFY(extracted.open(QIODevice::ReadOnly));
             QCOMPARE(extracted.readAll().toStdString(), payload);
         }
         QVERIFY(place(zipOf("notes.txt", "x")));
         std::string error;
-        QVERIFY(!wsplugin::dict::extractJson(archive, json, canceled, error));
+        QVERIFY(!wsplugin::dict::extractFile(archive, ".json", json, canceled, error));
         QVERIFY(!error.empty());
     }
 

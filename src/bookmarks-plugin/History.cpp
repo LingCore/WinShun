@@ -70,9 +70,9 @@ std::string join(std::initializer_list<const std::string*> parts)
 
 } // namespace
 
-std::vector<std::string> historyFiles(const std::string& localAppData, const std::string& extraFile)
+std::vector<std::string> historyFiles(const std::string& localAppData, const std::string& extraFile, Browsers browsers)
 {
-    std::vector<std::string> files = profileFiles(localAppData, {L"\\History"});
+    std::vector<std::string> files = profileFiles(localAppData, {L"\\History"}, browsers);
     const std::size_t slash = extraFile.find_last_of("\\/");
     if (slash != std::string::npos) {
         const std::string beside = extraFile.substr(0, slash + 1) + "History";

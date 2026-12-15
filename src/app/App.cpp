@@ -2736,6 +2736,7 @@ void App::applySettings(bool initial)
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }
+    m_backup->setKeep(m_settings.backupKeep);
     m_backup->setFolder(m_settings.backupFolder);
     if (m_sync) {
         // Besides the backup folder, settings sync can go through the cloud
@@ -3108,15 +3109,21 @@ namespace {
 
 constexpr QStringView kScreenshotPlugin = u"winshun.capture";
 
+const plugin::Command* commandOf(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId)
+{
+    const plugin::Entry* entry = catalog.find(pluginId);
+    if (!entry || !entry->manifest)
+        return nullptr;
+    const auto command = std::ranges::find(entry->manifest->commands, commandId, &plugin::Command::id);
+    return command == entry->manifest->commands.end() ? nullptr : &*command;
+}
+
 // The item a plugin command's own shortcut runs (Command::shortcutRuns);
 // empty: it opens the search box.
 QString shortcutRuns(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId)
 {
-    const plugin::Entry* entry = catalog.find(pluginId);
-    if (!entry || !entry->manifest)
-        return {};
-    const auto command = std::ranges::find(entry->manifest->commands, commandId, &plugin::Command::id);
-    return command == entry->manifest->commands.end() ? QString() : command->shortcutRuns;
+    const plugin::Command* command = commandOf(catalog, pluginId, commandId);
+    return command ? command->shortcutRuns : QString();
 }
 
 // A picture the screenshot plugin hands over (clipboard_add_image): its
@@ -3435,6 +3442,7 @@ void App::setUpAppTools()
             }
             const bool copy = arguments.value(u"copy"_s).toBool(true);
             const bool screenshot = arguments.value(u"screenshot"_s).toBool();
+            const bool quiet = arguments.value(u"quiet"_s).toBool(); // the plugin sounded its copy itself
             const QString imageOrigin = arguments.value(u"origin"_s).toString();
             if (imageOrigin.toUtf8().size() > 96 || imageOrigin.contains(QChar::Null)) {
                 done(toolError(u"origin must be at most 96 UTF-8 bytes without NUL"_s));
@@ -3465,7 +3473,7 @@ void App::setUpAppTools()
                 }).detach();
                 return;
             }
-            std::thread([self, file, project, copy, screenshot, imageOrigin, words = std::move(words), done = std::move(done)]() mutable {
+            std::thread([self, file, project, copy, screenshot, quiet, imageOrigin, words = std::move(words), done = std::move(done)]() mutable {
                 QImage image = readHandedPicture(file);
                 QByteArray bytes;
                 if (!project.isEmpty()) {
@@ -3476,7 +3484,7 @@ void App::setUpAppTools()
                 QFile::remove(file);
                 if (!project.isEmpty())
                     QFile::remove(project);
-                QMetaObject::invokeMethod(qApp, [self, image = std::move(image), bytes = std::move(bytes), copy, screenshot, imageOrigin,
+                QMetaObject::invokeMethod(qApp, [self, image = std::move(image), bytes = std::move(bytes), copy, screenshot, quiet, imageOrigin,
                                                     words = std::move(words), done = std::move(done)]() mutable {
                     if (!self)
                         return;
@@ -3486,7 +3494,7 @@ void App::setUpAppTools()
                     }
                     const bool remember = self->m_settings.shouldRecordClipboardImage(copy, screenshot, self->m_clipboardPaused);
                     if (copy)
-                        self->m_clipboard->copyImage(image, remember, screenshot, std::move(bytes), imageOrigin, std::move(words));
+                        self->m_clipboard->copyImage(image, remember, screenshot, std::move(bytes), imageOrigin, std::move(words), quiet);
                     else if (remember)
                         self->m_clipboard->recordImage(image, std::move(bytes), screenshot, std::move(words));
                     done({{{u"kept"_s, remember}}});
@@ -4689,13 +4697,57 @@ void App::commandHotkey(const QString& keys)
             m_triggers->decided("hide");
         return;
     }
+    // Translate's and the like: the words selected in the program in front
+    // come along (GitHub #725). Read before the search box takes the front.
+    const plugin::Command* command = commandOf(m_pluginHost->catalog(), pressed->plugin, pressed->command);
+    DWORD front = 0;
+    ::GetWindowThreadProcessId(::GetForegroundWindow(), &front);
+    if (command && command->shortcutTakesSelection && front != ::GetCurrentProcessId()) {
+        // With nothing selected, and in a program slow to answer Ctrl+C, the
+        // box opens first; words that come later go into it if it still
+        // stands as opened.
+        const auto open = [self = QPointer<App>(this), typed, asked = ++m_selectionAsk,
+                              opened = std::make_shared<bool>(false)](const QString& words) {
+            if (!self || asked != self->m_selectionAsk) // a later press reads for itself
+                return;
+            if (!std::exchange(*opened, true)) {
+                self->openCommand(typed, words);
+            } else if (!words.isEmpty() && self->m_launcher->query() == typed
+                && (self->launcherShown() || self->m_launcherReveal.pending())) {
+                self->m_launcher->setQuery(typed + words);
+                self->selectWords(typed, words);
+            }
+        };
+        selection::run({{u"copy"_s, true}},
+            [open](const mcp::ToolResult& result) { open(result.structured.value(u"text"_s).toString().simplified()); },
+            [open] { open({}); });
+        return;
+    }
+    openCommand(typed, {});
+}
+
+void App::openCommand(const QString& typed, const QString& words)
+{
+    if (!m_launcher || !m_window)
+        return;
     if (clipboardInCharge())
         hideClipboard();
     if (m_triggers)
         m_triggers->decided("command", TriggerWindow::Launcher);
-    showLauncher(typed);
+    showLauncher(typed + words);
+    if (!words.isEmpty())
+        selectWords(typed, words);
     if (!m_launcherReveal.pending())
         openingSeen(TriggerWindow::Launcher);
+}
+
+// The words that came with a command's shortcut selected, so that typing
+// replaces them: backwards, and from the start, so that a long text does not
+// scroll the keyword out of sight.
+void App::selectWords(const QString& typed, const QString& words)
+{
+    emit m_launcher->selectionRequested(0, 0);
+    emit m_launcher->selectionRequested(static_cast<int>(typed.size() + words.size()), static_cast<int>(typed.size()));
 }
 
 QVariantList App::entryHotkeyRows() const
@@ -12292,7 +12344,7 @@ void App::createPluginHost()
     // top (openedFromToast). Nothing once the plugin is off. Win顺's own
     // notifications win over it (MessageWindow: it waits while one is up).
     connect(m_pluginHost.get(), &plugin::Host::toastRequested, this,
-        [this](const QString& id, const QString& title, const QString& text, const plugin::Effects& click) {
+        [this](const QString& id, const QString& title, const QString& text, const plugin::Effects& click, bool silent) {
             std::function<void()> onClick;
             if (!click.isEmpty()) {
                 onClick = [this, id, click] {
@@ -12314,7 +12366,7 @@ void App::createPluginHost()
                     m_launcher->applyPluginEffects(id, effects);
                 };
             }
-            m_messages->showNotification(title, text, std::move(onClick), id);
+            m_messages->showNotification(title, text, std::move(onClick), id, silent);
         });
     // A button on its card that shows its list (云备份's 查看备份): the
     // launcher with those words, over the settings window it was clicked in.

@@ -6035,6 +6035,34 @@ private slots:
         }
     }
 
+    // A plugin writes the keyword it declares; the user has renamed it: theirs
+    // goes in, so that "look this up" does not turn into a file search.
+    void aPluginsQueryFollowsTheUsersKeyword()
+    {
+        Fixture f;
+        Spec spec;
+        spec.args = {u"--toast"_s};
+        spec.permissions = {u"notifications"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->setKeywordOverrides({{u"test.fake/main"_s, {u"ff"_s}}});
+        const Catalog& catalog = f.host->catalog();
+        const auto written = [&](const QString& query) { return catalog.inUsersKeywords(u"test.fake"_s, query); };
+        QCOMPARE(written(u"fk apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"FK apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"fk"_s), u"ff"_s);
+        QCOMPARE(written(u"ff apple"_s), u"ff apple"_s);
+        QCOMPARE(written(u"fkx apple"_s), u"fkx apple"_s);
+        QCOMPARE(catalog.inUsersKeywords(u"test.other"_s, u"fk apple"_s), u"fk apple"_s);
+        std::vector<Effects> clicks;
+        QObject::connect(f.host.get(), &Host::toastRequested,
+            [&](const QString&, const QString&, const QString&, const Effects& click, bool) { clicks.push_back(click); });
+        QVERIFY(f.host->query(u"ff a"_s, Scope::All, 1));
+        QVERIFY2(QTest::qWaitFor([&] { return clicks.size() == 1; }, 6000), qPrintable(f.logs.join(u'\n')));
+        const auto set = std::ranges::find(clicks[0], Effect::Kind::SetQuery, &Effect::kind);
+        QVERIFY(set != clicks[0].end()); // the plugin's own list still
+        QCOMPARE(set->text, u"ff a"_s);
+    }
+
     // Toasts (winshun/notify with "toast"): with the notifications
     // permission, at most one per kToastGapMs (the newest waiting wins),
     // the words capped, a click's effects parsed; nothing of them logged.
@@ -6048,14 +6076,16 @@ private slots:
         struct Toast {
             QString plugin, title, text;
             Effects click;
+            bool silent;
             qint64 at;
         };
         std::vector<Toast> toasts;
         QElapsedTimer clock;
         clock.start();
-        QObject::connect(f.host.get(), &Host::toastRequested, [&](const QString& plugin, const QString& title, const QString& text, const Effects& click) {
-            toasts.push_back({plugin, title, text, click, clock.elapsed()});
-        });
+        QObject::connect(f.host.get(), &Host::toastRequested,
+            [&](const QString& plugin, const QString& title, const QString& text, const Effects& click, bool silent) {
+                toasts.push_back({plugin, title, text, click, silent, clock.elapsed()});
+            });
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(QTest::qWaitFor([&] { return toasts.size() == 1; }, 6000), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(toasts[0].plugin, u"test.fake"_s);
@@ -6078,6 +6108,9 @@ private slots:
         QVERIFY(f.waitFinal(3));
         QVERIFY(QTest::qWaitFor([&] { return toasts.size() == 2; }, 5000));
         QCOMPARE(toasts[1].title, u"插件「假插件」：t:c"_s);
+        // Without Windows' sound only when asked (GitHub #727).
+        QVERIFY(!toasts[0].silent);
+        QVERIFY(toasts[1].silent);
         const qint64 gap = toasts[1].at - toasts[0].at;
         QVERIFY2(gap >= Host::kToastGapMs - 100, qPrintable(QString::number(gap)));
         QTest::qWait(600);
@@ -7023,7 +7056,9 @@ private slots:
         Spec spec;
         spec.permissions = {u"ui"_s};
         spec.extra = {{u"settingsWindow"_s, true}};
-        spec.runtimeExtra = {{u"timeoutMs"_s, 200}};
+        // Only the hanging one is to run out of time: a busy PC can take
+        // longer than 200 ms to start a process that fails at once.
+        spec.runtimeExtra = {{u"timeoutMs"_s, option == u"--hang-initialize"_s ? 200 : 4000}};
         spec.args = {option};
         QVERIFY(!f.install(spec).isEmpty());
         f.host->requestSettings(spec.id, [&](bool ok, const QString& why) { QVERIFY(!ok); error = why; ++replies; });
@@ -7777,6 +7812,25 @@ private slots:
             R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","shortcutRuns":"go","run":{"folder":"C:\\"}}]})",
             &error));
         QVERIFY2(error.contains(u"commands[0].shortcutRuns 需要插件进程"_s), qPrintable(error));
+    }
+
+    // GitHub #725: translate's shortcuts take the words selected in front
+    // along; other commands' do not unless they say so.
+    void commandShortcutTakesSelection()
+    {
+        QString error;
+        const auto translate = Manifest::load(
+            QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/translate-plugin/package/plugin.json"_s), &error);
+        QVERIFY2(translate, qPrintable(error));
+        for (const Command& command : translate->commands)
+            QVERIFY2(command.shortcutTakesSelection, qPrintable(command.id));
+        const auto plain = Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(plain && !plain->commands.first().shortcutTakesSelection, qPrintable(error));
+        QVERIFY(!Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","shortcutTakesSelection":1,"run":{"folder":"C:\\"}}]})",
+            &error));
+        QVERIFY2(error.contains(u"commands[0].shortcutTakesSelection 要是布尔值"_s), qPrintable(error));
     }
 
     void captureManifestAllowsRecordingWorker()

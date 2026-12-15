@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -88,6 +89,7 @@ struct Job {
     std::string key; // the command, the text and the settings it is for
     std::string text;
     std::string target;
+    wsplugin::dict::Options dictionary; // for the row under a single word's translation
     bool local = false;
     Clock::time_point started = Clock::now();
     std::atomic_bool canceled = false;
@@ -129,8 +131,8 @@ protected:
         if (q.command == "dictol")
             return wsplugin::dict::lookupOnline(q, chinese());
         if (q.command == "dict") {
-            auto rows = wsplugin::dict::lookup(q, dataDir(), chinese(), dictionaryOptions(settings()));
-            if (dictionaryOptions(settings()).autoOnline && wsplugin::dict::englishQuery(q.text)) {
+            auto rows = withDownload(wsplugin::dict::lookup(q, dataDir(), chinese(), dictionaryOptions(settings())), chinese());
+            if (dictionaryOptions(settings()).autoOnline && wsplugin::dict::englishQuery(q.text) && !downloading(rows)) {
                 winshun::Query online = q;
                 online.text = wsplugin::dict::onlineTerm(q);
                 return wsplugin::dict::withOnline(rows, wsplugin::dict::lookupOnline(online, chinese()), dictionaryOptions(settings()).rowsPerSource);
@@ -140,7 +142,9 @@ protected:
         const tr::Settings s = serviceFor(tr::settingsFrom(settings()), q);
         if (auto early = gate(q, s, chinese()))
             return *early;
-        return once(q, s, chinese(), q.source == "command" ? kCommandBudgetMs : kBudgetMs, links()).items;
+        Outcome outcome = once(q, s, chinese(), q.source == "command" ? kCommandBudgetMs : kBudgetMs, links());
+        addDictionaryRow(outcome, q, s, chinese(), dictionaryOptions(settings()));
+        return outcome.items;
     }
 
     void queryAsync(const winshun::Query& q, std::function<void(Json)> reply) override
@@ -166,9 +170,13 @@ protected:
             const bool english = wsplugin::dict::englishQuery(q.text);
             if (options.autoOnline && english) {
                 m_worker = std::thread([this, q, zh, options, root, reply = std::move(reply)] {
-                    const Items local = wsplugin::dict::lookup(q, root, zh, options);
+                    const Items local = withDownload(wsplugin::dict::lookup(q, root, zh, options), zh);
                     if (m_canceled)
                         return;
+                    if (downloading(local)) { // nothing online every second meanwhile
+                        reply(dictionaryAnswer(local));
+                        return;
+                    }
                     winshun::Query online = q;
                     online.text = wsplugin::dict::onlineTerm(q);
                     const Items remote = wsplugin::dict::lookupOnline(online, zh, &m_canceled);
@@ -177,13 +185,14 @@ protected:
                 });
                 return;
             }
-            reply(itemsAnswer(Outcome {wsplugin::dict::lookup(q, root, zh, options), false}));
+            reply(dictionaryAnswer(withDownload(wsplugin::dict::lookup(q, root, zh, options), zh)));
             return;
         }
-        m_worker = std::thread([this, q, snapshot, zh, settingsLinks, reply = std::move(reply)] {
+        const wsplugin::dict::Options dictionary = dictionaryOptions(settingsSnapshot);
+        m_worker = std::thread([this, q, snapshot, zh, settingsLinks, dictionary, reply = std::move(reply)] {
             Json answer;
             try {
-                answer = respond(q, serviceFor(snapshot, q), zh, settingsLinks);
+                answer = respond(q, serviceFor(snapshot, q), zh, settingsLinks, dictionary);
             } catch (const std::exception&) {
                 answer = itemsAnswer({{tr::failedRow(zh ? "无法完成请求" : "Could not complete the request", zh)}});
             }
@@ -253,12 +262,19 @@ protected:
         // 打开本地模型: their card, where the model is downloaded or chosen.
         if (a.trigger == "status" && a.action == "localmodel")
             return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
-        if (a.command == "dict" && a.action == "download")
-            startDictionaryDownload(a.item["data"]["japanese"].toBool());
+        if (a.command == "dict" && a.action == "download") {
+            startDictionaryDownload(wsplugin::dict::bookFromId(a.item["data"]["book"].toString()));
+            return {winshun::effect::keep()}; // the row says how far it is, then the words are there
+        }
         if ((a.command == "dict" || a.command == "dictol") && a.action == "online") {
             const std::string term = a.item["data"]["onlineTerm"].toString();
             if (!term.empty())
                 return {winshun::effect::setQuery("dictol " + term)};
+        }
+        if (a.command == "tr" && a.action == "dictionary") {
+            // "dict": Win顺 puts the user's keyword for it in its place.
+            if (const std::string word = a.item["data"]["word"].toString(); !word.empty())
+                return {winshun::effect::setQuery("dict " + word)};
         }
         if (a.command == "dict" && a.action == "copy")
             return {winshun::effect::copy(a.item["copy"].toString()), winshun::effect::hide()};
@@ -282,7 +298,69 @@ private:
     bool statusLinks() const { return capabilities()["statusLinks"].toBool(); }
     bool statusCards() const { return capabilities()["statusCards"].toBool(); }
 
-    void startDictionaryDownload(bool japanese)
+    // The dictionary being downloaded, or whose download did not finish, and
+    // what its row says meanwhile.
+    struct Download {
+        std::optional<wsplugin::dict::Book> book;
+        bool busy = false;
+        std::string line;
+    };
+
+    // The box is asked to query again: how far it is, or that it is over.
+    void showDownload(std::optional<wsplugin::dict::Book> book, bool busy, std::string line)
+    {
+        {
+            const std::lock_guard lock(m_downloadMutex);
+            m_download = {book, busy, std::move(line)};
+        }
+        refresh();
+    }
+
+    // The download row of a dictionary on its way says how far it is; of one
+    // that did not arrive, why, and Enter there tries again.
+    Items withDownload(Items rows, bool zh)
+    {
+        Download now;
+        {
+            const std::lock_guard lock(m_downloadMutex);
+            now = m_download;
+        }
+        if (!now.book)
+            return rows;
+        for (Item& row : rows) {
+            if (row.id != "download")
+                continue;
+            const auto book = wsplugin::dict::bookFromId(row.data["book"].toString());
+            if (book != *now.book) {
+                if (now.busy)
+                    row.subtitle = zh ? "另一本词库正在下载，下完再按 Enter" : "Another dictionary is downloading: press Enter once it is done";
+            } else if (now.busy) {
+                const std::string name = wsplugin::dict::source(book).name;
+                row = Item("downloading", zh ? "正在下载" + name + "离线词库" : "Downloading the offline " + name + " dictionary", now.line)
+                          .withIcon("glyph:U+E8C1").invalid();
+            } else {
+                row.subtitle = now.line;
+            }
+        }
+        return rows;
+    }
+
+    static bool downloading(const Items& rows)
+    {
+        return std::any_of(rows.begin(), rows.end(), [](const Item& row) { return row.id == "downloading"; });
+    }
+
+    // Asked again every second while a download is offered or under way: the
+    // box then shows it start, go on and end.
+    static Json dictionaryAnswer(const Items& rows)
+    {
+        Json answer = itemsAnswer(Outcome {rows, false});
+        if (std::any_of(rows.begin(), rows.end(), [](const Item& row) { return row.id == "download" || row.id == "downloading"; }))
+            answer.set("rerun", 1);
+        return answer;
+    }
+
+    void startDictionaryDownload(wsplugin::dict::Book book)
     {
         if (m_dictionaryBusy.exchange(true))
             return;
@@ -292,36 +370,43 @@ private:
         const std::string root = dataDir();
         const std::string locale = chinese() ? "zh" : "en";
         status(chinese() ? "正在下载离线词库…" : "Downloading the offline dictionary…", 0, "busy");
-        m_dictionaryWorker = std::thread([this, japanese, root, locale] {
+        showDownload(book, true, chinese() ? "正在连接…" : "Connecting…");
+        m_dictionaryWorker = std::thread([this, book, root, locale] {
+            const std::string host = book == wsplugin::dict::Book::Chinese ? "mdbg.net" : "GitHub";
             std::string error;
             auto lastProgress = Clock::now();
-            const auto progress = [this, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
+            const auto progress = [this, book, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
                 if (Clock::now() - lastProgress < 1s)
                     return;
-                const std::string message = importing
-                    ? (locale == "zh" ? "正在建立离线词库索引：" : "Building the offline dictionary index: ") + std::to_string(rows)
-                    : (locale == "zh" ? "正在下载离线词库 " : "Downloading offline dictionary ") + std::to_string(bytes / (1024 * 1024)) + " MiB";
-                status(message, -1, "busy");
+                const bool zh = locale == "zh";
+                // The row's line has the title over it; the status stands alone.
+                const std::string line = importing
+                    ? std::format("{}{}{}", zh ? "正在建立索引：" : "Indexing: ", rows, zh ? " 条" : " entries")
+                    : std::format("{}{:.1f} MB", zh ? "已下载 " : "Downloaded ", bytes / (1024.0 * 1024.0));
+                status((zh ? "离线词库：" : "Offline dictionary: ") + line, -1, "busy");
+                showDownload(book, true, line);
                 lastProgress = Clock::now();
             };
-            const bool ok = wsplugin::dict::download(japanese, root, m_dictionaryCanceled, error, progress);
+            const bool ok = wsplugin::dict::download(book, root, m_dictionaryCanceled, error, progress);
             if (m_dictionaryCanceled) {
                 m_dictionaryBusy = false;
                 return;
             }
+            m_dictionaryBusy = false; // before the box hears of it: Enter may try again
             if (ok) {
                 status(locale == "zh" ? "离线词库已下载，查词可离线使用" : "Offline dictionary downloaded and ready", -1, "ok");
-                refresh();
+                showDownload(std::nullopt, false, {});
             } else {
                 // A download that did not finish is nearly always the network (GitHub is slow or blocked in places):
                 // say so, and that Enter tries again, instead of the internal code.
                 const bool network = error.starts_with("Dictionary download incomplete");
-                status(network
-                        ? (locale == "zh" ? "词库没下载完整，可能连不上 GitHub；回车可重试" : "The dictionary did not finish downloading, possibly because GitHub is unreachable. Press Enter to retry")
-                        : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error,
-                    -1, "error");
+                const std::string why = network
+                    ? (locale == "zh" ? "词库没下载完整，可能连不上 " + host + "；回车可重试"
+                                      : "Did not finish: " + host + " may be unreachable. Enter tries again")
+                    : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error;
+                status(why, -1, "error");
+                showDownload(book, false, why);
             }
-            m_dictionaryBusy = false;
         });
     }
 
@@ -442,14 +527,28 @@ private:
         return settings.provider == "none" || (tr::needsKey(settings) && settings.key.empty());
     }
 
-    Json respond(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
+    Json respond(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks,
+        const wsplugin::dict::Options& dictionary)
     {
         if (auto early = gate(q, settings, zh))
             return itemsAnswer({std::move(*early)});
         // Typed in the launcher, to a chat service: a job that streams.
         if (q.source != "command" && tr::chatService(settings))
-            return fromJob(q, settings, zh, settingsLinks);
-        return itemsAnswer(once(q, settings, zh, q.source == "command" ? kCommandBudgetMs : kBudgetMs, settingsLinks));
+            return fromJob(q, settings, zh, settingsLinks, dictionary);
+        Outcome outcome = once(q, settings, zh, q.source == "command" ? kCommandBudgetMs : kBudgetMs, settingsLinks);
+        addDictionaryRow(outcome, q, settings, zh, dictionary);
+        return itemsAnswer(outcome);
+    }
+
+    // Under a translation typed in the launcher: the dictionary's row, when
+    // what was translated is a single word.
+    void addDictionaryRow(Outcome& outcome, const winshun::Query& q, const tr::Settings& settings, bool zh,
+        const wsplugin::dict::Options& dictionary) const
+    {
+        if (q.command != "tr" || q.source == "command" || !outcome.cacheable) // cacheable: a translation came
+            return;
+        if (auto row = wsplugin::dict::wordRow(tr::translationInput(q.text, settings.target).text, dataDir(), zh, dictionary))
+            outcome.items.push_back(std::move(*row));
     }
 
     // The rows for what a service answered (or did not).
@@ -555,7 +654,8 @@ private:
     // The launcher's query to a chat service: the job for this text (started
     // when there is none), its outcome when it has one within a moment, else
     // what has come so far and `rerun` (the job's refresh() asks sooner).
-    Json fromJob(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks)
+    Json fromJob(const winshun::Query& q, const tr::Settings& settings, bool zh, bool settingsLinks,
+        const wsplugin::dict::Options& dictionary)
     {
         const tr::TranslationInput input = q.command == "aidict"
             ? tr::TranslationInput {winshun::trim(q.text), settings.target.empty() ? "auto" : settings.target}
@@ -578,6 +678,7 @@ private:
                 job->text = text;
                 job->target = target;
                 job->local = settings.provider == "local";
+                job->dictionary = dictionary;
                 m_job = job;
                 fresh = true;
             }
@@ -665,6 +766,7 @@ private:
         if (job.canceled)
             return;
         Outcome outcome = conclude(q, settings, response, &stream, job.text, job.target, zh, settingsLinks);
+        addDictionaryRow(outcome, q, settings, zh, job.dictionary);
         {
             const std::lock_guard lock(job.mutex);
             job.outcome = std::move(outcome);
@@ -799,6 +901,8 @@ private:
     std::thread m_dictionaryWorker;
     std::atomic_bool m_dictionaryCanceled = false;
     std::atomic_bool m_dictionaryBusy = false;
+    std::mutex m_downloadMutex; // m_download
+    Download m_download;
     std::thread m_worker;
     std::atomic_bool m_canceled = false;
     long long m_queryId = 0;

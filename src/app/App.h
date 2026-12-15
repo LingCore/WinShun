@@ -496,6 +496,10 @@ private:
     void applyPluginHotkeysSuspended();
     void applyCommandHotkeys();
     void commandHotkey(const QString& keys);
+    // The search box with a command's keyword (`typed`) and, after it and
+    // selected, the words read for it (Command::shortcutTakesSelection).
+    void openCommand(const QString& typed, const QString& words);
+    void selectWords(const QString& typed, const QString& words);
     // The favorites' own shortcuts (Favorite::hotkey, GitHub #619), through
     // the same registrar: those whose keys are nobody else's (Win顺's own, an
     // entry's, a command's, a favorite's before it); why the others do not
@@ -1246,6 +1250,7 @@ private:
     std::vector<EntryHotkey> m_entryHotkeys; // registered (applyEntryHotkeys)
     QList<Settings::CommandHotkey> m_commandHotkeys; // registered (applyCommandHotkeys)
     QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    int m_selectionAsk = 0; // the selection being read for a command (openCommand)
     struct FavoriteHotkey {
         QString path; // the favorite's
         QString keys;

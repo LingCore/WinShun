@@ -438,9 +438,10 @@ public:
     // (opaque bytes, empty: none), kept with the history entry.
     // `words`: the text in the picture, read already by whoever hands it over
     // (the screenshot's pre-scan), kept as its words instead of reading it
-    // again; none: read here, as any picture.
+    // again; none: read here, as any picture. `quiet`: its copy was heard
+    // already (the screenshot's shutter), so no 复制提示音 (GitHub #727).
     void copyImage(const QImage& image, bool remember, bool screenshot = false, QByteArray project = {}, QString imageOrigin = {},
-        std::optional<QString> words = {});
+        std::optional<QString> words = {}, bool quiet = false);
     // A picture (saved, pinned) as an entry in the history only:
     // the system clipboard is left alone and nothing is announced. Subject to
     // the same recording switch and pause; the same pixels again move that entry to the top.
@@ -682,11 +683,12 @@ private:
         const std::vector<const Clip*>& clips, bool plainText, QString* problem, HWND target = nullptr) const;
     void startPaste(ClipWrite write, Into into, std::vector<qint64> touched, QString done);
     void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, QString imageOrigin = {},
-        std::optional<QString> words = {});
+        std::optional<QString> words = {}, bool quiet = false);
     // copyImage's (and recordImage's), encoded
     // `image`: the pixels `png` was made of, for the clipboard (none for the history alone).
     void storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember, bool screenshot,
-        const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words);
+        const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words,
+        bool quiet);
     void onWritten(std::optional<DWORD> sequence);
     void reactivateTarget(); // m_pasteWindow, in front all along, if it reads the clipboard only as it comes
     void returnToField(QString text); // `text` typed into it; none: Esc

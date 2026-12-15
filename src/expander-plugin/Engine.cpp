@@ -397,10 +397,11 @@ bool Engine::expand(const Match& m, const KBDLLHOOKSTRUCT* end, std::wstring_vie
     const std::wstring abbreviation = m_typed.substr(m_typed.size() - m.typedLength);
     // With "instant" the abbreviation's last character is this key's, held back: not typed yet.
     const std::size_t typed = codePoints(abbreviation) - (end ? 0 : 1);
+    const Ending after = ending(abbreviation, m.text, endChars, s->dropSpace);
     std::vector<INPUT> input;
     addBackspaces(input, typed);
     addText(input, m.text);
-    if (end) // the key that ended it, as pressed (its release goes through)
+    if (end && after.sendKey) // the key that ended it, as pressed (its release goes through)
         input.push_back([&] {
             INPUT in {};
             in.type = INPUT_KEYBOARD;
@@ -414,12 +415,12 @@ bool Engine::expand(const Match& m, const KBDLLHOOKSTRUCT* end, std::wstring_vie
         return false;
     ++m_expanded;
 
-    // Backspace next takes it back; not after Enter or Tab (they did
-    // something more), nor a phrase of several lines (a program may indent them).
+    // What was typed goes on from the end key, where one went: not from
+    // Enter or Tab, nor from a space that only triggered.
     const bool lineKey = !endChars.empty() && (endChars.front() == L'\r' || endChars.front() == L'\t');
-    m_typed = lineKey ? std::wstring() : std::wstring(endChars);
-    if (!lineKey && m.text.find(L'\n') == std::wstring::npos)
-        m_undo = Undo {codePoints(m.text) + codePoints(endChars), abbreviation + std::wstring(endChars)};
+    m_typed = after.sendKey && !lineKey ? std::wstring(endChars) : std::wstring();
+    if (after.undoErase > 0) // Backspace next takes it back
+        m_undo = Undo {after.undoErase, after.undoText};
     return true;
 }
 

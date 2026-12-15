@@ -141,6 +141,25 @@ private slots:
         QCOMPARE(int(codePoints(L"")), 0);
     }
 
+    // The key that ended an abbreviation goes on after the phrase, and a
+    // Backspace right after gives back what was typed. With "leave the space
+    // out" (GitHub #726) a space only triggers: not typed, yet given back.
+    void theKeyThatEndedIt()
+    {
+        const auto says = [](std::wstring_view end, bool dropSpace, std::wstring_view phrase = L"abc") {
+            const Ending e = ending(L"a", phrase, end, dropSpace);
+            return u"%1|%2|%3"_s.arg(e.sendKey).arg(e.undoErase).arg(q(e.undoText));
+        };
+        QCOMPARE(says(L" ", false), u"1|4|a "_s);
+        QCOMPARE(says(L" ", true), u"0|3|a "_s);
+        QCOMPARE(says(L",", true), u"1|4|a,"_s); // only the space
+        QCOMPARE(says(L"", true), u"0|3|a"_s); // "instant": no key ended it
+        // Not taken back after Enter or Tab (they did more), nor several lines.
+        QCOMPARE(says(L"\r", true), u"1|0|"_s);
+        QCOMPARE(says(L"\t", false), u"1|0|"_s);
+        QCOMPARE(says(L" ", true, L"a\nb"), u"0|0|"_s);
+    }
+
     void programsLeftAlone()
     {
         const std::vector<std::wstring> list = programList(L" Code.exe; \"C:\\Program Files\\x\\mstsc.exe\"；notepad ,, KeePass.EXE\nnotepad.exe");

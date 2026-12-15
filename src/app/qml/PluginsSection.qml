@@ -474,7 +474,7 @@ SettingsSection {
                     buttonSlot: builtinRow.buttonSlot
                     glyph: String.fromCharCode(0xE734) // FavoriteStar
                     title: builtinRow.dropPieTitle
-                    description: qsTr("按住文件时按数字 1 左边那个键，收藏的文件夹围着指针弹出，朝哪个拖就放进哪个")
+                    description: qsTr("按住文件时按数字 1 左边那个键或点鼠标中键，收藏的文件夹围着指针弹出，朝哪个拖就放进哪个")
                     checked: pluginsSection.editor.dropPie
                     linkText: qsTr("更多设置")
                     marked: builtinRow.dropPieFound

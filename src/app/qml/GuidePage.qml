@@ -187,8 +187,8 @@ SettingsPage {
 
         SettingsLinkRow {
             iconName: "hand-grabbing"
-            title: qsTr("拖文件时按 ` 键，扔进收藏的文件夹")
-            description: qsTr("就是 Esc 下面那个键。弹出一圈文件夹，往哪个方向松手就放进哪个")
+            title: qsTr("拖文件时按 ` 键或点中键，扔进收藏的文件夹")
+            description: qsTr("键就是 Esc 下面那个。弹出一圈文件夹，往哪个方向松手就放进哪个")
             destination: guide.switchText(guide.editor.dropPie)
             targetPage: "favorites"
             targetPart: "dropPieRow"

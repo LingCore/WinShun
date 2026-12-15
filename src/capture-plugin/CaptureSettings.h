@@ -58,6 +58,7 @@ struct CaptureOptions {
     QString lineStyle = QStringLiteral("glass"); // how it looks: glass (玻璃丝) or twine (麻绳木夹)
     QString lineDoubleClick = QStringLiteral("edit"); // a double click on a picture there: edit, pin or ocr
     bool pinOnCopy = false;
+    bool shutterSound = false; // 截图时响快门声 (GitHub #727)
     QString mouseDoubleLeft = QStringLiteral("copy");
     QString mouseRight = QStringLiteral("back");
     QString mouseMiddle = QStringLiteral("none");
@@ -179,6 +180,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureLineStyle READ captureLineStyle WRITE setCaptureLineStyle NOTIFY changed FINAL)
     Q_PROPERTY(QString captureLineDoubleClick READ captureLineDoubleClick WRITE setCaptureLineDoubleClick NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinOnCopy READ capturePinOnCopy WRITE setCapturePinOnCopy NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureShutterSound READ captureShutterSound WRITE setCaptureShutterSound NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseDoubleLeft READ captureMouseDoubleLeft WRITE setCaptureMouseDoubleLeft NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseRight READ captureMouseRight WRITE setCaptureMouseRight NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseMiddle READ captureMouseMiddle WRITE setCaptureMouseMiddle NOTIFY changed FINAL)
@@ -293,6 +295,14 @@ public:
     void setCaptureLineStyle(const QString& style);
     bool capturePinOnCopy() const { return m_options.pinOnCopy; }
     void setCapturePinOnCopy(bool v) { change(m_options.pinOnCopy, v); }
+    bool captureShutterSound() const { return m_options.shutterSound; }
+    void setCaptureShutterSound(bool v)
+    {
+        const bool turnedOn = v && !m_options.shutterSound;
+        change(m_options.shutterSound, v);
+        if (turnedOn)
+            emit shutterSoundTurnedOn();
+    }
     QString captureMouseDoubleLeft() const { return m_options.mouseDoubleLeft; }
     void setCaptureMouseDoubleLeft(const QString& v) { setMouse(m_options.mouseDoubleLeft, v, false); }
     QString captureMouseRight() const { return m_options.mouseRight; }
@@ -438,6 +448,7 @@ signals:
     void changed();
     void problemsChanged();
     void recordingHotkeyChanged();
+    void shutterSoundTurnedOn(); // to be heard once
 
 private:
     template <typename T> void change(T& field, const T& value)
