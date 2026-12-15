@@ -29,11 +29,13 @@
 #include <QTest>
 #include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -58,6 +60,10 @@ struct DelayedClipboardData {
     int rendered = 0;
     int unexpectedRenders = 0;
     DWORD renderDelayMs = 0;
+    // Other formats it can give when asked (each counted); any not named here
+    // and asked for is an unexpected render.
+    std::vector<std::pair<UINT, QByteArray>> others;
+    std::map<UINT, int> renderedOthers;
 
     HWND createOwner()
     {
@@ -80,19 +86,26 @@ struct DelayedClipboardData {
                 reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams));
         auto* offer = reinterpret_cast<DelayedClipboardData*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
         if (message == WM_RENDERFORMAT && offer) {
-            if (wParam != offer->format) {
+            const QByteArray* bytes = &offer->bytes;
+            if (wParam == offer->format) {
+                ++offer->rendered;
+                if (offer->renderDelayMs)
+                    ::Sleep(offer->renderDelayMs);
+            } else if (const auto other = std::ranges::find(offer->others, static_cast<UINT>(wParam),
+                           &std::pair<UINT, QByteArray>::first);
+                       other != offer->others.end()) {
+                ++offer->renderedOthers[other->first];
+                bytes = &other->second;
+            } else {
                 ++offer->unexpectedRenders;
                 return 0;
             }
-            ++offer->rendered;
-            if (offer->renderDelayMs)
-                ::Sleep(offer->renderDelayMs);
-            const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(offer->bytes.size()));
+            const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(bytes->size()));
             if (memory) {
                 if (void* data = ::GlobalLock(memory)) {
-                    std::memcpy(data, offer->bytes.constData(), static_cast<std::size_t>(offer->bytes.size()));
+                    std::memcpy(data, bytes->constData(), static_cast<std::size_t>(bytes->size()));
                     ::GlobalUnlock(memory);
-                    if (::SetClipboardData(offer->format, memory))
+                    if (::SetClipboardData(static_cast<UINT>(wParam), memory))
                         return 0;
                 }
                 ::GlobalFree(memory);
@@ -102,6 +115,47 @@ struct DelayedClipboardData {
         return ::DefWindowProcW(window, message, wParam, lParam);
     }
 };
+
+bool runningAsWord()
+{
+    return QFileInfo(QCoreApplication::applicationFilePath()).fileName() == u"WINWORD.EXE";
+}
+
+// Runs the test row `row` ("function:data tag") again in a copy of this
+// program named WINWORD.EXE, on this test's private desktop: the watcher
+// knows who owns a copy by the program's name. Empty when it passed, else why not.
+QString runAsWord(const QString& row)
+{
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return u"no temporary folder"_s;
+    const QString word = dir.filePath(u"WINWORD.EXE"_s);
+    const QString reportPath = dir.filePath(u"word-clipboard.txt"_s);
+    if (!QFile::copy(QCoreApplication::applicationFilePath(), word))
+        return u"the copy named WINWORD.EXE was not made"_s;
+    if (!::OpenClipboard(nullptr))
+        return u"the clipboard is not open to this test"_s;
+    const bool emptied = ::EmptyClipboard();
+    ::CloseClipboard();
+    if (!emptied)
+        return u"the clipboard was not emptied"_s;
+    STARTUPINFOW startup {sizeof startup};
+    ::GetStartupInfoW(&startup);
+    if (!startup.lpDesktop)
+        return u"no desktop to run on"_s;
+    QProcess child;
+    child.setCreateProcessArgumentsModifier([&](QProcess::CreateProcessArguments* args) {
+        args->startupInfo->lpDesktop = startup.lpDesktop;
+    });
+    child.start(word, {row, u"-o"_s, reportPath + u",txt"_s});
+    if (!child.waitForStarted(5000) || !child.waitForFinished(15000))
+        return child.errorString();
+    QFile report(reportPath);
+    const QByteArray output = report.open(QIODevice::ReadOnly) ? report.readAll() : child.readAllStandardError();
+    if (child.exitStatus() != QProcess::NormalExit || child.exitCode() != 0)
+        return QString::fromLocal8Bit(output);
+    return {};
+}
 
 // The picture qtCopy() copies: 4:3, noise (Qt takes about a second for its
 // PNG of 3200 x 2400 pixels), alpha from 128 up.
@@ -504,32 +558,10 @@ private slots:
         QFETCH(QString, text);
         QFETCH(bool, officeFormats);
         QFETCH(bool, wordOwner);
-        if (wordOwner && QFileInfo(QCoreApplication::applicationFilePath()).fileName() != u"WINWORD.EXE") {
+        if (wordOwner && !runningAsWord()) {
             // The watcher identifies the actual clipboard owner's executable.
-            // Run the same fixture under that name, on this test's private desktop.
-            QTemporaryDir dir;
-            QVERIFY(dir.isValid());
-            const QString word = dir.filePath(u"WINWORD.EXE"_s);
-            const QString reportPath = dir.filePath(u"word-clipboard.txt"_s);
-            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), word));
-            QVERIFY(::OpenClipboard(nullptr));
-            const bool emptied = ::EmptyClipboard();
-            ::CloseClipboard();
-            QVERIFY(emptied);
-            STARTUPINFOW startup {sizeof startup};
-            ::GetStartupInfoW(&startup);
-            QVERIFY(startup.lpDesktop);
-            QProcess child;
-            child.setCreateProcessArgumentsModifier([&](QProcess::CreateProcessArguments* args) {
-                args->startupInfo->lpDesktop = startup.lpDesktop;
-            });
-            child.start(word, {u"watcherCapturesDelayedUnicodeWithoutExtraRendering:word-document"_s,
-                u"-o"_s, reportPath + u",txt"_s});
-            QVERIFY2(child.waitForStarted(5000), qPrintable(child.errorString()));
-            QVERIFY2(child.waitForFinished(10000), qPrintable(child.errorString()));
-            QFile report(reportPath);
-            const QByteArray output = report.open(QIODevice::ReadOnly) ? report.readAll() : child.readAllStandardError();
-            QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
+            const QString failed = runAsWord(u"watcherCapturesDelayedUnicodeWithoutExtraRendering:word-document"_s);
+            QVERIFY2(failed.isEmpty(), qPrintable(failed));
             return;
         }
         DelayedClipboardData offer {unicodeBytes(text)};
@@ -584,6 +616,103 @@ private slots:
         QVERIFY(!event[u"foreground_fallback"_s].toBool());
         if (wordOwner)
             QCOMPARE(event[u"source_exe"_s].toString().toLower(), u"winword.exe"_s);
+    }
+
+    // Word's RTF is read for a small selection with no picture in it (GitHub
+    // #729), after a look at what Word saves of the selection ("Native", a
+    // document whose part names are plain bytes). Its RTF writes each picture
+    // again as a bitmap, which kept every Word copy as text only
+    // (docs/validation/word-clipboard-f19): a picture, however it is found,
+    // keeps the text alone and leaves RTF unasked.
+    void watcherReadsWordRtfOnlyWhenTheSelectionHasNoPicture_data()
+    {
+        const QByteArray saved = "\xD0\xCF\x11\xE0 Root Entry Package PK word/document.xml PK [Content_Types].xml";
+        const QByteArray table = "{\\rtf1\\ansi\\trowd\\cellx1000\\intbl a\\cell\\row}";
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QByteArray>("native"); // empty: not offered
+        QTest::addColumn<QByteArray>("rtf");
+        QTest::addColumn<bool>("captured"); // an entry is made at all
+        QTest::addColumn<bool>("keepsRtf");
+        QTest::addColumn<int>("nativeAsked");
+        QTest::addColumn<int>("rtfAsked");
+        QTest::newRow("table") << u"a\tb\r\nc\td\r\n"_s << saved << table << true << true << 1 << 1;
+        QTest::newRow("table-of-empty-cells") << u"\t\t\r\n\t\t\r\n"_s << saved << table << true << true << 1 << 1;
+        QTest::newRow("blank-lines-are-no-table") << u"\r\n\r\n"_s << saved << QByteArray("{\\rtf1\\par}") << false << false << 1 << 1;
+        QTest::newRow("largest-selection") << QString(8 * 1024, u'a') << saved << table << true << true << 1 << 1;
+        QTest::newRow("larger-selection") << QString(8 * 1024 + 1, u'a') << saved << table << true << false << 0 << 0;
+        QTest::newRow("picture-on-a-line") << u"intro\r\n \r\nafter\r\n"_s << saved << table << true << false << 0 << 0;
+        QTest::newRow("picture-in-a-cell") << u"a\t \r\n"_s << saved << table << true << false << 0 << 0;
+        QTest::newRow("picture-in-the-saved-document") << u"a\tb x\r\n"_s << (saved + " PK word/media/image1.png") << table
+                                                       << true << false << 1 << 0;
+        QTest::newRow("saved-document-not-understood") << u"a\tb\r\n"_s << QByteArray("another form") << table << true << false << 1 << 0;
+        QTest::newRow("saved-document-too-big") << u"a\tb\r\n"_s << (saved + QByteArray(1024 * 1024, 'x')) << table << true << false << 1 << 0;
+        QTest::newRow("no-saved-document") << u"a\tb\r\n"_s << QByteArray() << table << true << false << 0 << 0;
+    }
+
+    void watcherReadsWordRtfOnlyWhenTheSelectionHasNoPicture()
+    {
+        QFETCH(QString, text);
+        QFETCH(QByteArray, native);
+        QFETCH(QByteArray, rtf);
+        QFETCH(bool, captured);
+        QFETCH(bool, keepsRtf);
+        QFETCH(int, nativeAsked);
+        QFETCH(int, rtfAsked);
+        if (!runningAsWord()) {
+            const QString failed = runAsWord(u"watcherReadsWordRtfOnlyWhenTheSelectionHasNoPicture:"_s
+                + QString::fromLatin1(QTest::currentDataTag()));
+            QVERIFY2(failed.isEmpty(), qPrintable(failed));
+            return;
+        }
+        const UINT nativeFormat = ::RegisterClipboardFormatW(L"Native");
+        const UINT rtfFormat = ::RegisterClipboardFormatW(L"Rich Text Format");
+        DelayedClipboardData offer {unicodeBytes(text)};
+        offer.others.emplace_back(rtfFormat, rtf);
+        if (!native.isEmpty())
+            offer.others.emplace_back(nativeFormat, native);
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        std::promise<ClipCapture> promise;
+        auto heard = promise.get_future();
+        std::atomic<bool> fulfilled = false;
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) {
+            if (!fulfilled.exchange(true))
+                promise.set_value(std::move(capture));
+        }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        {
+            QVERIFY(::OpenClipboard(window));
+            const auto close = qScopeGuard([] { ::CloseClipboard(); });
+            QVERIFY(::EmptyClipboard());
+            ::SetClipboardData(CF_UNICODETEXT, nullptr);
+            // What Word offers with every copy; of these, only the two named above are ever given.
+            for (const auto* name : {L"HTML Format", L"Rich Text Format", L"Object Descriptor", L"Embed Source"})
+                ::SetClipboardData(::RegisterClipboardFormatW(name), nullptr);
+            if (!native.isEmpty())
+                ::SetClipboardData(nativeFormat, nullptr);
+        }
+        // The owner's window is served by this thread, which must keep pumping.
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.diagnosticStatus()[u"read_attempts"_s].toInteger() >= 1, 3000);
+        if (captured)
+            QTRY_VERIFY_WITH_TIMEOUT(heard.wait_for(0ms) == std::future_status::ready, 3000);
+        else
+            QTest::qWait(400);
+        QCOMPARE(heard.wait_for(0ms) == std::future_status::ready, captured);
+        const auto event = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().first().toObject();
+        if (captured) {
+            const ClipCapture capture = heard.get();
+            QCOMPARE(capture.text, text);
+            QCOMPARE(capture.rtf, keepsRtf ? rtf : QByteArray());
+            QVERIFY(capture.html.isEmpty());
+            QCOMPARE(event[u"word_plain_text"_s].toBool(), !keepsRtf);
+        }
+        QCOMPARE(offer.rendered, 1); // the text
+        QCOMPARE(offer.renderedOthers[nativeFormat], nativeAsked);
+        QCOMPARE(offer.renderedOthers[rtfFormat], rtfAsked);
+        QCOMPARE(offer.unexpectedRenders, 0); // HTML, the object formats: never asked
+        QCOMPARE(event[u"source_exe"_s].toString().toLower(), u"winword.exe"_s);
     }
 
     void watcherKeepsRichTextAtTheHistoryLimit()
