@@ -1,0 +1,58 @@
+#pragma once
+
+// The tree the preview of an archive shows (GitHub #739): the members the
+// reader listed (ArchiveProtocol.h: paths with '\' between folders, in the
+// archive's order, some archives with no entry for a folder their files are
+// in) as rows, a folder before what is in it, each folder with its own size
+// and count. Plain C++; the paths come from an untrusted archive, so how deep
+// a tree goes and how many rows are made are limited.
+
+#include "ArchiveProtocol.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ws::archivetree {
+
+// A path deeper than this is cut: what is left of it is one name.
+inline constexpr std::size_t kMaxDepth = 32;
+
+struct Row {
+    std::string name; // the last part of the path (UTF-8)
+    std::uint32_t depth = 0; // 0: in the archive's top level
+    bool folder = false;
+    bool locked = false; // a file whose data needs a password
+    std::uint64_t size = 0; // a file's; a folder's: everything in it
+    std::uint32_t items = 0; // a folder: the files in it, those of its subfolders too
+    std::int64_t modified = 0; // seconds since 1970, UTC; 0: not known (a folder the archive has no entry for)
+    // A folder: its rows are the next ones up to this index (exclusive); a file: its own index + 1.
+    std::uint32_t end = 0;
+};
+
+struct Tree {
+    // Depth first. In a folder the folders come first, then the files, each
+    // kind by name (compareNames); equal names stay in the archive's order.
+    std::vector<Row> rows;
+    std::uint64_t files = 0; // in the archive, whether a row was made of them or not
+    std::uint64_t folders = 0; // ... those the archive has no entry for too
+    std::uint64_t bytes = 0; // unpacked: all the files together
+    std::size_t hidden = 0; // rows left out for `maxRows`
+    bool anyLocked = false;
+};
+
+// At most `maxRows` rows (the first in that order); the counts are of all.
+Tree build(const std::vector<archiveproto::Member>& members, std::size_t maxRows);
+
+// The deepest level of rows (Row::depth) to show with the folders above it
+// open, so that no more than `limit` rows show, but at least those at the top
+// level: a folder is open when its depth is less than this.
+std::uint32_t openDepth(const Tree& tree, std::size_t limit);
+
+// Names as the file list orders them: letters without regard to case, a run
+// of digits by its number (file2 before file10). Negative, zero or positive.
+int compareNames(std::string_view a, std::string_view b);
+
+} // namespace ws::archivetree

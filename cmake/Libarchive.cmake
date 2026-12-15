@@ -1,17 +1,24 @@
-# libarchive (BSD-2-Clause) for the archive search plugin (src/archive-plugin):
-# reads zip, 7z, rar, tar, cab, iso and more through one interface. Built from
-# its release tarball, with the two libraries the formats cannot do without:
+# libarchive (BSD-2-Clause) for the archive search plugin (src/archive-plugin)
+# and the preview of archives (the document reader, src/extract): reads zip,
+# 7z, rar, tar, cab, iso and more through one interface. Built from its
+# release tarball, with the two libraries the formats cannot do without:
 # zlib (gzip, deflate) and liblzma from XZ Utils (0BSD; a 7z's list of files
-# is LZMA-compressed, and .tar.xz). Static libraries with the C runtime
-# linked in, as the plugin's program has it; everything else libarchive can
-# use (bzip2, zstd, OpenSSL, libxml2, iconv...) is left out.
+# is LZMA-compressed, and .tar.xz). Static libraries; everything else
+# libarchive can use (bzip2, zstd, OpenSSL, libxml2, iconv...) is left out.
 #
-# The three are built as external projects, when the plugin is built, each
-# into ${CMAKE_BINARY_DIR}/_deps/libarchive (their tarballs are downloaded
+# The three are built as external projects, when what links them is built,
+# each into ${CMAKE_BINARY_DIR}/_deps/libarchive (their tarballs are downloaded
 # into ${CMAKE_BINARY_DIR}/_deps with a pinned SHA256, through the GitHub
 # mirrors; a tarball already there is not downloaded again).
 #
-#   winshun_libarchive()   # defines the target `wsarchive_deps` to link to
+# A program links libraries of one C runtime only, so there are two builds:
+#
+#   winshun_libarchive()                  # the target `wsarchive_deps`: the C
+#                                         # runtime linked in, as the plugin's
+#                                         # program has it (_deps/libarchive)
+#   winshun_libarchive(DYNAMIC_RUNTIME)   # `wsarchive_deps_dll`: the runtime as a
+#                                         # DLL, as WinShunExtract.exe has it
+#                                         # (_deps/libarchive-dll)
 
 include(ExternalProject)
 
@@ -23,19 +30,33 @@ set(WS_LIBARCHIVE_VERSION 3.8.11)
 set(WS_LIBARCHIVE_SHA256 a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2)
 
 function(winshun_libarchive)
-    if(TARGET wsarchive_deps)
+    cmake_parse_arguments(PARSE_ARGV 0 ws "DYNAMIC_RUNTIME" "" "")
+    if(ws_DYNAMIC_RUNTIME)
+        set(name wsarchive_dll)
+        set(deps wsarchive_deps_dll)
+        set(folder libarchive-dll)
+        set(static_crt OFF)
+        set(dll DLL)
+    else()
+        set(name wsarchive)
+        set(deps wsarchive_deps)
+        set(folder libarchive)
+        set(static_crt ON)
+        set(dll "")
+    endif()
+    if(TARGET ${deps})
         return()
     endif()
     set(downloads "${CMAKE_BINARY_DIR}/_deps")
-    set(root "${downloads}/libarchive")
+    set(root "${downloads}/${folder}")
     set(prefix "${root}/prefix")
     file(MAKE_DIRECTORY "${prefix}/include") # an imported target's include folder has to exist at configure time
 
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-        set(runtime MultiThreadedDebug)
+        set(runtime MultiThreadedDebug${dll})
         set(zlib_name libzsd)
     else()
-        set(runtime MultiThreaded)
+        set(runtime MultiThreaded${dll})
         set(zlib_name libzs)
     endif()
     set(common
@@ -53,7 +74,7 @@ function(winshun_libarchive)
 
     winshun_download_sources(
         "https://github.com/madler/zlib/releases/download/v${WS_ZLIB_VERSION}/zlib-${WS_ZLIB_VERSION}.tar.xz" zlib_urls)
-    ExternalProject_Add(wsarchive_zlib
+    ExternalProject_Add(${name}_zlib
         URL ${zlib_urls}
         URL_HASH SHA256=${WS_ZLIB_SHA256}
         DOWNLOAD_DIR "${downloads}"
@@ -64,7 +85,7 @@ function(winshun_libarchive)
 
     winshun_download_sources(
         "https://github.com/tukaani-project/xz/releases/download/v${WS_XZ_VERSION}/xz-${WS_XZ_VERSION}.tar.xz" xz_urls)
-    ExternalProject_Add(wsarchive_xz
+    ExternalProject_Add(${name}_xz
         URL ${xz_urls}
         URL_HASH SHA256=${WS_XZ_SHA256}
         DOWNLOAD_DIR "${downloads}"
@@ -77,12 +98,12 @@ function(winshun_libarchive)
     winshun_download_sources(
         "https://github.com/libarchive/libarchive/releases/download/v${WS_LIBARCHIVE_VERSION}/libarchive-${WS_LIBARCHIVE_VERSION}.tar.xz"
         archive_urls)
-    ExternalProject_Add(wsarchive_libarchive
+    ExternalProject_Add(${name}_libarchive
         URL ${archive_urls}
         URL_HASH SHA256=${WS_LIBARCHIVE_SHA256}
         DOWNLOAD_DIR "${downloads}"
         PREFIX "${root}/archive" SOURCE_DIR "${root}/archive/s" BINARY_DIR "${root}/archive/b"
-        CMAKE_ARGS ${common} -DMSVC_USE_STATIC_CRT=ON -DENABLE_WERROR=OFF -DENABLE_TEST=OFF -DENABLE_TAR=OFF
+        CMAKE_ARGS ${common} -DMSVC_USE_STATIC_CRT=${static_crt} -DENABLE_WERROR=OFF -DENABLE_TEST=OFF -DENABLE_TAR=OFF
             -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF
             -DENABLE_ICONV=OFF -DENABLE_OPENSSL=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF -DENABLE_LIBB2=OFF
             -DENABLE_LZ4=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF -DENABLE_LIBXML2=OFF
@@ -90,16 +111,16 @@ function(winshun_libarchive)
             -DENABLE_LIBGCC=OFF -DPOSIX_REGEX_LIB=NONE -DENABLE_ZLIB=ON -DENABLE_LZMA=ON
             -DZLIB_INCLUDE_DIR=${prefix}/include -DZLIB_LIBRARY=${zlib_library}
             -DLIBLZMA_INCLUDE_DIR=${prefix}/include -DLIBLZMA_LIBRARY=${lzma_library}
-        DEPENDS wsarchive_zlib wsarchive_xz
+        DEPENDS ${name}_zlib ${name}_xz
         BUILD_BYPRODUCTS "${archive_library}"
         EXCLUDE_FROM_ALL TRUE)
 
-    add_library(wsarchive_deps INTERFACE)
-    add_dependencies(wsarchive_deps wsarchive_libarchive)
-    target_include_directories(wsarchive_deps SYSTEM INTERFACE "${prefix}/include")
-    target_compile_definitions(wsarchive_deps INTERFACE LIBARCHIVE_STATIC)
+    add_library(${deps} INTERFACE)
+    add_dependencies(${deps} ${name}_libarchive)
+    target_include_directories(${deps} SYSTEM INTERFACE "${prefix}/include")
+    target_compile_definitions(${deps} INTERFACE LIBARCHIVE_STATIC)
     # bcrypt: the AES of encrypted zip and 7z entries (CNG, Windows' own).
-    target_link_libraries(wsarchive_deps INTERFACE "${archive_library}" "${lzma_library}" "${zlib_library}" bcrypt)
+    target_link_libraries(${deps} INTERFACE "${archive_library}" "${lzma_library}" "${zlib_library}" bcrypt)
     set(WS_LIBARCHIVE_LICENSES
         "${root}/archive/s/COPYING"
         "${root}/xz/s/COPYING.0BSD"

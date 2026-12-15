@@ -4,6 +4,7 @@
 qt_add_library(wscore STATIC
     AppCatalog.cpp AppCatalog.h
     AppLogo.cpp AppLogo.h
+    ArchiveTree.cpp ArchiveTree.h
     AutostartRun.h
     ChangeWatcher.cpp ChangeWatcher.h
     CommandLaunch.cpp CommandLaunch.h

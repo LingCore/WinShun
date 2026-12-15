@@ -8,13 +8,15 @@
 //   WinShunExtract.exe --pipe <handle>
 //
 // Requests and answers go over the pipe (Protocol.h), one at a time, until
-// WinShun closes it.
+// WinShun closes it. Besides text and pictures it lists what is inside an
+// archive (ArchiveList.h), for the preview.
 //
 //   WinShunExtract.exe --thumbnails <handle>
 //
 // Makes thumbnails by the handlers of the files' types instead (Thumbnails.h,
 // ThumbnailProtocol.h), started by WinShun outside the sandbox.
 
+#include "ArchiveList.h"
 #include "DocText.h"
 #include "Extract.h"
 #include "Protocol.h"
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <string>
 
 namespace {
 
@@ -82,9 +85,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
         ws::extractproto::Request request;
         if (!readExact(pipe, &request, sizeof request))
             return 0; // WinShun closed the pipe
-        if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic)
+        if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic
+            && request.magic != ws::extractproto::kListMagic)
             return 3;
         const auto file = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(request.file));
+        if (request.magic == ws::extractproto::kListMagic) { // what is in the archive
+            std::string payload;
+            const ws::extractproto::Status status = ws::extract::listArchive(file, request.codePage, request.maxText, payload);
+            ::CloseHandle(file);
+            ws::extractproto::ResponseHeader header;
+            header.status = status;
+            header.payloadBytes = payload.size();
+            if (!writeExact(pipe, &header, sizeof header) || !writeExact(pipe, payload.data(), payload.size()))
+                return 0;
+            continue;
+        }
         if (request.magic == ws::extractproto::kRenderMagic) { // the file as a picture
             ws::extract::Picture picture;
             ws::extract::HandleSource source(file, request.fileSize);

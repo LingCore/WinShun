@@ -2259,6 +2259,19 @@ add_test(NAME tst_archive COMMAND tst_archive)
 set_tests_properties(tst_archive PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The preview of archives (GitHub #739): the list the document reader makes of
+# what is inside one (WinShunExtract.exe itself, asked through DocExtractor,
+# on the small archives of fixtures/archives and some made by the test) and the
+# tree the preview shows of it (src/core/ArchiveTree).
+qt_add_executable(tst_archivepreview tst_archivepreview.cpp)
+target_link_libraries(tst_archivepreview PRIVATE wscore miniz Qt6::Test)
+target_compile_definitions(tst_archivepreview PRIVATE WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives")
+add_dependencies(tst_archivepreview WinShunExtract)
+set_target_properties(tst_archivepreview PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_archivepreview COMMAND tst_archivepreview)
+set_tests_properties(tst_archivepreview PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # winshun.bookmarks (src/bookmarks-plugin/Bookmarks), built in again: reading
 # Bookmarks files, the folder text, percent-decoding, matching, scoring,
 # the 50-row cap and the "nothing found" rows.

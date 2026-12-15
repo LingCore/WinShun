@@ -8,7 +8,12 @@
 // doctext::serialize() output. A request with kRenderMagic asks for the file
 // as a picture instead (Render.h, the preview of .ai and .psd): `maxText` is
 // then the most pixels on its longer side, and the payload a PictureHeader
-// followed by width * height * 4 bytes (BGRA, opaque, top row first). Qt-free.
+// followed by width * height * 4 bytes (BGRA, opaque, top row first). A request
+// with kListMagic asks for the members of an archive (the preview of a zip, 7z,
+// rar...): `maxText` is then the time it may take, in milliseconds, and the
+// payload an ArchiveProtocol.h list; the status says what became of it (Ok:
+// listed, though perhaps not all; Encrypted: its names need a password;
+// Unsupported: not an archive it reads; Broken: damaged from its start). Qt-free.
 
 #include <cstdint>
 
@@ -18,6 +23,7 @@ inline constexpr std::uint32_t kRequestMagic = 0x51525857; // "WXRQ"
 inline constexpr std::uint32_t kResponseMagic = 0x53525857; // "WXRS"
 inline constexpr std::uint32_t kReadyMagic = 0x59525857; // "WXRY"
 inline constexpr std::uint32_t kRenderMagic = 0x50525857; // "WXRP": a Request for a picture
+inline constexpr std::uint32_t kListMagic = 0x534C5857; // "WXLS": a Request for the members of an archive
 
 enum class Status : std::uint8_t {
     Ok, // text found

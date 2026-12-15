@@ -57,9 +57,24 @@ target_link_libraries(wsextract
 target_link_libraries(wsextract INTERFACE delayimp)
 target_link_options(wsextract INTERFACE /DELAYLOAD:pdfium.dll)
 
+# What is inside an archive, for the preview: libarchive (cmake/Libarchive.cmake,
+# the build with the DLL runtime, this program's) behind the reading of
+# src/archive-reader that the archive search plugin has too. Only this program
+# links it: the parsers above are built into the tests without it.
+winshun_libarchive(DYNAMIC_RUNTIME)
+add_library(wsarchivelist STATIC
+    ArchiveList.cpp ArchiveList.h
+    ArchiveProtocol.h
+    ${PROJECT_SOURCE_DIR}/src/archive-reader/Lister.cpp ${PROJECT_SOURCE_DIR}/src/archive-reader/Lister.h)
+target_include_directories(wsarchivelist PRIVATE ${PROJECT_SOURCE_DIR}/src/archive-reader)
+target_link_libraries(wsarchivelist PUBLIC wsextract_api winshun_options wsarchive_deps_dll)
+# A static library does not wait for what an interface library it links builds
+# (the headers of libarchive come with that); a program does.
+add_dependencies(wsarchivelist wsarchive_deps_dll)
+
 # The manifest only adds the segment heap (merged with the linker's own).
 add_executable(WinShunExtract WIN32 main.cpp Thumbnails.cpp Thumbnails.h ThumbnailProtocol.h WinShunExtract.manifest)
-target_link_libraries(WinShunExtract PRIVATE wsextract ole32 shell32)
+target_link_libraries(WinShunExtract PRIVATE wsextract wsarchivelist ole32 shell32)
 
 install(TARGETS WinShunExtract RUNTIME DESTINATION .)
 install(FILES "${PDFIUM_DIR}/bin/pdfium.dll" DESTINATION .)

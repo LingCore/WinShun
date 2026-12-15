@@ -309,6 +309,8 @@ Listing listOpen(Input& in, const Limits& limits, const std::function<void(Membe
     case Opened::NotArchive:
         // The file's start is the names' when they are locked (7z, RAR with -hp).
         out.outcome = in.stopped ? Outcome::Partial : a && aboutPassword(a.get(), false) ? Outcome::Locked : Outcome::NotArchive;
+        if (in.stopped)
+            out.cut = Cut::Time;
         return out;
     case Opened::Yes:
         break;
@@ -327,6 +329,8 @@ Listing listOpen(Input& in, const Limits& limits, const std::function<void(Membe
             const char* why = archive_error_string(a.get());
             out.problem = in.stopped ? "stopped" : why ? why : "damaged";
             out.outcome = in.stopped || count > 0 ? Outcome::Partial : aboutPassword(a.get()) ? Outcome::Locked : Outcome::NotArchive;
+            if (out.outcome == Outcome::Partial)
+                out.cut = in.stopped ? Cut::Time : Cut::Damaged;
             break;
         }
         if (out.format.empty()) {
@@ -347,6 +351,7 @@ Listing listOpen(Input& in, const Limits& limits, const std::function<void(Membe
         if (count >= limits.maxMembers || bytes > limits.maxNameBytes) {
             out.problem = "too many members";
             out.outcome = Outcome::Partial;
+            out.cut = Cut::Count;
             break;
         }
         ++count;

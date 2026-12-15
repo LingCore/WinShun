@@ -45,8 +45,17 @@ struct Limits {
     unsigned codePage = 0; // of names that do not say theirs (an old zip); 0: the system's
 };
 
+// Why a Partial listing is not all of it.
+enum class Cut : std::uint8_t {
+    None,
+    Time, // the time limit, or stopped from outside
+    Count, // more members (or longer names) than the limits
+    Damaged, // the archive is cut short or broken from there on
+};
+
 struct Listing {
     Outcome outcome = Outcome::NotArchive;
+    Cut cut = Cut::None;
     std::string format; // as libarchive names it ("ZIP 2.0 (deflation)", "7-Zip", "RAR5")
     std::string problem; // why not all of it, for the log
 };
