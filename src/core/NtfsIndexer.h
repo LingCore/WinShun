@@ -110,6 +110,11 @@ public:
     // GitHub #532: changes recorded while apply(..., true) ran.
     std::vector<FsChange> takeChanges() { return std::exchange(m_changes, {}); }
 
+    // Records whose folder the index does not hold (an excluded one, or one
+    // never placed): their name is left out, and counted here, so that a
+    // loss in the folder records shows in the log instead of passing silently.
+    std::uint64_t takeUnplaced() { return std::exchange(m_unplaced, 0); }
+
 private:
     struct OldName {
         std::uint32_t parent; // record number of the folder
@@ -127,6 +132,9 @@ private:
     void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void updateFlags(const Item& item);
+    // A record whose reasons were applied before, and whose create the index
+    // no longer shows: placed again rather than taken as done.
+    bool mayPlace(const Item& item, std::uint32_t reason);
     EntryId find(EntryId parent, std::string_view name);
     EntryId findItem(const Item& item);
     std::wstring childPath(EntryId parent, std::wstring_view name) const;
@@ -145,6 +153,7 @@ private:
     bool m_recordChanges = false;
     std::vector<std::wstring> m_links; // takeLinks()
     std::vector<FsChange> m_changes; // takeChanges()
+    std::uint64_t m_unplaced = 0; // takeUnplaced()
     std::vector<EntryId> m_written; // of the current batch
     std::vector<EntryId> m_closed; // the same
     // Of the current batch: items whose times were set (copied or unpacked

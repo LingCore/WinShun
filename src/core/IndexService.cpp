@@ -951,6 +951,7 @@ struct IndexService::Followed {
     std::unique_ptr<UsnApplier> applier;
     std::vector<ntfs::UsnRecord> records; // of the last read
     bool reading = false;
+    bool warnedUnplaced = false; // a record with no folder in the index, told once
     std::chrono::steady_clock::time_point resumeAt {}; // the next read starts then
 };
 
@@ -3001,6 +3002,12 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
             const auto table = m_linkTable.load();
             const bool watchTargets = table && table->hasJournalTargetsOn(f.root);
             f.applier->apply(f.records, stop, watchTargets);
+            if (const std::uint64_t unplaced = f.applier->takeUnplaced(); unplaced > 0 && !f.warnedUnplaced) {
+                f.warnedUnplaced = true;
+                qWarning("WinShun: %ls: %llu journal records named a change in a folder the index does not hold: "
+                         "their names are not in it",
+                    f.root.c_str(), static_cast<unsigned long long>(unplaced));
+            }
             m_replayed = true; // what the next start reads again by itself: saved once it is a lot (SaveDue.h)
             if (stop.stop_requested())
                 return true; // applied in part: the position stays, a replay redoes it

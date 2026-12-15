@@ -51,7 +51,7 @@
 - **索引里还没有这个卷（首次建立、新加的盘）**：`readMftInto` 边读边建，不保留整卷名字。名字所在文件夹的记录号已在 `RecordTable` 就直接入索引（规则同 `Crawler::addToListing` + `reconcile`：排除、低优先/隐藏继承、`keptPaths` 只留通路）；记录号会复用，文件夹可能晚于其内容出现，先到的名字暂存在本地等候表（按父记录号串链，名字文本另存、过半失效即压紧），文件夹一入索引就连同等候的子孙一起放入。被排除的文件夹按记录号记进位图，其下的名字（含已在等候的）一律丢弃、从不进名字池，因此读完不必强制压实。读到底仍找不到文件夹的名字（父记录未在用或成环）计为孤儿丢弃。中途失败保留已读部分，由回退遍历补齐。
 - **卷里已有内容（USN 断链后重读）**：`MftTree::read` 读完整卷名字再经 `Crawler::sync` 以 `MftTree::list` 对账（删去已不存在的项），名字池里会留下被排除文件夹的名字，结束后强制压实一次。
 - **读取分组**：依据 `StorageDeviceSeekPenaltyProperty` 与 `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`（`readingGroups`），同一物理盘（机械盘与 SSD 都是）上的分区依次读，不同物理盘同时读；同一 SSD 上并发读几个卷总时间不变，反而拖慢每个卷首块（`$BITMAP`）到达。不知在哪块盘的卷：已知不寻道的各自单读，其余轮流读。走 `MftTree` 的卷边读下一个卷边对账上一个，最多同时持有两棵树。
-- `UsnApplier` 分小批幂等回放日志；改名旧名缓存于 `m_oldNames`，`safePosition()` 将快照游标卡在最老未配对旧名之前。`USN_REASON_BASIC_INFO_CHANGE` / 写入关闭出锁后以 `GetFileAttributesEx` 补读时间与大小（不触发杀毒/云盘下载）。
+- `UsnApplier` 分小批幂等回放日志；改名旧名缓存于 `m_oldNames`，`safePosition()` 将快照游标卡在最老未配对旧名之前。`USN_REASON_BASIC_INFO_CHANGE` / 写入关闭出锁后以 `GetFileAttributesEx` 补读时间与大小（不触发杀毒/云盘下载）。一条记录带着文件自打开以来累积的全部原因，`m_seen` 让每个原因只生效一次；重复到达时不再当作“已经做过”——日志说这个文件建了这名，而索引里没有（卷被重新读过、遍历时漏掉），就按创建补回（`mayPlace()`）。放不进索引的记录（父目录不在索引里，例如被排除的目录）计入 `takeUnplaced()`，`IndexService` 跟随时告警一次，不再无声丢弃。
 
 ### 2.4 磁盘范围、热插拔、目录链接与普通用户模式
 

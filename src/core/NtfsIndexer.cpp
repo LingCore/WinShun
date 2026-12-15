@@ -630,7 +630,7 @@ void UsnApplier::applyOne(const ntfs::UsnRecord& r, std::vector<Crawler::Root>& 
     seen |= reason;
     if (closed)
         m_seen.erase(r.file);
-    if (!fresh)
+    if (!fresh && !mayPlace(item, reason))
         return;
 
     if (reason & USN_REASON_FILE_DELETE) {
@@ -646,6 +646,8 @@ void UsnApplier::applyOne(const ntfs::UsnRecord& r, std::vector<Crawler::Root>& 
                 ensure(item, false, walks);
             else
                 remove(item);
+        } else {
+            ++m_unplaced;
         }
     } else if (reason & USN_REASON_FILE_CREATE) {
         ensure(item, false, walks);
@@ -654,6 +656,18 @@ void UsnApplier::applyOne(const ntfs::UsnRecord& r, std::vector<Crawler::Root>& 
         updateFlags(item);
     if (old != m_oldNames.end() && (reason & (USN_REASON_RENAME_NEW_NAME | USN_REASON_FILE_DELETE)))
         m_oldNames.erase(old);
+}
+
+// A record repeats every reason since the file was opened, and each is applied
+// once, which is right only while the index still has what that reason made.
+// When it does not (a replay whose volume was read again meanwhile, a walk that
+// ran without the name), the create is applied again rather than trusted.
+bool UsnApplier::mayPlace(const Item& item, std::uint32_t reason)
+{
+    if (!(reason & USN_REASON_FILE_CREATE) || (reason & USN_REASON_FILE_DELETE))
+        return false;
+    const EntryId parent = m_index.folderByRecord(m_root, item.parent);
+    return parent != kNoEntry && find(parent, item.name) == kNoEntry;
 }
 
 // A record's reasons are those of the file's whole open session so far: a
@@ -878,8 +892,10 @@ void UsnApplier::move(const Item& item, const OldName* old, std::vector<Crawler:
 void UsnApplier::ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record)
 {
     const EntryId parent = m_index.folderByRecord(m_root, item.parent);
-    if (parent == kNoEntry)
+    if (parent == kNoEntry) {
+        ++m_unplaced;
         return;
+    }
     if (item.folder) {
         const EntryId known = m_index.folderByRecord(m_root, item.record);
         if (known != kNoEntry) {

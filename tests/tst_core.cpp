@@ -9134,6 +9134,74 @@ private slots:
         QCOMPARE(index.folderByRecord(root, recordOfPath(tmp.filePath(u"docs/moved/deeper"_s))), deeper);
     }
 
+    void usnLostNames()
+    {
+        // A record repeats every reason since the file was opened, and each is
+        // applied once. That is right only while the index still has what the
+        // reason made: a name lost meanwhile (a volume read again, a walk
+        // without it) is placed again on the repeat, a file the journal says
+        // was deleted is not, and records whose folder the index does not hold
+        // are counted instead of dropped without trace.
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::wstring rootPath = QDir::toNativeSeparators(tmp.path()).toStdWString();
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(rootPath));
+        const CrawlRules rules;
+        const Crawler crawler(rules);
+        FileIndex index;
+        const EntryId root = index.addRoot(rootName);
+        const EntryId docs = index.add(root, "docs", EntryFlag::Directory);
+        index.setFolderRecord(root, ntfs::kRootRecord, root);
+        index.setFolderRecord(root, 100, docs);
+
+        const auto ref = [](std::uint32_t record) { return std::uint64_t {record} | (std::uint64_t {1} << 48); };
+        std::int64_t usn = 0;
+        const auto rec = [&](std::uint32_t file, std::uint32_t parent, std::uint32_t reason, DWORD attributes,
+                             std::u16string_view name) {
+            return ntfs::UsnRecord {ref(file), ref(parent), usn += 100, reason, attributes, name};
+        };
+        const auto childOf = [&](EntryId parent, std::string_view name) { return index.findChild(parent, name); };
+
+        UsnApplier applier(index, crawler, rootName);
+        applier.apply(std::vector {rec(1100, 100, USN_REASON_FILE_CREATE, 0, u"kept.txt")}, {});
+        QVERIFY(childOf(docs, "kept.txt") != kNoEntry);
+
+        // The index loses the name, as a read of the volume that ran without it
+        // leaves things; the file is still open, so the record repeats the create.
+        index.remove(childOf(docs, "kept.txt"));
+        QCOMPARE(childOf(docs, "kept.txt"), kNoEntry);
+        applier.apply(std::vector {rec(1100, 100, USN_REASON_FILE_CREATE, 0, u"kept.txt")}, {});
+        QVERIFY(childOf(docs, "kept.txt") != kNoEntry);
+
+        // A record that says delete too is left to the delete, repeated or not.
+        applier.apply(std::vector {rec(1101, 100, USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE, 0, u"gone.txt")}, {});
+        applier.apply(std::vector {rec(1101, 100, USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE, 0, u"gone.txt")}, {});
+        QCOMPARE(childOf(docs, "gone.txt"), kNoEntry);
+
+        // One file, several names made while it stays open (hard links unpacked
+        // by one tool): every record repeats the same reasons, and the first
+        // used to take the rest with it.
+        applier.apply(std::vector {
+                          rec(1200, 100, USN_REASON_FILE_CREATE | USN_REASON_HARD_LINK_CHANGE, 0, u"a.bin"),
+                          rec(1200, 100, USN_REASON_FILE_CREATE | USN_REASON_HARD_LINK_CHANGE, 0, u"b.bin"),
+                          rec(1200, 100, USN_REASON_FILE_CREATE | USN_REASON_HARD_LINK_CHANGE, 0, u"c.bin"),
+                      },
+            {});
+        QVERIFY(childOf(docs, "a.bin") != kNoEntry);
+        QVERIFY(childOf(docs, "b.bin") != kNoEntry);
+        QVERIFY(childOf(docs, "c.bin") != kNoEntry);
+
+        // A record whose folder the index does not hold: counted, then zero again.
+        applier.apply(std::vector {rec(1102, 4242, USN_REASON_FILE_CREATE, 0, u"elsewhere.txt")}, {});
+        QCOMPARE(applier.takeUnplaced(), std::uint64_t {1});
+        QCOMPARE(applier.takeUnplaced(), std::uint64_t {0});
+
+        // The same for a hard link whose folder is unknown (the disk is not asked
+        // about a name that has no folder to sit in).
+        applier.apply(std::vector {rec(1103, 4242, USN_REASON_HARD_LINK_CHANGE | USN_REASON_CLOSE, 0, u"link.txt")}, {});
+        QCOMPARE(applier.takeUnplaced(), std::uint64_t {1});
+    }
+
     void interning()
     {
         FileIndex index;
