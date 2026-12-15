@@ -91,6 +91,16 @@ QString folderFromAddress(const QString& caption);
 // Whether two paths name the same folder: case and a trailing backslash aside.
 bool sameFolder(const QString& a, const QString& b);
 
+// The folder a click on 不再搜索此文件夹 leaves out for a result: a folder's
+// own path, a file's folder, with backslashes and none at the end. Empty
+// when that is a root, which nobody means by a click on one row: a drive's
+// ("D:\"), a share's ("\\nas\docs") or a server's ("\\nas"); and for a path
+// that is no absolute path on a drive or share.
+QString excludeTarget(const QString& path, bool isDir);
+// The folder one level up from `folder`, for 改成上一级; empty when that
+// would be a root (as above) or there is no folder above.
+QString excludeAbove(const QString& folder);
+
 // Whether `path` lies directly in `folder`, one level down and no deeper
 // (the "this level only" search of a folder's window): case, a trailing
 // backslash, slashes and a \\?\ long-path prefix aside. `C:\abc` does not hold

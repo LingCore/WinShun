@@ -15201,6 +15201,10 @@
         <translation>Не удалось добавить в индекс</translation>
     </message>
     <message>
+        <source>没能排除这个文件夹</source>
+        <translation>Не удалось исключить эту папку из поиска</translation>
+    </message>
+    <message>
         <source>你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对。</source>
         <translation>У вас нет прав администратора на этом компьютере, поэтому индексную службу нельзя установить. WinShun индексирует выбранные вами папки и периодически проверяет их.</translation>
     </message>
@@ -19284,6 +19288,30 @@
     <message>
         <source>从最近使用中移除</source>
         <translation>Удалить из недавних</translation>
+    </message>
+    <message>
+        <source>不再搜索此文件夹</source>
+        <translation>Не искать в этой папке</translation>
+    </message>
+    <message>
+        <source>不再搜索所在文件夹</source>
+        <translation>Не искать в папке, где он лежит</translation>
+    </message>
+    <message>
+        <source>已不再搜索“%1”</source>
+        <translation>Папка «%1» исключена из поиска</translation>
+    </message>
+    <message>
+        <source>撤销</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <source>改成上一级</source>
+        <translation>Взять папку выше</translation>
+    </message>
+    <message>
+        <source>已恢复搜索“%1”，几秒后就能搜到</source>
+        <translation>Папка «%1» снова ищется; файлы найдутся через несколько секунд</translation>
     </message>
     <message>
         <source>已从最近使用中移除</source>

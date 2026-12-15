@@ -315,6 +315,46 @@ bool sameFolder(const QString& a, const QString& b)
     return !x.isEmpty() && x.compare(normalized(b), Qt::CaseInsensitive) == 0;
 }
 
+namespace {
+
+// A drive's root, a share's or a server's, as normalized() writes them.
+bool isRootFolder(const QString& folder)
+{
+    if (folder.startsWith(u"\\\\"))
+        return folder.count(u'\\') <= 3; // "\\nas", "\\nas\docs"
+    return folder.size() <= 3 && folder.size() >= 2 && isDriveLetter(folder[0]) && folder[1] == u':';
+}
+
+// The folder a path is in, "D:\" for one at a drive's root.
+QString parentFolder(const QString& path)
+{
+    const qsizetype slash = path.lastIndexOf(u'\\');
+    if (slash <= 0)
+        return {};
+    return slash == 2 && path[1] == u':' ? path.left(3) : path.left(slash);
+}
+
+} // namespace
+
+QString excludeTarget(const QString& path, bool isDir)
+{
+    QString folder = normalized(path.trimmed().replace(u'/', u'\\'));
+    if (folder.isEmpty())
+        return {};
+    if (!isDir)
+        folder = parentFolder(folder);
+    return folder.isEmpty() || isRootFolder(folder) ? QString() : folder;
+}
+
+QString excludeAbove(const QString& folder)
+{
+    const QString normal = normalized(folder.trimmed().replace(u'/', u'\\'));
+    if (normal.isEmpty() || isRootFolder(normal))
+        return {};
+    const QString above = parentFolder(normal);
+    return above.isEmpty() || isRootFolder(above) ? QString() : above;
+}
+
 bool isDirectChild(const QString& folder, const QString& path)
 {
     const auto plain = [](QString text) {

@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1079,6 +1080,130 @@ struct LauncherSettingsProbe {
         return ok && saved;
     }
 
+    // --exclude-folder-check: see the header.
+    static bool runExcludeFolder(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonObject report;
+        const auto check = [&](const char* what, bool condition) {
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "exclude-folder: FAILED: %s\n", what);
+            }
+        };
+        Launcher& launcher = *app.m_launcher;
+        const QString base = QDir::toNativeSeparators(app.m_settings.indexFolders.front()) + u"\\exclprobe"_s;
+        const QString noisy = base + u"\\noisy"_s;
+        const QString sub = noisy + u"\\sub"_s;
+        const QString a = noisy + u"\\exclprobe-a.txt"_s;
+        const QString b = sub + u"\\exclprobe-b.txt"_s;
+        const QString c = base + u"\\keep\\exclprobe-c.txt"_s;
+        const auto listed = [&](const QString& path) { return launcher.results()->indexOf(path) >= 0; };
+        const auto has = [](const QStringList& list, const QString& folder) {
+            return std::ranges::any_of(list, [&](const QString& p) { return QDir::toNativeSeparators(p).compare(folder, Qt::CaseInsensitive) == 0; });
+        };
+        const auto saved = [&] { // what is on disk, not what the app holds
+            Settings onDisk;
+            onDisk.load();
+            return onDisk.excludedPaths;
+        };
+        // A search made anew for one file (not a refresh of the rows on screen: what was typed differs from
+        // the last time), so that what comes is what the index holds.
+        int flip = 0;
+        const auto indexHas = [&](const QString& path) {
+            const QString name = QFileInfo(path).fileName();
+            launcher.setQuery(flip++ % 2 ? name : name.chopped(1));
+            QElapsedTimer timer;
+            timer.start();
+            pump(150);
+            while ((launcher.searching() || launcher.busy()) && timer.elapsed() < 5000)
+                pump(50);
+            return listed(path);
+        };
+        const auto until = [&](const std::function<bool()>& ready) { // ms until `ready`, -1 when it never is
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < 20000) {
+                if (ready())
+                    return static_cast<qint64>(timer.elapsed());
+                pump(200);
+            }
+            return static_cast<qint64>(-1);
+        };
+        const auto note = [&] {
+            for (const QVariant& hint : launcher.leftOutHints()) {
+                if (hint.toMap().value(u"kind"_s).toString() == u"excluded-now"_s)
+                    return hint.toMap();
+            }
+            return QVariantMap();
+        };
+
+        app.m_settings.clearOnOpen = false;
+        app.showLauncher(u"exclprobe"_s); // the caller's files (--idle-open-index <their folder>)
+        wait.restart();
+        while ((!listed(a) || !listed(b) || !listed(c)) && wait.elapsed() < 20000)
+            pump(100);
+        pump(500);
+        check("the caller's exclprobe files are found (--idle-open-index <folder with exclprobe\\noisy, noisy\\sub, keep>)",
+            listed(a) && listed(b) && listed(c));
+        if (ok) {
+            // 1. One click on a file's row: its folder is excluded, as the settings do.
+            launcher.trigger(launcher.results()->indexOf(a), Launcher::ExcludeFolder);
+            check("its folder is in the app's settings", has(app.m_settings.excludedPaths, noisy));
+            check("and on disk", has(saved(), noisy));
+            check("the rows of the folder are gone from the list at once", !listed(a) && !listed(b) && listed(c));
+            check("the note is there", !note().isEmpty());
+            const qint64 gone = until([&] { return !indexHas(a); });
+            report.insert(u"index_drops_ms"_s, gone);
+            check("the index no longer has the folder's files", gone >= 0 && !indexHas(b));
+            check("the other folder is still searched", indexHas(c));
+
+            // 2. The way back, as the app does it for the note's 撤销: out of the settings, and the
+            // files come back (the index reads the folder again).
+            app.restoreFolderFromLauncher(noisy);
+            check("撤销 takes it out of the app's settings and off the disk", !has(app.m_settings.excludedPaths, noisy) && !has(saved(), noisy));
+            const qint64 back = until([&] { return indexHas(a) && indexHas(b); });
+            report.insert(u"index_restores_ms"_s, back);
+            check("the folder's files are in the index again", back >= 0);
+        }
+        if (ok) {
+            // 3. 改成上一级 and 撤销 through the note itself, one right after the other (no search between:
+            // a search ends the note), and the index follows all three changes of its rules.
+            app.showLauncher(u"exclprobe"_s);
+            pump(800);
+            check("rows listed again", listed(a) && listed(b) && listed(c));
+            launcher.trigger(launcher.results()->indexOf(b), Launcher::ExcludeFolder);
+            check("a deeper folder is excluded first", has(app.m_settings.excludedPaths, sub) && !note().isEmpty());
+            launcher.searchLeftOut(u"excluded-wider"_s);
+            check("改成上一级 takes the place of it", has(app.m_settings.excludedPaths, noisy) && !has(app.m_settings.excludedPaths, sub)
+                && has(saved(), noisy) && !has(saved(), sub));
+            check("the rows of the folder above are gone from the list", !listed(a) && !listed(b) && listed(c));
+            launcher.searchLeftOut(u"excluded-now"_s);
+            check("撤销 from the note takes it out of the settings", !has(app.m_settings.excludedPaths, noisy) && !has(saved(), noisy));
+            const qint64 settled = until([&] { return indexHas(a) && indexHas(b); });
+            report.insert(u"index_after_three_changes_ms"_s, settled);
+            check("after three changes of the rules in a row the index has every file", settled >= 0 && indexHas(c));
+        }
+        app.m_settings.excludedPaths.removeAll(noisy);
+        app.m_settings.excludedPaths.removeAll(sub);
+        app.hideLauncher();
+        pump(350);
+        std::fprintf(stderr, "exclude-folder: index dropped the folder after %d ms, had it again %d ms after 撤销, after three changes %d ms\n",
+            report.value(u"index_drops_ms"_s).toInt(-1), report.value(u"index_restores_ms"_s).toInt(-1),
+            report.value(u"index_after_three_changes_ms"_s).toInt(-1));
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"exclude-folder.json"_s));
+        const bool written = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "exclude-folder: %s\n", ok ? "passed" : "FAILED");
+        return ok && written;
+    }
+
     // --paste-folder-check: see the header.
     static bool runPasteFolder(App& app, const QDir& output)
     {
@@ -1417,6 +1542,11 @@ struct LauncherSettingsProbe {
 bool checkSelectAll(App& app, const QStringList&, const QDir& output)
 {
     return LauncherSettingsProbe::runSelectAll(app, output);
+}
+
+bool checkExcludeFolder(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runExcludeFolder(app, output);
 }
 
 bool checkPasteFolder(App& app, const QStringList&, const QDir& output)

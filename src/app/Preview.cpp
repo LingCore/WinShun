@@ -19396,6 +19396,218 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// The folder `nativePath` in a test index, made with the folders above it.
+EntryId ensureIndexedFolder(FileIndex& files, const QString& nativePath)
+{
+    const QStringList parts = QDir::toNativeSeparators(nativePath).split(u'\\', Qt::SkipEmptyParts);
+    if (parts.isEmpty()) return kNoEntry;
+    EntryId cur = kNoEntry;
+    const std::string rootName = parts.first().toUtf8().toStdString();
+    for (const EntryId r : files.roots()) {
+        if (files.name(r) == rootName) {
+            cur = r;
+            break;
+        }
+    }
+    if (cur == kNoEntry)
+        cur = files.addRoot(rootName);
+    for (qsizetype i = 1; i < parts.size(); ++i) {
+        const std::string seg = parts[i].toUtf8().toStdString();
+        EntryId child = files.findChild(cur, seg);
+        if (child == kNoEntry)
+            child = files.add(cur, seg, EntryFlag::Directory);
+        cur = child;
+    }
+    return cur;
+}
+
+// --exclude-folder-menu: production Main.qml/Panel.qml/Launcher: 不再搜索此文件夹
+// in a file's and a folder's menu, what it asks of the app, the rows that go
+// at once, the note's 撤销 and 改成上一级, and where it is not offered.
+bool checkExcludeFolderMenu(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    const QString root = QDir::toNativeSeparators(temporary.filePath(u"indexed"_s));
+    const QString noisy = root + u"\\noisy"_s;
+    const QString build = noisy + u"\\build"_s;
+    const QString keep = root + u"\\keep"_s;
+    const QString alpha = build + u"\\alpha_report.txt"_s;
+    const QString beta = build + u"\\beta_report.txt"_s;
+    const QString gamma = noisy + u"\\gamma_report.txt"_s;
+    const QString delta = keep + u"\\delta_report.txt"_s;
+    for (const QString& path : {alpha, beta, gamma, delta}) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write("fixture\n") < 0) return false;
+    }
+
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        for (const QString& path : {alpha, beta, gamma, delta})
+            files->add(ensureIndexedFolder(*files, QFileInfo(path).absolutePath()), QFileInfo(path).fileName().toUtf8().toStdString(), 0);
+    }
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits{}, false, false);
+    launcher.setExcludedFolders({}, {}, false);
+
+    QStringList asked; // "folder|replacing", as the app is asked
+    QStringList restored;
+    QObject::connect(&launcher, &Launcher::excludeFolderRequested, &launcher,
+        [&](const QString& folder, const QString& replacing) { asked.append(folder + u'|' + replacing); });
+    QObject::connect(&launcher, &Launcher::restoreFolderRequested, &launcher,
+        [&](const QString& folder) { restored.append(folder); });
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < 15000) wait(10);
+        return ready();
+    };
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"exclude folder menu failed: "_s + name);
+    };
+    const auto findHint = [&](const QString& kind) -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"kind"_s).toString() == kind) return m;
+        }
+        return {};
+    };
+    const auto hasPath = [&](const QString& path) { return launcher.results()->indexOf(path) >= 0; };
+    const auto settled = [&] { return !launcher.searching() && !launcher.busy(); };
+    // The menu's entry for the row of `path`: empty when it has none.
+    const auto entryFor = [&](const QString& path) -> QVariantMap {
+        for (const QVariant& item : launcher.menuItems(launcher.results()->indexOf(path))) {
+            const QVariantMap entry = item.toMap();
+            if (entry.value(u"action"_s).toInt() == Launcher::ExcludeFolder) return entry;
+        }
+        return {};
+    };
+    // The four files listed anew (what was typed before is something else, so that it is searched again).
+    const auto search4 = [&] {
+        launcher.setScope(Launcher::All);
+        launcher.setQuery(u"zzz_none"_s);
+        waitFor(settled);
+        launcher.setQuery(u"report"_s);
+        return waitFor([&] { return settled() && launcher.results()->count() == 4; });
+    };
+
+    // 1. A file's row says "the folder it is in", a folder's own "this folder".
+    check(u"four_rows"_s, search4());
+    const QVariantMap fileEntry = entryFor(alpha);
+    check(u"file_menu_entry"_s, fileEntry.value(u"text"_s) == Launcher::tr("不再搜索所在文件夹")
+        && fileEntry.value(u"glyph"_s) == u"ph:folder-simple-minus"_s);
+    launcher.setQuery(u"build"_s);
+    check(u"folder_row"_s, waitFor([&] { return settled() && hasPath(build); }));
+    check(u"folder_menu_entry"_s, entryFor(build).value(u"text"_s) == Launcher::tr("不再搜索此文件夹"));
+    check(u"four_rows_again"_s, search4());
+    launcher.results()->setSelection({alpha, beta});
+    check(u"none_for_a_selection"_s, entryFor(alpha).isEmpty());
+    launcher.results()->setSelection({});
+
+    // The real menu, as it is drawn.
+    QMetaObject::invokeMethod(window, "openContextMenu", Q_ARG(QVariant, launcher.results()->indexOf(alpha)), Q_ARG(QVariant, QVariant()));
+    settle(window);
+    if (auto* menu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>())) {
+        check(u"menu_opens"_s, menu->isVisible());
+        settle(menu);
+        check(u"menu_picture"_s, saveGrab(menu, output.filePath(u"exclude-menu.png"_s)));
+        QMetaObject::invokeMethod(window, "closeContextMenu", Q_ARG(QVariant, false));
+        settle(window);
+    } else {
+        check(u"menu_opens"_s, false);
+    }
+
+    // 2. One click: the folder goes from the list and the app is asked; the note offers the way back.
+    launcher.trigger(launcher.results()->indexOf(alpha), Launcher::ExcludeFolder);
+    check(u"app_asked"_s, asked == QStringList {build + u'|'});
+    check(u"folder_rows_gone"_s, !hasPath(alpha) && !hasPath(beta) && hasPath(gamma) && hasPath(delta));
+    const QVariantMap note = findHint(u"excluded-now"_s);
+    check(u"note_undo"_s, note.value(u"action"_s) == Launcher::tr("撤销") && note.value(u"text"_s).toString().contains(u"build"_s));
+    check(u"note_wider"_s, note.value(u"kind2"_s) == u"excluded-wider"_s && note.value(u"action2"_s) == Launcher::tr("改成上一级"));
+    check(u"footer_says"_s, launcher.statusText().contains(u"build"_s));
+    settle(window);
+    check(u"note_picture"_s, saveGrab(window, output.filePath(u"exclude-note.png"_s)));
+
+    // 3. A folder up in its place: the app is told which one it takes the place of.
+    launcher.searchLeftOut(u"excluded-wider"_s);
+    check(u"wider_asked"_s, asked.size() == 2 && asked.last() == noisy + u'|' + build);
+    check(u"wider_rows_gone"_s, !hasPath(gamma) && hasPath(delta));
+    check(u"wider_note"_s, findHint(u"excluded-now"_s).value(u"text"_s).toString().contains(u"noisy"_s));
+
+    // 4. 撤销 takes that one out again and the note goes.
+    launcher.searchLeftOut(u"excluded-now"_s);
+    check(u"restored"_s, restored == QStringList {noisy});
+    check(u"note_gone"_s, findHint(u"excluded-now"_s).isEmpty()
+        && launcher.statusText() == Launcher::tr("已恢复搜索“%1”，几秒后就能搜到").arg(u"noisy"_s));
+
+    // 5. Not offered for what is left out already (a row shown by 这次也显示) - only that folder's.
+    launcher.setExcludedFolders({build}, {}, false);
+    check(u"four_rows_with_rule"_s, search4());
+    check(u"no_entry_inside_excluded"_s, entryFor(alpha).isEmpty() && !entryFor(gamma).isEmpty());
+    launcher.setExcludedFolders({}, {}, false);
+
+    // 6. In the panel, where the rows' notes are not listed: the bar at the foot of the list.
+    launcher.setPanel(true);
+    window->resize(760, 500);
+    check(u"panel_rows"_s, search4());
+    asked.clear();
+    restored.clear();
+    launcher.trigger(launcher.results()->indexOf(delta), Launcher::ExcludeFolder);
+    check(u"panel_asked"_s, asked == QStringList {keep + u'|'});
+    settle(window);
+    auto* button = visualNamed(window->contentItem(), u"panelContentSearch"_s);
+    check(u"panel_bar"_s, button && button->isVisible() && button->property("text").toString() == Launcher::tr("撤销"));
+    check(u"panel_picture"_s, saveGrab(window, output.filePath(u"exclude-note-panel.png"_s)));
+    if (button)
+        QMetaObject::invokeMethod(button, "clicked");
+    check(u"panel_undo"_s, restored == QStringList {keep});
+    window->hide();
+
+    QFile result(output.filePath(u"exclude-folder-menu.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
 // --excluded-recovery: production Main.qml/Panel.qml/Launcher/SearchEngine
 // covering excluded-folder discovery & one-off walk, everythingCompat hidden
 // matches, skipped file reveal / auto-unhide, and typed excluded paths.
@@ -19417,28 +19629,7 @@ bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output, bool countData)
         if (!f.open(QIODevice::WriteOnly) || f.write("fixture\n") < 0) return false;
     }
 
-    const auto ensureFolder = [](FileIndex& files, const QString& nativePath) {
-        const QStringList parts = QDir::toNativeSeparators(nativePath).split(u'\\', Qt::SkipEmptyParts);
-        if (parts.isEmpty()) return kNoEntry;
-        EntryId cur = kNoEntry;
-        const std::string rootName = parts.first().toUtf8().toStdString();
-        for (const EntryId r : files.roots()) {
-            if (files.name(r) == rootName) {
-                cur = r;
-                break;
-            }
-        }
-        if (cur == kNoEntry)
-            cur = files.addRoot(rootName);
-        for (qsizetype i = 1; i < parts.size(); ++i) {
-            const std::string seg = parts[i].toUtf8().toStdString();
-            EntryId child = files.findChild(cur, seg);
-            if (child == kNoEntry)
-                child = files.add(cur, seg, EntryFlag::Directory);
-            cur = child;
-        }
-        return cur;
-    };
+    const auto ensureFolder = &ensureIndexedFolder;
 
     IndexService::Options opts;
     opts.content.enabled = false;
@@ -21466,6 +21657,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--search-workload"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkSearchWorkload(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--exclude-folder-menu"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkExcludeFolderMenu(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     if (args.contains(u"--excluded-recovery"_s) || args.contains(u"--data-count"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
@@ -26046,7 +26241,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
                     || args.contains(u"--pin-typing-check"_s) || args.contains(u"--copy-key-check"_s)
                     || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--paste-folder-check"_s)
-                    || args.contains(u"--select-all-check"_s)
+                    || args.contains(u"--select-all-check"_s) || args.contains(u"--exclude-folder-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
                     || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s)
@@ -26135,6 +26330,8 @@ int runRuntime(const QStringList& args)
             return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--select-all-check"_s))
             return checkSelectAll(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--exclude-folder-check"_s))
+            return checkExcludeFolder(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--paste-folder-check"_s))
             return checkPasteFolder(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--drag-refresh-check"_s))

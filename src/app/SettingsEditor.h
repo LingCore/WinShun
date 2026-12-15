@@ -1356,6 +1356,10 @@ public:
     // GitHub #421). Returns why it cannot be added, or empty once added.
     Q_INVOKABLE QString addExcludedPath(const QString& text);
     static QString addExcludedPathTo(Settings& settings, const QString& text, bool& added);
+    // The way back from the two above (撤销 under the search results): the
+    // folder as it was added, case aside. False when it is not there.
+    static bool removeExcludedPathFrom(Settings& settings, const QString& text);
+    bool removeExcludedFolder(const QString& text);
     Q_INVOKABLE void removeExcludedPath(int index);
     Q_INVOKABLE bool addExcludedName(const QString& name);
     Q_INVOKABLE void removeExcludedName(int index);

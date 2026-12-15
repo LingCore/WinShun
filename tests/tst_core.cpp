@@ -1516,6 +1516,35 @@ private slots:
         QCOMPARE(pathtext::scopeNote(true, false, true, 0, 8, 5), ScopeNote::None); // closed for good
     }
 
+    // 不再搜索此文件夹: the folder a click leaves out, and the one above it.
+    void excludeFolderTarget()
+    {
+        using pathtext::excludeAbove;
+        using pathtext::excludeTarget;
+        QCOMPARE(excludeTarget(u"D:\\work\\a.txt"_s, false), u"D:\\work"_s); // a file: its folder
+        QCOMPARE(excludeTarget(u"D:\\work\\sub"_s, true), u"D:\\work\\sub"_s); // a folder: itself
+        QCOMPARE(excludeTarget(u"D:\\work\\sub\\"_s, true), u"D:\\work\\sub"_s); // no backslash at the end
+        QCOMPARE(excludeTarget(u"D:/work/a.txt"_s, false), u"D:\\work"_s); // slashes as backslashes
+        QCOMPARE(excludeTarget(u"\\\\nas\\docs\\x\\a.txt"_s, false), u"\\\\nas\\docs\\x"_s);
+        QCOMPARE(excludeTarget(u"\\\\nas\\docs\\x"_s, true), u"\\\\nas\\docs\\x"_s);
+        // Roots are not left out by a click: a file on a drive's or share's top level, a drive, a share, a server.
+        QVERIFY(excludeTarget(u"D:\\a.txt"_s, false).isEmpty());
+        QVERIFY(excludeTarget(u"D:\\"_s, true).isEmpty());
+        QVERIFY(excludeTarget(u"\\\\nas\\docs\\a.txt"_s, false).isEmpty());
+        QVERIFY(excludeTarget(u"\\\\nas\\docs"_s, true).isEmpty());
+        QVERIFY(excludeTarget(u"\\\\nas"_s, true).isEmpty());
+        QVERIFY(excludeTarget(u"relative\\a.txt"_s, false).isEmpty()); // no absolute path
+        QVERIFY(excludeTarget(QString(), true).isEmpty());
+
+        QCOMPARE(excludeAbove(u"D:\\a\\b"_s), u"D:\\a"_s);
+        QCOMPARE(excludeAbove(u"D:\\a\\b\\"_s), u"D:\\a"_s);
+        QCOMPARE(excludeAbove(u"\\\\nas\\docs\\x\\y"_s), u"\\\\nas\\docs\\x"_s);
+        QVERIFY(excludeAbove(u"D:\\a"_s).isEmpty()); // the drive: no
+        QVERIFY(excludeAbove(u"D:\\"_s).isEmpty());
+        QVERIFY(excludeAbove(u"\\\\nas\\docs\\x"_s).isEmpty()); // the share: no
+        QVERIFY(excludeAbove(u"\\\\nas\\docs"_s).isEmpty());
+    }
+
     // GitHub #52: a folder the index does not hold, walked on the disk for
     // what is typed (the drive walk, for any folder).
     void walkAFolder()

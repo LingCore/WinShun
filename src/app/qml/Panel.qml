@@ -1578,7 +1578,7 @@ Item {
         id: contentOffer
         readonly property var hint: panel.launcher.leftOutHints.find(h => h.kind === "deferred")
             ?? (panel.view.count > 0
-                ? panel.launcher.leftOutHints.find(h => h.running || h.kind === "own-data" || h.kind === "hidden-folders" || h.kind === "excluded-files")
+                ? panel.launcher.leftOutHints.find(h => h.running || h.kind === "excluded-now" || h.kind === "own-data" || h.kind === "hidden-folders" || h.kind === "excluded-files")
                 : null)
         visible: !!hint
         height: visible ? Theme.hintRowHeight : 0

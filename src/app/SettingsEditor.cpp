@@ -5215,6 +5215,26 @@ QString SettingsEditor::addExcludedPathTo(Settings& settings, const QString& tex
     return {};
 }
 
+bool SettingsEditor::removeExcludedPathFrom(Settings& settings, const QString& text)
+{
+    const QString folder = folderText(text);
+    for (qsizetype i = 0; i < settings.excludedPaths.size(); ++i) {
+        if (rawDisplayPath(settings.excludedPaths[i]).compare(folder, Qt::CaseInsensitive) == 0) {
+            settings.excludedPaths.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SettingsEditor::removeExcludedFolder(const QString& text)
+{
+    if (!removeExcludedPathFrom(m_settings, text))
+        return false;
+    commit();
+    return true;
+}
+
 void SettingsEditor::removeExcludedPath(int index)
 {
     if (index < 0 || index >= m_settings.excludedPaths.size())

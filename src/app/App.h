@@ -693,6 +693,10 @@ private:
     // #52): whether only they are indexed, which, and whether the note was closed.
     void tellLauncherFolders();
     void addFolderFromLauncher(const QString& path); // its "加入索引": as the settings add one
+    // Its 不再搜索此文件夹 and the note's 撤销 / 改成上一级: the excluded folders as
+    // the settings change them (`replacing` taken out first).
+    void excludeFolderFromLauncher(const QString& folder, const QString& replacing);
+    void restoreFolderFromLauncher(const QString& folder);
     void applyTheme();
     void guardDarkFrames(); // the frames' dark mode back once Qt has set it light (theme or palette change)
     void applyAppearance(); // the chosen theme and language
