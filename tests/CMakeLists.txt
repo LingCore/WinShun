@@ -10,6 +10,9 @@ set_tests_properties(tst_windowsearch PROPERTIES
 
 qt_add_executable(tst_queryhistory tst_queryhistory.cpp)
 target_link_libraries(tst_queryhistory PRIVATE wscore Qt6::Test)
+# The programs kept in the notification area, listed in 应用 › 运行 (GitHub #738).
+qt_add_executable(tst_trayprograms tst_trayprograms.cpp)
+target_link_libraries(tst_trayprograms PRIVATE wscore Qt6::Test)
 qt_add_executable(tst_pluginreadme tst_pluginreadme.cpp ${PROJECT_SOURCE_DIR}/src/app/PluginReadme.cpp)
 target_include_directories(tst_pluginreadme PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_pluginreadme PRIVATE wscore winshun_options Qt6::Gui Qt6::Test)
@@ -37,7 +40,7 @@ endforeach()
 qt_add_executable(tst_qmlsignatures tst_qmlsignatures.cpp)
 target_compile_definitions(tst_qmlsignatures PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(tst_qmlsignatures PRIVATE Qt6::Core Qt6::Test)
-foreach(test IN ITEMS tst_queryhistory tst_pluginreadme tst_mojibake tst_encoding tst_uilanguage tst_qmlsignatures)
+foreach(test IN ITEMS tst_queryhistory tst_trayprograms tst_pluginreadme tst_mojibake tst_encoding tst_uilanguage tst_qmlsignatures)
     set_target_properties(${test} PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     add_test(NAME ${test} COMMAND ${test} -o -,txt)
     set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

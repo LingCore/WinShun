@@ -544,6 +544,8 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return r->path;
     case WindowResultRole:
         return r->isWindow();
+    case TrayResultRole:
+        return r->inTray;
     case IsDirRole:
         return r->isDir;
     case IconRole:
@@ -747,6 +749,7 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {PartOfSpeechRole, "partOfSpeech"},
         {PresentationRole, "presentation"},
         {WindowResultRole, "windowResult"},
+        {TrayResultRole, "trayResult"},
         {FavoriteRole, "favorite"},
         {FavoriteKeywordRole, "favoriteKeyword"},
         {FavoriteGroupRole, "favoriteGroup"},

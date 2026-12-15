@@ -90,6 +90,7 @@ GridView {
         required property string icon
         required property bool favorite
         required property bool windowResult
+        required property bool trayResult // 运行: an app in the tray, with no window (Enter starts it)
         readonly property bool current: GridView.isCurrentItem
         readonly property bool wantsTip: tileArea.containsMouse && !tileArea.pressed && appLabel.truncated
 
@@ -123,7 +124,7 @@ GridView {
             }
         }
         Accessible.role: Accessible.Button
-        Accessible.name: tile.name
+        Accessible.name: tile.trayResult ? qsTr("%1，在托盘里").arg(tile.name) : tile.name
         Accessible.onPressAction: grid.openRequested(tile.index)
 
         Rectangle {
@@ -183,6 +184,20 @@ GridView {
                     grid.menuRequested(tile.index, mapToGlobal(mouse.x, mouse.y))
                 else
                     grid.openRequested(tile.index)
+            }
+        }
+        Item { // 在托盘里: no window to switch to, the program is started (and brings its own up)
+            x: 4
+            y: 4
+            width: 24
+            height: 24
+            visible: tile.trayResult
+
+            Glyph {
+                anchors.centerIn: parent
+                iconName: "tray-arrow-down"
+                size: 16
+                color: Theme.subtext
             }
         }
         Item { // the star: a favorite, or one click from it

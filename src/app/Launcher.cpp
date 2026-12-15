@@ -35,6 +35,7 @@
 #include "RunLine.h"
 #include "SystemCatalog.h"
 #include "ToastPolicy.h"
+#include "TrayPrograms.h"
 #include "Unc.h"
 #include "WebDav.h"
 #include "Win32Util.h"
@@ -3398,7 +3399,60 @@ QStringList windowKeys(const SearchResults& windows)
     return keys;
 }
 
+QStringList trayKeys(const std::shared_ptr<const AppList>& apps, const std::vector<std::size_t>& inTray)
+{
+    QStringList keys;
+    keys.reserve(static_cast<qsizetype>(inTray.size()));
+    for (const std::size_t i : inTray)
+        keys.append(u"tray:"_s + (*apps)[i].id);
+    return keys;
+}
+
 } // namespace
+
+void Launcher::setTrayPrograms(TrayPrograms programs)
+{
+    m_trayPrograms = std::move(programs);
+    m_trayFor.reset(); // what was asked of the other is not this one's
+    m_trayApps.clear();
+    m_trayAge.invalidate();
+}
+
+// The apps 运行 lists after the windows: kept in the notification area, running,
+// with none of their own (ws::tray::running, or a probe's own). What is shown
+// is the last answer, for five seconds; none is shown before the first.
+std::vector<std::size_t> Launcher::trayAppsNow(const std::shared_ptr<const AppList>& apps) const
+{
+    if (!apps || m_trayFor != apps || !m_trayAge.isValid() || m_trayAge.hasExpired(5000))
+        return {};
+    return m_trayApps;
+}
+
+void Launcher::scanTrayAsync(const std::shared_ptr<const AppList>& apps, const SearchResults& windows)
+{
+    if (!apps || m_trayScanning.load(std::memory_order_acquire))
+        return;
+    if (m_trayFor == apps && m_trayAge.isValid() && !m_trayAge.hasExpired(1000))
+        return; // once a second at most, whatever asks
+    m_trayScanning.store(true, std::memory_order_release);
+    QPointer<Launcher> self(this);
+    m_trayWorker = std::jthread([self, apps, windows, ask = m_trayPrograms](std::stop_token stop) {
+        std::vector<std::size_t> found = ask ? ask(*apps, windows) : tray::running(*apps, windows);
+        if (stop.stop_requested() || !self)
+            return;
+        QMetaObject::invokeMethod(self, [self, apps, found = std::move(found)]() mutable {
+            if (!self)
+                return;
+            self->m_trayScanning.store(false, std::memory_order_release);
+            const bool changed = self->trayAppsNow(apps) != found; // from what the grid was made of
+            self->m_trayFor = apps;
+            self->m_trayApps = std::move(found);
+            self->m_trayAge.start();
+            if (changed && self->m_scope == Apps && self->m_window && self->m_window->isVisible())
+                self->showApps();
+        }, Qt::QueuedConnection);
+    });
+}
 
 // search() in 程序: the apps the strip chose, as rows; narrowed by what is
 // typed, matched and ranked as 全部 does apps (names, pinyin, other names,
@@ -3435,11 +3489,14 @@ void Launcher::showApps()
     QList<int> counts {0, 0, 0, 0};
     const QString text = searchText();
     const SearchResults running = windowsearch::snapshot(windowsearch::Own::Included); // 运行: the windows open on this desktop
-    counts[RunningApps] = static_cast<int>(running.size());
+    const std::shared_ptr<const AppList> appList = m_apps->apps();
+    scanTrayAsync(appList, running); // ... and the apps in the tray, with none: the last answer, a new one on its way
+    std::vector<std::size_t> inTray = trayAppsNow(appList);
+    counts[RunningApps] = static_cast<int>(running.size() + inTray.size());
     if (m_appsView == RunningApps)
         rows = text.trimmed().isEmpty() ? running : windowsearch::matching(running, text, regexTerms());
-    m_runningShown = windowKeys(running);
-    if (const std::shared_ptr<const AppList> apps = m_apps->apps()) {
+    m_runningShown = windowKeys(running) + trayKeys(appList, inTray);
+    if (const std::shared_ptr<const AppList>& apps = appList) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         std::vector<std::size_t> frequent;
         if (m_recordHistory) {
@@ -3456,20 +3513,23 @@ void Launcher::showApps()
         QCollator byName;
         byName.setCaseSensitivity(Qt::CaseInsensitive);
         byName.setNumericMode(true);
-        std::stable_sort(all.begin(), all.end(),
-            [&](std::size_t a, std::size_t b) { return byName.compare((*apps)[a].name, (*apps)[b].name) < 0; });
+        const auto byAppName = [&](std::size_t a, std::size_t b) { return byName.compare((*apps)[a].name, (*apps)[b].name) < 0; };
+        std::stable_sort(all.begin(), all.end(), byAppName);
+        std::stable_sort(inTray.begin(), inTray.end(), byAppName);
         counts[FrequentApps] = static_cast<int>(frequent.size());
         counts[FavoriteApps] = static_cast<int>(favorites.size());
         counts[AllApps] = static_cast<int>(all.size());
 
-        if (m_appsView != RunningApps) { // 运行's rows are the windows, made above
-            const std::vector<std::size_t>& chosen
-                = m_appsView == FavoriteApps ? favorites : m_appsView == AllApps ? all : frequent;
+        { // 运行's rows are the windows, made above, and then the apps in the tray, by name
+            const std::vector<std::size_t>& chosen = m_appsView == FavoriteApps ? favorites
+                : m_appsView == AllApps                                         ? all
+                : m_appsView == RunningApps                                     ? inTray
+                                                                                : frequent;
             if (text.trimmed().isEmpty()) {
                 rows.reserve(static_cast<qsizetype>(chosen.size()));
                 for (const std::size_t i : chosen)
                     rows.push_back(ws::appResult((*apps)[i]));
-            } else if (const ParsedQuery query = parseQuery(text, regexTerms()); query.error.isEmpty()) {
+            } else if (const ParsedQuery query = parseQuery(text, regexTerms()); !chosen.empty() && query.error.isEmpty()) {
                 const FuzzyMode appFuzzy = regexTerms() ? FuzzyMode::Off : fuzzyModeFromName(m_fuzzyMode);
                 const NameMatcher matcher(query, appFuzzy == FuzzyMode::On);
                 const QSet<std::size_t> among(chosen.cbegin(), chosen.cend());
@@ -3485,6 +3545,10 @@ void Launcher::showApps()
                 }
                 highlights = query.highlights;
                 fuzzyHighlights = query.fuzzyHighlights;
+            }
+            if (m_appsView == RunningApps) { // what is no window there is an app in the tray
+                for (SearchResult& r : rows)
+                    r.inTray = !r.isWindow();
             }
             if (m_favorites) { // the tiles' stars
                 for (SearchResult& r : rows) {
@@ -3512,16 +3576,19 @@ void Launcher::showApps()
         m_runningTick.stop();
 }
 
-// The tick of 运行. The grid is made again only when the windows are not the
-// ones shown: rows given again for nothing would take the selection back to
-// the first tile under the arrow keys.
+// The tick of 运行. The grid is made again only when the windows and the apps
+// in the tray are not the ones shown: rows given again for nothing would take
+// the selection back to the first tile under the arrow keys.
 void Launcher::runningTicked()
 {
     if (m_scope != Apps || m_appsView != RunningApps || !m_window || !m_window->isVisible()) {
         m_runningTick.stop();
         return;
     }
-    if (windowKeys(windowsearch::snapshot(windowsearch::Own::Included)) != m_runningShown)
+    const SearchResults windows = windowsearch::snapshot(windowsearch::Own::Included);
+    const std::shared_ptr<const AppList> apps = m_apps->apps();
+    scanTrayAsync(apps, windows); // its answer shows itself when it differs
+    if (windowKeys(windows) + trayKeys(apps, trayAppsNow(apps)) != m_runningShown)
         showApps();
 }
 

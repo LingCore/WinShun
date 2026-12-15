@@ -47,6 +47,8 @@
 #include "Placement.h"
 #include "PointerAfterKeys.h"
 #include "SystemCatalog.h"
+#include "TrayPrograms.h"
+#include "platform/WindowSearch.h"
 #include "CliSetup.h"
 #include "CommandLine.h"
 #include "FavoritesSettings.h"
@@ -17825,6 +17827,27 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
 
     // 运行: the windows open now as tiles (this probe's own are not among
     // them), no star on them, narrowed by the words typed; kept as the choice.
+    // The apps in the tray are this probe's own to say (none, to begin with):
+    // what this PC runs in its tray is not something to test by.
+    std::mutex trayLock; // the launcher asks from a thread of its own
+    std::vector<std::size_t> inTray;
+    const Launcher::TrayPrograms fromProbe = [&](const AppList&, const SearchResults&) {
+        const std::scoped_lock hold(trayLock);
+        return inTray;
+    };
+    launcher.setTrayPrograms(fromProbe);
+    const auto setInTray = [&](std::vector<std::size_t> apps) {
+        const std::scoped_lock hold(trayLock);
+        inTray = std::move(apps);
+    };
+    const auto waitFor = [&](const std::function<bool()>& done, int limit = 5000) {
+        QElapsedTimer waited;
+        waited.start();
+        while (!done() && waited.elapsed() < limit)
+            pump(20);
+        settle(window, 2);
+        return done();
+    };
     launcher.setAppsView(Launcher::RunningApps);
     settle(window, 6);
     const int running = launcher.appCounts().value(Launcher::RunningApps);
@@ -17840,14 +17863,83 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     launcher.setQuery(u"zzzqqqxxx"_s);
     settle(window, 4);
     check(count() == 0, u"words no window has still list windows"_s);
-    // A program kept in the tray has no window (GitHub #738): say where it is.
+    // Not running, not here: it says where such a program is (GitHub #738).
     auto* none = visualNamed(window->contentItem(), u"appsEmptyText"_s);
     check(none && none->isVisible()
             && none->property("text").toString()
-                == QCoreApplication::translate("Main", "没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找"),
-        u"运行 with no window of that name does not point at 全部"_s);
+                == QCoreApplication::translate("Main", "没有正在运行的程序叫这个名字。没打开的程序，到“全部”里找"),
+        u"运行 with nothing of that name does not point at 全部"_s);
     check(saveGrab(window, output.filePath(u"apps-running-none.png"_s)), u"render 运行 with nothing found"_s);
     launcher.setQuery({});
+    settle(window, 4);
+
+    // An app running in the tray has no window to switch to (GitHub #738): it is a tile
+    // after the windows, marked, named like any app, counted, and Enter would start it.
+    const std::shared_ptr<const AppList> installed = apps.apps();
+    std::size_t kept = 0;
+    while (kept < installed->size() && (*installed)[kept].auxiliary)
+        ++kept;
+    check(kept < installed->size(), u"no app to keep in the tray"_s);
+    if (kept < installed->size()) {
+        const QString keptName = (*installed)[kept].name;
+        const int windows = count();
+        const auto trayRole = [&](int row) { return launcher.results()->data(launcher.results()->index(row), ResultModel::TrayResultRole).toBool(); };
+        setInTray({kept});
+        launcher.setTrayPrograms(fromProbe); // asked afresh, not by the answer kept
+        launcher.setAppsView(Launcher::AllApps);
+        launcher.setAppsView(Launcher::RunningApps);
+        waitFor([&] { return count() == windows + 1; }); // the answer comes from its thread
+        say(u"运行 with %1 in the tray: %2 tile(s) after %3 window(s)"_s.arg(keptName).arg(count()).arg(windows));
+        check(count() == windows + 1 && name(windows) == keptName && trayRole(windows), u"运行 does not list the app in the tray after the windows"_s);
+        check(windows == 0 || (!trayRole(0) && launcher.results()->data(launcher.results()->index(0), ResultModel::WindowResultRole).toBool()),
+            u"a window's tile is marked as one in the tray"_s);
+        check(launcher.appCounts().value(Launcher::RunningApps) == windows + 1, u"运行's count leaves out the app in the tray"_s);
+        check(saveGrab(window, output.filePath(u"apps-running-tray.png"_s)), u"render 运行 with an app in the tray"_s);
+        launcher.setQuery(keptName);
+        settle(window, 4);
+        bool found = false;
+        for (int i = 0; i < count(); ++i)
+            found = found || (trayRole(i) && name(i) == keptName);
+        check(found, u"the app in the tray is not found by its name in 运行"_s);
+        launcher.setQuery({});
+        settle(window, 4);
+        // The tick follows it: gone from the tray, gone from the grid; and not asked again for nothing.
+        grid->setProperty("currentIndex", count() - 1);
+        pump(1700);
+        check(count() == windows + 1 && grid->property("currentIndex").toInt() == count() - 1,
+            u"运行's tick laid the same apps out again"_s);
+        setInTray({});
+        check(waitFor([&] { return count() == windows; }), u"运行 still lists an app that left the tray"_s);
+    }
+    { // the real thing, on this PC (said, not checked: it is this PC's own tray)
+        const SearchResults windows = windowsearch::snapshot(windowsearch::Own::Included);
+        std::vector<std::size_t> real = tray::running(*installed, windows); // the first reads the registry
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i < 20; ++i)
+            real = tray::running(*installed, windows);
+        QStringList names;
+        for (const std::size_t i : real)
+            names.append((*installed)[i].name);
+        const tray::Registered known = tray::registered();
+        say(u"tray::running on this PC: %1 app(s) (%2) of %3 remembered tray program(s), %4 ms a scan"_s.arg(real.size())
+                .arg(names.join(u", "_s)).arg(known.programs.size()).arg(timer.nsecsElapsed() / 20.0 / 1000000.0, 0, 'f', 2));
+        // And through the launcher with nothing of the probe's own in it: what the scan found is in the grid.
+        launcher.setTrayPrograms({});
+        launcher.setAppsView(Launcher::AllApps);
+        launcher.setAppsView(Launcher::RunningApps);
+        const auto tilesInTray = [&] {
+            QStringList shown;
+            for (int i = 0; i < count(); ++i) {
+                if (launcher.results()->data(launcher.results()->index(i), ResultModel::TrayResultRole).toBool())
+                    shown.append(name(i));
+            }
+            return shown;
+        };
+        waitFor([&] { return tilesInTray().size() == static_cast<qsizetype>(real.size()); });
+        say(u"运行 through the real scan: %1 tile(s) in the tray (%2)"_s.arg(tilesInTray().size()).arg(tilesInTray().join(u", "_s)));
+        check(tilesInTray().size() == static_cast<qsizetype>(real.size()), u"运行 does not show the apps the real scan found in the tray"_s);
+    }
     key(Qt::Key_Tab, Qt::ControlModifier);
     check(launcher.appsView() == Launcher::FrequentApps, u"Ctrl+Tab from 运行 is not 常用"_s);
     launcher.setAppsView(Launcher::AllApps);

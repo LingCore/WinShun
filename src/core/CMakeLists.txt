@@ -85,6 +85,7 @@ qt_add_library(wscore STATIC
     TapTeller.h
     SystemCatalog.cpp SystemCatalog.h
     TextUtil.cpp TextUtil.h
+    TrayPrograms.cpp TrayPrograms.h
     Unc.cpp Unc.h
     UsageReport.cpp UsageReport.h
     UserApps.h

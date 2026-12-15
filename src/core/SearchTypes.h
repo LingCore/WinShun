@@ -295,6 +295,10 @@ struct SearchResult {
     // name (a browser's tab that happens to say them): listed after the
     // programs that lead the list, not before them (placeWindows, GitHub #591).
     bool windowByTitle = false;
+    // An app 应用 › 运行 lists because it is running with no window, its icon
+    // in the notification area (tray::running; GitHub #738). Enter starts it,
+    // which for most brings its window up.
+    bool inTray = false;
 
     // An app or a place: something to start, not a file (no deleting it).
     bool isApp() const noexcept { return app != AppKind::None; }

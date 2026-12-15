@@ -701,6 +701,11 @@ public:
     // Enter on them switches it. `stateFile` (state.ini) remembers what was
     // told once.
     void setSwitches(Switches* switches, const QString& stateFile);
+    // The apps of the list that are running in the notification area with no
+    // window of their own, by index, which 应用 › 运行 lists after the windows
+    // (GitHub #738): ws::tray::running unless a probe puts its own in.
+    using TrayPrograms = std::function<std::vector<std::size_t>(const AppList&, const SearchResults& windows)>;
+    void setTrayPrograms(TrayPrograms programs);
     void setResultOptions(KindOrder kindOrder, bool showModified, bool showFileSize, bool thumbnails, const QString& numberKeys);
     // 优先显示的文件类型 (Settings::preferredTypes): searched again in the new order when shown.
     void setPreferredTypes(const QStringList& types);
@@ -2007,7 +2012,20 @@ private:
     AppsView m_shownAppsView = FrequentApps; // of the rows on screen, as m_shownText
     QList<int> m_appCounts {0, 0, 0, 0};
     QTimer m_runningTick; // while 运行 is on screen: have the windows changed?
-    QStringList m_runningShown; // the windows 运行 was last made from (windowKeys)
+    QStringList m_runningShown; // the windows and tray apps 运行 was last made from (windowKeys)
+    // 运行's apps in the tray: asked of ws::tray::running on a thread of its
+    // own (a scan is a snapshot of every process, some 10 ms the GUI thread
+    // cannot spare every 1.5 s), the answer kept with the list of apps it is of
+    // and used for five seconds; asked again after one. A change in it is
+    // shown as it comes.
+    TrayPrograms m_trayPrograms;
+    std::shared_ptr<const AppList> m_trayFor;
+    std::vector<std::size_t> m_trayApps;
+    QElapsedTimer m_trayAge;
+    std::atomic<bool> m_trayScanning {false};
+    std::jthread m_trayWorker;
+    std::vector<std::size_t> trayAppsNow(const std::shared_ptr<const AppList>& apps) const;
+    void scanTrayAsync(const std::shared_ptr<const AppList>& apps, const SearchResults& windows);
     void runningTicked();
     bool m_appsLeft = false; // 程序 was left because its tab went for a while (the panel, a dialog's bar)
     void showApps(); // search() in 程序

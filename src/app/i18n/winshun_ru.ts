@@ -4441,12 +4441,12 @@
         <translation>Приложения не найдены</translation>
     </message>
     <message>
-        <source>没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找</source>
-        <translation>Нет открытого окна с таким названием. Программу, свёрнутую в трей, ищите во вкладке «Все»</translation>
+        <source>没有正在运行的程序叫这个名字。没打开的程序，到“全部”里找</source>
+        <translation>Среди запущенных программ такой нет. Программу, которая не запущена, ищите во вкладке «Все»</translation>
     </message>
     <message>
-        <source>现在没有开着的窗口</source>
-        <translation>Нет открытых окон</translation>
+        <source>没有开着的窗口，托盘里也没有运行的程序</source>
+        <translation>Нет открытых окон и программ, работающих в трее</translation>
     </message>
     <message>
         <source>点应用图标右上角的星标，它就留在这里</source>
@@ -13659,8 +13659,8 @@
         <translation>Запущенные</translation>
     </message>
     <message>
-        <source>现在开着的窗口，Enter 切换过去</source>
-        <translation>Открытые окна; Enter переключает между ними</translation>
+        <source>开着的窗口和托盘里的程序，Enter 切换过去或打开</source>
+        <translation>Открытые окна и программы в трее; Enter переключает или запускает</translation>
     </message>
     <message>
         <source>打开最多的应用</source>

@@ -2197,11 +2197,12 @@ Window {
                 width: parent.width - 80
                 horizontalAlignment: Text.AlignHCenter
                 visible: window.appsMode && appsGrid.count === 0
-                // 运行 is the open windows: a program kept in the tray has none
-                // (GitHub #738), so a name that finds nothing here says where to look.
+                // 运行 is the open windows and the programs kept in the tray
+                // (GitHub #738): one that is not running is not here, so a name
+                // that finds nothing says where to look.
                 text: window.launcher.appsView === Launcher.RunningApps
-                      ? (window.trimmedQuery.length > 0 ? qsTr("没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找")
-                                                        : qsTr("现在没有开着的窗口"))
+                      ? (window.trimmedQuery.length > 0 ? qsTr("没有正在运行的程序叫这个名字。没打开的程序，到“全部”里找")
+                                                        : qsTr("没有开着的窗口，托盘里也没有运行的程序"))
                     : window.trimmedQuery.length > 0 ? qsTr("没有找到应用")
                     : window.launcher.appsView === Launcher.FavoriteApps ? qsTr("点应用图标右上角的星标，它就留在这里")
                     : window.launcher.appsView === Launcher.FrequentApps ? qsTr("打开过的应用会出现在这里")

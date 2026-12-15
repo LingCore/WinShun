@@ -4430,12 +4430,12 @@
         <translation>No apps found</translation>
     </message>
     <message>
-        <source>没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找</source>
-        <translation>No open window has that name. A program kept in the tray is under “All”</translation>
+        <source>没有正在运行的程序叫这个名字。没打开的程序，到“全部”里找</source>
+        <translation>No running program has that name. A program that is not open is under “All”</translation>
     </message>
     <message>
-        <source>现在没有开着的窗口</source>
-        <translation>No windows are open</translation>
+        <source>没有开着的窗口，托盘里也没有运行的程序</source>
+        <translation>No windows are open and no programs are running in the tray</translation>
     </message>
     <message>
         <source>点应用图标右上角的星标，它就留在这里</source>
@@ -13631,8 +13631,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Running</translation>
     </message>
     <message>
-        <source>现在开着的窗口，Enter 切换过去</source>
-        <translation>The windows open now; Enter switches to one</translation>
+        <source>开着的窗口和托盘里的程序，Enter 切换过去或打开</source>
+        <translation>Open windows and tray programs; Enter switches to one or starts it</translation>
     </message>
     <message>
         <source>打开最多的应用</source>

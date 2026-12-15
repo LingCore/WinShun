@@ -112,6 +112,7 @@ public:
         FolderAwayRole,
         SettingsActionRole, // WinShun's own settings; no file or command to copy
         WindowResultRole,
+        TrayResultRole, // an app running in the notification area, with no window (SearchResult::inTray)
         PartOfSpeechRole,
         PresentationRole,
     };
