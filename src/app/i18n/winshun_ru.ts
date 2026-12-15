@@ -4441,6 +4441,14 @@
         <translation>Приложения не найдены</translation>
     </message>
     <message>
+        <source>没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找</source>
+        <translation>Нет открытого окна с таким названием. Программу, свёрнутую в трей, ищите во вкладке «Все»</translation>
+    </message>
+    <message>
+        <source>现在没有开着的窗口</source>
+        <translation>Нет открытых окон</translation>
+    </message>
+    <message>
         <source>点应用图标右上角的星标，它就留在这里</source>
         <translation>Нажмите на звездочку в правом верхнем угле иконки приложения, и оно останется здесь</translation>
     </message>
@@ -13651,7 +13659,7 @@
         <translation>Запущенные</translation>
     </message>
     <message>
-        <source>正在运行的程序，Enter 切换过去</source>
+        <source>现在开着的窗口，Enter 切换过去</source>
         <translation>Открытые окна; Enter переключает между ними</translation>
     </message>
     <message>

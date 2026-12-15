@@ -4430,6 +4430,14 @@
         <translation>No apps found</translation>
     </message>
     <message>
+        <source>没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找</source>
+        <translation>No open window has that name. A program kept in the tray is under “All”</translation>
+    </message>
+    <message>
+        <source>现在没有开着的窗口</source>
+        <translation>No windows are open</translation>
+    </message>
+    <message>
         <source>点应用图标右上角的星标，它就留在这里</source>
         <translation>Click the star at the corner of an app&apos;s icon to keep it here</translation>
     </message>
@@ -13623,7 +13631,7 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Running</translation>
     </message>
     <message>
-        <source>正在运行的程序，Enter 切换过去</source>
+        <source>现在开着的窗口，Enter 切换过去</source>
         <translation>The windows open now; Enter switches to one</translation>
     </message>
     <message>

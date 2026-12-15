@@ -17840,6 +17840,13 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     launcher.setQuery(u"zzzqqqxxx"_s);
     settle(window, 4);
     check(count() == 0, u"words no window has still list windows"_s);
+    // A program kept in the tray has no window (GitHub #738): say where it is.
+    auto* none = visualNamed(window->contentItem(), u"appsEmptyText"_s);
+    check(none && none->isVisible()
+            && none->property("text").toString()
+                == QCoreApplication::translate("Main", "没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找"),
+        u"运行 with no window of that name does not point at 全部"_s);
+    check(saveGrab(window, output.filePath(u"apps-running-none.png"_s)), u"render 运行 with nothing found"_s);
     launcher.setQuery({});
     key(Qt::Key_Tab, Qt::ControlModifier);
     check(launcher.appsView() == Launcher::FrequentApps, u"Ctrl+Tab from 运行 is not 常用"_s);

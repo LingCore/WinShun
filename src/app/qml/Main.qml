@@ -2192,11 +2192,17 @@ Window {
                 onMenuRequested: (index, globalPos) => window.openContextMenu(index, globalPos)
             }
             Text { // 应用 with no tile: why, or what brings one
+                objectName: "appsEmptyText"
                 anchors.centerIn: parent
                 width: parent.width - 80
                 horizontalAlignment: Text.AlignHCenter
                 visible: window.appsMode && appsGrid.count === 0
-                text: window.trimmedQuery.length > 0 ? qsTr("没有找到应用")
+                // 运行 is the open windows: a program kept in the tray has none
+                // (GitHub #738), so a name that finds nothing here says where to look.
+                text: window.launcher.appsView === Launcher.RunningApps
+                      ? (window.trimmedQuery.length > 0 ? qsTr("没有开着的窗口叫这个名字。收在托盘里的程序，到“全部”里找")
+                                                        : qsTr("现在没有开着的窗口"))
+                    : window.trimmedQuery.length > 0 ? qsTr("没有找到应用")
                     : window.launcher.appsView === Launcher.FavoriteApps ? qsTr("点应用图标右上角的星标，它就留在这里")
                     : window.launcher.appsView === Launcher.FrequentApps ? qsTr("打开过的应用会出现在这里")
                     : qsTr("没有找到应用")
