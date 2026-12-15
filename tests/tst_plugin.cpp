@@ -7028,7 +7028,9 @@ private slots:
         Spec spec;
         spec.permissions = {u"ui"_s};
         spec.extra = {{u"settingsWindow"_s, true}};
-        spec.runtimeExtra = {{u"timeoutMs"_s, 200}};
+        // Only the hanging one is to run out of time: a busy PC can take
+        // longer than 200 ms to start a process that fails at once.
+        spec.runtimeExtra = {{u"timeoutMs"_s, option == u"--hang-initialize"_s ? 200 : 4000}};
         spec.args = {option};
         QVERIFY(!f.install(spec).isEmpty());
         f.host->requestSettings(spec.id, [&](bool ok, const QString& why) { QVERIFY(!ok); error = why; ++replies; });
