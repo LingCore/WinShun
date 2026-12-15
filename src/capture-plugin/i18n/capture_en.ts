@@ -1601,7 +1601,7 @@
     <message>
         <source>关闭</source>
         <comment>capture history</comment>
-        <translation>Close</translation>
+        <translation>Off</translation>
     </message>
     <message>
         <source>%1 次</source>
