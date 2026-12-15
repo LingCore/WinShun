@@ -4393,6 +4393,26 @@ int runSettings(const QStringList& args)
         check(button->isEnabled(), "export did not become available after failure");
         saved = saveGrab(window, out.filePath(u"backup-failure.png"_s)) && saved;
 
+        // 自动备份设置 on: 保留几份 under it (GitHub #728), its choice kept.
+        Settings automatic = settings;
+        automatic.backupFolder = QDir::fromNativeSeparators(Settings::dataDir()) + u"/synced"_s;
+        editor->setSettings(automatic);
+        settle(window, 3);
+        auto* keepRow = window->findChild<QQuickItem*>(u"backupKeepRow"_s);
+        check(keepRow && keepRow->isVisible(), "保留几份 is not there with automatic backups on");
+        if (keepRow) {
+            QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(keepRow)));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"backup-keep.png"_s)) && saved;
+        }
+        editor->setBackupKeep(3);
+        check(editor->backupKeep() == 3, "3 份 was not taken");
+        editor->setBackupKeep(7);
+        check(editor->backupKeep() == 3, "a count not offered was taken");
+        editor->setSettings(settings);
+        settle(window, 3);
+        check(!keepRow || !keepRow->isVisible(), "保留几份 stays with automatic backups off");
+
         // 多台电脑同步: the switch, and what its row says in each state
         // (SettingsSync::state(), set here by hand).
         auto* syncRow = window->findChild<QQuickItem*>(u"settingsSyncRow"_s);
