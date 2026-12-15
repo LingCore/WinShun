@@ -5744,7 +5744,9 @@ void App::resolveRunContextFolder()
     }
     const bool explorer = hit.surface == folderview::Surface::Explorer;
     const std::optional<filemanager::Kind> manager = explorer ? std::nullopt : filemanager::kindOf(root);
-    if (!explorer && (!manager || *manager == filemanager::Kind::Pulse || *manager == filemanager::Kind::Custom))
+    // Custom is never a window's kind (kindOf). Pulse is read on the worker: its
+    // session may be waited for, a few seconds right after going somewhere.
+    if (!explorer && !manager)
         return;
     const std::uint64_t ask = ++m_contextFolderAsk;
     if (!m_typingWorker)
