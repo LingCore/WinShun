@@ -190,7 +190,7 @@ std::vector<Entry> buildCatalog()
                     "Tapping Ctrl twice quickly (or Alt or Shift, Launcher/DoubleTapKey) opens the search window. Turn off if it fires by accident or clashes with another program."},
         &Settings::doubleCtrl));
     add(choice({"Launcher/DoubleTapKey", QT_TRANSLATE_NOOP("AiSettings", "双击哪个键"), "shortcuts", 0,
-                   "Which key is tapped twice to open the search window. Alt when another program already takes double Ctrl (Listary, PowerToys' Find My Mouse); its first tap may light up the menu bar of the program in front for a moment. Shift when the user wants it: a Chinese input method that switches between Chinese and English on a lone Shift switches twice (back where it was); typing a capital letter never counts."},
+                   "Which key is tapped twice to open the search window. Alt when another program already takes double Ctrl (Listary, PowerToys' Find My Mouse, the Pulse file manager's quick search); its first tap may light up the menu bar of the program in front for a moment. Shift when the user wants it: a Chinese input method that switches between Chinese and English on a lone Shift switches twice (back where it was); typing a capital letter never counts."},
         &Settings::doubleTapKey,
         {{u"ctrl"_s, u"the Ctrl key"_s, "Ctrl"}, {u"alt"_s, u"the Alt key"_s, "Alt"}, {u"shift"_s, u"the Shift key"_s, "Shift"}}));
     add(choice({"Launcher/DoubleCtrlKey", QT_TRANSLATE_NOOP("AiSettings", "用哪一边"), "shortcuts", 0,

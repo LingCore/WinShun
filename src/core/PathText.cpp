@@ -569,6 +569,13 @@ QList<PulseWindow> pulseWindows(const QByteArray& session)
     return windows;
 }
 
+bool pulseDoubleCtrl(const QByteArray& preferences)
+{
+    const QJsonObject root = QJsonDocument::fromJson(preferences).object();
+    return root.value(u"global_search_enabled"_s).toBool(false) && root.value(u"search_enabled"_s).toBool(true)
+        && root.value(u"global_search_double_ctrl"_s).toBool(true);
+}
+
 QList<ArkeWindow> arkeWindows(const QByteArray& reply)
 {
     QList<ArkeWindow> windows;

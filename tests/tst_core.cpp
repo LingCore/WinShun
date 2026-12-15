@@ -1999,6 +1999,18 @@ private slots:
         QVERIFY(pulseWindows("not json").isEmpty());
         QVERIFY(pulseWindows({}).isEmpty());
         QVERIFY(pulseWindows(R"({"version":8})").isEmpty());
+
+        // Its own quick search on a double Ctrl, as its app.json says (1.0.62):
+        // off unless said on, the double tap on unless said off.
+        using pathtext::pulseDoubleCtrl;
+        QVERIFY(pulseDoubleCtrl(R"({"search_enabled":true,"global_search_enabled":true,"global_search_double_ctrl":true})"));
+        QVERIFY(pulseDoubleCtrl(R"({"global_search_enabled":true})"));
+        QVERIFY(!pulseDoubleCtrl(R"({"global_search_enabled":true,"global_search_double_ctrl":false})"));
+        QVERIFY(!pulseDoubleCtrl(R"({"global_search_enabled":false,"global_search_double_ctrl":true})"));
+        QVERIFY(!pulseDoubleCtrl(R"({"global_search_enabled":true,"search_enabled":false})"));
+        QVERIFY(!pulseDoubleCtrl(R"({"global_search_double_ctrl":true})"));
+        QVERIFY(!pulseDoubleCtrl("not json"));
+        QVERIFY(!pulseDoubleCtrl({}));
     }
 
     // Rustyfiles' state pipe (GitHub #549), as its crates/rf-app/src/state_api.rs makes the answer.

@@ -50,6 +50,8 @@ class SettingsEditor : public QObject {
     // when that is one Win顺 listens to as well: left | right; empty when
     // none (refreshDoubleCtrlClash).
     Q_PROPERTY(QString doubleCtrlClash READ doubleCtrlClash NOTIFY doubleCtrlClashChanged FINAL)
+    // Pulse runs and takes a double Ctrl too, which Win顺 listens to.
+    Q_PROPERTY(bool pulseCtrlClash READ pulseCtrlClash NOTIFY doubleCtrlClashChanged FINAL)
     Q_PROPERTY(bool doubleCtrlPauseInGames READ doubleCtrlPauseInGames WRITE setDoubleCtrlPauseInGames NOTIFY changed FINAL)
     Q_PROPERTY(bool doubleCtrlPauseInFullScreen READ doubleCtrlPauseInFullScreen WRITE setDoubleCtrlPauseInFullScreen
             NOTIFY changed FINAL)
@@ -549,6 +551,7 @@ public:
     QString doubleCtrlKey() const { return m_settings.doubleCtrlKey; }
     void setDoubleCtrlKey(const QString& key);
     QString doubleCtrlClash() const { return m_doubleCtrlClash; }
+    bool pulseCtrlClash() const { return m_pulseCtrlClash; }
     Q_INVOKABLE void refreshDoubleCtrlClash();
     bool doubleCtrlPauseInGames() const { return m_settings.doubleCtrlPauseInGames; }
     void setDoubleCtrlPauseInGames(bool on);
@@ -1643,6 +1646,7 @@ private:
     QString m_clipboardNumberKeysNote;
     QString m_clipboardQuickPasteError;
     QString m_doubleCtrlClash;
+    bool m_pulseCtrlClash = false;
     QVariantList m_doubleTapPluginActions;
     QString m_doubleTapNote;
     QString m_folderMenuHotkeyError;

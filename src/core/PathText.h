@@ -198,6 +198,10 @@ QList<PulseWindow> pulseWindows(const QByteArray& session);
 // `name`: "乙 — Pulse". (With more windows, each is called by a name of its
 // own: the folder its panes have in common, or the user's.)
 QString pulseTitle(const QString& name);
+// Whether Pulse's preferences (its app.json) have its global search come on a
+// double Ctrl, as it is by default once that search is on: either Ctrl, so
+// taking one side only does not keep clear of it.
+bool pulseDoubleCtrl(const QByteArray& preferences);
 
 // Arke (GitHub #542) answers requests in JSON, by WM_COPYDATA or its command
 // line (its docs/integration.md, version 1: fields are only ever added).
