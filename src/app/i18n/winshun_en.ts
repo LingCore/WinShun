@@ -15502,6 +15502,10 @@ Double-click grip: expand/collapse search panel</translation>
 <context>
     <name>ws::ClipModel</name>
     <message>
+        <source>空白表格</source>
+        <translation>Blank table</translation>
+    </message>
+    <message>
         <source>已遮住</source>
         <translation>hidden</translation>
     </message>

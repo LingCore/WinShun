@@ -112,6 +112,8 @@ struct Formats {
     UINT embedSource = ::RegisterClipboardFormatW(L"Embed Source");
     // WPS's own copy of what was copied (GitHub #367).
     UINT wpsDocument = ::RegisterClipboardFormatW(L"Kingsoft WPS 9.0 Format");
+    // PowerPoint's copy of table cells or a table (GitHub #711, #729).
+    UINT officeTable = ::RegisterClipboardFormatW(L"Art::Table ClipFormat");
     // What a web page puts beside the text in formats of its own (GitHub #698):
     // Chrome, Edge and every program built on Chromium, and Firefox.
     UINT chromiumData = ::RegisterClipboardFormatW(L"Chromium Web Custom MIME Data Format");
@@ -154,7 +156,8 @@ QJsonArray diagnosticFormats(const Formats& f, bool& truncated, DWORD& error)
         {f.html, "HTML Format"}, {f.rtf, "Rich Text Format"}, {f.png, "PNG"}, {f.pngMime, "image/png"},
         {f.dropEffect, "Preferred DropEffect"}, {f.mathMl, "MathML"}, {f.objectDescriptor, "Object Descriptor"},
         {f.embeddedObject, "Embedded Object"}, {f.embedSource, "Embed Source"},
-        {f.wpsDocument, "Kingsoft WPS 9.0 Format"}, {f.chromiumData, "Chromium Web Custom MIME Data Format"},
+        {f.wpsDocument, "Kingsoft WPS 9.0 Format"}, {f.officeTable, "Art::Table ClipFormat"},
+        {f.chromiumData, "Chromium Web Custom MIME Data Format"},
         {f.firefoxData, "application/x-moz-custom-clipdata"}, {f.excludeMonitoring, "ExcludeClipboardContentFromMonitorProcessing"},
         {f.canIncludeInHistory, "CanIncludeInClipboardHistory"}, {f.viewerIgnore, "Clipboard Viewer Ignore"},
         {f.ours, "WinShun.ClipboardEntry"},
@@ -583,9 +586,13 @@ QString htmlWords(const QByteArray& copied, bool& table)
     document.setHtml(html);
     QStringList lines;
     appendWords(document.rootFrame(), lines, table);
-    while (!lines.isEmpty() && lines.constFirst().trimmed().isEmpty())
+    // Blank lines at either end are not the words. With nothing but blanks, an
+    // empty table's rows (their cells' tabs) are kept.
+    const bool anyWords = std::ranges::any_of(lines, [](const QString& line) { return !line.trimmed().isEmpty(); });
+    const auto edge = [anyWords](const QString& line) { return anyWords ? line.trimmed().isEmpty() : line.isEmpty(); };
+    while (!lines.isEmpty() && edge(lines.constFirst()))
         lines.removeFirst();
-    while (!lines.isEmpty() && lines.constLast().trimmed().isEmpty())
+    while (!lines.isEmpty() && edge(lines.constLast()))
         lines.removeLast();
     return lines.join(u'\n');
 }
@@ -1212,8 +1219,10 @@ void ClipboardWatcher::read()
         }
     }
     // No text at all, only HTML: PowerPoint's table cells, or a whole table of
-    // its (GitHub #711). Recorded by its words, as a table copy from Excel is.
-    // HTML round a picture (a browser's "copy image") stays the picture.
+    // its (GitHub #711). Recorded by its words, as a table copy from Excel is;
+    // PowerPoint's table with every cell empty too (GitHub #729), its text the
+    // cells' tabs. HTML round a picture (a browser's "copy image") stays the
+    // picture.
     if (capture.text.isEmpty() && !hasText && ::IsClipboardFormatAvailable(f.html)) {
         QByteArray html = withoutTrailingNuls(
             timedRead(u"html", [&] { return readBytes(f.html, kMaxWordsFromHtml, nullptr, &refused); }, f.html));
@@ -1221,7 +1230,10 @@ void ClipboardWatcher::read()
         QString words = timedRead(u"html_words", [&] { return htmlWords(html, table); });
         const bool pictured = ::IsClipboardFormatAvailable(CF_ENHMETAFILE)
             || std::ranges::any_of(imageFormats(), [](UINT format) { return ::IsClipboardFormatAvailable(format) != FALSE; });
-        if (!words.trimmed().isEmpty() && (table || !pictured)) {
+        const bool officeTable = table && ::IsClipboardFormatAvailable(f.officeTable);
+        if (officeTable || (!words.trimmed().isEmpty() && (table || !pictured))) {
+            if (words.isEmpty())
+                words = u" "_s; // one empty cell: still an entry
             diagnostic[u"words_from_html"_s] = true;
             capture.kind = kindOfText(words);
             capture.text = std::move(words);

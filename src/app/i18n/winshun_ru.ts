@@ -15542,6 +15542,10 @@
 <context>
     <name>ws::ClipModel</name>
     <message>
+        <source>空白表格</source>
+        <translation>Пустая таблица</translation>
+    </message>
+    <message>
         <source>已遮住</source>
         <translation>скрыт</translation>
     </message>

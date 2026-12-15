@@ -355,6 +355,10 @@ private slots:
         const QString key = u"gh"_s + u"p_"_s + u"AbCd"_s + QString(28, u'x') + u"WxYz"_s;
         const qint64 found = store.add(text(u"<prod> "_s + key), kStart + 5);
 
+        ClipCapture cells = text(u"\t\t"_s); // PowerPoint's empty table cells (GitHub #729)
+        cells.html = "<table></table>";
+        const qint64 blank = store.add(cells, kStart + 6);
+
         ClipModel model(&store);
         model.setRows(store.find({}), {});
         const auto spoken = [&](qint64 id) { return model.data(model.index(model.rowOf(id)), ClipModel::SpokenRole).toString(); };
@@ -370,6 +374,8 @@ private slots:
         QVERIFY(!title(found).contains(u"AbCd"_s) && !spoken(found).contains(u"AbCd"_s));
         QCOMPARE(spoken(found), u"已遮住的内容"_s);
         QCOMPARE(spoken(noted), u"提醒，下午三点在三楼开周会"_s);
+        QCOMPARE(title(blank), u"空白表格"_s); // not a row with nothing on it
+        QCOMPARE(spoken(blank), u"空白表格"_s);
 
         // A search marks the words found in the title, not in what is said.
         model.setRows(store.find({}), u"待办"_s);

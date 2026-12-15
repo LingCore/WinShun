@@ -427,6 +427,52 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(heard.texts(), QStringList {u"2\n5\n8"_s}, 5000);
     }
 
+    // Empty cells are a table still (GitHub #729): PowerPoint's own format says
+    // so, and they paste back as one. A whole empty table comes with pictures
+    // of itself too; it is the table that is kept. A page's table round a
+    // picture, without that format, stays the picture.
+    void anEmptyPowerPointTableIsRecorded()
+    {
+        QFile file(QStringLiteral(WINSHUN_TEST_DATA "/clipboard/powerpoint-empty-row.html"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray html = file.readAll();
+        const QByteArray native = QByteArray("\x01\x02""art", 5);
+        const QString table = u"Art::Table ClipFormat"_s;
+        QImage image(4, 3, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        BITMAPINFOHEADER header {sizeof(BITMAPINFOHEADER), 4, -3, 1, 32, BI_RGB};
+        QByteArray dib(reinterpret_cast<const char*>(&header), sizeof header);
+        dib.append(reinterpret_cast<const char*>(image.constBits()), image.sizeInBytes());
+        Owner office;
+        Heard heard;
+        ClipboardWatcher watcher({true}, heard.callbacks());
+        QTRY_VERIFY(watcher.listening());
+        office.offerOnly({{u"HTML Format"_s, html}, {table, native}});
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts(), QStringList {u"\t\t"_s}, 5000);
+        ClipCapture capture;
+        {
+            const std::lock_guard lock(heard.mutex);
+            capture = heard.last;
+        }
+        QCOMPARE(capture.kind, ClipKind::Text);
+        QCOMPARE(capture.html.first(html.size()), html);
+        QCOMPARE(unpackClipFormats(capture.formats).size(), 1);
+        QCOMPARE(unpackClipFormats(capture.formats).first().name, table);
+
+        office.offerOnly({{u"HTML Format"_s, html}, {table, native}}, dib); // the whole table: pictured too
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts().size(), 2, 5000);
+        {
+            const std::lock_guard lock(heard.mutex);
+            QCOMPARE(heard.last.kind, ClipKind::Text);
+            QCOMPARE(heard.last.text, u"\t\t"_s);
+        }
+
+        office.offerOnly({{u"HTML Format"_s, cfhtml::make("<table><tr><td><img src=\"a.png\"></td></tr></table>")}}, dib);
+        QTRY_COMPARE_WITH_TIMEOUT(heard.texts().size(), 3, 5000);
+        const std::lock_guard lock(heard.mutex);
+        QCOMPARE(heard.last.kind, ClipKind::Image);
+    }
+
     // A browser's "copy image" offers HTML around a bitmap: still the picture.
     // HTML alone, with words and no table, is recorded by the words.
     void htmlWithoutTextBesideAPictureStaysThePicture()
