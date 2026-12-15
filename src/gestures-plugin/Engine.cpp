@@ -2560,7 +2560,7 @@ void Engine::textAction(Builtin builtin, const Target& target)
             switch (t.state) {
             // The click that fixes it is in the bubble's header: what is said is only what is wrong.
             case Translation::State::Ok:
-                m_cards.update(BubbleState::Result, t.text);
+                m_cards.update(BubbleState::Result, t.text, t.dictionary);
                 break;
             case Translation::State::NoService: // the plugin's own words when it said what (a key refused)
                 m_cards.update(BubbleState::NoService,

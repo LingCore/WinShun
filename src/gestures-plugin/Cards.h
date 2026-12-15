@@ -77,8 +77,15 @@ public:
     // (what it holds) under it. A click: clicked() (the engine copies the
     // picture), then it closes; Esc or a press elsewhere closes it too.
     void qr(POINT at, const QrCode& code, const std::wstring& words, std::function<void()> clicked);
-    void update(BubbleState state, const std::wstring& text);
+    // `note` (a Result's only): what the dictionary says of the words, a line
+    // each, under the translation, quieter (GitHub #731); a click still copies
+    // the translation alone.
+    void update(BubbleState state, const std::wstring& text, const std::wstring& note = {});
     bool bubbleShown() const;
+    // A copy of what the bubble shows now, as drawn: its size in pixels and its
+    // 32-bit pixels (B, G, R, A), row by row. False when there is none. For a test
+    // and for a picture of it.
+    bool bubbleImage(int* width, int* height, std::vector<std::uint32_t>* pixels) const;
     void closeBubble();
     // A row of buttons where words were just selected, dragged from `from` to
     // `to`: under where it ended, or over it when it was dragged upwards or

@@ -215,6 +215,10 @@ std::wstring actionTitle(const Action& action, bool chinese);
 inline constexpr std::wstring_view kQueryMark = L"{query}";
 // An http or https address.
 bool isWebAddress(std::wstring_view target);
+// Whether words that are translated are short enough to be a word or a phrase
+// worth looking up in a dictionary too (GitHub #731): on one line, up to 40
+// characters. A sentence is not asked of it.
+bool worthLookingUp(std::wstring_view words);
 // Whether doing it takes the words selected: a built-in that works on them, or
 // an address or command with {query} in it.
 bool needsWords(const Action& action);

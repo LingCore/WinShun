@@ -144,8 +144,16 @@ std::vector<Catalog::Translator> Catalog::translators() const
         QString command = e.manifest->translate;
         if (command.isEmpty() && e.id == official && e.manifest->command(u"tr"))
             command = u"tr"_s; // translate 2.2.x and before
-        if (!command.isEmpty())
-            result.push_back({e.id, command});
+        if (command.isEmpty())
+            continue;
+        QString lookup;
+        for (const Command& c : e.manifest->commands) {
+            if (c.wordLookup && !c.zeroCode()) {
+                lookup = c.id;
+                break;
+            }
+        }
+        result.push_back({e.id, command, lookup});
     }
     std::ranges::stable_partition(result, [&](const Translator& t) { return t.pluginId == official; });
     return result;

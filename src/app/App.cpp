@@ -3746,7 +3746,10 @@ void App::setUpAppTools()
                 done({QJsonObject {{u"state"_s, u"plugin"_s}}});
                 return;
             }
-            plugin::translateText(*m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); });
+            // `dictionary`: what the translator's dictionary says of the text too, for a
+            // bubble that shows it under the translation (the gestures' 划词翻译, #731).
+            plugin::translateText(
+                *m_pluginHost, text, [done](const QJsonObject& answer) { done({answer}); }, arguments.value(u"dictionary"_s).toBool());
         }});
     // 识别文字并网页搜索: Win顺's default web search.
     tools.push_back({u"web_search"_s, plugin::Permission::WinshunOpen,

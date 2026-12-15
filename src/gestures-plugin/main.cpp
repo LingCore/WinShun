@@ -448,7 +448,12 @@ private:
     gestures::Translation translate(const std::string& text)
     {
         gestures::Translation t;
-        const Json answer = tool("translate_text", Json::Object {{"text", text}}, &m_stopping);
+        Json::Object arguments {{"text", text}};
+        // A word or a phrase: the dictionary's lines come with the translation
+        // (Win顺 0.97.0; one before it does not know the argument and leaves them out).
+        if (gestures::worthLookingUp(winshun::wide(text)))
+            arguments["dictionary"] = true;
+        const Json answer = tool("translate_text", std::move(arguments), &m_stopping);
         if (answer.has("error")) {
             t.text = winshun::wide(answer["error"]["message"].toString());
             return t;
@@ -457,6 +462,13 @@ private:
         if (state == "ok") {
             t.state = gestures::Translation::State::Ok;
             t.text = winshun::wide(answer["text"].toString());
+            if (answer["dictionary"].isArray()) {
+                for (const Json& line : answer["dictionary"].toArray()) {
+                    if (!t.dictionary.empty())
+                        t.dictionary += L'\n';
+                    t.dictionary += winshun::wide(line.toString());
+                }
+            }
         } else if (state == "service") {
             t.state = gestures::Translation::State::NoService;
             t.text = winshun::wide(answer["message"].toString()); // what to set, from a newer Win顺 (GitHub #444)

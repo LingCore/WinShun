@@ -2180,6 +2180,20 @@ add_test(NAME tst_gestureclick COMMAND tst_gestureclick)
 set_tests_properties(tst_gestureclick PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The gestures' translation bubble with the dictionary under the translation
+# (GitHub #731): its size, its cut after a few lines, and that an error has none.
+# A real window for a moment: skipped while someone uses the PC.
+qt_add_executable(tst_gesturebubble tst_gesturebubble.cpp)
+target_sources(tst_gesturebubble PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Cards.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/QrEncode.cpp
+    ${PROJECT_SOURCE_DIR}/src/capture/QrCode.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunGestures.rc)
+target_include_directories(tst_gesturebubble PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/capture)
+target_link_libraries(tst_gesturebubble PRIVATE winshun_options Qt6::Gui Qt6::Test ZXing
+    user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi)
+set_target_properties(tst_gesturebubble PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_gesturebubble COMMAND tst_gesturebubble)
+set_tests_properties(tst_gesturebubble PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # The gestures' settings window: its drawing pad takes a press only where the
 # pad is what is pressed (not under the page's tabs, nor under an open panel);
 # and every setting it saves is one the plugin passes on to Win顺.

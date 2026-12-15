@@ -7833,6 +7833,119 @@ private slots:
         QVERIFY2(error.contains(u"commands[0].shortcutTakesSelection 要是布尔值"_s), qPrintable(error));
     }
 
+    // GitHub #731: the translate plugin's `dict` says it looks a word up, and
+    // the catalog hands it over with the translator.
+    void commandWordLookup()
+    {
+        QString error;
+        const auto translate = Manifest::load(
+            QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/translate-plugin/package/plugin.json"_s), &error);
+        QVERIFY2(translate, qPrintable(error));
+        for (const Command& command : translate->commands)
+            QCOMPARE(command.wordLookup, command.id == u"dict"_s);
+        QVERIFY(!Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","runtime":{"mode":"resident","program":"python","script":"m.py"},"commands":[{"id":"c","keyword":"c","wordLookup":1}]})",
+            &error));
+        QVERIFY2(error.contains(u"commands[0].wordLookup 要是布尔值"_s), qPrintable(error));
+        QVERIFY(!Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","wordLookup":true,"run":{"folder":"C:\\"}}]})",
+            &error));
+        QVERIFY2(error.contains(u"commands[0].wordLookup 需要插件进程"_s), qPrintable(error));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString user = dir.filePath(u"user"_s);
+        const QString json = uR"({"manifest":1,"id":"%1","name":"X","version":"1","runtime":{"mode":"resident","program":"python","script":"m.py"},"translate":"tr","commands":[{"id":"tr","keyword":"tr"},{"id":"dict","keyword":"dict"%2}]})"_s;
+        QVERIFY(writeFile(user + u"/a.looks/plugin.json"_s, json.arg(u"a.looks"_s, u",\"wordLookup\":true"_s).toUtf8()));
+        QVERIFY(writeFile(user + u"/a.plain/plugin.json"_s, json.arg(u"a.plain"_s, QString()).toUtf8()));
+        Catalog catalog(user, {});
+        catalog.scan();
+        const std::vector<Catalog::Translator> found = catalog.translators();
+        QCOMPARE(found.size(), 2u);
+        for (const Catalog::Translator& t : found)
+            QCOMPARE(t.lookupCommandId, t.pluginId == u"a.looks"_s ? u"dict"_s : QString());
+    }
+
+    // GitHub #731: what a dictionary's rows say, as lines for a bubble.
+    void dictionaryLinesOfRows()
+    {
+        const auto row = [](const QString& id, const QString& title, const QString& presentation, const QString& partOfSpeech = {}) {
+            Item item;
+            item.id = id;
+            item.title = title;
+            item.presentation = presentation;
+            item.partOfSpeech = partOfSpeech;
+            return item;
+        };
+        const Items english {row(u"word"_s, u"hello  /həˈləʊ/"_s, u"word"_s), row(u"source-zh"_s, u"ECDICT · 英汉 · MIT"_s, u"heading"_s),
+            row(u"definition2"_s, u"【int.】 喂；你好"_s, u"definition"_s), row(u"definition3"_s, u"【n.】 招呼"_s, u"definition"_s),
+            row(u"example"_s, u"an example"_s, u"example"_s)};
+        QCOMPARE(dictionaryLines(english), (QJsonArray {u"hello  /həˈləʊ/"_s, u"【int.】 喂；你好"_s, u"【n.】 招呼"_s})); // credits and examples are left out
+
+        // A word read several ways: each reading heads its meanings.
+        const Items chinese {row(u"word"_s, u"打"_s, u"word"_s), row(u"reading0"_s, u"dǎ"_s, u"heading"_s), row(u"definition2"_s, u"to hit"_s, u"definition"_s),
+            row(u"reading1"_s, u"dá"_s, u"heading"_s), row(u"definition4"_s, u"a dozen"_s, u"definition"_s),
+            row(u"definition5"_s, u"dozen"_s, u"definition"_s, u"量词"_s)};
+        QCOMPARE(dictionaryLines(chinese),
+            (QJsonArray {u"打"_s, u"dǎ"_s, u"to hit"_s, u"dá"_s, u"a dozen"_s, u"量词 dozen"_s}));
+        // Cut short, a reading with none of its meanings is not left hanging.
+        QCOMPARE(dictionaryLines(chinese, 4), (QJsonArray {u"打"_s, u"dǎ"_s, u"to hit"_s}));
+        QCOMPARE(dictionaryLines(chinese, 5), (QJsonArray {u"打"_s, u"dǎ"_s, u"to hit"_s, u"dá"_s, u"a dozen"_s}));
+
+        // Nothing to show: not found, not downloaded, only a word, or nothing at all.
+        QVERIFY(dictionaryLines({}).isEmpty());
+        QVERIFY(dictionaryLines({row(u"none"_s, u"Not in the dictionary"_s, {})}).isEmpty());
+        QVERIFY(dictionaryLines({row(u"download"_s, u"Download the dictionary"_s, {})}).isEmpty());
+        QVERIFY(dictionaryLines({row(u"word"_s, u"lonely"_s, u"word"_s)}).isEmpty());
+        QVERIFY(dictionaryLines({row(u"word"_s, u"w"_s, u"word"_s), row(u"reading0"_s, u"x"_s, u"heading"_s)}).isEmpty());
+        // A long meaning is cut.
+        const QJsonArray cut = dictionaryLines({row(u"word"_s, u"w"_s, u"word"_s), row(u"d"_s, QString(300, u'x'), u"definition"_s)});
+        QCOMPARE(cut.size(), 2);
+        QCOMPARE(cut[1].toString().size(), 110);
+        QVERIFY(cut[1].toString().endsWith(u'…'));
+    }
+
+    // GitHub #731: translate_text can bring the translator's dictionary along.
+    void translateTextWithDictionary()
+    {
+        const auto translate = [](Host& host, const QString& text, bool dictionary) {
+            std::optional<QJsonObject> answer;
+            translateText(host, text, [&](const QJsonObject& a) { answer = a; }, dictionary);
+            return QTest::qWaitFor([&] { return answer.has_value(); }, 10000) ? *answer : QJsonObject {};
+        };
+        Fixture f;
+        Spec spec;
+        spec.id = u"b.lookup"_s;
+        spec.args = {u"--translate"_s, u"--lookup"_s};
+        spec.commands = {QJsonObject {{u"id"_s, u"main"_s}, {u"title"_s, u"翻译"_s}, {u"keyword"_s, u"ot"_s}},
+            QJsonObject {{u"id"_s, u"lookup"_s}, {u"title"_s, u"词典"_s}, {u"keyword"_s, u"lk"_s}, {u"wordLookup"_s, true}}};
+        spec.extra = {{u"translate"_s, u"main"_s}};
+        QVERIFY(!f.install(spec).isEmpty());
+
+        // Not asked for: the translation only, as before.
+        const QJsonObject plain = translate(*f.host, u"word"_s, false);
+        QCOMPARE(plain.value(u"state"_s), u"ok"_s);
+        QCOMPARE(plain.value(u"text"_s), u"T:word"_s);
+        QVERIFY(!plain.contains(u"dictionary"_s));
+
+        const QJsonObject asked = translate(*f.host, u"word"_s, true);
+        QCOMPARE(asked.value(u"state"_s), u"ok"_s);
+        QCOMPARE(asked.value(u"text"_s), u"T:word"_s);
+        const QJsonArray lines = asked.value(u"dictionary"_s).toArray();
+        QCOMPARE(lines.size(), 4); // the word, the credits and the example left out, three meanings
+        QCOMPARE(lines[0].toString(), u"word  /wɜːd/"_s);
+        QCOMPARE(lines[1].toString(), u"n. a unit of language"_s);
+        QCOMPARE(lines[2].toString(), u"to put into words"_s);
+        QVERIFY(lines[3].toString().startsWith(u"CL xxx"_s));
+        QCOMPARE(lines[3].toString().size(), 110);
+
+        // A text the dictionary does not have: still the translation.
+        const QJsonObject unknown = translate(*f.host, u"unknown"_s, true);
+        QCOMPARE(unknown.value(u"state"_s), u"ok"_s);
+        QCOMPARE(unknown.value(u"text"_s), u"T:unknown"_s);
+        QVERIFY(!unknown.contains(u"dictionary"_s));
+    }
+
     void captureManifestAllowsRecordingWorker()
     {
         QFile file(QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/capture-plugin/package/plugin.json"_s));

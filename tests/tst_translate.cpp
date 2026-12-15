@@ -1597,6 +1597,8 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         query.text = "WHO";
         rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
         QCOMPARE(rows[0].title, std::string("WHO  /whoʊ/"));
+        QCOMPARE(rows[0].presentation, std::string("word")); // what the gestures' bubble takes (GitHub #731)
+        QCOMPARE(rows[2].presentation, std::string("definition"));
         QCOMPARE(rows[2].title, std::string("【n.】 世界卫生组织"));
 
         query.text = "Who";
@@ -1716,6 +1718,11 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(titles("行"), (QStringList {u"行"_s, u"xíng"_s, u"to walk; to go; capable; see 行走 (xíng zǒu)"_s,
             u"háng"_s, u"row; line"_s, u"Xíng"_s, u"surname Xing"_s}));
         QCOMPARE(rows[1].presentation, std::string("heading"));
+        // What the gestures' bubble takes from these rows (GitHub #731, ws::plugin::dictionaryLines): a word first,
+        // a reading's heading told by its id, the meanings as definitions.
+        QCOMPARE(rows[0].presentation, std::string("word"));
+        QVERIFY(rows[1].id.starts_with("reading"));
+        QCOMPARE(rows[2].presentation, std::string("definition"));
         QCOMPARE(titles("苹果"), (QStringList {u"苹果"_s, u"píng guǒ"_s, u"apple"_s, u"[量词] 个 gè"_s,
             u"Píng guǒ"_s, u"Apple (American tech company)"_s}));
         QCOMPARE(titles("伞").value(1), u"umbrella; e.g. 打伞 (dǎ sǎn) \"to hold an umbrella\""_s);

@@ -25,7 +25,40 @@ QJsonObject translationAnswer(bool ok, const Items& items, const QString& error)
         {u"message"_s, first.subtitle.isEmpty() || first.id == u"empty" ? first.title : first.title + u": "_s + first.subtitle}};
 }
 
+QJsonArray dictionaryLines(const Items& items, int most)
+{
+    constexpr int kLine = 110; // a meaning that long is cut: the bubble is not a dictionary page
+    if (items.isEmpty() || items.first().presentation != u"word" || !items.first().valid)
+        return {};
+    const auto cut = [](QString line) {
+        line.replace(u'\n', u' ').replace(u'\r', u' ').replace(u'\t', u' ');
+        line = line.trimmed();
+        return line.size() > kLine ? line.left(kLine - 1) + u"…"_s : line;
+    };
+    QJsonArray lines {cut(items.first().title)};
+    bool meaning = false;
+    bool headingLast = false;
+    for (qsizetype i = 1; i < items.size() && lines.size() < most; ++i) {
+        const Item& row = items[i];
+        if (row.presentation == u"definition") {
+            lines.push_back(cut(row.partOfSpeech.isEmpty() ? row.title : row.partOfSpeech + u' ' + row.title));
+            meaning = true;
+            headingLast = false;
+        } else if (row.presentation == u"heading" && row.id.startsWith(u"reading")) { // a word read several ways
+            lines.push_back(cut(row.title));
+            headingLast = true;
+        }
+    }
+    if (headingLast) // a reading with nothing under it, where the lines ran out
+        lines.removeLast();
+    return meaning ? lines : QJsonArray {};
+}
+
 namespace {
+
+// How long a translation waits for the dictionary: a lookup in a file on this
+// disk, of a plugin that has just answered.
+constexpr int kDictionaryMs = 1500;
 
 // One text on its way through the translators, until one translates.
 struct Asking {
@@ -33,7 +66,36 @@ struct Asking {
     QString text;
     std::vector<Catalog::Translator> translators;
     std::function<void(QJsonObject)> done;
+    bool dictionary = false;
     QJsonObject first; // the first one's answer: what stands when none translates
+
+    // The translation `answer`, with what the translator's dictionary says of
+    // the text when that was asked for and it has one. Whichever of the lookup
+    // and the wait comes first ends it, once.
+    static void finish(const std::shared_ptr<Asking>& self, const Catalog::Translator& translator, const QJsonObject& answer)
+    {
+        if (!self->dictionary || translator.lookupCommandId.isEmpty() || !self->host) {
+            self->done(answer);
+            return;
+        }
+        auto settled = std::make_shared<bool>(false);
+        const auto end = [self, settled](QJsonObject a) {
+            if (*settled)
+                return;
+            *settled = true;
+            self->done(std::move(a));
+        };
+        QTimer::singleShot(kDictionaryMs, self->host, [end, answer] { end(answer); });
+        self->host->callCommand(translator.pluginId, translator.lookupCommandId, self->text, 12,
+            [end, answer](bool ok, const Items& items, const QString&) {
+                QJsonObject a = answer;
+                if (ok) {
+                    if (const QJsonArray lines = dictionaryLines(items); !lines.isEmpty())
+                        a.insert(u"dictionary"_s, lines);
+                }
+                end(std::move(a));
+            });
+    }
 
     static void next(const std::shared_ptr<Asking>& self, std::size_t i)
     {
@@ -41,14 +103,14 @@ struct Asking {
             self->done(self->first);
             return;
         }
-        const Catalog::Translator& t = self->translators[i];
+        const Catalog::Translator t = self->translators[i];
         self->host->callCommand(t.pluginId, t.commandId, self->text, 4,
-            [self, i](bool ok, const Items& items, const QString& error) {
+            [self, i, t](bool ok, const Items& items, const QString& error) {
                 const QJsonObject answer = translationAnswer(ok, items, error);
                 if (i == 0)
                     self->first = answer;
                 if (answer.value(u"state"_s) == u"ok"_s)
-                    self->done(answer);
+                    finish(self, t, answer);
                 else if (i + 1 < self->translators.size())
                     next(self, i + 1);
                 else
@@ -59,10 +121,10 @@ struct Asking {
 
 } // namespace
 
-void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done)
+void translateText(Host& host, const QString& text, std::function<void(QJsonObject)> done, bool dictionary)
 {
     const std::vector<Catalog::Translator> installed = host.catalog().translators();
-    auto asking = std::make_shared<Asking>(Asking {&host, text, {}, std::move(done), {}});
+    auto asking = std::make_shared<Asking>(Asking {&host, text, {}, std::move(done), dictionary, {}});
     for (const Catalog::Translator& t : installed) {
         if (host.catalog().enabled(t.pluginId))
             asking->translators.push_back(t);

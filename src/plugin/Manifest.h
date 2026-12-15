@@ -163,6 +163,11 @@ struct Command {
     // Its shortcut opens the search box with the words selected in the window
     // in front after the keyword, selected so typing replaces them (GitHub #725).
     bool shortcutTakesSelection = false;
+    // It looks one word up and answers in the dictionary's rows (the translate
+    // plugin's `dict`): translate_text with `dictionary` asks it about the
+    // text it has just had translated, for the bubble of the gestures' 划词翻译
+    // (GitHub #731). The plugin must also say it translates.
+    bool wordLookup = false;
     QJsonObject ai;
     bool zeroCode() const noexcept { return run.kind != Run::Kind::None; }
     friend bool operator==(const Command&, const Command&) = default;

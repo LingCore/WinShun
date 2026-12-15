@@ -578,6 +578,20 @@ private slots:
             std::wstring(L"在 search.bilibili.com 搜索"));
     }
 
+    // GitHub #731: a word or a phrase is also asked of the dictionary, a sentence is not.
+    void wordsWorthLookingUp()
+    {
+        QVERIFY(worthLookingUp(L"hello"));
+        QVERIFY(worthLookingUp(L"你好"));
+        QVERIFY(worthLookingUp(L"  give up \t")); // a phrase, with what the selection carried
+        QVERIFY(worthLookingUp(std::wstring(40, L'a')));
+        QVERIFY(!worthLookingUp(std::wstring(41, L'a')));
+        QVERIFY(!worthLookingUp(L"two\nlines"));
+        QVERIFY(!worthLookingUp(L"a\r\nb"));
+        QVERIFY(!worthLookingUp(L""));
+        QVERIFY(!worthLookingUp(L" \t "));
+    }
+
     void rulesNamedForTheHint()
     {
         QCOMPARE(cleanName(L"  上移段落 \t"), std::wstring(L"上移段落"));

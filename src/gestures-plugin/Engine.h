@@ -50,6 +50,9 @@ struct Translation {
     enum class State { Ok, NoService, NoPlugin, Failed };
     State state = State::Failed;
     std::wstring text; // Ok: the translation; Failed: why; NoService: what to set, when said
+    // Ok: what the translator's dictionary says of the words (a line each, the
+    // word and its reading first), when it knows them (GitHub #731).
+    std::wstring dictionary;
 };
 
 // What the engine asks of Win顺. Called on the window thread, except where

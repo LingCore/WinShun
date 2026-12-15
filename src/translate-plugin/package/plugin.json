@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": {"zh": "tr 翻译、dict 离线英语、中文和日语词典及在线英语查词、aidict AI 释义。支持智谱 GLM、硅基流动、本地模型，以及 DeepL、微软翻译和 OpenAI 兼容服务", "en": "tr translates text, dict looks up offline English, Chinese and Japanese dictionaries and can query an online English dictionary, and aidict explains words with AI"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -27,6 +27,7 @@
     "description": {"zh": "查本地词库：英语、中文（拼音和英文释义）、日语；英语支持英汉、英英和在线释义偏好", "en": "Looks up local dictionaries: English, Chinese (pinyin and English meanings) and Japanese; bilingual and online definitions for English are configurable"},
     "icon": "glyph:U+E8C1",
     "shortcutTakesSelection": true,
+    "wordLookup": true,
     "hint": {"zh": "要查的单词", "en": "a word to look up"}
   }, {
     "id": "aidict",

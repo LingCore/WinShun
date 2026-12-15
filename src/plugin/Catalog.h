@@ -98,6 +98,7 @@ public:
     struct Translator {
         QString pluginId;
         QString commandId;
+        QString lookupCommandId; // its command that looks a word up (`wordLookup`), if it has one
     };
     std::vector<Translator> translators() const;
     const QString& userDir() const noexcept { return m_userDir; }

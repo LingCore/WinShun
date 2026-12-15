@@ -12,7 +12,7 @@
 //
 // Started as python.exe is (-u -X utf8 main.py first), it skips those.
 //   --serve [--partial] [--slow MS] [--crash N] [--hang] [--tool NAME [--tool-key KEY]] [--error] [--chatty] [--rerun S] [--toast] [--late N]
-//           [--translate | --needs-setup | --hang-settings | --slow-settings MS]
+//           [--translate | --needs-setup | --hang-settings | --slow-settings MS] [--lookup]
 //           [--refresh MS [--refresh-burst K] [--refresh-first]] [--status]
 //       A resident plugin: JSON-RPC on stdio. Answers initialize, query
 //       (two query/partial first with --partial; after MS; never with
@@ -32,7 +32,8 @@
 //       ("clear" takes it away, "page" opens an https page, a file and
 //       winshun:settings). As a translate
 //       plugin: "T:<text>" as its copy text with --translate, a row "setup"
-//       with --needs-setup.
+//       with --needs-setup. With --lookup its command "lookup" answers as a
+//       dictionary does (a word, credits, meanings, an example; "unknown": none).
 //   --probe
 //       A once plugin whose one item carries the facts about its process
 //       (token, job, mitigations, may it start a process, read the
@@ -333,6 +334,31 @@ struct Server {
                 }
                 const long long queryId = params["queryId"].toInt();
                 const std::string text = params["text"].toString();
+                if (has(L"--lookup") && params["command"].toString() == "lookup") { // its dictionary (GitHub #731)
+                    if (text == "unknown") {
+                        json::Value::Object none = item("none", "Not in the dictionary", "");
+                        respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(std::move(none))}}});
+                        continue;
+                    }
+                    json::Value::Object word = item("word", text + "  /wɜːd/", "Fake dictionary");
+                    word["presentation"] = "word";
+                    json::Value::Object source = item("source-zh", "Fake · credits", "");
+                    source["presentation"] = "heading";
+                    json::Value::Object first = item("definition1", "a unit of language", "");
+                    first["presentation"] = "definition";
+                    first["partOfSpeech"] = "n.";
+                    json::Value::Object second = item("definition2", "to put into words", "");
+                    second["presentation"] = "definition";
+                    json::Value::Object measure = item("definition3", std::string(300, 'x'), ""); // longer than a line
+                    measure["presentation"] = "definition";
+                    measure["partOfSpeech"] = "CL";
+                    json::Value::Object example = item("example4", "an example", "");
+                    example["presentation"] = "example";
+                    respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(std::move(word)), json::Value(std::move(source)),
+                                                                json::Value(std::move(first)), json::Value(std::move(second)),
+                                                                json::Value(std::move(measure)), json::Value(std::move(example))}}});
+                    continue;
+                }
                 if (has(L"--needs-setup")) { // a translate plugin with no service yet (GitHub #340)
                     respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(item("setup", "set up a service", ""))}}});
                     continue;

@@ -68,6 +68,8 @@ constexpr int kKeysTries = 25;
 constexpr int kEscId = 1;
 constexpr int kEnterId = 2;
 constexpr int kMaxLines = 12; // of a translation, then an ellipsis
+constexpr int kMaxNoteLines = 8; // of the dictionary under it, then an ellipsis (GitHub #731)
+constexpr int kNoteGap = 10; // what the hairline and the space round it take, before the dictionary
 constexpr float kTall = 100000.f;
 
 // DWM's attributes, spelled out as WindowEffects.cpp does (older SDKs).
@@ -930,6 +932,9 @@ struct Cards::Impl {
         std::wstring text;
         BubbleKind kind = BubbleKind::Result;
         std::vector<std::wstring> lines; // as drawn
+        std::wstring note; // a Result's dictionary, a line each (GitHub #731)
+        std::vector<std::wstring> noteLines; // as drawn, under the translation
+        int noteStep = 0;
         std::wstring header;
         std::wstring hint; // the right of the header: what a click does
         bool cjk = true;
@@ -991,7 +996,7 @@ struct Cards::Impl {
 
     // A translation to wait for, or with `code` its QR code and `words`.
     void openBubble(POINT at, std::function<void()> clicked, const QrCode* code = nullptr, const std::wstring& words = {});
-    void updateBubble(BubbleState state, const std::wstring& text);
+    void updateBubble(BubbleState state, const std::wstring& text, const std::wstring& note);
     void closeBubble();
     void layoutBubble();
     void drawBubble();
@@ -1587,6 +1592,8 @@ void Cards::Impl::openBubble(POINT at, std::function<void()> clicked, const QrCo
     bubble.kind = code ? BubbleKind::Code : BubbleKind::Waiting;
     bubble.code = code ? *code : QrCode {};
     bubble.text = words;
+    bubble.note.clear();
+    bubble.noteLines.clear();
     bubble.clicked = std::move(clicked);
     bubble.hover = bubble.pressed = false;
     bubble.screen = screenAt(at);
@@ -1604,12 +1611,13 @@ void Cards::Impl::openBubble(POINT at, std::function<void()> clicked, const QrCo
         ::SetTimer(bubble.window, kKeysTimer, kKeysRetryMs, nullptr);
 }
 
-void Cards::Impl::updateBubble(BubbleState state, const std::wstring& text)
+void Cards::Impl::updateBubble(BubbleState state, const std::wstring& text, const std::wstring& note)
 {
     if (!created || !bubble.active || bubble.kind == BubbleKind::Code) // a translation that came after the code replaced it
         return;
     bubble.kind = kindOf(state);
     bubble.text = text;
+    bubble.note = bubble.kind == BubbleKind::Result ? note : std::wstring();
     bubble.screen = screenAt(bubble.anchor);
     layoutBubble();
     drawBubble();
@@ -1659,8 +1667,9 @@ void Cards::Impl::layoutBubble()
     const double s = bubble.screen.scale;
     const RECT& work = bubble.screen.work;
     const bool zh = look.chinese;
-    bubble.cjk = zh || hasCjk(bubble.text);
+    bubble.cjk = zh || hasCjk(bubble.text) || hasCjk(bubble.note);
     const auto bodyFont = makeFont(bubble.cjk, px(14, s), false);
+    const auto noteFont = makeFont(bubble.cjk, px(13, s), false);
     const auto captionFont = makeFont(zh, px(12, s), false);
     const auto captionStrong = makeFont(zh, px(12, s), true);
     bubble.header = zh ? L"翻译" : L"Translate";
@@ -1727,9 +1736,21 @@ void Cards::Impl::layoutBubble()
     bubble.waitWidth = bubble.kind == BubbleKind::Waiting ? textW : 0;
     const int dotsW = bubble.kind == BubbleKind::Waiting ? px(8, s) + 3 * px(4, s) + 2 * px(4, s) : 0;
 
-    int width = std::max({2 * padX + bubble.indent + textW + dotsW, headerNeed, px(220, s)});
+    // The dictionary's lines under the translation, a little smaller and quieter.
+    bubble.noteLines.clear();
+    bubble.noteStep = px(13 * 1.45, s);
+    int noteW = 0;
+    if (bubble.kind == BubbleKind::Result && !bubble.note.empty()) {
+        bubble.noteLines = wrapLines(probe, bubble.note, *noteFont, column, kMaxNoteLines);
+        for (const std::wstring& line : bubble.noteLines)
+            noteW = std::max(noteW, probe.width(line, *noteFont) + 1);
+    }
+
+    int width = std::max({2 * padX + bubble.indent + std::max(textW, noteW) + dotsW, headerNeed, px(220, s)});
     width = std::min(width, widest);
-    const int height = bubble.textTop + static_cast<int>(bubble.lines.size()) * bubble.lineStep + px(16, s);
+    int height = bubble.textTop + static_cast<int>(bubble.lines.size()) * bubble.lineStep + px(16, s);
+    if (!bubble.noteLines.empty())
+        height += px(kNoteGap, s) + static_cast<int>(bubble.noteLines.size()) * bubble.noteStep;
 
     const RECT box = place(bubble.anchor, width, height, px(16, s), work);
     bubble.origin = {box.left, box.top};
@@ -1785,6 +1806,19 @@ void Cards::Impl::drawBubble()
         for (std::size_t i = 0; i < bubble.lines.size(); ++i) {
             const float y = fl(bubble.textTop + static_cast<int>(i) * bubble.lineStep) + std::round(fl(bubble.lineStep) / 2 - centre);
             drawText(g, bubble.lines[i], *bodyFont, fl(padX + bubble.indent), y, fl(width - padX - bubble.indent), fl(lineH), ink, false, false);
+        }
+        if (!bubble.noteLines.empty()) {
+            // The dictionary, set off by a hairline: quieter than the translation.
+            const auto noteFont = makeFont(bubble.cjk, px(13, s), false);
+            const TextSize noteOne = probe.measure(L"A", *noteFont, kTall, kTall, false);
+            const float noteCentre = inkCentre(*noteFont, bubble.cjk, noteOne.h);
+            const int blockTop = bubble.textTop + static_cast<int>(bubble.lines.size()) * bubble.lineStep;
+            fillRectangle(g, padX, blockTop + px(2, s), width - 2 * padX, std::max(1, px(1, s)), look.edge);
+            const int firstTop = blockTop + px(kNoteGap, s);
+            for (std::size_t i = 0; i < bubble.noteLines.size(); ++i) {
+                const float y = fl(firstTop + static_cast<int>(i) * bubble.noteStep) + std::round(fl(bubble.noteStep) / 2 - noteCentre);
+                drawText(g, bubble.noteLines[i], *noteFont, fl(padX), y, fl(width - 2 * padX), std::ceil(noteOne.h), look.subtext, false, false);
+            }
         }
         if (bubble.indent > 0) // a message: the information icon at its first line
             icons.draw(g, Icon::Info, iconSize, fl(padX) + fl(iconSize) / 2, fl(bubble.textTop) + fl(bubble.lineStep) / 2, look.accent);
@@ -2211,11 +2245,11 @@ void Cards::qr(POINT at, const QrCode& code, const std::wstring& words, std::fun
     }
 }
 
-void Cards::update(BubbleState state, const std::wstring& text)
+void Cards::update(BubbleState state, const std::wstring& text, const std::wstring& note)
 {
     try {
         const DpiScope dpi;
-        d->updateBubble(state, text);
+        d->updateBubble(state, text, note);
     } catch (...) {
     }
 }
@@ -2223,6 +2257,18 @@ void Cards::update(BubbleState state, const std::wstring& text)
 bool Cards::bubbleShown() const
 {
     return d->bubble.active;
+}
+
+bool Cards::bubbleImage(int* width, int* height, std::vector<std::uint32_t>* pixels) const
+{
+    const Surface& surface = d->bubble.surface;
+    if (!d->bubble.active || !surface.bits() || surface.width() <= 0 || surface.height() <= 0)
+        return false;
+    const auto* bits = static_cast<const std::uint32_t*>(surface.bits());
+    *width = surface.width();
+    *height = surface.height();
+    pixels->assign(bits, bits + static_cast<std::size_t>(surface.width()) * static_cast<std::size_t>(surface.height()));
+    return true;
 }
 
 void Cards::closeBubble()

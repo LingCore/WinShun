@@ -771,6 +771,16 @@ bool isWebAddress(std::wstring_view target)
     return low.starts_with(L"http://") || low.starts_with(L"https://");
 }
 
+bool worthLookingUp(std::wstring_view words)
+{
+    constexpr std::size_t kMost = 40;
+    while (!words.empty() && (words.front() == L' ' || words.front() == L'\t'))
+        words.remove_prefix(1);
+    while (!words.empty() && (words.back() == L' ' || words.back() == L'\t'))
+        words.remove_suffix(1);
+    return !words.empty() && words.size() <= kMost && words.find_first_of(L"\r\n") == std::wstring_view::npos;
+}
+
 bool needsWords(const Action& action)
 {
     switch (action.kind) {
