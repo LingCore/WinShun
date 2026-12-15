@@ -55,6 +55,10 @@ QList<File> collect(const QString& settingsFile, const QString& dataFolder);
 struct Packed {
     QByteArray zip;
     QString hash;
+    // The same without what only remembers how something was last used (a
+    // plugin's window sizes, the screenshot's last drawing tool): another
+    // backup is made when this differs.
+    QString changes;
 };
 // A transfer leaves out this computer's backup/index locations and saved
 // Windows integration state. On import, those are kept from the target PC.
@@ -73,6 +77,11 @@ struct Found {
 QList<Found> list(const QString& folder);
 // The hash the backup at `path` was written with; empty when it is no backup of ours.
 QString hashOf(const QString& path);
+// Its Packed::changes; a backup made before that was recorded answers its hash.
+QString changesOf(const QString& path);
+// The files of `packed` that the backup at `path` does not have as they are,
+// and those it has that are gone: for the log, to tell why another was made.
+QStringList differences(const QString& path, const Packed& packed);
 // The computer that made the backup at `path`; empty when it does not say.
 QString computerOf(const QString& path);
 // The newest backup in `folder` that `computer` made: two computers may back

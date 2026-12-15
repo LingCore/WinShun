@@ -42,6 +42,30 @@ constexpr const char16_t* kPlaceKeys[] {u"Index/Scope", u"Index/Folders", u"Inde
 constexpr const char16_t* kLocalSettings[] {
     u"Backup/Folder", u"Sync/Enabled", u"Index/Folder", u"Index/Drives", u"Launcher/FolderMenuOpusBefore",
     u"Launcher/FolderMenuOpusMiddleBefore", u"Launcher/FolderMenuOpusSingleMiddleBefore", u"Capture/PrintScreenBefore"};
+// What a plugin keeps in its settings file only to remember how something was
+// last used. Backed up like the rest; a change of it alone is no reason for
+// another backup (GitHub #728: every screenshot drawn on could make one, all
+// the plugins' programs in it again).
+constexpr const char* kRememberedKeys[] {"Capture/LastTool", "Capture/AnnotateStyles", "Capture/ActivePinGroup"};
+
+// A plugin's settings file without those keys, the rest byte for byte.
+QByteArray withoutRemembered(const QByteArray& ini)
+{
+    QByteArray section;
+    QByteArrayList kept;
+    for (const QByteArray& line : ini.split('\n')) {
+        const QByteArray text = line.trimmed();
+        if (text.startsWith('[') && text.endsWith(']'))
+            section = text.sliced(1, text.size() - 2);
+        else if (const qsizetype equals = text.indexOf('='); equals > 0) {
+            const QByteArray key = section + '/' + text.first(equals);
+            if (std::ranges::any_of(kRememberedKeys, [&](const char* remembered) { return key == remembered; }))
+                continue;
+        }
+        kept.append(line);
+    }
+    return kept.join('\n');
+}
 
 QString tr(const char* text)
 {
@@ -340,6 +364,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
     if (!mz_zip_writer_init_heap(&zip.archive, 0, 64 * 1024))
         return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
+    QCryptographicHash changes(QCryptographicHash::Sha256); // Packed::changes
     bool ok = true;
     bool ownSettings = false; // a plugin's settings file among them (pluginSettings)
     qint64 total = 0;
@@ -374,6 +399,10 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
         }
         const QByteArray name = f.name.toUtf8();
         addHash(hash, f.name, bytes);
+        if (!ofPlugin)
+            addHash(changes, f.name, bytes);
+        else if (!f.name.endsWith(u"/state.ini"_s, Qt::CaseInsensitive)) // a plugin's window sizes
+            addHash(changes, f.name, withoutRemembered(bytes));
         if (!mz_zip_writer_add_mem(&zip.archive, name.constData(), bytes.constData(), static_cast<size_t>(bytes.size()),
                 MZ_DEFAULT_COMPRESSION)) {
             ok = false;
@@ -386,12 +415,14 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
     if (ok && secrets) {
         const QByteArray name = kSecretsName.toUtf8();
         addHash(hash, kSecretsName, sealedSecrets);
+        addHash(changes, kSecretsName, sealedSecrets);
         ok = sealedSecrets.size() <= kMaxSecretsBytes
             && mz_zip_writer_add_mem(&zip.archive, name.constData(), sealedSecrets.constData(),
                 static_cast<size_t>(sealedSecrets.size()), MZ_NO_COMPRESSION);
     }
     Packed packed;
     packed.hash = QString::fromLatin1(hash.result().toHex());
+    packed.changes = QString::fromLatin1(changes.result().toHex());
     const QByteArray manifest = QJsonDocument(QJsonObject {
                                                   {u"app"_s, u"WinShun"_s},
                                                   // The oldest format that reads it all: a Win顺 older than
@@ -401,6 +432,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
                                                   {u"created"_s, when.toString(Qt::ISODate)},
                                                   {u"computer"_s, computer.isEmpty() ? computerName() : computer},
                                                   {u"hash"_s, packed.hash},
+                                                  {u"changes"_s, packed.changes},
                                                   {u"portable"_s, forTransfer},
                                               })
                                     .toJson();
@@ -443,6 +475,44 @@ QList<Found> list(const QString& folder)
 QString hashOf(const QString& path)
 {
     return manifestAt(path).value(u"hash"_s).toString();
+}
+
+QString changesOf(const QString& path)
+{
+    const QJsonObject manifest = manifestAt(path);
+    const QString changes = manifest.value(u"changes"_s).toString();
+    return changes.isEmpty() ? manifest.value(u"hash"_s).toString() : changes;
+}
+
+QStringList differences(const QString& path, const Packed& packed)
+{
+    const auto entries = [](const QByteArray& bytes) {
+        QMap<QString, std::pair<mz_uint32, mz_uint64>> found;
+        Zip zip;
+        zip.reading = mz_zip_reader_init_mem(&zip.archive, bytes.constData(), static_cast<size_t>(bytes.size()), 0);
+        for (mz_uint i = 0; zip.reading && i < mz_zip_reader_get_num_files(&zip.archive); ++i) {
+            mz_zip_archive_file_stat stat;
+            const QString name = safeName(zip, i);
+            if (!name.isEmpty() && name != kManifest && mz_zip_reader_file_stat(&zip.archive, i, &stat))
+                found.insert(name, {stat.m_crc32, stat.m_uncomp_size});
+        }
+        return found;
+    };
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxZipBytes)
+        return {};
+    const auto before = entries(file.readAll());
+    const auto after = entries(packed.zip);
+    QStringList differ;
+    for (auto it = after.begin(); it != after.end(); ++it) {
+        if (!before.contains(it.key()) || before.value(it.key()) != it.value())
+            differ.append(it.key());
+    }
+    for (auto it = before.begin(); it != before.end(); ++it) {
+        if (!after.contains(it.key()))
+            differ.append(it.key());
+    }
+    return differ;
 }
 
 QString computerOf(const QString& path)

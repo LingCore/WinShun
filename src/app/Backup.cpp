@@ -155,10 +155,10 @@ void Backup::exportFor(const QString& file, const QString& unlessHash, std::func
         result.when = QDateTime::currentDateTime();
         const backupfiles::Packed packed = backupfiles::pack(
             backupfiles::collect(settingsFile, dataFolder), version, result.when, true, backupsecrets::sealedNow());
-        result.hash = packed.hash;
+        result.hash = packed.changes; // nothing to upload again while only the remembered differs
         if (packed.zip.isEmpty())
             result.problem = Backup::tr("有文件读不出来");
-        else if (packed.hash != unlessHash) {
+        else if (packed.changes != unlessHash) {
             result.problem = backupfiles::exportTo(file, packed);
             result.written = result.problem.isEmpty();
         }
@@ -336,8 +336,13 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
                 message = Backup::tr("备份已导出：%1").arg(QDir::toNativeSeparators(exporting));
             } else {
                 const auto newest = backupfiles::newestOf(folder, backupfiles::computerName());
-                if (!newest || backupfiles::hashOf(newest->path) != packed.hash)
+                if (!newest || backupfiles::changesOf(newest->path) != packed.changes) {
+                    if (newest) {
+                        qInfo().noquote() << u"Backup: another one, changed since the last: "_s
+                                + backupfiles::differences(newest->path, packed).join(u", "_s);
+                    }
                     problem = backupfiles::write(folder, packed, now);
+                }
                 message = Backup::tr("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
             }
         }

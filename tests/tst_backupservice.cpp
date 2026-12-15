@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -213,6 +214,48 @@ private slots:
         QCOMPARE(backupfiles::write(folder, theirs, later), QString());
         QVERIFY(backedUp());
         QCOMPARE(backupfiles::list(folder).size(), 2);
+    }
+
+    // What only remembers how something was last used (the screenshot's last
+    // drawing tool and its colours, how large its settings window was left) is
+    // no reason for another backup of every plugin (GitHub #728); a setting
+    // beside it is. The files go into the backup as they are.
+    void rememberedUseMakesNoNewBackup()
+    {
+        const QString folder = m_tmp.filePath(u"remembered"_s);
+        const QString own = Settings::dataDir() + u"/plugins/winshun.capture.data/capture.ini"_s;
+        const QString window = Settings::dataDir() + u"/plugins/winshun.capture.data/state.ini"_s;
+        const auto cleanup = qScopeGuard([&] {
+            QFile::remove(own);
+            QFile::remove(window);
+        });
+        writeFile(own, "[Capture]\r\nLastTool=rect\r\nToolbarOrder=copy,save\r\n");
+        Backup backup;
+        backup.setFolder(folder);
+        const auto backedUp = [&] {
+            backup.backUpNow();
+            return QTest::qWaitFor([&] { return !backup.busy(); });
+        };
+        QVERIFY(backedUp());
+        QCOMPARE(backupfiles::list(folder).size(), 1);
+        const QString upload = m_tmp.filePath(u"plugin.data/remembered.zip"_s);
+        QDir().mkpath(QFileInfo(upload).path());
+        const Backup::Exported uploaded = exported(backup, upload, {});
+        QVERIFY(uploaded.written);
+
+        writeFile(own, "[Capture]\r\nActivePinGroup=2\r\nAnnotateStyles=red\r\nLastTool=arrow\r\nToolbarOrder=copy,save\r\n");
+        writeFile(window, "[SettingsWindow]\r\nMaximized=true\r\n");
+        QVERIFY(backedUp());
+        QCOMPARE(backupfiles::list(folder).size(), 1);
+        QVERIFY(!exported(backup, upload, uploaded.hash).written); // the cloud's too
+
+        writeFile(own, "[Capture]\r\nActivePinGroup=2\r\nAnnotateStyles=red\r\nLastTool=arrow\r\nToolbarOrder=save,copy\r\n");
+        QVERIFY(backedUp());
+        QCOMPARE(backupfiles::list(folder).size(), 2);
+        const QString unpacked = m_tmp.filePath(u"remembered-unpacked"_s);
+        QCOMPARE(backupfiles::unpack(backupfiles::list(folder).first().path, unpacked), QString());
+        QVERIFY(readFile(unpacked + u"/data/plugins/winshun.capture.data/capture.ini"_s).contains("LastTool=arrow"));
+        QVERIFY(readFile(unpacked + u"/data/plugins/winshun.capture.data/state.ini"_s).contains("Maximized=true"));
     }
 
     // backup_export and backup_restore as a plugin calls them: only files in
