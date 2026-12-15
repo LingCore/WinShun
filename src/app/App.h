@@ -499,6 +499,7 @@ private:
     // The search box with a command's keyword (`typed`) and, after it and
     // selected, the words read for it (Command::shortcutTakesSelection).
     void openCommand(const QString& typed, const QString& words);
+    void selectWords(const QString& typed, const QString& words);
     // The favorites' own shortcuts (Favorite::hotkey, GitHub #619), through
     // the same registrar: those whose keys are nobody else's (Win顺's own, an
     // entry's, a command's, a favorite's before it); why the others do not

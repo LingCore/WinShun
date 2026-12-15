@@ -65,6 +65,10 @@ CopyPlan planCopyFallback(bool allowCopy, bool hasText, bool readable, bool know
 // SIGINT. Win顺's own clipboard history records none of it; Windows' (Win+V)
 // keeps the words copied (that copy is the program's), not what is put back. A
 // clipboard holding more than 64 MB is left alone (`readable` false).
-void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done);
+//
+// `slow` (with `copy`): called, on the calling thread and before `done`, when
+// nothing has come 100 ms after the Ctrl+C: nothing selected shows only by
+// the whole wait, which a caller with something to open need not sit through.
+void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done, std::function<void()> slow = {});
 
 } // namespace ws::selection

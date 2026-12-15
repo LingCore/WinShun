@@ -41,6 +41,7 @@ constexpr int kLevelsUp = 8;
 // clipboard may hold to be put back as it was.
 constexpr DWORD kKeysUpMs = 1000;
 constexpr DWORD kCopyWaitMs = 600;
+constexpr DWORD kSlowCopyMs = 100; // of it, before `slow` is told
 constexpr DWORD kSecondWriteWaitMs = 120; // follow-up SetClipboardData after EmptyClipboard in a two-step copy
 constexpr SIZE_T kMostKeptBytes = 64 * 1024 * 1024;
 
@@ -380,7 +381,7 @@ bool pressCopy(bool ctrlInsert)
 // clipboard history skips the temporary copy (ClipboardBorrow.h). Nothing copied:
 // nothing selected; `readable` then says whether that can be believed (a window
 // of an administrator's program takes no keys from Win顺 either).
-Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing)
+Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing, std::function<void()> slow)
 {
     // By the clock: a Sleep lasts a tick of Windows' timer (15.6 ms), not what it is asked.
     for (const ULONGLONG until = ::GetTickCount64() + kKeysUpMs; modifiersHeld(); ::Sleep(5)) {
@@ -409,10 +410,14 @@ Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing)
     if (!pressCopy(ctrlInsert))
         return {QString(), false};
     DWORD seq = before;
+    const ULONGLONG slowAt = ::GetTickCount64() + kSlowCopyMs;
     for (const ULONGLONG until = ::GetTickCount64() + kCopyWaitMs; seq == before && ::GetTickCount64() < until;) {
         seq = ::GetClipboardSequenceNumber();
-        if (seq == before)
-            ::Sleep(5);
+        if (seq != before)
+            break;
+        if (slow && ::GetTickCount64() >= slowAt)
+            std::exchange(slow, {})();
+        ::Sleep(5);
     }
     if (seq == before)
         return {QString(), readableIfNothing};
@@ -492,13 +497,20 @@ CopyPlan planCopyFallback(bool allowCopy, bool hasText, bool readable, bool know
     return {true, false, readable || !known || !askableWindow};
 }
 
-void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done)
+void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done, std::function<void()> slow)
 {
     // The words never go into the log: they are the user's.
     // A number, or the text of one (an AI's tool call may send either).
     const auto wanted = reinterpret_cast<HWND>(static_cast<quintptr>(arguments.value(u"window"_s).toVariant().toULongLong()));
     const bool copy = arguments.value(u"copy"_s).toBool();
-    reader().worker.post([wanted, copy, done = std::move(done)]() mutable {
+    reader().worker.post([wanted, copy, done = std::move(done), slow = std::move(slow)]() mutable {
+        std::function<void()> tell; // `slow`, on the calling thread
+        if (slow) {
+            tell = [&slow] {
+                if (QCoreApplication* app = QCoreApplication::instance())
+                    QMetaObject::invokeMethod(app, slow, Qt::QueuedConnection);
+            };
+        }
         Answer answer = read(reader().get(), wanted);
         // When invoked by a user shortcut (`copy`), fall back to copying whenever UI Automation
         // yielded no text — covering browsers, Firefox, custom controls, and chat windows like QQ
@@ -510,7 +522,7 @@ void run(const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done
                 const CopyPlan plan = planCopyFallback(copy, !answer.text.isEmpty(), answer.readable, answer.known,
                     askable(front), windowClassName(front));
                 if (plan.copy)
-                    answer = copied(wanted, plan.ctrlInsert, plan.readableIfNothing);
+                    answer = copied(wanted, plan.ctrlInsert, plan.readableIfNothing, std::move(tell));
             }
         }
         QCoreApplication* app = QCoreApplication::instance();

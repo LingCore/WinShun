@@ -4703,11 +4703,24 @@ void App::commandHotkey(const QString& keys)
     DWORD front = 0;
     ::GetWindowThreadProcessId(::GetForegroundWindow(), &front);
     if (command && command->shortcutTakesSelection && front != ::GetCurrentProcessId()) {
+        // With nothing selected, and in a program slow to answer Ctrl+C, the
+        // box opens first; words that come later go into it if it still
+        // stands as opened.
+        const auto open = [self = QPointer<App>(this), typed, asked = ++m_selectionAsk,
+                              opened = std::make_shared<bool>(false)](const QString& words) {
+            if (!self || asked != self->m_selectionAsk) // a later press reads for itself
+                return;
+            if (!std::exchange(*opened, true)) {
+                self->openCommand(typed, words);
+            } else if (!words.isEmpty() && self->m_launcher->query() == typed
+                && (self->launcherShown() || self->m_launcherReveal.pending())) {
+                self->m_launcher->setQuery(typed + words);
+                self->selectWords(typed, words);
+            }
+        };
         selection::run({{u"copy"_s, true}},
-            [self = QPointer<App>(this), typed, asked = ++m_selectionAsk](const mcp::ToolResult& result) {
-                if (self && asked == self->m_selectionAsk) // a later press reads for itself
-                    self->openCommand(typed, result.structured.value(u"text"_s).toString().simplified());
-            });
+            [open](const mcp::ToolResult& result) { open(result.structured.value(u"text"_s).toString().simplified()); },
+            [open] { open({}); });
         return;
     }
     openCommand(typed, {});
@@ -4722,10 +4735,19 @@ void App::openCommand(const QString& typed, const QString& words)
     if (m_triggers)
         m_triggers->decided("command", TriggerWindow::Launcher);
     showLauncher(typed + words);
-    if (!words.isEmpty()) // selected, so that typing replaces them
-        emit m_launcher->selectionRequested(static_cast<int>(typed.size()), static_cast<int>(typed.size() + words.size()));
+    if (!words.isEmpty())
+        selectWords(typed, words);
     if (!m_launcherReveal.pending())
         openingSeen(TriggerWindow::Launcher);
+}
+
+// The words that came with a command's shortcut selected, so that typing
+// replaces them: backwards, and from the start, so that a long text does not
+// scroll the keyword out of sight.
+void App::selectWords(const QString& typed, const QString& words)
+{
+    emit m_launcher->selectionRequested(0, 0);
+    emit m_launcher->selectionRequested(static_cast<int>(typed.size() + words.size()), static_cast<int>(typed.size()));
 }
 
 QVariantList App::entryHotkeyRows() const
