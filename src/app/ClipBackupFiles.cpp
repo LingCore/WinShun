@@ -359,7 +359,7 @@ QString apply(const QString& staged, const QString& clipFolder)
     const bool had = QFileInfo::exists(clipFolder);
     if (had && !renamePatiently(clipFolder, old))
         return tr("剪贴板历史正被别的程序占用，没有还原；重启 Win顺 会再试一次");
-    if (!QDir().rename(staged, clipFolder)) {
+    if (!renamePatiently(staged, clipFolder)) {
         if (had)
             QDir().rename(old, clipFolder);
         return cannotWrite(clipFolder);

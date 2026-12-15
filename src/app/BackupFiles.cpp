@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -15,6 +16,7 @@
 #include <QSettings>
 #include <QSysInfo>
 #include <QTemporaryDir>
+#include <QThread>
 
 #include <algorithm>
 
@@ -191,7 +193,7 @@ void addHash(QCryptographicHash& hash, const QString& name, const QByteArray& by
 }
 
 // Only the selected INI is edited; credentials never leave Credential Manager.
-bool localSettings(const QString& path, const QString& current = {}, bool mayBeEmpty = false)
+bool localSettingsOnce(const QString& path, const QString& current, bool mayBeEmpty)
 {
     QVariantMap local;
     if (!current.isEmpty()) {
@@ -217,6 +219,11 @@ bool localSettings(const QString& path, const QString& current = {}, bool mayBeE
     }
     settings.sync();
     return settings.status() == QSettings::NoError;
+}
+
+bool localSettings(const QString& path, const QString& current = {}, bool mayBeEmpty = false)
+{
+    return patiently([&] { return localSettingsOnce(path, current, mayBeEmpty); });
 }
 
 // The same for a plugin's settings file (pluginSettings), which may keep
@@ -270,16 +277,18 @@ QJsonObject stagedManifest(const QString& staged)
 
 bool copyAtomic(const QString& from, const QString& to)
 {
-    QFile input(from);
-    QSaveFile output(to);
-    if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
-        return false;
-    while (!input.atEnd()) {
-        const QByteArray bytes = input.read(64 * 1024);
-        if (input.error() != QFileDevice::NoError || output.write(bytes) != bytes.size())
+    return patiently([&] {
+        QFile input(from);
+        QSaveFile output(to);
+        if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
             return false;
-    }
-    return output.commit();
+        while (!input.atEnd()) {
+            const QByteArray bytes = input.read(64 * 1024);
+            if (input.error() != QFileDevice::NoError || output.write(bytes) != bytes.size())
+                return false;
+        }
+        return output.commit();
+    });
 }
 
 // A pre-existing link inside the destination must not redirect an import.
@@ -564,14 +573,27 @@ QString write(const QString& folder, const Packed& packed, const QDateTime& when
     return {};
 }
 
+bool patiently(const std::function<bool()>& attempt)
+{
+    // By time, not by count: one attempt on an unreachable share is itself slow.
+    const QDeadlineTimer deadline(2000);
+    while (!attempt()) {
+        if (deadline.hasExpired())
+            return false;
+        QThread::msleep(20);
+    }
+    return true;
+}
+
 QString exportTo(const QString& path, const Packed& packed)
 {
     if (packed.zip.isEmpty())
         return tr("有文件读不出来");
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(packed.zip) != packed.zip.size() || !file.commit())
-        return tr("写不进 %1").arg(QDir::toNativeSeparators(path));
-    return {};
+    const bool written = patiently([&] {
+        QSaveFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(packed.zip) == packed.zip.size() && file.commit();
+    });
+    return written ? QString() : tr("写不进 %1").arg(QDir::toNativeSeparators(path));
 }
 
 QString unpack(const QString& path, const QString& folder)
@@ -688,11 +710,12 @@ QString choose(const QString& staged, Parts parts)
     if (manifest.isEmpty())
         return tr("备份文件已损坏");
     manifest.insert(kChosen, static_cast<int>(parts.toInt()));
-    QSaveFile file(QDir(staged).filePath(kManifest));
     const QByteArray json = QJsonDocument(manifest).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
-        return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
-    return {};
+    const bool written = patiently([&] {
+        QSaveFile file(QDir(staged).filePath(kManifest));
+        return file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit();
+    });
+    return written ? QString() : tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
 }
 
 QString apply(const QString& staged, const QString& settingsFile, const QString& dataFolder)
@@ -710,7 +733,8 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
     // taken, merged with the one there is otherwise, not touched when none.
     const Parts inSettings = Part::Settings | Part::Places | Part::Plugins;
     const bool settingsTaken = (parts & inSettings) != Parts();
-    if ((parts & inSettings) != inSettings && settingsTaken && !mergeSettings(ini, settingsFile, parts))
+    if ((parts & inSettings) != inSettings && settingsTaken
+        && !patiently([&] { return mergeSettings(ini, settingsFile, parts); }))
         return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
     if (settingsTaken && manifest.value(u"portable"_s).toBool() && !localSettings(ini, settingsFile))
         return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
@@ -759,7 +783,8 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
         return tr("恢复失败，已保留原来的设置：%1").arg(QDir::toNativeSeparators(changes[i].to));
     }
     metadata.close();
-    QDir(staged).removeRecursively();
+    // Left behind, it would be put in place again by the next start.
+    patiently([&] { return QDir(staged).removeRecursively(); });
     return {};
 }
 

@@ -6384,8 +6384,10 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                                                      staged = clipbackup::stagedFolder(Settings::dataDir())] {
                 const QString part = staged + u".part"_s;
                 clipbackup::Summary done = clipbackup::unpack(path, part);
+                // Just unpacked: the antivirus may still be reading it.
                 if (done.problem.isEmpty()
-                    && ((QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) || !QDir().rename(part, staged))) {
+                    && (!backupfiles::patiently([&] { return !QFileInfo::exists(staged) || QDir(staged).removeRecursively(); })
+                        || !backupfiles::patiently([&] { return QDir().rename(part, staged); }))) {
                     QDir(part).removeRecursively();
                     done.problem = tr("写不进 %1").arg(QDir::toNativeSeparators(QFileInfo(staged).path()));
                 }

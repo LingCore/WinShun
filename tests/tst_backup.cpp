@@ -10,7 +10,10 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 #include <QUuid>
+
+#include <memory>
 
 #include <miniz.h>
 #include <windows.h>
@@ -286,6 +289,31 @@ private slots:
         QVERIFY(QFile::exists(m_data + u"/plugins/me.later/plugin.json"_s)); // what the backup lacks stays
         QCOMPARE(readFile(m_data + u"/index.bin"_s), QByteArray("index"));
         QVERIFY(!QFileInfo::exists(staged));
+    }
+
+    // Windows refuses to replace a file something else has open for a moment
+    // (the antivirus reading what was just written): waited for, not given up.
+    void waitsForAFileBrieflyHeld()
+    {
+        const QString folder = m_tmp.filePath(u"backups"_s);
+        const QDateTime when(QDate(2026, 10, 13), QTime(19, 47, 0));
+        QCOMPARE(write(folder, pack(collect(m_ini, m_data), u"0.7.3"_s, when), when), QString());
+        writeFile(m_ini, "[Launcher]\nHotkey=Ctrl+Space\n");
+        const QString staged = m_data + u"/restore"_s;
+        QCOMPARE(unpack(list(folder).first().path, staged), QString());
+        // Readable, but not to be replaced or deleted while this is open.
+        const HANDLE held = ::CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(m_ini).utf16()), GENERIC_READ,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(held != INVALID_HANDLE_VALUE);
+        const std::unique_ptr<QThread> release(QThread::create([held] {
+            QThread::msleep(300);
+            ::CloseHandle(held);
+        }));
+        release->start();
+        const QString problem = apply(staged, m_ini, m_data);
+        QVERIFY(release->wait());
+        QCOMPARE(problem, QString());
+        QCOMPARE(readFile(m_ini), QByteArray("[Launcher]\nHotkey=Alt+Space\n"));
     }
 
     void refusesOthers()

@@ -6,6 +6,7 @@
 #include <QList>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 // What a backup of the settings holds and how it is written (GitHub #17):
@@ -97,6 +98,12 @@ QString write(const QString& folder, const Packed& packed, const QDateTime& when
 
 // `path` is a file inside `folder` (a plugin's data folder).
 bool insideFolder(const QString& path, const QString& folder);
+
+// Windows refuses to rename, delete or replace what was written a moment ago
+// while something else has it open (the antivirus reading a new file). Tries
+// `attempt`, which says whether it did it, again for up to two seconds. Not
+// for the GUI thread once a window is up.
+bool patiently(const std::function<bool()>& attempt);
 
 // A single, user-named export, saved atomically without pruning its folder.
 QString exportTo(const QString& path, const Packed& packed);

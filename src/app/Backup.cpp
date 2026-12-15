@@ -46,6 +46,14 @@ QString stagedFolder()
     return QDir(Settings::dataDir()).filePath(u"restore"_s);
 }
 
+// The folder `from` renamed to `to`, whatever was at `to` removed first; both
+// patiently (backupfiles::patiently): `from` was written a moment ago.
+bool replaceFolder(const QString& from, const QString& to)
+{
+    return backupfiles::patiently([&] { return !QFileInfo::exists(to) || QDir(to).removeRecursively(); })
+        && backupfiles::patiently([&] { return QDir().rename(from, to); });
+}
+
 // The parts as the settings page names them.
 constexpr std::pair<const char16_t*, backupfiles::Part> kPartNames[] {{u"settings", backupfiles::Part::Settings},
     {u"places", backupfiles::Part::Places}, {u"favorites", backupfiles::Part::Favorites},
@@ -178,8 +186,7 @@ bool Backup::offer(const QString& file, const QString& from, std::function<void(
     const QString pending = pendingFolder();
     QThreadPool::globalInstance()->start([self = QPointer(this), file, from, part, pending, done = std::move(done)]() mutable {
         QString problem = backupfiles::unpack(file, part);
-        if (problem.isEmpty()
-            && ((QFileInfo::exists(pending) && !QDir(pending).removeRecursively()) || !QDir().rename(part, pending)))
+        if (problem.isEmpty() && !replaceFolder(part, pending))
             problem = Backup::tr("写不进 %1").arg(QDir::toNativeSeparators(QFileInfo(pending).path()));
         QVariantMap offered;
         if (problem.isEmpty()) {
@@ -352,13 +359,12 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
         bool restart = false;
         if (restoring && problem.isEmpty()) {
             problem = backupfiles::choose(pending, parts);
-            if (problem.isEmpty()
-                && ((QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) || !QDir().rename(pending, staged)))
+            if (problem.isEmpty() && !replaceFolder(pending, staged))
                 problem = Backup::tr("写不进 %1").arg(QDir::toNativeSeparators(dataFolder));
             if (problem.isEmpty() && secrets) {
                 problem = backupsecrets::write(*secrets);
                 if (!problem.isEmpty())
-                    QDir().rename(staged, pending);
+                    replaceFolder(staged, pending);
             }
             restart = problem.isEmpty();
         }
