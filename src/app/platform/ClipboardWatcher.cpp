@@ -67,9 +67,6 @@ constexpr qsizetype kFormattedUpTo = 64 * 1024; // UTF-16 units; longer copies k
 // keeps them; a larger one keeps its text, as every Word copy did before.
 constexpr qsizetype kWordFormattedUpTo = 8 * 1024; // UTF-16 units
 constexpr SIZE_T kMaxWordNativeBytes = 1024 * 1024;
-// A copied Word table: Word is asked for its HTML this many times in a run,
-// only to note whether it gives any (GitHub #729). Each ask costs 10-100 ms.
-constexpr int kMaxWordHtmlProbes = 5;
 constexpr SIZE_T kMaxWordsFromHtml = 4 * 1024 * 1024; // of HTML read for its words (no text copied)
 constexpr SIZE_T kMaxFormatBytes = 16 * 1024 * 1024;
 constexpr qsizetype kMaxObjectBytes = 32 * 1024 * 1024; // an equation's or an object's formats all together
@@ -966,31 +963,9 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 QJsonObject ClipboardWatcher::diagnosticStatus() const
 {
     const std::lock_guard lock(m_diagnosticsMutex);
-    QJsonObject status {{u"running"_s, running()}, {u"listening"_s, listening()},
+    return {{u"running"_s, running()}, {u"listening"_s, listening()},
         {u"read_attempts"_s, m_readAttempts}, {u"max_read_records"_s, kMaxReadRecords},
         {u"max_formats_per_read"_s, kMaxDiagnosticFormats}, {u"recent_reads"_s, m_recentReads}};
-    if (!m_wordHtmlProbe.isEmpty())
-        status[u"word_html_probe"_s] = m_wordHtmlProbe;
-    return status;
-}
-
-bool ClipboardWatcher::wordHtmlProbeDue() const
-{
-    const std::lock_guard lock(m_diagnosticsMutex);
-    return m_wordHtmlProbe.value(u"probes"_s).toInt() < kMaxWordHtmlProbes;
-}
-
-void ClipboardWatcher::noteWordHtml(qint64 bytes, bool table, qint64 elapsedUs, DWORD error)
-{
-    const std::lock_guard lock(m_diagnosticsMutex);
-    const auto before = [this](QLatin1StringView key) { return m_wordHtmlProbe.value(key).toInt(); };
-    const int readable = before("readable"_L1) + (bytes > 0 ? 1 : 0);
-    const int unreadable = before("unreadable"_L1) + (bytes > 0 ? 0 : 1);
-    m_wordHtmlProbe = {{u"probes"_s, readable + unreadable}, {u"max_probes"_s, kMaxWordHtmlProbes},
-        {u"readable"_s, readable}, {u"unreadable"_s, unreadable}, {u"last_bytes"_s, bytes},
-        {u"last_has_table_tag"_s, table}, {u"last_elapsed_us"_s, elapsedUs},
-        {u"last_error"_s, static_cast<qint64>(error)},
-        {u"last_at"_s, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}};
 }
 
 bool ClipboardWatcher::openClipboard(DWORD* lastError, int* attempts)
@@ -1284,18 +1259,6 @@ void ClipboardWatcher::read()
             && timedRead(u"word_pictures", [&] { return wordHoldsNoPicture(f); }, f.native)) {
             wordRtf = withoutTrailingNuls(timedRead(u"rtf", [&] { return readBytes(f.rtf, kMaxFormatBytes); }, f.rtf));
             diagnostic[u"word_plain_text"_s] = wordRtf.isEmpty();
-            // A copied table pastes into PowerPoint as a table only from the
-            // HTML Word gives, if it does (not known from a real desktop):
-            // asked a few times, only to note what came back, never kept.
-            if (wordRtf.contains("\\trowd") && ::IsClipboardFormatAvailable(f.html) && wordHtmlProbeDue()) {
-                ::SetLastError(ERROR_SUCCESS);
-                const auto asked = Clock::now();
-                const QByteArray html = timedRead(u"word_html_probe", [&] { return readBytes(f.html, kMaxFormatBytes); }, f.html);
-                const DWORD error = html.isEmpty() ? ::GetLastError() : ERROR_SUCCESS;
-                const qint64 elapsedUs = std::chrono::duration_cast<Microseconds>(Clock::now() - asked).count();
-                noteWordHtml(html.size(), html.toLower().contains("<table"), elapsedUs, error);
-                diagnostic[u"word_html_bytes"_s] = static_cast<qint64>(html.size());
-            }
         }
         // A table with every cell empty has only tabs and line ends for its
         // text: kept, when Word's RTF says it is a table.
