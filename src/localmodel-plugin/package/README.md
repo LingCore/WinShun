@@ -35,7 +35,7 @@
 
 **显卡和内存**
 
-- “显卡”默认“有显卡就用”：NVIDIA、AMD、Intel 显卡都行（Vulkan，随显卡驱动带的）。显存不够时自动少放几层到显卡上，还不行就改用 CPU，卡片上会写明。CPU 也够用：默认模型在近几年的 CPU 上一句话约半秒。
+- “显卡”默认“有显卡就用”：NVIDIA、AMD、Intel 显卡都行（Vulkan，随显卡驱动带的）。显存不够时自动少放几层到显卡上，还不行、或显卡上一直加载不完时改用 CPU，卡片上会写明。CPU 也够用：默认模型在近几年的 CPU 上一句话约半秒。
 - 模型在第一次用到时才加载（几秒），这么久没用就释放（默认 5 分钟），卡片上的“释放内存”可以立即释放。加载后占 1–2 GB 内存；用显卡时，显存里的模型在 Windows 上也算进进程的内存，所以卡片上的数字和用 CPU 时差不多。
 - 一个进程最多用 16 GB（插件的内存上限），模型文件大约 12 GB 以内都行。
 
@@ -65,7 +65,7 @@ Runs an AI model on this computer: no network needed, and the text you translate
 
 Models: Qwen3.5 2B (default, recommended: translation, dictionary and chat; any PC runs it), Qwen3.5 4B (1.1.0; 2.6 GB, smarter, a little slower), Qwen3.5 9B (1.1.0; 5.3 GB, smartest, best with an 8 GB GPU), Tencent HY-MT1.5 1.8B (1.1 GB, translation only, 33 languages: no dictionary, no chat), HY-MT1.5 7B (1.1.0; 4.3 GB, translation only and better at it, best with a GPU), or a .gguf chat model of your own (LM Studio keeps them in `%USERPROFILE%\.lmstudio\models`; 2B–8B at Q4_K_M suits most PCs; mmproj files and LoRA adapters are refused with a reason). Search by meaning (1.1.0) works offline too: set its model service to Local model, and indexing and searching are computed here by a second model, an embedding model: Qwen3-Embedding 0.6B (610 MB, multilingual; about 1.4 GB loaded) or 4B (1.1.0; 2.3 GB, finds better, indexes much slower), offered as Download embedding model on the card once Search by meaning first asks for it (or under `llm `), or a .gguf of your own (bge-m3…) under Embedding model at the bottom of the settings. Each model loads when it is used and is let go of when idle; a change of embedding model makes Search by meaning build its index again. Before a download, the card warns when the model would leave this PC too little memory. A model switched from stays on the disk, so switching back needs no download; Remove the models not in use under `llm ` (1.1.0) takes them away, parts of downloads too, and the card says how much room they take. Ollama users can skip this plugin: set Translate to OpenAI-compatible with `http://127.0.0.1:11434/v1`, the Ollama model's name and no key.
 
-GPU: by default any NVIDIA, AMD or Intel GPU (Vulkan, part of the graphics driver); fewer layers on the GPU when its memory is short, the CPU when that fails, and the card says which. The CPU is fine too (about half a second a sentence with the default model). The model loads when first needed (a few seconds) and is let go of after 5 idle minutes (Free memory does it at once); loaded it takes 1–2 GB. A model in video memory counts towards the process's memory on Windows too. The plugin may use up to 16 GB, so model files up to about 12 GB.
+GPU: by default any NVIDIA, AMD or Intel GPU (Vulkan, part of the graphics driver); fewer layers on the GPU when its memory is short, the CPU when that fails or a load on the GPU never ends, and the card says which. The CPU is fine too (about half a second a sentence with the default model). The model loads when first needed (a few seconds) and is let go of after 5 idle minutes (Free memory does it at once); loaded it takes 1–2 GB. A model in video memory counts towards the process's memory on Windows too. The plugin may use up to 16 GB, so model files up to about 12 GB.
 
 Local API: `http://127.0.0.1:39281/v1`, OpenAI-compatible (chat completions and embeddings, any model name), port changeable in the settings. Programs on this computer only (127.0.0.1, a loopback Host, no other site's web pages). `http://127.0.0.1:39281/` is llama.cpp's chat page.
 

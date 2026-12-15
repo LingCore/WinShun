@@ -28,6 +28,7 @@ struct EngineConfig {
     int idleSeconds = 300;
     int context = 8192;
     bool embedding = false; // an embedding model (Launch::embedding)
+    int loadTimeoutMs = 180'000; // a big model from a slow disk
 
     bool sameModel(const EngineConfig& other) const
     {
@@ -47,8 +48,13 @@ public:
         std::uint64_t memory = 0; // Loaded: the server's private bytes
     };
     using Changed = std::function<void()>;
+    using Report = std::function<void(const std::string&)>; // a failed load, for the plugin's log
 
-    explicit Engine(Changed changed) : m_changed(std::move(changed)) {}
+    explicit Engine(Changed changed, Report report = {})
+        : m_changed(std::move(changed))
+        , m_report(std::move(report))
+    {
+    }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     ~Engine() { shutdown(); }
@@ -75,6 +81,7 @@ private:
     void setPhase(Phase phase, std::string error = {}, bool cpuFallback = false);
 
     Changed m_changed;
+    Report m_report;
     mutable std::mutex m_mutex; // the fields below but m_server
     EngineConfig m_config;
     EngineConfig m_loaded; // what the running server was started for
@@ -83,6 +90,7 @@ private:
     std::string m_error;
     bool m_stopped = false; // see State::stopped
     bool m_cpuFallback = false;
+    bool m_gpuStuck = false; // a load on it never ended and the CPU's did: the CPU until the choice is touched
     int m_active = 0;
     std::chrono::steady_clock::time_point m_lastUse = std::chrono::steady_clock::now();
 

@@ -18,6 +18,12 @@ namespace lm {
 namespace {
 
 constexpr std::size_t kTailLines = 60;
+constexpr std::size_t kReportLines = 12; // of them, into the plugin's log
+// The longest one turn of the wait for /health can take (a probe that times
+// out on connect and again on the answer, then the pause). Longer than that,
+// the computer was asleep or the process frozen (Modern Standby): the model
+// was not loading then.
+constexpr std::chrono::milliseconds kLongestStep {2500};
 
 std::string lower(std::string text)
 {
@@ -386,6 +392,8 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
         m_tail.clear();
     }
     m_launch = launch;
+    m_timedOut = false;
+    m_report.clear();
     std::error_code ec;
     if (!std::filesystem::is_regular_file(launch.program, ec)) {
         error = chinese ? "插件不完整：找不到 llama-server.exe，请重新安装“本地模型”插件"
@@ -441,7 +449,12 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
     m_reader = std::thread([this, readEnd, log] { readOutput(readEnd, log); });
 
     // Up when /health answers 200 (503 while the model loads).
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    using Clock = std::chrono::steady_clock;
+    const auto seconds = [](Clock::duration d) { return std::chrono::duration_cast<std::chrono::seconds>(d).count(); };
+    Clock::duration had {}; // to load in
+    Clock::duration frozen {}; // not counted: asleep, or frozen
+    Clock::time_point last = Clock::now();
+    int health = -1; // the last answer it gave, -1 none yet
     for (;;) {
         if (cancel.load()) {
             stop();
@@ -449,20 +462,53 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
             return false;
         }
         if (!running()) {
-            stop(); // and the reader has every line now
+            DWORD code = 0;
+            ::GetExitCodeProcess(m_process, &code);
+            char ended[40];
+            std::snprintf(ended, sizeof ended, "llama-server ended (0x%08lX)", code);
+            giveUp(ended, seconds(had), seconds(frozen), health); // and the reader has every line now
             error = failureText(lastLines(), launch.gpu, chinese);
             return false;
         }
-        if (probe(launch.port, "/health", 1000) == 200)
+        if (const int answer = probe(launch.port, "/health", 1000); answer == 200)
             return true;
-        if (std::chrono::steady_clock::now() >= deadline) {
-            stop();
-            error = chinese ? "模型加载太久没好（超过 " + std::to_string(timeoutMs / 1000) + " 秒）：模型太大或磁盘太慢"
-                            : "The model took too long to load (over " + std::to_string(timeoutMs / 1000) + " s): too big, or the disk is slow";
+        else if (answer != -1)
+            health = answer;
+        const Clock::time_point now = Clock::now();
+        const Clock::duration step = now - last;
+        last = now;
+        had += std::min<Clock::duration>(step, kLongestStep);
+        frozen += step - std::min<Clock::duration>(step, kLongestStep);
+        if (had >= std::chrono::milliseconds(timeoutMs)) {
+            m_timedOut = true;
+            giveUp("timed out", seconds(had), seconds(frozen), health);
+            error = chinese ? "模型过了 " + std::to_string(timeoutMs / 1000) + " 秒还没加载好，已停下"
+                            : "The model had not loaded after " + std::to_string(timeoutMs / 1000) + " s and was stopped";
             return false;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+}
+
+void LlamaServer::giveUp(const std::string& why, long long seconds, long long frozenSeconds, int health)
+{
+    FILETIME created {}, exited {}, kernel {}, user {};
+    ::GetProcessTimes(m_process, &created, &exited, &kernel, &user);
+    const auto ticks = [](const FILETIME& t) { return (std::uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    PROCESS_MEMORY_COUNTERS counters {};
+    ::GetProcessMemoryInfo(m_process, &counters, sizeof counters); // zeros once it has ended
+    char figures[160];
+    std::snprintf(figures, sizeof figures, ", CPU %.1f s, working set %llu MB",
+        static_cast<double>(ticks(kernel) + ticks(user)) / 1e7, static_cast<unsigned long long>(counters.WorkingSetSize >> 20));
+    m_report = why + " after " + std::to_string(seconds) + " s";
+    if (frozenSeconds > 0)
+        m_report += " (" + std::to_string(frozenSeconds) + " s asleep or frozen not counted)";
+    m_report += health < 0 ? std::string(", /health never answered") : ", /health " + std::to_string(health);
+    m_report += figures;
+    stop();
+    const std::vector<std::string> lines = lastLines();
+    for (std::size_t i = lines.size() > kReportLines ? lines.size() - kReportLines : 0; i < lines.size(); ++i)
+        m_report += "\n    " + lines[i].substr(0, 240);
 }
 
 } // namespace lm

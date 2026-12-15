@@ -14,6 +14,7 @@
 #include "winshun.h"
 
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
@@ -321,6 +322,72 @@ struct Pieces {
         sendText(client, body);
     }
 };
+
+// ---- a llama-server of the test's own ------------------------------------------
+
+// The test program started by LlamaServer itself (its program is the test's
+// own file). The model's file name says how it behaves:
+//   stuck-on-gpu  never answers unless started with --device none
+//   never         never answers
+//   slow-start    503 to /health until it has been asked sixteen times
+int fakeLlamaServer(const QStringList& args)
+{
+    const auto after = [&](const QString& name) { return args.value(args.indexOf(name) + 1); };
+    const QString how = QFileInfo(after(u"--model"_s)).completeBaseName();
+    std::fputs("load_tensors: loading model tensors\n", stderr);
+    std::fflush(stderr);
+    if (how == u"never" || (how == u"stuck-on-gpu" && after(u"--device"_s) != u"none"))
+        ::Sleep(INFINITE);
+    WSADATA wsa {};
+    ::WSAStartup(MAKEWORD(2, 2), &wsa);
+    Sock server(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    sockaddr_in a {};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = htons(static_cast<u_short>(after(u"--port"_s).toUShort()));
+    if (::bind(server.s, reinterpret_cast<sockaddr*>(&a), sizeof a) || ::listen(server.s, 8))
+        return 1;
+    for (int asked = 1;; ++asked) {
+        Sock client(::accept(server.s, nullptr, nullptr));
+        if (client.s == INVALID_SOCKET)
+            return 1;
+        readRequest(client.s);
+        const bool ready = how != u"slow-start" || asked >= 16;
+        sendText(client.s, std::string(ready ? "HTTP/1.1 200 OK" : "HTTP/1.1 503 Service Unavailable")
+                + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        ::shutdown(client.s, SD_SEND);
+    }
+}
+
+// Freezes a process for a while, as a computer gone to sleep would.
+int freeze(DWORD pid, DWORD afterMs, DWORD forMs)
+{
+    using Call = LONG(NTAPI*)(HANDLE);
+    const HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
+    const auto suspend = reinterpret_cast<Call>(::GetProcAddress(ntdll, "NtSuspendProcess"));
+    const auto resume = reinterpret_cast<Call>(::GetProcAddress(ntdll, "NtResumeProcess"));
+    const HANDLE process = ::OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
+    if (!suspend || !resume || !process)
+        return 1;
+    ::Sleep(afterMs);
+    const bool frozen = suspend(process) >= 0;
+    ::Sleep(forMs);
+    resume(process);
+    ::CloseHandle(process);
+    return frozen ? 0 : 1;
+}
+
+// A model that "loads" through the fake server above, in two seconds at most.
+lm::EngineConfig fakeModel(const QTemporaryDir& dir, const char* how)
+{
+    lm::EngineConfig config;
+    config.program = pathOf(QCoreApplication::applicationFilePath());
+    config.log = pathOf(dir.filePath(u"server.log"_s));
+    config.model = pathOf(dir.filePath(QString::fromLatin1(how) + u".gguf"_s));
+    config.alias = how;
+    config.loadTimeoutMs = 2000;
+    return config;
+}
 
 } // namespace
 
@@ -835,6 +902,88 @@ private slots:
         QCOMPARE(engine.state().phase, lm::Engine::Phase::Failed);
     }
 
+    // A graphics driver that hangs says nothing in the log: the load just
+    // never ends. The CPU does the work then, and the GPU is not waited for
+    // again until the choice is touched (GitHub #733).
+    void stuckGpuFallsBackToCpu()
+    {
+        QTemporaryDir dir;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        const lm::EngineConfig config = fakeModel(dir, "stuck-on-gpu");
+        engine.configure(config, true);
+
+        QElapsedTimer timer;
+        timer.start();
+        const lm::Target first = engine.acquire();
+        QVERIFY2(first.port != 0, first.message.c_str());
+        QVERIFY(timer.elapsed() >= 2000);
+        QCOMPARE(engine.state().phase, lm::Engine::Phase::Loaded);
+        QVERIFY(engine.state().cpuFallback);
+        // Where it stopped, for the log that goes with a report.
+        QCOMPARE(reports.size(), std::size_t(1));
+        for (const char* fact : {"stuck-on-gpu (GPU): timed out after 2 s", "/health never answered", "CPU ", "working set ",
+                 "load_tensors: loading model tensors"})
+            QVERIFY2(reports[0].find(fact) != std::string::npos, reports[0].c_str());
+
+        // Let go of and needed again: the CPU at once.
+        QVERIFY(engine.unload());
+        timer.restart();
+        QVERIFY(engine.acquire().port != 0);
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(engine.state().cpuFallback);
+
+        // The choice touched (to the CPU and back): the GPU is tried again.
+        lm::EngineConfig cpu = config;
+        cpu.gpu = false;
+        engine.configure(cpu, true);
+        engine.configure(config, true);
+        timer.restart();
+        QVERIFY(engine.acquire().port != 0);
+        QVERIFY(timer.elapsed() >= 2000);
+    }
+
+    // The CPU no better: said as what happened, without guessing at why.
+    void loadThatNeverEnds()
+    {
+        QTemporaryDir dir;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        engine.configure(fakeModel(dir, "never"), true);
+        const lm::Target failed = engine.acquire();
+        QCOMPARE(failed.code, std::string("load_failed"));
+        QCOMPARE(failed.message, std::string("模型过了 2 秒还没加载好，已停下"));
+        QCOMPARE(engine.state().phase, lm::Engine::Phase::Failed);
+        QCOMPARE(reports.size(), std::size_t(2));
+        QVERIFY2(reports[1].starts_with("never (CPU): timed out"), reports[1].c_str());
+    }
+
+    // The computer asleep, or the process frozen, in the middle of a load is
+    // not time the model had to load in.
+    void sleepIsNotLoadingTime()
+    {
+        QTemporaryDir dir;
+        const lm::EngineConfig config = fakeModel(dir, "slow-start");
+        lm::Launch launch {config.program, config.model, config.alias};
+        launch.port = lm::freePort();
+        QProcess freezer;
+        freezer.start(QCoreApplication::applicationFilePath(),
+            {u"--freeze"_s, QString::number(::GetCurrentProcessId()), u"400"_s, u"7000"_s});
+        QVERIFY(freezer.waitForStarted());
+
+        lm::LlamaServer server;
+        std::atomic_bool cancel = false;
+        std::string error;
+        QElapsedTimer timer;
+        timer.start();
+        const bool up = server.start(launch, config.log, cancel, 6000, error, true);
+        const qint64 took = timer.elapsed();
+        QVERIFY2(up, error.c_str());
+        QVERIFY2(took >= 7000, qPrintable(u"the freeze did not come during the load: %1 ms"_s.arg(took)));
+        QVERIFY(freezer.waitForFinished());
+        QCOMPARE(freezer.exitCode(), 0);
+    }
+
     // Pieces over three connections; the second request breaks off halfway
     // and that piece is asked for again. The file is whole, checked,
     // renamed, its .part and map gone.
@@ -935,5 +1084,16 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestLocalModel)
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    const QStringList args = app.arguments();
+    if (args.contains(u"--model"_s))
+        return fakeLlamaServer(args);
+    if (args.value(1) == u"--freeze"_s)
+        return freeze(args.value(2).toUInt(), args.value(3).toUInt(), args.value(4).toUInt());
+    TestLocalModel test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_localmodel.moc"

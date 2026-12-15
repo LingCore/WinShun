@@ -132,8 +132,8 @@ int toneRank(const std::string& tone)
 class LocalModel : public winshun::Plugin {
 public:
     LocalModel()
-        : m_chat([this] { wake(); })
-        , m_embed([this] { wake(); })
+        : m_chat([this] { wake(); }, [this](const std::string& what) { log("warn", what); })
+        , m_embed([this] { wake(); }, [this](const std::string& what) { log("warn", what); })
         , m_relay(
               [this](const std::string&, const std::string& path) {
                   const Role role = roleOf(path);

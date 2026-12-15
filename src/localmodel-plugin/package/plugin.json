@@ -33,7 +33,7 @@
       {"value": "file", "title": {"zh": "自己的模型文件（.gguf）", "en": "My own model file (.gguf)"}}
     ], "default": "qwen3.5-2b"},
     {"key": "modelFile", "type": "file", "extensions": ["gguf"], "showWhen": {"model": ["file"]}, "title": {"zh": "模型文件（.gguf）", "en": "Model file (.gguf)"}, "hint": {"zh": "要对话模型（文件名常带 Instruct、Chat 或 it），2B–8B、Q4_K_M 的较合适；mmproj 文件不行，嵌入模型选到下面的“嵌入模型文件”里", "en": "A chat model (Instruct, Chat or it in the name); 2B–8B at Q4_K_M suits most PCs. Not an mmproj file; an embedding model goes under Embedding model file below"}},
-    {"key": "gpu", "type": "choice", "title": {"zh": "显卡", "en": "GPU"}, "hint": {"zh": "NVIDIA、AMD、Intel 显卡都行（Vulkan）；显存不够时自动改用 CPU", "en": "NVIDIA, AMD or Intel (Vulkan); the CPU instead when the GPU has too little memory"}, "options": [
+    {"key": "gpu", "type": "choice", "title": {"zh": "显卡", "en": "GPU"}, "hint": {"zh": "NVIDIA、AMD、Intel 显卡都行（Vulkan）；显卡用不上时自动改用 CPU", "en": "NVIDIA, AMD or Intel (Vulkan); the CPU instead when the GPU cannot"}, "options": [
       {"value": "auto", "title": {"zh": "有显卡就用（更快）", "en": "Use it when there is one (faster)"}},
       {"value": "off", "title": {"zh": "只用 CPU", "en": "The CPU only"}}
     ], "default": "auto"},

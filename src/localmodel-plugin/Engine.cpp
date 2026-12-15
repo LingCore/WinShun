@@ -2,18 +2,15 @@
 
 namespace lm {
 
-namespace {
-
-constexpr int kLoadTimeoutMs = 180'000; // a big model from a slow disk
-
-} // namespace
-
 void Engine::configure(EngineConfig config, bool chinese)
 {
     bool stopNow = false;
     {
         const std::lock_guard lock(m_mutex);
-        stopNow = !config.sameModel(m_config) || !config.unusable.empty();
+        const bool changed = !config.sameModel(m_config);
+        if (changed)
+            m_gpuStuck = false;
+        stopNow = changed || !config.unusable.empty();
         m_config = std::move(config);
         m_chinese = chinese;
         if (m_phase == Phase::Failed && stopNow) {
@@ -48,10 +45,12 @@ Target Engine::acquire()
     std::unique_lock serverLock(m_serverMutex);
     EngineConfig config;
     bool chinese = true;
+    bool gpuStuck = false;
     {
         const std::lock_guard lock(m_mutex);
         config = m_config;
         chinese = m_chinese;
+        gpuStuck = m_gpuStuck;
     }
     if (!config.unusable.empty())
         return {0, 503, config.unusableCode, config.unusable};
@@ -66,24 +65,38 @@ Target Engine::acquire()
     }
     m_server.stop();
     setPhase(Phase::Loading);
-    Launch launch {config.program, config.model, config.alias, config.gpu, config.context, freePort()};
+    Launch launch {config.program, config.model, config.alias, config.gpu && !gpuStuck, config.context, freePort()};
     launch.embedding = config.embedding;
     std::string error;
-    bool ok = m_server.start(launch, config.log, m_canceled, kLoadTimeoutMs, error, chinese);
+    const auto start = [&] {
+        const bool up = m_server.start(launch, config.log, m_canceled, config.loadTimeoutMs, error, chinese);
+        if (!up && !m_canceled && m_report && !m_server.report().empty())
+            m_report(config.alias + (launch.gpu ? " (GPU): " : " (CPU): ") + m_server.report());
+        return up;
+    };
+    bool ok = start();
     if (!ok && !m_canceled && m_server.lostPort()) { // taken between freePort() and its bind
         launch.port = freePort();
-        ok = m_server.start(launch, config.log, m_canceled, kLoadTimeoutMs, error, chinese);
+        ok = start();
     }
-    bool cpuFallback = false;
-    if (!ok && !m_canceled && launch.gpu && m_server.gpuTrouble()) {
-        // The GPU could not (too little video memory, a driver fault): the
-        // CPU instead, and the card says so.
+    if (!ok && !m_canceled && launch.gpu && (m_server.timedOut() || m_server.gpuTrouble())) {
+        // The GPU could not (too little video memory, a driver fault), or
+        // never finished (a driver that hangs says nothing): the CPU instead,
+        // and the card says so.
+        const bool hung = m_server.timedOut();
         launch.gpu = false;
         launch.port = freePort();
-        ok = m_server.start(launch, config.log, m_canceled, kLoadTimeoutMs, error, chinese);
-        cpuFallback = ok;
+        ok = start();
+        if (ok && hung) {
+            const std::lock_guard lock(m_mutex);
+            m_gpuStuck = config.sameModel(m_config); // not a choice made while it loaded
+        }
     }
     if (!ok) {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_gpuStuck = false; // nothing worked: the next try starts from the top
+        }
         setPhase(Phase::Failed, error);
         return {0, 503, "load_failed", error};
     }
@@ -91,7 +104,7 @@ Target Engine::acquire()
         const std::lock_guard lock(m_mutex);
         m_loaded = config;
     }
-    setPhase(Phase::Loaded, {}, cpuFallback);
+    setPhase(Phase::Loaded, {}, config.gpu && !launch.gpu);
     return {launch.port};
 }
 

@@ -60,10 +60,17 @@ public:
     ~LlamaServer();
 
     // Starts it and waits until it answers /health (the model loaded), it
-    // ends, `cancel` is set or `timeoutMs` passes. False with `error` (a
+    // ends, `cancel` is set or it has had `timeoutMs` (time the computer was
+    // asleep or the process frozen is not counted). False with `error` (a
     // sentence for the user) when it is not serving.
     bool start(const Launch& launch, const std::filesystem::path& log, const std::atomic_bool& cancel, int timeoutMs,
         std::string& error, bool chinese);
+    // After a failed start: its time was up (it had neither come up nor ended).
+    bool timedOut() const { return m_timedOut; }
+    // After a failed start: what is known of it, for the plugin's log (how
+    // long, whether /health answered, what the process had done, its last
+    // lines). The next start writes over its own log file.
+    const std::string& report() const { return m_report; }
     void stop();
     bool running() const; // the process is alive
     // After it ended by itself: why (stoppedText), and the process let go of.
@@ -81,8 +88,12 @@ public:
 private:
     void readOutput(HANDLE pipe, std::filesystem::path log);
     std::vector<std::string> lastLines() const;
+    // Fills m_report and stops the process (its figures are read first).
+    void giveUp(const std::string& why, long long seconds, long long frozenSeconds, int health);
 
     Launch m_launch;
+    bool m_timedOut = false;
+    std::string m_report;
     HANDLE m_process = nullptr;
     std::thread m_reader;
     mutable std::mutex m_mutex;
