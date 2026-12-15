@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -130,8 +131,8 @@ protected:
         if (q.command == "dictol")
             return wsplugin::dict::lookupOnline(q, chinese());
         if (q.command == "dict") {
-            auto rows = wsplugin::dict::lookup(q, dataDir(), chinese(), dictionaryOptions(settings()));
-            if (dictionaryOptions(settings()).autoOnline && wsplugin::dict::englishQuery(q.text)) {
+            auto rows = withDownload(wsplugin::dict::lookup(q, dataDir(), chinese(), dictionaryOptions(settings())), chinese());
+            if (dictionaryOptions(settings()).autoOnline && wsplugin::dict::englishQuery(q.text) && !downloading(rows)) {
                 winshun::Query online = q;
                 online.text = wsplugin::dict::onlineTerm(q);
                 return wsplugin::dict::withOnline(rows, wsplugin::dict::lookupOnline(online, chinese()), dictionaryOptions(settings()).rowsPerSource);
@@ -169,9 +170,13 @@ protected:
             const bool english = wsplugin::dict::englishQuery(q.text);
             if (options.autoOnline && english) {
                 m_worker = std::thread([this, q, zh, options, root, reply = std::move(reply)] {
-                    const Items local = wsplugin::dict::lookup(q, root, zh, options);
+                    const Items local = withDownload(wsplugin::dict::lookup(q, root, zh, options), zh);
                     if (m_canceled)
                         return;
+                    if (downloading(local)) { // nothing online every second meanwhile
+                        reply(dictionaryAnswer(local));
+                        return;
+                    }
                     winshun::Query online = q;
                     online.text = wsplugin::dict::onlineTerm(q);
                     const Items remote = wsplugin::dict::lookupOnline(online, zh, &m_canceled);
@@ -180,7 +185,7 @@ protected:
                 });
                 return;
             }
-            reply(itemsAnswer(Outcome {wsplugin::dict::lookup(q, root, zh, options), false}));
+            reply(dictionaryAnswer(withDownload(wsplugin::dict::lookup(q, root, zh, options), zh)));
             return;
         }
         const wsplugin::dict::Options dictionary = dictionaryOptions(settingsSnapshot);
@@ -257,8 +262,10 @@ protected:
         // 打开本地模型: their card, where the model is downloaded or chosen.
         if (a.trigger == "status" && a.action == "localmodel")
             return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
-        if (a.command == "dict" && a.action == "download")
+        if (a.command == "dict" && a.action == "download") {
             startDictionaryDownload(wsplugin::dict::bookFromId(a.item["data"]["book"].toString()));
+            return {winshun::effect::keep()}; // the row says how far it is, then the words are there
+        }
         if ((a.command == "dict" || a.command == "dictol") && a.action == "online") {
             const std::string term = a.item["data"]["onlineTerm"].toString();
             if (!term.empty())
@@ -291,6 +298,68 @@ private:
     bool statusLinks() const { return capabilities()["statusLinks"].toBool(); }
     bool statusCards() const { return capabilities()["statusCards"].toBool(); }
 
+    // The dictionary being downloaded, or whose download did not finish, and
+    // what its row says meanwhile.
+    struct Download {
+        std::optional<wsplugin::dict::Book> book;
+        bool busy = false;
+        std::string line;
+    };
+
+    // The box is asked to query again: how far it is, or that it is over.
+    void showDownload(std::optional<wsplugin::dict::Book> book, bool busy, std::string line)
+    {
+        {
+            const std::lock_guard lock(m_downloadMutex);
+            m_download = {book, busy, std::move(line)};
+        }
+        refresh();
+    }
+
+    // The download row of a dictionary on its way says how far it is; of one
+    // that did not arrive, why, and Enter there tries again.
+    Items withDownload(Items rows, bool zh)
+    {
+        Download now;
+        {
+            const std::lock_guard lock(m_downloadMutex);
+            now = m_download;
+        }
+        if (!now.book)
+            return rows;
+        for (Item& row : rows) {
+            if (row.id != "download")
+                continue;
+            const auto book = wsplugin::dict::bookFromId(row.data["book"].toString());
+            if (book != *now.book) {
+                if (now.busy)
+                    row.subtitle = zh ? "另一本词库正在下载，下完再按 Enter" : "Another dictionary is downloading: press Enter once it is done";
+            } else if (now.busy) {
+                const std::string name = wsplugin::dict::source(book).name;
+                row = Item("downloading", zh ? "正在下载" + name + "离线词库" : "Downloading the offline " + name + " dictionary", now.line)
+                          .withIcon("glyph:U+E8C1").invalid();
+            } else {
+                row.subtitle = now.line;
+            }
+        }
+        return rows;
+    }
+
+    static bool downloading(const Items& rows)
+    {
+        return std::any_of(rows.begin(), rows.end(), [](const Item& row) { return row.id == "downloading"; });
+    }
+
+    // Asked again every second while a download is offered or under way: the
+    // box then shows it start, go on and end.
+    static Json dictionaryAnswer(const Items& rows)
+    {
+        Json answer = itemsAnswer(Outcome {rows, false});
+        if (std::any_of(rows.begin(), rows.end(), [](const Item& row) { return row.id == "download" || row.id == "downloading"; }))
+            answer.set("rerun", 1);
+        return answer;
+    }
+
     void startDictionaryDownload(wsplugin::dict::Book book)
     {
         if (m_dictionaryBusy.exchange(true))
@@ -301,17 +370,21 @@ private:
         const std::string root = dataDir();
         const std::string locale = chinese() ? "zh" : "en";
         status(chinese() ? "正在下载离线词库…" : "Downloading the offline dictionary…", 0, "busy");
+        showDownload(book, true, chinese() ? "正在连接…" : "Connecting…");
         m_dictionaryWorker = std::thread([this, book, root, locale] {
             const std::string host = book == wsplugin::dict::Book::Chinese ? "mdbg.net" : "GitHub";
             std::string error;
             auto lastProgress = Clock::now();
-            const auto progress = [this, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
+            const auto progress = [this, book, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
                 if (Clock::now() - lastProgress < 1s)
                     return;
-                const std::string message = importing
-                    ? (locale == "zh" ? "正在建立离线词库索引：" : "Building the offline dictionary index: ") + std::to_string(rows)
-                    : (locale == "zh" ? "正在下载离线词库 " : "Downloading offline dictionary ") + std::to_string(bytes / (1024 * 1024)) + " MiB";
-                status(message, -1, "busy");
+                const bool zh = locale == "zh";
+                // The row's line has the title over it; the status stands alone.
+                const std::string line = importing
+                    ? std::format("{}{}{}", zh ? "正在建立索引：" : "Indexing: ", rows, zh ? " 条" : " entries")
+                    : std::format("{}{:.1f} MB", zh ? "已下载 " : "Downloaded ", bytes / (1024.0 * 1024.0));
+                status((zh ? "离线词库：" : "Offline dictionary: ") + line, -1, "busy");
+                showDownload(book, true, line);
                 lastProgress = Clock::now();
             };
             const bool ok = wsplugin::dict::download(book, root, m_dictionaryCanceled, error, progress);
@@ -319,20 +392,21 @@ private:
                 m_dictionaryBusy = false;
                 return;
             }
+            m_dictionaryBusy = false; // before the box hears of it: Enter may try again
             if (ok) {
                 status(locale == "zh" ? "离线词库已下载，查词可离线使用" : "Offline dictionary downloaded and ready", -1, "ok");
-                refresh();
+                showDownload(std::nullopt, false, {});
             } else {
                 // A download that did not finish is nearly always the network (GitHub is slow or blocked in places):
                 // say so, and that Enter tries again, instead of the internal code.
                 const bool network = error.starts_with("Dictionary download incomplete");
-                status(network
-                        ? (locale == "zh" ? "词库没下载完整，可能连不上 " + host + "；回车可重试"
-                                        : "The dictionary did not finish downloading, possibly because " + host + " is unreachable. Press Enter to retry")
-                        : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error,
-                    -1, "error");
+                const std::string why = network
+                    ? (locale == "zh" ? "词库没下载完整，可能连不上 " + host + "；回车可重试"
+                                      : "Did not finish: " + host + " may be unreachable. Enter tries again")
+                    : (locale == "zh" ? "词库下载失败：" : "Dictionary download failed: ") + error;
+                status(why, -1, "error");
+                showDownload(book, false, why);
             }
-            m_dictionaryBusy = false;
         });
     }
 
@@ -827,6 +901,8 @@ private:
     std::thread m_dictionaryWorker;
     std::atomic_bool m_dictionaryCanceled = false;
     std::atomic_bool m_dictionaryBusy = false;
+    std::mutex m_downloadMutex; // m_download
+    Download m_download;
     std::thread m_worker;
     std::atomic_bool m_canceled = false;
     long long m_queryId = 0;

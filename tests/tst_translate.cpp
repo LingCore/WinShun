@@ -13,7 +13,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -353,6 +355,106 @@ private slots:
     // Typed with nothing set up: no request goes out, and the rows say what
     // is missing and where the key is got. The dictionary of a model that
     // only translates (Hunyuan-MT) says to take a general one.
+    // Enter on 下载词库 keeps the box open: the row says how far it is, then
+    // the word's rows are there; a download that fails says why, in the row,
+    // which still downloads.
+    void protocolDownloadsWithTheBoxLeftOpen()
+    {
+        // A file of CC-CEDICT's size, so that the check on it passes.
+        std::string text = "銀行 银行 [yin2 hang2] /bank/\n";
+        for (int i = 0; text.size() < 5'200'000; ++i)
+            text += "詞 词" + std::to_string(i) + " [ci2] /a made-up entry to make up the size of the file/\n";
+        mz_zip_archive writer {};
+        void* buffer = nullptr;
+        size_t size = 0;
+        QVERIFY(mz_zip_writer_init_heap(&writer, 0, 0));
+        QVERIFY(mz_zip_writer_add_mem(&writer, "cedict_ts.u8", text.data(), text.size(), MZ_BEST_SPEED));
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&writer, &buffer, &size));
+        const QByteArray zip(static_cast<const char*>(buffer), static_cast<qsizetype>(size));
+        mz_free(buffer);
+        mz_zip_writer_end(&writer);
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QPointer<QTcpSocket> waiting;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                    if (socket->readAll().contains("\r\n\r\n"))
+                        waiting = socket; // answered when the test says
+                });
+            }
+        });
+        const auto answer = [&](const QByteArray& status, const QByteArray& body) {
+            waiting->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            waiting->disconnectFromHost();
+            waiting = nullptr;
+        };
+        qputenv("WINSHUN_TEST_CEDICT_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()) + "/cedict.zip");
+        const auto unset = qScopeGuard([] { qunsetenv("WINSHUN_TEST_CEDICT_URL"); });
+
+        for (const bool fails : {false, true}) {
+            QTemporaryDir data;
+            QVERIFY(data.isValid());
+            Runner plugin;
+            QVERIFY(plugin.process.waitForStarted());
+            plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+                {"settings", Json::Object {{"provider", "none"}}}}, 1);
+            QVERIFY(plugin.answered(1));
+            int id = 1;
+            const auto first = [&] {
+                ++id;
+                plugin.send("query", Json::Object {{"queryId", id}, {"command", "dict"}, {"text", "银行"}}, id);
+                return plugin.answered(id) ? plugin.item(id) : Json();
+            };
+            const Json offered = first();
+            QCOMPARE(offered["id"].toString(), std::string("download"));
+            // Asked again while it stands: Win顺 takes a refresh() only for an
+            // answer that asked for one.
+            QCOMPARE(plugin.replies[id]["result"]["rerun"].toInt(), 1LL);
+            plugin.send("action", Json::Object {{"command", "dict"}, {"action", "download"}, {"item", offered}}, 500);
+            QVERIFY(plugin.answered(500));
+            QCOMPARE(plugin.replies[500]["result"]["effects"].toArray().size(), std::size_t(1));
+            QCOMPARE(plugin.replies[500]["result"]["effects"].toArray()[0]["type"].toString(), std::string("keep"));
+            QVERIFY(QTest::qWaitFor([&] { return !waiting.isNull(); }, 10000));
+            const Json busy = first();
+            QCOMPARE(busy["id"].toString(), std::string("downloading"));
+            QCOMPARE(plugin.replies[id]["result"]["rerun"].toInt(), 1LL);
+            QVERIFY(busy["title"].toString().find("CC-CEDICT") != std::string::npos);
+            const int refreshes = plugin.refreshes;
+            if (fails) {
+                answer("404 Not Found", {});
+            } else {
+                // Half of it, a wait, then a little more: the row says how much
+                // has come, not the title over again nor "0" for a small file.
+                waiting->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(zip.size()) + "\r\n\r\n");
+                waiting->write(zip.first(zip.size() / 2));
+                QTest::qWait(1200);
+                waiting->write(zip.mid(zip.size() / 2, 1000));
+                QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes > refreshes; }, 10000));
+                const std::string line = first()["subtitle"].toString();
+                QVERIFY2(line.starts_with("已下载 ") && line.ends_with(" MB") && line != "已下载 0.0 MB", line.c_str());
+                waiting->write(zip.mid(zip.size() / 2 + 1000));
+                waiting->disconnectFromHost();
+                waiting = nullptr;
+            }
+            // The box is asked to query again when it is over, either way.
+            QVERIFY(QTest::qWaitFor([&] { return plugin.refreshes > refreshes && first()["id"].toString() != "downloading"; }, 30000));
+            const Json after = first();
+            if (fails) {
+                QCOMPARE(after["id"].toString(), std::string("download"));
+                QVERIFY2(after["subtitle"].toString().find("mdbg.net") != std::string::npos, after["subtitle"].toString().c_str());
+                QCOMPARE(after["actions"].toArray()[0]["id"].toString(), std::string("download"));
+            } else {
+                QCOMPARE(after["title"].toString(), std::string("银行  yín háng"));
+                QVERIFY(!plugin.replies[id]["result"]["rerun"].isNumber()); // nothing left to wait for
+            }
+            plugin.send("shutdown", Json::Object {}, 999);
+            QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+        }
+    }
+
     // A single word translated: under it a row that looks it up in the
     // dictionary, with what the dictionary says of it (GitHub #731).
     void protocolOffersTheDictionaryForOneWord()

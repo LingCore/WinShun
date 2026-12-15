@@ -1257,6 +1257,21 @@ bool extractFile(const std::filesystem::path& archive, std::string_view suffix, 
     }
 }
 
+namespace {
+
+std::string downloadUrl(Book book)
+{
+    // tst_translate serves the Chinese dictionary itself.
+    wchar_t test[256] {};
+    if (book == Book::Chinese) {
+        if (const DWORD length = ::GetEnvironmentVariableW(L"WINSHUN_TEST_CEDICT_URL", test, 256); length > 0 && length < 256)
+            return winshun::utf8(std::wstring(test, length));
+    }
+    return source(book).url;
+}
+
+} // namespace
+
 bool download(Book book, const std::string& root, const std::atomic_bool& canceled,
     std::string& error, const Progress& progress)
 {
@@ -1270,7 +1285,7 @@ bool download(Book book, const std::string& root, const std::atomic_bool& cancel
         if (!output)
             throw std::runtime_error("Cannot create dictionary download file");
         std::size_t bytes = 0;
-        const auto response = tr::get(source(book).url, 1800000, &canceled, [&](std::string_view chunk) {
+        const auto response = tr::get(downloadUrl(book), 1800000, &canceled, [&](std::string_view chunk) {
             output.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
             bytes += chunk.size();
             progress(bytes, false, 0);
