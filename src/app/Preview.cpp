@@ -779,7 +779,10 @@ int runPlugins(const QStringList& args)
             realHost->setEnabled(e.id, realIds.contains(e.id));
     }
     auto* editor = new SettingsEditor(settings, u"software"_s, &engine);
-    editor->plugins()->setLocale(u"zh"_s);
+    // The plugins' own texts in the asked language too (--real's manifests).
+    editor->plugins()->setLocale(args.contains(u"--english"_s) ? u"en"_s
+            : args.contains(u"--russian"_s)                    ? u"ru"_s
+                                                                : u"zh"_s);
     if (realHost) {
         // The settings as App::applyPlugins tells the host: the INI's.
         const auto tell = [&realHost](const Settings& now) {
