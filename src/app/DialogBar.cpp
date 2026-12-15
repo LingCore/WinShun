@@ -1383,13 +1383,18 @@ void DialogBar::browse(const pathtext::TypedPath& typed)
     });
 }
 
+QString DialogBar::approximateLead() const
+{
+    return m_approximation == Approximation::None ? QString() : tr("没找到");
+}
+
 QString DialogBar::approximateNote() const
 {
     switch (m_approximation) {
     case Approximation::Fuzzy:
-        return tr("没找到，下面是相近的：");
+        return tr("下面是相近的：");
     case Approximation::Reading:
-        return tr("没找到，下面是读音相近的：");
+        return tr("下面是读音相近的：");
     case Approximation::None:
         break;
     }

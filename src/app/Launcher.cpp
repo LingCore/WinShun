@@ -1791,16 +1791,27 @@ QVariantList Launcher::leftOutHints() const
     return hints;
 }
 
-QString Launcher::approximateHeading() const
+QString Launcher::approximateLead() const
+{
+    if (!m_approximate || !m_haveResults || m_shownText.isEmpty())
+        return {};
+    return tr("没找到");
+}
+
+QString Launcher::approximateRest() const
 {
     if (!m_approximate || !m_haveResults || m_shownText.isEmpty())
         return {};
     // What was typed, on one line (as Main.qml shows it when nothing is found).
     static const QRegularExpression kSpaces(u"\\s+"_s);
     const QString shown = QString(m_shownText).replace(kSpaces, u" "_s);
-    return m_approximateFuzzy
-        ? tr("没找到“%1”，下面是相近的：").arg(shown)
-        : tr("没找到叫“%1”的，下面是读音相近的：").arg(shown);
+    return m_approximateFuzzy ? tr("“%1”，下面是相近的：").arg(shown) : tr("叫“%1”的，下面是读音相近的：").arg(shown);
+}
+
+QString Launcher::approximateHeading() const
+{
+    const QString lead = approximateLead();
+    return lead.isEmpty() ? QString() : lead + u' ' + approximateRest();
 }
 
 // A hint taken up: the same query over that part alone. The content parts

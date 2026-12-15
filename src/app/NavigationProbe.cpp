@@ -1334,10 +1334,20 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output)
     };
     auto* note = item(root, u"launcherApproximateNote"_s);
     auto* text = item(root, u"launcherApproximateText"_s);
+    auto* lead = item(root, u"launcherApproximateLead"_s);
+    auto* leadText = item(root, u"launcherApproximateLeadText"_s);
     auto* list = item(root, u"launcherResults"_s);
     auto* field = item(root, u"searchField"_s);
-    check(note && text && list && field, u"approximate note: its controls are drawn"_s);
-    if (!note || !text || !list || !field) return false;
+    check(note && text && lead && leadText && list && field, u"approximate note: its controls are drawn"_s);
+    if (!note || !text || !lead || !leadText || !list || !field) return false;
+    const auto luminance = [](const QColor& c) {
+        const auto linear = [](qreal v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+    };
+    const auto contrast = [&](const QColor& a, const QColor& b) {
+        const qreal x = luminance(a), y = luminance(b);
+        return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+    };
     check(launcher.approximateHeading().isEmpty() && !note->isVisible() && window->property("headingHeight").toInt() == 0,
         u"approximate note: files named as typed, no note and no room for one"_s);
 
@@ -1349,8 +1359,10 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output)
             return;
         settle(window);
         const QString heading = launcher.approximateHeading();
-        check(heading.contains(word) && text->property("text").toString() == heading,
-            u"approximate note: it says [%1]"_s.arg(heading));
+        const bool inSource = launcher.approximateLead() == u"没找到"_s; // the words below are the source's: another language has its own
+        check((!inSource || heading.contains(word)) && text->property("text").toString() == launcher.approximateRest()
+                && leadText->property("text").toString() == launcher.approximateLead() && !launcher.approximateLead().isEmpty(),
+            u"approximate note: it says [%1] | [%2]"_s.arg(launcher.approximateLead(), launcher.approximateRest()));
         const QRectF noteBox(note->mapToItem(root, QPointF(0, 0)), QSizeF(note->width(), note->height()));
         const QRectF listBox(list->mapToItem(root, QPointF(0, 0)), QSizeF(list->width(), list->height()));
         check(note->height() >= 28 && qFuzzyCompare(note->height(), window->property("headingHeight").toReal()),
@@ -1365,14 +1377,29 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output)
             check(first->mapToItem(root, QPointF(0, 0)).y() >= noteBox.bottom() - 0.5, u"approximate note: the first row is under it"_s);
         else
             check(false, u"approximate note: a first row is drawn"_s);
-        // Seen: the fill under the words is not the window's own.
+        // The answer with a colour under it: white words (accentText) that read on it, inside the band, before the rest.
+        const QRectF leadBox(lead->mapToItem(root, QPointF(0, 0)), QSizeF(lead->width(), lead->height()));
+        const QRectF textBox(text->mapToItem(root, QPointF(0, 0)), QSizeF(text->width(), text->height()));
+        const QColor leadFill = lead->property("color").value<QColor>();
+        const qreal readable = contrast(leadFill, leadText->property("color").value<QColor>());
+        check(readable >= 4.5, u"approximate note: the answer reads on its colour (contrast %1)"_s.arg(readable, 0, 'f', 1));
+        check(leadText->property("font").value<QFont>().pixelSize() >= 14 && leadBox.height() >= 18, u"approximate note: the answer's block is %1 px high"_s.arg(leadBox.height()));
+        check(leadBox.top() >= noteBox.top() && leadBox.bottom() <= noteBox.bottom() && leadBox.left() > noteBox.left()
+                && textBox.left() >= leadBox.right() + 4,
+            u"approximate note: the colour block sits inside the band, the rest after it"_s);
+        // Seen: the band is not the window's own fill, and the block's colour is on the screen, not just in the properties.
         const QImage shot = window->grabWindow();
         const qreal dpr = shot.devicePixelRatio();
         const auto at = [&](qreal x, qreal y) { return shot.pixelColor(qRound(x * dpr), qRound(y * dpr)); };
-        const QColor band = at(noteBox.left() + 14, noteBox.center().y());
+        const auto apartBy = [](const QColor& a, const QColor& b) {
+            return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue());
+        };
+        const QColor band = at(leadBox.left() - 2, noteBox.center().y());
         const QColor beside = at(noteBox.left() + 1, noteBox.center().y());
-        const int apart = qAbs(band.red() - beside.red()) + qAbs(band.green() - beside.green()) + qAbs(band.blue() - beside.blue());
-        check(apart >= 6, u"approximate note: the band is a fill of its own (%1 apart)"_s.arg(apart));
+        check(apartBy(band, beside) >= 6, u"approximate note: the band is a fill of its own (%1 apart)"_s.arg(apartBy(band, beside)));
+        const QColor block = at(leadBox.left() + 3, leadBox.center().y());
+        check(apartBy(block, leadFill) <= 24 && apartBy(block, band) >= 120,
+            u"approximate note: the answer's colour is drawn and stands out of the band (%1 from the band)"_s.arg(apartBy(block, band)));
         check(shot.save(output.filePath(picture)), u"approximate note: picture "_s + picture);
     };
     measure(u"26q3"_s, u"相近"_s, u"approximate-note-fuzzy.png"_s);
@@ -1416,13 +1443,16 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output)
         check(barWaits([&] { return bar.results()->rowCount() > 0; }) && bar.approximateNote().isEmpty() && bar.noteHeight() == 0,
             u"approximate note: the bar, files named as typed: no line"_s);
         bar.setQuery(u"26q3"_s);
-        check(barWaits([&] { return !bar.approximateNote().isEmpty(); }) && bar.approximateNote().contains(u"相近"_s),
-            u"approximate note: the bar says a fuzzy guess is one: [%1]"_s.arg(bar.approximateNote()));
+        const bool fuzzyNoted = barWaits([&] { return !bar.approximateNote().isEmpty(); });
+        const QString fuzzyNote = bar.approximateNote(); // whatever the language: the two guesses say different things
+        check(fuzzyNoted && !bar.approximateLead().isEmpty() && (bar.approximateLead() != u"没找到"_s || fuzzyNote.contains(u"相近"_s)),
+            u"approximate note: the bar says a fuzzy guess is one: [%1] [%2]"_s.arg(bar.approximateLead(), fuzzyNote));
         bar.setQuery(u"销售报高"_s);
-        check(barWaits([&] { return bar.approximateNote().contains(u"读音"_s); }),
+        const bool readingNoted = barWaits([&] { return !bar.approximateNote().isEmpty() && bar.approximateNote() != fuzzyNote; });
+        check(readingNoted && (bar.approximateLead() != u"没找到"_s || bar.approximateNote().contains(u"读音"_s)),
             u"approximate note: the bar says a reading is one: [%1]"_s.arg(bar.approximateNote()));
         bar.setQuery(u"报告"_s);
-        check(barWaits([&] { return bar.approximateNote().isEmpty() && bar.results()->rowCount() > 0; }),
+        check(barWaits([&] { return bar.approximateNote().isEmpty() && bar.approximateLead().isEmpty() && bar.results()->rowCount() > 0; }),
             u"approximate note: the bar, typed on to files named: the line goes"_s);
         barWindow->hide();
     }

@@ -23021,8 +23021,13 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
         part.insert(u"line_height"_s, line ? line->height() : -1);
         part.insert(u"list_top"_s, top(shownList));
         part.insert(u"text_truncated"_s, lineText && lineText->property("truncated").toBool());
+        auto* leadBlock = window->findChild<QQuickItem*>(u"dialogApproximateLead"_s); // the answer, with a colour under it
+        part.insert(u"lead"_s, bar->approximateLead());
+        part.insert(u"lead_visible"_s, leadBlock && leadBlock->isVisible());
+        part.insert(u"lead_inside_line"_s, leadBlock && line && top(leadBlock) >= top(line) && top(leadBlock) + leadBlock->height() <= top(line) + line->height());
         const qreal lineTop = top(line);
-        const bool placed = line && line->isVisible() && shownList && !bar->approximateNote().isEmpty()
+        const bool placed = line && line->isVisible() && shownList && !bar->approximateNote().isEmpty() && !bar->approximateLead().isEmpty()
+            && leadBlock && leadBlock->isVisible() && top(leadBlock) >= lineTop && top(leadBlock) + leadBlock->height() <= lineTop + line->height()
             && bar->noteHeight() == DialogBar::kNoteHeight && bar->rows() > 0
             && top(shownList) >= lineTop + line->height() - 0.5
             && (bar->listAbove() ? lineTop >= 0 : lineTop >= bar->barHeight() - 0.5)

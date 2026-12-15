@@ -1935,7 +1935,7 @@ Window {
                 dpr: window.dpr
             }
 
-            Item { // nothing is named as typed: the rows are guesses (window.headingHeight). A note in the body's size and colour on a tag's fill, with its mark: a gray caption was read past, the rows taken for hits
+            Item { // nothing is named as typed: the rows are guesses (window.headingHeight). A note in the body's size and colour on a tag's fill, the answer with a colour under it: a gray caption was read past, the rows taken for hits
                 id: readingHeading
                 objectName: "launcherApproximateNote"
                 width: parent.width
@@ -1954,26 +1954,40 @@ Window {
                     color: Theme.tagFill
                 }
 
-                Glyph {
-                    id: readingMark
+                Rectangle { // the answer (没找到) with a colour under it: white words on accentFill
+                    id: readingLead
+                    objectName: "launcherApproximateLead"
                     anchors.left: parent.left
-                    anchors.leftMargin: Theme.rowInset + 10
+                    anchors.leftMargin: Theme.rowInset + 5
                     anchors.verticalCenter: parent.verticalCenter
-                    glyph: "ph:approximate-equals"
-                    size: 18
-                    color: Theme.text
+                    width: readingLeadText.implicitWidth + 16
+                    height: Math.min(parent.height - 8, readingLeadText.implicitHeight + 6)
+                    radius: Theme.smallControlRadius
+                    color: Theme.accentFill
+
+                    Text {
+                        id: readingLeadText
+                        objectName: "launcherApproximateLeadText"
+                        anchors.centerIn: parent
+                        text: window.launcher.approximateLead
+                        textFormat: Text.PlainText
+                        color: Theme.accentText
+                        font.pixelSize: Theme.uiBody
+                        font.weight: Theme.fontStrong
+                        Accessible.ignored: true
+                    }
                 }
 
                 Text {
                     id: readingText
                     objectName: "launcherApproximateText"
-                    anchors.left: readingMark.right
+                    anchors.left: readingLead.right
                     anchors.leftMargin: 8
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.rowInset + 10
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideMiddle // a long query keeps its start and its end
-                    text: window.launcher.approximateHeading
+                    text: window.launcher.approximateRest
                     textFormat: Text.PlainText // holds what was typed
                     color: Theme.text
                     font.pixelSize: Theme.uiBody

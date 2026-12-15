@@ -127,9 +127,14 @@ class Launcher : public QObject {
     // and 停止 (searchLeftOut, stopLeftOut).
     Q_PROPERTY(QVariantList leftOutHints READ leftOutHints NOTIFY statusChanged FINAL)
     // The rows are guesses, not what was typed (SearchResult::approximate;
-    // approximationOf): the heading over them, "没找到叫“年度报高”的，下面是读音
-    // 相近的："; empty otherwise. Main.qml draws it as a note, not a caption.
+    // approximationOf): the note over them, in two parts so that Main.qml can
+    // put a colour under the first, the answer ("没找到"), and leave the rest
+    // plain ("叫“年度报高”的，下面是读音相近的："); both empty otherwise.
+    // approximateHeading is the two together, for a screen reader and for
+    // "is there one".
     Q_PROPERTY(QString approximateHeading READ approximateHeading NOTIFY statusChanged FINAL)
+    Q_PROPERTY(QString approximateLead READ approximateLead NOTIFY statusChanged FINAL)
+    Q_PROPERTY(QString approximateRest READ approximateRest NOTIFY statusChanged FINAL)
     // How far the content scan is, 0–1 (the footer's divider fills); -1 while
     // that is not known (busy: the divider shows work going on).
     Q_PROPERTY(qreal progress READ progress NOTIFY statusChanged FINAL)
@@ -580,6 +585,8 @@ public:
     Q_INVOKABLE void loadMore();
     QVariantList leftOutHints() const;
     QString approximateHeading() const;
+    QString approximateLead() const;
+    QString approximateRest() const;
     // A hint taken up (its kind, as leftOutHints names it): that part
     // searched for this query, and what it holds put among the rows (content
     // matches where they rank; a drive's files after the rows, as found).

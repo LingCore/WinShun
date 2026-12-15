@@ -149,8 +149,11 @@ class DialogBar : public QObject {
     Q_PROPERTY(int groupStripHeight READ groupStripHeight NOTIFY layoutChanged FINAL)
     // The rows are guesses (SearchResult::approximate: nothing is named as
     // typed, the names sound like it or the letters are there, apart): what the
-    // line over the list says; empty otherwise. noteHeight: that line's room
-    // (kNoteHeight while the list shows, else 0), as the group strip's.
+    // line over the list says, in two parts as the launcher's note is (the
+    // answer, 没找到, gets a colour under it; the rest is plain); empty
+    // otherwise. noteHeight: that line's room (kNoteHeight while the list
+    // shows, else 0), as the group strip's.
+    Q_PROPERTY(QString approximateLead READ approximateLead NOTIFY resultsReplaced FINAL)
     Q_PROPERTY(QString approximateNote READ approximateNote NOTIFY resultsReplaced FINAL)
     Q_PROPERTY(int noteHeight READ noteHeight NOTIFY layoutChanged FINAL)
     // Settings::dialogBarHover: the pointer resting on the bar opens its list.
@@ -300,6 +303,7 @@ public:
     void setRecentGroup(const QString& groupId);
     int groupStripHeight() const { return m_groupStripHeight; }
     int noteHeight() const { return m_noteHeight; }
+    QString approximateLead() const;
     QString approximateNote() const;
     // Ctrl+Tab / Ctrl+Shift+Tab: the next (or previous) pill of the strip.
     Q_INVOKABLE void stepGroup(int delta);

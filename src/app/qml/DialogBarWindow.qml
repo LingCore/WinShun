@@ -879,7 +879,7 @@ Window {
         }
     }
 
-    Item { // the rows are guesses (bar.approximateNote): in the body's size and colour on a tag's fill, with its mark; a gray line was read past and the rows taken for hits
+    Item { // the rows are guesses (bar.approximateNote): in the body's size and colour on a tag's fill, the answer with a colour under it; a gray line was read past and the rows taken for hits
         id: guessNote
         objectName: "dialogApproximateNote"
         visible: window.noteHeight > 0
@@ -887,7 +887,7 @@ Window {
         width: window.width
         height: window.noteHeight
         Accessible.role: Accessible.StaticText
-        Accessible.name: window.bar.approximateNote
+        Accessible.name: window.bar.approximateLead + " " + window.bar.approximateNote
 
         Rectangle {
             anchors.fill: parent
@@ -899,19 +899,32 @@ Window {
             color: Theme.tagFill
         }
 
-        Glyph {
-            id: noteMark
+        Rectangle { // the answer (没找到) with a colour under it: white words on accentFill
+            id: noteLead
+            objectName: "dialogApproximateLead"
             anchors.left: parent.left
-            anchors.leftMargin: Theme.rowInset + 10
+            anchors.leftMargin: Theme.rowInset + 5
             anchors.verticalCenter: parent.verticalCenter
-            glyph: "ph:approximate-equals"
-            size: 18
-            color: Theme.text
+            width: noteLeadText.implicitWidth + 16
+            height: Math.min(parent.height - 8, noteLeadText.implicitHeight + 6)
+            radius: Theme.smallControlRadius
+            color: Theme.accentFill
+
+            Text {
+                id: noteLeadText
+                anchors.centerIn: parent
+                text: window.bar.approximateLead
+                textFormat: Text.PlainText
+                color: Theme.accentText
+                font.pixelSize: Theme.uiBody
+                font.weight: Theme.fontStrong
+                Accessible.ignored: true
+            }
         }
 
         Text {
             objectName: "dialogApproximateText"
-            anchors.left: noteMark.right
+            anchors.left: noteLead.right
             anchors.leftMargin: 8
             anchors.right: parent.right
             anchors.rightMargin: Theme.rowInset + 10
