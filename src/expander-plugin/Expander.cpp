@@ -205,6 +205,20 @@ std::size_t codePoints(std::wstring_view text)
     return n;
 }
 
+Ending ending(std::wstring_view abbreviation, std::wstring_view phrase, std::wstring_view endChars, bool dropSpace)
+{
+    Ending out;
+    out.sendKey = !endChars.empty() && !(dropSpace && endChars == L" ");
+    // Not after Enter or Tab (they did something more), nor a phrase of
+    // several lines (a program may indent them).
+    const bool lineKey = !endChars.empty() && (endChars.front() == L'\r' || endChars.front() == L'\t');
+    if (!lineKey && phrase.find(L'\n') == std::wstring_view::npos) {
+        out.undoErase = codePoints(phrase) + (out.sendKey ? codePoints(endChars) : 0);
+        out.undoText = std::wstring(abbreviation) + std::wstring(endChars);
+    }
+    return out;
+}
+
 std::vector<std::wstring> programList(std::wstring_view text)
 {
     std::vector<std::wstring> out;
