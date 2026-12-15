@@ -1,5 +1,7 @@
 #include "ReadingStyle.h"
 
+#include "TableRules.h"
+
 #include <QFont>
 #include <QQuickItem>
 #include <QScopedValueRollback>
@@ -90,6 +92,16 @@ void ReadingStyle::setLinkColor(const QColor& color) { setColor(m_link, color); 
 void ReadingStyle::setQuietColor(const QColor& color) { setColor(m_quiet, color); }
 void ReadingStyle::setRuleColor(const QColor& color) { setColor(m_rule, color); }
 void ReadingStyle::setCodeColor(const QColor& color) { setColor(m_code, color); }
+void ReadingStyle::setPageColor(const QColor& color) { setColor(m_page, color); }
+
+void ReadingStyle::setLineWidth(qreal width)
+{
+    if (qFuzzyCompare(m_lineWidth, width))
+        return;
+    m_lineWidth = width;
+    emit lineWidthChanged();
+    schedule();
+}
 
 // After the TextEdit is done with a new text: it marks it for drawing in part
 // only once the text is in (QQuickTextEdit::setText), after the document has
@@ -240,12 +252,7 @@ void ReadingStyle::apply()
         for (QTextFrame* child : frame->childFrames()) {
             if (auto* table = qobject_cast<QTextTable*>(child)) {
                 QTextTableFormat format = table->format();
-                format.setBorder(1);
-                format.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
-                if (m_rule.isValid())
-                    format.setBorderBrush(m_rule);
-                format.setBorderCollapse(true);
-                format.setCellSpacing(0);
+                ruleTable(format, m_rule, m_page, m_lineWidth);
                 format.setCellPadding(em(0.5));
                 format.setTopMargin(em(0.25));
                 format.setBottomMargin(paragraph);

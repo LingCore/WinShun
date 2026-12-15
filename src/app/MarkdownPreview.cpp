@@ -1,5 +1,7 @@
 #include "MarkdownPreview.h"
 
+#include "TableRules.h"
+
 #include <QColor>
 #include <QImageReader>
 #include <QList>
@@ -44,7 +46,8 @@ bool isCode(const QTextBlock& block)
 
 } // namespace
 
-void style(QTextDocument& document, const QUrl& base, qreal width, const QColor& link, const QColor& code, const QColor& rule)
+void style(QTextDocument& document, const QUrl& base, qreal width, const QColor& link, const QColor& code, const QColor& rule,
+    const QColor& page, qreal line)
 {
     // Gathered first: a format set splits and joins the fragments being walked.
     QList<std::pair<std::pair<int, int>, QTextCharFormat>> spans;
@@ -103,12 +106,8 @@ void style(QTextDocument& document, const QUrl& base, qreal width, const QColor&
     for (QTextFrame* frame : document.rootFrame()->childFrames()) {
         if (auto* table = qobject_cast<QTextTable*>(frame)) {
             QTextTableFormat format = table->format();
-            format.setBorder(1);
-            format.setBorderBrush(rule);
-            format.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
-            format.setBorderCollapse(true);
+            ruleTable(format, rule, page, line);
             format.setCellPadding(6);
-            format.setCellSpacing(0);
             format.setTopMargin(8);
             format.setBottomMargin(10);
             table->setFormat(format);

@@ -530,13 +530,15 @@ set_tests_properties(tst_previewplacement PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # A Markdown file's preview (GitHub #691): no picture from the internet, the
-# document styled.
-qt_add_executable(tst_markdownpreview tst_markdownpreview.cpp ${PROJECT_SOURCE_DIR}/src/app/MarkdownPreview.cpp)
+# document styled, a table's lines even as a TextEdit draws them (GitHub #732:
+# Direct3D, on the real platform, the window off the screen).
+qt_add_executable(tst_markdownpreview tst_markdownpreview.cpp ${PROJECT_SOURCE_DIR}/src/app/MarkdownPreview.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ReadingStyle.cpp ${PROJECT_SOURCE_DIR}/src/app/ReadingStyle.h)
 target_include_directories(tst_markdownpreview PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_markdownpreview PRIVATE winshun_options Qt6::Gui Qt6::Test)
-set_target_properties(tst_markdownpreview PROPERTIES WIN32_EXECUTABLE FALSE)
+target_link_libraries(tst_markdownpreview PRIVATE winshun_options Qt6::Quick Qt6::Test)
+set_target_properties(tst_markdownpreview PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME tst_markdownpreview COMMAND tst_markdownpreview -o -,txt)
-set_tests_properties(tst_markdownpreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+set_tests_properties(tst_markdownpreview PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND="
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
 
 # The preview's name for a kind of file, a type left behind by a removed

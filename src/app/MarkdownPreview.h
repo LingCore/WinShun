@@ -19,7 +19,8 @@ QString withoutRemoteImages(const QString& source);
 
 // The view's document once it has the source: pictures of the file's folder
 // (`base`) no wider than `width`, links in `link`, code on `code`, tables
-// ruled in `rule`.
-void style(QTextDocument& document, const QUrl& base, qreal width, const QColor& link, const QColor& code, const QColor& rule);
+// ruled in `rule` over `page`, their lines `line` thick (ws::ruleTable).
+void style(QTextDocument& document, const QUrl& base, qreal width, const QColor& link, const QColor& code, const QColor& rule,
+    const QColor& page, qreal line);
 
 } // namespace ws::markdownpreview

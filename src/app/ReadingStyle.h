@@ -29,6 +29,8 @@ class ReadingStyle : public QObject {
     Q_PROPERTY(QColor quietColor READ quietColor WRITE setQuietColor NOTIFY colorsChanged FINAL) // block quotes
     Q_PROPERTY(QColor ruleColor READ ruleColor WRITE setRuleColor NOTIFY colorsChanged FINAL) // --- and table lines
     Q_PROPERTY(QColor codeColor READ codeColor WRITE setCodeColor NOTIFY colorsChanged FINAL) // under `code`; transparent: none
+    Q_PROPERTY(QColor pageColor READ pageColor WRITE setPageColor NOTIFY colorsChanged FINAL) // behind the text: table lines are mixed with it
+    Q_PROPERTY(qreal lineWidth READ lineWidth WRITE setLineWidth NOTIFY lineWidthChanged FINAL) // a table line's: Theme.edge
 
 public:
     using QObject::QObject;
@@ -45,11 +47,16 @@ public:
     void setRuleColor(const QColor& color);
     QColor codeColor() const { return m_code; }
     void setCodeColor(const QColor& color);
+    QColor pageColor() const { return m_page; }
+    void setPageColor(const QColor& color);
+    qreal lineWidth() const { return m_lineWidth; }
+    void setLineWidth(qreal width);
 
 signals:
     void textDocumentChanged();
     void pixelSizeChanged();
     void colorsChanged();
+    void lineWidthChanged();
 
 private:
     void schedule();
@@ -63,6 +70,8 @@ private:
     QColor m_quiet;
     QColor m_rule;
     QColor m_code;
+    QColor m_page;
+    qreal m_lineWidth = 1;
     bool m_applying = false;
     bool m_scheduled = false;
 };

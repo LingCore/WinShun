@@ -581,10 +581,10 @@ void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
 }
 
 void FilePreview::styleMarkdown(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
-    const QColor& rule) const
+    const QColor& rule, const QColor& page, qreal line) const
 {
     if (document && document->textDocument() && width > 0)
-        markdownpreview::style(*document->textDocument(), m_markdownBase, width, link, code, rule);
+        markdownpreview::style(*document->textDocument(), m_markdownBase, width, link, code, rule, page, line);
 }
 
 void FilePreview::openLink(const QString& link) const

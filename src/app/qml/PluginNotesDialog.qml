@@ -192,6 +192,8 @@ Item {
                             quietColor: Theme.subtext
                             ruleColor: Theme.controlBorder
                             codeColor: Theme.keycap
+                            pageColor: Theme.menuBackground
+                            lineWidth: Theme.edge(dialog.dpr)
                         }
                         Keys.priority: Keys.BeforeItem
                         Keys.onPressed: (event) => {

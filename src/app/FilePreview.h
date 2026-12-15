@@ -240,7 +240,7 @@ public:
     // The words picked in the laid out view (Ctrl+C and the header's 复制).
     Q_INVOKABLE void setPickedText(const QString& text);
     Q_INVOKABLE void styleMarkdown(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
-        const QColor& rule) const;
+        const QColor& rule, const QColor& page, qreal line) const;
     // A link clicked in it: a web or mail address is opened, nothing else.
     Q_INVOKABLE void openLink(const QString& link) const;
     QStringList facts() const { return m_facts; }
