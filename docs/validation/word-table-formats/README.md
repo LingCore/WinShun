@@ -8,7 +8,7 @@
 
 每次复制都是同样 18 种格式：`DataObject`、`Object Descriptor`、`Rich Text Format`、`HTML Format`、`CF_TEXT`、`CF_UNICODETEXT`、`CF_ENHMETAFILE`、`CF_METAFILEPICT`、`Embed Source`、`Native`、`OwnerLink`、`Link Source`、`Link Source Descriptor`、`ObjectLink`、`Hyperlink`、`Ole Private Data`、`CF_LOCALE`、`CF_OEMTEXT`。
 
-- `HTML Format` 用 `GetClipboardData` 取回为空（要 11–100 ms，`GetLastError` 为 0），能带格式的只有 RTF。
+- `HTML Format` 在这个无人值守的测试桌面上取不到：`GetClipboardData` 返回空（要 11–100 ms，`GetLastError` 为 0）；改用 OLE（`OleGetClipboard`），HGLOBAL、流、存储三种方式的 `GetData` 都返回“剪贴板数据无效”（`0x800401D3`）；换成 `Range.Copy`、让 Word 可见也一样。真实的 Ctrl+C 没法试（这个桌面上 Word 拿不到前台，连格式都不放）。**真实桌面上是否一样没验证**，这次能带格式的只有 RTF。
 - 全空的 3×3 表格，文字是 `\t\t\r\n\t\t\r\n\t\t\r\n`，被当成“没有文字”，旧代码又不读富格式也不取图，整条丢掉。
 - 一张行内图、浮动图或表格里的图，在文字里只是一个空格，没法靠文字判断有没有图。
 - 图片让 RTF 暴涨（RTF 把每张图再按位图写一遍），其余对象不会：文本框 44 KB、形状 44 KB、艺术字 70 KB。
@@ -60,7 +60,7 @@
 | Excel | 3×3 表格进 A1:C3，和直接从 Word 复制粘贴一样；全空表格什么都不填；40×6 进 A1:F40。 |
 | PowerPoint | **文本框**，里面是用制表符隔开的文字，不是 PowerPoint 表格。 |
 
-没验证到：PowerPoint 里直接 Ctrl+V Word 的表格会得到什么。我的测试环境里 PowerPoint 对 Word 直接复制的内容一律报“剪贴板为空或不能粘到这里”（`Shapes.Paste` 和 `View.Paste` 都一样），没法对照。PowerPoint 大概是用 Word 的 HTML 做成表格；而 Word 的 HTML 用 `GetClipboardData` 取不到，要走 OLE，这次没做。
+没验证到：PowerPoint 里直接 Ctrl+V Word 的表格会得到什么。我的测试环境里 PowerPoint 对 Word 直接复制的内容一律报“剪贴板为空或不能粘到这里”（`Shapes.Paste` 和 `View.Paste` 都一样），没法对照。PowerPoint 做成表格大概要用 Word 的 HTML，而 HTML 在这个测试桌面上取不到（见上），所以没法确认。Ditto 取不到内存块时会改读流，这里流和存储两种方式也试过，Word 的 HTML 同样取不到，不是取法的问题。
 
 ## 测试
 

@@ -1249,9 +1249,10 @@ void ClipboardWatcher::read()
         readRichFormats = readRichFormats && text.size() <= kFormattedUpTo;
         // Word's RTF of a small selection without a picture (GitHub #729): a
         // table pastes back as a table, words as they looked. Its HTML is not
-        // read: GetClipboardData returns nothing for it (Word 16), and asking
-        // costs 10-100 ms. The pictures and objects of Word's other formats
-        // stay unread (readRichFormats).
+        // read: on the unattended desktop it was tested on, Word 16 gave none
+        // (GetClipboardData and OLE alike; not tried on a real desktop), and
+        // asking costs 10-100 ms. The pictures and objects of Word's other
+        // formats stay unread (readRichFormats).
         QByteArray wordRtf;
         if (wordDocument && text.size() <= kWordFormattedUpTo && !hasPicturePlaceholder(text)
             && ::IsClipboardFormatAvailable(f.rtf)
