@@ -515,6 +515,10 @@
         <translation>Check for updates automatically</translation>
     </message>
     <message>
+        <source>有新版本时弹出通知</source>
+        <translation>Notify me about new versions</translation>
+    </message>
+    <message>
         <source>自动更新插件</source>
         <translation>Update plugins automatically</translation>
     </message>
@@ -7929,6 +7933,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示</source>
         <translation>Checks for new versions of WinShun at startup and every 10 minutes and shows them in the tray and at the bottom of the search box</translation>
+    </message>
+    <message>
+        <source>有新版本时弹出通知</source>
+        <translation>Notify me about new versions</translation>
+    </message>
+    <message>
+        <source>通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update</source>
+        <translation>notification;popup;reminder;too often;disturb;update;new version</translation>
+    </message>
+    <message>
+        <source>打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示</source>
+        <translation>On: a notification at most once in 3 days. Off: only a mark on the tray icon and at the bottom of the search box</translation>
+    </message>
+    <message>
+        <source>重要更新不受这个开关限制，照样弹出通知</source>
+        <translation>An important update is notified even when this is off</translation>
     </message>
     <message>
         <source>自动更新插件</source>

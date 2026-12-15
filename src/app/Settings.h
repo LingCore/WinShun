@@ -598,6 +598,7 @@ struct Settings {
 
     // [Update]
     bool autoUpdate = true; // look for new versions of Win顺 now and then, and remind (see Updater)
+    bool updateNotify = false; // ... with a notification too, not only the badge (GitHub #722)
     // Plugin updates that ask for nothing new put in place by themselves, and
     // taken along when Win顺 updates (PluginUpdates). Unset: as autoUpdate,
     // which covered both before 0.56.0.

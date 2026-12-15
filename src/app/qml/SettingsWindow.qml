@@ -2497,11 +2497,30 @@ Window {
                     tip: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。")
                     keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
                     description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示")
+                    unlocks: [updateNotifyRow]
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.autoUpdate
                         onToggled: (on) => window.editor.autoUpdate = on
+                    }
+                }
+
+                SettingRow { // GitHub #722
+                    id: updateNotifyRow
+                    sub: true
+                    shown: window.editor.autoUpdate
+                    title: qsTr("有新版本时弹出通知")
+                    keywords: qsTr("通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update").split(";")
+                    description: qsTr("打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示")
+                    tip: qsTr("重要更新不受这个开关限制，照样弹出通知")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "updateNotifyToggle"
+                        checked: window.editor.updateNotify
+                        Accessible.name: qsTr("有新版本时弹出通知")
+                        onToggled: (on) => window.editor.updateNotify = on
                     }
                 }
 

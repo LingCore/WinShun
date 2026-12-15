@@ -627,6 +627,22 @@ private slots:
         QVERIFY(settings.autoUpdate && settings.pluginAutoUpdate);
     }
 
+    // GitHub #722: the notification of a new version is asked for, not given.
+    void updateNotificationIsOptIn()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(!settings.updateNotify);
+        settings.updateNotify = true;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(restored.updateNotify);
+    }
+
     void uiFontPreference()
     {
         QTemporaryDir profile;

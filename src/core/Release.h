@@ -57,7 +57,7 @@ bool announceDue(const Info& info, int slotSeconds, const QDateTime& now);
 // manual check), and the user has not skipped it.
 bool badgeVisible(const Info& info, int slotSeconds, const QDateTime& now,
     const QString& promptedVersion, const QString& skippedVersion);
-// An automatic notice of the same version, at most this often; daily for a
+// An automatic notice (the notification) at most this often; daily for a
 // version pushed at once.
 inline constexpr int kRemindSeconds = 3 * 24 * 60 * 60;
 inline constexpr int kRemindSecondsNow = 24 * 60 * 60;
@@ -67,8 +67,13 @@ inline constexpr int kRemindSecondsNow = 24 * 60 * 60;
 // somewhere to show it (`showable`: the tray icon is on, or the settings
 // are open). A notice with nowhere to go is not given, so not remembered
 // either: the next check tries again, not the next reminder days later.
+// A usual version's is given only where it is `wanted` (有新版本时弹出通知,
+// off by default), and not within kRemindSeconds of the last notice of any
+// version (`notifiedAt`): several releases in a day are not as many notices
+// (GitHub #722). One pushed at once goes out either way.
 bool noticeDue(const Info& info, int slotSeconds, const QDateTime& now, const QString& promptedVersion,
-    const QDateTime& promptedAt, const QString& skippedVersion, bool showable);
+    const QDateTime& promptedAt, const QString& skippedVersion, bool showable, bool wanted,
+    const QDateTime& notifiedAt);
 
 // The answer of the releases API; nothing if it is not one.
 std::optional<Info> parse(const QByteArray& json);

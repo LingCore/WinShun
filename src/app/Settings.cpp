@@ -1434,6 +1434,7 @@ void Settings::load()
     }
 
     autoUpdate = readOrDefault(s, u"Update/Automatic"_s, d.autoUpdate);
+    updateNotify = readOrDefault(s, u"Update/Notify"_s, d.updateNotify);
     pluginAutoUpdate = readOrDefault(s, u"Update/Plugins"_s, autoUpdate);
     usageReport = readOrDefault(s, u"Update/UsageReport"_s, d.usageReport);
     // Picked folders some program garbled before they were kept (#346): as they were.
@@ -1964,6 +1965,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Appearance/Corners"_s, corners);
     s.setValue(u"Appearance/UiStyle"_s, uiStyle);
     s.setValue(u"Update/Automatic"_s, autoUpdate);
+    s.setValue(u"Update/Notify"_s, updateNotify);
     s.setValue(u"Update/Plugins"_s, pluginAutoUpdate);
     s.setValue(u"Update/UsageReport"_s, usageReport);
     s.setValue(u"Backup/Folder"_s, backupFolder);

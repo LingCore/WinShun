@@ -159,7 +159,7 @@
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`，再 `scoop install winshun` |
 | **WinGet** | `winget install LingCore.WinShun` |
 
-**更新**：有新版本时托盘会提醒，点“下载并安装”，Win顺 自己下载、核对 SHA-256 后装好并重新打开，设置和索引都保留。卸载在 Windows 的“设置 → 应用”里。
+**更新**：有新版本时托盘图标和搜索框底部会标出来（想弹通知可在设置里打开），点“下载并安装”，Win顺 自己下载、核对 SHA-256 后装好并重新打开，设置和索引都保留。卸载在 Windows 的“设置 → 应用”里。
 
 <details>
 <summary><b>安装细节</b>：便携版、Scoop、WinGet、增强文字识别、AI 工具连着时升级</summary>

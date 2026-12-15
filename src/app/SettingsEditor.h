@@ -475,6 +475,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY changed FINAL) // round | square
     Q_PROPERTY(QString uiStyle READ uiStyle WRITE setUiStyle NOTIFY changed FINAL) // fluent | brand | tactile | liquid
     Q_PROPERTY(bool autoUpdate READ autoUpdate WRITE setAutoUpdate NOTIFY changed FINAL)
+    Q_PROPERTY(bool updateNotify READ updateNotify WRITE setUpdateNotify NOTIFY changed FINAL)
     Q_PROPERTY(bool pluginAutoUpdate READ pluginAutoUpdate WRITE setPluginAutoUpdate NOTIFY changed FINAL)
     Q_PROPERTY(bool usageReport READ usageReport WRITE setUsageReport NOTIFY changed FINAL)
     Q_PROPERTY(bool settingsSync READ settingsSync WRITE setSettingsSync NOTIFY changed FINAL) // 多台电脑同步 (see SettingsSync)
@@ -921,6 +922,8 @@ public:
     QString uiStyle() const { return m_settings.uiStyle; }
     void setUiStyle(const QString& style);
     bool autoUpdate() const { return m_settings.autoUpdate; }
+    bool updateNotify() const { return m_settings.updateNotify; }
+    void setUpdateNotify(bool on);
     bool pluginAutoUpdate() const { return m_settings.pluginAutoUpdate; }
     bool usageReport() const { return m_settings.usageReport; }
     bool settingsSync() const { return m_settings.settingsSync; }

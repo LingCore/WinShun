@@ -108,6 +108,7 @@ public:
     QVariantMap userCounts() const { return m_userCounts; }
 
     void setAutomatic(bool on); // at startup and when the setting changes
+    void setNotify(bool on) { m_notify = on; } // 有新版本时弹出通知 (release::noticeDue), likewise
     // At start, once notice() is connected: how the last update went, and
     // what it left removed. (Not for a preview's Updater.)
     void afterStart();
@@ -202,6 +203,7 @@ private:
     std::optional<scoop::Install> m_scoop; // when m_kind is Scoop
     bool m_checking = false;
     bool m_checkedThisRun = false;
+    bool m_notify = false;
     QString m_etag; // of this run's last answer from the service
     QString m_lastSaid; // the answer last written to the journal (update-check)
     // How the last check failed (its status and error), empty once one is

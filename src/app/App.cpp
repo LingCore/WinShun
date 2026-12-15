@@ -2729,6 +2729,7 @@ void App::applySettings(bool initial)
         shellmenu::applyHangPicture(m_settings.explorerHangPicture && !picturePlugin(u"pin"_s).isEmpty());
     shellmenu::applyUriProtocol(m_settings.uriProtocol);
     shellmenu::applyPasteFile(m_settings.pasteFileEnabled && m_settings.pasteFileMenu);
+    m_updater->setNotify(m_settings.updateNotify);
     m_updater->setAutomatic(m_settings.autoUpdate);
     m_updater->setReporting(m_settings.usageReport);
     if (m_pluginUpdates) {

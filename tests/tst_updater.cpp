@@ -463,24 +463,49 @@ private slots:
         const QDateTime turn = published.addSecs(3600);
 
         // Its turn, never told: due; before its turn: not.
-        QVERIFY(release::noticeDue(info, 3600, turn, {}, {}, {}, true));
-        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(-1), {}, {}, {}, true));
+        QVERIFY(release::noticeDue(info, 3600, turn, {}, {}, {}, true, true, {}));
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(-1), {}, {}, {}, true, true, {}));
         // Nowhere to show it: not given now, so nothing to remember, and
         // given as soon as there is (the very next check).
-        QVERIFY(!release::noticeDue(info, 3600, turn, {}, {}, {}, false));
-        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(600), {}, {}, {}, true));
-        // Told: again three days later, not before; an older version told does not count.
-        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds - 1), u"0.15.0"_s, turn, {}, true));
-        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds), u"0.15.0"_s, turn, {}, true));
-        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(60), u"0.14.9"_s, turn, {}, true));
+        QVERIFY(!release::noticeDue(info, 3600, turn, {}, {}, {}, false, true, {}));
+        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(600), {}, {}, {}, true, true, {}));
+        // Told: again three days later, not before.
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds - 1), u"0.15.0"_s, turn, {}, true, true, turn));
+        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds), u"0.15.0"_s, turn, {}, true, true, turn));
         // Skipped: never.
-        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds * 4), u"0.15.0"_s, turn, u"0.15.0"_s, true));
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds * 4), u"0.15.0"_s, turn, u"0.15.0"_s,
+            true, true, turn));
         // Pushed at once: daily.
         info.notes += u"\n\n<!-- winshun-push now -->"_s;
-        QVERIFY(release::noticeDue(info, 3600, published, {}, {}, {}, true));
-        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow - 1), u"0.15.0"_s, published, {}, true));
-        QVERIFY(release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {}, true));
-        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {}, false));
+        QVERIFY(release::noticeDue(info, 3600, published, {}, {}, {}, true, true, {}));
+        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow - 1), u"0.15.0"_s, published, {},
+            true, true, published));
+        QVERIFY(release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {},
+            true, true, published));
+        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {},
+            false, true, published));
+    }
+
+    // GitHub #722: three versions in a day were three notifications. A usual
+    // version's is given only when asked for, and then at most one in three
+    // days whichever the version; one pushed at once still goes out.
+    void usualNoticesAreAskedForAndSpacedAcrossVersions()
+    {
+        QJsonObject feed = QJsonDocument::fromJson(kFeed).object();
+        feed.insert(u"published_at"_s, u"2026-11-17T08:45:01.000Z"_s);
+        release::Info info = *release::parse(QJsonDocument(feed).toJson());
+        const QDateTime now = QDateTime(QDate(2026, 11, 17), QTime(9, 45, 1), QTimeZone::UTC);
+        const QDateTime yesterday = now.addDays(-1);
+
+        // Not asked for.
+        QVERIFY(!release::noticeDue(info, 3600, now, {}, {}, {}, true, false, {}));
+        // Asked for: an older version told yesterday holds this one back.
+        QVERIFY(!release::noticeDue(info, 3600, now, u"0.14.9"_s, yesterday, {}, true, true, yesterday));
+        QVERIFY(release::noticeDue(info, 3600, now, u"0.14.9"_s, yesterday, {}, true, true,
+            now.addSecs(-release::kRemindSeconds)));
+        // Pushed at once: asked for or not, whatever went out before.
+        info.notes += u"\n\n<!-- winshun-push now -->"_s;
+        QVERIFY(release::noticeDue(info, 3600, now, u"0.14.9"_s, yesterday, {}, true, false, yesterday));
     }
 
     void releasePageOnlyOnLcstp()

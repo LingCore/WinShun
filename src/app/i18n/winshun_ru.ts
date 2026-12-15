@@ -515,6 +515,10 @@
         <translation>Автоматически проверять обновления</translation>
     </message>
     <message>
+        <source>有新版本时弹出通知</source>
+        <translation>Уведомлять о новых версиях</translation>
+    </message>
+    <message>
         <source>自动更新插件</source>
         <translation>Автоматически обновлять плагины</translation>
     </message>
@@ -7950,6 +7954,22 @@
     <message>
         <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示</source>
         <translation>При запуске и каждые 10 минут проверяется наличие новых версий WinShun, а также отображается в системном трее и внизу поисковой строки</translation>
+    </message>
+    <message>
+        <source>有新版本时弹出通知</source>
+        <translation>Уведомлять о новых версиях</translation>
+    </message>
+    <message>
+        <source>通知;弹窗;提醒;频繁;打扰;更新;新版本;notification;update</source>
+        <translation>уведомление;всплывающее окно;напоминание;часто;мешает;обновление;новая версия</translation>
+    </message>
+    <message>
+        <source>打开后最多 3 天弹一次；关着时只在托盘图标和搜索框底部提示</source>
+        <translation>Вкл.: уведомление не чаще раза в 3 дня. Выкл.: только отметка на значке в трее и внизу строки поиска</translation>
+    </message>
+    <message>
+        <source>重要更新不受这个开关限制，照样弹出通知</source>
+        <translation>О важном обновлении вы получите уведомление, даже если переключатель выключен</translation>
     </message>
     <message>
         <source>自动更新插件</source>

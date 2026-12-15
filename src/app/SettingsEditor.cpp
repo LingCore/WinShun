@@ -2678,6 +2678,14 @@ void SettingsEditor::setAutoUpdate(bool on)
     commit();
 }
 
+void SettingsEditor::setUpdateNotify(bool on)
+{
+    if (m_settings.updateNotify == on)
+        return;
+    m_settings.updateNotify = on;
+    commit();
+}
+
 void SettingsEditor::setPluginAutoUpdate(bool on)
 {
     if (m_settings.pluginAutoUpdate == on)

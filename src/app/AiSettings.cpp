@@ -1248,8 +1248,11 @@ std::vector<Entry> buildCatalog()
 
     // ---- 常规 ----
     add(boolean({"Update/Automatic", QT_TRANSLATE_NOOP("AiSettings", "自动检查更新"), "general", -1,
-                    "Checks for new versions of Win顺 at start and every 10 minutes, and says so in the tray. Installing stays the user's click."},
+                    "Checks for new versions of Win顺 at start and every 10 minutes, and marks it on the tray icon and in the search box. Installing stays the user's click."},
         &Settings::autoUpdate));
+    add(boolean({"Update/Notify", QT_TRANSLATE_NOOP("AiSettings", "有新版本时弹出通知"), "general", -1,
+                    "A notification too when a new version of Win顺 is out, at most once in three days. An important update is notified even when this is off."},
+        &Settings::updateNotify));
     add(boolean({"Update/Plugins", QT_TRANSLATE_NOOP("AiSettings", "自动更新插件"), "general", -1,
                     "Plugin updates that ask for no new permissions are installed by themselves (a running plugin's when the user is away and it is idle), and come along when Win顺 updates."},
         &Settings::pluginAutoUpdate));

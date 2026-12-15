@@ -506,7 +506,8 @@ int Updater::rolloutSlot() const
 }
 
 // The automatic notice (found(false)): when the version's push says its
-// turn has come here, and the reminders allow one.
+// turn has come here, it is wanted or pushed at once, and the reminders
+// allow one. The tray badge and the footer's word do not wait for it.
 void Updater::announceIfDue()
 {
     if (!m_release || m_stage != Stage::Idle)
@@ -515,10 +516,11 @@ void Updater::announceIfDue()
     const QDateTime now = QDateTime::currentDateTimeUtc();
     if (!release::noticeDue(*m_release, rolloutSlot(), now, s.value(u"PromptedVersion"_s).toString(),
             s.value(u"PromptedAt"_s).toDateTime(), s.value(u"SkippedVersion"_s).toString(),
-            !m_noticeShowable || m_noticeShowable()))
+            !m_noticeShowable || m_noticeShowable(), m_notify, s.value(u"NotifiedAt"_s).toDateTime()))
         return;
     s.setValue(u"PromptedVersion"_s, m_release->version);
     s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
+    s.setValue(u"NotifiedAt"_s, QDateTime::currentDateTime());
     emit found(false);
 }
 
