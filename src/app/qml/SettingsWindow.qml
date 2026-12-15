@@ -5676,9 +5676,9 @@ Window {
                     sub: true
                     shown: window.editor.contentSearch
                     title: qsTr("搜索文档")
-                    keywords: qsTr("Word;Excel;PowerPoint;PPT;PDF;WPS;docx;xlsx").split(";")
+                    keywords: qsTr("Word;Excel;PowerPoint;PPT;PDF;WPS;epub;电子书;docx;xlsx").split(";")
                     unlocks: sizeRows.count > 3 ? [sizeRows.itemAt(3)] : []
-                    description: qsTr("Word、Excel、PowerPoint、PDF 和 WPS 文件，图片里的文字除外")
+                    description: qsTr("Word、Excel、PowerPoint、PDF、WPS 和 epub，图片里的文字除外")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -5822,7 +5822,7 @@ Window {
                         { title: qsTr("源代码的大小上限") },
                         { title: qsTr("数据和网页的大小上限") },
                         { title: qsTr("文档的大小上限"),
-                          files: qsTr("Word、Excel、PowerPoint、PDF 和 WPS 文件") }
+                          files: qsTr("Word、Excel、PowerPoint、PDF、WPS 和 epub 文件") }
                     ]
 
                     delegate: SettingRow {

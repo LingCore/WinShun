@@ -30,6 +30,7 @@ namespace ws::plugin::gallery {
 
 inline constexpr auto kIndexUrl = u"https://github.com/LingCore/WinShun-plugins/releases/download/index/index.json";
 inline constexpr auto kRepositoryUrl = u"https://github.com/LingCore/WinShun-plugins";
+inline constexpr auto kOfflineFolder = u"library-plugins/offline"; // under the program's folder (offlineIndexPath)
 inline constexpr qint64 kMaxIndexBytes = 4LL << 20;
 inline constexpr qint64 kMaxPackageBytes = 64LL << 20;
 
@@ -197,5 +198,18 @@ Fetched fetchPackage(const Item& item, const Fetcher& web, const Progress& progr
 // The package in a new temporary file the install can read
 // (<temp>\WinShun-<id>-XXXXXX.wsplugin); its path, or empty with `error`.
 QString saveTemporary(const Item& item, const QByteArray& package, QString* error);
+
+// The complete offline setup carries the library with it (官网 反馈: a PC
+// in an intranet reaches no GitHub): <program folder>\library-plugins\offline
+// holds index.json, a list as the published one is (schema 1; each entry's
+// package a file beside it) made by tools/make_offline_library.py, and the
+// packages it lists. Shown when the published list cannot be fetched and no
+// copy of it is kept; each package is checked against its entry as any is.
+// WINSHUN_PLUGIN_OFFLINE (a folder) stands for that folder, for tests.
+QString offlineIndexPath(const QString& programDir);
+// The offline list at `indexPath`. Only entries whose package is a file that
+// is there are kept (an address on the web is none of the offline list's);
+// nothing, with `error` when there is none, when it is no list or has no entry left.
+std::optional<Index> readOffline(const QString& indexPath, QString* error);
 
 } // namespace ws::plugin::gallery

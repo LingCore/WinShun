@@ -9148,8 +9148,8 @@
         <translation>Отключить</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;电子书;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;электронная книга;книга;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -10524,8 +10524,8 @@
         <translation>Лимит размера документов</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF 和 WPS 文件</source>
-        <translation>Word, Excel, PowerPoint, PDF и файлы WPS</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub 文件</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS и EPUB</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>
@@ -10586,8 +10586,8 @@
         <translation>Windows, Program Files, AppData и прочее; много файлов замедляет поиск</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF 和 WPS 文件，图片里的文字除外</source>
-        <translation>Word, Excel, PowerPoint, PDF и файлы WPS; текст на картинках не распознается</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub，图片里的文字除外</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS и EPUB; текст на картинках не распознается</translation>
     </message>
     <message>
         <source>“固定”和分组里的不算，一直保留</source>
@@ -20134,6 +20134,14 @@
             <numerusform>%n плагин. Список получен %1</numerusform>
             <numerusform>%n плагина. Список получен %1</numerusform>
             <numerusform>%n плагинов. Список получен %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 个插件；没连上插件库，这是安装包自带的列表</source>
+        <translation>
+            <numerusform>%n плагин. Библиотека недоступна, это список из установщика</numerusform>
+            <numerusform>%n плагина. Библиотека недоступна, это список из установщика</numerusform>
+            <numerusform>%n плагинов. Библиотека недоступна, это список из установщика</numerusform>
         </translation>
     </message>
     <message>

@@ -464,8 +464,20 @@ void RulesModel::removeAt(int row)
     else if (m_provisional > row)
         --m_provisional;
     endRemoveRows();
+    refreshRowNumbers(row);
     if (!wasProvisional)
         emit edited();
+}
+
+// The rows from `first` on moved up or down by one: what a row's buttons hand
+// to the editor (sourceRow) is its place in this list, and a view only asks
+// again when told the role changed (官网 c9848640: after a delete, the rows
+// below deleted the wrong rule, or nothing).
+void RulesModel::refreshRowNumbers(int first)
+{
+    const int last = static_cast<int>(m_rules.size()) - 1;
+    if (first <= last)
+        emit dataChanged(index(first), index(last), {SourceRowRole});
 }
 
 void RulesModel::renumberBar()
@@ -501,6 +513,7 @@ int RulesModel::isolate(int row, const std::wstring& app)
     if (m_provisional > row)
         ++m_provisional;
     endInsertRows();
+    refreshRowNumbers(row + 2); // the rows after the new one moved down
     changed(row);
     return row + 1;
 }

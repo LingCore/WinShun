@@ -30,7 +30,7 @@
 - **快捷指令借用剪贴板**：`selected_text(copy: true)` 快照后确认剪贴板和目标窗口仍有效才模拟复制。读取确认所有者属于目标进程，放回时在剪贴板锁内复核借来的序列号与所有者。监听等借用结束后只跳过借用产生的版本，新复制可照常收录。
 - 文本超过 **65,536 个 UTF-16 码元**时，历史只保存纯文字。请求 HTML、RTF 或 OLE 对象可能让来源应用在界面线程上同步生成整份内容。字节上限只能在生成后检查，因此先用文字长度判断是否请求这些格式。
 - Word 的文档选区即使只有少量文字，也可能为大量图片生成数百 MiB 的 RTF（RTF 把每张图再按位图写一遍，一张 1280×720 的照片约 6 MiB），读取期间剪贴板被占数秒、Word 窗口卡住。剪贴板所有者为 `WINWORD.EXE` 且提供文字时，先判断选区里有没有图，再决定读不读 RTF（HTML 不读：Word 16 的 HTML 在真实桌面和无人值守的桌面上都取不到，`GetClipboardData` 和 OLE 一样，程序调用的复制和真实 Ctrl+C 也一样）：文字不超过 8K 字符，没有“单独成行或单独成格、只有空格”的行（Word 在图的位置放一个空格），且 Word 给的 `Native`（选区存成的文档，复合文件里包着 .docx，条目名是明文）里有 `word/document.xml`、没有 `word/media/`、`embeddings/`、`charts/`、`diagrams/`、`drawings/`、`activeX/`、`ink/`，才读 RTF 一并记下，表格和格式粘回 Word 原样还原；有图、读不懂、太长或 `Native` 超过 1 MiB，都只收纯文字、不碰 RTF。全空的表格文字只有制表符和换行，RTF 含 `\trowd` 就保留，列表显示“空白表格”。实测（Word 16，`docs/validation/word-table-formats`）：小表格多占 30–140 ms；28 张照片各占一行 1 ms，挤在同一段要读一次 `Native`，约 0.7 s 且只收文字。带 MathML 的独立公式和独立图片继续走原有格式读取。Win顺 监听时只读系统剪贴板，直接 `Ctrl+V` 可使用 Word 提供的原始格式。粘到 PowerPoint 时 Word 表格是制表符隔开的文字，不是 PowerPoint 表格；PowerPoint 直接粘贴 Word 表格会得到什么没有对照过，Word 的 HTML 又读不到，目前没有办法做成表格。
-- **隐私标记**：忽略 `ExcludeClipboardContentFromMonitorProcessing`、`Clipboard Viewer Ignore`（免开剪贴板）与 `CanIncludeInClipboardHistory == 0`，支持进程黑名单。
+- **隐私标记**：忽略 `ExcludeClipboardContentFromMonitorProcessing`、`Clipboard Viewer Ignore`（免开剪贴板）与 `CanIncludeInClipboardHistory == 0`，支持进程黑名单。诊断里这几种都只记结果；只有 `CanIncludeInClipboardHistory == 0` 这一种（`history-excluded`，密码管理器的复制还带着前两个标记，在它前面已被拦下）额外记来源程序（`source_exe`、`source_pid`）和格式名，不记文字，用来查“某程序的复制没进历史”（官网 ebdf7a67：uTools 自己带了这个标记）。
 
 ### 2.2 异步写库与 SQLite（`ClipStore`）
 

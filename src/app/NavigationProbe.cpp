@@ -2953,6 +2953,77 @@ bool checkPluginGallerySettings(QQuickWindow* window, SettingsEditor* editor, co
     return check.passed;
 }
 
+// The offline setup's library (官网 反馈: a PC in an intranet reaches no
+// GitHub), `library` the folder tools/make_offline_library.py made. The
+// published list is out of reach here (a file that is not there), so the 插件库
+// tab shows the offline list, and each plugin of it installs from its package
+// beside the list, checked against its entry as any package is.
+bool checkPluginOfflineGallery(QQuickWindow* window, SettingsEditor* editor, const QDir& output, const QString& library)
+{
+    Checks check;
+    QString error;
+    const std::optional<plugin::gallery::Index> offline = plugin::gallery::readOffline(QDir(library).filePath(u"index.json"_s), &error);
+    check(offline.has_value() && !offline->items.empty(), u"the offline library given reads: "_s + error);
+    if (!offline)
+        return false;
+    QTemporaryDir temporary;
+    plugin::Host host({.userPluginDir = temporary.filePath(u"installed"_s), .dataRoot = temporary.filePath(u"data"_s),
+        .version = QStringLiteral(WINSHUN_VERSION), .elevatedHost = false});
+    host.catalog().scan();
+    editor->plugins()->setHost(&host);
+    const auto detach = qScopeGuard([&] { editor->plugins()->setHost(nullptr); });
+    // qputenv interprets bytes in the Windows ANSI code page: the paths stay Unicode.
+    const bool hadIndex = qEnvironmentVariableIsSet("WINSHUN_PLUGIN_INDEX");
+    const std::wstring oldIndex = qEnvironmentVariable("WINSHUN_PLUGIN_INDEX").toStdWString();
+    const bool hadOffline = qEnvironmentVariableIsSet("WINSHUN_PLUGIN_OFFLINE");
+    const std::wstring oldOffline = qEnvironmentVariable("WINSHUN_PLUGIN_OFFLINE").toStdWString();
+    const auto restore = qScopeGuard([&] {
+        ::_wputenv_s(L"WINSHUN_PLUGIN_INDEX", hadIndex ? oldIndex.c_str() : L"");
+        ::_wputenv_s(L"WINSHUN_PLUGIN_OFFLINE", hadOffline ? oldOffline.c_str() : L"");
+    });
+    check(::_wputenv_s(L"WINSHUN_PLUGIN_INDEX", temporary.filePath(u"no-such-list.json"_s).toStdWString().c_str()) == 0
+            && ::_wputenv_s(L"WINSHUN_PLUGIN_OFFLINE", QDir::toNativeSeparators(library).toStdWString().c_str()) == 0,
+        u"the published list is out of reach, the offline library is named"_s);
+
+    const auto waitFor = [&](const std::function<bool()>& done, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        return done();
+    };
+    auto* gallery = editor->plugins()->gallery();
+    gallery->refresh();
+    check(waitFor([&] { return !gallery->fetching(); }, 8000), u"the fetch ends"_s);
+    check(gallery->count() == static_cast<int>(offline->items.size()), u"the offline list's plugins are the 插件库's rows"_s);
+    check(gallery->problem().isEmpty()
+            && gallery->status() == QCoreApplication::translate("ws::PluginGallery", "%n 个插件；没连上插件库，这是安装包自带的列表", "", gallery->count())
+            && gallery->status() != QCoreApplication::translate("ws::PluginGallery", "%n 个插件", "", gallery->count()),
+        u"no error is shown, the status says whose list this is: "_s + gallery->status());
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"plugins"_s), Q_ARG(QVariant, 1));
+    settle(window);
+    check(window->grabWindow().save(output.filePath(u"offline-gallery.png"_s)), u"capture the 插件库 with the offline list"_s);
+
+    // Every plugin of it installs (off: installing does not enable), as the version listed.
+    for (const plugin::gallery::Item& item : offline->items) {
+        std::optional<PluginInstalled> outcome;
+        gallery->installFor(item.id, [&](PluginInstalled result) { outcome = std::move(result); });
+        check(waitFor([&] { return outcome.has_value(); }, 20000), u"install answers: "_s + item.id);
+        check(outcome && outcome->step == PluginInstalled::Step::Done, u"installed from the offline package: "_s + item.id
+                + (outcome ? u" - "_s + outcome->message : QString()));
+        host.catalog().scan();
+        const auto* entry = host.catalog().find(item.id);
+        check(entry && entry->manifest && entry->manifest->version == item.version, u"in the catalog as the listed version: "_s + item.id);
+    }
+    settle(window);
+    check(window->grabWindow().save(output.filePath(u"offline-gallery-installed.png"_s)), u"capture it with the plugins installed"_s);
+    QFile report(output.filePath(u"plugin-offline-gallery.json"_s));
+    if (!report.open(QIODevice::WriteOnly))
+        return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
 bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
 {
     Checks check;

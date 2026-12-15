@@ -16,11 +16,15 @@
 #include <QJsonObject>
 #include <QMetaProperty>
 #include <QMouseEvent>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
 
+#include <algorithm>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -247,6 +251,75 @@ private slots:
         QVERIFY((*kept)[0] == before[1] && (*kept)[1] == before[2] && (*kept)[2] == before[0]);
         editor.moveRule(2, 0);
         QVERIFY(editor.rules()->saved() == before);
+    }
+
+    // A user's report (官网, c9848640): after deleting a gesture from the list,
+    // deleting the last one did nothing and the next click deleted another. The
+    // rows after a removed one went on carrying the row number they had
+    // (`sourceRow`, what a row's delete button hands to GestureEditor::remove),
+    // one too high, because only a move told the list those numbers changed.
+    void rowsAfterADeletedGestureCarryTheirNewRowNumber()
+    {
+        using ws::gestureseditor::GestureEditor;
+        using ws::gestureseditor::RulesFilter;
+        GestureEditor editor;
+        editor.useSample();
+        RulesFilter filter; // the page of gestures drawn anywhere, as GestureList.qml makes it
+        filter.setSourceModel(editor.rules());
+        filter.setMode(0);
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(u"rows"_s, &filter);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            ListView {
+                width: 300; height: 20000; cacheBuffer: 20000
+                model: rows
+                delegate: Item {
+                    required property int sourceRow
+                    width: 300; height: 20
+                }
+            })",
+            QUrl());
+        QVERIFY2(component.status() == QQmlComponent::Ready, qPrintable(component.errorString()));
+        QQuickWindow window;
+        std::unique_ptr<QQuickItem> view(qobject_cast<QQuickItem*>(component.create()));
+        QVERIFY(view);
+        view->setParentItem(window.contentItem());
+
+        // The row number a row's delete button would pass, as the list shows it now.
+        const auto delegateRow = [&](int proxyRow) {
+            QMetaObject::invokeMethod(view.get(), "forceLayout");
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(view.get(), "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, proxyRow));
+            return item ? item->property("sourceRow").toInt() : -1;
+        };
+        const auto allRowsAreRight = [&] {
+            for (int i = 0; i < filter.rowCount(); ++i) {
+                if (delegateRow(i) != filter.mapToSource(filter.index(i, 0)).row())
+                    return false;
+            }
+            return true;
+        };
+        const auto onOf = [&](int proxyRow) {
+            return filter.index(proxyRow, 0).data(filter.roleNames().key("on")).toString().toStdString();
+        };
+        QVERIFY(filter.rowCount() >= 4);
+        QVERIFY(allRowsAreRight());
+
+        editor.remove(delegateRow(0), QString()); // the first gesture goes
+        QVERIFY2(allRowsAreRight(), "a row after the deleted one kept its old row number");
+
+        // The last one now: its own button deletes it, and nothing else.
+        const int total = static_cast<int>(editor.rules()->rules().size());
+        const std::string last = onOf(filter.rowCount() - 1);
+        const auto same = [&](const gestures::Rule& rule) { return rule.on == last && rule.apps.empty() && !rule.selection; };
+        QVERIFY(std::ranges::count_if(editor.rules()->rules(), same) == 1);
+        editor.remove(delegateRow(filter.rowCount() - 1), QString());
+        QCOMPARE(static_cast<int>(editor.rules()->rules().size()), total - 1);
+        QCOMPARE(std::ranges::count_if(editor.rules()->rules(), same), 0);
+        QVERIFY(allRowsAreRight());
     }
 
     void everyWritableSettingOfTheWindowIsKept()

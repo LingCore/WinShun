@@ -9123,8 +9123,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Off</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;电子书;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;ebook;e-book;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -10498,8 +10498,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Size limit for documents</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF 和 WPS 文件</source>
-        <translation>Word, Excel, PowerPoint, PDF and WPS files</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub 文件</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS and EPUB files</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>
@@ -10560,8 +10560,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Windows, Program Files, AppData and the like; so many files make searches slower</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF 和 WPS 文件，图片里的文字除外</source>
-        <translation>Word, Excel, PowerPoint, PDF and WPS files; text in pictures is not read</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub，图片里的文字除外</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS and EPUB; text in pictures is not read</translation>
     </message>
     <message>
         <source>“固定”和分组里的不算，一直保留</source>
@@ -19995,6 +19995,13 @@ Run it with normal rights to preview this file</translation>
         <translation>
             <numerusform>%n plugin; list from %1</numerusform>
             <numerusform>%n plugins; list from %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 个插件；没连上插件库，这是安装包自带的列表</source>
+        <translation>
+            <numerusform>%n plugin; the library could not be reached, this is the list that came with the setup</numerusform>
+            <numerusform>%n plugins; the library could not be reached, this is the list that came with the setup</numerusform>
         </translation>
     </message>
     <message>

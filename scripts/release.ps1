@@ -30,6 +30,9 @@ param(
     # Folders holding earlier releases' portable zips (dist\release064 ...): one whose SHA-256 is the
     # one GitHub gives for that asset is used instead of downloading it (slow or cut off at times).
     [string[]] $EarlierPackages = @(),
+    # The plugin library's plugins\ folder (LingCore/WinShun-plugins checked out): the kinds and search
+    # words of the offline setup's plugin list. Default: ..\WinShun-plugins\plugins beside this repository.
+    [string] $PluginEntries,
     # How the app announces it (src/core/Release.h, release::Push): Normal,
     # each copy at its own moment within a day; Now, every copy within minutes.
     [ValidateSet('Normal', 'Now')] [string] $Push = 'Normal'
@@ -153,6 +156,15 @@ try {
     Copy-Item -LiteralPath $deployment -Destination $offlineStage -Recurse
     & python -X utf8 (Join-Path $root 'tools\package_ocr.py') --build-dir $binary --output $ocrPackage --expand-to $offlineStage
     if ($LASTEXITCODE) { throw 'Offline OCR deployment failed' }
+    # The official plugins, for a PC that reaches no GitHub: library-plugins\offline\index.json and the
+    # packages packed above, which the plugin library tab shows when the published list cannot be had
+    # (gallery::readOffline). The library's kinds and search words come from a checkout of the plugin
+    # library (a folder beside this repository, or -PluginEntries); without one they are left out.
+    $entries = if ($PluginEntries) { $PluginEntries } else { Join-Path (Split-Path -Parent $root) 'WinShun-plugins\plugins' }
+    $offlineArgs = @('--packages', $libraryOut, '--out', (Join-Path $offlineStage 'library-plugins\offline'))
+    if (Test-Path -LiteralPath $entries) { $offlineArgs += @('--entries', $entries) } else { Write-Warning "No plugin library checkout at ${entries}: the offline list has no kinds or search words." }
+    & python -X utf8 (Join-Path $root 'tools\make_offline_library.py') @offlineArgs
+    if ($LASTEXITCODE) { throw 'Offline plugin library failed' }
     & $Iscc /Q "/DAppVersion=$version" "/DSourceDir=$offlineStage" "/DOutputDir=$dist" '/DPackageSuffix=-offline' (Join-Path $root 'installer\WinShun.iss')
     if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $offlineSetup)) { throw 'Offline Inno Setup failed' }
 } finally {

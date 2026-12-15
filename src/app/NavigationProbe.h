@@ -18,6 +18,9 @@ bool checkApproximateNote(QQmlEngine* engine, const QDir& output);
 bool checkResultRowSpacing(QQmlEngine* engine, const QDir& output);
 bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 bool checkPluginGallerySettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
+// The 插件库 tab with only the offline setup's list (--plugin-offline-gallery
+// --offline-library <folder>), and each plugin of it installed from its package.
+bool checkPluginOfflineGallery(QQuickWindow* window, SettingsEditor* editor, const QDir& output, const QString& library);
 // Production QML/controller checks on isolated data and non-activating,
 // offscreen windows. No global key injection or clipboard writes.
 bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output, bool flipped);
