@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.96.0**
+
+- 🌐 **收藏夹可以直接收藏网址**；搜出来的东西不想再看到，**右键排除它所在的文件夹**。
+- ⌨️ **快捷键能录 Ctrl+] 这类标点键**；拖着文件时点**鼠标中键**也能弹出收藏圆盘（#723）。
+- 💾 备份可选保留 3、5、10 份（#728）；翻译插件能查**中文词典**（#731）；截图可选**快门声**（#727）。
+
+详见 [0.96.0 发布说明](docs/release-notes/v0.96.0.md)。
+
 **0.95.0**
 
 - 📝 **Markdown 按排版预览**，预览窗口记住位置；文件夹和指定的扩展名可以不弹（#691）。
@@ -227,15 +235,9 @@ winget install LingCore.WinShun
 - ✂️ **划词工具条可以单独用**，不必开鼠标手势（#707，需手势插件 2.10.0）；按类型统计能算上 Win顺 数据目录（#705）。
 - 📌 **Arke 里的空格预览能固定住**；以管理员身份运行时，网络盘上的文件也能预览（#702）。
 
-详见 [0.94.0 发布说明](docs/release-notes/v0.94.0.md)。
+详见 [0.94.0 发布说明](docs/release-notes/v0.94.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
-**0.93.0**
 
-- 📋 **网页编辑器里的 #话题、@提及能原样粘回**，不再只剩空格（#698）。
-- 📁 **按大小排序时文件夹也一起排**，行上显示估算大小（#701）。
-- 🛠️ **安装和卸载不再卡在最后一步**（#699）；插件页被省略号截掉的文字整段显示（#693）。
-
-详见 [0.93.0 发布说明](docs/release-notes/v0.93.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -492,6 +494,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.96.0**
+
+- 🌐 **Web addresses can be favorites**; **leave a folder out** from a result's right-click menu.
+- ⌨️ **Shortcuts can use keys like Ctrl+]**; the middle button also brings up the favorites pie while you drag (#723).
+- 💾 Keep 3, 5 or 10 backups (#728); a **Chinese dictionary** in Translate (#731); an optional **shutter sound** (#727).
+
+See the [0.96.0 release notes](docs/release-notes/v0.96.0.md).
+
 **0.95.0**
 
 - 📝 **Markdown previews laid out**, the preview opens where you left it, and folders or chosen extensions can be left alone (#691).
@@ -514,15 +524,9 @@ See the [0.94.1 release notes](docs/release-notes/v0.94.1.md).
 - ✂️ **The selection toolbar works without mouse gestures** (#707, with gestures plugin 2.10.0); type counts can include WinShun's data folder (#705).
 - 📌 **The Space preview in Arke can be pinned**; running as administrator, files on network drives preview too (#702).
 
-See the [0.94.0 release notes](docs/release-notes/v0.94.0.md).
+See the [0.94.0 release notes](docs/release-notes/v0.94.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
-**0.93.0**
 
-- 📋 **#topics and @mentions copied in web editors paste back** as they were, not as spaces (#698).
-- 📁 **Sorting by size includes folders**, with their estimated size on the row (#701).
-- 🛠️ **Setup and uninstall no longer hang on the last step** (#699); plugin pages show text that was cut off in full (#693).
-
-See the [0.93.0 release notes](docs/release-notes/v0.93.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
