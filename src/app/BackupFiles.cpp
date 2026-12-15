@@ -365,7 +365,7 @@ QList<File> collect(const QString& settingsFile, const QString& dataFolder)
 }
 
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer,
-    const QByteArray& sealedSecrets, const QString& computer)
+    const QByteArray& sealedSecrets, const QString& computer, bool asked)
 {
     if (std::none_of(files.begin(), files.end(), [](const File& file) { return file.name == kSettingsName; }))
         return {};
@@ -432,22 +432,24 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
     Packed packed;
     packed.hash = QString::fromLatin1(hash.result().toHex());
     packed.changes = QString::fromLatin1(changes.result().toHex());
-    const QByteArray manifest = QJsonDocument(QJsonObject {
-                                                  {u"app"_s, u"WinShun"_s},
-                                                  // The oldest format that reads it all: a Win顺 older than
-                                                  // that says "update" (unpack), and takes no part of it.
-                                                  {u"format"_s, ownSettings ? 3 : secrets ? 2 : 1},
-                                                  {u"version"_s, version},
-                                                  {u"created"_s, when.toString(Qt::ISODate)},
-                                                  {u"computer"_s, computer.isEmpty() ? computerName() : computer},
-                                                  {u"hash"_s, packed.hash},
-                                                  {u"changes"_s, packed.changes},
-                                                  {u"portable"_s, forTransfer},
-                                              })
-                                    .toJson();
+    QJsonObject manifest {
+        {u"app"_s, u"WinShun"_s},
+        // The oldest format that reads it all: a Win顺 older than that says
+        // "update" (unpack), and takes no part of it.
+        {u"format"_s, ownSettings ? 3 : secrets ? 2 : 1},
+        {u"version"_s, version},
+        {u"created"_s, when.toString(Qt::ISODate)},
+        {u"computer"_s, computer.isEmpty() ? computerName() : computer},
+        {u"hash"_s, packed.hash},
+        {u"changes"_s, packed.changes},
+        {u"portable"_s, forTransfer},
+    };
+    if (asked)
+        manifest.insert(u"asked"_s, true);
+    const QByteArray json = QJsonDocument(manifest).toJson();
     ok = ok
-        && mz_zip_writer_add_mem(&zip.archive, "backup.json", manifest.constData(),
-            static_cast<size_t>(manifest.size()), MZ_DEFAULT_COMPRESSION);
+        && mz_zip_writer_add_mem(&zip.archive, "backup.json", json.constData(),
+            static_cast<size_t>(json.size()), MZ_DEFAULT_COMPRESSION);
     void* buffer = nullptr;
     size_t size = 0;
     ok = ok && mz_zip_writer_finalize_heap_archive(&zip.archive, &buffer, &size);
@@ -547,7 +549,45 @@ bool insideFolder(const QString& path, const QString& folder)
     return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
 }
 
-QString write(const QString& folder, const Packed& packed, const QDateTime& when)
+namespace {
+
+// The backups in `folder` thinned as `retention` says, after `written` went in.
+void thin(const QString& folder, const QString& written, Retention retention)
+{
+    struct Seen {
+        Found found;
+        QString computer;
+        bool asked;
+    };
+    QList<Seen> backups; // newest first
+    for (const Found& found : list(folder)) {
+        const QJsonObject manifest = manifestAt(found.path);
+        backups.append({found, manifest.value(u"computer"_s).toString().toLower(), manifest.value(u"asked"_s).toBool()});
+    }
+    if (retention.coalesce) {
+        const QString writer = computerOf(written).toLower();
+        QList<qsizetype> recent; // the writer's three newest
+        for (qsizetype i = 0; i < backups.size() && recent.size() < 3; ++i) {
+            if (backups[i].computer == writer)
+                recent.append(i);
+        }
+        if (recent.size() == 3 && !backups[recent[1]].asked
+            && backups[recent[2]].found.when.secsTo(backups[recent[0]].found.when) < 3600) {
+            QFile::remove(backups[recent[1]].found.path);
+            backups.removeAt(recent[1]);
+        }
+    }
+    // Only the newest kept, of each computer's (two may share the folder).
+    QHash<QString, int> kept;
+    for (const Seen& backup : std::as_const(backups)) {
+        if (++kept[backup.computer] > retention.keep)
+            QFile::remove(backup.found.path);
+    }
+}
+
+} // namespace
+
+QString write(const QString& folder, const Packed& packed, const QDateTime& when, Retention retention)
 {
     if (packed.zip.isEmpty())
         return tr("有文件读不出来");
@@ -561,13 +601,8 @@ QString write(const QString& folder, const Packed& packed, const QDateTime& when
     const QString problem = exportTo(target, packed);
     if (!problem.isEmpty())
         return problem;
-    // Only the newest kept, of each computer's (two may share the folder);
-    // and no ".part" left over by one cut short.
-    QHash<QString, int> kept;
-    for (const Found& found : list(folder)) {
-        if (++kept[computerOf(found.path).toLower()] > kKept)
-            QFile::remove(found.path);
-    }
+    thin(folder, target, retention);
+    // No ".part" left over by one cut short.
     for (const QFileInfo& info : dir.entryInfoList({kPrefix + u"*.zip.part"_s}, QDir::Files))
         QFile::remove(info.filePath());
     return {};

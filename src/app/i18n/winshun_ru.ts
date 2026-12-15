@@ -10288,8 +10288,24 @@
         <translation>резервная копия;синхронизация;облако;WebDAV;Nutstore;OneDrive;экспорт;backup;sync</translation>
     </message>
     <message>
-        <source>设置有变化时自动备份到你选的文件夹，保留最近 10 份</source>
-        <translation>При изменении настроек создается резервная копия в выбранную папку; сохраняются последние 10 версий</translation>
+        <source>设置有变化时自动备份到你选的文件夹</source>
+        <translation>При изменении настроек резервная копия создаётся в выбранной папке</translation>
+    </message>
+    <message>
+        <source>保留几份</source>
+        <translation>Сколько копий хранить</translation>
+    </message>
+    <message>
+        <source>每台电脑各留最新的几份，多出来的在下次备份时删掉。一小时内改了好几次，只留这一小时的第一份和最后一份</source>
+        <translation>Новейшие копии каждого компьютера; лишние удаляются при следующем копировании. Из нескольких изменений за час остаются только первая и последняя</translation>
+    </message>
+    <message>
+        <source>备份;份数;数量;保留;backup;keep;copies</source>
+        <translation>резервная копия;копии;количество;хранить;backup;keep</translation>
+    </message>
+    <message>
+        <source>%1 份</source>
+        <translation>%1</translation>
     </message>
     <message>
         <source>正在备份…</source>

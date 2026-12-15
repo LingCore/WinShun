@@ -18,7 +18,7 @@
 // Qt Core and miniz only: the backup service (Backup.h) and the tests use it.
 namespace ws::backupfiles {
 
-inline constexpr int kKept = 10; // backups kept in the folder; older ones go
+inline constexpr int kKept = 10; // backups kept in the folder unless asked otherwise; older ones go
 inline constexpr qint64 kMaxFileBytes = 16 << 20; // a plugin's data file larger than this is left out
 
 // The parts a restore takes or leaves (GitHub #502). Every key of the
@@ -67,8 +67,9 @@ struct Packed {
 // "secrets.bin", and the backup is then of format 2: a Win顺 from before
 // 0.54.0 says it is too old for it instead of calling it damaged.
 // `computer`: whose it is, empty for this one (the tests make others').
+// `asked`: the user asked for this one (立即备份), so it is not thinned out.
 Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer = false,
-    const QByteArray& sealedSecrets = {}, const QString& computer = {});
+    const QByteArray& sealedSecrets = {}, const QString& computer = {}, bool asked = false);
 
 struct Found {
     QString path;
@@ -91,10 +92,18 @@ std::optional<Found> newestOf(const QString& folder, const QString& computer);
 // "WinShun-2026-10-13-194700.zip"
 QString fileName(const QDateTime& when);
 
+// How a write thins the folder: of each computer's backups the newest `keep`
+// stay. With `coalesce` (the user's own folder, GitHub #728), of three of the
+// writer's within an hour the middle one goes, unless the user asked for it.
+struct Retention {
+    int keep = kKept;
+    bool coalesce = false;
+};
+
 // Writes `packed` atomically into `folder` as the backup of `when`, using
-// the next free second on a name collision, then removes all but the newest
-// kKept of each computer. Empty on success, else why.
-QString write(const QString& folder, const Packed& packed, const QDateTime& when);
+// the next free second on a name collision, then thins it as `retention`
+// says. Empty on success, else why.
+QString write(const QString& folder, const Packed& packed, const QDateTime& when, Retention retention = {});
 
 // `path` is a file inside `folder` (a plugin's data folder).
 bool insideFolder(const QString& path, const QString& folder);

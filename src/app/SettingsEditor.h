@@ -481,6 +481,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool settingsSync READ settingsSync WRITE setSettingsSync NOTIFY changed FINAL) // 多台电脑同步 (see SettingsSync)
     Q_PROPERTY(bool settingsSyncFavorites READ settingsSyncFavorites WRITE setSettingsSyncFavorites NOTIFY changed FINAL) // 收藏也同步
     Q_PROPERTY(QString backupFolder READ backupFolder NOTIFY changed FINAL) // empty: no backups (see Backup)
+    Q_PROPERTY(int backupKeep READ backupKeep WRITE setBackupKeep NOTIFY changed FINAL) // 保留几份: 3, 5, 10
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY changed FINAL)
     Q_PROPERTY(bool isDefault READ isDefault NOTIFY changed FINAL)
     Q_PROPERTY(QString dataFolder READ dataFolder CONSTANT FINAL)
@@ -931,6 +932,8 @@ public:
     bool settingsSyncFavorites() const { return m_settings.settingsSyncFavorites; }
     void setSettingsSyncFavorites(bool on);
     QString backupFolder() const { return QDir::toNativeSeparators(m_settings.backupFolder); }
+    int backupKeep() const { return m_settings.backupKeep; }
+    void setBackupKeep(int keep);
     void setAutoUpdate(bool on);
     void setPluginAutoUpdate(bool on);
     void setUsageReport(bool on);

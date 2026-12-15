@@ -10262,8 +10262,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>backup;sync;cloud;WebDAV;Nutstore;OneDrive;export;save settings</translation>
     </message>
     <message>
-        <source>设置有变化时自动备份到你选的文件夹，保留最近 10 份</source>
-        <translation>When settings change, a backup goes to a folder you choose; the latest 10 are kept</translation>
+        <source>设置有变化时自动备份到你选的文件夹</source>
+        <translation>When settings change, a backup goes to a folder you choose</translation>
+    </message>
+    <message>
+        <source>保留几份</source>
+        <translation>Copies kept</translation>
+    </message>
+    <message>
+        <source>每台电脑各留最新的几份，多出来的在下次备份时删掉。一小时内改了好几次，只留这一小时的第一份和最后一份</source>
+        <translation>The newest of each PC&apos;s; older ones go at the next backup. Of several changes within an hour, only the first and the last are kept</translation>
+    </message>
+    <message>
+        <source>备份;份数;数量;保留;backup;keep;copies</source>
+        <translation>backup;copies;count;keep;retention</translation>
+    </message>
+    <message>
+        <source>%1 份</source>
+        <translation>%1</translation>
     </message>
     <message>
         <source>正在备份…</source>

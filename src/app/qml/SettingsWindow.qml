@@ -2612,7 +2612,8 @@ Window {
                     title: qsTr("自动备份设置")
                     tip: qsTr("选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。")
                     keywords: qsTr("备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync").split(";")
-                    description: !on ? qsTr("设置有变化时自动备份到你选的文件夹，保留最近 10 份")
+                    unlocks: [backupKeepRow]
+                    description: !on ? qsTr("设置有变化时自动备份到你选的文件夹")
                                : (window.backup.busy ? qsTr("正在备份…")
                                   : window.backup.problem.length > 0 ? qsTr("没有备份成功：%1").arg(window.backup.problem)
                                   : !isNaN(window.backup.last.getTime()) ? qsTr("上次备份：%1").arg(window.sinceText(window.backup.last))
@@ -2641,6 +2642,23 @@ Window {
                             else
                                 window.editor.stopBackups()
                         }
+                    }
+                }
+
+                SettingRow {
+                    id: backupKeepRow
+                    objectName: "backupKeepRow"
+                    sub: true
+                    shown: backupRow.on
+                    title: qsTr("保留几份")
+                    description: qsTr("每台电脑各留最新的几份，多出来的在下次备份时删掉。一小时内改了好几次，只留这一小时的第一份和最后一份")
+                    keywords: qsTr("备份;份数;数量;保留;backup;keep;copies").split(";")
+
+                    ScopeTabs {
+                        readonly property var counts: [3, 5, 10]
+                        labels: counts.map(count => qsTr("%1 份").arg(count))
+                        current: counts.indexOf(window.editor.backupKeep)
+                        onActivated: (index) => window.editor.backupKeep = counts[index]
                     }
                 }
 

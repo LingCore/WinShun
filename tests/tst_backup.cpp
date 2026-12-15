@@ -245,6 +245,48 @@ private slots:
         QVERIFY(QFile::exists(folder + u"/notes.txt"_s));
     }
 
+    // 保留几份, and a burst of changes (GitHub #728): of three backups within
+    // an hour the middle one goes, so a few kept copies reach back further
+    // than the last few minutes. One the user asked for (立即备份) stays.
+    void keepsWhatIsAsked()
+    {
+        const QDateTime start(QDate(2026, 10, 13), QTime(10, 0, 0));
+        const QList<File> files = collect(m_ini, m_data);
+        const Packed automatic = pack(files, u"0.7.3"_s, start);
+        const Packed byHand = pack(files, u"0.7.3"_s, start, false, {}, {}, true);
+        const auto times = [](const QString& folder) {
+            QStringList out;
+            for (const Found& found : list(folder))
+                out.prepend(found.when.toString(u"HH:mm"_s));
+            return out.join(u' ');
+        };
+
+        const QString three = m_tmp.filePath(u"three"_s);
+        for (int hour = 0; hour < 5; ++hour)
+            QCOMPARE(write(three, automatic, start.addSecs(hour * 3600), {.keep = 3, .coalesce = true}), QString());
+        QCOMPARE(times(three), u"12:00 13:00 14:00"_s);
+
+        const QString burst = m_tmp.filePath(u"burst"_s);
+        const auto at = [&](int minutes, const Packed& packed) {
+            return write(burst, packed, start.addSecs(minutes * 60), {.keep = 10, .coalesce = true});
+        };
+        for (const int minutes : {0, 5, 10, 15})
+            QCOMPARE(at(minutes, automatic), QString());
+        QCOMPARE(times(burst), u"10:00 10:15"_s);
+        QCOMPARE(at(65, automatic), QString()); // an hour after the first: the last of that hour stays
+        QCOMPARE(times(burst), u"10:00 10:15 11:05"_s);
+        QCOMPARE(at(70, byHand), QString()); // 10:15, 11:05, 11:10 are within an hour
+        QCOMPARE(times(burst), u"10:00 10:15 11:10"_s);
+        QCOMPARE(at(74, automatic), QString()); // the one asked for stays in the middle
+        QCOMPARE(times(burst), u"10:00 10:15 11:10 11:14"_s);
+
+        // The safety copies made before a restore are not thinned out.
+        const QString safety = m_tmp.filePath(u"safety"_s);
+        for (const int minutes : {0, 5, 10})
+            QCOMPARE(write(safety, automatic, start.addSecs(minutes * 60)), QString());
+        QCOMPARE(times(safety), u"10:00 10:05 10:10"_s);
+    }
+
     // Two computers backing up into one synced folder: each keeps its own
     // newest, and one writing often does not push the other's out.
     void keepsEachComputersOwn()

@@ -1439,6 +1439,9 @@ void Settings::load()
     usageReport = readOrDefault(s, u"Update/UsageReport"_s, d.usageReport);
     // Picked folders some program garbled before they were kept (#346): as they were.
     backupFolder = ungarbledPath(readOrDefault(s, u"Backup/Folder"_s, d.backupFolder));
+    backupKeep = readOrDefault(s, u"Backup/Keep"_s, d.backupKeep);
+    if (backupKeep != 3 && backupKeep != 5)
+        backupKeep = d.backupKeep;
     settingsSync = readOrDefault(s, u"Sync/Enabled"_s, d.settingsSync);
     settingsSyncFavorites = readOrDefault(s, u"Sync/Favorites"_s, d.settingsSyncFavorites);
 
@@ -1969,6 +1972,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Update/Plugins"_s, pluginAutoUpdate);
     s.setValue(u"Update/UsageReport"_s, usageReport);
     s.setValue(u"Backup/Folder"_s, backupFolder);
+    s.setValue(u"Backup/Keep"_s, backupKeep);
     s.setValue(u"Sync/Enabled"_s, settingsSync);
     s.setValue(u"Sync/Favorites"_s, settingsSyncFavorites);
     s.setValue(u"Results/HomeApps"_s, homeApps);

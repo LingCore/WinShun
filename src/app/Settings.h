@@ -607,6 +607,7 @@ struct Settings {
 
     // [Backup]
     QString backupFolder; // where the settings are backed up (see Backup); empty: not
+    int backupKeep = 10; // Keep=: this computer's backups the folder keeps (3, 5 or 10)
 
     // [Sync] Enabled=: 多台电脑同步, the settings and favorites kept the same
     // with other computers' (see SettingsSync).

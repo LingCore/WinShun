@@ -2736,6 +2736,7 @@ void App::applySettings(bool initial)
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }
+    m_backup->setKeep(m_settings.backupKeep);
     m_backup->setFolder(m_settings.backupFolder);
     if (m_sync) {
         // Besides the backup folder, settings sync can go through the cloud

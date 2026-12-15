@@ -1296,7 +1296,8 @@ std::vector<Entry> buildCatalog()
     }
 
     // ---- never seen: paths and shares (what leaves the PC), AI's own switches, plugins, bookkeeping ----
-    for (const char* key : {"Backup/Folder", "Index/Folder", "Capture/PrintScreenBefore", "Launcher/DialogAutoJumpAsked", "Index/FolderHintDismissed",
+    for (const char* key : {"Backup/Folder", "Backup/Keep", // fewer copies deletes the older ones
+             "Index/Folder", "Capture/PrintScreenBefore", "Launcher/DialogAutoJumpAsked", "Index/FolderHintDismissed",
              "Launcher/AdminTapHinted", "Launcher/AdminDialogHinted", "Launcher/TessoaPickerHinted", "Launcher/RustyfilesStateHinted", "Launcher/ServiceUpdateHinted",
              "Launcher/NoGraphicsDriverHinted",
              "Favorites/DropPieKeyTakenTold",

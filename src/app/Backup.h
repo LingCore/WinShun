@@ -56,6 +56,7 @@ public:
     explicit Backup(QObject* parent = nullptr);
 
     void setFolder(const QString& folder); // from the settings
+    void setKeep(int keep) { m_keep = keep; } // from the settings: 保留几份
     QString folder() const { return m_folder; }
     bool busy() const { return m_busy; }
     QDateTime last() const { return m_last; }
@@ -136,11 +137,12 @@ private:
         int parts = 0; // backupfiles::Parts
         QString password;
     };
-    void run(const QString& exporting = {}, std::optional<Restoring> restoring = std::nullopt);
+    void run(const QString& exporting = {}, std::optional<Restoring> restoring = std::nullopt, bool asked = false);
     void readLast();
     void setPending(QVariantMap pending);
 
     QString m_folder;
+    int m_keep = 10;
     bool m_busy = false;
     bool m_sealing = false;
     QDateTime m_last;

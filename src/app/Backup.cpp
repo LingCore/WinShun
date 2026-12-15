@@ -122,7 +122,7 @@ void Backup::soon()
 
 void Backup::backUpNow()
 {
-    run();
+    run({}, std::nullopt, true);
 }
 
 void Backup::exportBackup(QWindow* window)
@@ -290,7 +290,7 @@ void Backup::restoreTool(const QString& dataDir, const QJsonObject& arguments, c
         (*answer)({}, tr("另一个备份正在进行，稍后再试"));
 }
 
-void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
+void Backup::run(const QString& exporting, std::optional<Restoring> restoring, bool asked)
 {
     if (m_busy)
         return;
@@ -307,8 +307,11 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
     const QString version = QCoreApplication::applicationVersion();
     const QString pending = pendingFolder();
     const QString staged = stagedFolder();
+    // The safety copy before a restore is kept as ever.
+    const backupfiles::Retention retention = restoring ? backupfiles::Retention {}
+                                                       : backupfiles::Retention {.keep = m_keep, .coalesce = true};
     QThreadPool::globalInstance()->start([self = QPointer(this), folder, settingsFile, dataFolder, version, exporting,
-                                             restoring, pending, staged]() mutable {
+                                             restoring, pending, staged, retention, asked]() mutable {
         QString problem;
         QString message;
         // The passwords chosen, opened before anything is written: a wrong
@@ -335,7 +338,7 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
         const QDateTime now = QDateTime::currentDateTime();
         if (problem.isEmpty()) {
             const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now,
-                !exporting.isEmpty(), backupsecrets::sealedNow());
+                !exporting.isEmpty(), backupsecrets::sealedNow(), {}, asked);
             if (packed.zip.isEmpty())
                 problem = Backup::tr("有文件读不出来");
             else if (!exporting.isEmpty()) {
@@ -348,7 +351,7 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
                         qInfo().noquote() << u"Backup: another one, changed since the last: "_s
                                 + backupfiles::differences(newest->path, packed).join(u", "_s);
                     }
-                    problem = backupfiles::write(folder, packed, now);
+                    problem = backupfiles::write(folder, packed, now, retention);
                 }
                 message = Backup::tr("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
             }

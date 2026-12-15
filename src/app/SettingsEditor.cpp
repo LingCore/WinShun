@@ -5380,6 +5380,14 @@ bool SettingsEditor::chooseBackupFolder()
     return !m_settings.backupFolder.isEmpty();
 }
 
+void SettingsEditor::setBackupKeep(int keep)
+{
+    if (m_settings.backupKeep == keep || (keep != 3 && keep != 5 && keep != 10))
+        return;
+    m_settings.backupKeep = keep;
+    commit();
+}
+
 void SettingsEditor::stopBackups()
 {
     if (m_settings.backupFolder.isEmpty())
