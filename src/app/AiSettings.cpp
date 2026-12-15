@@ -408,7 +408,7 @@ std::vector<Entry> buildCatalog()
                     "Include favorite Windows and Win顺 settings places in the folder menu's Favorites group. At least one of the five favorite kinds stays on."},
         &Settings::folderMenuFavoritePlaces));
     add(boolean({"Launcher/FolderMenuFavoriteCommands", QT_TRANSLATE_NOOP("AiSettings", "文件夹菜单的收藏夹显示自定义命令"), "files_and_dialogs", 2,
-                    "Include favorite custom commands in the folder menu's Favorites group. At least one of the five favorite kinds stays on."},
+                    "Include favorite custom commands, web addresses and plugin features in the folder menu's Favorites group. At least one of the five favorite kinds stays on."},
         &Settings::folderMenuFavoriteCommands));
     add(boolean({"Launcher/FolderMenuAppsExpanded", QT_TRANSLATE_NOOP("AiSettings", "文件夹菜单里展开收藏的应用"), "files_and_dialogs", 2,
                     "Whether the collapsible Apps section inside the folder menu's Favorites is expanded. Can also be toggled directly inside the folder menu."},

@@ -702,6 +702,17 @@ add_test(NAME tst_pluginfavoritereopen COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_pluginfavoritereopen PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Web pages in the favorites (添加网址): an address typed kept from its row's
+# menu and named by its page, a site's row listed once, its favorite; then
+# the settings page, its form and dropped links. Titles are stand-ins; the
+# sites' icons are the real ones.
+add_test(NAME tst_webfavorite COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/web-favorite" --web-favorite --renderer d3d11)
+add_test(NAME tst_webfavorites_page COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/web-favorites-page" --web-favorites --renderer d3d11)
+set_tests_properties(tst_webfavorite tst_webfavorites_page PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # 设置全局快捷键 from a result's row (GitHub #678): recorded over the row in
 # the search window, kept as a favorite, refused keys change nothing.
 add_test(NAME tst_rowhotkey COMMAND $<TARGET_FILE:WinShun>
@@ -1679,6 +1690,16 @@ endforeach()
 # The favorites: their file, the store, and the search's list with nothing typed.
 qt_add_executable(tst_favorites tst_favorites.cpp)
 target_link_libraries(tst_favorites PRIVATE wscore Qt6::Test)
+
+# What is read of a drag onto the settings (platform/DropData): a browser's
+# link, Explorer's files.
+qt_add_executable(tst_dropdata tst_dropdata.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/DropData.cpp)
+target_include_directories(tst_dropdata PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_dropdata PRIVATE wscore Qt6::Test ole32 shell32)
+set_target_properties(tst_dropdata PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_dropdata COMMAND tst_dropdata)
+set_tests_properties(tst_dropdata PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # How a custom command is started without a console window (GitHub #112): the
 # kinds of program, the command lines, and real runs of a .bat and a .ps1.

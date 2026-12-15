@@ -239,6 +239,7 @@ signals:
     // A favorite shortcut chosen (Favorite::pressesKeys): its "winshun:keys/…",
     // to press in `window`, the File Explorer (or desktop) the menu was over.
     void keysRequested(const QString& command, const QString& name, quintptr window);
+    void webPageRequested(const QString& url); // a web favorite: in the browser chosen
     // A plugin favorite chosen (Favorite::Kind::Plugin): its path, done by
     // the launcher as Enter on its row (Launcher::performPluginFavorite).
     void pluginFavoriteRequested(const QString& path);

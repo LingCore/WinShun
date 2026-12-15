@@ -9,8 +9,9 @@ import WinShun
 // place, or put in order by a column header (GitHub #397: 名称, 修改日期,
 // 类型, 大小; again the other way, a third time as before; 恢复默认 brings
 // back the order from before the first sort), changed in its row
-// (FavoriteForm). Added with the buttons, by dropping files or folders on
-// the page (SettingsWindow's FileDropTarget), or from the launcher's rows.
+// (FavoriteForm). Added with the buttons, by dropping files, folders or a
+// browser's links on the page (SettingsWindow's FileDropTarget), or from
+// the launcher's rows.
 SettingsSection {
     id: section
     objectName: "favoritesSection"
@@ -27,6 +28,10 @@ SettingsSection {
     property bool addingApps: false
     property bool addingCommand: false
     property bool addingKeys: false // a shortcut: keys pressed by its keyword
+    property bool addingAddress: false // a web page
+    // A browser's link cannot be dragged in while Win顺 runs as administrator
+    // (FileDropTarget.linksSupported): said where dragging is spoken of.
+    property bool linksDroppable: true
     property bool addingSystemLocation: false
     property bool addingGroup: false
     property string newGroupError
@@ -56,6 +61,7 @@ SettingsSection {
     function edit(path) {
         draft = null
         addingApps = false
+        addingAddress = false
         addingCommand = false
         addingKeys = false
         addingSystemLocation = false
@@ -77,6 +83,7 @@ SettingsSection {
         draft = null
         editing = -1
         addingApps = false
+        addingAddress = false
         addingKeys = false
         addingSystemLocation = false
         addingGroup = false
@@ -219,11 +226,14 @@ SettingsSection {
         }
     }
 
-    note: qsTr("什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。")
+    note: qsTr("什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、网址、命令、系统位置和单层分组。")
+          + (linksDroppable ? qsTr("文件、文件夹和浏览器里的链接都可以拖到这里。")
+                            : qsTr("文件和文件夹可以拖到这里；Win顺 以管理员身份运行时，Windows 不让浏览器里的链接拖进来，用“添加网址”粘贴。"))
 
     onVisibleChanged: if (!visible) {
         editing = -1
         addingApps = false
+        addingAddress = false
         addingCommand = false
         addingKeys = false
         addingSystemLocation = false
@@ -314,7 +324,7 @@ SettingsSection {
             if (section.editor.folderMenuFavoriteFiles) kinds.push(qsTr("文件"))
             if (section.editor.folderMenuFavoriteApps) kinds.push(qsTr("应用"))
             if (section.editor.folderMenuFavoritePlaces) kinds.push(qsTr("系统位置"))
-            if (section.editor.folderMenuFavoriteCommands) kinds.push(qsTr("命令和插件功能"))
+            if (section.editor.folderMenuFavoriteCommands) kinds.push(qsTr("命令、网址和插件功能"))
             const shown = kinds.length === 5 ? qsTr("全部类型") : kinds.join(qsTr("、"))
             return qsTr("%1 · 显示：%2").arg(mode).arg(shown)
         }
@@ -346,7 +356,7 @@ SettingsSection {
         id: listRow
 
         title: qsTr("收藏")
-        keywords: qsTr("收藏;常用;书签;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;group;category;icon;shortcut;keys").split(";")
+        keywords: qsTr("收藏;常用;书签;网址;链接;网站;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;url;link;website;pin;group;category;icon;shortcut;keys").split(";")
         values: {
             const words = []
             for (const g of section.favorites.groups)
@@ -400,11 +410,28 @@ SettingsSection {
                 onClicked: {
                     section.editing = -1
                     section.draft = null
+                    section.addingAddress = false
                     section.addingCommand = false
                     section.addingKeys = false
                     section.addingSystemLocation = false
                     section.addingGroup = false
                     section.addingApps = !section.addingApps
+                }
+            }
+            FlatButton {
+                objectName: "addFavoriteAddress"
+                dpr: section.dpr
+                text: qsTr("添加网址")
+                glyph: "ph:globe"
+                onClicked: {
+                    section.editing = -1
+                    section.draft = null
+                    section.addingApps = false
+                    section.addingCommand = false
+                    section.addingKeys = false
+                    section.addingSystemLocation = false
+                    section.addingGroup = false
+                    section.addingAddress = !section.addingAddress
                 }
             }
             FlatButton {
@@ -415,6 +442,7 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingApps = false
+                    section.addingAddress = false
                     section.addingKeys = false
                     section.addingSystemLocation = false
                     section.addingGroup = false
@@ -430,6 +458,7 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingApps = false
+                    section.addingAddress = false
                     section.addingCommand = false
                     section.addingSystemLocation = false
                     section.addingGroup = false
@@ -446,6 +475,7 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingApps = false
+                    section.addingAddress = false
                     section.addingCommand = false
                     section.addingKeys = false
                     section.addingGroup = false
@@ -462,6 +492,7 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingApps = false
+                    section.addingAddress = false
                     section.addingCommand = false
                     section.addingKeys = false
                     section.addingSystemLocation = false
@@ -797,7 +828,7 @@ SettingsSection {
                 }
             }
         }, Loader {
-            active: section.addingCommand || section.addingKeys
+            active: section.addingCommand || section.addingKeys || section.addingAddress
             visible: active
             width: parent.width
             sourceComponent: FavoriteForm {
@@ -805,8 +836,10 @@ SettingsSection {
                 favorites: section.favorites
                 index: -1
                 count: section.favorites.items.length
-                favorite: ({kind: "command", pressesKeys: section.addingKeys, name: "", keyword: "", ownName: "", shownPath: ""})
+                favorite: ({kind: "command", pressesKeys: section.addingKeys, web: section.addingAddress, name: "",
+                            keyword: "", ownName: "", shownPath: ""})
                 onFinished: {
+                    section.addingAddress = false
                     section.addingCommand = false
                     section.addingKeys = false
                 }
@@ -835,7 +868,8 @@ SettingsSection {
                 anchors.centerIn: parent
                 width: parent.width - 32
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里")
+                text: section.linksDroppable ? qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹、浏览器里的链接拖到这里")
+                                             : qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹拖到这里")
                 color: Theme.faint
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap
@@ -1140,7 +1174,8 @@ SettingsSection {
                         horizontalAlignment: Text.AlignHCenter
                         text: section.selectedGroupObj
                               ? qsTr("“%1”分组里还没有收藏。点上方按钮添加或拖入文件会自动归入此分组，也可在“全部”中编辑已有收藏并选择分组").arg(section.selectedGroupObj.name)
-                              : qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里")
+                              : section.linksDroppable ? qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹、浏览器里的链接拖到这里")
+                                                        : qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加网址”，或把文件、文件夹拖到这里")
                         color: Theme.faint
                         font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
@@ -1416,6 +1451,7 @@ SettingsSection {
                                 text: qsTr("编辑")
                                 onClicked: {
                                     section.addingApps = false
+                                    section.addingAddress = false
                                     section.addingCommand = false
                                     section.addingKeys = false
                                     section.addingSystemLocation = false

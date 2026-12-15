@@ -1245,7 +1245,7 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
     const FavoriteGroupList& groups = request.favoriteGroups;
     const auto nameMatches = [&](const QString& name) { return matcher.matchName(wtf8::fromUtf16(wtf8::view(name))) >= 0; };
     for (SearchResult& r : results) {
-        const qsizetype i = r.isWeb() || r.isPlugin() ? -1 : indexOfFavorite(favorites, r.path);
+        const qsizetype i = r.isPlugin() ? -1 : indexOfRow(favorites, r);
         if (i < 0)
             continue;
         markFavorite(r, favorites[i], &groups);
@@ -1333,6 +1333,14 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
         put.first().score = kTypedKeywordScore; // as a web keyword's row: nothing a plugin pushes goes above it
         put.first().exact = true;
     }
+    // A page kept is listed once, as its favorite: its site's row found by the
+    // same words goes (a keyword typed keeps its row, and its suggestions).
+    total -= results.removeIf([&](const SearchResult& r) {
+        const qsizetype kept = r.isWeb() && r.score != kTypedKeywordScore ? indexOfRow(favorites, r) : -1;
+        return kept >= 0 && std::any_of(put.cbegin(), put.cend(), [&](const SearchResult& listed) {
+            return listed.path == favorites[kept].path;
+        });
+    });
     total += put.size();
     // Below a web shortcut's keyword typed (the same word cannot be both; one typed with words can).
     const qsizetype at = !results.isEmpty() && results.first().isWeb() && results.first().score == kTypedKeywordScore ? 1 : 0;

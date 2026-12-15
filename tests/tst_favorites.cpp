@@ -564,6 +564,95 @@ private slots:
         QVERIFY(!favoriteOf(SearchResult {}));
     }
 
+    // 添加网址: a command whose line is the address, so an older Win顺 opens it too.
+    void webAddresses()
+    {
+        QVERIFY(isWebAddress(u"https://www.zhihu.com/question/1"));
+        QVERIFY(isWebAddress(u"HTTP://localhost:3000"));
+        QVERIFY(!isWebAddress(u"ms-settings:display"));
+        QVERIFY(!isWebAddress(u"\"C:\\a.exe\" https://a.com"));
+        QVERIFY(!isWebAddress(u"https://a.com b"));
+        QVERIFY(!isWebAddress(u"https://"));
+        const Favorite f = addressFavorite(u"https://www.zhihu.com/"_s);
+        QVERIFY(f.opensAddress());
+        QCOMPARE(f.kind, Favorite::Kind::Command);
+        QCOMPARE(f.command, u"https://www.zhihu.com/"_s);
+        QCOMPARE(f.name, u"zhihu.com"_s);
+        QVERIFY(f.path.startsWith(u"winshun-command:"));
+        QCOMPARE(addressFavorite(f.command, u"知乎"_s).name, u"知乎"_s);
+        const auto loaded = readFavoritesFile(writeFavoritesFile({f}));
+        QVERIFY(loaded);
+        QCOMPARE(loaded->favorites, FavoriteList {f});
+        // The same page written otherwise.
+        const FavoriteList favorites {folder(u"D:\\a"_s), f};
+        QCOMPARE(indexOfAddress(favorites, u"https://WWW.ZhiHu.com"), 1);
+        QCOMPARE(indexOfAddress(favorites, u"http://www.zhihu.com/"), -1);
+        QCOMPARE(indexOfAddress(favorites, u"https://www.zhihu.com/hot"), -1);
+        QCOMPARE(indexOfAddress(favorites, u""), -1);
+        // Its keyword takes no words: a site is not a command line.
+        Favorite keyed = f;
+        keyed.keyword = u"zh"_s;
+        QCOMPARE(typedCommandKeyword({keyed}, u"zh abc"), -1);
+        QCOMPARE(typedFavoriteKeyword({keyed}, u"zh"), 0);
+        QCOMPARE(commandWords(keyed, u"zh abc"), QString());
+    }
+
+    void webRowsKept()
+    {
+        SearchResult typed {.name = u"github.com/LingCore"_s, .path = u"winshun-web:https://github.com/LingCore"_s};
+        typed.app = AppKind::Web;
+        typed.target = u"https://github.com/LingCore"_s;
+        const auto kept = favoriteOf(typed);
+        QVERIFY(kept && kept->opensAddress());
+        QCOMPARE(kept->command, typed.target);
+        QCOMPARE(kept->name, u"github.com"_s);
+
+        SearchResult site {.name = u"知乎"_s, .path = u"winshun-web:zh"_s};
+        site.app = AppKind::Web;
+        site.target = u"https://www.zhihu.com/"_s;
+        site.keyword = u"zh"_s;
+        QCOMPARE(favoriteOf(site)->name, u"知乎"_s);
+        QVERIFY(favoriteOf(site)->keyword.isEmpty()); // the site's own keyword opens it already
+
+        SearchResult search = site;
+        search.words = u"qt"_s;
+        QVERIFY(!favoriteOf(search));
+        SearchResult app = site;
+        app.target = u"obsidian://open"_s;
+        QVERIFY(!favoriteOf(app));
+
+        const FavoriteList favorites {*kept};
+        QCOMPARE(indexOfRow(favorites, typed), 0);
+        QCOMPARE(indexOfRow(favorites, site), -1);
+        QCOMPARE(indexOfRow(favorites, search), -1);
+    }
+
+    // A page kept shows once: its favorite, not its web search row too.
+    void webRowGivesWayToItsFavorite()
+    {
+        QTemporaryDir temporary;
+        IndexService service(temporary.path(), {});
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        SearchEngine::Request request;
+        request.web = {{.keyword = u"zh"_s, .name = u"知乎"_s, .url = u"https://www.zhihu.com/"_s}};
+        request.favorites = {addressFavorite(u"https://www.zhihu.com/"_s, u"知乎"_s)};
+        request.text = u"知乎"_s;
+        const auto search = [&] {
+            engine.submit(request);
+            return spy.wait(5000) ? spy.takeLast().at(1).value<SearchResults>() : SearchResults();
+        };
+        SearchResults results = search();
+        QCOMPARE(results.size(), 1);
+        QVERIFY(results.first().isCommand() && results.first().favorite);
+        // Named otherwise, the favorite is not what these words find: the web
+        // row stays, and says that the page is kept.
+        request.favorites.first().name = u"问答"_s;
+        results = search();
+        QCOMPARE(results.size(), 1);
+        QVERIFY(results.first().isWeb() && results.first().favorite);
+    }
+
     void scopes()
     {
         using K = Favorite::Kind;

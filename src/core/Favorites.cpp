@@ -3,6 +3,7 @@
 #include "AppCatalog.h"
 #include "History.h"
 #include "KeyChord.h"
+#include "LinkPage.h"
 #include "PathText.h"
 #include "SystemCatalog.h"
 #include "WebShortcut.h"
@@ -15,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QUrl>
 #include <QUuid>
 #include <QtEndian>
 
@@ -266,6 +268,67 @@ bool Favorite::pressesKeys() const noexcept
     return kind == Kind::Command && keychord::isCommand(command);
 }
 
+bool Favorite::opensAddress() const
+{
+    return kind == Kind::Command && isWebAddress(command);
+}
+
+bool isWebAddress(QStringView text)
+{
+    if (!text.startsWith(u"http", Qt::CaseInsensitive))
+        return false;
+    // Unchanged by typedWebAddress: it had its scheme, and nothing to trim.
+    const std::optional<QString> address = typedWebAddress(text);
+    return address && *address == text;
+}
+
+namespace {
+
+// A page's address as it is compared: the host in lower case (QUrl's), no
+// "/" that says nothing.
+QString addressKey(QStringView url)
+{
+    QUrl address(url.toString(), QUrl::TolerantMode);
+    if (address.path() == u"/"_s)
+        address.setPath(QString());
+    return address.toString(QUrl::FullyEncoded);
+}
+
+} // namespace
+
+Favorite addressFavorite(const QString& url, const QString& name)
+{
+    Favorite f;
+    f.kind = Favorite::Kind::Command;
+    f.path = u"winshun-command:"_s + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    f.name = name.trimmed();
+    if (f.name.isEmpty())
+        f.name = linkpage::host(url);
+    if (f.name.isEmpty())
+        f.name = url;
+    f.command = url;
+    return f;
+}
+
+qsizetype indexOfAddress(const FavoriteList& favorites, QStringView url)
+{
+    if (!isWebAddress(url))
+        return -1;
+    const QString key = addressKey(url);
+    for (qsizetype i = 0; i < favorites.size(); ++i) {
+        if (favorites[i].opensAddress() && addressKey(favorites[i].command) == key)
+            return i;
+    }
+    return -1;
+}
+
+qsizetype indexOfRow(const FavoriteList& favorites, const SearchResult& row)
+{
+    if (!row.isWeb())
+        return indexOfFavorite(favorites, row.path);
+    return row.words.isEmpty() && !row.suggestion ? indexOfAddress(favorites, row.target) : -1;
+}
+
 Favorite favoriteForPath(QStringView path, bool folder)
 {
     Favorite f;
@@ -331,7 +394,15 @@ std::optional<Favorite> favoriteOf(const SearchResult& row)
             return std::nullopt;
         return f;
     }
-    if (row.path.isEmpty() || row.isWeb() || row.isWindow())
+    if (row.isWeb()) {
+        // The page itself (打开网址, a site by its keyword or name), not a search.
+        if (!row.words.isEmpty() || row.suggestion || !isWebAddress(row.target))
+            return std::nullopt;
+        // A site's row has the site's name, its own keyword opening it already;
+        // an address typed out is named after its site.
+        return addressFavorite(row.target, row.keyword.isEmpty() ? QString() : row.name);
+    }
+    if (row.path.isEmpty() || row.isWindow())
         return std::nullopt;
     Favorite f;
     f.path = row.path;
@@ -401,7 +472,7 @@ qsizetype typedCommandKeyword(const FavoriteList& favorites, QStringView text)
     for (qsizetype i = 0; i < favorites.size(); ++i) {
         const Favorite& f = favorites[i];
         const qsizetype n = f.keyword.size();
-        if (f.kind == Favorite::Kind::Command && !f.pressesKeys() && n > 0 && typed.size() >= n
+        if (f.kind == Favorite::Kind::Command && !f.pressesKeys() && !f.opensAddress() && n > 0 && typed.size() >= n
             && typed.first(n).compare(f.keyword, Qt::CaseInsensitive) == 0
             && (typed.size() == n || typed[n].isSpace()))
             return i;
@@ -413,7 +484,7 @@ QString commandWords(const Favorite& favorite, QStringView text)
 {
     const QStringView typed = text.trimmed();
     const qsizetype n = favorite.keyword.size();
-    return n > 0 && !favorite.pressesKeys() && typed.size() > n && typed[n].isSpace()
+    return n > 0 && !favorite.pressesKeys() && !favorite.opensAddress() && typed.size() > n && typed[n].isSpace()
             && typed.first(n).compare(favorite.keyword, Qt::CaseInsensitive) == 0
         ? typed.sliced(n).trimmed().toString() : QString();
 }

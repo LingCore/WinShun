@@ -27,7 +27,8 @@ class FavoritesSettings : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the settings editor")
     // {path, name, keyword, kind ("folder", "file", "app", "place", "command", "plugin"), icon,
-    // shownPath, missing, modifiedText, sizeText, group, groupName, storeIndex; a command's command, …, and
+    // shownPath, missing, modifiedText, sizeText, group, groupName, storeIndex; a command's command, …,
+    // web for one that is a web address (添加网址), and
     // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut; hotkey, its own
     // shortcut that works anywhere, and hotkeyError, why that does not work}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
@@ -41,6 +42,8 @@ class FavoritesSettings : public QObject {
     Q_PROPERTY(int availableAppCount READ availableAppCount NOTIFY availableAppsChanged FINAL)
     Q_PROPERTY(int favoriteAppCount READ favoriteAppCount NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged FINAL) // what came of the last add, import or export
+    // Counts the sites' icons that arrived: a binding on commandIconUrl() reads it to be asked again.
+    Q_PROPERTY(int siteIconsArrived READ siteIconsArrived NOTIFY siteIconArrived FINAL)
     // GitHub #397: the column they are sorted by ("name", "modified", "type",
     // "size"; "" none, by hand), which way, and whether the order from
     // before the first sort is kept to go back to (恢复默认).
@@ -69,6 +72,7 @@ public:
     int availableAppCount() const;
     int favoriteAppCount() const;
     QString message() const { return m_message; }
+    int siteIconsArrived() const { return m_siteIconsArrived; }
     QString sort() const;
     bool sortDescending() const;
     bool canRestoreOrder() const { return m_store && m_store->hasManualOrder(); }
@@ -92,6 +96,16 @@ public:
     // keysOf() wrote them. Index -1 adds one.
     Q_INVOKABLE QString saveKeys(int index, const QString& name, const QString& keyword, const QString& keys,
         const QString& icon = {}, const QVariant& group = {});
+    // A web page (添加网址): the address as typed ("zhihu.com" will do); an
+    // empty name: the site's, then the page's title once read. Index -1 adds one.
+    Q_INVOKABLE QString saveAddress(int index, const QString& name, const QString& keyword, const QString& address,
+        const QString& icon = {}, const QVariant& group = {});
+    // What was typed as the address it would be kept as; empty: not an address.
+    Q_INVOKABLE QString addressFrom(const QString& text) const;
+    Q_INVOKABLE void lookUpTitle(const QString& url); // the page's title: titleRead
+    // A link dragged from a browser onto the page (FileDropTarget), with the
+    // title the browser gave it, if any.
+    Q_INVOKABLE void addLink(const QString& url, const QString& title);
     // The favorite's own shortcut (Favorite::hotkey, GitHub #619), in force
     // as soon as it is recorded; empty takes it away. Why it is not taken
     // (another favorite has these keys), or empty. Why Windows or Win顺 will
@@ -138,6 +152,8 @@ public:
     QString keywordOwner(const QString& keyword) const;
 
 signals:
+    void siteIconArrived();
+    void titleRead(const QString& url, const QString& title); // lookUpTitle's; empty: the page gave none
     void itemsChanged();
     void visibleItemsChanged();
     void groupsChanged();
@@ -179,6 +195,7 @@ private:
     FavoriteSort m_pendingSort = FavoriteSort::None;
     bool m_pendingDescending = false;
     int m_iconRequest = 0;
+    int m_siteIconsArrived = 0;
     QString m_message;
 };
 

@@ -13,6 +13,8 @@
 #include "Crawler.h"
 #include "Details.h"
 #include "FavoritesSettings.h"
+#include "WebFavorites.h"
+#include "platform/SiteIcons.h"
 #include "FileIconProvider.h"
 #include "FileIndex.h"
 #include "FilePreview.h"
@@ -2129,6 +2131,17 @@ void Launcher::openWebAddress(const QString& url) const
         shell::openUrlWith(m_webBrowser, url);
 }
 
+void Launcher::openWebPage(const QString& url, bool suggestion) const
+{
+    // WINSHUN_WEB_DRYRUN (tests): said in the log (WINSHUN_LOG_INFO), not opened.
+    static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");
+    qInfo().noquote() << (dryRun ? u"Web: would open %1%2%3"_s : u"Web: open %1%2%3"_s)
+                             .arg(url, suggestion ? u" (a suggestion)"_s : QString(),
+                                 m_webBrowser.isEmpty() ? QString() : u" in "_s + m_webBrowser);
+    if (!dryRun)
+        openWebAddress(url);
+}
+
 void Launcher::setWebFallback(bool on)
 {
     if (on == m_webFallback)
@@ -3942,7 +3955,17 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
         const bool named = !rows.isEmpty() && !rows.first().isWeb()
             && rows.first().name.compare(address->name, Qt::CaseInsensitive) == 0;
         rows.removeIf([&](const SearchResult& r) { return r.path == address->path; });
-        rows.insert(named ? 1 : 0, std::move(*address));
+        const qsizetype kept = m_favorites ? indexOfRow(m_favorites->items(), *address) : -1;
+        const bool listed = kept >= 0 && std::ranges::any_of(rows, [&](const SearchResult& r) {
+            return r.path == m_favorites->items()[kept].path; // its favorite stands for it
+        });
+        if (!listed) {
+            if (kept >= 0) {
+                address->favorite = true;
+                address->favoriteKeyword = m_favorites->items()[kept].keyword;
+            }
+            rows.insert(named ? 1 : 0, std::move(*address));
+        }
     }
     // The site's suggestions under its search's row, as they were: a new
     // list for the next word typed keeps them until the site answers for it
@@ -5626,6 +5649,8 @@ void Launcher::refreshKeyHints()
             enter = tr("清空");
         } else if (r->isCommand() && keychord::isCommand(r->target)) {
             enter = tr("按下快捷键"); // which one, the row says (快捷键 · Ctrl+Shift+N)
+        } else if (r->isCommand() && isWebAddress(r->target)) {
+            enter = tr("打开网站");
         } else if (runline::isPath(r->path)) {
             enter = r->workingDirectory.isEmpty() ? tr("运行") : tr("在此文件夹运行");
         } else {
@@ -7680,6 +7705,8 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
         }
         if (place.isCommand() && keychord::isCommand(place.target)) // a shortcut: as administrator means nothing
             emit keysRequested(place.target, place.name);
+        else if (place.isCommand() && isWebAddress(place.target)) // a web favorite: as its site's row opens
+            openWebPage(place.target);
         else if (runline::isPath(place.path))
             shell::runLine(place.target, place.runAsAdmin || action == RunAsAdmin, reportFailure(place.name), place.workingDirectory);
         else if (place.isCommand())
@@ -7701,6 +7728,11 @@ void Launcher::performPlace(const SearchResult& place, Action action, bool fromS
         if (own) { // as a winshun:// link opens it (WinShunUri)
             copyText(u"winshun://"_s + place.target.mid(place.target.indexOf(u':') + 1));
             flash(tr("已复制链接"));
+            break;
+        }
+        if (place.isCommand() && isWebAddress(place.target)) {
+            copyText(place.target);
+            flash(tr("已复制网址"));
             break;
         }
         if (place.isCommand() && keychord::isCommand(place.target)) {
@@ -7868,17 +7900,10 @@ void Launcher::performWeb(const SearchResult& web, Action action)
 {
     switch (action) {
     case Open:
-    case RunAsAdmin: {
-        // WINSHUN_WEB_DRYRUN (tests): said in the log (WINSHUN_LOG_INFO), not opened.
-        static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");
-        qInfo().noquote() << (dryRun ? u"Web: would open %1%2%3"_s : u"Web: open %1%2%3"_s)
-                                 .arg(web.target, web.suggestion ? u" (a suggestion)"_s : QString(),
-                                     m_webBrowser.isEmpty() ? QString() : u" in "_s + m_webBrowser);
-        if (!dryRun)
-            openWebAddress(web.target);
+    case RunAsAdmin:
+        openWebPage(web.target, web.suggestion);
         emit dismissRequested();
         break;
-    }
     case Reveal:
         flash(tr("“%1”没有可以打开的位置").arg(web.name));
         break;
@@ -7905,6 +7930,21 @@ void Launcher::performWeb(const SearchResult& web, Action action)
     }
 }
 
+namespace {
+
+// A site's row kept with the picture its user gave the site (网页搜索);
+// without one, a web favorite shows the site's own.
+void keepSiteIcon(Favorite& favorite, const SearchResult& row)
+{
+    if (!favorite.opensAddress() || !row.icon.startsWith(u"custom:"))
+        return;
+    const QString icon = u"data:image/png;base64,"_s + QString::fromLatin1(siteicons::customPng(row.icon.mid(7)).toBase64());
+    if (!favoriteIconPng(icon).isEmpty())
+        favorite.icon = icon;
+}
+
+} // namespace
+
 // The favorites: a row in or out, the folder a file is in, or the row's
 // favorite in the settings. The rows refresh on their own (setFavorites);
 // the footer says what was done after that (a search clears it).
@@ -7914,18 +7954,27 @@ void Launcher::performFavorite(const SearchResult& result, Action action)
         return;
     switch (action) {
     case AddFavorite:
-        if (std::optional<Favorite> f = favoriteOf(result)) {
+        if (indexOfRow(m_favorites->items(), result) >= 0) {
+            flash(tr("已在收藏夹里"));
+        } else if (std::optional<Favorite> f = favoriteOf(result)) {
+            keepSiteIcon(*f, result);
             const QString groupId = activeEmptyAddGroup();
             f->group = groupId;
-            if (m_favorites->add(*f))
+            if (m_favorites->add(*f)) {
                 flash(groupId.isEmpty() ? tr("已加入收藏夹") : tr("已加入“%1”").arg(m_favorites->groupName(groupId)));
-            else
+                if (result.isWeb() && result.keyword.isEmpty()) // an address typed out: named by its page
+                    webfavorites::nameByPage(m_favorites, f->path);
+            } else {
                 flash(tr("已在收藏夹里"));
+            }
         }
         break;
     case RemoveFavorite:
-        if (m_favorites->remove(result.path))
-            flash(tr("已从收藏夹移除"));
+        if (const qsizetype at = indexOfRow(m_favorites->items(), result); at >= 0) {
+            const QString path = m_favorites->items()[at].path;
+            if (m_favorites->remove(path))
+                flash(tr("已从收藏夹移除"));
+        }
         break;
     case FavoriteFolder: {
         Favorite f;
@@ -7943,7 +7992,8 @@ void Launcher::performFavorite(const SearchResult& result, Action action)
         break;
     }
     case EditFavorite:
-        emit favoriteSettingsRequested(result.path);
+        if (const qsizetype at = indexOfRow(m_favorites->items(), result); at >= 0)
+            emit favoriteSettingsRequested(m_favorites->items()[at].path);
         break;
     default:
         break;
@@ -8002,13 +8052,20 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
     if (action == AddFavorite && m_favorites) {
         const QString groupId = activeEmptyAddGroup();
         FavoriteList favorites;
+        QStringList typedAddresses; // to be named by their pages once kept
         for (const SearchResult& r : items) {
-            if (std::optional<Favorite> f = favoriteOf(r)) {
-                f->group = groupId;
-                favorites.append(std::move(*f));
-            }
+            std::optional<Favorite> f = indexOfRow(m_favorites->items(), r) < 0 ? favoriteOf(r) : std::nullopt;
+            if (!f || (f->opensAddress() && indexOfAddress(favorites, f->command) >= 0))
+                continue;
+            keepSiteIcon(*f, r);
+            f->group = groupId;
+            if (r.isWeb() && r.keyword.isEmpty())
+                typedAddresses.append(f->path);
+            favorites.append(std::move(*f));
         }
         const int added = m_favorites->addAll(favorites);
+        for (const QString& path : std::as_const(typedAddresses))
+            webfavorites::nameByPage(m_favorites, path);
         flash(added > 0
                 ? (groupId.isEmpty() ? tr("已加入收藏夹 %Ln 项", nullptr, added)
                                      : tr("已加入“%1” %2 项").arg(m_favorites->groupName(groupId)).arg(added))
@@ -8017,8 +8074,10 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
     }
     if (action == RemoveFavorite && m_favorites) {
         QStringList paths;
-        for (const SearchResult& r : items)
-            paths.append(r.path);
+        for (const SearchResult& r : items) {
+            if (const qsizetype at = indexOfRow(m_favorites->items(), r); at >= 0)
+                paths.append(m_favorites->items()[at].path);
+        }
         if (const int removed = m_favorites->removeAll(paths); removed > 0)
             flash(tr("已从收藏夹移除 %Ln 项", nullptr, removed));
         return;
@@ -8043,12 +8102,12 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
                 ++started;
                 continue;
             }
-            if (r.isWeb()) {
+            if (r.isWeb() || (r.isCommand() && isWebAddress(r.target))) {
                 if (admin)
                     continue;
-                openWebAddress(r.target);
+                openWebPage(r.target);
                 ++started;
-                continue; // not remembered (see performWeb)
+                continue; // a site's row is not remembered (see performWeb)
             }
             if (r.isPlace()) {
                 if (admin || drawsSwitch(r) || ws::comesWithSwitches(r.target) || r.target == ws::kRestartElevatedCommand
@@ -8596,7 +8655,7 @@ std::optional<Favorite> Launcher::hotkeyFavorite(const std::optional<Favorite>& 
 {
     if (!of || !m_favorites)
         return std::nullopt;
-    const qsizetype at = m_favorites->indexOf(of->path);
+    const qsizetype at = of->opensAddress() ? indexOfAddress(m_favorites->items(), of->command) : m_favorites->indexOf(of->path);
     const Favorite favorite = at < 0 ? *of : m_favorites->items()[at];
     return favorite.pressesKeys() ? std::nullopt : std::optional(favorite);
 }
@@ -8683,6 +8742,8 @@ bool Launcher::finishHotkey(const QString& keys)
             return false;
         }
     }
+    if (added)
+        webfavorites::nameByPage(m_favorites, favorite.path); // nothing unless a page named after its site
     m_hotkeyFor.reset();
     flash(pressed.isEmpty() ? tr("已去掉“%1”的快捷键").arg(favorite.name)
             : added         ? tr("按 %1 打开“%2”（已加入收藏夹）").arg(pressed, favorite.name)
@@ -8794,7 +8855,7 @@ QVariantList Launcher::menuItems(int row) const
             int kept = 0;
             for (const SearchResult& s : selection) {
                 if (favoriteOf(s))
-                    ++(m_favorites->contains(s.path) ? kept : addable);
+                    ++(indexOfRow(m_favorites->items(), s) >= 0 ? kept : addable);
             }
             if (addable > 0 || kept > 0)
                 items.append(separator);
@@ -8829,7 +8890,7 @@ QVariantList Launcher::menuItems(int row) const
         if (!m_favorites || !favoriteOf(*r))
             return;
         items.append(separator);
-        if (m_favorites->contains(r->path)) {
+        if (indexOfRow(m_favorites->items(), *r) >= 0) {
             items.append(entry(RemoveFavorite, tr("从收藏夹移除"), QString(), u"\uE8D9"_s)); // Unfavorite
             items.append(entry(EditFavorite, tr("编辑收藏（名称、关键词）…"), QString(), u"\uE70F"_s)); // Edit
         } else {
@@ -8912,6 +8973,7 @@ QVariantList Launcher::menuItems(int row) const
         items.append(separator);
         items.append(entry(CopyPath, tr("复制网址"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems(); // the page itself (not a search for words)
         items.append(separator);
         items.append(entry(EditWebShortcuts, tr("编辑网页搜索…"), QString(), u"\uE70F"_s)); // Edit
         return items;
@@ -8962,6 +9024,18 @@ QVariantList Launcher::menuItems(int row) const
         items.append(separator);
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         favoriteItems();
+        return items;
+    }
+    if (r->isCommand() && isWebAddress(r->target)) { // a web favorite (添加网址)
+        items.append(entry(Open, tr("打开网站"), u"Enter"_s, u"\uE774"_s)); // Globe
+        items.append(separator);
+        items.append(entry(CopyPath, tr("复制网址"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
+        items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems();
+        if (r->recent) {
+            items.append(separator);
+            items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
+        }
         return items;
     }
     if (r->isPlace()) {
