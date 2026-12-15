@@ -803,8 +803,8 @@
         <translation>The folder menu has “Show WinShun Settings at the end of the menu”</translation>
     </message>
     <message>
-        <source>拖文件时按 ` 键，弹出收藏圆盘</source>
-        <translation>Press ` while dragging files to bring up the favorites pie</translation>
+        <source>拖文件时按 ` 键或点中键，弹出收藏圆盘</source>
+        <translation>Press ` or the middle button while dragging files to bring up the favorites pie</translation>
     </message>
     <message>
         <source>搜索框的位置</source>
@@ -3256,11 +3256,11 @@
         <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands, system locations and lightweight single-level groups, or drop files and folders here.</translation>
     </message>
     <message>
-        <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·）。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
-        <translation>Hold the left button on files (no need to drag), then press the key left of 1 (usually `). Drag toward a folder and let go to drop the files there: within a drive they move, to another drive they are copied; hold Ctrl to copy, Shift to move. Drop them on Favorite to add them to your favorites (Unfavorite when they all are already)</translation>
+        <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·），或点一下鼠标中键。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
+        <translation>Hold the left button on files (no need to drag), then press the key left of 1 (usually `), or click the middle button. Drag toward a folder and let go to drop the files there: within a drive they move, to another drive they are copied; hold Ctrl to copy, Shift to move. Drop them on Favorite to add them to your favorites (Unfavorite when they all are already)</translation>
     </message>
     <message>
-        <source>拖放;拖动;拖拽;圆盘;按键;移动;复制;收藏;drag;drop;pie;key;favorite</source>
+        <source>拖放;拖动;拖拽;圆盘;按键;中键;移动;复制;收藏;drag;drop;pie;key;middle;favorite</source>
         <translation>drag;drop;drag and drop;pie;key;move;copy;favorite;favorites</translation>
     </message>
     <message>
@@ -3432,8 +3432,8 @@
         <translation>Right-click a search result → Add to favorites, click “Add app” or “Add folder”, or drop files and folders here</translation>
     </message>
     <message>
-        <source>拖文件时按 ` 键，弹出收藏圆盘</source>
-        <translation>Press ` while dragging files to bring up the favorites pie</translation>
+        <source>拖文件时按 ` 键或点中键，弹出收藏圆盘</source>
+        <translation>Press ` or the middle button while dragging files to bring up the favorites pie</translation>
     </message>
     <message>
         <source>%1。文件夹收藏每 8 个一页（现有 %2 个）：按 Tab 翻到下一页，Shift+Tab 翻回上一页</source>
@@ -4250,11 +4250,11 @@
         <translation>Double-click empty space in File Explorer or on the desktop to get a folder menu</translation>
     </message>
     <message>
-        <source>拖文件时按 ` 键，扔进收藏的文件夹</source>
-        <translation>Press ` while dragging a file to drop it into a favorite folder</translation>
+        <source>拖文件时按 ` 键或点中键，扔进收藏的文件夹</source>
+        <translation>Press ` or the middle button while dragging a file to drop it into a favorite folder</translation>
     </message>
     <message>
-        <source>就是 Esc 下面那个键。弹出一圈文件夹，往哪个方向松手就放进哪个</source>
+        <source>键就是 Esc 下面那个。弹出一圈文件夹，往哪个方向松手就放进哪个</source>
         <translation>The key under Esc. Your folders appear in a ring; let go toward the one you want</translation>
     </message>
 </context>
@@ -6317,8 +6317,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Typing while the file list has the focus searches with WinShun, in place of Explorer’s jump to a name by its first letters</translation>
     </message>
     <message>
-        <source>按住文件时按数字 1 左边那个键，收藏的文件夹围着指针弹出，朝哪个拖就放进哪个</source>
-        <translation>While holding files, press the key left of 1: your favorite folders come up round the pointer, and the files go into the one you drag toward</translation>
+        <source>按住文件时按数字 1 左边那个键或点鼠标中键，收藏的文件夹围着指针弹出，朝哪个拖就放进哪个</source>
+        <translation>While holding files, press the key left of 1 or click the middle button: your favorite folders come up round the pointer, and the files go into the one you drag toward</translation>
     </message>
     <message>
         <source>已安装的插件</source>
@@ -16991,8 +16991,8 @@ Content index: %5</translation>
         <translation>Favorites pie cannot open</translation>
     </message>
     <message>
-        <source>Esc 下面的 ` 键被另一个程序设成了快捷键，拖动文件时按它打不开圆盘。请在那个程序里换掉这个快捷键。</source>
-        <translation>Another program uses the ` key (below Esc) as its shortcut, so pressing it while dragging files cannot open the pie. Change that shortcut in the other program.</translation>
+        <source>Esc 下面的 ` 键被另一个程序设成了快捷键，拖动文件时按它打不开圆盘。请在那个程序里换掉这个快捷键；点鼠标中键也能打开。</source>
+        <translation>Another program uses the ` key (below Esc) as its shortcut, so pressing it while dragging files cannot open the pie. Change that shortcut in the other program; a middle click opens the pie too.</translation>
     </message>
 </context>
 <context>

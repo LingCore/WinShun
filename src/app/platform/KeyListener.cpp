@@ -41,6 +41,9 @@ constexpr std::array<UINT, 4> kDragKeyMods {0, MOD_SHIFT, MOD_CONTROL, MOD_CONTR
 constexpr int kDragPageHotkey = 0x5760;
 constexpr std::array<UINT, 4> kDragPageMods {0, MOD_SHIFT, MOD_CONTROL, MOD_CONTROL | MOD_SHIFT};
 constexpr UINT kDragPages = WM_APP + 75; // wParam: 1 hold the page keys, 0 let go (71-74: KeyListenerProtocol.h, kHookedKey)
+constexpr UINT kMiddleTaken = WM_APP + 76; // from mouseHook; wParam: 1 its press, 0 its release
+// Whose mouseHook the listener thread's is.
+thread_local KeyListener* t_middleOwner = nullptr;
 constexpr std::uint32_t kDragLookMs = 30;
 // The key pressed on a file before it was dragged: the drag started for it,
 // looked for every 20 ms, for up to 300.
@@ -445,6 +448,12 @@ LRESULT CALLBACK KeyListener::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         if (self)
             self->guardDragPages(wParam != 0);
         return 0;
+    case kMiddleTaken:
+        if (self && wParam != 0 && self->m_callbacks.dragMenu)
+            self->onDragKeyPressed(true);
+        else if (self && !self->m_middle.wanted)
+            self->guardMiddle(false); // the press's release was the last thing it was up for
+        return 0;
     case WM_CLOSE: {
         if (self && self->m_foregroundHook) {
             ::UnhookWinEvent(self->m_foregroundHook);
@@ -452,6 +461,8 @@ LRESULT CALLBACK KeyListener::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         if (self) {
             self->guardDragKey(false);
+            self->m_middle.taken = false; // no waiting for its release now
+            self->guardMiddle(false);
             self->guardDragPages(false);
         }
         if (self && self->keyboardWanted())
@@ -1013,7 +1024,8 @@ void KeyListener::onDrag(const RAWMOUSE& mouse)
             // without Windows' (startDrag).
             if (listsFiles(m_pressedWindow) || m_pressedInArke)
                 guardDragKey(true);
-        } else if (flags & (kAnyButtonDown & ~down)) {
+        } else if (flags & (kAnyButtonDown & ~down & ~(m_middleHook ? RI_MOUSE_MIDDLE_BUTTON_DOWN : 0))) {
+            // (The middle one, taken by mouseHook, is the pie's: onMiddle.)
             m_pressed = false; // another button too: not a plain drag
             guardDragKey(false);
             guardDragPages(false);
@@ -1064,28 +1076,33 @@ void KeyListener::onDragKey(const RAWKEYBOARD& key)
         onDragKeyPressed();
 }
 
-void KeyListener::onDragKeyPressed()
+// `middle`: the middle button's press (mouseHook) rather than the key.
+void KeyListener::onDragKeyPressed(bool middle)
 {
     if (m_starting)
         return;
     // Held on a file, with no drag to bring the pie into: not moved yet, or
     // Arke's own, which stays its own while the pointer is in its window.
-    if (m_dragKeyGuarded && m_pressed && !m_dragFound && (m_pressedInArke ? !oleDrag().capture : !m_dragging)) {
+    if ((m_dragKeyGuarded || middle) && m_pressed && !m_dragFound
+        && (m_pressedInArke ? !oleDrag().capture : !m_dragging)) {
+        m_startedByMiddle = middle;
         startDrag();
         return;
     }
     const DragSource source = oleDrag();
     if (!source.capture) {
-        if (m_dragKeyGuarded)
-            replayDragKey(); // not a drag after all: typed, as it would have been
+        if (middle)
+            replayMiddle(); // not a drag after all: clicked, as it would have been
+        else if (m_dragKeyGuarded)
+            replayDragKey(); // typed, likewise
         const bool primaryHeld = held(::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
         if (m_pressed || primaryHeld) {
             POINT pt {};
             ::GetPhysicalCursorPos(&pt);
-            log(std::format("Drop pie input: its key with the primary button held, but no file drag; pressed {}, "
+            log(std::format("Drop pie input: its {} with the primary button held, but no file drag; pressed {}, "
                             "moved {}, under pointer {}, foreground {}",
-                yesNo(m_pressed), yesNo(m_dragging), windowClass(::WindowFromPoint(pt)),
-                windowClass(::GetForegroundWindow())));
+                middle ? "middle button" : "key", yesNo(m_pressed), yesNo(m_dragging),
+                windowClass(::WindowFromPoint(pt)), windowClass(::GetForegroundWindow())));
         } else if (m_keyLog) {
             log("Key log: the drop pie's key, but no OLE drag is under way");
         }
@@ -1140,7 +1157,10 @@ KeyListener::DragSource KeyListener::oleDrag() const
 void KeyListener::guardDragKey(bool on)
 {
     const HWND window = m_window.load();
-    if (on == m_dragKeyGuarded || !window)
+    if (!window)
+        return;
+    guardMiddle(on); // the middle button goes with the key, another program's hotkey or not
+    if (on == m_dragKeyGuarded)
         return;
     if (!on) {
         for (int i = 0; i < static_cast<int>(kDragKeyMods.size()); ++i)
@@ -1170,6 +1190,52 @@ void KeyListener::guardDragKey(bool on)
     if (m_keyLog)
         log(std::format("Key log: a file list pressed or a drag begun: the drop pie's key (vk 0x{:02X}) held back as:{}", vk,
             held.empty() ? " nothing" : held));
+}
+
+// The middle button held back from the drag's source while a file is held,
+// for the pie (GitHub #723): left to it, Explorer ends the drag. Only a
+// low-level hook can, so one is up from the press on a list of files (or a
+// drag's start) until the button is let go, and any press it took is over.
+void KeyListener::guardMiddle(bool on)
+{
+    m_middle.wanted = on;
+    if (on && !m_middleHook) {
+        t_middleOwner = this;
+        m_middleHook = ::SetWindowsHookExW(WH_MOUSE_LL, &KeyListener::mouseHook, ::GetModuleHandleW(nullptr), 0);
+        if (!m_middleHook)
+            log(std::format("Drop pie input: no mouse hook for the middle button (error {})", ::GetLastError()));
+    } else if (!on && !m_middle.taken && m_middleHook) {
+        ::UnhookWindowsHookEx(std::exchange(m_middleHook, nullptr));
+    }
+}
+
+// On the listener thread, every mouse event of the system while installed:
+// only the middle button's is looked at, and only posted from here.
+LRESULT CALLBACK KeyListener::mouseHook(int code, WPARAM wParam, LPARAM lParam)
+{
+    KeyListener* self = t_middleOwner;
+    if (code == HC_ACTION && self && (wParam == WM_MBUTTONDOWN || wParam == WM_MBUTTONUP)) {
+        const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+        const bool primaryHeld = held(::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
+        if (self->m_middle.take(static_cast<UINT>(wParam), primaryHeld, isOwnInput(mouse.dwExtraInfo))) {
+            ::PostMessageW(self->m_window.load(), kMiddleTaken, wParam == WM_MBUTTONDOWN, 0);
+            return 1;
+        }
+    }
+    return ::CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// The middle button was taken, but no drag came of it: clicked after all
+// (marked as Win顺's, so not taken again).
+void KeyListener::replayMiddle()
+{
+    std::array<INPUT, 2> buttons {};
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+        buttons[i].type = INPUT_MOUSE;
+        buttons[i].mi.dwFlags = i == 0 ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP;
+        buttons[i].mi.dwExtraInfo = kOwnInput;
+    }
+    ::SendInput(static_cast<UINT>(buttons.size()), buttons.data(), sizeof(INPUT));
 }
 
 void KeyListener::holdDragPages(bool on)
@@ -1266,9 +1332,13 @@ void KeyListener::onStartDragTimer()
     endStartDrag();
     ::SetCursorPos(m_startFrom.x, m_startFrom.y);
     if (!source.capture) {
-        log(std::format("Drop pie input: its key on a file list, but no drag began within {} ms; source {}",
-            m_startTicks * kStartDragTickMs, windowClass(::WindowFromPoint(m_pressedAt))));
-        replayDragKey();
+        log(std::format("Drop pie input: its {} on a file list, but no drag began within {} ms; source {}",
+            m_startedByMiddle ? "middle button" : "key", m_startTicks * kStartDragTickMs,
+            windowClass(::WindowFromPoint(m_pressedAt))));
+        if (m_startedByMiddle)
+            replayMiddle();
+        else
+            replayDragKey();
         return;
     }
     m_dragFound = true;

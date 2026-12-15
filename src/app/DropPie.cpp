@@ -367,7 +367,7 @@ QString DropPie::keyTakenTitle()
 
 QString DropPie::keyTakenText()
 {
-    return tr("Esc 下面的 ` 键被另一个程序设成了快捷键，拖动文件时按它打不开圆盘。请在那个程序里换掉这个快捷键。");
+    return tr("Esc 下面的 ` 键被另一个程序设成了快捷键，拖动文件时按它打不开圆盘。请在那个程序里换掉这个快捷键；点鼠标中键也能打开。");
 }
 
 void DropPie::buttonReleased()
