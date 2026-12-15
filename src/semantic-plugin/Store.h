@@ -16,6 +16,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -92,7 +93,9 @@ private:
     bool load(); // the segments in the folder, in order
     bool mapSegment(const std::wstring& path);
     void unmapAll();
-    bool writeSegment(const std::vector<std::string>& records, std::uint32_t& number);
+    // `records` are written as they are (views: of the pending strings, or of
+    // mapped segments being compacted); `dims`: the vector size they have.
+    bool writeSegment(const std::vector<std::string_view>& records, std::uint32_t& number, std::uint32_t dims);
     std::uint32_t nextNumber() const;
     void kill(const std::string& key);
 

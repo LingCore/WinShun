@@ -8,6 +8,7 @@
 #include "Embedder.h"
 #include "Store.h"
 
+#include <QFile>
 #include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -200,6 +201,57 @@ private slots:
         QCOMPARE(store.passages(), std::size_t {50});
         QCOMPARE(store.stamps().at("C:\\f7.docx"), 29u);
         QCOMPARE(store.search(unit(32, 29 * 100 + 7), 1).front().path, std::string("C:\\f7.docx"));
+    }
+
+    // A segment damaged part-way (power cut after the rename, a disk that
+    // lied): the records before the bad one stay searchable and the ones it
+    // cut off are read again. The segment is never unmapped under records
+    // that still point into it (that was a crash in the first search).
+    void storeKeepsWhatPrecedesADamagedRecord()
+    {
+        QTemporaryDir dir;
+        const std::wstring folder = dir.path().toStdWString() + L"\\semantic";
+        const auto a = unit(64, 1);
+        const auto b = unit(64, 2);
+        {
+            Store store(folder);
+            QVERIFY(store.open("m"));
+            store.add(file("C:\\docs\\a.docx", 1, {a}));
+            store.add(file("C:\\docs\\b.pdf", 1, {b}));
+            QVERIFY(store.flush());
+        }
+        // A record is its type byte, the path's length (2 bytes), the path…
+        QFile segment(dir.path() + u"/semantic/seg-00000001.bin"_s);
+        QVERIFY(segment.open(QIODevice::ReadWrite));
+        QByteArray bytes = segment.readAll();
+        const qsizetype at = bytes.indexOf("C:\\docs\\b.pdf");
+        QVERIFY(at > 3);
+        bytes[at - 3] = 0x7F; // a type no record has
+        QVERIFY(segment.seek(0));
+        QCOMPARE(segment.write(bytes), bytes.size());
+        segment.close();
+
+        {
+            Store store(folder);
+            QVERIFY(store.open("m"));
+            QCOMPARE(store.files(), std::size_t {1});
+            QVERIFY(!store.stamps().contains("C:\\docs\\b.pdf")); // read again by the next pass
+            const std::vector<Hit> hits = store.search(a, 5); // reads the mapped segment
+            QCOMPARE(hits.size(), std::size_t {1});
+            QCOMPARE(hits.front().path, std::string("C:\\docs\\a.docx"));
+            QVERIFY(hits.front().score > 0.98f);
+            // Read again: written after the damaged one, found beside the first.
+            store.add(file("C:\\docs\\b.pdf", 2, {b}));
+            QVERIFY(store.flush());
+            QCOMPARE(store.files(), std::size_t {2});
+            QCOMPARE(store.search(b, 1).front().path, std::string("C:\\docs\\b.pdf"));
+            QCOMPARE(store.search(a, 1).front().path, std::string("C:\\docs\\a.docx"));
+        }
+        Store store(folder);
+        QVERIFY(store.open("m"));
+        QCOMPARE(store.files(), std::size_t {2});
+        QCOMPARE(store.search(b, 1).front().path, std::string("C:\\docs\\b.pdf"));
+        QCOMPARE(store.search(a, 1).front().path, std::string("C:\\docs\\a.docx"));
     }
 
     void providers()

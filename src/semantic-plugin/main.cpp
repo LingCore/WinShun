@@ -20,6 +20,7 @@
 
 #include "winshun.h"
 
+#include "CrashNote.h"
 #include "IdleTrim.h"
 #include "Chunker.h"
 #include "Embedder.h"
@@ -239,7 +240,18 @@ public:
         std::thread reader([this] { read(); });
         wsplugin::trimWhenIdle();
         while (const auto message = m_inbox.pop()) {
-            if (!handle(*message))
+            // What a request throws (no memory, a bug) answers that request
+            // with an error and the loop goes on, as the SDK's own does: a
+            // process that ends is restarted, and after three it is off.
+            bool more = true;
+            try {
+                more = handle(*message);
+            } catch (const std::exception& e) {
+                threw(*message, e.what());
+            } catch (...) {
+                threw(*message, "an exception that is not a std::exception");
+            }
+            if (!more)
                 break;
         }
         stopIndexer();
@@ -275,8 +287,28 @@ private:
 
     // ---- the lines -------------------------------------------------------------
 
+    // A request that threw: said in plugins.log and answered with an error,
+    // once (a notification has no id and gets none).
+    void threw(const Json& m, const char* what)
+    {
+        const std::string method = m["method"].toString();
+        winshun::debug("semantic: " + method + " threw: " + what);
+        try {
+            const Json& id = m["id"];
+            if (id.isNull() || method == "cancel")
+                return;
+            if (method == "shutdown")
+                respond(id, Json::Object {});
+            else
+                m_wire.send(Json::Object {{"id", id}, {"error", Json::Object {{"code", -32603}, {"message", "Internal error"}}}});
+        } catch (...) {
+            // Not even that: Win顺's wait for the answer runs out.
+        }
+    }
+
     void read()
     {
+        wsplugin::crashnote::guardThread();
         winshun::detail::LineReader reader(::GetStdHandle(STD_INPUT_HANDLE));
         std::string line;
         while (reader.next(line)) {
@@ -298,6 +330,7 @@ private:
     bool handle(const Json& m)
     {
         const Working working; // a query or action pages the vectors in; not trimmed from under it
+        wsplugin::crashnote::doing("answering a request");
         const std::string method = m["method"].toString();
         const Json& id = m["id"];
         const Json& params = m["params"];
@@ -737,7 +770,9 @@ private:
             int more = 0;
         };
         std::map<std::string, Copies> copies; // where + passage -> its row
+        wsplugin::crashnote::doing("searching the index (reads every mapped vector)");
         const std::vector<Hit> hits = m_store->search(vector, limit * 2);
+        wsplugin::crashnote::doing("answering a request");
         // Files about something else still get a score, well below the
         // best (measured 2026-10-13: the file looked for was never more
         // than 0.05 under the best, unrelated ones 15 % and more).
@@ -950,76 +985,106 @@ private:
 
     void indexLoop()
     {
+        wsplugin::crashnote::guardThread();
         std::string openedFor;
         int failures = 0;
+        int threw = 0;
         while (true) {
-            Provider p;
-            std::uint64_t generation = 0;
-            {
-                const std::lock_guard lock(m_mutex);
-                if (m_stop)
+            std::string what;
+            try {
+                if (!indexStep(openedFor, failures))
                     return;
-                p = m_provider;
-                generation = m_generation;
-            }
-            if (p.modelFromService) {
-                // The 本地模型 plugin's embedding model, asked every pass: with
-                // another one there the index is another one too.
-                std::string model;
-                if (const std::string error = localModel(p, chinese(), model); !error.empty()) {
-                    // Asked again soon: a question to this computer costs
-                    // nothing, and the model downloaded meanwhile (its card
-                    // is a click away) is taken up within half a minute.
-                    setPhase(Phase::Failed, error, true);
-                    rest(30s);
-                    continue;
-                }
-                const std::lock_guard lock(m_mutex);
-                if (m_generation != generation)
-                    continue;
-                setModel(m_provider, model);
-                p = m_provider;
-            }
-            if (!p.configured()) {
-                // Looked at again now and then: the card offers the local
-                // models once they are on this computer (reportNow).
-                setPhase(Phase::NoService);
-                rest(1min);
+                threw = 0;
                 continue;
+            } catch (const std::exception& e) {
+                what = e.what();
+            } catch (...) {
+                what = "an exception that is not a std::exception";
             }
-            if (openedFor != p.signature()) {
-                if (!m_store->open(p.signature())) {
-                    setPhase(Phase::Failed, zh("数据文件夹不能用", "The data folder cannot be used"));
-                    rest(24h);
-                    continue;
-                }
-                openedFor = p.signature();
-                m_absent.clear();
-            }
-            std::string failed;
-            {
-                const Working working; // listing, reading, embedding: touches pages all the time
-                failed = pass(p, generation);
-            }
-            if (failed.empty()) {
-                failures = 0;
-                rest(kPassEvery);
-            } else if (failed == kAgainSoon) {
-                failures = 0;
-                rest(kPassWhileSettling);
-            } else if (failed == "-") {
-                // Waiting for the user's yes, or for a service or the content
-                // index to be set up: until something changes. (A pass the
-                // settings cut short starts again at once.)
-                if (!changed(generation))
-                    rest(kPassEvery);
-            } else {
-                // Away or busy: again in a while, a longer one each time.
-                ++failures;
-                setPhase(Phase::Failed, failed);
-                rest(std::chrono::minutes(std::min(30, 1 << std::min(failures, 5))));
-            }
+            // No memory, a file the index cannot make sense of, a bug: said in
+            // plugins.log and on the card, tried again a while later (a
+            // longer one each time), instead of ending the process, which
+            // Win顺 restarts three times and then switches off.
+            winshun::debug("semantic: the indexer threw: " + what);
+            setPhase(Phase::Failed, zh("索引时出了意外错误，稍后自动重试：", "The index hit an unexpected error and will try again: ") + what);
+            openedFor.clear(); // the index is opened again, whatever state it was left in
+            ++threw;
+            rest(std::chrono::minutes(std::min(30, 1 << std::min(threw, 5))));
         }
+    }
+
+    // One round of the indexer's loop: false when it is to end.
+    bool indexStep(std::string& openedFor, int& failures)
+    {
+        Provider p;
+        std::uint64_t generation = 0;
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_stop)
+                return false;
+            p = m_provider;
+            generation = m_generation;
+        }
+        if (p.modelFromService) {
+            // The 本地模型 plugin's embedding model, asked every pass: with
+            // another one there the index is another one too.
+            std::string model;
+            if (const std::string error = localModel(p, chinese(), model); !error.empty()) {
+                // Asked again soon: a question to this computer costs
+                // nothing, and the model downloaded meanwhile (its card
+                // is a click away) is taken up within half a minute.
+                setPhase(Phase::Failed, error, true);
+                rest(30s);
+                return true;
+            }
+            const std::lock_guard lock(m_mutex);
+            if (m_generation != generation)
+                return true;
+            setModel(m_provider, model);
+            p = m_provider;
+        }
+        if (!p.configured()) {
+            // Looked at again now and then: the card offers the local
+            // models once they are on this computer (reportNow).
+            setPhase(Phase::NoService);
+            rest(1min);
+            return true;
+        }
+        if (openedFor != p.signature()) {
+            wsplugin::crashnote::doing("indexer: opening the stored vectors");
+            if (!m_store->open(p.signature())) {
+                setPhase(Phase::Failed, zh("数据文件夹不能用", "The data folder cannot be used"));
+                rest(24h);
+                return true;
+            }
+            openedFor = p.signature();
+            m_absent.clear();
+        }
+        std::string failed;
+        {
+            const Working working; // listing, reading, embedding: touches pages all the time
+            failed = pass(p, generation);
+            wsplugin::crashnote::doing("indexer: resting");
+        }
+        if (failed.empty()) {
+            failures = 0;
+            rest(kPassEvery);
+        } else if (failed == kAgainSoon) {
+            failures = 0;
+            rest(kPassWhileSettling);
+        } else if (failed == "-") {
+            // Waiting for the user's yes, or for a service or the content
+            // index to be set up: until something changes. (A pass the
+            // settings cut short starts again at once.)
+            if (!changed(generation))
+                rest(kPassEvery);
+        } else {
+            // Away or busy: again in a while, a longer one each time.
+            ++failures;
+            setPhase(Phase::Failed, failed);
+            rest(std::chrono::minutes(std::min(30, 1 << std::min(failures, 5))));
+        }
+        return true;
     }
 
     bool changed(std::uint64_t generation) const
@@ -1162,6 +1227,7 @@ private:
                 m_status.phase = has ? Phase::Ready : Phase::Counting;
         }
         publish(true);
+        wsplugin::crashnote::doing("indexer: listing documents");
         const IndexState index = indexState();
         if (index.loading)
             return waitForContent();
@@ -1269,6 +1335,7 @@ private:
             NewFile file;
             file.path = todo[i].path;
             file.stamp = todo[i].stamp;
+            wsplugin::crashnote::doing("indexer: reading a document's text");
             if (const auto text = textOf(todo[i].path)) {
                 const std::vector<Passage> parts = passages(*text);
                 if (!parts.empty()) {
@@ -1277,7 +1344,9 @@ private:
                     std::vector<std::string> inputs;
                     for (const Passage& part : parts)
                         inputs.push_back(name + "\n" + part.text);
+                    wsplugin::crashnote::doing("indexer: asking the model for vectors");
                     const Embedded e = embed(p, inputs, false, chinese());
+                    wsplugin::crashnote::doing("indexer: storing vectors");
                     if (!e.error.empty() && !e.badInput) {
                         m_store->flush();
                         return e.error;
@@ -1303,6 +1372,7 @@ private:
             if (p.local && userIdleSeconds() < kUserAwaySec)
                 rest(2 * (std::chrono::steady_clock::now() - started));
         }
+        wsplugin::crashnote::doing("indexer: writing and compacting the stored vectors");
         m_store->flush();
         m_store->compactIfWorth();
         setPhase(Phase::Ready);
@@ -1349,5 +1419,6 @@ private:
 
 int main()
 {
+    wsplugin::crashnote::install(); // where it died, in plugins.log
     return semantic::Semantic().run();
 }

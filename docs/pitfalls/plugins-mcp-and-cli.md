@@ -76,6 +76,11 @@
 - **标签顺序不能信 `IShellWindows`（#273）、关机禁写会话与全局原子判首次登录**：`IShellWindows` 复用关闭槽位、`ShellTabWindowClass` 是 Z 序 → 多标签窗稳定后用 UIA `FindAll(ControlType == TabItem)` 按顺序匹配 `InternalGetWindowText`；`SM_SHUTTINGDOWN != 0` 或 `GetShellWindow() == nullptr` 禁写会话；用窗口站全局原子 `WinShun.ExplorerTabs.Logon` 加外壳运行 ≤10 min 区分首次登录与插件重启。
 - **“上次的标签页”是刚关掉的窗口，不是上次登录留下的（#567/#565）**：只记“上次登录留下的”时，不重启的电脑上关窗再恢复，拿到的是几天前的标签页 → `Session::closed` 按“一次关闭”记最近 5 组（两次查看之间消失的窗口算一组，登录结束时还开着的也算一组；窗口用 HWND 认，标签页全在别的窗口里的算被并走、不算关闭；从文件读回的窗口没有 HWND，插件重启后不补记）。写文件用独立的 `closed` / `closedwindow` / `closedtab` 行，旧版插件整行跳过。查看间隔 1.5 s、连续两次相同才问资源管理器，所以关窗后马上查询时由 `Keeper::closed()` 当场用 `IsWindow` 核对补记，否则恢复出来的是更早的一组。“再打开资源管理器时带回”只认“上一次查看没有窗口、这一次有”，关了马上又开（两次查看之间）不触发，免得把 `Ctrl+N` 换窗口误当成重新打开；自己恢复出来的窗口在 `restoreNow` 末尾重记一次查看结果，不会再触发一轮。实机检查 `tools/verify-explorer-tabs-session.ps1`（空闲时跑，会开关资源管理器窗口）。
 
+### 按意思找（`winshun.semantic`）
+
+- **向量段只读映射：坏段要留着，整理不能整份复制（1.3.4，“老是崩溃”）**：`Store::mapSegment` 遇到不认识的记录类型就 `return false`，段随之解除映射，而它前面的记录已经指向这段内存，下一次搜索读到已释放的页，插件以 `c0000005` 退出（`storeKeepsWhatPrecedesADamagedRecord` 复现）→ 坏记录之前的保留、这段照常挂上，坏记录对应的文件下一轮重读。`compactIfWorth` 原先把所有存活记录复制进内存再写新段，瞬时占用等于整份索引（32,000 段落、41 MB 的索引实测多占 39 MB，4 万文件的索引按比例是几百 MB，推算未实测；内存紧的电脑上 `std::bad_alloc` 即崩）→ 改为按 `string_view` 直接从映射读着写，持共享锁（别的线程不拿写锁），实测多占 0.5 MB。读映射页失败（磁盘或网络位置出错）仍会 `c0000006`，没有另做防护，见下一条的 `crash:` 行里有没有这个码。
+- **崩溃只留退出码，插件没法说明死在哪（1.3.4）**：宿主把插件最后 20 行 stderr 记进 `plugins.log`（诊断包带它的最新 256 KB），但这个插件原先不写任何东西，只剩“崩溃（退出码 N）”。现在 `src/plugins-common/CrashNote.h`（`install()`、每个线程开头 `guardThread()`、`doing("…")` 记“正在做什么”）在未处理异常和 `std::terminate` 时写 `crash:` 行：异常码与模块偏移（`c0000006` 会写“映射文件的页读不出来”和状态码）、线程、正在做什么、至多 12 帧调用栈；偏移按该版本的符号还原（见“闪退（`abort()` / WER）、卡死（`UiStallWatch`）与符号还原”）。请求循环和索引线程里抛出的异常（内存不足、坏数据、bug）改为答一个错误、卡片显示“索引时出了意外错误，稍后自动重试”并按 2/4/8…30 分钟退避，不再让进程退出（宿主 5 分钟内崩三次就停用插件）。`std::set_terminate` 按线程生效，新开线程要自己 `guardThread()`；C 运行库的 fast-fail 和栈溢出没人能写，只剩退出码。
+
 ### 图片文字搜索（`winshun.ocr-search`）
 
 - **`PROCESS_MODE_BACKGROUND_BEGIN` 暗设 32 MB 工作集硬上限**：进程后台模式强加 32 MB 工作集上限致 ONNX 狂缺页慢 2.5 倍、HEIF/AV1 WIC `CopyPixels` 报 `E_OUTOFMEMORY` → 进入前保存上下限与标志，进入后立刻 `SetProcessWorkingSetSizeEx` 还原（`OcrWorker::enterBackground()`）。

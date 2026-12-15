@@ -264,8 +264,14 @@ bool Store::mapSegment(const std::wstring& path)
         kill(key);
         if (type == kRemovedRecord)
             continue;
-        if (type != kFileRecord)
-            return false;
+        // A record this reader does not know: the segment is damaged from here
+        // on. What came before it is already pointed to, so the segment stays
+        // mapped (returning here would unmap it under those records: the next
+        // search read freed pages). The file of this record is read again.
+        if (type != kFileRecord) {
+            r.ok = false;
+            break;
+        }
         File file;
         file.path = path8;
         file.stamp = stamp;
@@ -273,8 +279,10 @@ bool Store::mapSegment(const std::wstring& path)
         file.offset = static_cast<std::size_t>(start - segment->base);
         file.firstPassage = static_cast<std::uint32_t>(m_passages.size());
         const auto count = r.get<std::uint16_t>();
-        if (count > 0 && dims == 0)
-            return false;
+        if (count > 0 && dims == 0) { // passages without a vector size: damaged, as above
+            r.ok = false;
+            break;
+        }
         const auto fileIndex = static_cast<std::uint32_t>(m_files.size());
         for (std::uint16_t k = 0; k < count && r.ok; ++k) {
             Passage p {};
@@ -382,17 +390,17 @@ std::uint32_t Store::nextNumber() const
     return n + 1;
 }
 
-bool Store::writeSegment(const std::vector<std::string>& records, std::uint32_t& number)
+bool Store::writeSegment(const std::vector<std::string_view>& records, std::uint32_t& number, std::uint32_t dims)
 {
     const std::wstring tmp = m_folder + L"\\" + segmentName(number, L"tmp");
     const std::wstring bin = m_folder + L"\\" + segmentName(number, L"bin");
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         std::string header(kMagic, sizeof kMagic);
-        put(header, m_dims != 0 ? m_dims : m_pendingDims);
+        put(header, dims);
         put(header, static_cast<std::uint32_t>(records.size()));
         out.write(header.data(), static_cast<std::streamsize>(header.size()));
-        for (const std::string& r : records)
+        for (const std::string_view r : records)
             out.write(r.data(), static_cast<std::streamsize>(r.size()));
         if (!out.flush())
             return false;
@@ -408,15 +416,18 @@ bool Store::flush()
 {
     std::vector<std::string> records;
     std::uint32_t number = 0;
+    std::uint32_t dims = 0;
     {
         const std::unique_lock lock(m_mutex);
         if (m_pending.empty())
             return true;
         records.swap(m_pending);
         number = nextNumber();
+        dims = m_dims != 0 ? m_dims : m_pendingDims;
     }
     // Written without the lock: searches go on meanwhile.
-    if (!writeSegment(records, number)) {
+    const std::vector<std::string_view> views(records.begin(), records.end());
+    if (!writeSegment(views, number, dims)) {
         const std::unique_lock lock(m_mutex);
         m_pending.insert(m_pending.begin(), records.begin(), records.end());
         return false;
@@ -427,10 +438,13 @@ bool Store::flush()
 
 bool Store::compactIfWorth()
 {
-    std::vector<std::string> records;
     std::uint32_t number = 0;
     std::vector<std::wstring> old;
     {
+        // Held while the new segment is written: its records are read straight
+        // from the mapped ones, not copied first (the copy was the size of the
+        // whole index: hundreds of MB at once for tens of thousands of files).
+        // Nothing else takes the write lock but the thread that is here.
         const std::shared_lock lock(m_mutex);
         const std::size_t total = m_passages.size();
         const bool many = m_segments.size() > kMostSegments;
@@ -438,6 +452,7 @@ bool Store::compactIfWorth()
         const bool deadFiles = m_files.size() > 2 * m_byPath.size() + 1000;
         if (!many && !dead && !deadFiles)
             return true;
+        std::vector<std::string_view> records;
         records.reserve(m_byPath.size());
         for (const File& f : m_files) {
             if (f.live)
@@ -446,9 +461,9 @@ bool Store::compactIfWorth()
         for (const Segment* s : m_segments)
             old.push_back(s->path);
         number = nextNumber();
+        if (!writeSegment(records, number, m_dims != 0 ? m_dims : m_pendingDims))
+            return false;
     }
-    if (!writeSegment(records, number))
-        return false;
     const std::unique_lock lock(m_mutex);
     unmapAll();
     for (const std::wstring& path : old)
