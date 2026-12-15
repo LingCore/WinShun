@@ -1203,6 +1203,18 @@ void ClipboardWatcher::read()
             std::memcpy(&value, flag.constData(), sizeof value);
         if (value == 0 && !testCopy) {
             diagnostic[u"outcome"_s] = u"history-excluded"_s;
+            // This flag alone (a password manager's copy has the monitoring
+            // one too and left above): who wrote the copy and with which
+            // formats stays in the diagnostics, never the text. Without it a
+            // report of copies missing from the history cannot say whose
+            // marks they are (官网 ebdf7a67: uTools).
+            bool formatsTruncated = false;
+            DWORD formatsError = ERROR_SUCCESS;
+            diagnostic[u"formats"_s] = diagnosticFormats(f, formatsTruncated, formatsError);
+            diagnostic[u"formats_truncated"_s] = formatsTruncated;
+            diagnostic[u"formats_error"_s] = static_cast<qint64>(formatsError);
+            diagnostic[u"source_pid"_s] = static_cast<qint64>(pid);
+            diagnostic[u"source_exe"_s] = sourceExe;
             return;
         }
     }

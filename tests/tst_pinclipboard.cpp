@@ -434,8 +434,20 @@ private slots:
         const auto event = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject();
         QCOMPARE(event[u"outcome"_s].toString(), outcome);
         QVERIFY(!event.contains(u"unicode_text"_s));
-        QVERIFY(!event.contains(u"formats"_s));
-        QVERIFY(!event.contains(u"source_exe"_s));
+        QVERIFY(!QJsonDocument(event).toJson().contains("PRIVATE_"));
+        if (outcome == u"history-excluded"_s) {
+            // The history flag alone: whose copy it is and which formats it came with
+            // are kept (官网 ebdf7a67, uTools), the text is not.
+            QVERIFY(event.contains(u"source_exe"_s));
+            QVERIFY(event.contains(u"source_pid"_s));
+            bool sawFlag = false;
+            for (const auto entry : event[u"formats"_s].toArray())
+                sawFlag = sawFlag || entry.toObject()[u"name"_s].toString() == u"CanIncludeInClipboardHistory"_s;
+            QVERIFY(sawFlag);
+        } else {
+            QVERIFY(!event.contains(u"formats"_s));
+            QVERIFY(!event.contains(u"source_exe"_s));
+        }
         QCOMPARE(captures.load(), 0);
     }
 
