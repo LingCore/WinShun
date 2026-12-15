@@ -368,6 +368,22 @@ private slots:
             && state.value(QStringLiteral("name")).toString() == draft, 3000);
         const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         const auto uninit = qScopeGuard([&] { if (SUCCEEDED(com)) ::CoUninitialize(); });
+        // A folder is revealed by Ctrl+Enter or Ctrl+click: Ctrl is still down
+        // as the row is found, and let go afterwards (GitHub #730).
+        const bool gesture = !folderName.isEmpty() && visible;
+        const auto key = [](WORD vk, DWORD flags) {
+            INPUT in {};
+            in.type = INPUT_KEYBOARD;
+            in.ki.wVk = vk;
+            in.ki.dwFlags = flags;
+            ::SendInput(1, &in, sizeof(in));
+        };
+        const auto letGo = qScopeGuard([&] {
+            if (gesture && (::GetAsyncKeyState(VK_CONTROL) & 0x8000))
+                key(VK_CONTROL, KEYEVENTF_KEYUP);
+        });
+        if (gesture)
+            key(VK_CONTROL, 0);
         QVERIFY(fd::revealFile(window, file.toStdWString()));
         QTRY_COMPARE_WITH_TIMEOUT(read().value(QStringLiteral("folder")).toString(), target, 3000);
         const auto marker = [] { return ::FindWindowW(L"WinShun.DialogFileHighlight", nullptr); };
@@ -416,12 +432,28 @@ private slots:
         }
         QCOMPARE(read().value(QStringLiteral("name")).toString(), draft);
         QVERIFY(::IsWindowVisible(window));
-        // A folder's frame stays until the next input (at most 8 s), a file's goes after 1.5 s.
-        if (!folderName.isEmpty() && visible) {
-            QTest::qWait(2300);
-            QVERIFY(marker() != nullptr);
+        // A folder's frame stays until the next press (at most 8 s), a file's
+        // goes after 1.5 s. Letting go of the gesture's keys and moving the
+        // pointer are not a press.
+        if (gesture) {
+            key(VK_CONTROL, KEYEVENTF_KEYUP);
+            QTest::qWait(300);
+            QVERIFY2(marker() != nullptr, "the frame went with the gesture's own Ctrl let go");
+            for (const LONG step : {3L, -3L}) {
+                INPUT move {};
+                move.type = INPUT_MOUSE;
+                move.mi.dx = step;
+                move.mi.dwFlags = MOUSEEVENTF_MOVE;
+                ::SendInput(1, &move, sizeof(move));
+                QTest::qWait(120);
+            }
+            QTest::qWait(2000);
+            QVERIFY2(marker() != nullptr, "the frame went with the pointer moved");
+            key(VK_F13, 0); // the next thing done
+            key(VK_F13, KEYEVENTF_KEYUP);
+            QTRY_VERIFY_WITH_TIMEOUT(!marker(), 1000);
         }
-        QTRY_VERIFY_WITH_TIMEOUT(!marker(), folderName.isEmpty() ? 2200 : 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!marker(), 2200);
         if (!draft.isEmpty()) {
             // Now the test user clicks Save. The dialog returns a path without creating it.
             QVERIFY(::PostMessageW(window, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED),

@@ -22,6 +22,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <bitset>
 #include <chrono>
 #include <concepts>
 #include <initializer_list>
@@ -452,22 +453,65 @@ std::wstring uniqueFileLabel(const std::wstring& path, size_t slash)
     return found && ::GetLastError() == ERROR_NO_MORE_FILES ? label : std::wstring();
 }
 
-DWORD lastInput()
+// The keys and mouse buttons down now.
+std::bitset<256> downKeys()
 {
-    LASTINPUTINFO input {sizeof(input)};
-    ::GetLastInputInfo(&input);
-    return input.dwTime;
+    std::bitset<256> down;
+    for (int vk = 1; vk < 255; ++vk)
+        down[static_cast<std::size_t>(vk)] = (::GetAsyncKeyState(vk) & 0x8000) != 0;
+    return down;
 }
+
+// Whether the user has done something since this was made: a key or a button
+// pressed, the wheel turned. Not the keys and buttons then held being let go
+// (Ctrl of Ctrl+Enter or of Ctrl+click, GitHub #730), and not the pointer
+// moved. Asked again and again, or once.
+class NextPress {
+public:
+    bool happened()
+    {
+        const std::bitset<256> before = std::exchange(m_down, downKeys());
+        const DWORD earlier = std::exchange(m_input, lastInput());
+        const bool input = m_input != earlier;
+        const POINT at = std::exchange(m_at, cursor());
+        if ((m_down & ~before).any())
+            return true;
+        if ((m_held &= m_down).any())
+            return false; // the gesture is not over yet: its keys repeat
+        // No key changed and the pointer where it was: the wheel, or a tap
+        // between two looks.
+        return input && (before & ~m_down).none() && at.x == m_at.x && at.y == m_at.y;
+    }
+
+private:
+    static DWORD lastInput()
+    {
+        LASTINPUTINFO input {sizeof(input)};
+        ::GetLastInputInfo(&input);
+        return input.dwTime;
+    }
+    static POINT cursor()
+    {
+        POINT at {};
+        ::GetCursorPos(&at);
+        return at;
+    }
+
+    DWORD m_input = lastInput();
+    POINT m_at = cursor();
+    std::bitset<256> m_down = downKeys();
+    std::bitset<256> m_held = m_down;
+};
 
 // Selecting the Shell row can make Save return that path even after WM_SETTEXT
 // restores the displayed draft. Mark its screen bounds without taking selection
-// or focus. The short-lived frame (until `lifetimeMs`, or the next input) belongs to our
-// GUI thread and passes input through.
-void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD input, int lifetimeMs)
+// or focus. The short-lived frame (until `lifetimeMs`, or the next press)
+// belongs to our GUI thread and passes input through.
+void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, NextPress since, int lifetimeMs)
 {
-    QMetaObject::invokeMethod(qApp, [=] {
+    QMetaObject::invokeMethod(qApp, [=]() mutable {
         RECT now {};
-        if (::GetForegroundWindow() != dialog || !::IsChild(dialog, view) || lastInput() != input
+        if (::GetForegroundWindow() != dialog || !::IsChild(dialog, view) || since.happened()
             || !::GetWindowRect(view, &now) || !::EqualRect(&now, &viewport))
             return;
         static const ATOM frameClass = [] {
@@ -501,9 +545,9 @@ void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD in
         ::SetWindowPos(frame, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         auto* timer = new QTimer(qApp);
         QObject::connect(timer, &QObject::destroyed, [frame] { ::DestroyWindow(frame); });
-        QObject::connect(timer, &QTimer::timeout, timer, [=, end = QDeadlineTimer(lifetimeMs)] {
+        QObject::connect(timer, &QTimer::timeout, timer, [=, end = QDeadlineTimer(lifetimeMs)]() mutable {
             RECT now {};
-            if (end.hasExpired() || ::GetForegroundWindow() != dialog || lastInput() != input
+            if (end.hasExpired() || ::GetForegroundWindow() != dialog || since.happened()
                 || !::GetWindowRect(view, &now) || !::EqualRect(&now, &viewport))
                 timer->deleteLater();
         });
@@ -1082,7 +1126,7 @@ bool revealFile(HWND dialog, const std::wstring& path)
     if (!crumbBar(dialog) || !box)
         return goTo(dialog, folder); // legacy and app-specific folder navigation
 
-    const DWORD input = lastInput();
+    NextPress sinceAsked;
     const auto original = readControlText(box);
     if (!original || !goTo(dialog, folder))
         return false;
@@ -1092,7 +1136,7 @@ bool revealFile(HWND dialog, const std::wstring& path)
     };
     if (!waitFor([&] { return stillHere() || ::GetForegroundWindow() != dialog; }, 1000ms, 50ms) || !stillHere())
         return true; // navigation was dispatched; never mark a row in a different folder
-    if (!original->empty() && lastInput() == input && readControlText(box) == L"" && !setFileName(dialog, *original))
+    if (!original->empty() && !sinceAsked.happened() && readControlText(box) == L"" && !setFileName(dialog, *original))
         return false;
 
     const std::wstring label = uniqueFileLabel(path, slash);
@@ -1118,8 +1162,8 @@ bool revealFile(HWND dialog, const std::wstring& path)
             return false;
         // Framed, never selected, a folder too: with a folder selected in the list, Save goes
         // INTO it instead of saving (tst_filedialog revealInSaveDialog). The frame of a folder
-        // stays until the next input, so that it is seen where it sits among the others.
-        showFileHighlight(dialog, view, visible, viewport, lastInput(), folderRow ? 8000 : 1500);
+        // stays until the next press, so that it is seen where it sits among the others.
+        showFileHighlight(dialog, view, visible, viewport, NextPress(), folderRow ? 8000 : 1500);
         return true;
     }, 1000ms, 80ms);
     return true;
