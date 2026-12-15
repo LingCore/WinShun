@@ -19939,6 +19939,13 @@ Run it with normal rights to preview this file</translation>
             <numerusform>%n plugins; list from %1</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n 个插件；没连上插件库，这是安装包自带的列表</source>
+        <translation>
+            <numerusform>%n plugin; the library could not be reached, this is the list that came with the setup</numerusform>
+            <numerusform>%n plugins; the library could not be reached, this is the list that came with the setup</numerusform>
+        </translation>
+    </message>
     <message>
         <source>没看懂插件列表，过一会儿再试。</source>
         <translation>Couldn’t read the plugin list. Try again in a while.</translation>

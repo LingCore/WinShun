@@ -403,6 +403,8 @@ QString PluginGallery::status() const
         return n > 0 ? tr("%n 个插件；正在获取最新的列表…", "", n) : tr("正在获取插件列表…");
     if (!m_hasIndex)
         return {}; // `problem` says why
+    if (m_offlineList)
+        return tr("%n 个插件；没连上插件库，这是安装包自带的列表", "", n);
     if (m_fetchedThisRun.isValid() || !m_listTime.isValid())
         return tr("%n 个插件", "", n);
     const QLocale locale(m_settings->m_locale);
@@ -459,10 +461,16 @@ void PluginGallery::finishFetch(const QString& from, const gallery::Fetched& fet
     if (!index) {
         m_problem = fetched.status == 200 ? tr("没看懂插件列表，过一会儿再试。") : networkProblem(fetched);
         m_problemIsConnection = connectionFailed(fetched);
-        qWarning().noquote() << "Plugin library: no list from" << from << fetched.status << fetched.error << error;
+        // Nothing kept of the published list to show: the complete offline
+        // setup's own, if this one came with it (a PC without GitHub).
+        const bool offline = (!m_hasIndex || m_offlineList) && useOfflineList();
+        (offline ? qInfo() : qWarning()).noquote() << "Plugin library: no list from" << from << fetched.status << fetched.error << error;
+        if (offline)
+            return;
         emit stateChanged();
         return;
     }
+    m_offlineList = false;
     m_fetchedThisRun.start();
     m_problem.clear();
     m_problemIsConnection = false;
@@ -479,6 +487,31 @@ void PluginGallery::finishFetch(const QString& from, const gallery::Fetched& fet
         m_updates->setList(fetched.body); // for the badge: hints, never installed from
     rebuild();
     emit stateChanged();
+}
+
+// The offline setup's list (gallery::readOffline): its packages are files
+// beside it, checked against its entries as any package is. Not kept as the
+// published list's copy, and not what the background updates look at.
+bool PluginGallery::useOfflineList()
+{
+    const QString path = gallery::offlineIndexPath(QCoreApplication::applicationDirPath());
+    QString error;
+    std::optional<gallery::Index> offline = gallery::readOffline(path, &error);
+    if (!offline) {
+        if (QFileInfo::exists(path))
+            qWarning().noquote() << "Plugin library: the offline list is no use:" << path << error;
+        return false;
+    }
+    qInfo().noquote() << "Plugin library: showing the offline list" << path << "-" << offline->items.size() << "plugins";
+    m_index = std::move(*offline);
+    m_hasIndex = true;
+    m_offlineList = true;
+    m_fetchedThisRun.start(); // not asked for again at every install on a PC that has no way out (each try waits for its timeouts)
+    m_problem.clear();
+    m_problemIsConnection = false;
+    rebuild();
+    emit stateChanged();
+    return true;
 }
 
 QString PluginGallery::categoryLabel(QStringView key)

@@ -258,6 +258,7 @@ private:
     bool keeping() const; // the list is the published one: its copy is kept
     QString cachePath() const;
     void readCache();
+    bool useOfflineList(); // the offline setup's list stands in for the published one; false: there is none
     void finishFetch(const QString& source, const plugin::gallery::Fetched& fetched);
     void finishDownload(const QString& id, const Download& download);
     void setRowProgress(const QString& id, double progress);
@@ -267,6 +268,7 @@ private:
     PluginSettings* m_settings;
     plugin::gallery::Index m_index;
     bool m_hasIndex = false;
+    bool m_offlineList = false; // m_index is the offline setup's list: no published one could be had
     QDateTime m_listTime; // when the list shown was fetched (the kept copy's time until this run fetches it)
     QElapsedTimer m_fetchedThisRun; // invalid: not fetched in this run
     bool m_cacheRead = false;

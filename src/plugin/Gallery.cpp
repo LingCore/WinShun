@@ -396,4 +396,36 @@ QString saveTemporary(const Item& item, const QByteArray& package, QString* erro
     return path;
 }
 
+QString offlineIndexPath(const QString& programDir)
+{
+    const QString given = qEnvironmentVariable("WINSHUN_PLUGIN_OFFLINE");
+    const QString folder = given.isEmpty() ? QDir(programDir).filePath(QString(kOfflineFolder)) : given;
+    return QDir::toNativeSeparators(QDir(folder).filePath(u"index.json"_s));
+}
+
+std::optional<Index> readOffline(const QString& indexPath, QString* error)
+{
+    const auto fail = [error](const QString& why) {
+        if (error)
+            *error = why;
+        return std::nullopt;
+    };
+    QFile file(indexPath);
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(file.errorString());
+    if (file.size() > kMaxIndexBytes)
+        return fail(u"too big for a list"_s);
+    std::optional<Index> index = parse(file.readAll(), indexPath, error);
+    if (!index)
+        return std::nullopt;
+    // Packages that are files, there: a list of the web's is not this one.
+    const auto gone = [&](const Item& item) { return isWeb(item.url) || !QFileInfo(item.url).isFile(); };
+    const std::size_t before = index->items.size();
+    std::erase_if(index->items, gone);
+    index->skipped += static_cast<int>(before - index->items.size());
+    if (index->items.empty())
+        return fail(u"no package of it is here"_s);
+    return index;
+}
+
 } // namespace ws::plugin::gallery

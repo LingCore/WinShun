@@ -20076,6 +20076,14 @@
             <numerusform>%n плагинов. Список получен %1</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n 个插件；没连上插件库，这是安装包自带的列表</source>
+        <translation>
+            <numerusform>%n плагин. Библиотека недоступна, это список из установщика</numerusform>
+            <numerusform>%n плагина. Библиотека недоступна, это список из установщика</numerusform>
+            <numerusform>%n плагинов. Библиотека недоступна, это список из установщика</numerusform>
+        </translation>
+    </message>
     <message>
         <source>没看懂插件列表，过一会儿再试。</source>
         <translation>Не смог прочитать список плагинов. Попробуйте позже.</translation>

@@ -3756,6 +3756,87 @@ private slots:
         QVERIFY(QFile::remove(saved));
     }
 
+    // The offline setup's library (官网 反馈: a PC in an intranet reaches no GitHub):
+    // library-plugins\offline\index.json beside the packages it lists
+    // (tools/make_offline_library.py). Its entries are the published list's kind;
+    // only those whose package is a file there are kept, and each package is
+    // checked against its entry as any is.
+    void galleryOfflineList()
+    {
+        namespace gallery = ws::plugin::gallery;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString offline = dir.path() + u"/library-plugins/offline"_s;
+        QVERIFY(QDir().mkpath(offline));
+        const QString present = offline + u"/test.one-1.0.0.wsplugin"_s;
+        QVERIFY(writeZip(present, {{u"plugin.json"_s, zeroManifest(u"test.one"_s, u"1.0.0"_s)}}));
+        QFile file(present);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        file.close();
+        const QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        const auto entry = [&](const QString& id, const QString& url, const QString& hash, qint64 size) {
+            return QJsonObject {{u"id"_s, id}, {u"name"_s, QJsonObject {{u"zh"_s, u"库"_s}, {u"en"_s, u"Lib"_s}}}, {u"version"_s, u"1.0.0"_s},
+                {u"review"_s, u"official"_s}, {u"url"_s, url}, {u"sha256"_s, hash}, {u"size"_s, static_cast<double>(size)}};
+        };
+        const auto writeList = [&](const QJsonArray& entries) {
+            QFile list(offline + u"/index.json"_s);
+            return list.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && list.write(QJsonDocument(QJsonObject {{u"schema"_s, 1}, {u"plugins"_s, entries}}).toJson()) > 0;
+        };
+        const QString indexPath = gallery::offlineIndexPath(dir.path());
+        QCOMPARE(QDir::fromNativeSeparators(indexPath), QDir::fromNativeSeparators(offline + u"/index.json"_s));
+
+        // None there, then one that is no list.
+        QString error;
+        QVERIFY(!gallery::readOffline(indexPath, &error) && !error.isEmpty());
+        QFile bad(indexPath);
+        QVERIFY(bad.open(QIODevice::WriteOnly) && bad.write("[]") > 0);
+        bad.close();
+        QVERIFY(!gallery::readOffline(indexPath, &error));
+
+        // One package there; one named but not there; one on the web (an offline list has none of those).
+        QVERIFY(writeList({entry(u"test.one"_s, u"test.one-1.0.0.wsplugin"_s, sha, bytes.size()),
+            entry(u"test.gone"_s, u"test.gone-1.0.0.wsplugin"_s, sha, bytes.size()),
+            entry(u"test.web"_s, u"https:"_s + u"//example.com/test.web-1.0.0.wsplugin"_s, sha, bytes.size())}));
+        const std::optional<gallery::Index> index = gallery::readOffline(indexPath, &error);
+        QVERIFY2(index.has_value(), qPrintable(error));
+        QCOMPARE(index->items.size(), 1u);
+        QCOMPARE(index->skipped, 2);
+        const gallery::Item& one = index->items[0];
+        QCOMPARE(one.id, u"test.one"_s);
+        QCOMPARE(one.url, QDir::toNativeSeparators(present)); // beside the list
+        QVERIFY(one.review == gallery::Review::Official && !one.needsReviewConsent());
+
+        // The package: read from its file, checked, installable. A changed one is turned down.
+        const gallery::Fetched fetched = gallery::fetchPackage(one, {});
+        QCOMPARE(fetched.status, 200);
+        QCOMPARE(fetched.body, bytes);
+        QVERIFY(gallery::check(one, fetched.body) == gallery::Problem::None);
+        const QString saved = gallery::saveTemporary(one, fetched.body, &error);
+        QVERIFY2(!saved.isEmpty(), qPrintable(error));
+        std::optional<install::Candidate> candidate = install::inspect(saved);
+        QVERIFY(candidate && candidate->manifest.has_value());
+        QCOMPARE(candidate->manifest->id, u"test.one"_s);
+        install::discard(*candidate);
+        QVERIFY(QFile::remove(saved));
+        QVERIFY(writeList({entry(u"test.one"_s, u"test.one-1.0.0.wsplugin"_s, QString(64, u'0'), bytes.size())}));
+        const std::optional<gallery::Index> changed = gallery::readOffline(indexPath, &error);
+        QVERIFY(changed.has_value());
+        const gallery::Fetched notIt = gallery::fetchPackage(changed->items[0], {}); // a file is read as it is: the install checks it
+        QVERIFY(gallery::check(changed->items[0], notIt.body) == gallery::Problem::HashMismatch);
+
+        // Nothing of the list there: no list at all.
+        QVERIFY(writeList({entry(u"test.gone"_s, u"test.gone-1.0.0.wsplugin"_s, sha, bytes.size())}));
+        QVERIFY(!gallery::readOffline(indexPath, &error));
+
+        // A folder given stands for the program's (WINSHUN_PLUGIN_OFFLINE, for tests and previews).
+        qputenv("WINSHUN_PLUGIN_OFFLINE", QFile::encodeName(QDir::toNativeSeparators(dir.path())));
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_PLUGIN_OFFLINE"); });
+        QCOMPARE(QDir::fromNativeSeparators(gallery::offlineIndexPath(u"C:/elsewhere"_s)),
+            QDir::fromNativeSeparators(dir.path() + u"/index.json"_s));
+    }
+
     // ---- the plugin list's signature, updates (IndexSignature.h, Updates.h) -------
     void indexSignatureInterop()
     {
