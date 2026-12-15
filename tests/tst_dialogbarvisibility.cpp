@@ -313,6 +313,31 @@ private slots:
         QCOMPARE(barTopUnder(1072, 1000, 1072, 6, 66), std::nullopt); // down to the screen's edge
     }
 
+    // The line that asks under the bar ("以后自动转到资源管理器的文件夹？") is
+    // part of it: a dialog low on the screen left it room only above the bar,
+    // over the dialog's buttons. At 150% as above, the line 60 px. The bar and
+    // the line go in the work area or over the taskbar; the bar comes up over
+    // the dialog's edge for the line by a quarter of itself at most; else not
+    // under the dialog (beside it, or the dialog is made room by), and the line
+    // never goes above where the screen has room under the bar.
+    void theLineThatAsksHasRoomUnderTheBar()
+    {
+        using namespace ws::dialogbar;
+        QCOMPARE(barTopUnder(800, 1000, 1072, 6, 66, 60), std::optional<int>(806)); // all in the work area
+        QCOMPARE(barTopUnder(900, 1000, 1072, 6, 66, 60), std::optional<int>(906)); // the line over the taskbar
+        QCOMPARE(barTopUnder(950, 1000, 1072, 6, 66, 60), std::optional<int>(946)); // a little over the dialog's edge
+        QCOMPARE(barTopUnder(970, 1000, 1072, 6, 66, 60), std::nullopt); // would cover its buttons
+        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 60), std::nullopt); // maximised: no room for the line
+        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 0), std::optional<int>(1006)); // the bar alone, as before
+        QVERIFY(fitsUnder(900, 1000, 1072, 6, 66, false, 60));
+        QVERIFY(!fitsUnder(970, 1000, 1072, 6, 66, false, 60));
+        QVERIFY(fitsUnder(970, 1000, 1072, 6, 66, false)); // the bar alone does
+
+        QVERIFY(!askGoesAbove(972, 60, 1072)); // the bar in the work area
+        QVERIFY(!askGoesAbove(1012, 60, 1072)); // the line down to the screen's edge, over the taskbar
+        QVERIFY(askGoesAbove(1020, 60, 1072)); // not even on the screen
+    }
+
     // Another program's strip against the dialog (Pulse's jump bar, topmost as
     // ours and put up after it) hid the bar: the room it takes is left to it.
     // As measured with Pulse 1.0.62 at 150 %: the dialog's frame to 1462, the
@@ -352,11 +377,10 @@ private slots:
         QVERIFY(fitsUnder(1300, 1528, 1600, 6, 66, true)); // room under the strip
         QVERIFY(!fitsUnder(1600, 1528, 1600, 6, 66, false)); // none anywhere under it
 
-        // The line that asks, under the bar: under a strip it takes a little of
-        // the taskbar before it would go up over that strip (measured: 4 px short).
-        QVERIFY(askGoesAbove(1472, 60, 1528, 1600, false));
-        QVERIFY(!askGoesAbove(1472, 60, 1528, 1600, true));
-        QVERIFY(askGoesAbove(1560, 60, 1528, 1600, true)); // not even on the screen
+        // The line that asks, under the bar: it takes a little of the taskbar
+        // before it would go up over that strip (measured: 4 px short).
+        QVERIFY(!askGoesAbove(1472, 60, 1600));
+        QVERIFY(askGoesAbove(1560, 60, 1600)); // not even on the screen
     }
 
     // Never owned by the dialog: an owner on another thread joins the input of

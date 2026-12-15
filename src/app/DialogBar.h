@@ -417,6 +417,7 @@ private:
     void lookForStrip(); // placed again once another program's strip is by the dialog (m_taken)
     void makeRoom(); // by the dialog, as it first shows: for the bar and the list
     void place();
+    int askRoom() const; // under the bar, for the question it may ask (logical pixels)
     void updateAsking();
     void relist(); // for the query: suggestions, a folder's contents or the search's results
     void search();
