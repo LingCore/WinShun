@@ -2039,6 +2039,14 @@ Window {
             pixelAligned: true
             clip: interactive
 
+            // The wheel sets contentY itself: a Flickable scrolled by its own
+            // takes a press while it moves, and a category clicked right after
+            // the wheel was not chosen.
+            ListWheelScroll {
+                view: navFlick
+                animate: SystemTheme.animations
+            }
+
             Item {
                 id: navContent
                 width: navFlick.width
@@ -2047,12 +2055,12 @@ Window {
                 Column {
                     id: navList
 
-                    readonly property int itemHeight: [36, 40, 44][Theme.step]
+                    readonly property int itemHeight: [36, 38, 44][Theme.step]
 
                     x: 12
                     y: 8
                     width: parent.width - 24
-                    spacing: 4
+                    spacing: 2
 
                     Repeater {
                         id: navItems
@@ -2066,7 +2074,8 @@ Window {
                             readonly property alias item: slotItem
 
                             width: navList.width
-                            // All twelve fit the window's first height (720) unscrolled, gaps included.
+                            // All of them fit the window's first height (720) unscrolled, gaps included
+                            // (the standard size; --lazy-pages checks it).
                             height: slotItem.height + (modelData.group === true ? 6 : 0)
 
                             NavItem {

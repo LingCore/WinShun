@@ -2399,6 +2399,39 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         check(g_warnings == warned, u"on demand: no warnings"_s);
     }
 
+    // The categories' list and the wheel: all of them fit the window as it
+    // opens, so nothing there moves; in one too low for them the wheel scrolls
+    // the list, and a press right after it is still the category's. A Flickable
+    // scrolling takes that press instead, and the click did nothing.
+    {
+        const int warned = g_warnings;
+        QQuickWindow* w = make();
+        showOffScreen(w);
+        w->resize(920, 720);
+        settle(w);
+        QQuickItem* list = qobject_cast<QQuickItem*>(named(w, "navFlick"));
+        const auto height = [list](const char* what) { return list->property(what).toDouble(); };
+        check(height("contentHeight") <= height("height"),
+            u"categories: all fit the window as it opens (%1 of %2)"_s.arg(height("contentHeight")).arg(height("height")));
+        w->resize(920, 560);
+        settle(w);
+        const QPointF over = list->mapToScene(QPointF(list->width() / 2, list->height() / 2));
+        QWheelEvent wheel(over, w->mapToGlobal(over), {}, QPoint(0, -120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(w, &wheel);
+        pump(60); // still on its way
+        check(height("contentY") > 0, u"categories: the wheel scrolls a list too long for the window"_s);
+        QQuickItem* category = visualNamed(w->contentItem(), u"navItem_scope"_s);
+        const QPointF at = category->mapToScene(QPointF(category->width() / 2, category->height() / 2));
+        QMouseEvent press(QEvent::MouseButtonPress, at, w->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(w, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, w->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(w, &release);
+        pump(300); // its page made on the second frame (navFrames)
+        check(w->property("currentPage").toInt() == w->property("scopePage").toInt() && g_warnings == warned,
+            u"categories: pressed while the list scrolls, chosen all the same (on page %1)"_s.arg(w->property("currentPage").toInt()));
+        close(w);
+    }
+
     // The ways in from elsewhere, each on a window made anew. Called as App
     // calls them (before the window is shown), they make only their own page.
     const int clipboardPage = window->property("clipboardPage").toInt();
