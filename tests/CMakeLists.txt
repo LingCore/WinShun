@@ -525,6 +525,17 @@ add_test(NAME tst_previewinteractions_scaled COMMAND WinShun --preview-results
     "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions-scaled" --preview-interactions --scale 1.5 --english)
 set_tests_properties(tst_previewinteractions tst_previewinteractions_scaled PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# The preview of archives in its window (GitHub #739): the tree of a zip, a
+# folder opening and closing on a click, the notes (cut short, a password, rows
+# left out), the facts of one that cannot be listed; narrow, 1.5 times, in English.
+add_test(NAME tst_archivepreviewwindow COMMAND WinShun --preview-results
+    "${CMAKE_CURRENT_BINARY_DIR}/archive-preview" --archive-preview --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives")
+add_test(NAME tst_archivepreviewwindow_scaled COMMAND WinShun --preview-results
+    "${CMAKE_CURRENT_BINARY_DIR}/archive-preview-scaled" --archive-preview --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives"
+    --scale 1.5 --english --narrow)
+set_tests_properties(tst_archivepreviewwindow tst_archivepreviewwindow_scaled PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "QT_FONT_DPI=96"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 target_include_directories(tst_previewplacement PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_previewplacement PRIVATE Qt6::Core Qt6::Test)
 set_target_properties(tst_previewplacement PROPERTIES WIN32_EXECUTABLE FALSE)
@@ -2264,7 +2275,7 @@ set_tests_properties(tst_archive PROPERTIES
 # on the small archives of fixtures/archives and some made by the test) and the
 # tree the preview shows of it (src/core/ArchiveTree).
 qt_add_executable(tst_archivepreview tst_archivepreview.cpp)
-target_link_libraries(tst_archivepreview PRIVATE wscore miniz Qt6::Test)
+target_link_libraries(tst_archivepreview PRIVATE wscore miniz Qt6::Test psapi)
 target_compile_definitions(tst_archivepreview PRIVATE WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives")
 add_dependencies(tst_archivepreview WinShunExtract)
 set_target_properties(tst_archivepreview PROPERTIES WIN32_EXECUTABLE FALSE)

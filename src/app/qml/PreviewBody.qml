@@ -6,7 +6,8 @@ import WinShun
 // What a FilePreview shows, without a frame: a picture fitted in (the wheel
 // zooms, a double click goes to its own size and back), a video playing
 // (VideoPreview), the start of a text
-// file, a document through the handler Explorer's preview pane uses (a
+// file, the files inside an archive, a document through the handler
+// Explorer's preview pane uses (a
 // window of its own over the content area, see PreviewHost), or a large
 // thumbnail and what is known about the file. In the preview's own window
 // (PreviewWindow.qml) and in the search panel's 预览 tab (ContentPreviewView,
@@ -401,6 +402,174 @@ Item {
         anchors.bottom: markdown.bottom
     }
 
+    // What is inside an archive (GitHub #739): what it holds in all, and what
+    // else there is to say of it (cut short, a password), over the tree of its
+    // folders. A click on a folder opens or closes it; the rows of an open
+    // one come in under it.
+    Item {
+        id: archive
+        objectName: "previewArchive"
+        readonly property bool shown: body.preview.kind === FilePreview.Archive
+        readonly property int rowHeight: Theme.uiBody + 14
+        visible: shown
+        anchors.fill: parent
+
+        Column {
+            id: archiveHead
+            x: body.padding
+            y: 12
+            width: parent.width - 2 * body.padding
+            spacing: 2
+
+            Text {
+                objectName: "previewArchiveSummary"
+                width: parent.width
+                text: body.preview.archiveSummary
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                color: Theme.text
+                font.pixelSize: Theme.uiBody
+            }
+            Text {
+                objectName: "previewArchiveNote"
+                width: parent.width
+                visible: text.length > 0
+                text: body.preview.archiveNote
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                color: Theme.subtext
+                font.pixelSize: Theme.uiCaption
+            }
+        }
+        Hook {
+            id: archiveRule
+            anchors.top: archiveHead.bottom
+            anchors.topMargin: 10
+            width: parent.width
+            height: Theme.edge(body.dpr)
+            part: Theme.separator
+            dpr: body.dpr
+        }
+
+        ListView {
+            id: archiveList
+            objectName: "previewArchiveRows"
+            anchors.top: archiveRule.bottom
+            anchors.topMargin: 4
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 6
+            clip: true
+            model: archive.shown ? body.preview.archiveRows : null
+            boundsBehavior: Flickable.StopAtBounds
+            reuseItems: true
+
+            Connections {
+                target: body.preview
+                function onContentChanged() { archiveList.positionViewAtBeginning() }
+            }
+
+            delegate: Item {
+                id: row
+                required property int index
+                required property string name
+                required property int depth
+                required property bool folder
+                required property bool open
+                required property string size
+                required property string items
+                required property bool locked
+                required property bool more
+                readonly property real indent: body.padding + Math.min(row.depth, 12) * 16
+
+                width: archiveList.width
+                height: archive.rowHeight
+
+                Rectangle { // a folder is a button: it answers the pointer
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    radius: Theme.smallControlRadius
+                    color: Theme.hover
+                    visible: row.folder && pointer.hovered
+                }
+                HoverHandler {
+                    id: pointer
+                    cursorShape: row.folder ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+                TapHandler {
+                    enabled: row.folder
+                    onTapped: body.preview.toggleArchiveFolder(row.index)
+                }
+
+                Glyph {
+                    id: caret
+                    x: row.indent
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 14
+                    iconName: row.open ? "caret-down" : "caret-right"
+                    color: Theme.faint
+                    visible: row.folder
+                }
+                Glyph {
+                    id: kind
+                    x: row.indent + 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 18
+                    iconName: row.folder ? (row.open ? "folder-open" : "folder") : "file"
+                    color: Theme.subtext
+                    visible: !row.more
+                }
+                Text {
+                    id: sizeText
+                    anchors.right: parent.right
+                    anchors.rightMargin: body.padding
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row.folder && row.items.length > 0 ? (row.size.length > 0 ? row.items + "  ·  " + row.size : row.items) : row.size
+                    textFormat: Text.PlainText
+                    color: Theme.faint
+                    font.pixelSize: Theme.uiCaption
+                }
+                Glyph {
+                    id: lock
+                    anchors.right: sizeText.left
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 14
+                    iconName: "lock"
+                    color: Theme.faint
+                    visible: row.locked
+                }
+                Text {
+                    anchors.left: kind.right
+                    anchors.leftMargin: 8
+                    anchors.right: row.locked ? lock.left : sizeText.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row.name
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: row.more ? Theme.faint : Theme.text
+                    font.italic: row.more
+                    font.pixelSize: Theme.uiBody
+                    font.contextFontMerging: true
+                }
+            }
+        }
+        ListScrollBar {
+            dpr: body.dpr
+            visible: archive.shown && archiveList.contentHeight > archiveList.height
+            flickable: archiveList
+            anchors.right: parent.right
+            anchors.top: archiveList.top
+            anchors.bottom: archiveList.bottom
+        }
+    }
     // A document through its preview handler: drawn by the handler in a
     // window of its own placed over this area (PreviewHost).
     Item {

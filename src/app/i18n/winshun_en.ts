@@ -17526,6 +17526,64 @@ Run it with normal rights to preview this file</translation>
         <source>仅在云端，未下载到这台电脑</source>
         <translation>Online only, not downloaded to this PC</translation>
     </message>
+    <message>
+        <source>压缩包里没有文件</source>
+        <translation>Nothing in this archive</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 项</source>
+        <translation>
+            <numerusform>%n item</numerusform>
+            <numerusform>%n items</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>解压后 %1</source>
+        <translation>Unpacked: %1</translation>
+    </message>
+    <message>
+        <source>压缩包很大，一时读不完，下面只是已经读到的部分</source>
+        <translation>This archive is large and was not read in full: only the part read so far is shown</translation>
+    </message>
+    <message>
+        <source>里面的文件太多，下面只是读到的部分</source>
+        <translation>There are too many files inside: only those read are shown</translation>
+    </message>
+    <message>
+        <source>压缩包不完整或已损坏，下面只是读到的部分</source>
+        <translation>The archive is incomplete or damaged: only what could be read is shown</translation>
+    </message>
+    <message numerus="yes">
+        <source>还有 %n 项没有显示</source>
+        <translation>
+            <numerusform>%n more item not shown</numerusform>
+            <numerusform>%n more items not shown</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>文件内容加了密码，解压时要输入</source>
+        <translation>File contents are password-protected: the password is asked when unpacking</translation>
+    </message>
+    <message>
+        <source>文件名也加了密码，要输入密码才看得到</source>
+        <translation>File names are password-protected too</translation>
+    </message>
+    <message>
+        <source>读不出来：文件已损坏，或是不支持的格式</source>
+        <translation>Cannot be read: damaged, or not a supported format</translation>
+    </message>
+    <message>
+        <source>没能读出来</source>
+        <translation>Could not be read</translation>
+    </message>
+    <message>
+        <source>里面的文件</source>
+        <translation>Inside</translation>
+    </message>
+    <message>
+        <source>%1，%2</source>
+        <translation>%1, %2</translation>
+    </message>
 </context>
 <context>
     <name>ws::FolderMenu</name>

@@ -26,6 +26,7 @@
 
 #include "HealthMonitor.h"
 #include "ClipScrollBench.h"
+#include "ArchivePreviewProbe.h"
 #include "ContentPaneProbe.h"
 
 #include "Backup.h"
@@ -22148,6 +22149,8 @@ int runResults(const QStringList& args)
             ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--preview-interactions"_s))
         return checkPreviewInteractions(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--archive-preview"_s))
+        return checkArchivePreview(&engine, out, valueAfter(args, u"--fixtures"), args.contains(u"--narrow"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--style-buttons"_s))
         return checkStyleButtons(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--drop-pie-pages"_s))
@@ -27413,7 +27416,7 @@ void prepare(const QStringList& args)
     else
         qputenv("QT_QUICK_BACKEND", "software"); // renders without a window on screen
     qputenv("QT_QPA_PLATFORM", resultsMode || nativeWeb ? "windows:fontengine=freetype" : "windows:fontengine=gdi");
-    if (args.contains(u"--preview-interactions"_s)) {
+    if (args.contains(u"--preview-interactions"_s) || args.contains(u"--archive-preview"_s)) {
         if (!args.contains(u"--native-ui-probe"_s))
             qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_QUICK_BACKEND", "software");

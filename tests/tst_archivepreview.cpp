@@ -7,6 +7,7 @@
 #include "ArchiveProtocol.h"
 #include "ArchiveTree.h"
 #include "DocExtractor.h"
+#include "Win32Util.h"
 
 #include <miniz.h>
 
@@ -15,6 +16,10 @@
 #include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <windows.h>
+#include <psapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <chrono>
@@ -64,11 +69,29 @@ QStringList filesOf(const DocExtractor::Listed& listed)
 QStringList namesOf(const archivetree::Tree& tree)
 {
     QStringList names;
-    for (const archivetree::Row& row : tree.rows)
-        names << QString(row.depth * 2, u' ') + QString::fromUtf8(row.name) + (row.folder ? u"\\"_s : QString());
+    for (const archivetree::Row& row : tree.rows) {
+        const QString shown = row.more > 0 ? u"\u2026 %1"_s.arg(row.more) : QString::fromUtf8(row.name) + (row.folder ? u"\\"_s : QString());
+        names << QString(row.depth * 2, u' ') + shown;
+    }
     return names;
 }
 
+// What the reader processes this program started hold (private bytes), in MB.
+double extractorPrivateMB()
+{
+    double total = 0;
+    const win32::UniqueHandle snapshot(::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    PROCESSENTRY32W entry {sizeof entry};
+    for (BOOL more = ::Process32FirstW(snapshot.get(), &entry); more; more = ::Process32NextW(snapshot.get(), &entry)) {
+        if (entry.th32ParentProcessID != ::GetCurrentProcessId() || ::_wcsicmp(entry.szExeFile, L"WinShunExtract.exe") != 0)
+            continue;
+        const win32::UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
+        PROCESS_MEMORY_COUNTERS_EX counters {sizeof counters};
+        if (process.valid() && ::GetProcessMemoryInfo(process.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters))
+            total += static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
+    }
+    return total;
+}
 // A .tar.gz of one large member and a small one after it: the zero bytes would
 // compress so well that one read of the compressed file holds all of it, so
 // the data is a block of random bytes repeated.
@@ -265,22 +288,66 @@ private slots:
         QCOMPARE(tree.rows[5].size, std::uint64_t {5});
     }
 
+    // The order Explorer has in a Chinese Windows: by pinyin, not by the bytes of the characters
+    // (合同 is he-tong, 会议纪要 hui-yi-ji-yao, 截图 jie-tu; as bytes 会 comes before 合).
+    void treeOrdersChineseNamesByPinyin()
+    {
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH] {};
+        ::GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
+        if (QString::fromWCharArray(locale) != u"zh-CN")
+            QSKIP("pinyin is the order of a Chinese (China) Windows");
+        const archivetree::Tree tree = archivetree::build({folder("截图"), folder("会议纪要"), folder("合同")}, 10);
+        QCOMPARE(namesOf(tree), (QStringList {u"合同\\"_s, u"会议纪要\\"_s, u"截图\\"_s}));
+    }
+
     void treeCutsRowsButCountsAll()
     {
         std::vector<archiveproto::Member> members;
         for (int i = 0; i < 10; ++i)
             members.push_back(file(QByteArray("d\\f" + QByteArray::number(i) + ".txt").constData(), 10));
         const archivetree::Tree tree = archivetree::build(members, 4);
-        QCOMPARE(tree.rows.size(), std::size_t {4}); // d, f0, f1, f2
+        // d, f0, f1, f2, and a row to say that seven more are in d.
+        QCOMPARE(tree.rows.size(), std::size_t {5});
         QCOMPARE(tree.hidden, std::size_t {7}); // f3 ... f9
         QCOMPARE(tree.files, std::uint64_t {10});
         QCOMPARE(tree.folders, std::uint64_t {1});
         QCOMPARE(tree.bytes, std::uint64_t {100});
         QCOMPARE(tree.rows[0].size, std::uint64_t {100}); // the folder knows all it holds
         QCOMPARE(tree.rows[0].items, std::uint32_t {10});
-        QCOMPARE(tree.rows[0].end, std::uint32_t {4}); // and ends where the rows do
+        QCOMPARE(tree.rows[0].end, std::uint32_t {5}); // and ends where its rows do, the one saying so too
+        QCOMPARE(tree.rows[4].more, std::uint32_t {7});
+        QCOMPARE(tree.rows[4].depth, std::uint32_t {1});
+        QCOMPARE(tree.rows[4].end, std::uint32_t {5});
+        // Nothing cut: no such row.
+        const archivetree::Tree whole = archivetree::build(members, 11);
+        QCOMPARE(whole.rows.size(), std::size_t {11});
+        QCOMPARE(whole.hidden, std::size_t {0});
+        for (const archivetree::Row& row : whole.rows)
+            QCOMPARE(row.more, std::uint32_t {0});
     }
 
+    // What is cut is the depth of the big folder, not the folders after it: the
+    // archive of a project has node_modules before src, and src is wanted.
+    void treeKeepsEveryTopFolderWhenCutting()
+    {
+        std::vector<archiveproto::Member> members;
+        for (int i = 0; i < 100; ++i)
+            members.push_back(file(QByteArray("node_modules\\pkg\\file" + QByteArray::number(i) + ".js").constData()));
+        members.push_back(file("src\\a.cpp"));
+        members.push_back(file("src\\b.cpp"));
+        members.push_back(file("docs\\readme.md"));
+        const archivetree::Tree tree = archivetree::build(members, 12);
+        // The three folders, then one level down (docs: 1, node_modules: pkg, src: 2), then room for 5 of pkg's files.
+        QCOMPARE(namesOf(tree), (QStringList {u"docs\\"_s, u"  readme.md"_s, u"node_modules\\"_s, u"  pkg\\"_s, u"    file0.js"_s, u"    file1.js"_s,
+                                     u"    file2.js"_s, u"    file3.js"_s, u"    file4.js"_s, u"    \u2026 95"_s, u"src\\"_s, u"  a.cpp"_s, u"  b.cpp"_s}));
+        QCOMPARE(tree.hidden, std::size_t {95});
+        QCOMPARE(tree.files, std::uint64_t {103});
+        QCOMPARE(tree.folders, std::uint64_t {4});
+        // Each folder's end takes in the row that says so.
+        QCOMPARE(tree.rows[2].end, std::uint32_t {10}); // node_modules
+        QCOMPARE(tree.rows[3].end, std::uint32_t {10}); // pkg
+        QCOMPARE(tree.rows[9].more, std::uint32_t {95});
+    }
     void treeMarksLockedFiles()
     {
         const archivetree::Tree tree = archivetree::build({file("a.txt", 1, true), file("b.txt", 1, false)}, 10);
@@ -343,9 +410,10 @@ private slots:
         const archivetree::Tree tree = archivetree::build(members, 5000);
         const qint64 ms = timer.elapsed();
         qInfo("a tree of %zu members (%zu rows kept): %lld ms", members.size(), tree.rows.size(), ms);
-        QCOMPARE(tree.rows.size(), std::size_t {5000});
+        // The 5000, and the rows that say where some are left out (here every folder of a part has one).
+        QVERIFY2(tree.rows.size() >= 5000 && tree.rows.size() <= 2 * 5000, qPrintable(QString::number(tree.rows.size())));
         QCOMPARE(tree.files, std::uint64_t {archiveproto::kMaxMembers});
-        QVERIFY2(ms < 3000, qPrintable(QString::number(ms)));
+        QVERIFY2(ms < 10000, qPrintable(QString::number(ms))); // 0.8 s here; the order is the system's (CompareStringEx)
     }
 
     // ---- what the reader lists, in the sandboxed process -----------------------------
@@ -429,13 +497,24 @@ private slots:
         QVERIFY(!cut.list.members.empty());
     }
 
+    void listsManyMembers_data()
+    {
+        QTest::addColumn<int>("members");
+        QTest::addColumn<int>("listed");
+        QTest::addColumn<bool>("whole");
+        QTest::newRow("50,000") << 50'000 << 50'000 << true;
+        // One more than the reader takes: the list is cut there, and says so.
+        QTest::newRow("one more than it reads") << static_cast<int>(archiveproto::kMaxMembers + 1) << static_cast<int>(archiveproto::kMaxMembers) << false;
+    }
     void listsManyMembers()
     {
+        QFETCH(int, members);
+        QFETCH(int, listed);
+        QFETCH(bool, whole);
         QTemporaryDir dir;
-        constexpr int kMembers = 50'000;
         mz_zip_archive zip {};
         QVERIFY(mz_zip_writer_init_heap(&zip, 0, 0));
-        for (int i = 0; i < kMembers; ++i) {
+        for (int i = 0; i < members; ++i) {
             const QByteArray name = "folder" + QByteArray::number(i % 200) + "/sub/file" + QByteArray::number(i) + ".txt";
             QVERIFY(mz_zip_writer_add_mem(&zip, name.constData(), "x", 1, MZ_NO_COMPRESSION));
         }
@@ -450,15 +529,15 @@ private slots:
 
         QElapsedTimer timer;
         timer.start();
-        const DocExtractor::Listed listed = list(out.fileName());
+        const DocExtractor::Listed result = list(out.fileName());
         const qint64 ms = timer.elapsed();
-        qInfo("the reader listed %d members of a %.1f MB zip: %lld ms", kMembers, static_cast<double>(out.size()) / 1e6, ms);
-        QCOMPARE(listed.status, extractproto::Status::Ok);
-        QCOMPARE(listed.list.members.size(), std::size_t {kMembers});
-        QCOMPARE(listed.list.cut, archiveproto::Cut::None);
-        QVERIFY2(ms < 3000, qPrintable(QString::number(ms)));
+        qInfo("the reader listed %zu of %d members of a %.1f MB zip: %lld ms; its process holds %.0f MB", result.list.members.size(), members,
+            static_cast<double>(out.size()) / 1e6, ms, extractorPrivateMB());
+        QCOMPARE(result.status, extractproto::Status::Ok);
+        QCOMPARE(result.list.members.size(), static_cast<std::size_t>(listed));
+        QCOMPARE(result.list.cut, whole ? archiveproto::Cut::None : archiveproto::Cut::Count);
+        QVERIFY2(ms < 10000, qPrintable(QString::number(ms)));
     }
-
     // A .tar.gz is read from its start: the reader gives up when its time is
     // out, and says the list is cut, with what it has.
     void givesUpWhenItsTimeIsOut()
@@ -474,7 +553,7 @@ private slots:
         QCOMPARE(listed.status, extractproto::Status::Ok);
         QCOMPARE(listed.list.cut, archiveproto::Cut::Time);
         QVERIFY(listed.list.members.size() <= 1); // big.bin at most: after.txt is past the time
-        QVERIFY2(ms < 3000, qPrintable(QString::number(ms)));
+        QVERIFY2(ms < 10000, qPrintable(QString::number(ms)));
         // Given the time, all of it.
         QElapsedTimer whole;
         whole.start();

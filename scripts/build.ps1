@@ -115,6 +115,12 @@ try {
         Copy-Item "$($pdfium.FullName)\LICENSE" "$dist\licenses\pdfium\LICENSE.txt"
         Copy-Item "$($pdfium.FullName)\licenses\*" "$dist\licenses\pdfium"
         Copy-Item "$root\third_party\miniz\LICENSE" "$dist\licenses\miniz.txt"
+        # WinShunExtract.exe lists what is inside an archive with libarchive (the preview of archives), linked
+        # with zlib and XZ Utils: their licenses, from the sources the build unpacked.
+        $libarchive = Join-Path $binary '_deps\libarchive-dll'
+        Copy-Item "$libarchive\archive\s\COPYING" "$dist\licenses\libarchive.txt"
+        Copy-Item "$libarchive\xz\s\COPYING.0BSD" "$dist\licenses\xz.txt"
+        Copy-Item "$libarchive\zlib\s\LICENSE" "$dist\licenses\zlib.txt"
         # Delta updates are applied with zstd's decompressor (src/app/UpdateDelta).
         Copy-Item "$root\third_party\zstd\LICENSE" "$dist\licenses\zstd.txt"
         # The icons: Phosphor (MIT), compiled into WinShun.exe.

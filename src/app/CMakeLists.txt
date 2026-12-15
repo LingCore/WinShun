@@ -88,6 +88,7 @@ qt_add_executable(WinShun WIN32
     PluginUiPreview.cpp PluginUiPreview.h
     Preview.cpp Preview.h
     PreviewInteractionProbe.cpp PreviewInteractionProbe.h
+    ArchivePreviewProbe.cpp ArchivePreviewProbe.h
     NavigationProbe.cpp NavigationProbe.h
     ForegroundMemoryProbe.cpp ForegroundMemoryProbe.h
     MenuFirstFrameProbe.cpp MenuFirstFrameProbe.h
@@ -465,6 +466,7 @@ qt_add_qml_module(WinShun
         FileFacts.cpp FileFacts.h
         KeyPresser.cpp KeyPresser.h
         FilePreview.cpp FilePreview.h
+        ArchiveRows.cpp ArchiveRows.h # the tree in the preview of an archive (#739)
         MarkdownPreview.cpp MarkdownPreview.h
         QuickLook.cpp QuickLook.h # 空格预览 over File Explorer and the desktop
         VideoView.cpp VideoView.h # a video in the preview, by Windows' media engine

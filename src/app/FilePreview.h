@@ -19,6 +19,7 @@
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 
+#include "ArchiveRows.h"
 #include "PictureFile.h"
 #include "PreviewPlacement.h"
 #include "Unc.h"
@@ -107,9 +108,16 @@ class FilePreview : public QObject {
     Q_PROPERTY(bool markdownRendered READ markdownRendered NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString markdownText READ markdownText NOTIFY contentChanged FINAL)
     Q_PROPERTY(QUrl markdownBase READ markdownBase NOTIFY contentChanged FINAL) // its folder
+    // Archive (GitHub #739): the tree of what is inside it, a folder a click
+    // opens or closes (toggleArchiveFolder); what the archive holds in all
+    // ("3 个文件夹，12 个文件 · 解压后 4.1 MB"); and what is not all there is
+    // to say of it (cut short, names hidden, a password).
+    Q_PROPERTY(QAbstractItemModel* archiveRows READ archiveRows CONSTANT FINAL)
+    Q_PROPERTY(QString archiveSummary READ archiveSummary NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QString archiveNote READ archiveNote NOTIFY contentChanged FINAL)
 
 public:
-    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video };
+    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video, Archive };
     Q_ENUM(Kind)
     // Formatted: nothing to say. NoHandler: nothing on this PC draws its
     // kind. HandlerFailed: what does would not, this time. FromInternet:
@@ -243,6 +251,10 @@ public:
         const QColor& rule, const QColor& page, qreal line) const;
     // A link clicked in it: a web or mail address is opened, nothing else.
     Q_INVOKABLE void openLink(const QString& link) const;
+    QAbstractItemModel* archiveRows() { return &m_archive; }
+    QString archiveSummary() const { return m_archiveSummary; }
+    QString archiveNote() const { return m_archiveNote; }
+    Q_INVOKABLE void toggleArchiveFolder(int row) { m_archive.toggle(row); }
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
     bool slow() const { return m_slow; }
@@ -373,6 +385,9 @@ private:
     QSize m_userSize; // setUserSize; empty: none
     QStringList m_facts;
     QString m_message;
+    ArchiveRows m_archive;
+    QString m_archiveSummary;
+    QString m_archiveNote;
     bool m_slow = false;
     bool m_stalled = false;
     QTimer m_slowTimer; // Loading: slow after a moment, stalled after seconds

@@ -59,6 +59,8 @@
 - **`lupdate` 译文“未完成”与跨会话误删**：`lupdate` 对他处已有同源文的条目自动填译文但标 `type="unfinished"`（`lrelease` 默认不收，界面仍显中文），且全扫工作区会删掉其他会话未提交的界面条目 → 跑完检索全部 `type="unfinished"` 而非仅空译文；运行前先 `git status`，有他人未提交 UI 改动时手工编辑 `.ts` 或 `git diff` 仅留己方变更。另外 `lupdate` 把 QML 字符串里的 `\\` 读丢（`"D:\\Work"` 记成 `D:Work`，运行时 `qsTr` 查 `D:\Work` 对不上而显中文）→ 源文里不写反斜杠，路径作参数传入：`qsTr("例如 %1 或 %2").arg("D:\\Work").arg("%TEMP%")`；跑完仍看 `git diff` 里有没有被删掉的译文。把字面量交给自写包装函数（如 `translated("…")` 内部调 `QCoreApplication::translate`）时 `lupdate` 根本看不到这些字符串，每次更新都会当作过时删掉 → 直接写 `类名::tr("…")`（自由函数、工作线程里也能用）或 `QT_TRANSLATE_NOOP`。命名空间里的自由 `tr()` 助手（如 `namespace ws::ocr { QString tr(const char*) }`），`lupdate` 把其中的字符串记在命名空间名（`ws::ocr`）下，助手若用别的上下文（类名、`"OcrPackage"`）调 `QCoreApplication::translate`，译文永远查不到 → 助手的上下文写成 `lupdate` 记的那个命名空间名，并在 `.ts` 里核对条目所在的 `<context>`。
 - **MSVC / Win32 头文件与宏雷区**：项目定义 `WIN32_LEAN_AND_MEAN` 时 `<uiautomation.h>` 缺 COM 定义报 C2146；`windows.h` 的 `minwindef.h` 定义了空宏 `near`/`far`（`NOMINMAX` 不处理） → 包含 `<uiautomation.h>` 前先 `#include <ole2.h>`；函数与变量禁叫 `near`/`far`。
 - **`moc` 原始字符串与 MSVC lambda 宽串拼接**：`moc` 词法器不认 `Q_OBJECT` 类里的 `R"(...)"` 原始字符串；MSVC（VS 2022）在 lambda 内把跨段 `u"a" "b"_s` 拼成窄串报 C3688 → `Q_OBJECT` 类中改用普通转义字符串；lambda 内多段拼接每段加 `u` 前缀（`u"a" u"b"_s`）。
+- **一个程序只能链一种 C 运行库；静态库不等它链的接口库先构建**：压缩包搜索插件是静态 CRT（/MT），提取进程 WinShunExtract.exe 随应用用动态 CRT（/MD），静态 /MT 的 libarchive 链不进 /MD 的程序 → winshun_libarchive(DYNAMIC_RUNTIME) 另编一份（_deps/libarchive-dll，目标 wsarchive_deps_dll），读取源码 src/archive-reader/ 各编各的；	arget_link_libraries 链接口库不会让**静态库**的编译等它（头文件还没装好报 C1083，可执行文件则会等）→ 静态库自己 dd_dependencies(<lib> <接口库>)，用 
+inja -t query cmake_object_order_depends_target_<目标> 看有没有排上。(#739)
 
 ## 内存、归还（`IdleTrim`）、卡死与闪退诊断
 

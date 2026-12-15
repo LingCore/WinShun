@@ -1,5 +1,6 @@
 #include "FilePreview.h"
 
+#include "ArchiveTree.h"
 #include "DocExtractor.h"
 #include "Documents.h"
 #include "SyntaxSpans.h"
@@ -99,6 +100,30 @@ bool isDrawn(const QString& suffix)
 {
     return suffix == u"ai" || suffix == u"psd" || suffix == u"psb";
 }
+
+// What is inside an archive is listed (GitHub #739) in the document reader's
+// process (DocExtractor::listArchive), by the kinds libarchive reads there; a
+// file of any of these that is not one (a text called .zip) is told by its bytes.
+bool isArchive(const QString& suffix)
+{
+    static const QStringList kTypes {u"zip"_s, u"7z"_s, u"rar"_s, u"tar"_s, u"tgz"_s, u"gz"_s, u"xz"_s, u"txz"_s, u"lzma"_s,
+        u"cab"_s, u"iso"_s, u"lzh"_s, u"lha"_s, u"cpio"_s,
+        // zip files by another name
+        u"jar"_s, u"war"_s, u"apk"_s, u"aab"_s, u"xpi"_s, u"vsix"_s, u"nupkg"_s, u"whl"_s};
+    return kTypes.contains(suffix);
+}
+
+// A compressed single file is not an archive (a .gz of a log): when it holds
+// no tar, there is nothing to list and nothing to say about it.
+bool isSingleFileKind(const QString& suffix)
+{
+    return suffix == u"gz" || suffix == u"xz" || suffix == u"lzma";
+}
+
+constexpr std::chrono::milliseconds kArchiveTime {3000}; // an archive is read for its list this long at the most
+constexpr std::size_t kArchiveRows = 5000; // rows of its tree that are made; the totals count all
+constexpr std::size_t kArchiveOpenRows = 200; // rows shown at first: folders open as deep as that lets
+constexpr int kArchiveHead = 56; // what is said above the rows (PreviewBody.qml), about, for the window's height
 
 // The document reader for the preview (one process at a time, started
 // when first asked): drawings (isDrawn) and documents' text. As m_lanes:
@@ -298,6 +323,10 @@ struct FilePreview::Loaded {
     QUrl markdownBase;
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
+    QList<ArchiveRows::Row> archive; // Archive: the tree
+    int archiveOpen = 0; // ... its folders open above this depth
+    QString archiveSummary;
+    QString archiveNote;
     Plain plain = Formatted;
     QString source; // what was read (FilePreview::source)
     bool isDir = false;
@@ -689,6 +718,9 @@ void FilePreview::close()
     m_facts.clear();
     m_message.clear();
     m_lines.setStringList({});
+    m_archive.clear();
+    m_archiveSummary.clear();
+    m_archiveNote.clear();
     m_lineNumbers.clear();
     m_spans.clear();
     m_marks.clear();
@@ -800,7 +832,7 @@ void FilePreview::load(const Item& item, bool followed)
     // and an empty window between two files is what made going through
     // the rows look slow (GitHub #186). A document's own window is gone
     // already and a video must stop: those give way at once.
-    if (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message)
+    if (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message && m_kind != Archive)
         showReading();
 
     const QStringList textTypes = m_textExtensions;
@@ -932,6 +964,7 @@ void FilePreview::load(const Item& item, bool followed)
             constexpr DWORD kNotHere = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
             const bool cloudOnly = (data.dwFileAttributes & kNotHere) != 0;
             bool done = false;
+            QString archiveWhy; // an archive that could not be listed: why, among its facts
             if (isDir) {
                 step("counting what the folder holds");
                 bool more = false;
@@ -988,6 +1021,83 @@ void FilePreview::load(const Item& item, bool followed)
                         summary.insert(1, u"%1 × %2"_s.arg(drawn.size.fullWidth).arg(drawn.size.fullHeight));
                     loaded->image = std::move(image);
                     done = true;
+                }
+            } else if (!cloudOnly && isArchive(suffix)) {
+                // What is inside it (GitHub #739): listed in the document
+                // reader's process, for the archive is anyone's. One that
+                // cannot be listed goes on to its facts, with the reason.
+                step("listing what is inside it (the document reader)");
+                const DocExtractor::Listed listed = previewReader().listArchive(native, kArchiveTime, stale);
+                const auto tr = [](const char* text, int n = -1) { return QCoreApplication::translate("ws::FilePreview", text, nullptr, n); };
+                switch (listed.status) {
+                case extractproto::Status::Ok: {
+                    if (stale())
+                        break;
+                    step("the tree of what is inside it");
+                    const archivetree::Tree tree = archivetree::build(listed.list.members, kArchiveRows);
+                    if (tree.files + tree.folders == 0 && listed.list.cut == archiveproto::Cut::None) {
+                        loaded->kind = Message;
+                        loaded->message = tr("压缩包里没有文件");
+                        done = true;
+                        break;
+                    }
+                    loaded->kind = Archive;
+                    loaded->archive.reserve(static_cast<qsizetype>(tree.rows.size()));
+                    for (const archivetree::Row& row : tree.rows) {
+                        ArchiveRows::Row made;
+                        made.name = QString::fromUtf8(row.name.data(), static_cast<qsizetype>(row.name.size()));
+                        made.depth = static_cast<int>(row.depth);
+                        made.folder = row.folder;
+                        made.locked = row.locked;
+                        made.end = static_cast<int>(row.end);
+                        if (row.more > 0) {
+                            made.more = true;
+                            made.name = tr("还有 %n 项没有显示", static_cast<int>(row.more));
+                            loaded->archive.append(std::move(made));
+                            continue;
+                        }
+                        if (!row.folder || row.size > 0)
+                            made.size = sizeText(row.size);
+                        if (row.folder)
+                            made.items = tr("%n 项", static_cast<int>(row.items));
+                        loaded->archive.append(std::move(made));
+                    }
+                    loaded->archiveOpen = static_cast<int>(archivetree::openDepth(tree, kArchiveOpenRows));
+                    const int files = static_cast<int>(tree.files);
+                    const int folders = static_cast<int>(tree.folders);
+                    QString holds = folders == 0 ? tr("%n 个文件", files)
+                        : files == 0 ? tr("%n 个文件夹", folders)
+                                     : tr("%1，%2").arg(tr("%n 个文件夹", folders)).arg(tr("%n 个文件", files));
+                    if (tree.bytes > 0)
+                        holds += u"  ·  "_s + tr("解压后 %1").arg(sizeText(tree.bytes));
+                    loaded->archiveSummary = holds;
+                    QStringList notes;
+                    switch (listed.list.cut) {
+                    case archiveproto::Cut::Time: notes << tr("压缩包很大，一时读不完，下面只是已经读到的部分"); break;
+                    case archiveproto::Cut::Count: notes << tr("里面的文件太多，下面只是读到的部分"); break;
+                    case archiveproto::Cut::Damaged: notes << tr("压缩包不完整或已损坏，下面只是读到的部分"); break;
+                    case archiveproto::Cut::None: break;
+                    }
+                    if (tree.hidden > 0)
+                        notes << tr("还有 %n 项没有显示", static_cast<int>(tree.hidden));
+                    if (tree.anyLocked)
+                        notes << tr("文件内容加了密码，解压时要输入");
+                    loaded->archiveNote = notes.join(u"  ·  "_s);
+                    done = true;
+                    break;
+                }
+                case extractproto::Status::Encrypted:
+                    archiveWhy = tr("文件名也加了密码，要输入密码才看得到");
+                    break;
+                case extractproto::Status::Unsupported:
+                case extractproto::Status::Broken:
+                    if (!isSingleFileKind(suffix))
+                        archiveWhy = tr("读不出来：文件已损坏，或是不支持的格式");
+                    break;
+                default:
+                    if (!listed.retry)
+                        archiveWhy = tr("没能读出来");
+                    break;
                 }
             } else if (!cloudOnly && (isText(suffix, textTypes) || suffix.isEmpty() || noHandler || !PreviewHost::handlerFor(path))) {
                 // A text kind; or no extension, or nothing else would show
@@ -1074,6 +1184,7 @@ void FilePreview::load(const Item& item, bool followed)
             if (!done) {
                 loaded->kind = Facts;
                 fact(QCoreApplication::translate("ws::FilePreview", "类型"), type);
+                fact(QCoreApplication::translate("ws::FilePreview", "里面的文件"), archiveWhy);
                 if (!isDir)
                     fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(static_cast<std::uint64_t>(bytes)) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
                 fact(QCoreApplication::translate("ws::FilePreview", "修改时间"), modified);
@@ -1123,6 +1234,12 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_lineCount = loaded->lineCount;
     m_textRows = loaded->rows;
     m_lines.setStringList(loaded->lines);
+    m_archiveSummary = loaded->archiveSummary;
+    m_archiveNote = loaded->archiveNote;
+    if (loaded->kind == Archive)
+        m_archive.reset(std::move(loaded->archive), loaded->archiveOpen);
+    else
+        m_archive.clear();
     const QString id = QString::number(generation);
     m_imageUrl = loaded->image.isNull() ? QString() : u"image://%1/%2"_s.arg(m_imageScheme, id);
     m_images->set(id, std::move(loaded->image));
@@ -1244,6 +1361,13 @@ QRect FilePreview::placeBeside(QSize wanted)
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
         want = QSize(820, std::clamp(kHeader + kPad + m_textRows * line, 280, tallest * 85 / 100));
+        break;
+    }
+    case Archive: {
+        // As tall as its rows at first (the ones the folders left open), and what is said above them.
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
+        want = QSize(760, std::clamp(kHeader + kPad + kArchiveHead + m_archive.rowCount() * row, 320, tallest * 85 / 100));
         break;
     }
     case Video:
@@ -1372,6 +1496,12 @@ QRect FilePreview::placeCentred(QSize wanted)
         const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
         const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
         want = QSize(960, std::clamp(chrome + kPad + m_textRows * line, 360, most.height()));
+        break;
+    }
+    case Archive: {
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int row = step == 0 ? 26 : step == 2 ? 30 : 28;
+        want = QSize(820, std::clamp(chrome + kPad + kArchiveHead + m_archive.rowCount() * row, 360, most.height()));
         break;
     }
     case Handler:
