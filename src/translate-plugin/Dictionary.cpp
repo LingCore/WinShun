@@ -569,17 +569,17 @@ void japaneseRows(Items& rows, const Json& entry, const std::string& term, const
 
 } // namespace
 
-const Source& source(bool japanese) { return japanese ? kJapanese : kEnglish; }
+const Source& source(Book book) { return book == Book::Japanese ? kJapanese : kEnglish; }
 
-std::filesystem::path databasePath(const std::string& root, bool japanese)
+std::filesystem::path databasePath(const std::string& root, Book book)
 {
-    return std::filesystem::path(winshun::wide(root)) / (japanese ? L"jmdict.sqlite" : L"ecdict.sqlite");
+    return std::filesystem::path(winshun::wide(root)) / (book == Book::Japanese ? L"jmdict.sqlite" : L"ecdict.sqlite");
 }
 
-bool ready(const std::string& root, bool japanese)
+bool ready(const std::string& root, Book book)
 {
     try {
-        auto db = open(databasePath(root, japanese), false);
+        auto db = open(databasePath(root, book), false);
         auto statement = prepare(db.get(), "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('entries','terms','metadata')");
         return sqlite3_step(statement.get()) == SQLITE_ROW && sqlite3_column_int(statement.get(), 0) == 3;
     } catch (const std::exception&) {
@@ -603,9 +603,9 @@ Items lookup(const winshun::Query& query, const std::string& root, bool chinese,
     bool japanese = japaneseQuery(term);
     if (term.empty())
         return {Item("hint", chinese ? "输入英语、日语或其他语言词条" : "Type a word in any supported language").withIcon(kIcon).invalid()};
-    if (!japanese && hasUtf8Range(term, 0x3400, 0x9fff) && ready(root, true)) {
+    if (!japanese && hasUtf8Range(term, 0x3400, 0x9fff) && ready(root, Book::Japanese)) {
         try {
-            auto db = open(databasePath(root, true), false);
+            auto db = open(databasePath(root, Book::Japanese), false);
             auto statement = prepare(db.get(), "SELECT 1 FROM terms WHERE term=?1 LIMIT 1");
             (void)sqlite3_bind_text(statement.get(), 1, term.data(), static_cast<int>(term.size()), SQLITE_TRANSIENT);
             japanese = sqlite3_step(statement.get()) == SQLITE_ROW;
@@ -615,14 +615,15 @@ Items lookup(const winshun::Query& query, const std::string& root, bool chinese,
     }
     if (!japanese && !englishQuery(term))
         return {Item("unsupported-language", chinese ? "暂不支持该语言的本地词典" : "No local dictionary is available for this language", term).withIcon(kIcon).invalid()};
-    if (!ready(root, japanese)) {
+    const Book book = japanese ? Book::Japanese : Book::English;
+    if (!ready(root, book)) {
         // Downloaded size, and what the index takes on disk once built (measured on the real files).
         const std::string install = chinese
             ? std::string("Enter 下载并建立索引（下载约 ") + (japanese ? "12" : "66") + " MB，占用约 " + (japanese ? "150" : "120")
                 + " MB），之后查词不联网 · 来源和许可见插件 README"
             : std::string("Enter downloads and indexes it (") + (japanese ? "12" : "66") + " MB download, about " + (japanese ? "150" : "120")
                 + " MB on disk); later lookups work offline · Sources and licenses: plugin README";
-        Item download("download", chinese ? std::string("下载") + source(japanese).name + "离线词库" : std::string("Download the offline ") + source(japanese).name + " dictionary",
+        Item download("download", chinese ? std::string("下载") + source(book).name + "离线词库" : std::string("Download the offline ") + source(book).name + " dictionary",
             install);
         download.withIcon(kIcon).withCopy(term).withData(Json::Object {{"japanese", japanese}, {"onlineTerm", term}})
             .withActions({{"download", chinese ? "下载词库" : "Download dictionary", "Enter"}});
@@ -631,7 +632,7 @@ Items lookup(const winshun::Query& query, const std::string& root, bool chinese,
         return {std::move(download)};
     }
     try {
-        auto db = open(databasePath(root, japanese), false);
+        auto db = open(databasePath(root, book), false);
         Json tags;
         if (japanese) {
             auto metadata = prepare(db.get(), "SELECT value FROM metadata WHERE key='tags'");
@@ -823,16 +824,16 @@ Items withOnline(const Items& local, const Items& online, int rowsPerSource)
     return result;
 }
 
-bool importFile(bool japanese, const std::filesystem::path& input, const std::string& root,
+bool importFile(Book book, const std::filesystem::path& input, const std::string& root,
     const std::atomic_bool& canceled, std::string& error)
 {
-    return importFile(japanese, input, root, canceled, error, [](std::size_t, bool, std::size_t) {});
+    return importFile(book, input, root, canceled, error, [](std::size_t, bool, std::size_t) {});
 }
 
-bool importFile(bool japanese, const std::filesystem::path& input, const std::string& root,
+bool importFile(Book book, const std::filesystem::path& input, const std::string& root,
     const std::atomic_bool& canceled, std::string& error, const Progress& progress)
 {
-    const auto destination = databasePath(root, japanese);
+    const auto destination = databasePath(root, book);
     const std::filesystem::path temporary(destination.wstring() + L".importing");
     TemporaryFiles cleanup {{temporary, temporary.wstring() + L"-journal"}};
     try {
@@ -851,7 +852,7 @@ bool importFile(bool japanese, const std::filesystem::path& input, const std::st
             if (!stream)
                 throw std::runtime_error("Cannot read the dictionary source");
             Importer importer(db.get(), progress, canceled);
-            if (japanese)
+            if (book == Book::Japanese)
                 importJapanese(stream, importer, db.get(), canceled);
             else
                 importEnglish(stream, importer, canceled);
@@ -925,10 +926,11 @@ bool extractJson(const std::filesystem::path& archive, const std::filesystem::pa
     }
 }
 
-bool download(bool japanese, const std::string& root, const std::atomic_bool& canceled,
+bool download(Book book, const std::string& root, const std::atomic_bool& canceled,
     std::string& error, const Progress& progress)
 {
-    const auto destination = databasePath(root, japanese);
+    const bool japanese = book == Book::Japanese;
+    const auto destination = databasePath(root, book);
     const std::filesystem::path archive(destination.wstring() + L".download");
     const std::filesystem::path json(destination.wstring() + L".json");
     TemporaryFiles cleanup {{archive, json}};
@@ -938,7 +940,7 @@ bool download(bool japanese, const std::string& root, const std::atomic_bool& ca
         if (!output)
             throw std::runtime_error("Cannot create dictionary download file");
         std::size_t bytes = 0;
-        const auto response = tr::get(source(japanese).url, 1800000, &canceled, [&](std::string_view chunk) {
+        const auto response = tr::get(source(book).url, 1800000, &canceled, [&](std::string_view chunk) {
             output.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
             bytes += chunk.size();
             progress(bytes, false, 0);
@@ -946,13 +948,13 @@ bool download(bool japanese, const std::string& root, const std::atomic_bool& ca
         });
         output.close();
         checkCanceled(canceled);
-        if (response.error || response.status != 200 || bytes != source(japanese).bytes || output.fail())
+        if (response.error || response.status != 200 || bytes != source(book).bytes || output.fail())
             throw std::runtime_error("Dictionary download incomplete: HTTP " + std::to_string(response.status)
                 + ", error " + std::to_string(response.error));
         progress(bytes, true, 0);
         if (japanese && !extractJson(archive, json, canceled, error))
             throw std::runtime_error(error);
-        const bool imported = importFile(japanese, japanese ? json : archive, root, canceled, error, progress);
+        const bool imported = importFile(book, japanese ? json : archive, root, canceled, error, progress);
         if (!imported)
             throw std::runtime_error(error);
         return true;

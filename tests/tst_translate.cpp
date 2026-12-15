@@ -1417,8 +1417,8 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
 )csv"));
         std::string error;
         std::atomic_bool canceled = false;
-        QVERIFY2(wsplugin::dict::importFile(false, std::filesystem::path(csv.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), false));
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::English, std::filesystem::path(csv.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::English));
         winshun::Query query;
         query.text = "hello";
         auto rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
@@ -1467,8 +1467,8 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const QByteArray jmdict = R"json({"version":"test","languages":["eng"],"dictDate":"test","commonOnly":false,"dictRevisions":[],"tags":{"n":"noun (common)","v1":"Ichidan verb"},"words":[{"id":"1","kanji":[{"common":true,"text":"猫","tags":[]}],"kana":[{"common":true,"text":"ねこ","tags":[],"appliesToKanji":["*"]}],"sense":[{"partOfSpeech":["n"],"appliesToKanji":["*"],"appliesToKana":["*"],"related":[],"antonym":[],"field":[],"dialect":[],"misc":[],"info":[],"languageSource":[],"gloss":[{"lang":"eng","gender":null,"type":null,"text":"cat"}]}]}]})json";
         QVERIFY(write(json, jmdict));
         error.clear();
-        QVERIFY2(wsplugin::dict::importFile(true, std::filesystem::path(json.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), true));
+        QVERIFY2(wsplugin::dict::importFile(wsplugin::dict::Book::Japanese, std::filesystem::path(json.toStdWString()), data.path().toStdString(), canceled, error), error.c_str());
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::Japanese));
         query.text = "猫";
         rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
         QCOMPARE(rows.size(), std::size_t(2));
@@ -1483,9 +1483,9 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         const auto broken = data.filePath(u"broken.csv"_s);
         QVERIFY(write(broken, "word,translation\nhello,broken\n"));
         error.clear();
-        QVERIFY(!wsplugin::dict::importFile(false, std::filesystem::path(broken.toStdWString()), data.path().toStdString(), canceled, error));
+        QVERIFY(!wsplugin::dict::importFile(wsplugin::dict::Book::English, std::filesystem::path(broken.toStdWString()), data.path().toStdString(), canceled, error));
         QVERIFY(!error.empty());
-        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), false));
+        QVERIFY(wsplugin::dict::ready(data.path().toStdString(), wsplugin::dict::Book::English));
         query.text = "hello";
         rows = wsplugin::dict::lookup(query, data.path().toStdString(), true);
         QVERIFY(rows[2].title.find("话；消息") != std::string::npos);

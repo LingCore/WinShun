@@ -254,7 +254,7 @@ protected:
         if (a.trigger == "status" && a.action == "localmodel")
             return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
         if (a.command == "dict" && a.action == "download")
-            startDictionaryDownload(a.item["data"]["japanese"].toBool());
+            startDictionaryDownload(a.item["data"]["japanese"].toBool() ? wsplugin::dict::Book::Japanese : wsplugin::dict::Book::English);
         if ((a.command == "dict" || a.command == "dictol") && a.action == "online") {
             const std::string term = a.item["data"]["onlineTerm"].toString();
             if (!term.empty())
@@ -282,7 +282,7 @@ private:
     bool statusLinks() const { return capabilities()["statusLinks"].toBool(); }
     bool statusCards() const { return capabilities()["statusCards"].toBool(); }
 
-    void startDictionaryDownload(bool japanese)
+    void startDictionaryDownload(wsplugin::dict::Book book)
     {
         if (m_dictionaryBusy.exchange(true))
             return;
@@ -292,7 +292,7 @@ private:
         const std::string root = dataDir();
         const std::string locale = chinese() ? "zh" : "en";
         status(chinese() ? "正在下载离线词库…" : "Downloading the offline dictionary…", 0, "busy");
-        m_dictionaryWorker = std::thread([this, japanese, root, locale] {
+        m_dictionaryWorker = std::thread([this, book, root, locale] {
             std::string error;
             auto lastProgress = Clock::now();
             const auto progress = [this, locale, &lastProgress](std::size_t bytes, bool importing, std::size_t rows) {
@@ -304,7 +304,7 @@ private:
                 status(message, -1, "busy");
                 lastProgress = Clock::now();
             };
-            const bool ok = wsplugin::dict::download(japanese, root, m_dictionaryCanceled, error, progress);
+            const bool ok = wsplugin::dict::download(book, root, m_dictionaryCanceled, error, progress);
             if (m_dictionaryCanceled) {
                 m_dictionaryBusy = false;
                 return;
