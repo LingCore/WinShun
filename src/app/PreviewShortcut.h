@@ -39,6 +39,9 @@ inline QString normalized(const QString& shortcut)
         return {};
     if ((ctrl || alt) && key.size() == 1 && key.front().isDigit())
         return {};
+    // The window's zoom (SearchKeys.uiZoomAction): Ctrl+- smaller, Ctrl+= larger, with Shift too. With Alt (AltGr) they are free.
+    if (ctrl && !alt && (key == u"-" || key == u"="))
+        return {};
     const QKeySequence sequence = QKeySequence::fromString(normal, QKeySequence::PortableText);
     return sequence.count() == 1 ? sequence.toString(QKeySequence::PortableText) : QString();
 }

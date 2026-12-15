@@ -404,7 +404,7 @@ Spaces, `&`, `#` and `%` in the words are written percent-encoded (`%20` for a s
 
 ## Keys
 
-Global shortcut recorders accept `Home`, `End`, `PgUp` and `PgDown` with `Ctrl`, `Alt` or `Win`. The Mouse gestures plugin supports these keys from 2.3.4. `Shift` with a letter, a digit or Space (`Shift+A`, say) can be recorded too; that character can then no longer be typed.
+Global shortcut recorders accept `Home`, `End`, `PgUp` and `PgDown` with `Ctrl`, `Alt` or `Win`. The Mouse gestures plugin supports these keys from 2.3.4. `Shift` with a letter, a digit or Space (`Shift+A`, say) can be recorded too; that character can then no longer be typed. The keys beside the letters work with `Ctrl`, `Alt` or `Win` as well: `` ` ``, `-`, `=`, `[`, `]`, `\`, `;`, `'`, `,`, `.` and `/` (`Ctrl+]`, say, from 0.96.0; before that only `` ` `` was accepted). They are rarely taken by other programs, so they make a good global shortcut when F1 or `Ctrl+` `` ` `` is already someone's. `Shift` alone with one of them (except `` ` ``) is refused: `Shift+,` types 《 in Chinese input. The screenshot shortcut is recorded by the Screenshot plugin, which needs its next version for this.
 
 | Key | Action |
 |---|---|

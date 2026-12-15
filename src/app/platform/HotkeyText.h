@@ -24,6 +24,34 @@ inline NavigationKey navigationKey(QStringView name)
     return {{}, 0};
 }
 
+// The keys beside the letters, but for ` (its own spelling "backquote", the
+// first one people asked for): the mark they type unshifted, and the
+// virtual key the keyboard sends for it. The key is the same on every
+// layout, the mark on it is not (VK_OEM_6 is ] on a US keyboard, ´ on a
+// German one); a hotkey is registered by the key, so it follows the layout
+// the way the keycap does.
+struct PunctuationKey {
+    char16_t mark;
+    UINT vk;
+};
+
+inline constexpr PunctuationKey kPunctuationKeys[] = {
+    {u'-', VK_OEM_MINUS}, {u'=', VK_OEM_PLUS}, {u'[', VK_OEM_4}, {u']', VK_OEM_6}, {u'\\', VK_OEM_5},
+    {u';', VK_OEM_1}, {u'\'', VK_OEM_7}, {u',', VK_OEM_COMMA}, {u'.', VK_OEM_PERIOD}, {u'/', VK_OEM_2},
+};
+
+// The virtual key of a key named by its mark ("]"), 0 when it is not one.
+inline UINT punctuationKey(QStringView name)
+{
+    if (name.size() != 1)
+        return 0;
+    for (const PunctuationKey& key : kPunctuationKeys) {
+        if (name.front() == QChar(key.mark))
+            return key.vk;
+    }
+    return 0;
+}
+
 // "Alt+Space", "Ctrl+Shift+F" as RegisterHotKey takes it (MOD_NOREPEAT
 // always): Win顺's own hotkeys (MessageWindow) and the screen capture
 // plugin's (src/capture-plugin), which records them the same way.
@@ -51,6 +79,8 @@ inline bool parse(const QString& shortcut, UINT* modifiers, UINT* vk)
             *vk = VK_RETURN;
         else if (key == u"`" || key == u"backquote")
             *vk = VK_OEM_3;
+        else if (const UINT mark = punctuationKey(key))
+            *vk = mark;
         else if (key == u"printscreen" || key == u"print" || key == u"prtsc")
             *vk = VK_SNAPSHOT; // the screen capture's, once taken over from the Snipping Tool (printscreen::)
         else if (const auto nav = navigationKey(key); nav.vk)
@@ -104,7 +134,7 @@ inline QString normalized(const QString& shortcut)
     static const QRegularExpression knownKey(u"^([a-z0-9]|f([1-9]|1\\d|2[0-4])|space|tab|enter|printscreen|`)$"_s);
     if (const auto nav = navigationKey(key); nav.vk)
         key = nav.name.toString();
-    else if (!knownKey.match(key).hasMatch())
+    else if (!knownKey.match(key).hasMatch() && !punctuationKey(key))
         return {};
     QStringList parts;
     if (win)
@@ -127,7 +157,9 @@ inline QString normalized(const QString& shortcut)
 // capital, sign or space typed with Shift held is then the hotkey's, theirs
 // to choose, and what it opens tells them each time. Not with a key that
 // edits (Shift+Enter breaks a line, Shift+Tab goes back, Shift+Home and the
-// like select): those would stop working with nothing to say why.
+// like select): those would stop working with nothing to say why. The other
+// marks (- = [ ] \ ; ' , . /) need Ctrl, Alt or Win as well: Shift+, is 《 in
+// Chinese input and Shift+/ is ?, which few would mean to give away.
 inline bool allowed(const QString& shortcut)
 {
     const QString normal = normalized(shortcut);
@@ -140,7 +172,7 @@ inline bool allowed(const QString& shortcut)
         return true;
     if (parts.contains(u"ctrl") || parts.contains(u"alt") || parts.contains(u"win"))
         return true;
-    return parts.size() == 2 && parts.first() == u"shift" && (key.size() == 1 || key == u"space");
+    return parts.size() == 2 && parts.first() == u"shift" && (key == u"`" || key == u"space" || (key.size() == 1 && !punctuationKey(key)));
 }
 
 } // namespace ws::hotkeys

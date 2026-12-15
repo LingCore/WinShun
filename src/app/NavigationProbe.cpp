@@ -4619,6 +4619,23 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
         u"Shift+Tab and Shift+Home are refused with a hint"_s);
     key(recorder, Qt::Key_Backspace);
     check(editor->panelHotkey().isEmpty(), u"the Shift+A chord is cleared again"_s);
+    // The keys beside the letters: Ctrl+] (the key itself, as the capture sends it), Ctrl+Shift+]
+    // (the } Qt delivers when Shift is held and the capture is not running), and Shift+, alone, which
+    // is 《 in Chinese input and not given away.
+    key(recorder, Qt::Key_BracketRight, Qt::ControlModifier);
+    saved.load();
+    check(editor->panelHotkey() == u"Ctrl+]" && saved.panelHotkey == u"Ctrl+]", u"Ctrl+] is recorded as a hotkey"_s);
+    settle(window);
+    check(window->grabWindow().save(output.filePath(u"panel-hotkey-bracket.png"_s)), u"capture the Ctrl+] shortcut setting"_s);
+    key(recorder, Qt::Key_BraceRight, Qt::ControlModifier | Qt::ShiftModifier);
+    saved.load();
+    check(editor->panelHotkey() == u"Ctrl+Shift+]" && saved.panelHotkey == u"Ctrl+Shift+]",
+        u"Ctrl+Shift+] arriving as the } it types is recorded as ]"_s);
+    key(recorder, Qt::Key_Comma, Qt::ShiftModifier);
+    check(editor->panelHotkey() == u"Ctrl+Shift+]" && recorder->property("partialIsHint").toBool(),
+        u"Shift+, alone is refused with a hint"_s);
+    key(recorder, Qt::Key_Backspace);
+    check(editor->panelHotkey().isEmpty(), u"the Ctrl+Shift+] chord is cleared again"_s);
     key(settingsRecorder, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
     saved.load();
     check(editor->settingsHotkey() == u"Ctrl+Alt+Shift+PgDown" && saved.settingsHotkey == u"Ctrl+Alt+Shift+PgDown"
