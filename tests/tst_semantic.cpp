@@ -15,10 +15,14 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <psapi.h>
+
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <future>
 #include <random>
+#include <thread>
 
 using namespace Qt::StringLiterals;
 using namespace semantic;
@@ -201,6 +205,69 @@ private slots:
         QCOMPARE(store.passages(), std::size_t {50});
         QCOMPARE(store.stamps().at("C:\\f7.docx"), 29u);
         QCOMPARE(store.search(unit(32, 29 * 100 + 7), 1).front().path, std::string("C:\\f7.docx"));
+    }
+
+    // Compacting reads the records straight from the mapped segments. It used
+    // to copy the whole index into memory first: hundreds of MB for tens of
+    // thousands of files, in a plugin that lives under a 512 MB limit
+    // (memoryMB), so std::bad_alloc ended the process with c0000409, on every
+    // start, until Win顺 switched it off (a report, 2026-12-15).
+    void storeCompactsWithoutCopyingTheIndex()
+    {
+        QTemporaryDir dir;
+        const std::wstring folder = dir.path().toStdWString() + L"\\semantic";
+        Store store(folder);
+        QVERIFY(store.open("m"));
+        std::vector<std::vector<float>> some; // vectors of a real model's size, a few reused: only the bytes count here
+        for (unsigned i = 0; i < 16; ++i)
+            some.push_back(unit(1024, i));
+        for (unsigned f = 0; f < 6000; ++f) {
+            std::vector<std::vector<float>> vectors;
+            for (unsigned k = 0; k < 8; ++k)
+                vectors.push_back(some[(f + k) % some.size()]);
+            store.add(file("C:\\docs\\f" + std::to_string(f) + ".docx", 1, std::move(vectors)));
+            if (f % 20 == 19)
+                QVERIFY(store.flush());
+        }
+        QVERIFY(store.flush());
+
+        const auto commit = [] {
+            PROCESS_MEMORY_COUNTERS_EX counters {sizeof counters};
+            ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+            return static_cast<std::size_t>(counters.PagefileUsage);
+        };
+        const std::size_t before = commit();
+        std::atomic<bool> done {false};
+        std::atomic<std::size_t> peak {before};
+        std::thread sampler([&] {
+            while (!done) {
+                const std::size_t now = commit();
+                std::size_t seen = peak;
+                while (now > seen && !peak.compare_exchange_weak(seen, now)) {
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        const bool compacted = store.compactIfWorth();
+        done = true;
+        sampler.join();
+        QVERIFY(compacted);
+
+        qint64 indexBytes = 0;
+        WIN32_FIND_DATAW found;
+        const HANDLE find = ::FindFirstFileW((folder + L"\\seg-*.bin").c_str(), &found);
+        int segments = 0;
+        for (BOOL more = find != INVALID_HANDLE_VALUE; more; more = ::FindNextFileW(find, &found)) {
+            indexBytes += (static_cast<qint64>(found.nFileSizeHigh) << 32) | found.nFileSizeLow;
+            ++segments;
+        }
+        ::FindClose(find);
+        QCOMPARE(segments, 1);
+        QVERIFY(indexBytes > 40 * 1024 * 1024);
+        const qint64 grew = static_cast<qint64>(peak.load()) - static_cast<qint64>(before);
+        QVERIFY2(grew < indexBytes / 4, qPrintable(u"commit grew by %1 MB while compacting an index of %2 MB"_s.arg(grew >> 20).arg(indexBytes >> 20)));
+        QCOMPARE(store.files(), std::size_t {6000});
+        QCOMPARE(store.search(some[3], 1).size(), std::size_t {1});
     }
 
     // A segment damaged part-way (power cut after the rename, a disk that
