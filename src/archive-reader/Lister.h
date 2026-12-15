@@ -3,8 +3,11 @@
 // What is inside an archive (zip, 7z, rar, tar and its compressed kinds, cab,
 // iso...): the names, sizes and times of its members, read through
 // libarchive; and one member taken out to a file. What a file is comes from
-// its bytes, not its name. Untrusted input: the plugin's program runs
-// sandboxed (low integrity, a job with a memory limit).
+// its bytes, not its name. Untrusted input: the programs this is built into
+// run sandboxed (low integrity, a job with a memory limit): the archive
+// search plugin's (src/archive-plugin) and the document reader's
+// (src/extract: the preview of an archive). Each compiles it with its own C
+// runtime and its own build of libarchive (cmake/Libarchive.cmake).
 
 #include <atomic>
 #include <chrono>
@@ -51,6 +54,11 @@ struct Listing {
 // The members of `file` (a full path), in the archive's order, each handed
 // to `member`.
 Listing list(const std::wstring& file, const Limits& limits, const std::function<void(Member&&)>& member);
+
+// ... of a file already open (a Windows HANDLE, for reading, seekable: the
+// reader of documents is given handles, not paths). Read from its start;
+// not closed, nor its position put back.
+Listing list(void* file, const Limits& limits, const std::function<void(Member&&)>& member);
 
 enum class Taken : std::uint8_t {
     Done,

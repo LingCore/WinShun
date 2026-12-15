@@ -50,6 +50,7 @@ std::wstring openable(const std::wstring& file)
 // stopped from outside or when the time is up.
 struct Input {
     HANDLE file = INVALID_HANDLE_VALUE;
+    bool owned = true; // closed with the input (not a handle somebody else gave)
     std::vector<char> block = std::vector<char>(kBlock);
     Clock::time_point until;
     const std::atomic_bool* canceled = nullptr;
@@ -57,7 +58,7 @@ struct Input {
 
     ~Input()
     {
-        if (file != INVALID_HANDLE_VALUE)
+        if (owned && file != INVALID_HANDLE_VALUE)
             ::CloseHandle(file);
     }
     bool stop()
@@ -140,7 +141,8 @@ Reader newReader()
 
 enum class Opened { Yes, Away, Unreadable, NotArchive };
 
-Opened open(Reader& a, Input& in, const std::wstring& file, std::string& problem)
+// The file opened for reading: Yes, Away or Unreadable.
+Opened openFile(Input& in, const std::wstring& file, std::string& problem)
 {
     const std::wstring path = openable(file);
     const DWORD attributes = ::GetFileAttributesW(path.c_str());
@@ -159,6 +161,12 @@ Opened open(Reader& a, Input& in, const std::wstring& file, std::string& problem
         problem = "cannot open (" + std::to_string(::GetLastError()) + ")";
         return Opened::Unreadable;
     }
+    return Opened::Yes;
+}
+
+// A reader over the open file, started: Yes, Unreadable (no memory) or NotArchive.
+Opened begin(Reader& a, Input& in, std::string& problem)
+{
     a = newReader();
     if (!a) {
         problem = "no memory";
@@ -174,6 +182,12 @@ Opened open(Reader& a, Input& in, const std::wstring& file, std::string& problem
         return Opened::NotArchive;
     }
     return Opened::Yes;
+}
+
+Opened open(Reader& a, Input& in, const std::wstring& file, std::string& problem)
+{
+    const Opened opened = openFile(in, file, problem);
+    return opened == Opened::Yes ? begin(a, in, problem) : opened;
 }
 
 // Whether what libarchive last said is about a password. `opened`: a format
@@ -281,17 +295,14 @@ std::string cleanPath(std::string path, bool& folder)
     return path;
 }
 
-Listing list(const std::wstring& file, const Limits& limits, const std::function<void(Member&&)>& member)
+namespace {
+
+// The members of the file `in` holds open, `out` being what is known so far.
+Listing listOpen(Input& in, const Limits& limits, const std::function<void(Member&&)>& member, Listing out)
 {
-    Listing out;
-    Input in;
-    in.until = Clock::now() + limits.time;
-    in.canceled = limits.canceled;
     Reader a;
-    switch (open(a, in, file, out.problem)) {
+    switch (begin(a, in, out.problem)) {
     case Opened::Away:
-        out.outcome = Outcome::Away;
-        return out;
     case Opened::Unreadable:
         out.outcome = Outcome::Unreadable;
         return out;
@@ -342,6 +353,45 @@ Listing list(const std::wstring& file, const Limits& limits, const std::function
         member(std::move(m));
     }
     return out;
+}
+
+} // namespace
+
+Listing list(const std::wstring& file, const Limits& limits, const std::function<void(Member&&)>& member)
+{
+    Listing out;
+    Input in;
+    in.until = Clock::now() + limits.time;
+    in.canceled = limits.canceled;
+    switch (openFile(in, file, out.problem)) {
+    case Opened::Away:
+        out.outcome = Outcome::Away;
+        return out;
+    case Opened::Unreadable:
+    case Opened::NotArchive:
+        out.outcome = Outcome::Unreadable;
+        return out;
+    case Opened::Yes:
+        break;
+    }
+    return listOpen(in, limits, member, std::move(out));
+}
+
+Listing list(void* file, const Limits& limits, const std::function<void(Member&&)>& member)
+{
+    Listing out;
+    Input in;
+    in.file = static_cast<HANDLE>(file);
+    in.owned = false;
+    in.until = Clock::now() + limits.time;
+    in.canceled = limits.canceled;
+    // The handle may have been read from by whoever gave it.
+    if (!::SetFilePointerEx(in.file, {}, nullptr, FILE_BEGIN)) {
+        out.problem = "cannot seek (" + std::to_string(::GetLastError()) + ")";
+        out.outcome = Outcome::Unreadable;
+        return out;
+    }
+    return listOpen(in, limits, member, std::move(out));
 }
 
 Taken take(const std::wstring& file, const std::string& path, std::size_t index, const std::wstring& target, const TakeLimits& limits,
