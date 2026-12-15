@@ -205,6 +205,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.97.0**
+
+- 🗜️ **空格预览压缩包，直接看到里面有什么**（#739）；🧩 应用的“运行”里也列出收在**托盘里的程序**（#738）。
+- 📚 **内容搜索能读 epub 电子书**；📖 手势划词翻译的气泡里带上**词典**（#731）。
+- 📦 **离线安装包带上官方插件**，内网电脑也能装手势、翻译等；手势设置里删掉一条后再删，不会删错行。
+
+详见 [0.97.0 发布说明](docs/release-notes/v0.97.0.md)。
+
 **0.96.0**
 
 - 🌐 **收藏夹可以直接收藏网址**；搜出来的东西不想再看到，**右键排除它所在的文件夹**。
@@ -227,15 +235,7 @@ winget install LingCore.WinShun
 - 📋 **PPT 里复制的表格单元格能记进剪贴板**，粘回去仍是表格（#711）。
 - 🖱️ **鼠标移向预览时不再换掉内容**（#713）；对话框旁的列表记住“文件夹 / 文件”页签（#708）。
 
-详见 [0.94.1 发布说明](docs/release-notes/v0.94.1.md)。
-
-**0.94.0**
-
-- 🔔 **复制提示音**（默认关）：按了 `Ctrl+C`，剪贴板历史记下时轻响一声。
-- ✂️ **划词工具条可以单独用**，不必开鼠标手势（#707，需手势插件 2.10.0）；按类型统计能算上 Win顺 数据目录（#705）。
-- 📌 **Arke 里的空格预览能固定住**；以管理员身份运行时，网络盘上的文件也能预览（#702）。
-
-详见 [0.94.0 发布说明](docs/release-notes/v0.94.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.94.1 发布说明](docs/release-notes/v0.94.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -494,6 +494,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.97.0**
+
+- 🗜️ **Space previews an archive and shows what is in it** (#739); the Apps tab “Running” also lists **programs kept in the tray** (#738).
+- 📚 **Content search reads EPUB e-books**; the mouse gestures' selection translation shows a **dictionary** under the translation (#731).
+- 📦 **The offline installer carries the official plugins**, so an intranet PC can install gestures, Translate and the rest; deleting a gesture no longer makes the next delete remove the wrong one.
+
+See the [0.97.0 release notes](docs/release-notes/v0.97.0.md).
+
 **0.96.0**
 
 - 🌐 **Web addresses can be favorites**; **leave a folder out** from a result's right-click menu.
@@ -516,15 +524,7 @@ See the [0.95.0 release notes](docs/release-notes/v0.95.0.md).
 - 📋 **Table cells copied in PowerPoint reach the clipboard history** and paste back as a table (#711).
 - 🖱️ **Heading for a preview no longer swaps it** (#713); the file dialog bar keeps your Folders / Files tab (#708).
 
-See the [0.94.1 release notes](docs/release-notes/v0.94.1.md).
-
-**0.94.0**
-
-- 🔔 **A copy sound** (off by default): a soft pop when the clipboard history takes what you copied.
-- ✂️ **The selection toolbar works without mouse gestures** (#707, with gestures plugin 2.10.0); type counts can include WinShun's data folder (#705).
-- 📌 **The Space preview in Arke can be pinned**; running as administrator, files on network drives preview too (#702).
-
-See the [0.94.0 release notes](docs/release-notes/v0.94.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.94.1 release notes](docs/release-notes/v0.94.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
