@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": {"zh": "tr 翻译、dict 离线英语和日语词典及在线英语查词、aidict AI 释义。支持智谱 GLM、硅基流动、本地模型，以及 DeepL、微软翻译和 OpenAI 兼容服务", "en": "tr translates text, dict looks up offline English and Japanese dictionaries and can query an online English dictionary, and aidict explains words with AI"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -17,6 +17,7 @@
     "title": {"zh": "翻译", "en": "Translate"},
     "description": {"zh": "自动判断中英方向；可用 :en、:zh、:ja、:ko、:fr、:de、:es、:ru 等前缀指定目标语言", "en": "Auto-detects Chinese/English direction; use prefixes such as :en, :zh, :ja, :ko, :fr, :de, :es or :ru to choose a target"},
     "icon": "glyph:U+E8C1",
+    "shortcutTakesSelection": true,
     "hint": {"zh": "要翻译的句子", "en": "a sentence to translate"},
     "ai": {"description": "Translate a sentence with the user's configured translation service (an online API or the local model on this computer; the local model also stands in while the service's key is missing): Chinese to English, other languages to Chinese. The first item's title is the translation; when no service or key is set up the item says so."}
   }, {
@@ -25,6 +26,7 @@
     "title": {"zh": "英语与日语词典", "en": "English and Japanese dictionary"},
     "description": {"zh": "默认查本地英语与日语词典；支持英汉、英英和在线释义偏好", "en": "Looks up local English and Japanese dictionaries by default, with configurable bilingual and online definitions"},
     "icon": "glyph:U+E8C1",
+    "shortcutTakesSelection": true,
     "hint": {"zh": "要查的单词", "en": "a word to look up"}
   }, {
     "id": "aidict",
@@ -32,6 +34,7 @@
     "title": {"zh": "AI 释义", "en": "AI explanation"},
     "description": {"zh": "用已配置的通用模型解释词义、语境、用法和例句", "en": "Explain meaning, context, usage and examples with the configured general model"},
     "icon": "glyph:U+E8C1",
+    "shortcutTakesSelection": true,
     "hint": {"zh": "要解释的单词或短语", "en": "a word or phrase to explain"}
   }, {
     "id": "dictol",
@@ -39,6 +42,7 @@
     "title": {"zh": "在线英语词典", "en": "Online English dictionary"},
     "description": {"zh": "直接查询在线英语释义", "en": "Look up an online English definition directly"},
     "icon": "glyph:U+E8C1",
+    "shortcutTakesSelection": true,
     "hint": {"zh": "要查的英语单词", "en": "an English word to look up"}
   }],
   "settings": [

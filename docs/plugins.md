@@ -175,6 +175,7 @@ effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) 
 | `contentSearch` | `true`：作为内容检索提供者，必须有 `runtime`；收到 `trigger: "content"`，见下面“内容检索提供者” |
 | `history` | `false`：关键字后面输入的字不记入用户的搜索历史，给常有人输入密码、令牌的命令用（官方小工具的 `md5`、`b64` 就是）。不写就记入（0.39.0 起；之前的版本插件命令都不记） |
 | `shortcutRuns` | 一个条目的 id：用户在插件卡片上给这个命令录的快捷键，按下去直接执行这一条（等于在它那一行按 Enter），不打开搜索框；需要 `runtime`。适合“按一下就做事”的命令（截图插件写的是 `start`）。不写时快捷键打开搜索框并填好关键字；旧版 Win顺 不认这个字段，也是如此 |
+| `shortcutTakesSelection` | 布尔，默认 false。为 true 时，按这个命令的快捷键打开搜索框，把最前面程序里选中的文字（并成一行，最多 4000 字）填在关键字后面并选中，直接打字就能换掉（翻译插件这样写）。读法和 `selected_text` 一样：读不到时替用户按一次 `Ctrl+C`，读完把剪贴板原样放回。0.96.0 起，更早的 Win顺 忽略这个字段 |
 | `actions` | `[{"id": "kill", "title": "结束", "key": "Enter"}, …]`：顺序决定 Enter / Ctrl+Enter / Shift+Enter；右键菜单列全部；不写就只有一个 `default` |
 | `run` | 零代码专用：`url`（`%s` 是输入的文字，按网址规则编码；`home` 是单独输入关键字时开的）、`program`（`%VAR%` 会展开；`args` 里 `%s`；`suggest`: `files | folders | paths` 时按输入的词找路径给它选）、`folder`、`search`（`{"query": "ext:pdf %s", "scope": "all | files | folders | content"}`）、`items`（item 数组，`open.path` 里的 `%VAR%` 会展开） |
 | `cache` | `{"seconds": 60}`：同一命令同一文字的结果缓存多久 |

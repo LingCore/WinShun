@@ -2,6 +2,8 @@
 
 在设置 → 插件 → 插件库安装。`tr 句子` 或 `fy 句子` 自动按中英方向翻译；在文字前加 `:en`、`:zh`、`:ja`、`:ko`、`:fr`、`:de`、`:es`、`:ru` 等前缀可强制指定目标语言，例如 `tr :ja good morning`。`dict word` 根据文字自动识别英语或日语并查询相应本地词典，无需输入语言前缀。英语词头显示带斜杠的音标；英汉、英英按来源分区，词性用独立标签列与释义分开，英英义项逐条列出。来源行标明数据许可。大小写完全匹配的词条优先，避免将 `WHO` 缩写并入 `who`。按 Ctrl+Enter 主动补查在线释义；`dictol word` 直接查在线英语，`dictai word` 使用 AI 释义。其他语言目前没有对应的本地词库；在线词典目前仅支持英语。首次查询本地词库时，回车下载并建立索引；之后无需联网。翻译插件设置可控制英汉、英英释义、自动在线补充和每个来源显示的释义数。
 
+**划词翻译（2.11.0，要 Win顺 0.96.0）**：在翻译卡片上给 `tr` 设一个快捷键，以后在任何程序里选中一段字按它，搜索框直接打开并翻译这段字（`dict`、`aidict` 同样）；没选字就只填好 `tr `。
+
 离线英语词库来自 [ECDICT](https://github.com/skywind3000/ECDICT)，按其 MIT 许可提供，版权归原作者 Linwei。在线英语词典使用 [Free Dictionary API](https://dictionaryapi.dev/)，词条来源为 Wiktionary；各词条按 API 返回的许可使用，并展示许可名称和 Wiktionary 来源链接。离线日语词库来自 [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html)，数据版权属于 Electronic Dictionary Research and Development Group (EDRDG)，依照 [EDRDG 许可](https://www.edrdg.org/edrdg/licence.html)使用；JSON 转换文件由 [jmdict-simplified](https://github.com/scriptin/jmdict-simplified)发布，该项目说明 JMdict 派生数据继续适用 EDRDG 许可。离线词库由用户主动下载，存放在插件数据目录，不随插件包分发。
 
 **免费上手（2.5.0 起）**：装好后默认用智谱 GLM 的免费模型 glm-4.7-flash，只差一个密钥，两步配好：

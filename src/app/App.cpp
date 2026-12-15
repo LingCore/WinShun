@@ -3109,15 +3109,21 @@ namespace {
 
 constexpr QStringView kScreenshotPlugin = u"winshun.capture";
 
+const plugin::Command* commandOf(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId)
+{
+    const plugin::Entry* entry = catalog.find(pluginId);
+    if (!entry || !entry->manifest)
+        return nullptr;
+    const auto command = std::ranges::find(entry->manifest->commands, commandId, &plugin::Command::id);
+    return command == entry->manifest->commands.end() ? nullptr : &*command;
+}
+
 // The item a plugin command's own shortcut runs (Command::shortcutRuns);
 // empty: it opens the search box.
 QString shortcutRuns(const plugin::Catalog& catalog, const QString& pluginId, const QString& commandId)
 {
-    const plugin::Entry* entry = catalog.find(pluginId);
-    if (!entry || !entry->manifest)
-        return {};
-    const auto command = std::ranges::find(entry->manifest->commands, commandId, &plugin::Command::id);
-    return command == entry->manifest->commands.end() ? QString() : command->shortcutRuns;
+    const plugin::Command* command = commandOf(catalog, pluginId, commandId);
+    return command ? command->shortcutRuns : QString();
 }
 
 // A picture the screenshot plugin hands over (clipboard_add_image): its
@@ -4691,11 +4697,33 @@ void App::commandHotkey(const QString& keys)
             m_triggers->decided("hide");
         return;
     }
+    // Translate's and the like: the words selected in the program in front
+    // come along (GitHub #725). Read before the search box takes the front.
+    const plugin::Command* command = commandOf(m_pluginHost->catalog(), pressed->plugin, pressed->command);
+    DWORD front = 0;
+    ::GetWindowThreadProcessId(::GetForegroundWindow(), &front);
+    if (command && command->shortcutTakesSelection && front != ::GetCurrentProcessId()) {
+        selection::run({{u"copy"_s, true}},
+            [self = QPointer<App>(this), typed, asked = ++m_selectionAsk](const mcp::ToolResult& result) {
+                if (self && asked == self->m_selectionAsk) // a later press reads for itself
+                    self->openCommand(typed, result.structured.value(u"text"_s).toString().simplified());
+            });
+        return;
+    }
+    openCommand(typed, {});
+}
+
+void App::openCommand(const QString& typed, const QString& words)
+{
+    if (!m_launcher || !m_window)
+        return;
     if (clipboardInCharge())
         hideClipboard();
     if (m_triggers)
         m_triggers->decided("command", TriggerWindow::Launcher);
-    showLauncher(typed);
+    showLauncher(typed + words);
+    if (!words.isEmpty()) // selected, so that typing replaces them
+        emit m_launcher->selectionRequested(static_cast<int>(typed.size()), static_cast<int>(typed.size() + words.size()));
     if (!m_launcherReveal.pending())
         openingSeen(TriggerWindow::Launcher);
 }

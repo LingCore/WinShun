@@ -5373,6 +5373,10 @@
         <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, opens the search box with the keyword typed (Backspace while recording clears it)</translation>
     </message>
     <message>
+        <source>关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字，选中了文字就一起带进来（录制时按 Backspace 清除）</source>
+        <translation>Keywords (separate several with spaces); a shortcut pressed anywhere opens the search box with the keyword typed, and the selected text comes along (Backspace clears it while recording)</translation>
+    </message>
+    <message>
         <source>官方</source>
         <translation>Official</translation>
     </message>

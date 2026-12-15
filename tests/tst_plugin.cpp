@@ -7784,6 +7784,25 @@ private slots:
         QVERIFY2(error.contains(u"commands[0].shortcutRuns 需要插件进程"_s), qPrintable(error));
     }
 
+    // GitHub #725: translate's shortcuts take the words selected in front
+    // along; other commands' do not unless they say so.
+    void commandShortcutTakesSelection()
+    {
+        QString error;
+        const auto translate = Manifest::load(
+            QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/translate-plugin/package/plugin.json"_s), &error);
+        QVERIFY2(translate, qPrintable(error));
+        for (const Command& command : translate->commands)
+            QVERIFY2(command.shortcutTakesSelection, qPrintable(command.id));
+        const auto plain = Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(plain && !plain->commands.first().shortcutTakesSelection, qPrintable(error));
+        QVERIFY(!Manifest::parse(
+            R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","shortcutTakesSelection":1,"run":{"folder":"C:\\"}}]})",
+            &error));
+        QVERIFY2(error.contains(u"commands[0].shortcutTakesSelection 要是布尔值"_s), qPrintable(error));
+    }
+
     void captureManifestAllowsRecordingWorker()
     {
         QFile file(QDir(QString::fromUtf8(WINSHUN_TEST_PLUGINS)).filePath(u"../../src/capture-plugin/package/plugin.json"_s));

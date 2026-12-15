@@ -569,6 +569,8 @@ Rectangle {
                           ? qsTr("关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，点它到插件的设置里改")
                           : card.keywords.every(k => k.runs)
                           ? qsTr("关键字（多个用空格分开）；快捷键在任何地方按下就直接开始，不经过搜索框（录制时按 Backspace 清除）")
+                          : card.keywords.some(k => k.takesSelection)
+                          ? qsTr("关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字，选中了文字就一起带进来（录制时按 Backspace 清除）")
                           : qsTr("关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字（录制时按 Backspace 清除）")
                     color: Theme.subtext
                     font.pixelSize: Theme.fontCaption

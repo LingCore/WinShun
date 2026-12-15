@@ -160,6 +160,9 @@ struct Command {
     // at once, as Enter on its row: the screenshot's "start". Empty: the
     // shortcut opens the search box with the keyword typed (GitHub #647).
     QString shortcutRuns;
+    // Its shortcut opens the search box with the words selected in the window
+    // in front after the keyword, selected so typing replaces them (GitHub #725).
+    bool shortcutTakesSelection = false;
     QJsonObject ai;
     bool zeroCode() const noexcept { return run.kind != Run::Kind::None; }
     friend bool operator==(const Command&, const Command&) = default;
