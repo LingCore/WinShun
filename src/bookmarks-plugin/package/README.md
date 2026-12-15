@@ -8,6 +8,7 @@
 
 - **一次性**：每次查询起一个小程序（几毫秒），不常驻；结果缓存 60 秒（manifest 的 `cache`），同一个词再打不重跑。
 - **files:read**：manifest 里写明它读哪些文件（`%LOCALAPPDATA%\Google\Chrome\User Data\*\Bookmarks`、`*\AccountBookmarks` 和 Edge 的同名文件）。这一条 Win顺 挡不住，只是让你知道——"仅声明"。
+- **只搜常用的浏览器**（2.3.0）：设置里“搜 Chrome”“搜 Edge”“搜 Firefox”三个开关，默认都开；关掉的浏览器，书签和浏览历史都不读。“另外的书签文件”指定的照样读，所以只用 Vivaldi 的话，指定它的文件、把三个都关掉即可。
 - **设置项**：另外的书签文件——Brave、Vivaldi 这类 Chromium 系浏览器的 `Bookmarks` 文件路径；同一个文件夹里的 `AccountBookmarks` 也会一起读，所以指向 Brave 的 `Bookmarks` 同样能搜到它的账户书签。注意 Opera 的书签在 `%APPDATA%\Opera Software\Opera Stable`（Roaming，且没有 `User Data` 这一层），只能这样手动指定。
 - 不会改动书签文件。
 
@@ -31,6 +32,8 @@ Firefox 的书签和浏览历史也一起搜：自动找 `%APPDATA%\Mozilla\Fire
 ---
 
 A once C++ plugin from the plugin library (Settings → Plugins → Plugin library); no Python needed. `bm words` searches every Chrome and Edge profile's bookmarks by title, folder and address; Enter opens the address (a declarative `url`). A tiny process per query, results cached for 60 s. Bookmarks synced to a signed-in account live in `AccountBookmarks` beside the local list — sometimes as the only file — and both are read; a URL in both shows once. `EncryptedAccountBookmarks2` is encrypted and is not read. Its `files:read` lists the files it reads (a declaration Win顺 cannot enforce). The setting names one more Chromium browser's `Bookmarks` file, and the `AccountBookmarks` in that same folder is read with it; Opera keeps its bookmarks in `%APPDATA%\Opera Software\Opera Stable` (Roaming, no `User Data` level), so it is named there too. Nothing is written.
+
+**Only the browsers you use (2.3.0).** Three switches in the settings, Search Chrome / Edge / Firefox, on by default: a browser turned off has neither its bookmarks nor its history read. The other bookmarks file is read all the same, so someone on Vivaldi alone names its file and turns the three off.
 
 A Chinese title or folder can be found by pinyin: initials, whole syllables, or a mix — `xjtu`, `xian`, `xianjiaotong` all find 西安交通大学…, and `wa` finds the bookmarks filed under 网安. A title that says the word outranks one that only spells it (`xian` gives 西安… before …在线…). Pinyin applies to Chinese text only; English bookmarks keep matching literally. The address is matched literally and never as pinyin: it is nearly always English, so reading it as pinyin would find nothing.
 

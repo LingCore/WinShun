@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.bookmarks",
   "name": {"zh": "浏览器书签", "en": "Browser bookmarks"},
-  "version": "2.2.4",
+  "version": "2.3.0",
   "description": {"zh": "bm 词：搜 Chrome、Edge、Firefox 的书签（含账户书签），支持拼音，Enter 打开；在设置里打开后，bh 词 搜浏览历史", "en": "bm words: searches Chrome, Edge and Firefox bookmarks, account ones too, by pinyin as well; Enter opens. Once turned on in the settings, bh words searches the browsing history"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
@@ -32,6 +32,9 @@
     "ai": {"description": "Search the user's Chrome, Edge and Firefox browsing history by words in the page title or URL (only when the user has turned this on in the plugin's settings); each item has the title, the browser, when it was last opened and the URL (open.url). An empty query lists the most recently opened pages."}
   }],
   "settings": [
+    {"key": "chrome", "type": "bool", "title": {"zh": "搜 Chrome", "en": "Search Chrome"}, "hint": {"zh": "不想搜哪个浏览器就关掉它：它的书签和浏览历史都不读", "en": "Turn off a browser you do not want: neither its bookmarks nor its history is read"}, "default": true},
+    {"key": "edge", "type": "bool", "title": {"zh": "搜 Edge", "en": "Search Edge"}, "default": true},
+    {"key": "firefox", "type": "bool", "title": {"zh": "搜 Firefox", "en": "Search Firefox"}, "default": true},
     {"key": "history", "type": "bool", "title": {"zh": "搜索浏览历史", "en": "Search the browsing history"}, "hint": {"zh": "打开后，bh 词 搜 Chrome、Edge、Firefox 打开过的网页（只在这台电脑上读，不上传）；开了“AI 可以使用插件”的话，AI 也能查。关着时不读历史", "en": "On: bh words searches the pages opened in Chrome, Edge and Firefox (read on this PC only, sent nowhere); with \"AI may use plugins\" on, an AI can search it too. Off: the history is not read"}, "default": false},
     {"key": "extraFile", "type": "file", "title": {"zh": "另外的书签文件", "en": "Another bookmarks file"}, "hint": {"zh": "Chromium 系浏览器的 Bookmarks 文件（Brave、Vivaldi…），或 Firefox 系浏览器的 places.sqlite（LibreWolf、Zen…），和 Chrome、Edge、Firefox 的一起搜", "en": "A Chromium browser's Bookmarks file (Brave, Vivaldi …) or a Firefox-like browser's places.sqlite (LibreWolf, Zen …), searched with Chrome's, Edge's and Firefox's"}}
   ],

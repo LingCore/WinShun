@@ -125,6 +125,22 @@ private slots:
         QCOMPARE(bookmarkFiles(base, std::string()).size(), size_t(3));
         QCOMPARE(bookmarkFiles(base, QDir::toNativeSeparators(dir.filePath(QStringLiteral("nope"))).toUtf8().toStdString()).size(), size_t(3));
         QCOMPARE(bookmarkFiles(std::string(), std::string()).size(), size_t(0));
+
+        // A browser switched off in the settings (GitHub #724) is not read,
+        // bookmarks or history; a file the user named is read all the same.
+        const std::string named = QDir::toNativeSeparators(extra).toUtf8().toStdString();
+        const auto noEdge = bookmarkFiles(base, named, {.edge = false});
+        QCOMPARE(noEdge.size(), size_t(3));
+        QVERIFY(std::ranges::none_of(noEdge, [](const std::string& f) { return q(f).contains(u"Edge"); }));
+        const auto noChrome = bookmarkFiles(base, std::string(), {.chrome = false});
+        QCOMPARE(noChrome.size(), size_t(1));
+        QVERIFY(q(noChrome[0]).contains(u"Edge"));
+        QCOMPARE(bookmarkFiles(base, named, {.chrome = false, .edge = false}).size(), size_t(1));
+        QFile visits(chrome + u"/Default/History");
+        QVERIFY(visits.open(QIODevice::WriteOnly));
+        visits.close();
+        QCOMPARE(historyFiles(base, std::string()).size(), size_t(1));
+        QCOMPARE(historyFiles(base, std::string(), {.chrome = false}).size(), size_t(0));
     }
     // The setting names one browser's Bookmarks file; the account list beside
     // it is read too, or that browser loses its account bookmarks as well.
@@ -317,9 +333,9 @@ private slots:
         QCOMPARE(none[0].id, std::string("none"));
         QVERIFY(!none[0].valid);
         QCOMPARE(q(none[0].title), Q("没有找到书签文件"));
-        QCOMPARE(q(none[0].subtitle), Q("Chrome、Edge、Firefox 的会自动读；其他浏览器的在设置里指定"));
+        QCOMPARE(q(none[0].subtitle), Q("设置里打开着的 Chrome、Edge、Firefox 会自动读；其他浏览器的在设置里指定"));
         QCOMPARE(q(search({}, "", false)[0].title), Q("No bookmarks file found"));
-        QCOMPARE(q(search({}, "", false)[0].subtitle), Q("Chrome's, Edge's and Firefox's are read on their own; name another browser's in the settings"));
+        QCOMPARE(q(search({}, "", false)[0].subtitle), Q("Chrome, Edge and Firefox are read when switched on in the settings; name another browser's file there"));
 
         const auto miss = search({entry("A", "https://a.example/")}, "zzz", true);
         QCOMPARE(miss.size(), size_t(1));

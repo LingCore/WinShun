@@ -24,10 +24,10 @@ struct Visit {
 // browser holds its own for as long as it runs), nothing written beside it.
 std::string immutableUri(const std::string& path);
 
-// Chrome's and Edge's History of every profile under `localAppData`, then
+// The History of every profile of `browsers` under `localAppData`, then
 // the History beside `extraFile` (the settings' Bookmarks file of another
 // browser) when there is one.
-std::vector<std::string> historyFiles(const std::string& localAppData, const std::string& extraFile);
+std::vector<std::string> historyFiles(const std::string& localAppData, const std::string& extraFile, Browsers browsers = {});
 
 // The pages of a History database, the last opened first, at most `limit`.
 // The browser has the file open and locked while it runs: it is read as it
