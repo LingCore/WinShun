@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HotkeyRecheck.h"
 #include "NotificationTurns.h"
 
 #include <QHash>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace ws {
 
@@ -109,6 +111,17 @@ public:
     void unregisterHotkey(int id);
     // The id these keys are registered under here (however spelled); 0: none.
     int hotkeyHolder(const QString& shortcut) const;
+
+    // What became of the hotkeys registered here: each is registered again
+    // (hotkeycheck::recheck), and the ones Windows had let go are told. Not
+    // to be called while the keys are being recorded (they are let go then).
+    struct HotkeyCheck {
+        int id = 0;
+        QString shortcut; // as hotkeys::normalized spells it
+        hotkeycheck::State state = hotkeycheck::State::Held;
+        DWORD error = 0; // Taken: what RegisterHotKey said
+    };
+    std::vector<HotkeyCheck> recheckHotkeys();
 
     // Returns true when another instance received the command.
     static bool sendToRunningInstance(const QString& command);
