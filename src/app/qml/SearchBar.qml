@@ -316,8 +316,9 @@ Item {
 
     Component.onCompleted: {
         frame.addDragArea(handle)
+        frame.addDragArea(dragStrip)
         frame.addDragHandle(grip)
-        frame.addControl(input)
+        frame.addControl(fieldHit)
         frame.addControl(tabs)
         frame.addControl(compactScope)
         frame.addControl(expand)
@@ -351,12 +352,14 @@ Item {
 
     // Grip: shows that the header moves the window. Faint while the pointer is
     // over the header; pointed at, it grows and brightens; while the window
-    // moves, it takes the accent colour.
+    // moves, it takes the accent colour. It is pointed at from anywhere in
+    // the margin it stands in (dragStrip), the Logo's own spot aside.
     Item {
         id: grip
         objectName: bar.panelMode ? "panelSearchGrip" : "searchGrip"
 
-        readonly property bool pointed: contains(mapFromItem(null, bar.frame.pointer))
+        readonly property bool pointed: visible && !handle.pointed && (contains(mapFromItem(null, bar.frame.pointer))
+            || dragStrip.contains(dragStrip.mapFromItem(null, bar.frame.pointer)))
         readonly property bool held: bar.placement.moving
 
         visible: !bar.inBox
@@ -379,6 +382,18 @@ Item {
             Behavior on color { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); ColorAnimation { duration: 150 } }
             Behavior on opacity { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
         }
+    }
+
+    // The margin over the field, from end to end, moves the window as the top
+    // of a title bar does: the grip alone was a 48 x 10 target with dead rows
+    // above it. A drag area, not a handle: the panel's top sizing edge and the
+    // controls keep what is theirs, and the words below are selected as ever
+    // (#244).
+    Item {
+        id: dragStrip
+        visible: grip.visible
+        width: parent.width
+        height: Math.max(0, grip.y + grip.height)
     }
 
     // A native drag handle with three click actions (Main.qml). The pin
@@ -478,8 +493,11 @@ Item {
         anchors.right: bar.minimal ? bar.right : favoritesButton.visible ? favoritesButton.left
                            : boxPin.visible && !bar.inBox ? boxPin.left : bar.firstKey.left
         anchors.rightMargin: favoritesButton.visible ? 4 : boxPin.visible || regexChip.visible || fuzzyChip.visible ? 8 : 12
-        height: bar.height - grip.y - 2 * grip.height
-        y: grip.y + grip.height
+        // As much left under it as dragStrip takes over it, so the words stay on
+        // the row's middle line; a row too low for that (密集, a folder's box)
+        // gives the words their whole line first.
+        height: Math.max(Math.ceil(markMetrics.height), bar.height - 2 * dragStrip.height)
+        y: bar.onPixel((bar.height - height) / 2)
         verticalAlignment: TextInput.AlignVCenter
         focus: true
         // Typed into without the focus (keysRouted, GitHub #203): the caret
@@ -518,6 +536,15 @@ Item {
         // Still shown while the clipboard under it has the keyboard: what a
         // paste there goes over.
         persistentSelection: true
+        // What of the field is the pointer's (WindowFrame): all of it, but the
+        // rows a low header's line box has in the drag margin over it (they are
+        // above the glyphs; a press there moves the window).
+        Item {
+            id: fieldHit
+            y: dragStrip.visible ? Math.max(0, dragStrip.height - input.y) : 0
+            width: parent.width
+            height: parent.height - y
+        }
         TapHandler {
             acceptedButtons: Qt.LeftButton
             onPressedChanged: if (pressed) bar.editingRequested()

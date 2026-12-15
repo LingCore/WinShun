@@ -10279,6 +10279,68 @@ bool checkSearchHeader(QQmlEngine* engine, const QDir& output, SearchHeaderProbe
         const LRESULT gripHit = modeGrip ? hit(modeGrip->mapToScene({modeGrip->width() / 2, modeGrip->height() / 2})) : HTNOWHERE;
         check(modeGrip && (modeGrip->isVisible() ? gripHit == HTCAPTION : gripHit != HTCAPTION),
             mode + u"visible grip moves the window; hidden grip leaves no caption hotspot"_s);
+        // The grip alone is 48 x 10, and the rows of pixels above it did
+        // nothing: the whole margin over the field moves the window, as the
+        // top of a title bar does, and the grip lights up wherever that is (no
+        // hidden spot, #244). The words stay whole, on the row's middle line.
+        if (modeGrip) {
+            const QString previous = SystemTheme::uiSize();
+            const auto screen = [&](QPointF scene) {
+                const qreal dpr = window->devicePixelRatio();
+                RECT bounds {};
+                ::GetWindowRect(hwnd, &bounds);
+                return MAKELPARAM(bounds.left + qRound(scene.x() * dpr), bounds.top + qRound(scene.y() * dpr));
+            };
+            const auto words = [&](const QString& where) {
+                const qreal middle = field->mapToScene({0, field->height() / 2}).y();
+                const qreal wanted = bar->mapToScene({0, bar->height() / 2}).y();
+                check(std::abs(middle - wanted) <= 0.5,
+                    mode + u"%1: the words are on the row's middle line (%2, row %3)"_s.arg(where).arg(middle).arg(wanted));
+                const qreal line = QFontMetricsF(field->property("font").value<QFont>()).height();
+                check(field->height() >= std::floor(line),
+                    mode + u"%1: the field holds a whole line of its words (%2 of %3)"_s.arg(where).arg(field->height()).arg(line));
+                check(hit(field->mapToScene({field->width() / 2, field->height() / 2})) == HTCLIENT,
+                    mode + where + u": the words take the pointer as ever"_s);
+            };
+            for (const QString& size : {u"dense"_s, u"compact"_s, u"standard"_s, u"roomy"_s}) {
+                SystemTheme::setUiSize(size);
+                settle(window);
+                words(size);
+                // Under the panel's sizing edge, down to the grip's foot.
+                const qreal edge = panel ? frame.resizeMargin(window->devicePixelRatio()) : 0;
+                const qreal foot = modeGrip->mapToScene({0, modeGrip->height()}).y();
+                for (const qreal x : {0.25, 0.4, 0.6}) {
+                    for (const qreal y : {edge + 1, foot - 1}) {
+                        if (y <= edge || y >= foot)
+                            continue; // 密集: the panel's sizing edge leaves no margin in some styles
+                        const QPointF at(window->width() * x, y);
+                        const LRESULT found = hit(at);
+                        ::SendMessageW(hwnd, WM_NCMOUSEMOVE, found, screen(at));
+                        check(found == HTCAPTION && modeGrip->property("pointed").toBool(),
+                            mode + u"%1: the margin over the field moves the window and lights the grip at (%2,%3)"_s
+                                .arg(size).arg(at.x()).arg(at.y()));
+                        ::SendMessageW(hwnd, WM_NCMOUSELEAVE, 0, 0);
+                    }
+                }
+                if (panel)
+                    check(hit({window->width() * 0.25, 1}) == HTTOP, mode + size + u": the panel's top edge still sizes it"_s);
+                const QPointF onLogo = logo->mapToScene({logo->width() / 2, logo->height() / 2});
+                ::SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, screen(onLogo));
+                check(logo->property("pointed").toBool() && !modeGrip->property("pointed").toBool(),
+                    mode + size + u": the Logo lights itself, not the grip"_s);
+                ::SendMessageW(hwnd, WM_NCMOUSELEAVE, 0, 0);
+            }
+            SystemTheme::setUiSize(previous);
+            settle(window);
+            if (!panel) { // a folder's box: 44 px whatever the size
+                launcher.setFolderSearch(true);
+                settle(window);
+                words(u"folder box"_s);
+                check(saveGrab(window, output.filePath(u"logo-folder.png"_s)), u"folder box screenshot"_s);
+                launcher.setFolderSearch(false);
+                settle(window);
+            }
+        }
         const QPoint beforeDrag = window->position();
         const QPointF from = field->mapToScene({3, field->height() / 2});
         const QPointF to = field->mapToScene({field->width() - 3, field->height() / 2});
