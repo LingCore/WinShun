@@ -51,14 +51,15 @@ struct FavoriteRequest;
 // without taking the focus, and is its OLE drop target in place of Qt's
 // (piedrop::DropTarget). It shows itself only once the drag enters it with
 // files or shell items: a drag of text (Word, VS Code) passes the
-// listener's test too. Lasting files are copied or moved by IFileOperation
-// on threads of the application's (piedrop::FileOperations) and the source
-// is told nothing was dropped, so it never deletes anything itself (one that
-// drops asynchronously, File Explorer, is held until the copy is over);
-// everything else (a phone's or a zip file's contents, the Recycle Bin's, an
-// archiver's unpacked copies in the temporary folder) goes to the folder's
-// own drop target while the source still holds it, as in File Explorer
-// (piedrop::DragItems).
+// listener's test too. Lasting files that will still be there afterwards
+// (picked, dragged out of Win顺, or from a source that drops asynchronously,
+// File Explorer, held until the copy is over) are copied or moved by
+// IFileOperation on threads of the application's (piedrop::FileOperations)
+// and the source is told nothing was dropped, so it never deletes anything
+// itself; everything else (a phone's or a zip file's contents, the Recycle
+// Bin's, whatever a source that does not wait may delete: an archiver's
+// unpacked copies, a mail program's attachments) goes to the folder's own
+// drop target while the source still holds it, as in File Explorer.
 //
 // The pointer resting a moment on a folder (a chip, or a row) brings up the
 // folders inside it in a column beside it, as the folder menu's columns
@@ -182,6 +183,9 @@ public:
     // ... and picking `paths` as openFor lays it, the window left to the
     // preview (aim, choose).
     void previewPicking(POINT pt, const std::vector<std::wstring>& paths);
+    // ... and the drop target the window has, for the preview to drag a data
+    // object of its own over it as OLE would (--drop-pie-sources).
+    IDropTarget* dropSite() { return takeDropSite() ? m_target.Get() : nullptr; }
     void setFavoriteSink(FavoriteSink sink) { m_favoriteSink = std::move(sink); }
 
     // For files and folders on disk chosen already, at `pt` (a hotkey's,

@@ -69,9 +69,9 @@ struct DragItems {
     // Every item a lasting file of the file system: not a phone's or a zip
     // file's contents, nothing in the Recycle Bin ($R… names), nothing under
     // the temporary folder (an archiver's unpacked copies, which it deletes
-    // when the drag is over). Only these are copied by our own file
-    // operation after the source has been let go; the rest go to the
-    // folder's own drop target while the source still holds them.
+    // when the drag is over). Only these may be copied by our own file
+    // operation after the source has been let go (and only if it will not
+    // take them back: DropPie::putInto), and be 收藏.
     bool plain = false;
     bool fromIdList = false; // read from CFSTR_SHELLIDLIST (else CF_HDROP)
 };

@@ -5,6 +5,7 @@
 #include "FolderMenu.h"
 #include "PieLabels.h"
 #include "SystemCatalog.h"
+#include "platform/DragOut.h"
 #include "platform/Integrity.h"
 
 #include <QDebug>
@@ -962,15 +963,21 @@ DWORD DropPie::putInto(const Folder& chosen, int level, IDataObject* data, POINT
         qInfo().noquote() << u"Drop pie: let go on a folder of column %1"_s.arg(level);
     const bool move = modeOf(&folder) == pie::Mode::Move;
     const QString failed = move ? tr("没能移动到“%1”").arg(folder.name) : tr("没能复制到“%1”").arg(folder.name);
+    // Copied after Drop has returned only if the files are sure to be there
+    // then: files picked (no source), Win顺's own drag, or a source that drops
+    // asynchronously (File Explorer), told the drop goes on so that it keeps
+    // them until it is over. Any other may delete them as Drop returns,
+    // wherever it keeps them: a mail program its copies of the attachments
+    // (Foxmail, in a folder of its own), an archiver what it unpacked.
+    const bool lasting = m_plain && m_operations;
+    Microsoft::WRL::ComPtr<IAgileReference> async = lasting ? piedrop::startAsync(data) : nullptr;
+    const bool later = lasting && (!data || async || dragout::inProgress());
     DWORD effect = DROPEFFECT_NONE;
-    if (m_plain && m_operations) {
-        // Lasting files: copied or moved here by Windows' own file
-        // operation, on a thread of its own. The source is told nothing was
-        // dropped, so it deletes nothing itself (a "move" it would finish by
-        // deleting); one that drops asynchronously (File Explorer) is told
-        // the drop goes on, and keeps its data until it is over.
+    if (later) {
+        // Copied or moved here by Windows' own file operation, on a thread of
+        // its own. The source is told nothing was dropped, so it deletes
+        // nothing itself (a "move" it would finish by deleting).
         const auto count = m_items.size();
-        Microsoft::WRL::ComPtr<IAgileReference> async = piedrop::startAsync(data); // none for files picked
         qInfo().noquote() << u"Drop pie: dropped, %1 %2 files by our own file operation%3"_s
                                  .arg(move ? u"moving"_s : u"copying"_s)
                                  .arg(count)
@@ -991,13 +998,17 @@ DWORD DropPie::putInto(const Folder& chosen, int level, IDataObject* data, POINT
                 }
             });
     } else {
-        // Not lasting files (a phone's or a zip file's contents, the Recycle
-        // Bin's, an archiver's unpacked copies): the folder's own drop
-        // target, as File Explorer hands them on, while the source still
-        // holds them. It takes them from the source and returns.
-        qInfo().noquote() << u"Drop pie: dropped, %1 %2 items through the folder's own drop target"_s
+        // Anything else (those, and a phone's or a zip file's contents, the
+        // Recycle Bin's): the folder's own drop target, as File Explorer
+        // hands them on, while the source still holds them. It takes them
+        // from the source and returns.
+        qInfo().noquote() << u"Drop pie: dropped, %1 %2 items through the folder's own drop target%3"_s
                                  .arg(move ? u"moving"_s : u"copying"_s)
-                                 .arg(m_count);
+                                 .arg(m_count)
+                                 .arg(lasting ? u", the source not asynchronous"_s : QString());
+        // Gone first: the copy may take long, or ask (a name taken), and the
+        // pie's window, over the whole work area, is not to stay before it.
+        hide("dropped");
         HRESULT hr = S_OK;
         effect = piedrop::dropOnFolder(folder.path.toStdWString(), data, move, pt, m_allowed, &hr);
         if (FAILED(hr)) {
@@ -1008,6 +1019,12 @@ DWORD DropPie::putInto(const Folder& chosen, int level, IDataObject* data, POINT
         } else {
             qInfo().noquote() << u"Drop pie: dropped on the folder itself, effect %1"_s.arg(effect);
         }
+        // Lasting files a waiting source handed over: the drop target has
+        // moved them itself if it moved them at all, and it answers "move"
+        // even when its question of a name taken was cancelled, on which a
+        // source may delete the only copy. Told nothing was dropped instead,
+        // as by our own operation.
+        return lasting ? DROPEFFECT_NONE : effect;
     }
     // The chip shown taken a moment, then gone.
     m_confirming = true;
