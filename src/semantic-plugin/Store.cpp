@@ -110,6 +110,26 @@ float quantize(const std::vector<float>& v, std::int8_t* out)
 
 } // namespace
 
+std::size_t memoryLimitMB()
+{
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info {};
+    // A null job: the one this process is in.
+    if (!::QueryInformationJobObject(nullptr, JobObjectExtendedLimitInformation, &info, sizeof info, nullptr)
+        || !(info.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY))
+        return 0;
+    return static_cast<std::size_t>(info.ProcessMemoryLimit >> 20);
+}
+
+std::string outOfMemoryText(std::size_t limitMB, bool chinese)
+{
+    const std::string mb = std::to_string(limitMB);
+    if (chinese)
+        return "内存不够：索引太大，装不进这个插件的内存上限" + (limitMB ? "（" + mb + " MB）" : std::string())
+            + "。请把“只看这些文件夹”缩小到要找的几个文件夹";
+    return "Out of memory: the index is too big for this plugin's memory limit" + (limitMB ? " (" + mb + " MB)" : std::string())
+        + ". Narrow “Only these folders” down to the folders you search";
+}
+
 struct Store::Segment {
     std::wstring path;
     std::uint32_t number = 0;
@@ -222,8 +242,12 @@ bool Store::load()
     return true;
 }
 
+// Memory can run out in here (the plugin has a limit, and a big index is read
+// into structures on the heap): then what was read so far points into a
+// segment that is unmapped on the way out, so all of it goes, and the
+// exception on to the caller. The index on disk is untouched.
 bool Store::mapSegment(const std::wstring& path)
-{
+try {
     auto segment = std::make_unique<Segment>();
     segment->path = path;
     segment->number = static_cast<std::uint32_t>(std::wcstoul(path.c_str() + path.size() - 12, nullptr, 10));
@@ -305,6 +329,9 @@ bool Store::mapSegment(const std::wstring& path)
     }
     m_segments.push_back(segment.release());
     return r.ok;
+} catch (...) {
+    unmapAll();
+    throw;
 }
 
 void Store::kill(const std::string& key)

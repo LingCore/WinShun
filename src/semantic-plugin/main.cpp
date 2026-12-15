@@ -246,6 +246,8 @@ public:
             bool more = true;
             try {
                 more = handle(*message);
+            } catch (const std::bad_alloc& e) {
+                threw(*message, e.what(), true);
             } catch (const std::exception& e) {
                 threw(*message, e.what());
             } catch (...) {
@@ -288,19 +290,26 @@ private:
     // ---- the lines -------------------------------------------------------------
 
     // A request that threw: said in plugins.log and answered with an error,
-    // once (a notification has no id and gets none).
-    void threw(const Json& m, const char* what)
+    // once (a notification has no id and gets none). `outOfMemory`: a search
+    // answers with a row that says so and what to do (the plugin has a memory
+    // limit, and a big index does not fit in it).
+    void threw(const Json& m, const char* what, bool outOfMemory = false)
     {
         const std::string method = m["method"].toString();
-        winshun::debug("semantic: " + method + " threw: " + what);
+        winshun::debug("semantic: " + method + " threw: " + what + (outOfMemory ? " (memory limit " + std::to_string(memoryLimitMB()) + " MB)" : std::string()));
         try {
             const Json& id = m["id"];
             if (id.isNull() || method == "cancel")
                 return;
-            if (method == "shutdown")
+            if (method == "shutdown") {
                 respond(id, Json::Object {});
-            else
+            } else if (outOfMemory && method == "query") {
+                Item row("error", outOfMemoryText(memoryLimitMB(), chinese()));
+                row.withIcon("glyph:U+E7BA"); // Warning
+                respond(id, Json::Object {{"items", winshun::itemsJson({row.invalid()})}});
+            } else {
                 m_wire.send(Json::Object {{"id", id}, {"error", Json::Object {{"code", -32603}, {"message", "Internal error"}}}});
+            }
         } catch (...) {
             // Not even that: Win顺's wait for the answer runs out.
         }
@@ -991,11 +1000,16 @@ private:
         int threw = 0;
         while (true) {
             std::string what;
+            std::string said; // on the card
             try {
                 if (!indexStep(openedFor, failures))
                     return;
                 threw = 0;
                 continue;
+            } catch (const std::bad_alloc& e) {
+                what = e.what();
+                said = outOfMemoryText(memoryLimitMB(), chinese());
+                what += " (memory limit " + std::to_string(memoryLimitMB()) + " MB)";
             } catch (const std::exception& e) {
                 what = e.what();
             } catch (...) {
@@ -1004,9 +1018,12 @@ private:
             // No memory, a file the index cannot make sense of, a bug: said in
             // plugins.log and on the card, tried again a while later (a
             // longer one each time), instead of ending the process, which
-            // Win顺 restarts three times and then switches off.
+            // Win顺 restarts three times and then switches off. Running out
+            // of memory says what to do about it; the rest, what was thrown.
             winshun::debug("semantic: the indexer threw: " + what);
-            setPhase(Phase::Failed, zh("索引时出了意外错误，稍后自动重试：", "The index hit an unexpected error and will try again: ") + what);
+            if (said.empty())
+                said = zh("索引时出了意外错误，稍后自动重试：", "The index hit an unexpected error and will try again: ") + what;
+            setPhase(Phase::Failed, said);
             openedFor.clear(); // the index is opened again, whatever state it was left in
             ++threw;
             rest(std::chrono::minutes(std::min(30, 1 << std::min(threw, 5))));

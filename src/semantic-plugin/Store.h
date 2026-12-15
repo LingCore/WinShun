@@ -44,6 +44,14 @@ struct Hit {
     int passages = 0; // how many of the file's passages were among the best
 };
 
+// The memory limit Win顺 gave this process (the manifest's memoryMB, a job
+// object's), in MB; 0 when there is none to read.
+std::size_t memoryLimitMB();
+
+// What the card and the row say when the index does not fit in that memory:
+// the limit (when known) and what to do about it.
+std::string outOfMemoryText(std::size_t limitMB, bool chinese);
+
 class Store {
 public:
     explicit Store(std::wstring folder);

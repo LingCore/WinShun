@@ -69,6 +69,14 @@ NewFile file(const std::string& path, std::uint32_t stamp, std::vector<std::vect
     return f;
 }
 
+// What this process has committed (the memory a job's limit counts).
+std::size_t processCommit()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters {sizeof counters};
+    ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+    return static_cast<std::size_t>(counters.PagefileUsage);
+}
+
 } // namespace
 
 class TestSemantic : public QObject {
@@ -231,17 +239,12 @@ private slots:
         }
         QVERIFY(store.flush());
 
-        const auto commit = [] {
-            PROCESS_MEMORY_COUNTERS_EX counters {sizeof counters};
-            ::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-            return static_cast<std::size_t>(counters.PagefileUsage);
-        };
-        const std::size_t before = commit();
+        const std::size_t before = processCommit();
         std::atomic<bool> done {false};
         std::atomic<std::size_t> peak {before};
         std::thread sampler([&] {
             while (!done) {
-                const std::size_t now = commit();
+                const std::size_t now = processCommit();
                 std::size_t seen = peak;
                 while (now > seen && !peak.compare_exchange_weak(seen, now)) {
                 }
@@ -268,6 +271,96 @@ private slots:
         QVERIFY2(grew < indexBytes / 4, qPrintable(u"commit grew by %1 MB while compacting an index of %2 MB"_s.arg(grew >> 20).arg(indexBytes >> 20)));
         QCOMPARE(store.files(), std::size_t {6000});
         QCOMPARE(store.search(some[3], 1).size(), std::size_t {1});
+    }
+
+    // Memory runs out while the index is read (the plugin lives under a limit,
+    // memoryMB, and a big enough index does not fit): the exception goes to the
+    // caller, and what was half read must not stay behind pointing into a
+    // segment that is gone (the next search read freed pages), nor stop the
+    // index from loading once there is memory again.
+    void storeStaysConsistentWhenMemoryRunsOut()
+    {
+        QTemporaryDir dir;
+        const std::wstring folder = dir.path().toStdWString() + L"\\semantic";
+        const auto a = unit(8, 1); // vectors are mapped, not on the heap: small ones make the heap the part that matters
+        {
+            Store store(folder);
+            QVERIFY(store.open("m"));
+            for (unsigned f = 0; f < 20000; ++f) {
+                store.add(file("C:\\docs\\f" + std::to_string(f) + ".docx", 1, {a, a, a, a, a, a, a, a, a, a, a, a}));
+                if (f % 500 == 499)
+                    QVERIFY(store.flush());
+            }
+            QVERIFY(store.flush());
+        }
+        const HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
+        if (!job || !::AssignProcessToJobObject(job, ::GetCurrentProcess()))
+            QSKIP("this process cannot be given a memory limit here");
+        const auto limit = [job](std::size_t bytes) { // 0: none
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION info {};
+            if (bytes) {
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                info.ProcessMemoryLimit = bytes;
+            }
+            return ::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info) != 0;
+        };
+
+        Store store(folder);
+        bool threw = false;
+        QVERIFY(limit(processCommit() + (6 << 20))); // the index needs about 18 MB of heap
+        try {
+            store.open("m");
+        } catch (const std::bad_alloc&) {
+            threw = true;
+        }
+        QVERIFY(limit(0));
+        QVERIFY(threw);
+        QCOMPARE(store.files(), std::size_t {0});
+        QCOMPARE(store.passages(), std::size_t {0});
+        QVERIFY(store.search(a, 5).empty()); // reads nothing that is gone
+
+        // Memory is there again: the index on disk is whole, and loads.
+        QVERIFY(store.open("m"));
+        QCOMPARE(store.files(), std::size_t {20000});
+        QCOMPARE(store.search(a, 1).size(), std::size_t {1});
+        ::CloseHandle(job);
+    }
+
+    // What the card says when the index does not fit in the plugin's memory:
+    // the limit when it is known, and the one thing to do about it.
+    void outOfMemoryTextNamesTheLimitAndTheWay()
+    {
+        const std::string zh = outOfMemoryText(512, true);
+        QVERIFY2(zh.find("512 MB") != std::string::npos, zh.c_str());
+        QVERIFY2(zh.find("只看这些文件夹") != std::string::npos, zh.c_str());
+        const std::string en = outOfMemoryText(512, false);
+        QVERIFY2(en.find("512 MB") != std::string::npos, en.c_str());
+        QVERIFY2(en.find("Only these folders") != std::string::npos, en.c_str());
+        // No limit to read: no "0 MB".
+        QVERIFY(outOfMemoryText(0, true).find("0 MB") == std::string::npos);
+        QVERIFY(outOfMemoryText(0, false).find("0 MB") == std::string::npos);
+        QVERIFY(outOfMemoryText(0, true).find("只看这些文件夹") != std::string::npos);
+    }
+
+    // The limit is read from the job the process is in, as Win顺 sets it.
+    void memoryLimitIsReadFromTheJob()
+    {
+        const HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
+        if (!job || !::AssignProcessToJobObject(job, ::GetCurrentProcess()))
+            QSKIP("this process cannot be given a memory limit here");
+        const auto limit = [job](std::size_t bytes) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION info {};
+            if (bytes) {
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                info.ProcessMemoryLimit = bytes;
+            }
+            return ::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info) != 0;
+        };
+        QVERIFY(limit(std::size_t {1536} << 20));
+        QCOMPARE(memoryLimitMB(), std::size_t {1536});
+        QVERIFY(limit(0));
+        QCOMPARE(memoryLimitMB(), std::size_t {0});
+        ::CloseHandle(job);
     }
 
     // A segment damaged part-way (power cut after the rename, a disk that
