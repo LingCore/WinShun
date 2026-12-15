@@ -94,6 +94,10 @@ struct Folder {
     Kind shownIn;
 };
 
+// The File Explorer window of the tab Clover shows in `frame`, its own
+// top-level window; null for any other window, and when it holds none.
+HWND cloverShownTab(HWND frame);
+
 // A file manager's window came to the front (DialogJump tells, while file
 // dialogs are followed): the one used last, whose folder in front
 // openFolders() tells first. Any thread.

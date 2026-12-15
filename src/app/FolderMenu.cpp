@@ -102,7 +102,7 @@ bool cloverGoesUp(HWND frame)
 {
     const HWND top = ::GetAncestor(frame, GA_ROOT);
     wchar_t name[64] {};
-    if (!top || top == frame || !::GetClassNameW(top, name, 64) || std::wcsncmp(name, L"Clover_WidgetWin", 16) != 0)
+    if (!top || top == frame || !::GetClassNameW(top, name, 64) || !folderview::isCloverClass(name))
         return false;
     DWORD pid = 0;
     ::GetWindowThreadProcessId(top, &pid);
