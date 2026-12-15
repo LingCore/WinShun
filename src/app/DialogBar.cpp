@@ -127,6 +127,31 @@ std::optional<Placing> placingOf(HWND hwnd)
     return Placing {frame, info.rcWork, info.rcMonitor, screenOf(monitor)};
 }
 
+// Another program's strip by a dialog, topmost as the bar is and put up after
+// it: where that one is, the bar would be under it, unseen. Pulse's own jump
+// bar under other programs' Open and Save dialogs (on by default; seen with
+// Pulse 1.0.62) is the one known.
+constexpr const wchar_t* kPulseStripClass = L"Pulse.DialogJump";
+
+// `at` with the strip against its dialog taken for part of the dialog. `taken`:
+// the room seen taken over and under this dialog, kept for as long as it is
+// the one followed: Pulse takes its strip down while the dialog is not in
+// front (the bar being typed in), and the bar stays where it is.
+Placing aroundStrips(Placing at, dialogbar::Taken& taken)
+{
+    const dialogbar::Box frame {at.frame.left, at.frame.top, at.frame.right, at.frame.bottom};
+    const int slack = qRound(2 * kGap * at.screen->devicePixelRatio());
+    for (HWND strip = nullptr; (strip = ::FindWindowExW(nullptr, strip, kPulseStripClass, nullptr));) {
+        RECT r {};
+        if (!::IsWindowVisible(strip) || !::GetWindowRect(strip, &r))
+            continue;
+        dialogbar::keepTaken(taken, dialogbar::takenByStrip(frame, {r.left, r.top, r.right, r.bottom}, slack));
+    }
+    at.frame.top -= taken.above;
+    at.frame.bottom += taken.below;
+    return at;
+}
+
 // The bar and at least two rows fit on that side of the dialog as it is.
 // Beside it, the bar goes up as far as the list needs.
 bool fitsBy(const Placing& at, DialogBar::Place side)
@@ -153,13 +178,16 @@ std::optional<int> barTopUnder(const Placing& at)
 // Where the bar goes now: below (Auto or set) while the bar itself fits there,
 // the list opening upward; a side set if it fits there; else where it is if
 // that still fits, else the first that fits of below, right and left; below
-// if none does (chooseSide).
-DialogBar::Place sideFor(const Placing& at, DialogBar::Place set, DialogBar::Place current)
+// if none does (chooseSide). Under another program's strip (`stripUnder`) with
+// nothing but a taskbar left, a bar free to pick goes beside instead.
+DialogBar::Place sideFor(const Placing& at, DialogBar::Place set, DialogBar::Place current, bool stripUnder)
 {
     const qreal scale = at.screen->devicePixelRatio();
-    return dialogbar::chooseSide(barTopUnder(at).has_value(), at.work.bottom - at.frame.bottom,
-        at.frame.left - at.work.left, at.work.right - at.frame.right,
-        qRound((kGap + minimumPanelHeight()) * scale), qRound((kGap + kSideWidth) * scale), set, current);
+    const bool under = dialogbar::fitsUnder(at.frame.bottom, at.work.bottom, at.monitor.bottom, qRound(kGap * scale),
+        qRound(DialogBar::metrics().barHeight * scale), stripUnder && set == DialogBar::Place::Auto);
+    return dialogbar::chooseSide(under, at.work.bottom - at.frame.bottom, at.frame.left - at.work.left,
+        at.work.right - at.frame.right, qRound((kGap + minimumPanelHeight()) * scale),
+        qRound((kGap + kSideWidth) * scale), set, current);
 }
 
 // Along one axis: the frame from `first` to `last`, the work area from
@@ -488,6 +516,7 @@ void DialogBar::setDialog(HWND dialog)
         m_dialog = dialog;
         m_dialogApp = programOf(dialog);
         m_side = m_place == Place::Auto ? Place::Below : m_place;
+        m_taken = {};
         m_movingTo.reset();
         m_moveTimeout.stop();
         const filedialog::Kind kind = filedialog::kind(dialog);
@@ -524,6 +553,23 @@ void DialogBar::setDialog(HWND dialog)
         lookAround(); // Explorer may show another folder by now
     updateAsking();
     follow();
+    // Pulse puts its strip up as the dialog comes to the front, often after the
+    // bar is placed: looked for again shortly (only while Pulse runs).
+    if (::FindWindowW(kPulseStripClass, nullptr)) {
+        for (const int ms : {50, 100, 150, 200, 300, 450, 700, 1000, 1500})
+            QTimer::singleShot(ms, this, &DialogBar::lookForStrip);
+    }
+}
+
+void DialogBar::lookForStrip()
+{
+    const std::optional<Placing> at = m_inFront && m_dialog ? placingOf(m_dialog) : std::nullopt;
+    if (!at)
+        return;
+    const dialogbar::Taken before = m_taken;
+    aroundStrips(*at, m_taken);
+    if (m_taken != before)
+        follow();
 }
 
 void DialogBar::dialogMoved()
@@ -627,11 +673,12 @@ void DialogBar::makeRoom()
     RECT window {};
     if (!at || !::GetWindowRect(m_dialog, &window))
         return;
+    const Placing around = aroundStrips(*at, m_taken); // the dialog's own frame is what moves
     if (m_place == Place::Auto
-        && (barTopUnder(*at) || fitsBy(*at, Place::Right) || fitsBy(*at, Place::Left)))
+        && (barTopUnder(around) || fitsBy(around, Place::Right) || fitsBy(around, Place::Left)))
         return;
     const Place side = m_place == Place::Auto ? Place::Below : m_place;
-    if (fitsBy(*at, side))
+    if (fitsBy(around, side))
         return;
     const RECT& frame = at->frame;
     const RECT& work = at->work;
@@ -641,7 +688,7 @@ void DialogBar::makeRoom()
     const bool resizable = ::GetWindowLongPtrW(m_dialog, GWL_STYLE) & WS_THICKFRAME;
     // A logical pixel more than fitsBy() wants: a dialog unaware of DPI
     // comes out a physical pixel off what it is given.
-    const int below = physical(kGap + minimumPanelHeight() + 1);
+    const int below = physical(kGap + minimumPanelHeight() + 1) + m_taken.below;
     const int beside = physical(kGap + kSideWidth + 1);
     RECT to = frame;
     if (side == Place::Below) {
@@ -1910,9 +1957,10 @@ void DialogBar::place()
 {
     if (!m_window || !m_dialog)
         return;
-    const std::optional<Placing> at = placingOf(m_dialog);
+    std::optional<Placing> at = placingOf(m_dialog);
     if (!at)
         return;
+    at = aroundStrips(*at, m_taken);
     const RECT& frame = at->frame;
     const RECT& work = at->work;
     QScreen* screen = at->screen;
@@ -1921,7 +1969,7 @@ void DialogBar::place()
     const auto physical = [scale](int logical) { return qRound(logical * scale); };
     const auto logical = [scale](int physical) { return static_cast<int>(physical / scale); };
 
-    m_side = sideFor(*at, m_place, m_side);
+    m_side = sideFor(*at, m_place, m_side, m_taken.below > 0);
     const int gap = physical(kGap);
     const int bar = physical(s_metrics.barHeight);
     int width = 0;
@@ -1948,7 +1996,7 @@ void DialogBar::place()
     const auto fit = [groupBar](int room) { return std::max(0, (room - kListChrome - groupBar) / s_metrics.barRow); };
     // Over the taskbar (#362; the bar is topmost, as the taskbar): down to the screen's bottom edge.
     const bool overTaskbar = barTop + bar > work.bottom;
-    const int bottom = overTaskbar ? at->monitor.bottom : work.bottom;
+    int bottom = overTaskbar ? at->monitor.bottom : work.bottom;
     const int fitBelow = fit(logical(work.bottom - barTop - bar));
     const int fitAbove = fit(logical(barTop - work.top));
     int rows = std::min(wanted, fitBelow);
@@ -1961,8 +2009,13 @@ void DialogBar::place()
     // The list (with optional group strip), or the line that asks (asking): below, else above.
     const int list = (rows > 0 ? kListChrome + rows * s_metrics.barRow : 0) + shownGroupBar;
     const int extra = list > 0 ? list : m_asking ? s_metrics.askHeight : 0;
-    if (list == 0 && m_asking)
-        above = barTop + bar + physical(s_metrics.askHeight) > work.bottom;
+    if (list == 0 && m_asking) {
+        const bool underStrip = m_taken.below > 0;
+        above = dialogbar::askGoesAbove(
+            barTop + bar, physical(s_metrics.askHeight), work.bottom, at->monitor.bottom, underStrip);
+        if (underStrip && !above)
+            bottom = at->monitor.bottom;
+    }
     const int top = above ? barTop - physical(extra) : barTop;
     if (rows != m_rows || shownGroupBar != m_groupStripHeight || above != m_listAbove) {
         m_rows = rows;

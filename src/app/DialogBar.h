@@ -414,6 +414,7 @@ private:
     void showWindow();
     void hideWindow();
     void follow(); // shown under the dialog, or hidden while it is not to be seen
+    void lookForStrip(); // placed again once another program's strip is by the dialog (m_taken)
     void makeRoom(); // by the dialog, as it first shows: for the bar and the list
     void place();
     void updateAsking();
@@ -487,6 +488,7 @@ private:
     QString m_scopeFolder; // ... while m_folderOnly
     void refreshScope();
     Place m_side = Place::Below; // where the bar is: not Auto
+    dialogbar::Taken m_taken; // another program's strip by m_dialog (Pulse's)
     HWND m_originDialog = nullptr;
     QString m_origin; // see originName
 
