@@ -96,6 +96,8 @@ struct DelayedClipboardData {
                        other != offer->others.end()) {
                 ++offer->renderedOthers[other->first];
                 bytes = &other->second;
+                if (bytes->isNull())
+                    return 0; // offered, and never given (a null array): the program says nothing
             } else {
                 ++offer->unexpectedRenders;
                 return 0;
@@ -666,8 +668,10 @@ private slots:
         }
         const UINT nativeFormat = ::RegisterClipboardFormatW(L"Native");
         const UINT rtfFormat = ::RegisterClipboardFormatW(L"Rich Text Format");
+        const UINT htmlFormat = ::RegisterClipboardFormatW(L"HTML Format");
         DelayedClipboardData offer {unicodeBytes(text)};
         offer.others.emplace_back(rtfFormat, rtf);
+        offer.others.emplace_back(htmlFormat, QByteArray("<table></table>"));
         if (!native.isEmpty())
             offer.others.emplace_back(nativeFormat, native);
         const HWND window = offer.createOwner();
@@ -711,8 +715,117 @@ private slots:
         QCOMPARE(offer.rendered, 1); // the text
         QCOMPARE(offer.renderedOthers[nativeFormat], nativeAsked);
         QCOMPARE(offer.renderedOthers[rtfFormat], rtfAsked);
-        QCOMPARE(offer.unexpectedRenders, 0); // HTML, the object formats: never asked
+        // Its HTML is asked only to note whether Word gives it, and only of a
+        // table (a copy that is kept with its RTF), never kept.
+        QCOMPARE(offer.renderedOthers[htmlFormat], keepsRtf && rtf.contains("\\trowd") ? 1 : 0);
+        QCOMPARE(offer.unexpectedRenders, 0); // the object formats: never asked
         QCOMPARE(event[u"source_exe"_s].toString().toLower(), u"winword.exe"_s);
+    }
+
+    // Whether Word gives its HTML is noted in the diagnostics (GitHub #729), to
+    // learn from a real desktop if a table could paste into PowerPoint as one.
+    // Only numbers are kept: the HTML itself never, and it is asked only of a
+    // copied table, a few times in a run.
+    void watcherNotesWhetherWordGivesItsHtmlForATable_data()
+    {
+        const QByteArray saved = "\xD0\xCF\x11\xE0 Root Entry Package PK word/document.xml PK [Content_Types].xml";
+        const QByteArray table = "{\\rtf1\\ansi\\trowd\\cellx1000\\intbl a\\cell\\row}";
+        const QByteArray words = "{\\rtf1\\ansi\\b bold}";
+        const QByteArray html = "<html><BODY><Table><tr><td>a</td></tr></table></body></html>";
+        QTest::addColumn<QByteArray>("native");
+        QTest::addColumn<QByteArray>("rtf");
+        QTest::addColumn<bool>("htmlOffered");
+        QTest::addColumn<QByteArray>("html"); // a null array: offered, never given
+        QTest::addColumn<int>("copies");
+        QTest::addColumn<int>("htmlAsked");
+        QTest::addColumn<int>("readable");
+        QTest::addColumn<bool>("table");
+        QTest::newRow("html-given") << saved << table << true << html << 1 << 1 << 1 << true;
+        QTest::newRow("html-without-a-table-tag") << saved << table << true << QByteArray("<p>a</p>") << 1 << 1 << 1 << false;
+        QTest::newRow("html-offered-never-given") << saved << table << true << QByteArray() << 1 << 1 << 0 << false;
+        QTest::newRow("not-a-table") << saved << words << true << html << 1 << 0 << 0 << false;
+        QTest::newRow("no-html-offered") << saved << table << false << html << 1 << 0 << 0 << false;
+        QTest::newRow("picture-in-the-selection") << (saved + " PK word/media/image1.png") << table << true << html << 1 << 0 << 0 << false;
+        QTest::newRow("asked-five-times-at-most") << saved << table << true << html << 7 << 5 << 5 << true;
+    }
+
+    void watcherNotesWhetherWordGivesItsHtmlForATable()
+    {
+        QFETCH(QByteArray, native);
+        QFETCH(QByteArray, rtf);
+        QFETCH(bool, htmlOffered);
+        QFETCH(QByteArray, html);
+        QFETCH(int, copies);
+        QFETCH(int, htmlAsked);
+        QFETCH(int, readable);
+        QFETCH(bool, table);
+        if (!runningAsWord()) {
+            const QString failed = runAsWord(u"watcherNotesWhetherWordGivesItsHtmlForATable:"_s
+                + QString::fromLatin1(QTest::currentDataTag()));
+            QVERIFY2(failed.isEmpty(), qPrintable(failed));
+            return;
+        }
+        const UINT nativeFormat = ::RegisterClipboardFormatW(L"Native");
+        const UINT rtfFormat = ::RegisterClipboardFormatW(L"Rich Text Format");
+        const UINT htmlFormat = ::RegisterClipboardFormatW(L"HTML Format");
+        const QString text = u"a\tb\r\n"_s;
+        DelayedClipboardData offer {unicodeBytes(text)};
+        offer.others.emplace_back(rtfFormat, rtf);
+        offer.others.emplace_back(nativeFormat, native);
+        offer.others.emplace_back(htmlFormat, html);
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        std::atomic<int> captures = 0;
+        std::atomic<bool> htmlKept = false;
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) {
+            ++captures;
+            if (!capture.html.isEmpty())
+                htmlKept = true;
+        }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        QVERIFY(!watcher.diagnosticStatus().contains(u"word_html_probe"_s)); // nothing asked yet
+        for (int copy = 1; copy <= copies; ++copy) {
+            {
+                QVERIFY(::OpenClipboard(window));
+                const auto close = qScopeGuard([] { ::CloseClipboard(); });
+                QVERIFY(::EmptyClipboard());
+                ::SetClipboardData(CF_UNICODETEXT, nullptr);
+                ::SetClipboardData(rtfFormat, nullptr);
+                ::SetClipboardData(nativeFormat, nullptr);
+                if (htmlOffered)
+                    ::SetClipboardData(htmlFormat, nullptr);
+            }
+            // The owner's window is served by this thread, which must keep pumping.
+            QTRY_VERIFY_WITH_TIMEOUT(captures.load() >= copy, 3000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.diagnosticStatus()[u"read_attempts"_s].toInteger() >= copies, 3000);
+        QCOMPARE(offer.renderedOthers[htmlFormat], htmlAsked);
+        QCOMPARE(offer.unexpectedRenders, 0);
+        QVERIFY(!htmlKept.load()); // noted, never kept
+        const QJsonObject status = watcher.diagnosticStatus();
+        if (htmlAsked == 0) {
+            QVERIFY(!status.contains(u"word_html_probe"_s));
+            return;
+        }
+        const QJsonObject probe = status[u"word_html_probe"_s].toObject();
+        QCOMPARE(probe[u"probes"_s].toInt(), htmlAsked);
+        QCOMPARE(probe[u"max_probes"_s].toInt(), 5);
+        QCOMPARE(probe[u"readable"_s].toInt(), readable);
+        QCOMPARE(probe[u"unreadable"_s].toInt(), htmlAsked - readable);
+        const qint64 expectedBytes = readable ? static_cast<qint64>(html.size()) : 0;
+        QCOMPARE(probe[u"last_bytes"_s].toInteger(), expectedBytes);
+        QCOMPARE(probe[u"last_has_table_tag"_s].toBool(), table);
+        QVERIFY(probe[u"last_elapsed_us"_s].toInteger() >= 0);
+        QVERIFY(!probe[u"last_at"_s].toString().isEmpty());
+        // Numbers only: no HTML and nothing of the copy in what is exported.
+        const QByteArray exported = QJsonDocument(status).toJson();
+        QVERIFY(!exported.contains("<td>"));
+        QVERIFY(!exported.contains("a\\tb"));
+        // The record of the read itself says how much came back.
+        const QJsonArray reads = status[u"recent_reads"_s].toArray();
+        QCOMPARE(reads.first().toObject()[u"word_html_bytes"_s].toInteger(), expectedBytes);
     }
 
     void watcherKeepsRichTextAtTheHistoryLimit()

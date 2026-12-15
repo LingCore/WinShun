@@ -151,6 +151,10 @@ private:
     void configureWatching(HWND window); // on the worker
     bool recordingEnabled();
     QString programName(const std::wstring& path); // its description, "微信"
+    // Whether asking Word for the HTML of a copied table is still wanted, and
+    // what asking gave (GitHub #729): only numbers, never the HTML.
+    bool wordHtmlProbeDue() const;
+    void noteWordHtml(qint64 bytes, bool table, qint64 elapsedUs, DWORD error);
 
     Callbacks m_callbacks;
     std::mutex m_mutex;
@@ -158,6 +162,7 @@ private:
     mutable std::mutex m_diagnosticsMutex;
     QJsonArray m_recentReads; // guarded by m_diagnosticsMutex
     qint64 m_readAttempts = 0; // guarded by m_diagnosticsMutex
+    QJsonObject m_wordHtmlProbe; // guarded by m_diagnosticsMutex; empty until Word is asked
     std::mutex m_lifecycleMutex; // starting, posting writes, and retiring an idle writer
     std::atomic<HWND> m_window {nullptr};
     std::atomic<bool> m_running {false};
