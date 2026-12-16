@@ -216,7 +216,7 @@ long firstChildRole(IAccessible* object)
 bool accessibleBlank(const Hit& hit, std::wstring* steps)
 {
     ComPtr<IAccessible> object;
-    const HRESULT got = ::AccessibleObjectFromWindow(hit.view, OBJID_CLIENT, IID_PPV_ARGS(&object));
+    const HRESULT got = ::AccessibleObjectFromWindow(hit.view, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&object));
     if (FAILED(got) || !object) {
         note(steps, L"no object " + resultText(got));
         return false;

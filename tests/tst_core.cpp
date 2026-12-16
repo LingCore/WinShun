@@ -2243,7 +2243,8 @@ private slots:
         // Quotes, & and > in the command; only the element changes.
         const QString ours = uR"("C:\A & B\WinShunSearch.exe" --folder-menu "{sourcepath|noterm}" >x)"_s;
         const QByteArray event = opusBlankClickEvent(ours);
-        QCOMPARE(event, R"(<event command="&quot;C:\A &amp; B\WinShunSearch.exe&quot; --folder-menu &quot;{sourcepath|noterm}&quot; &gt;x" enable="yes" id="0" />)");
+        const QByteArray written = R"(<event command="&quot;C:\A &amp; B\WinShunSearch.exe&quot; --folder-menu &quot;{sourcepath|noterm}&quot; &gt;x" enable="yes" id="0" />)";
+        QCOMPARE(event, written);
         const QByteArray set = withOpusBlankClick(before, event);
         QCOMPARE(QByteArray(set).replace(event, click.element), before);
         click = pathtext::opusBlankClick(set);
@@ -23260,7 +23261,8 @@ private slots:
     {
         const std::wstring exe = LR"(C:\Program Files\WinShun\WinShun.exe)";
         const std::wstring command = autostart::runCommand(exe);
-        QCOMPARE(QString::fromStdWString(command), uR"("C:\Program Files\WinShun\WinShun.exe" --background)"_s);
+        const QString written = uR"("C:\Program Files\WinShun\WinShun.exe" --background)"_s;
+        QCOMPARE(QString::fromStdWString(command), written);
         QCOMPARE(autostart::runCommandProgram(command), exe);
         QVERIFY(autostart::runCommandStarts(command, exe));
         QVERIFY(autostart::runCommandStarts(command, LR"(c:\program files\winshun\winshun.exe)")); // paths ignore case
@@ -23268,7 +23270,8 @@ private slots:
         QVERIFY(!autostart::runCommandStarts(command, LR"(C:\Program Files\WinShun\WinShun.exe.bak)"));
         QCOMPARE(autostart::runCommandProgram(LR"(C:\x\WinShun.exe --background)"), std::wstring(LR"(C:\x\WinShun.exe)")); // unquoted
         QCOMPARE(autostart::runCommandProgram(LR"(C:\x\WinShun.exe)"), std::wstring(LR"(C:\x\WinShun.exe)"));
-        QCOMPARE(autostart::runCommandProgram(LR"(  "D:\a b\w.exe" -x)"), std::wstring(LR"(D:\a b\w.exe)"));
+        const std::wstring spaced = LR"(  "D:\a b\w.exe" -x)";
+        QCOMPARE(autostart::runCommandProgram(spaced), std::wstring(LR"(D:\a b\w.exe)"));
         QVERIFY(autostart::runCommandProgram(L"").empty());
         QVERIFY(autostart::runCommandProgram(L"   ").empty());
         QVERIFY(!autostart::runCommandStarts(L"", exe));

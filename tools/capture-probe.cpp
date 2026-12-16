@@ -1106,13 +1106,13 @@ std::string describe(const WindowFacts& f)
     return narrow(f.cls) + " / " + narrow(f.process);
 }
 
-void sendKeys(std::initializer_list<std::pair<WORD, bool>> keys)
+void sendKeys(std::initializer_list<std::pair<int, bool>> keys)
 {
     std::vector<INPUT> in;
     for (const auto& [vk, up] : keys) {
         INPUT i{};
         i.type = INPUT_KEYBOARD;
-        i.ki.wVk = vk;
+        i.ki.wVk = static_cast<WORD>(vk);
         i.ki.wScan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
         i.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
         if (vk == VK_LWIN || vk == VK_RWIN || vk == VK_SNAPSHOT)
@@ -1437,8 +1437,8 @@ void broadcastKeyboardChange()
 // Puts back a value left behind by an earlier run that did not finish.
 void restoreLeftoverBackup()
 {
-    FILE* f = _wfopen(backupFile().c_str(), L"r");
-    if (!f)
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, backupFile().c_str(), L"r") != 0)
         return;
     char buf[64] = {};
     fgets(buf, sizeof buf, f);
@@ -1459,8 +1459,8 @@ struct SnipValueGuard {
     void arm()
     {
         present = readSnipValue(value);
-        FILE* f = _wfopen(backupFile().c_str(), L"w");
-        if (f) {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, backupFile().c_str(), L"w") == 0) {
             if (present)
                 std::fprintf(f, "%lu\n", value);
             else

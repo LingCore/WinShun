@@ -18,6 +18,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 option(WINSHUN_BUILD_TESTS "Build unit tests" ON)
 option(WINSHUN_ASAN "Build with AddressSanitizer (MSVC), for the tests" OFF)
+option(WINSHUN_WARNINGS_AS_ERRORS "A compiler warning fails the build" ON)
 
 include(cmake/Download.cmake)
 include(cmake/Translations.cmake)
@@ -38,7 +39,15 @@ target_compile_definitions(winshun_options INTERFACE
     WINSHUN_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 if(MSVC)
     target_compile_options(winshun_options INTERFACE
-        "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4;/permissive-;/Zc:__cplusplus>")
+        "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4;/permissive-;/Zc:__cplusplus>"
+        # C4702 (unreachable code): hundreds out of Qt's inline functions, none out of ours. C4456 to
+        # C4458: a name used again in an inner scope.
+        "$<$<COMPILE_LANGUAGE:CXX>:/wd4702;/wd4456;/wd4457;/wd4458>")
+    if(WINSHUN_WARNINGS_AS_ERRORS)
+        # One among a thousand is not read: two checks of tst_scoopinstall were commented out by the
+        # backslash ending the line above, and the compiler had said so (C4010) for six weeks.
+        target_compile_options(winshun_options INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/WX>")
+    endif()
     if(WINSHUN_ASAN)
         # The parsers read on-disk data (MFT records, journal records,
         # snapshots): run the tests with every out-of-bounds read caught.

@@ -80,6 +80,8 @@ private slots:
 
     // 在终端中打开 (GitHub #386): each terminal is told the folder its own way,
     // as one argument even with spaces, a drive's root and a semicolon in it.
+#pragma warning(push)
+#pragma warning(disable : 4129) // of QCOMPARE's copy of a raw string as text, not of the string
     void terminalArgumentsPerTerminal()
     {
         QCOMPARE(terminalArguments(u"wt"_s, uR"(D:\dev\my project)"_s), uR"(-d "D:\dev\my project")"_s);
@@ -101,6 +103,7 @@ private slots:
         QCOMPARE(terminalArguments(u"cmd"_s, uR"(D:\dev)"_s, true), QString());
         QCOMPARE(terminalArguments(u"custom"_s, uR"(D:\dev)"_s), QString());
     }
+#pragma warning(pop)
 
     void kindsByExtensionAndSubsystem()
     {

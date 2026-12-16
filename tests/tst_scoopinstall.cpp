@@ -85,7 +85,7 @@ private slots:
         touch(apps + u"/0.18.0/scoop-install.json"_s);
         QVERIFY(!scoop::detect(apps + u"/0.18.0"_s)); // one of the two
         makeVersion(root.path() + u"/other/winshun"_s, u"0.18.0"_s);
-        QVERIFY(!scoop::detect(root.path() + u"/other/winshun/0.18.0"_s)); // not under apps\
+        QVERIFY(!scoop::detect(root.path() + u"/other/winshun/0.18.0"_s)); // not in the apps folder
         makeVersion(apps, u"0.18.1"_s);
         QVERIFY(!scoop::detect(apps + u"/0.18.1/sub"_s)); // not the program's own folder
         QVERIFY(!scoop::detect(u"C:/Program Files/WinShun"_s));
@@ -174,7 +174,7 @@ private slots:
         QVERIFY(QRegularExpression(u"^[0-9a-f]{64}$"_s).match(manifest[u"hash"_s].toString()).hasMatch());
         QCOMPARE(manifest[u"license"_s].toString(), u"MIT"_s);
         QCOMPARE(manifest[u"extract_dir"_s].toString(), u"WinShun"_s);
-        QCOMPARE(manifest[u"persist"_s].toString(), u"data"_s); // portable mode keeps everything in data\
+        QCOMPARE(manifest[u"persist"_s].toString(), u"data"_s); // portable mode keeps everything in the data folder
         QCOMPARE(manifest[u"bin"_s].toString(), u"bin\\ws.exe"_s);
         QCOMPARE(manifest[u"shortcuts"_s].toArray().first().toArray().first().toString(), u"WinShun.exe"_s);
         QVERIFY(!manifest[u"homepage"_s].toString().isEmpty());

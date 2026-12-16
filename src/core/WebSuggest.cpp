@@ -152,7 +152,7 @@ QString decodeReply(QByteArrayView body, QStringView contentType)
         return QString::fromUtf8(body.sliced(3));
     static const QRegularExpression charsetPattern(u"charset\\s*=\\s*\"?([A-Za-z0-9_.:-]+)"_s,
         QRegularExpression::CaseInsensitiveOption);
-    const QString charset = charsetPattern.match(contentType).captured(1).toLower();
+    const QString charset = charsetPattern.matchView(contentType).captured(1).toLower();
     if (charset.startsWith(u"gb") || charset == u"cp936" || charset == u"x-gbk")
         return fromCodePage(body, 54936); // GB18030: GBK and GB2312 are within it
     if (charset == u"big5")

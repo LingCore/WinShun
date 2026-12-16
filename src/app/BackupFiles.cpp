@@ -30,6 +30,7 @@ namespace {
 
 constexpr qint64 kMaxZipBytes = 512ll << 20;
 constexpr qint64 kMaxSecretsBytes = 1 << 20;
+constexpr auto kPacked = static_cast<mz_uint>(MZ_DEFAULT_COMPRESSION); // -1: miniz takes its usual level
 const QString kPrefix = u"WinShun-"_s;
 const QString kTimeFormat = u"yyyy-MM-dd-HHmmss"_s;
 const QString kManifest = u"backup.json"_s;
@@ -413,7 +414,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
         else if (!f.name.endsWith(u"/state.ini"_s, Qt::CaseInsensitive)) // a plugin's window sizes
             addHash(changes, f.name, withoutRemembered(bytes));
         if (!mz_zip_writer_add_mem(&zip.archive, name.constData(), bytes.constData(), static_cast<size_t>(bytes.size()),
-                MZ_DEFAULT_COMPRESSION)) {
+                kPacked)) {
             ok = false;
             break;
         }
@@ -449,7 +450,7 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
     const QByteArray json = QJsonDocument(manifest).toJson();
     ok = ok
         && mz_zip_writer_add_mem(&zip.archive, "backup.json", json.constData(),
-            static_cast<size_t>(json.size()), MZ_DEFAULT_COMPRESSION);
+            static_cast<size_t>(json.size()), kPacked);
     void* buffer = nullptr;
     size_t size = 0;
     ok = ok && mz_zip_writer_finalize_heap_archive(&zip.archive, &buffer, &size);
