@@ -1199,3 +1199,5 @@ void Updater::cleanUp()
 }
 
 } // namespace ws
+
+#include "moc_Updater.cpp"

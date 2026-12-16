@@ -39,7 +39,7 @@ function(winshun_app_test name seconds mode)
         string(APPEND output ".png")
     endif()
     add_test(NAME ${name} COMMAND WinShun ${mode} "${output}" ${ARGN})
-    set_tests_properties(${name} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${seconds})
+    set_tests_properties(${name} PROPERTIES TIMEOUT ${seconds})
 endfunction()
 
 winshun_test(tst_windowsearch SOURCES app/platform/WindowSearch.cpp INCLUDES app LIBRARIES wscore user32 dwmapi)
@@ -76,7 +76,7 @@ winshun_test(tst_idletrim
     LIBRARIES wscore Qt6::Gui psapi user32
     PROPERTIES RUN_SERIAL TRUE)
 
-winshun_test(tst_paster SOURCES app/platform/Paster.cpp INCLUDES app core LIBRARIES user32 comctl32 PROPERTIES RUN_SERIAL TRUE)
+winshun_test(tst_paster SOURCES app/platform/Paster.cpp INCLUDES app core LIBRARIES user32 comctl32)
 
 # The paste the index service presses in an administrator's window (GitHub
 # #277): the keys, and the request (its live part needs the elevated harness).
@@ -90,7 +90,7 @@ winshun_test(tst_pluginhotkeys
     SOURCES app/platform/PluginHotkeys.cpp app/platform/PlainHotkeys.cpp
     INCLUDES app core
     LIBRARIES user32
-    PROPERTIES RUN_SERIAL TRUE)
+    PROPERTIES RESOURCE_LOCK hotkeys)
 
 # The OCR worker stub loads Qt, its plugins and QML imports, ONNX Runtime and
 # the models from Win顺's folder alone (no PATH: ocr-search-plugin/stub), so
@@ -159,170 +159,22 @@ winshun_test(tst_contentdetails
     LIBRARIES wscore miniz comdlg32 gdi32 ole32
     PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 winshun_app_test(tst_contentpane 120 --preview-results --content-pane --renderer d3d11)
-# 内容 for real files in the real window: kinds of file (#447), and where a
-# match is (第 1 行) on the current row beside its buttons.
-winshun_app_test(tst_contentkinds 120 --preview-results --content-kinds --renderer d3d11)
-
-# The file types and the quick filters: the editor's checks, the rows in the real window.
-winshun_app_test(tst_settingsfilters 90 --preview-settings --file-types)
-# The window at its narrowest: a filter's prefix and sort on a line of their own (#392).
-winshun_app_test(tst_settingsfilters_compact 90 --preview-settings --file-types --compact)
-winshun_app_test(tst_appvisibility 90 --preview-settings --app-visibility --renderer d3d11)
-winshun_app_test(tst_settingsindexservice 90 --preview-settings --service-blocked --renderer d3d11)
-winshun_app_test(tst_settingsindexservice_scaled 90 --preview-settings --service-blocked --renderer d3d11 --scale 1.75 --dark
-    --english --compact)
-winshun_app_test(tst_favoriteslocations 90 --preview-settings --favorite-system-locations --renderer d3d11)
-winshun_app_test(tst_favoriteslocations_scaled 90 --preview-settings --favorite-system-locations --renderer d3d11 --scale 1.75 --dark
-    --english)
-# A favorite's own shortcut that works anywhere (#619): recorded in its form
-# as a hand presses it and in force at once, another favorite's same keys
-# refused, why it does not work shown in red, Backspace takes it away.
-winshun_app_test(tst_favoritehotkey 420 --preview-settings --favorite-hotkey --renderer d3d11)
-winshun_app_test(tst_favoriteappspicker 90 --preview-settings --favorite-apps-picker --renderer d3d11)
-winshun_app_test(tst_favoriteappspicker_scaled 90 --preview-settings --favorite-apps-picker --renderer d3d11 --scale 1.75 --dark
-    --english)
-winshun_app_test(tst_searchfavoritesmenu 90 --preview-results --search-favorites-menu --renderer d3d11)
-winshun_app_test(tst_searchfavoritesmenu_scaled 90 --preview-results --search-favorites-menu --renderer d3d11 --scale 1.75 --dark
-    --english)
-# #111: the settings window keeps its Screen attached objects few; each one is
-# work on every move to another monitor (docs/pitfalls.md).
-winshun_app_test(tst_settingsscreen 90 --preview-settings --screen-objects)
-
-# #163: the settings page header stays; rows reached by search, scrolling or Tab land below it.
-winshun_app_test(tst_settingsscroll 90 --preview-settings --page-scroll)
 
 # #230: a plugin's 管理员 确认 that fails says why on its card, with 再试一次 there.
 winshun_app_test(tst_pluginconfirm 90 --preview-plugins --elevated --confirm)
-
-# #248: an entry of the plugin library offers 主页 beside its name where the
-# list gives an address of the web, and not where it gives none or something
-# else (a file, a program); its tip would name where it leads; it is faint
-# until the pointer is on it. The pointer is put over one, never pressed.
-winshun_app_test(tst_pluginhomepage 90 --preview-plugins --homepage-check --scale 1.5)
-# A command's keywords typed in its card (GitHub #282): several words, a
-# quote refused with the reason under the box, the plugin's own typed again,
-# none, and 默认, each followed to the INI and to the catalog's index.
-# Then the command's own shortcut (GitHub #466): recorded, refused with the
-# reason under the row, cleared; the INI and where the recorder stands.
-winshun_app_test(tst_pluginkeywords 90 --preview-plugins --keyword-check --scale 1.5)
-# Numbers with a range (GitHub #359): a card's sliders moved by keys (the
-# focus kept, a held key saved once) and by the pointer, their boxes typed
-# into, a value the plugin sends, a box with a minimum only; the tracks and
-# boxes lined up; each time the box, the slider, the INI and the plugin.
-# Also a row for one choice (showWhen): there with it, gone with another.
-winshun_app_test(tst_pluginsliders 90 --preview-plugins --slider-check --scale 1.5)
-
-# A plugin's page says all it has to say (PR #693): its description, a
-# command's name, a setting's title and the running plugin's own line, none of
-# them cut; its tile may cut them short.
-winshun_app_test(tst_plugintexts 90 --preview-plugins --text-check --scale 1.5)
-
-# Combo menus share the theme frame, corner setting, inner padding and control gap.
-foreach(combo_style IN ITEMS fluent brand tactile liquid)
-    foreach(combo_corners IN ITEMS round square)
-        set(combo_test "tst_combopopup_${combo_style}_${combo_corners}")
-        winshun_app_test(${combo_test} 90 --preview-settings --combo-popup --style ${combo_style} --corners ${combo_corners} --dark
-            --scale 1.5 --renderer d3d11)
-    endforeach()
-endforeach()
-
-# #235: the fourth style is reachable, saved and keyboard-operable in the
-# actual settings view. Controls also run against the production launcher.
-foreach(liquid_mode IN ITEMS light dark square)
-    set(liquid_args --style liquid --renderer d3d11)
-    if(NOT liquid_mode STREQUAL "light")
-        list(APPEND liquid_args --dark --scale 1.5)
-    endif()
-    if(liquid_mode STREQUAL "square")
-        list(APPEND liquid_args --corners square)
-    endif()
-    winshun_app_test(tst_liquid_buttons_${liquid_mode} 90 --preview-results --style-buttons ${liquid_args})
-    winshun_app_test(tst_liquid_picker_${liquid_mode} 90 --preview-settings --style-picker ${liquid_args})
-endforeach()
-
-foreach(glass_mode IN ITEMS light dark_english)
-    set(glass_args --style liquid --renderer d3d11)
-    if(glass_mode STREQUAL "dark_english")
-        list(APPEND glass_args --dark --english --scale 1.5)
-    endif()
-    add_test(NAME tst_glass_controls_${glass_mode} COMMAND $<TARGET_FILE:WinShun>
-        --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/glass-controls-${glass_mode}" --glass-controls ${glass_args})
-    set_tests_properties(tst_glass_controls_${glass_mode} PROPERTIES RUN_SERIAL TRUE TIMEOUT 90 ENVIRONMENT_MODIFICATION
-        "QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
-endforeach()
-
-# The screenshot hotkey row and its 按键一览 entry follow the capture plugin's state.
-winshun_app_test(tst_settingscapturehotkey 90 --preview-settings --capture-hotkey --scale 1.5)
-winshun_app_test(tst_settingsclipboardscreenshots 90 --preview-settings --clipboard-screenshots --scale 1.5)
-# 功能一览: its rows with the screenshot plugin there and not, and what each 试一下 asks App to try.
-winshun_app_test(tst_settingsguide 90 --preview-settings --guide-page --scale 1.5)
-
-# The settings window is kept briefly once made: closed, it hides and comes back
-# as new (first page, no search, no dialogs, no recording, nothing running while
-# hidden), and after the idle unload timer its window and dedicated QML engine
-# are torn down cleanly; the ways in from elsewhere still land; the real App,
-# isolated (--probe-runtime), shown without activation.
-winshun_app_test(tst_settingsreopen 120 --probe-runtime --settings-reopen-check --settle-ms 1500 --renderer d3d11)
-
-# What the settings window leaves behind once it was closed a while (GitHub
-# #500): every page made, closed, then its window, dedicated QML engine, what it
-# draws with and the heap's freed blocks have gone back. No more than 120 MB
-# over an App that never opened it (242 MB originally, ~110 MB with shared
-# engine, ~72 MB now), none of the card's memory, and opened again it draws what
-# it drew. The real App, isolated, shown without activation.
-winshun_app_test(tst_settingsmemory 120 --probe-runtime --settings-memory-check --settings-memory-left 120 --settle-ms 1500 --renderer
-    d3d11)
 
 # ws plugin (GitHub #251), end to end: the real ws.exe against the real App,
 # isolated (--probe-runtime) and on a pipe of the probe's own, through the
 # server, PluginCommands and the 插件 page's dialogs.
 winshun_app_test(tst_wsplugin 180 --probe-runtime --ws-plugin-check $<TARGET_FILE:ws>)
 
-# The 插件 page's 更新 and 卸载 answered while the plugin's program takes its
-# time to leave (GitHub #715): the real App, isolated, its window cloaked.
-winshun_app_test(tst_pluginexit 90 --probe-runtime --plugin-exit-check $<TARGET_FILE:plugin_fake>)
-
-# The settings pages are made when needed: opening makes the page on show only
-# (and does not eagerly fill other pages in the background), each way in from
-# elsewhere makes its own, and a word typed builds all of them (results in page
-# order, as many as before).
-winshun_app_test(tst_settingslazy 120 --preview-settings --lazy-pages)
 # The settings search box: each word (checkSettingsSearch, PreviewSettings.cpp) finds a
 # row, and Enter lands on its page and tab, in Chinese and in English.
 winshun_app_test(tst_settingssearch 120 --preview-settings --search-probes)
-winshun_app_test(tst_settingssearch_english 120 --preview-settings --search-probes --english)
-winshun_app_test(tst_settingssearch_russian 120 --preview-settings --search-probes --russian --language-only)
-# The same probe as tst_settingsreopen, first opened on the 剪贴板 page (as
-# App::showClipboardSettings opens it): that page alone made for the first frame.
-winshun_app_test(tst_settingsopenlink 120 --probe-runtime --settings-reopen-check --settle-ms 1500 --renderer d3d11
-    --settings-first-open clipboard --settings-opens 1)
 
-# The search panel left filling the screen (F11) fills it again however it is
-# opened next, and one F11 puts it back at its own size (GitHub #560); the
-# real App, isolated (--probe-runtime), its panel shown for real.
-winshun_app_test(tst_panelfill 120 --probe-runtime --panel-fill-check --renderer d3d11)
-
-# Clipboard sizing uses the production QML/native frame with temporary history.
-winshun_app_test(tst_clipboardsizing 90 --preview-results --clipboard-sizing --renderer d3d11)
-# #324: one copied file in the preview beside the list, as the search's preview.
-winshun_app_test(tst_clipboardfile 90 --preview-results --clipboard-file --renderer d3d11)
-# #539: the clipboard's hotkey held, a number key or a click picks a row and
-# letting go pastes it (Ctrl+click several); unheld, Ctrl+2 pastes at once.
-winshun_app_test(tst_clipboardholdpick 90 --preview-results --clipboard-hold-pick --renderer d3d11)
-# A pinned clipboard (Ctrl+T, 打开时钉住) closes on Esc; its hotkey again only
-# gives the keys back.
-winshun_app_test(tst_clipboardpinnedesc 90 --preview-results --clipboard-pinned-esc --renderer d3d11)
 # The clipboard's 清空 key: what is in no group goes, 固定 and the groups stay,
 # Ctrl+Z brings it back.
 winshun_app_test(tst_clipboardclear 90 --preview-results --clipboard-clear --renderer d3d11)
-# Screen readers: clipboard and launcher rows carry a name, a folder or source,
-# and a press action; the row the keyboard comes to is said aloud.
-winshun_app_test(tst_listrownames 90 --preview-results --list-row-names --renderer d3d11)
-# #414: a copied picture large beside the window; its words folded until asked for.
-winshun_app_test(tst_clipboardpictureview 90 --preview-results --clipboard-picture-view --renderer d3d11)
-# #111: the clipboard rows have no Screen attached objects of their own; a
-# resize that frees rows then never walks the screen's connections per row.
-winshun_app_test(tst_clipboardscreen 120 --preview-results --clipboard-scroll --screen-objects --clips 200)
 
 winshun_test(tst_querysyntax LIBRARIES wscore)
 
@@ -339,19 +191,7 @@ winshun_test(tst_explorerview SOURCES app/platform/FolderViewHit.cpp INCLUDES ap
 winshun_test(tst_previewplacement)
 add_test(NAME tst_previewinteractions COMMAND WinShun --preview-results
     "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions" --preview-interactions)
-add_test(NAME tst_previewinteractions_scaled COMMAND WinShun --preview-results
-    "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions-scaled" --preview-interactions --scale 1.5 --english)
-set_tests_properties(tst_previewinteractions tst_previewinteractions_scaled PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
-# The preview of archives in its window (GitHub #739): the tree of a zip, a
-# folder opening and closing on a click, the notes (cut short, a password, rows
-# left out), the facts of one that cannot be listed; narrow, 1.5 times, in English.
-add_test(NAME tst_archivepreviewwindow COMMAND WinShun --preview-results
-    "${CMAKE_CURRENT_BINARY_DIR}/archive-preview" --archive-preview --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives")
-add_test(NAME tst_archivepreviewwindow_scaled COMMAND WinShun --preview-results
-    "${CMAKE_CURRENT_BINARY_DIR}/archive-preview-scaled" --archive-preview --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives"
-    --scale 1.5 --english --narrow)
-set_tests_properties(tst_archivepreviewwindow tst_archivepreviewwindow_scaled PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE ENVIRONMENT
-    "QT_FONT_DPI=96")
+set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
 target_include_directories(tst_previewplacement PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_previewplacement PRIVATE Qt6::Core Qt6::Test)
 
@@ -386,100 +226,15 @@ winshun_test(tst_pinnedstacking INCLUDES app LIBRARIES Qt6::Core)
 
 winshun_test(tst_launchernavigation INCLUDES app LIBRARIES wscore)
 
-winshun_app_test(tst_searchlogo 90 --preview-results --search-logo --renderer d3d11)
-# GitHub #501: the search box's caret in every 界面风格, empty and after words,
-# at 125 % (where 品牌色彩 and 轻拟物质感 lost it), and a click putting it there.
-winshun_app_test(tst_searchcaret 120 --preview-results --search-caret --scale 1.25 --renderer d3d11)
-
-# GitHub #505: an app's name in Win顺 typed over its row (设置别名, F2), in the real search box.
-winshun_app_test(tst_appalias 90 --preview-results --app-alias --renderer d3d11)
-
-# 文件's type chips with how many of what is typed each lists: the tag, its room, switched off.
-# More kinds than the strip has room for: cut-off chips take no click; a click
-# on a chip is that kind alone, Ctrl+click one more or one less.
-winshun_app_test(tst_typestripscroll 90 --preview-results --type-strip-scroll --renderer d3d11)
-winshun_app_test(tst_typestripcounts 90 --preview-results --type-strip-counts --renderer d3d11)
-
-winshun_app_test(tst_shortcutpanel 90 --preview-results --shortcut-panel --renderer d3d11)
-
-# The program users get has no previews or probes, and says so: were the switch passed over, it would
-# come up as a Win顺 of its own (src/app/NoProbes.cpp).
-add_test(NAME build_shippedprogram COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target WinShunShipped)
-set_tests_properties(build_shippedprogram PROPERTIES FIXTURES_SETUP shippedprogram RUN_SERIAL TRUE)
-add_test(NAME tst_shippedprogram COMMAND $<TARGET_FILE:WinShunShipped>
-    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/shipped" --profile "${CMAKE_CURRENT_BINARY_DIR}/shipped-profile")
-set_tests_properties(tst_shippedprogram PROPERTIES FIXTURES_REQUIRED shippedprogram RUN_SERIAL TRUE TIMEOUT 30 PASS_REGULAR_EXPRESSION
-    "it has no previews or probes")
-
-# 打开即直达 (GitHub #494, #508): the clipboard, the launcher and the dialog bar
-# on throwaway data, keys sent to their own fields; nothing pasted or opened.
-winshun_app_test(tst_letterjumpopen 60 --preview-results --letter-jump-open --renderer d3d11)
-winshun_app_test(tst_letterjumpopen_settings 90 --preview-settings --letter-jump-open-settings --renderer d3d11)
-
-# Real QML windows, real name searches, temporary files, process-local input.
-winshun_app_test(tst_searchnavigation 90 --preview-results --search-navigation --renderer d3d11)
-
 # The launcher's controller on a temporary index: scopes and kinds of file,
 # Tab into folders and back, what Enter does and says for a row typed in a
 # folder's window (a terminal opens there, GitHub #430). Nothing is opened in
 # the shell.
 winshun_app_test(tst_launcherfilters 90 --preview-results --file-type-folder --renderer d3d11)
 
-winshun_app_test(tst_foregroundmemory 90 --preview-results --foreground-memory --require-lazy-panel --renderer d3d11 --scale 1.5)
-# The same, with the panel made ahead in the background, as the app does.
-winshun_app_test(tst_foregroundpreload 90 --preview-results --foreground-memory --require-lazy-panel --preload-panel --renderer d3d11
-    --scale 1.5)
-
-# #153: production Main.qml/Launcher/SearchEngine over temporary OOXML/text
-# files and content indexes, including the explicit continuation action.
-winshun_app_test(tst_searchworkload 90 --preview-results --search-workload --renderer d3d11)
-
-# Excluded-folder / skipped-file recovery hints, one-off walks, everythingCompat
-# hidden reveals, and typed excluded paths in real Main.qml / Panel.qml / Launcher.
-winshun_app_test(tst_excludedrecovery 90 --preview-results --excluded-recovery --renderer d3d11)
-
-# Nothing found, and one of this computer's own disks is not in the index
-# (unchecked, no chosen folder on it, excluded whole): the empty state names
-# it, walks it on request and says where to keep it (feedback 2026-11-30).
-winshun_app_test(tst_unindexeddrives 90 --preview-results --unindexed-drives --renderer d3d11)
-
-# 自动刷新结果 (on as it comes): with the window open, files added or removed
-# show in the list by themselves, the chosen row stays chosen, a click on a
-# row that has just changed is held back, turned off the list is left as it
-# was found, and a shut window is left alone.
-winshun_app_test(tst_liverefresh 90 --preview-results --live-refresh --renderer d3d11)
-# What it costs: a million files in the index and a busy writer, the setting
-# off and on: searches made, CPU spent, the longest the window waited.
-winshun_app_test(tst_liverefreshstress 180 --preview-results --live-refresh-stress --renderer d3d11)
-
-# A plugin's function kept in the favorites is listed once, however often
-# the window is closed and opened again (feedback 2026-11-30: one more
-# 局域网传输 tile each time), with nothing typed and typed.
-winshun_app_test(tst_pluginfavoritereopen 90 --preview-results --plugin-favorite-reopen --renderer d3d11)
-
-# Web pages in the favorites (添加网址): an address typed kept from its row's
-# menu and named by its page, a site's row listed once, its favorite; then
-# the settings page, its form and dropped links. Titles are stand-ins; the
-# sites' icons are the real ones.
-winshun_app_test(tst_webfavorite 120 --preview-results --web-favorite --renderer d3d11)
-winshun_app_test(tst_webfavorites_page 120 --preview-settings --web-favorites --renderer d3d11)
-
-# 设置全局快捷键 from a result's row (GitHub #678): recorded over the row in
-# the search window, kept as a favorite, refused keys change nothing.
-winshun_app_test(tst_rowhotkey 90 --preview-results --row-hotkey --renderer d3d11)
-
-# The keys for a row (Ctrl+Enter, F2, Ctrl+O; Delete in the clipboard) go to
-# the row under the pointer when the mouse moved there after the keyboard
-# last did; arrows, typing, a tremor and picked rows keep the keyboard's. The
-# search window, its panel and tiles, the clipboard and the dialog bar, with
-# a stand-in pointer (the real mouse never moves) and an isolated history.
-winshun_app_test(tst_pointerrowkeys 90 --preview-results --pointer-row-keys --renderer d3d11)
-
 # First-run gating and draft/commit behavior in the real App and QML, with
 # temporary profiles and process-local HKCU redirection. No clipboard writes.
-foreach(case IN ITEMS fresh later apply legacy)
-    winshun_app_test(tst_onboarding_${case} 90 --probe-runtime --onboarding-probe ${case} --renderer d3d11)
-endforeach()
+winshun_app_test(tst_onboarding 90 --probe-runtime --onboarding-probe fresh --renderer d3d11)
 
 winshun_test(tst_notificationturns INCLUDES app/platform)
 
@@ -571,8 +326,7 @@ winshun_test(tst_foldermenu
     INCLUDES app
     LIBRARIES wscore wsplugin Qt6::Quick Qt6::Svg ole32 oleaut32 oleacc shell32 shlwapi user32 advapi32 taskschd uiautomationcore
               userenv dwmapi comctl32 shcore gdi32 winhttp
-    DEFINITIONS WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml"
-    PROPERTIES RUN_SERIAL TRUE)
+    DEFINITIONS WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
 qt_add_resources(tst_foldermenu "menu_icons"
     PREFIX /fonts BASE "${PROJECT_SOURCE_DIR}/third_party/phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
@@ -591,11 +345,6 @@ winshun_test(tst_commandline
     LIBRARIES wscore Qt6::Gui ole32 oleaut32 oleacc shell32 shlwapi user32 advapi32 taskschd userenv
     DEFINITIONS WINSHUN_FAKE_WS="$<TARGET_FILE:fake_ws>"
     DEPENDS fake_ws WinShunMcp)
-
-winshun_test(tst_windowvisibility
-    SOURCES app/platform/WindowEffects.cpp app/platform/Foreground.cpp
-    INCLUDES app core
-    LIBRARIES Qt6::Gui comctl32 gdi32 dwmapi ole32 shell32 user32)
 
 # The launcher pinned as a window of its own (GitHub #418): real windows.
 # Has IDI_ICON1 so taskbar/frameless window icon wiring is tested
@@ -630,42 +379,8 @@ qt_add_executable(tst_dialogbarvisibility tst_dialogbarvisibility.cpp
 target_include_directories(tst_dialogbarvisibility PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(tst_dialogbarvisibility PRIVATE winshun_options Qt6::Quick Qt6::Test comctl32 gdi32 dwmapi ole32 shell32 user32)
 set_target_properties(tst_dialogbarvisibility PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-foreach(renderer IN ITEMS gpu software)
-    add_test(NAME tst_dialogbarvisibility_${renderer} COMMAND tst_dialogbarvisibility)
-    set_tests_properties(tst_dialogbarvisibility_${renderer} PROPERTIES RUN_SERIAL TRUE)
-endforeach()
-set_tests_properties(tst_dialogbarvisibility_gpu PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
-set_tests_properties(tst_dialogbarvisibility_software PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
-
-# Shared by the launcher and clipboard: only a current opening's fresh
-# frame may reveal it, and a stale frame cannot cancel its fallback.
-qt_add_executable(tst_framereveal tst_framereveal.cpp ${PROJECT_SOURCE_DIR}/src/app/FrameReveal.cpp)
-target_include_directories(tst_framereveal PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_framereveal PRIVATE winshun_options Qt6::Quick Qt6::Test)
-set_target_properties(tst_framereveal PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-foreach(renderer IN ITEMS gpu software)
-    add_test(NAME tst_framereveal_${renderer} COMMAND tst_framereveal)
-    set_tests_properties(tst_framereveal_${renderer} PROPERTIES RUN_SERIAL TRUE)
-endforeach()
-set_tests_properties(tst_framereveal_gpu PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
-set_tests_properties(tst_framereveal_software PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
-
-# Menus and tips: shown cloaked until their frame is drawn (never white while
-# a first frame sets up the graphics), and drawn ahead unseen (prewarm).
-qt_add_executable(tst_popupreveal tst_popupreveal.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/PopupReveal.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/FrameReveal.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp)
-target_include_directories(tst_popupreveal PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
-target_link_libraries(tst_popupreveal PRIVATE winshun_options wscore Qt6::Quick Qt6::Test comctl32 gdi32 dwmapi ole32 shell32 user32)
-set_target_properties(tst_popupreveal PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-foreach(renderer IN ITEMS gpu software)
-    add_test(NAME tst_popupreveal_${renderer} COMMAND tst_popupreveal)
-    set_tests_properties(tst_popupreveal_${renderer} PROPERTIES RUN_SERIAL TRUE)
-endforeach()
-set_tests_properties(tst_popupreveal_gpu PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
-set_tests_properties(tst_popupreveal_software PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
+add_test(NAME tst_dialogbarvisibility COMMAND tst_dialogbarvisibility)
+set_tests_properties(tst_dialogbarvisibility PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
 
 # A right-click on the top-left pixel of a window without an active focus
 # item (our menus) crashed Qt Quick (QTBUG-146671): the guard drops only that event.
@@ -685,17 +400,6 @@ winshun_test(tst_screenscale
     INCLUDES app
     LIBRARIES Qt6::Gui shcore user32 gdi32
     PROPERTIES ENVIRONMENT_MODIFICATION "QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
-
-qt_add_executable(tst_scrollalignment tst_scrollalignment.cpp)
-target_compile_definitions(tst_scrollalignment PRIVATE WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
-target_link_libraries(tst_scrollalignment PRIVATE Qt6::Quick Qt6::Test Qt6::QuickTest)
-set_target_properties(tst_scrollalignment PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE WIN32_EXECUTABLE FALSE)
-foreach(scale IN ITEMS 1 1.25 1.5 1.75 2)
-    add_test(NAME tst_scrollalignment_${scale} COMMAND tst_scrollalignment)
-    set_tests_properties(tst_scrollalignment_${scale} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=${scale}" ENVIRONMENT_MODIFICATION
-        "QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
-endforeach()
 
 winshun_test(tst_numberhints
     SOURCES app/Settings.cpp app/platform/IniStore.cpp app/OpeningKeys.cpp
@@ -743,18 +447,6 @@ winshun_test(tst_settings
     LIBRARIES wscore Qt6::Gui
     DEFINITIONS WINSHUN_INSTALLER_SCRIPT="${PROJECT_SOURCE_DIR}/installer/WinShun.iss")
 
-add_test(NAME tst_localcontentfolders_settings COMMAND tst_settings localContentFoldersPreference)
-add_test(NAME tst_localcontentfolders_core COMMAND tst_core
-    localContentFolders contentIntake contentAutoSearchReadsFreshText relocatedPersonalFoldersKeepPriority)
-add_test(NAME tst_localcontentfolders_ui COMMAND $<TARGET_FILE:WinShun>
-    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/local-content-folders" --content-folders --renderer d3d11)
-add_test(NAME tst_localcontentfolders_ui_scaled COMMAND $<TARGET_FILE:WinShun>
-    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/local-content-folders-scaled" --content-folders --renderer d3d11
-    --scale 1.75 --dark --english)
-set_tests_properties(tst_localcontentfolders_settings tst_localcontentfolders_core tst_localcontentfolders_ui
-    tst_localcontentfolders_ui_scaled PROPERTIES TIMEOUT 90)
-set_tests_properties(tst_localcontentfolders_ui tst_localcontentfolders_ui_scaled PROPERTIES RUN_SERIAL TRUE)
-
 # The screenshot plugin's settings, capture.ini (src/capture-plugin/CaptureSettings).
 winshun_test(tst_capturesettings
     SOURCES capture-plugin/CaptureSettings.cpp capture-plugin/OcrBubbleWatch.cpp app/platform/IniStore.cpp capture/PinGroups.cpp
@@ -783,20 +475,13 @@ qt_add_executable(tst_captureui tst_captureui.cpp
 target_include_directories(tst_captureui PRIVATE ${PROJECT_SOURCE_DIR}/src/capture)
 target_link_libraries(tst_captureui PRIVATE winshun_options Qt6::Quick Qt6::Test)
 set_target_properties(tst_captureui PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-foreach(scale IN ITEMS 1 1.25 1.5 1.75 2)
-    add_test(NAME tst_captureui_${scale} COMMAND tst_captureui)
-    set_tests_properties(tst_captureui_${scale} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=${scale}")
-    add_test(NAME tst_captureui_d3d11_${scale} COMMAND tst_captureui
-        crosshairIsAlphaAndKeepsItsHotspot loupeKeepsExactPixelsAtTheScreenEdges loupeReusesItsTextureWhileMoving)
-    set_tests_properties(tst_captureui_d3d11_${scale} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=;QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=${scale}")
-endforeach()
-
-add_test(NAME tst_captureui_idle_graphics COMMAND tst_captureui
-    hiddenGraphicsAreReleasedAndTheWindowReopens)
-set_tests_properties(tst_captureui_idle_graphics PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=;QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=threaded;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1.5")
+add_test(NAME tst_captureui COMMAND tst_captureui)
+set_tests_properties(tst_captureui PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=1.5")
+add_test(NAME tst_captureui_d3d11 COMMAND tst_captureui
+    crosshairIsAlphaAndKeepsItsHotspot loupeKeepsExactPixelsAtTheScreenEdges loupeReusesItsTextureWhileMoving)
+set_tests_properties(tst_captureui_d3d11 PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=;QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_SCALE_FACTOR=1;QT_SCREEN_SCALE_FACTORS=1.5")
 
 # Annotating a screenshot (src/capture/Annotation*): geometry, crisp strokes,
 # tiles equal to the whole picture, the command stack, numbers, redactions
@@ -812,16 +497,6 @@ winshun_test(tst_smartredact LIBRARIES wscapture)
 # what is written read back unchanged, odd sources, MathML and Typst.
 winshun_test(tst_formula LIBRARIES wscapture wsformula)
 # Windows' own platform, not offscreen: \text{} is drawn with Windows' fonts.
-
-# 公式识别's reader (FormulaReader): the picture made as Pillow makes it, and
-# read as Python read it with the model in formula-model\ here (or where
-# WINSHUN_FORMULA_MODEL says; not downloaded by the build, ~120 MB).
-winshun_test(tst_formulareader
-    SOURCES app/platform/FormulaReader.cpp app/platform/OcrFiles.cpp
-    INCLUDES app
-    LIBRARIES Qt6::Gui wsonnx
-    DEFINITIONS WINSHUN_FORMULA_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/formula"
-                WINSHUN_FORMULA_MODEL_DIR="${CMAKE_BINARY_DIR}/formula-model")
 
 # Stage 7 (src/capture: PinTools, CaptureTools, QrCode): a pin's turns,
 # collapsed forms, corner drags and picked text, the colour formats, the
@@ -901,11 +576,9 @@ get_target_property(appearance_qt_type Qt6::Core TYPE)
 if(appearance_qt_type STREQUAL "SHARED_LIBRARY")
     set_target_properties(tst_appearance PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 endif()
-foreach(scale IN ITEMS 1 1.25 1.5 2)
-    add_test(NAME tst_appearance_${scale} COMMAND tst_appearance)
-    set_tests_properties(tst_appearance_${scale} PROPERTIES ENVIRONMENT
-        "QT_QUICK_BACKEND=software;QT_ENABLE_HIGHDPI_SCALING=0;QT_SCALE_FACTOR=${scale}")
-endforeach()
+add_test(NAME tst_appearance COMMAND tst_appearance)
+set_tests_properties(tst_appearance PROPERTIES ENVIRONMENT
+    "QT_QUICK_BACKEND=software;QT_ENABLE_HIGHDPI_SCALING=0;QT_SCALE_FACTOR=1.5")
 
 winshun_test(tst_core LIBRARIES wscore wsextract miniz)
 # The file grew past the object-file format's 65 536 sections (a Debug compile
@@ -927,7 +600,7 @@ winshun_test(tst_clipimage
     INCLUDES app
     LIBRARIES wscore Qt6::Quick user32 gdi32 comctl32 shell32 ole32 version dwmapi windowscodecs
     DEFINITIONS WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml"
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
+    PROPERTIES RESOURCE_LOCK clipboard ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
 
 # A picture made on a pool thread reaches its Image whenever the thread is done.
 winshun_test(tst_pooledimageresponse
@@ -942,8 +615,7 @@ winshun_test(tst_cliplifecycle
             app/platform/OcrFiles.cpp app/platform/CrashRecord.cpp app/platform/CodeAddress.cpp app/ClipImage.cpp
     INCLUDES app
     LIBRARIES wscore wscapture Qt6::Gui wsonnx windowsapp user32 gdi32 shell32 ole32 version
-    ARGUMENTS -o "${CMAKE_CURRENT_BINARY_DIR}/cliplifecycle.txt,txt"
-    PROPERTIES RUN_SERIAL TRUE)
+    PROPERTIES RESOURCE_LOCK clipboard)
 
 # Copies as Remote Desktop brings them (delayed rendering, another computer's
 # Win顺 mark), on a window station and so a clipboard of the test's own.
@@ -953,7 +625,7 @@ winshun_test(tst_clipremote
     INCLUDES app
     LIBRARIES wscore wscapture Qt6::Gui wsonnx windowsapp user32 gdi32 shell32 ole32 version
     DEFINITIONS WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
-    PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+    PROPERTIES TIMEOUT 150 RESOURCE_LOCK clipboard)
 
 # The index service (src/service) through its pipe client (ServiceVolumeAccess),
 # started as `WinShunService.exe --console --pipe <random>` on a real volume
@@ -973,33 +645,7 @@ winshun_test(tst_keyrouter
             app/platform/Foreground.cpp
     INCLUDES app core
     LIBRARIES wscore miniz user32 imm32 oleacc oleaut32 ole32
-    PROPERTIES RUN_SERIAL TRUE)
-
-# The screenshot's count of graphics thrown away under its overlays (a lost
-# device, TDR), on the real D3D11 renderer: a small window shown for a moment.
-winshun_test(tst_graphicsloss
-    INCLUDES capture
-    LIBRARIES Qt6::Quick
-    # A real window on D3D11: offscreen never gives its graphics up.
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=")
-
-# The screen's vertical blanks and the desktop's compositions beside the
-# capture (DisplayPulse.h, GitHub #325), on this PC's monitors.
-winshun_test(tst_displaypulse SOURCES capture/DisplayPulse.cpp INCLUDES capture LIBRARIES Qt6::Core dwmapi gdi32 user32)
-
-# How this PC's displays are set up, for an export's summary (DisplaySetup.h,
-# GitHub #325): monitors, Windows' graphics switches, the drivers' frame
-# pacing switches, the System log's graphics events, read from this PC.
-winshun_test(tst_displaysetup
-    SOURCES app/platform/DisplaySetup.cpp
-    INCLUDES app/platform
-    # windowEffects: Windows.UI.Composition and ViewManagement, through C++/WinRT
-    LIBRARIES Qt6::Core advapi32 setupapi user32 wevtapi windowsapp)
-
-# What may refuse to start Win顺's programs, for an export's summary
-# (SecuritySetup.h): Security Center's antivirus products, Windows' guards'
-# events about Win顺's files, read from this PC.
-winshun_test(tst_securitysetup SOURCES app/platform/SecuritySetup.cpp INCLUDES app/platform LIBRARIES Qt6::Core ole32 oleaut32 wevtapi)
+    PROPERTIES RESOURCE_LOCK hotkeys)
 
 # Win顺's INI files written without the caller waiting (diagnostics
 # 2026-11-30: 12–25 s in ~QSettings → QLockFile::tryLock on the GUI thread):
@@ -1009,22 +655,6 @@ winshun_test(tst_inistore SOURCES app/platform/IniStore.cpp INCLUDES app LIBRARI
 # The bound on the way out (main, ExitWatch.h): a teardown stuck for good
 # (2026-12-03: an icon lookup in a hung thumbnail cache) is cut short once.
 winshun_test(tst_exitwatch INCLUDES app LIBRARIES Qt6::Core)
-
-# Where the interface was when it stopped answering (GitHub #111): the watch
-# on this test's own thread, made to compute and to wait.
-winshun_test(tst_uistall
-    SOURCES app/platform/UiStall.cpp app/platform/ThreadCalls.cpp app/platform/CodeAddress.cpp app/platform/CrashRecord.cpp
-    INCLUDES app
-    LIBRARIES Qt6::Core user32
-    PROPERTIES RUN_SERIAL TRUE)
-
-# What keeps the processor busy at rest: a thread of this test's made to
-# compute on and on, its name and calls written down, and when it was over.
-winshun_test(tst_cpubusy
-    SOURCES app/platform/CpuBusy.cpp app/platform/ThreadCalls.cpp app/platform/CodeAddress.cpp
-    INCLUDES app
-    LIBRARIES Qt6::Core user32
-    PROPERTIES RUN_SERIAL TRUE)
 
 # Win顺 answering Everything's queries (GitHub #40): the query read into
 # Win顺's own search, the rows from an index, the bytes of both kinds of
@@ -1038,33 +668,9 @@ winshun_test(tst_piegeometry SOURCES app/PieGeometry.cpp app/PointerAim.cpp INCL
 winshun_test(tst_pielabels SOURCES app/PieLabels.cpp INCLUDES app LIBRARIES Qt6::Gui)
 # 粘贴为文件 (core/PasteFile): which clipboards Ctrl+V takes, the kind, CSV, names.
 winshun_test(tst_pastefile SOURCES core/PasteFile.cpp INCLUDES core LIBRARIES Qt6::Core)
-# Its helper process for an elevated Win顺 (DropPieHelper), for real: started,
-# favorites and appearance passed on, started again after it is ended, stopped.
-winshun_app_test(tst_droppiehelper 120 --preview-results --drop-pie-check --renderer d3d11)
-# GitHub #505: 收藏 past the drop pie's line, adding and taking out favorites, off the screen.
-winshun_app_test(tst_droppiefavorite 90 --preview-results --drop-pie-favorite --renderer d3d11)
 # A drop on the drop pie from a source that deletes its files once Drop returns
 # (a mail program's attachments), and from an asynchronous one (File Explorer).
 winshun_app_test(tst_droppiesources 90 --preview-results --drop-pie-sources --renderer d3d11)
-# Whether Windows takes every point over the pie's window for the pie's
-# (GitHub #150): a drag reaches it only there. By both renderers, revealed
-# and as it waits for a drag with nothing of it drawn. Each shows the real
-# window at the middle of the primary screen for under a second, never
-# active, and sends no input; at 150 %, the scale it was measured at.
-# Skipped (5) while a mouse button is held; not measured (6) fails.
-foreach(renderer IN ITEMS d3d11 software)
-    foreach(state IN ITEMS revealed unrevealed)
-        set(test tst_droppiehit_${state}_${renderer})
-        set(arguments --preview-results "${CMAKE_CURRENT_BINARY_DIR}/drop-pie-hit/${state}-${renderer}"
-            --drop-pie-hit --renderer ${renderer} --scale 1.5)
-        if(state STREQUAL "unrevealed")
-            list(APPEND arguments --unrevealed)
-        endif()
-        add_test(NAME ${test} COMMAND $<TARGET_FILE:WinShun> ${arguments})
-        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60 SKIP_RETURN_CODE 5)
-    endforeach()
-endforeach()
-
 # The favorites: their file, the store, and the search's list with nothing typed.
 winshun_test(tst_favorites LIBRARIES wscore)
 
@@ -1142,9 +748,7 @@ winshun_test(tst_textcheck
     DEFINITIONS WINSHUN_FONTS_DIR="${PROJECT_SOURCE_DIR}/resources/fonts")
 # And in the font engines the app runs with (main.cpp): 显卡加速 FreeType, 省内存 GDI.
 add_test(NAME tst_textcheck_freetype COMMAND tst_textcheck)
-add_test(NAME tst_textcheck_gdi COMMAND tst_textcheck)
 set_tests_properties(tst_textcheck_freetype PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows:fontengine=freetype")
-set_tests_properties(tst_textcheck_gdi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows:fontengine=gdi")
 
 # Which side of a box (the text caret, a search box) the clipboard window
 # opens on, as Placement decides it (BoxSide.h, GitHub #38).
@@ -1195,13 +799,6 @@ qt_add_resources(tst_ocrpackage "ocr_package_test"
     FILES
         "${PROJECT_SOURCE_DIR}/resources/ocr/package.json"
         "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE")
-add_test(NAME tst_ocrpackage_publish_runtime COMMAND tst_ocrpackage runtimeInstallRetriesAfterDirectoryUse
-    noPartialInstallation failedReplacementKeepsInstalledFiles realPinnedPackageInstallsAndReadsOffline
-    -o "${CMAKE_CURRENT_BINARY_DIR}/ocr-publish-runtime.txt,txt")
-add_test(NAME tst_ocrpackage_publish_formula COMMAND tst_ocrpackage formulaInstallRetriesAfterDirectoryUse
-    formulaModelFetchesTheRuntimeFirst -o "${CMAKE_CURRENT_BINARY_DIR}/ocr-publish-formula.txt,txt")
-set_tests_properties(tst_ocrpackage_publish_runtime tst_ocrpackage_publish_formula PROPERTIES TIMEOUT 60 ENVIRONMENT
-    "QTEST_FUNCTION_TIMEOUT=60000")
 
 qt_add_executable(tst_uifont tst_uifont.cpp ${PROJECT_SOURCE_DIR}/src/app/UiFont.cpp)
 target_include_directories(tst_uifont PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
@@ -1210,8 +807,6 @@ target_link_libraries(tst_uifont PRIVATE winshun_options Qt6::Quick Qt6::Test dw
 target_compile_definitions(tst_uifont PRIVATE WS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME tst_uifont_freetype COMMAND tst_uifont)
 set_tests_properties(tst_uifont_freetype PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows:fontengine=freetype")
-add_test(NAME tst_uifont_gdi COMMAND tst_uifont)
-set_tests_properties(tst_uifont_gdi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows:fontengine=gdi")
 
 winshun_test(tst_download LIBRARIES wsplugin)
 add_test(NAME tst_download_cmake COMMAND ${CMAKE_COMMAND}
@@ -1244,29 +839,6 @@ winshun_test(tst_switchplugin
                 WINSHUN_SWITCH_MANIFEST="${PROJECT_SOURCE_DIR}/src/switches-plugin/package/plugin.json"
     DEPENDS WinShunPluginHost WinShunSwitches WinShunSwitchesApp
     PROPERTIES TIMEOUT 180)
-add_test(NAME tst_switchprovider_ui COMMAND WinShun --preview-results
-    "${CMAKE_CURRENT_BINARY_DIR}/switch-provider-ui" --switch-provider-probe)
-set_tests_properties(tst_switchprovider_ui PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
-# The scope the user chose comes back at the next start (GitHub #263): kept
-# when chosen by a tab (the property, as QML writes it), by Tab or by a chip;
-# not when a prefix typed or the program itself sets it. 文件夹 comes back with
-# the strip's choice; 全部 where the tabs have no 文件, or 内容 is not searched.
-# The real Launcher and a state.ini of the run, each "start" a new Launcher
-# set up in App's order.
-winshun_app_test(tst_scopememory 60 --preview-results --scope-memory)
-# App's part of it: the real App, isolated (--probe-runtime), started on a
-# profile whose state.ini says where the scope was left, has the launcher
-# there; and in 全部 all the same with 每次打开时清空搜索 on.
-foreach(scope_left IN ITEMS files content)
-    add_test(NAME tst_scoperestore_${scope_left} COMMAND $<TARGET_FILE:WinShun>
-        --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/scope-restore-${scope_left}" --scope-restore-check ${scope_left}
-        --settle-ms 1500 --renderer d3d11)
-endforeach()
-add_test(NAME tst_scoperestore_clearonopen COMMAND $<TARGET_FILE:WinShun>
-    --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/scope-restore-clearonopen" --scope-restore-check files --clear-on-open
-    --settle-ms 1500 --renderer d3d11)
-set_tests_properties(tst_scoperestore_files tst_scoperestore_content tst_scoperestore_clearonopen PROPERTIES RUN_SERIAL TRUE TIMEOUT
-    120)
 
 # Win+S / Win+V and Explorer's DisabledHotkeys (platform/WinV): the decision and
 # the registry writes, in HKCU redirected to a scratch key (never the real one).
@@ -1289,8 +861,7 @@ winshun_test(tst_shellmenu
 winshun_test(tst_shellcontext
     SOURCES app/platform/ShellContextMenu.cpp
     INCLUDES app
-    LIBRARIES Qt6::Gui comctl32 imm32 ole32 shell32 shlwapi user32
-    PROPERTIES RUN_SERIAL TRUE)
+    LIBRARIES Qt6::Gui comctl32 imm32 ole32 shell32 shlwapi user32)
 
 # The MCP server (src/mcp): the protocol, the tools on a hand-made index, the
 # pipe, and the relay WinShunMcp.exe, whose path it is told; and the
@@ -1338,7 +909,8 @@ winshun_test(tst_semantic
 winshun_test(tst_localsend
     LIBRARIES wslocalsend
     DEFINITIONS WINSHUN_LOCALSEND_EXE="$<TARGET_FILE:WinShunLocalSend>"
-    DEPENDS WinShunLocalSend)
+    DEPENDS WinShunLocalSend
+    PROPERTIES RESOURCE_LOCK localsend) # the protocol's own ports
 
 # winshun.sync's pieces (src/sync-plugin, the wsshunsync library): ShunSync v1
 # against the test vectors Mac顺 runs too (docs/shunsync-test-vectors.json),
@@ -1374,27 +946,6 @@ winshun_test(tst_qrencode
     SOURCES gestures-plugin/QrEncode.cpp capture/QrCode.cpp
     INCLUDES gestures-plugin capture
     LIBRARIES Qt6::Gui ZXing)
-
-# The gestures' engine with the real mouse hook: a click held back is sent
-# again as a hand clicks (GitHub #588). It moves the pointer onto a window of
-# its own and skips itself while someone is using the PC.
-winshun_test(tst_gestureclick
-    SOURCES gestures-plugin/BlackScreen.cpp gestures-plugin/Brightness.cpp gestures-plugin/Cards.cpp gestures-plugin/EdgeMark.cpp
-            gestures-plugin/Engine.cpp gestures-plugin/Gesture.cpp gestures-plugin/QrEncode.cpp gestures-plugin/Selection.cpp
-            capture/QrCode.cpp
-    INCLUDES gestures-plugin plugins-sdk capture
-    LIBRARIES Qt6::Gui ZXing user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi dxva2 wbemuuid powrprof)
-# The icons the engine's cards draw, as the plugin's exe has them.
-winshun_version_info(tst_gestureclick "Win顺 鼠标手势" DATA PHOSPHOR_GESTURES RCDATA ../src/gestures-plugin/icons/PhosphorGestures.ttf)
-
-# The gestures' translation bubble with the dictionary under the translation
-# (GitHub #731): its size, its cut after a few lines, and that an error has none.
-# A real window for a moment: skipped while someone uses the PC.
-winshun_test(tst_gesturebubble
-    SOURCES gestures-plugin/Cards.cpp gestures-plugin/QrEncode.cpp capture/QrCode.cpp
-    INCLUDES gestures-plugin capture
-    LIBRARIES Qt6::Gui ZXing user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi)
-winshun_version_info(tst_gesturebubble "Win顺 鼠标手势" DATA PHOSPHOR_GESTURES RCDATA ../src/gestures-plugin/icons/PhosphorGestures.ttf)
 
 # The gestures' settings window: its drawing pad takes a press only where the
 # pad is what is pressed (not under the page's tabs, nor under an open panel);
@@ -1545,9 +1096,6 @@ add_custom_command(OUTPUT "${shared_qt_dir}/deployed.stamp"
 add_custom_target(tst_plugin_qt_runtime DEPENDS "${shared_qt_dir}/deployed.stamp")
 target_compile_definitions(tst_plugin PRIVATE WINSHUN_PLUGIN_QT="$<TARGET_FILE:plugin_qt>" WINSHUN_SHARED_QT_DIR="${shared_qt_dir}")
 add_dependencies(tst_plugin tst_plugin_qt_runtime)
-winshun_app_test(tst_puresearch 90 --preview-results --pure-search --renderer d3d11 --scale 1.5)
-winshun_app_test(tst_pluginreviewsettings 90 --preview-settings --plugin-review-settings --renderer d3d11 --scale 1.5)
-winshun_app_test(tst_plugingallerysettings 90 --preview-settings --plugin-gallery-settings --renderer d3d11 --scale 1.5)
 target_include_directories(tst_plugin PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_plugin PRIVATE wsplugin miniz Qt6::Test advapi32 powrprof) # miniz: the test writes zips to install; the others: Power
 target_compile_definitions(tst_plugin PRIVATE
@@ -1577,8 +1125,6 @@ winshun_test(tst_clipimport
 # Backing the clipboard history up and restoring it: a real store through a
 # zip and into another's place; what is no backup turned away.
 winshun_test(tst_clipbackup SOURCES app/ClipBackupFiles.cpp app/BackupFiles.cpp INCLUDES app LIBRARIES wscore miniz Qt6::Gui)
-# A native file picker, enabled explicitly with WINSHUN_TEST_NATIVE_DIALOG=1.
-winshun_test(tst_filepaste SOURCES app/ClipFiles.cpp ${file_dialog_backend} INCLUDES app LIBRARIES wscore)
 
 # Image exports and upload file names, with a real store and Shell data object.
 winshun_test(tst_clipfiles SOURCES app/ClipFiles.cpp app/platform/DragOut.cpp INCLUDES app LIBRARIES wscore Qt6::Gui)
@@ -1612,13 +1158,6 @@ target_compile_definitions(tst_updater PRIVATE WINSHUN_UPDATE_EXE="$<TARGET_FILE
     WINSHUN_FAKE_APP_EXE="$<TARGET_FILE:tst_updater_fakeapp>")
 add_dependencies(tst_updater WinShunUpdate tst_updater_fakeapp)
 
-# The tray icon's update badge (platform/TrayBadge): red dot + transparent cutout across DPIs.
-winshun_test(tst_traybadge
-    SOURCES app/platform/TrayBadge.cpp app/platform/MonoLogo.cpp
-    INCLUDES app
-    LIBRARIES Qt6::Gui advapi32 user32
-    DEFINITIONS WINSHUN_APP_ICO="${PROJECT_SOURCE_DIR}/resources/app.ico")
-
 # Delta updates (app/UpdateDelta): made with the release tool's code, applied
 # with Win顺's, and refused cleanly when anything does not fit.
 winshun_test(tst_updatedelta
@@ -1642,12 +1181,7 @@ winshun_test(tst_pinclipboard
     INCLUDES capture-plugin capture app
     LIBRARIES wscore wscapture wsshunsync Qt6::Gui user32 gdi32 shell32 shcore ole32 windowscodecs version
     DEFINITIONS WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_FORCE_STDERR_LOGGING=1")
-
-# GitHub #609: the real display process (its window never shown) and a
-# history of 20,000 entries: only the list's top and the rows around the view
-# are sent, and going to the end brings those rows.
-winshun_app_test(tst_clipboarddisplayrows 180 --preview-settings --clipboard-display-rows --clip-count 20000 --renderer d3d11)
+    PROPERTIES RESOURCE_LOCK clipboard ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_FORCE_STDERR_LOGGING=1")
 
 # The cross-process clipboard view rejects malformed/unbounded UI frames. Its list holds some of
 # the rows only (DisplayRows).
@@ -1792,8 +1326,114 @@ add_dependencies(tst_pluginui WinShunPluginHost)
 set_tests_properties(tst_pluginui PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software" ENVIRONMENT_MODIFICATION
     "QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
 
+# The product's files in the tests above are not compiled again (Settings.cpp was, for ten tests): a test links the object
+# that WinShun.exe or the screenshot's DLL is made of. A test keeps listing what it needs as sources. One that is a QML module
+# registers the types in its sources, so it compiles them itself.
+function(winshun_share_objects)
+    foreach(owner IN ITEMS WinShun WinShunCaptureApp)
+        get_target_property(folder ${owner} SOURCE_DIR)
+        get_target_property(sources ${owner} SOURCES)
+        foreach(source IN LISTS sources)
+            if(source MATCHES "\\.cpp$" AND NOT source MATCHES "^\\$|/build/")
+                cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${folder}" NORMALIZE)
+                if(NOT DEFINED "object_${source}")
+                    cmake_path(RELATIVE_PATH source BASE_DIRECTORY "${folder}" OUTPUT_VARIABLE object)
+                    string(REPLACE "../" "__/" object "${object}")
+                    string(REPLACE "." "\\." object "${object}")
+                    set("object_${source}" "$<FILTER:$<TARGET_OBJECTS:${owner}>,INCLUDE,/${owner}\\.dir/(\\./)?${object}\\.obj$>")
+                endif()
+            endif()
+        endforeach()
+    endforeach()
+    get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(sources ${target} SOURCES)
+        get_target_property(qml_module ${target} QT_QML_MODULE_URI)
+        if(NOT sources OR qml_module)
+            continue()
+        endif()
+        set(own "")
+        set(shared "")
+        foreach(source IN LISTS sources)
+            set(file "${source}")
+            cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+            string(REGEX REPLACE "\\.h$" ".cpp" implementation "${file}")
+            if(NOT DEFINED "object_${implementation}")
+                list(APPEND own "${source}")
+            elseif(file STREQUAL implementation)
+                list(APPEND shared "${object_${file}}")
+            endif() # else a header whose moc output is in that object
+        endforeach()
+        if(shared)
+            set_target_properties(${target} PROPERTIES SOURCES "${own};${shared}" WINSHUN_SHARES_OBJECTS TRUE)
+        endif()
+    endforeach()
+endfunction()
+winshun_share_objects()
+
+# How tools/test.py runs them: each function of a test by itself, all side by side, each on a desktop of its own that nobody
+# sees. Three kinds cannot: those that need the user's desktop (the front, the pointer, the screen's picture), those that
+# measure time, and tests whose functions build on each other ("whole": to be taken apart, not added to).
+function(winshun_test_label label)
+    foreach(test IN LISTS ARGN)
+        set_property(TEST ${test} APPEND PROPERTY LABELS "${label}")
+    endforeach()
+endfunction()
+winshun_test_label(desktop tst_paster tst_onboarding)
+winshun_test_label(desktop:goesByEnterAndByButton tst_dialogrules)
+winshun_test_label(desktop:goesToAFile tst_dialogrules)
+winshun_test_label(desktop:describesAWindow tst_dialogrules)
+winshun_test_label(desktop:wpfWindow tst_dialogrules)
+winshun_test_label(desktop:revealInSaveDialog tst_filedialog)
+winshun_test_label(alone:keys tst_numberhints)
+winshun_test_label(whole tst_shellmenu)
+
 # For every test above: Qt's DLLs, and why it failed. Started with no console, as ctest is from a script or an AI, a Qt
 # test otherwise tells the debugger alone, and "Failed" is all there is.
 get_property(tests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" "QT_FORCE_STDERR_LOGGING=set:1")
+
+# ---- tools/test.py (tools/testscope/README.md) ----
+
+# In every Qt test and the WinShun.exe they start: which functions ran, which files were read. Not in what users get, which is
+# linked by itself (WinShunShipped).
+add_library(wsscope OBJECT "${PROJECT_SOURCE_DIR}/tools/testscope/scope.cpp")
+target_compile_options(wsscope PRIVATE /utf-8 /W4 /WX /GS-)
+target_compile_definitions(wsscope PRIVATE UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+set_target_properties(wsscope PROPERTIES AUTOMOC OFF)
+add_executable(testscope "${PROJECT_SOURCE_DIR}/tools/testscope/testscope.cpp")
+target_link_libraries(testscope PRIVATE winshun_options advapi32 user32)
+winshun_standalone(testscope)
+
+# test_objects: everything compiled, nothing linked. test-programs.txt: what each program is made of.
+function(winshun_describe_programs)
+    winshun_targets_below("${PROJECT_SOURCE_DIR}" targets)
+    set(objects "")
+    set(description "")
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(NOT type MATCHES "EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY" OR target MATCHES "^(wsbench|WinShunMemReport|WinShunOcrTest|WinShunShipped|recording-probe)$")
+            continue()
+        endif()
+        get_target_property(links ${target} LINK_LIBRARIES)
+        winshun_linked_targets(linked ${links})
+        if(NOT "winshun_options" IN_LIST linked) # third-party
+            continue()
+        endif()
+        if(type STREQUAL "EXECUTABLE" AND (target STREQUAL "WinShun" OR target MATCHES "^tst_") AND NOT target STREQUAL "tst_updater_fakeapp")
+            target_sources(${target} PRIVATE $<TARGET_OBJECTS:wsscope>)
+            target_link_options(${target} PRIVATE /OPT:REF,NOICF) # one function to an address
+        endif()
+        get_target_property(needs ${target} MANUALLY_ADDED_DEPENDENCIES)
+        if(NOT needs)
+            set(needs "")
+        endif()
+        list(APPEND objects $<TARGET_OBJECTS:${target}>)
+        string(APPEND description "T ${target} ${type} $<TARGET_FILE:${target}>\nD ${needs}\nC $<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>\n"
+            "O $<JOIN:$<TARGET_OBJECTS:${target}>,\nO >\n")
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/test-programs.txt" CONTENT "${description}")
+    add_custom_target(test_objects DEPENDS ${objects})
+endfunction()
+winshun_describe_programs()

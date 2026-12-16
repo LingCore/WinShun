@@ -82,7 +82,6 @@ API_USERS = {
             "src/app/BackupFiles.cpp": "a backup's files, before the settings are read or on a worker",
             "src/app/MovedPlugins.cpp": "once, at the start",
             "src/app/PluginUpdates.cpp": "the staging, on its worker",
-            "src/app/probes/PreviewPlugins.cpp": "on a throwaway profile",
             "src/app/probes/PreviewRuntime.cpp": "on a throwaway profile",
             "src/app/Settings.cpp": "reads, and the one migration at the start",
             "src/app/SettingsSyncFiles.cpp": "reads the file to sync",
@@ -292,7 +291,6 @@ def code_names_existing_documents(repo):
 MOST_LINES = 4_500
 LONG_FILES = {
     "src/app/SettingsEditor.cpp": 5_900,
-    "src/app/probes/NavigationProbe.cpp": 4_800,
     "src/app/qml/SettingsWindow.qml": 10_500, # its pages use each other's ids
     "tests/tst_core.cpp": 24_000, # one QtTest class
     "tests/tst_plugin.cpp": 8_500, # one QtTest class

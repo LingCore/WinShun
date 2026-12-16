@@ -9,8 +9,8 @@
 1. **收拢代码**：查 `git status`、各分支和 `.worktrees/`、其他正在工作的会话；把做完的分支合并进 `main`，未提交的修改核对后提交；合并后全量构建一次（各分支自己的会话不一定构建过全部测试）。合并完的分支和工作树在发布成功后回收。
 2. **定版本**：改 `CMakeLists.txt` 的 `project(VERSION)`；有变化的官方插件各升一版。
 3. **文档与截图**：发布说明、中英文 README、使用说明、features.en.md、涉及的插件文档；新功能补拍海报。
-4. **验证与打包**：只跑本次改动涉及的测试；`scripts/release.ps1` 打包（自带安装实测）；本机跑一次应用内升级实测；验证结果（含没有覆盖的）写进发版提交的正文。
-5. **推送与发布**：推送 `main`；先发布有变化的官方插件到插件库；再 `scripts/release.ps1 -Publish`（GitHub Release、CNB 镜像、Scoop 一并完成）。
+4. **验证与打包**：`scripts/test.ps1`（只跑改动能影响到的）；`scripts/release.ps1 -OutputDir <目录>` 打包（自带安装实测）；本机跑一次应用内升级实测；验证结果（含没有覆盖的）写进发版提交的正文。
+5. **推送与发布**：推送 `main`；先发布有变化的官方插件到插件库；再用同一个 `-OutputDir` 运行 `scripts/release.ps1 -Publish`（直接上传已验证的那一份，不重新打包；GitHub Release、CNB 镜像、Scoop 一并完成）。
 6. **发布后核对**：GitHub 附件的 SHA256、CNB 下载、lcstp.com 两个接口、插件库 index；关闭这一版解决的 issue 并回复；回收分支、工作树和本次的临时构建目录。
 
 开始前先确认 GitHub 能不能用，见[GitHub 网页登录不了时](#github-网页登录不了时)。
@@ -45,11 +45,13 @@
 
 构建目录中的程序也在运行时，可以同时指定 `-BuildDir 'F:\电脑便捷工具\build\release-isolated'`。构建、CTest、部署、可选插件与 OCR 打包都使用该目录，默认的 `build/release` 不受影响。`scripts/build.ps1` 同样支持 `-BuildDir`；部署前拒绝覆盖源码、构建目录、含 `data` 的目录和运行中的 Win顺。
 
-测试只按需跑：不跑全部 CTest，发布也一样。用 `-Tests` 传本次改动涉及的测试（ctest `-R` 正则，例如 `-Tests 'tst_capture|tst_clipimage'`）；不传就不跑测试。新功能和修复照常做实际验证。
+测试用 `scripts/test.ps1`，它只跑改动能影响到的（[原理](../tools/testscope/README.md)）。新功能和修复照常做实际验证。
 
-脚本构建（传了 `-Tests` 就跑这几个测试），再生成标准安装包、便携包、完整离线安装包、独立增强 OCR 组件 ZIP、增量更新包及 `SHA256SUMS.txt`。输出目录内运行着 Win顺，或部署目录含 `data` 时应换一个新目录。不要删除用户数据以绕过保护。
+安装包只打一次：打包结束写 `<输出目录>\release.json`（提交、每个文件的 SHA256）。`-Publish` 先核对它：版本一致、打包时没有未提交的修改、之后的提交只动了文档、测试之类不进包的文件、文件没变，就直接发布这一份；否则重新打包并说明原因。所以先提交、再打包，应用内升级实测测的就是要发布的那份。
 
-增量更新包（`src/app/UpdateDelta.h`）：脚本从 GitHub 下最近 `-DeltaCount`（默认 3）个能用增量的已发布版本的便携包（GitHub 下载慢或断时，用 `-EarlierPackages 'dist\release064','dist\release063-publish'` 指向本机留着的发布目录：文件的 SHA256 和 GitHub 给这个附件记的一致才用，否则照常下载；下载来的也要一致），各生成一个 `WinShun-<版本>-x64-delta-from-<旧版本>.zip`（`build\…\WinShunDelta.exe make`，带增量安装程序 `WinShun-<版本>-x64-delta-setup.exe`），再用同一个工具按 Win顺 的代码还原一遍，和这次部署逐个文件比对，不一致就停下。比安装包的 60% 还大的不发。生成的隐藏行写进 `<输出目录>\delta-notes-line.txt`，`-Publish` 时加在发布说明末尾（`docs/release-notes` 里的原文不改）一起上传；这些包也是 Release 附件，也写进 `SHA256SUMS.txt`。发布后查 lcstp.com 的回答时，`body` 末尾应有这行 `<!-- winshun-delta 1 … -->`。
+脚本只编译要发布的程序，再同时生成标准安装包、便携包、完整离线安装包、独立增强 OCR 组件 ZIP、增量更新包及 `SHA256SUMS.txt`。输出目录内运行着 Win顺，或部署目录含 `data` 时应换一个新目录。不要删除用户数据以绕过保护。
+
+增量更新包（`src/app/UpdateDelta.h`）：脚本从 GitHub 下最近 `-DeltaCount`（默认 3）个能用增量的已发布版本的便携包（GitHub 下载慢或断时，用 `-EarlierPackages 'dist\release064','dist\release063-publish'` 指向本机留着的发布目录，下载过的留在 `%LOCALAPPDATA%\WinShun-earlier-packages`：文件的 SHA256 和 GitHub 给这个附件记的一致才用，否则照常下载；下载来的也要一致），各生成一个 `WinShun-<版本>-x64-delta-from-<旧版本>.zip`（`build\…\WinShunDelta.exe make`，带增量安装程序 `WinShun-<版本>-x64-delta-setup.exe`），再用同一个工具按 Win顺 的代码还原一遍，和这次部署逐个文件比对，不一致就停下。比安装包的 60% 还大的不发。生成的隐藏行写进 `<输出目录>\delta-notes-line.txt`，`-Publish` 时加在发布说明末尾（`docs/release-notes` 里的原文不改）一起上传；这些包也是 Release 附件，也写进 `SHA256SUMS.txt`。发布后查 lcstp.com 的回答时，`body` 末尾应有这行 `<!-- winshun-delta 1 … -->`。
 
 构建依赖与应用内公开 GitHub 文件的默认镜像统一维护在 `resources/downloads/github-mirrors.txt`；修改后重新配置并构建。`cmake/Download.cmake` 优先镜像、再原站，每个响应都按固定 SHA256 检查，失败不使用半个文件；下载回归包含本地故障注入，公网验证需显式开启 `WINSHUN_UPDATE_LIVE=1`，不会运行安装程序。
 

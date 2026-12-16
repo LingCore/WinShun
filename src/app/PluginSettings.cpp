@@ -1,6 +1,7 @@
 #include "PluginSettings.h"
 #include "PluginReadme.h"
 #include "WebSearchConfig.h"
+#include "Version.h"
 
 #include "AiBridge.h"
 #include "Catalog.h"
@@ -2130,3 +2131,5 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
 }
 
 } // namespace ws
+
+#include "moc_PluginSettings.cpp"

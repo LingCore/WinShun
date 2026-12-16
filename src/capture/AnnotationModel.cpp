@@ -3628,3 +3628,5 @@ bool AnnotationModel::textTargetHidden() const
 }
 
 } // namespace ws::capture
+
+#include "moc_AnnotationModel.cpp"

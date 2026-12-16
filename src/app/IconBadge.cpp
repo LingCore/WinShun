@@ -54,3 +54,5 @@ void IconBadge::paint(QPainter* painter)
 }
 
 } // namespace ws
+
+#include "moc_IconBadge.cpp"

@@ -3184,3 +3184,5 @@ void Clipboard::prepareMenuWindow(QWindow* menu) const
 }
 
 } // namespace ws
+
+#include "moc_Clipboard.cpp"

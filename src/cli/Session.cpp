@@ -1,5 +1,6 @@
 #include "Session.h"
 
+#include "Version.h"
 #include "Encoding.h"
 #include "Interrupt.h"
 #include "Messages.h"

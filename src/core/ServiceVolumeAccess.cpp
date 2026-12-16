@@ -1,5 +1,6 @@
 #include "ServiceVolumeAccess.h"
 
+#include "Version.h"
 #include "ServiceLocation.h"
 #include "VolumeProtocol.h"
 

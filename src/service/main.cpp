@@ -45,6 +45,7 @@
 #include "Server.h"
 #include "ServiceLocation.h"
 #include "VolumeProtocol.h"
+#include "Version.h"
 
 #include <windows.h>
 

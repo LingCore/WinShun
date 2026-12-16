@@ -636,3 +636,5 @@ bool Catalog::hasFileCommand(const std::vector<FileCommand>& commands, QStringVi
 }
 
 } // namespace ws::plugin
+
+#include "moc_Catalog.cpp"

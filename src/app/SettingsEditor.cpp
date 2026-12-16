@@ -5757,3 +5757,5 @@ void SettingsEditor::openWindowsSetting(const QString& command)
 }
 
 } // namespace ws
+
+#include "moc_SettingsEditor.cpp"

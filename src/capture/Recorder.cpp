@@ -634,3 +634,5 @@ void Recorder::again()
 }
 
 } // namespace ws::capture
+
+#include "moc_Recorder.cpp"

@@ -80,6 +80,10 @@ function(winshun_share_precompiled_headers)
             if("Qt6::${layer}" IN_LIST linked)
                 target_precompile_headers(${target} REUSE_FROM wspch_${layer})
                 winshun_c_sources_without_header(${target})
+                get_target_property(borrows ${target} WINSHUN_SHARES_OBJECTS) # tests/CMakeLists.txt
+                if(borrows AND NOT layer STREQUAL "Quick") # objects made with the Quick header need its object too
+                    target_sources(${target} PRIVATE $<TARGET_OBJECTS:wspch_Quick>)
+                endif()
                 break()
             endif()
         endforeach()

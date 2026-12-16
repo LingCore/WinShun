@@ -116,3 +116,5 @@ Switches::Remote SwitchPlugin::remote()
 }
 
 } // namespace ws
+
+#include "moc_SwitchPlugin.cpp"

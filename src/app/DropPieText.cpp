@@ -78,3 +78,5 @@ QString DropPieText::label(const QString& name) const
 }
 
 } // namespace ws
+
+#include "moc_DropPieText.cpp"

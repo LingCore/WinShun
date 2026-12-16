@@ -448,3 +448,5 @@ void PresenterHost::rememberToolbar()
 }
 
 } // namespace ws
+
+#include "moc_PresenterHost.cpp"

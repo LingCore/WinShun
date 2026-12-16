@@ -418,3 +418,5 @@ void Runner::handleControl(const QJsonObject& m)
 }
 
 } // namespace ws::plugin
+
+#include "moc_Runner.cpp"

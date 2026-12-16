@@ -266,3 +266,5 @@ void ReadingStyle::apply()
 }
 
 } // namespace ws
+
+#include "moc_ReadingStyle.cpp"

@@ -1,5 +1,6 @@
 #include "PluginGallery.h"
 
+#include "Version.h"
 #include "Catalog.h"
 #include "FileIconProvider.h"
 #include "Host.h"
@@ -1245,3 +1246,5 @@ void PluginGallery::loadPreview()
 }
 
 } // namespace ws
+
+#include "moc_PluginGallery.cpp"

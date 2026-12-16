@@ -32,6 +32,7 @@
 #include "platform/Shell.h"
 #include "platform/ThreadQos.h"
 #include "platform/WinV.h"
+#include "Version.h"
 
 #include <QClipboard>
 #include <QCommandLineParser>
@@ -312,6 +313,7 @@ int main(int argc, char* argv[])
         QCoreApplication::setApplicationVersion(QStringLiteral(WINSHUN_VERSION)); // the version the window shows
         QGuiApplication previewApp(argc, argv);
         ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
+        QGuiApplication::clipboard()->blockSignals(true); // no text field reads what the user copies meanwhile (below)
         QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
         ws::preview::note(u"loading the font"_s);
         ws::uifont::initialize();

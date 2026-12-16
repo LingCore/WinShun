@@ -637,3 +637,5 @@ void Controller::runQuery(const QJsonObject& params, std::function<void(const QJ
 }
 
 } // namespace ws::ocrsearch
+
+#include "moc_OcrController.cpp"

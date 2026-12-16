@@ -138,3 +138,5 @@ bool DisplayRows::commit()
 }
 
 } // namespace ws
+
+#include "moc_DisplayRows.cpp"

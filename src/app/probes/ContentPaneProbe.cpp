@@ -8,6 +8,7 @@
 #include "IndexService.h"
 #include "Launcher.h"
 #include "Placement.h"
+#include "Preview.h"
 #include "SystemCatalog.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardWatcher.h"
@@ -117,7 +118,9 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     const int offscreen = static_cast<int>(24000 / window->devicePixelRatio());
     window->setPosition(offscreen, offscreen);
     window->show();
+    keepRendering(window);
     launcher.setPanel(true);
+    pump(1000); // it gives itself a size as it opens
     window->resize(1300, 820);
     window->contentItem()->setSize(QSizeF(window->size()));
     auto* pane = launcher.contentPane();

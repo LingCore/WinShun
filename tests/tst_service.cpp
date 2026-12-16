@@ -14,6 +14,7 @@
 #include "Snapshot.h"
 #include "VolumeProtocol.h"
 #include "Win32Util.h"
+#include "Version.h"
 
 #include <QDir>
 #include <QElapsedTimer>

@@ -297,3 +297,5 @@ double SoundClip::level() const
 }
 
 } // namespace ws
+
+#include "moc_SoundClip.cpp"

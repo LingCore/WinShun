@@ -22,13 +22,14 @@
 param(
     [Parameter(Mandatory)] [string] $WorkDir, # a fresh folder; everything the test writes is in it
     [string] $Iscc = $env:ISCC,
-    [int] $TimeLimitSec = 60 # for one Setup: a hang is a failure
+    [int] $TimeLimitSec = 60, # for one Setup: a hang is a failure
+    [string] $Only # one case, over the Setups another run of this script has made in -WorkDir: how that run does them all at once
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $work = [IO.Path]::GetFullPath($WorkDir)
-if (Test-Path -LiteralPath $work) { throw "WorkDir already exists; choose a fresh folder: $work" }
+if (-not $Only -and (Test-Path -LiteralPath $work)) { throw "WorkDir already exists; choose a fresh folder: $work" }
 if (-not $Iscc) {
     $Iscc = @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
             Sort-Object FullName -Descending) + @(Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -36,7 +37,7 @@ if (-not $Iscc) {
         Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $Iscc -or -not (Test-Path $Iscc)) { throw 'Inno Setup 6.5 or later is needed, or pass -Iscc' }
-New-Item -ItemType Directory -Path $work | Out-Null
+if (-not $Only) { New-Item -ItemType Directory -Path $work | Out-Null }
 
 # ---- the two stand-in versions -------------------------------------------------
 # Real programs and a real library (Windows' own, copied), so that they can run
@@ -66,12 +67,15 @@ function New-Version([int] $number) {
     if ($LASTEXITCODE) { throw "ISCC failed for version $number" }
     Join-Path $work "WsSetupTest-$number.0.0.exe"
 }
-$setup1 = New-Version 1
-$setup2 = New-Version 2
+$setup1 = Join-Path $work 'WsSetupTest-1.0.0.exe'
+$setup2 = Join-Path $work 'WsSetupTest-2.0.0.exe'
+if (-not $Only) { $setup1 = New-Version 1; $setup2 = New-Version 2 }
 # Version 2's delta Setup (src/app/UpdateDelta.h): the same script, its files
 # taken from "payload" beside it, where Win顺 builds them.
-& $Iscc /Q /DTestInstall /DDeltaPayload /DPackageSuffix=-delta "/DAppVersion=2.0.0" "/DSourceDir=$work\source2" "/DOutputDir=$work\delta" (Join-Path $root 'installer\WinShun.iss')
-if ($LASTEXITCODE) { throw 'ISCC failed for the delta Setup' }
+if (-not $Only) {
+    & $Iscc /Q /DTestInstall /DDeltaPayload /DPackageSuffix=-delta "/DAppVersion=2.0.0" "/DSourceDir=$work\source2" "/DOutputDir=$work\delta" (Join-Path $root 'installer\WinShun.iss')
+    if ($LASTEXITCODE) { throw 'ISCC failed for the delta Setup' }
+}
 $deltaSetup = Join-Path $work 'delta\WsSetupTest-2.0.0-delta.exe'
 $size = @{}
 foreach ($name in 'Lib.dll', 'fonts\Font.ttf', 'WsSetupTest.exe') {
@@ -128,7 +132,10 @@ function CopiesAre([string] $app, [int] $version) {
 }
 
 $results = [Collections.Generic.List[object]]::new()
+$cases = [Collections.Generic.List[string]]::new()
 function Case([string] $name, [scriptblock] $body) {
+    $cases.Add($name)
+    if ($name -ne $Only) { return }
     $app = Join-Path $work "app-$name"
     $log1 = Join-Path $work "$name-install.log"
     $log2 = Join-Path $work "$name-update.log"
@@ -144,7 +151,7 @@ function Case([string] $name, [scriptblock] $body) {
     finally {
         foreach ($process in $started) { if (-not $process.HasExited) { Release $process } }
         $started.Clear()
-        Get-Process WsSetupTest, Helper -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($work, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Get-Process WsSetupTest, Helper -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
     }
     $results.Add([pscustomobject]@{ case = $name; passed = $failures.Count -eq 0; seconds = if ($update) { $update.seconds } else { $null }
             exit = if ($update) { $update.exit } else { $null }; failures = @($failures) })
@@ -265,6 +272,26 @@ Case 'delta-setup' {
     $r
 }
 
+if ($Only) {
+    ConvertTo-Json @($results) -Depth 4 | Set-Content -LiteralPath (Join-Path $work "$Only.json") -Encoding utf8
+    exit 0
+}
+$shell = (Get-Process -Id $PID).Path
+# The program left running by one case is asked for by name in the others: that case after them.
+$last = 'own-programs-running'
+foreach ($together in @($cases | Where-Object { $_ -ne $last }), @($last)) {
+    $runs = foreach ($name in $together) {
+        Start-Process -FilePath $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-WorkDir', "`"$work`"", '-Iscc',
+            "`"$Iscc`"", '-TimeLimitSec', $TimeLimitSec, '-Only', $name -WindowStyle Hidden -PassThru
+    }
+    foreach ($run in $runs) { $run.WaitForExit() }
+}
+foreach ($name in $cases) {
+    $report = Join-Path $work "$name.json"
+    if (Test-Path -LiteralPath $report) { foreach ($row in (Get-Content -LiteralPath $report -Raw | ConvertFrom-Json)) { $results.Add($row) } }
+    else { $results.Add([pscustomobject]@{ case = $name; passed = $false; seconds = $null; exit = $null; failures = @('the case did not finish') }) }
+}
+foreach ($row in $results) { Write-Host ("{0,-28} {1}  {2}" -f $row.case, $(if ($row.passed) { 'passed' } else { 'FAILED' }), ($row.failures -join '; ')) }
 $failed = @($results | Where-Object { -not $_.passed })
 $results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $work 'installer-test.json') -Encoding utf8
 # The program folders and the Setups go; the logs and the report stay for the record.

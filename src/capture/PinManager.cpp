@@ -1240,3 +1240,5 @@ void PinManager::wake(PinWindow* pin)
 }
 
 } // namespace ws::capture
+
+#include "moc_PinManager.cpp"

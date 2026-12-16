@@ -3,6 +3,7 @@
 #include "FileClip.h"
 #include "ClipImage.h"
 #include "ImageOrigin.h"
+#include "PrivateClipboard.h"
 #include "RoundedCorners.h"
 #include "platform/ClipboardBorrow.h"
 #include "platform/ClipboardWatcher.h"
@@ -1505,101 +1506,16 @@ int main(int argc, char** argv)
 {
     if (qEnvironmentVariableIsSet("WINSHUN_PIN_TEST_QT_COPY"))
         return qtCopy(argc, argv);
-    const QString requested = qEnvironmentVariable("WINSHUN_PIN_TEST_STATION");
-    if (requested.isEmpty()) {
-        QCoreApplication runner(argc, argv);
-        const HWINSTA original = ::GetProcessWindowStation();
-        QString name = u"WinShun-PinTest-%1"_s.arg(::GetCurrentProcessId());
-        HWINSTA station = ::CreateWindowStationW(qUtf16Printable(name), CWF_CREATE_ONLY, WINSTA_ALL_ACCESS, nullptr);
-        if (!station) {
-            station = ::CreateWindowStationW(nullptr, CWF_CREATE_ONLY, WINSTA_ALL_ACCESS, nullptr);
-            if (!station && ::GetLastError() == ERROR_ALREADY_EXISTS)
-                station = ::CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
-            wchar_t generated[256] {};
-            DWORD size = 0;
-            if (station && ::GetUserObjectInformationW(station, UOI_NAME, generated, sizeof generated, &size))
-                name = QString::fromWCharArray(generated);
-        }
-        // Non-administrators share the logon session's noninteractive station.
-        // Serialize tests there, use a unique desktop, and require an empty
-        // clipboard in the child. Never borrow WinSta0 or replace existing data.
-        USEROBJECTFLAGS stationFlags {};
-        DWORD size = 0;
-        if (!station || name.compare(u"WinSta0"_s, Qt::CaseInsensitive) == 0
-            || !::GetUserObjectInformationW(station, UOI_FLAGS, &stationFlags, sizeof stationFlags, &size)
-            || (stationFlags.dwFlags & WSF_VISIBLE)) {
-            qCritical("A noninteractive clipboard station is required");
-            if (station)
-                ::CloseWindowStation(station);
-            return 2;
-        }
-        const QString mutexName = u"Local\\WinShun.PinClipboardTest.%1"_s.arg(name);
-        const HANDLE mutex = ::CreateMutexW(nullptr, FALSE, qUtf16Printable(mutexName));
-        if (!mutex)
-            return 2;
-        const DWORD waited = ::WaitForSingleObject(mutex, 5000);
-        const auto unlock = qScopeGuard([mutex, waited] {
-            if (waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED)
-                ::ReleaseMutex(mutex);
-            ::CloseHandle(mutex);
-        });
-        if (waited != WAIT_OBJECT_0 && waited != WAIT_ABANDONED)
-            return 2;
-        const QString desktopName = u"PinClipboardTest-%1"_s.arg(::GetCurrentProcessId());
-        HDESK desktop = nullptr;
-        if (station && ::SetProcessWindowStation(station))
-            desktop = ::CreateDesktopW(qUtf16Printable(desktopName), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-        ::SetProcessWindowStation(original);
-        const auto cleanup = qScopeGuard([&] {
-            if (desktop)
-                ::CloseDesktop(desktop);
-            if (station)
-                ::CloseWindowStation(station);
-        });
-        if (!desktop) {
-            qCritical() << "Test desktop creation failed:" << ::GetLastError();
-            return 2; // never fall back to the user's clipboard
-        }
-        QProcess child;
-        auto env = QProcessEnvironment::systemEnvironment();
-        env.insert(u"WINSHUN_PIN_TEST_STATION"_s, name);
-        child.setProcessEnvironment(env);
-        child.setProcessChannelMode(QProcess::ForwardedChannels);
-        const std::wstring target = (name + u'\\' + desktopName).toStdWString();
-        child.setCreateProcessArgumentsModifier([&](QProcess::CreateProcessArguments* arguments) {
-            arguments->startupInfo->lpDesktop = const_cast<wchar_t*>(target.c_str());
-        });
-        child.start(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
-        if (!child.waitForStarted(5000) || !child.waitForFinished(60000))
-            return 2;
-        return child.exitStatus() == QProcess::NormalExit ? child.exitCode() : 2;
-    }
-    wchar_t name[256] {};
-    DWORD size = 0;
-    USEROBJECTFLAGS flags {};
-    if (!::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_NAME, name, sizeof name, &size)
-        || requested != QString::fromWCharArray(name) || requested.compare(u"WinSta0"_s, Qt::CaseInsensitive) == 0
-        || !::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof flags, &size)
-        || (flags.dwFlags & WSF_VISIBLE))
-        return 2;
+    bool isolated = false;
+    if (const int code = ws::test::runOnPrivateClipboard(argc, argv, &isolated); code >= 0)
+        return code;
+    if (!isolated)
+        return 2; // never the user's clipboard
     QGuiApplication app(argc, argv);
-    if (!::OpenClipboard(nullptr)) {
-        qCritical() << "Test clipboard unavailable:" << ::GetLastError();
-        return 2;
-    }
-    const bool empty = ::CountClipboardFormats() == 0;
-    ::CloseClipboard();
-    if (!empty) {
-        qCritical("The noninteractive clipboard contains existing data; leaving it intact");
-        return 2;
-    }
     TestPinClipboard test;
     const int result = QTest::qExec(&test, argc, argv);
     QGuiApplication::clipboard()->clear();
-    if (::OpenClipboard(nullptr)) {
-        ::EmptyClipboard();
-        ::CloseClipboard();
-    }
+    ws::test::emptyPrivateClipboard();
     return result;
 }
 

@@ -21,6 +21,7 @@
 #include "JsonRpc.h"
 #include "Launch.h"
 #include "Pipe.h"
+#include "Version.h"
 
 #include <QByteArray>
 #include <QDir>

@@ -16,7 +16,10 @@
 #include <zstd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
+#include <thread>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -117,7 +120,13 @@ QString make(const QString& oldDir, const QString& newDir, const QString& from, 
     const QStringList names = filesOf(newDir);
     if (names.isEmpty())
         return u"no files in %1"_s.arg(newDir);
-    for (const QString& name : names) {
+    struct Made {
+        QJsonObject entry;
+        QByteArray frame;
+        QString why;
+    };
+    std::vector<Made> all(static_cast<std::size_t>(names.size()));
+    const auto compress = [&](const QString& name, Made& one) -> QString {
         QByteArray bytes;
         if (!readFile(newRoot.filePath(name), &bytes))
             return u"cannot read %1"_s.arg(name);
@@ -126,7 +135,6 @@ QString make(const QString& oldDir, const QString& newDir, const QString& from, 
         const bool hasOld = QFileInfo(oldRoot.filePath(name)).isFile() && readFile(oldRoot.filePath(name), &old);
         if (hasOld && old == bytes) {
             entry.insert(u"how"_s, u"same"_s);
-            ++made.same;
         } else {
             QString why;
             QByteArray frame = zstd(bytes, nullptr, &why);
@@ -143,16 +151,35 @@ QString make(const QString& oldDir, const QString& newDir, const QString& from, 
                     entry.insert(u"base"_s, QString::fromLatin1(sha256(old)));
                 }
             }
-            const QString data = u"d/%1"_s.arg(dataIndex++);
-            entry.insert(u"data"_s, data);
-            if (!add(data.toLatin1(), frame, MZ_NO_COMPRESSION))
-                return u"cannot add %1"_s.arg(name);
-            if (entry.value(u"how"_s).toString() == u"patch"_s)
-                ++made.patched;
-            else
-                ++made.added;
+            one.frame = std::move(frame);
         }
-        files.append(entry);
+        one.entry = std::move(entry);
+        return {};
+    };
+    {
+        std::atomic<std::size_t> next = 0;
+        std::vector<std::jthread> threads;
+        for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 12u); ++i) {
+            threads.emplace_back([&] {
+                for (std::size_t at = next++; at < all.size(); at = next++)
+                    all[at].why = compress(names[static_cast<qsizetype>(at)], all[at]);
+            });
+        }
+    }
+    for (Made& one : all) { // in the files' order, whoever was done first
+        if (!one.why.isEmpty())
+            return one.why;
+        const QString how = one.entry.value(u"how"_s).toString();
+        if (how == u"same"_s) {
+            ++made.same;
+        } else {
+            const QString data = u"d/%1"_s.arg(dataIndex++);
+            one.entry.insert(u"data"_s, data);
+            if (!add(data.toLatin1(), one.frame, MZ_NO_COMPRESSION))
+                return u"cannot add %1"_s.arg(one.entry.value(u"path"_s).toString());
+            ++(how == u"patch"_s ? made.patched : made.added);
+        }
+        files.append(one.entry);
     }
 
     QJsonObject manifest {{u"schema"_s, kSchema}, {u"from"_s, from}, {u"to"_s, to}, {u"files"_s, files}};

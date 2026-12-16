@@ -133,3 +133,5 @@ void WebSuggester::receive(quint64 generation, const QString& endpoint, const QS
 }
 
 } // namespace ws
+
+#include "moc_WebSuggester.cpp"

@@ -1140,3 +1140,5 @@ LRESULT LineWindow::handle(UINT message, WPARAM w, LPARAM l)
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_LineWindow.cpp"

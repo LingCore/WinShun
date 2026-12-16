@@ -593,3 +593,5 @@ void LineHost::takeDown(quint64 id)
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_LineHost.cpp"

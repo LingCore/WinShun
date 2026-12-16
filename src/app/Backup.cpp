@@ -435,3 +435,5 @@ void Backup::applyRestored()
 }
 
 } // namespace ws
+
+#include "moc_Backup.cpp"

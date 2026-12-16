@@ -32,7 +32,7 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 - 先确认再做：退出或替换用户运行中的 Win顺、改动用户 `data`、破坏性清理、对外推送、发版。已授权的实现和修复直接做到构建与验证完成。
 - Win顺 是单实例：界面验证用构建目录里的 `WinShun.exe --preview-* --renderer d3d11` 离屏出图（部署出来的是发给用户的那份，不带预览和探针）；必须实跑时用隔离的 `--profile <dir>`，其 ini 的 `[Launcher]` 写 `ExplorerMenu=false`、`UriProtocol=false`，并用独立的 `-OutputDir`。
 - 递归删除会顺着目录联接清空它指向的内容，且不经回收站。只删自己创建并核对过绝对路径的目录，先单独删掉里面的链接；测试的联接只指向测试自己的数据。测试超时、卡住或清理异常时立即停下按文件核查，证明不了没删就如实告诉用户可能已删。
-- 只跑改动涉及的测试（`ctest -R` 或 `scripts/build.ps1 -Tests`），发版也不跑全量。改过 `installer/` 或启动安装程序的代码，提交前跑 `tools/verify-installer.ps1`。
+- 测试用 `scripts/test.ps1`：它自己挑出改动能影响到的（[原理和取舍](tools/testscope/README.md)）。测试要少而有用，不重要的直接删。改过 `installer/` 或启动安装程序的代码，提交前跑 `tools/verify-installer.ps1`。
 
 ## 工作区
 

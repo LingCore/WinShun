@@ -593,3 +593,5 @@ bool RulesFilter::filterAcceptsRow(int sourceRow, const QModelIndex&) const
 }
 
 } // namespace ws::gestureseditor
+
+#include "moc_RuleModels.cpp"

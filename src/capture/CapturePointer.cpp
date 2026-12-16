@@ -189,3 +189,5 @@ void CapturePointer::refreshCursor()
 }
 
 } // namespace ws::capture
+
+#include "moc_CapturePointer.cpp"

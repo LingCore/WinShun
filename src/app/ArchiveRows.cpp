@@ -108,3 +108,5 @@ QHash<int, QByteArray> ArchiveRows::roleNames() const
 }
 
 } // namespace ws
+
+#include "moc_ArchiveRows.cpp"

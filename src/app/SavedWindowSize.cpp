@@ -293,3 +293,5 @@ void SavedWindowSize::stateChanged(Qt::WindowState state)
 }
 
 } // namespace ws
+
+#include "moc_SavedWindowSize.cpp"

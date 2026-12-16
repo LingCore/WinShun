@@ -165,3 +165,5 @@ void PopupReveal::setPrewarming(bool on)
 }
 
 } // namespace ws
+
+#include "moc_PopupReveal.cpp"

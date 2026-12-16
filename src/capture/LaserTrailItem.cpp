@@ -109,3 +109,5 @@ void LaserTrailItem::paint(QPainter* painter)
 }
 
 } // namespace ws::capture
+
+#include "moc_LaserTrailItem.cpp"

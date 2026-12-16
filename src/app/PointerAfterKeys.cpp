@@ -46,3 +46,5 @@ void PointerAfterKeys::setSource(std::function<QPoint()> pointer)
 }
 
 } // namespace ws
+
+#include "moc_PointerAfterKeys.cpp"

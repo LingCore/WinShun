@@ -329,3 +329,5 @@ void AiBridge::onActionDone(std::uint64_t requestId, const QString& pluginId, co
 }
 
 } // namespace ws::plugin
+
+#include "moc_AiBridge.cpp"

@@ -474,3 +474,5 @@ bool EdgeScrollGate::overscroll(int direction, qreal delta)
 }
 
 } // namespace ws
+
+#include "moc_SettingsNavigation.cpp"

@@ -1,5 +1,6 @@
 #include "LongCapture.h"
 #include "IdleGraphics.h"
+#include "Version.h"
 
 #include "CaptureExclusion.h"
 #include "CaptureSession.h" // kLongMinimum
@@ -1268,3 +1269,5 @@ void LongCapture::engine(Run& r)
 }
 
 } // namespace ws::capture
+
+#include "moc_LongCapture.cpp"

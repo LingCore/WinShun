@@ -1,5 +1,6 @@
 #include "Server.h"
 #include "InputListener.h"
+#include "Version.h"
 
 #include "Log.h"
 #include "Win32Util.h"

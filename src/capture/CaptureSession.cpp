@@ -2334,3 +2334,5 @@ void CaptureSession::act(int action)
 }
 
 } // namespace ws::capture
+
+#include "moc_CaptureSession.cpp"

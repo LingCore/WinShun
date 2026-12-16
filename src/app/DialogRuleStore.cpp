@@ -176,3 +176,5 @@ bool DialogRuleStore::add(const QString& path, const dialogrules::Seen& seen)
 }
 
 } // namespace ws
+
+#include "moc_DialogRuleStore.cpp"

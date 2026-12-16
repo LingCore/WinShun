@@ -1,5 +1,6 @@
 #include "MovedPlugins.h"
 
+#include "Version.h"
 #include "Catalog.h"
 #include "Gallery.h"
 #include "Install.h"

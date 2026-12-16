@@ -4,6 +4,7 @@
 #include "OcrFiles.h"
 #include "PaddleOcr.h"
 #include "Http.h"
+#include "Version.h"
 #include "Win32Util.h"
 
 #include <QCoreApplication>
@@ -710,3 +711,5 @@ void OcrPackage::start(const QString& source)
 }
 
 } // namespace ws
+
+#include "moc_OcrPackage.cpp"

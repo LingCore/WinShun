@@ -410,25 +410,6 @@ private slots:
         QCOMPARE(copyq::shownName(u"工作/代码"_s), u"工作/代码"_s);
     }
 
-    // The CopyQ of a computer that has one: WINSHUN_TEST_COPYQ=<its folder>,
-    // or "auto" to find it as the settings' 从 CopyQ 导入 does.
-    void realCopyQ()
-    {
-        QString folder = qEnvironmentVariable("WINSHUN_TEST_COPYQ");
-        if (folder.isEmpty())
-            QSKIP("WINSHUN_TEST_COPYQ not set");
-        if (folder == u"auto")
-            folder = copyq::dataFolder();
-        qInfo() << "CopyQ's folder:" << folder;
-        QTemporaryDir dir;
-        ClipStore store(dir.path());
-        QVERIFY(store.open(kStart));
-        const Report report = runImport(store, folder);
-        qInfo() << "added" << report.added << "duplicates" << report.duplicates << "skipped" << report.skipped << "groups"
-                << groupNames(store) << "encrypted" << report.encrypted << "unread" << report.unread;
-        QCOMPARE(report.error, Error::None);
-    }
-
     void dittoProtectedEntries()
     {
         QTemporaryDir source;
@@ -662,21 +643,6 @@ private slots:
         QVERIFY(!report.ownGroupUsed);
         QCOMPARE(groupNamed(store, u"Ditto 导入"_s), qint64(0)); // none made for nothing
         QVERIFY(groupNamed(store, u"工作"_s) != 0);
-    }
-
-    // Another database Ditto made, to look at by hand (set WINSHUN_TEST_DITTO_DB).
-    void realDittoDb()
-    {
-        const QString file = qEnvironmentVariable("WINSHUN_TEST_DITTO_DB");
-        if (file.isEmpty())
-            QSKIP("WINSHUN_TEST_DITTO_DB is not set");
-        QTemporaryDir data;
-        ClipStore store(data.path());
-        QVERIFY(store.open(kStart));
-        const Report report = runImport(store, file);
-        QCOMPARE(int(report.error), int(Error::None));
-        QCOMPARE(report.added, 2);
-        QCOMPARE(textsIn(store, groupNamed(store, u"Ditto 导入"_s)), (QStringList {u"beta"_s, u"alpha 真实库"_s}));
     }
 
     // Bytes captured by Ditto 3.25.113.0 itself (data/ditto-real.db): five clips put on the

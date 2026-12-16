@@ -239,3 +239,5 @@ void UserAppsSettings::forget(const QString& path)
 }
 
 } // namespace ws
+
+#include "moc_UserAppsSettings.cpp"

@@ -165,3 +165,5 @@ void CliSetup::setBusy(bool busy)
 }
 
 } // namespace ws
+
+#include "moc_CliSetup.cpp"

@@ -3254,3 +3254,5 @@ void ToolHost::openSettings(const std::shared_ptr<Call>& call)
 }
 
 } // namespace ws::mcp
+
+#include "moc_McpTools.cpp"

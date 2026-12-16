@@ -1593,3 +1593,5 @@ void Placement::save() const
 }
 
 } // namespace ws
+
+#include "moc_Placement.cpp"

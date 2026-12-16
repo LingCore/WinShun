@@ -484,3 +484,5 @@ void ClipboardDisplay::event(const QString& name, const QJsonArray& arguments)
 }
 
 } // namespace ws
+
+#include "moc_ClipboardDisplay.cpp"

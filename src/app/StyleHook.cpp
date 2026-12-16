@@ -580,3 +580,5 @@ void StyleHook::itemChange(ItemChange change, const ItemChangeData& value)
 }
 
 } // namespace ws
+
+#include "moc_StyleHook.cpp"

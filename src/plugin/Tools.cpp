@@ -25,3 +25,5 @@ void Tools::setPolicy(mcp::Policy policy)
 }
 
 } // namespace ws::plugin
+
+#include "moc_Tools.cpp"

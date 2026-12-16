@@ -100,3 +100,5 @@ void EditorLink::send(const QJsonObject& message)
 }
 
 } // namespace ws::gestureseditor
+
+#include "moc_EditorLink.cpp"

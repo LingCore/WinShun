@@ -130,3 +130,5 @@ void LineHighlighter::highlightBlock(const QString& text)
 }
 
 } // namespace ws
+
+#include "moc_LineHighlighter.cpp"

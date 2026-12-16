@@ -1091,3 +1091,5 @@ quint64 placesFingerprint()
 }
 
 } // namespace ws
+
+#include "moc_SystemCatalog.cpp"

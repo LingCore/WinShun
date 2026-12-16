@@ -659,3 +659,5 @@ void AnnotationCanvas::itemChange(ItemChange change, const ItemChangeData& value
 }
 
 } // namespace ws::capture
+
+#include "moc_AnnotationCanvas.cpp"

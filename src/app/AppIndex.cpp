@@ -42,6 +42,7 @@
 #include "platform/MessageWindow.h"
 #include "platform/Shell.h"
 #include "platform/FolderViewHit.h"
+#include "Version.h"
 
 #include <QDebug>
 #include <QDir>

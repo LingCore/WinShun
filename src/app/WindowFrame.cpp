@@ -638,3 +638,5 @@ void WindowFrame::trackLeave()
 }
 
 } // namespace ws
+
+#include "moc_WindowFrame.cpp"

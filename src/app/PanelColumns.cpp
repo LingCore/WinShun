@@ -149,3 +149,5 @@ void PanelColumns::save()
 }
 
 } // namespace ws
+
+#include "moc_PanelColumns.cpp"

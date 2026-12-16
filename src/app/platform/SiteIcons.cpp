@@ -327,3 +327,5 @@ void pruneCustom(const QStringList& inUse)
 }
 
 } // namespace ws::siteicons
+
+#include "moc_SiteIcons.cpp"

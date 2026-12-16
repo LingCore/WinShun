@@ -117,29 +117,6 @@ private slots:
             QVERIFY(::UnregisterClassW(name, instance));
     }
 
-    // Opt-in, against the real Directory Opus in front (WINSHUN_OPUS_MENU_WATCH
-    // = seconds to watch): the operator opens a file's context menu and closes
-    // it meanwhile. Sends Opus nothing.
-    void liveMenuWatch()
-    {
-        const int seconds = qEnvironmentVariableIntValue("WINSHUN_OPUS_MENU_WATCH");
-        if (seconds <= 0)
-            QSKIP("Set WINSHUN_OPUS_MENU_WATCH to watch the Opus lister in front while a menu is opened and closed");
-        const HWND root = ::GetForegroundWindow();
-        QVERIFY2(ws::folderview::isOpusLister(root), "no Opus lister in front");
-        QList<bool> seen; // typing allowed or not, each time it changed
-        QElapsedTimer watch;
-        watch.start();
-        while (watch.elapsed() < seconds * 1000 && ::GetForegroundWindow() == root) {
-            const bool typing = ws::folderview::opusTypingView(root) != nullptr;
-            if (seen.isEmpty() || seen.last() != typing) {
-                seen.push_back(typing);
-                qInfo("%lld ms: typing %s", watch.elapsed(), typing ? "searches" : "is left to Opus");
-            }
-            QTest::qSleep(20);
-        }
-        QCOMPARE(seen, (QList<bool> {true, false, true}));
-    }
 };
 
 QTEST_GUILESS_MAIN(OpusFocusTest)

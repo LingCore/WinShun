@@ -333,3 +333,5 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
 }
 
 } // namespace ws::gestureseditor
+
+#include "moc_PadReader.cpp"

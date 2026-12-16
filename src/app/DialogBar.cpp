@@ -2097,3 +2097,5 @@ void DialogBar::place()
 }
 
 } // namespace ws
+
+#include "moc_DialogBar.cpp"

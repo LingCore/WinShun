@@ -519,3 +519,5 @@ void VideoView::geometryChange(const QRectF& now, const QRectF& before)
 }
 
 } // namespace ws
+
+#include "moc_VideoView.cpp"

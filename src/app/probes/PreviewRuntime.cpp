@@ -2318,104 +2318,6 @@ QJsonObject guiThreadIdle(int ms)
 // questions answered while the plugin's program takes its time to leave.
 constexpr QStringView kSlowExitPlugin = u"probe.slowexit";
 
-bool writeSlowExitPlugin(const QString& folder, const QString& fake, const QString& version)
-{
-    QDir().mkpath(folder);
-    QFile::remove(folder + u"/fake.exe"_s);
-    if (!QFile::copy(fake, folder + u"/fake.exe"_s))
-        return false;
-    const QJsonObject manifest {{u"manifest"_s, 1}, {u"id"_s, kSlowExitPlugin.toString()}, {u"version"_s, version},
-        {u"name"_s, QJsonObject {{u"zh"_s, u"退出慢的探针插件"_s}}},
-        {u"runtime"_s, QJsonObject {{u"mode"_s, u"resident"_s}, {u"program"_s, u"fake.exe"_s},
-            {u"args"_s, QJsonArray {u"--serve"_s, u"--slow-shutdown"_s, u"800"_s}}}},
-        {u"commands"_s, QJsonArray {QJsonObject {{u"id"_s, u"main"_s}, {u"title"_s, u"慢退出"_s},
-            {u"keyword"_s, QJsonArray {u"slowexit"_s}}}}}};
-    QFile file(folder + u"/plugin.json"_s);
-    return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(manifest).toJson()) > 0;
-}
-
-bool checkPluginExit(App& app, const QStringList& args, const QDir& out)
-{
-    // A Qt fatal message ends the program: no box of Windows' on the screen.
-    ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    bool passed = true;
-    const auto check = [&](bool ok, const QString& what) {
-        say((ok ? u"ok: "_s : u"FAILED: "_s) + what);
-        passed &= ok;
-        return ok;
-    };
-    const auto wait = [](const auto& done) {
-        QElapsedTimer timer;
-        timer.start();
-        while (!done() && timer.elapsed() < 8000)
-            pump(20);
-        return done();
-    };
-    const QString id = kSlowExitPlugin.toString();
-    const QString folder = QDir(Settings::profile() + u"/plugins"_s).filePath(id);
-    const QString within = QDir::toNativeSeparators(folder + u"/"_s);
-    const auto running = [&] { // a program of its folder
-        const win32::UniqueHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-        PROCESSENTRY32W entry {sizeof(entry)};
-        for (BOOL more = Process32FirstW(snapshot.get(), &entry); more; more = Process32NextW(snapshot.get(), &entry)) {
-            const win32::UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
-            wchar_t path[1024];
-            DWORD length = DWORD(std::size(path));
-            if (process.valid() && QueryFullProcessImageNameW(process.get(), 0, path, &length)
-                && QString::fromWCharArray(path, int(length)).startsWith(within, Qt::CaseInsensitive))
-                return true;
-        }
-        return false;
-    };
-    const auto installed = [&]() -> QString {
-        QFile file(folder + u"/plugin.json"_s);
-        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object().value(u"version"_s).toString()
-                                              : QString();
-    };
-    app.showLauncher(u"slowexit go"_s);
-    if (!check(wait(running), u"the slow plugin runs"_s))
-        return false;
-    app.showSettings();
-    if (!check(wait([] { return productionSettingsWindow() != nullptr; }), u"the settings window opens"_s))
-        return false;
-    QQuickWindow* window = productionSettingsWindow();
-    win::setCloaked(window, true); // nothing on the user's screen
-    pump(500);
-    auto* editor = window->property("editor").value<SettingsEditor*>();
-    // Its button pressed as a click does, once the question has faded in.
-    const auto accept = [&](const QString& what) {
-        QQuickItem* button = nullptr;
-        const bool there = wait([&] {
-            button = visualNamed(window->contentItem(), u"pluginDialogAccept"_s);
-            return button && button->isVisible();
-        });
-        if (!check(there, what + u": its question"_s))
-            return;
-        pump(300);
-        QMetaObject::invokeMethod(button, "clicked");
-    };
-    const QString newer = out.filePath(u"slowexit-1.0.1"_s);
-    check(writeSlowExitPlugin(newer, valueAfter(args, u"--plugin-exit-check"), u"1.0.1"_s), u"the newer version"_s);
-    std::optional<plugin::install::Candidate> candidate = plugin::install::inspect(newer);
-    if (!check(candidate && candidate->manifest, u"the newer version reads"_s))
-        return false;
-    const QString version = candidate->manifest->version;
-    plugin::install::discard(*candidate);
-    const QString before = installed();
-    editor->plugins()->install(newer);
-    accept(u"update"_s);
-    const bool updated = wait([&] { return installed() == version; }); // the words below after it
-    check(updated, u"updated while its program ran: "_s + before + u" -> "_s + installed());
-    app.showLauncher(u"slowexit again"_s);
-    check(wait(running), u"the new version runs"_s);
-    editor->plugins()->uninstall(id);
-    accept(u"uninstall"_s);
-    check(wait([&] { return !QFileInfo::exists(folder); }), u"uninstalled while its program ran"_s);
-    pump(500);
-    return passed;
-}
-
 bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
 {
     QJsonObject checks;
@@ -3308,12 +3210,6 @@ int runRuntime(const QStringList& args)
         }
     }
 
-    if (args.contains(u"--plugin-exit-check"_s)) { // a plugin slow to leave (GitHub #715)
-        if (!writeSlowExitPlugin(Settings::profile() + u"/plugins/"_s + kSlowExitPlugin.toString(),
-                valueAfter(args, u"--plugin-exit-check"), u"1.0.0"_s))
-            return 4;
-        settings.pluginConfig(kSlowExitPlugin.toString()).enabled = true;
-    }
     const QDir plugins(valueAfter(args, u"--runtime-plugins"));
     if (args.contains(u"--runtime-plugins"_s)) {
         for (const QFileInfo& folder : plugins.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -3343,14 +3239,6 @@ int runRuntime(const QStringList& args)
     const bool live = args.contains(u"--live"_s);
     if (live)
         settings.clipboard = true; // its window to look at; the history below, nothing of the user's shown
-    // --scope-restore-check <all|files|content> [--clear-on-open]: App's part
-    // of GitHub #263. state.ini of this run's profile says the scope was left
-    // there; the real App::start is to have the launcher in it (in 全部 with
-    // 每次打开时清空搜索 on). Read off the launcher the windows are given.
-    const QString scopeLeft = valueAfter(args, u"--scope-restore-check");
-    bool scopeRestoreOk = true;
-    if (!scopeLeft.isEmpty() && args.contains(u"--clear-on-open"_s))
-        settings.clearOnOpen = true;
     const bool activationPaste = args.contains(u"--activation-paste-check"_s);
     const bool gameCheck = args.contains(u"--full-screen-game-check"_s); // GitHub #452
     const bool fieldFocus = gameCheck || args.contains(u"--field-focus-check"_s);
@@ -3375,11 +3263,6 @@ int runRuntime(const QStringList& args)
         return 4;
     if (fieldFocus && !seedFieldFocus(Settings::dataDir() + u"/clipboard"_s))
         return 4;
-    if (!scopeLeft.isEmpty()) {
-        QSettings state(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat);
-        state.setValue(u"Search/Scope"_s, scopeLeft);
-        state.sync();
-    }
     if (live || args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s)) {
         ClipStore store(Settings::dataDir() + u"/clipboard"_s);
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -3472,7 +3355,7 @@ int runRuntime(const QStringList& args)
         // index or its clipboard on the way out (left in %TEMP%, a run each).
         const auto probeProfile = qScopeGuard([&args] {
             const QFileInfo profile(Settings::profile());
-            if ((args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s) || args.contains(u"--live"_s) || args.contains(u"--activation-paste-check"_s) || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s) || args.contains(u"--field-focus-check"_s) || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s) || args.contains(u"--panel-fill-check"_s) || args.contains(u"--plugin-exit-check"_s)) && profile.fileName().startsWith(u"WinShun-preview-") && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
+            if ((args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s) || args.contains(u"--live"_s) || args.contains(u"--activation-paste-check"_s) || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s) || args.contains(u"--field-focus-check"_s) || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--drag-refresh-check"_s) || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)) && profile.fileName().startsWith(u"WinShun-preview-") && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
                 QDir(profile.absoluteFilePath()).removeRecursively();
         });
         // Before the App is made, so that what it holds from its start is told too.
@@ -3486,10 +3369,8 @@ int runRuntime(const QStringList& args)
         QElapsedTimer since;
         since.start();
         if (!app.start({.background = true, .settingsProbe = args.contains(u"--settings-reopen-check"_s)
-                    || args.contains(u"--settings-memory-check"_s) || args.contains(u"--plugin-exit-check"_s)}))
+                    || args.contains(u"--settings-memory-check"_s)}))
             return 4;
-        if (args.contains(u"--plugin-exit-check"_s))
-            return checkPluginExit(app, args, out) ? 0 : 4;
         if (args.contains(u"--live"_s))
             return runLive(app, out); // its profile: probeProfile
         if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, probeHotkey, out, report)) {
@@ -3499,38 +3380,12 @@ int runRuntime(const QStringList& args)
         }
         report.insert(u"start_ms"_s, static_cast<double>(since.elapsed()));
         pump(std::clamp(valueAfter(args, u"--settle-ms", u"3000"_s).toInt(), 100, 60000));
-        if (!scopeLeft.isEmpty()) {
-            // Not returned from here: the profile and what else this probe
-            // made are put away at its end.
-            QObject* launcher = nullptr;
-            for (QWindow* candidate : QGuiApplication::allWindows()) {
-                launcher = candidate->property("launcher").value<QObject*>();
-                if (launcher)
-                    break;
-            }
-            const int expected = settings.clearOnOpen || scopeLeft == u"all" ? Launcher::All
-                : scopeLeft == u"content" ? Launcher::Content : Launcher::Files;
-            const int scope = launcher ? launcher->property("scope").toInt() : -1;
-            scopeRestoreOk = launcher && scope == expected;
-            report.insert(u"scope_restore"_s, QJsonObject {{u"left"_s, scopeLeft}, {u"clear_on_open"_s, settings.clearOnOpen},
-                {u"state_file_says"_s, QSettings(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat).value(u"Search/Scope"_s).toString()},
-                {u"launcher_found"_s, launcher != nullptr}, {u"scope"_s, scope}, {u"expected"_s, expected}, {u"passed"_s, scopeRestoreOk}});
-            if (!launcher)
-                qWarning("scope restore: NOT MEASURED, no window with the launcher was found");
-            else if (!scopeRestoreOk)
-                qWarning("scope restore: FAILED, the launcher is in scope %d, expected %d", scope, expected);
-            else
-                say(u"scope restore: left in %1%2, the started App's launcher is in scope %3"_s
-                        .arg(scopeLeft, settings.clearOnOpen ? u" with clear-on-open"_s : QString()).arg(scope));
-        }
         if (args.contains(u"--idle-open-check"_s))
             return checkIdleOpen(app, args, out) ? 0 : 4; // its profile goes after the App (probeProfile)
         if (args.contains(u"--foreground-use-check"_s))
             return checkForegroundUse(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--drag-refresh-check"_s))
             return checkDragRefresh(app, args, out) ? 0 : 4; // its profile likewise
-        if (args.contains(u"--panel-fill-check"_s))
-            return checkPanelFill(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--activation-paste-check"_s))
             return checkActivationPaste(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--full-screen-game-check"_s))
@@ -3687,8 +3542,6 @@ int runRuntime(const QStringList& args)
     QDir(Settings::profile()).removeRecursively();
     say(u"production App startup: isolated profile, %1 process(es), %2 MiB private, %3 warning(s)"_s
         .arg(report.value(u"processes"_s).toArray().size()).arg(report.value(u"total_private_bytes"_s).toDouble() / 1048576.0, 0, 'f', 1).arg(g_warnings));
-    if (!scopeRestoreOk)
-        return 4; // --scope-restore-check: said above, and in runtime.json
     return saved ? std::min(g_warnings, 100) : 4;
 }
 

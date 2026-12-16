@@ -250,3 +250,5 @@ void MissingFiles::apply(const Pass& pass)
 }
 
 } // namespace ws
+
+#include "moc_MissingFiles.cpp"

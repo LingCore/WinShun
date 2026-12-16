@@ -834,3 +834,5 @@ QCursor Presenter::cursorOf(const CursorLook& look, qreal dpr)
 }
 
 } // namespace ws::capture
+
+#include "moc_Presenter.cpp"

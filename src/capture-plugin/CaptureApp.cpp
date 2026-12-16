@@ -3733,3 +3733,5 @@ void CaptureApp::hotkey(int id, bool listened)
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_CaptureApp.cpp"

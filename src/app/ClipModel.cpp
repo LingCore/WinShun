@@ -753,3 +753,5 @@ QString ClipModel::noteHtml(const Clip& clip) const
 }
 
 } // namespace ws
+
+#include "moc_ClipModel.cpp"

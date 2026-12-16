@@ -497,3 +497,5 @@ void Onboarding::finish()
 }
 
 } // namespace ws
+
+#include "moc_Onboarding.cpp"

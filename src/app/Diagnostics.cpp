@@ -1,5 +1,6 @@
 #include "Diagnostics.h"
 
+#include "Version.h"
 #include "Crawler.h"
 #include "SystemCatalog.h"
 

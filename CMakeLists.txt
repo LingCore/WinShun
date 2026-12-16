@@ -13,7 +13,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Sql Svg Network LinguistTools)
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core CorePrivate Gui GuiPrivate Qml Quick Sql Svg Network LinguistTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 option(WINSHUN_BUILD_TESTS "Build unit tests" ON)
@@ -33,11 +34,11 @@ add_library(winshun_options INTERFACE)
 target_compile_definitions(winshun_options INTERFACE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     _WIN32_WINNT=0x0A00 WINVER=0x0A00
-    QT_NO_CAST_FROM_ASCII QT_NO_URL_CAST_FROM_STRING
-    WINSHUN_VERSION="${PROJECT_VERSION}"
-    WINSHUN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-    WINSHUN_VERSION_MINOR=${PROJECT_VERSION_MINOR}
-    WINSHUN_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+    QT_NO_CAST_FROM_ASCII QT_NO_URL_CAST_FROM_STRING)
+# WINSHUN_VERSION and its three numbers, for the files that include "Version.h". As compiler
+# definitions they made every release compile all 2,700 files again for a number some 25 of them use.
+configure_file(cmake/Version.h.in "${CMAKE_BINARY_DIR}/generated/version-header/Version.h" @ONLY)
+target_include_directories(winshun_options INTERFACE "${CMAKE_BINARY_DIR}/generated/version-header")
 if(MSVC)
     target_compile_options(winshun_options INTERFACE
         "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4;/permissive-;/Zc:__cplusplus>"
@@ -49,6 +50,8 @@ if(MSVC)
         # backslash ending the line above, and the compiler had said so (C4010) for six weeks.
         target_compile_options(winshun_options INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/WX>")
     endif()
+    # Where each function is, beside every program: tools/test.py learns from it which ones a test ran.
+    target_link_options(winshun_options INTERFACE /MAP)
     if(WINSHUN_ASAN)
         # The parsers read on-disk data (MFT records, journal records,
         # snapshots): run the tests with every out-of-bounds read caught.

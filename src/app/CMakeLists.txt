@@ -53,6 +53,7 @@ qt_add_executable(WinShun WIN32
     probes/Preview.cpp probes/Preview.h probes/PreviewParts.h probes/PreviewPlugins.cpp probes/PreviewSettings.cpp probes/PreviewResults.cpp
     probes/PreviewSearch.cpp probes/PreviewPanel.cpp probes/PreviewClipboard.cpp probes/PreviewDropPie.cpp probes/PreviewRuntime.cpp
     probes/PluginUiPreview.cpp probes/PluginUiPreview.h
+    probes/PreviewWaiting.cpp
     probes/ClipScrollBench.cpp probes/ClipScrollBench.h
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
     probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
@@ -601,9 +602,13 @@ add_custom_command(TARGET WinShun POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${font_files} "$<TARGET_FILE_DIR:WinShun>/fonts"
     VERBATIM)
 
+get_target_property(gui_headers Qt6::GuiPrivate INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(core_headers Qt6::CorePrivate INTERFACE_INCLUDE_DIRECTORIES)
+set_source_files_properties(probes/PreviewWaiting.cpp PROPERTIES INCLUDE_DIRECTORIES "${gui_headers};${core_headers}" SKIP_PRECOMPILE_HEADERS ON)
+
 # The program users get: the same objects without src/app/probes, which is a tenth of the file and
-# only tests and pictures use. Linked when asked for, by scripts/build.ps1 -Deploy and
-# tst_shippedprogram: the link would add three seconds to every build.
+# only tests and pictures use. Linked when asked for, by scripts/build.ps1 -Deploy,
+# which looks that it refuses a preview: the link would add three seconds to every build.
 get_target_property(app_libraries WinShun LINK_LIBRARIES)
 get_target_property(app_link_options WinShun LINK_OPTIONS)
 qt_add_executable(WinShunShipped WIN32 EXCLUDE_FROM_ALL NoProbes.cpp ${PROJECT_SOURCE_DIR}/resources/app.manifest

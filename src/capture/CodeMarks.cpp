@@ -65,3 +65,5 @@ void CodeMarks::found(int ticket, QList<QrCode> codes)
 }
 
 } // namespace ws::capture
+
+#include "moc_CodeMarks.cpp"

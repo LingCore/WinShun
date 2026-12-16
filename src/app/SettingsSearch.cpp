@@ -153,3 +153,5 @@ void SettingsSearch::recount()
 }
 
 } // namespace ws
+
+#include "moc_SettingsSearch.cpp"

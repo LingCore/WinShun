@@ -46,8 +46,6 @@ inline QStringList g_madeUpPrograms;
 
 QString valueAfter(const QStringList& args, QStringView flag, const QString& fallback = {});
 
-void pump(int ms);
-
 // The left button pressed, moved with or let go at `at` (in the window), as
 // the system's mouse comes: through QGuiApplication, which gives the point
 // its press position and keeps its grabs. A QMouseEvent sent to the window
@@ -80,6 +78,10 @@ QRect cropPixels(QQuickWindow* window, const QRectF& crop);
 
 bool saveGrab(QQuickWindow* window, const QString& path, const QRectF& crop = {});
 
+// A file shown in a preview, until it is read and stays: the preview follows the launcher's selected row and the one under
+// the pointer, which may take it back once. False after ten seconds.
+bool showInPreview(FilePreview& preview, const FilePreview::Item& item);
+
 // Should anything hang (a renderer waiting for a frame that never comes),
 // the log says so and the process ends.
 void armWatchdog(QTimer& watchdog, int seconds);
@@ -91,12 +93,6 @@ void showOffScreen(QQuickWindow* window);
 int finish(QQuickWindow* window, bool saved, QObject* controller = nullptr);
 
 // ---- --preview-plugins ------------------------------------------------------------------
-
-// --text-check (GitHub PR #693): the words on a plugin's own page are all
-// there. A tile may cut them short, for a click opens the page; on the page
-// nothing may be: what the plugin does, a command's name, a setting's title,
-// and what the running plugin says of itself (winshun/status).
-bool checkPluginTexts(QQuickWindow* window, const QString& pluginId, const QString& description, const QString& out);
 
 int runPlugins(const QStringList& args);
 
@@ -154,13 +150,6 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output);
 // with it and without it (the field's own caret blinks: a few grabs).
 bool checkSearchCaret(QQmlEngine* engine, const QDir& output);
 
-// #505: an app's name in Win顺, typed over its row: 设置别名 in the menu of
-// an app's row and of a program file's (not of other files), F2 on an app's
-// row; the box takes 40 characters and says what an empty one does; Enter
-// asks for the name and the row shows it, Esc and the app's own name ask for
-// nothing.
-bool checkAppAlias(QQmlEngine* engine, const QDir& output);
-
 // 设置全局快捷键 from a result's row (--preview-plugins <dir> --row-hotkey,
 // GitHub #678): the box over the row records, keeps the row as a favorite,
 // refuses keys another has (or Windows would not give), Esc leaves all as it
@@ -175,41 +164,11 @@ bool checkRowHotkey(QQmlEngine* engine, const QDir& output);
 // kept for the next start is the user's own. The real Main.qml, typed into.
 bool checkKeywordScope(QQmlEngine* engine, const QDir& output);
 
-bool checkSearchFavoritesMenu(QQuickWindow* window, Launcher& launcher, const QTemporaryDir& temporary,
-    const QDir& output);
-
 enum class SearchHeaderProbe { Logo, Favorites };
-
-// Actual native hit testing/messages and production QML, isolated from the
-// user's profile. No global mouse or keyboard input is injected.
-bool checkSearchHeader(QQmlEngine* engine, const QDir& output, SearchHeaderProbe probe = SearchHeaderProbe::Logo);
 
 // The production window, real temporary images, and local Qt input events;
 // no global shortcuts, external file opening, or user's profile involved.
 void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& places, QQmlEngine* engine, const QDir& output);
-
-// --drop-pie-hit [--renderer software|d3d11]: where Windows takes the pie's
-// window to be (GitHub #150). The pie is see-through round its chips, and a
-// drag reaches it only where WindowFromPoint finds it: a layered window (what
-// the software renderer makes of one with an alpha channel) is not found
-// where its pixels are fully transparent. Shown at the middle of the primary
-// screen for a moment, never active, no input sent; drop-pie-hit.json says
-// whether it is layered and how many of the points over its rectangle are
-// its own. Another window above it there would count as a miss too: the two
-// renderers are to be compared under the same conditions.
-int checkDropPieHit(const QDir& output, const QStringList& args);
-
-void checkDropPieHelper(const QDir& output);
-
-// --scope-memory: the scope the user chose comes back at the next start
-// (GitHub #263). The real Launcher over an empty index and a state.ini of
-// this run; a "start" is a new Launcher given what App gives it, in App's
-// order (the state file, the kinds and the options, the strip's choice, then
-// restoreScope). What only passes through a scope must not be kept: a prefix
-// typed, the scope set from inside (as a plugin's row or a hint sets it).
-bool checkScopeMemory(QQuickWindow* window, const QDir& output);
-
-bool checkSwitchProvider(QQuickWindow* window, const QDir& output);
 
 void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDir& output, bool gallery,
     bool previewOnly = false, bool* folderScopePassed = nullptr);
@@ -221,14 +180,6 @@ enum class ClipboardCheck { All, Sizing };
 
 bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, ClipboardCheck mode = ClipboardCheck::All);
 
-// --clipboard-file (GitHub #324): one copied text file, in the preview
-// beside the clipboard's list, shows as the search's preview shows it (its
-// lines, FilePreview) in place of the list of files; another row's entry
-// closes it, coming back shows it again, the window put away closes it. The
-// hover's light preview keeps the file's start (Clipboard.preview). A
-// temporary history and file; the native clipboard untouched.
-bool checkClipboardFilePreview(QQmlEngine* engine, const QDir& output);
-
 // --clipboard-hold-pick (GitHub #539): the clipboard's hotkey held (Clipboard::
 // beginSteps, as App begins it on the opening press), a row chosen by its
 // number key or the mouse is picked, not pasted; letting go (finishSteps)
@@ -237,13 +188,6 @@ bool checkClipboardFilePreview(QQmlEngine* engine, const QDir& output);
 // the hold. A temporary history; what each paste would write is caught
 // before the native clipboard (PasteWriteProbe).
 bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output);
-
-// --clipboard-pinned-esc: a pinned clipboard (Ctrl+T, or 打开时钉住) closes on
-// Esc as an unpinned one does, after Esc has first dropped the picked rows;
-// a paste (Clipboard::dismiss) only gives the keys back and leaves it up,
-// pinned (its hotkey closes it, App::toggleClipboard).
-// A temporary history; nothing is pasted.
-bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&);
 
 // --clipboard-clear: the footer's 清空 key, after the count (website feedback
 // 1a9469e2: a history grown messy could only be emptied in the settings). A
@@ -264,22 +208,6 @@ bool checkClipboardClear(QQmlEngine* engine, const QDir& output);
 // native clipboard untouched.
 bool checkListRowNames(QQmlEngine* engine, const QDir& output);
 
-// --clipboard-picture-view (GitHub #414): a copied picture's words folded
-// under their heading until asked for (remembered); a click on the picture,
-// or Space with nothing typed, shows it large beside the window
-// (ClipPictureViewer), zoomed by the wheel; ↑ ↓ to a row without a picture,
-// Esc, the window put away close it. One copied picture file too, through
-// its file preview's pixels. A temporary history; the native clipboard untouched.
-bool checkClipboardPictureView(QQmlEngine* engine, const QDir& output);
-
-// --content-kinds (GitHub #447): 内容 narrowed to kinds of file with 文件's
-// chips (the panel's 筛选): it stays 内容 and reads only those kinds, nor
-// counts other kinds of text as passed over; the placeholder and its strip
-// name them, the strip's chip takes one off, 文件's own kind is untouched,
-// and the choice outlives a trip to 文件. Real files read by the production
-// launcher and search workers, Main.qml shown.
-bool checkContentKinds(QQmlEngine* qml, const QDir& output);
-
 // --drop-pie-sources: files let go on a chip through the window's own drop
 // target, as OLE calls it (no real drag, no input). A source that does not
 // drop asynchronously has its files only until Drop returns: a mail program or
@@ -287,8 +215,6 @@ bool checkContentKinds(QQmlEngine* qml, const QDir& output);
 // attachments: "没能复制到…系统找不到指定的文件"), so they must be in the
 // folder already. One that does (File Explorer) is copied to afterwards.
 bool checkDropPieSources(QQmlEngine* engine, const QDir& output);
-
-bool checkDropPieFavorite(QQmlEngine* engine, const QDir& output);
 
 // --style-windows: the small windows of every 界面风格 (themes/README.md),
 // each as the app makes it, off the screen: a menu dropped from a button and

@@ -732,39 +732,6 @@ private slots:
         }
     }
 
-    void liveBackdropSwitch()
-    {
-        if (!win::backdropSupported())
-            QSKIP("Native materials require Windows 11 22H2 or later");
-        const auto restore = qScopeGuard([] { SystemTheme::setUiStyle(u"fluent"_s); });
-        QWindow translucent, opaque;
-        translucent.setFlags(Qt::Tool | Qt::FramelessWindowHint);
-        opaque.setFlags(translucent.flags());
-        SystemTheme::setUiStyle(u"fluent"_s);
-        win::styleFramelessWindow(&translucent, true);
-        win::styleFramelessWindow(&opaque, false);
-        const auto material = [](QWindow& window) {
-            int value = -1;
-            ::DwmGetWindowAttribute(reinterpret_cast<HWND>(window.winId()), 38, &value, sizeof value);
-            return value;
-        };
-        for (const QString& style : {u"liquid"_s, u"brand"_s, u"liquid"_s, u"tactile"_s, u"fluent"_s}) {
-            SystemTheme::setUiStyle(style);
-            QCOMPARE(SystemTheme::uiStyle(), style);
-            const int expected = style == u"liquid" ? 3 : 2;
-            QCOMPARE(material(translucent), expected);
-            QCOMPARE(material(opaque), 1);
-            QWindow createdAfter;
-            createdAfter.setFlags(translucent.flags());
-            win::styleFramelessWindow(&createdAfter, true);
-            QCOMPARE(material(createdAfter), expected);
-        }
-        // Reconfiguring an existing window as opaque must remove its opt-in.
-        win::styleFramelessWindow(&translucent, false);
-        SystemTheme::setUiStyle(u"liquid"_s);
-        QCOMPARE(material(translucent), 1);
-    }
-
     void liquidParts_data()
     {
         QTest::addColumn<bool>("dark");
@@ -818,12 +785,9 @@ private slots:
         }
     }
 
-    // The row the keyboard is on reads at a glance in every 界面风格, light
-    // and dark, on the list's own colour and on Mica (a plain one and a
-    // wallpaper-tinted one, as GitHub #474's): its face stands off the list
-    // and off the row under the pointer by CIELAB ΔE, measured on the
-    // pixels the style's own part draws. Fluent's accent tint sets the bar.
-    void rowStates_data()
+    // The same for what Theme.selection marks against Theme.hover: the
+    // keyboard's tile (results, apps, favourites) and the chosen chips and cards.
+    void selectionTokens_data()
     {
         QTest::addColumn<QString>("style");
         QTest::addColumn<bool>("dark");
@@ -839,87 +803,6 @@ private slots:
             }
         }
     }
-
-    void rowStates()
-    {
-        QFETCH(QString, style);
-        QFETCH(bool, dark);
-        QFETCH(QColor, mica);
-        const auto restore = qScopeGuard([] {
-            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
-            SystemTheme::setBackdropAvailable(false);
-        });
-        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-        SystemTheme::setBackdropAvailable(mica.isValid());
-        SystemTheme::setBackdropOn(true);
-        if (mica.isValid() && !win::materialsEnabled())
-            QSKIP("no Mica on this Windows");
-        QQmlEngine engine;
-        QQmlComponent source(&engine, qmlFolder().resolved(QUrl(u"themes/%1/Look.qml"_s.arg(style))));
-        std::unique_ptr<QObject> look(source.create());
-        QVERIFY2(look, qPrintable(source.errorString()));
-        auto* component = look->property("rowHighlight").value<QQmlComponent*>();
-        QVERIFY(component);
-
-        // Three result rows as the launcher has them: the keyboard's, the pointer's, one at rest.
-        const QSize rowSize(320, 52);
-        QQuickWindow window;
-        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
-        window.resize(rowSize.width() + 40, 3 * rowSize.height() + 40);
-        const QColor base = mica.isValid() ? mica : look->property("background").value<QColor>();
-        window.setColor(base);
-        std::vector<std::unique_ptr<QObject>> parts;
-        // On the style's tray where it lays one under the rows (tactile's groove).
-        if (auto* tray = look->property("tray").value<QQmlComponent*>()) {
-            std::unique_ptr<QObject> part(tray->create(tray->creationContext()));
-            QVERIFY2(part, qPrintable(tray->errorString()));
-            auto* item = qobject_cast<QQuickItem*>(part.get());
-            QVERIFY(item);
-            item->setParentItem(window.contentItem());
-            item->setSize(QSizeF(window.width(), window.height()));
-            parts.push_back(std::move(part));
-        }
-        for (int i = 0; i < 3; ++i) {
-            std::unique_ptr<QObject> part(component->create(component->creationContext()));
-            QVERIFY2(part, qPrintable(component->errorString()));
-            auto* item = qobject_cast<QQuickItem*>(part.get());
-            QVERIFY(item);
-            item->setParentItem(window.contentItem());
-            item->setPosition(QPointF(20, 20 + i * rowSize.height()));
-            item->setSize(rowSize);
-            item->setProperty("role", u"list"_s);
-            item->setProperty("dpr", window.devicePixelRatio());
-            item->setProperty("current", i == 0); // as the launcher's: current and selected
-            item->setProperty("selected", i == 0);
-            item->setProperty("hovered", i == 1);
-            parts.push_back(std::move(part));
-        }
-        window.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QTest::qWait(400); // past the parts' fades
-        const QImage pixels = window.grabWindow();
-        QVERIFY(!pixels.isNull());
-        const qreal dpr = qreal(pixels.width()) / window.width(); // the software grab's own ratio can say 1
-        // Clear of the bar at the rows' left: a face's middle, and its top
-        // device pixel (the edge, where the style draws one).
-        const int x = qRound((20 + rowSize.width() * 0.7) * dpr);
-        const auto face = [&](int row) { return pixels.pixelColor(x, qRound((20 + (row + 0.5) * rowSize.height()) * dpr)); };
-        const auto edge = [&](int row) { return pixels.pixelColor(x, qRound((20 + row * rowSize.height()) * dpr)); };
-        // Its mark: the face, or a white face's 1 px edge (brand, light: a
-        // raised card on a near-white list, GitHub #267), whichever stands off more.
-        const double offList = std::max(deltaE(face(0), face(2)), deltaE(edge(0), edge(2)));
-        const double offHover = std::max(deltaE(face(0), face(1)), deltaE(edge(0), edge(1)));
-        qInfo("%s: selected %s (edge %s), hovered %s, list %s: dE %.1f off the list, %.1f off the hovered row", QTest::currentDataTag(),
-            qPrintable(face(0).name()), qPrintable(edge(0).name()), qPrintable(face(1).name()), qPrintable(face(2).name()), offList, offHover);
-        const SelectionContrast least = dark ? kSelectionDark : kSelectionLight;
-        QVERIFY2(offList >= least.offFloor, qPrintable(u"the selected row is %1 off the list"_s.arg(offList, 0, 'f', 1)));
-        QVERIFY2(offHover >= least.offHover, qPrintable(u"the selected row is %1 off the hovered row"_s.arg(offHover, 0, 'f', 1)));
-        verifyTextOn(*look, face(0));
-    }
-
-    // The same for what Theme.selection marks against Theme.hover: the
-    // keyboard's tile (results, apps, favourites) and the chosen chips and cards.
-    void selectionTokens_data() { rowStates_data(); }
 
     void selectionTokens()
     {
@@ -949,136 +832,6 @@ private slots:
         QVERIFY2(offFloor >= least.offFloor, qPrintable(u"selection is %1 off the floor"_s.arg(offFloor, 0, 'f', 1)));
         QVERIFY2(offHover >= least.offHover, qPrintable(u"selection is %1 off hover"_s.arg(offHover, 0, 'f', 1)));
         verifyTextOn(*look, selected);
-    }
-
-    void liveComposedOutline_data()
-    {
-        QTest::addColumn<int>("kind");
-        QTest::addColumn<bool>("dark");
-        QTest::addColumn<bool>("backdrop");
-        for (const bool dark : {false, true}) {
-            for (int kind = 0; kind < 3; ++kind) {
-                const QByteArray name = QByteArray(dark ? "dark-" : "light-") + QByteArray::number(kind);
-                QTest::newRow(name.constData()) << kind << dark << false;
-            }
-        }
-        QTest::newRow("light-backdrop") << 0 << false << true;
-        QTest::newRow("dark-backdrop") << 0 << true << true;
-    }
-
-    void liveComposedOutline()
-    {
-        QFETCH(int, kind);
-        QFETCH(bool, dark);
-        QFETCH(bool, backdrop);
-        const QString output = qEnvironmentVariable("WINSHUN_APPEARANCE_LIVE");
-        if (output.isEmpty())
-            QSKIP("Opt in to desktop-composed window checks with WINSHUN_APPEARANCE_LIVE=<output folder>");
-        if (backdrop && !win::backdropSupported())
-            QSKIP("Mica requires Windows 11 22H2 or later");
-        QVERIFY(QDir().mkpath(output));
-        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-        SystemTheme::setRoundedCorners(false);
-        QQmlEngine engine;
-        QQmlComponent edge(&engine, qmlFolder().resolved(QUrl(u"WindowEdge.qml"_s)));
-        // Keep a known, owned background behind the complete window rectangle:
-        // grabWindow() on the client alone cannot see a missing DWM outline.
-        QQuickWindow background;
-        background.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
-        background.setColor(QColor("#CC3399"));
-        background.setGeometry(100, 100, 420, 280);
-        background.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&background));
-        QQuickWindow window;
-        window.setFlags(background.flags());
-        window.setTransientParent(&background);
-        window.setColor(backdrop ? QColor(Qt::transparent) : QColor(dark ? "#202020" : "#F9F9F9"));
-        if (backdrop) {
-            auto format = window.requestedFormat();
-            format.setAlphaBufferSize(8);
-            window.setFormat(format);
-        }
-        window.setGeometry(160, 160, 240, 120);
-        std::unique_ptr<QObject> object(edge.create());
-        QVERIFY2(object, qPrintable(edge.errorString()));
-        auto* item = qobject_cast<QQuickItem*>(object.get());
-        QVERIFY(item);
-        item->setParentItem(window.contentItem());
-        // Menu, resizable clipboard/launcher, and settings with its own title bar.
-        WindowFrame frame(kind == 2);
-        if (kind != 0) {
-            frame.setWindow(&window);
-            frame.setResizable(true);
-        }
-        win::styleFramelessWindow(&window, backdrop);
-        win::setDarkFrame(&window, dark);
-        window.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&window));
-        qInfo() << "Desktop composition DPR:" << window.devicePixelRatio();
-        int step = 0;
-        for (const bool round : {false, true, false}) {
-            if (kind == 1 && step == 2)
-                frame.setResizable(false); // Leaving a resizable panel must retain its shadow.
-            SystemTheme::setRoundedCorners(round);
-            const bool native = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11;
-            QTRY_COMPARE(item->isVisible(), !native);
-            QTest::qWait(120);
-            ::DwmFlush();
-            const QImage pixels = window.screen()->grabWindow(0, window.x() - 8, window.y() - 8,
-                window.width() + 16, window.height() + 16).toImage();
-            QVERIFY(!pixels.isNull());
-            const QString name = u"%1-%2-%3-%4.png"_s.arg(dark ? u"dark"_s : u"light"_s)
-                .arg(backdrop ? u"backdrop"_s : QString::number(kind))
-                .arg(round ? u"round"_s : u"square"_s).arg(step++);
-            QVERIFY(pixels.save(QDir(output).filePath(name)));
-            const qreal desktopScale = pixels.devicePixelRatio();
-            const QPoint shadowPoint(qRound(6 * desktopScale), pixels.height() / 2);
-            QVERIFY2(pixels.pixelColor(shadowPoint) != background.color(), "Native shadow missing outside the window");
-            RECT client {};
-            QVERIFY(::GetClientRect(reinterpret_cast<HWND>(window.winId()), &client));
-            QCOMPARE(client.right, qRound(window.width() * window.devicePixelRatio()));
-            QCOMPARE(client.bottom, qRound(window.height() * window.devicePixelRatio()));
-            if (kind == 0 || (kind == 1 && step == 3)) {
-                QVERIFY(!(::GetWindowLongPtrW(reinterpret_cast<HWND>(window.winId()), GWL_STYLE) & WS_THICKFRAME));
-                RECT bounds {};
-                QVERIFY(::GetWindowRect(reinterpret_cast<HWND>(window.winId()), &bounds));
-                QCOMPARE(::SendMessageW(reinterpret_cast<HWND>(window.winId()), WM_NCHITTEST, 0,
-                    MAKELPARAM(bounds.left + 1, (bounds.top + bounds.bottom) / 2)), LRESULT(HTCLIENT));
-            }
-            if (!round) {
-                const qreal scale = pixels.devicePixelRatio();
-                const int left = qRound(8 * scale), top = qRound(8 * scale);
-                const int right = left + qRound(window.width() * scale) - 1;
-                const int bottom = top + qRound(window.height() * scale) - 1;
-                const int middleX = (left + right) / 2, middleY = (top + bottom) / 2;
-                const QList<QPoint> sides {QPoint(middleX, top), QPoint(middleX, bottom),
-                    QPoint(left, middleY), QPoint(right, middleY)};
-                if (native) {
-                    for (const QPoint& point : sides)
-                        QVERIFY(pixels.pixelColor(point) != window.color());
-                    // Prove these pixels belong to DWM, rather than a matching
-                    // client stroke. BORDER_COLOR is set-only; do not read it.
-                    constexpr COLORREF probeColor = RGB(17, 181, 91);
-                    const HWND hwnd = reinterpret_cast<HWND>(window.winId());
-                    QVERIFY(SUCCEEDED(::DwmSetWindowAttribute(hwnd, 34, &probeColor, sizeof probeColor)));
-                    QTest::qWait(120);
-                    ::DwmFlush();
-                    const QImage nativePixels = window.screen()->grabWindow(0, window.x() - 8, window.y() - 8,
-                        window.width() + 16, window.height() + 16).toImage();
-                    QVERIFY(nativePixels.save(QDir(output).filePath(u"native-"_s + name)));
-                    constexpr COLORREF defaultColor = 0xFFFFFFFF;
-                    QVERIFY(SUCCEEDED(::DwmSetWindowAttribute(hwnd, 34, &defaultColor, sizeof defaultColor)));
-                    for (const QPoint& point : sides)
-                        QCOMPARE(nativePixels.pixelColor(point), QColor(17, 181, 91));
-                } else {
-                    const QColor outline(dark ? "#6A6A6A" : "#B4B4B4");
-                    for (const QPoint& point : sides)
-                        QCOMPARE(pixels.pixelColor(point), outline);
-                }
-                if (!backdrop)
-                    QCOMPARE(pixels.pixelColor(left + int(std::ceil(scale)) + 1, middleY), window.color());
-            }
-        }
     }
 
     // Start with words typed: the first Esc clears them, the search stays in

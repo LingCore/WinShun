@@ -2,6 +2,7 @@
 #include "ClipImage.h"
 #include "ClipThumbnailProvider.h"
 #include "ColorSwatch.h"
+#include "PrivateClipboard.h"
 #include "PhosphorGlyph.h"
 #include "StyleHook.h"
 #include "SystemTheme.h"
@@ -10,6 +11,7 @@
 #include "platform/ClipboardWatcher.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QFontDatabase>
@@ -331,12 +333,8 @@ private slots:
 
     void nativeCaptureAndCopy()
     {
-        if (!m_isolated) {
-            const QString reason
-                = u"Private clipboard unavailable (Windows error %1); the user's clipboard is never used"_s.arg(
-                    qEnvironmentVariable("WINSHUN_TEST_CLIP_IMAGE_ERROR"));
-            QSKIP(qPrintable(reason));
-        }
+        if (!m_isolated)
+            QSKIP("Private clipboard unavailable; the user's clipboard is never used");
         QFETCH(QString, name);
         QFETCH(QByteArray, bytes);
         const HWND owner = ::CreateWindowExW(
@@ -1430,72 +1428,9 @@ int main(int argc, char** argv)
     // private desktop (inherited).
     if (const QString text = qEnvironmentVariable("WINSHUN_TEST_CLIP_PUT_BACK"); !text.isEmpty())
         return putBack(text);
-    const QString requestedStation = qEnvironmentVariable("WINSHUN_TEST_CLIP_IMAGE_STATION");
-    if (requestedStation.isEmpty()) {
-        // The child starts on a private desktop before any DLL can create a
-        // window. Switching the current Qt thread's desktop is too late.
-        QCoreApplication runner(argc, argv);
-        const HWINSTA original = ::GetProcessWindowStation();
-        QString name = u"WinShun-ClipboardImageTest-%1"_s.arg(::GetCurrentProcessId());
-        HWINSTA station = ::CreateWindowStationW(qUtf16Printable(name), CWF_CREATE_ONLY, WINSTA_ALL_ACCESS, nullptr);
-        if (!station) {
-            // Non-administrators may create an unnamed station only. Refuse
-            // an existing one so parallel tests never share a clipboard.
-            station = ::CreateWindowStationW(nullptr, CWF_CREATE_ONLY, WINSTA_ALL_ACCESS, nullptr);
-            wchar_t generatedName[256] {};
-            DWORD length = 0;
-            if (station && ::GetUserObjectInformationW(station, UOI_NAME, generatedName, sizeof generatedName, &length))
-                name = QString::fromWCharArray(generatedName);
-        }
-        HDESK desktop = nullptr;
-        if (station && ::SetProcessWindowStation(station))
-            desktop = ::CreateDesktopW(L"Default", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-        const DWORD isolationError = desktop ? 0 : ::GetLastError();
-        ::SetProcessWindowStation(original);
-        const auto close = qScopeGuard([&] {
-            if (desktop)
-                ::CloseDesktop(desktop);
-            if (station)
-                ::CloseWindowStation(station);
-        });
-        if (!desktop)
-            qWarning() << "Private clipboard unavailable; native tests will be skipped. Windows error:"
-                       << isolationError;
-        QProcess child;
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(u"WINSHUN_TEST_CLIP_IMAGE_STATION"_s, desktop ? name : u"unavailable"_s);
-        environment.insert(u"WINSHUN_TEST_CLIP_IMAGE_ERROR"_s, QString::number(isolationError));
-        child.setProcessEnvironment(environment);
-        child.setProcessChannelMode(QProcess::ForwardedChannels);
-        const std::wstring desktopName = (name + u"\\Default"_s).toStdWString();
-        if (desktop) {
-            child.setCreateProcessArgumentsModifier([&](QProcess::CreateProcessArguments* arguments) {
-                arguments->startupInfo->lpDesktop = const_cast<wchar_t*>(desktopName.c_str());
-            });
-        }
-        child.start(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
-        if (!child.waitForStarted(5000) || !child.waitForFinished(60000)) {
-            qCritical() << child.errorString();
-            return 1;
-        }
-        if (child.exitStatus() != QProcess::NormalExit) {
-            qCritical("The test process on the private desktop ended abnormally (code %#x)",
-                static_cast<unsigned>(child.exitCode()));
-            return 1;
-        }
-        return child.exitCode();
-    }
-
-    wchar_t actualStation[256] {};
-    DWORD length = 0;
-    USEROBJECTFLAGS stationFlags {};
-    const bool isolated = ::GetUserObjectInformationW(
-                              ::GetProcessWindowStation(), UOI_NAME, actualStation, sizeof actualStation, &length)
-        && requestedStation.compare(QString::fromWCharArray(actualStation), Qt::CaseInsensitive) == 0
-        && requestedStation.compare(u"WinSta0"_s, Qt::CaseInsensitive) != 0
-        && ::GetUserObjectInformationW(
-            ::GetProcessWindowStation(), UOI_FLAGS, &stationFlags, sizeof stationFlags, &length)
-        && !(stationFlags.dwFlags & WSF_VISIBLE);
+    bool isolated = false;
+    if (const int code = ws::test::runOnPrivateClipboard(argc, argv, &isolated); code >= 0)
+        return code;
     QGuiApplication app(argc, argv);
     // Match the application's Unicode-path font loading, not the offscreen
     // platform's default Latin-only font database.
@@ -1512,7 +1447,10 @@ int main(int argc, char** argv)
     if (!pluginRoot.isEmpty())
         QCoreApplication::setLibraryPaths({pluginRoot});
     ClipImageTest test(isolated);
-    return QTest::qExec(&test, argc, argv);
+    const int result = QTest::qExec(&test, argc, argv);
+    QGuiApplication::clipboard()->clear();
+    ws::test::emptyPrivateClipboard();
+    return result;
 }
 
 #include "tst_clipimage.moc"

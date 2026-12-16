@@ -104,3 +104,5 @@ bool OpeningKeys::nativeEventFilter(const QByteArray&, void* message, qintptr*)
 }
 
 } // namespace ws
+
+#include "moc_OpeningKeys.cpp"

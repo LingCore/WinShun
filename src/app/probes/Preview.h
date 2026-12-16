@@ -133,7 +133,26 @@
 
 #include <QStringList>
 
+QT_BEGIN_NAMESPACE
+class QQuickWindow;
+QT_END_NAMESPACE
+
 namespace ws::preview {
+
+// What QML moves takes a quarter of its time; its Timers too while something moves.
+void hurryAnimations();
+
+// One turn of the event loop: what is waiting or, when nothing is, the next event, for at most `ms`. Waiting by
+// processEvents alone asks without a pause and keeps a whole core at it, of which the previews run side by side.
+void turnEvents(int ms);
+
+// Runs the event loop for ms, or until nothing is left that could change by then: nothing moves, no timer falls due,
+// the other threads and the programs started rest. For something from outside, wait for what it brings.
+void pump(int ms);
+
+// Windows never asks a window off the screen to draw itself, and for one that was not asked Qt makes a Direct3D device
+// and loads every picture again for each grab. Told that it was asked, the window keeps its own.
+void keepRendering(QQuickWindow* window);
 
 inline constexpr auto kPluginsFlag = u"--preview-plugins";
 inline constexpr auto kSettingsFlag = u"--preview-settings";
