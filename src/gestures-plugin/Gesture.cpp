@@ -1853,13 +1853,13 @@ std::vector<std::pair<std::string, std::wstring>> parseMore(std::wstring_view te
     return out;
 }
 
-std::optional<std::vector<Rule>> migrate(const std::vector<std::pair<std::string, std::wstring>>& slots, std::wstring_view more)
+std::optional<std::vector<Rule>> migrate(const std::vector<std::pair<std::string, std::wstring>>& kept, std::wstring_view more)
 {
     std::vector<Rule> rules = defaultRules();
     bool changed = false;
     for (const Slot& slot : legacySlots()) {
-        const auto found = std::ranges::find_if(slots, [&](const auto& s) { return s.first == slot.key; });
-        if (found == slots.end() || trimmed(found->second) == slot.fallback)
+        const auto found = std::ranges::find_if(kept, [&](const auto& s) { return s.first == slot.key; });
+        if (found == kept.end() || trimmed(found->second) == slot.fallback)
             continue;
         changed = true;
         setPlain(rules, slot.directions, parseAction(found->second));

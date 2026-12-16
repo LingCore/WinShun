@@ -22,6 +22,8 @@ option(WINSHUN_ASAN "Build with AddressSanitizer (MSVC), for the tests" OFF)
 include(cmake/Download.cmake)
 include(cmake/Translations.cmake)
 include(cmake/Libarchive.cmake) # winshun_libarchive(): for src/archive-plugin
+include(cmake/Precompile.cmake)
+include(cmake/Stage.cmake)
 winshun_configure_mirrors("${CMAKE_BINARY_DIR}/generated/GitHubMirrors.h")
 
 # Shared compiler settings for every target in the project.
@@ -167,83 +169,84 @@ file(GENERATE OUTPUT "${ARCHIVE_PLUGIN_MANIFEST}" CONTENT "${archive_plugin_mani
 list(GET WS_LIBARCHIVE_LICENSES 0 archive_license_libarchive)
 list(GET WS_LIBARCHIVE_LICENSES 1 archive_license_xz)
 list(GET WS_LIBARCHIVE_LICENSES 2 archive_license_zlib)
-add_custom_target(library_plugins ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/web-plugin/package" "${library_plugins_dir}/winshun.web"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/generated/web-plugin.json" "${library_plugins_dir}/winshun.web/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/ocr-search-plugin/package" "${library_plugins_dir}/winshun.ocr-search"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OCR_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.ocr-search/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunOcrSearch>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearch.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunOcrSearchApp>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearchApp.dll"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/miniz.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/opencc/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/opencc.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/devtools-plugin/package" "${library_plugins_dir}/winshun.devtools"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DEVTOOLS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.devtools/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunDevTools>" "${library_plugins_dir}/winshun.devtools/WinShunDevTools.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunDevToolsApp>" "${library_plugins_dir}/winshun.devtools/WinShunDevToolsApp.dll"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package" "${library_plugins_dir}/winshun.models"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MODELS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.models/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunModels>" "${library_plugins_dir}/winshun.models/WinShunModels.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunModelsApp>" "${library_plugins_dir}/winshun.models/WinShunModelsApp.dll"
+set(llama_files "")
+foreach(file IN LISTS WS_LLAMA_FILES)
+    get_filename_component(name "${file}" NAME)
+    list(APPEND llama_files FILE "${file}" "${library_plugins_dir}/winshun.localmodel/llama/${name}")
+endforeach()
+winshun_stage(library_plugins
+    FOLDER "${PROJECT_SOURCE_DIR}/src/web-plugin/package" "${library_plugins_dir}/winshun.web"
+    FILE "${CMAKE_BINARY_DIR}/generated/web-plugin.json" "${library_plugins_dir}/winshun.web/plugin.json"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/ocr-search-plugin/package" "${library_plugins_dir}/winshun.ocr-search"
+    FILE "${OCR_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.ocr-search/plugin.json"
+    FILE "$<TARGET_FILE:WinShunOcrSearch>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearch.exe"
+    FILE "$<TARGET_FILE:WinShunOcrSearchApp>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearchApp.dll"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/miniz.txt"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/opencc/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/opencc.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/devtools-plugin/package" "${library_plugins_dir}/winshun.devtools"
+    FILE "${DEVTOOLS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.devtools/plugin.json"
+    FILE "$<TARGET_FILE:WinShunDevTools>" "${library_plugins_dir}/winshun.devtools/WinShunDevTools.exe"
+    FILE "$<TARGET_FILE:WinShunDevToolsApp>" "${library_plugins_dir}/winshun.devtools/WinShunDevToolsApp.dll"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package" "${library_plugins_dir}/winshun.models"
+    FILE "${MODELS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.models/plugin.json"
+    FILE "$<TARGET_FILE:WinShunModels>" "${library_plugins_dir}/winshun.models/WinShunModels.exe"
+    FILE "$<TARGET_FILE:WinShunModelsApp>" "${library_plugins_dir}/winshun.models/WinShunModelsApp.dll"
     # What is linked into WinShunModelsApp.dll: ufbx, the FBX reader.
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/ufbx/LICENSE" "${library_plugins_dir}/winshun.models/licenses/ufbx.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/semantic-plugin/package" "${library_plugins_dir}/winshun.semantic"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSemantic>" "${library_plugins_dir}/winshun.semantic/WinShunSemantic.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/localsend-plugin/package" "${library_plugins_dir}/winshun.localsend"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunLocalSend>" "${library_plugins_dir}/winshun.localsend/WinShunLocalSend.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/sync-plugin/package" "${library_plugins_dir}/winshun.sync"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSync>" "${library_plugins_dir}/winshun.sync/WinShunSync.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/break-plugin/package" "${library_plugins_dir}/winshun.break"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunBreak>" "${library_plugins_dir}/winshun.break/WinShunBreak.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/explorer-tabs-plugin/package" "${library_plugins_dir}/winshun.explorer-tabs"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TABS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.explorer-tabs/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunExplorerTabs>" "${library_plugins_dir}/winshun.explorer-tabs/WinShunExplorerTabs.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/gestures-plugin/package" "${library_plugins_dir}/winshun.gestures"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunGestures>" "${library_plugins_dir}/winshun.gestures/WinShunGestures.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunGesturesEditor>" "${library_plugins_dir}/winshun.gestures/WinShunGesturesEditor.dll"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/ufbx/LICENSE" "${library_plugins_dir}/winshun.models/licenses/ufbx.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/semantic-plugin/package" "${library_plugins_dir}/winshun.semantic"
+    FILE "$<TARGET_FILE:WinShunSemantic>" "${library_plugins_dir}/winshun.semantic/WinShunSemantic.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/localsend-plugin/package" "${library_plugins_dir}/winshun.localsend"
+    FILE "$<TARGET_FILE:WinShunLocalSend>" "${library_plugins_dir}/winshun.localsend/WinShunLocalSend.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/sync-plugin/package" "${library_plugins_dir}/winshun.sync"
+    FILE "$<TARGET_FILE:WinShunSync>" "${library_plugins_dir}/winshun.sync/WinShunSync.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/break-plugin/package" "${library_plugins_dir}/winshun.break"
+    FILE "$<TARGET_FILE:WinShunBreak>" "${library_plugins_dir}/winshun.break/WinShunBreak.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/explorer-tabs-plugin/package" "${library_plugins_dir}/winshun.explorer-tabs"
+    FILE "${TABS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.explorer-tabs/plugin.json"
+    FILE "$<TARGET_FILE:WinShunExplorerTabs>" "${library_plugins_dir}/winshun.explorer-tabs/WinShunExplorerTabs.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/gestures-plugin/package" "${library_plugins_dir}/winshun.gestures"
+    FILE "$<TARGET_FILE:WinShunGestures>" "${library_plugins_dir}/winshun.gestures/WinShunGestures.exe"
+    FILE "$<TARGET_FILE:WinShunGesturesEditor>" "${library_plugins_dir}/winshun.gestures/WinShunGesturesEditor.dll"
     # The Phosphor icons embedded in WinShunGestures.exe (icons/PhosphorGestures.ttf, a subset).
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/phosphor/LICENSE" "${library_plugins_dir}/winshun.gestures/licenses/phosphor.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/expander-plugin/package" "${library_plugins_dir}/winshun.expander"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunExpander>" "${library_plugins_dir}/winshun.expander/WinShunExpander.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/topmost-plugin/package" "${library_plugins_dir}/winshun.topmost"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunTopmost>" "${library_plugins_dir}/winshun.topmost/WinShunTopmost.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/archive-plugin/package" "${library_plugins_dir}/winshun.archive"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ARCHIVE_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.archive/plugin.json"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunArchive>" "${library_plugins_dir}/winshun.archive/WinShunArchive.exe"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/phosphor/LICENSE" "${library_plugins_dir}/winshun.gestures/licenses/phosphor.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/expander-plugin/package" "${library_plugins_dir}/winshun.expander"
+    FILE "$<TARGET_FILE:WinShunExpander>" "${library_plugins_dir}/winshun.expander/WinShunExpander.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/topmost-plugin/package" "${library_plugins_dir}/winshun.topmost"
+    FILE "$<TARGET_FILE:WinShunTopmost>" "${library_plugins_dir}/winshun.topmost/WinShunTopmost.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/archive-plugin/package" "${library_plugins_dir}/winshun.archive"
+    FILE "${ARCHIVE_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.archive/plugin.json"
+    FILE "$<TARGET_FILE:WinShunArchive>" "${library_plugins_dir}/winshun.archive/WinShunArchive.exe"
     # What is linked into WinShunArchive.exe (cmake/Libarchive.cmake).
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${archive_license_libarchive}" "${library_plugins_dir}/winshun.archive/licenses/libarchive.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${archive_license_xz}" "${library_plugins_dir}/winshun.archive/licenses/xz.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${archive_license_zlib}" "${library_plugins_dir}/winshun.archive/licenses/zlib.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/bookmarks-plugin/package" "${library_plugins_dir}/winshun.bookmarks"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunBookmarks>" "${library_plugins_dir}/winshun.bookmarks/WinShunBookmarks.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/translate-plugin/package" "${library_plugins_dir}/winshun.translate"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunTranslate>" "${library_plugins_dir}/winshun.translate/WinShunTranslate.exe"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${library_plugins_dir}/winshun.translate/licenses"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.translate/licenses/miniz.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package" "${library_plugins_dir}/winshun.localmodel"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunLocalModel>" "${library_plugins_dir}/winshun.localmodel/WinShunLocalModel.exe"
+    FILE "${archive_license_libarchive}" "${library_plugins_dir}/winshun.archive/licenses/libarchive.txt"
+    FILE "${archive_license_xz}" "${library_plugins_dir}/winshun.archive/licenses/xz.txt"
+    FILE "${archive_license_zlib}" "${library_plugins_dir}/winshun.archive/licenses/zlib.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/bookmarks-plugin/package" "${library_plugins_dir}/winshun.bookmarks"
+    FILE "$<TARGET_FILE:WinShunBookmarks>" "${library_plugins_dir}/winshun.bookmarks/WinShunBookmarks.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/translate-plugin/package" "${library_plugins_dir}/winshun.translate"
+    FILE "$<TARGET_FILE:WinShunTranslate>" "${library_plugins_dir}/winshun.translate/WinShunTranslate.exe"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.translate/licenses/miniz.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package" "${library_plugins_dir}/winshun.localmodel"
+    FILE "$<TARGET_FILE:WinShunLocalModel>" "${library_plugins_dir}/winshun.localmodel/WinShunLocalModel.exe"
     # llama.cpp's llama-server with its DLLs and the C++ runtime they use (src/localmodel-plugin/CMakeLists.txt).
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${library_plugins_dir}/winshun.localmodel/llama"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WS_LLAMA_FILES} "${library_plugins_dir}/winshun.localmodel/llama/"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/llama.cpp/LICENSE" "${library_plugins_dir}/winshun.localmodel/licenses/llama.cpp.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${WS_LLAMA_LICENSE_OPENMP}" "${library_plugins_dir}/winshun.localmodel/licenses/llvm-openmp.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/cloudbackup-plugin/package" "${library_plugins_dir}/winshun.cloudbackup"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunCloudBackup>" "${library_plugins_dir}/winshun.cloudbackup/WinShunCloudBackup.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/capture-plugin/package" "${library_plugins_dir}/winshun.capture"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunCapture>" "${library_plugins_dir}/winshun.capture/WinShunCapture.exe"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunCaptureApp>" "${library_plugins_dir}/winshun.capture/WinShunCaptureApp.dll"
+    ${llama_files}
+    FILE "${PROJECT_SOURCE_DIR}/third_party/llama.cpp/LICENSE" "${library_plugins_dir}/winshun.localmodel/licenses/llama.cpp.txt"
+    FILE "${WS_LLAMA_LICENSE_OPENMP}" "${library_plugins_dir}/winshun.localmodel/licenses/llvm-openmp.txt"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/cloudbackup-plugin/package" "${library_plugins_dir}/winshun.cloudbackup"
+    FILE "$<TARGET_FILE:WinShunCloudBackup>" "${library_plugins_dir}/winshun.cloudbackup/WinShunCloudBackup.exe"
+    FOLDER "${PROJECT_SOURCE_DIR}/src/capture-plugin/package" "${library_plugins_dir}/winshun.capture"
+    FILE "$<TARGET_FILE:WinShunCapture>" "${library_plugins_dir}/winshun.capture/WinShunCapture.exe"
+    FILE "$<TARGET_FILE:WinShunCaptureApp>" "${library_plugins_dir}/winshun.capture/WinShunCaptureApp.dll"
     # What is compiled into WinShunCaptureApp.dll; Qt, ONNX Runtime and the OCR models are Win顺's.
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/zxing-cpp/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/zxing-cpp.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/miniz.txt"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/zxing-cpp/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/zxing-cpp.txt"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/miniz.txt"
     # 公式识别 draws formulas with MicroTeX and the Latin Modern Math font's outlines.
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/microtex/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/microtex.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/microtex/res/GUST-FONT-LICENSE.txt" "${library_plugins_dir}/winshun.capture/licenses/latinmodern-math.txt"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/microtex/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/microtex.txt"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/microtex/res/GUST-FONT-LICENSE.txt" "${library_plugins_dir}/winshun.capture/licenses/latinmodern-math.txt"
     # The table model of 复制为表格 (src/capture-plugin/CMakeLists.txt), PaddleOCR's.
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${WS_TABLE_MODEL}" "${library_plugins_dir}/winshun.capture/table/slanet-plus.onnx"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/paddleocr.txt"
+    FILE "${WS_TABLE_MODEL}" "${library_plugins_dir}/winshun.capture/table/slanet-plus.onnx"
+    FILE "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/paddleocr.txt"
     DEPENDS WinShunSemantic WinShunLocalSend WinShunSync WinShunBreak WinShunExplorerTabs WinShunGestures WinShunGesturesEditor WinShunExpander WinShunTopmost WinShunArchive WinShunBookmarks WinShunTranslate WinShunLocalModel WinShunCloudBackup WinShunCapture WinShunCaptureApp WinShunOcrSearch WinShunOcrSearchApp
-        WinShunDevTools WinShunDevToolsApp WinShunModels WinShunModelsApp
-    COMMENT "Staging the library plugins into ${library_plugins_dir}"
-    VERBATIM)
+        WinShunDevTools WinShunDevToolsApp WinShunModels WinShunModelsApp)
 install(DIRECTORY "${library_plugins_dir}/winshun.capture" DESTINATION library-plugins)
 
 # Developer tool: index memory and search timings on the real snapshot.
@@ -304,6 +307,7 @@ target_link_libraries(WinShunOcrTest PRIVATE kernel32 user32 winshun_options wsc
     wsonnx dbghelp psapi shell32 ole32 version advapi32)
 target_compile_options(WinShunOcrTest PRIVATE /Z7)
 target_link_options(WinShunOcrTest PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+set_target_properties(WinShunOcrTest PROPERTIES DISABLE_PRECOMPILE_HEADERS ON) # made without /Z7
 set_target_properties(WinShunOcrTest PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 qt_add_resources(WinShunOcrTest "ocrtest" PREFIX /ocrtest BASE ${PROJECT_SOURCE_DIR}
     FILES resources/ocr/package.json docs/images/clipboard.jpg)
@@ -342,6 +346,7 @@ if(WINSHUN_ASAN AND MSVC)
         src/extract/Ppt.cpp src/extract/Writer.cpp src/extract/Xls.cpp src/extract/Xml.cpp src/extract/Zip.cpp)
     target_include_directories(wsfuzz PRIVATE src/core src/extract)
     target_compile_options(wsfuzz PRIVATE /fsanitize=fuzzer)
+    set_target_properties(wsfuzz PROPERTIES DISABLE_PRECOMPILE_HEADERS ON) # other compiler settings
     target_link_libraries(wsfuzz PRIVATE Qt6::Core winshun_options miniz bcrypt) # bcrypt: grams::fingerprint
 endif()
 
@@ -349,3 +354,5 @@ if(WINSHUN_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+winshun_share_precompiled_headers()
