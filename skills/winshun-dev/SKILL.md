@@ -14,19 +14,20 @@ Needs Visual Studio 2022 with the C++ workload (MSVC x64), CMake 3.25+, Ninja, a
 ```powershell
 ./scripts/build.ps1                                   # Release into build\release
 ./scripts/build.ps1 -Tests 'tst_core|tst_cli'         # build, then only these tests (a ctest -R regex)
-./scripts/build.ps1 -BuildDir build\<task> -DeployDir dist\<task>\WinShun   # a copy you can run, with Qt's DLLs
+./scripts/build.ps1 -BuildDir build\<task> -DeployDir dist\<task>\WinShun   # a copy you can run, with Qt's DLLs (-Probes: and the previews)
 ./scripts/build.ps1 -QtDir C:\Qt\6.12.0\msvc2022_64   # else %QTDIR%, else the newest under C:\Qt
 ```
 
 - Compile from PowerShell, not through Git Bash. Task builds go in `build/<task>/`, deployments in `dist/<task>/`, a separate checkout in `.worktrees/<task>/`; clean up what you created.
-- Output: `build\<dir>\WinShun.exe`, the other programs beside it, `bin\ws.exe`, and every `tst_*.exe`.
+- Output: `build\<dir>\WinShun.exe`, the other programs beside it, `bin\ws.exe`, and every `tst_*.exe`. `shipped\WinShun.exe`, which `-DeployDir` copies, is the one users get: without `src/app/probes`.
+- A compiler warning fails the build. Qt's `slots`, `signals` and `emit` are macros in every file (`cmake/Precompile.cmake`).
 - New C++ and QML files are listed by hand in `src/app/CMakeLists.txt` (and the other folders' lists). Nothing is globbed but the themes.
 
 ## Run without disturbing the user's copy
 
 WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--settings`, go to the copy already running. Never quit or replace a running WinShun unasked; it may be the user's, with unsaved work.
 
-- `WinShun.exe --preview-settings <folder>`, `--preview-results <folder>`, `--preview-plugins <file.png>`: render the real UI offscreen into pictures, on a temporary profile, beside any running copy. Add `--dark`, `--scale 1.5`, `--english`, `--style fluent|brand|tactile|liquid`, `--renderer d3d11` (needed to judge exact pixels). The exit code counts QML warnings; `preview.log` is beside the pictures. Many `tst_*` tests are such runs (`tests/CMakeLists.txt`).
+- The build folder's `WinShun.exe --preview-settings <folder>`, `--preview-results <folder>`, `--preview-plugins <file.png>`: render the real UI offscreen into pictures, on a temporary profile, beside any running copy. Add `--dark`, `--scale 1.5`, `--english`, `--style fluent|brand|tactile|liquid`, `--renderer d3d11` (needed to judge exact pixels). The exit code counts QML warnings; `preview.log` is beside the pictures. Many `tst_*` tests are such runs (`tests/CMakeLists.txt`).
 - `--profile <folder>` keeps settings and data in that folder, for a test copy; it still cannot run beside another copy, and it repoints the Explorer menu's registry entries at itself unless its ini has `ExplorerMenu=false` and `UriProtocol=false` (the `winshun://` link handler) under `[Launcher]` (`docs/pitfalls.md`).
 - From a build folder Qt's `bin` must be on `PATH`; a `-DeployDir` copy needs nothing.
 
@@ -34,7 +35,7 @@ WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--setti
 
 - Qt Test, one program per `tests/tst_<topic>.cpp`, each registered by hand in `tests/CMakeLists.txt`.
 - Run only the tests your change touches, never the whole suite: `ctest --test-dir build\<dir> --output-on-failure -R '<regex>'`, or one function directly: `build\<dir>\tst_core.exe <function>`.
-- Write the failing test first for a bug, then fix it. Some tests skip unless elevated, and say so.
+- Write the failing test first for a bug, then fix it.
 - Anything in `installer/`, or the code that starts Setup, is checked by a real install and upgrade: `tools/verify-installer.ps1`.
 
 ## Where things are
@@ -49,7 +50,7 @@ WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--setti
 | `src/extract`, `src/capture` | document text readers; screenshot and recording |
 | `tests`, `tools`, `scripts`, `installer`, `docs` | tests, probes and checks, build and release scripts, Inno Setup, documents |
 
-What to read before changing a part (pitfalls, colours, plugin protocol, releasing) is the table in `AGENTS.md`. How a part works is in its code, comments and tests; there is no design document.
+What to read before changing a part is the table in `AGENTS.md`. How a part works is in its code, comments and tests; there is no design document.
 
 ## Conventions
 
@@ -63,7 +64,6 @@ What to read before changing a part (pitfalls, colours, plugin protocol, releasi
 - Compact, modern, consistent with what is there. Colours only from `Theme.qml`; four styles, each light and dark.
 - Function icons come from the bundled Phosphor set: `Glyph { iconName: "heart" }`. Reuse the icon that already means the same thing.
 - `Glyph.size` is the icon's container (an even square: 12, 14, 16, 18, 20, 24) and Phosphor's em; lay out by the container, never by the ink, and don't give a `Glyph` a `width`/`height` of its own.
-- Pixels, scaling and window edges: `docs/pitfalls.md`.
 
 ## Before you say it is done
 

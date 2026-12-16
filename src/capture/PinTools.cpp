@@ -22,7 +22,11 @@ QImage turnedImage(const QImage& image, bool clockwise)
 
 QImage flippedImage(const QImage& image, bool horizontal)
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    return image.flipped(horizontal ? Qt::Horizontal : Qt::Vertical);
+#else
     return image.mirrored(horizontal, !horizontal);
+#endif
 }
 
 QImage pinPixels(const QImage& image)

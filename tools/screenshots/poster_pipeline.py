@@ -1,6 +1,6 @@
 """Shared offscreen preview capture and square brand poster export helpers.
 
-Used by release poster scripts (e.g. release044.py) so each release only declares
+Used by release poster scripts (e.g. release097.py) so each release only declares
 its RUNS, SOURCES and POSTERS without chaining imports across older release scripts.
 """
 import hashlib
@@ -52,6 +52,11 @@ def capture_previews(
         "PYTHONDONTWRITEBYTECODE": "1",
         "__COMPAT_LAYER": "RunAsInvoker",
     }
+    if not (exe.parent / "Qt6Core.dll").is_file():  # the build folder's: Qt out of the kit
+        qt = Path(os.environ.get("QTDIR", "")) / "bin"
+        if not (qt / "Qt6Core.dll").is_file():
+            raise FileNotFoundError(f"No Qt beside {exe} or in QTDIR ({qt})")
+        environment["PATH"] = f"{qt}{os.pathsep}{os.environ['PATH']}"
     try:
         for folder, flag, extra in selected_runs:
             print("Capturing", folder, flush=True)

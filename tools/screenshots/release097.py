@@ -10,10 +10,10 @@ windows (--preview-*, isolated profile and TEMP, --renderer d3d11, QT_FONT_DPI=9
 <folder> is what tools/make_offline_library.py makes from the release's .wsplugin packages
 (the plugin library tab with the published list out of reach: the setup's own list).
 
-  python tools/screenshots/release097.py --exe <dist>/WinShun/WinShun.exe --work build/release097-shots \\
+  python tools/screenshots/release097.py --exe build/release/WinShun.exe --work build/release097-shots \\
       --fixtures tests/fixtures/archives --offline-library <folder> --capture-only
   # look at the raw pictures, then
-  python tools/screenshots/release097.py --exe <dist>/WinShun/WinShun.exe --work build/release097-shots --export-only
+  python tools/screenshots/release097.py --exe build/release/WinShun.exe --work build/release097-shots --export-only
 
 Not posters this time: the tray programs of 运行 (the real windows of the PC show on that page, and
 a picture of it would carry their titles) and the dictionary under the gestures' bubble (the bubble

@@ -180,6 +180,8 @@ Entry hidden(const char* key)
     return e;
 }
 
+// One long table, filled once: optimizing it took the compiler twelve seconds.
+#pragma optimize("", off)
 std::vector<Entry> buildCatalog()
 {
     std::vector<Entry> t;
@@ -1312,6 +1314,7 @@ std::vector<Entry> buildCatalog()
     add(hidden("Gleaning/SeenWorks")); // which works the 拾穗计划 page has shown: bookkeeping
     return t;
 }
+#pragma optimize("", on)
 
 // ---- keys ------------------------------------------------------------------------
 

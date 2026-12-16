@@ -340,8 +340,8 @@ public:
 // file cache), with several reads in flight.
 class MftReader::VolumeDevice final : public Device {
 public:
-    VolumeDevice(std::wstring_view root, int slots)
-        : m_reads(static_cast<std::size_t>(slots))
+    VolumeDevice(std::wstring_view root, int readsAtOnce)
+        : m_reads(static_cast<std::size_t>(readsAtOnce))
     {
         for (Pending& r : m_reads)
             r.overlapped.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -420,9 +420,9 @@ private:
 // A volume image in memory.
 class MftReader::ImageDevice final : public Device {
 public:
-    ImageDevice(std::span<const std::byte> image, int slots)
+    ImageDevice(std::span<const std::byte> image, int readsAtOnce)
         : m_image(image)
-        , m_read(static_cast<std::size_t>(slots))
+        , m_read(static_cast<std::size_t>(readsAtOnce))
     {
     }
 
@@ -503,15 +503,15 @@ void MftReader::start(std::uint64_t mftStart)
     const std::uint64_t block = std::max<std::uint64_t>(kBlockBytes, g.clusterSize);
     const std::uint32_t align = std::max(kPageBytes, g.sectorSize);
     const std::size_t front = (g.recordSize + align - 1) / align * align;
-    const auto slots = static_cast<std::size_t>(m_options.readsInFlight);
+    const auto readsAtOnce = static_cast<std::size_t>(m_options.readsInFlight);
     m_memory = static_cast<std::byte*>(
-        ::VirtualAlloc(nullptr, slots * (front + block), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        ::VirtualAlloc(nullptr, readsAtOnce * (front + block), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!m_memory) {
         fail(L"VirtualAlloc");
         return;
     }
-    m_slots.resize(slots);
-    for (std::size_t s = 0; s < slots; ++s)
+    m_slots.resize(readsAtOnce);
+    for (std::size_t s = 0; s < readsAtOnce; ++s)
         m_slots[s].data = m_memory + s * (front + block) + front;
 
     // The MFT's own record (record 0, in the first buffer): where the MFT is,

@@ -73,7 +73,7 @@ private slots:
         const int height = 2101; // more than one 4 MiB strip, with a short last strip
         for (auto format : {QImage::Format_RGB32, QImage::Format_ARGB32_Premultiplied}) {
             const int stride = width * 4 + 12;
-            QByteArray storage(stride * height, char(0xCC));
+            QByteArray storage(stride * height, '\xCC');
             QImage image(reinterpret_cast<uchar*>(storage.data()), width, height, stride, format);
             for (int y = 0; y < height; ++y) {
                 const auto color = qPremultiply(qRgba(y & 255, 91, 217, format == QImage::Format_RGB32 ? 255 : 128));

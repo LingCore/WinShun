@@ -2406,7 +2406,7 @@ int runSelectionKeys(const QStringList& args)
 // pointer is on copied whole at once; the window in front copied at its own
 // size; and with no action the capture left open on that window, to be
 // adjusted. The copies go to this process only, not the clipboard.
-int runWhole(const QStringList& args)
+int runWhole()
 {
     using namespace capture;
     QQmlApplicationEngine engine;
@@ -4212,7 +4212,7 @@ int runCaptureTools(const QStringList& args)
     if (args.contains(u"--key-hints"_s))
         return runKeyHints(args);
     if (args.contains(u"--whole"_s))
-        return runWhole(args);
+        return runWhole();
     if (args.contains(u"--code-marks"_s))
         return runCodeMarks(args);
     if (args.contains(u"--pick-windows"_s))

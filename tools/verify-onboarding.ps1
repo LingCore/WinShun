@@ -28,7 +28,7 @@ $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 $LibraryPluginsDir = [IO.Path]::GetFullPath($LibraryPluginsDir)
 if (-not (Test-Path -LiteralPath $AppExe -PathType Leaf)) { throw 'Build WinShun first.' }
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $AppExe) 'Qt6Core.dll') -PathType Leaf)) {
-    throw 'AppExe must be in a deployed folder with its Qt DLLs; the capture starter deliberately does not search PATH.'
+    throw 'AppExe must be in a folder deployed with -Probes, with its Qt DLLs; the capture starter deliberately does not search PATH.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $AppExe) 'fonts/AlibabaPuHuiTi-3-55-Regular.ttf') -PathType Leaf)) {
     throw 'Deploy the bundled fonts too, so layout previews use the same font as the packaged app.'

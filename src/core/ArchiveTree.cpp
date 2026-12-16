@@ -139,7 +139,7 @@ struct Counted {
     std::size_t said = 0; // ... and those that a row says are left out
 };
 
-Counted emit(const Node& node, std::uint32_t depth, Tree& tree)
+Counted addRows(const Node& node, std::uint32_t depth, Tree& tree)
 {
     Counted counted;
     for (const Node* child : node.order) {
@@ -157,7 +157,7 @@ Counted emit(const Node& node, std::uint32_t depth, Tree& tree)
         ++counted.made;
         ++counted.said;
         if (child->folder) {
-            const Counted below = emit(*child, depth + 1, tree);
+            const Counted below = addRows(*child, depth + 1, tree);
             counted.made += below.made;
             counted.said += below.said;
         }
@@ -215,7 +215,7 @@ Tree build(const std::vector<archiveproto::Member>& members, std::size_t maxRows
     const std::size_t nodes = total(root);
     tree.folders = nodes - tree.files;
     choose(root, maxRows);
-    tree.hidden = nodes - emit(root, 0, tree).made;
+    tree.hidden = nodes - addRows(root, 0, tree).made;
     return tree;
 }
 
