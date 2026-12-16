@@ -637,6 +637,16 @@ add_test(NAME tst_shortcutpanel COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_shortcutpanel PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The program users get has no previews or probes, and says so: were the switch passed over, it would
+# come up as a Win顺 of its own (src/app/NoProbes.cpp).
+add_test(NAME build_shippedprogram COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target WinShunShipped)
+set_tests_properties(build_shippedprogram PROPERTIES FIXTURES_SETUP shippedprogram RUN_SERIAL TRUE)
+add_test(NAME tst_shippedprogram COMMAND $<TARGET_FILE:WinShunShipped>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/shipped" --profile "${CMAKE_CURRENT_BINARY_DIR}/shipped-profile")
+set_tests_properties(tst_shippedprogram PROPERTIES FIXTURES_REQUIRED shippedprogram RUN_SERIAL TRUE TIMEOUT 30
+    PASS_REGULAR_EXPRESSION "it has no previews or probes"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # 打开即直达 (GitHub #494, #508): the clipboard, the launcher and the dialog bar
 # on throwaway data, keys sent to their own fields; nothing pasted or opened.
 add_test(NAME tst_letterjumpopen COMMAND $<TARGET_FILE:WinShun>

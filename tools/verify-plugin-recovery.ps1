@@ -4,7 +4,7 @@
 .EXAMPLE
     ./tools/verify-plugin-recovery.ps1 -AppDir F:\wsstage\WinShun -OutputDir F:\wsstage\issue138-check
 .NOTES
-    Requires a current deployed build with --probe-runtime. Creates a fresh output folder;
+    Requires a current build deployed with scripts/build.ps1 -DeployDir <folder> -Probes. Creates a fresh output folder;
     never exits the user's WinShun or changes the system clipboard. LocalSend's receive
     setting is off. The runtime probe isolates HKCU and removes its temporary CNG identity.
 #>

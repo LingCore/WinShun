@@ -177,6 +177,10 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+// Half the time this file takes to compile went into optimizing it, after every edit. On again at the
+// end, where the templates it shares with the rest of the program are made.
+#pragma optimize("", off)
+
 using namespace Qt::StringLiterals;
 
 QT_BEGIN_NAMESPACE
@@ -215,12 +219,6 @@ struct PasteWriteProbe {
 
 namespace {
 
-constexpr auto kFlag = u"--preview-plugins";
-constexpr auto kSettingsFlag = u"--preview-settings";
-constexpr auto kResultsFlag = u"--preview-results";
-constexpr auto kAiCardsFlag = u"--preview-ai-cards";
-constexpr auto kPluginUiFlag = u"--preview-plugin-ui";
-constexpr auto kRuntimeFlag = u"--probe-runtime";
 constexpr int kFolderTypingMany = 40; // --folder-typing's many_NN.txt: more rows than its box shows
 
 int g_warnings = 0;
@@ -566,7 +564,7 @@ int runPlugins(const QStringList& args)
 {
     QTranslator translator;
     applyPreviewLanguage(translator, args);
-    const QString out = valueAfter(args, kFlag);
+    const QString out = valueAfter(args, kPluginsFlag);
     const bool dark = args.contains(u"--dark"_s);
     const bool dialog = args.contains(u"--dialog"_s);
     const bool aiPage = valueAfter(args, u"--page") == u"ai"; // the AI 助手 page instead (its plugin switches)
@@ -27369,12 +27367,6 @@ int runRuntime(const QStringList& args)
 
 } // namespace
 
-bool wanted(const QStringList& args)
-{
-    return args.contains(kFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag) || args.contains(kAiCardsFlag)
-        || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag);
-}
-
 void note(const QString& line)
 {
     say(line);
@@ -27397,7 +27389,7 @@ void prepare(const QStringList& args)
         QDir().mkpath(folder);
         g_logPath = QDir(folder).filePath(u"preview.log"_s);
     } else {
-        g_logPath = valueAfter(args, kFlag) + u".log"_s;
+        g_logPath = valueAfter(args, kPluginsFlag) + u".log"_s;
     }
     QFile::remove(g_logPath);
     say(u"preparing"_s);
@@ -27409,7 +27401,7 @@ void prepare(const QStringList& args)
     }
     const bool webForm = args.contains(u"--web-form"_s);
     // --renderer d3d11: the window as the desktop shows it (for counting edge pixels), not the software renderer's.
-    const bool nativeWeb = (webForm || args.contains(kFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag)
+    const bool nativeWeb = (webForm || args.contains(kPluginsFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag)
         || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag))
         && valueAfter(args, u"--renderer") == u"d3d11";
     if (nativeWeb)
@@ -27470,7 +27462,7 @@ int run(const QStringList& args)
             && QDir::cleanPath(folder.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
             QDir(profile).removeRecursively();
     });
-    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
+    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kPluginsFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open] [--gallery-check]\n"
                              "       WinShun --preview-settings <folder> [--english | --russian] [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
@@ -27499,8 +27491,10 @@ int run(const QStringList& args)
     SystemTheme::setBackdropAvailable(glass); // else plain colours, as a window without Mica
     const int code = runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : pluginUiMode ? runPluginUi(args) : settingsMode ? runSettings(args) : runPlugins(args);
     if (glass && (resultsMode || settingsMode || cardsMode || pluginUiMode))
-        layOnStandInDesktop(valueAfter(args, resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag));
+        layOnStandInDesktop(valueAfter(args, resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kPluginsFlag));
     return code;
 }
 
 } // namespace ws::preview
+
+#pragma optimize("", on)

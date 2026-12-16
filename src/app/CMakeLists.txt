@@ -49,15 +49,25 @@ foreach(model IN LISTS ocr_models)
 endforeach()
 
 qt_add_executable(WinShun WIN32
+    # Previews and probes, for tests and pictures: not in the program users get (WinShunShipped, below).
+    probes/Preview.cpp probes/Preview.h
+    probes/PluginUiPreview.cpp probes/PluginUiPreview.h
+    probes/ClipScrollBench.cpp probes/ClipScrollBench.h
+    probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
+    probes/ClipboardAnimationProbe.cpp probes/ClipboardAnimationProbe.h
+    probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
+    probes/ForegroundMemoryProbe.cpp probes/ForegroundMemoryProbe.h
+    probes/ForegroundUseProbe.cpp probes/ForegroundUseProbe.h
+    probes/IdleOpenProbe.cpp probes/IdleOpenProbe.h
+    probes/InteractionOptimizationProbe.cpp probes/InteractionOptimizationProbe.h
+    probes/LauncherSettingsProbe.cpp probes/LauncherSettingsProbe.h
+    probes/MenuFirstFrameProbe.cpp probes/MenuFirstFrameProbe.h
+    probes/NavigationProbe.cpp probes/NavigationProbe.h
+    probes/PastePlainProbe.cpp probes/PastePlainProbe.h
+    probes/PreviewInteractionProbe.cpp probes/PreviewInteractionProbe.h
+    probes/SearchShadowProbe.cpp probes/SearchShadowProbe.h
+    probes/SettingsMotionProbe.cpp probes/SettingsMotionProbe.h
     platform/WindowSearch.cpp platform/WindowSearch.h
-    InteractionOptimizationProbe.cpp InteractionOptimizationProbe.h
-    IdleOpenProbe.cpp IdleOpenProbe.h
-    ClipboardAnimationProbe.cpp ClipboardAnimationProbe.h
-    LauncherSettingsProbe.cpp LauncherSettingsProbe.h
-    SearchShadowProbe.cpp SearchShadowProbe.h
-    PastePlainProbe.cpp PastePlainProbe.h
-    SettingsMotionProbe.cpp SettingsMotionProbe.h
-    ForegroundUseProbe.cpp ForegroundUseProbe.h
     main.cpp
     DropPieHelper.cpp DropPieHelper.h
     AiSettings.cpp AiSettings.h
@@ -85,15 +95,6 @@ qt_add_executable(WinShun WIN32
     PieGeometry.cpp PieGeometry.h
     PieLabels.cpp PieLabels.h
     Phosphor.cpp Phosphor.h PhosphorAliases.h PhosphorIcons.generated.h
-    PluginUiPreview.cpp PluginUiPreview.h
-    Preview.cpp Preview.h
-    PreviewInteractionProbe.cpp PreviewInteractionProbe.h
-    ArchivePreviewProbe.cpp ArchivePreviewProbe.h
-    NavigationProbe.cpp NavigationProbe.h
-    ForegroundMemoryProbe.cpp ForegroundMemoryProbe.h
-    MenuFirstFrameProbe.cpp MenuFirstFrameProbe.h
-    ClipScrollBench.cpp ClipScrollBench.h
-    ContentPaneProbe.cpp ContentPaneProbe.h
     RecentFolders.cpp RecentFolders.h
     Settings.cpp Settings.h
     UiFont.cpp UiFont.h FontFile.h
@@ -600,7 +601,20 @@ add_custom_command(TARGET WinShun POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${font_files} "$<TARGET_FILE_DIR:WinShun>/fonts"
     VERBATIM)
 
-install(TARGETS WinShun RUNTIME DESTINATION .)
+# The program users get: the same objects without src/app/probes, which is a tenth of the file and
+# only tests and pictures use. Linked when asked for, by scripts/build.ps1 -Deploy and
+# tst_shippedprogram: the link would add three seconds to every build.
+get_target_property(app_libraries WinShun LINK_LIBRARIES)
+get_target_property(app_link_options WinShun LINK_OPTIONS)
+qt_add_executable(WinShunShipped WIN32 EXCLUDE_FROM_ALL NoProbes.cpp ${PROJECT_SOURCE_DIR}/resources/app.manifest
+    "$<FILTER:$<TARGET_OBJECTS:WinShun>,EXCLUDE,/WinShun\\.dir/(\\./)?probes/>")
+target_include_directories(WinShunShipped PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(WinShunShipped PRIVATE ${app_libraries})
+target_link_options(WinShunShipped PRIVATE ${app_link_options})
+set_target_properties(WinShunShipped PROPERTIES AUTOMOC OFF OUTPUT_NAME WinShun QT_QML_MODULE_NO_IMPORT_SCAN TRUE
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/shipped")
+
+install(TARGETS WinShunShipped RUNTIME DESTINATION . OPTIONAL)
 install(FILES "${ORT_DIR}/lib/onnxruntime.dll" DESTINATION . COMPONENT EnhancedOcr EXCLUDE_FROM_ALL)
 install(FILES ${OCR_MODEL_FILES} DESTINATION ocr COMPONENT EnhancedOcr EXCLUDE_FROM_ALL)
 install(FILES "${ORT_DIR}/LICENSE" DESTINATION licenses/onnxruntime RENAME LICENSE.txt COMPONENT EnhancedOcr EXCLUDE_FROM_ALL)

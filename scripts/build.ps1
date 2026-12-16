@@ -18,6 +18,9 @@ param(
     # Where to deploy (implies -Deploy); default dist\WinShun. For a staged
     # copy to compare with, or test from, while the deployed one is running.
     [string] $DeployDir,
+    # Deploy the build's own WinShun.exe, with the previews and probes (src/app/probes) that tests and
+    # pictures use. Without it the copy has the program users get.
+    [switch] $Probes,
     [string] $BuildDir, # optional isolated CMake binary directory; defaults to build/<config>
     # Only the tests a change touches, as a ctest -R regex ('tst_capture|tst_clipimage');
     # none run without it, a release included.
@@ -74,6 +77,10 @@ try {
     if ($LASTEXITCODE) { throw 'configure failed' }
     cmake --build $binary --config $Config
     if ($LASTEXITCODE) { throw 'build failed' }
+    if ($Deploy -and -not $Probes) {
+        cmake --build $binary --config $Config --target WinShunShipped # the program users get (src/app/CMakeLists.txt)
+        if ($LASTEXITCODE) { throw 'build failed' }
+    }
     if ($Tests) {
         ctest --test-dir $binary -C $Config --output-on-failure -R $Tests
         if ($LASTEXITCODE) { throw 'tests failed' }
@@ -82,7 +89,7 @@ try {
         Assert-DeploymentTarget # a running copy or data may have appeared during the build
         if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
         New-Item -ItemType Directory -Force $dist | Out-Null
-        Copy-Item "$binary\WinShun.exe" $dist
+        Copy-Item $(if ($Probes) { "$binary\WinShun.exe" } else { "$binary\shipped\WinShun.exe" }) $dist
         New-Item -ItemType Directory -Force "$dist\fonts" | Out-Null
         Copy-Item "$binary\fonts\AlibabaPuHuiTi-3-55-Regular.ttf" "$dist\fonts"
         # The button users pin to the taskbar (src/stub).

@@ -56,8 +56,8 @@ API_USERS = {
         r"::AttachThreadInput\(",
         "it joins two programs' input queues, and a hung one hangs both; use win::bringToFront",
         {
-            "src/app/PastePlainProbe.cpp": "a probe, on its own windows",
-            "src/app/SettingsMotionProbe.cpp": "a probe, on its own windows",
+            "src/app/probes/PastePlainProbe.cpp": "a probe, on its own windows",
+            "src/app/probes/SettingsMotionProbe.cpp": "a probe, on its own windows",
             "src/explorer-tabs-plugin/Engine.cpp": "asks IsHungAppWindow first",
         },
     ),
@@ -82,7 +82,7 @@ API_USERS = {
             "src/app/BackupFiles.cpp": "a backup's files, before the settings are read or on a worker",
             "src/app/MovedPlugins.cpp": "once, at the start",
             "src/app/PluginUpdates.cpp": "the staging, on its worker",
-            "src/app/Preview.cpp": "previews and probes, on a throwaway profile",
+            "src/app/probes/Preview.cpp": "previews and probes, on a throwaway profile",
             "src/app/Settings.cpp": "reads, and the one migration at the start",
             "src/app/SettingsSyncFiles.cpp": "reads the file to sync",
             "src/app/platform/IniStore.cpp": "the writer itself",
@@ -311,6 +311,16 @@ def links_made_by_the_guarded_helper(repo):
         text = without_comments(repo.text(f)) if f.endswith((".cpp", ".h")) else repo.text(f)
         for m in LINK_MAKERS.finditer(text):
             yield f, line_of(text, m.start()), "a link to anything but the test's own data gets that emptied by the clean-up: use makeJunction() of tests/TestJunction.h"
+
+
+@rule
+def probes_stay_out_of_the_product(repo):
+    """src/app/probes is included by itself, main.cpp and NoProbes.cpp: the program users get is linked without it"""
+    for f in repo.under("src/", ".cpp", ".h"):
+        if f.startswith("src/app/probes/") or f in ("src/app/main.cpp", "src/app/NoProbes.cpp"):
+            continue
+        for m in re.finditer(r'^\s*#include "(?:\.\./)*probes/', repo.text(f), re.M):
+            yield f, line_of(repo.text(f), m.end()), "product code uses a probe: the program users get does not link with it"
 
 
 @rule

@@ -82,6 +82,10 @@
 #include <dwmapi.h>
 #include <psapi.h>
 
+// Half the time this file takes to compile went into optimizing it, after every edit. On again at the
+// end, where the templates it shares with the rest of the program are made.
+#pragma optimize("", off)
+
 using namespace Qt::StringLiterals;
 
 namespace ws::preview {
@@ -5772,3 +5776,5 @@ bool checkLiveRefreshStress(QQmlEngine* engine, const QDir& output)
     return check.passed;
 }
 }
+
+#pragma optimize("", on)

@@ -153,7 +153,19 @@
 
 namespace ws::preview {
 
-bool wanted(const QStringList& args); // one of the preview flags is among them
+inline constexpr auto kPluginsFlag = u"--preview-plugins";
+inline constexpr auto kSettingsFlag = u"--preview-settings";
+inline constexpr auto kResultsFlag = u"--preview-results";
+inline constexpr auto kAiCardsFlag = u"--preview-ai-cards";
+inline constexpr auto kPluginUiFlag = u"--preview-plugin-ui";
+inline constexpr auto kRuntimeFlag = u"--probe-runtime";
+inline constexpr int kNotInThisProgram = 64; // the exit code of the program users get (NoProbes.cpp)
+
+inline bool wanted(const QStringList& args) // one of them is among the arguments
+{
+    return args.contains(kPluginsFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag)
+        || args.contains(kAiCardsFlag) || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag);
+}
 void prepare(const QStringList& args); // before QGuiApplication
 void note(const QString& line); // a line into the log, from the start on
 int run(const QStringList& args); // after it; the exit code

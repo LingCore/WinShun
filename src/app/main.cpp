@@ -12,7 +12,7 @@
 #include "ClipBackupFiles.h"
 #include "Migration.h"
 #include "Phosphor.h"
-#include "Preview.h"
+#include "probes/Preview.h"
 #include "QmlRuntime.h"
 #include "RepeatFilter.h"
 #include "ScoopInstall.h"
