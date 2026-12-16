@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -553,6 +554,19 @@ inline std::wstring wide(const std::string& s)
     return w;
 }
 
+// A UTF-8 path as a file-system path. Every path the SDK hands you (dataDir(),
+// pluginDir(), the paths of a query, an action, a drop) is UTF-8 in a
+// std::string. std::filesystem::path(thatString), std::ofstream(thatString),
+// fopen and _mkdir read it as the ANSI code page instead: on a Chinese
+// Windows, a Chinese folder name comes out as other characters, and
+// create_directories() makes that folder (beside the real one, or in
+// Program Files) and writes the plugin's files into it. Go through this, or
+// through wide() and the W functions.
+inline std::filesystem::path fsPath(const std::string& utf8)
+{
+    return std::filesystem::path(wide(utf8));
+}
+
 // An environment variable, UTF-8; empty when unset.
 inline std::string env(const char* name)
 {
@@ -894,7 +908,11 @@ public:
     // nativeLook (the style's colours "#AARRGGBB" and radii; docs/plugins.md, 外观)
     const Json& appearance() const { return m_appearance; }
     const std::string& pluginDir() const { return m_pluginDir; }
-    const std::string& dataDir() const { return m_dataDir; }
+    const std::string& dataDir() const { return m_dataDir; } // UTF-8: for files use dataPath() (see fsPath)
+    // The same two as paths that name the right folder when it has a
+    // non-ASCII name; empty before initialize.
+    std::filesystem::path pluginPath() const { return fsPath(m_pluginDir); }
+    std::filesystem::path dataPath() const { return fsPath(m_dataDir); }
     bool chinese() const { return m_locale == "zh"; }
     // What this Win顺 can do for a plugin (initialize's capabilities).
     const Json& capabilities() const { return m_capabilities; }

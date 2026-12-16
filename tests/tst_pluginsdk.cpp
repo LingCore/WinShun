@@ -34,17 +34,20 @@ struct InitializeResult {
     QJsonObject update;
 };
 
-InitializeResult initialize(QProcess& process)
+InitializeResult initialize(QProcess& process, const QString& dataDir = {})
 {
+    QJsonObject params {
+        {u"settings"_s, QJsonObject {{u"initial"_s, true}}},
+        {u"locale"_s, u"en"_s},
+        {u"theme"_s, u"light"_s},
+        {u"appearance"_s, QJsonObject {}}};
+    if (!dataDir.isEmpty())
+        params.insert(u"dataDir"_s, dataDir);
     send(process, QJsonObject {
         {u"jsonrpc"_s, u"2.0"_s},
         {u"id"_s, 1},
         {u"method"_s, u"initialize"_s},
-        {u"params"_s, QJsonObject {
-            {u"settings"_s, QJsonObject {{u"initial"_s, true}}},
-            {u"locale"_s, u"en"_s},
-            {u"theme"_s, u"light"_s},
-            {u"appearance"_s, QJsonObject {}}}}});
+        {u"params"_s, params}});
     return {readMessage(process), readMessage(process)};
 }
 
@@ -123,6 +126,29 @@ private slots:
         const QJsonObject shown = readMessage(process);
         QCOMPARE(shown.value(u"id"_s).toInt(), 2);
         QCOMPARE(shown.value(u"result"_s).toObject(), QJsonObject {});
+        stop(process, 3);
+    }
+
+    // The data folder arrives as UTF-8; a plugin that writes there must land in
+    // that very folder, not in one named by the same bytes read as the ANSI code
+    // page (a stray folder beside the real one, in Program Files when installed there).
+    void dataFolderWithChineseName()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString data = root.filePath(u"电脑便捷工具/WinShun/data/plugins/some.plugin.data"_s);
+        QProcess process;
+        process.start(QString::fromUtf8(WINSHUN_SDK_SETTINGS_DEMO));
+        QVERIFY(process.waitForStarted(3000));
+        QCOMPARE(initialize(process, QDir::toNativeSeparators(data)).response.value(u"id"_s).toInt(), 1);
+
+        send(process, QJsonObject {{u"jsonrpc"_s, u"2.0"_s}, {u"id"_s, 2}, {u"method"_s, u"query"_s},
+            {u"params"_s, QJsonObject {{u"queryId"_s, 1}, {u"text"_s, u"write"_s}}}});
+        const QJsonObject answer = readMessage(process);
+        const QJsonObject result = answer.value(u"result"_s).toObject().value(u"items"_s).toArray().first().toObject().value(u"data"_s).toObject();
+        QVERIFY(result.value(u"written"_s).toBool());
+        QVERIFY(QFileInfo::exists(data + u"/state.json"_s));
+        QCOMPARE(QDir(root.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList {u"电脑便捷工具"_s});
         stop(process, 3);
     }
 };

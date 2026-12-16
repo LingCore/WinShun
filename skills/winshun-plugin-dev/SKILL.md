@@ -63,7 +63,7 @@ Without `ws` (an older WinShun): the user picks the folder in Settings > Plugins
 1. A query only answers. It never deletes, starts programs, changes the clipboard or opens windows: the user's Enter does (the `action`). Typing must have no side effects.
 2. stdout carries protocol JSON only, UTF-8; diagnostics go to stderr. A resident plugin writes one JSON-RPC message per line and flushes. PowerShell scripts are saved as UTF-8 with a BOM.
 3. Ask only for the permissions the code uses, and say why in the README. Do not ask for `elevated` unless the plugin must act on windows that run as administrator.
-4. Data goes under `WS_DATA_DIR`; secrets are `password` settings (kept in Windows Credential Manager), never in source, plain settings or logs.
+4. Data goes under `WS_DATA_DIR`; secrets are `password` settings (kept in Windows Credential Manager), never in source, plain settings or logs. In C++ the paths the SDK gives (`dataDir()`, `pluginDir()`) are UTF-8 strings: open files through `dataPath()` / `fsPath()` or `winshun::wide()` and the W functions, never `std::filesystem::path(string)`, `std::ofstream(string)` or `fopen` (they read the ANSI code page and a Chinese folder name becomes a junk folder).
 5. Give rows stable ids, readable titles and subtitles, and a clear row for "nothing found" and for errors. Never return made-up results when a request failed.
 6. Network calls have timeouts and honour cancel. Nothing heavy is reloaded per keystroke.
 7. Check the real round trip in WinShun (steps 3 to 5), not only the script run by hand.
