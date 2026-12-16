@@ -12,7 +12,7 @@ Win顺 的插件给搜索框加关键字命令、把结果混进列表。界面�
 | **一次性脚本**（`once`） | 任何语言；查询从环境变量进，结果打印到 stdout | 几十行的小工具，偶尔用 |
 | **常驻**（`resident`） | 任何语言；stdio 上一行一条 JSON-RPC | 每键都查的、要缓存的、PowerShell（它冷启动慢） |
 
-随 Win顺 装好的插件在 `<安装目录>\plugins\`（默认全部关着，设置 → 插件 里打开）：`winshun.tools`（计算器、单位换算、颜色、时间戳、UUID、Base64、哈希；C++）、`winshun.kill`（结束进程；C++，要 `elevated`：Win顺 以管理员身份运行时，系统服务和别的用户的进程也能结束，#517）、`winshun.go`（零代码）、`winshun.switches`（系统开关；C++ 常驻，见“系统开关提供者”）。
+随 Win顺 装好的插件在 `<安装目录>\plugins\`（默认全部关着，设置 → 插件 里打开）：`winshun.tools`（计算器、单位换算、颜色、时间戳、UUID、Base64、哈希；C++）、`winshun.kill`（结束进程；C++，要 `elevated`：Win顺 以管理员身份运行时，系统服务和别的用户的进程也能结束，#517）、`winshun.uninstall`（应用卸载：`un 应用名`，桌面/MSI/WinGet、可移除商店/MSIX 应用与绿色免安装应用；C++ 常驻）、`winshun.go`（零代码）、`winshun.switches`（系统开关；C++ 常驻，见“系统开关提供者”）。
 
 升级后原来开着的功能如果没能恢复，“已安装”页会保留原因，提供“重试恢复”和本地包安装，原来的设置和数据保留。
 

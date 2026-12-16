@@ -1,0 +1,28 @@
+{
+  "manifest": 1,
+  "id": "winshun.uninstall",
+  "name": {"zh": "应用卸载", "en": "Uninstall Apps"},
+  "version": "1.0.0",
+  "description": {"zh": "un 应用名：列出已安装桌面软件、商店应用与绿色应用，Enter 直接卸载，Ctrl+Enter 打开安装位置", "en": "un <name>: list installed desktop, Store/MSIX and portable apps; Enter uninstalls, Ctrl+Enter opens install folder"},
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.23.0",
+  "runtime": {"mode": "resident", "program": "WinShunUninstall.exe", "timeoutMs": 8000, "memoryMB": 96},
+  "commands": [{
+    "id": "uninstall",
+    "keyword": "un",
+    "title": {"zh": "卸载应用", "en": "Uninstall app"},
+    "description": {"zh": "搜索并卸载已安装的桌面软件、商店应用，或将绿色应用移到回收站", "en": "Search and uninstall desktop/Store apps, or move portable apps to the Recycle Bin"},
+    "icon": "ph:trash",
+    "hint": {"zh": "应用名、拼音或发布者；留空列出已安装应用", "en": "app name, pinyin or publisher; empty lists installed apps"},
+    "actions": [
+      {"id": "uninstall", "title": {"zh": "卸载 / 移到回收站", "en": "Uninstall / Move to Recycle Bin"}, "key": "Enter"},
+      {"id": "openFolder", "title": {"zh": "打开安装位置", "en": "Open install folder"}, "key": "Ctrl+Enter"}
+    ]
+  }],
+  "settings": [
+    {"key": "showRuntimes", "type": "bool", "title": {"zh": "空输入时也显示运行库与开发组件", "en": "Show runtimes and SDK components when query is empty"}, "hint": {"zh": "如 Visual C++、.NET 运行库、Windows SDK；直接输入名称时始终可搜到", "en": "Visual C++, .NET runtimes, Windows SDK; always searchable by name"}, "default": false},
+    {"key": "maxRows", "type": "number", "title": {"zh": "最多列出", "en": "Rows at most"}, "default": 40}
+  ]
+}

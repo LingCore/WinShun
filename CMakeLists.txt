@@ -66,6 +66,7 @@ add_subdirectory(src/plugin)
 add_subdirectory(src/cli) # ws.exe; sets WS_CLI_SOURCES for tst_cli
 add_subdirectory(src/tools-plugin)
 add_subdirectory(src/kill-plugin)
+add_subdirectory(src/uninstall-plugin)
 add_subdirectory(src/semantic-plugin)
 add_subdirectory(src/localsend-plugin)
 add_subdirectory(src/sync-plugin)
@@ -103,10 +104,11 @@ add_custom_target(bundled_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/plugins" "${bundled_plugins_dir}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunTools>" "${bundled_plugins_dir}/winshun.tools/WinShunTools.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunKill>" "${bundled_plugins_dir}/winshun.kill/WinShunKill.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunUninstall>" "${bundled_plugins_dir}/winshun.uninstall/WinShunUninstall.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/switches-plugin/package" "${bundled_plugins_dir}/winshun.switches"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSwitches>" "${bundled_plugins_dir}/winshun.switches/WinShunSwitches.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSwitchesApp>" "${bundled_plugins_dir}/winshun.switches/WinShunSwitchesApp.dll"
-    DEPENDS WinShunTools WinShunKill WinShunSwitches WinShunSwitchesApp
+    DEPENDS WinShunTools WinShunKill WinShunUninstall WinShunSwitches WinShunSwitchesApp
     COMMENT "Staging the bundled plugins into ${bundled_plugins_dir}"
     VERBATIM)
 install(DIRECTORY "${bundled_plugins_dir}/" DESTINATION plugins)

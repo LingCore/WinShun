@@ -2762,3 +2762,19 @@ add_test(NAME tst_pluginui COMMAND tst_pluginui -o -,txt)
 set_tests_properties(tst_pluginui PROPERTIES
     ENVIRONMENT "QT_QUICK_BACKEND=software"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
+
+qt_add_executable(tst_uninstall tst_uninstall.cpp
+    ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp
+    ${PROJECT_SOURCE_DIR}/src/core/PinyinTable.cpp)
+target_include_directories(tst_uninstall PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/uninstall-plugin
+    ${PROJECT_SOURCE_DIR}/src/core)
+target_compile_definitions(tst_uninstall PRIVATE
+    WINSHUN_UNINSTALL_EXE="$<TARGET_FILE:WinShunUninstall>")
+target_link_libraries(tst_uninstall PRIVATE winshun_options Qt6::Core Qt6::Test
+    advapi32 ole32 shell32 shlwapi user32 windowsapp)
+add_dependencies(tst_uninstall WinShunUninstall)
+set_target_properties(tst_uninstall PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_uninstall COMMAND tst_uninstall -o -,txt)
+set_tests_properties(tst_uninstall PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
