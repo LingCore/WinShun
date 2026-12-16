@@ -416,6 +416,9 @@ private slots:
                 : ws::PreviewHelper::Start());
         QSignalSpy failed(&host, &ws::PreviewHost::failed);
         HostWindow window;
+        // Right over it another window of the administrator's: the helper may
+        // not put its popup behind that one, and is to have its size all the same.
+        HostWindow above;
         host.show(1, m_file.fileName(), kHandler, -4000, 140, -3600, 500, window.handle, false);
         QTRY_VERIFY_WITH_TIMEOUT(shownPage(host) || !failed.isEmpty(), 15'000);
         if (!helper) {
@@ -424,7 +427,9 @@ private slots:
             return;
         }
         QCOMPARE(failed.size(), 0);
+        QCOMPARE(host.visibleRect().value_or(QRect()), QRect(-4000, 140, 400, 360));
         QTRY_VERIFY(isOver(host.popup(), window.handle));
+        QVERIFY(isOver(above.handle, host.popup()));
         // Raised by a press: an administrator's window, the popup of one that is not.
         ::SetWindowPos(window.handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         QTRY_VERIFY(isOver(host.popup(), window.handle));

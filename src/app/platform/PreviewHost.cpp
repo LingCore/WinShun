@@ -50,17 +50,18 @@ constexpr auto kHelperIdle = 70s;
 constexpr wchar_t kClass[] = L"WinShun.PreviewHost";
 
 // The popup put just over `window`, the preview's (and so under what is just
-// above that one: the launcher), at `rect` or where it is.
+// above that one: the launcher), at `rect` or where it is. Two calls: in the
+// helper (PreviewHelper) the window above may be an administrator's, which
+// Windows does not let it go behind (Win顺 does that, at shown), and a call that
+// asks for both gets neither: the popup was there with no size.
 void placeOver(HWND popup, HWND window, const RECT* rect, UINT more = 0)
 {
+    if (rect)
+        ::SetWindowPos(popup, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top,
+            SWP_NOZORDER | SWP_NOACTIVATE | more);
     const HWND after = window ? ::GetWindow(window, GW_HWNDPREV) : nullptr;
-    UINT flags = SWP_NOACTIVATE | more;
-    if (after == popup)
-        flags |= SWP_NOZORDER; // there already
-    if (!rect)
-        flags |= SWP_NOMOVE | SWP_NOSIZE;
-    ::SetWindowPos(popup, after ? after : HWND_TOPMOST, rect ? rect->left : 0, rect ? rect->top : 0,
-        rect ? rect->right - rect->left : 0, rect ? rect->bottom - rect->top : 0, flags);
+    if (after != popup) // not there already
+        ::SetWindowPos(popup, after ? after : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | more);
 }
 
 // On the window the popup lies over. A press on its title bar or an edge
@@ -748,8 +749,8 @@ bool PreviewHost::useHelper()
                 ::ShowWindowAsync(popup, SW_HIDE); // hidden meanwhile
             return;
         }
-        // Over the preview from here too: that may have been raised while the
-        // helper was at it, and only from now on is it watched for that.
+        // Over the preview from here too (placeOver): that may also have been
+        // raised while the helper was at it, and only now is it watched for that.
         lieOver(m_request.window, popup);
         if (m_request.window)
             placeOver(popup, m_request.window, nullptr, SWP_ASYNCWINDOWPOS);
