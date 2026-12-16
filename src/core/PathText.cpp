@@ -534,6 +534,36 @@ QString xyplorerQuoted(const QString& text)
     return u'\'' + quoted + u'\'';
 }
 
+namespace {
+
+// Sets $r to the folder on disk of the tab $t.
+constexpr QStringView kXYplorerRealPath = u"if (\"<xyver>\" >= '22.40.0244') { $r = pathreal($t); } else { $r = $t; }";
+
+} // namespace
+
+QString xyplorerAskScript(const QString& ours)
+{
+    // get('#800'): whether both panes are shown (dualpane() is of 27.20.0707).
+    // Flag e: no empty token, whose pathreal() would be the item focused.
+    return u"::$a = ''; foreach($t, get('tabs_sf', '|', 'a'), '|', 'e') { %1 $a = $a . '|' . $r; }"
+           u" $b = ''; foreach($t, get('tabs_sf', '|', 'i'), '|', 'e') { %1 $b = $b . '|' . $r; }"
+           u" copydata %2, get('#800') . \"<crlf>\" . $a . \"<crlf>\" . $b, 0;"_s.arg(kXYplorerRealPath, ours);
+}
+
+QString xyplorerGoScript(const QString& folder, const QStringList& names)
+{
+    QString key = folder.toLower();
+    while (key.size() > 2 && key.endsWith(u'\\'))
+        key.chop(1); // a tab on a drive is "C:"
+    QString script = u"::$p = %1; $k = 0; $n = 0; foreach($t, get('tabs', '|', 'a'), '|', 'e') { $n++; %2"
+                     u" if ($k == 0 && recase($r) == $p) { $k = $n; } }"
+                     u" if ($k > 0) { if ($k != tab('get')) { seltab $k; } } else { tab('new', %3); }"_s.arg(
+        xyplorerQuoted(key), kXYplorerRealPath, xyplorerQuoted(folder));
+    if (!names.isEmpty())
+        script += u' ' + xyplorerSelectScript(names);
+    return script + u" focus 'XY';"_s;
+}
+
 QString xyplorerSelectScript(const QStringList& names)
 {
     const QString select = u"selectitems %1, , 1;"_s.arg(xyplorerQuoted(names.join(u'|')));

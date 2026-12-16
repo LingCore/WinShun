@@ -1277,6 +1277,9 @@ private slots:
                 }));
                 QCOMPARE(::SendMessageW(mainWnd, kXYplorerReloadMsg, 0, 0), LRESULT(1));
                 QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(mainWnd)).toLower(), docsPath.toLower());
+                // Before 22.40 its answer holds that name too (no pathreal(), GitHub #740): not the tab behind it.
+                QVERIFY(writeState(stateFile, {{u"reply"_s, u"0\r\n|Documents|"_s + folderB + u"\r\n|"_s}}));
+                QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(mainWnd)).toLower(), docsPath.toLower());
             }
         }
 

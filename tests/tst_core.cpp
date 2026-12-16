@@ -1851,7 +1851,7 @@ private slots:
     {
         using pathtext::xyplorerTabs;
         // Both panes shown: the active pane's tab on top (state 1), the
-        // other pane's (2), the rest (0). pathreal() gives "C:" for a drive,
+        // other pane's (2), the rest (0). XYplorer says "C:" for a drive,
         // special places stay as they are ("此电脑"), a quick search keeps
         // its "?pattern".
         QList<pathtext::XYplorerTab> tabs = xyplorerTabs(
@@ -1922,6 +1922,15 @@ private slots:
         const QString two = pathtext::xyplorerSelectScript({u"a.txt"_s, u"b.txt"_s});
         QVERIFY(two.startsWith(u"selectitems 'a.txt|b.txt', , 1;"_s));
         QCOMPARE(two.count(u"selectitems 'a.txt|b.txt', , 1;"_s), 2); // again after sel
+
+        // A function the running version lacks opens its error window (GitHub #740):
+        // pathreal() (22.40.0244) only behind the version, dualpane() (27.20.0707) not at all.
+        for (QString script : {pathtext::xyplorerAskScript(u"123"_s), pathtext::xyplorerGoScript(u"D:\\It's\\"_s, {u"a.txt"_s})}) {
+            script.remove(u"if (\"<xyver>\" >= '22.40.0244') { $r = pathreal($t); }"_s);
+            QVERIFY2(!script.contains(u"pathreal"_s) && !script.contains(u"dualpane"_s), qUtf8Printable(script));
+            QVERIFY2(!script.contains(u'%'), qUtf8Printable(script));
+        }
+        QVERIFY(pathtext::xyplorerGoScript(u"D:\\It's\\"_s, {}).contains(u"$p = 'd:\\it''s';"_s));
     }
 
     // What Pulse keeps in its session.json (filemanager::, GitHub #41).
@@ -5133,7 +5142,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, t), 30'000);
         QVERIFY(service.folderStatuses().empty());
         QVERIFY(service.foldersOnly());
-        QVERIFY(service.volumeRoots().empty());
+        QTRY_VERIFY(service.volumeRoots().empty()); // a moment after the entries
         service.shutdown();
     }
 

@@ -189,7 +189,7 @@ WPS 文字、表格、演示和 PDF（`wps.exe`、`et.exe`、`wpp.exe`、`wpspdf
 
 ## XYplorer 的当前文件夹（2026-11-24 加固）
 
-文件管理器选 XYplorer 时，对话框跳到它当前的文件夹，搜索框的建议里也列出它打开的标签页（`filemanager::Kind::XYplorer`，#23）。正常途径是它的脚本接口：用 `WM_COPYDATA` 发一段脚本，问当前和另一个窗格的标签页（`pathreal()` 把“文档”这类特殊位置换成真实路径），它用 `WM_COPYDATA` 回答。
+文件管理器选 XYplorer 时，对话框跳到它当前的文件夹，搜索框的建议里也列出它打开的标签页（`filemanager::Kind::XYplorer`，#23）。正常途径是它的脚本接口：用 `WM_COPYDATA` 发一段脚本，问当前和另一个窗格的标签页（22.40 起用 `pathreal()` 把“文档”这类特殊位置换成真实路径，更早的版本由 Win顺 自己换，#740），它用 `WM_COPYDATA` 回答。
 
 这次加固（3a1e3e7c）改了这几处：
 

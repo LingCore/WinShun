@@ -541,9 +541,10 @@ std::wstring controlText(HWND hwnd, UINT timeout = 300)
     return text;
 }
 
-// Resolves XYplorer's bare special-folder address-bar labels ("Desktop",
-// "Documents", "桌面", "文档", ...) to their real disk folder. Used only on
-// the primary address bar (never the live-filter box or window title).
+// Resolves XYplorer's bare special-folder labels ("Desktop", "Documents",
+// "桌面", "文档", ..., the user's name for the profile), alone or with folders
+// below them, to their real disk folder. Used only on the primary address bar
+// (never the live-filter box or window title) and the tabs of old versions.
 QString xyplorerKnownFolder(QString text)
 {
     if (const qsizetype search = text.indexOf(u'?'); search >= 0)
@@ -551,6 +552,11 @@ QString xyplorerKnownFolder(QString text)
     text = text.trimmed();
     if (text.isEmpty())
         return {};
+    if (const qsizetype slash = text.indexOf(u'\\'); slash > 0) {
+        const QString root = xyplorerKnownFolder(text.left(slash));
+        const QString folder = root + text.mid(slash);
+        return !root.isEmpty() && isFolder(folder.toStdWString()) ? folder : QString();
+    }
     const auto known = [](const KNOWNFOLDERID& id) -> QString {
         PWSTR path = nullptr;
         const HRESULT hr = ::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &path);
@@ -573,7 +579,25 @@ QString xyplorerKnownFolder(QString text)
         return known(FOLDERID_Music);
     if (isAny({u"Videos", u"My Videos", u"视频"}))
         return known(FOLDERID_Videos);
+    if (const QString profile = known(FOLDERID_Profile); isAny({QStringView(profile).mid(profile.lastIndexOf(u'\\') + 1)}))
+        return profile;
     return {};
+}
+
+// xyplorerAskScript's answer from a version without pathreal(): its tabs on
+// "Documents" and the like as folders on disk.
+QString xyplorerRealTabs(const QString& answer)
+{
+    QStringList lines = answer.split(u'\n');
+    for (qsizetype i = 1; i < lines.size(); ++i) {
+        QStringList tabs = lines[i].split(u'|');
+        for (QString& tab : tabs) {
+            if (const QString folder = xyplorerKnownFolder(tab); !folder.isEmpty())
+                tab = folder;
+        }
+        lines[i] = tabs.join(u'|');
+    }
+    return lines.join(u'\n');
 }
 
 // Fallback 1 for XYplorer: read its visible address bar (ThunderRT6FormDC >
@@ -640,18 +664,10 @@ QList<pathtext::XYplorerTab> xyplorerTabs(HWND window)
     if (!elevated) {
         const XYplorerAsked asked = askXYplorer(
             window,
-            [](const std::wstring& ours) {
-                // pathreal(): a tab's path may be a special one ("Documents", the
-                // user's name for the profile). Flag e: no empty token, whose
-                // pathreal() would be the item focused.
-                return L"::$a = ''; foreach($t, get('tabs_sf', '|', 'a'), '|', 'e') { $a = $a . '|' . pathreal($t); }"
-                       L" $b = ''; foreach($t, get('tabs_sf', '|', 'i'), '|', 'e') { $b = $b . '|' . pathreal($t); }"
-                       L" copydata "
-                    + ours + L", dualpane() . \"<crlf>\" . $a . \"<crlf>\" . $b, 0;";
-            },
+            [](const std::wstring& ours) { return pathtext::xyplorerAskScript(QString::fromStdWString(ours)).toStdWString(); },
             false);
         if (asked.delivered && !asked.answer.empty()) {
-            QList<pathtext::XYplorerTab> tabs = pathtext::xyplorerTabs(QString::fromStdWString(asked.answer));
+            QList<pathtext::XYplorerTab> tabs = pathtext::xyplorerTabs(xyplorerRealTabs(QString::fromStdWString(asked.answer)));
             tabs.removeIf([](const pathtext::XYplorerTab& tab) { return !isFolder(tab.path.toStdWString()); }); // archives, gone
             if (!tabs.isEmpty())
                 return tabs;
@@ -684,25 +700,6 @@ QList<pathtext::XYplorerTab> xyplorerTabs(HWND window)
     if (!warnedElevated.exchange(true))
         qWarning() << "XYplorer runs as administrator while Win顺 does not, and its title bar shows no folder path";
     return {};
-}
-
-// A script that brings the tab showing `folder` in the active pane to the
-// front, or opens one, and selects `names` there (none: nothing). Scripts
-// run in order: the list is loaded by the time it is selected in. The tab on
-// top already is left as it is: seltab loads it again, which drops its
-// selection and moves its list.
-std::wstring xyplorerGoScript(const QString& folder, const QStringList& names)
-{
-    QString key = folder.toLower();
-    while (key.size() > 2 && key.endsWith(u'\\'))
-        key.chop(1); // pathreal() gives "C:" for a drive
-    QString script = u"::$p = %1; $k = 0; $n = 0; foreach($t, get('tabs', '|', 'a'), '|', 'e') { $n++;"
-                     u" if ($k == 0 && recase(pathreal($t)) == $p) { $k = $n; } }"
-                     u" if ($k > 0) { if ($k != tab('get')) { seltab $k; } } else { tab('new', %2); }"_s.arg(
-        pathtext::xyplorerQuoted(key), pathtext::xyplorerQuoted(folder));
-    if (!names.isEmpty())
-        script += u' ' + pathtext::xyplorerSelectScript(names);
-    return (script + u" focus 'XY';"_s).toStdWString();
 }
 
 // XYplorer's window to the front, as Total Commander and Opus come by
@@ -2116,7 +2113,7 @@ bool openFolder(Kind kind, const std::wstring& folder)
         return run(exe, L"/acmd Go " + quoted(folder) + L" NEWTAB=findexisting,tofront", false);
     case Kind::XYplorer: {
         if (const HWND window = xyplorerWindow()) {
-            const std::wstring script = xyplorerGoScript(QString::fromStdWString(folder), {});
+            const std::wstring script = pathtext::xyplorerGoScript(QString::fromStdWString(folder), {}).toStdWString();
             if (!askXYplorer(window, [&](const std::wstring&) { return script; }).delivered)
                 return false;
             bringToFront(window);
@@ -2465,7 +2462,7 @@ bool revealInXYplorer(const std::wstring& exe, const std::vector<std::wstring>& 
     }
     bool shown = false;
     for (const Group& group : groups) {
-        const std::wstring script = xyplorerGoScript(group.folder, group.names);
+        const std::wstring script = pathtext::xyplorerGoScript(group.folder, group.names).toStdWString();
         if (!askXYplorer(window, [&](const std::wstring&) { return script; }).delivered)
             return shown;
         shown = true;

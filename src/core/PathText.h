@@ -149,7 +149,7 @@ qsizetype opusPick(const QList<OpusItem>& selected, const QSet<QString>& before,
 // folders it shows (filemanager::, a script sent by WM_COPYDATA): a first
 // line "1" when both panes are shown ("0": one), then a line per pane, the
 // active one first, holding its tabs' paths joined by '|', the tab on top
-// first, as pathreal() gives them ("C:" for a drive, no backslash at the
+// first, as xyplorerAskScript has them ("C:" for a drive, no backslash at the
 // end). What is no folder on a drive or share is left out: This PC, a
 // search's results. A tab with a quick search ("C:\?*.bmp") stands for its
 // folder. The other pane's tabs count only while it is shown.
@@ -169,6 +169,19 @@ QString folderFromXYplorerTitle(const QString& title);
 // `text` as a string in an XYplorer script: in single quotes, in which
 // nothing is resolved (%VARIABLES%, <variables>), one inside doubled.
 QString xyplorerQuoted(const QString& text);
+
+// The scripts Win顺 sends a running XYplorer. They use only what versions from
+// 12.30 (2013) on know: a function a version lacks opens its "undefined
+// function" window on the user's screen (GitHub #740). pathreal(), which turns
+// "Documents" into the folder on disk, is asked for from 22.40.0244 on only;
+// before that such a tab keeps its name, for the caller to look up.
+// Asks for what xyplorerTabs reads, sent to the window `ours` (decimal).
+QString xyplorerAskScript(const QString& ours);
+// Brings the tab showing `folder` in the active pane to the front, or opens
+// one, and selects `names` there (none: nothing). Scripts run in order: the
+// list is loaded by the time it is selected in. The tab on top already is left
+// as it is: seltab loads it again, which drops its selection and moves its list.
+QString xyplorerGoScript(const QString& folder, const QStringList& names);
 
 // A script that selects `names` (file names in XYplorer's list) with the
 // first one focused, and brings that one into sight. XYplorer's selectitems,
