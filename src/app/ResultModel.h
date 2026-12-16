@@ -152,6 +152,10 @@ public:
     // what is just before it (elide::shortenedHtml).
     Q_INVOKABLE static QString elidedHtml(const QString& text, const QVariantList& matches, qreal width, const QFont& font,
         const QColor& color, int weight = QFont::Bold);
+    // `text` with `matches` highlighted and not shortened: for a Text that cuts it off at its end
+    // (the panel's path column keeps the start of a path whatever the words searched for).
+    Q_INVOKABLE static QString highlightedHtml(const QString& text, const QVariantList& matches, const QColor& color,
+        int weight = QFont::Bold);
     // How wide, in `font`, the longest text a panel column (PanelColumns' id) shows in the first `maxRows`
     // rows is: what a double click on its separator fits it to. Starts nothing: a folder's size not
     // worked out yet counts for nothing.

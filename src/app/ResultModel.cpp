@@ -800,18 +800,46 @@ qreal ResultModel::widestText(const QString& column, const QFont& font, int maxR
         return std::nullopt;
     }();
     constexpr qreal kLocationGap = 8; // PanelRow.qml: between a match's place ("第 3 行") and its line
+    // The words found are drawn bold where the style's match weight is: wider than the same characters plain.
+    QFont matched = font;
+    matched.setBold(elide::boldWeight(m_highlightWeight));
+    const QFontMetricsF strong(matched);
+    const auto boldExtra = [&](const QString& text, auto&& ranges) {
+        qreal extra = 0;
+        for (const auto& [start, length] : ranges) {
+            if (start >= 0 && length > 0 && start + length <= text.size()) {
+                const QString part = text.mid(start, length);
+                extra += std::max<qreal>(0, strong.horizontalAdvance(part) - metrics.horizontalAdvance(part));
+            }
+        }
+        return extra;
+    };
+    const auto flatRanges = [](const QVariant& pairs) { // NameMatchesRole, FolderMatchesRole: start, length, start, length…
+        QList<std::pair<qsizetype, qsizetype>> ranges;
+        const QVariantList flat = pairs.toList();
+        for (qsizetype i = 0; i + 1 < flat.size(); i += 2)
+            ranges.append({flat[i].toLongLong(), flat[i + 1].toLongLong()});
+        return ranges;
+    };
     qreal widest = 0;
     const int rows = std::min(count(), maxRows);
     for (int i = 0; i < rows; ++i) {
         const SearchResult* r = at(i);
         qreal width = 0;
-        if (role)
-            width = metrics.horizontalAdvance(data(index(i), *role).toString());
-        else if (column == u"size")
+        if (role) {
+            const QModelIndex row = index(i);
+            const QString text = data(row, *role).toString();
+            width = metrics.horizontalAdvance(text);
+            if (*role == NameRole)
+                width += boldExtra(text, flatRanges(data(row, NameMatchesRole)));
+            else if (*role == FolderRole)
+                width += boldExtra(text, flatRanges(data(row, FolderMatchesRole)));
+        } else if (column == u"size")
             width = metrics.horizontalAdvance(sizeCell(*r, false)); // folders not worked out yet are left out: nothing here starts that work
         else if (column == u"match") {
             const QString where = location(*r);
-            width = metrics.horizontalAdvance(r->snippet) + (where.isEmpty() ? 0 : metrics.horizontalAdvance(where) + kLocationGap);
+            width = metrics.horizontalAdvance(r->snippet) + boldExtra(r->snippet, r->snippetMatches)
+                + (where.isEmpty() ? 0 : metrics.horizontalAdvance(where) + kLocationGap);
         }
         widest = std::max(widest, width);
     }
@@ -853,6 +881,19 @@ QString ResultModel::elidedHtml(
         diagnostics::watchHighlightFont(font); // GitHub #70: the highlights drawn as other characters
     return elide::shortenedHtml(text, ranges, width, font, color, elide::boldWeight(weight));
 }
+
+QString ResultModel::highlightedHtml(const QString& text, const QVariantList& matches, const QColor& color, int weight)
+{
+    elide::Ranges ranges;
+    for (qsizetype i = 0; i + 1 < matches.size(); i += 2) {
+        const qsizetype start = matches[i].toLongLong();
+        const qsizetype length = matches[i + 1].toLongLong();
+        if (start >= 0 && length > 0 && start + length <= text.size())
+            ranges.append({start, length});
+    }
+    return elide::highlighted(text, ranges, color, elide::boldWeight(weight));
+}
+
 void ResultModel::assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights)
 {
     if (m_folderSizes && !m_sizesKept) m_folderSizes->reset();

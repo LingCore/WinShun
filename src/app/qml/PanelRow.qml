@@ -83,7 +83,7 @@ Item {
         return shown.split("…").length > whole.split("…").length
     }
     readonly property bool nameCut: title.truncated || cut(title.text, name)
-    readonly property bool folderCut: pathWidth > 0 && (folderText.truncated || (folderText.marked && cut(folderText.text, folder)))
+    readonly property bool folderCut: pathWidth > 0 && folderText.truncated
     readonly property bool wantsTip: nameTip !== null && (nameCut || folderCut) && area.containsMouse && !area.pressed
                                      && ((area.mouseX >= nameX && area.mouseX < nameX + nameWidth)
                                          || (area.mouseX >= pathX && area.mouseX < pathX + pathWidth))
@@ -194,7 +194,11 @@ Item {
         font.pixelSize: Theme.uiTitle
     }
 
-    Text { // the folder (an app: its origin), its matches in sight
+    // The folder (an app: its origin), always from its start and cut off at its end, whatever was
+    // searched for: a column's rows are read and sorted by their start, and the words found in a
+    // folder only stand out in the part that shows (a double click on the separator, or the tip,
+    // gives the rest). The small box's second line (ResultRow) still shortens around them.
+    Text {
         id: folderText
         objectName: "panelPathText"
         readonly property bool marked: row.folderMatches.length > 0 && row.results !== null
@@ -202,10 +206,10 @@ Item {
         x: row.pathX
         width: Math.max(0, row.pathWidth)
         y: row.onPixel((row.height - height) / 2)
-        text: marked ? row.results.elidedHtml(row.folder, row.folderMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
+        text: marked ? row.results.highlightedHtml(row.folder, row.folderMatches, row.results.highlightColor, row.results.highlightWeight)
             : row.folder
         textFormat: marked ? Text.StyledText : Text.PlainText
-        elide: marked ? Text.ElideRight : Text.ElideMiddle
+        elide: Text.ElideRight
         maximumLineCount: 1
         color: Theme.subtext
         font.pixelSize: Theme.uiBody

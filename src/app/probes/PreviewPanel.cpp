@@ -63,6 +63,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -1982,6 +1983,98 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         mouse(QEvent::MouseButtonRelease, at + delta, Qt::LeftButton, {});
         settle(panelWindow, 2);
     };
+    // The path column shows a path from its start, whatever was searched for. The words found in a
+    // folder's name only (not in the file's) used to make it shorten around them, and its start went;
+    // a double click on the separator fits the column, the words' bold counted.
+    {
+        SearchResults original;
+        for (int row = 0; row < launcher.results()->count(); ++row) original.push_back(*launcher.results()->at(row));
+        const QString folder = u"F:\\公司资料\\项目归档\\2026\\三轴弯管机模型\\图纸与工艺"_s;
+        SearchResults rows;
+        for (const QString& name : {u"总装图.pdf"_s, u"弯管机零件清单.xlsx"_s, u"工艺卡片.docx"_s, u"弯管机夹具图.dwg"_s}) {
+            SearchResult file;
+            file.name = name;
+            file.path = folder + u'\\' + name;
+            file.modified = 1792857600;
+            file.size = 245760;
+            rows.push_back(file);
+        }
+        launcher.results()->assign(std::move(rows), {u"弯管机"_s});
+        launcher.panelColumns()->resize(u"path"_s, 200);
+        launcher.panelColumns()->resize(u"name"_s, 120);
+        settle(panelWindow, 2);
+        auto* list = visualNamed(panelWindow->contentItem(), u"panelResultList"_s);
+        const auto delegates = [&] {
+            auto* content = list ? list->property("contentItem").value<QQuickItem*>() : nullptr;
+            QList<QQuickItem*> found;
+            for (auto* child : content ? content->childItems() : QList<QQuickItem*>()) {
+                // Not the rows pooled for reuse, which keep what they showed.
+                if (child->property("path").toString().startsWith(folder) && visualNamed(child, u"panelPathText"_s)) found << child;
+            }
+            return found;
+        };
+        const auto widthOf = [&](const QString& id) {
+            for (const QVariant& column : launcher.panelColumns()->visibleColumns()) {
+                if (column.toMap().value(u"id"_s).toString() == id) return column.toMap().value(u"width"_s).toInt();
+            }
+            return -1;
+        };
+        const auto doubleClick = [&](const QString& name) {
+            auto* item = visualNamed(panelWindow->contentItem(), name);
+            if (!item) { check(false, "panel divider missing"); return; }
+            const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton); // as Qt gives a double click's second press
+            mouse(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+            settle(panelWindow, 2);
+        };
+        const QRegularExpression tags(u"<[^>]*>"_s);
+        const auto rowsNow = delegates();
+        check(rowsNow.size() == 4, "the panel did not list the four folder-match rows");
+        for (auto* row : rowsNow) {
+            auto* path = visualNamed(row, u"panelPathText"_s);
+            QString shown = path->property("text").toString();
+            shown.remove(tags);
+            check(path->property("elide").toInt() == int(Qt::ElideRight), "the path column does not cut at its end");
+            check(shown.startsWith(folder) && !shown.contains(u'…'), "the path column shortens a path around the words searched for");
+            check(path->property("truncated").toBool(), "the narrow path column does not cut the long path");
+        }
+        check(saveGrab(panelWindow, output.filePath(u"panel-path-from-start.png"_s)), "could not render the path column from its start");
+        doubleClick(u"columnResize-path"_s);
+        doubleClick(u"columnResize-name"_s);
+        check(widthOf(u"path"_s) > 200 && list && widthOf(u"path"_s) <= list->width(), "the double click did not fit the path column");
+        for (auto* row : delegates()) {
+            check(!visualNamed(row, u"panelPathText"_s)->property("truncated").toBool() && !row->property("folderCut").toBool(),
+                "the fitted path column still cuts a path (the bold words not counted?)");
+            check(!row->property("nameCut").toBool(), "the fitted name column still cuts a name");
+        }
+        check(saveGrab(panelWindow, output.filePath(u"panel-path-fitted.png"_s)), "could not render the fitted path column");
+        // What a fit costs: the first 5000 rows of a list of path-matched files, the words bold.
+        {
+            SearchResults many;
+            for (int i = 0; i < 5000; ++i) {
+                SearchResult file;
+                file.name = u"图纸%1.pdf"_s.arg(i);
+                file.path = folder + QString::number(i % 40) + u"\\" + file.name;
+                many.push_back(file);
+            }
+            launcher.results()->assign(std::move(many), {u"弯管机"_s});
+            QElapsedTimer cost;
+            cost.start();
+            const qreal path = launcher.results()->widestText(u"path"_s, QFont(), 5000);
+            const qint64 pathMs = cost.restart();
+            const qreal name = launcher.results()->widestText(u"name"_s, QFont(), 5000);
+            const qint64 nameMs = cost.elapsed();
+            check(path > 0 && name > 0 && pathMs < 1500 && nameMs < 1500, "fitting a column over 5000 rows is slow"); // 50-130 ms here, more with the PC busy
+            say(u"fit a column over 5000 rows: path %1 ms, name %2 ms"_s.arg(pathMs).arg(nameMs));
+        }
+        launcher.panelColumns()->resize(u"path"_s, 288);
+        launcher.panelColumns()->resize(u"name"_s, 280);
+        launcher.results()->assign(std::move(original), {u"报告"_s});
+        settle(panelWindow, 2);
+    }
     drag(u"columnResize-name"_s, QPointF(80, 0));
     check(launcher.panelColumns()->visibleColumns()[0].toMap().value(u"width"_s).toInt() == 360,
         "dragging the separator did not resize the column");
