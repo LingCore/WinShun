@@ -2029,6 +2029,8 @@ int runResults(const QStringList& args)
         return checkNavigationWorkflows(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--row-states"_s))
         return checkRowStatesPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--rows-hold"_s))
+        return checkRowsHold(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--search-experience"_s))
         return checkSearchExperience(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--approximate-note"_s))

@@ -16,6 +16,8 @@ GridView {
     signal rowDragRequested(int index)
     signal rowPreviewRequested(int index)
     signal rowHoverMoved(int index, point globalPos)
+    readonly property bool pointerOnRows: pointer.hovered // the list stays as it is under it (Launcher.pointerOnRows)
+    HoverHandler { id: pointer }
 
     clip: true
     model: visible ? launcher.results : null

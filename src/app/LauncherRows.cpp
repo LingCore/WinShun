@@ -146,25 +146,51 @@ Launcher::FileStamp Launcher::fileStamp() const
     return {index.get(), index ? index->writeCount() : 0};
 }
 
+void Launcher::setPointerOnRows(bool on)
+{
+    if (m_pointerOnRows == on)
+        return;
+    m_pointerOnRows = on; // off: the next look searches, and the footer's note goes with it
+}
+
+void Launcher::setChangesWaiting(bool waiting)
+{
+    if (m_changesWaiting == waiting)
+        return;
+    m_changesWaiting = waiting;
+    emit statusChanged();
+}
+
 // Called every half second while the window is up (m_statusPoll). What cannot
 // be refreshed for now leaves the change unseen, to be looked at again.
 void Launcher::watchFiles()
 {
-    if (!m_liveRefresh || !m_window || !m_window->isVisible() || m_window->windowStates().testFlag(Qt::WindowMinimized))
+    if (!m_liveRefresh || !m_window || !m_window->isVisible() || m_window->windowStates().testFlag(Qt::WindowMinimized)) {
+        setChangesWaiting(false);
         return;
+    }
     // Only a list of files: not the apps, the contents (their own index), a
     // plugin's command or a line to run. With nothing typed, the recent items
     // and the favorites are the user's own record, not the disk's; the newest
     // files (最近修改) and what the panel lists are the disk's.
-    if (m_keyword || m_scope == Content || m_scope == Apps || (showsStartList() && m_startList != RecentlyModified) || runLine())
+    if (m_keyword || m_scope == Content || m_scope == Apps || (showsStartList() && m_startList != RecentlyModified) || runLine()) {
+        setChangesWaiting(false);
         return;
-    // Not yet: a menu is open on a row, or a search is to show. While the index
+    }
+    // Not yet: a system menu is open, or a search is to show. While the index
     // is built or read again, the state change that ends it searches once.
-    if (m_rowsHeld || m_systemMenuOpen || !m_indexSettled || !m_haveResults || m_replacePending || m_contentDebounce.isActive())
+    if (m_systemMenuOpen || !m_indexSettled || !m_haveResults || m_replacePending || m_contentDebounce.isActive())
         return;
+    // A row's menu is open, or the pointer is on the rows (being read, aimed
+    // at): they stay, the change unseen, and the footer says so while the
+    // pointer is on them. Left alone, the next look searches. A search asked
+    // for before the pointer came is one of those changes still to show.
     const FileStamp now = fileStamp();
-    if (std::exchange(m_filesSeen, now) == now)
+    const navigation::LiveStep step = navigation::liveStep(now != m_filesSeen || m_filesAsked, m_rowsHeld, m_pointerOnRows);
+    setChangesWaiting(step == navigation::LiveStep::WaitPointer);
+    if (step != navigation::LiveStep::Search)
         return;
+    m_filesSeen = now;
     searchFor("the files changed", true);
 }
 

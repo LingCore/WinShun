@@ -264,6 +264,19 @@ private slots:
         QCOMPARE(followRow(before, request, 0, u"recv"_s, false, false, true).kind, RowFollow::Kind::Wait);
         QCOMPARE(followRow(before, before, 0, u"recv"_s, false, false, true).kind, RowFollow::Kind::Stay);
     }
+
+    // The newest-files list is rewritten by programs writing logs all day: rows
+    // re-sorting under the pointer took the one aimed at away before the click.
+    // With the pointer on the rows they stay and the footer says why.
+    void rowsStayWhileThePointerIsOnThem()
+    {
+        QCOMPARE(liveStep(false, false, false), LiveStep::Idle);
+        QCOMPARE(liveStep(false, true, true), LiveStep::Idle); // nothing came: nothing to say, held or not
+        QCOMPARE(liveStep(true, false, false), LiveStep::Search);
+        QCOMPARE(liveStep(true, false, true), LiveStep::WaitPointer);
+        QCOMPARE(liveStep(true, true, false), LiveStep::Wait); // a menu: quiet, closing it ends the wait
+        QCOMPARE(liveStep(true, true, true), LiveStep::Wait);
+    }
 };
 
 QTEST_GUILESS_MAIN(LauncherNavigationTest)

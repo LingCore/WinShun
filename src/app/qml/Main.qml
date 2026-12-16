@@ -581,6 +581,12 @@ Window {
         property: "rowsHeld"
         value: window.menuOpen
     }
+    Binding { // the pointer on the rows (reading, aiming at one): nor does it re-sort under that
+        target: window.launcher
+        property: "pointerOnRows"
+        value: window.visible && !window.appsMode
+               && (window.panel && window.panelPage ? window.panelPage.pointerOnRows : boxHover.hovered)
+    }
     Binding { // with the fewest rows: kept room for below the window
         target: window.placement
         property: "roomNeeded"
@@ -2222,6 +2228,7 @@ Window {
                     view: boxList
                     listening: window.visible && window.active
                 }
+                HoverHandler { id: boxHover }
                 anchors.fill: parent
                 anchors.topMargin: (window.showHome ? home.height : 0) + window.headingHeight
                 anchors.bottomMargin: window.detailSpace

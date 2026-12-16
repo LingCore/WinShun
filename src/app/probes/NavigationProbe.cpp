@@ -1128,13 +1128,25 @@ const QList<DemoReport> kDemoReports {
     {u"工作/模板"_s, u"报告模板.docx"_s, 64, 210, 10 * 60 + 2, false},
 };
 
+// An index that reads no drive: one a probe may start (--rows-hold) without
+// walking the disks of the machine it runs on.
+IndexService::Options quietIndexOptions()
+{
+    IndexService::Options options;
+    options.content.enabled = false;
+    options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    options.selectedDrives = std::vector<std::wstring> {};
+    options.rescanOnStartup = false;
+    return options;
+}
+
 // The search window (Main.qml) on those files, in a profile of its own,
 // shown off screen at the posters' size; `panel`: the folder panel's layout.
 struct DemoSearch {
     DemoSearch(QQmlEngine* engine, bool panel);
 
     QTemporaryDir profile;
-    IndexService index {profile.filePath(u"index"_s), {}};
+    IndexService index {profile.filePath(u"index"_s), quietIndexOptions()};
     AppCatalog apps;
     SystemCatalog places;
     SearchEngine search {&index, &apps, &places};
@@ -1233,6 +1245,134 @@ bool checkRowStatesPoster(QQmlEngine* engine, const QDir& output)
     check(window->grabWindow().save(output.filePath(u"row-states.png"_s)), u"row states: picture saved"_s);
     window->hide();
     return writeChecks(check, output, u"row-states.json"_s);
+}
+
+namespace {
+// The list itself, end to end, on an index that is written to as the disk is:
+// files coming in with the pointer on the rows leave them as they are and the
+// footer says so (rows-hold-note-*.png); the pointer off them, the list takes
+// the files and the note goes; with the pointer off all along, nothing is said.
+bool rowsHoldLive(QQmlEngine* engine, const QDir& output, bool panel, Checks& check)
+{
+    const QString at = panel ? u"rows hold, panel, live: "_s : u"rows hold, box, live: "_s;
+    DemoSearch demo(engine, panel);
+    check(demo.window != nullptr, at + u"the search window loads: "_s + demo.error);
+    if (!demo.window)
+        return false;
+    QQuickWindow* window = demo.window;
+    Launcher& launcher = demo.launcher;
+    const auto waitFor = [](const auto& ready, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms)
+            turnEvents(20);
+        return ready();
+    };
+    const auto moveTo = [window](const QPointF& scene) {
+        QMouseEvent move(QEvent::MouseMove, scene, window->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        for (int i = 0; i < 2; ++i)
+            settle(window);
+    };
+    const auto noted = [&launcher] { return launcher.statusText().contains(u"有新变化"_s); };
+    demo.index.start();
+    check(waitFor([&] { return demo.index.state() == IndexService::State::Ready; }, 30000), at + u"the index is ready"_s);
+    constexpr qint64 base = 1795132800 + 4 * 86400 - 8 * 3600; // as the demo files
+    const auto files = demo.index.index();
+    EntryId drive;
+    const auto add = [&](int number) {
+        const auto lock = files->writeLock();
+        const EntryId id = files->add(drive, QStringLiteral("实时-%1.txt").arg(number).toStdString(), 0);
+        files->setModified(id, static_cast<FileTime>(base + number * 60));
+        files->setSize(id, packSize(1024));
+    };
+    {
+        const auto lock = files->writeLock();
+        drive = files->addRoot("L:");
+    }
+    for (int i = 1; i <= 3; ++i)
+        add(i);
+    launcher.setLiveRefresh(true);
+    launcher.handleShown();
+    launcher.setQuery(u"实时"_s);
+    check(waitFor([&] { return !launcher.searching() && !launcher.stale() && launcher.results()->count() == 3; }, 10000),
+        at + u"the three files are listed"_s);
+    QQuickItem* rows = item(window->contentItem(), panel ? u"panelResultList"_s : u"launcherResults"_s);
+    check(rows != nullptr, at + u"the rows are drawn"_s);
+    if (!rows)
+        return false;
+    const QPointF onRows = rows->mapToScene(QPointF(rows->width() * 0.5, rows->height() * 0.2));
+    const QPointF offRows(window->width() * 0.5, 28);
+    const QString first = launcher.results()->count() > 0 ? launcher.results()->at(0)->path : QString();
+
+    moveTo(onRows);
+    check(launcher.pointerOnRows(), at + u"the pointer is on the rows"_s);
+    add(4);
+    check(waitFor(noted, 5000), at + u"files came in: the footer says so"_s);
+    waitFor([] { return false; }, 1500); // a refresh that should not come has had its time
+    check(launcher.results()->count() == 3 && launcher.results()->at(0)->path == first,
+        at + u"the rows stayed as they were under the pointer"_s);
+    settle(window);
+    check(window->grabWindow().save(output.filePath(panel ? u"rows-hold-note-panel.png"_s : u"rows-hold-note-box.png"_s)),
+        at + u"picture saved"_s);
+
+    moveTo(offRows);
+    check(waitFor([&] { return launcher.results()->count() == 4; }, 6000), at + u"the pointer off them: the list took the new file"_s);
+    check(waitFor([&] { return !noted(); }, 3000), at + u"and the footer's note is gone"_s);
+
+    bool said = false;
+    add(5);
+    check(waitFor([&] { said = said || noted(); return launcher.results()->count() == 5; }, 6000),
+        at + u"the pointer off them all along: the list took the file by itself"_s);
+    check(!said, at + u"and nothing was said"_s);
+    window->hide();
+    return true;
+}
+} // namespace
+
+// --rows-hold: the pointer on the rows is what keeps a list that changes by
+// itself (自动刷新结果) from re-sorting under it. First the wiring of the real
+// windows, the box's list and the panel's: a move onto the rows sets
+// Launcher::pointerOnRows, a move off them, or the window hidden, clears it.
+// Then the list waiting and saying why (Launcher::watchFiles, with
+// navigation::liveStep), in both layouts.
+bool checkRowsHold(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    for (const bool panel : {false, true}) {
+        const QString at = panel ? u"rows hold, panel: "_s : u"rows hold, box: "_s;
+        DemoSearch demo(engine, panel);
+        check(demo.window != nullptr, at + u"the search window loads: "_s + demo.error);
+        if (!demo.window) return false;
+        QQuickWindow* window = demo.window;
+        const auto moveTo = [window](const QPointF& scene) {
+            QMouseEvent move(QEvent::MouseMove, scene, window->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &move);
+            for (int i = 0; i < 2; ++i)
+                settle(window);
+        };
+        QQuickItem* rows = item(window->contentItem(), panel ? u"panelResultList"_s : u"launcherResults"_s);
+        check(rows != nullptr && demo.launcher.results()->count() >= 3, at + u"the rows are drawn"_s);
+        if (!rows)
+            continue;
+        const QPointF onRows = rows->mapToScene(QPointF(rows->width() * 0.5, rows->height() * 0.2));
+        const QPointF onSearchBox(window->width() * 0.5, 28);
+        check(!demo.launcher.pointerOnRows(), at + u"the pointer is not on them to begin with"_s);
+        moveTo(onRows);
+        check(demo.launcher.pointerOnRows(), at + u"a pointer on the rows holds them"_s);
+        moveTo(onSearchBox);
+        check(!demo.launcher.pointerOnRows(), at + u"a pointer off them lets them go"_s);
+        moveTo(onRows);
+        check(demo.launcher.pointerOnRows(), at + u"a pointer back on them holds them again"_s);
+        window->hide();
+        settle(window);
+        check(!demo.launcher.pointerOnRows(), at + u"the window hidden with the pointer on them lets them go"_s);
+    }
+    for (const bool panel : {false, true}) {
+        if (!rowsHoldLive(engine, output, panel, check))
+            return writeChecks(check, output, u"rows-hold.json"_s) && false;
+    }
+    return writeChecks(check, output, u"rows-hold.json"_s);
 }
 
 namespace {

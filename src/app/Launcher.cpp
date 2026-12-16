@@ -1457,6 +1457,7 @@ void Launcher::handleHidden()
     m_filesAsked = false;
     m_otherAsked = false;
     m_followFiles = false;
+    setChangesWaiting(false); // showing the window searches again
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();

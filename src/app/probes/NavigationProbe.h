@@ -21,6 +21,7 @@ bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output);
 // the third under the pointer, in the --style and scheme given: how the two
 // read on real rows (--row-states, GitHub #474); writes row-states.png.
 bool checkRowStatesPoster(QQmlEngine* engine, const QDir& output);
+bool checkRowsHold(QQmlEngine* engine, const QDir& output);
 bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 bool checkSearchExperience(QQmlEngine* engine, const QDir& output);
 bool checkDialogRuleSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output, const QString& fixture);

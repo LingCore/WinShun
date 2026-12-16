@@ -21,6 +21,8 @@ Item {
     required property Placement placement
     property NameTip nameTip: null // the window's, for a name or folder cut short (Main.qml)
     readonly property var view: launcher.gallery ? gallery : list
+    // The pointer is on the rows: the list stays as it is under it (Launcher.pointerOnRows).
+    readonly property bool pointerOnRows: launcher.gallery ? gallery.pointerOnRows : listHover.hovered
     readonly property alias searchBar: bar
     readonly property int rowHeight: launcher.gallery ? gallery.cellHeight : Theme.panelRowHeight
     readonly property int gridColumns: launcher.gallery ? gallery.columns : 1
@@ -1358,6 +1360,7 @@ Item {
         Behavior on opacity { enabled: SystemTheme.animations && (panel.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
         model: visible ? panel.launcher.results : null
         boundsBehavior: Flickable.StopAtBounds
+        HoverHandler { id: listHover }
         // One highlight for the current row, the list's own (the others the
         // mouse is on or that are chosen draw theirs, PanelRow.qml); it
         // slides as long as the style says (Theme.rowSlide, 0: it jumps).

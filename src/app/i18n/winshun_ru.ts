@@ -19138,6 +19138,10 @@
         <translation>Эта строка только что изменилась. Проверьте, затем кликните снова</translation>
     </message>
     <message>
+        <source>有新变化，鼠标移开后刷新</source>
+        <translation>Есть изменения. Список обновится, когда вы уберёте указатель</translation>
+    </message>
+    <message>
         <source>打开所在位置</source>
         <translation>Открыть расположение файла</translation>
     </message>

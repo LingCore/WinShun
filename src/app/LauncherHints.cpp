@@ -708,6 +708,18 @@ void Launcher::finishLeftOut(bool stopped)
     flash(said);
 }
 
+// A message of the moment (flash) first. Else the status; with files changed
+// under the pointer (自动刷新结果), the rows wait for it to leave, and it says so.
+QString Launcher::statusText() const
+{
+    if (!m_flash.isEmpty())
+        return m_flash;
+    if (!m_changesWaiting)
+        return m_status;
+    const QString waiting = tr("有新变化，鼠标移开后刷新");
+    return m_status.isEmpty() ? waiting : m_status + u" · "_s + waiting;
+}
+
 void Launcher::refreshStatus()
 {
     // Only what is worth reading: the left of the footer is the order's

@@ -295,8 +295,8 @@ void Launcher::searchAgainNow()
         m_filesAsked = m_otherAsked = false; // showing the window searches again anyway
         return;
     }
-    if (m_rowsHeld && !m_otherAsked) {
-        m_searchAgain.start(100); // a menu opened on a row meanwhile
+    if ((m_rowsHeld || m_pointerOnRows) && !m_otherAsked) {
+        m_searchAgain.start(100); // a menu opened on a row, or the pointer came onto them, meanwhile
         return;
     }
     m_lastSearchAgain.start();
@@ -348,6 +348,10 @@ void Launcher::search(bool more)
     m_contentDebounce.stop();
     m_slowSearch.stop();
     m_searchSlow = false;
+    if (m_liveRefresh) { // the rows are of the files as they are now: nothing is waiting to show (nor again, as it was)
+        m_filesSeen = fileStamp();
+        setChangesWaiting(false);
+    }
     const QString text = searchText();
     // Sorted another way, or the other start list, the rows are new ones
     // (the first is selected). So is a plugin command's list in place of

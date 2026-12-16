@@ -19025,6 +19025,10 @@ Run it with normal rights to preview this file</translation>
         <translation>That row just changed. Check it, then click again</translation>
     </message>
     <message>
+        <source>有新变化，鼠标移开后刷新</source>
+        <translation>Changes waiting. The list refreshes when the pointer moves off</translation>
+    </message>
+    <message>
         <source>打开所在位置</source>
         <translation>Open file location</translation>
     </message>

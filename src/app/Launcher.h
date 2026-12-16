@@ -86,6 +86,10 @@ class Launcher : public QObject {
     // A menu is open on a row (Main.qml): the list is not refreshed by itself
     // under it (自动刷新结果).
     Q_PROPERTY(bool rowsHeld MEMBER m_rowsHeld FINAL)
+    // The pointer is on the list (Main.qml): the rows are being read or aimed
+    // at, so they stay as they are too, and the footer says when files
+    // changed meanwhile (自动刷新结果).
+    Q_PROPERTY(bool pointerOnRows READ pointerOnRows WRITE setPointerOnRows FINAL)
     // Settings::favoriteTiles: with nothing typed in 全部, the favorites'
     // rows are the first tileRows rows, drawn as tiles over the list
     // (Main.qml), which leaves them out; favoriteTiles holds their copies.
@@ -571,7 +575,9 @@ public:
     // A tile held and dropped on another's place: the favorites' order
     // changed so (Favorites::move).
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
-    QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
+    QString statusText() const;
+    bool pointerOnRows() const { return m_pointerOnRows; }
+    void setPointerOnRows(bool on);
     bool runPrompt() const;
     QString runFolder() const;
     bool runTyped() const { return !m_keyword && runLine(); }
@@ -2153,9 +2159,12 @@ private:
     };
     FileStamp fileStamp() const;
     void watchFiles();
+    void setChangesWaiting(bool waiting);
     bool newestOnTop() const; // the list is by time, the latest first
     bool m_liveRefresh = false;
     bool m_rowsHeld = false; // a row's menu is open (Main.qml): the rows stay as they are
+    bool m_pointerOnRows = false; // the pointer is on the rows (Main.qml): they stay as they are
+    bool m_changesWaiting = false; // files changed under the pointer: the footer says so (statusText)
     FileStamp m_filesSeen;
     // Why searchAgainNow calls search(): files changed, or that and no more.
     enum class Refresh : std::uint8_t { No, Files, FilesOnly };

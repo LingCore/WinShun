@@ -143,4 +143,22 @@ inline RowFollow followRow(const QStringList& before, const QStringList& after, 
     return {RowFollow::Kind::Move, at};
 }
 
+// 自动刷新结果 (Launcher::watchFiles, every half second with the window up and
+// files listed): what to do with the files changed since the list was last
+// looked at. Idle: none changed. Search: search again. Wait: changed, but a
+// menu is open on a row, the rows stay and nothing is said (closing it is
+// what ends it). WaitPointer: changed, but the pointer is on the rows (being
+// read, aimed at, about to click): they stay, and the footer says something
+// is waiting, until the pointer leaves.
+enum class LiveStep { Idle, Search, Wait, WaitPointer };
+
+inline LiveStep liveStep(bool changed, bool menuOpen, bool pointerOnRows) noexcept
+{
+    if (!changed)
+        return LiveStep::Idle;
+    if (menuOpen)
+        return LiveStep::Wait;
+    return pointerOnRows ? LiveStep::WaitPointer : LiveStep::Search;
+}
+
 } // namespace ws::navigation
