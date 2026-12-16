@@ -7227,8 +7227,8 @@
         <translation>Свернуть до поискового поля</translation>
     </message>
     <message>
-        <source>展开为搜索面板</source>
-        <translation>Развернуть в панель поиска</translation>
+        <source>展开为搜索面板；呼出键再按一次也能展开（设置 › 快捷键）</source>
+        <translation>Развернуть в панель поиска; то же делает повторное нажатие горячей клавиши (Настройки › Горячие клавиши)</translation>
     </message>
     <message>
         <source>搜索 %1</source>

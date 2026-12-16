@@ -866,7 +866,7 @@ Item {
         dpr: bar.dpr
         glyph: bar.panelMode ? "\uE73F" : "\uE740" // BackToWindow, FullScreen
         glyphName: "searchExpandGlyph"
-        tip: bar.panelMode ? qsTr("收回搜索框") : qsTr("展开为搜索面板")
+        tip: bar.panelMode ? qsTr("收回搜索框") : qsTr("展开为搜索面板；呼出键再按一次也能展开（设置 › 快捷键）")
         shortcut: "Ctrl+E"
         onClicked: bar.launcher.togglePanel()
     }
