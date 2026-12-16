@@ -293,12 +293,20 @@
         <translation>Боковая кнопка (Вперед)</translation>
     </message>
     <message>
-        <source>画出轨迹和将要做的事</source>
-        <translation>Рисуйте траекторию и то, что она сделает</translation>
+        <source>画出轨迹</source>
+        <translation>Рисовать траекторию</translation>
     </message>
     <message>
-        <source>画的时候显示轨迹和它要做什么；也管“已复制”这类小提示</source>
-        <translation>При рисовании показывается траектория и действие; также отображаются мелкие подсказки, например, «Скопировано»</translation>
+        <source>画的时候显示鼠标走过的线，屏幕边上的小标记也归它</source>
+        <translation>Показывает линию, по которой идёт указатель; также метку у края экрана</translation>
+    </message>
+    <message>
+        <source>显示文字提示</source>
+        <translation>Показывать текстовые подсказки</translation>
+    </message>
+    <message>
+        <source>画的时候说明松手会做什么；做完后“已复制”这类小提示也归它</source>
+        <translation>Пишет, что произойдёт при отпускании кнопки; также мелкие заметки вроде «Скопировано»</translation>
     </message>
     <message>
         <source>全屏的程序里也用手势</source>

@@ -248,6 +248,16 @@ void GestureEditor::setTrail(bool on)
     emit saveRequested({{u"trail"_s, on}});
 }
 
+void GestureEditor::setHints(bool on)
+{
+    if (m_hints == on)
+        return;
+    m_hints = on;
+    remember(m_pendingHints, onOff(on));
+    emit hintsChanged();
+    emit saveRequested({{u"hints"_s, on}});
+}
+
 void GestureEditor::setFullScreen(bool on)
 {
     if (m_fullScreen == on)
@@ -456,6 +466,7 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
         }
     };
     flag("trail", m_trail, m_pendingTrail, m_heardTrail, &GestureEditor::trailChanged);
+    flag("hints", m_hints, m_pendingHints, m_heardHints, &GestureEditor::hintsChanged);
     flag("fullScreen", m_fullScreen, m_pendingFullScreen, m_heardFullScreen, &GestureEditor::fullScreenChanged);
     flag("bar", m_bar, m_pendingBar, m_heardBar, &GestureEditor::barChanged);
     flag("barOnly", m_barOnly, m_pendingBarOnly, m_heardBarOnly, &GestureEditor::barOnlyChanged);

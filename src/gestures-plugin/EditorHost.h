@@ -3,10 +3,10 @@
 // front), hands it the settings and the look as JSON lines on its stdin, and
 // reads what it changes from its stdout. Lines, one JSON object each, UTF-8:
 //   plugin -> window  {"type":"init" | "settings", "rules":"<rules JSON>", "buttons":"right,middle", "exclude":"a.exe;b.exe",
-//                      "trail":true, "fullScreen":false, "paused":false, "taken":["key:Ctrl+Alt+T"], "appearance":{…}}
+//                      "trail":true, "hints":true, "fullScreen":false, "paused":false, "taken":["key:Ctrl+Alt+T"], "appearance":{…}}
 //                     {"type":"appearance", "appearance":{…}}   {"type":"show"}   {"type":"quit"}
 //                     ("taken": the rules' shortcuts another program holds)
-//   window -> plugin  {"type":"save", "rules":"…"} / {"buttons":"…"} / {"exclude":"…"} / {"trail":true} / {"fullScreen":false} / {"bar":true} / {"altDrag":true}
+//   window -> plugin  {"type":"save", "rules":"…"} / {"buttons":"…"} / {"exclude":"…"} / {"trail":true} / {"hints":true} / {"fullScreen":false} / {"bar":true} / {"altDrag":true}
 //                     (any of them in one line, EditorWire.h)   {"type":"pause", "paused":true}
 //                     {"type":"recording", "recording":true}: a key is being recorded (the shortcuts let go)
 // The window saves each change at once; there is no OK or Cancel. Its
@@ -41,7 +41,7 @@ public:
     EditorHost(const EditorHost&) = delete;
     EditorHost& operator=(const EditorHost&) = delete;
 
-    // Starts the window with `state` (rules, buttons, exclude, trail, fullScreen, paused, appearance), or
+    // Starts the window with `state` (rules, buttons, exclude, trail, hints, fullScreen, paused, appearance), or
     // brings the one there to the front. False when it could not be started.
     bool show(winshun::Json state);
     // The settings (and what is paused) changed: the window learns it. Nothing when it is not open.

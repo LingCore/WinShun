@@ -293,12 +293,20 @@
         <translation>Side 2 (Forward)</translation>
     </message>
     <message>
-        <source>画出轨迹和将要做的事</source>
-        <translation>Draw the trail and what it will do</translation>
+        <source>画出轨迹</source>
+        <translation>Draw the trail</translation>
     </message>
     <message>
-        <source>画的时候显示轨迹和它要做什么；也管“已复制”这类小提示</source>
-        <translation>Shows the trail and what the gesture will do while you draw; also the small notes such as “Copied”</translation>
+        <source>画的时候显示鼠标走过的线，屏幕边上的小标记也归它</source>
+        <translation>Shows the line the pointer takes while you draw; also the small mark at a screen's edge</translation>
+    </message>
+    <message>
+        <source>显示文字提示</source>
+        <translation>Show text hints</translation>
+    </message>
+    <message>
+        <source>画的时候说明松手会做什么；做完后“已复制”这类小提示也归它</source>
+        <translation>Says what letting go will do while you draw; also the small notes such as “Copied” afterwards</translation>
     </message>
     <message>
         <source>全屏的程序里也用手势</source>

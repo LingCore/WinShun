@@ -514,7 +514,10 @@ struct Settings {
     bool cornersInExcluded = false;
     int cornerDwellMs = kDefaultCornerDwellMs; // clampCornerDwell()
     std::vector<MouseButton> buttons = defaultTriggerButtons(); // enabled trigger buttons
-    bool trail = true; // draw the trail and the hint
+    bool trail = true; // draw the line of the drag (and the mark at a screen's edge)
+    // The words: what the drag will do, by the line's end, and the small notes ("Copied"). Apart from the
+    // trail since #747; before, the trail's switch held both.
+    bool hints = true;
     bool fullScreen = false; // gestures, corners and edges over a full-screen window too
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
     bool bar = false; // the bar of buttons by words just selected (划词工具条)

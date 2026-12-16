@@ -30,6 +30,7 @@ class GestureEditor : public QObject {
     // Counts every change of the rules: a binding that reads it reads them again.
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(bool trail READ trail WRITE setTrail NOTIFY trailChanged)
+    Q_PROPERTY(bool hints READ hints WRITE setHints NOTIFY hintsChanged) // the words: what the drag will do, "Copied"
     Q_PROPERTY(bool fullScreen READ fullScreen WRITE setFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(bool bar READ bar WRITE setBar NOTIFY barChanged) // the toolbar by words selected
     Q_PROPERTY(bool barOnly READ barOnly WRITE setBarOnly NOTIFY barOnlyChanged)
@@ -60,6 +61,7 @@ public:
     bool chinese() const { return m_chinese; }
     int revision() const { return m_revision; }
     bool trail() const { return m_trail; }
+    bool hints() const { return m_hints; }
     bool fullScreen() const { return m_fullScreen; }
     bool bar() const { return m_bar; }
     bool barOnly() const { return m_barOnly; }
@@ -83,6 +85,7 @@ public:
     QStringList taken() const { return m_taken; }
 
     void setTrail(bool on);
+    void setHints(bool on);
     void setFullScreen(bool on);
     void setPaused(bool on);
     void setBrightnessStep(int step);
@@ -92,7 +95,7 @@ public:
     void setChinese(bool chinese);
     void setWindow(QWindow* window) { m_window = window; }
 
-    // What the plugin says: {rules, buttons, exclude, trail, fullScreen, paused, taken}. `first`: the window was just
+    // What the plugin says: {rules, buttons, exclude, trail, hints, fullScreen, paused, taken}. `first`: the window was just
     // opened, everything is taken as it is; later what differs from what this window saved is
     // taken (an edit made here is not undone by the answer to an earlier one).
     void applyState(const QJsonObject& state, bool first);
@@ -146,6 +149,7 @@ signals:
     void chineseChanged();
     void revisionChanged();
     void trailChanged();
+    void hintsChanged();
     void fullScreenChanged();
     void barChanged();
     void barOnlyChanged();
@@ -163,7 +167,7 @@ signals:
     void shortcutFocused(int sourceRow);
     void takenChanged();
     void recordingRequested(bool recording);
-    // Values to keep, as the plugin's settings name them: rules, buttons, exclude, trail, fullScreen.
+    // Values to keep, as the plugin's settings name them: rules, buttons, exclude, trail, hints, fullScreen.
     void saveRequested(const QJsonObject& values);
     void pauseRequested(bool paused);
 
@@ -180,6 +184,7 @@ private:
     bool m_chinese = true;
     int m_revision = 0;
     bool m_trail = true;
+    bool m_hints = true;
     bool m_fullScreen = false;
     bool m_bar = false;
     QStringList m_pendingBar;
@@ -205,6 +210,7 @@ private:
     QStringList m_pendingButtons;
     QStringList m_pendingExclude;
     QStringList m_pendingTrail;
+    QStringList m_pendingHints;
     QStringList m_pendingFullScreen;
     QStringList m_pendingPaused;
     QStringList m_pendingBrightnessStep;
@@ -217,6 +223,7 @@ private:
     QString m_heardButtons;
     QString m_heardExclude;
     QString m_heardTrail;
+    QString m_heardHints;
     QString m_heardFullScreen;
     QString m_heardPaused;
     QString m_heardBrightnessStep;

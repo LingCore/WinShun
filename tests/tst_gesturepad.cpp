@@ -79,7 +79,7 @@ private slots:
         using ws::gestureseditor::GestureEditor;
         GestureEditor editor;
         editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()},
-                              {u"trail"_s, true}, {u"fullScreen"_s, false}},
+                              {u"trail"_s, true}, {u"hints"_s, true}, {u"fullScreen"_s, false}},
             true);
         winshun::Json kept = winshun::Json::Object {};
         int lost = 0;
@@ -108,6 +108,10 @@ private slots:
 
         editor.setTrail(false);
         QVERIFY(kept["trail"].isBool() && !kept["trail"].toBool());
+        // GitHub #747: the words are their own switch, apart from the trail.
+        QVERIFY(!kept.has("hints"));
+        editor.setHints(false);
+        QVERIFY(kept["hints"].isBool() && !kept["hints"].toBool() && !editor.hints());
         editor.setFullScreen(true);
         QVERIFY(kept["fullScreen"].toBool());
         editor.addExcluded(u"mstsc.exe"_s);
@@ -288,7 +292,7 @@ private slots:
 
         // The properties this walks are the settings (a guard against walking nothing).
         QVERIFY2(tried.contains(u"cornersInExcluded"_s) && tried.contains(u"cornerDelay"_s) && tried.contains(u"trail"_s)
-                && tried.contains(u"brightnessStep"_s),
+                && tried.contains(u"hints"_s) && tried.contains(u"brightnessStep"_s),
             qPrintable(tried.join(u',')));
     }
 };

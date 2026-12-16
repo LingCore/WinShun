@@ -294,8 +294,8 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             if (type == u"settings") {
                 editor.applyState(message, false);
                 if (selftest) {
-                    say(u"selftest: state trail=%1 fullScreen=%2 paused=%3 buttons=%4 excluded=%5 rules=%6"_s.arg(editor.trail())
-                            .arg(editor.fullScreen()).arg(editor.paused()).arg(editor.buttons().join(u','), editor.excluded().join(u','),
+                    say(u"selftest: state trail=%1 hints=%2 fullScreen=%3 paused=%4 buttons=%5 excluded=%6 rules=%7"_s.arg(editor.trail())
+                            .arg(editor.hints()).arg(editor.fullScreen()).arg(editor.paused()).arg(editor.buttons().join(u','), editor.excluded().join(u','),
                                 QString::fromStdString(gestures::rulesJson(editor.rules()->saved()))));
                 }
             } else if (type == u"appearance") {
@@ -521,6 +521,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             editor.setAction(0, u"builtin"_s, u"refresh"_s, QString());
             editor.toggleButton(u"x1"_s);
             editor.setTrail(false);
+            editor.setHints(false);
             editor.setFullScreen(true);
             editor.addExcluded(u"Notepad.EXE"_s);
             editor.setPaused(true);

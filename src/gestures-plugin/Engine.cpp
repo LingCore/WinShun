@@ -1243,7 +1243,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         m_gesture = drawn ? std::move(drawn->gesture) : std::string();
         m_loose = drawn ? std::move(drawn->loose) : std::string();
         m_slant = drawn ? std::move(drawn->slant) : std::string();
-        if (!shared()->settings.trail)
+        if (!shared()->settings.trail && !shared()->settings.hints)
             return 0;
         m_dirty = true;
         if (!m_timer) {
@@ -1327,7 +1327,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         if (m_pending) {
             ::KillTimer(window, kPendingTimer);
             finish(taken(m_pendingGesture, m_pendingLoose, m_pendingSlant), m_pendingEnd);
-        } else if (m_drawing && shared()->settings.trail) {
+        } else if (m_drawing && shared()->settings.hints) {
             render(); // the hint may say something else now
         }
         return 0;
@@ -1605,7 +1605,8 @@ Gdiplus::REAL widthOf(Gdiplus::Graphics& g, const std::wstring& text, const Gdip
 } // namespace
 
 // The trail and, once it has a direction (or a button chord), the hint: the
-// arrows/buttons and what they do. The window covers only them, not the screen.
+// arrows/buttons and what they do. Each has its switch (the trail, the words: #747);
+// the window covers only what is drawn, not the screen.
 void Engine::render()
 {
     m_dirty = false;
@@ -1614,9 +1615,12 @@ void Engine::render()
     const std::shared_ptr<const Shared> s = shared();
     const Look& look = s->look;
     const float pen = static_cast<float>(4 * m_scale);
+    const bool trailed = s->settings.trail && m_points.size() >= 2;
 
-    RECT box {m_points[0].x, m_points[0].y, m_points[0].x, m_points[0].y};
-    for (const POINT& p : m_points) {
+    // The trail's room; with it off the hint's alone, by the last point.
+    RECT box {m_points.back().x, m_points.back().y, m_points.back().x, m_points.back().y};
+    for (std::size_t i = s->settings.trail ? 0 : m_points.size() - 1; i < m_points.size(); ++i) {
+        const POINT& p = m_points[i];
         box.left = std::min(box.left, p.x);
         box.top = std::min(box.top, p.y);
         box.right = std::max(box.right, p.x);
@@ -1630,10 +1634,17 @@ void Engine::render()
     // does something, grey when not), then the corner in the caption colour,
     // what it does in the text colour and the words in the caption colour.
     // A slant alone reads as no direction (it favours neither axis): what it is taken as says whether there is a hint.
-    std::string read = taken(m_gesture, m_loose, m_slant);
-    if (read.empty())
+    std::string read = s->settings.hints ? taken(m_gesture, m_loose, m_slant) : std::string();
+    if (read.empty() && s->settings.hints)
         read = m_slant; // a slant not set is said too ("↗ 没有设置"): with no word of it, slants looked unsupported
     const bool hinted = !read.empty();
+    if (!trailed && !hinted) { // nothing to draw now (the words off and no line yet, or no hint yet): what was drawn goes
+        if (m_shown) {
+            ::ShowWindow(m_window, SW_HIDE);
+            m_shown = false;
+        }
+        return;
+    }
     const Hint hint = hinted ? hintFor(read) : Hint {};
     const auto px = [this](double logical) { return static_cast<Gdiplus::REAL>(std::round(logical * m_scale)); };
     Gdiplus::FontFamily textFamily(look.chinese ? L"Microsoft YaHei UI" : L"Segoe UI");
@@ -1719,7 +1730,7 @@ void Engine::render()
         g.Clear(Gdiplus::Color(0, 0, 0, 0));
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-        if (m_points.size() >= 2) {
+        if (trailed) {
             std::vector<Gdiplus::PointF> points;
             points.reserve(m_points.size());
             for (const POINT& p : m_points)
@@ -2062,7 +2073,7 @@ NoteIcon triggerIcon(std::string_view on)
 // `lead` (a trigger and " · ") is said quietly before `text`.
 void Engine::note(POINT at, NoteIcon icon, const std::wstring& text, const std::wstring& lead)
 {
-    if (shared()->settings.trail && !text.empty())
+    if (shared()->settings.hints && !text.empty())
         m_cards.flash(at, icon, lead, text);
 }
 
@@ -2204,7 +2215,7 @@ void Engine::triggered(std::string_view on, POINT at)
 }
 
 // The mark on the side the pointer is pushed against (-1: none), where the
-// wheel does something; not shown with the trail and the notes turned off.
+// wheel does something; a drawing, so with the trail's switch (the words' is the note's).
 void Engine::markEdge(int edge, POINT at)
 {
     const std::shared_ptr<const Shared> s = shared();

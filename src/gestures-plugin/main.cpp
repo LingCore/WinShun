@@ -100,6 +100,8 @@ gestures::Settings settingsFrom(const Json& s)
     out.buttons = gestures::parseTriggerButtons(s["buttons"].toString());
     if (s["trail"].isBool())
         out.trail = s["trail"].toBool();
+    // The words had no switch of their own before #747: the trail's held both (keepOldSettings writes it).
+    out.hints = s["hints"].toBool(out.trail);
     if (s["fullScreen"].isBool())
         out.fullScreen = s["fullScreen"].toBool();
     if (s["cornersInExcluded"].isBool())
@@ -140,6 +142,7 @@ protected:
     void initialized() override
     {
         keepOldSettings(settings());
+        keepWordsSwitch(settings());
         gestures::EngineOptions o;
         o.log = [this](const std::string& text) { log("info", text); };
         o.showSearch = [this] { showSearch(); };
@@ -334,6 +337,7 @@ private:
         state.set("buttons", gestures::formatTriggerButtons(g.buttons));
         state.set("exclude", s["exclude"].toString());
         state.set("trail", g.trail);
+        state.set("hints", g.hints);
         state.set("fullScreen", g.fullScreen);
         state.set("cornersInExcluded", g.cornersInExcluded);
         state.set("altDrag", g.altDrag);
@@ -365,6 +369,14 @@ private:
             values.set(slot.key, winshun::utf8(slot.fallback));
         updateSettings(std::move(values));
         log("info", "1.0's gestures kept as rules");
+    }
+
+    // #747: the words got a switch of their own. Whoever had the trail off had the words off with it:
+    // written once from the old switch, so that turning the trail on or off later moves nothing else.
+    void keepWordsSwitch(const Json& s)
+    {
+        if (!s["hints"].isBool())
+            updateSettings(Json::Object {{"hints", s["trail"].toBool(true)}});
     }
 
     gestures::Look look() const

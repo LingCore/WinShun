@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The card's own options, here too: the trail, full-screen programs, pausing,
+// The card's own options, here too: the trail and the words, full-screen programs, pausing,
 // the programs left alone; and putting the gestures back as they came.
 // The column its sections read (see SettingsSection.qml).
 Column {
@@ -57,14 +57,24 @@ Column {
                 }
             }
         }
-        SettingRow {
-            title: qsTr("画出轨迹和将要做的事")
-            description: qsTr("画的时候显示轨迹和它要做什么；也管“已复制”这类小提示")
+        SettingRow { // GitHub #747: the line and the words are two switches
+            title: qsTr("画出轨迹")
+            description: qsTr("画的时候显示鼠标走过的线，屏幕边上的小标记也归它")
 
             ToggleSwitch {
                 dpr: page.dpr
                 checked: page.editor.trail
                 onToggled: (on) => page.editor.trail = on
+            }
+        }
+        SettingRow {
+            title: qsTr("显示文字提示")
+            description: qsTr("画的时候说明松手会做什么；做完后“已复制”这类小提示也归它")
+
+            ToggleSwitch {
+                dpr: page.dpr
+                checked: page.editor.hints
+                onToggled: (on) => page.editor.hints = on
             }
         }
         SettingRow {
