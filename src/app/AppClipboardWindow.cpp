@@ -610,6 +610,24 @@ void App::routedForeground(HWND window)
             ::SetForegroundWindow(m_keyRouterTarget);
         return;
     }
+    // A window nobody can see took it: no switch to another program, as for
+    // the launcher (launcherLostFront). WPS's table program, started by its
+    // previewer for a copied .xlsx, activates three before it shows any. The
+    // front goes back to the program the keys come from; a window that is to
+    // be seen, should one come, is told of by itself. Not for ever.
+    constexpr int kTakenBackMost = 8;
+    if (!::IsWindowVisible(window) && m_clipOver.takenBack < kTakenBackMost) {
+        const HWND front = ::GetForegroundWindow();
+        const bool back = !front || ::GetAncestor(front, GA_ROOT) == m_keyRouterTarget; // gone again, or none for a moment
+        if (back || (win::hiddenWindowInFront() && m_keyRouterTarget && ::SetForegroundWindow(m_keyRouterTarget))) {
+            ++m_clipOver.takenBack;
+            diagnostics::record(u"clipboard-kept"_s,
+                {{u"from"_s, u"hidden-window"_s}, {u"by_itself"_s, back},
+                    {u"shown_ms"_s, static_cast<qint64>(::GetTickCount64() - m_clipOver.at)},
+                    {u"taken_back"_s, m_clipOver.takenBack}});
+            return;
+        }
+    }
     // The game it opened over left full screen for it and minimized itself:
     // the front moved by the panel's own doing. It stays, with the focus (no
     // program left to route the keys from), and pastes into the game, which
