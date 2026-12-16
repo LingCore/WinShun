@@ -16,6 +16,8 @@ Item {
     property string tip: ""
     // Long segmented choices go below the explanation when they would squeeze it.
     property bool stackControl: trailingRow.implicitWidth > content.width * 0.66
+    // All the width a control has, which ScopeTabs reads: wider than this, its tabs go on lines.
+    readonly property real controlRoom: content.width
     default property alias trailing: trailingRow.data
     property alias body: bodyColumn.data
     property bool bodyShown: true // false: no room is kept for a body with nothing to show now

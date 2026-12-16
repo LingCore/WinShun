@@ -15,6 +15,11 @@ import WinShun
 // keyword has the list: 全部 › [icon] 结束进程, with `pluginLabel` and
 // `pluginIcon` (an image URL); the chip is current as long as it shows,
 // and clicking it is pluginClicked (the launcher leaves the keyword).
+//
+// In a SettingRow, whose controlRoom is all the width a control has, tabs that
+// are wider than that go on lines (`wrapped`): each line is a track of its
+// own, with the same words, so that nothing is cut off in the narrowest
+// window or in a language with long words.
 Rectangle {
     id: tabs
 
@@ -49,15 +54,131 @@ Rectangle {
     readonly property bool segmentedPart: !multiSelect
     property int hoveredIndex: -1
     property int pressedIndex: -1
-    property var segments: [] // [{x, width, label}] of each tab in the part, laid out here; label = the words' part of it, before a chip
-    function placeSegments() {
-        const list = []
-        for (let i = 0; i < tabRepeater.count; ++i) {
-            const tab = tabRepeater.itemAt(i)
-            if (tab)
-                list.push({ x: row.x + tab.x, width: tab.width, label: tab.labelWidth })
+    // The tabs are laid out here (placeSegments), not by a Row, so that they can go on lines.
+    // `place`: where each is in `row` ({x, y, line, local: its number in its line}); `lines`: of each
+    // line the number of tabs, where its track is in this item (trackX, trackWidth; -1: as wide as this
+    // item) and its segments in the part's terms ([{x, width, label}] of each tab; label = the words'
+    // part of it, before a chip).
+    property var place: []
+    property var lines: [{ count: 0, trackX: 0, trackWidth: -1, segments: [] }]
+    property real naturalWidth: 0 // the tabs on one line, without the margin: what implicitWidth says, wrapped or not
+    property real contentWidth: 0 // what `row` is: the tabs on one line, or the room less the margin when wrapped
+    // Lines of the full tab height; one line as high as the tabs are shown (a host may hold them lower).
+    readonly property real contentHeight: lines.length > 1 ? lines.length * tabHeight + (lines.length - 1) * lineGap : shownTabHeight
+    property string placed // what placeSegments last laid out, to skip a repeat
+    readonly property int margin: 3 // around the tabs, inside the track
+    readonly property int tabGap: 2
+    readonly property int lineGap: 4
+
+    // All the width the host gives a control (SettingRow.controlRoom); 0: it says none, and the tabs
+    // are as wide as their words.
+    function roomOf(host: var): real {
+        for (let p = host; p; p = p.parent) {
+            if (p.controlRoom !== undefined)
+                return p.controlRoom
         }
-        segments = list
+        return 0
+    }
+    readonly property real room: roomOf(tabs.parent)
+    // Wider than the room: on lines. Tabs that are over by a little (`slack`, in the card's padding)
+    // stay on one, as they were before there were lines; once on lines they are back on one only
+    // when they fit the room itself, so that the current tab's bolder words cannot send them back and forth.
+    readonly property int slack: 12
+    property bool wrapped: false
+    onRoomChanged: placeSegments()
+    onWidthChanged: placeSegments() // a host that sets the width: the row is centred in it, the part's segments with it
+    Component.onCompleted: placeSegments()
+
+    readonly property int currentTab: {
+        for (let i = 0; i < labels.length; ++i) {
+            if (i === current || (i === subOf && subLabel.length > 0 && current === subValue))
+                return i
+        }
+        return -1
+    }
+    // A tab's number in the track of its own line; with the tabs on one line, its own.
+    function localOf(line: int, index: int): int {
+        if (index < 0)
+            return -1
+        if (!wrapped)
+            return line === 0 ? index : -1
+        const spot = place[index]
+        return spot && spot.line === line ? spot.local : -1
+    }
+    // What the part says of a tab (labelColor and the like), from the track of its line.
+    function partCall(index: int, name: string, fallback: var): var {
+        const spot = wrapped ? place[index] : null
+        const hook = !spot || spot.line === 0 ? track : moreTracks.itemAt(spot.line - 1)
+        return hook ? hook.call(name, [spot ? spot.local : index], fallback) : fallback
+    }
+
+    // Not again from what it itself sets (the width, when it wraps): it has all of that already.
+    property bool placing: false
+    function placeSegments() {
+        if (placing)
+            return
+        placing = true
+        try {
+            layOut()
+        } finally {
+            placing = false
+        }
+    }
+    function layOut() {
+        const count = tabRepeater.count
+        const widths = []
+        const words = []
+        let natural = 0
+        for (let i = 0; i < count; ++i) {
+            const tab = tabRepeater.itemAt(i)
+            widths.push(tab ? tab.width : 0)
+            words.push(tab ? tab.labelWidth : 0)
+            natural += widths[i] + (i > 0 ? tabGap : 0)
+        }
+        const fit = room - 2 * margin
+        if (room > 0 && natural > fit + slack)
+            wrapped = true
+        else if (wrapped && natural <= fit)
+            wrapped = false
+        const limit = wrapped ? fit : Infinity
+        const pitch = tabHeight + lineGap
+        const spots = []
+        const made = []
+        let x = 0
+        let line = 0
+        for (let i = 0; i < count; ++i) {
+            if (x > 0 && x + widths[i] > limit) {
+                x = 0
+                ++line
+            }
+            if (!made[line])
+                made[line] = { count: 0, left: x, right: x, segments: [] }
+            const own = made[line]
+            spots.push({ x: x, y: line * pitch, line: line, local: own.count })
+            own.segments.push({ x: x, width: widths[i], label: words[i] })
+            ++own.count
+            own.right = x + widths[i]
+            x += widths[i] + tabGap
+        }
+        if (made.length === 0)
+            made.push({ count: 0, left: 0, right: 0, segments: [] })
+        const rowWidth = wrapped ? fit : natural
+        const rowX = tabs.onPixel((tabs.width - rowWidth) / 2)
+        for (const own of made) {
+            // On one line the track is the item's whole width, as it always was; on lines, each its tabs'.
+            own.trackX = wrapped ? rowX + own.left - margin : 0
+            own.trackWidth = wrapped ? own.right - own.left + 2 * margin : -1
+            for (const segment of own.segments)
+                segment.x += rowX - own.trackX
+        }
+        const signature = JSON.stringify([spots, made, rowWidth, natural, line])
+        if (signature === placed)
+            return
+        placed = signature
+        place = spots
+        lines = made
+        naturalWidth = natural
+        contentWidth = rowWidth
     }
 
     // Labels on whole device pixels (see SearchBar.onPixel): centred, at 150 %
@@ -77,40 +198,62 @@ Rectangle {
     readonly property int bodySize: scaled ? Theme.uiBody : Theme.fontBody
     readonly property int captionSize: scaled ? Theme.uiCaption : Theme.fontCaption
 
-    implicitWidth: row.implicitWidth + 6
-    implicitHeight: tabHeight + 6
+    // implicitWidth stays what the tabs need on one line, as hosts that choose between these tabs and
+    // a drop-down by it expect (PluginDevSection, PluginCard); wrapped, the width is the room.
+    implicitWidth: naturalWidth + 2 * margin
+    width: wrapped ? room : implicitWidth
+    implicitHeight: lines.length > 1 ? lines.length * tabHeight + (lines.length - 1) * lineGap + 2 * margin : tabHeight + 6
     radius: Theme.largeCardRadius
     color: segmentedPart ? "transparent" : Theme.track
 
     Hook { // over the tabs' row, not the margin around it: a hover fill as tall as a tab
         id: track
+        readonly property var ownLine: tabs.lines[0]
+        x: tabs.wrapped ? ownLine.trackX : 0
         y: row.y
-        width: parent.width
+        width: tabs.wrapped ? ownLine.trackWidth : parent.width
         height: tabs.shownTabHeight
         visible: tabs.segmentedPart
         part: tabs.segmentedPart ? Theme.segmented : null
-        count: tabs.labels.length
-        currentIndex: {
-            for (let i = 0; i < tabs.labels.length; ++i) {
-                if (i === tabs.current || (i === tabs.subOf && tabs.subLabel.length > 0 && tabs.current === tabs.subValue))
-                    return i
-            }
-            return -1
-        }
-        hoveredIndex: tabs.hoveredIndex
-        pressedIndex: tabs.pressedIndex
-        segments: tabs.segments
+        count: tabs.wrapped ? ownLine.count : tabs.labels.length
+        currentIndex: tabs.localOf(0, tabs.currentTab)
+        hoveredIndex: tabs.localOf(0, tabs.hoveredIndex)
+        pressedIndex: tabs.localOf(0, tabs.pressedIndex)
+        segments: ownLine.segments
         role: tabs.role
         dpr: tabs.dpr
     }
 
-    Row {
+    Repeater { // the tracks of the lines after the first
+        id: moreTracks
+        model: Math.max(0, tabs.lines.length - 1)
+
+        delegate: Hook {
+            id: more
+            required property int index
+            readonly property var ownLine: tabs.lines[index + 1] // gone for a moment when the lines are fewer
+            x: ownLine ? ownLine.trackX : 0
+            y: row.y + (index + 1) * (tabs.tabHeight + tabs.lineGap)
+            width: ownLine ? ownLine.trackWidth : 0
+            height: tabs.shownTabHeight
+            visible: tabs.segmentedPart && ownLine !== undefined
+            part: tabs.segmentedPart ? Theme.segmented : null
+            count: ownLine ? ownLine.count : 0
+            currentIndex: tabs.localOf(more.index + 1, tabs.currentTab)
+            hoveredIndex: tabs.localOf(more.index + 1, tabs.hoveredIndex)
+            pressedIndex: tabs.localOf(more.index + 1, tabs.pressedIndex)
+            segments: ownLine ? ownLine.segments : []
+            role: tabs.role
+            dpr: tabs.dpr
+        }
+    }
+
+    Item {
         id: row
         x: tabs.onPixel((tabs.width - width) / 2)
         y: tabs.onPixel((tabs.height - height) / 2)
-        spacing: 2
-        onPositioningComplete: tabs.placeSegments()
-        onXChanged: tabs.placeSegments()
+        width: tabs.contentWidth
+        height: tabs.contentHeight
 
         Repeater {
             id: tabRepeater
@@ -162,6 +305,9 @@ Rectangle {
                         pluginSubItem = Qt.createComponent("ScopeTabPluginSub.qml").createObject(tab, { tabs: tabs, tab: tab }) as Item
                 }
 
+                readonly property var spot: tabs.place[index]
+                x: spot ? spot.x : 0
+                y: spot ? spot.y : 0
                 width: labelWidth + (open && subItem ? subItem.fullWidth - 8 : 0) + (pluginOpen && pluginSubItem ? pluginSubItem.fullWidth - 8 : 0)
                 height: tabs.shownTabHeight
                 radius: Theme.largeControlRadius
@@ -179,7 +325,6 @@ Rectangle {
                 border.color: Theme.chipBorder
                 Behavior on width { enabled: tabs.animate; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 onWidthChanged: tabs.placeSegments()
-                onXChanged: tabs.placeSegments()
 
                 Text {
                     id: label
@@ -187,11 +332,11 @@ Rectangle {
                     readonly property color ownColor: tab.off ? Theme.faint : tab.active && !tab.subCurrent && !tab.pluginOpen ? Theme.text : Theme.subtext
                     readonly property int ownWeight: tab.active ? Theme.fontStrong : Font.Normal
                     x: tabs.multiSelect ? 26 : tab.lead
-                    y: tabs.onPixel((tab.height - height) / 2 + (tabs.segmentedPart ? track.call("labelOffsetY", [tab.index], 0) : 0))
+                    y: tabs.onPixel((tab.height - height) / 2 + (tabs.segmentedPart ? tabs.partCall(tab.index, "labelOffsetY", 0) : 0))
                     text: tab.modelData
-                    color: tab.off || !tabs.segmentedPart || tab.subCurrent || tab.pluginOpen ? ownColor : track.call("labelColor", [tab.index], ownColor)
+                    color: tab.off || !tabs.segmentedPart || tab.subCurrent || tab.pluginOpen ? ownColor : tabs.partCall(tab.index, "labelColor", ownColor)
                     font.pixelSize: tabs.bodySize
-                    font.weight: tabs.segmentedPart ? track.call("labelWeight", [tab.index], ownWeight) : ownWeight
+                    font.weight: tabs.segmentedPart ? tabs.partCall(tab.index, "labelWeight", ownWeight) : ownWeight
                 }
 
                 MouseArea {
