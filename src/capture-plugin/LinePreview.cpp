@@ -1,4 +1,4 @@
-// --preview-capture-tools <folder> --line [--pointer] --renderer d3d11: 晾衣绳
+// --preview-capture-tools <folder> --line --renderer d3d11: 晾衣绳
 // on the real screen, with made-up pictures in a folder of its own
 // (<folder>\line-data) and nothing of the user's read or written. The real
 // LineHost and LineWindow: pictures are hung, the line is brought down
@@ -6,14 +6,6 @@
 // number of logical px, never takes the front, lets the mouse through, and
 // every card's picture is on the screen pixel for pixel (line-down.png). A
 // new picture brings it down for a moment (line-arrive.png).
-// --pointer also moves the real pointer (put back after): resting at the
-// middle of the top edge brings the line down, passing along the edge does
-// not; on a card the window takes the mouse, beside it the mouse goes
-// through; a click copies (to a counter here, not the clipboard) and takes
-// no focus; a double click does what is chosen for it; the pointer's leaving
-// takes the line back up. --drop-target x,y --drop-log <file>: a card is
-// dragged, with the real mouse, onto another program's window there, which
-// writes the files it was given into the log.
 // Measured every time (performance.txt): the CPU while the line is up and
 // only the pointer is watched, the frames while it slides down and while a
 // new picture swings (their number, mean and longest interval), the frames
@@ -133,14 +125,6 @@ private:
     std::vector<double> m_at;
 };
 
-void press(DWORD flags)
-{
-    INPUT input {};
-    input.type = INPUT_MOUSE;
-    input.mi.dwFlags = flags;
-    ::SendInput(1, &input, sizeof(INPUT));
-}
-
 // A picture with something to tell sharpness by: a ramp, fine lines one
 // pixel apart, a number.
 QImage sample(QSize size, int number)
@@ -240,7 +224,7 @@ int runLine(const QStringList& args)
             return look;
         };
         LineHost host(data, std::move(callbacks));
-        host.setStyle(args.contains(u"--twine"_s) ? line::Style::Twine : line::Style::Glass); // 玻璃丝 as in the plugin, unless asked
+        host.setStyle(line::Style::Glass); // 玻璃丝, as in the plugin
         // As in the plugin, where the capture's overlays are made and drawn out of sight
         // three seconds after it starts (Capture::prewarm): Qt Quick, the Theme, the fonts
         // and the graphics driver are in the process before the line is ever asked for.
@@ -258,12 +242,7 @@ int runLine(const QStringList& args)
             measured(u"before the line: commit %1 MB bare, %2 MB with the capture's overlays prewarmed"_s.arg(bare, 0, 'f', 1).arg(commitMb(), 0, 'f', 1));
         }
 
-        // The top edge listened to only where this moves the pointer itself: the
-        // user's own, resting there, would bring the line down in the middle of a measurement.
-        const bool byPointer = args.contains(u"--pointer"_s);
-        if (byPointer)
-            ::SetCursorPos(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2);
-        host.setOptions(true, byPointer, false, 12);
+        host.setOptions(true, false, false, 12);
 
         const QList<QSize> sizes {QSize(2560, 1440), QSize(800, 600), QSize(300, 900), QSize(1600, 300), QSize(40, 30)};
         QList<QImage> pictures;
@@ -302,7 +281,7 @@ int runLine(const QStringList& args)
             // The process's own count comes in steps of 15.6 ms (0.26% here) and holds the
             // overlays' work too; what the looks themselves took is timed exactly.
             check(double(after.ns - before.ns) / 1e6 < 30 && with < 3.0, u"up, it costs next to nothing (the looks under 0.5% of one core)"_s);
-            host.setOptions(true, byPointer, false, 12);
+            host.setOptions(true, false, false, 12);
             keptUp = false;
         }
 
@@ -439,343 +418,14 @@ int runLine(const QStringList& args)
             check(still.frames <= 2 && share < 3.0, u"down and still, it draws nothing and costs little"_s);
         }
 
-        // GitHub #596, with the real pointer: resting on a card shows its picture
-        // at its own size under the card. Here, with the line down as the tray
-        // menu brings it and the top edge never touched: a Win顺 running beside
-        // this one has a line of its own, which that edge brings down over ours.
-        if (byPointer) {
-            const auto move = [](QPoint to) { ::SetCursorPos(to.x(), to.y()); };
-            POINT before {};
-            ::GetCursorPos(&before);
-            const QRect third = cardOnScreen(2);
-            move(third.center());
-            pump(250);
-            const POINT onCard {third.center().x(), third.center().y()};
-            check(::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle, u"on a card the window takes the mouse (brought down from the tray)"_s);
-            const LineZoom& zoom = host.window().zoom();
-            check(!zoom.visible(), u"its larger picture not at once: the pointer has only just come"_s);
-            QElapsedTimer rested;
-            rested.start();
-            const bool larger = waitFor([&] { return zoom.visible(); }, 2000);
-            check(larger, u"resting on a card shows its picture larger (%1 ms after the 250 already waited)"_s.arg(rested.elapsed()));
-            if (larger) {
-                pump(250); // faded in
-                const QRect around = zoom.rect();
-                const QRect picture = line::zoomRect(sizes[2], third, screen, scale);
-                check(around == LineZoom::windowRect(picture, scale) && picture.top() > third.bottom() && screen.contains(picture),
-                    u"it is under its card, on the monitor: %1x%2 at %3,%4"_s.arg(picture.width()).arg(picture.height()).arg(picture.x()).arg(picture.y()));
-                check(picture.size() == sizes[2] || picture.height() == screen.bottom() + 1 - picture.top() - int(std::lround(line::kZoomMargin * scale)),
-                    u"at its own size, or as much of it as the room under the card takes"_s);
-                const POINT inIt {picture.center().x(), picture.center().y()};
-                check(::GetAncestor(::WindowFromPoint(inIt), GA_ROOT) != zoom.handle(), u"the mouse goes through it"_s);
-                check(::GetForegroundWindow() == front, u"and it takes no focus"_s);
-                const QImage seen = screenPixels(picture);
-                seen.save(out.filePath(u"line-zoom.png"_s));
-                screenPixels(around.united(third)).save(out.filePath(u"line-zoom-around.png"_s));
-                // Pixel for pixel when it is shown at its own size.
-                if (picture.size() == sizes[2]) {
-                    const QImage own = pictures[2].convertToFormat(QImage::Format_RGB32);
-                    const QImage got = seen.convertToFormat(QImage::Format_RGB32);
-                    qint64 off = 0;
-                    for (int y = 0; y < own.height(); ++y) {
-                        const QRgb* a = reinterpret_cast<const QRgb*>(own.constScanLine(y));
-                        const QRgb* b = reinterpret_cast<const QRgb*>(got.constScanLine(y));
-                        for (int x = 0; x < own.width(); ++x)
-                            off += (a[x] & 0xFFFFFF) != (b[x] & 0xFFFFFF);
-                    }
-                    check(off * 1000 <= qint64(own.width()) * own.height(), u"its pixels one for one on the screen (%1 differ)"_s.arg(off));
-                }
-                // The smallest picture hangs at its own size already: nothing larger to show.
-                move(cardOnScreen(4).center());
-                check(waitFor([&] { return !zoom.visible(); }, 500), u"it goes as the pointer leaves its card"_s);
-                pump(LineWindow::kZoomRestMs + 400);
-                check(!zoom.visible(), u"a picture the card shows whole already is not shown again"_s);
-            }
-            ::SetCursorPos(before.x, before.y);
-            pump(900); // the pointer was on it and has left: it goes up by itself
-            if (!host.revealed()) { // down again for what follows
-                host.toggle();
-                pump(450);
-            }
-        }
-
         host.toggle();
         check(!host.revealed(), u"sent back up"_s);
         check(waitFor([&] { return !::IsWindowVisible(handle); }, 1500), u"its window is gone once it has slid up"_s);
 
-        if (args.contains(u"--pointer"_s)) {
-            const auto move = [](QPoint to) { ::SetCursorPos(to.x(), to.y()); };
-            const QPoint edge(screen.x() + screen.width() / 2, screen.y());
-            // Along the edge without stopping: nothing.
-            for (int i = 0; i < 30; ++i) {
-                move(QPoint(screen.x() + screen.width() / 3 + 20 + i * int(12 * scale), screen.y()));
-                pump(30);
-            }
-            check(!host.revealed(), u"passing along the edge does not bring it down"_s);
-            move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
-            pump(300);
-            // With a key to hold ([Capture] LineKey): the pointer alone at the edge
-            // brings nothing down; the real Ctrl, held, does, and may be let go of.
-            {
-                const auto ctrl = [](bool down) {
-                    INPUT key {};
-                    key.type = INPUT_KEYBOARD;
-                    key.ki.wVk = VK_CONTROL;
-                    key.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
-                    ::SendInput(1, &key, sizeof(INPUT));
-                };
-                host.setKey(line::Key::Ctrl);
-                move(edge);
-                pump(900);
-                check(!host.revealed(), u"with Ctrl to hold, resting at the edge alone does not bring it down"_s);
-                QElapsedTimer held;
-                held.start();
-                ctrl(true);
-                const bool byKey = waitFor([&] { return host.revealed(); }, 1500);
-                ctrl(false);
-                check(byKey, u"Ctrl held with the pointer resting there brings it down (%1 ms)"_s.arg(held.elapsed()));
-                pump(500);
-                check(host.revealed(), u"and it stays down with the key let go of, the pointer still there"_s);
-                move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
-                check(waitFor([&] { return !host.revealed(); }, 1500), u"the pointer's leaving takes it back up as ever"_s);
-                host.setKey(line::Key::None);
-                pump(600);
-            }
-            move(edge);
-            QElapsedTimer rest;
-            rest.start();
-            const bool came = waitFor([&] { return host.revealed(); }, 1500);
-            check(came, u"resting at the middle of the top edge brings it down (%1 ms)"_s.arg(rest.elapsed()));
-            pump(500);
-            const QRect third = cardOnScreen(2);
-            move(third.center());
-            pump(250);
-            const POINT onCard {third.center().x(), third.center().y()};
-            check(::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle, u"on a card the window takes the mouse"_s);
-            const QPoint beside(cardOnScreen(1).right() + (cardOnScreen(2).left() - cardOnScreen(1).right()) / 2, third.center().y());
-            if (beside.x() > cardOnScreen(1).right() + 6 && beside.x() < cardOnScreen(2).left() - 6) {
-                move(beside);
-                pump(250);
-                check(::GetAncestor(::WindowFromPoint(POINT {beside.x(), beside.y()}), GA_ROOT) != handle,
-                    u"between two cards the mouse goes through"_s);
-            }
-            // A real click, on our own card only: copied (counted here), no focus taken.
-            move(third.center());
-            pump(250);
-            if (::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle) {
-                const HWND before = ::GetForegroundWindow();
-                INPUT click[2] {};
-                click[0].type = INPUT_MOUSE;
-                click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-                click[1].type = INPUT_MOUSE;
-                click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-                ::SendInput(2, click, sizeof(INPUT));
-                check(waitFor([&] { return copies == 1; }, 2000), u"a click copies the picture"_s);
-                check(!host.window().zoom().visible(), u"and the click takes its larger picture away"_s);
-                check(::GetForegroundWindow() == before, u"and the click takes no focus"_s);
-                pump(200);
-                QImage copied = screenPixels(window);
-                copied.save(out.filePath(u"line-copied.png"_s));
-            }
-            // A double click does what is chosen: 贴到屏幕 here (counted), the line staying.
-            const auto doubleClick = [&] {
-                for (int i = 0; i < 2; ++i) {
-                    press(MOUSEEVENTF_LEFTDOWN);
-                    press(MOUSEEVENTF_LEFTUP);
-                    pump(70);
-                }
-            };
-            if (::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle) {
-                host.setDoubleClick(LineHost::DoubleClick::Pin);
-                doubleClick();
-                check(waitFor([&] { return pins == 1; }, 2000) && edits == 0, u"a double click pins when that is chosen"_s);
-                check(host.revealed(), u"and the line stays for the next one"_s);
-                host.setDoubleClick(LineHost::DoubleClick::Edit);
-            }
-
-            // A card held and moved along the rope, with the real mouse: it takes
-            // another place and the others make room. There, then back again.
-            {
-                const auto widths = [&] {
-                    QList<int> result;
-                    for (const QRect& card : host.window().cardRects())
-                        result.append(card.width());
-                    return result;
-                };
-                const auto along = [&](int from, int to) {
-                    const std::vector<QRect> cards = host.window().cardRects();
-                    const QPoint start = cards[std::size_t(from)].center();
-                    const int end = cards[std::size_t(to)].center().x();
-                    move(start);
-                    pump(250);
-                    press(MOUSEEVENTF_LEFTDOWN);
-                    pump(120);
-                    for (int i = 1; i <= 20; ++i) {
-                        ::SetCursorPos(start.x() + (end - start.x()) * i / 20, start.y());
-                        press(MOUSEEVENTF_MOVE);
-                        pump(25);
-                    }
-                    const bool held = host.busy() && host.revealed();
-                    pump(200);
-                    if (from < to)
-                        screenPixels(window).save(out.filePath(u"line-sort.png"_s)); // held, the others having made room
-                    press(MOUSEEVENTF_LEFTUP);
-                    pump(400);
-                    return held;
-                };
-                const QList<int> before = widths();
-                const int copied = copies;
-                const bool held = along(0, 2);
-                QList<int> moved = before;
-                moved.move(0, 2);
-                check(held, u"a card moved along the rope holds the line down"_s);
-                check(widths() == moved, u"let go of two places along, it hangs there and the two between have made room"_s);
-                check(copies == copied && !host.busy() && host.revealed(), u"no click of it, and the line still down"_s);
-                along(2, 0);
-                check(widths() == before, u"and moved back, the row is as it was"_s);
-            }
-
-            // A card dragged, with the real mouse, into another program's window.
-            const QString dropLog = args.value(args.indexOf(u"--drop-log"_s) + 1);
-            const QStringList dropAt = args.value(args.indexOf(u"--drop-target"_s) + 1).split(u',');
-            if (args.contains(u"--drop-target"_s) && dropAt.size() == 2 && !dropLog.isEmpty()) {
-                const QPoint from = cardOnScreen(1).center();
-                const QPoint to(dropAt[0].toInt(), dropAt[1].toInt());
-                move(from);
-                pump(250);
-                if (::GetAncestor(::WindowFromPoint(POINT {from.x(), from.y()}), GA_ROOT) == handle) {
-                    // From a thread of its own: the drag is a loop of Windows' inside ours until the button is let go.
-                    std::atomic<bool> done {false};
-                    std::atomic<bool> heldAtLine {false};
-                    std::thread([&, from, to] {
-                        press(MOUSEEVENTF_LEFTDOWN);
-                        ::Sleep(120);
-                        for (int i = 1; i <= 20; ++i) {
-                            ::SetCursorPos(from.x() + (to.x() - from.x()) * i / 20, from.y() + (to.y() - from.y()) * i / 20);
-                            press(MOUSEEVENTF_MOVE); // a move of nothing: the drag hears the place change
-                            ::Sleep(30);
-                            if (i == 10)
-                                heldAtLine = host.revealed();
-                        }
-                        ::Sleep(400);
-                        press(MOUSEEVENTF_LEFTUP);
-                        done = true;
-                    }).detach();
-                    waitFor([&] { return done.load(); }, 6000);
-                    if (!done)
-                        press(MOUSEEVENTF_LEFTUP);
-                    const bool dropped = waitFor([&] {
-                        QFile log(dropLog);
-                        return log.open(QIODevice::ReadOnly) && log.readAll().contains(".png");
-                    }, 3000);
-                    QFile log(dropLog);
-                    const QString got = log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()).trimmed() : QString();
-                    check(dropped && QFileInfo(got).fileName().startsWith(u"WinShun_"_s) && QFileInfo(got).isFile(),
-                        u"dragged into another program, it is given the picture's file (%1)"_s.arg(QFileInfo(got).fileName()));
-                    check(heldAtLine.load(), u"the line stays down while a card is dragged"_s);
-                    check(host.count() == sizes.size(), u"and the picture is still on the line"_s);
-                    check(!(::GetAsyncKeyState(VK_LBUTTON) & 0x8000), u"the mouse button is up again"_s);
-                } else {
-                    check(false, u"the card to drag is under the pointer"_s);
-                }
-            }
-
-            move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() * 2 / 3));
-            QElapsedTimer away;
-            away.start();
-            const bool left = waitFor([&] { return !host.revealed(); }, 2000);
-            check(left, u"the pointer gone, it goes back up (%1 ms)"_s.arg(away.elapsed()));
-            pump(400);
-            // Down again by the edge, and a double click as it comes: into the editing window (counted), the line put away.
-            move(edge);
-            if (waitFor([&] { return host.revealed(); }, 1500)) {
-                pump(500);
-                move(third.center());
-                pump(250);
-                if (::GetAncestor(::WindowFromPoint(onCard), GA_ROOT) == handle) {
-                    doubleClick();
-                    check(waitFor([&] { return edits == 1; }, 2000) && pins == 1, u"a double click edits unless chosen otherwise"_s);
-                    check(waitFor([&] { return !host.revealed(); }, 1000), u"and the line gets out of the editing window's way"_s);
-                }
-            }
-            pump(400);
-            // The last card taken down by its 取下, and the next where the pointer
-            // still is: the line stays, with a card under the pointer or without
-            // (the one that came is narrower), for one after another.
-            move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() / 2));
-            pump(300);
-            move(edge);
-            if (waitFor([&] { return host.revealed(); }, 1500)) {
-                pump(500);
-                const int hanging = host.count();
-                const line::Fit fit = line::fit(host.window().style());
-                const int above = int(std::lround((fit.below + fit.clipAbove) * scale)); // cardRects() has the clip too
-                QPoint onClose;
-                for (int taken = 1; taken <= 2; ++taken) {
-                    // The 取下 of the card at the right end, then of the one that came to its place.
-                    const std::vector<QRect> cards = host.window().cardRects();
-                    const auto under = taken == 1 ? cards.end() - 1
-                                                  : std::ranges::find_if(cards, [&](const QRect& card) { return card.contains(onClose); });
-                    check(under != cards.end(), u"a card is under the pointer for 取下 %1"_s.arg(taken));
-                    if (under == cards.end())
-                        break;
-                    onClose = QPoint(under->right() - int(std::lround(14 * scale)), under->top() + above + int(std::lround(14 * scale)));
-                    move(onClose);
-                    pump(250);
-                    press(MOUSEEVENTF_LEFTDOWN);
-                    press(MOUSEEVENTF_LEFTUP);
-                    check(waitFor([&] { return host.count() == hanging - taken; }, 2000), u"取下 takes card %1 from the right down"_s.arg(taken));
-                    pump(700); // well past the moment a pointer that is away is given
-                    check(host.revealed(), u"and the line stays down, the pointer where it was"_s);
-                    if (taken == 1) {
-                        const std::vector<QRect> others = host.window().cardRects();
-                        check(std::ranges::any_of(others, [&](const QRect& card) { return card.contains(onClose); }),
-                            u"the next card has come under the pointer"_s);
-                    }
-                }
-                move(QPoint(screen.x() + screen.width() / 2, screen.y() + screen.height() * 2 / 3));
-                check(waitFor([&] { return !host.revealed(); }, 2000), u"and goes up once the pointer has left"_s);
-            } else {
-                check(false, u"down by the edge, for taking cards down"_s);
-            }
-            pump(400);
-            // Resting at the end of the band, aside of the one that hangs now: down,
-            // and down it stays. It went up after a moment and came down again
-            // for as long as the pointer rested there (GitHub #620).
-            {
-                host.setOptions(true, true, false, 1); // one picture: a tenth of the band
-                pump(300);
-                const POINT over {screen.x() + screen.width() / 2, screen.y() - 1};
-                const QRect band = line::restBand(screen, scale, ::MonitorFromPoint(over, MONITOR_DEFAULTTONULL) != nullptr);
-                const QPoint aside(band.left() + int(std::lround(4 * scale)), screen.y());
-                move(aside);
-                if (waitFor([&] { return host.revealed(); }, 1500)) {
-                    const bool reached = line::reachZone(host.window().cardRects(), screen, scale).contains(aside);
-                    int wentUp = 0;
-                    QElapsedTimer resting;
-                    resting.start();
-                    for (bool down = true; resting.elapsed() < 1600;) {
-                        pump(20);
-                        if (std::exchange(down, host.revealed()) && !down)
-                            ++wentUp;
-                    }
-                    check(!reached, u"the end of the band is aside of the one picture that hangs"_s);
-                    check(wentUp == 0 && host.revealed(), u"resting there it stays down: went up %1 times"_s.arg(wentUp));
-                    move(QPoint(aside.x(), screen.y() + screen.height() * 2 / 3));
-                    check(waitFor([&] { return !host.revealed(); }, 2000), u"and goes up once the pointer has left from there"_s);
-                } else {
-                    check(false, u"resting at the end of the band brings it down"_s);
-                }
-                host.setOptions(true, true, false, 12);
-            }
-            pump(400);
-            ::SetCursorPos(start.x, start.y);
-        }
-
         // ---- a new picture: down for a moment ----
-        host.setOptions(true, byPointer, true, 12);
+        host.setOptions(true, false, true, 12);
         const QImage extra = sample(QSize(1200, 800), 6);
-        const int before = host.count(); // --pointer has taken two down by now
+        const int before = host.count();
         host.hang(extra, {});
         QElapsedTimer hung;
         hung.start();

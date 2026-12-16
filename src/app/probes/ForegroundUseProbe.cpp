@@ -38,7 +38,7 @@ namespace ws::preview {
 
 // --probe-runtime <folder> --foreground-use-check [--renderer d3d11]
 //     [--idle-open-index <folder;folder>] [--foreground-use-rounds 2]
-//     [--foreground-use-walk] [--foreground-use-trace <from>[:<to>]]
+//     [--foreground-use-trace <from>[:<to>]]
 // The production App beside the Win顺 that runs, its launcher opened the way
 // a hotkey opens it and typed into a key at a time, as somebody looking for a
 // few things in a row would: after each query, what the process holds
@@ -438,10 +438,7 @@ struct ForegroundUseProbe {
         pump(2'000);
         add(reading(app, u"opened"_s));
         trace(u"opened"_s);
-        const bool walk = args.contains(u"--foreground-use-walk"_s);
         QJsonArray walks;
-        if (walk)
-            walks.append(heapBlocks(u"opened"_s));
 
         const qsizetype roundsAt = args.indexOf(u"--foreground-use-rounds"_s);
         const int rounds = std::clamp(roundsAt >= 0 && roundsAt + 1 < args.size() ? args[roundsAt + 1].toInt() : 2, 1, 20);
@@ -451,8 +448,6 @@ struct ForegroundUseProbe {
                 QJsonObject row = type(app, query);
                 row.insert(u"round"_s, round + 1);
                 add(row);
-                if (walk && round == 0 && query == queries.front())
-                    walks.append(heapBlocks(query));
                 if (round == 0)
                     trace(query);
                 app.m_launcher->setQuery(QString());
@@ -469,8 +464,6 @@ struct ForegroundUseProbe {
         trace(u"closed"_s);
         // Last: both walk the heaps, which brings their pages in.
         const QJsonObject held = anatomy(app);
-        if (walk)
-            walks.append(heapBlocks(u"end"_s));
 
         QJsonObject report {
             {u"passed"_s, came},

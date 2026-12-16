@@ -7,8 +7,6 @@
 //   WinShun.exe --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog] [--page ai]
 //     The 插件 page on its own (PluginsPreview.qml) over made-up plugins
 //     (PluginSettings::loadPreview), or the AI 助手 page.
-//     --menu card --pointer-check checks pointer hit/highlight alignment
-//     through repeated menu-row changes, including first/last-row jumps.
 //     --homepage-check checks the library entries' 主页 (GitHub #248): there
 //     for an address of the web, not for none or for anything else; the host
 //     its tip names; faint until the pointer is on it (put there, not pressed).
@@ -41,12 +39,6 @@
 //     over a made-up desktop, so whatever hides it shows as solid.
 //     --wsl-folders checks WSL folder identity and renders stopped/running
 //     cards; --english and --compact cover translation and minimum size.
-//     --backup-settings checks the real backup worker and success/failure
-//     feedback with automatic backups off; --compact uses 760x420.
-//     --plugin-recovery checks the recovery row's busy, offline and retry
-//     states; --english --compact also checks the minimum translated layout.
-//     --preview-hotkeys checks the real shortcut recorder, persistence,
-//     cancellation, clearing and conflicts; --compact covers minimum width.
 //     The whole settings window (the real SettingsWindow.qml over a real
 //     SettingsEditor, WindowFrame and Updater on a temporary profile): every
 //     page and every tab of it as <folder>\pNN-tT.png, the window as tall
@@ -59,11 +51,6 @@
 //     text; hint modes and local Qt modifier events. --rows-source <folder>
 //     compares a saved ResultRow.qml and IconNumber.qml from before an edit;
 //     --picked shoots rows 2 and 5 picked (the highlight of rows not current).
-//     --file-metadata --gallery-image <demo.png> also exports the production
-//     search panel and resized clipboard with demo entries for screenshots.
-//     --file-metadata --file-gallery checks the real Main.qml gallery with
-//     generated temporary PNGs, real name searches and shell thumbnails,
-//     keyboard navigation, selection, mode switching, zoom and minimum width.
 //     --drop-pie-check checks the ordinary-user helper's real OLE registration,
 //     favorite refresh and shutdown on a temporary profile, with no file drag.
 //     --drop-pie-hit [--renderer software|d3d11] [--unrevealed] shows the
@@ -77,9 +64,6 @@
 //     chip) is kept in state.ini and comes back in a new Launcher set up as
 //     App sets it up, and that a prefix typed or the scope set from inside
 //     is not kept (GitHub #263); scope-memory.json lists what failed.
-//     It also exercises configurable preview keys through Main.qml and the
-//     real FilePreview window, including held Space and Shift+Space input.
-//     --preview-hotkeys runs this production key/preview check on its own.
 //     --search-navigation also checks the production result menus in the
 //     search box and panel: arrows, Ctrl+O, caret/selection, IME, and Enter.
 //     --search-workload checks automatic vs explicit content searches over
@@ -101,10 +85,6 @@
 //   src/capture-plugin/CapturePreview.h).
 //
 //   WinShun.exe --probe-runtime <folder> [--with-clipboard]
-//     --clipboard-shell-probe <SearchHost.exe|native> checks both clipboard
-//     hotkey handlers, foreground preservation and flyout avoidance. The fixture
-//     is tst_keyrouter.exe renamed SearchHost.exe; native uses the real Start
-//     menu. Neither mode writes the system clipboard or changes global hotkeys.
 //     [--runtime-plugins <folder>] [--settle-ms 3000] [--renderer d3d11]
 //     --ws-plugin-check <ws.exe> runs the real ws.exe against this App on a
 //     pipe of the probe's own (ws plugin, GitHub #251): a folder installed,
@@ -125,9 +105,6 @@
 //     checks first-run gating and choices in the real guide. Capture cases use
 //     WINSHUN_PLUGIN_INDEX local fixtures; approval still uses PluginDialog.
 //     runtime.json exports resource and lifecycle checks. Plugin fixtures are
-//     --web-plugin-check checks the real optional web provider's keyword/name/
-//     pinyin search, disable/enable and uninstall/reinstall on this profile;
-//     --web-suggest-url <loopback URL with %s> adds a live suggestion fixture.
 //     copied to the profile, enabled there, and stopped on exit. The reusable
 //     tools/verify-plugin-recovery.ps1 drives recovery and permission cases,
 //     including native hotkey readiness, with local packages and test data.

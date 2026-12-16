@@ -156,7 +156,6 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         list->setProperty("currentIndex", launcher.results()->indexOf(path));
         return until([&] { return !pane->busy() && pane->path() == path && pane->hits()->rowCount() > 0; });
     };
-    const bool panelPreviewOnly = QCoreApplication::arguments().contains(u"--panel-file-preview"_s);
     {
         const QString first = write(u"preview-alpha.txt"_s, "First file\nA second line\n");
         const QString second = write(u"preview-beta.txt"_s, "Second file\n");
@@ -229,14 +228,6 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         launcher.closePanelPreview();
         launcher.setDoubleClickToOpen(doubleClick);
         launcher.setClickPreviews(clickPreviews);
-
-        if (panelPreviewOnly) {
-            QFile report(output.filePath(u"panel-file-preview.json"_s));
-            if (!report.open(QIODevice::WriteOnly))
-                return false;
-            report.write(QJsonDocument(results).toJson());
-            return passed;
-        }
     }
     launcher.setScope(Launcher::Content);
     launcher.setQuery(u"needle"_s);

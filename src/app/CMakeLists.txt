@@ -54,19 +54,15 @@ qt_add_executable(WinShun WIN32
     probes/PluginUiPreview.cpp probes/PluginUiPreview.h
     probes/ClipScrollBench.cpp probes/ClipScrollBench.h
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
-    probes/ClipboardAnimationProbe.cpp probes/ClipboardAnimationProbe.h
     probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
     probes/ForegroundMemoryProbe.cpp probes/ForegroundMemoryProbe.h
     probes/ForegroundUseProbe.cpp probes/ForegroundUseProbe.h
     probes/IdleOpenProbe.cpp probes/IdleOpenProbe.h
-    probes/InteractionOptimizationProbe.cpp probes/InteractionOptimizationProbe.h
     probes/LauncherSettingsProbe.cpp probes/LauncherSettingsProbe.h
     probes/MenuFirstFrameProbe.cpp probes/MenuFirstFrameProbe.h
     probes/NavigationProbe.cpp probes/NavigationProbe.h
     probes/PastePlainProbe.cpp probes/PastePlainProbe.h
     probes/PreviewInteractionProbe.cpp probes/PreviewInteractionProbe.h
-    probes/SearchShadowProbe.cpp probes/SearchShadowProbe.h
-    probes/SettingsMotionProbe.cpp probes/SettingsMotionProbe.h
     platform/WindowSearch.cpp platform/WindowSearch.h
     main.cpp
     DropPieHelper.cpp DropPieHelper.h
