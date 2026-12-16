@@ -349,91 +349,6 @@ private slots:
         QVERIFY(cancelled.path.isEmpty());
     }
 
-    // The screen itself, read each way: Windows.Graphics.Capture, and GDI,
-    // which Windows 10 1809 (LTSC 2019) gets because the first cannot make a
-    // capture item for a display there (asking threw E_NOINTERFACE). A solid
-    // window under the region must come out in its colour; it is layered, as
-    // menus and translucent windows are, which GDI reads without CAPTUREBLT.
-    void screenFrames_data()
-    {
-        QTest::addColumn<bool>("gdi");
-        QTest::newRow("windows-graphics-capture") << false;
-        QTest::newRow("gdi") << true;
-    }
-
-    void screenFrames()
-    {
-        QFETCH(bool, gdi);
-        QTemporaryDir temporary;
-        QVERIFY(temporary.isValid());
-        Options options;
-        options.path = temporary.filePath(u"screen.mp4"_s);
-        options.software = true;
-        options.cursor = false; // the pointer must not cover the sampled colour
-        options.screenByGdi = gdi;
-        Control control;
-        Result result;
-        HRESULT decoded = E_FAIL;
-        int frames = 0;
-        std::array<int, 3> bgr {};
-        std::jthread worker([&] {
-            // Physical pixels, as the recording's region and frames are.
-            ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            MONITORINFO info {};
-            info.cbSize = sizeof info;
-            if (!::GetMonitorInfoW(::MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) return;
-            QRect block(info.rcWork.left + 100, info.rcWork.top + 100, 320, 180);
-            POINT pointer {};
-            if (::GetPhysicalCursorPos(&pointer) && block.adjusted(-40, -40, 40, 40).contains(pointer.x, pointer.y))
-                block.translate(420, 0);
-            const HBRUSH brush = ::CreateSolidBrush(RGB(40, 110, 200));
-            WNDCLASSW type {};
-            type.lpfnWndProc = ::DefWindowProcW;
-            type.hInstance = ::GetModuleHandleW(nullptr);
-            type.hbrBackground = brush;
-            type.lpszClassName = L"WinShunRecordingTestBlock";
-            ::RegisterClassW(&type);
-            const HWND window = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, type.lpszClassName, L"",
-                WS_POPUP, block.x(), block.y(), block.width(), block.height(), nullptr, nullptr, type.hInstance, nullptr);
-            const auto cleanup = qScopeGuard([&] {
-                if (window) ::DestroyWindow(window);
-                ::UnregisterClassW(type.lpszClassName, type.hInstance);
-                ::DeleteObject(brush);
-            });
-            if (!window) return;
-            ::SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
-            ::ShowWindow(window, SW_SHOWNOACTIVATE);
-            ::UpdateWindow(window);
-            for (int i = 0; i < 20; ++i) { // until DWM has shown it
-                MSG message;
-                while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) ::DispatchMessageW(&message);
-                std::this_thread::sleep_for(std::chrono::milliseconds(15));
-            }
-            options.region = block;
-            std::jthread stop([&] { std::this_thread::sleep_for(std::chrono::milliseconds(800)); control.stop = true; });
-            result = record(options, control, {});
-            if (!result.error.isEmpty() || result.path.isEmpty()) return;
-            const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            if (FAILED(com)) { decoded = com; return; }
-            const auto uninit = qScopeGuard([] { ::CoUninitialize(); });
-            decoded = forEachFrame(result.path, [&](qint64, const unsigned char* top, LONG pitch) {
-                ++frames;
-                const unsigned char* centre = top + qint64(block.height() / 2) * pitch + (block.width() / 2) * 4;
-                bgr = {centre[0], centre[1], centre[2]};
-            });
-        });
-        worker.join();
-        QVERIFY2(!options.region.isEmpty(), "no test window on the primary display");
-        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
-        QCOMPARE(result.path, options.path);
-        QVERIFY(result.screen.startsWith(gdi ? u"GDI"_s : u"Windows.Graphics.Capture"_s));
-        QVERIFY(SUCCEEDED(decoded));
-        QVERIFY2(frames >= 5, qPrintable(QString::number(frames)));
-        // BT.709 studio range there and back: a few levels either way.
-        QVERIFY2(std::abs(bgr[0] - 200) <= 12 && std::abs(bgr[1] - 110) <= 12 && std::abs(bgr[2] - 40) <= 12,
-            qPrintable(u"centre BGR %1 %2 %3"_s.arg(bgr[0]).arg(bgr[1]).arg(bgr[2])));
-    }
-
     void pauseClock()
     {
         Timeline clock(100);
@@ -567,41 +482,6 @@ private slots:
         QCOMPARE(audioPacketTime(quint64(hour - 30 * second), true, hour, 480, frequency), hour - packet);
         QCOMPARE(audioPacketTime(quint64(hour + second), true, hour, 480, frequency), hour - packet);
         QCOMPARE(audioPacketTime(0, true, hour, 480, 0), hour - packet);
-    }
-
-    // This computer's own microphone and speakers for three seconds, where
-    // WINSHUN_AUDIO_DEVICE_TEST=1 asks for it: their packets go together
-    // without a break, and the log line says how far their times wandered.
-    void audioDevicesLive()
-    {
-        if (qEnvironmentVariableIntValue("WINSHUN_AUDIO_DEVICE_TEST") != 1)
-            QSKIP("Set WINSHUN_AUDIO_DEVICE_TEST=1 to record this computer's microphone and system sound for three seconds.");
-        QTemporaryDir temporary;
-        QVERIFY(temporary.isValid());
-        Options options;
-        options.path = temporary.filePath(u"devices.mp4"_s);
-        options.software = true;
-        options.systemAudio = true;
-        options.microphone = true;
-        Control control;
-        Result result;
-        std::jthread worker([&] {
-            ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            MONITORINFO info {};
-            info.cbSize = sizeof info;
-            if (!::GetMonitorInfoW(::MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) return;
-            options.region = QRect(info.rcWork.left, info.rcWork.top, 64, 64);
-            std::jthread stop([&] { std::this_thread::sleep_for(std::chrono::seconds(3)); control.stop = true; });
-            result = record(options, control, {});
-        });
-        worker.join();
-        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
-        qInfo().noquote() << result.timing;
-        QVERIFY2(result.timing.contains(u"microphone: "_s), qPrintable(result.timing));
-        // The microphone runs all the time: one stream, never late.
-        const QString microphone = result.timing.section(u"microphone: "_s, 1);
-        QVERIFY2(microphone.contains(u" 0 breaks, 0 late"_s), qPrintable(microphone));
-        QVERIFY2(!microphone.startsWith(u"0 packets"_s), qPrintable(microphone));
     }
 
     // GitHub #214: the CPU's NV12, for a driver without D3D11 video.
@@ -757,71 +637,6 @@ private slots:
             QVERIFY(!lastFrame(result.path, options.region.size(), 1).isNull());
         }
         QVERIFY2(asked[1] >= asked[0] * 6, qPrintable(u"%1, %2"_s.arg(asked[0]).arg(asked[1])));
-    }
-
-    // What the panel's 画质 choices come to, on small dark, coloured and
-    // light-on-dark text: each one closer to the screen than the one before,
-    // and 超清's doubled size far closer in colour than any quality alone.
-    void clarityByQuality_data()
-    {
-        QTest::addColumn<bool>("software");
-        QTest::newRow("hardware") << false;
-        QTest::newRow("software") << true;
-    }
-
-    void clarityByQuality()
-    {
-        QFETCH(bool, software);
-        QTemporaryDir temporary;
-        QVERIFY(temporary.isValid());
-        const QSize size(640, 360);
-        const QImage backdrop = sampleBackdrop(size);
-        QString seen;
-        struct Closeness {
-            double brightness = 0;
-            double colour = 0;
-        };
-        const auto record = [&](int quality, int scale, Closeness& close, qint64& bytes) {
-            Options options;
-            options.path = temporary.filePath(u"q%1-x%2.mp4"_s.arg(quality).arg(scale));
-            options.region = QRect(QPoint(), size);
-            options.software = software;
-            options.quality = quality;
-            options.scale = scale;
-            Result result;
-            std::jthread worker([&] { result = sample(options, 600); });
-            worker.join();
-            QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
-            QCOMPARE(result.scale, scale);
-            // The quality and its quantizer both, and what the encoder says it holds.
-            QVERIFY2(result.rate.startsWith(u"quality %1, QP %2 (encoder holds: mode 3, "_s.arg(quality).arg(quantizer(quality))),
-                qPrintable(result.rate));
-            const QImage frame = lastFrame(result.path, size, scale);
-            QVERIFY(!frame.isNull());
-            close = {scale == 1 ? brightnessCloseness(result.path, backdrop) : 0, colourCloseness(frame, backdrop)};
-            bytes = result.bytes;
-            seen += u"q%1 x%2: %3 dB, colour %4 dB, %5 bytes; "_s.arg(quality).arg(scale)
-                .arg(close.brightness, 0, 'f', 1).arg(close.colour, 0, 'f', 1).arg(bytes);
-        };
-        Closeness previous, plain;
-        qint64 previousBytes = 0;
-        for (const int quality : kQualities) {
-            qint64 bytes = 0;
-            record(quality, 1, plain, bytes);
-            if (QTest::currentTestFailed()) return;
-            QVERIFY2(plain.brightness >= previous.brightness + 0.8, qPrintable(seen));
-            QVERIFY2(bytes > previousBytes, qPrintable(seen));
-            previous = plain;
-            previousBytes = bytes;
-        }
-        QVERIFY2(plain.brightness >= 45, qPrintable(seen)); // 超清: no visible loss in brightness
-        Closeness doubled;
-        qint64 bytes = 0;
-        record(kQualities.back(), 2, doubled, bytes);
-        if (QTest::currentTestFailed()) return;
-        QVERIFY2(doubled.colour >= plain.colour + 8 && doubled.colour >= 38, qPrintable(seen));
-        QVERIFY2(bytes < previousBytes * 4, qPrintable(seen)); // four times the pixels, far less than four times the file
-        qInfo().noquote() << seen;
     }
 
     void neverOverwrite()

@@ -144,3 +144,5 @@ void KeyPresser::fail(const QString& why, const char* reason)
 }
 
 } // namespace ws
+
+#include "moc_KeyPresser.cpp"

@@ -166,3 +166,5 @@ void Protocol::log(const QString& level, const QString& text)
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_Protocol.cpp"

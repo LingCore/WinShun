@@ -285,12 +285,6 @@ bool chordOurs(UINT key)
 } // namespace
 
 namespace {
-} // namespace
-
-namespace {
-} // namespace
-
-namespace {
 const QString kCommandPlugin = u"test.keys"_s;
 } // namespace
 
@@ -322,9 +316,6 @@ struct CommandHotkeyProbe {
     static qsizetype registered(App& app) { return app.m_commandHotkeys.size(); }
     static QString error(App& app, const QString& command) { return app.m_commandHotkeyErrors.value(kCommandPlugin + u'/' + command); }
 };
-
-namespace {
-} // namespace
 
 namespace {
 constexpr UINT kActivationKey = VK_F21;
@@ -828,12 +819,6 @@ bool checkFullScreenGame(App&, const QStringList& args, const QDir& output)
     }
     return finish();
 }
-
-namespace {
-} // namespace
-
-namespace {
-} // namespace
 
 namespace {
 QString argAfter(const QStringList& args, const QString& name)

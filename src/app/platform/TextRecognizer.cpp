@@ -350,3 +350,5 @@ void TextRecognizer::work(const std::stop_token& stop)
 }
 
 } // namespace ws
+
+#include "moc_TextRecognizer.cpp"

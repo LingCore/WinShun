@@ -2734,3 +2734,5 @@ Host::State Host::state(const QString& id) const
 }
 
 } // namespace ws::plugin
+
+#include "moc_Host.cpp"

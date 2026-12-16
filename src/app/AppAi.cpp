@@ -67,6 +67,7 @@
 #include "platform/WindowEffects.h"
 #include "platform/WindowGraphics.h"
 #include "PrintScreen.h" // restorePrintScreen
+#include "Version.h"
 
 #include <QClipboard>
 #include <QCursor>

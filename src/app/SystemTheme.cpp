@@ -397,3 +397,5 @@ bool SystemTheme::nativeEventFilter(const QByteArray& eventType, void* message, 
 }
 
 } // namespace ws
+
+#include "moc_SystemTheme.cpp"

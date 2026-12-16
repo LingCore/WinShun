@@ -74,3 +74,5 @@ void WindowPlacer::uncloak()
 }
 
 } // namespace ws
+
+#include "moc_WindowPlacer.cpp"

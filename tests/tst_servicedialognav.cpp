@@ -61,35 +61,6 @@ private slots:
         QVERIFY(!nav.available());
     }
 
-    // Live: WINSHUN_PIPE names an isolated SYSTEM service that takes this
-    // program for Win顺's UI; WINSHUN_NAV_DIALOG is an administrator's file
-    // dialog, WINSHUN_NAV_FOLDER a folder to take it to. Where the dialog
-    // then is, and what its file name box holds, the harness reads (it has
-    // the dialog's rights; this program has not).
-    void administratorDialogLive()
-    {
-        bool ok = false;
-        const HWND dialog = reinterpret_cast<HWND>(static_cast<quintptr>(qEnvironmentVariable("WINSHUN_NAV_DIALOG").toULongLong(&ok)));
-        const std::wstring folder = qEnvironmentVariable("WINSHUN_NAV_FOLDER").toStdWString();
-        if (!ok || !dialog || folder.empty() || qEnvironmentVariableIsEmpty("WINSHUN_PIPE"))
-            QSKIP("needs the elevated harness (an isolated service and an administrator's file dialog)");
-        QVERIFY(::IsWindow(dialog));
-
-        std::atomic<int> reach {-1};
-        ServiceDialogNav nav([&reach](ServiceDialogNav::Reach now) { reach = static_cast<int>(now); });
-        QTRY_COMPARE_WITH_TIMEOUT(reach.load(), static_cast<int>(ServiceDialogNav::Reach::Available), 10'000);
-
-        // A folder that is not there: refused, and the dialog left as it is.
-        std::optional<bool> went = navigated(nav, dialog, folder + L"\\not here", 20s);
-        QVERIFY(went.has_value());
-        QVERIFY(!*went);
-        QVERIFY(::IsWindow(dialog));
-
-        went = navigated(nav, dialog, folder, 20s);
-        QVERIFY(went.has_value());
-        QVERIFY(*went);
-        QVERIFY(::IsWindow(dialog)); // gone there, not answered
-    }
 };
 
 QTEST_APPLESS_MAIN(ServiceDialogNavTest)

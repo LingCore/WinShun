@@ -488,3 +488,5 @@ QSGNode* PhosphorGlyph::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 }
 
 } // namespace ws
+
+#include "moc_PhosphorGlyph.cpp"

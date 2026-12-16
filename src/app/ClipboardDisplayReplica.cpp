@@ -486,3 +486,5 @@ int runClipboardDisplay(const QStringList& args)
 }
 
 } // namespace ws
+
+#include "moc_ClipboardDisplayReplica.cpp"

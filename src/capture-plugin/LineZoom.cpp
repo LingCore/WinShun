@@ -219,3 +219,5 @@ void LineZoom::hide()
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_LineZoom.cpp"

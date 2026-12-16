@@ -64,3 +64,5 @@ bool PointerAim::over(const QRectF& area) const
 }
 
 } // namespace ws
+
+#include "moc_PointerAim.cpp"

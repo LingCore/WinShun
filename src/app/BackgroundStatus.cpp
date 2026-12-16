@@ -182,3 +182,5 @@ void BackgroundStatus::update()
 }
 
 } // namespace ws
+
+#include "moc_BackgroundStatus.cpp"

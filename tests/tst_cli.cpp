@@ -27,6 +27,7 @@
 #include "Text.h"
 #include "Win.h"
 #include "KnownFolderOverride.h"
+#include "Version.h"
 
 #include "IndexService.h"
 #include "Launch.h"

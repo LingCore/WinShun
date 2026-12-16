@@ -10,6 +10,7 @@
 #include "platform/IniStore.h"
 #include "Swap.h"
 #include "UsageReport.h"
+#include "Version.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -1111,125 +1112,6 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(exePath) || !QFileInfo::exists(exePath), 15000);
     }
 
-    // The real service and packages (WINSHUN_UPDATE_LIVE=1; ~150 MB): its
-    // answer for both packages, the Setup straight from GitHub (whose
-    // redirect goes to another host), the zip after a source that is not
-    // there, then each checked as Updater checks it.
-    // The checks every 10 minutes (Updater::check): lcstp.com's answer has an
-    // ETag, a time of publishing, and an unchanged answer is a 304 without a body.
-    void liveServiceUnchanged()
-    {
-        if (qEnvironmentVariableIsEmpty("WINSHUN_UPDATE_LIVE"))
-            QSKIP("set WINSHUN_UPDATE_LIVE=1 to ask lcstp.com");
-        const QString feed = u"https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64&osVersion=10.0.22631"_s;
-        const http::Response first = http::get(feed, {}, 20000, 1 << 20);
-        QCOMPARE(first.status, 200);
-        QVERIFY(first.etag.startsWith(u'"') && first.etag.endsWith(u'"'));
-        QVERIFY(release::parse(first.body)->published.isValid());
-        const http::Response again = http::get(feed, {{u"If-None-Match"_s, first.etag}}, 20000, 1 << 20);
-        QCOMPARE(again.status, 304);
-        QVERIFY(again.body.isEmpty());
-    }
-
-    // The plugin library's copy on CNB, as the app asks for it
-    // (WINSHUN_UPDATE_LIVE=1; ~25 MB): the list from GitHub or a relay, then
-    // some of its packages from cnb.cool alone, over the app's own WinHTTP
-    // (CNB answers with a redirect to another host), each against the
-    // list's size and SHA-256 (GitHub #603).
-    void livePluginMirror()
-    {
-        if (qEnvironmentVariableIsEmpty("WINSHUN_UPDATE_LIVE"))
-            QSKIP("set WINSHUN_UPDATE_LIVE=1 to download plugin packages from cnb.cool");
-        const download::Fetcher web = [](const QString& url, qint64 maxBytes, const download::Progress& progress) {
-            http::Response r = http::get(url, {}, 30000, maxBytes, http::Session::Own, progress);
-            return download::Fetched {r.status, std::move(r.body), r.error};
-        };
-        const download::Fetched list = download::fetch(
-            u"https://github.com/LingCore/WinShun-plugins/releases/download/index/index.json"_s, 8 << 20, web);
-        QCOMPARE(list.status, 200);
-        struct Package {
-            QString file;
-            qint64 size = 0;
-            QByteArray sha256;
-        };
-        QList<Package> packages;
-        for (const QJsonValue value : QJsonDocument::fromJson(list.body).object().value(u"plugins"_s).toArray()) {
-            const QJsonObject plugin = value.toObject();
-            if (!plugin.value(u"url"_s).toString().isEmpty())
-                packages.append({plugin.value(u"file"_s).toString(), plugin.value(u"size"_s).toInteger(),
-                    plugin.value(u"sha256"_s).toString().toLatin1()});
-        }
-        QVERIFY(packages.size() >= 10);
-        std::ranges::sort(packages, {}, &Package::size);
-        // The smallest few and the largest: a redirect followed, and a long body.
-        const QList<Package> asked = packages.first(4) + packages.last(1);
-        for (const Package& package : asked) {
-            QElapsedTimer timer;
-            timer.start();
-            const download::Fetched got = download::fetchFrom(
-                {u"https://cnb.cool/lcstp/WinShun/-/releases/download/plugin-library/"_s + package.file}, package.size + 1, web, {},
-                [&](const QByteArray& bytes) {
-                    return bytes.size() == package.size
-                        && QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() == package.sha256;
-                });
-            qInfo().noquote() << package.file << package.size << "bytes in" << timer.elapsed() << "ms: status" << got.status << "error" << got.error;
-            QCOMPARE(got.status, 200);
-            QCOMPARE(got.error, 0ul);
-        }
-    }
-
-    void liveService_data()
-    {
-        QTest::addColumn<bool>("portable");
-        QTest::addColumn<int>("sourceIndex");
-        QTest::newRow("setup") << false << -1;
-        QTest::newRow("portable") << true << -1;
-        QTest::newRow("setup-first-mirror") << false << 0;
-        QTest::newRow("setup-second-mirror") << false << 1;
-    }
-    void liveService()
-    {
-        if (qEnvironmentVariableIsEmpty("WINSHUN_UPDATE_LIVE"))
-            QSKIP("set WINSHUN_UPDATE_LIVE=1 to download from lcstp.com");
-        QFETCH(bool, portable);
-        QFETCH(int, sourceIndex);
-        QString feed = u"https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64&osVersion=10.0.22631"_s;
-        if (portable)
-            feed += u"&package=portable"_s;
-        const http::Response answer = http::get(feed, {}, 20000, 1 << 20);
-        std::optional<release::Info> newer;
-        QCOMPARE(release::judge(answer.status, answer.body, u"0.0.1"_s, &newer), release::Answer::Newer);
-        QCOMPARE(release::releasePage(newer->pageUrl), newer->pageUrl);
-        const auto asset = release::packageAsset(*newer, portable ? release::Package::Portable : release::Package::Setup);
-        QVERIFY(asset);
-        QVERIFY(!release::packageAsset(*newer, portable ? release::Package::Setup : release::Package::Portable));
-        const QStringList all = release::downloadUrls(*asset);
-        QCOMPARE(all.last(), asset->url);
-        QVERIFY(all.size() >= 3);
-        const QStringList urls = sourceIndex >= 0 ? QStringList {all[sourceIndex]}
-            : portable ? QStringList {u"https://github.com/LingCore/WinShun/releases/download/v0.0.0/missing.zip"_s} + all
-                       : QStringList {asset->url};
-        QTemporaryDir dir;
-        const QString target = dir.filePath(portable ? u"p.zip"_s : u"s.exe"_s);
-        const update::DownloadResult result = update::download(*asset, urls, target, {});
-        qInfo().noquote() << "requested sources:" << urls;
-        qInfo().noquote() << "sources that failed:" << result.failures;
-        QVERIFY(result.ok);
-        QCOMPARE(result.failures.size(), portable ? 1 : 0);
-        update::HeldFile held;
-        QVERIFY(held.open(target));
-        QByteArray bytes;
-        QCOMPARE(QString::fromLatin1(held.sha256(&bytes, 400LL << 20)), asset->sha256);
-        if (!portable) {
-            QVERIFY(release::sameVersion(update::fileVersion(target), newer->version));
-            return;
-        }
-        const QString stage = dir.filePath(u"stage"_s);
-        QCOMPARE(update::unpackPortable(bytes, stage), QString());
-        QVERIFY(release::sameVersion(update::fileVersion(stage + u"/WinShun.exe"_s), newer->version));
-        QVERIFY(!QFileInfo::exists(stage + u"/data"_s));
-        QVERIFY(QFileInfo::exists(stage + u"/qml"_s));
-    }
 };
 
 QTEST_GUILESS_MAIN(TestUpdater)

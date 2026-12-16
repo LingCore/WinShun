@@ -3530,3 +3530,5 @@ void SearchEngine::runContentSearch(const Job& job)
 }
 
 } // namespace ws
+
+#include "moc_SearchEngine.cpp"

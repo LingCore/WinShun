@@ -607,9 +607,4 @@ bool checkDragRefresh(App& app, const QStringList&, const QDir& output)
     return LauncherSettingsProbe::runDragRefresh(app, output);
 }
 
-bool checkPanelFill(App& app, const QStringList&, const QDir& output)
-{
-    return LauncherSettingsProbe::runPanelFill(app, output);
-}
-
 } // namespace ws::preview

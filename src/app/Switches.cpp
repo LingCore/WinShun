@@ -403,3 +403,5 @@ void Switches::endWait(Entry& e, Outcome outcome)
 }
 
 } // namespace ws
+
+#include "moc_Switches.cpp"

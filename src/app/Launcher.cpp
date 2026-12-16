@@ -1511,3 +1511,5 @@ void Launcher::dismiss()
 }
 
 } // namespace ws
+
+#include "moc_Launcher.cpp"

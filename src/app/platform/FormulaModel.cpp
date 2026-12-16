@@ -422,3 +422,5 @@ void FormulaModel::start(const QStringList& sources, double done)
 }
 
 } // namespace ws
+
+#include "moc_FormulaModel.cpp"

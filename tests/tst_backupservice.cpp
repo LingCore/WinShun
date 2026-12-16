@@ -128,6 +128,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(m_tmp.isValid());
+        QVERIFY(QDir(m_tmp.path()).mkpath(u"plugin.data"_s)); // as Win顺 makes a plugin's
         // The plugins' passwords and the backup password of the test's own,
         // never Win顺's.
         m_root = u"WinShunTest-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces) + u'/';

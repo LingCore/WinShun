@@ -185,3 +185,5 @@ bool FileDropTarget::nativeEventFilter(const QByteArray& eventType, void* messag
 }
 
 } // namespace ws
+
+#include "moc_FileDropTarget.cpp"

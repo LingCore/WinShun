@@ -1978,3 +1978,5 @@ double DropPie::columnWidth(const Column& column) const
 }
 
 } // namespace ws
+
+#include "moc_DropPie.cpp"

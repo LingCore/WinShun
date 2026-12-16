@@ -81,3 +81,5 @@ void FileFacts::answer(const QString& path, const QString& when)
 }
 
 } // namespace ws
+
+#include "moc_FileFacts.cpp"

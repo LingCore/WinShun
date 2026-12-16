@@ -66,6 +66,7 @@
 #include "SwitchPlugin.h"
 #include "PrintScreen.h" // restorePrintScreen
 #include "platform/HotkeyText.h"
+#include "Version.h"
 
 #include <QBuffer>
 #include <QClipboard>

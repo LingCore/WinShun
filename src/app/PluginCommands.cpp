@@ -393,3 +393,5 @@ void PluginCommands::remove(const QJsonObject& arguments, Done done)
 }
 
 } // namespace ws
+
+#include "moc_PluginCommands.cpp"

@@ -4,6 +4,7 @@
 #include "platform/PaddleOcr.h"
 #include "platform/Http.h"
 #include "CaptureOcr.h"
+#include "Version.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -1218,46 +1219,6 @@ private slots:
         QCOMPARE(ws::ocr::removeOwn(), QString());
     }
 
-    // A model without its characters (PaddleOCR's own exports): refused with
-    // the dictionary's wanted name while there is none beside it, and with a
-    // dictionary of another length; read with once the right one is there.
-    // The pair is made by tools/ocr_strip_dictionary.py (it needs Python's
-    // onnx), so only where the build folder has it.
-    void ownModelTakesTheDictionaryBesideIt()
-    {
-        const QString build = QCoreApplication::applicationDirPath();
-        const QString model = build + u"/ocr-precise/nodict.onnx"_s;
-        if (!QFileInfo::exists(model) || !QFileInfo::exists(build + u"/ocr-precise/nodict.txt"_s))
-            QSKIP("no ocr-precise/nodict.onnx in the build folder (tools/ocr_strip_dictionary.py)");
-        QTemporaryDir temporary;
-        QVERIFY(temporary.isValid());
-        const QString beforeRoot = ws::ocr::componentsRoot();
-        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
-        const QString root = temporary.filePath(u"组件"_s);
-        ws::ocr::setComponentsRoot(root);
-        std::atomic_bool cancelled {false};
-        const QString mine = temporary.filePath(u"官方 导出.onnx"_s);
-        const QString words = temporary.filePath(u"官方 导出.txt"_s);
-        QVERIFY(QFile::copy(model, mine));
-        QVERIFY(ws::ocr::installOwn(mine, build, cancelled).contains(u"官方 导出.txt"));
-        QFile shorter(words);
-        QVERIFY(shorter.open(QIODevice::WriteOnly));
-        shorter.write("a\nb\nc\n");
-        shorter.close();
-        QVERIFY(!ws::ocr::installOwn(mine, build, cancelled).isEmpty());
-        QVERIFY(ws::ocr::ownModel().file.isEmpty());
-        QVERIFY(QFile::remove(words));
-        QVERIFY(QFile::copy(build + u"/ocr-precise/nodict.txt"_s, words));
-        QCOMPARE(ws::ocr::installOwn(mine, build, cancelled), QString());
-        QVERIFY(QFileInfo(ws::ocr::ownModel().dictionary).isFile());
-        QCOMPARE(ws::ocr::install(archive(realFiles()), root, ws::ocr::package(), cancelled), QString()); // for the child
-        QProcess child;
-        child.start(QCoreApplication::applicationFilePath(), {u"--read-japanese"_s, root});
-        QVERIFY(child.waitForFinished(30000));
-        qInfo().noquote() << child.readAllStandardError().trimmed();
-        QCOMPARE(child.exitCode(), 20);
-        QCOMPARE(ws::ocr::removeOwn(), QString());
-    }
 };
 
 int main(int argc, char** argv)

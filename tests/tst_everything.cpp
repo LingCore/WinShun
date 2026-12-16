@@ -556,48 +556,6 @@ private slots:
         QVERIFY(!::FindWindowW(windowClass.c_str(), nullptr));
     }
 
-    // By hand, with real programs (es.exe, the Everything SDK, Directory
-    // Opus): the files of WINSHUN_EVERYTHING_LIVE_ROOT under Everything's own
-    // class for WINSHUN_EVERYTHING_LIVE_SECONDS. Not while Everything runs.
-    void live()
-    {
-        const QString root = QDir::toNativeSeparators(qEnvironmentVariable("WINSHUN_EVERYTHING_LIVE_ROOT"));
-        if (root.isEmpty())
-            QSKIP("WINSHUN_EVERYTHING_LIVE_ROOT is not set");
-        auto index = std::make_shared<FileIndex>();
-        const QStringList parts = root.split(u'\\', Qt::SkipEmptyParts);
-        EntryId folder = index->addRoot(parts.first().toStdString());
-        for (const QString& part : parts.sliced(1))
-            folder = index->add(folder, part.toUtf8().toStdString(), EntryFlag::Directory);
-        std::size_t count = 0;
-        const std::function<void(const QString&, EntryId)> walk = [&](const QString& path, EntryId parent) {
-            for (const QFileInfo& info : QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
-                const EntryId id = index->add(parent, info.fileName().toUtf8().toStdString(), info.isDir() ? EntryFlag::Directory : 0);
-                index->setModified(id, static_cast<FileTime>(info.lastModified().toSecsSinceEpoch()));
-                index->setCreated(id, static_cast<FileTime>(info.birthTime().toSecsSinceEpoch()));
-                ++count;
-                if (info.isDir() && !info.isSymLink())
-                    walk(info.filePath(), id);
-                else
-                    index->setSize(id, packSize(static_cast<std::uint64_t>(info.size())));
-            }
-        };
-        walk(root, folder);
-        EverythingServer server([index] { return index; }, ev::kWindowClass, [](const ev::Query& query, const ev::Rows& rows) {
-            const ev::Search search = ev::translate(query.search, query.searchFlags);
-            std::fprintf(stderr,
-                "v%d flags %x request %x sort %u offset %u max %u\n  asked:  %s\n  search: %s | folders %s | in %s | "
-                "unsupported %s\n  rows %zu of %u\n",
-                query.version, query.searchFlags, query.requestFlags, query.sortType, query.offset, query.maxResults,
-                query.search.toUtf8().constData(), search.query.toUtf8().constData(),
-                search.folders.join(u';').toUtf8().constData(), search.directIn.toUtf8().constData(),
-                search.unsupported.toUtf8().constData(), rows.rows.size(), rows.totalItems);
-            std::fflush(stderr);
-        });
-        QTRY_VERIFY2(server.serving(), "Everything itself is running");
-        qInfo() << "answering for" << count << "entries under" << root;
-        QTest::qWait(qEnvironmentVariableIntValue("WINSHUN_EVERYTHING_LIVE_SECONDS") * 1000);
-    }
 };
 
 QTEST_GUILESS_MAIN(EverythingTest)

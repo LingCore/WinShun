@@ -301,30 +301,6 @@ private slots:
         QVERIFY(svg.contains("<path"));
     }
 
-    // With WINSHUN_FORMULA_DUMP set, every case's LaTeX, MathML and Typst
-    // in a file, and its picture beside it, for the checks outside
-    // (Typst's compiler, Word, the eye).
-    void dump()
-    {
-        const QString path = dumpPath();
-        if (path.isEmpty())
-            QSKIP("WINSHUN_FORMULA_DUMP not set");
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        QString out;
-        const QDir pictures = QFileInfo(path).dir();
-        int index = 0;
-        for (const Case& c : cases()) {
-            const Node formula = tidy(parse(c.tidy));
-            out += u"#name "_s + QString::fromLatin1(c.name) + u'\n';
-            out += u"#latex\n"_s + c.tidy + u'\n';
-            out += u"#mathml\n"_s + toMathMl(formula) + u'\n';
-            out += u"#typst\n"_s + toTypst(formula) + u'\n';
-            const ws::capture::FormulaPicture picture(c.tidy, 22, Qt::black);
-            picture.image(1, 6, Qt::white).save(pictures.filePath(u"formula-%1.png"_s.arg(index++, 2, 10, u'0')));
-        }
-        file.write(out.toUtf8());
-    }
 };
 
 QTEST_MAIN(TestFormula)

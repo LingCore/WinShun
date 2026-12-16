@@ -237,3 +237,5 @@ const ModelTool::Tab* ModelTool::activeTab() const
 }
 
 } // namespace ws::modelview
+
+#include "moc_ModelTool.cpp"

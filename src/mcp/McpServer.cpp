@@ -379,3 +379,5 @@ void McpServer::toolsChanged()
 }
 
 } // namespace ws::mcp
+
+#include "moc_McpServer.cpp"

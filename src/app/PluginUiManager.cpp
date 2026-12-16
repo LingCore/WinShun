@@ -993,3 +993,5 @@ void PluginUiManager::restyleAll(bool backdropAvailable, bool dark)
 }
 
 } // namespace ws
+
+#include "moc_PluginUiManager.cpp"

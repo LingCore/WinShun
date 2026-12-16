@@ -335,3 +335,5 @@ bool CaptureFormula::exportPicture(const QString& latex, const QString& how, QQu
 }
 
 } // namespace ws::capture
+
+#include "moc_CaptureFormula.cpp"

@@ -2617,3 +2617,5 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
 }
 
 } // namespace ws::capture
+
+#include "moc_Capture.cpp"

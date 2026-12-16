@@ -489,3 +489,5 @@ int JsonTree::step(int direction)
 }
 
 } // namespace ws::devtools
+
+#include "moc_JsonTree.cpp"

@@ -295,6 +295,7 @@
 #include "Win32Util.h"
 #include "Wtf8.h"
 #include "platform/Http.h"
+#include "Version.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>

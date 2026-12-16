@@ -490,3 +490,5 @@ void AuthorMark::paint(QPainter* painter)
 }
 
 } // namespace ws
+
+#include "moc_AuthorMark.cpp"

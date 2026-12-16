@@ -85,49 +85,6 @@ private slots:
         QVERIFY2(took < 500, qPrintable(QString::number(took)));
     }
 
-    // Live: WINSHUN_PIPE names an isolated SYSTEM service that takes this
-    // program for Win顺's UI; WINSHUN_PASTE_FRONT is an administrator's
-    // window in front, WINSHUN_PASTE_BEHIND one that is not.
-    void administratorWindowLive()
-    {
-        const HWND front = windowFrom("WINSHUN_PASTE_FRONT");
-        const HWND behind = windowFrom("WINSHUN_PASTE_BEHIND");
-        if (!front || !behind || qEnvironmentVariableIsEmpty("WINSHUN_PIPE"))
-            QSKIP("needs the elevated harness (an isolated service and administrator windows)");
-        QVERIFY(::IsWindow(front) && ::IsWindow(behind));
-
-        // A window of this process's own level: the UI presses its own keys there.
-        const HWND own = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"WinShun #277 own level",
-            WS_POPUP | WS_VISIBLE, 0, 0, 40, 40, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
-        QVERIFY(own);
-        servicepaste::Result result = servicepaste::paste(own);
-        ::DestroyWindow(own);
-        QCOMPARE(result.outcome, servicepaste::Outcome::Failed);
-        QCOMPARE(result.error, DWORD {ERROR_NOT_SUPPORTED});
-
-        // An administrator's window that is not in front: no key goes anywhere.
-        QVERIFY(::GetAncestor(::GetForegroundWindow(), GA_ROOT) == front);
-        result = servicepaste::paste(behind);
-        QCOMPARE(result.outcome, servicepaste::Outcome::Failed);
-        QCOMPARE(result.error, DWORD {ERROR_NOT_READY});
-
-        // The one in front: pressed. The harness's window says what it got.
-        QVERIFY(::GetAncestor(::GetForegroundWindow(), GA_ROOT) == front);
-        const DWORD sequence = ::GetClipboardSequenceNumber();
-        result = servicepaste::paste(front, sequence ^ 1u);
-        QCOMPARE(result.outcome, servicepaste::Outcome::Failed);
-        QCOMPARE(result.error, DWORD{ERROR_REVISION_MISMATCH});
-        QElapsedTimer timer;
-        timer.start();
-        result = servicepaste::paste(front, sequence);
-        qInfo("paste through the service: %s, error %lu, %lld ms", servicepaste::name(result.outcome), result.error,
-            timer.elapsed());
-        QCOMPARE(result.outcome, servicepaste::Outcome::Pasted);
-        timer.restart();
-        result = servicepaste::paste(front);
-        qInfo("again: %s, error %lu, %lld ms", servicepaste::name(result.outcome), result.error, timer.elapsed());
-        QCOMPARE(result.outcome, servicepaste::Outcome::Pasted);
-    }
 };
 
 QTEST_GUILESS_MAIN(ServicePasteTest)

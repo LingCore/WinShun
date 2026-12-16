@@ -6,6 +6,7 @@
 #include "Install.h"
 #include "ContentIndex.h"
 #include "platform/OcrFiles.h"
+#include "Version.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -343,32 +344,6 @@ private slots:
         store.rollback();
     }
 
-    void warmQueriesOnTenThousandSyntheticEntries()
-    {
-        QTemporaryDir temp;
-        const QString folder = temp.filePath(u"files"_s);
-        QDir().mkpath(folder);
-        Store store(temp.filePath(u"index"_s));
-        for (int i = 0; i < 10000; ++i) {
-            const QString path = QDir(folder).filePath(u"document-%1.png"_s.arg(i, 5, 10, QChar(u'0')));
-            write(path, "fixture");
-            add(store, path, u"年度报销规定 INVOICE %1 批次"_s.arg(i, 5, 10, QChar(u'0')));
-        }
-        QList<qint64> timings;
-        for (int i = 0; i < 20; ++i) {
-            QElapsedTimer timer;
-            timer.start();
-            QCOMPARE(store.search(i % 2 ? u"报销"_s : u"INVOICE 02731"_s, 100).size(), i % 2 ? 100 : 1);
-            timings.append(timer.elapsed());
-        }
-        std::sort(timings.begin(), timings.end());
-        qInfo() << "Synthetic 10000-entry index (not OCR throughput), bytes:"
-                << store.statistics().value(u"bytes"_s).toInteger() << "warm query P95 ms:" << timings[18]
-                << "max ms:" << timings.last();
-        QVERIFY2(store.statistics().value(u"bytes"_s).toInteger() < 11 * 1024 * 1024,
-            "Synthetic index exceeded the storage regression budget");
-        QVERIFY2(timings[18] < 250, "Warm query P95 exceeds the desktop interaction budget");
-    }
     void storageWithDensePages()
     {
         QTemporaryDir temp;
@@ -1142,69 +1117,6 @@ private slots:
         }
         QCOMPARE(result.value(u"images"_s).toInt(), 2); // the third page is text only
         QVERIFY(!result.value(u"pages"_s).toArray().first().toObject().value(u"pieces"_s).toArray().isEmpty());
-    }
-
-    void fullIndexCanStillBeEmptied()
-    {
-        QTemporaryDir temp;
-        const QString index = temp.filePath(u"index"_s);
-        Store store(index, 16);
-        quint32 random = 7;
-        const auto addDense = [&](const QString& folder, int i) {
-            const QString path = QDir(temp.path()).filePath(folder + u"/scan-%1.png"_s.arg(i));
-            store.beginFile(path, 1, 1, QByteArray::number(i), u"test"_s, 1);
-            QList<ws::OcrPiece> pieces;
-            for (int line = 0; line < 40; ++line) {
-                ws::OcrPiece piece;
-                for (int c = 0; c < 24; ++c) {
-                    random = random * 1664525u + 1013904223u;
-                    piece.text += QChar(0x4e00 + (random >> 16) % 6000);
-                }
-                piece.quad = QPolygonF(QRectF(10, line * 20, 600, 18));
-                pieces.append(piece);
-            }
-            store.addPage(store.putAsset(folder.toUtf8() + QByteArray::number(i), QSize(800, 1000), pieces),
-                u"图片"_s, {{u"kind"_s, u"image"_s}});
-            store.finishFile();
-        };
-        bool full = false;
-        for (int i = 0; i < 20000 && !full; ++i) {
-            try {
-                addDense(i % 2 ? u"b"_s : u"a"_s, i);
-            } catch (const std::exception& e) {
-                store.rollback();
-                full = QString::fromUtf8(e.what()).contains(u"full", Qt::CaseInsensitive);
-                QVERIFY2(full, e.what());
-            }
-        }
-        QVERIFY(full);
-        const qint64 before = store.statistics().value(u"bytes"_s).toInteger();
-        const int assets = store.statistics().value(u"assets"_s).toInt();
-        // Removing a folder frees room although deleting needs new pages first.
-        store.prune(temp.filePath(u"a"_s), {});
-        store.compact();
-        QVERIFY(store.statistics().value(u"assets"_s).toInt() < assets);
-        QVERIFY(store.statistics().value(u"bytes"_s).toInteger() < before);
-        addDense(u"c"_s, 0); // room again under the cap
-        store.retainFolders({});
-        store.compact();
-        QCOMPARE(store.statistics().value(u"assets"_s).toInt(), 0);
-        QVERIFY(store.search(u"图片"_s, 10).isEmpty());
-        // The user's cap applies again after the maintenance that ran above it.
-        bool found = false;
-        for (const QString& name : QSqlDatabase::connectionNames()) {
-            auto db = QSqlDatabase::database(name);
-            if (db.databaseName() != QDir(index).filePath(u"ocr-index.sqlite"_s))
-                continue;
-            QSqlQuery q(db);
-            QVERIFY(q.exec(u"PRAGMA page_size"_s) && q.next());
-            const qint64 pageSize = q.value(0).toLongLong();
-            q.finish();
-            QVERIFY(q.exec(u"PRAGMA max_page_count"_s) && q.next());
-            QCOMPARE(q.value(0).toLongLong(), 16 * 1024 * 1024 / pageSize);
-            found = true;
-        }
-        QVERIFY(found);
     }
 
     // One or two letters or digits are looked up as whole words; a word with

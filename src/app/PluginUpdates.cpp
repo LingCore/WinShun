@@ -1,5 +1,6 @@
 #include "PluginUpdates.h"
 
+#include "Version.h"
 #include "Catalog.h"
 #include "Host.h"
 #include "Settings.h"
@@ -858,3 +859,5 @@ QString PluginUpdates::applyNow(const QString& id)
 }
 
 } // namespace ws
+
+#include "moc_PluginUpdates.cpp"

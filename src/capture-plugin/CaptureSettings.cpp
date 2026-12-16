@@ -701,3 +701,5 @@ QString CaptureSettings::pickFolder(const QString& title, const QString& start)
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_CaptureSettings.cpp"

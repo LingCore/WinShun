@@ -1008,3 +1008,5 @@ void GestureEditor::setRecording(bool recording)
 }
 
 } // namespace ws::gestureseditor
+
+#include "moc_GestureEditor.cpp"

@@ -150,6 +150,7 @@ private slots:
         constexpr std::size_t kSize = 32u << 20;
         auto block = std::make_unique<char[]>(kSize);
         std::memset(block.get(), 1, kSize);
+        (void)ws::memory::map({}); // the first reading takes memory of its own, and gives it back
         const ws::memory::Map with = ws::memory::map({{block.get(), kSize}});
         const ws::memory::Map without = ws::memory::map({});
         QVERIFY(with.fileIndex >= kSize - 8192 && with.fileIndex <= kSize + 8192);

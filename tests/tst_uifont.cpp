@@ -123,6 +123,7 @@ private slots:
         const QString file = QDir::toNativeSeparators(QStringLiteral(WS_SOURCE_DIR) + u"/third_party/phosphor/Phosphor-Fill.ttf"_s);
         QVERIFY2(QFile::exists(file), qPrintable(file));
         const QStringList before = ws::uifont::families();
+        QVERIFY(!QFontDatabase::families().isEmpty()); // Qt lists the fonts once, now: before the new one is there
         QVERIFY(::AddFontResourceExW(reinterpret_cast<LPCWSTR>(file.utf16()), FR_PRIVATE, nullptr) > 0);
         const auto removed = qScopeGuard([&] { ::RemoveFontResourceExW(reinterpret_cast<LPCWSTR>(file.utf16()), FR_PRIVATE, nullptr); });
         QStringList added = ws::uifont::families();

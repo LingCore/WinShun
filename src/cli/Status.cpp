@@ -5,6 +5,7 @@
 #include "Encoding.h"
 #include "Format.h"
 #include "Messages.h"
+#include "Version.h"
 
 #include <cmath>
 

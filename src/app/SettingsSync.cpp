@@ -383,3 +383,5 @@ void SettingsSync::mergeTool(const QString& pluginData, const QJsonObject& argum
 }
 
 } // namespace ws
+
+#include "moc_SettingsSync.cpp"

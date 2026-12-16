@@ -22,8 +22,8 @@ param(
     # pictures use. Without it the copy has the program users get.
     [switch] $Probes,
     [string] $BuildDir, # optional isolated CMake binary directory; defaults to build/<config>
-    # Only the tests a change touches, as a ctest -R regex ('tst_capture|tst_clipimage');
-    # none run without it, a release included.
+    # Also the tests with this in their name (a regular expression; '.' for all), of them those the change can have
+    # broken (test.ps1); none without it.
     [string] $Tests,
     [switch] $IncludeOcr # full offline deployment; the standard package downloads enhanced OCR on demand
 )
@@ -75,14 +75,16 @@ Push-Location $root
 try {
     cmake --preset $preset -B $binary
     if ($LASTEXITCODE) { throw 'configure failed' }
-    cmake --build $binary --config $Config
-    if ($LASTEXITCODE) { throw 'build failed' }
-    if ($Deploy -and -not $Probes) {
-        cmake --build $binary --config $Config --target WinShunShipped # the program users get (src/app/CMakeLists.txt)
-        if ($LASTEXITCODE) { throw 'build failed' }
+    $what = @()
+    if ($Deploy) { # what is deployed and packaged, no tests: they are half of everything
+        $what = @('--target') + @(Get-ChildItem "$binary\src" -Directory | Where-Object { Test-Path "$root\src\$($_.Name)\CMakeLists.txt" } |
+                ForEach-Object { "src/$($_.Name)/all" }) + @('bundled_plugins', 'library_plugins', 'WinShunDelta')
+        if (-not $Probes) { $what += 'WinShunShipped' } # the program users get (src/app/CMakeLists.txt)
     }
+    cmake --build $binary --config $Config @what
+    if ($LASTEXITCODE) { throw 'build failed' }
     if ($Tests) {
-        ctest --test-dir $binary -C $Config --output-on-failure -R $Tests
+        & (Join-Path $PSScriptRoot 'test.ps1') $Tests -BuildDir $binary
         if ($LASTEXITCODE) { throw 'tests failed' }
     }
     if ($Deploy) {
@@ -196,6 +198,10 @@ try {
             }
         }
         if ($lacking) { throw "Deployed files import DLLs that are not shipped:`n$(($lacking | Sort-Object -Unique) -join "`n")" }
+        if (-not $Probes) { # a preview asked for: refused (64), or it is not the program meant for users
+            $asked = Start-Process -FilePath "$dist\WinShun.exe" -ArgumentList '--preview-settings', "`"$env:TEMP\winshun-no-preview`"" -WindowStyle Hidden -Wait -PassThru
+            if ($asked.ExitCode -ne 64) { throw "The deployed WinShun.exe has the previews in it (exit code $($asked.ExitCode))." }
+        }
         Write-Host "Deployed to $dist"
     }
 } finally {

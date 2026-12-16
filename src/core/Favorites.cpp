@@ -1236,3 +1236,5 @@ void Favorites::save()
 }
 
 } // namespace ws
+
+#include "moc_Favorites.cpp"

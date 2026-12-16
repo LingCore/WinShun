@@ -888,3 +888,5 @@ void CaptureSurfaceBridge::pipeLoop(HANDLE pipe, HANDLE stopEvent)
 }
 
 } // namespace ws::capture
+
+#include "moc_CaptureSurfaceBridge.cpp"

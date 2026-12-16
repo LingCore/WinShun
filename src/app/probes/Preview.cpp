@@ -98,7 +98,8 @@ void countWarnings(QtMsgType type, const QMessageLogContext& context, const QStr
 {
     const bool offscreenSizeHint = QGuiApplication::platformName() == u"offscreen"
         && message == u"This plugin does not support propagateSizeHints()";
-    if (!offscreenSizeHint && !madeUpProgramIcon(message)
+    const bool slow = message.startsWith(u"WinShun: new rows "); // how long a list took: the tests run side by side
+    if (!offscreenSizeHint && !slow && !madeUpProgramIcon(message)
         && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
         ++g_warnings;
     if (g_previous)
@@ -112,15 +113,6 @@ QString valueAfter(const QStringList& args, QStringView flag, const QString& fal
 {
     const qsizetype at = args.indexOf(flag);
     return at >= 0 && at + 1 < args.size() ? args[at + 1] : fallback;
-}
-
-void pump(int ms)
-{
-    QElapsedTimer timer;
-    timer.start();
-    do
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-    while (timer.elapsed() < ms);
 }
 
 void systemMouse(QWindow* window, QEvent::Type type, QPointF at)
@@ -137,6 +129,7 @@ void settle(QQuickWindow* window, int passes)
     QPointer<QQuickWindow> liveWindow(window);
     if (!liveWindow)
         return;
+    keepRendering(window);
     for (int pass = 0; pass < passes; ++pass) {
         window->contentItem()->setSize(QSizeF(window->width(), window->height()));
         pump(200);
@@ -220,6 +213,23 @@ bool saveGrab(QQuickWindow* window, const QString& path, const QRectF& crop)
     return saved;
 }
 
+bool showInPreview(FilePreview& preview, const FilePreview::Item& item)
+{
+    QElapsedTimer waited;
+    waited.start();
+    while (waited.elapsed() < 10'000) {
+        if (!preview.isShowing(item.path))
+            preview.show(item);
+        pump(10);
+        if (!preview.isShowing(item.path) || preview.reading() || !preview.window() || !preview.window()->isVisible())
+            continue;
+        pump(250);
+        if (preview.isShowing(item.path) && !preview.reading())
+            return true;
+    }
+    return false;
+}
+
 void armWatchdog(QTimer& watchdog, int seconds)
 {
     watchdog.setSingleShot(true);
@@ -240,6 +250,7 @@ void showOffScreen(QQuickWindow* window)
     const int offscreen = static_cast<int>(std::floor(24000 / window->devicePixelRatio()));
     window->setPosition(offscreen, offscreen);
     window->show();
+    keepRendering(window);
 }
 
 int finish(QQuickWindow* window, bool saved, QObject* controller)
@@ -450,10 +461,10 @@ void prepare(const QStringList& args)
         qputenv("QT_SCALE_FACTOR", valueAfter(args, u"--scale", u"1"_s).toLatin1());
     }
     const bool webForm = args.contains(u"--web-form"_s);
-    // --renderer d3d11: the window as the desktop shows it (for counting edge pixels), not the software renderer's.
+    // The window as the desktop shows it, unless --renderer software.
     const bool nativeWeb = (webForm || args.contains(kPluginsFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag)
         || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag))
-        && valueAfter(args, u"--renderer") == u"d3d11";
+        && valueAfter(args, u"--renderer") != u"software";
     if (nativeWeb)
         qputenv("QSG_RHI_BACKEND", "d3d11");
     if (resultsMode || nativeWeb)
@@ -517,6 +528,8 @@ int run(const QStringList& args)
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);
+    hurryAnimations();
+    QGuiApplication::styleHints()->setCursorFlashTime(0); // a caret that blinks makes two pictures of one state
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
     // --glass [--glass-levels 透明程度,卡片清晰度]: the windows see-through as a

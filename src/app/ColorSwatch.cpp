@@ -69,3 +69,5 @@ void ColorSwatch::paint(QPainter* painter)
 }
 
 } // namespace ws
+
+#include "moc_ColorSwatch.cpp"

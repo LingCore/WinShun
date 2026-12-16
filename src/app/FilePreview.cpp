@@ -1625,3 +1625,5 @@ void FilePreview::showFormatted()
 }
 
 } // namespace ws
+
+#include "moc_FilePreview.cpp"

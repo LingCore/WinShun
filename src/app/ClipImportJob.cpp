@@ -67,3 +67,5 @@ void ClipImportJob::start(const QString& path, clipimport::Split split)
 }
 
 } // namespace ws
+
+#include "moc_ClipImportJob.cpp"

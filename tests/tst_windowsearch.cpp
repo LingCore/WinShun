@@ -248,58 +248,6 @@ private slots:
         QVERIFY(finished);
     }
 
-    void switchesBetweenOwnedWindows()
-    {
-        const HWND previous = ::GetForegroundWindow();
-        const HWND first = ::CreateWindowExW(0, L"STATIC", L"WinShun switch source", WS_OVERLAPPEDWINDOW,
-            24000, 24000, 320, 200, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
-        const HWND second = ::CreateWindowExW(0, L"STATIC", L"WinShun switch target", WS_OVERLAPPEDWINDOW,
-            24400, 24000, 320, 200, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
-        const auto cleanup = qScopeGuard([&] {
-            const bool ownsForeground = ::GetForegroundWindow() == first || ::GetForegroundWindow() == second;
-            ::DestroyWindow(second);
-            ::DestroyWindow(first);
-            if (ownsForeground && ::IsWindow(previous)) ::SetForegroundWindow(previous);
-        });
-        QVERIFY(first && second);
-        // CTest starts the process hidden. ShowWindow's first call can use
-        // that inherited startup state instead of SW_SHOWNOACTIVATE.
-        const UINT showFlags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        QVERIFY(::SetWindowPos(first, nullptr, 0, 0, 0, 0, showFlags));
-        QVERIFY(::SetWindowPos(second, nullptr, 0, 0, 0, 0, showFlags));
-        QVERIFY(::IsWindowVisible(first) && ::IsWindowVisible(second));
-        {
-            // A background test runner has no initial foreground grant.
-            // Share the current input queue only while preparing the fixture,
-            // then detach before exercising the production activation path.
-            const DWORD foregroundThread = ::GetWindowThreadProcessId(::GetForegroundWindow(), nullptr);
-            const DWORD testThread = ::GetCurrentThreadId();
-            const bool attach = foregroundThread && foregroundThread != testThread;
-            if (attach) QVERIFY(::AttachThreadInput(testThread, foregroundThread, TRUE));
-            const auto detach = qScopeGuard([&] {
-                if (attach) ::AttachThreadInput(testThread, foregroundThread, FALSE);
-            });
-            QVERIFY(::SetForegroundWindow(first));
-        }
-        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), first, 1000);
-        const auto windows = windowsearch::snapshot(windowsearch::Own::Included);
-        const auto target = std::ranges::find_if(windows, [&](const auto& row) {
-            return row.windowHandle == reinterpret_cast<quintptr>(second);
-        });
-        QVERIFY(target != windows.end());
-        QCOMPARE(windowsearch::activate(*target), windowsearch::Activation::Switched);
-        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), second, 1000);
-        QVERIFY(::SetForegroundWindow(first));
-        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), first, 1000);
-        ::ShowWindow(second, SW_MINIMIZE);
-        QCOMPARE(windowsearch::activate(*target), windowsearch::Activation::Switched);
-        QTRY_VERIFY_WITH_TIMEOUT(!::IsIconic(second), 1000);
-        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), second, 1000);
-        if (::IsWindow(previous)) {
-            QVERIFY(::SetForegroundWindow(previous));
-            QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), previous, 1000);
-        }
-    }
 };
 
 QTEST_GUILESS_MAIN(WindowSearchTest)

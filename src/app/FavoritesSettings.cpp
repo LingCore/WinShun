@@ -1309,3 +1309,5 @@ void FavoritesSettings::exportFile()
 }
 
 } // namespace ws
+
+#include "moc_FavoritesSettings.cpp"

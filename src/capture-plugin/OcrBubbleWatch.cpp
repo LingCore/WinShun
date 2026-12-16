@@ -98,3 +98,5 @@ void OcrBubbleWatch::triggerDismiss()
 }
 
 } // namespace ws::captureplugin
+
+#include "moc_OcrBubbleWatch.cpp"

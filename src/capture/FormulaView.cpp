@@ -118,3 +118,5 @@ void PictureView::paint(QPainter* painter)
 }
 
 } // namespace ws::capture
+
+#include "moc_FormulaView.cpp"

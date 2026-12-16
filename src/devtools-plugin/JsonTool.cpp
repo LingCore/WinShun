@@ -159,3 +159,5 @@ void JsonTool::readNow()
 }
 
 } // namespace ws::devtools
+
+#include "moc_JsonTool.cpp"

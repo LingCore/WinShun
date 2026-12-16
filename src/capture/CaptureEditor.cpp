@@ -1444,3 +1444,5 @@ void CaptureEditor::abortHide()
 }
 
 } // namespace ws::capture
+
+#include "moc_CaptureEditor.cpp"

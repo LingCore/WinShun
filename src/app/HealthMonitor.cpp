@@ -594,3 +594,5 @@ HealthMonitor* HealthMonitor::demo(QObject* parent, bool idle, int memoryLoad, I
 }
 
 } // namespace ws
+
+#include "moc_HealthMonitor.cpp"

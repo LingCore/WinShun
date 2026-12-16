@@ -484,3 +484,5 @@ void QuickLook::turnOff()
 }
 
 } // namespace ws
+
+#include "moc_QuickLook.cpp"

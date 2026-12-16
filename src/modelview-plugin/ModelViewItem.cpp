@@ -179,3 +179,5 @@ void ModelView::wheelEvent(QWheelEvent* event)
 }
 
 } // namespace ws::modelview
+
+#include "moc_ModelViewItem.cpp"

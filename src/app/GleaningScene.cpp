@@ -204,3 +204,5 @@ void GleaningScene::paint(QPainter* painter)
 }
 
 } // namespace ws
+
+#include "moc_GleaningScene.cpp"

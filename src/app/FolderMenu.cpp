@@ -1512,3 +1512,5 @@ void FolderMenu::placeColumn(QWindow* column, QWindow* before, QPointF at, int s
 }
 
 } // namespace ws
+
+#include "moc_FolderMenu.cpp"

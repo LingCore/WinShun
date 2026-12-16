@@ -52,3 +52,5 @@ QString FolderSizes::text(const QString& path)
 }
 
 } // namespace ws
+
+#include "moc_FolderSizes.cpp"

@@ -4288,3 +4288,5 @@ void IndexService::reportTold()
 }
 
 } // namespace ws
+
+#include "moc_IndexService.cpp"

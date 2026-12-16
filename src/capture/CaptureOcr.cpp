@@ -621,3 +621,5 @@ void CaptureOcr::work(const std::stop_token& stop)
 }
 
 } // namespace ws::capture
+
+#include "moc_CaptureOcr.cpp"

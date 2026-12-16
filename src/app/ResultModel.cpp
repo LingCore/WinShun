@@ -1132,3 +1132,5 @@ void ResultModel::setThumbnails(bool on)
 }
 
 } // namespace ws
+
+#include "moc_ResultModel.cpp"

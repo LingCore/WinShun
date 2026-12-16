@@ -2622,3 +2622,5 @@ void App::giveMemoryBack()
 }
 
 } // namespace ws
+
+#include "moc_App.cpp"

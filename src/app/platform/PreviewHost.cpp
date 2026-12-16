@@ -823,3 +823,5 @@ bool PreviewHost::owns(HWND window) const
 }
 
 } // namespace ws
+
+#include "moc_PreviewHost.cpp"

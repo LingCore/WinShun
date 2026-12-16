@@ -44,3 +44,5 @@ void TextLineSpacing::apply()
 }
 
 } // namespace ws
+
+#include "moc_TextLineSpacing.cpp"

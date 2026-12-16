@@ -914,3 +914,5 @@ bool ContentPane::ownsForeground() const
 }
 
 } // namespace ws
+
+#include "moc_ContentPane.cpp"
