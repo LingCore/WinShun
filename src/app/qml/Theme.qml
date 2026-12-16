@@ -100,7 +100,7 @@ QtObject {
     readonly property color faint: pick("faint")
     readonly property color hover: pick("hover")
     readonly property color pressed: pick("pressed")
-    readonly property color selection: pick("selection") // plainly stronger than hover: tst_appearance has the numbers (GitHub #474)
+    readonly property color selection: pick("selection") // plainly stronger than hover (GitHub #474)
     readonly property color textSelection: pick("textSelection")
     readonly property color badge: pick("badge") // "应用" tag on app rows
     readonly property color tagFill: pick("tagFill") // 收藏 / 最近 beside a row's date

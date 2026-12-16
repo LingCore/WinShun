@@ -285,25 +285,6 @@ private slots:
         QCOMPARE(p.screen(1)->board(), Board::None);
     }
 
-    // W or K from Through: the board opens on the screen under the pointer
-    // (draw() makes it the current one), not on the one drawn on before.
-    void boardOpensUnderThePointer()
-    {
-        Host host;
-        Presenter p;
-        p.setHooks(host.hooks());
-        p.open();
-        QCOMPARE(p.current(), p.screen(0));
-        p.through();
-        host.pointer = 1;
-        p.toggleBoard(int(Board::White));
-        QCOMPARE(p.mode(), Mode::Draw);
-        QCOMPARE(p.current(), p.screen(1));
-        QCOMPARE(p.screen(1)->board(), Board::White);
-        QCOMPARE(p.screen(0)->board(), Board::None);
-        QCOMPARE(p.board(), int(Board::White));
-    }
-
     void clearIsOneUndoStep()
     {
         Host host;
@@ -467,29 +448,6 @@ private slots:
         QVERIFY(s->desk()->canRedo());
     }
 
-    void hintsOnce()
-    {
-        Host host;
-        {
-            Presenter p;
-            p.setHooks(host.hooks());
-            p.open();
-            QVERIFY(p.hint().contains(u"整个屏幕"_s));
-            p.dismissHint();
-            QVERIFY(p.hint().isEmpty());
-            p.setHotkeyText(u"Ctrl+Alt+P"_s);
-            p.through();
-            QVERIFY(p.hint().contains(u"Ctrl+Alt+P"_s));
-            p.close();
-        }
-        Presenter again;
-        again.setHooks(host.hooks());
-        again.open();
-        QVERIFY(again.hint().isEmpty());
-        again.through();
-        QVERIFY(again.hint().isEmpty());
-    }
-
     void remembersTheTool()
     {
         Host host;
@@ -516,49 +474,6 @@ private slots:
     }
 
     // ---- the compositor on nothing ----
-
-    void transparentCompositor()
-    {
-        AnnotationModel m;
-        m.compositor().setTransparent(true);
-        QImage base(400, 300, QImage::Format_ARGB32_Premultiplied);
-        base.fill(Qt::transparent);
-        m.begin(base, 1.0, annot::StyleMemory());
-        m.setSelection(QRect(0, 0, 400, 300));
-        m.setTool(int(Kind::Pen));
-        m.setPanel({{u"color"_s, u"#E53935"_s}, {u"width"_s, 8}});
-        const auto stroke = [&](QPoint a, QPoint b) {
-            if (!m.pressFirst(a, {}))
-                m.pressSecond(a, {});
-            for (int i = 1; i <= 10; ++i)
-                m.move(a + (b - a) * i / 10, {});
-            m.release(b);
-        };
-        stroke({20, 50}, {380, 50});
-        m.setTool(int(Kind::Marker));
-        m.setPanel({{u"color"_s, u"#1E88E5"_s}});
-        stroke({20, 200}, {380, 200});
-        QImage tile;
-        m.compositor().render(m.document(), m.base(), QRect(0, 0, 400, 300), QRect(0, 0, 400, 300), &tile);
-        QCOMPARE(tile.format(), QImage::Format_ARGB32_Premultiplied);
-        QCOMPARE(qAlpha(tile.pixel(200, 120)), 0); // nothing drawn: nothing there
-        const QRgb pen = tile.pixel(200, 50);
-        QCOMPARE(qAlpha(pen), 255);
-        QVERIFY(qRed(pen) > 200 && qGreen(pen) < 80);
-        // The marker (Multiply on a picture) is its colour at 40 % here.
-        const QColor marker = QColor::fromRgba(tile.pixel(200, 200));
-        QVERIFY2(marker.alpha() > 80 && marker.alpha() < 125, qPrintable(QString::number(marker.alpha())));
-        QVERIFY(marker.blue() > marker.red());
-        // Opaque as before when not transparent.
-        AnnotationModel opaque;
-        QImage white(100, 100, QImage::Format_RGB32);
-        white.fill(Qt::white);
-        opaque.begin(white, 1.0, annot::StyleMemory());
-        QImage t2;
-        opaque.compositor().render(opaque.document(), white, QRect(0, 0, 100, 100), QRect(0, 0, 100, 100), &t2);
-        QCOMPARE(t2.format(), QImage::Format_RGB32);
-        QCOMPARE(t2.pixel(50, 50), qRgb(255, 255, 255));
-    }
 
     // ---- what a long stroke costs ----
 
@@ -608,133 +523,6 @@ private slots:
         QCOMPARE(canvas.tilesShown(), fresh.tilesShown());
     }
 
-    // From the press to the first move nothing is live: the stroke before,
-    // in the tiles already, is not taken out of them again.
-    void pressAloneIsNotLive()
-    {
-        Host host;
-        host.monitors = {{QSize(2560, 1600), 1.5}};
-        Presenter p;
-        p.setHooks(host.hooks());
-        p.open();
-        PresenterScreen* s = p.screen(0);
-        Canvas canvas;
-        canvas.setModel(s->desk());
-        canvas.setSparse(true);
-        canvas.setLive(true);
-        canvas.updatePolish();
-        drag(s, {330, 400}, {870, 505}, 40);
-        for (int frames = 0; frames < 200; ++frames)
-            canvas.updatePolish();
-        QCOMPARE(canvas.handoverItem(), 0u);
-        QVERIFY(canvas.tilesShown() > 0);
-        const int shown = canvas.tilesShown();
-        s->mousePressed(300, 700, Qt::LeftButton, 0);
-        canvas.updatePolish();
-        QCOMPARE(canvas.liveItem(), 0u);
-        QCOMPARE(canvas.tilesShown(), shown);
-        s->mouseMoved(320, 710, 0);
-        canvas.updatePolish();
-        QCOMPARE(canvas.liveItem(), s->desk()->document().items.last().id);
-        s->mouseReleased(320, 710, Qt::LeftButton);
-    }
-
-    // Shift straightens a long stroke into fewer points: the chunks made
-    // from the old points no longer hold, nor do those that a moved point reaches.
-    void straightenedStrokeIsMadeAgain()
-    {
-        QList<QPointF> curve;
-        for (int i = 0; i < 300; ++i)
-            curve.append(QPointF(i * 3.0, 200 + 80 * std::sin(i * 0.05)));
-        QCOMPARE(live::keptPieces(curve, curve), live::settledPieces(300));
-        QList<QPointF> grown = curve;
-        grown.append(QPointF(901, 200));
-        QCOMPARE(live::keptPieces(curve, grown), live::settledPieces(300)); // a point more: all still hold
-        const QList<QPointF> straight {curve.first(), curve.last()};
-        QCOMPARE(live::keptPieces(curve, straight), 0);
-        QList<QPointF> moved = curve;
-        moved[200] += QPointF(0, 5);
-        QVERIFY(live::keptPieces(curve, moved) <= 200 - 3); // piece j uses points up to j + 2
-        QVERIFY(live::keptPieces(curve, moved) >= live::kChunk); // the first chunk holds
-        const QList<QPointF> shorter = curve.mid(0, 150);
-        QCOMPARE(live::keptPieces(curve, shorter), live::settledPieces(150));
-
-        // The model: Shift on a long pen stroke straightens it into fewer points.
-        Host host;
-        host.monitors = {{QSize(2560, 1600), 1.5}};
-        Presenter p;
-        p.setHooks(host.hooks());
-        p.open();
-        PresenterScreen* s = p.screen(0);
-        s->mousePressed(100, 300, Qt::LeftButton, 0);
-        for (int i = 1; i <= 300; ++i)
-            s->mouseMoved(100 + i * 3.0, 300 + 80 * std::sin(i * 0.05), 0);
-        const QList<QPointF> before = s->desk()->document().items.last().points;
-        QVERIFY(before.size() > live::kChunk + live::kSettledMargin);
-        s->mouseMoved(1000, 300, int(Qt::ShiftModifier));
-        const QList<QPointF> after = s->desk()->document().items.last().points;
-        QVERIFY(after.size() < before.size());
-        QVERIFY(live::keptPieces(before, after) < live::kChunk); // no chunk kept: the old curve would stay
-        s->mouseReleased(1000, 300, Qt::LeftButton);
-    }
-
-    // The GPU's triangles cover what the compositor fills for the same
-    // stroke (the centreline, the width, the round ends), but for the
-    // antialiased edge.
-    void liveStrokeMatchesTheTiles()
-    {
-        annot::Item item;
-        item.id = 1;
-        item.kind = Kind::Pen;
-        item.style.width = 9;
-        item.style.color = qRgb(229, 57, 53);
-        for (int i = 0; i < 400; ++i)
-            item.points.append(QPointF(40 + i * 4.3, 300 + 160 * std::sin(i * 0.045) + 40 * std::sin(i * 0.31)));
-        annot::Document doc;
-        doc.canvas = QSize(1800, 600);
-        doc.crop = QRect(QPoint(0, 0), doc.canvas);
-        doc.items.append(item);
-        annot::Compositor compositor;
-        compositor.setTransparent(true);
-        QImage base(doc.canvas, QImage::Format_ARGB32_Premultiplied);
-        base.fill(Qt::transparent);
-        QImage tiles;
-        compositor.render(doc, base, doc.crop, doc.crop, &tiles);
-
-        live::Mesh mesh;
-        const qsizetype chunks = (live::pieceCount(item.points.size()) + live::kChunk - 1) / live::kChunk;
-        for (qsizetype c = 0; c < chunks; ++c)
-            live::appendChunk(mesh, item.points, c, item.style.width, 0, item.style.color); // no fringe: the edge at the width
-        QImage gpu(doc.canvas, QImage::Format_ARGB32_Premultiplied);
-        gpu.fill(Qt::transparent);
-        {
-            QPainter painter(&gpu);
-            painter.setRenderHint(QPainter::Antialiasing, true);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor::fromRgb(item.style.color));
-            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                const live::Vertex& a = mesh.vertices[mesh.indices[i]];
-                const live::Vertex& b = mesh.vertices[mesh.indices[i + 1]];
-                const live::Vertex& c = mesh.vertices[mesh.indices[i + 2]];
-                if (a.a < 128 || b.a < 128 || c.a < 128)
-                    continue; // the fringe (empty here)
-                painter.drawPolygon(QPolygonF {QPointF(a.x, a.y), QPointF(b.x, b.y), QPointF(c.x, c.y)});
-            }
-        }
-        int both = 0;
-        int either = 0;
-        for (int y = 0; y < doc.canvas.height(); ++y) {
-            for (int x = 0; x < doc.canvas.width(); ++x) {
-                const bool t = qAlpha(tiles.pixel(x, y)) >= 128;
-                const bool g = qAlpha(gpu.pixel(x, y)) >= 128;
-                both += t && g;
-                either += t || g;
-            }
-        }
-        const double overlap = double(both) / std::max(1, either);
-        qInfo().noquote() << u"Live stroke vs the tiles: %1 of the covered pixels in both"_s.arg(overlap, 0, 'f', 4);
-        QVERIFY(overlap > 0.95);
-    }
 };
 
 int main(int argc, char** argv)

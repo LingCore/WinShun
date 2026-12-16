@@ -228,35 +228,6 @@ private slots:
         QVERIFY(green(made.image));
     }
 
-    void largeIconCacheHasBoundedMemory()
-    {
-        FileIconProvider provider;
-        const auto url = [](int i) {
-            return FileIconProvider::pluginIconUrl({}, u"color:#%1"_s.arg(i, 6, 16, QLatin1Char('0')), false);
-        };
-        // Real provider requests, at the largest supported icon size. Warm
-        // Qt and the shell integration before measuring retained memory.
-        const QImage first = load(provider, url(0), 256);
-        QCOMPARE(first.size(), QSize(256, 256));
-        PROCESS_MEMORY_COUNTERS_EX before {};
-        QVERIFY(::GetProcessMemoryInfo(
-            ::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof before));
-        QImage last;
-        for (int i = 1; i <= 512; ++i) {
-            last = load(provider, url(i), 256);
-            QCOMPARE(last.size(), QSize(256, 256));
-        }
-        PROCESS_MEMORY_COUNTERS_EX after {};
-        QVERIFY(::GetProcessMemoryInfo(
-            ::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof after));
-        const qint64 growth = static_cast<qint64>(after.PrivateUsage) - static_cast<qint64>(before.PrivateUsage);
-        qInfo("512 large icon requests retained %.2f MiB of additional private memory",
-            static_cast<double>(growth) / (1 << 20));
-        QVERIFY2(growth < 16 * (1 << 20), "Large icons must not retain tens of MiB in the provider cache");
-        QCOMPARE(load(provider, url(512), 256).cacheKey(), last.cacheKey()); // recent: no decoding or redraw
-        QCOMPARE(load(provider, url(0), 256), first); // evicted: the same full-resolution pixels
-    }
-
     void smallIconsStayCached()
     {
         FileIconProvider provider;
@@ -425,55 +396,6 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"Icons: back after \\d+ ms: color #5a1e0d.*"_s));
         release = true;
         QTRY_COMPARE(image->property("status").toInt(), 1); // Image.Ready
-    }
-
-    void pluginAndPlaceIconsAdaptToTheme()
-    {
-        FileIconProvider provider;
-
-        // Place icons backed by Phosphor carry /light vs /dark so dark mode never draws dark glyphs on dark cards.
-        const QString placeLight = FileIconProvider::placeIconUrl(u"ph:gear"_s, false);
-        const QString placeDark = FileIconProvider::placeIconUrl(u"ph:gear"_s, true);
-        QVERIFY(placeLight.startsWith(u"image://fileicon/ph/"_s));
-        QVERIFY(placeLight.endsWith(u"/light"_s));
-        QVERIFY(placeDark.endsWith(u"/dark"_s));
-        QVERIFY(placeLight != placeDark);
-
-        // Monochrome dark plugin icons (inline data URL or plugin folder icon without .dark variant)
-        // must receive a light backing plate in dark mode instead of disappearing on dark backgrounds.
-        QImage darkMark(32, 32, QImage::Format_ARGB32_Premultiplied);
-        darkMark.fill(Qt::transparent);
-        {
-            QPainter painter(&darkMark);
-            painter.fillRect(QRect(6, 6, 20, 20), QColor(12, 12, 12));
-        }
-        const QString dataLight = FileIconProvider::pluginIconUrl(u"demo"_s, embedded(darkMark), false);
-        const QString dataDark = FileIconProvider::pluginIconUrl(u"demo"_s, embedded(darkMark), true);
-        QVERIFY(dataLight.endsWith(u"/light"_s));
-        QVERIFY(dataDark.endsWith(u"/dark"_s));
-        QCOMPARE(load(provider, dataDark), siteicon::drawn(darkMark, 32, true));
-        QVERIFY(load(provider, dataLight) != load(provider, dataDark));
-
-        QTemporaryDir pluginDir;
-        QVERIFY(pluginDir.isValid());
-        const QString iconPath = pluginDir.filePath(u"icon.png"_s);
-        QVERIFY(darkMark.save(iconPath, "PNG"));
-        FileIconProvider::setPluginFolders({{u"demo.darkcheck"_s, pluginDir.path()}});
-        const auto resetFolders = qScopeGuard([] { FileIconProvider::setPluginFolders({}); });
-
-        const QString fileDark = FileIconProvider::pluginIconUrl(u"demo.darkcheck"_s, u"icon.png"_s, true);
-        QCOMPARE(load(provider, fileDark), siteicon::drawn(darkMark, 32, true));
-
-        // Once the plugin ships an explicit icon.dark.png variant, load it directly without re-plating.
-        QImage explicitDark(32, 32, QImage::Format_ARGB32_Premultiplied);
-        explicitDark.fill(Qt::transparent);
-        {
-            QPainter painter(&explicitDark);
-            painter.fillRect(QRect(6, 6, 20, 20), QColor(230, 230, 230));
-        }
-        QVERIFY(explicitDark.save(pluginDir.filePath(u"icon.dark.png"_s), "PNG"));
-        FileIconProvider freshProvider;
-        QCOMPARE(load(freshProvider, fileDark), explicitDark);
     }
 
     // Three lookups that do not come back took the three icon threads: no

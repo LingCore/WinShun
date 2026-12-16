@@ -10,7 +10,7 @@ namespace ws::boxside {
 // work area's edge there (Placement.room). Heights in logical pixels:
 // `needed` the window with the fewest rows, `wanted` with the most, `step`
 // what a row adds; `wanted` 0: just `needed`, `step` 0: any height between
-// them. Pure logic, unit-tested (tst_placement).
+// them. Pure logic, unit-tested.
 
 // How tall the window is with `room` on a side: the most whole rows that fit
 // there, within those bounds. Where even the fewest do not fit, the room

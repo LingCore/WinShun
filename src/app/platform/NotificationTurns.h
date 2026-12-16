@@ -5,8 +5,7 @@
 // replaced may tell its end right then or never (docs/pitfalls.md), while
 // it goes with a short animation; one left alone ends by itself after about
 // 6 seconds (NIN_BALLOONTIMEOUT) and is not kept, so no click can come for
-// it after that. Pure, the time given (milliseconds, GetTickCount64), for
-// tst_notificationturns.
+// it after that. Pure, the time given (milliseconds, GetTickCount64).
 
 #include <QString>
 

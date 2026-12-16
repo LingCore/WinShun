@@ -3,6 +3,7 @@
 #include "platform/ComCallLimit.h"
 #include "platform/Integrity.h"
 #include "platform/FileManagers.h"
+#include "platform/IniStore.h"
 #include "platform/OneCommanderTabs.h"
 #include "platform/FolderViewHit.h"
 #include "platform/Shell.h"
@@ -1743,6 +1744,7 @@ private slots:
         ::DestroyWindow(window);
         QVERIFY(!::FindWindowW(name, nullptr));
         QVERIFY(ws::filemanager::installed(Kind::TotalCommander)); // closed: remembered
+        QVERIFY(ws::ini::flush(state, std::chrono::seconds(10))); // written on a thread of its own
         const QString kept = QSettings(state, QSettings::IniFormat).value(u"FileManagers/TotalCommander"_s).toString();
         QCOMPARE(QFileInfo(kept), QFileInfo(QCoreApplication::applicationFilePath()));
         // Another run reads it back; a program that is gone is not offered.

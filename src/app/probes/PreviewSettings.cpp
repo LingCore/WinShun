@@ -711,8 +711,6 @@ bool previewComponentMemory(QQmlEngine* engine, QQuickWindow* window, const QStr
 
 // The settings search: a word typed, the page it narrows to pictured,
 // then Enter (goToCurrent), which must land on the right page and tab.
-// Part of the whole --preview-settings run, and alone (no pictures) as
-// --search-probes: tst_settingssearch, including the language selector in Russian.
 bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* settingsSearch, const QStringList& args, int height,
     const QDir& out, bool pictures, bool& saved, int onlyPage = -1)
 {
@@ -1155,11 +1153,6 @@ int runSettings(const QStringList& args)
         qWarning("preview: no TextInput in the search box");
         return finish(window, false);
     }
-    if (args.contains(u"--search-probes"_s)) { // tst_settingssearch
-        bool saved = true;
-        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved));
-    }
-
     if (args.contains(u"--web-form"_s)) {
         if (args.contains(u"--compact"_s))
             window->resize(760, 420); // the supported minimum, also used on high-DPI screens

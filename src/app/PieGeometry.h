@@ -14,8 +14,8 @@ namespace ws::pie {
 // pointer and up to eight folder chips (a page) round it, chip 0 above it and the
 // rest clockwise. A folder is chosen by the direction the pointer went from
 // the middle, as in a marking menu, long before it reaches the chip, or by
-// being on the chip itself. Pure geometry in logical pixels, unit-tested
-// (tst_piegeometry); angles in degrees clockwise from the top, as a clock's.
+// being on the chip itself. Pure geometry in logical pixels;
+// angles in degrees clockwise from the top, as a clock's.
 struct Metrics {
     double hub = 20; // the middle's radius, as drawn
     double dead = 26; // within it nothing is chosen: let go there and nothing happens

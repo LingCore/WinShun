@@ -6,7 +6,7 @@
 // and the bar's picks do nothing there but copy the path; only the index
 // service's helper can (ServiceDialogNav, #104), for the copy of Win顺 that
 // installed it, or Win顺 run as administrator itself. What is said, and
-// when: here, pure, for tst_admindialoghint; App gathers the facts
+// when: here, pure; App gathers the facts
 // (App::adminDialogFront), as for the double tap (AdminTapHint.h).
 
 #include <QString>

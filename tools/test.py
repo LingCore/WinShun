@@ -649,7 +649,7 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="say what would run and why; run nothing")
     parser.add_argument("--again", action="store_true", help="also those known to pass")
     parser.add_argument("--once", action="store_true", help="do not try a failed one a second time")
-    parser.add_argument("--jobs", type=int, default=max(4, (os.cpu_count() or 8) * 3 // 4))
+    parser.add_argument("--jobs", type=int, default=max(2, (os.cpu_count() or 8) // 3))
     options = parser.parse_args()
     BUILD = options.build_dir.resolve()
     begin = time.perf_counter()
@@ -749,5 +749,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    # The compiler and the tests, which inherit it, give way to whatever the user is doing.
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
     ctypes.windll.kernel32.SetErrorMode(0x8003)  # a missing library fails; it asks nobody
     sys.exit(main())

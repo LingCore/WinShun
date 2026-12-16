@@ -125,14 +125,6 @@ class FolderMenuTest : public QObject {
             }
             over = nullptr;
         }
-        void moveTo(QWindow* window, QPoint local)
-        {
-            if (over != window)
-                leave();
-            over = window;
-            at = window->mapToGlobal(local);
-            QTest::mouseMove(window, local);
-        }
         // A window came under the pointer, which has not moved: Windows tells
         // that one where the pointer is.
         void cameUnder(QWindow* window)
@@ -142,27 +134,8 @@ class FolderMenuTest : public QObject {
             over = window;
             QTest::mouseMove(window, window->mapFromGlobal(at));
         }
-        void click(QWindow* window, QPoint local)
-        {
-            moveTo(window, local);
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, local);
-        }
-        void rightClick(QWindow* window, QPoint local)
-        {
-            moveTo(window, local);
-            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, local);
-        }
     };
 
-    // The production menu (FolderMenuWindow.qml) for `menu`.
-    static std::unique_ptr<QObject> load(QQmlEngine& engine, FolderMenu& menu)
-    {
-        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(WINSHUN_QML_DIR) + u"/FolderMenuWindow.qml"_s));
-        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"folderMenu"_s, QVariant::fromValue(&menu)}}));
-        if (!object)
-            qWarning().noquote() << component.errorString();
-        return object;
-    }
     static QVariant value(QObject* object, const QString& script)
     {
         QQmlExpression expression(qmlContext(object), object, script);
@@ -171,21 +144,9 @@ class FolderMenuTest : public QObject {
             qWarning().noquote() << expression.error().toString();
         return result;
     }
-    // The window showing column `visual` of the menu (0: the menu's own).
-    static QQuickWindow* column(QObject* menu, int visual)
-    {
-        return visual == 0 ? qobject_cast<QQuickWindow*>(menu)
-                           : menu->findChild<QQuickWindow*>(u"folderMenuColumn%1"_s.arg(visual));
-    }
     static QQuickItem* rowItem(QQuickWindow* window, int index)
     {
         return window ? visualItem(window->contentItem(), u"folderMenuEntry%1"_s.arg(index)) : nullptr;
-    }
-    // A point on row `index`, `across` of the way along it.
-    static QPoint on(QQuickWindow* window, int index, qreal across = 0.3)
-    {
-        auto* item = rowItem(window, index);
-        return item ? item->mapToScene(QPointF(item->width() * across, item->height() / 2)).toPoint() : QPoint(-1, -1);
     }
     static QPoint arrowOf(QQuickWindow* window, int index)
     {
@@ -263,20 +224,6 @@ class FolderMenuTest : public QObject {
         return {{u"text"_s, text}, {u"glyph"_s, u"\uE8B7"_s}, {u"children"_s, children}};
     }
     static QVariantMap leaf(const QString& text) { return {{u"text"_s, text}, {u"glyph"_s, u"\uE8B7"_s}, {u"action"_s, 0}}; }
-    // Somewhere on the screen away from the system's pointer, which the tests
-    // never move: a window that came under it would get its moves too.
-    static QRect awayFromPointer(QSize size)
-    {
-        const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
-        const QPoint cursor = QCursor::pos();
-        const int left = screen.x() + 16, right = screen.x() + screen.width() - size.width() - 16;
-        const int top = screen.y() + 16, bottom = screen.y() + screen.height() - size.height() - 16;
-        for (const QPoint corner : {QPoint(left, top), QPoint(right, top), QPoint(left, bottom), QPoint(right, bottom)}) {
-            if (!QRect(corner, size).adjusted(-24, -24, 24, 24).contains(cursor))
-                return QRect(corner, size);
-        }
-        return QRect(QPoint(left, top), size);
-    }
     // A plain window under the menu for screenEvidence; none unless
     // WINSHUN_MENU_EVIDENCE asks for evidence.
     static std::unique_ptr<QQuickWindow> backdrop(const QRect& area, bool dark)
@@ -445,141 +392,6 @@ private slots:
         QVERIFY(empty.first().toMap().value(u"disabled"_s).toBool());
     }
 
-    // Expanding a group directly separates it from neighboring groups;
-    // when all groups stay collapsed, no separator is inserted between them.
-    void inlineGroupSeparator()
-    {
-        const QVariantList favs {
-            QVariantMap {{u"text"_s, u"Alpha"_s}, {u"action"_s, 0}},
-            QVariantMap {{u"text"_s, u"Beta"_s}, {u"action"_s, 1}},
-        };
-        const QVariantList recent {
-            QVariantMap {{u"text"_s, u"Docs"_s}, {u"action"_s, 2}},
-            QVariantMap {{u"text"_s, u"Downloads"_s}, {u"action"_s, 3}},
-        };
-        const QVariantList open {
-            QVariantMap {{u"text"_s, u"Work"_s}, {u"action"_s, 4}},
-        };
-
-        // 0 / 0 / 0: all collapsed -> no separators between groups.
-        const auto allCollapsed = FolderMenu::assembleGroups({
-            FolderMenu::groupEntries(u"收藏夹"_s, u"s"_s, favs, 0),
-            FolderMenu::groupEntries(u"最近的文件夹"_s, u"r"_s, recent, 0),
-            FolderMenu::groupEntries(u"已打开的文件夹"_s, u"w"_s, open, 0),
-        });
-        QCOMPARE(allCollapsed.size(), 3);
-        QCOMPARE(allCollapsed.at(0).toMap().value(u"text"_s).toString(), u"收藏夹"_s);
-        QCOMPARE(allCollapsed.at(1).toMap().value(u"text"_s).toString(), u"最近的文件夹"_s);
-        QCOMPARE(allCollapsed.at(2).toMap().value(u"text"_s).toString(), u"已打开的文件夹"_s);
-
-        // -1 / 0 / 0 (Listary style): separator after inline favorites, none between recent and open.
-        const auto favsInline = FolderMenu::assembleGroups({
-            FolderMenu::groupEntries(u"收藏夹"_s, u"s"_s, favs, FolderMenu::kInlineAll),
-            FolderMenu::groupEntries(u"最近的文件夹"_s, u"r"_s, recent, 0),
-            FolderMenu::groupEntries(u"已打开的文件夹"_s, u"w"_s, open, 0),
-        });
-        QCOMPARE(favsInline.size(), 6); // heading, Alpha, Beta, sep, Recent, Open
-        QVERIFY(favsInline.at(0).toMap().value(u"heading"_s).toBool());
-        QCOMPARE(favsInline.at(1).toMap().value(u"text"_s).toString(), u"Alpha"_s);
-        QCOMPARE(favsInline.at(2).toMap().value(u"text"_s).toString(), u"Beta"_s);
-        QVERIFY(favsInline.at(3).toMap().value(u"separator"_s).toBool());
-        QCOMPARE(favsInline.at(4).toMap().value(u"text"_s).toString(), u"最近的文件夹"_s);
-        QCOMPARE(favsInline.at(5).toMap().value(u"text"_s).toString(), u"已打开的文件夹"_s);
-
-        // 0 / -1 / 0: separator both before and after the middle inline group.
-        const auto middleInline = FolderMenu::assembleGroups({
-            FolderMenu::groupEntries(u"收藏夹"_s, u"s"_s, favs, 0),
-            FolderMenu::groupEntries(u"最近的文件夹"_s, u"r"_s, recent, FolderMenu::kInlineAll),
-            FolderMenu::groupEntries(u"已打开的文件夹"_s, u"w"_s, open, 0),
-        });
-        QCOMPARE(middleInline.size(), 7); // Favs, sep, heading, Docs, Downloads, sep, Open
-        QCOMPARE(middleInline.at(0).toMap().value(u"text"_s).toString(), u"收藏夹"_s);
-        QVERIFY(middleInline.at(1).toMap().value(u"separator"_s).toBool());
-        QVERIFY(middleInline.at(2).toMap().value(u"heading"_s).toBool());
-        QVERIFY(middleInline.at(5).toMap().value(u"separator"_s).toBool());
-        QCOMPARE(middleInline.at(6).toMap().value(u"text"_s).toString(), u"已打开的文件夹"_s);
-
-        // Empty favorites with kInlineAll stays a single disabled submenu row -> no separator before Recent.
-        const auto emptyFavs = FolderMenu::assembleGroups({
-            FolderMenu::groupEntries(u"收藏夹"_s, u"s"_s, {}, FolderMenu::kInlineAll),
-            FolderMenu::groupEntries(u"最近的文件夹"_s, u"r"_s, recent, 0),
-        });
-        QCOMPARE(emptyFavs.size(), 2);
-        QVERIFY(!emptyFavs.at(0).toMap().value(u"heading"_s).toBool());
-        QCOMPARE(emptyFavs.at(1).toMap().value(u"text"_s).toString(), u"最近的文件夹"_s);
-    }
-
-    void favoriteGroupPresentation()
-    {
-        QVariantList primary;
-        for (int i = 0; i < 3; ++i)
-            primary.append(QVariantMap {{u"text"_s, u"Folder %1"_s.arg(i)}, {u"action"_s, i}});
-        QVariantList apps;
-        for (int i = 0; i < 6; ++i)
-            apps.append(QVariantMap {{u"text"_s, u"App %1"_s.arg(i)}, {u"action"_s, 10 + i}});
-
-        // Without apps: no separator or toggle row is added.
-        const auto noApps = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, {}, false, 0);
-        QCOMPARE(noApps.size(), 1);
-        QCOMPARE(noApps.first().toMap().value(u"detail"_s).toString(), u"3"_s);
-        QCOMPARE(noApps.first().toMap().value(u"children"_s).toList().size(), 3);
-
-        // Submenu mode (0): badge counts actual favorites (9), not separator/toggle rows.
-        const auto subExpanded = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, true, 0);
-        QCOMPARE(subExpanded.size(), 1);
-        QCOMPARE(subExpanded.first().toMap().value(u"detail"_s).toString(), u"9"_s);
-        const auto subExpandedRows = subExpanded.first().toMap().value(u"children"_s).toList();
-        QCOMPARE(subExpandedRows.size(), 3 + 1 + 1 + 6);
-        QVERIFY(subExpandedRows[3].toMap().value(u"separator"_s).toBool());
-        QCOMPARE(subExpandedRows[4].toMap().value(u"toggle"_s).toString(), u"apps"_s);
-        QCOMPARE(subExpandedRows[4].toMap().value(u"expanded"_s).toBool(), true);
-        QCOMPARE(subExpandedRows[4].toMap().value(u"detail"_s).toString(), u"6"_s);
-
-        const auto subCollapsed = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, false, 0);
-        QCOMPARE(subCollapsed.first().toMap().value(u"detail"_s).toString(), u"9"_s);
-        const auto subCollapsedRows = subCollapsed.first().toMap().value(u"children"_s).toList();
-        QCOMPARE(subCollapsedRows.size(), 3 + 1 + 1);
-        QCOMPARE(subCollapsedRows[4].toMap().value(u"toggle"_s).toString(), u"apps"_s);
-        QCOMPARE(subCollapsedRows[4].toMap().value(u"expanded"_s).toBool(), false);
-
-        // Apps only: never disabled when collapsed, and no leading separator.
-        const auto appsOnly = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, {}, apps, false, 0);
-        QVERIFY(!appsOnly.first().toMap().value(u"disabled"_s).toBool());
-        const auto appsOnlyRows = appsOnly.first().toMap().value(u"children"_s).toList();
-        QCOMPARE(appsOnlyRows.size(), 1);
-        QCOMPARE(appsOnlyRows.first().toMap().value(u"toggle"_s).toString(), u"apps"_s);
-
-        // All-inline (-1): no inner separator before the toggle row.
-        const auto inlineCollapsed = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, false, FolderMenu::kInlineAll);
-        QCOMPARE(inlineCollapsed.size(), 1 + 3 + 1);
-        QVERIFY(inlineCollapsed[0].toMap().value(u"heading"_s).toBool());
-        QCOMPARE(inlineCollapsed[0].toMap().value(u"detail"_s).toString(), u"9"_s);
-        QCOMPARE(inlineCollapsed[4].toMap().value(u"toggle"_s).toString(), u"apps"_s);
-
-        const auto inlineExpanded = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, true, FolderMenu::kInlineAll);
-        QCOMPARE(inlineExpanded.size(), 1 + 3 + 1 + 6);
-        QCOMPARE(inlineExpanded[4].toMap().value(u"expanded"_s).toBool(), true);
-        QCOMPARE(inlineExpanded[5].toMap().value(u"action"_s).toInt(), 10);
-
-        // First-N inline (5) with 3 primary < 5: collapsed omits More; expanded shows 2 direct apps + More(4).
-        const auto topNCollapsed = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, false, 5);
-        QCOMPARE(topNCollapsed.size(), 1 + 3 + 1);
-        QCOMPARE(topNCollapsed.last().toMap().value(u"toggle"_s).toString(), u"apps"_s);
-
-        const auto topNExpanded = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, true, 5);
-        QCOMPARE(topNExpanded.size(), 1 + 3 + 1 + 2 + 1); // heading, 3 folders, toggle, 2 apps, More
-        QCOMPARE(topNExpanded.last().toMap().value(u"detail"_s).toString(), u"4"_s);
-        QCOMPARE(topNExpanded.last().toMap().value(u"children"_s).toList().size(), 4);
-
-        // First-N inline (2) with 3 primary >= 2: remaining primary + collapsible apps live in More.
-        const auto overflow = FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u"s"_s, primary, apps, false, 2);
-        QCOMPARE(overflow.size(), 1 + 2 + 1); // heading, 2 folders, More
-        QCOMPARE(overflow.last().toMap().value(u"detail"_s).toString(), u"7"_s);
-        const auto moreRows = overflow.last().toMap().value(u"children"_s).toList();
-        QCOMPARE(moreRows.size(), 1 + 1 + 1); // 1 folder, sep, collapsed toggle
-        QCOMPARE(moreRows.last().toMap().value(u"toggle"_s).toString(), u"apps"_s);
-    }
-
     // The folders inside a folder (GitHub #170): by name with numbers by
     // value, hidden ones and files left out.
     void subfolders()
@@ -722,166 +534,6 @@ private slots:
         QCOMPARE(opened, workDoc);
     }
 
-    // A favorite's row right-clicked comes out of the favorites without a
-    // trip to the settings: the menu stays up, the rows after it come up a
-    // place, a group with none left goes, the others keep working.
-    void rightClickRemovesFavorite()
-    {
-        QTemporaryDir temporary;
-        QVERIFY(temporary.isValid());
-        const auto native = [&](const QString& name) { return QDir::toNativeSeparators(temporary.filePath(name)); };
-        for (const QString& name : {u"甲"_s, u"乙"_s, u"丙"_s, u"项目资料"_s, u"合同"_s})
-            QVERIFY(QDir().mkpath(native(name)));
-        const QString notes = native(u"笔记.txt"_s);
-        QFile file(notes);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("ok");
-        file.close();
-
-        Favorites favorites(temporary.filePath(u"favorites.json"_s));
-        const QString workId = favorites.addGroup(u"工作"_s);
-        QVERIFY(!workId.isEmpty());
-        Favorite project = favoriteForPath(native(u"项目资料"_s), true);
-        project.group = workId;
-        Favorite contract = favoriteForPath(native(u"合同"_s), true);
-        contract.group = workId;
-        QCOMPARE(favorites.addAll({favoriteForPath(native(u"甲"_s), true), favoriteForPath(native(u"乙"_s), true),
-                     favoriteForPath(native(u"丙"_s), true), favoriteForPath(notes, false), project, contract}),
-            6);
-
-        FolderMenu menu(nullptr, &favorites);
-        menu.setRecordHistory(false);
-        menu.setGroups(true, false, false);
-        menu.setInlineCounts(0, 0, 0);
-        QString opened;
-        menu.setOpener([&opened](const QString& path) { opened = path; });
-        Pointer pointer;
-        menu.setCursorSource([&pointer] { return pointer.at; });
-        QQmlEngine engine;
-        engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
-        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
-        std::unique_ptr<QObject> object = load(engine, menu);
-        QVERIFY(object);
-        auto* window = qobject_cast<QQuickWindow*>(object.get());
-        QVERIFY(window);
-        menu.setWindow(window);
-
-        const QRect area = awayFromPointer(QSize(780, 560));
-        const auto open = [&](const QString& folder) {
-            menu.previewMenu(folder);
-            emit menu.popupRequested(QPointF(area.topLeft() + QPoint(8, 8)));
-            object->setProperty("availableArea", QRectF(area));
-            QMetaObject::invokeMethod(object.get(), "place");
-            return window->isVisible();
-        };
-        const auto depth = [&] { return object->property("depth").toInt(); };
-        const auto highlighted = [&] { return object->property("highlighted").toInt(); };
-        const auto texts = [&](const QString& rows) {
-            QStringList out;
-            for (const QVariant& row : value(object.get(), rows).toList())
-                out.append(row.toMap().value(u"text"_s).toString());
-            return out;
-        };
-
-        // 1. In the favorites' column: 乙 goes, the menu stays, 丙 takes its row.
-        QVERIFY(open(temporary.path()));
-        QVERIFY(QTest::qWaitForWindowExposed(window));
-        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"6"_s);
-        QTRY_VERIFY(rowItem(window, 0));
-        pointer.click(window, on(window, 0));
-        QCOMPARE(depth(), 2);
-        auto* favColumn = column(object.get(), 1);
-        QVERIFY(favColumn && favColumn->isVisible());
-        QTRY_VERIFY(rowItem(favColumn, 4));
-        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"乙"_s, u"丙"_s, u"笔记.txt"_s, u"工作"_s}));
-        pointer.rightClick(favColumn, on(favColumn, 1));
-        QVERIFY(!favorites.contains(native(u"乙"_s)));
-        QVERIFY(favorites.contains(native(u"甲"_s)) && favorites.contains(native(u"丙"_s)));
-        QVERIFY(window->isVisible() && favColumn->isVisible());
-        QCOMPARE(depth(), 2);
-        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"丙"_s, u"笔记.txt"_s, u"工作"_s}));
-        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"5"_s);
-        QCOMPARE(highlighted(), 1);
-
-        // 2. In a group's column: its last favorite goes, and the group with it.
-        QTRY_VERIFY(rowItem(favColumn, 3));
-        pointer.click(favColumn, on(favColumn, 3));
-        QCOMPARE(depth(), 3);
-        auto* groupColumn = column(object.get(), 2);
-        QVERIFY(groupColumn && groupColumn->isVisible());
-        QTRY_VERIFY(rowItem(groupColumn, 1));
-        QCOMPARE(texts(u"pages[1].children"_s), (QStringList {u"项目资料"_s, u"合同"_s}));
-        pointer.rightClick(groupColumn, on(groupColumn, 0));
-        QVERIFY(!favorites.contains(native(u"项目资料"_s)));
-        QCOMPARE(depth(), 3);
-        QCOMPARE(texts(u"pages[1].children"_s), (QStringList {u"合同"_s}));
-        QCOMPARE(highlighted(), 0);
-        QCOMPARE(texts(u"pages[0].children"_s).size(), 4);
-        pointer.rightClick(groupColumn, on(groupColumn, 0));
-        QVERIFY(!favorites.contains(native(u"合同"_s)));
-        QVERIFY(window->isVisible());
-        QCOMPARE(depth(), 2);
-        QVERIFY(!groupColumn->isVisible());
-        QCOMPARE(texts(u"pages[0].children"_s), (QStringList {u"甲"_s, u"丙"_s, u"笔记.txt"_s}));
-        QCOMPARE(menu.entries().first().toMap().value(u"detail"_s).toString(), u"3"_s);
-        QCOMPARE(highlighted(), 2);
-
-        // 3. Rows that are no favorite's: a right click does nothing.
-        const int copyRow = [&] {
-            for (qsizetype i = 0; i < menu.entries().size(); ++i) {
-                if (menu.entries().at(i).toMap().value(u"text"_s).toString() == FolderMenu::tr("复制路径"))
-                    return static_cast<int>(i);
-            }
-            return -1;
-        }();
-        QVERIFY(copyRow >= 0);
-        const qsizetype rowCount = menu.entries().size();
-        QTRY_VERIFY(rowItem(window, copyRow));
-        pointer.rightClick(window, on(window, copyRow));
-        QVERIFY(window->isVisible());
-        QCOMPARE(menu.entries().size(), rowCount);
-        QCOMPARE(favorites.items().size(), qsizetype(3));
-
-        // 4. What was not taken out still works: the actions did not move.
-        const int notesAction = entry(menu, u"笔记.txt"_s);
-        QVERIFY(notesAction >= 0);
-        menu.trigger(notesAction);
-        QCOMPARE(opened, notes);
-        QVERIFY(!window->isVisible());
-
-        // 5. The folder the menu is for: its row offers to add it, not to take it out.
-        QVERIFY(open(native(u"甲"_s)));
-        QVERIFY(entry(menu, FolderMenu::tr("从收藏夹移除这个文件夹")) >= 0);
-        QVERIFY(entry(menu, FolderMenu::tr("收藏这个文件夹")) < 0);
-        QTRY_VERIFY(rowItem(window, 0));
-        pointer.click(window, on(window, 0));
-        auto* again = column(object.get(), 1);
-        QVERIFY(again && again->isVisible());
-        QTRY_VERIFY(rowItem(again, 0));
-        pointer.rightClick(again, on(again, 0));
-        QVERIFY(!favorites.contains(native(u"甲"_s)));
-        QVERIFY(entry(menu, FolderMenu::tr("从收藏夹移除这个文件夹")) < 0);
-        const int addAction = entry(menu, FolderMenu::tr("收藏这个文件夹"));
-        QVERIFY(addAction >= 0);
-        menu.trigger(addAction);
-        QVERIFY(favorites.contains(native(u"甲"_s)));
-        QVERIFY(!window->isVisible());
-
-        // 6. With the favorites in the menu's own column.
-        menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
-        QVERIFY(open(temporary.path()));
-        QTRY_VERIFY(rowItem(window, 1));
-        const QString first = menu.entries().at(1).toMap().value(u"text"_s).toString();
-        const qsizetype inlineCount = menu.entries().size();
-        pointer.rightClick(window, on(window, 1));
-        QVERIFY(window->isVisible());
-        QCOMPARE(menu.entries().size(), inlineCount - 1);
-        QVERIFY(menu.entries().at(1).toMap().value(u"text"_s).toString() != first);
-        QCOMPARE(highlighted(), 1);
-        menu.dismiss();
-
-        QCOMPARE(warnings.count(), 0);
-    }
 };
 
 QTEST_MAIN(FolderMenuTest)

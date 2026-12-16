@@ -7,7 +7,7 @@
 namespace ws::pielabels {
 
 // A folder's name and path as the drop pie shows them, measured with the
-// font they are drawn in, not counted in characters (tst_pielabels).
+// font they are drawn in, not counted in characters.
 
 // `text` shortened in its middle to `maxWidth`: about two fifths of the
 // width for its start, the rest for its end (终版, a date, a version).

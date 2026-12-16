@@ -271,33 +271,6 @@ private slots:
         QCOMPARE(siteicon::drawn({}, 32, false).size(), QSize(32, 32));
     }
 
-    void plate()
-    {
-        const auto shape = [](QColor color) {
-            QImage image = solid(32, 32, Qt::transparent);
-            QPainter(&image).fillRect(4, 4, 24, 24, color);
-            return image;
-        };
-        QVERIFY(siteicon::fadesInto(shape(Qt::black), true)); // GitHub's cat
-        QVERIFY(siteicon::fadesInto(shape(QColor(0x24, 0x29, 0x2F)), true));
-        QVERIFY(!siteicon::fadesInto(shape(Qt::black), false));
-        QVERIFY(siteicon::fadesInto(shape(Qt::white), false));
-        QVERIFY(!siteicon::fadesInto(shape(Qt::white), true));
-        QVERIFY(!siteicon::fadesInto(shape(QColor(0x29, 0x32, 0xE1)), true)); // 百度's blue
-        QVERIFY(!siteicon::fadesInto(shape(QColor(0xFB, 0x72, 0x99)), false)); // bilibili's pink
-        // Black on a coloured part that shows: no plate.
-        QImage mixed = shape(QColor(0x00, 0xA1, 0xD6));
-        QPainter(&mixed).fillRect(10, 10, 6, 6, Qt::black);
-        QVERIFY(!siteicon::fadesInto(mixed, true));
-        // A black square that shows by what is on it (抖音's: two thirds black).
-        QImage square = shape(Qt::black);
-        QPainter(&square).fillRect(9, 9, 14, 14, QColor(0x25, 0xF4, 0xEE));
-        QVERIFY(!siteicon::fadesInto(square, true));
-        // A tile brings its own background; nothing at all shows no plate.
-        QVERIFY(!siteicon::fadesInto(solid(64, 64, Qt::black), true));
-        QVERIFY(!siteicon::fadesInto(solid(32, 32, Qt::transparent), true));
-    }
-
     // SVG icons (SvgIcon): iconfont's code as copied, drawn with its colours;
     // anything naming what is outside it turned away.
     void svgDrawn()

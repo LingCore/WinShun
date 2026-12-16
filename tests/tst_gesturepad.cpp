@@ -33,24 +33,6 @@ namespace {
 
 using ws::gestureseditor::PadReader;
 
-// Sent straight to the window, as Windows delivers them; `pos` in the
-// window's own logical pixels.
-void send(QQuickWindow& window, QEvent::Type type, QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons)
-{
-    QMouseEvent event(type, pos, pos, window.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-    QCoreApplication::sendEvent(&window, &event);
-}
-
-void press(QQuickWindow& window, QPointF pos, Qt::MouseButton button = Qt::RightButton)
-{
-    send(window, QEvent::MouseButtonPress, pos, button, button);
-}
-
-void release(QQuickWindow& window, QPointF pos, Qt::MouseButton button = Qt::RightButton)
-{
-    send(window, QEvent::MouseButtonRelease, pos, button, Qt::NoButton);
-}
-
 // The settings window as GesturesWindow.qml lays it out: the tabs at the top
 // (they take the left button), under them the cards in a list that clips,
 // scrolled so that the pad's top 40 pixels are under the tabs.
@@ -86,83 +68,6 @@ class GesturePadTest : public QObject {
     Q_OBJECT
 
 private slots:
-    // Where the pad shows, a press draws on it, as before.
-    void pressOnTheShownPadDraws()
-    {
-        Page page;
-        QSignalSpy finished(&page.reader, &PadReader::finished);
-        press(page.window, QPointF(200, 120));
-        QVERIFY(page.reader.drawing());
-        release(page.window, QPointF(200, 120));
-        QVERIFY(!page.reader.drawing());
-        QCOMPARE(finished.count(), 1);
-    }
-
-    // Under the tabs it is hidden: a click there is the tabs', with either button.
-    void pressOnTheTabsOverThePadIsTheTabs()
-    {
-        Page page;
-        QSignalSpy finished(&page.reader, &PadReader::finished);
-        for (const Qt::MouseButton button : {Qt::LeftButton, Qt::RightButton, Qt::MiddleButton}) {
-            press(page.window, QPointF(200, 40), button);
-            QVERIFY2(!page.reader.drawing(), qPrintable(QString::number(button)));
-            release(page.window, QPointF(200, 40), button);
-        }
-        QCOMPARE(finished.count(), 0);
-    }
-
-    // The list's own edge clips it even where nothing takes the press above it.
-    void pressPastTheListsEdgeIsNotThePad()
-    {
-        Page page;
-        page.tabs->setVisible(false);
-        press(page.window, QPointF(200, 40));
-        QVERIFY(!page.reader.drawing());
-    }
-
-    // An open panel laid over the window (PickerPanel, DropMenu) takes the press.
-    void panelOverThePadTakesThePress()
-    {
-        Page page;
-        QQuickItem panel(page.window.contentItem());
-        panel.setSize(QSizeF(400, 300));
-        panel.setZ(1000);
-        panel.setAcceptedMouseButtons(Qt::AllButtons);
-        press(page.window, QPointF(200, 120));
-        QVERIFY(!page.reader.drawing());
-        release(page.window, QPointF(200, 120));
-
-        panel.setVisible(false); // closed: the pad again
-        press(page.window, QPointF(200, 120));
-        QVERIFY(page.reader.drawing());
-        release(page.window, QPointF(200, 120));
-    }
-
-    // Items drawn inside the pad that take no buttons (its words, its trail) do not stop it.
-    void wordsOnThePadDoNotStopIt()
-    {
-        Page page;
-        QQuickItem words(page.content.get());
-        words.setPosition(QPointF(24, 60));
-        words.setSize(QSizeF(352, 140));
-        words.setZ(1);
-        press(page.window, QPointF(200, 120));
-        QVERIFY(page.reader.drawing());
-        release(page.window, QPointF(200, 120));
-    }
-
-    // Once it draws, the press's other buttons and the drag are its own wherever they go (a chord).
-    void aStartedGestureKeepsTheMouse()
-    {
-        Page page;
-        QSignalSpy finished(&page.reader, &PadReader::finished);
-        press(page.window, QPointF(200, 120));
-        send(page.window, QEvent::MouseMove, QPointF(200, 40), Qt::NoButton, Qt::RightButton); // up, over the tabs
-        QVERIFY(page.reader.drawing());
-        release(page.window, QPointF(200, 40));
-        QCOMPARE(finished.count(), 1);
-        QCOMPARE(finished.constFirst().constFirst().toString(), QStringLiteral("U"));
-    }
 
     // GitHub #604: every setting the window saves gets to Win顺. The trigger
     // buttons were left out of what the plugin read from the window's

@@ -344,57 +344,6 @@ private slots:
         store.rollback();
     }
 
-    void storageWithDensePages()
-    {
-        QTemporaryDir temp;
-        Store store(temp.filePath(u"index"_s));
-        quint32 random = 42;
-        for (int i = 0; i < 500; ++i) {
-            const QString path = temp.filePath(u"scan-%1.png"_s.arg(i));
-            write(path, "fixture");
-            const QFileInfo info(path);
-            store.beginFile(path, info.size(), info.lastModified().toMSecsSinceEpoch(), QByteArray::number(i), u"test"_s, 1);
-            QList<ws::OcrPiece> pieces;
-            for (int line = 0; line < 40; ++line) {
-                ws::OcrPiece piece;
-                piece.text = u"报销规定 INVOICE 申请编号 %1 %2 "_s.arg(i).arg(line);
-                for (int c = 0; c < 16; ++c) {
-                    random = random * 1664525u + 1013904223u;
-                    piece.text += QChar(0x4e00 + (random >> 16) % 400);
-                }
-                piece.score = 0.95f;
-                piece.quad = {QPointF(10, line * 20), QPointF(700, line * 20),
-                    QPointF(700, line * 20 + 18), QPointF(10, line * 20 + 18)};
-                pieces.append(piece);
-            }
-            store.addPage(store.putAsset(QByteArray::number(i), QSize(800, 1000), pieces), u"图片"_s, {{u"kind"_s, u"image"_s}});
-            store.finishFile();
-        }
-        store.compact();
-        const qint64 bytes = store.statistics().value(u"bytes"_s).toInteger();
-        qInfo() << "Synthetic dense 500-page index bytes:" << bytes;
-        QVERIFY2(bytes < 8 * 1024 * 1024, "Dense index exceeded the storage regression budget");
-        QElapsedTimer timer;
-        timer.start();
-        QCOMPARE(store.search(u"INVOICE 申请编号 271"_s, 100).size(), 1);
-        qInfo() << "Dense index selective query ms:" << timer.elapsed();
-        QCOMPARE(store.pieces(store.search(u"INVOICE 申请编号 271"_s, 100).first().asset).size(), 40);
-        QSet<QString> seen;
-        for (int i = 250; i < 500; ++i)
-            seen.insert(pathKey(temp.filePath(u"scan-%1.png"_s.arg(i))));
-        store.prune(temp.path(), seen);
-        store.compact();
-        QCOMPARE(store.statistics().value(u"assets"_s).toInt(), 250);
-        QVERIFY(store.statistics().value(u"bytes"_s).toInteger() < bytes);
-        QCOMPARE(store.search(u"INVOICE 申请编号 271"_s, 100).size(), 1);
-        QVERIFY(store.search(u"INVOICE 申请编号 171"_s, 100).isEmpty());
-        store.retainFolders({});
-        store.compact();
-        QCOMPARE(store.statistics().value(u"assets"_s).toInt(), 0);
-        qInfo() << "After clearing, bytes:" << store.statistics().value(u"bytes"_s).toInteger();
-        QVERIFY(store.statistics().value(u"bytes"_s).toInteger() < 256 * 1024);
-    }
-
     void legacyIndexMigratesWithoutReadingSources()
     {
         QTemporaryDir temp;

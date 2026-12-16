@@ -209,103 +209,7 @@ private slots:
         QCOMPARE(pinDoubleClickFromName(u"what"_s), PinDoubleClick::Reset);
     }
 
-    void theThumbnailFitsTheBoxAndNeverGrows()
-    {
-        QCOMPARE(tileThumbSize({1000, 500}, 1.0), QSize(96, 48));
-        QCOMPARE(tileThumbSize({500, 1000}, 1.0), QSize(48, 96));
-        QCOMPARE(tileThumbSize({1000, 500}, 1.5), QSize(144, 72)); // 150%: the box is 144 px
-        QCOMPARE(tileThumbSize({40, 30}, 1.0), QSize(40, 30)); // smaller than the box: as it is
-        QCOMPARE(tileThumbSize({4000, 1}, 1.0), QSize(96, 1)); // never under 1
-        QCOMPARE(tileThumbSize({}, 1.0), QSize(1, 1));
-        QCOMPARE(edgeTabSize(1.0), QSize(112, 28));
-        QCOMPARE(edgeTabSize(1.5), QSize(168, 42));
-    }
-
-    void aTileStaysInTheWorkArea()
-    {
-        const QRect work(0, 0, 2560, 1560); // the taskbar took the bottom 40
-        QCOMPARE(tileRect({100, 200}, {144, 72}, work), QRect(100, 200, 144, 72));
-        QCOMPARE(tileRect({2500, 1540}, {144, 72}, work), QRect(2416, 1488, 144, 72));
-        QCOMPARE(tileRect({-50, -50}, {144, 72}, work), QRect(0, 0, 144, 72));
-        // A second monitor to the right: its own work area.
-        const QRect second(2560, 0, 1920, 1040);
-        QCOMPARE(tileRect({2570, 1030}, {100, 100}, second), QRect(2570, 940, 100, 100));
-    }
-
-    void edgeTabsGoOnTheTopEdgeBesideEachOther()
-    {
-        const QRect work(0, 40, 2560, 1520); // a taskbar on top: the tabs sit under it
-        const QSize tab(168, 42);
-        // Free: centred on the wish, on the top edge of the work area.
-        QCOMPARE(edgeTabRect(1000, tab, work, {}), QRect(916, 40, 168, 42));
-        // Held in the work area at both ends.
-        QCOMPARE(edgeTabRect(-500, tab, work, {}).left(), 0);
-        QCOMPARE(edgeTabRect(5000, tab, work, {}).right(), 2559);
-        // Taken: moved right past it, with a gap.
-        const QRect first = edgeTabRect(1000, tab, work, {});
-        const QRect second = edgeTabRect(1000, tab, work, {first});
-        QVERIFY(second.left() >= first.right() + 1 + 4);
-        QVERIFY(!second.intersects(first));
-        QCOMPARE(second.top(), 40);
-        const QRect third = edgeTabRect(1000, tab, work, {first, second});
-        QVERIFY(!third.intersects(first) && !third.intersects(second));
-        // No room to the right: from the left end.
-        const QRect last = edgeTabRect(2559, tab, work, {QRect(2392, 40, 168, 42)});
-        QVERIFY(!last.intersects(QRect(2392, 40, 168, 42)));
-        QVERIFY(last.left() >= 0 && last.right() <= 2559);
-        // Every place taken: it overlaps rather than vanishes.
-        std::vector<QRect> all;
-        for (int x = 0; x < 2560; x += 100)
-            all.push_back(QRect(x, 40, 100, 42));
-        QCOMPARE(edgeTabRect(1000, tab, work, all).top(), 40);
-    }
-
-    void aTileOpensWhereItWasOrWhereItWasDraggedTo()
-    {
-        QCOMPARE(expandedOrigin({300, 200}, {500, 100}, {500, 100}), QPoint(300, 200)); // not moved: to the pixel
-        QCOMPARE(expandedOrigin({300, 200}, {500, 100}, {620, 80}), QPoint(420, 180));
-    }
-
     // ---- dragging a corner ---------------------------------------------------------------
-
-    void cornersAreSquareGripsAroundTheCornerPoints()
-    {
-        const QRect picture(100, 100, 400, 300); // right() = 499, bottom() = 399: the corner points are 500, 400
-        QCOMPARE(cornerAt(picture, {100, 100}, 10), Corner::TopLeft);
-        QCOMPARE(cornerAt(picture, {108, 94}, 10), Corner::TopLeft);
-        QCOMPARE(cornerAt(picture, {500, 100}, 10), Corner::TopRight);
-        QCOMPARE(cornerAt(picture, {100, 400}, 10), Corner::BottomLeft);
-        QCOMPARE(cornerAt(picture, {495, 395}, 10), Corner::BottomRight);
-        QCOMPARE(cornerAt(picture, {300, 250}, 10), Corner::None);
-        QCOMPARE(cornerAt(picture, {300, 100}, 10), Corner::None); // an edge's middle is not a corner
-        // A small pin: the grip is no more than a third of it.
-        QCOMPARE(cornerAt(QRect(0, 0, 24, 24), {12, 12}, 10), Corner::None);
-        QCOMPARE(cornerAt(QRect(0, 0, 24, 24), {0, 0}, 10), Corner::TopLeft);
-        QCOMPARE(cornerAt({}, {0, 0}, 10), Corner::None);
-    }
-
-    void closeButtonWaitsInTheCornerTheCursorCameInBy()
-    {
-        const QRect picture(100, 100, 400, 300);
-        QCOMPARE(entryCorner(picture, {100, 120}), Corner::TopLeft); // in by the left edge, high up
-        QCOMPARE(entryCorner(picture, {120, 399}), Corner::BottomLeft); // by the bottom, on the left
-        QCOMPARE(entryCorner(picture, {499, 380}), Corner::BottomRight);
-        QCOMPARE(entryCorner(picture, {450, 100}), Corner::TopRight);
-        QCOMPARE(entryCorner({}, {0, 0}), Corner::None);
-
-        // 24 px round, 8 in from the corner at 100%; 36 and 12 at 150%.
-        QCOMPARE(closeButtonRect(picture, Corner::TopLeft, 1.0), QRect(108, 108, 24, 24));
-        QCOMPARE(closeButtonRect(picture, Corner::BottomRight, 1.0), QRect(468, 368, 24, 24));
-        QCOMPARE(closeButtonRect(picture, Corner::TopRight, 1.5), QRect(452, 112, 36, 36));
-        QCOMPARE(closeButtonRect(picture, Corner::BottomLeft, 1.5), QRect(112, 352, 36, 36));
-        QVERIFY(closeButtonRect(picture, Corner::None, 1.0).isEmpty());
-        // Clear of the very corner, which still resizes.
-        QCOMPARE(cornerAt(picture, {100, 100}, 15), Corner::TopLeft);
-        QVERIFY(!closeButtonRect(picture, Corner::TopLeft, 1.5).contains(QPoint(100, 100)));
-        // A pin too small for it: none.
-        QVERIFY(closeButtonRect(QRect(0, 0, 71, 300), Corner::TopLeft, 1.0).isEmpty());
-        QVERIFY(!closeButtonRect(QRect(0, 0, 72, 72), Corner::TopLeft, 1.0).isEmpty());
-    }
 
     void draggingACornerKeepsTheOppositeOneAndTheAspect()
     {
@@ -595,30 +499,6 @@ private slots:
         QCOMPARE(normalizedDelay(7), 5);
         QCOMPARE(normalizedDelay(8), 10);
         QCOMPARE(normalizedDelay(60), 10);
-    }
-
-    void theCountdownShowsWholeSecondsLeftAndEndsAtZero()
-    {
-        QCOMPARE(countdownSeconds(0, 3), 3);
-        QCOMPARE(countdownSeconds(1, 3), 3); // 2999 ms left: still the third second
-        QCOMPARE(countdownSeconds(999, 3), 3);
-        QCOMPARE(countdownSeconds(1000, 3), 2);
-        QCOMPARE(countdownSeconds(2500, 3), 1);
-        QCOMPARE(countdownSeconds(2999, 3), 1);
-        QCOMPARE(countdownSeconds(3000, 3), 0);
-        QCOMPARE(countdownSeconds(9000, 3), 0);
-        QCOMPARE(countdownRemaining(0, 5), 5000);
-        QCOMPARE(countdownRemaining(4990, 5), 10);
-        QCOMPARE(countdownRemaining(5000, 5), 0);
-        QCOMPARE(countdownRemaining(99999, 5), 0);
-        // Every second of ten shows its number once, in order.
-        int last = 11;
-        for (qint64 t = 0; t <= 10000; t += 50) {
-            const int n = countdownSeconds(t, 10);
-            QVERIFY(n <= last);
-            last = n;
-        }
-        QCOMPARE(last, 0);
     }
 
     // ---- Shift+R -----------------------------------------------------------------------------

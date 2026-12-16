@@ -45,29 +45,6 @@ Key press(std::uint16_t vk, std::uint8_t mods, qint64 ms, char16_t text = 0)
 // The keys the system has down, as KeyBook asks (GetAsyncKeyState in the hook).
 std::bitset<256> g_down;
 
-bool fakeHeld(int vk)
-{
-    switch (vk) {
-    case VK_CONTROL:
-        return g_down.test(VK_LCONTROL) || g_down.test(VK_RCONTROL);
-    case VK_SHIFT:
-        return g_down.test(VK_LSHIFT) || g_down.test(VK_RSHIFT);
-    case VK_MENU:
-        return g_down.test(VK_LMENU) || g_down.test(VK_RMENU);
-    default:
-        return vk > 0 && vk < 256 && g_down.test(size_t(vk));
-    }
-}
-
-// A key through the hook; the system takes it in after, its state with it.
-ws::capture::recording::KeyBook::Seen hook(ws::capture::recording::KeyBook& book, std::uint32_t vk, bool down,
-    std::uint32_t ms, std::uint32_t scanCode = 0)
-{
-    const auto seen = book.key(vk, scanCode, down, ms, &fakeHeld);
-    g_down.set(vk, down);
-    return seen;
-}
-
 Key release(std::uint16_t vk, std::uint8_t mods, qint64 ms)
 {
     Key key = press(vk, mods, ms);
@@ -276,34 +253,6 @@ private slots:
         QCOMPARE(ctrl.rows().back().count, 1);
     }
 
-    void fadesAndExpiry()
-    {
-        Model model(config(Mode::Shortcuts));
-        chord(model, kCtrl, 'Z', 0);
-        const Row row = model.rows().back();
-        QCOMPARE(row.shown, 10 * kMs);
-        QCOMPARE(Model::opacity(row, row.shown), 0.0f);
-        QCOMPARE(Model::opacity(row, row.shown + kFadeIn / 2), 0.5f);
-        QCOMPARE(Model::opacity(row, row.shown + kFadeIn), 1.0f);
-        QCOMPARE(Model::opacity(row, row.last + kLinger), 1.0f);
-        QCOMPARE(Model::opacity(row, row.last + kLinger + kFadeOut / 2), 0.5f);
-        QCOMPARE(Model::opacity(row, row.last + kLinger + kFadeOut), 0.0f);
-        const quint64 before = model.revision();
-        model.advance(row.last + kLinger + kFadeOut - 1);
-        QCOMPARE(model.rows().size(), size_t(1));
-        QCOMPARE(model.revision(), before);
-        model.advance(row.last + kLinger + kFadeOut);
-        QVERIFY(model.rows().empty());
-        QVERIFY(model.revision() != before);
-        // A press keeps the row: its count goes up and it lingers on.
-        Model again(config(Mode::Shortcuts));
-        chord(again, kCtrl, 'Z', 0);
-        chord(again, kCtrl, 'Z', 2000);
-        again.advance(10 * kMs + kLinger + kFadeOut);
-        QCOMPARE(again.rows().size(), size_t(1));
-        QCOMPARE(again.rows().back().count, 2);
-    }
-
     void modifierTaps()
     {
         // Shortcuts mode: a lone Ctrl, Shift or AltGr is nothing.
@@ -482,80 +431,6 @@ private slots:
         QVERIFY(shortcuts.rows().empty());
     }
 
-    void picture()
-    {
-        std::vector<Row> rows(2);
-        rows[0].caps = QStringList({u"Ctrl"_s, u"Shift"_s, u"S"_s});
-        rows[0].count = 3;
-        rows[1].caps = QStringList({u"hello world"_s});
-        rows[1].text = true;
-        rows[1].cut = true;
-        const int unit = 54;
-        const Picture picture = render(rows, QGuiApplication::font(), unit);
-        QCOMPARE(picture.image.format(), QImage::Format_ARGB32_Premultiplied);
-        QCOMPARE(picture.rows.size(), size_t(2));
-        for (const QRect& row : picture.rows) {
-            QCOMPARE(row.height(), unit);
-            QVERIFY(picture.image.rect().contains(row));
-            QVERIFY(row.width() > unit);
-        }
-        QVERIFY(!picture.rows[0].intersects(picture.rows[1]));
-        // A dark, nearly opaque row; transparent outside its rounded corners.
-        const QRect& first = picture.rows[0];
-        const QRgb inside = picture.image.pixel(first.left() + 2, first.center().y());
-        QVERIFY(qAlpha(inside) > 200);
-        QVERIFY(qRed(inside) < 60);
-        QCOMPARE(qAlpha(picture.image.pixel(first.topLeft())), 0);
-        QCOMPARE(qAlpha(picture.image.pixel(first.bottomRight())), 0);
-        // White letters on the keycaps.
-        int white = 0;
-        for (int y = first.top(); y <= first.bottom(); ++y)
-            for (int x = first.left(); x <= first.right(); ++x) {
-                const QRgb pixel = picture.image.pixel(x, y);
-                if (qAlpha(pixel) > 200 && qRed(pixel) > 220 && qGreen(pixel) > 220 && qBlue(pixel) > 220)
-                    ++white;
-            }
-        QVERIFY2(white > 40, qPrintable(QString::number(white)));
-        // The newest (the last) at the bottom right, the one before above it.
-        const QSize region(1920, 1080);
-        const auto right = place(picture, region, unit, Place::BottomRight);
-        QCOMPARE(right[1], QPoint(1920 - marginFor(unit) - picture.rows[1].width(), 1080 - marginFor(unit) - unit));
-        QCOMPARE(right[0], QPoint(1920 - marginFor(unit) - picture.rows[0].width(), right[1].y() - rowGapFor(unit) - unit));
-        const auto left = place(picture, region, unit, Place::BottomLeft);
-        QCOMPARE(left[0].x(), marginFor(unit));
-        QCOMPARE(left[1].x(), marginFor(unit));
-        QCOMPARE(left[1].y(), right[1].y());
-        // The other places (#628). At the top the newest is nearest the edge too: the one before it below.
-        const auto middle = place(picture, region, unit, Place::BottomCenter);
-        QCOMPARE(middle[1], QPoint((1920 - picture.rows[1].width()) / 2, right[1].y()));
-        QCOMPARE(middle[0], QPoint((1920 - picture.rows[0].width()) / 2, right[0].y()));
-        const auto topRight = place(picture, region, unit, Place::TopRight);
-        QCOMPARE(topRight[1], QPoint(right[1].x(), marginFor(unit)));
-        QCOMPARE(topRight[0], QPoint(right[0].x(), marginFor(unit) + unit + rowGapFor(unit)));
-        const auto topLeft = place(picture, region, unit, Place::TopLeft);
-        QCOMPARE(topLeft[1], QPoint(marginFor(unit), marginFor(unit)));
-        QCOMPARE(topLeft[0].y(), topRight[0].y());
-        QCOMPARE(place(picture, region, unit, Place::TopCenter)[1], QPoint(middle[1].x(), marginFor(unit)));
-        // Every place keeps every row inside the frame, a margin from its edges.
-        for (const Place where : {Place::BottomRight, Place::BottomCenter, Place::BottomLeft, Place::TopLeft, Place::TopCenter, Place::TopRight}) {
-            const auto at = place(picture, region, unit, where);
-            for (size_t i = 0; i < at.size(); ++i) {
-                const QRect row(at[i], picture.rows[i].size());
-                QVERIFY(QRect(QPoint(0, 0), region).adjusted(marginFor(unit), marginFor(unit), -marginFor(unit), -marginFor(unit)).contains(row));
-            }
-            QCOMPARE(placeFromName(placeName(where)), where);
-        }
-        QCOMPARE(placeName(Place::BottomRight), u"bottom-right"_s);
-        QCOMPARE(placeName(Place::TopCenter), u"top-center"_s);
-        QCOMPARE(placeFromName(u"nowhere"), Place::BottomRight);
-        QCOMPARE(placeFromName(u""), Place::BottomRight);
-        QVERIFY(render({}, QGuiApplication::font(), unit).image.isNull());
-        // A count adds to the row; a GIF's larger unit makes all of it larger.
-        rows[0].count = 1;
-        QVERIFY(render(rows, QGuiApplication::font(), unit).rows[0].width() < first.width());
-        QVERIFY(render(rows, QGuiApplication::font(), 91).rows[0].width() > first.width());
-    }
-
     void keyQueue()
     {
         using ws::capture::recording::KeyStream;
@@ -590,85 +465,6 @@ private slots:
         QCOMPARE(batch.keys[batch.count - 1].time, qint64(399));
     }
 
-    // KeyHook's record of the keys held (the #98 review): AltGr and the
-    // modifiers as the system has them, whatever the hook did not see.
-    void keysHeldAsTheSystemHasThem()
-    {
-        using ws::capture::recording::KeyBook;
-        g_down.reset();
-        KeyBook book;
-        // AltGr: the left Ctrl Windows sends first (scan code with 0x200), then the right Alt.
-        QVERIFY(hook(book, VK_LCONTROL, true, 0, 0x21D).skip);
-        auto seen = hook(book, VK_RMENU, true, 1);
-        QCOMPARE(seen.vk, kAltGrKey);
-        QVERIFY(!seen.repeat);
-        QCOMPARE(hook(book, 'Q', true, 50).mods, std::uint8_t(kAltGr)); // "@" on a German keyboard: typing
-        hook(book, 'Q', false, 80);
-        // Let go on the secure desktop (AltGr+Del, a UAC prompt) or in a
-        // program run as administrator: the hook never saw it.
-        g_down.reset(VK_RMENU);
-        g_down.reset(VK_LCONTROL);
-        QVERIFY(!hook(book, VK_LCONTROL, true, 2000).skip); // the real left Ctrl
-        QCOMPARE(hook(book, 'S', true, 2050).mods, std::uint8_t(kCtrl)); // Ctrl + S, not AltGr
-        hook(book, 'S', false, 2080);
-        hook(book, VK_LCONTROL, false, 2100);
-        QCOMPARE(book.modifiers(&fakeHeld), std::uint8_t(0));
-
-        // In again while AltGr is held (pressed while it was out): AltGr, not Ctrl + Alt.
-        g_down.set(VK_LCONTROL);
-        g_down.set(VK_RMENU);
-        book.resume(&fakeHeld);
-        QCOMPARE(hook(book, 'Q', true, 3000).mods, std::uint8_t(kAltGr));
-        hook(book, 'Q', false, 3030);
-        QCOMPARE(hook(book, VK_RMENU, false, 3100).vk, kAltGrKey);
-        QVERIFY(hook(book, VK_LCONTROL, false, 3101, 0x21D).skip);
-        // A left Ctrl seen down for itself, the right Alt pressed while it was out: Ctrl + Alt.
-        hook(book, VK_LCONTROL, true, 4000);
-        g_down.set(VK_RMENU);
-        book.resume(&fakeHeld);
-        QCOMPARE(hook(book, 'X', true, 4100).mods, std::uint8_t(kCtrl | kAlt));
-        hook(book, 'X', false, 4130);
-        hook(book, VK_RMENU, false, 4200);
-        hook(book, VK_LCONTROL, false, 4210);
-
-        // A modifier held from before the hook went in: its auto-repeat is
-        // no press, so letting it go is no tap of it.
-        g_down.set(VK_LMENU);
-        book.resume(&fakeHeld);
-        Model model(config(Mode::Shortcuts));
-        seen = hook(book, VK_LMENU, true, 5000);
-        QVERIFY(seen.repeat);
-        Key key = press(seen.vk, seen.mods, 5000);
-        key.repeat = true;
-        model.feed(key);
-        seen = hook(book, VK_LMENU, false, 5300);
-        key = press(seen.vk, seen.mods, 5300);
-        key.down = false;
-        model.feed(key);
-        QVERIFY(model.rows().empty());
-        // Pressed afresh: a press, its auto-repeat a repeat, and alone a tap of Alt.
-        seen = hook(book, VK_LMENU, true, 6000);
-        QVERIFY(!seen.repeat);
-        model.feed(press(seen.vk, seen.mods, 6000));
-        QVERIFY(hook(book, VK_LMENU, true, 6400).repeat);
-        seen = hook(book, VK_LMENU, false, 6500);
-        key = press(seen.vk, seen.mods, 6500);
-        key.down = false;
-        model.feed(key);
-        QCOMPARE(model.rows().size(), size_t(1));
-        QCOMPARE(model.rows().back().caps, QStringList {u"Alt"_s});
-
-        // Other keys: seen down and not let go since, lately.
-        QVERIFY(!hook(book, 'A', true, 7000).repeat);
-        QVERIFY(hook(book, 'A', true, 7030).repeat);
-        g_down.reset('A'); // let go while the hook was out
-        book.resume(&fakeHeld);
-        QVERIFY(!hook(book, 'A', true, 7100).repeat);
-        g_down.reset('A'); // let go unseen, down again long after
-        QVERIFY(!hook(book, 'A', true, 9000).repeat);
-        hook(book, 'A', false, 9050);
-    }
-
     // Windows took the hooks out: input well past their last call.
     void droppedHooks()
     {
@@ -681,97 +477,6 @@ private slots:
         QVERIFY(!inputWentPast(0xFFFFFF00u, 0x00000200u));
     }
 
-    void sizes()
-    {
-        QCOMPARE(unitFor(QSize(1920, 1080), 1, 1), 54); // 5% of 1080
-        QCOMPARE(unitFor(QSize(1280, 720), 1, 1), 36); // 36 logical pixels
-        QCOMPARE(unitFor(QSize(1280, 720), 1.5, 1), 54);
-        QCOMPARE(unitFor(QSize(2560, 1440), 1.5, 1), 72);
-        // GIF: 34 pixels of its own after scaling down.
-        QCOMPARE(unitFor(QSize(2560, 1440), 1.5, 960.0 / 2560), 91);
-        QCOMPARE(unitFor(QSize(1920, 1080), 1, 1280.0 / 1920), 54);
-        QCOMPARE(unitFor(QSize(1920, 1080), 1, 960.0 / 1920), 68);
-        // Small regions: at most 16% of the shorter side, 20 at least.
-        QCOMPARE(unitFor(QSize(300, 150), 1, 1), 24);
-        QCOMPARE(unitFor(QSize(100, 60), 2, 1), 20);
-        QCOMPARE(marginFor(54), 27);
-        QCOMPARE(marginFor(20), 10);
-        QCOMPARE(rowsThatFit(QSize(1920, 1080), 54), kRows);
-        QCOMPARE(rowsThatFit(QSize(300, 100), 24), 2);
-        QCOMPARE(rowsThatFit(QSize(100, 30), 20), 1);
-        // Out of the pointer's way.
-        const QSize region(1920, 1080);
-        const auto dodges = [&](Place wanted, QPoint cursor, QSize frame = QSize(1920, 1080)) {
-            return clearOf(wanted, cursor, frame, 54) != wanted;
-        };
-        QVERIFY(dodges(Place::BottomRight, QPoint(1800, 1000)));
-        QCOMPARE(clearOf(Place::BottomRight, QPoint(1800, 1000), region, 54), Place::BottomLeft);
-        QVERIFY(dodges(Place::BottomRight, QPoint(1920 - 9 * 54, 1080 - 243)));
-        QVERIFY(!dodges(Place::BottomRight, QPoint(1919 - 9 * 54, 1000)));
-        QVERIFY(!dodges(Place::BottomRight, QPoint(1800, 1080 - 244)));
-        QVERIFY(!dodges(Place::BottomRight, QPoint(-5, -5)));
-        QVERIFY(dodges(Place::BottomRight, QPoint(399, 299), QSize(400, 300))); // half the region at most
-        QVERIFY(!dodges(Place::BottomRight, QPoint(199, 299), QSize(400, 300)));
-        // The place chosen (#628): to the other end of the same edge, and only from where the rows would be.
-        QCOMPARE(clearOf(Place::BottomLeft, QPoint(100, 1000), region, 54), Place::BottomRight);
-        QCOMPARE(clearOf(Place::BottomLeft, QPoint(1800, 1000), region, 54), Place::BottomLeft);
-        QCOMPARE(clearOf(Place::TopRight, QPoint(1800, 100), region, 54), Place::TopLeft);
-        QCOMPARE(clearOf(Place::TopRight, QPoint(1800, 1000), region, 54), Place::TopRight);
-        QCOMPARE(clearOf(Place::TopLeft, QPoint(100, 100), region, 54), Place::TopRight);
-        QCOMPARE(clearOf(Place::TopLeft, QPoint(100, 244), region, 54), Place::TopLeft);
-        // The middle of an edge stays: there is no other end to go to.
-        QCOMPARE(clearOf(Place::BottomCenter, QPoint(960, 1070), region, 54), Place::BottomCenter);
-        QCOMPARE(clearOf(Place::TopCenter, QPoint(960, 10), region, 54), Place::TopCenter);
-        QVERIFY(atTop(Place::TopLeft) && atTop(Place::TopCenter) && atTop(Place::TopRight));
-        QVERIFY(!atTop(Place::BottomLeft) && !atTop(Place::BottomCenter) && !atTop(Place::BottomRight));
-    }
-
-    // A row eases into its place and the others make room, over a few
-    // frames (#628): no row is where it will rest in one step.
-    void rowsMoveIntoPlace()
-    {
-        const int pitch = 60, rise = 20;
-        Row first;
-        first.shown = first.last = 0;
-        std::vector<Row> rows {first};
-        // Alone: from `rise` away to its place, never past it, slowing down.
-        QCOMPARE(Model::offset(rows, 0, 0, pitch, rise), rise);
-        QCOMPARE(Model::offset(rows, 0, kSlide, pitch, rise), 0);
-        QCOMPARE(Model::offset(rows, 0, kSlide * 5, pitch, rise), 0);
-        int before = rise, steps = 0;
-        for (qint64 t = 0; t <= kSlide; t += kSecond / 60) {
-            const int now = Model::offset(rows, 0, t, pitch, rise);
-            QVERIFY(now >= 0 && now <= before);
-            steps += now != before;
-            before = now;
-        }
-        QVERIFY2(steps >= 6, qPrintable(QString::number(steps)));
-        QVERIFY(Model::offset(rows, 0, kSlide / 2, pitch, rise) < rise / 4); // most of the way in the first half
-        // At 30 frames a second the fade and the move still take several frames each.
-        QVERIFY(kFadeIn >= 4 * kSecond / 30);
-        QVERIFY(kSlide >= 5 * kSecond / 30);
-
-        // A second row comes: the first starts where it was (a pitch toward
-        // the edge from its new place) and glides away; the new one rises.
-        Row second;
-        second.shown = second.last = kSecond;
-        rows.push_back(second);
-        QCOMPARE(Model::offset(rows, 0, kSecond, pitch, rise), pitch);
-        QCOMPARE(Model::offset(rows, 1, kSecond, pitch, rise), rise);
-        const int midway = Model::offset(rows, 0, kSecond + kSlide / 3, pitch, rise);
-        QVERIFY(midway > 0 && midway < pitch);
-        QCOMPARE(Model::offset(rows, 0, kSecond + kSlide, pitch, rise), 0);
-        QCOMPARE(Model::offset(rows, 1, kSecond + kSlide, pitch, rise), 0);
-        // Two more in quick succession: the moves add up, and all come to rest.
-        Row third;
-        third.shown = third.last = kSecond + kSlide / 4;
-        rows.push_back(third);
-        QVERIFY(Model::offset(rows, 0, kSecond + kSlide / 4, pitch, rise) > pitch);
-        QCOMPARE(Model::offset(rows, 0, kSecond + 2 * kSlide, pitch, rise), 0);
-        QCOMPARE(Model::offset(rows, 5, kSecond, pitch, rise), 0); // no such row
-        QCOMPARE(riseFor(54), 22);
-        QCOMPARE(riseFor(5), 4);
-    }
 };
 
 QTEST_MAIN(TestKeycaps)

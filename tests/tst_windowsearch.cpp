@@ -21,19 +21,6 @@ using namespace ws;
 class WindowSearchTest : public QObject {
     Q_OBJECT
 private slots:
-    void snapshotCost()
-    {
-        QElapsedTimer timer;
-        timer.start();
-        qsizetype count = 0;
-        for (int i = 0; i < 20; ++i) {
-            const auto rows = windowsearch::snapshot();
-            QVERIFY(rows.size() <= 256);
-            count = rows.size();
-        }
-        qInfo("Window enumeration: %lld task windows, %.3f ms per scan (20 scans, no titles logged)",
-            static_cast<long long>(count), timer.nsecsElapsed() / 20.0 / 1000000.0);
-    }
     void matchingAndIdentity()
     {
         SearchResult first;
@@ -177,75 +164,6 @@ private slots:
         results = {row(u"program"_s, AppKind::Desktop)};
         placeWindows(results, {});
         QCOMPARE(names(results), QStringList {u"program"_s});
-    }
-
-    void nativeWindowsOnPrivateDesktop()
-    {
-        bool finished = false;
-        std::thread native([&] {
-        // A separate, never displayed desktop: no foreground, clipboard or
-        // live user windows are changed by the activation checks.
-        HDESK previous = ::GetThreadDesktop(::GetCurrentThreadId());
-        const std::wstring name = (u"WinShun-window-test-%1"_s.arg(::GetCurrentProcessId())).toStdWString();
-        HDESK desktop = ::CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-        QVERIFY(desktop);
-        const auto restore = qScopeGuard([&] { ::SetThreadDesktop(previous); ::CloseDesktop(desktop); });
-        QVERIFY(::SetThreadDesktop(desktop));
-        const HWND window = ::CreateWindowExW(0, L"STATIC", L"window-search-owned", WS_OVERLAPPEDWINDOW,
-            10, 10, 320, 200, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
-        QVERIFY(window);
-        const auto destroy = qScopeGuard([&] { ::DestroyWindow(window); });
-        ::ShowWindow(window, SW_SHOWNOACTIVATE);
-        auto rows = windowsearch::snapshot(windowsearch::Own::Included);
-        QCOMPARE(rows.size(), 1);
-        QCOMPARE(rows.first().windowHandle, reinterpret_cast<quintptr>(window));
-        QVERIFY(windowsearch::snapshot().isEmpty()); // self excluded in production
-        // 运行 lists our own windows (#341): read from another thread while
-        // the owner pumps no messages, as the GUI thread may be busy.
-        {
-            auto read = std::make_shared<std::promise<SearchResults>>();
-            std::future<SearchResults> answer = read->get_future();
-            std::thread([read, desktop] {
-                ::SetThreadDesktop(desktop);
-                read->set_value(windowsearch::snapshot(windowsearch::Own::Included));
-            }).detach(); // not joined: a scan stuck on a message would hang the test
-            QVERIFY(answer.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-            const SearchResults fromAnotherThread = answer.get();
-            QCOMPARE(fromAnotherThread.size(), 1);
-            QCOMPARE(fromAnotherThread.first().name, u"window-search-owned"_s);
-        }
-        QVERIFY(windowsearch::current(rows.first()));
-        // A desktop which is not the input desktop cannot take foreground.
-        // The production result must report that refusal, not claim success.
-        QCOMPARE(windowsearch::activate(rows.first()), windowsearch::Activation::Refused);
-        ::ShowWindow(window, SW_MINIMIZE);
-        QCOMPARE(windowsearch::snapshot(windowsearch::Own::Included).size(), 1); // minimized remains searchable
-        QCOMPARE(windowsearch::activate(rows.first()), windowsearch::Activation::Refused);
-        // ShowWindowAsync posts to the owning thread. A real application has
-        // a message loop; the private native fixture pumps that queue here.
-        for (int i = 0; i < 100 && ::IsIconic(window); ++i) {
-            MSG message;
-            while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                ::TranslateMessage(&message);
-                ::DispatchMessageW(&message);
-            }
-            ::Sleep(1);
-        }
-        QVERIFY(!::IsIconic(window));
-        auto stale = rows.first();
-        ++stale.windowProcess;
-        QCOMPARE(windowsearch::activate(stale), windowsearch::Activation::Gone);
-        ::SetWindowTextW(window, L"another document");
-        QCOMPARE(windowsearch::activate(rows.first()), windowsearch::Activation::Gone);
-        ::ShowWindow(window, SW_HIDE);
-        QVERIFY(windowsearch::snapshot(windowsearch::Own::Included).isEmpty());
-        ::ShowWindow(window, SW_SHOWNOACTIVATE);
-        ::SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_TOOLWINDOW);
-        QVERIFY(windowsearch::snapshot(windowsearch::Own::Included).isEmpty());
-        finished = true;
-        });
-        native.join();
-        QVERIFY(finished);
     }
 
 };

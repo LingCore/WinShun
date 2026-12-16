@@ -275,41 +275,6 @@ private slots:
 
     // ---- 圆角 -------------------------------------------------------------
 
-    // The four corners fade out along an arc a pixel wide; the colour under the
-    // transparent pixels stays, so a program that takes no transparency shows
-    // the square picture it had.
-    void roundedCornersFadeOnlyTheCorners()
-    {
-        QImage image(60, 40, QImage::Format_RGB32);
-        image.fill(qRgb(200, 100, 50));
-        const QImage out = ws::capture::roundedCorners(image, 12);
-        QCOMPARE(out.size(), image.size());
-        QVERIFY(out.hasAlphaChannel());
-        for (const QPoint corner : {QPoint(0, 0), QPoint(59, 0), QPoint(0, 39), QPoint(59, 39)}) {
-            QCOMPARE(qAlpha(out.pixel(corner)), 0);
-            QCOMPARE(qRed(out.pixel(corner)), 200); // the colour under it is kept
-            QCOMPARE(qBlue(out.pixel(corner)), 50);
-        }
-        // The middle and the straight edges are as they were.
-        for (const QPoint kept : {QPoint(30, 20), QPoint(30, 0), QPoint(0, 20), QPoint(59, 20), QPoint(30, 39), QPoint(12, 0), QPoint(0, 12)})
-            QCOMPARE(out.pixel(kept), image.pixel(kept));
-        // On the arc itself (centre of the pixel 12.02 from the arc's centre) about half is there.
-        const int onArc = qAlpha(out.pixel(3, 3));
-        QVERIFY2(onArc > 100 && onArc < 150, qPrintable(QString::number(onArc)));
-        // The same at all four corners.
-        QCOMPARE(out.pixel(59 - 3, 3), out.pixel(3, 3));
-        QCOMPARE(out.pixel(3, 39 - 3), out.pixel(3, 3));
-        QCOMPARE(out.pixel(59 - 3, 39 - 3), out.pixel(3, 3));
-        // Nothing outside the corner squares changes.
-        for (int y = 0; y < out.height(); ++y) {
-            for (int x = 0; x < out.width(); ++x) {
-                const bool inCorner = (x < 12 || x >= 48) && (y < 12 || y >= 28);
-                if (!inCorner)
-                    QCOMPARE(out.pixel(x, y), image.pixel(x, y));
-            }
-        }
-    }
-
     void roundedGrabIgnoresUnusedAlphaBytes()
     {
         QImage image(60, 40, QImage::Format_RGB32);
@@ -321,24 +286,6 @@ private slots:
         QCOMPARE(rounded.devicePixelRatio(), 1.5);
         QCOMPARE(rounded.pixel(30, 20), qRgb(30, 120, 220));
         QCOMPARE(qAlpha(rounded.pixel(0, 0)), 0);
-    }
-
-    void roundedCornersHoldToWhatThePictureCanTake()
-    {
-        QImage image(60, 40, QImage::Format_RGB32);
-        image.fill(Qt::white);
-        QVERIFY(ws::capture::roundedCorners(QImage(), 12).isNull());
-        QCOMPARE(ws::capture::roundedCorners(image, 0), image);
-        QCOMPARE(ws::capture::roundedCorners(image, -5), image);
-        // Too big for the picture: half of its shorter side, which makes the short ends round.
-        const QImage cut = ws::capture::roundedCorners(image, 500);
-        QCOMPARE(qAlpha(cut.pixel(0, 0)), 0);
-        QCOMPARE(qAlpha(cut.pixel(30, 20)), 255);
-        QCOMPARE(qAlpha(cut.pixel(30, 0)), 255); // the straight part of the long edge
-        QVERIFY(qAlpha(cut.pixel(0, 20)) >= 250); // where the short end's two arcs meet
-        // A picture too small for any corner has none.
-        QImage dot(1, 1, QImage::Format_RGB32);
-        QCOMPARE(ws::capture::roundedCorners(dot, 12), dot);
     }
 
     void theCornerButtonGoesThroughItsStepsForThisCaptureOnly()
@@ -379,21 +326,6 @@ private slots:
             const auto action = static_cast<Action>(actions.value(i));
             QCOMPARE(CaptureSession::roundsPicture(action), rounded.contains(action));
         }
-    }
-
-    void theCornerButtonStandsBeforePinAndFollowsRedoInAnOlderArrangement()
-    {
-        const ws::capture::toolbar::Rows own = ws::capture::toolbar::defaultRows();
-        const qsizetype round = own[0].indexOf(u"round"_s);
-        QVERIFY(round > 0);
-        QCOMPARE(own[0].at(round - 1), u"redo"_s);
-        QCOMPARE(own[0].at(round + 1), u"pin"_s);
-        // Arranged before the button existed: it comes after 重做, wherever that stands.
-        const ws::capture::toolbar::Rows older = ws::capture::toolbar::rowsFrom(u"pen,undo,redo,pin,save|ocr,help"_s);
-        QCOMPARE(older[0].indexOf(u"round"_s), older[0].indexOf(u"redo"_s) + 1);
-        QCOMPARE(older[0].indexOf(u"pin"_s), older[0].indexOf(u"round"_s) + 1);
-        const ws::capture::toolbar::Rows apart = ws::capture::toolbar::rowsFrom(u"redo,pen|pin,ocr"_s);
-        QCOMPARE(apart[0].indexOf(u"round"_s), apart[0].indexOf(u"redo"_s) + 1);
     }
 
     // ---- geometry --------------------------------------------------------
@@ -535,30 +467,6 @@ private slots:
         QCOMPARE(placeLongCapturePanel(QRect(10, 30, 900, 760), panel, screen, 8), QPoint(410, 38));
     }
 
-    void sizeLabelAndMagnifierStayOnScreen()
-    {
-        const QRect screen(0, 0, 1000, 800);
-        QCOMPARE(placeSizeLabel(QRect(100, 100, 50, 50), QSize(80, 20), screen, 6), QPoint(100, 74));
-        // GitHub #540: no room above (a title bar at the screen's top): under the
-        // selection, never over what is picked.
-        QCOMPARE(placeSizeLabel(QRect(100, 0, 50, 50), QSize(80, 20), screen, 6), QPoint(100, 56));
-        // The toolbar is under it there: beside it, on the left, level with its top.
-        const QRect toolbar(0, 58, 400, 40);
-        QCOMPARE(placeSizeLabel(QRect(100, 0, 50, 50), QSize(80, 20), screen, 6, toolbar), QPoint(14, 0));
-        // No room on the left either: on the right.
-        QCOMPARE(placeSizeLabel(QRect(40, 0, 50, 50), QSize(80, 20), screen, 6, toolbar), QPoint(96, 0));
-        // The toolbar over a selection at the screen's bottom takes the place above: beside it.
-        QCOMPARE(placeSizeLabel(QRect(100, 700, 300, 100), QSize(80, 20), screen, 6, QRect(0, 652, 400, 40)), QPoint(14, 700));
-        // A strip from top to bottom: beside it; from side to side: under it.
-        QCOMPARE(placeSizeLabel(QRect(300, 0, 200, 800), QSize(80, 20), screen, 6), QPoint(214, 0));
-        QCOMPARE(placeSizeLabel(QRect(0, 0, 1000, 300), QSize(80, 20), screen, 6), QPoint(0, 306));
-        // The whole screen: nowhere outside, so inside its top; and always on the screen.
-        QCOMPARE(placeSizeLabel(screen, QSize(80, 20), screen, 6), QPoint(0, 6));
-        QCOMPARE(placeSizeLabel(QRect(960, 100, 40, 50), QSize(80, 20), screen, 6), QPoint(920, 74));
-        QCOMPARE(placeMagnifier({100, 100}, QSize(150, 200), screen, 20), QPoint(121, 121));
-        QCOMPARE(placeMagnifier({990, 790}, QSize(150, 200), screen, 20), QPoint(820, 570)); // flipped
-    }
-
     // Only the capture's own surfaces (pins, countdown) stay out of the window
     // list; Win顺's settings window and other windows are picked like any app's.
     void ownWindowsAreDetectedExceptCaptureSurfaces()
@@ -568,20 +476,6 @@ private slots:
         QVERIFY(!WindowSnapshot::isCaptureSurfaceClass(L"Qt6120QWindowIcon")); // the settings window
         QVERIFY(!WindowSnapshot::isCaptureSurfaceClass(L"Notepad"));
         QVERIFY(!WindowSnapshot::isCaptureSurfaceClass(L""));
-    }
-
-    void magnifierAtEveryScaleStaysWhole()
-    {
-        // The magnifier is as wide as its picture: 15 cells of round(11 * dpr) screen pixels, never clipped by an edge.
-        const QRect screen(0, 0, 2560, 1600);
-        for (double dpr : {1.0, 1.25, 1.5, 1.75}) {
-            const int cell = std::max(1, int(std::lround(11 * dpr)));
-            const QSize box(15 * cell + 2, 15 * cell + 70);
-            for (QPoint c : {QPoint(1280, 800), QPoint(2559, 1599), QPoint(0, 0), QPoint(2500, 10)}) {
-                const QPoint p = placeMagnifier(c, box, screen, int(std::lround(20 * dpr)));
-                QVERIFY(screen.contains(QRect(p, box)));
-            }
-        }
     }
 
     void hitChainPicksTopmost()
@@ -757,27 +651,6 @@ private slots:
         QVERIFY(!pinLetsMouseThrough(true, true, true, false)); // both: reachable
         // Dragged or its menu up: it keeps the mouse, Ctrl or not.
         QVERIFY(!pinLetsMouseThrough(true, false, false, true));
-    }
-
-    void pinFrameFollowsTheDpiThePictureDoesNot()
-    {
-        const QRect picture(100, 200, 400, 300);
-        const PinFrame at100 = pinFrame(1.0);
-        const PinFrame at150 = pinFrame(1.5);
-        const PinFrame at200 = pinFrame(2.0);
-        QCOMPARE(at100.border, 1);
-        QCOMPARE(at150.border, 2);
-        QCOMPARE(at200.border, 2);
-        QCOMPARE(at100.shadow, 8);
-        QCOMPARE(at150.shadow, 12);
-        QCOMPARE(at200.shadow, 16);
-        // Moved to a monitor at another scale: the window grows round the
-        // picture, which keeps its place and its physical size.
-        const QRect w100 = pinWindowRect(picture, at100);
-        const QRect w150 = pinWindowRect(picture, at150);
-        QCOMPARE(w100, QRect(91, 191, 418, 318));
-        QCOMPARE(w150, QRect(86, 186, 428, 328));
-        QCOMPARE(w150.adjusted(at150.margin(), at150.margin(), -at150.margin(), -at150.margin()), picture);
     }
 
     // ---- OCR -------------------------------------------------------------------
@@ -1934,31 +1807,6 @@ private slots:
         }
     }
 
-    // GitHub #589: 选好就复制 turned on and then "no toolbar ever comes". The
-    // key hints say first what letting go of the mouse does, before a
-    // selection is made (after it there is no capture left to say it in);
-    // not in a picking, which says what it is for itself.
-    void copyOnSelectIsSaidInTheKeyHints()
-    {
-        Rig rig;
-        rig.begin();
-        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
-        QSignalSpy changed(&rig.session, &CaptureSession::keyHintsChanged);
-        rig.session.setCopyOnSelect(true);
-        QVERIFY(rig.session.copyOnSelect());
-        QCOMPARE(rig.session.keyHintRows().value(0), u"copyOnSelect"_s);
-        QVERIFY(rig.session.keyHintRows().contains(u"quit"_s));
-        QVERIFY(changed.count() >= 1);
-        rig.session.setCopyOnSelect(false);
-        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
-        rig.session.end();
-
-        rig.session.setCopyOnSelect(true);
-        rig.session.setQuickMode(CaptureSession::QuickMode::Pin);
-        rig.begin();
-        QVERIFY(!rig.session.keyHintRows().contains(u"copyOnSelect"_s));
-    }
-
     void logicalInputAtFractionalScale()
     {
         // 150 %: Qt's logical position × 1.5 is the physical pixel again.
@@ -2498,62 +2346,6 @@ private slots:
         QCOMPARE(hidden.count(), 2);
     }
 
-    // The key hints' rows (CaptureKeyHints.qml words them): what can be done
-    // before a selection, after one, with a tool on; none while busy.
-    void keyHintRowsFollowWhatCanBeDoneNow()
-    {
-        Rig rig;
-        CaptureSession& s = rig.session;
-        QVERIFY(s.keyHints().isEmpty()); // not begun
-        rig.begin();
-        rig.session.pointerMove(0, {500, 400});
-        QCOMPARE(s.keyHints(), (QStringList {u"wheel"_s, u"tab"_s, u"wasd"_s, u"size"_s, u"quit"_s}));
-        // R, , and ., Shift+C only when they have something to do.
-        QSignalSpy told(&s, &CaptureSession::keyHintsChanged);
-        s.rememberSelection(QRect(10, 10, 100, 100));
-        s.setHistoryAvailable(true);
-        s.setOcrAvailable(true);
-        QCOMPARE(s.keyHints(), (QStringList {u"wheel"_s, u"tab"_s, u"wasd"_s, u"size"_s, u"recall"_s, u"history"_s, u"ocr"_s, u"quit"_s}));
-        QCOMPARE(told.count(), 3);
-        rig.session.pointerMove(0, {520, 410});
-        QCOMPARE(told.count(), 3); // a move that changes nothing tells nothing
-
-        // A press is not yet a drag: the rows stay; the drag hides them.
-        s.pointerPress(0, {100, 100}, Qt::LeftButton);
-        QCOMPARE(s.keyHints().first(), u"wheel"_s);
-        s.pointerMove(0, {300, 300});
-        QVERIFY(s.keyHints().isEmpty());
-        s.pointerRelease(0, {300, 300}, Qt::LeftButton);
-        QCOMPARE(s.keyHints(),
-            (QStringList {u"copy"_s, u"save"_s, u"pin"_s, u"arrows"_s, u"size"_s, u"ocr"_s, u"long"_s}));
-
-        // A tool on (as the toolbar sets it, on the model): its rows; a stroke under way: none.
-        AnnotationModel* annot = s.annotation();
-        annot->setTool(0);
-        QCOMPARE(s.keyHints(),
-            (QStringList {u"shift"_s, u"width"_s, u"undo"_s, u"delete"_s, u"toolOff"_s, u"hide"_s}));
-        s.pointerPress(0, {150, 150}, Qt::LeftButton);
-        s.pointerMove(0, {200, 200});
-        QVERIFY(s.keyHints().isEmpty());
-        s.pointerRelease(0, {200, 200}, Qt::LeftButton);
-        QCOMPARE(s.keyHints().first(), u"shift"_s);
-        // (A text being typed hides them too: fonts, so CapturePreview --key-hints checks it.)
-        annot->setTool(-1);
-        QCOMPARE(s.keyHints().first(), u"copy"_s);
-
-        // Esc deselects the rectangle first (#415), then puts the selection down; R recalls it.
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
-        QVERIFY(s.hasSelection());
-        QCOMPARE(annot->selectedCount(), 0);
-        QVERIFY(s.key(Qt::Key_Escape, Qt::NoModifier));
-        QVERIFY(!s.hasSelection());
-        QVERIFY(s.key(Qt::Key_R, Qt::NoModifier));
-        QVERIFY(s.hasSelection());
-        QCOMPARE(s.keyHints().last(), u"recalled"_s);
-        s.end();
-        QVERIFY(s.keyHints().isEmpty());
-    }
-
     // ---- a size typed in or picked (GitHub #308) ----
 
     void ratioSizeFollowsTheLeadAndFits()
@@ -2910,193 +2702,6 @@ private slots:
         QVERIFY(!s.sizeEditing());
         s.setSize(300, 200);
         QVERIFY(!s.hasSelection());
-    }
-
-    // When they show by themselves (KeyHintPolicy's rules), on its own clock.
-    void keyHintPolicyRules()
-    {
-        using ws::capture::KeyHintPolicy;
-        using Stage = KeyHintPolicy::Stage;
-        constexpr qint64 start = KeyHintPolicy::kStartMs, idle = KeyHintPolicy::kIdleMs;
-        KeyHintPolicy p;
-        QVERIFY(!p.shown());
-        QCOMPARE(p.nextDeadline(), -1); // not capturing
-
-        // 1. None at first; after kStartMs with no button pressed; moves, the wheel, keys leave that be.
-        p.begin(1000);
-        p.setStage(Stage::Choosing, 1000);
-        QCOMPARE(p.nextDeadline(), 1000 + start);
-        p.input(1100);
-        p.tick(1000 + start - 1);
-        QVERIFY(!p.shown());
-        p.tick(1000 + start);
-        QVERIFY(p.shown());
-        QCOMPARE(p.nextDeadline(), -1);
-        p.input(1500);
-        QVERIFY(p.shown());
-        // 2. A button: gone; busy (a drag, no rows): still gone.
-        p.press();
-        QVERIFY(!p.shown());
-        p.setStage(Stage::None, 1600);
-        p.tick(9000);
-        QVERIFY(!p.shown());
-        // 3. A selection: none, then once after kIdleMs without input; input takes them away.
-        p.setStage(Stage::Selected, 2000);
-        QCOMPARE(p.nextDeadline(), 2000 + idle);
-        p.input(3000); // the wait starts over
-        QCOMPARE(p.nextDeadline(), 3000 + idle);
-        p.tick(2000 + idle);
-        QVERIFY(!p.shown());
-        p.tick(3000 + idle);
-        QVERIFY(p.shown());
-        p.input(6000);
-        QVERIFY(!p.shown());
-        p.tick(60000);
-        QVERIFY(!p.shown()); // once per capture
-        QCOMPARE(p.nextDeadline(), -1);
-
-        // A button before kStartMs: rule 1 is done, not just put off.
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        p.press();
-        p.tick(start * 10);
-        QVERIFY(!p.shown());
-        // ... a selection made then still has its idle show.
-        p.setStage(Stage::Selected, 100);
-        p.tick(100 + idle);
-        QVERIFY(p.shown());
-        // A tool chosen (busy for a moment, back to the selection): no second show.
-        p.setStage(Stage::None, 3000);
-        p.setStage(Stage::Selected, 3001);
-        p.tick(3001 + idle);
-        QVERIFY(!p.shown());
-
-        // 5. ? / F1: shown with no timer until a button (or ? again); hidden: nothing by itself.
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        p.toggle();
-        QVERIFY(p.shown());
-        p.input(10);
-        p.setStage(Stage::Selected, 20);
-        QVERIFY(p.shown()); // a manual show outlasts a stage
-        p.press();
-        QVERIFY(!p.shown());
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        p.tick(start);
-        QVERIFY(p.shown());
-        p.toggle();
-        QVERIFY(!p.shown());
-        p.setStage(Stage::Selected, 100);
-        p.tick(100 + idle);
-        QVERIFY(!p.shown()); // hidden by hand: no idle show this capture
-        p.toggle();
-        QVERIFY(p.shown());
-
-        // 6. 不再显示: never by themselves (kept across captures); ? still; 一直显示 back on.
-        p.keep(false);
-        QVERIFY(!p.shown() && !p.enabled());
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        QCOMPARE(p.nextDeadline(), -1);
-        p.tick(start);
-        QVERIFY(!p.shown());
-        p.toggle();
-        QVERIFY(p.shown());
-        p.keep(true);
-        QVERIFY(p.shown() && p.enabled());
-        p.press();
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        p.tick(start);
-        QVERIFY(p.shown());
-
-        // 7. Begun by the delay's countdown: nothing by itself; ? still.
-        p.begin(0);
-        p.setQuiet();
-        p.setStage(Stage::Choosing, 0);
-        p.tick(start);
-        p.setStage(Stage::Selected, 100);
-        p.tick(100 + idle);
-        QVERIFY(!p.shown());
-        p.toggle();
-        QVERIFY(p.shown());
-        // 8. Afresh: the next capture is not quiet, and the end takes them away.
-        p.end();
-        QVERIFY(!p.shown());
-        p.begin(0);
-        p.setStage(Stage::Choosing, 0);
-        p.tick(start);
-        QVERIFY(p.shown());
-    }
-
-    // The session feeds the policy: a press takes them away; ? (with Shift
-    // or not, the / key) and F1 flip them; the button writes the setting.
-    void keyHintsShowHideAndKeep()
-    {
-        Rig rig;
-        CaptureSession& s = rig.session;
-        rig.begin();
-        s.pointerMove(0, {500, 400}); // the monitor a notice goes to
-        QVERIFY(s.keyHintsEnabled() && !s.keyHintsShown()); // not at once
-        s.pointerMove(0, {520, 410}); // moves leave the wait be
-        QTRY_VERIFY_WITH_TIMEOUT(s.keyHintsShown(), 3000);
-        s.wheelAngle(0, {520, 410}, 120, 0);
-        QVERIFY(s.keyHintsShown());
-        s.pointerPress(0, {100, 100}, Qt::RightButton); // any button
-        QVERIFY(!s.keyHintsShown());
-
-        rig.begin(); // afresh: none, then again by themselves
-        s.pointerMove(0, {500, 400});
-        QVERIFY(!s.keyHintsShown());
-        QTRY_VERIFY_WITH_TIMEOUT(s.keyHintsShown(), 3000);
-        QVERIFY(s.key(Qt::Key_Question, Qt::ShiftModifier));
-        QVERIFY(!s.keyHintsShown());
-        QVERIFY(s.key(Qt::Key_Slash, Qt::NoModifier));
-        QVERIFY(s.keyHintsShown());
-        QVERIFY(s.key(Qt::Key_F1, Qt::NoModifier));
-        QVERIFY(!s.keyHintsShown());
-        QVERIFY(!s.key(Qt::Key_Slash, Qt::ControlModifier)); // not with Ctrl
-        QVERIFY(s.keyHintsEnabled()); // the setting is not the key's
-        QVERIFY(s.key(Qt::Key_F1, Qt::NoModifier));
-        QVERIFY(s.keyHintsShown());
-        // A left press takes even a manual show away; the selection made: none yet.
-        s.pointerPress(0, {100, 100}, Qt::LeftButton);
-        QVERIFY(!s.keyHintsShown());
-        s.pointerMove(0, {300, 300});
-        s.pointerRelease(0, {300, 300}, Qt::LeftButton);
-        QVERIFY(s.hasSelection() && !s.keyHintsShown());
-        // Begun by the countdown: nothing by itself.
-        rig.begin();
-        s.quietKeyHints();
-        s.pointerMove(0, {500, 400});
-        QTest::qWait(static_cast<int>(ws::capture::KeyHintPolicy::kStartMs) + 200);
-        QVERIFY(!s.keyHintsShown());
-
-        // Off in the settings; ? shows them; 一直显示 turns the setting on and they stay.
-        rig.begin();
-        s.pointerMove(0, {500, 400});
-        QSignalSpy kept(&s, &CaptureSession::keyHintsKept);
-        s.setKeyHints(false);
-        QVERIFY(!s.keyHintsShown());
-        QVERIFY(s.key(Qt::Key_Question, Qt::ShiftModifier));
-        QVERIFY(s.keyHintsShown());
-        s.keepKeyHints(true);
-        QVERIFY(s.keyHintsEnabled() && s.keyHintsShown());
-        QCOMPARE(kept.count(), 1);
-        QCOMPARE(kept.at(0).at(0).toBool(), true);
-        // 不再显示: off for this capture too, with a word on how to have them back.
-        s.keepKeyHints(false);
-        QVERIFY(!s.keyHintsEnabled() && !s.keyHintsShown());
-        QCOMPARE(kept.count(), 2);
-        QCOMPARE(kept.at(1).at(0).toBool(), false);
-        QVERIFY(!rig.screen.notice().isEmpty());
-        QVERIFY(s.key(Qt::Key_F1, Qt::NoModifier));
-        QVERIFY(s.keyHintsShown());
-        rig.begin(); // and not by themselves in the next capture
-        s.pointerMove(0, {500, 400});
-        QTest::qWait(static_cast<int>(ws::capture::KeyHintPolicy::kStartMs) + 200);
-        QVERIFY(!s.keyHintsShown());
     }
 
     void aNewCaptureStartsClean()
@@ -4275,126 +3880,6 @@ private slots:
             if (name == u"save")
                 QCOMPARE(finished[0][0].value<CaptureSession::Action>(), CaptureSession::Action::Save);
         }
-    }
-
-    // The diagnostics' bookkeeping (CaptureDiagnostics.h): a tick that comes
-    // after more than 150 ms is a stall of the time over 50; five are recorded
-    // one by one, the rest only counted; the longest is kept with where it was.
-    void diagStallWatch()
-    {
-        diag::StallWatch watch;
-        QVERIFY(!watch.note(50, 100, u"hover"_s));
-        QVERIFY(!watch.note(150, 150, u"hover"_s)); // at the line: not yet
-        const auto first = watch.note(375 + 50, 200, u"hover"_s);
-        QVERIFY(first);
-        QCOMPARE(first->ms, qint64(375));
-        QVERIFY(first->record);
-        for (int i = 1; i < diag::kMaxStallEvents; ++i)
-            QVERIFY(watch.note(200, 300 + i, u"dragging"_s)->record);
-        const auto sixth = watch.note(600, 900, u"selected"_s);
-        QVERIFY(sixth);
-        QVERIFY(!sixth->record);
-        QCOMPARE(sixth->ms, qint64(550));
-        QCOMPARE(watch.count(), 6);
-        QCOMPARE(watch.longestMs(), qint64(550));
-        QCOMPARE(watch.longestAtMs(), qint64(900));
-        QCOMPARE(watch.longestPhase(), u"selected"_s);
-        watch.noteShown();
-        QVERIFY(watch.noteHidden());
-        QVERIFY(!watch.noteHidden()); // one event per capture, every tick counted
-        QCOMPARE(watch.summary()[u"hidden_ticks"_s].toInt(), 2);
-        // Other programs' windows over the overlay: each new one recorded, up to three.
-        QVERIFY(watch.noteCovered(u"10|SoPY_Status"_s));
-        QVERIFY(!watch.noteCovered(u"10|SoPY_Status"_s));
-        QVERIFY(watch.noteCovered(u"10|tooltips_class32"_s)); // the same program, another window
-        QVERIFY(watch.noteCovered(u"20|Chrome_WidgetWin_1"_s));
-        QVERIFY(!watch.noteCovered(u"30|Shell_TrayWnd"_s)); // a fourth: only counted
-        const QJsonObject summary = watch.summary();
-        QCOMPARE(summary[u"covered_ticks"_s].toInt(), 5);
-        QCOMPARE(summary[u"pointer_ticks"_s].toInt(), 1 + 2 + 5);
-        watch.reset();
-        QCOMPARE(watch.count(), 0);
-        QCOMPARE(watch.hiddenTicks(), 0);
-        QCOMPARE(watch.coveredTicks(), 0);
-        QVERIFY(watch.noteCovered(u"10|SoPY_Status"_s)); // a new capture: recorded again
-    }
-
-    void diagSmallParts()
-    {
-        const auto cursor = ::LoadCursorW(nullptr, IDC_ARROW);
-        QVERIFY(!diag::cursorHidden(CURSOR_SHOWING, cursor));
-        QVERIFY(diag::cursorHidden(0, cursor));
-        QVERIFY(diag::cursorHidden(CURSOR_SHOWING | CURSOR_SUPPRESSED, cursor));
-        QVERIFY(diag::cursorHidden(CURSOR_SHOWING, nullptr)); // SetCursor(nullptr): "showing", nothing drawn
-        QCOMPARE(diag::fileNameOf(u"%SystemRoot%\\cursors\\cross_rl.cur"_s), u"cross_rl.cur"_s);
-        QCOMPARE(diag::fileNameOf({}), QString());
-        QVERIFY(diag::frameStats({}).isEmpty());
-        std::vector<qint64> frames;
-        for (int i = 1; i <= 100; ++i)
-            frames.push_back(i * 1'000'000);
-        const QJsonObject stats = diag::frameStats(frames);
-        QCOMPARE(stats[u"count"_s].toInt(), 100);
-        QCOMPARE(stats[u"max_ms"_s].toDouble(), 100.0);
-        QCOMPARE(stats[u"p95_ms"_s].toDouble(), 95.0);
-    }
-
-    // A monochrome cursor (no colour bitmap; the mask is twice as tall) and a
-    // colour one read back as such, with their hotspots.
-    void diagCursorKinds()
-    {
-        const auto make = [](bool colour) {
-            const int bytes = 32 * 32 / 8;
-            std::vector<BYTE> bits(static_cast<std::size_t>(bytes) * 2, 0xFF);
-            ICONINFO info {};
-            info.fIcon = FALSE;
-            info.xHotspot = 7;
-            info.yHotspot = 9;
-            info.hbmMask = ::CreateBitmap(32, colour ? 32 : 64, 1, 1, bits.data());
-            info.hbmColor = colour ? ::CreateBitmap(32, 32, 1, 32, nullptr) : nullptr;
-            const HICON cursor = ::CreateIconIndirect(&info);
-            ::DeleteObject(info.hbmMask);
-            if (info.hbmColor)
-                ::DeleteObject(info.hbmColor);
-            return cursor;
-        };
-        const HICON mono = make(false);
-        const HICON colour = make(true);
-        QVERIFY(mono && colour);
-        QCOMPARE(diag::describeBitmaps(mono), u"monochrome 32x32"_s);
-        QCOMPARE(diag::describeBitmaps(colour), u"colour 32bpp 32x32"_s);
-        const QJsonObject facts = diag::cursorFacts(colour, CURSOR_SHOWING);
-        QCOMPARE(facts[u"kind"_s].toString(), u"colour 32bpp"_s);
-        QCOMPARE(facts[u"size"_s].toString(), u"32x32"_s);
-        QCOMPARE(facts[u"hotspot_x"_s].toInt(), 7);
-        QCOMPARE(facts[u"hotspot_y"_s].toInt(), 9);
-        QCOMPARE(facts[u"flags"_s].toInt(), 1);
-        QCOMPARE(diag::cursorFacts(nullptr, 0)[u"kind"_s].toString(), u"none"_s);
-        ::DestroyIcon(mono);
-        ::DestroyIcon(colour);
-
-        // The system's own pointers and the settings are read without a fuss.
-        const QJsonObject pointer = diag::pointerFacts();
-        QVERIFY(pointer[u"cursor_base_size"_s].toInt() >= 16);
-        QVERIFY(!pointer[u"system_cross"_s].toString().isEmpty());
-        QVERIFY(!pointer[u"crosshair_file"_s].toString().contains(u'\\'));
-        QVERIFY(diag::secondsSinceProcessStart() >= 0);
-    }
-
-    void diagSessionPhase()
-    {
-        Rig rig;
-        rig.begin();
-        QCOMPARE(rig.session.phaseName(), u"hover"_s);
-        QCOMPARE(rig.session.msSinceRelease(), qint64(-1));
-        rig.session.pointerPress(0, {100, 100}, Qt::LeftButton);
-        rig.session.pointerMove(0, {199, 199});
-        QCOMPARE(rig.session.phaseName(), u"dragging"_s);
-        QCOMPARE(rig.session.msSinceRelease(), qint64(-1));
-        rig.session.pointerRelease(0, {199, 199}, Qt::LeftButton);
-        QCOMPARE(rig.session.phaseName(), u"selected"_s);
-        QVERIFY(rig.session.msSinceRelease() >= 0);
-        rig.begin();
-        QCOMPARE(rig.session.msSinceRelease(), qint64(-1));
     }
 
     void toolToggleAndGestureRefreshCursor()

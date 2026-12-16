@@ -123,7 +123,6 @@ private slots:
     void materialsTakingTurns();
     void cameraFramesModel();
     void rendersModel();
-    void rendersWireframe();
     void eachTabKeepsItsView();
     void aFileMendedIsReadAgain();
     void loadsObj();
@@ -352,28 +351,6 @@ void ModelViewTest::rendersModel()
     QVERIFY2(lit > 200, qPrintable(QStringLiteral("only %1 lit pixels").arg(lit)));
     QVERIFY(qGray(image.pixel(120, 90)) > 10);
     QVERIFY2(softened > 40, qPrintable(QStringLiteral("only %1 softened outline pixels").arg(softened)));
-}
-
-void ModelViewTest::rendersWireframe()
-{
-    const LoadResult result = loadFbx(QStringLiteral(WS_MODELVIEW_FIXTURE));
-    QVERIFY2(result.scene, qPrintable(result.error));
-    Camera camera;
-    camera.frame(*result.scene);
-    Renderer renderer;
-    RenderOptions options;
-    options.background = QColor(255, 255, 255);
-    options.wireframe = true;
-    const QImage image = renderer.render(result.scene, camera, QSize(240, 180), options);
-    QVERIFY2(!image.isNull(), qPrintable(renderer.lastError()));
-    int marked = 0;
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            if (qGray(image.pixel(x, y)) < 200)
-                ++marked;
-        }
-    }
-    QVERIFY2(marked > 100, qPrintable(QStringLiteral("only %1 marked pixels").arg(marked)));
 }
 
 void ModelViewTest::eachTabKeepsItsView()

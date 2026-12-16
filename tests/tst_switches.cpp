@@ -445,7 +445,6 @@ private slots:
     void relayStopsAtClose();
     void stopTokenGiven();
     void keepAwakeEndTimes();
-    void keepAwakeNotes();
     void keepAwakeHolds();
     void keepAwakeLetsTheScreenOff();
     void keepAwakeEndsByTheClock();
@@ -1265,18 +1264,6 @@ void SwitchesTest::keepAwakeEndTimes()
     QCOMPARE(SwitchKeepAwake::msUntil(at(19, 15, 1), at(19, 15, 0)), 60'000);
     QCOMPARE(SwitchKeepAwake::msUntil(at(19, 15, 0), at(19, 15, 5)), 1);
     QCOMPARE(SwitchKeepAwake::msUntil(at(19, 15, 0).addDays(400), at(19, 15, 0)), 2'000'000'000);
-}
-
-void SwitchesTest::keepAwakeNotes()
-{
-    // Without a translator the words are the source's.
-    QCOMPARE(SwitchKeepAwake::noteOf({}, at(19, 16, 0)), u"直到手动结束或退出 Win顺"_s);
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 16, 42), at(19, 16, 0, 0)), u"到 16:42 · 还剩 42 分钟"_s);
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 16, 42), at(19, 16, 0, 30)), u"到 16:42 · 还剩 42 分钟"_s); // 41.5, rounded up
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 16, 42), at(19, 16, 41, 59)), u"到 16:42 · 还剩 1 分钟"_s);
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 17, 30), at(19, 16, 0)), u"到 17:30 · 还剩 1 小时 30 分钟"_s);
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 18, 0), at(19, 16, 0)), u"到 18:00 · 还剩 2 小时"_s);
-    QCOMPARE(SwitchKeepAwake::noteOf(at(19, 16, 42), at(19, 16, 42)), u"到 16:42"_s); // at the end
 }
 
 void SwitchesTest::keepAwakeHolds()

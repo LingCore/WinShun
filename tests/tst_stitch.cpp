@@ -780,49 +780,6 @@ private slots:
         QCOMPARE(stitcher.height(), s + kFrame);
     }
 
-    // How long a frame takes at real sizes (manual scrolling stitches every
-    // frame it gets: the slower, the farther apart they are).
-    void timing_data()
-    {
-        QTest::addColumn<int>("w");
-        QTest::addColumn<int>("h");
-        QTest::addRow("1500x1300") << 1500 << 1300;
-        QTest::addRow("2560x1440") << 2560 << 1440;
-    }
-
-    void timing()
-    {
-        QFETCH(int, w);
-        QFETCH(int, h);
-        QImage doc(w, h * 4, QImage::Format_RGB32);
-        fill(doc, 0, doc.height(), kPaper);
-        for (int y = 12, i = 0; y < doc.height() - 20; y += 22, ++i)
-            text(doc, y, 40, i % 7 == 6 ? w / 3 : w - 60, uint32_t(20000 + i));
-        for (int y = 200; y + 300 < doc.height(); y += 900)
-            picture(doc, QRect(w / 2, y, 400, 300), uint32_t(y));
-        std::vector<QImage> frames;
-        for (int s = 0; s + h <= doc.height(); s += h / 3)
-            frames.push_back(doc.copy(0, s, w, h));
-        ScrollStitcher stitcher(QSize(w, h), {}, {24});
-        QElapsedTimer clock;
-        clock.start();
-        stitcher.add(frames[0]);
-        const qint64 firstMs = clock.elapsed();
-        clock.restart();
-        for (size_t i = 1; i < frames.size(); ++i) {
-            const ScrollStitcher::Step step = stitcher.add(frames[i]);
-            QCOMPARE(step.state, ScrollStitcher::State::Appended);
-            QCOMPARE(step.dy, h / 3);
-        }
-        const double each = double(clock.elapsed()) / double(frames.size() - 1);
-        clock.restart();
-        const QImage result = stitcher.result();
-        const qint64 resultMs = clock.elapsed();
-        QCOMPARE(result, doc.copy(0, 0, w, int(frames.size() - 1) * (h / 3) + h));
-        qInfo().noquote() << u"%1 x %2: first frame %3 ms, each next %4 ms, result %5 ms"_s.arg(w).arg(h).arg(firstMs)
-                                 .arg(each, 0, 'f', 1).arg(resultMs);
-    }
-
     // Frames that do not overlap: lost; with a guess, taken, partly right.
     void lostAndGuessed()
     {

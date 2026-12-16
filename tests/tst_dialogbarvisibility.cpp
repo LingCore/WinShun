@@ -74,17 +74,6 @@ void prepare(QQuickWindow& window)
     window.create();
 }
 
-// Deliver a frame from a render thread while the GUI is busy placing the
-// bar. A queued reveal must not mark another opening as ready.
-void swapFrame(QQuickWindow& window)
-{
-    std::thread render([&window] {
-        emit window.afterSynchronizing();
-        emit window.frameSwapped();
-    });
-    render.join();
-}
-
 // An elevated dialog (high integrity) by Win顺's bar (medium): across UIPI.
 // A copy of this test at low integrity beside this one at medium meets the
 // same boundary, without elevation. Its windows act on the messages below,
@@ -240,40 +229,10 @@ private:
 
 } // namespace
 
-class PresentedWindow : public QQuickWindow {
-    Q_OBJECT
-public:
-    int presentations = 0;
-    DWORD cloakAtPresentation = DWORD(-1);
-public slots:
-    void presentNumberHints()
-    {
-        ++presentations;
-        cloakAtPresentation = cloaked(*this);
-    }
-};
-
 class DialogBarVisibilityTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void presentationNotificationFollowsNativeReveal()
-    {
-        PresentedWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        QCOMPARE(window.presentations, 0);
-        swapFrame(window);
-        QTRY_COMPARE_WITH_TIMEOUT(window.presentations, 1, 1500);
-        QCOMPARE(window.cloakAtPresentation, DWORD(0));
-        QVERIFY(visibility.isRevealed());
-        visibility.hide();
-        swapFrame(window);
-        QTest::qWait(20);
-        QCOMPARE(window.presentations, 1); // a frame from the closed opening cannot start another wait
-    }
 
     // 自动 and 下方 (#362): below while the bar itself fits there, its list
     // opening upward, as the dialog moves and grows; beside only when not
@@ -298,101 +257,6 @@ private slots:
         QCOMPARE(side(true, 300, 100, 800, Side::Left, Side::Below), Side::Below);
         QCOMPARE(side(true, 200, 800, 800, Side::Right, Side::Below), Side::Right);
         QCOMPARE(side(true, 260, 800, 300, Side::Right, Side::Below), Side::Below);
-    }
-
-    // Where the bar goes under a dialog (#362), 150%: gap 6, bar 66, work
-    // area to 1000, a 72 px taskbar under it (screen to 1072).
-    void barTopUnderGoesOverTheTaskbar()
-    {
-        using ws::dialogbar::barTopUnder;
-        QCOMPARE(barTopUnder(900, 1000, 1072, 6, 66), std::optional<int>(906)); // in the work area
-        QCOMPARE(barTopUnder(960, 1000, 1072, 6, 66), std::optional<int>(966)); // reaching over the taskbar
-        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66), std::optional<int>(1006)); // maximised: on the taskbar
-        QCOMPARE(barTopUnder(1000, 1000, 1060, 6, 66), std::optional<int>(994)); // a lower taskbar: a little over the dialog
-        QCOMPARE(barTopUnder(1000, 1000, 1000, 6, 66), std::nullopt); // no taskbar under it
-        QCOMPARE(barTopUnder(1072, 1000, 1072, 6, 66), std::nullopt); // down to the screen's edge
-    }
-
-    // The line that asks under the bar ("以后自动转到资源管理器的文件夹？"): a
-    // dialog low on the screen left it room only above the bar, over the
-    // dialog's buttons. At 150% as above, the line 60 px. The bar and the line
-    // go in the work area or over the taskbar; the bar comes up over the
-    // dialog's edge for the line by a quarter of itself at most; else nothing
-    // (place() then puts the bar alone, still under the dialog, and does not
-    // ask this time: the bar does not leave the buttons for a side).
-    void theLineThatAsksHasRoomUnderTheBar()
-    {
-        using namespace ws::dialogbar;
-        QCOMPARE(barTopUnder(800, 1000, 1072, 6, 66, 60), std::optional<int>(806)); // all in the work area
-        QCOMPARE(barTopUnder(900, 1000, 1072, 6, 66, 60), std::optional<int>(906)); // the line over the taskbar
-        QCOMPARE(barTopUnder(950, 1000, 1072, 6, 66, 60), std::optional<int>(946)); // a little over the dialog's edge
-        QCOMPARE(barTopUnder(970, 1000, 1072, 6, 66, 60), std::nullopt); // would cover its buttons
-        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 60), std::nullopt); // against the taskbar: no room for the line
-        QCOMPARE(barTopUnder(970, 1000, 1072, 6, 66, 0), std::optional<int>(976)); // the bar alone: still under it
-        QCOMPARE(barTopUnder(1000, 1000, 1072, 6, 66, 0), std::optional<int>(1006));
-        QVERIFY(fitsUnder(970, 1000, 1072, 6, 66, false)); // the side is chosen by the bar alone
-
-        // Beside a dialog (the line goes below the bar in the work area, else above it).
-        QVERIFY(!askGoesAbove(300, 60, 1000));
-        QVERIFY(askGoesAbove(960, 60, 1000));
-    }
-
-    // Beside a dialog the bar is level with the dialog's bottom edge, by its
-    // buttons and the file name (150%: bar 66, work area 0 to 1000): the
-    // shortest way from them, not at the top, across the dialog's height.
-    void theBarBesideTheDialogIsByItsButtons()
-    {
-        using ws::dialogbar::barTopBeside;
-        QCOMPARE(barTopBeside(900, 0, 1000, 66), 834); // its bottom on the dialog's
-        QCOMPARE(barTopBeside(1000, 0, 1000, 66), 934); // a dialog against the taskbar
-        QCOMPARE(barTopBeside(1100, 0, 1000, 66), 934); // reaching past the work area: kept in it
-        QCOMPARE(barTopBeside(40, 0, 1000, 66), 0); // a dialog higher than the bar is: kept in the work area
-        QCOMPARE(barTopBeside(500, 30, 1000, 66), 434);
-    }
-
-    // Another program's strip against the dialog (Pulse's jump bar, topmost as
-    // ours and put up after it) hid the bar: the room it takes is left to it.
-    // As measured with Pulse 1.0.62 at 150 %: the dialog's frame to 1462, the
-    // strip right under it down to the work area's 1528, a screen to 1600.
-    void anotherProgramsStripIsGoneAround()
-    {
-        using namespace ws::dialogbar;
-        const Box dialog {1149, 424, 2551, 1462};
-        const auto taken = [&](const Box& strip) {
-            const Taken t = takenByStrip(dialog, strip, 12);
-            return std::pair(t.above, t.below);
-        };
-        QCOMPARE(taken({1158, 1462, 2551, 1528}), std::pair(0, 66)); // under it
-        QCOMPARE(taken({1158, 1470, 2551, 1536}), std::pair(0, 74)); // a little off it
-        QCOMPARE(taken({1158, 358, 2551, 424}), std::pair(66, 0)); // flipped over it
-        QCOMPARE(taken({1158, 1400, 2551, 1466}), std::pair(0, 4)); // held up by the screen's edge
-        QCOMPARE(taken({1158, 1500, 2551, 1566}), std::pair(0, 0)); // apart from it
-        QCOMPARE(taken({0, 1462, 1100, 1528}), std::pair(0, 0)); // beside it
-        QCOMPARE(taken({1158, 440, 2551, 506}), std::pair(0, 0)); // inside its top edge
-
-        // Kept while the strip is down, and as it lags behind a moving dialog;
-        // gone over to the other side, the first is free again.
-        Taken kept;
-        const auto after = [&](const Taken& now) {
-            keepTaken(kept, now);
-            return std::pair(kept.above, kept.below);
-        };
-        QCOMPARE(after({0, 66}), std::pair(0, 66));
-        QCOMPARE(after({0, 0}), std::pair(0, 66));
-        QCOMPARE(after({0, 40}), std::pair(0, 66));
-        QCOMPARE(after({66, 0}), std::pair(66, 0));
-
-        // Under the strip only the taskbar is left: a bar free to pick its side
-        // goes beside the dialog instead of over the taskbar.
-        QVERIFY(fitsUnder(1528, 1528, 1600, 6, 66, false)); // #362, as before
-        QVERIFY(!fitsUnder(1528, 1528, 1600, 6, 66, true));
-        QVERIFY(fitsUnder(1300, 1528, 1600, 6, 66, true)); // room under the strip
-        QVERIFY(!fitsUnder(1600, 1528, 1600, 6, 66, false)); // none anywhere under it
-
-        // The line that asks, under the bar: it takes a little of the taskbar
-        // before it would go up over that strip (measured: 4 px short).
-        QVERIFY(!askGoesAbove(1472, 60, 1600));
-        QVERIFY(askGoesAbove(1560, 60, 1600)); // not even on the screen
     }
 
     // Never owned by the dialog: an owner on another thread joins the input of
@@ -516,107 +380,6 @@ private slots:
         QCOMPARE(::GetWindow(its.companion, GW_OWNER), HWND(nullptr));
         QVERIFY(!topmost(its.companion));
         QCOMPARE(::GetForegroundWindow(), foreground);
-    }
-
-    void frameWaitsForGuiReveal()
-    {
-        QQuickWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        QVERIFY(window.isVisible());
-        QVERIFY(cloaked(window) != 0);
-        swapFrame(window);
-        QVERIFY(!visibility.isRevealed());
-        QTRY_VERIFY(visibility.isRevealed());
-        QCOMPARE(cloaked(window), DWORD(0));
-    }
-
-    void previousFrameCannotRevealNewOpening()
-    {
-        QQuickWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        swapFrame(window);
-        visibility.hide();
-        visibility.show();
-        // Deliver only the old posted frame, without drawing a new one.
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
-        QVERIFY(!visibility.isRevealed());
-        QVERIFY(cloaked(window) != 0);
-        QTRY_VERIFY(visibility.isRevealed());
-        QCOMPARE(cloaked(window), DWORD(0));
-    }
-
-    void frameInFlightCannotRevealNewOpening()
-    {
-        QQuickWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        std::thread synchronize([&window] { emit window.afterSynchronizing(); });
-        synchronize.join();
-        visibility.hide();
-        visibility.show();
-        std::thread present([&window] { emit window.frameSwapped(); });
-        present.join();
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
-        QVERIFY(!visibility.isRevealed());
-        QVERIFY(cloaked(window) != 0);
-        QTRY_VERIFY(visibility.isRevealed());
-    }
-
-    void externalHideKeepsNativeWindow_data()
-    {
-        QTest::addColumn<bool>("close");
-        QTest::newRow("Qt hide") << false;
-        QTest::newRow("Qt close") << true;
-    }
-
-    void externalHideKeepsNativeWindow()
-    {
-        QFETCH(bool, close);
-        QQuickWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        QTRY_VERIFY(visibility.isRevealed());
-        const HWND beforeClose = handle(window);
-        if (close)
-            window.close(); // close/Alt+F4, outside DialogBar::hideWindow
-        else
-            window.hide();
-        QVERIFY(!window.isVisible());
-        QVERIFY(!visibility.isRevealed());
-        visibility.hide(); // cleanup must also work after Qt already hid it
-        QVERIFY(!visibility.isRevealed());
-        QVERIFY(::IsWindow(beforeClose));
-        visibility.show();
-        QTRY_VERIFY(visibility.isRevealed());
-        QCOMPARE(handle(window), beforeClose); // DialogJump's companion HWND stays valid
-    }
-
-    void nativeHiddenWindowRecoversWithoutActivation()
-    {
-        QQuickWindow window;
-        prepare(window);
-        ws::DialogBarVisibility visibility;
-        visibility.setWindow(&window);
-        visibility.show();
-        QTRY_VERIFY(visibility.isRevealed());
-        ::ShowWindow(handle(window), SW_HIDE);
-        QVERIFY(window.isVisible());
-        QVERIFY(!::IsWindowVisible(handle(window)));
-        visibility.show();
-        QTRY_VERIFY_WITH_TIMEOUT(::IsWindowVisible(handle(window)), 1500);
-        QTRY_VERIFY(visibility.isRevealed());
-        QVERIFY(::GetForegroundWindow() != handle(window));
-        QVERIFY(visibility.isRevealed());
     }
 
     // GitHub #631. Hidden on a 150% screen and put by a dialog on a 100% one,

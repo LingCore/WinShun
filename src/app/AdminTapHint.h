@@ -6,8 +6,8 @@
 // double Ctrl (Alt, Shift) there does nothing and says nothing; only the
 // index service's UIAccess listener hears it (docs/pitfalls.md, GitHub #31),
 // or Win顺 run as administrator itself. A hotkey with a modifier still comes
-// (RegisterHotKey, measured 2026-10-22). What is said, and when: here, pure,
-// for tst_admintaphint; App gathers the facts (App::adminTapFront).
+// (RegisterHotKey, measured 2026-10-22). What is said, and when: here,
+// pure; App gathers the facts (App::adminTapFront).
 
 #include <QString>
 #include <QStringList>

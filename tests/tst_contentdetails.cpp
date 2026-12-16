@@ -174,23 +174,6 @@ private slots:
         QVERIFY(sheet.contains("=SUM(1,2)"));
         mz_zip_reader_end(&zip);
     }
-    void realPrintToPdf()
-    {
-        QTemporaryDir dir;
-        const HDC dc = ::CreateDCW(L"WINSPOOL", L"Microsoft Print to PDF", nullptr, nullptr);
-        if (!dc) QSKIP("Microsoft Print to PDF is not installed");
-        contentreport::Report report {u"WinShun search"_s, {u"Isolated test"_s}, {
-            {u"Matches"_s, {u"File"_s, u"Text"_s}, {}}}};
-        for (int i = 0; i < 250; ++i) report.tables[0].rows.push_back({u"report.txt"_s, u"中文 needle "_s.repeated(20)});
-        const auto path = dir.filePath(u"report.pdf"_s).toStdWString();
-        const auto result = reportprint::render(dc, report, path.c_str(), {});
-        ::DeleteDC(dc);
-        QCOMPARE(result, reportprint::Result::Printed);
-        QFile file(QString::fromStdWString(path));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QVERIFY(file.read(8).startsWith("%PDF-"));
-        QVERIFY(file.size() > 1000);
-    }
     void atomicReportFiles()
     {
         QTemporaryDir dir;

@@ -6,6 +6,8 @@
     Then e.g.: cmake --build build\<task> --target tst_settings
     Used by build.ps1. Nothing happens when cl.exe is already on PATH.
 #>
+# Builds give way to whatever the user is doing (what is started from here inherits it).
+(Get-Process -Id $PID).PriorityClass = 'BelowNormal'
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
