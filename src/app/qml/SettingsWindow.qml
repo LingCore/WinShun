@@ -9111,10 +9111,16 @@ Window {
                     sub: true
                     shown: window.editor.clipboardOpenAt !== "last"
                     title: qsTr("开在光标上方时翻转")
-                    keywords: qsTr("布局;上方;下方;翻转;颠倒;倒序;顺序").split(";")
-                    description: window.editor.clipboardSearchBoxSide === "far"
-                                 ? qsTr("最新的条目挨着光标，越往上越早")
-                                 : qsTr("搜索框和最新的条目都挨着光标，越往上越早")
+                    keywords: qsTr("布局;上方;下方;翻转;颠倒;倒序;顺序;搜索栏;搜索框;顶部;底部;固定").split(";")
+                    // Off: laid out as under the caret, so the search box stays
+                    // at the top (or under the entries with 搜索框位置 "far").
+                    description: window.editor.clipboardFlipAbove
+                                 ? (window.editor.clipboardSearchBoxSide === "far"
+                                    ? qsTr("开在光标上方时上下翻过来：最新的条目挨着光标，越往上越早。关掉后，始终从上往下排")
+                                    : qsTr("开在光标上方时上下翻过来：搜索框和最新的条目挨着光标，越往上越早。关掉后，搜索框始终在窗口顶部"))
+                                 : (window.editor.clipboardSearchBoxSide === "far"
+                                    ? qsTr("始终从上往下排，搜索框在条目下面")
+                                    : qsTr("搜索框始终在窗口顶部，最新的条目在最上面"))
 
                     ToggleSwitch {
                         dpr: window.dpr

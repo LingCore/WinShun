@@ -10074,16 +10074,24 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Flip when opening above the text cursor</translation>
     </message>
     <message>
-        <source>布局;上方;下方;翻转;颠倒;倒序;顺序</source>
-        <translation>layout;above;below;flip;upside down;reverse;order</translation>
+        <source>布局;上方;下方;翻转;颠倒;倒序;顺序;搜索栏;搜索框;顶部;底部;固定</source>
+        <translation>layout;above;below;flip;upside down;reverse;order;search bar;search box;top;bottom;fixed;stay</translation>
     </message>
     <message>
-        <source>最新的条目挨着光标，越往上越早</source>
-        <translation>The newest entry next to the cursor, older ones further up</translation>
+        <source>开在光标上方时上下翻过来：最新的条目挨着光标，越往上越早。关掉后，始终从上往下排</source>
+        <translation>Opened above the cursor, the window turns upside down: the newest entry next to the cursor, older ones further up. Off: always listed from the top down</translation>
     </message>
     <message>
-        <source>搜索框和最新的条目都挨着光标，越往上越早</source>
-        <translation>The search box and the newest entry next to the cursor, older ones further up</translation>
+        <source>开在光标上方时上下翻过来：搜索框和最新的条目挨着光标，越往上越早。关掉后，搜索框始终在窗口顶部</source>
+        <translation>Opened above the cursor, the window turns upside down: the search box and the newest entry next to the cursor, older ones further up. Off: the search box always stays at the top of the window</translation>
+    </message>
+    <message>
+        <source>始终从上往下排，搜索框在条目下面</source>
+        <translation>Always listed from the top down, the search box below the entries</translation>
+    </message>
+    <message>
+        <source>搜索框始终在窗口顶部，最新的条目在最上面</source>
+        <translation>The search box always stays at the top of the window, the newest entry at the top</translation>
     </message>
     <message>
         <source>搜索框位置</source>
