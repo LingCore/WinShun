@@ -25,7 +25,7 @@ namespace ws::capture {
 
 class Grabber;
 
-// The long screenshot (docs/architecture/capture-and-recording.md): the region
+// The long screenshot: the region
 // chosen in the overlay, captured while what is in it scrolls, the frames
 // stitched into one tall (or wide) picture that goes to the editing window.
 //

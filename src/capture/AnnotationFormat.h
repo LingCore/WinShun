@@ -10,8 +10,8 @@
 
 #include <optional>
 
-// Projects: an annotated screenshot that can be edited again
-// (docs/design-capture-roadmap.md, 3.12). A project (.wsedit) is a zip of
+// Projects: an annotated screenshot that can be edited again.
+// A project (.wsedit) is a zip of
 // doc.json (deflated) and base.png (stored: PNG is compressed already), the
 // picture under the annotations, uncropped and unredacted; it stays on this
 // computer and goes with its history entry.

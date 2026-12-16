@@ -9,8 +9,7 @@
 #include <memory>
 #include <vector>
 
-// The long screenshot's scroll ladder (docs/design-capture-roadmap.md, 4.2):
-// each step scrolls the program under the region one of these ways. What a
+// The long screenshot's scroll ladder: each step scrolls the program under the region one of these ways. What a
 // way returns says only whether it could be sent: a posted wheel "works" in
 // Chromium and WinUI programs and nothing moves (stage 6 probe), so whether
 // it scrolled is for the frames to tell (LongCapture).

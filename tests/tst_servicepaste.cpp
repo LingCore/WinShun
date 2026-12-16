@@ -1,7 +1,7 @@
 // The paste into a program run as administrator, pressed by the index
 // service's helper (GitHub #277): which keys a window takes, and, against an
 // isolated SYSTEM service and a real administrator's window, the request
-// itself (docs/validation/issue277-20261111/harness: it sets the variables
+// itself (tests/live/paste-elevated: it sets the variables
 // the live part waits for; without them that part is skipped).
 
 #include "PasteInput.h"

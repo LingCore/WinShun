@@ -1,4 +1,4 @@
-# ws.exe: Win顺 on the command line (docs/design-cli.md), a one-shot MCP
+# ws.exe: Win顺 on the command line, a one-shot MCP
 # client of the running Win顺 on its pipe. No Qt and the C runtime linked in,
 # as the runner: one file that starts in milliseconds, alone in <install>\bin
 # so that only that folder goes on PATH (the install folder has Qt's DLLs).

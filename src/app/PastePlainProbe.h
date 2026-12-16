@@ -23,7 +23,7 @@ bool checkPastePlain(App& app, const QStringList& args, const QDir& output);
 // only as it comes to the front, Photoshop, in front and holding a picture it
 // read as it came) and Enter pressed on the picture in its history (GitHub
 // #432). What went in is for the harness to read off the program
-// (docs/validation/issue432-photoshop-paste). See the .cpp.
+// (tests/live/photoshop-paste). See the .cpp.
 inline constexpr auto kActivationPasteProbeChord = u"Ctrl+Alt+Shift+F21";
 bool activationPasteChordFree();
 // Before the App starts: the one picture in this probe's history, `width` wide

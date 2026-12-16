@@ -13,7 +13,7 @@
 namespace ws {
 
 // The volume of the default output (Core Audio, eRender/eConsole): the switch
-// "volume" (docs/design-system-switches.md 5.4). Its level is the number and
+// "volume". Its level is the number and
 // the bar on the row, as Windows' volume flyout rounds it; its switch is the
 // sound: on audible, off muted. The second line names the device (it may be
 // a virtual one: ToDesk, VB-Cable).

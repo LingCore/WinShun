@@ -4,7 +4,7 @@
 // like, and the bubble a translation comes in. The note is drawn as the
 // trail's hint is (GDI+ on a layered window of its own); the card and the
 // bubble are windows with Windows' own frame; icons are Phosphor. All in Win顺's
-// look; see docs/design-gestures.md.
+// look.
 #pragma once
 
 #include "Look.h"

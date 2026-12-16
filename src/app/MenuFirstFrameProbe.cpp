@@ -74,7 +74,7 @@ QJsonObject memoryAt(const QString& stage)
 // stamped from the render thread; and how many windows were made. Whether a
 // menu is seen before it is drawn is not told here (the probe's windows are
 // all cloaked, its menu with its launcher): tst_popupreveal and the live
-// test in docs/validation/menu-first-show-live look at that.
+// test in tests/live/menu-first-show look at that.
 class FrameClock : public QObject
 {
 public:

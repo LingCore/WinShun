@@ -1,6 +1,6 @@
 #pragma once
 
-// One MCP session on Win顺's pipe (docs/design-cli.md §2): initialize (the
+// One MCP session on Win顺's pipe: initialize (the
 // client named "ws", which Win顺 knows for the command line), initialized,
 // then tool calls. Lines are queued and written together: the first call goes
 // out with the handshake, nothing waits for its answer. Answers are matched
@@ -58,7 +58,7 @@ public:
     Result<std::wstring> serverVersion();
     // Whether this Win顺 says in initialize that it was made for ws
     // (capabilities.experimental.winshun.cli): the arguments and answers
-    // docs/design-cli.md §9 describes. A Win顺 before that silently ignores
+    // of this version. A Win顺 before that silently ignores
     // an argument it does not know (--in's `folders`). Waits for initialize's answer.
     Result<bool> hasCliContract();
 
@@ -90,8 +90,8 @@ private:
     bool m_cancelSent = false;
 };
 
-// Win顺's refusal mapped to an exit code and the user's language
-// (docs/design-cli.md §6): by its code (`errorCode`, and for "off" the switch
+// Win顺's refusal mapped to an exit code and the user's language:
+// by its code (`errorCode`, and for "off" the switch
 // it names, `errorSetting`) when it has one, else by the English words of a
 // Win顺 before ws. `subject`: the path it is about; empty: the path Win顺's
 // words end with, if any.

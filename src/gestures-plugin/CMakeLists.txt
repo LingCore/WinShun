@@ -1,7 +1,7 @@
 # WinShunGestures.exe: the winshun.gestures plugin for the plugin library
 # (package/, "鼠标手势"; not in the setup), a resident C++ plugin on the
 # single-header SDK (src/plugins-sdk/winshun.h): hold the right button and
-# draw, push into a corner, rub an edge (docs/design-gestures.md). No Qt,
+# draw, push into a corner, rub an edge. No Qt,
 # the C runtime linked in. The rules (Gesture) are plain C++ that
 # tests/tst_gestures.cpp builds in again; Engine hooks the mouse and draws
 # the trail with GDI+, Cards the notes, the card that asks first, the

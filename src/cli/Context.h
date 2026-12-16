@@ -65,7 +65,7 @@ int stablePercent(int shown, int reported);
 
 // How to reach Win顺 for this run: its pipe, the settings file's switch, --no-start.
 ConnectOptions connectOptions(Context& context);
-// Connects, starting Win顺 when it should be (docs/design-cli.md §7).
+// Connects, starting Win顺 when it should be.
 Result<std::unique_ptr<Connection>> connect(Context& context);
 
 // For an argument only a Win顺 made for ws understands (--in's `folders`): a

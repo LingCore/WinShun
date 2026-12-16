@@ -16,8 +16,7 @@
 // no Windows API: how Qt really scales a window, the selection and its
 // handles, where the toolbar, the size label and the magnifier go, which
 // window or control is under the mouse, the file name. Everything here is in
-// physical pixels unless a name says otherwise (docs/design-capture.md, 4.2).
-// Rectangles are QRect: x, y, width, height, the right and bottom pixels
+// physical pixels unless a name says otherwise. Rectangles are QRect: x, y, width, height, the right and bottom pixels
 // included (right() = x + width - 1).
 namespace ws::capture {
 

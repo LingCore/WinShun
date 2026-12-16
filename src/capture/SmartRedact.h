@@ -10,7 +10,7 @@
 
 #include <functional>
 
-// Smart redaction (docs/design-capture-roadmap.md, 4.1): from the lines of
+// Smart redaction: from the lines of
 // text the reader found (their corners and each character's place along
 // them) to the boxes that hide what should not be shown: phone numbers,
 // identity card and bank card numbers, e-mail addresses, keys and passwords,

@@ -235,7 +235,7 @@ QString withKey(const QString& text, const QString& hotkey)
 // Word makes an equation of MathML in the "MathML" and "MathML Presentation"
 // formats (as MathType puts it there) and of MathML as text; the text is for
 // every other program too. Checked in Word 2026-11-26 (application/
-// mathml+xml alone: refused), see docs/validation/formula-ocr.
+// mathml+xml alone: refused).
 void copyMathMl(const QString& mathMl)
 {
     auto* data = new QMimeData;

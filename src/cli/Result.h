@@ -1,6 +1,6 @@
 #pragma once
 
-// How a run of ws ends: its exit code (docs/design-cli.md §6; the same in
+// How a run of ws ends: its exit code (the same in
 // every language, for scripts and agents) and, when it failed, one line for
 // the user. Failures travel up as values; nothing deep inside exits.
 

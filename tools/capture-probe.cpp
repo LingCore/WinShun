@@ -1,4 +1,4 @@
-// Screen capture, stage 0 (docs/design-capture.md, section 6): measures the
+// Screen capture, stage 0: measures the
 // numbers that decide the branches of section 4 before any real capture code
 // is written. Plain Win32 + C++/WinRT, no Qt, the C runtime linked in, so its
 // timings are the capture paths' own and not a framework's.

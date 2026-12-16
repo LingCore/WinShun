@@ -1,5 +1,5 @@
-// Screen capture, stage 0, the Qt side (docs/design-capture.md, sections 4.2
-// and 4.3): what WinShun's own Qt Quick setup costs for the capture overlay
+// Screen capture, stage 0, the Qt side:
+// what WinShun's own Qt Quick setup costs for the capture overlay
 // and for pinned pictures, measured before either is written.
 //
 //   capture-probe-qt show    a prepared, hidden full-screen overlay: show() to

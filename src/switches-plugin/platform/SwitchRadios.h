@@ -12,8 +12,8 @@
 
 namespace ws {
 
-// Bluetooth and WLAN: the switches "bluetooth" and "wlan"
-// (docs/design-system-switches.md 5.3), the radios of Windows.Devices.Radios
+// Bluetooth and WLAN: the switches "bluetooth" and "wlan",
+// the radios of Windows.Devices.Radios
 // as the quick settings switch them, through C++/WinRT on the switch thread.
 // Several of a kind (a USB adapter besides the built-in one) go together: on
 // when any is on, each written. In the user's own rights; denied while

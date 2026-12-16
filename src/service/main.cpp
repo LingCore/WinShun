@@ -36,7 +36,6 @@
 // where names are concerned: any interactive user on this computer can learn
 // the names, folders, attributes and times of every file on every local NTFS
 // volume. Contents it filters: each file's by the caller's own rights.
-// docs/architecture.md says so.
 
 #include "CaptureSurface.h"
 #include "DialogNav.h"

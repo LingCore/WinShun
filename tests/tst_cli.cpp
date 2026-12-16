@@ -1,4 +1,4 @@
-// The command line ws.exe (src/cli, docs/design-cli.md). Its pieces built in
+// The command line ws.exe (src/cli). Its pieces built in
 // here: the option table against the help texts and SKILL.md, the parser,
 // the encoder, the start decision with fake launchers. And the real ws.exe
 // run against Win顺's MCP server in this process on a test pipe, over an index
@@ -1860,7 +1860,7 @@ private slots:
         QVERIFY(r.errors().contains(u"Did you mean --ext?"_s));
     }
 
-    // Win顺 not reachable: each case as docs/design-cli.md §7 has it; nothing started for real.
+    // Win顺 not reachable: each case; nothing started for real.
     void reaching()
     {
         const std::wstring nobody = testPipeName("absent");

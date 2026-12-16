@@ -1,6 +1,6 @@
 #pragma once
 
-// Text in and out of UTF-16 (docs/design-cli.md §4, "编码"). Inside ws every
+// Text in and out of UTF-16. Inside ws every
 // string is UTF-16; Win顺's answers are UTF-8 JSON; what ws writes where it
 // is not a console is bytes in a code page:
 // - UTF-8 without a BOM, as Git Bash, Claude Code, Codex and Python want;

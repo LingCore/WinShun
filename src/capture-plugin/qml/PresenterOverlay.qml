@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The presenter's ink on one monitor (GitHub #189, docs/design-presenter.md
-// 4.2): a transparent, topmost window the size of the monitor, made by
+// The presenter's ink on one monitor (GitHub #189):
+// a transparent, topmost window the size of the monitor, made by
 // PresenterHost. What is not ink shows the live desktop; W and K put a
 // board beneath the ink of their own. The mouse and keys go to the
 // monitor's PresenterScreen, which hands them to its annotation model; the

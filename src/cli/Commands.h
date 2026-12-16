@@ -1,6 +1,6 @@
 #pragma once
 
-// The commands (docs/design-cli.md §3), one table: a command is a row with
+// The commands, one table: a command is a row with
 // its names, help and options, and the function that runs it. A new command
 // is a new row.
 

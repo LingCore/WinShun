@@ -49,17 +49,7 @@ WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--setti
 | `src/extract`, `src/capture` | document text readers; screenshot and recording |
 | `tests`, `tools`, `scripts`, `installer`, `docs` | tests, probes and checks, build and release scripts, Inno Setup, documents |
 
-| Task | Read |
-|---|---|
-| system topology and architecture router | `docs/architecture.md` (routes to 6 focused topic guides under `docs/architecture/`) |
-| universal traps and domain pitfalls | `docs/pitfalls.md` (routes to 6 domain guides under `docs/pitfalls/`) |
-| colours, styles | `docs/colors.md`, `src/app/qml/themes/README.md` |
-| plugins, protocol, SDK | `docs/plugins.md`, `src/plugins-sdk/DEVELOPMENT.md` |
-| command line, gestures, file dialog compat | `docs/design-cli.md`, `docs/design-gestures.md`, `docs/dialog-compatibility.md` |
-| releasing | `docs/releasing.md` |
-| what users are told | `README.md`, `docs/使用说明.md`, `docs/features.en.md` |
-
-Keep `docs/architecture/` and `docs/pitfalls/` current-state (update in place; put validation records only under `docs/validation/<task>/`). Historical drafts and past release validations live in Git history.
+What to read before changing a part (pitfalls, colours, plugin protocol, releasing) is the table in `AGENTS.md`. How a part works is in its code, comments and tests; there is no design document.
 
 ## Conventions
 
@@ -72,12 +62,9 @@ Keep `docs/architecture/` and `docs/pitfalls/` current-state (update in place; p
 
 - Compact, modern, consistent with what is there. Colours only from `Theme.qml`; four styles, each light and dark.
 - Function icons come from the bundled Phosphor set: `Glyph { iconName: "heart" }`. Reuse the icon that already means the same thing.
-- Windows keep DWM's own corners, edge and shadow: never draw them.
-- Everything must hold at 100, 125, 150 and 175 % scaling. Hairlines use `Theme.edge(dpr)`, positions `Theme.snap`; check real pixels (`--renderer d3d11 --scale 1.5`), not by eye.
 - `Glyph.size` is the icon's container (an even square: 12, 14, 16, 18, 20, 24) and Phosphor's em; lay out by the container, never by the ink, and don't give a `Glyph` a `width`/`height` of its own.
-- Never `scale` a `Glyph` or text (use `Glyph.inkScale`); `sourceSize` is logical pixels for `image://` and SVG, physical for PNG and JPG.
-- A QML file must not have the name of a C++ `QML_ELEMENT` class; a line starting with `(` or `[` joins the line before it.
+- Pixels, scaling and window edges: `docs/pitfalls.md`.
 
 ## Before you say it is done
 
-Build it, run the tests the change touches, and look at the result in a preview or a deployed copy when it is UI. Report what you verified and what you did not.
+Run `python tools/check_repo.py`, build it, run the tests the change touches, and look at the result in a preview or a deployed copy when it is UI. Report what you verified and what you did not.

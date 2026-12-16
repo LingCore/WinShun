@@ -146,7 +146,7 @@ public:
         // the sake of a file manager waiting behind a folder of thousands
         // on a slow disk: 4 KB halves that wait (p99 245 to 140 ms), and
         // reads such a folder eight times slower over a line with 5 ms
-        // delay. Left as it is (docs/validation/bugs-1126).
+        // delay. Left as it is.
         std::size_t bufferBytes = 64 * 1024;
         std::atomic<std::size_t>* progress = nullptr; // counts the items read, when set
         // Tests: replaces share::listShares() when m_root is a bare SMB server ("\\127.0.0.1").

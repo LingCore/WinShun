@@ -151,8 +151,6 @@ private slots:
         int count = 0;
         for (const QString& path : textFiles()) {
             const QString rel = relative(path);
-            if (rel.startsWith(u"docs/validation/"_s) && rel.endsWith(u".txt"_s))
-                continue; // test logs as captured (QtTest writes the ANSI code page)
             ++count;
             QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
             const QString text = utf8.decode(bytesOf(path));

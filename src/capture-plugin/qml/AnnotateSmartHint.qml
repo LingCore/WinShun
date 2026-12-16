@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// 智能打码's offer (docs/design-capture-roadmap.md, 4.1): once the scan of the
+// 智能打码's offer: once the scan of the
 // selection's text found places to hide, "发现 N 处 · 点此打码" stands by the
 // toolbar; one click hides all of them (one undo step). Nothing shows while
 // the scan runs or when it found nothing. Fades in; goes at once.

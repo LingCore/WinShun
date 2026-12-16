@@ -1,6 +1,6 @@
 #pragma once
 
-// Reaching Win顺 (docs/design-cli.md §7): its pipe when it serves one; when
+// Reaching Win顺: its pipe when it serves one; when
 // not, why not, and starting it when that is what the user wants.
 //
 //   pipe there                       → connected

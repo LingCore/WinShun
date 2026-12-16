@@ -1,6 +1,6 @@
 // Smart redaction's rules (src/capture/SmartRedact): what is found and what
 // is left alone, from lines of text with the places of their characters, no
-// reader needed (docs/design-capture-roadmap.md, 4.1).
+// reader needed.
 #include "SmartRedact.h"
 
 #include <QTest>

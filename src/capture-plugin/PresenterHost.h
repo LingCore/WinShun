@@ -17,7 +17,7 @@ class QQmlEngine;
 
 namespace ws {
 
-// The presenter's windows (GitHub #189, docs/design-presenter.md 4.2): a
+// The presenter's windows (GitHub #189): a
 // transparent, topmost ink window on each monitor (PresenterOverlay.qml)
 // and the toolbar (PresenterToolbar.qml), a window of its own that never
 // takes the focus, so it can be clicked while the ink lets the mouse

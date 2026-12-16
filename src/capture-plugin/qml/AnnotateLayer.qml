@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// What lies over the annotation canvas in a capture overlay (docs/design-
-// capture-roadmap.md, 3.5-3.9): the selected objects, the text box and the
+// What lies over the annotation canvas in a capture overlay:
+// the selected objects, the text box and the
 // number box (AnnotateObjects), and the short words by the selection (the
 // first tool's hint, "H shows the toolbar", the session's notices).
 // Positions from the model are image px (the monitor's physical pixels);

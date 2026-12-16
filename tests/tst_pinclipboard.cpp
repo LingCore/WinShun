@@ -633,8 +633,8 @@ private slots:
     // Word's RTF is read for a small selection with no picture in it (GitHub
     // #729), after a look at what Word saves of the selection ("Native", a
     // document whose part names are plain bytes). Its RTF writes each picture
-    // again as a bitmap, which kept every Word copy as text only
-    // (docs/validation/word-clipboard-f19): a picture, however it is found,
+    // again as a bitmap, which kept every Word copy as text only:
+    // a picture, however it is found,
     // keeps the text alone and leaves RTF unasked.
     void watcherReadsWordRtfOnlyWhenTheSelectionHasNoPicture_data()
     {

@@ -27,7 +27,7 @@ class QScreen;
 
 namespace ws::capture {
 
-// The editing window (docs/design-capture-roadmap.md, 2.2, 3.1): one
+// The editing window: one
 // ordinary Qt Quick window (EditWindow.qml), made the first time and shown
 // and hidden after, that holds the annotation model, canvas, toolbar and
 // panel of the overlay on a picture opened from the history (jt, the

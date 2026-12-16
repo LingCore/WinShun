@@ -40,7 +40,7 @@ AutoCAD 适配另有限制：只为 `acad.exe` / `acadlt.exe` 启用上述额外
 验证：
 
 - `tst_dialognav`：旧式窗口三种文件夹名（普通、形似文件名、中文加空格）跳转成功、文件名放回、未被当成回答；文件夹不存在、确定是灰的、没有文件名框都不动手；把确定当回答的窗口上报失败。`ctest -R tst_dialognav_cad` 用改名为 `acad.exe` 的测试副本覆盖 AutoCAD 替身窗口的正例和四个歧义反例，原名运行时同一窗口不被识别。
-- 实测（`docs/validation/issue143-20261111`）：管理员权限的真实旧式“打开”对话框（WinForms 关掉 `AutoUpgradeEnabled`，即带钩子的 `GetOpenFileName`）+ 隔离的 SYSTEM 测试服务，普通权限的 `tst_servicedialognav` 发请求。不存在的文件夹被拒且对话框原样；目标文件夹（名字形似文件、含中文和空格）跳转成功，“查找范围”从 `ws143-from` 变为目标文件夹，文件名框仍是 `keep me.txt`，对话框没有被关闭。
+- 实测（`tests/live/dialog-nav-elevated`）：管理员权限的真实旧式“打开”对话框（WinForms 关掉 `AutoUpgradeEnabled`，即带钩子的 `GetOpenFileName`）+ 隔离的 SYSTEM 测试服务，普通权限的 `tst_servicedialognav` 发请求。不存在的文件夹被拒且对话框原样；目标文件夹（名字形似文件、含中文和空格）跳转成功，“查找范围”从 `ws143-from` 变为目标文件夹，文件名框仍是 `keep me.txt`，对话框没有被关闭。
 - **仍缺管理员权限下的 AutoCAD 实机确认**：本机没有 AutoCAD，AutoCAD 这一路只有替身窗口的结果。
 
 ## Blender

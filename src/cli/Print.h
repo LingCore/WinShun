@@ -1,7 +1,6 @@
 #pragma once
 
-// Lists of files and folders (find, recent, ls) as docs/design-cli.md §4 has
-// them: one full path a line (on a console the folder dim, the name bold, the
+// Lists of files and folders (find, recent, ls): one full path a line (on a console the folder dim, the name bold, the
 // query's words marked); -l with size and time; --json one array; -0 NUL
 // between paths.
 

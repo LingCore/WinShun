@@ -1,4 +1,4 @@
-// ws.exe: Win顺 on the command line (docs/design-cli.md). Everything is in
+// ws.exe: Win顺 on the command line. Everything is in
 // Run.cpp and the files next to it; this only hands over the arguments.
 //
 // wmain: the C runtime's wide arguments, split by the same rules as

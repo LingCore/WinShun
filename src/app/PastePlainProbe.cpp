@@ -319,7 +319,7 @@ bool pastePlainChordFree()
 // holds that plain text without its RTF. The clipboard as it was is saved first
 // (every format that is memory) and put back after, marked as the test's copies
 // are so that no history records it. Into paste-plain.json. Count Windows'
-// clipboard history before and after (docs/validation/issue287-20261111/harness/history-count.ps1).
+// clipboard history before and after (tests/live/hold-paste/history-count.ps1).
 bool checkPastePlain(App&, const QStringList&, const QDir& output)
 {
     QJsonObject report;
@@ -1875,7 +1875,7 @@ bool checkPinTyping(App&, const QStringList&, const QDir& output)
 // The production App beside the Win顺 that runs, its clipboard's hotkey
 // Ctrl+Alt+Shift+F21 and two entries in its history (seedFieldFocus).
 // <window> (a number, the HWND) is a game in Direct3D's exclusive full screen
-// (docs/validation/issue-452/fsgame.cpp, which takes full screen again each
+// (tests/live/game-fullscreen/fsgame.cpp, which takes full screen again each
 // time it comes to the front). Twice it is brought to the front and the chord
 // pressed for real: the clipboard takes the focus over it, the game leaves
 // full screen for it, and the clipboard is still there, in front, two and a

@@ -3,7 +3,7 @@
 // SYSTEM service and a real administrator's dialog of the Windows XP style
 // (GitHub #143), the navigation itself. The elevated harness sets the
 // variables the live part waits for
-// (docs/validation/issue143-20261111/harness); without them it is skipped.
+// (tests/live/dialog-nav-elevated); without them it is skipped.
 
 #include "platform/ServiceDialogNav.h"
 

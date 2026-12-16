@@ -1,5 +1,5 @@
-// The presenter (src/capture/Presenter, PresenterState; GitHub #189,
-// docs/design-presenter.md): its rules on their own; the session driven
+// The presenter (src/capture/Presenter, PresenterState; GitHub #189):
+// its rules on their own; the session driven
 // with no window, as the ink windows hand it the mouse and keys (two
 // monitors at 150 % and 100 %): the hotkey's three steps, through and the
 // foreground given back, Esc's step back, the boards, clear as one undo
@@ -566,8 +566,7 @@ private slots:
     // keeps them) growing across a 4K monitor: the model's move and the
     // canvas's polish (the tiles drawn on the GUI thread) per move, with
     // the stroke in the tiles (as the capture overlay) and drawn by the GPU
-    // (`live`, the presenter's). The budget (docs/design-presenter.md 4.5):
-    // p95 4 ms. The live one's triangles are made on the render thread:
+    // (`live`, the presenter's). The budget: p95 4 ms. The live one's triangles are made on the render thread:
     // timed here too (its newest chunk at each move).
     void longStrokeCost_data()
     {

@@ -16,7 +16,7 @@
 namespace ws {
 
 // The system switches as the launcher's rows show them: dark mode, hidden
-// files, ... (docs/design-system-switches.md 4.2–4.5). Lives on the GUI
+// files, ... Lives on the GUI
 // thread and answers from its cache there at once: the search never waits
 // for the system, nor does a row being drawn. The backends read and write on
 // a thread of their own (the switch thread: a ComWorker in the multithreaded

@@ -3,8 +3,8 @@
 // single-header SDK (src/plugins-sdk/winshun.h), started with Win顺 and
 // kept running: hold the right button and draw, push the pointer into a
 // corner of the screen or rub it along an edge, and its rule does what it
-// says (Gesture.h holds the rules, Engine.cpp hooks the mouse and draws;
-// docs/design-gestures.md). The keyword 手势 / gestures lists them and
+// says (Gesture.h holds the rules, Engine.cpp hooks the mouse and draws).
+// The keyword 手势 / gestures lists them and
 // pauses them.
 
 #include "winshun.h"

@@ -25,7 +25,7 @@ namespace ws::capture {
 // card (GitHub #343, PinHintPolicy): a button down or let go, a key or the wheel.
 enum class PinInput { Press, Release, Key };
 
-// A picture left on the screen ("贴图", docs/design-capture.md 4.3): a
+// A picture left on the screen ("贴图"): a
 // native layered window (WS_EX_LAYERED, one UpdateLayeredWindow of a 32-bit
 // premultiplied DIB), not a QQuickWindow. Stage 0 measured a Qt Quick window
 // per pin at +13 MB of video memory and +22–37 MB of commit each, the commit

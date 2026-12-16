@@ -17,8 +17,8 @@ namespace ws::share {
 // whatever else on this PC asks the same server waits behind N requests of
 // ours for each of its own: a file manager opening a folder there takes N
 // times as long, or "hangs". And the pass is no faster for it where the
-// server's disk is what takes the time. Measured against Samba 4.21
-// (docs/validation/bugs-1126): a disk answering in 10 ms, the share read in
+// server's disk is what takes the time. Measured against Samba 4.21:
+// a disk answering in 10 ms, the share read in
 // 19 s at 1, 8 and 16 alike, a folder opened meanwhile in 22, 109 and 184 ms
 // (27 ms with nothing else going on).
 //

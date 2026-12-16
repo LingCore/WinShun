@@ -1,4 +1,4 @@
-// Stage 7 of the screen capture (docs/design-capture-roadmap.md, 2.5), the parts
+// Stage 7 of the screen capture, the parts
 // that need no window: turning and flipping a pin's picture, the small forms
 // it collapses to and where they go, dragging a corner, the text picked from
 // the lines the reader found, the colour formats, the delayed capture's

@@ -11,8 +11,7 @@ namespace ws {
 class RegistryWatch;
 
 // File Explorer's "显示隐藏的文件" and "显示文件扩展名": the switches
-// "hidden-files" and "file-extensions" (docs/design-system-switches.md 5.2).
-// Read from HKCU …\Explorer\Advanced: Hidden (1 shows hidden files, 2 does
+// "hidden-files" and "file-extensions". Read from HKCU …\Explorer\Advanced: Hidden (1 shows hidden files, 2 does
 // not; missing: 2) and HideFileExt (0 shows extensions, 1 hides them;
 // missing: 1). ShowSuperHidden (protected system files) is never touched.
 //

@@ -67,8 +67,7 @@ QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defau
 QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat = SaveFormat::Png,
     const QString& suggestedBaseName = {});
 
-// The screen capture (docs/design-capture.md; docs/architecture.md, 截图):
-// the grabber thread and per-monitor overlay windows (CaptureOverlay.qml)
+// The screen capture: the grabber thread and per-monitor overlay windows (CaptureOverlay.qml)
 // are made on first use, or ahead of it out of sight (prewarm), then kept
 // (hidden) for subsequent captures so repeated hotkeys show in a few
 // frames. A capture freezes every monitor, lists the windows, shows the

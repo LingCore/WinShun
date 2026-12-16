@@ -877,7 +877,7 @@ private:
     std::unique_ptr<PluginHotkeys> m_pluginKeyRelay; // outlives the host's exit notifications
     std::unique_ptr<plugin::Host> m_pluginHost; // before the launcher, which asks it
     std::unique_ptr<OcrPackage> m_ocrPackage;
-    // The system switches' states (docs/design-system-switches.md); likewise.
+    // The system switches' states; likewise.
     std::unique_ptr<SwitchPlugin> m_switchPlugin;
     std::unique_ptr<Switches> m_switches;
     std::unique_ptr<Launcher> m_launcher;

@@ -1,6 +1,6 @@
 #pragma once
 
-// Where ws writes (docs/design-cli.md §4). stdout carries only data, stderr
+// Where ws writes. stdout carries only data, stderr
 // every hint. On a console: WriteConsoleW (right in any code page), colours
 // through virtual-terminal sequences. Elsewhere: bytes in the code page
 // Encoding.h picks, no colours unless asked, LF line ends, nothing more once

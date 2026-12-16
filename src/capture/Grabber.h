@@ -13,7 +13,7 @@
 
 namespace ws::capture {
 
-// Pictures of every monitor, as they are on the screen (docs/design-capture.md, 4.1).
+// Pictures of every monitor, as they are on the screen.
 //
 // A single SDR picture uses BitBlt, without a resident GPU capture engine.
 // HDR monitors use Windows.Graphics.Capture (WGC): BitBlt washes them out.

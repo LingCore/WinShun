@@ -3,8 +3,7 @@
 // tests (tests/tst_gestures.cpp) and the settings window build them in too:
 // what a drag with the right button draws, the screen's corners and edges
 // the pointer is pushed into or rubbed along, the rules the user set and
-// which of them a gesture means where it is drawn. docs/design-gestures.md
-// has the whole design.
+// which of them a gesture means where it is drawn.
 #pragma once
 
 #include <cstdint>

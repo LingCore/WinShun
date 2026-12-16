@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The presenter's toolbar (GitHub #189, docs/design-presenter.md 2.3): a
+// The presenter's toolbar (GitHub #189): a
 // window of its own that never takes the focus, so it can be clicked while
 // the ink lets the mouse through to the programs beneath, and the program in
 // front stays in front. The capture toolbar's look: the tools, the laser,
