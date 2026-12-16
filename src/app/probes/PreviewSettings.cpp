@@ -141,6 +141,31 @@ QObject* partOf(QQuickWindow* window, const QVariant& page, const char* name)
     return object;
 }
 
+// A choice (ScopeTabs) wider than the SettingRow that holds it is cut off at the card's edge: the words of
+// a language are longer than the room (Russian's, most). One warning for each one shown; how many there are.
+int choicesPastTheirRows(QQuickItem* root, const QString& where)
+{
+    int count = 0;
+    const std::function<void(QQuickItem*, QQuickItem*)> walk = [&](QQuickItem* item, QQuickItem* row) {
+        if (!item->isVisible())
+            return;
+        const QString name = QString::fromLatin1(item->metaObject()->className()).section(u'_', 0, 0);
+        if (name == u"SettingRow")
+            row = item;
+        if (row && name == u"ScopeTabs" && item->width() > 0) {
+            const auto rightEdge = [](QQuickItem* of) { return of->mapRectToScene(QRectF(0, 0, of->width(), of->height())).right(); };
+            if (const qreal over = rightEdge(item) - rightEdge(row); over > 0.5) {
+                qWarning("preview: %s: a choice runs %.0f px past the right edge of its row", qUtf8Printable(where), over);
+                ++count;
+            }
+        }
+        for (QQuickItem* child : item->childItems())
+            walk(child, row);
+    };
+    walk(root, nullptr);
+    return count;
+}
+
 // Exercise the real add/edit actions and form on the preview's temporary
 // profile. In particular, a whole-page screenshot cannot detect a form
 // appended below the viewport, or a Loader whose contents failed to appear.
@@ -1340,6 +1365,7 @@ int runSettings(const QStringList& args)
                 qWarning("preview: the window is %d high, not %d", window->height(), height);
             if (tree)
                 writeTree(window, file + u".tree.txt"_s);
+            choicesPastTheirRows(window->contentItem(), title);
             saved = saveGrab(window, file) && saved;
             if (!favoritesBy.isEmpty())
                 favorites.restoreOrder();

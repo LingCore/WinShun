@@ -8669,7 +8669,7 @@
     </message>
     <message>
         <source>上次的位置</source>
-        <translation>Где оно было в последний раз</translation>
+        <translation>В последней позиции</translation>
     </message>
     <message>
         <source>Windows 的 Win+V 仍被禁用（可能是旧版 Win顺 或其他软件设置的）</source>
@@ -9737,11 +9737,11 @@
     </message>
     <message>
         <source>大的在前</source>
-        <translation>Большие в первую</translation>
+        <translation>Крупные</translation>
     </message>
     <message>
         <source>小的在前</source>
-        <translation>Маленькие в первую</translation>
+        <translation>Мелкие</translation>
     </message>
     <message>
         <source>点击结果</source>
@@ -9749,11 +9749,11 @@
     </message>
     <message>
         <source>单击打开</source>
-        <translation>Клик для открытия</translation>
+        <translation>Клик — открыть</translation>
     </message>
     <message>
         <source>双击打开</source>
-        <translation>Двойной клик для открытия</translation>
+        <translation>Двойной клик — открыть</translation>
     </message>
     <message>
         <source>默认使用系统右键菜单</source>
@@ -11400,7 +11400,7 @@
     </message>
     <message>
         <source>打开最多</source>
-        <translation>Наиболее открытые</translation>
+        <translation>Чаще открытые</translation>
     </message>
     <message>
         <source>如 %1；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:</source>
@@ -11525,7 +11525,7 @@
     </message>
     <message>
         <source>单击预览</source>
-        <translation>Клик для предпросмотра</translation>
+        <translation>Клик — просмотр</translation>
     </message>
     <message>
         <source>在搜索结果里按它预览选中的文件，再按一次关闭</source>
@@ -12013,11 +12013,11 @@
     </message>
     <message>
         <source>输入光标旁</source>
-        <translation>Рядом с курсором ввода</translation>
+        <translation>У курсора ввода</translation>
     </message>
     <message>
         <source>鼠标指针旁</source>
-        <translation>Рядом с указателем мыши</translation>
+        <translation>У указателя мыши</translation>
     </message>
     <message>
         <source>打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制</source>
