@@ -1036,6 +1036,14 @@
         <translation>Рисует область: квадрат; перетаскивание края или угла: сохраняет форму</translation>
     </message>
     <message>
+        <source>框选时按住空格</source>
+        <translation>Зажать пробел при выделении</translation>
+    </message>
+    <message>
+        <source>选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小</source>
+        <translation>Рамка сохраняет размер и движется за мышью; отпустите пробел, чтобы продолжить растягивать её с нового места</translation>
+    </message>
+    <message>
         <source>写完文字、放下工具、放弃标注；都没有就关闭截图</source>
         <translation>Завершить текст, убрать инструмент, сбросить аннотации; без этих действий закрыть скриншот</translation>
     </message>

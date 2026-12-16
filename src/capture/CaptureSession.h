@@ -611,6 +611,10 @@ private:
     // Shift went down or up while the selection is drawn or resized: the
     // shape follows at once, not at the next move of the mouse.
     void shiftChanged(bool down);
+    // Space held while the selection is drawn: the box goes by `delta` (kept on
+    // its monitor, or on the desktop where it spans them), the corner pressed
+    // with it, so that the pointer stretches it from there once Space is let go.
+    void carryDrag(QPoint delta);
     QImage pictureOf(int screen) const; // a monitor's frozen picture, or the desktop's
     void updateHover(int screen, QPoint p);
     void updateCursor(int screen, QPoint p);
@@ -714,6 +718,11 @@ private:
     int m_moveScreen = -1;
     QPoint m_moveAt;
     Qt::KeyboardModifiers m_moveModifiers;
+    // Space is down in a drag (the mouse's release ends it, as does Space's own),
+    // and where the pointer was at the last move of the drag, in the space of
+    // the screen pressed (m_pressAt's).
+    bool m_spaceHeld = false;
+    QPoint m_dragAt;
     // The hover: its monitor, the picks under the cursor smallest first
     // (hitChain), and how far out the wheel went.
     int m_hoverScreen = -1;

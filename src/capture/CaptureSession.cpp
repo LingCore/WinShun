@@ -851,6 +851,28 @@ void CaptureSession::shiftChanged(bool down)
     pointerMove(m_moveScreen, m_moveAt, m_moveModifiers.setFlag(Qt::ShiftModifier, down));
 }
 
+void CaptureSession::carryDrag(QPoint delta)
+{
+    const CaptureScreen* at = screenAt(m_selection.screen);
+    if (!at || delta.isNull())
+        return;
+    // The monitor's own bounds; a box over several is on the desktop, and may go anywhere on it.
+    const QRect moved = dragHandle(m_selection.rect, Handle::Move, delta, at->bounds());
+    Pick next {m_selection.screen, moved};
+    if (m_selection.screen == kDesktop) {
+        next = fromDesktop(moved);
+        if (homeOf(next.screen, next.rect) < 0)
+            return; // all of it between monitors, on none: it stays where it was
+    }
+    m_pressAt += moved.topLeft() - m_selection.rect.topLeft(); // by what it went, whichever space it is now in
+    if (next.screen != m_selection.screen) {
+        m_selection = next;
+        emit selectionChanged();
+    } else {
+        m_selection.rect = next.rect;
+    }
+}
+
 QRect CaptureSession::hoverRect() const
 {
     return m_level < m_chain.size() ? m_chain[m_level] : QRect();
@@ -1138,12 +1160,20 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
         m_previous = {};
         dropParked();
         m_selection = drawn(m_pressScreen, m_pressAt, here, dragRatio(modifiers, QSize(1, 1)));
+        m_dragAt = here;
         emit selectionChanged();
         break;
     }
     case Phase::Dragging: {
         // Onto another monitor, it is over both (#409); back, on the one again.
         const QPoint here = p + screenAt(screen)->rect().topLeft() - screenAt(m_pressScreen)->rect().topLeft();
+        // Space held: the box goes with the pointer instead of stretching to it.
+        if (m_spaceHeld) {
+            carryDrag(here - m_dragAt);
+            m_dragAt = here;
+            break;
+        }
+        m_dragAt = here;
         // Shift held: a square (ShareX's "proportional resizing", the shapes' own Shift).
         if (const Pick next = drawn(m_pressScreen, m_pressAt, here, dragRatio(modifiers, QSize(1, 1)));
             next.screen != m_selection.screen) {
@@ -1322,6 +1352,7 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
         return;
     m_releaseClock.start();
     m_grewByClick = false;
+    m_spaceHeld = false; // the drag is over; the next is stretched until Space is pressed in it again
     switch (m_phase) {
     case Phase::Pressed:
         if (m_previous.screen >= 0) {
@@ -1590,6 +1621,11 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     // Any other key (not a modifier alone, which comes before one) is input for the hints.
     if (key != Qt::Key_Shift && key != Qt::Key_Control && key != Qt::Key_Alt && key != Qt::Key_Meta)
         hintInput();
+    // Space in a drag (also a repeat of it, which says it is still down): the box goes with the pointer.
+    if (key == Qt::Key_Space && m_phase == Phase::Dragging && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        m_spaceHeld = true;
+        return true;
+    }
     const bool wasd = key == Qt::Key_W || key == Qt::Key_A || key == Qt::Key_S || key == Qt::Key_D;
     if (quickPicking()) {
         // 识别屏幕文字 (#198) / 截图并贴图 (#450) / 截图并复制 (#612): the pointer
@@ -2297,6 +2333,9 @@ void CaptureSession::keyReleased(int key)
 {
     // Shift alone, as in PixPin and Snipaste: the colour's next format (HEX,
     // RGB, HSL), kept for the next capture; only where the magnifier shows it.
+    if (m_active && key == Qt::Key_Space && std::exchange(m_spaceHeld, false) && m_phase == Phase::Dragging
+        && screenAt(m_moveScreen))
+        pointerMove(m_moveScreen, m_moveAt, m_moveModifiers); // stretching again from where the box is, at once
     if (!m_active || key != Qt::Key_Shift)
         return;
     shiftChanged(false);

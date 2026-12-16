@@ -61,6 +61,7 @@ QtObject {
         "Tab", qsTr("框选前开关“只检测窗口”：只框整个窗口，不框里面的按钮等界面元素；下次截图沿用"),
         qsTranslate("AnnotateToolbar", "方向键"), qsTranslate("AnnotateToolbar", "挪动选中的对象；否则移动选区 1 个物理像素，Shift 调整选区大小；未框选时微调光标"),
         qsTr("拖动时按住 Shift"), qsTr("框选时拖出正方形；拖选区的边或角时保持原来的比例"),
+        qsTr("框选时按住空格"), qsTr("选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小"),
         "F", qsTr("框选前按预设尺寸或比例框选；框选后输入尺寸、锁定比例、选预设"),
         "H", qsTranslate("AnnotateToolbar", "隐藏 / 显示工具条"),
         "?、F1", qsTranslate("AnnotateToolbar", "显示 / 隐藏屏幕角落的快捷键提示（只管这次截图）"),

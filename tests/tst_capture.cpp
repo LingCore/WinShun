@@ -854,6 +854,81 @@ private slots:
         QCOMPARE(rig.session.selectionRect(), QRect(900, 700, 100, 100));
     }
 
+    // Space held while a box is dragged out: it keeps its size and goes with the
+    // pointer, the corner pressed with it; let go, the pointer stretches it again.
+    void spaceMovesTheDraggedBox()
+    {
+        Rig rig;
+        rig.begin();
+        rig.session.pointerMove(0, {100, 100});
+        rig.session.pointerPress(0, {100, 100}, Qt::LeftButton);
+        rig.session.pointerMove(0, {299, 199});
+        QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 200, 100));
+        QVERIFY(rig.session.key(Qt::Key_Space, Qt::NoModifier));
+        rig.session.pointerMove(0, {349, 239});
+        QCOMPARE(rig.session.selectionRect(), QRect(150, 140, 200, 100));
+        rig.session.pointerMove(0, {329, 229});
+        QCOMPARE(rig.session.selectionRect(), QRect(130, 130, 200, 100));
+        rig.session.keyReleased(Qt::Key_Space);
+        QCOMPARE(rig.session.selectionRect(), QRect(130, 130, 200, 100)); // the pointer is still at its corner
+        rig.session.pointerMove(0, {399, 259}); // stretched from the corner it was carried to
+        QCOMPARE(rig.session.selectionRect(), QRect(130, 130, 270, 130));
+        rig.session.pointerRelease(0, {399, 259}, Qt::LeftButton);
+        QCOMPARE(rig.session.selectionRect(), QRect(130, 130, 270, 130));
+    }
+
+    void spaceMoveStopsAtTheScreenEdge()
+    {
+        Rig rig;
+        rig.begin();
+        rig.session.pointerMove(0, {100, 100});
+        rig.session.pointerPress(0, {100, 100}, Qt::LeftButton);
+        rig.session.pointerMove(0, {299, 199});
+        rig.session.key(Qt::Key_Space, Qt::NoModifier);
+        rig.session.pointerMove(0, {1500, 1200});
+        QCOMPARE(rig.session.selectionRect(), QRect(800, 700, 200, 100)); // not shrunk against the edge
+        rig.session.pointerMove(0, {-500, -500});
+        QCOMPARE(rig.session.selectionRect(), QRect(0, 0, 200, 100));
+    }
+
+    // The mouse let go with Space still down (no release of it comes with the
+    // box at rest): the next drag stretches as ever until Space is pressed again.
+    void spaceDoesNotOutlastTheDrag()
+    {
+        Rig rig;
+        rig.begin();
+        rig.session.pointerMove(0, {100, 100});
+        rig.session.pointerPress(0, {100, 100}, Qt::LeftButton);
+        rig.session.pointerMove(0, {299, 199});
+        rig.session.key(Qt::Key_Space, Qt::NoModifier);
+        rig.session.pointerRelease(0, {299, 199}, Qt::LeftButton);
+        rig.session.pointerMove(0, {600, 500});
+        rig.session.pointerPress(0, {600, 500}, Qt::LeftButton);
+        rig.session.pointerMove(0, {699, 599});
+        rig.session.pointerMove(0, {759, 639});
+        QCOMPARE(rig.session.selectionRect(), QRect(600, 500, 160, 140));
+        rig.session.pointerRelease(0, {759, 639}, Qt::LeftButton);
+    }
+
+    void spaceMovesTheBoxAcrossMonitors()
+    {
+        Rig rig;
+        CaptureScreen other {1};
+        rig.beginTwo(other);
+        rig.session.pointerMove(0, {800, 300});
+        rig.session.pointerPress(0, {800, 300}, Qt::LeftButton);
+        rig.session.pointerMove(1, {100, 400}); // desktop (1100, 500)
+        QCOMPARE(rig.session.selectionScreen(), CaptureSession::kDesktop);
+        QCOMPARE(rig.session.selectionRect(), QRect(800, 300, 301, 201));
+        rig.session.key(Qt::Key_Space, Qt::NoModifier);
+        rig.session.pointerMove(1, {150, 420});
+        QCOMPARE(rig.session.selectionRect(), QRect(850, 320, 301, 201)); // still over both
+        rig.session.pointerMove(1, {500, 420}); // wholly on the second monitor now
+        QCOMPARE(rig.session.selectionScreen(), 1);
+        QCOMPARE(rig.session.selectionRect(), QRect(200, 220, 301, 201));
+        rig.session.pointerRelease(1, {500, 420}, Qt::LeftButton);
+    }
+
     void clickPicksWindowAndControl()
     {
         Rig rig;

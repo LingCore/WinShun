@@ -1036,6 +1036,14 @@
         <translation>Drawing the area: a square; dragging its edge or corner: keeps its shape</translation>
     </message>
     <message>
+        <source>框选时按住空格</source>
+        <translation>Hold Space while selecting</translation>
+    </message>
+    <message>
+        <source>选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小</source>
+        <translation>The box keeps its size and follows the mouse; let go of Space to go on stretching it from where it is</translation>
+    </message>
+    <message>
         <source>写完文字、放下工具、放弃标注；都没有就关闭截图</source>
         <translation>Finish the text, put the tool down, drop the annotations; with none of these, close the capture</translation>
     </message>
