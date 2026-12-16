@@ -300,7 +300,7 @@ class Launcher : public QObject {
     // Pinned (Ctrl+T, the pin at the box's corner; linux.do #157): it stays
     // up when it loses the focus or a result is opened, until Esc (or double
     // Ctrl while it is in front) hides it. Kept while hidden, until turned
-    // off or the program restarts. The app does the rest (App.cpp).
+    // off or the program restarts. The app does the rest (AppIndex.cpp).
     Q_PROPERTY(bool pinned READ pinned WRITE setPinned NOTIFY pinnedChanged FINAL)
     // Fading out (App::hideLauncher): tooltips and menus dismiss at once.
     Q_PROPERTY(bool closing READ closing NOTIFY closingChanged FINAL)

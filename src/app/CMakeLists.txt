@@ -50,7 +50,8 @@ endforeach()
 
 qt_add_executable(WinShun WIN32
     # Previews and probes, for tests and pictures: not in the program users get (WinShunShipped, below).
-    probes/Preview.cpp probes/Preview.h
+    probes/Preview.cpp probes/Preview.h probes/PreviewParts.h probes/PreviewPlugins.cpp probes/PreviewSettings.cpp probes/PreviewResults.cpp
+    probes/PreviewSearch.cpp probes/PreviewPanel.cpp probes/PreviewClipboard.cpp probes/PreviewDropPie.cpp probes/PreviewRuntime.cpp
     probes/PluginUiPreview.cpp probes/PluginUiPreview.h
     probes/ClipScrollBench.cpp probes/ClipScrollBench.h
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
@@ -67,7 +68,8 @@ qt_add_executable(WinShun WIN32
     main.cpp
     DropPieHelper.cpp DropPieHelper.h
     AiSettings.cpp AiSettings.h
-    App.cpp App.h
+    App.cpp App.h AppParts.h AppHotkeys.cpp AppLauncherWindow.cpp AppClipboardWindow.cpp AppTyping.cpp AppDialogs.cpp
+    AppSettingsWindow.cpp AppIndex.cpp AppPlugins.cpp AppAi.cpp AppTray.cpp
     platform/PluginHotkeys.cpp platform/PluginHotkeys.h
     platform/PlainHotkeys.cpp platform/PlainHotkeys.h
     ClipboardDisplay.cpp ClipboardDisplay.h ClipboardDisplayProtocol.h
@@ -479,7 +481,8 @@ qt_add_qml_module(WinShun
         GleaningScene.cpp GleaningScene.h
         HotkeyRule.h
         IconBadge.cpp IconBadge.h
-        Launcher.cpp Launcher.h LauncherNavigation.h
+        Launcher.cpp Launcher.h LauncherNavigation.h LauncherParts.h LauncherSearch.cpp LauncherScope.cpp LauncherHome.cpp
+        LauncherPanel.cpp LauncherPreview.cpp LauncherActions.cpp LauncherRows.cpp LauncherPlugins.cpp LauncherHints.cpp
         Placement.cpp Placement.h
         PointerAfterKeys.cpp PointerAfterKeys.h # the keys for a row: the pointer's when it moved last
         PointerAim.cpp PointerAim.h # menu aim: rows passed on the way to what is beside them

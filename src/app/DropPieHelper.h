@@ -42,7 +42,7 @@ public:
     void setKeyTakenGate(std::function<bool()> gate) { m_keyTakenGate = std::move(gate); }
     QJsonObject state() const;
     // Where the helper and this hand each other files (its favorites'
-    // snapshot, 收藏's request, its log): for the checks (Preview.cpp).
+    // snapshot, 收藏's request, its log): for the checks (PreviewDropPie.cpp).
     QString profilePath() const { return m_profile.path(); }
 private:
     enum class Failure { Start, Exit, NoAnswer };

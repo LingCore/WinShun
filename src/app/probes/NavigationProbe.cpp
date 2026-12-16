@@ -33,7 +33,6 @@
 
 #include <QCoreApplication>
 #include <cstdlib>
-#include <QBuffer>
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
@@ -57,18 +56,12 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
-#include <QAbstractTextDocumentLayout>
 #include <QQuickItem>
-#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScreen>
-#include <QSet>
-#include <QSettings>
 #include <QScopeGuard>
 #include <QTemporaryDir>
-#include <QTextBlock>
-#include <QTextDocument>
 #include <QTimer>
 #include <QWheelEvent>
 

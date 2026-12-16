@@ -17,6 +17,8 @@
 //     it, the INI and the index are read each time; also a command's own
 //     shortcut (GitHub #466) and a shortcut setting's (#518): why Windows
 //     would not give it, in red under its recorder.
+//     --host-normal: Win顺 with the user's rights, so a card asking for an administrator's says what it
+//     needs. --menu card|<name>: a menu of the page opened before the picture.
 //     --slider-check does the same for numbers with a range (GitHub #359):
 //     keys on the sliders (the focus kept, a held key saved once), the boxes
 //     typed into, a drag, a value the plugin sends, a box with a minimum only;
@@ -37,6 +39,9 @@
 //     --glass [--glass-levels 透明程度,卡片清晰度] (any preview that writes a
 //     folder): the windows see-through as a user has them, each picture laid
 //     over a made-up desktop, so whatever hides it shows as solid.
+//     What a page has to show: --clipboard-disabled, --share-excluded (a share within an excluded
+//     folder), --no-entry-hotkeys, --no-cli-tally, --cli-message (ws.exe missing, after 启用),
+//     --command-form and --keys-form (a command of the user's being written, its keys recorded).
 //     --wsl-folders checks WSL folder identity and renders stopped/running
 //     cards; --english and --compact cover translation and minimum size.
 //     The whole settings window (the real SettingsWindow.qml over a real
@@ -93,7 +98,7 @@
 //     --live [--style …] [--dark] keeps it running on the real desktop at the
 //     screen's own scale, beside the user's Win顺, with a few made-up clips,
 //     taking commands from <folder>\cmd.txt until <folder>\stop exists
-//     (runLive in Preview.cpp): a real-window audit without stopping theirs.
+//     (runLive in PreviewRuntime.cpp): a real-window audit without stopping theirs.
 //     A separate production startup probe: real App::start, temporary profile,
 //     process-local HKCU redirection, no global shortcuts/service/shell setup.
 //     --scope-restore-check <all|files|content> [--clear-on-open] writes that
@@ -106,7 +111,7 @@
 //     WINSHUN_PLUGIN_INDEX local fixtures; approval still uses PluginDialog.
 //     runtime.json exports resource and lifecycle checks. Plugin fixtures are
 //     copied to the profile, enabled there, and stopped on exit. The reusable
-//     tools/verify-plugin-recovery.ps1 drives recovery and permission cases,
+//     tests/live/plugin-recovery/verify-plugin-recovery.ps1 drives recovery and permission cases,
 //     including native hotkey readiness, with local packages and test data.
 //     --folder-typing opens a test-owned Explorer window over temporary files,
 //     exercises the real App/QML search, avoidance and focus-preserving selection,

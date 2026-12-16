@@ -279,7 +279,7 @@ int runLongCapture(const QStringList& args)
     fixture->show();
     fixture->requestActivate();
     pump(400);
-    if (args.contains(u"--fixture-only"_s))
+    if (args.contains(u"--fixture-only"_s)) // --fixture-only: this program again, as the other program whose page is captured
         return QGuiApplication::exec();
     QProcess externalFixture;
     const bool automatic = args.contains(u"--auto"_s);

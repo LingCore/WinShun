@@ -1,4 +1,5 @@
 #include "ForegroundMemoryProbe.h"
+#include "PreviewParts.h"
 
 #include "AppCatalog.h"
 #include "Clipboard.h"
@@ -360,6 +361,7 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
         add(u"report.docx"_s, u"D:/work/report.docx"_s, [](SearchResult&) {});
         add(u"work"_s, u"D:/work"_s, [](SearchResult& r) { r.isDir = true; });
         add(u"notes.txt"_s, u"D:/work/notes.txt"_s, [](SearchResult&) {});
+        g_madeUpPrograms.append(u"Start Menu/Demo.lnk"_s);
         add(u"Demo"_s, u"C:/ProgramData/Microsoft/Windows/Start Menu/Demo.lnk"_s, [](SearchResult& r) {
             r.app = AppKind::Desktop;
             r.elevatable = true;
@@ -452,7 +454,7 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
     }
     check(!window->isActive(), u"probe never takes desktop focus"_s);
     {
-        // An icon's Text has its font alone (SystemTheme.glyphFont). Merged
+        // Icons are textures (PhosphorGlyph); one that is a Text has its font alone (SystemTheme.glyphFont). Merged
         // with the others, a code the font has no glyph for (a lent button
         // had its next icon's for a moment) sent Qt through every font
         // installed, loading each: 17 MB, and the first search waited for it.
@@ -469,7 +471,7 @@ bool checkForegroundMemory(QQmlEngine* engine, const QDir& output, bool requireL
             ++icons;
             merged += (font.styleStrategy() & QFont::NoFontMerging) ? 0 : 1;
         }
-        check(icons > 0 && merged == 0, u"no icon's text is merged with other fonts (%1 of %2 are)"_s.arg(merged).arg(icons));
+        check(merged == 0, u"no icon's text is merged with other fonts (%1 of %2 are)"_s.arg(merged).arg(icons));
         // Every thread has a copy of the program's thread_local variables,
         // written as the thread starts: one 64 KB buffer among them was
         // 10.7 MB with the 169 threads of a Win顺 on 32 processors.

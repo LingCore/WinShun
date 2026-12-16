@@ -15,6 +15,7 @@
 //     --brush-performance: visible 12-second, up-to-500-Hz stroke; records
 //     actual presentation intervals, process CPU and memory. --busy seeds
 //     50 rectangles and five cached mosaic redactions before the stroke.
+//     --arrow-performance: the same for a curved arrow drawn.
 //     --key-hints: the shortcut hints in the real overlay over a made-up desktop (keyhints-*.png):
 //     the rows per state, see-through near the pointer, 不再显示 / 一直显示 / ?, moving and hiding.
 //     --overlay-pixels (#510, on the screen for a few seconds): the real overlays over monitors
@@ -43,6 +44,8 @@
 //     --fps 15|30|60, --clicks, --no-cursor, --no-countdown, --skip-countdown,
 //     --system-audio, --english.
 //     --ui-only: options, keyboard, short viewport and screen-edge checks.
+//     --full-screen records the whole screen, --screen-index <n> (0) on another one; --compact-width <px>:
+//     the panel that narrow.
 //
 //   WinShunCapture.exe --preview-long-capture <folder> --renderer d3d11 [--scale 1.5]
 //     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--english] [--dark]

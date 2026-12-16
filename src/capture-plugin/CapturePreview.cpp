@@ -36,13 +36,11 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLocale>
-#include <QFontMetricsF>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
-#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>

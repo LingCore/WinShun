@@ -5,7 +5,7 @@ description: Work on WinShun (Win顺) itself - the Windows launcher and file sea
 
 # Working on WinShun
 
-Run everything from the root of a clone of https://github.com/LingCore/WinShun. Windows only. The repository's own documents are the reference; this skill says where to look and what trips people up. Read `AGENTS.md` first: it holds the project's standing rules.
+Run everything from the root of a clone of https://github.com/LingCore/WinShun. Windows only. Read `AGENTS.md` first: it holds the project's standing rules; this skill says where to look and what trips people up.
 
 ## Build
 
@@ -21,7 +21,7 @@ Needs Visual Studio 2022 with the C++ workload (MSVC x64), CMake 3.25+, Ninja, a
 - Compile from PowerShell, not through Git Bash. Task builds go in `build/<task>/`, deployments in `dist/<task>/`, a separate checkout in `.worktrees/<task>/`; clean up what you created.
 - Output: `build\<dir>\WinShun.exe`, the other programs beside it, `bin\ws.exe`, and every `tst_*.exe`. `shipped\WinShun.exe`, which `-DeployDir` copies, is the one users get: without `src/app/probes`.
 - A compiler warning fails the build. Qt's `slots`, `signals` and `emit` are macros in every file (`cmake/Precompile.cmake`).
-- New C++ and QML files are listed by hand in `src/app/CMakeLists.txt` (and the other folders' lists). Nothing is globbed but the themes.
+- New C++ and QML files are listed by hand in each folder's `CMakeLists.txt`; only the themes are globbed. A plugin's program, window and package are one call each (`cmake/Programs.cmake`).
 
 ## Run without disturbing the user's copy
 
@@ -33,7 +33,7 @@ WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--setti
 
 ## Test
 
-- Qt Test, one program per `tests/tst_<topic>.cpp`, each registered by hand in `tests/CMakeLists.txt`.
+- Qt Test, one program per `tests/tst_<topic>.cpp`, each a `winshun_test(...)` in `tests/CMakeLists.txt` (`winshun_app_test`: a preview run).
 - Run only the tests your change touches, never the whole suite: `ctest --test-dir build\<dir> --output-on-failure -R '<regex>'`, or one function directly: `build\<dir>\tst_core.exe <function>`.
 - Write the failing test first for a bug, then fix it.
 - Anything in `installer/`, or the code that starts Setup, is checked by a real install and upgrade: `tools/verify-installer.ps1`.
@@ -43,14 +43,14 @@ WinShun is single-instance: a second start, and `--quit`, `--toggle` or `--setti
 | Folder | What |
 |---|---|
 | `src/core` | search engine, NTFS index, content index, clipboard store (Qt Core only) |
-| `src/app` | the UI and Windows integration; `qml/` (QML, `themes/`), `platform/` (Win32), `i18n/` |
+| `src/app` | the UI and Windows integration (`App*.cpp`, `Launcher*.cpp`: a file per part); `qml/`, `platform/` (Win32), `probes/`, `i18n/` |
 | `src/service`, `src/stub`, `src/updater` | index service, taskbar button, update helper (no Qt) |
 | `src/mcp`, `src/cli` | the MCP server inside WinShun and its relay; `ws.exe` |
 | `src/plugin`, `src/plugins-sdk`, `src/*-plugin`, `plugins/` | plugin system, SDK, official plugins |
 | `src/extract`, `src/capture` | document text readers; screenshot and recording |
 | `tests`, `tools`, `scripts`, `installer`, `docs` | tests, probes and checks, build and release scripts, Inno Setup, documents |
 
-What to read before changing a part is the table in `AGENTS.md`. How a part works is in its code, comments and tests; there is no design document.
+What to read before changing a part: the table in `AGENTS.md`.
 
 ## Conventions
 
