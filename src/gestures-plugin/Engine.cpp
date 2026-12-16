@@ -70,6 +70,7 @@ constexpr ULONGLONG kShortcutLetGoMs = 1000; // a shortcut's modifiers held long
 constexpr ULONGLONG kHeldKeysLetGoMs = 5000; // a gesture's keys held longer: it is dropped (it would press the wrong keys)
 constexpr DWORD kKeysHoldMs = 40; // a shortcut's keys held down this long before they are let go (sendKeys, #472)
 constexpr DWORD kClickHoldMs = 30; // a click this plugin sends: the button down this long before it is let go (sendButton, #588)
+constexpr DWORD kPointerThereMs = 20; // ... and the pointer this long where it is put before (whereBegun): WPF takes the wheel only where it has seen the pointer come
 
 Engine* g_engine = nullptr;
 
@@ -1892,6 +1893,8 @@ void Engine::whereBegun(const Target& target, const std::function<void()>& act)
         m_handAt = static_cast<std::uint64_t>(packPoint(was));
     m_pointerAway = away;
     const bool moved = away && ::SetCursorPos(to.x, to.y);
+    if (moved)
+        ::Sleep(kPointerThereMs);
     act();
     if (moved) {
         ::Sleep(kClickHoldMs);
