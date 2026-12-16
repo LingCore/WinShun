@@ -2,7 +2,7 @@
 
 Vectors are hashed character bigrams (lexical similarity, not meaning), 256
 dimensions. Counts requests and inputs; GET /stats prints them. Usage:
-    python tools/fake_embeddings.py 18080
+    python tests/live/semantic-plugin/fake_embeddings.py 18080
     wsbench --semantic --setting provider=custom --setting endpoint=http://127.0.0.1:18080/v1 --setting model=fake "QUERY"
 """
 import hashlib, json, math, sys, threading

@@ -5,8 +5,7 @@ import WinShun
 // 轻拟物质感 (tactile): one warm-white (graphite on dark) panel of material.
 // The search box is a groove cut into it, everything that can be clicked is a
 // key that goes down, the selected row is a card lifted out of a shallow tray,
-// and everything that cannot be clicked stays flat. Design source:
-// design/search-concepts/04-tactile.html (the CSS values, not its notes).
+// and everything that cannot be clicked stays flat.
 QtObject {
     id: root
 

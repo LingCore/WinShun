@@ -259,8 +259,7 @@ winshun_stage(library_plugins
 install(DIRECTORY "${library_plugins_dir}/winshun.capture" DESTINATION library-plugins)
 
 # Developer tool: index memory and search timings on the real snapshot.
-qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp src/app/platform/IniStore.cpp
-    src/app/SiteIconImage.cpp src/app/SvgIcon.cpp src/app/platform/Http.cpp src/app/platform/SiteIcons.cpp # --site-icon, --suggest
+qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp src/app/platform/IniStore.cpp src/app/platform/Http.cpp
     src/app/platform/RegistryWatch.cpp src/app/platform/SettingBroadcast.cpp src/switches-plugin/platform/SwitchAudio.cpp
     src/switches-plugin/platform/SwitchExplorer.cpp src/switches-plugin/platform/SwitchKeepAwake.cpp src/switches-plugin/platform/SwitchRadios.cpp
     src/switches-plugin/platform/SwitchTheme.cpp src/switches-plugin/platform/SystemSwitches.cpp
@@ -271,25 +270,6 @@ target_link_libraries(wsbench PRIVATE wscore wsextract wsmcp wsplugin wscapture 
     windowsapp iphlpapi) # wsmcp: --mcp-host; wsplugin: --plugin; wscapture: --scroll-replay; advapi32: --open-probe; windowsapp, iphlpapi: --switches (the radios)
 add_dependencies(wsbench WinShunPluginHost bundled_plugins library_plugins) # --plugin starts it from next to wsbench; the bundled and library plugins next to it too
 set_target_properties(wsbench PROPERTIES WIN32_EXECUTABLE OFF)
-
-# Plugin system, stage 0 (tools/plugin-probe.cpp): starts itself every way a
-# plugin process could be started and reports what each child gets (token,
-# job, mitigations, stdio, timings). Plain Win32 with the C runtime linked
-# in, no Qt: its own start is what it times. Runs as the invoker (the
-# linker's default manifest): its parent role is run elevated and not.
-add_executable(plugin-probe tools/plugin-probe.cpp)
-target_link_libraries(plugin-probe PRIVATE winshun_options advapi32 userenv user32 mpr)
-set_target_properties(plugin-probe PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
-# Screen capture, stage 0. capture-probe
-# times BitBlt and Windows.Graphics.Capture (C++/WinRT from the Windows SDK,
-# as in platform/TextRecognizer.cpp), reads HDR state, and tries the Start
-# menu and PrtScn cases; no Qt, so the timings are the capture paths' own.
-# capture-probe-qt measures the overlay and pin windows with WinShun's own
-# Qt Quick setup. Run it with Qt's bin folder on PATH.
-add_executable(capture-probe tools/capture-probe.cpp)
-target_link_libraries(capture-probe PRIVATE winshun_options windowsapp d3d11 dxgi dwmapi windowscodecs user32 gdi32 advapi32 ole32)
-set_target_properties(capture-probe PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Memory report a user runs on their own machine (tools/memreport/README.md).
 # One exe with the C runtime and miniz built in, no Qt: it runs beside any
@@ -325,16 +305,6 @@ qt_add_executable(recording-probe tools/recording-probe.cpp src/app/platform/Key
 target_include_directories(recording-probe PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(recording-probe PRIVATE wscapture wscore Qt6::Gui shcore)
 set_target_properties(recording-probe PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-qt_add_executable(capture-probe-qt tools/capture-probe-qt.cpp)
-target_link_libraries(capture-probe-qt PRIVATE winshun_options Qt6::Gui Qt6::Qml Qt6::Quick dwmapi dxgi psapi user32 gdi32)
-# Neither probe loads QML imports: no scan (it would walk the whole source tree).
-set_target_properties(capture-probe-qt PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-# Long screenshot, stage 6: leaving our
-# own windows out of the capture, posted wheel messages in real programs, and
-# the frame rate while a page scrolls. Run it with Qt's bin folder on PATH.
-qt_add_executable(scroll-probe tools/scroll-probe.cpp)
-target_link_libraries(scroll-probe PRIVATE winshun_options Qt6::Gui Qt6::Quick windowsapp d3d11 dxgi dwmapi user32 gdi32 advapi32)
-set_target_properties(scroll-probe PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 
 # Delta update packages (src/app/UpdateDelta.h), made and checked by
 # scripts/release.ps1: WinShunDelta make / apply / line. Not deployed.

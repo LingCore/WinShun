@@ -5,7 +5,7 @@
 # Only a Bandizip started here, on an archive made here, is touched; a Bandizip the user has open is left
 # alone. Bandizip is not installed by this script: without it, it says so and fails.
 #
-#   ./tools/verify-bandizip-dialog.ps1 -BuildDir build/dialog-pathbox -OutputDir build/dialog-pathbox/bandizip
+#   ./tests/live/file-dialogs/verify-bandizip-dialog.ps1 -BuildDir build/dialog-pathbox -OutputDir build/dialog-pathbox/bandizip
 param(
     [Parameter(Mandatory)][string]$BuildDir,
     [Parameter(Mandatory)][string]$OutputDir,

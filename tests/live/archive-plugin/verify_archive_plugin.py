@@ -6,14 +6,14 @@ archives of tests/fixtures/archives copied to a temporary folder. No Win顺,
 no index, nothing of the user's is read; the plugin's data goes to a
 temporary folder too.
 
-    python tools/verify_archive_plugin.py build/<dir>/library-plugins/winshun.archive/WinShunArchive.exe
+    python tests/live/archive-plugin/verify_archive_plugin.py build/<dir>/library-plugins/winshun.archive/WinShunArchive.exe
 
 Exit code 0 when every check held.
 """
 import json, os, shutil, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURES = os.path.join(HERE, '..', 'tests', 'fixtures', 'archives')
+FIXTURES = os.path.join(HERE, '..', '..', 'fixtures', 'archives')
 failures = []
 
 

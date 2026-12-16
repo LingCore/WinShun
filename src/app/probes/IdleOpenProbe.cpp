@@ -59,7 +59,7 @@ namespace ws::preview {
 //            --idle-open-pressure, Windows is then short of memory
 //            (`pressed`): what was given back is no longer in memory and
 //            comes from the disk. An elevated helper does that
-//            (tools/purge-standby.ps1), asked through
+//            (tests/live/idle-memory/purge-standby.ps1), asked through
 //            <folder>\purge.request and answering with purge.done: it writes
 //            the modified pages out and empties the standby list. With
 //            --idle-open-taken as well, Windows first took what Win顺 had

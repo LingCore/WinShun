@@ -15,7 +15,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $AppExe,
-    [string] $LibraryPluginsDir = (Join-Path $PSScriptRoot '..\build\release\library-plugins'),
+    [string] $LibraryPluginsDir = (Join-Path $PSScriptRoot '..\..\..\build\release\library-plugins'),
     [string] $QtBin = 'C:\Qt\6.12.0\msvc2022_64\bin',
     [Parameter(Mandatory)] [string] $OutputDir,
     [ValidateSet('capture','offline','retry','incompatible','english','english-capture','included','included-broken')]

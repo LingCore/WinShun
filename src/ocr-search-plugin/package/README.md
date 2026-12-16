@@ -63,7 +63,7 @@ Win顺 还会在“内容”以及开启内容搜索的“全部”中查询插�
 
 源码：`src/ocr-search-plugin`。`OcrSource` 提取图片，`OcrWorker` 负责可结束的进程边界，`OcrStore` 管理去重、压缩和文件级查询，`OcrController` 管理后台任务与界面状态。复用 `grams` 中文／ASCII 索引、WIC 图片解码、共享 OCR、公共 QML 控件与现有 JSON-RPC 客户端。
 
-构建 `WinShunOcrSearch`、`WinShunOcrSearchApp` 和 `library_plugins`，生成 `.wsplugin` 的现有发布脚本会自动包含此插件。自动测试为 `tst_ocrsearch` 和 `tst_plugin`；真实窗口验证工具为 `tools/verify_ocr_search.py`，仅使用其输出目录内生成的样本与独立配置。
+构建 `WinShunOcrSearch`、`WinShunOcrSearchApp` 和 `library_plugins`，生成 `.wsplugin` 的现有发布脚本会自动包含此插件。自动测试为 `tst_ocrsearch` 和 `tst_plugin`；真实窗口验证工具为 `tests/live/ocr-search-plugin/verify_ocr_search.py`，仅使用其输出目录内生成的样本与独立配置。
 
 ---
 

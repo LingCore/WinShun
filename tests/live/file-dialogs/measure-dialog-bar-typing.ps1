@@ -3,8 +3,8 @@
 # how long until the field had the letter, the rows came, the frame with them was shown, the longest the
 # UI thread was kept by one thing, and which event that was.
 #
-#   ./tools/measure-dialog-bar-typing.ps1 -BuildDir build/<task> -OutputDir build/<task>/typing          # the text set as the field sets it
-#   ./tools/measure-dialog-bar-typing.ps1 -BuildDir build/<task> -OutputDir build/<task>/typing -Keys    # real keys (SendInput)
+#   ./tests/live/file-dialogs/measure-dialog-bar-typing.ps1 -BuildDir build/<task> -OutputDir build/<task>/typing          # the text set as the field sets it
+#   ./tests/live/file-dialogs/measure-dialog-bar-typing.ps1 -BuildDir build/<task> -OutputDir build/<task>/typing -Keys    # real keys (SendInput)
 #
 # The dialog must be able to come to the front: while someone is working in another program Windows refuses
 # that, the bar never shows, and the run ends with dialog_bar_visible false. Keys are sent only while the

@@ -10,7 +10,7 @@
     machine is slow for a moment after each one. Ends when <dir>\stop appears,
     or after 20 minutes. Run it elevated, before the probe:
 
-        Start-Process pwsh -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-File','tools\purge-standby.ps1','-Dir','<dir>'
+        Start-Process pwsh -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-File','tests\live\idle-memory\purge-standby.ps1','-Dir','<dir>'
 #>param([Parameter(Mandatory)] [string] $Dir)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'

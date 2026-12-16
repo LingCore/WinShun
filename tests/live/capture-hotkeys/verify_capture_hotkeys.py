@@ -33,7 +33,7 @@ def main():
     user.UnregisterHotKey(None, 0x7118)
     env = os.environ.copy()
     env['QT_FORCE_STDERR_LOGGING'] = '1'
-    source = Path(__file__).resolve().parents[1] / 'src/capture-plugin/package'
+    source = Path(__file__).resolve().parents[3] / 'src/capture-plugin/package'
     with tempfile.TemporaryDirectory(prefix='WinShun-hotkey-package-') as temporary:
         fixture = Path(temporary) / 'winshun.capture'
         shutil.copytree(source, fixture)

@@ -10,7 +10,7 @@ temporary folder, so the plugin can tell a deleted file from one not listed
 yet; the model is a fake /v1/embeddings server here. Nothing of the user's is
 read.
 
-    python tools/verify_semantic_keep.py build/<dir>/WinShunSemantic.exe
+    python tests/live/semantic-plugin/verify_semantic_keep.py build/<dir>/WinShunSemantic.exe
 
 Exit code 0 when every check held.
 """

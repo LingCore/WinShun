@@ -14,7 +14,7 @@ what its index_status says about the content index changes:
   the network places'.
 - documents: whether Word, Excel, PowerPoint, PDF and WPS files are read.
 
-    python tools/verify_semantic_empty.py build/<dir>/WinShunSemantic.exe
+    python tests/live/semantic-plugin/verify_semantic_empty.py build/<dir>/WinShunSemantic.exe
 
 Exit code 0 when every check held.
 """
@@ -58,7 +58,7 @@ def main():
         # (what Win顺 says, the plugin's folders, its types, what the row must say, what it must not)
         ({}, '', 'documents', lambda r: r['title'] == nothing, 'a Win顺 that does not say: as before'),
         ({'disks': 0, 'documents': True}, '', 'documents',
-         lambda r: '这台电脑' in r['title'] and '索引方式' in r.get('subtitle', ''), 'no disk read: the index access is named'),
+         lambda r: '这台电脑' in r['title'] and '搜索范围' in r.get('subtitle', ''), 'no disk read: the settings page is named'),
         ({'disks': 0, 'documents': True, 'files': 0}, 'D:\\工作', 'notes',
          lambda r: '这台电脑' in r['title'], 'no disk read wins over the folders'),
         ({'local': False, 'disks': 0, 'documents': True}, '', 'documents',

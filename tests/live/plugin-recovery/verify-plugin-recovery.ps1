@@ -2,7 +2,7 @@
 .SYNOPSIS
     Verify plugin startup, upgrade recovery and install-and-enable with real local packages.
 .EXAMPLE
-    ./tools/verify-plugin-recovery.ps1 -AppDir F:\wsstage\WinShun -OutputDir F:\wsstage\issue138-check
+    ./tests/live/plugin-recovery/verify-plugin-recovery.ps1 -AppDir F:\wsstage\WinShun -OutputDir F:\wsstage\issue138-check
 .NOTES
     Requires a current build deployed with scripts/build.ps1 -DeployDir <folder> -Probes. Creates a fresh output folder;
     never exits the user's WinShun or changes the system clipboard. LocalSend's receive
@@ -11,7 +11,7 @@
 param(
     [Parameter(Mandatory)] [string] $AppDir,
     [Parameter(Mandatory)] [string] $OutputDir,
-    [string] $LibraryPluginsDir = (Join-Path $PSScriptRoot '..\build\release\library-plugins'),
+    [string] $LibraryPluginsDir = (Join-Path $PSScriptRoot '..\..\..\build\release\library-plugins'),
     [ValidateSet('core','clipboard','capture','capture-and-lan','upgrade-local-index','upgrade-offline','upgrade-offline-english',
         'upgrade-retry','upgrade-local-package','upgrade-partial','install-approve','install-decline')]
     [string[]] $Cases = @()

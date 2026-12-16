@@ -6,7 +6,7 @@ index_status) answered from a made-up list of files, and the model played by a
 slow fake /v1/embeddings server here. No Win顺, no index, nothing of the
 user's is read; the plugin's data goes to a temporary folder.
 
-    python tools/verify_semantic_status.py build/<dir>/library-plugins/winshun.semantic/WinShunSemantic.exe
+    python tests/live/semantic-plugin/verify_semantic_status.py build/<dir>/library-plugins/winshun.semantic/WinShunSemantic.exe
 
 Exit code 0 when every check held.
 """
@@ -122,7 +122,8 @@ class Plugin:
 
 
 def actions(report):
-    return [a['id'] for a in report.get('actions', [])]
+    """The card's buttons; 测试连接 is there beside them while nothing runs."""
+    return [a['id'] for a in report.get('actions', []) if a['id'] != 'test']
 
 
 def main():

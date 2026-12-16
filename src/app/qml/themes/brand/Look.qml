@@ -3,10 +3,9 @@ import WinShun
 
 // 品牌色彩 (brand): the Logo's colours as one memorable mark — a continuous
 // ring round the focused search field, the caret and the matched words in
-// terracotta — and quiet neutrals everywhere else. Design source:
-// design/search-concepts/03-brand.html. Light and dark are both here, keyed
-// on SystemTheme.dark; the parts in this folder take every colour from here
-// (their `look`), and only this file reads SystemTheme.
+// terracotta — and quiet neutrals everywhere else. Light and
+// dark are both here, keyed on SystemTheme.dark; the parts in this folder take
+// every colour from here (their `look`), and only this file reads SystemTheme.
 QtObject {
     id: brandLook
 

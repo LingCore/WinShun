@@ -37,7 +37,7 @@
     the end.
 
 .EXAMPLE
-    ./tools/verify-explorer-tabs-session.ps1 -Plugin build\issues-273-272\src\explorer-tabs-plugin\WinShunExplorerTabs.exe -WorkDir build\issues-273-272\tabs-live
+    ./tests/live/explorer-tabs/verify-explorer-tabs-session.ps1 -Plugin build\issues-273-272\src\explorer-tabs-plugin\WinShunExplorerTabs.exe -WorkDir build\issues-273-272\tabs-live
 #>
 param(
     [Parameter(Mandatory)] [string] $Plugin,

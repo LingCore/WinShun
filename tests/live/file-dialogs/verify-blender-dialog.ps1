@@ -6,7 +6,7 @@ param(
     [switch]$RuntimeOnly
 )
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path $PSScriptRoot
+$repo = Resolve-Path (Join-Path $PSScriptRoot '..\..\..')
 if (!$BuildDir) { $BuildDir = Join-Path $repo 'build/release' }
 if (!$OutputDir) { $OutputDir = Join-Path $repo ('build/blender-dialog-' + [guid]::NewGuid().ToString('N')) }
 $BuildDir = [IO.Path]::GetFullPath($BuildDir)

@@ -23,7 +23,7 @@
     is closed at the end.
 
 .EXAMPLE
-    ./tools/verify-dialog-autojump.ps1 -AppDir build\issue-334\stage -WorkDir build\issue-334\live
+    ./tests/live/file-dialogs/verify-dialog-autojump.ps1 -AppDir build\issue-334\stage -WorkDir build\issue-334\live
 #>
 param(
     [Parameter(Mandatory)] [string] $AppDir,

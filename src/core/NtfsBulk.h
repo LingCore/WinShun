@@ -12,13 +12,11 @@
 #include <unordered_map>
 #include <vector>
 
-// Reading files' contents straight off an NTFS volume, by their MFT records:
-// the measurement prototype of the content index's bulk path (design: a
-// first build opens every file, and the antivirus scans each one as it is
-// opened; reading the clusters through the volume handle skips that). This
-// is what wsbench --raw-read and --dirty-window measure with; the service
-// would use the same code behind an access check. Administrator rights:
-// it opens the volume itself.
+// Reading files' contents straight off an NTFS volume, by their MFT records,
+// for the index service: a first content index opens every file, and the
+// antivirus scans each one as it is opened; reading the clusters through the
+// volume handle skips that. Administrator rights: it opens the volume itself.
+// What a client may read is AccessGate's to say.
 namespace ws::ntfs {
 
 // One run of a $DATA attribute, in clusters.

@@ -19,7 +19,7 @@
     it opens are closed at the end.
 
 .EXAMPLE
-    ./tools/verify-explorer-tabs-wine.ps1 -Plugin build\run-latest\WinShunExplorerTabs.exe -WorkDir build\issue-331\wine-live
+    ./tests/live/explorer-tabs/verify-explorer-tabs-wine.ps1 -Plugin build\run-latest\WinShunExplorerTabs.exe -WorkDir build\issue-331\wine-live
 #>
 param(
     [Parameter(Mandatory)] [string] $Plugin,
