@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PreviewHelper.h"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
@@ -7,10 +9,9 @@
 #include <QRect>
 #include <QUuid>
 
+#include <chrono>
 #include <memory>
 #include <optional>
-
-using HWND = struct HWND__*;
 
 namespace ws {
 
@@ -30,11 +31,15 @@ namespace ws {
 // The class factories stay (locked) while previews come, so Word or Excel
 // starts once, not for every file; a minute without a preview lets them go.
 // One whose program has gone meanwhile is started again, the file still shown.
+//
+// With a `startHelper` that starts one, all of this is in a process with the
+// user's own rights (PreviewHelper: Win顺 run as administrator), and this
+// passes on what is asked and how it went.
 class PreviewHost : public QObject {
     Q_OBJECT
 
 public:
-    PreviewHost();
+    explicit PreviewHost(PreviewHelper::Start startHelper = {});
     ~PreviewHost() override;
 
     // The preview handler registered for the file's type, if any (the
@@ -55,16 +60,42 @@ public:
     // taking the focus as it starts).
     bool owns(HWND window) const;
     std::optional<QRect> visibleRect() const;
+    HWND popup() const;
+
+    // Why the last file that failed did: where its handler stopped, with the
+    // error it gave there (an HRESULT), or that it did not answer in time.
+    struct Failure {
+        enum Step { Starting, Making, Giving, Drawing, NoAnswer } step = Starting;
+        long error = 0;
+    };
+    Failure failure() const { return m_failure; }
+
+    // The end of it: the handler unloaded and the programs kept for the next
+    // file let go, waited for (the helper's process only; Win顺 does not wait).
+    void finish(std::chrono::milliseconds atMost);
 
 signals:
+    void shown(quint64 ticket); // the popup is up, the file in it
     void failed(quint64 ticket);
 
 private:
     struct Worker;
     std::shared_ptr<Worker> worker();
+    bool useHelper();
+    void dropHelper();
+    void showHere(const PreviewHelper::Request& request);
+    void answered(quint64 ticket);
+    void fail(quint64 ticket, Failure why);
+    void timedOut();
     void lieOver(HWND window, HWND popup); // `window` watched (keepPopupOver); nullptr: none
 
     std::shared_ptr<Worker> m_worker;
+    PreviewHelper::Start m_startHelper;
+    std::unique_ptr<PreviewHelper> m_helper;
+    HWND m_helperPopup = nullptr; // the helper's popup, once it told of it
+    QTimer m_helperIdle; // no preview for a while: the helper goes
+    PreviewHelper::Request m_request; // the last one
+    Failure m_failure;
     HWND m_over = nullptr; // the window watched
     QTimer m_watchdog;
     quint64 m_waiting = 0; // the ticket the watchdog waits on

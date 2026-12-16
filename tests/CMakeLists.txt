@@ -173,7 +173,8 @@ set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
 # A preview handler whose program has gone (Word closed behind Win顺's back) is
 # started again: a handler of the test's own, served by a second process.
 winshun_test(tst_previewhost
-    SOURCES app/platform/PreviewHost.cpp app/platform/PreviewHost.h app/platform/WindowEffects.cpp app/platform/Foreground.cpp
+    SOURCES app/platform/PreviewHost.cpp app/platform/PreviewHost.h app/platform/PreviewHelper.cpp
+        app/platform/PreviewHelper.h app/platform/WindowEffects.cpp app/platform/Foreground.cpp
     INCLUDES app core
     LIBRARIES Qt6::Gui comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
     PROPERTIES TIMEOUT 90)

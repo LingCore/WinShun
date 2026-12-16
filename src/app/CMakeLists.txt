@@ -168,7 +168,7 @@ qt_add_executable(WinShun WIN32
     platform/ScintillaText.cpp platform/ScintillaText.h
     platform/SelectedText.cpp platform/SelectedText.h
     platform/SelectionMark.cpp platform/SelectionMark.h platform/SelectionMarkPicture.h
-    platform/PreviewHost.cpp platform/PreviewHost.h
+    platform/PreviewHelper.cpp platform/PreviewHelper.h platform/PreviewHost.cpp platform/PreviewHost.h
     platform/Shell.cpp platform/Shell.h platform/ShellDialogs.cpp
     platform/ShellContextMenu.cpp platform/ShellContextMenu.h
     platform/ShellMenu.cpp platform/ShellMenu.h

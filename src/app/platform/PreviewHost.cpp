@@ -43,6 +43,10 @@ constexpr UINT kWakeMs = 500;
 constexpr UINT kWaitChildMs = 50;
 constexpr int kWaitChildTimes = 60; // 3 s: then shown as it is
 constexpr UINT kIdleMs = 60'000;
+// With the helper (PreviewHelper): its process has this much longer to start,
+// and goes once the programs it kept have been let go (kIdleMs).
+constexpr auto kHelperStart = 5s;
+constexpr auto kHelperIdle = 70s;
 constexpr wchar_t kClass[] = L"WinShun.PreviewHost";
 
 // The popup put just over `window`, the preview's (and so under what is just
@@ -206,6 +210,18 @@ bool programGone(HRESULT hr)
         || hr == RPC_E_SERVER_DIED_DNE || hr == CO_E_OBJNOTCONNECTED || hr == CO_E_SERVER_STOPPING;
 }
 
+const char* nameOf(PreviewHost::Failure::Step step)
+{
+    switch (step) {
+    case PreviewHost::Failure::Starting: return "starting it";
+    case PreviewHost::Failure::Making: return "making the handler";
+    case PreviewHost::Failure::Giving: return "giving it the file";
+    case PreviewHost::Failure::Drawing: return "drawing it";
+    case PreviewHost::Failure::NoAnswer: break;
+    }
+    return "no answer";
+}
+
 QString programOf(HWND window)
 {
     DWORD process = 0;
@@ -228,14 +244,7 @@ QString programOf(HWND window)
 // The thread, its popup and the handler in it. Shared with the thread, which
 // may outlive the PreviewHost (a handler that hangs, the program exiting).
 struct PreviewHost::Worker {
-    struct Request {
-        quint64 ticket = 0;
-        std::wstring path;
-        GUID handler {};
-        RECT rect {};
-        HWND window = nullptr; // the preview window: the popup goes just above it
-        bool dark = false;
-    };
+    using Request = PreviewHelper::Request;
 
     QPointer<PreviewHost> owner; // the results go to it, queued
     std::mutex mutex;
@@ -243,8 +252,8 @@ struct PreviewHost::Worker {
     std::optional<RECT> moveTo;
     bool hideWanted = false;
     std::atomic<HWND> popup {nullptr};
-    std::atomic<DWORD> handlerProcess {0}; // the process the handler's window is in (prevhost.exe, WINWORD.EXE…)
-    HANDLE ready = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    win32::UniqueHandle ready {::CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    win32::UniqueHandle ended {::CreateEventW(nullptr, TRUE, FALSE, nullptr)}; // the thread is done, all let go
 
     // On the thread.
     ComPtr<IPreviewHandler> handler;
@@ -252,11 +261,10 @@ struct PreviewHost::Worker {
     std::map<QUuid, ComPtr<IClassFactory>> factories; // kept (locked) while previews come: Word stays up
     HWND above = nullptr; // the preview window, which the popup goes just above
     bool busy = false; // inside a call to the handler: COM's loop may bring our messages meanwhile
+    bool quitWanted = false; // kQuit came then
     COLORREF background = RGB(249, 249, 249);
     quint64 shownTicket = 0; // waiting for the handler's window (kWaitChild)
     int waits = 0;
-
-    ~Worker() { ::CloseHandle(ready); }
 
     void post(UINT message)
     {
@@ -265,7 +273,7 @@ struct PreviewHost::Worker {
     }
 
     // To the GUI thread: how a request ended.
-    void report(quint64 ticket, bool ok)
+    void report(quint64 ticket, std::optional<Failure> why)
     {
         QPointer<PreviewHost> to;
         {
@@ -274,17 +282,13 @@ struct PreviewHost::Worker {
         }
         if (!to)
             return;
-        QMetaObject::invokeMethod(to, [to, ticket, ok] {
-            if (!to || to->m_waiting != ticket)
+        QMetaObject::invokeMethod(to, [to, ticket, why] {
+            if (!to)
                 return;
-            to->m_watchdog.stop();
-            to->m_waiting = 0;
-            if (ok) { // it answers: an earlier time-out is forgotten
-                std::lock_guard lock(g_hungMutex);
-                g_hung.erase(to->m_handler);
-            } else {
-                emit to->failed(ticket);
-            }
+            if (why)
+                to->fail(ticket, *why);
+            else
+                to->answered(ticket);
         }, Qt::QueuedConnection);
     }
 
@@ -294,7 +298,6 @@ struct PreviewHost::Worker {
         ::KillTimer(hwnd, kWaitChild);
         ::KillTimer(hwnd, kWake);
         shownTicket = 0;
-        handlerProcess = 0;
         if (!handler)
             return;
         busy = true;
@@ -322,10 +325,9 @@ struct PreviewHost::Worker {
         ::ShowWindow(hwnd, SW_HIDE);
         unload();
         background = request->dark ? RGB(32, 32, 32) : RGB(249, 249, 249);
-        const bool ok = start(*request, hwnd);
-        if (!ok) {
+        if (const std::optional<Failure> why = start(*request, hwnd)) {
             unload();
-            report(request->ticket, false);
+            report(request->ticket, why);
         } else {
             // Shown once the handler's window is there (Edge's PDF handler
             // returns at once and draws a moment later): until then the
@@ -336,6 +338,7 @@ struct PreviewHost::Worker {
             waitChild();
         }
         // What came in meanwhile.
+        quitIfAsked();
         std::lock_guard lock(mutex);
         if (pending)
             ::PostMessageW(hwnd, kShow, 0, 0);
@@ -355,15 +358,12 @@ struct PreviewHost::Worker {
             return;
         ::KillTimer(hwnd, kWaitChild);
         if (child) {
-            DWORD process = 0;
-            ::GetWindowThreadProcessId(child, &process);
-            handlerProcess = process;
             // Once now and once the handler has drawn (its window is there first, its grid a little later).
             wakeWheel(hwnd);
             ::SetTimer(hwnd, kWake, kWakeMs, nullptr);
         }
         ::ShowWindow(hwnd, SW_SHOWNA);
-        report(std::exchange(shownTicket, 0), true);
+        report(std::exchange(shownTicket, 0), {});
     }
 
     // The class factory kept for the handler, else one from its program,
@@ -396,44 +396,39 @@ struct PreviewHost::Worker {
         }
     }
 
-    // The file shown by its handler, or not. A factory kept from an earlier
+    // The file shown by its handler, or why not. A factory kept from an earlier
     // file may be of a program that has gone since (Word closed, crashed or
     // updated; prevhost.exe ended): every call to it fails from then on, so
     // it is let go and the program started afresh, once.
-    bool start(const Request& r, HWND hwnd)
+    std::optional<Failure> start(const Request& r, HWND hwnd)
     {
-        const bool kept = factories.contains(QUuid(r.handler));
-        const char* step = "";
+        const bool kept = factories.contains(r.handler);
+        Failure::Step step = Failure::Starting;
         HRESULT hr = open(r, hwnd, step);
         if (FAILED(hr) && (kept || programGone(hr))) {
-            qInfo("Preview: asking %s again, afresh (%s failed, 0x%08lX)",
-                qUtf8Printable(serverProgram(QUuid(r.handler))), step, static_cast<unsigned long>(hr));
+            qInfo("Preview: asking %s again, afresh (%s failed, 0x%08lX)", qUtf8Printable(serverProgram(r.handler)),
+                nameOf(step), static_cast<unsigned long>(hr));
             unload();
-            forgetFactory(r.handler);
+            forgetFactory(static_cast<GUID>(r.handler));
             hr = open(r, hwnd, step);
         }
-        if (FAILED(hr)) {
-            // The kind of file, never its name.
-            const QString path = QString::fromStdWString(r.path);
-            qWarning("Preview: %s could not show a .%s file (%s, 0x%08lX)",
-                qUtf8Printable(serverProgram(QUuid(r.handler))),
-                qUtf8Printable(path.mid(path.lastIndexOf(u'.') + 1).toLower()), step, static_cast<unsigned long>(hr));
-        }
-        return SUCCEEDED(hr);
+        if (FAILED(hr))
+            return Failure {step, hr};
+        return std::nullopt;
     }
 
     // One try: the handler made, given the file and told to draw it. `step`:
-    // where it stopped, for the log.
-    HRESULT open(const Request& r, HWND hwnd, const char*& step)
+    // where it stopped.
+    HRESULT open(const Request& r, HWND hwnd, Failure::Step& step)
     {
         busy = true;
         const auto done = qScopeGuard([this] { busy = false; });
-        step = "starting it";
+        step = Failure::Starting;
         ComPtr<IClassFactory> source;
-        HRESULT hr = factory(r.handler, source);
+        HRESULT hr = factory(static_cast<GUID>(r.handler), source);
         if (FAILED(hr))
             return hr;
-        step = "making the handler";
+        step = Failure::Making;
         ComPtr<IPreviewHandler> made;
         hr = source->CreateInstance(nullptr, IID_PPV_ARGS(&made));
         if (FAILED(hr))
@@ -442,8 +437,8 @@ struct PreviewHost::Worker {
             frame.Attach(new Frame);
         if (ComPtr<IObjectWithSite> site; SUCCEEDED(made.As(&site)))
             site->SetSite(frame.Get());
-        step = "giving it the file";
-        hr = initialize(made, r.path);
+        step = Failure::Giving;
+        hr = initialize(made, QString(r.path).replace(u'/', u'\\').toStdWString());
         if (FAILED(hr)) {
             if (ComPtr<IObjectWithSite> site; SUCCEEDED(made.As(&site)))
                 site->SetSite(nullptr);
@@ -461,7 +456,7 @@ struct PreviewHost::Worker {
         // Physical pixels, the popup's client area; never empty (PowerToys'
         // handlers put off DoPreview until it is not).
         RECT client {0, 0, std::max(1L, r.rect.right - r.rect.left), std::max(1L, r.rect.bottom - r.rect.top)};
-        step = "drawing it";
+        step = Failure::Drawing;
         hr = handler->SetWindow(hwnd, &client);
         if (SUCCEEDED(hr))
             hr = handler->DoPreview();
@@ -524,6 +519,7 @@ struct PreviewHost::Worker {
             busy = true;
             handler->SetRect(&client);
             busy = false;
+            quitIfAsked();
         }
     }
 
@@ -538,6 +534,7 @@ struct PreviewHost::Worker {
         ::ShowWindow(hwnd, SW_HIDE);
         unload();
         ::SetTimer(hwnd, kIdle, kIdleMs, nullptr);
+        quitIfAsked();
     }
 
     void releaseFactories()
@@ -550,6 +547,13 @@ struct PreviewHost::Worker {
             f->LockServer(FALSE);
         factories.clear();
         busy = false;
+        quitIfAsked();
+    }
+
+    void quitIfAsked() // kQuit, taken up after the call it came in
+    {
+        if (std::exchange(quitWanted, false))
+            post(kQuit);
     }
 
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -591,7 +595,9 @@ struct PreviewHost::Worker {
                 self->doHide();
             return 0;
         case kQuit:
-            if (self && !self->busy) {
+            if (self && self->busy) {
+                self->quitWanted = true; // after the call, should it ever come back (quitIfAsked)
+            } else if (self) {
                 self->unload();
                 self->frame.Reset();
                 self->releaseFactories();
@@ -632,7 +638,7 @@ struct PreviewHost::Worker {
             win::setWindowCorners(hwnd, true); // a page inside the preview window
             self->popup.store(hwnd);
         }
-        ::SetEvent(self->ready);
+        ::SetEvent(self->ready.get());
         if (hwnd) {
             MSG msg;
             while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -643,39 +649,154 @@ struct PreviewHost::Worker {
         self->popup.store(nullptr);
         if (SUCCEEDED(com))
             ::CoUninitialize();
+        ::SetEvent(self->ended.get());
     }
 };
 
-PreviewHost::PreviewHost()
+PreviewHost::PreviewHost(PreviewHelper::Start startHelper)
+    : m_startHelper(std::move(startHelper))
 {
     m_watchdog.setSingleShot(true);
-    m_watchdog.setInterval(kTimeout);
-    connect(&m_watchdog, &QTimer::timeout, this, [this] {
-        // Still inside the handler: given up on, thread and all (a call
-        // into a server that hangs cannot even be released); the next file
-        // gets a new thread. Its popup goes out of sight without waiting.
-        const quint64 ticket = std::exchange(m_waiting, 0);
-        lieOver(nullptr, nullptr);
-        if (m_worker) {
-            if (const HWND hwnd = m_worker->popup.load())
-                ::ShowWindowAsync(hwnd, SW_HIDE);
-            {
-                std::lock_guard lock(m_worker->mutex);
-                m_worker->owner = nullptr;
-                m_worker->pending.reset();
-            }
-            m_worker->post(kQuit); // taken up once (if ever) the handler returns
-            m_worker.reset();
+    connect(&m_watchdog, &QTimer::timeout, this, &PreviewHost::timedOut);
+    m_helperIdle.setSingleShot(true);
+    m_helperIdle.setInterval(kHelperIdle);
+    connect(&m_helperIdle, &QTimer::timeout, this, &PreviewHost::dropHelper);
+}
+
+void PreviewHost::timedOut()
+{
+    // Still inside the handler: given up on, thread and all (a call
+    // into a server that hangs cannot even be released); the next file
+    // gets a new thread. Its popup goes out of sight without waiting.
+    const quint64 ticket = m_waiting;
+    if (const HWND hwnd = popup())
+        ::ShowWindowAsync(hwnd, SW_HIDE);
+    if (m_helper) {
+        // It keeps a watch of its own, shorter: it never started, or hangs itself.
+        const bool started = m_helper->answered();
+        qWarning("Preview: its own process %s", started ? "hangs" : "did not start");
+        m_helper->kill();
+        dropHelper();
+        if (!started) { // the handlers are this process's then, as good as that goes
+            m_startHelper = {};
+            m_watchdog.start(kTimeout);
+            showHere(m_request);
+            return;
         }
-        if (!m_handler.isNull()) {
-            qWarning("Preview: %s did not answer in %lld s", qUtf8Printable(m_server),
-                static_cast<long long>(kTimeout.count()));
-            std::lock_guard lock(g_hungMutex);
-            ++g_hung[m_handler];
+    }
+    lieOver(nullptr, nullptr);
+    if (m_worker) {
+        {
+            std::lock_guard lock(m_worker->mutex);
+            m_worker->owner = nullptr;
+            m_worker->pending.reset();
         }
-        if (ticket)
-            emit failed(ticket);
+        m_worker->post(kQuit); // taken up once (if ever) the handler returns
+        m_worker.reset();
+    }
+    fail(ticket, {Failure::NoAnswer, 0});
+}
+
+void PreviewHost::answered(quint64 ticket)
+{
+    if (m_waiting != ticket)
+        return;
+    m_watchdog.stop();
+    m_waiting = 0;
+    { // it answers: an earlier time-out is forgotten
+        std::lock_guard lock(g_hungMutex);
+        g_hung.erase(m_handler);
+    }
+    emit shown(ticket);
+}
+
+void PreviewHost::fail(quint64 ticket, Failure why)
+{
+    if (m_waiting != ticket || ticket == 0)
+        return;
+    m_watchdog.stop();
+    m_waiting = 0;
+    m_failure = why;
+    if (why.step == Failure::NoAnswer) {
+        qWarning("Preview: %s did not answer in %lld s", qUtf8Printable(m_server), static_cast<long long>(kTimeout.count()));
+        std::lock_guard lock(g_hungMutex);
+        ++g_hung[m_handler];
+    } else {
+        // The kind of file, never its name.
+        qWarning("Preview: %s could not show a .%s file (%s, 0x%08lX)", qUtf8Printable(m_server),
+            qUtf8Printable(m_request.path.mid(m_request.path.lastIndexOf(u'.') + 1).toLower()), nameOf(why.step),
+            static_cast<unsigned long>(why.error));
+    }
+    emit failed(ticket);
+}
+
+// Whether the next file goes to the helper's process: there already, or
+// started now. Asked each time: whether one is needed depends on the desktop,
+// which at logon may come after Win顺.
+bool PreviewHost::useHelper()
+{
+    m_helperIdle.stop();
+    if (m_helper)
+        return true;
+    m_helper = PreviewHelper::make(m_startHelper);
+    if (!m_helper)
+        return false;
+    connect(m_helper.get(), &PreviewHelper::shown, this, [this](quint64 ticket, HWND popup) {
+        m_helperPopup = popup;
+        if (m_waiting != ticket) {
+            if (m_waiting == 0)
+                ::ShowWindowAsync(popup, SW_HIDE); // hidden meanwhile
+            return;
+        }
+        // Over the preview from here too: that may have been raised while the
+        // helper was at it, and only from now on is it watched for that.
+        lieOver(m_request.window, popup);
+        if (m_request.window)
+            placeOver(popup, m_request.window, nullptr, SWP_ASYNCWINDOWPOS);
+        answered(ticket);
     });
+    connect(m_helper.get(), &PreviewHelper::failed, this, [this](quint64 ticket, int step, long error) {
+        fail(ticket, {static_cast<Failure::Step>(std::clamp(step, int(Failure::Starting), int(Failure::NoAnswer))), error});
+    });
+    // Queued: the helper goes in it, which is not to be in its own signal.
+    connect(m_helper.get(), &PreviewHelper::gone, this, [this, which = m_helper.get()] {
+        if (m_helper.get() != which)
+            return;
+        qWarning("Preview: its own process ended");
+        const bool started = m_helper->answered();
+        dropHelper();
+        if (started) {
+            fail(m_waiting, {Failure::Starting, long(HRESULT_FROM_WIN32(ERROR_PROCESS_ABORTED))});
+            return;
+        }
+        m_startHelper = {}; // it cannot run here: the handlers are this process's
+        if (m_waiting) {
+            m_watchdog.start(kTimeout);
+            showHere(m_request);
+        }
+    }, Qt::QueuedConnection);
+    return true;
+}
+
+void PreviewHost::dropHelper()
+{
+    m_helperIdle.stop();
+    m_helper.reset();
+    m_helperPopup = nullptr;
+}
+
+void PreviewHost::finish(std::chrono::milliseconds atMost)
+{
+    hide();
+    if (!m_worker)
+        return;
+    {
+        std::lock_guard lock(m_worker->mutex);
+        m_worker->owner = nullptr;
+    }
+    m_worker->post(kQuit);
+    ::WaitForSingleObject(m_worker->ended.get(), DWORD(atMost.count()));
+    m_worker.reset();
 }
 
 PreviewHost::~PreviewHost()
@@ -697,7 +818,7 @@ std::shared_ptr<PreviewHost::Worker> PreviewHost::worker()
     auto made = std::make_shared<Worker>();
     made->owner = this;
     std::thread(&Worker::run, made).detach();
-    ::WaitForSingleObject(made->ready, 2000); // a window made, no more
+    ::WaitForSingleObject(made->ready.get(), 2000); // a window made, no more
     if (!made->popup.load())
         return nullptr;
     m_worker = made;
@@ -727,29 +848,35 @@ void PreviewHost::tryAgain(const QString& path)
 void PreviewHost::show(quint64 ticket, const QString& path, const QUuid& handler, int left, int top, int right,
     int bottom, HWND window, bool dark)
 {
-    const std::shared_ptr<Worker> w = worker();
-    if (!w) {
-        QMetaObject::invokeMethod(this, [this, ticket] { emit failed(ticket); }, Qt::QueuedConnection);
-        return;
-    }
-    {
-        std::lock_guard lock(w->mutex);
-        Worker::Request r;
-        r.ticket = ticket;
-        r.path = QString(path).replace(u'/', u'\\').toStdWString();
-        r.handler = static_cast<GUID>(handler);
-        r.rect = RECT {left, top, right, bottom};
-        r.window = window;
-        r.dark = dark;
-        w->pending = std::move(r);
-        w->moveTo.reset();
-    }
+    m_request = {ticket, path, handler, RECT {left, top, right, bottom}, window, dark};
     m_waiting = ticket;
     m_handler = handler;
     m_since.start();
     m_server = serverProgram(handler);
-    m_watchdog.start();
-    lieOver(window, w->popup.load());
+    if (useHelper()) {
+        m_watchdog.start(kTimeout + kHelperStart);
+        m_helper->show(m_request);
+    } else {
+        m_watchdog.start(kTimeout);
+        showHere(m_request);
+    }
+}
+
+void PreviewHost::showHere(const PreviewHelper::Request& request)
+{
+    const std::shared_ptr<Worker> w = worker();
+    if (!w) {
+        QMetaObject::invokeMethod(this, [this, ticket = request.ticket] {
+            fail(ticket, {Failure::Starting, E_OUTOFMEMORY});
+        }, Qt::QueuedConnection);
+        return;
+    }
+    {
+        std::lock_guard lock(w->mutex);
+        w->pending = request;
+        w->moveTo.reset();
+    }
+    lieOver(request.window, w->popup.load());
     w->post(kShow);
 }
 
@@ -763,6 +890,14 @@ void PreviewHost::lieOver(HWND window, HWND popup)
 
 void PreviewHost::move(int left, int top, int right, int bottom)
 {
+    if (m_helper) {
+        m_request.rect = RECT {left, top, right, bottom};
+        if (m_helper->answered())
+            m_helper->move(m_request.rect);
+        else if (m_waiting)
+            m_helper->show(m_request); // still to be sent: there, then
+        return;
+    }
     if (!m_worker)
         return;
     {
@@ -781,6 +916,13 @@ void PreviewHost::hide()
     m_watchdog.stop();
     m_waiting = 0;
     lieOver(nullptr, nullptr);
+    if (m_helper) {
+        if (m_helperPopup)
+            ::ShowWindowAsync(m_helperPopup, SW_HIDE);
+        m_helper->hide();
+        m_helperIdle.start();
+        return;
+    }
     if (!m_worker)
         return;
     {
@@ -793,9 +935,14 @@ void PreviewHost::hide()
     m_worker->post(kHide);
 }
 
+HWND PreviewHost::popup() const
+{
+    return m_helper ? m_helperPopup : m_worker ? m_worker->popup.load() : nullptr;
+}
+
 std::optional<QRect> PreviewHost::visibleRect() const
 {
-    const HWND popup = m_worker ? m_worker->popup.load() : nullptr;
+    const HWND popup = this->popup();
     RECT rect {};
     if (!popup || !::IsWindowVisible(popup) || !::GetWindowRect(popup, &rect)) return {};
     return QRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
@@ -803,9 +950,9 @@ std::optional<QRect> PreviewHost::visibleRect() const
 
 bool PreviewHost::owns(HWND window) const
 {
-    if (!m_worker || !window)
+    if (!window || !(m_worker || m_helper))
         return false;
-    const HWND popup = m_worker->popup.load();
+    const HWND popup = this->popup();
     if (popup && (window == popup || ::GetAncestor(window, GA_ROOT) == popup))
         return true;
     // A window of the handler's program in front just after a file was
@@ -813,9 +960,12 @@ bool PreviewHost::owns(HWND window) const
     // too. Not later: the user's own Word window, clicked, is Word's.
     if (!m_since.isValid() || m_since.elapsed() > 8000)
         return false;
+    // (The process its page is in: prevhost.exe, WINWORD.EXE…)
+    const HWND page = popup ? ::GetWindow(popup, GW_CHILD) : nullptr;
     DWORD process = 0;
+    DWORD pages = 0;
     ::GetWindowThreadProcessId(window, &process);
-    if (process != 0 && process == m_worker->handlerProcess.load())
+    if (page && ::GetWindowThreadProcessId(page, &pages) && process != 0 && process == pages)
         return true;
     // Before its window is there (Excel shows its own for a moment as it
     // starts): by the program's name.

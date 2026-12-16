@@ -24,6 +24,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -385,6 +386,26 @@ private:
     QImage m_before;
 };
 
+namespace {
+
+// The documents' previewers in a process with the user's own rights, when
+// Win顺 has more than the desktop: nowhere else would it help. (With the
+// desktop an administrator's too, the built-in Administrator's or with UAC
+// off, Windows does find the user's classes.)
+win32::UniqueHandle startPreviewHelper(const QString& arguments)
+{
+    if (!integrity::processElevated() || !integrity::lowerThanOurs(::GetShellWindow()))
+        return {};
+    shell::StartFailure why;
+    win32::UniqueHandle process = shell::startUnelevated(
+        QDir::toNativeSeparators(QCoreApplication::applicationFilePath()).toStdWString(), arguments.toStdWString(), {}, &why);
+    if (!process.valid())
+        qWarning("Preview: its own process did not start (%s, error %lu)", why.step ? why.step : "", why.error);
+    return process;
+}
+
+} // namespace
+
 FilePreview::FilePreview(QObject* parent)
     : FilePreview(u"preview"_s, false, parent)
 {
@@ -395,7 +416,7 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
     , m_imageScheme(std::move(imageScheme))
     , m_embedded(embedded)
     , m_builtInOnly(embedded)
-    , m_host(std::make_unique<PreviewHost>())
+    , m_host(std::make_unique<PreviewHost>(&startPreviewHelper))
     , m_images(std::make_shared<Images>())
 {
     connect(m_host.get(), &PreviewHost::failed, this, &FilePreview::handlerFailed);

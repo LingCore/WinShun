@@ -29,6 +29,7 @@
 #include "SettingsCommand.h"
 #include "SystemCatalog.h"
 #include "platform/MessageWindow.h"
+#include "platform/PreviewHelper.h"
 #include "platform/Shell.h"
 #include "platform/ThreadQos.h"
 #include "platform/WinV.h"
@@ -254,6 +255,12 @@ int main(int argc, char* argv[])
                 ws::Settings::useProfile(QString::fromWCharArray(wide[i + 1]));
         }
         ::LocalFree(wide);
+    }
+    // Documents' previews for a copy run as administrator, with the user's own
+    // rights: no settings, no window system, nothing of what follows.
+    if (wideArgs.contains(u"--preview-helper"_s)) {
+        QCoreApplication helper(argc, argv);
+        return ws::runPreviewHelper(wideArgs);
     }
     const bool clipboardDisplay = ws::clipboardDisplayRequested(wideArgs);
     std::unique_ptr<ws::DisplayProfile> displayProfile;
