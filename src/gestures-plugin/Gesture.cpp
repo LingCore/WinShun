@@ -294,6 +294,16 @@ void setPlain(std::vector<Rule>& rules, const std::string& on, Action action)
 
 // ---- what is drawn ----
 
+namespace {
+
+// Of a stroke of a shape (Recognizer::shape): the most that the hooks about
+// it may be, and how much of it says where it goes: not the last of it, a
+// flick outwards is part of that end.
+constexpr double kFlick = 0.3;
+constexpr double kBody = 0.85;
+
+} // namespace
+
 void Recognizer::reset(int x, int y, int stroke)
 {
     m_x = m_startX = m_lastX = m_segmentX = m_left = m_right = x;
@@ -443,13 +453,21 @@ std::string Recognizer::loose() const
     return strokes(kLooseShare);
 }
 
-std::string Recognizer::slant() const
+std::vector<std::pair<int, int>> Recognizer::wholeTrail() const
 {
     if (m_trail.empty() || m_trail.size() > kTrailMost)
         return {};
     std::vector<std::pair<int, int>> points = m_trail;
     if (points.back() != std::pair {m_lastX, m_lastY})
         points.emplace_back(m_lastX, m_lastY);
+    return points;
+}
+
+std::string Recognizer::slant() const
+{
+    const std::vector<std::pair<int, int>> points = wholeTrail();
+    if (points.empty())
+        return {};
     const auto from = [&](std::size_t i) {
         return std::hypot(static_cast<double>(points[i].first - m_startX), static_cast<double>(points[i].second - m_startY));
     };
@@ -470,13 +488,10 @@ std::string Recognizer::slant() const
     double after = 0;
     for (std::size_t i = farthest + 1; i < points.size(); ++i)
         after += step(i);
-    constexpr double kFlick = 0.3; // of the stroke: the most a way back may be
     if (after > kFlick * reach)
         return {};
-    // Its direction, without the last of it (a flick outwards is part of
-    // that end), and straight that farthest: a ↓→ with arms alike ends 0.71 of
+    // Its direction, and straight that far: a ↓→ with arms alike ends 0.71 of
     // its way off, a curve less than this.
-    constexpr double kBody = 0.85;
     constexpr double kStraight = 0.92;
     std::size_t body = farthest;
     while (body > 1 && from(body) > kBody * reach)
@@ -495,6 +510,87 @@ std::string Recognizer::slant() const
     if (across * 1000 < along * 414)
         return {};
     return dx > 0 ? (dy > 0 ? "3" : "9") : (dy > 0 ? "1" : "7");
+}
+
+std::string Recognizer::vee() const
+{
+    const std::vector<std::pair<int, int>> points = wholeTrail();
+    if (points.empty())
+        return {};
+    const auto apart = [&](std::size_t a, std::size_t b) {
+        return std::hypot(static_cast<double>(points[a].first - points[b].first), static_cast<double>(points[a].second - points[b].second));
+    };
+    const auto way = [&](std::size_t from, std::size_t to) {
+        double gone = 0;
+        for (std::size_t i = from; i < to; ++i)
+            gone += apart(i, i + 1);
+        return gone;
+    };
+    // An arm is straight when it is nowhere off its line by more than a
+    // seventh of its length (a flat bottom or a bowl is), and does not go
+    // back and forth along it. Not by its way alone: a hand's shake makes
+    // that longer, and one V in thirty was none for it.
+    const auto straight = [&](std::size_t from, std::size_t to) {
+        const double length = apart(from, to);
+        if (length < 0.8 * way(from, to))
+            return false;
+        const double dx = points[to].first - points[from].first;
+        const double dy = points[to].second - points[from].second;
+        for (std::size_t i = from; i < to; ++i) {
+            const double off = dx * (points[i].second - points[from].second) - dy * (points[i].first - points[from].first);
+            if (std::abs(off) * 7 > length * length)
+                return false;
+        }
+        return true;
+    };
+    constexpr double kWidest = std::numbers::pi / 3; // off the vertical
+    constexpr double kAlike = std::numbers::pi / 6; // between one arm and the other: the two of a ↓→ are 90 degrees apart
+    for (const int down : {1, -1}) { // a V; one upside down
+        // Its tip, the lowest it went (the highest), and the arms' ends: the
+        // farthest from the tip on either side, what is beyond them a hook.
+        std::size_t tip = 0;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            if (points[i].second * down > points[tip].second * down)
+                tip = i;
+        }
+        std::size_t start = tip;
+        std::size_t end = tip;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            std::size_t& side = i < tip ? start : end;
+            if (apart(i, tip) > apart(side, tip))
+                side = i;
+        }
+        const double first = apart(start, tip);
+        const double second = apart(tip, end);
+        const double longer = std::max(first, second);
+        if (std::min(first, second) < std::max(2.0 * m_stroke, longer / 2))
+            continue;
+        if (way(0, start) + way(end, points.size() - 1) > kFlick * longer)
+            continue;
+        while (start + 1 < tip && apart(start, tip) > kBody * first)
+            ++start;
+        while (end - 1 > tip && apart(tip, end) > kBody * second)
+            --end;
+        if (!straight(start, tip) || !straight(tip, end))
+            continue;
+        // Off the vertical, to the right positive: an arm down to the right
+        // and one up to the right lean the same way.
+        const auto lean = [&](std::size_t from, std::size_t to) {
+            return std::atan2(static_cast<double>(points[to].first - points[from].first),
+                std::abs(static_cast<double>(points[to].second - points[from].second)));
+        };
+        const double in = lean(start, tip);
+        const double out = lean(tip, end);
+        if (in * out > 0 && std::max(std::abs(in), std::abs(out)) <= kWidest && std::abs(in - out) <= kAlike)
+            return down > 0 ? "DU" : "UD";
+    }
+    return {};
+}
+
+std::string Recognizer::shape() const
+{
+    std::string slanted = slant();
+    return slanted.empty() ? vee() : slanted;
 }
 
 std::string arrows(std::string_view gesture)
@@ -1507,10 +1603,10 @@ bool Rule::sameCase(const Rule& other) const
 }
 
 std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context,
-    const std::string& slant)
+    const std::string& shape)
 {
-    if (!slant.empty() && match(rules, slant, context))
-        return slant;
+    if (!shape.empty() && match(rules, shape, context))
+        return shape;
     if (loose.empty() || loose == gesture || match(rules, gesture, context) || !match(rules, loose, context))
         return gesture;
     return loose;
@@ -2144,9 +2240,13 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
     if ((m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing || m_state == State::Rocked)
         && btn != MouseButton::Any && btn != m_activeButton && m_chordButton == MouseButton::Any) {
         const bool tooLong = m_state == State::Gesturing && m_recognizer.tooLong();
-        const std::string strokeStr = (m_state == State::Gesturing && !tooLong) ? m_recognizer.gesture() : std::string();
+        std::string strokeStr = (m_state == State::Gesturing && !tooLong) ? m_recognizer.gesture() : std::string();
         Context ctx = context;
         ctx.button = m_activeButton;
+        if (m_state == State::Gesturing) {
+            if (const std::string vee = m_recognizer.vee(); !vee.empty() && chordMatches(settings.rules, vee, btn, ctx))
+                strokeStr = vee;
+        }
         if (!tooLong && chordMatches(settings.rules, strokeStr, btn, ctx)) {
             m_swallowedButtons |= buttonBit(btn);
             res.stopHoldTimer = true;
@@ -2209,7 +2309,7 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
                 m_recognizer.add(x, y);
                 res.gesture = m_recognizer.gesture();
                 res.loose = m_recognizer.loose();
-                res.slant = m_recognizer.slant();
+                res.shape = m_recognizer.shape();
             }
             res.swallow = true;
             break;
@@ -2259,7 +2359,7 @@ SessionResult GestureSession::onMove(int x, int y)
         res.button = m_activeButton;
         res.gesture = m_recognizer.gesture();
         res.loose = m_recognizer.loose();
-        res.slant = m_recognizer.slant();
+        res.shape = m_recognizer.shape();
     }
     return res;
 }

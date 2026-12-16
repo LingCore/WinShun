@@ -69,6 +69,16 @@ class GesturePadTest : public QObject {
 
 private slots:
 
+    // A V opened wide is recorded as what it is taken as when it is drawn: ↓↑.
+    void aWideVIsRecordedAsDownAndUp()
+    {
+        PadReader reader;
+        reader.begin(100, 100, 1);
+        for (int i = 1; i <= 100; ++i)
+            reader.add(100 + 3.4 * i, 100 + 4 * std::min(i, 100 - i));
+        QCOMPARE(reader.gesture(), u"DU"_s);
+    }
+
     // GitHub #604: every setting the window saves gets to Win顺. The trigger
     // buttons were left out of what the plugin read from the window's
     // lines: chosen there, they neither took effect nor were there the next

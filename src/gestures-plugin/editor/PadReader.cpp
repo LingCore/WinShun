@@ -172,11 +172,11 @@ std::string PadReader::buildGesture() const
 {
     if (tooLong())
         return {};
-    // One straight slanted stroke is a slant here (#616): drawn on the pad to
-    // be set, where the arrow shown says at once what it was read as.
-    const std::string slant = m_chordButton == gestures::MouseButton::Any ? m_recognizer.slant() : std::string();
+    // One straight slanted stroke is a slant here (#616), and a V ↓↑: drawn on
+    // the pad to be set, where the arrow shown says at once what it was read as.
+    const std::string shape = m_chordButton == gestures::MouseButton::Any ? m_recognizer.shape() : std::string();
     const std::string stroke = m_chordButton != gestures::MouseButton::Any ? m_chordStroke
-        : !slant.empty()                                                    ? slant
+        : !shape.empty()                                                    ? shape
                                                                             : m_recognizer.gesture();
     return gestures::formatGestureTrigger(effectiveTrigger(), stroke, m_chordButton, m_modifiers);
 }
@@ -291,7 +291,8 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
                 m_leftPrimaryChord = true;
             } else if (!m_recognizer.tooLong()) {
                 m_chordButton = *btn;
-                m_chordStroke = m_recognizer.gesture();
+                const std::string vee = m_recognizer.vee();
+                m_chordStroke = vee.empty() ? m_recognizer.gesture() : vee;
                 emit changed();
             }
         }
