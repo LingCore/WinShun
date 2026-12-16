@@ -68,8 +68,9 @@ class Build:
             elif what == "D" and rest:
                 target.needs += [n for n in rest.split(";") if n]
             elif what == "C" and rest:
-                for value in re.findall(r'="?([A-Za-z]:[^";]+)', rest):
-                    target.paths.append(Path(value))
+                for name, value in re.findall(r'(\w+)="?([A-Za-z]:[^";]+)', rest):
+                    if not name.startswith("QT_TESTCASE_"):  # Qt's own, for every test: all of tests/
+                        target.paths.append(Path(value))
         self.resources: dict[str, Path] | None = None
         self.by_name: dict[str, dict[str, list[str]]] = {}
 
@@ -532,16 +533,23 @@ class Runner:
 
     @staticmethod
     def file(path: str, files: set[str]) -> None:
+        """A file, or with a pattern at its end the names in a folder. A folder only asked after is nothing that changes."""
+        head, tail = os.path.split(path)
+        if "*" in tail or "?" in tail:
+            path = head
+        elif os.path.isdir(path):
+            return
         inside = os.path.relpath(path, ROOT).replace("\\", "/") if os.path.normcase(path).startswith(os.path.normcase(str(ROOT))) else ".."
         if not inside.startswith("..") and inside != "." and not os.path.normcase(path).startswith(os.path.normcase(str(BUILD))) \
-                and not inside.startswith((".git", "build/", "dist/", ".worktrees")):
-            files.add(inside.rstrip("*").rstrip("/"))
+                and inside.split("/")[0] not in (".git", "build", "dist", ".worktrees"):
+            files.add(inside)
 
     def below(self, path: Path, files: set[str]) -> None:
         if path.is_dir() and path != ROOT:
             for each in path.rglob("*"):
                 if "__pycache__" not in each.parts:
-                    self.file(str(each), files)
+                    self.file(str(each / "*" if each.is_dir() else each), files)
+            path = path / "*"
         self.file(str(path), files)
 
     def run(self, test: Test) -> Result:
@@ -581,29 +589,21 @@ class Runner:
         return result
 
 
-def wait_for_a_pause(pause: float = 5, at_most: float = 120) -> None:
-    """Until the user has not touched mouse or keyboard for some seconds; for two minutes at most."""
+def user_is_away(since: float = 60) -> bool:
+    """Nobody has touched mouse or keyboard for that many seconds."""
     class LastInput(ctypes.Structure):
         _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
 
-    end = time.monotonic() + at_most
     info = LastInput(8, 0)
-    while time.monotonic() < end and ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)) \
-            and (ctypes.windll.kernel32.GetTickCount() - info.tick) % (1 << 32) < pause * 1000:
-        time.sleep(0.5)
+    return bool(ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))) \
+        and (ctypes.windll.kernel32.GetTickCount() - info.tick) % (1 << 32) >= since * 1000
 
 
 def run_all(runner: Runner, tests: list[Test], jobs: int, said) -> list[Result]:
     """The long ones first; those that share something one after the other; then, alone, the ones that measure time and
-    the ones that need the front of the user's own desktop, from when nobody is typing."""
+    the ones that need the front of the user's own desktop, which are put off while somebody uses it."""
     last = {t: p[0][3] for t, p in runner.suite.store.passes.items() if p}
-    paused = threading.Event()
-
-    def run(test: Test) -> Result:
-        if test.real_desktop and not paused.is_set():
-            paused.set()
-            wait_for_a_pause()
-        return runner.run(test)
+    away = None
 
     single = sorted((t for t in tests if t.alone or t.real_desktop), key=lambda t: t.real_desktop)
     together = sorted((t for t in tests if t not in single), key=lambda t: -last.get(t.name, 5))
@@ -618,14 +618,19 @@ def run_all(runner: Runner, tests: list[Test], jobs: int, said) -> list[Result]:
                 if held.isdisjoint(test.locks):
                     together.remove(test)
                     held.update(test.locks)
-                    running[pool.submit(run, test)] = test
+                    running[pool.submit(runner.run, test)] = test
             done, _ = concurrent.futures.wait(running, return_when=concurrent.futures.FIRST_COMPLETED)
             for future in done:
                 held.difference_update(running.pop(future).locks)
                 results.append(future.result())
                 said(results[-1])
     for test in single:
-        results.append(run(test))
+        if test.real_desktop and away is None:
+            away = user_is_away()  # asked once: the tests press keys themselves
+        result = Result(test, "put off", 0, "") if test.real_desktop and not away else runner.run(test)
+        if test.real_desktop and result.outcome == "skipped":
+            result.outcome = "put off"  # it did not get the front: to be tried again
+        results.append(result)
         said(results[-1])
     return results
 
@@ -709,6 +714,8 @@ def main() -> int:
                 log.parent.mkdir(exist_ok=True)
                 log.write_text(result.output, encoding="utf-8")
                 return
+            if result.outcome == "put off":
+                return
             now.learn(result.things)
             store.keep(result.test.name, now.total(result.things) & MASK, result.test.key(), result.things, result.seconds,
                        result.output[:300] if result.outcome == "skipped" else "")
@@ -728,6 +735,8 @@ def main() -> int:
             failed = [r for r in results if r.outcome == "failed"]
             results = [r for r in results if r.outcome != "failed"]
         skipped = [r for r in results if r.outcome == "skipped"]
+        put_off = [r for r in results if r.outcome == "put off"]
+        results = [r for r in results if r.outcome != "put off"]
         contents.save()
         store.commit()
     finally:
@@ -741,6 +750,8 @@ def main() -> int:
     for r in skipped:
         print(f"skipped: {r.test.name}: {' '.join(r.output.split())[:200]}")
     clock(f"{len(results) - len(skipped)} passed, {len(skipped)} skipped, {len(failed)} failed")
+    if put_off:
+        print(f"put off to the next run, as these need the front and somebody's program has it: {', '.join(r.test.name for r in put_off)}")
     slow = sorted(results, key=lambda r: -r.seconds)[:5]
     if slow and slow[0].seconds > 10:
         print("slowest:", ", ".join(f"{r.test.name} {r.seconds:.0f} s" for r in slow))

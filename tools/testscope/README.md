@@ -13,7 +13,7 @@
 
 - 每个测试在自己的隐藏桌面上、用自己的临时文件夹，同时跑多个（默认 CPU 线程数的三分之一）；编译和测试都是低优先级，给正在用电脑的人让路。单项默认最多 60 秒，超时即结束。
 - 失败的再跑一次，第二次通过的标为 `unsteady`。输出在 `<构建目录>/test-failures/`。
-- 例外用 `tests/CMakeLists.txt` 里的 `winshun_test_label` 标出：要用真实桌面的（`desktop`）、量时间的（`alone`）、函数之间有依赖的（`whole`）。共用系统资源的用 ctest 的 `RESOURCE_LOCK`。
+- 例外用 `tests/CMakeLists.txt` 里的 `winshun_test_label` 标出：要用真实桌面的（`desktop`，会抢焦点，所以电脑空闲满 1 分钟才跑，否则推迟到下次并列出来）、量时间的（`alone`）、函数之间有依赖的（`whole`）。共用系统资源的用 ctest 的 `RESOURCE_LOCK`。
 
 ## 什么值得写成测试
 
