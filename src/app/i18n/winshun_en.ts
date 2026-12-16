@@ -5248,16 +5248,16 @@
         <translation>Restore default columns</translation>
     </message>
     <message>
-        <source>右键选择列；拖动表头调整顺序，拖动分隔线调整宽度</source>
-        <translation>Right-click to choose columns; drag headers to reorder or dividers to resize</translation>
+        <source>右键选择列；拖动表头调整顺序，拖动分隔线调整宽度，双击适合内容</source>
+        <translation>Right-click to choose columns; drag headers to reorder or dividers to resize; double-click a divider to fit the content</translation>
     </message>
     <message>
-        <source>拖动调整列宽</source>
-        <translation>Drag to resize column</translation>
+        <source>拖动调整列宽，双击适合内容</source>
+        <translation>Drag to resize column; double-click to fit the content</translation>
     </message>
     <message>
-        <source>文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度</source>
-        <translation>Folder sizes are index estimates and exclude unindexed content; drag a separator to resize</translation>
+        <source>文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度，双击适合内容</source>
+        <translation>Folder sizes are index estimates and exclude unindexed content; drag a separator to resize, double-click to fit the content</translation>
     </message>
     <message>
         <source>把常用的搜索条件存起来，点一下就套用，例如 %1 排除回收站</source>
@@ -19707,6 +19707,10 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>名称</source>
         <translation>Name</translation>
+    </message>
+    <message>
+        <source>匹配内容</source>
+        <translation>Match</translation>
     </message>
     <message>
         <source>路径</source>

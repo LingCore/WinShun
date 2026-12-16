@@ -33,6 +33,8 @@
 #include <QTimer>
 #include <miniz.h>
 
+#include <functional>
+
 using namespace Qt::StringLiterals;
 namespace ws::preview {
 namespace {
@@ -241,6 +243,87 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     auto* paneItem = named(window->contentItem(), u"contentPaneView"_s);
     check(u"pane_geometry"_s, paneItem && paneItem->isVisible() && paneItem->width() >= 320);
     check(u"hits_screenshot"_s, snap(u"hits"_s));
+    // 内容's table: the path column holds the path (the matching line used to take its place, and files of one
+    // name could not be told apart), the line has a column of its own with its place in the file, and a double
+    // click on a column's separator fits the column to what it shows.
+    {
+        auto* list = named(window->contentItem(), u"panelResultList"_s);
+        auto* current = list ? list->property("currentItem").value<QQuickItem*>() : nullptr;
+        const QModelIndex hit = launcher.results()->index(launcher.results()->indexOf(text));
+        const QString folder = launcher.results()->data(hit, ResultModel::FolderRole).toString();
+        const QString place = launcher.results()->data(hit, ResultModel::LocationRole).toString();
+        auto* pathText = current ? named(current, u"panelPathText"_s) : nullptr;
+        auto* lineText = current ? named(current, u"panelMatchText"_s) : nullptr;
+        auto* placeText = current ? named(current, u"panelMatchPlace"_s) : nullptr;
+        check(u"path_column_is_the_folder"_s, !folder.isEmpty() && pathText && pathText->property("text").toString() == folder);
+        check(u"match_column_has_the_line"_s, lineText && lineText->isVisible()
+            && lineText->property("text").toString().contains(u"needle", Qt::CaseInsensitive));
+        check(u"match_column_has_the_place"_s, !place.isEmpty() && placeText && placeText->isVisible()
+            && placeText->property("text").toString() == place);
+        // The place ("第 2 行") was in the 大小 column too: now only the matching line's column has it.
+        const std::function<int(QQuickItem*)> showing = [&](QQuickItem* item) {
+            int count = item->property("text").toString() == place ? 1 : 0;
+            for (auto* child : item->childItems())
+                count += showing(child);
+            return count;
+        };
+        check(u"size_column_does_not_repeat_the_place"_s, current && showing(current) == 1);
+        const auto widthOf = [&](const QString& id) {
+            for (const QVariant& column : launcher.panelColumns()->visibleColumns()) {
+                if (column.toMap().value(u"id"_s).toString() == id)
+                    return column.toMap().value(u"width"_s).toInt();
+            }
+            return -1;
+        };
+        const auto clickAt = [&](const QString& name, bool twice) {
+            auto* item = named(window->contentItem(), name);
+            if (!item) return false;
+            const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+            const auto send = [&](QEvent::Type type, Qt::MouseButtons held) {
+                QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, held, {});
+                QCoreApplication::sendEvent(window, &event);
+            };
+            send(QEvent::MouseButtonPress, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, {});
+            if (twice) { // as Qt gives the second press of a double click: the press, then the double click
+                send(QEvent::MouseButtonPress, Qt::LeftButton);
+                send(QEvent::MouseButtonDblClick, Qt::LeftButton);
+                send(QEvent::MouseButtonRelease, {});
+            }
+            wait(80);
+            return true;
+        };
+        const auto allPathsWhole = [&] {
+            auto* rows = list ? list->property("contentItem").value<QQuickItem*>() : nullptr;
+            int seen = 0;
+            for (auto* row : rows ? rows->childItems() : QList<QQuickItem*>()) {
+                auto* shown = named(row, u"panelPathText"_s);
+                if (!shown || !shown->isVisible()) continue;
+                ++seen;
+                if (shown->property("truncated").toBool()) return false;
+            }
+            return seen > 0;
+        };
+        const int sortBefore = launcher.panelSortKey();
+        check(u"match_header_is_there"_s, named(window->contentItem(), u"columnHeader-match"_s) != nullptr);
+        check(u"match_header_click_sorts_nothing"_s, clickAt(u"columnHeader-match"_s, false) && launcher.panelSortKey() == sortBefore);
+        launcher.panelColumns()->resize(u"path"_s, 120); // narrow: a folder of this temporary place never fits
+        wait(80);
+        const int pathBefore = widthOf(u"path"_s);
+        check(u"path_is_cut_before_fitting"_s, !allPathsWhole());
+        check(u"one_click_on_the_separator_keeps_the_width"_s, clickAt(u"columnResize-path"_s, false) && widthOf(u"path"_s) == pathBefore);
+        check(u"double_click_fits_the_path_column"_s, clickAt(u"columnResize-path"_s, true) && widthOf(u"path"_s) > pathBefore
+            && allPathsWhole());
+        check(u"fitted_column_stays_in_sight"_s, list && widthOf(u"path"_s) <= list->width());
+        check(u"fitted_screenshot"_s, snap(u"hits-fitted"_s));
+        const int fitted = widthOf(u"path"_s);
+        check(u"double_click_again_changes_nothing"_s, clickAt(u"columnResize-path"_s, true) && widthOf(u"path"_s) == fitted);
+        check(u"name_fits_by_double_click"_s, clickAt(u"columnResize-name"_s, true)
+            && widthOf(u"name"_s) >= 120 && list && widthOf(u"name"_s) <= list->width());
+        launcher.panelColumns()->resize(u"path"_s, 288);
+        launcher.panelColumns()->resize(u"name"_s, 280);
+        wait(80);
+    }
     pane->setFilter(u"region"_s, false, true, false);
     check(u"whole_word_refinement"_s, until([&] { return !pane->busy() && pane->hits()->rowCount() == 3; }));
     check(u"refinement_chip_count"_s, pane->terms().size() == 2 && pane->terms()[1].toMap().value(u"count"_s).toInt() == 1);
@@ -279,6 +362,12 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     check(u"version_invalidation"_s, until([&] { return !pane->busy() && termCount() == 2; }));
     pane->setOpened(false);
     check(u"closed_has_no_detail_work"_s, !pane->busy());
+    // The table alone, wide and at the narrowest the window goes: nothing cut that need not be, nothing over anything.
+    window->resize(1300, 820);
+    check(u"table_screenshot"_s, snap(u"table"_s));
+    window->resize(640, 520);
+    check(u"table_narrow_screenshot"_s, snap(u"table-narrow"_s));
+    window->resize(1300, 820);
     pane->setPreferredWidth(480);
     ContentPane restored(&index);
     restored.loadPreferences(temp.filePath(u"pane.ini"_s));

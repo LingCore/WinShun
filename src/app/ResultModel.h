@@ -152,6 +152,10 @@ public:
     // what is just before it (elide::shortenedHtml).
     Q_INVOKABLE static QString elidedHtml(const QString& text, const QVariantList& matches, qreal width, const QFont& font,
         const QColor& color, int weight = QFont::Bold);
+    // How wide, in `font`, the longest text a panel column (PanelColumns' id) shows in the first `maxRows`
+    // rows is: what a double click on its separator fits it to. Starts nothing: a folder's size not
+    // worked out yet counts for nothing.
+    Q_INVOKABLE qreal widestText(const QString& column, const QFont& font, int maxRows = 5000) const;
 
     void assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights = {}); // changes only the rows that differ
     void update(int row, const SearchResult& item);
@@ -209,6 +213,8 @@ signals:
     void elsewhereRowChanged();
 
 private:
+    // SizeRole's text; `work` false: never starts a folder's size (widestText).
+    QString sizeCell(const SearchResult& r, bool work) const;
     QString switchTitle(const SearchResult& r) const; // a switch row's title when it is not its name, else empty
     void keepSelectionInList(); // after rows went away
     void findElsewhere(); // after rows changed: elsewhereRow

@@ -5,9 +5,10 @@ import WinShun
 
 // One row of the search panel (Panel.qml): a line in columns, as a file
 // manager lists files: icon and name, the folder it is in (an app: where it
-// comes from; a content match: the matching line), its size, when it was
-// last written. The columns' places come from the panel (its header shows
-// them). Clicks, the menu, dragging out and the selection work as on a
+// comes from), its size, when it was last written; in 内容 also the matching
+// line with its place in the file, a column of its own so that the path stays
+// a path and files of one name can be told apart. The columns' places come
+// from the panel (its header shows them). Clicks, the menu, dragging out and the selection work as on a
 // ResultRow; the buttons a ResultRow shows are the menu's here.
 Item {
     id: row
@@ -51,9 +52,10 @@ Item {
     readonly property real pathX: columnX("path")
     readonly property real nameWidth: columnWidth("name")
     readonly property real pathWidth: columnWidth("path")
+    readonly property real matchX: columnX("match")
+    readonly property real matchWidth: columnWidth("match")
     property NameTip nameTip: null // the window's tip for a name or folder cut short
 
-    readonly property bool contentMode: line > 0
     readonly property bool current: ListView.isCurrentItem
     // Where the name starts: a rename's box has its text there, on the row below (GitHub #335).
     readonly property real nameLeft: title.x
@@ -76,14 +78,12 @@ Item {
 
     function onPixel(y) { return Math.round(y * row.dpr) / row.dpr }
 
-    // As ResultRow's: the whole name and folder (NameTip) when either is cut,
-    // or the folder is not shown (a content match shows its line there).
+    // As ResultRow's: the whole name and folder (NameTip) when either is cut.
     function cut(shown: string, whole: string): bool {
         return shown.split("…").length > whole.split("…").length
     }
     readonly property bool nameCut: title.truncated || cut(title.text, name)
-    readonly property bool folderCut: pathWidth > 0 && (contentMode ? folder.length > 0
-                                    : folderText.truncated || (folderText.marked && cut(folderText.text, folder)))
+    readonly property bool folderCut: pathWidth > 0 && (folderText.truncated || (folderText.marked && cut(folderText.text, folder)))
     readonly property bool wantsTip: nameTip !== null && (nameCut || folderCut) && area.containsMouse && !area.pressed
                                      && ((area.mouseX >= nameX && area.mouseX < nameX + nameWidth)
                                          || (area.mouseX >= pathX && area.mouseX < pathX + pathWidth))
@@ -194,18 +194,48 @@ Item {
         font.pixelSize: Theme.uiTitle
     }
 
-    Text { // the folder (or the matching line; an app's origin), its matches in sight
+    Text { // the folder (an app: its origin), its matches in sight
         id: folderText
-        readonly property bool marked: !row.contentMode && row.folderMatches.length > 0 && row.results !== null
+        objectName: "panelPathText"
+        readonly property bool marked: row.folderMatches.length > 0 && row.results !== null
         visible: row.pathWidth > 0
         x: row.pathX
         width: Math.max(0, row.pathWidth)
         y: row.onPixel((row.height - height) / 2)
-        text: row.contentMode ? row.snippetHtml
-            : marked ? row.results.elidedHtml(row.folder, row.folderMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
+        text: marked ? row.results.elidedHtml(row.folder, row.folderMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
             : row.folder
-        textFormat: row.contentMode || marked ? Text.StyledText : Text.PlainText
-        elide: row.contentMode || marked ? Text.ElideRight : Text.ElideMiddle
+        textFormat: marked ? Text.StyledText : Text.PlainText
+        elide: marked ? Text.ElideRight : Text.ElideMiddle
+        maximumLineCount: 1
+        color: Theme.subtext
+        font.pixelSize: Theme.uiBody
+    }
+
+    // 内容: where in the file ("第 3 行", "Sheet1 第 206 行"), then the line with the words in it.
+    Text {
+        id: placeText
+        objectName: "panelMatchPlace"
+        visible: row.matchWidth > 0 && row.location.length > 0
+        x: row.matchX
+        // A long sheet's name must not push its line out.
+        width: Math.min(implicitWidth, row.matchWidth * 0.5)
+        y: row.onPixel((row.height - height) / 2)
+        text: row.location
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: Theme.faint
+        font.pixelSize: Theme.uiBody
+    }
+    Text {
+        id: matchText
+        objectName: "panelMatchText"
+        visible: row.matchWidth > 0
+        x: row.matchX + (placeText.visible ? placeText.width + 8 : 0)
+        width: Math.max(0, row.matchWidth - (placeText.visible ? placeText.width + 8 : 0))
+        y: row.onPixel((row.height - height) / 2)
+        text: row.snippetHtml
+        textFormat: Text.StyledText
+        elide: Text.ElideRight
         maximumLineCount: 1
         color: Theme.subtext
         font.pixelSize: Theme.uiBody
@@ -216,7 +246,7 @@ Item {
         delegate: Text {
             required property var modelData
             readonly property string columnId: modelData.id
-            visible: columnId !== "name" && columnId !== "path"
+            visible: columnId !== "name" && columnId !== "path" && columnId !== "match"
             x: row.columnX(columnId)
             width: Math.max(0, row.columnWidth(columnId))
             y: row.onPixel((row.height - height) / 2)
@@ -225,7 +255,7 @@ Item {
                 switch (columnId) {
                 case "size":
                     return row.plugin ? row.size
-                        : row.contentMode ? row.location : row.isApp ? ""
+                        : row.isApp ? ""
                         : row.offline ? qsTr("离线") : row.missing ? qsTr("已不存在") : row.size
                 case "modified": return row.modifiedDate
                 case "created": return row.createdDate

@@ -1884,6 +1884,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     pump(250);
     settle(panelWindow);
     check(saveGrab(panelWindow, output.filePath(u"panel-default.png"_s)), "could not render default panel");
+    check(!visualNamed(panelWindow->contentItem(), u"columnHeader-match"_s), "匹配内容 shown outside the 内容 list");
     // The 自定义 size boxes (GitHub #394): "40 kb" taken, what cannot be read marked.
     launcher.setSizeRange(u"40 kb"_s, u"abc"_s);
     settle(panelWindow);

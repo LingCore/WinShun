@@ -4,6 +4,7 @@
 #include "platform/IniStore.h"
 
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -72,6 +73,81 @@ private slots:
         QCOMPARE(repaired.visibleColumns().size(), 4);
         QVERIFY(ini::flush(std::chrono::seconds(10))); // written on ini::write()'s thread
         QCOMPARE(QSettings(file, QSettings::IniFormat).value(u"Other/Keep"_s).toInt(), 42);
+    }
+
+    static QStringList ids(const QVariantList& columns)
+    {
+        QStringList out;
+        for (const QVariant& column : columns)
+            out << column.toMap().value(u"id"_s).toString();
+        return out;
+    }
+
+    // 匹配内容 (the line a content search found, with its place) is the 内容 list's alone: listed, drawn
+    // and moved among the columns that list has, never in another's.
+    void matchColumnIsContentOnly()
+    {
+        PanelColumns columns;
+        columns.reset();
+        QCOMPARE(ids(columns.visibleColumns()), (QStringList {u"name"_s, u"path"_s, u"size"_s, u"modified"_s}));
+        for (const QVariant& column : columns.availableColumns())
+            QVERIFY(column.toMap().value(u"id"_s).toString() != u"match");
+        columns.setContentScope(true);
+        QCOMPARE(ids(columns.visibleColumns()), (QStringList {u"name"_s, u"path"_s, u"match"_s, u"size"_s, u"modified"_s}));
+        QCOMPARE(columns.visibleColumns()[2].toMap().value(u"sort"_s).toInt(), 0); // no order of its own
+        QStringList listed;
+        for (const QVariant& column : columns.availableColumns())
+            listed << column.toMap().value(u"id"_s).toString();
+        QVERIFY(listed.contains(u"match"_s));
+        // Indices count what the list shows: "size" to the front of "path", 匹配内容 behind them.
+        columns.move(3, 1);
+        QCOMPARE(ids(columns.visibleColumns()), (QStringList {u"name"_s, u"size"_s, u"path"_s, u"match"_s, u"modified"_s}));
+        // Out of 内容 the same order, 匹配内容 not there; a move there leaves its place alone.
+        columns.setContentScope(false);
+        QCOMPARE(ids(columns.visibleColumns()), (QStringList {u"name"_s, u"size"_s, u"path"_s, u"modified"_s}));
+        columns.move(2, 1);
+        columns.setContentScope(true);
+        QCOMPARE(ids(columns.visibleColumns()), (QStringList {u"name"_s, u"path"_s, u"size"_s, u"match"_s, u"modified"_s}));
+    }
+
+    // Lists saved before 匹配内容 get it once, after the path; one saved without it since (the user took it off) stays.
+    void matchColumnForOldLists()
+    {
+        QTemporaryDir profile;
+        const QString file = profile.filePath(u"WinShun.ini"_s);
+        QSettings(file, QSettings::IniFormat).setValue(u"Panel/Columns"_s, u"name:300,path:250,size:96,modified:168"_s);
+        PanelColumns old;
+        old.load(file);
+        old.setContentScope(true);
+        QCOMPARE(ids(old.visibleColumns()), (QStringList {u"name"_s, u"path"_s, u"match"_s, u"size"_s, u"modified"_s}));
+        QCOMPARE(old.visibleColumns()[0].toMap().value(u"width"_s).toInt(), 300); // the rest as it was
+        QCOMPARE(old.visibleColumns()[1].toMap().value(u"width"_s).toInt(), 250);
+        old.toggle(u"match"_s); // taken off
+        QVERIFY(ini::flush(std::chrono::seconds(10)));
+        PanelColumns later;
+        later.load(file);
+        later.setContentScope(true);
+        QCOMPARE(ids(later.visibleColumns()), (QStringList {u"name"_s, u"path"_s, u"size"_s, u"modified"_s}));
+        later.toggle(u"match"_s); // put back
+        QVERIFY(ids(later.visibleColumns()).contains(u"match"_s));
+        QVERIFY(ini::flush(std::chrono::seconds(10))); // before the folder goes
+    }
+
+    // A separator let go where it was, or double-clicked on a column already fitted, writes and tells nothing.
+    void sameWidthIsNotAChange()
+    {
+        PanelColumns columns;
+        columns.reset();
+        QSignalSpy changed(&columns, &PanelColumns::changed);
+        columns.resize(u"path"_s, 288);
+        QCOMPARE(changed.count(), 0);
+        columns.resize(u"path"_s, 300);
+        QCOMPARE(changed.count(), 1);
+        columns.resize(u"path"_s, 1);
+        QCOMPARE(columns.visibleColumns()[1].toMap().value(u"width"_s).toInt(), 120); // the column's least
+        QCOMPARE(changed.count(), 2);
+        columns.resize(u"path"_s, 5);
+        QCOMPARE(changed.count(), 2);
     }
 
     void metadataSort()

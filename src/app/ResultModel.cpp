@@ -29,11 +29,13 @@
 
 #include <QGuiApplication>
 #include <QFileInfo>
+#include <QFontMetricsF>
 #include <QLocale>
 #include <QStyleHints>
 #include <QTime>
 
 #include <algorithm>
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -613,15 +615,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
             return QString();
         return QDateTime::fromSecsSinceEpoch(r->modified).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
     case SizeRole:
-        // A folder's: as the sort by size found it (GitHub #701), else worked
-        // out for the panel's rows.
-        if (r->isDir && !r->offline && !r->missing) {
-            if (r->size >= 0)
-                return FolderSizes::estimateText(static_cast<std::uint64_t>(r->size));
-            if (m_folderSizesEnabled && m_folderSizes)
-                return m_folderSizes->text(r->path);
-        }
-        return (r->isApp() && !r->isPlugin()) || r->isDir || r->size < 0 ? QString() : sizeText(static_cast<std::uint64_t>(r->size));
+        return sizeCell(*r, true);
     case OfflineRole:
         return r->offline;
     case PluginRole:
@@ -770,6 +764,58 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {PluginCopiesRole, "pluginCopies"},
         {FolderAwayRole, "folderAway"},
     };
+}
+
+QString ResultModel::sizeCell(const SearchResult& r, bool work) const
+{
+    // A folder's: as the sort by size found it (GitHub #701), else worked
+    // out for the panel's rows.
+    if (r.isDir && !r.offline && !r.missing) {
+        if (r.size >= 0)
+            return FolderSizes::estimateText(static_cast<std::uint64_t>(r.size));
+        if (work && m_folderSizesEnabled && m_folderSizes)
+            return m_folderSizes->text(r.path);
+    }
+    return (r.isApp() && !r.isPlugin()) || r.isDir || r.size < 0 ? QString() : sizeText(static_cast<std::uint64_t>(r.size));
+}
+
+qreal ResultModel::widestText(const QString& column, const QFont& font, int maxRows) const
+{
+    const QFontMetricsF metrics(font);
+    const auto role = [&]() -> std::optional<int> {
+        if (column == u"name")
+            return NameRole;
+        if (column == u"path")
+            return FolderRole;
+        if (column == u"modified")
+            return ModifiedDateRole;
+        if (column == u"created")
+            return CreatedDateRole;
+        if (column == u"type")
+            return TypeNameRole;
+        if (column == u"folder")
+            return FolderNameRole;
+        if (column == u"source")
+            return SourceRole;
+        return std::nullopt;
+    }();
+    constexpr qreal kLocationGap = 8; // PanelRow.qml: between a match's place ("第 3 行") and its line
+    qreal widest = 0;
+    const int rows = std::min(count(), maxRows);
+    for (int i = 0; i < rows; ++i) {
+        const SearchResult* r = at(i);
+        qreal width = 0;
+        if (role)
+            width = metrics.horizontalAdvance(data(index(i), *role).toString());
+        else if (column == u"size")
+            width = metrics.horizontalAdvance(sizeCell(*r, false)); // folders not worked out yet are left out: nothing here starts that work
+        else if (column == u"match") {
+            const QString where = location(*r);
+            width = metrics.horizontalAdvance(r->snippet) + (where.isEmpty() ? 0 : metrics.horizontalAdvance(where) + kLocationGap);
+        }
+        widest = std::max(widest, width);
+    }
+    return widest;
 }
 
 QString ResultModel::pathAt(int row) const

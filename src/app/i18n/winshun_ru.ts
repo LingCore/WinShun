@@ -2579,7 +2579,7 @@
     </message>
     <message>
         <source>收起内容详情</source>
-        <translation>Скрыть подробности</translation>
+        <translation>Скрыть детали</translation>
     </message>
     <message>
         <source>摘要</source>
@@ -5259,16 +5259,16 @@
         <translation>Сбросить столбцы</translation>
     </message>
     <message>
-        <source>右键选择列；拖动表头调整顺序，拖动分隔线调整宽度</source>
-        <translation>ПКМ для выбора столбцов; перетащите заголовок для сортировки или разделитель для изменения размера</translation>
+        <source>右键选择列；拖动表头调整顺序，拖动分隔线调整宽度，双击适合内容</source>
+        <translation>ПКМ для выбора столбцов; перетащите заголовок для сортировки или разделитель для изменения размера; двойной щелчок по разделителю — по ширине содержимого</translation>
     </message>
     <message>
-        <source>拖动调整列宽</source>
-        <translation>Перетащите, чтобы изменить ширину столбца</translation>
+        <source>拖动调整列宽，双击适合内容</source>
+        <translation>Перетащите, чтобы изменить ширину столбца; двойной щелчок — по ширине содержимого</translation>
     </message>
     <message>
-        <source>文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度</source>
-        <translation>Размер папок оценивается по индексу и не включает неиндексированное содержимое; перетащите разделитель для изменения ширины</translation>
+        <source>文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度，双击适合内容</source>
+        <translation>Размер папок оценивается по индексу и не включает неиндексированное содержимое; перетащите разделитель для изменения ширины, двойной щелчок — по содержимому</translation>
     </message>
     <message>
         <source>把常用的搜索条件存起来，点一下就套用，例如 %1 排除回收站</source>
@@ -5276,11 +5276,11 @@
     </message>
     <message>
         <source>收起内容详情</source>
-        <translation>Скрыть подробности</translation>
+        <translation>Скрыть детали</translation>
     </message>
     <message>
         <source>显示内容详情</source>
-        <translation>Показать подробности</translation>
+        <translation>Показать детали</translation>
     </message>
     <message>
         <source>输入名称或拼音，或加筛选条件</source>
@@ -19841,6 +19841,10 @@
     <message>
         <source>名称</source>
         <translation>Имя</translation>
+    </message>
+    <message>
+        <source>匹配内容</source>
+        <translation>Совпадение</translation>
     </message>
     <message>
         <source>路径</source>

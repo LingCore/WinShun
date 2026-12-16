@@ -211,6 +211,24 @@ Item {
     function columnX(id) { return columnLayout[id] ? columnLayout[id].x : 0 }
     function columnWidth(id) { return columnLayout[id] ? columnLayout[id].width : 0 }
 
+    // The list has the columns it has in the scope showing: 匹配内容 only in 内容.
+    Binding { target: panel.launcher.panelColumns; property: "contentScope"; value: panel.contentMode }
+
+    // The width a column fits its rows at (a double click on its separator): the longest value among
+    // the first rows, the heading (`headingWidth`) if that is longer, and the 24 the rows keep clear
+    // of both its edges (PanelRow); no wider than the list, so that it is all in sight whatever it
+    // was. The same fonts as the rows' (PanelRow).
+    TextMetrics { id: bodyFont; font.pixelSize: Theme.uiBody }
+    TextMetrics { id: titleFont; font.pixelSize: Theme.uiTitle }
+    function fittedWidth(id, headingWidth) {
+        const name = id === "name"
+        const text = panel.launcher.results.widestText(id, name ? titleFont.font : bodyFont.font)
+        const icon = name ? 28 : 0 // the file's icon before its name
+        const slack = 4 // the matches' bold, rounding
+        const wanted = Math.max(text > 0 ? text + icon + slack : 0, headingWidth) + 24
+        return Math.ceil(Math.min(wanted, Math.max(list.width, 120)))
+    }
+
     // The columns menu is the launcher's own ContextMenu (a topmost window of its
     // own): Controls' Menu with Popup.Window opened behind the topmost launcher.
     // Main.qml forwards the keys to it (handleKey) and closes it with the others.
@@ -1120,13 +1138,14 @@ Item {
         id: header
 
         property string text
-        property int key // ws::SortKey
+        property int key // ws::SortKey; 0: the column has no order of its own (匹配内容)
         property string columnId
         property int columnIndex
         property int minimumWidth: 72
         property bool alignRight: false
         property bool showSeparator: true
-        readonly property bool active: panel.launcher.panelSortKey === key
+        readonly property bool sortable: key > 0
+        readonly property bool active: sortable && panel.launcher.panelSortKey === key
 
         height: parent.height
         Accessible.role: Accessible.Button
@@ -1138,7 +1157,7 @@ Item {
         function activate(event) {
             if (panel.columnMenuOpen)
                 panel.keyPressed(event)
-            else
+            else if (sortable)
                 panel.launcher.sortBy(key)
         }
         Keys.onMenuPressed: panel.openColumns(mapToGlobal(0, height), true)
@@ -1188,7 +1207,7 @@ Item {
             id: headerArea
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: header.sortable ? Qt.PointingHandCursor : Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             property real pressedX: 0
             property bool dragging: false
@@ -1221,7 +1240,7 @@ Item {
             onClicked: (mouse) => {
                 if (mouse.button === Qt.RightButton)
                     panel.openColumns(mapToGlobal(mouse.x, mouse.y))
-                else if (!dragging)
+                else if (!dragging && header.sortable)
                     panel.launcher.sortBy(header.key)
             }
         }
@@ -1229,8 +1248,8 @@ Item {
             target: headerArea.containsMouse && !headerArea.pressed ? header : null
             delay: 900
             text: header.columnId === "size"
-                ? qsTr("文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度")
-                : qsTr("右键选择列；拖动表头调整顺序，拖动分隔线调整宽度")
+                ? qsTr("文件夹大小按索引估算，不包含未索引内容；拖动分隔线调整宽度，双击适合内容")
+                : qsTr("右键选择列；拖动表头调整顺序，拖动分隔线调整宽度，双击适合内容")
         }
         MouseArea {
             id: resizeArea
@@ -1243,7 +1262,9 @@ Item {
             cursorShape: Qt.SizeHorCursor
             property real startX: 0
             property real startWidth: 0
+            property bool fitted: false // the double click fitted it: the release after it keeps that
             onPressed: (mouse) => {
+                fitted = false
                 startX = mapToGlobal(mouse.x, mouse.y).x
                 startWidth = panel.columnWidth(header.columnId)
                 panel.resizingWidth = startWidth
@@ -1256,9 +1277,16 @@ Item {
             onReleased: {
                 const width = panel.resizingWidth
                 panel.resizingColumn = ""
-                panel.launcher.panelColumns.resize(header.columnId, width)
+                if (!fitted)
+                    panel.launcher.panelColumns.resize(header.columnId, width)
             }
             onCanceled: panel.resizingColumn = ""
+            // As wide as its longest value, the heading too (its arrow with it): Explorer's and Excel's way.
+            onDoubleClicked: {
+                fitted = true
+                panel.resizingColumn = ""
+                panel.launcher.panelColumns.resize(header.columnId, panel.fittedWidth(header.columnId, headerText.implicitWidth + 14))
+            }
 
             Rectangle {
                 readonly property bool highlighted: resizeArea.containsMouse || resizeArea.pressed
@@ -1272,7 +1300,7 @@ Item {
             }
             HoverTip {
                 target: resizeArea.containsMouse && !resizeArea.pressed ? resizeArea : null
-                text: qsTr("拖动调整列宽")
+                text: qsTr("拖动调整列宽，双击适合内容")
             }
         }
     }

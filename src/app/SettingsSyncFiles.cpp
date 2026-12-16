@@ -54,7 +54,7 @@ constexpr const char16_t* kLocalKeys[] {
     u"Launcher/FolderMenuOpusBefore", u"Launcher/FolderMenuOpusMiddleBefore", u"Launcher/FolderMenuOpusSingleMiddleBefore",
     u"Capture/PrintScreenBefore", u"Capture/Enabled",
     // its screen and graphics, and where its panel's parts are
-    u"Launcher/Renderer", u"Appearance/UiSize", u"Clipboard/UiSize", u"Panel/Columns", u"Panel/SidebarVisible",
+    u"Launcher/Renderer", u"Appearance/UiSize", u"Clipboard/UiSize", u"Panel/Columns", u"Panel/ColumnsRevision", u"Panel/SidebarVisible",
     u"Panel/FiltersOnTop",
     // the id of a group in its own clipboard history; once-only notes
     u"Clipboard/OpenTab", u"Launcher/ShortcutAgain",
