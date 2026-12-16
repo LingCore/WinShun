@@ -152,7 +152,7 @@ Item {
         anchors.left: order.visible ? order.right : parent.left
         anchors.leftMargin: order.visible ? 14 : 18
         anchors.right: hints.left
-        anchors.rightMargin: 12
+        anchors.rightMargin: 12 + (flashLink.visible ? flashLink.linkWidth + 10 : 0)
         anchors.verticalCenter: parent.verticalCenter
         text: footer.shownStatus
         textFormat: Text.PlainText // may name a file
@@ -160,6 +160,33 @@ Item {
         font.pixelSize: footer.compact ? 12 : Theme.uiBody
         font.features: footer.launcher.statusText.length > 0 ? ({}) : ({ "tnum": 1 })
         elide: Text.ElideRight
+    }
+
+    // A message that can be acted on (Launcher.flashActionText): its link right
+    // after the words, accent on the plain bar as the hint rows' links are. The
+    // mouse's; the same is in the settings.
+    Text {
+        id: flashLink
+        objectName: "footerFlashAction"
+        readonly property real linkWidth: Math.ceil(implicitWidth) // whole pixels: what is laid out by it stays sharp
+        visible: footer.launcher.flashActionText.length > 0
+        anchors.left: status.left
+        anchors.leftMargin: Math.ceil(status.contentWidth) + 10
+        anchors.verticalCenter: parent.verticalCenter
+        text: footer.launcher.flashActionText
+        color: Theme.accent
+        font.pixelSize: status.font.pixelSize
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: footer.launcher.takeFlashAction()
+
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -6 // a small word to hit
+            cursorShape: Qt.PointingHandCursor
+            onClicked: footer.launcher.takeFlashAction()
+        }
+        Component.onCompleted: footer.frame.addControl(flashLink) // a button, not part of the drag area
     }
 
     // A few choices side by side, on the style's segmented part (role "sort").
@@ -388,7 +415,7 @@ Item {
         // is the way back out, GitHub #361). Mostly there is none, and all
         // show. Worked out from the full widths, not the laid-out ones, which
         // depend on it.
-        readonly property real statusNeeds: Math.ceil(statusMetrics.advanceWidth)
+        readonly property real statusNeeds: Math.ceil(statusMetrics.advanceWidth) + (flashLink.visible ? flashLink.linkWidth + 10 : 0)
         readonly property real statusRoom: footer.hintsRight - (order.visible ? 16 + order.width + 14 : 18) - 12
         function widthOf(shown) { // these hints side by side; Tab's only when it has something to say
             const widths = shown.map(h => h === tabHint && !tabHint.wanted ? 0 : h.fullWidth).filter(w => w > 0)

@@ -2196,6 +2196,67 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
     auto* panelHistory = item(window->contentItem(), u"panelHistoryButton"_s);
     check(launcher.queryHistoryCount() == 0 && !launcher.queryHistoryEnabled() && panelHistory && !panelHistory->isVisible(),
         u"history disabled hides the control and saves no queries"_s);
+    { // Expanded by hand from a box the shortcut opened, with pressing it again closing: the footer says that
+      // pressing it again can expand, with a link that turns it on (Launcher::tellExpandHint), at most twice.
+        launcher.setSwitches(nullptr, profile.filePath(u"hints.ini"_s)); // where the count is kept
+        QObject::connect(&launcher, &Launcher::panelToggleRequested, &launcher, [&] { launcher.setPanel(!launcher.panel()); });
+        int asked = 0;
+        QObject::connect(&launcher, &Launcher::expandOnAgainRequested, &launcher, [&] { ++asked; });
+        auto* link = item(window->contentItem(), u"footerFlashAction"_s);
+        check(link != nullptr, u"the footer has a link for a message that can be acted on"_s);
+        const auto told = [&] { return link && link->isVisible() && !launcher.flashActionText().isEmpty(); };
+        const auto expandBy = [&](bool byShortcut, bool againExpands, int width = 1100) {
+            launcher.setPanel(false);
+            launcher.setOpenedByShortcut(byShortcut, againExpands);
+            window->resize(width, 650);
+            settle(window);
+            launcher.togglePanel(); // Ctrl+E and the button
+            settle(window);
+        };
+        expandBy(false, false);
+        check(launcher.panel() && !told(), u"a box the tray opened says nothing of the shortcut"_s);
+        expandBy(true, true);
+        check(launcher.panel() && !told(), u"nor one whose shortcut expands when pressed again"_s);
+        expandBy(true, false);
+        check(launcher.panel() && told() && launcher.statusText().contains(u"Esc"), u"expanded by hand, the footer says pressing again can"_s);
+        check(window->grabWindow().save(output.filePath(u"expand-hint.png"_s)), u"capture the footer's hint"_s);
+        {
+            const QPointF at = link->mapToScene(QPointF(link->width() / 2, link->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window);
+        }
+        check(asked == 1 && !told() && launcher.statusText().isEmpty(), u"its link asks for it once and takes the words away"_s);
+        expandBy(true, false);
+        check(launcher.panel() && !told(), u"what was turned on is not told again"_s);
+        // As narrow as the panel goes (Main.qml's minimumWidth): the words are whole, and the link beside them.
+        launcher.setSwitches(nullptr, profile.filePath(u"hints-narrow.ini"_s));
+        expandBy(true, false, 640);
+        auto* status = item(window->contentItem(), u"footerStatus"_s);
+        auto* keyHints = item(window->contentItem(), u"footerKeyHints"_s);
+        const double linkRight = link->mapToScene(QPointF(link->width(), 0)).x();
+        const double hintsLeft = keyHints && keyHints->isVisible() && keyHints->width() > 0 ? keyHints->mapToScene(QPointF(0, 0)).x()
+                                                                                          : static_cast<double>(window->width());
+        check(told() && status && !status->property("truncated").toBool() && linkRight <= hintsLeft,
+            u"in the narrowest panel the hint is not cut off (link ends at %1, the key hints begin at %2)"_s.arg(linkRight).arg(hintsLeft));
+        check(window->grabWindow().save(output.filePath(u"expand-hint-narrow.png"_s)), u"capture the narrow footer"_s);
+        // What App::expandOnAgain says once the link is taken, in the same width.
+        launcher.flash(QCoreApplication::translate("ws::App", "已启用：呼出键再按一次展开，Esc 关闭（设置里可改回）"),
+            std::chrono::seconds(8));
+        settle(window);
+        check(status && !status->property("truncated").toBool() && !told(), u"and what it says once it is turned on is not cut off either"_s);
+        check(window->grabWindow().save(output.filePath(u"expand-hint-set-narrow.png"_s)), u"capture the narrow footer after it"_s);
+        // Two hints at most, with the link not taken: a second box (a new count), then the third time nothing.
+        launcher.setSwitches(nullptr, profile.filePath(u"hints-twice.ini"_s));
+        int shown = 0;
+        for (int i = 0; i < 4; ++i) {
+            expandBy(true, false);
+            shown += told() ? 1 : 0;
+        }
+        check(shown == 2, u"the hint comes twice and no more: %1"_s.arg(shown));
+    }
     check(!window->isActive(), u"search probes never activate the native window"_s);
     window->hide();
     QFile file(output.filePath(u"search-experience.json"_s));

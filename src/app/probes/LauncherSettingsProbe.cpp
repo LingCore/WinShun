@@ -6,6 +6,8 @@
 #include "PastePlainProbe.h"
 #include "PinnedStacking.h"
 #include "Placement.h"
+#include "Settings.h"
+#include "SettingsEditor.h"
 #include "TriggerJournal.h"
 #include "WindowFrame.h"
 #include "platform/DragOut.h"
@@ -18,6 +20,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -407,6 +410,107 @@ struct LauncherSettingsProbe {
         }
     };
 
+    static QQuickItem* itemNamed(QQuickItem* root, const QString& name)
+    {
+        if (!root)
+            return nullptr;
+        if (root->objectName() == name)
+            return root;
+        for (QQuickItem* child : root->childItems())
+            if (QQuickItem* found = itemNamed(child, name))
+                return found;
+        return nullptr;
+    }
+
+    // --expand-hint-check: see the header. Keys and the mouse go to the window as events, the shortcut's presses
+    // to App::toggleLauncher as the double tap's do; the settings are the profile's own, which goes after.
+    static bool runExpandHint(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonArray steps;
+        const auto check = [&](const char* what, bool condition) {
+            steps.append(QJsonObject {{u"what"_s, QString::fromUtf8(what)}, {u"ok"_s, condition}});
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "expand-hint: FAILED: %s\n", what);
+            }
+        };
+        Launcher* launcher = app.m_launcher.get();
+        const auto closed = [&] {
+            app.hideLauncher();
+            pump(700);
+        };
+        const auto told = [&] {
+            QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerFlashAction"_s);
+            return link && link->isVisible() && !launcher->flashActionText().isEmpty();
+        };
+        const auto ctrlE = [&] { // Main.qml's Key_E, from the field that has the keyboard
+            QQuickItem* field = itemNamed(app.m_window->contentItem(), u"searchField"_s);
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier);
+            if (field)
+                QCoreApplication::sendEvent(field, &press);
+            pump(700);
+        };
+        const auto shortcut = [&] { // a double tap, long enough after the window came to have been seen
+            app.toggleLauncher(true, std::nullopt);
+            pump(900);
+        };
+        const auto savedAgain = [&] {
+            QFile file(Settings::filePath());
+            return file.open(QIODevice::ReadOnly) && file.readAll().contains("ShortcutAgain=panel");
+        };
+
+        app.m_settings.shortcutAgain = u"close"_s;
+        app.m_settings.clearOnOpen = false;
+        // Opened as the tray opens it: no word about a shortcut that did not open it.
+        app.showLauncher();
+        pump(900);
+        check("opened from the tray, the box is the box", windowShown(app.m_window) && !launcher->panel());
+        ctrlE();
+        check("Ctrl+E expands it with no hint", launcher->panel() && !told());
+        closed();
+        // Opened by the shortcut, pressing again closing: Ctrl+E expands and the footer says so.
+        shortcut();
+        check("opened by the shortcut, the box is the box", windowShown(app.m_window) && !launcher->panel());
+        launcher->setQuery(u"win"_s);
+        pump(300);
+        ctrlE();
+        check("Ctrl+E expands it, and the footer says pressing again can, with the link", launcher->panel() && told());
+        QImage shot = app.m_window->grabWindow();
+        check("the picture is saved", shot.save(output.filePath(u"expand-hint.png"_s)));
+        if (QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerFlashAction"_s); link && told()) {
+            const QPointF at = link->mapToScene(QPointF(link->width() / 2, link->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, at, app.m_window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, app.m_window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(app.m_window, &press);
+            QCoreApplication::sendEvent(app.m_window, &release);
+            pump(500);
+        }
+        check("its link sets it: kept in the settings, and the footer says what changed",
+            app.m_settings.shortcutAgain == u"panel" && savedAgain() && !told() && launcher->statusText().contains(u"Esc"));
+        check("a settings window made later starts from it", !app.m_settingsEditor || app.m_settingsEditor->shortcutAgain() == u"panel");
+        closed();
+        // Now pressing the shortcut again expands the box instead of closing it.
+        shortcut();
+        check("opened by the shortcut again, still the box", windowShown(app.m_window) && !launcher->panel());
+        shortcut();
+        check("pressed again, the box becomes the panel", windowShown(app.m_window) && launcher->panel());
+        shortcut();
+        check("and pressed again, the panel closes", !windowShown(app.m_window));
+
+        QFile file(output.filePath(u"expand-hint.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly)
+            && file.write(QJsonDocument(QJsonObject {{u"passed"_s, ok}, {u"steps"_s, steps}}).toJson()) > 0;
+        std::fprintf(stderr, "expand-hint: %s (%d checks)\n", ok ? "passed" : "FAILED", int(steps.size()));
+        return ok && saved;
+    }
+
     // --drag-refresh-check: see the header. The mouse is pressed and moved for
     // real, on the launcher's own row and nowhere else, and let go over the
     // launcher, which takes no drop: nothing is copied or moved.
@@ -605,6 +709,11 @@ struct LauncherSettingsProbe {
 bool checkDragRefresh(App& app, const QStringList&, const QDir& output)
 {
     return LauncherSettingsProbe::runDragRefresh(app, output);
+}
+
+bool checkExpandHint(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runExpandHint(app, output);
 }
 
 } // namespace ws::preview

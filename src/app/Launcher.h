@@ -107,6 +107,9 @@ class Launcher : public QObject {
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
+    // The word that goes with the status when it can be acted on (the footer's
+    // link, takeFlashAction); empty for every other message.
+    Q_PROPERTY(QString flashActionText READ flashActionText NOTIFY statusChanged FINAL)
     // The sign of a line to run typed alone (">", core/RunLine.h): an empty
     // list then says what to type, not that nothing was found.
     Q_PROPERTY(bool runPrompt READ runPrompt NOTIFY statusChanged FINAL)
@@ -576,6 +579,8 @@ public:
     // changed so (Favorites::move).
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const;
+    QString flashActionText() const;
+    Q_INVOKABLE void takeFlashAction();
     bool pointerOnRows() const { return m_pointerOnRows; }
     void setPointerOnRows(bool on);
     bool runPrompt() const;
@@ -1140,6 +1145,11 @@ public:
     PanelColumns* panelColumns() { return &m_columns; }
     void setPanel(bool on); // by the app, the window sized for it (App::setPanel)
     Q_INVOKABLE void togglePanel(); // panelToggleRequested: the app does it
+    // How the box came up (App::toggleLauncher): by the shortcut, not the tray
+    // or the command line, and whether pressing it again expands it already
+    // (Settings::shortcutAgain). Expanded by hand after that, the footer says
+    // that the shortcut can do it too (tellExpandHint).
+    void setOpenedByShortcut(bool byShortcut, bool againExpands);
     bool pinned() const { return m_pinned; }
     void setPinned(bool on);
     Q_INVOKABLE void togglePin() { setPinned(!m_pinned); } // Ctrl+T
@@ -1306,6 +1316,7 @@ signals:
     void panelSidebarVisibleChanged();
     void panelFiltersOnTopChanged();
     void panelToggleRequested();
+    void expandOnAgainRequested(); // the footer's 启用: the shortcut pressed again expands (the app saves it)
     void pinnedChanged();
     void closingChanged();
     void settingsRequested();
@@ -2103,6 +2114,16 @@ private:
     int m_pinHintsTold = kPinHints;
     void setPinHintsTold(int told);
     void tellPinHint();
+    // The box expanded with Ctrl+E or its button, though the shortcut that
+    // opened it could do that (and does not yet): the footer says so with a
+    // link that turns it on, kExpandHints times at most (state.ini).
+    static constexpr int kExpandHints = 2;
+    int m_expandHintsTold = kExpandHints;
+    bool m_openedByShortcut = false;
+    bool m_againExpands = false;
+    QString m_expandHintFlash; // the footer's words while they carry the link (flashActionText)
+    void setExpandHintsTold(int told);
+    void tellExpandHint();
     // Toggles waiting for their state (Switches::Outcome::Waiting), by switch id.
     QHash<QString, SearchResult> m_switchWaiting;
     QString m_clickedSwitch; // the last click that switched, by path ...

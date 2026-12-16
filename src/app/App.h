@@ -246,6 +246,7 @@ public:
     // it goes back quietly.
     void setPanel(bool on, bool opening = false);
     void togglePanel();
+    void expandOnAgain(); // the footer's 启用: the shortcut pressed again expands, kept in the settings
     // Launcher::pinned changed. Pinned over Win顺's box on the taskbar, the
     // field comes back into the window and the box goes idle (as for the
     // panel): the window stays where it stands, a window of its own now.

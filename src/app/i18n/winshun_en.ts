@@ -15405,6 +15405,10 @@ Double-click grip: expand/collapse search panel</translation>
         <source>以后都开在这里，设置 › 剪贴板里可以改回</source>
         <translation>It opens here from now on; change it back in Settings › Clipboard</translation>
     </message>
+    <message>
+        <source>已启用：呼出键再按一次展开，Esc 关闭（设置里可改回）</source>
+        <translation>Turned on; Esc closes it (undo in Settings › Shortcuts)</translation>
+    </message>
 </context>
 <context>
     <name>ws::BackgroundStatus</name>
@@ -18074,6 +18078,14 @@ Run it with normal rights to preview this file</translation>
     <message>
         <source>要接着看别的结果？按 Ctrl+T 钉住，打开后搜索框不收起</source>
         <translation>Checking several results? Ctrl+T pins the box so it stays after opening</translation>
+    </message>
+    <message>
+        <source>呼出键再按一次，也能展开面板（关闭改用 Esc）</source>
+        <translation>Pressing the open key again can expand (Esc closes)</translation>
+    </message>
+    <message>
+        <source>启用</source>
+        <translation>Turn on</translation>
     </message>
     <message>
         <source>%1已经是这样了</source>

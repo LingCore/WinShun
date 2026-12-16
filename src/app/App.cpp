@@ -985,6 +985,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         m_backup->soon();
     });
     connect(m_launcher.get(), &Launcher::panelToggleRequested, this, &App::togglePanel);
+    connect(m_launcher.get(), &Launcher::expandOnAgainRequested, this, &App::expandOnAgain);
     connect(m_launcher.get(), &Launcher::openFailed, this, [this](const QString& name) {
         m_messages->showNotification(tr("没有打开“%1”").arg(name),
             integrity::processElevated()
@@ -2333,6 +2334,21 @@ void App::keepClipboardSpot()
     m_backup->soon();
     m_clipPlacement->keepHere();
     m_clipboard->flash(tr("以后都开在这里，设置 › 剪贴板里可以改回"));
+}
+
+// The footer's 启用 after the box was expanded by hand (Launcher::tellExpandHint):
+// the shortcut pressed again expands it from now on. What it costs is said, as
+// is the way back: it no longer closes the box.
+void App::expandOnAgain()
+{
+    if (m_settings.shortcutAgain == u"panel")
+        return;
+    m_settings.shortcutAgain = u"panel"_s;
+    m_settings.save();
+    if (m_settingsEditor) // its copy must not bring the old value back with its next change
+        m_settingsEditor->setSettings(m_settings);
+    m_backup->soon();
+    m_launcher->flash(tr("已启用：呼出键再按一次展开，Esc 关闭（设置里可改回）"), 8s);
 }
 
 void App::stepClipboardUiSize(int delta)

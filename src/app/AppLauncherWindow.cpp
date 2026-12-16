@@ -153,6 +153,8 @@ void App::toggleLauncher(bool byShortcut, std::optional<std::uint64_t> pressedAt
     case ShortcutAction::Show:
         decided("show", TriggerWindow::Launcher);
         showLauncher();
+        // Said after: expanded by hand, the footer tells the shortcut can do it (Launcher::tellExpandHint).
+        m_launcher->setOpenedByShortcut(byShortcut, m_settings.shortcutAgain == u"panel");
         if (!m_launcherReveal.pending()) // up already (behind a window, sliding out): seen now
             openingSeen(TriggerWindow::Launcher);
         break;
@@ -501,6 +503,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     if (!m_window)
         return;
     m_pendingSettings.reset();
+    m_launcher->setOpenedByShortcut(false, false); // toggleLauncher says it when a shortcut did
     reconcileScreenScale("launcher");
     // Opened for nothing in particular just after a copy (GitHub #171): the
     // copy is what is searched, selected so that typing replaces it.

@@ -67,7 +67,60 @@ void Launcher::setPanel(bool on)
 
 void Launcher::togglePanel()
 {
-    emit panelToggleRequested();
+    const bool expanding = !m_panel;
+    emit panelToggleRequested(); // the app sets it, at once
+    if (expanding && m_panel)
+        tellExpandHint(); // after the search the panel starts: it would drop the footer's words
+}
+
+void Launcher::setOpenedByShortcut(bool byShortcut, bool againExpands)
+{
+    m_openedByShortcut = byShortcut;
+    m_againExpands = againExpands;
+}
+
+void Launcher::setExpandHintsTold(int told)
+{
+    if (m_expandHintsTold == told)
+        return;
+    m_expandHintsTold = told;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Hints/ExpandAfterAgain"_s, told);
+}
+
+// Expanded with Ctrl+E or the button, from a box the shortcut opened, while
+// pressing the shortcut again would close it: many go to the panel at every
+// search, and that setting (设置 › 快捷键 › 再次按下快捷键时) is where nobody
+// looks. Said in the footer when the box has just become the panel, with a
+// link that turns it on; kExpandHints times at most, never once it is on. The
+// default stays: pressing again closes what it opened.
+void Launcher::tellExpandHint()
+{
+    if (!m_openedByShortcut || m_againExpands || m_expandHintsTold >= kExpandHints)
+        return;
+    setExpandHintsTold(m_expandHintsTold + 1);
+    m_expandHintFlash = tr("呼出键再按一次，也能展开面板（关闭改用 Esc）");
+    flash(m_expandHintFlash, 8s);
+}
+
+QString Launcher::flashActionText() const
+{
+    return !m_flash.isEmpty() && m_flash == m_expandHintFlash ? tr("启用") : QString();
+}
+
+// The footer's link was clicked: the shortcut pressed again expands from now
+// on. The app keeps it in the settings and says so (expandOnAgainRequested).
+void Launcher::takeFlashAction()
+{
+    if (flashActionText().isEmpty())
+        return;
+    setExpandHintsTold(kExpandHints); // found: nothing more to tell
+    m_againExpands = true;
+    m_flashTimer.stop();
+    m_flash.clear();
+    m_expandHintFlash.clear();
+    emit statusChanged();
+    emit expandOnAgainRequested();
 }
 
 void Launcher::setPanelSidebarVisible(bool visible)
@@ -543,7 +596,7 @@ void Launcher::pickFolderFilter()
         return;
     setFolderFilter(path);
     if (!m_panel)
-        togglePanel();
+        emit panelToggleRequested(); // not the hand of Ctrl+E: no word about the shortcut
 }
 
 void Launcher::clearFilters()

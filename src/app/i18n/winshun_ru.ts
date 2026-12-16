@@ -15445,6 +15445,10 @@
         <source>以后都开在这里，设置 › 剪贴板里可以改回</source>
         <translation>Теперь окно открывается здесь; вернуть: Настройки › Буфер обмена</translation>
     </message>
+    <message>
+        <source>已启用：呼出键再按一次展开，Esc 关闭（设置里可改回）</source>
+        <translation>Включено; закрыть — Esc (Настройки › Горячие клавиши)</translation>
+    </message>
 </context>
 <context>
     <name>ws::BackgroundStatus</name>
@@ -18161,6 +18165,14 @@
     <message>
         <source>要接着看别的结果？按 Ctrl+T 钉住，打开后搜索框不收起</source>
         <translation>Проверяете несколько результатов? Ctrl+T закрепляет окно, поэтому поисковая строка не исчезнет после открытия</translation>
+    </message>
+    <message>
+        <source>呼出键再按一次，也能展开面板（关闭改用 Esc）</source>
+        <translation>Повторный вызов раскроет (закрыть — Esc)</translation>
+    </message>
+    <message>
+        <source>启用</source>
+        <translation>Включить</translation>
     </message>
     <message>
         <source>%1已经是这样了</source>

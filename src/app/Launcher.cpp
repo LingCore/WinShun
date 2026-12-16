@@ -906,6 +906,7 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
     m_contentPane->loadPreferences(stateFile);
     m_switchPageTold = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Hints/SwitchPage"_s).toBool();
     m_pinHintsTold = stateFile.isEmpty() ? kPinHints : ini::Store::of(stateFile).value(u"Hints/PinAfterOpen"_s).toInt();
+    m_expandHintsTold = stateFile.isEmpty() ? kExpandHints : ini::Store::of(stateFile).value(u"Hints/ExpandAfterAgain"_s).toInt();
     m_previewWanted = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Launcher/PreviewOpen"_s).toBool();
     m_results.setSwitches(switches);
     refreshKeyHints();

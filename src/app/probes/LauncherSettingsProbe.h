@@ -19,5 +19,13 @@ namespace preview {
 // over the launcher itself: nothing is dropped anywhere.
 bool checkDragRefresh(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --expand-hint-check --renderer d3d11: the real App
+// on a profile of its own. A box the tray opened expanded with Ctrl+E says
+// nothing; one the shortcut opened says that pressing the shortcut again can
+// expand it, with a link that sets it (kept in the settings, and told); then
+// the shortcut pressed again expands the box, and once more closes the panel.
+// Writes expand-hint.png (the footer with the hint) and expand-hint.json.
+bool checkExpandHint(App& app, const QStringList& args, const QDir& output);
+
 } // namespace preview
 } // namespace ws
