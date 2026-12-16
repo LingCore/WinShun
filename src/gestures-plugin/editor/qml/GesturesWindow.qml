@@ -110,14 +110,21 @@ Window {
                 }
             }
         }
-        Text { // as Win顺's settings window says it, at the foot of its list
+        Text { // as Win顺's settings window says it, at the foot of its list; or why what is set here does nothing now (GitHub #744)
+            objectName: "gesturesState"
+            readonly property string stopped: window.editor.paused ? qsTr("手势已暂停，在“常规”里恢复")
+                : window.editor.barOnly && (window.page === 0 || window.page === 2 || window.page === 3)
+                  ? qsTr("“仅使用划词工具条”开着，这一页不起作用") : ""
             anchors.right: parent.right
             anchors.rightMargin: 24
             y: pageHeaderColumn.y + pageTitle.y + Math.round((pageTitle.height - height) / 2)
-            visible: window.width >= 700
-            text: qsTr("修改会自动保存，立刻生效")
-            color: Theme.faint
+            width: Math.min(implicitWidth, parent.width - 72 - pageTitle.width)
+            visible: stopped.length > 0 || window.width >= 700
+            text: stopped.length > 0 ? stopped : qsTr("修改会自动保存，立刻生效")
+            color: stopped.length > 0 ? Theme.caution : Theme.faint
             font.pixelSize: Theme.fontCaption
+            horizontalAlignment: Text.AlignRight
+            wrapMode: Text.Wrap
         }
 
         Hook { // once the cards scroll under it (the style's separator)

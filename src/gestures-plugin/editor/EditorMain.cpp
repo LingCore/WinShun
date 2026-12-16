@@ -6,7 +6,7 @@
 //
 // For checking without a desktop or a plugin:
 //   WinShunGestures.exe --editor --preview <png> [--page 0-4] [--scale 1.5] [--dark] [--locale en] [--style fluent]
-//       [--width W --height H] [--picker menu|keys|open|url|type] [--program photoshop.exe] [--buttons x1]
+//       [--width W --height H] [--picker menu|keys|open|url|type] [--program photoshop.exe] [--buttons x1] [--on barOnly|paused]
 //       --app-dir <a Win顺's folder, or one with Qt> [--font <ttf>]
 // renders the window offscreen with sample rules and writes the PNG. (Also --draw, --then, --key,
 // --click, --name, --hover, --scroll, --click-at, --wheel: see below.)
@@ -231,6 +231,9 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
         // --buttons x1 (or right,middle): other trigger buttons enabled than the sample's.
         if (const QString buttons = option(u"--buttons"_s); !buttons.isEmpty())
             editor.applyState({{u"buttons"_s, buttons}}, false);
+        // --on barOnly (or paused): that switch on.
+        if (const QString on = option(u"--on"_s); !on.isEmpty())
+            editor.applyState({{on, true}}, false);
     }
 
     ws::WindowFrame frame(!preview);

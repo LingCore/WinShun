@@ -254,6 +254,10 @@ QVariant RulesModel::data(const QModelIndex& index, int role) const
         if (takesWords)
             return key ? QString() : Text::tr("用选中的文字");
         if (action.kind == gestures::Action::Kind::Builtin)
+            // 在起笔的地方: a corner or a side of the screen has no such place.
+            if (gestures::info(action.builtin).category == gestures::Category::Mouse
+                && gestures::triggerKind(rule.on) != gestures::TriggerKind::Gesture && gestures::triggerKind(rule.on) != gestures::TriggerKind::Wheel)
+                return QString();
             return builtinNote(action.builtin);
         if (action.kind == gestures::Action::Kind::Run && (action.hidden || action.admin))
             return action.hidden && action.admin ? Text::tr("不显示窗口，管理员身份")

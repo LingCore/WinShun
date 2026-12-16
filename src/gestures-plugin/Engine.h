@@ -271,6 +271,11 @@ private:
     std::atomic<std::uint64_t> m_dragAt {0};
     std::atomic_bool m_dragPosted {false};
 
+    // The pointer put elsewhere for a moment by whereBegun, and where the
+    // hand has it: a notch turned meanwhile counts as turned there.
+    std::atomic<std::uint64_t> m_handAt {0};
+    std::atomic_bool m_pointerAway {false};
+
     // Window thread only.
     SelectWatch::Span m_span; // what was last selected over, for offerBar
     HWND m_barRoot = nullptr; // the window the bar is up for

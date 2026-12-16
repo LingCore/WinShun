@@ -725,6 +725,14 @@
         <translation>Mouse gestures settings categories</translation>
     </message>
     <message>
+        <source>手势已暂停，在“常规”里恢复</source>
+        <translation>Gestures are paused: resume them under General</translation>
+    </message>
+    <message>
+        <source>“仅使用划词工具条”开着，这一页不起作用</source>
+        <translation>“Use only the selection toolbar” is on: nothing on this page works now</translation>
+    </message>
+    <message>
         <source>修改会自动保存，立刻生效</source>
         <translation>Changes are saved and take effect at once</translation>
     </message>

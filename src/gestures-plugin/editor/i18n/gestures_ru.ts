@@ -725,6 +725,14 @@
         <translation>Категории настроек жестов мышью</translation>
     </message>
     <message>
+        <source>手势已暂停，在“常规”里恢复</source>
+        <translation>Жесты приостановлены, возобновить: «Общие»</translation>
+    </message>
+    <message>
+        <source>“仅使用划词工具条”开着，这一页不起作用</source>
+        <translation>Включено «Только панель выделения»: эта страница не действует</translation>
+    </message>
+    <message>
         <source>修改会自动保存，立刻生效</source>
         <translation>Изменения сохраняются и вступают в силу сразу</translation>
     </message>

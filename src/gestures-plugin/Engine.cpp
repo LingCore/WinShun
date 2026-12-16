@@ -187,6 +187,20 @@ bool shellWindow(HWND root)
     return c == L"Progman" || c == L"WorkerW" || c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd";
 }
 
+// The middle of `root`, for the wheel, when `at` has only the desktop, the
+// taskbar or nothing under it: turned at a side of the screen it is meant for
+// the window in front, which need not reach that side (GitHub #745). None:
+// `at` is on a window, or `root` cannot be reached there.
+std::optional<POINT> middleForWheel(HWND root, POINT at)
+{
+    const HWND there = ::GetAncestor(::WindowFromPoint(at), GA_ROOT);
+    RECT r {};
+    if (!root || shellWindow(root) || (there && !shellWindow(there)) || !::GetWindowRect(root, &r))
+        return std::nullopt;
+    const POINT middle {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+    return ::GetAncestor(::WindowFromPoint(middle), GA_ROOT) == root ? std::optional(middle) : std::nullopt;
+}
+
 // Windows' own panels (Start, search, the notification centre, task view):
 // not windows a user moves.
 bool shellFlyout(HWND root)
@@ -1134,6 +1148,8 @@ bool Engine::edgeWheeled(const Shared& s, POINT pt, int delta)
 {
     if (delta == 0 || m_paused || anyButtonDown() || heldModifiers() != 0 || winDown())
         return false;
+    if (m_pointerAway)
+        pt = unpackPoint(m_handAt); // whereBegun has it elsewhere for a moment: the hand is still there
     const std::optional<Screen> screen = screenAt(pt);
     const int edge = screen ? edgeTouched(pt.x, pt.y, *screen) : -1;
     const bool up = delta > 0;
@@ -1871,12 +1887,17 @@ void Engine::whereBegun(const Target& target, const std::function<void()>& act)
 {
     const POINT to = target.from.value_or(target.at);
     POINT was {};
-    const bool moved = ::GetCursorPos(&was) && (was.x != to.x || was.y != to.y) && ::SetCursorPos(to.x, to.y);
+    const bool away = ::GetCursorPos(&was) && (was.x != to.x || was.y != to.y);
+    if (away)
+        m_handAt = static_cast<std::uint64_t>(packPoint(was));
+    m_pointerAway = away;
+    const bool moved = away && ::SetCursorPos(to.x, to.y);
     act();
     if (moved) {
         ::Sleep(kClickHoldMs);
         ::SetCursorPos(was.x, was.y);
     }
+    m_pointerAway = false;
 }
 
 // The press held back, sent again: with its release (a click), or alone
@@ -2376,7 +2397,13 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
     case Builtin::WheelUp:
     case Builtin::WheelDown:
     case Builtin::ScrollUp:
-    case Builtin::ScrollDown: whereBegun(target, [&] { sendWheel(wheelNotches(builtin)); }); break;
+    case Builtin::ScrollDown: {
+        Target to = target;
+        if (const auto middle = middleForWheel(root, target.from.value_or(target.at)))
+            to.from = middle;
+        whereBegun(to, [&] { sendWheel(wheelNotches(builtin)); });
+        break;
+    }
     case Builtin::Top: keysTo(root, {VK_CONTROL, VK_HOME}); break;
     case Builtin::Bottom: keysTo(root, {VK_CONTROL, VK_END}); break;
     case Builtin::NewTab: keysTo(root, {VK_CONTROL, 'T'}); break;
