@@ -92,6 +92,10 @@ void endAsync(IAgileReference* async, HRESULT result); // on any thread with COM
 // thread the data object belongs to (the GUI thread, inside Drop).
 DWORD dropOnFolder(const std::wstring& folder, IDataObject* data, bool move, POINT pt, DWORD allowed, HRESULT* result);
 
+// A window's corner at `corner` in the work area `from`, as far along and
+// down in the work area `to` of another screen.
+POINT sameSpot(POINT corner, const RECT& from, const RECT& to);
+
 // Copies and moves files with IFileOperation, each on a thread of its own
 // (a single-threaded apartment): Windows' own progress window and questions
 // (replace, skip, administrator rights), and an entry in File Explorer's
@@ -106,10 +110,11 @@ public:
     FileOperations(const FileOperations&) = delete;
     FileOperations& operator=(const FileOperations&) = delete;
 
+    // Windows' progress and questions come up on the screen of `at`.
     // `done` runs on the operation's thread: whether it worked (S_OK), and
     // whether the user cancelled part of it. `async` (startAsync) is ended
     // with the result once the operation is over.
-    void start(std::vector<std::wstring> items, std::wstring folder, bool move,
+    void start(std::vector<std::wstring> items, std::wstring folder, bool move, POINT at,
         Microsoft::WRL::ComPtr<IAgileReference> async, std::function<void(HRESULT result, bool aborted)> done);
 
 private:

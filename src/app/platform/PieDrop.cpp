@@ -35,6 +35,51 @@ struct Medium {
     ~Medium() { ::ReleaseStgMedium(&medium); }
 };
 
+// While it lives, Windows' own copy window (its progress, and its question of
+// a name taken) comes up on the screen of `at`, where the files were let go,
+// and not on the first one (GitHub #741). An owner window given to
+// IFileOperation does not move it; put elsewhere as it is shown, it stays
+// there, and keeps its corner when it takes its size a moment later. On the
+// thread that waits for the operation, which pumps messages meanwhile.
+class CopyWindowOnScreenOf {
+public:
+    explicit CopyWindowOnScreenOf(POINT at)
+        : m_hook(::SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, &shown, ::GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT))
+    {
+        t_at = at;
+    }
+    ~CopyWindowOnScreenOf()
+    {
+        if (m_hook)
+            ::UnhookWinEvent(m_hook);
+    }
+    CopyWindowOnScreenOf(const CopyWindowOnScreenOf&) = delete;
+    CopyWindowOnScreenOf& operator=(const CopyWindowOnScreenOf&) = delete;
+
+private:
+    static void CALLBACK shown(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD)
+    {
+        wchar_t name[32] {};
+        if (object != OBJID_WINDOW || child != CHILDID_SELF || !::GetClassNameW(window, name, 32)
+            || std::wstring_view(name) != L"OperationStatusWindow")
+            return;
+        const HMONITOR here = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        const HMONITOR there = ::MonitorFromPoint(t_at, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO from {sizeof from};
+        MONITORINFO to {sizeof to};
+        RECT r {};
+        if (here == there || !::GetMonitorInfoW(here, &from) || !::GetMonitorInfoW(there, &to) || !::GetWindowRect(window, &r))
+            return;
+        const POINT corner = sameSpot({r.left, r.top}, from.rcWork, to.rcWork);
+        ::SetWindowPos(window, nullptr, corner.x, corner.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    HWINEVENTHOOK m_hook;
+    static thread_local POINT t_at;
+};
+
+thread_local POINT CopyWindowOnScreenOf::t_at {};
+
 std::wstring folded(std::wstring text)
 {
     if (!text.empty())
@@ -227,8 +272,18 @@ void endAsync(IAgileReference* reference, HRESULT result)
         async->EndOperation(result, nullptr, DROPEFFECT_NONE); // nothing for the source to delete: moved here already
 }
 
+POINT sameSpot(POINT corner, const RECT& from, const RECT& to)
+{
+    const auto along = [](LONG at, LONG fromStart, LONG fromEnd, LONG toStart, LONG toEnd) {
+        const LONG room = std::max(1L, fromEnd - fromStart);
+        return toStart + ::MulDiv(std::clamp(at - fromStart, 0L, room), toEnd - toStart, room);
+    };
+    return {along(corner.x, from.left, from.right, to.left, to.right), along(corner.y, from.top, from.bottom, to.top, to.bottom)};
+}
+
 DWORD dropOnFolder(const std::wstring& folder, IDataObject* data, bool move, POINT pt, DWORD allowed, HRESULT* result)
 {
+    const CopyWindowOnScreenOf screen(pt);
     const DWORD wanted = allowed & (move ? DROPEFFECT_MOVE : DROPEFFECT_COPY);
     const DWORD key = move ? MK_SHIFT : MK_CONTROL;
     const POINTL at {pt.x, pt.y};
@@ -268,19 +323,20 @@ FileOperations::~FileOperations()
     m_running.clear(); // each jthread joins: a copy under way is let finish
 }
 
-void FileOperations::start(std::vector<std::wstring> items, std::wstring folder, bool move,
+void FileOperations::start(std::vector<std::wstring> items, std::wstring folder, bool move, POINT at,
     ComPtr<IAgileReference> async, std::function<void(HRESULT result, bool aborted)> done)
 {
     std::lock_guard lock(m_mutex);
     std::erase_if(m_running, [](const std::unique_ptr<Operation>& op) { return op->finished.load(); });
     auto op = std::make_unique<Operation>();
     Operation* const self = op.get();
-    op->thread = std::jthread([self, items = std::move(items), folder = std::move(folder), move, async = std::move(async),
+    op->thread = std::jthread([self, items = std::move(items), folder = std::move(folder), move, at, async = std::move(async),
                                   done = std::move(done)]() mutable {
         const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         HRESULT hr = init;
         BOOL aborted = FALSE;
         if (SUCCEEDED(init)) {
+            const CopyWindowOnScreenOf screen(at);
             ComPtr<IFileOperation> operation;
             ComPtr<IShellItem> destination;
             hr = ::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&operation));

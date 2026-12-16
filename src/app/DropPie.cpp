@@ -982,7 +982,7 @@ DWORD DropPie::putInto(const Folder& chosen, int level, IDataObject* data, POINT
                                  .arg(move ? u"moving"_s : u"copying"_s)
                                  .arg(count)
                                  .arg(async ? u", the source's asynchronous drop started"_s : QString());
-        m_operations->start(m_items, folder.path.toStdWString(), move, std::move(async),
+        m_operations->start(m_items, folder.path.toStdWString(), move, pt, std::move(async),
             [count, failed, notify = m_notify](HRESULT hr, bool aborted) {
                 // On the operation's thread, the pie perhaps gone (switched
                 // off): nothing of it is touched.
