@@ -6539,8 +6539,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>The preview handler could not open it</translation>
     </message>
     <message>
-        <source>电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office）</source>
-        <translation>No preview handler for it on this PC, so no formatting (Word, Excel and PowerPoint files need Microsoft Office)</translation>
+        <source>电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office 或较新的 WPS Office）</source>
+        <translation>No preview handler for it on this PC, so no formatting (Word, Excel and PowerPoint files need Microsoft Office or a recent WPS Office)</translation>
     </message>
     <message>
         <source>解除锁定</source>

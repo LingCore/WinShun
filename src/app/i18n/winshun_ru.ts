@@ -6553,8 +6553,8 @@
         <translation>Предварительный просмотр не смог открыть его</translation>
     </message>
     <message>
-        <source>电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office）</source>
-        <translation>Предварительный просмотр недоступен на этом ПК, поэтому форматирование не отображается (файлы Word, Excel и PowerPoint требуют Microsoft Office)</translation>
+        <source>电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office 或较新的 WPS Office）</source>
+        <translation>Предварительный просмотр недоступен на этом ПК, поэтому форматирование не отображается (для файлов Word, Excel и PowerPoint нужен Microsoft Office или новая версия WPS Office)</translation>
     </message>
     <message>
         <source>解除锁定</source>

@@ -683,7 +683,7 @@ Item {
             text: body.preview.plain === FilePreview.FromInternet ? qsTr("网上下载的文件，解除锁定后才能按原样显示")
                 : body.preview.plain === FilePreview.StaysLocked ? qsTr("没能解除锁定：文件是只读的，或者没有权限修改它")
                 : body.preview.plain === FilePreview.HandlerFailed ? qsTr("预览程序没能打开它")
-                : qsTr("电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office）")
+                : qsTr("电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office 或较新的 WPS Office）")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: Theme.subtext
