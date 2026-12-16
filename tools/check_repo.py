@@ -24,7 +24,7 @@ from pathlib import Path
 # the commit message or the release; git history is the archive.
 DOCS_FOLDERS = {"images", "pitfalls", "release-notes"}
 DOCS_FILES = {
-    "colors.md", "dialog-compatibility.md", "features.en.md", "pitfalls.md", "plugins.en.md", "plugins.md",
+    "dialog-compatibility.md", "features.en.md", "pitfalls.md", "plugins.en.md", "plugins.md",
     "releasing.md", "shunsync-protocol.md", "shunsync-test-vectors.json", "使用说明.md", "截图.md",
 }
 ARCHIVE_NAMES = re.compile(r"^(plans?|archives?|validation|rfcs?|worklogs?|scratch)$", re.I)
@@ -93,7 +93,7 @@ API_SCOPE = {"QSettings on an ini": "src/app/"}
 
 # Links are followed by a recursive delete, which then empties what they
 # point at. makeJunction() refuses a target that is not the test's own.
-LINK_MAKERS = re.compile(r"cmd(\.exe)?\W{1,6}/c\s+mklink|FSCTL_SET_REPARSE_POINT|CreateSymbolicLink[AW]?\(|-ItemType\s+(Junction|SymbolicLink)", re.I)
+LINK_MAKERS = re.compile(r"cmd(\.exe)?\W{1,6}/c\s+mklink|\"mklink\"|FSCTL_SET_REPARSE_POINT|CreateSymbolicLink[AW]?\(|-ItemType\s+(Junction|SymbolicLink)", re.I)
 LINK_FILES = {
     "tests/TestJunction.h": "the guarded helper",
     "tests/tst_core.cpp": "relative and share symbolic links, which a junction cannot be",
@@ -373,6 +373,30 @@ def glyphs_and_text_are_not_scaled(repo):
 
 
 @rule
+def lines_are_whole_device_pixels(repo):
+    """a line drawn as a Rectangle is Theme.edge(dpr) thick, not 1"""
+    for f in repo.under("src/", ".qml"):
+        code = without_comments(repo.text(f))
+        for kind, start, own in qml_blocks(code):
+            m = kind == "Rectangle" and re.search(r"(?:^|;)[ \t]*(?:height|width)[ \t]*:[ \t]*1[ \t]*(?=$|[;\n])", own, re.M)
+            if m:
+                yield f, line_of(code, start + m.start() + 1), "1 is one or two device pixels at 150 %, by where the line lies: use Theme.edge(dpr)"
+
+
+@rule
+def white_stands_on_the_deep_accent(repo):
+    """Theme.accentText lies on accentFill or dangerFill, never on accent or danger (light in the dark themes)"""
+    for f in repo.under("src/", ".qml"):
+        code = without_comments(repo.text(f))
+        if "Theme.accentText" not in code:
+            continue
+        for kind, start, own in qml_blocks(code):
+            m = kind == "Rectangle" and re.search(r"^[ \t]*color[ \t]*:.*\bTheme\.(accent|danger)\b", own, re.M)
+            if m and "Theme.accentText" in code[start:start + len(own)]:
+                yield f, line_of(code, start + m.end()), f"white on Theme.{m[1]} is 2.9:1 in the dark themes: fill with Theme.{m[1]}Fill"
+
+
+@rule
 def qml_lines_do_not_run_together(repo):
     """a QML/JS statement does not begin with ( [ or ` after a line JavaScript would continue"""
     for f in repo.under("src/", ".qml", ".js"):
@@ -414,7 +438,7 @@ def colours_come_from_the_theme(repo):
             continue
         code = without_comments(repo.text(f))
         for m in re.finditer(r'"#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"', code):
-            yield f, line_of(code, m.start()), f"{m[0]}: take a token of Theme.qml (docs/colors.md), it has to work in four styles, light and dark"
+            yield f, line_of(code, m.start()), f"{m[0]}: take a token of Theme.qml, it has to work in four styles, light and dark"
 
 
 @rule

@@ -6,12 +6,11 @@
 
 - 每个 `std::jthread` 和工作线程的入口都包 `try/catch (...)`：漏一个异常就是 `std::terminate()`，程序直接消失（界面上看是“闪退”）。
 - 跨线程回界面一律 `QMetaObject::invokeMethod(对象, …, Qt::QueuedConnection)`，并绑定上下文对象。
-- 界面线程不写 INI：`QSettings` 落盘要等锁文件，最长 30 秒，走 `ini::Store`（`platform/IniStore.h`）。见 [界面线程写 INI](pitfalls/installer-build-and-testing.md#闪退abort--wer卡死uistallwatch与符号还原)。
 - 界面和搜索线程不等远端：SMB、WebDAV、外壳扩展、别的程序的 UIA 都可能永不返回，放到可以放弃的线程或进程里。
 
 ## 像素与缩放
 
-- 1 物理像素的线用 `Theme.edge(dpr)`，坐标对齐用 `Theme.snap`。`image://` 与 SVG 的 `sourceSize` 按逻辑像素，PNG/JPG 按物理像素。
+- `image://` 与 SVG 的 `sourceSize` 按逻辑像素，PNG/JPG 按物理像素。
 - 判断清晰度只看 `--renderer d3d11` 的图（默认渲染器的像素不一样），在 125%、150%、175% 各看一次。
 - 保留 DWM 的圆角、描边和阴影，不自己画窗口外框；首帧没画好前用 `WindowFrame` 遮住，防白屏或黑框。
 - 列表的 delegate 里不读 `Screen.*`（每个对象挂一套连接，跨屏时是 O(N²)）；可交互的自定义控件设 `Accessible.role`。

@@ -14,8 +14,8 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 | 截图遮罩、HDR、标注、贴图、长截图、录屏、OCR | [pitfalls/capture-ocr-and-recording.md](docs/pitfalls/capture-ocr-and-recording.md) |
 | 插件沙箱 `strict`、`WinShunPluginHost`、MCP、`ws.exe`、官方插件 | [pitfalls/plugins-mcp-and-cli.md](docs/pitfalls/plugins-mcp-and-cli.md) |
 | `installer/`、应用内更新、`WinShunService`、CMake、`lupdate`、`IdleTrim`、崩溃、`--preview-*` 和探针、**任何递归删除** | [pitfalls/installer-build-and-testing.md](docs/pitfalls/installer-build-and-testing.md) |
-| 线程、INI、DPI、安全和隐私边界（各处通用） | [pitfalls.md](docs/pitfalls.md) |
-| 颜色、选中/悬停、对比度；主题部件 `Look.qml`、`Hook` | [colors.md](docs/colors.md)、[themes/README.md](src/app/qml/themes/README.md) |
+| 线程、DPI、安全和隐私边界（各处通用） | [pitfalls.md](docs/pitfalls.md) |
+| 主题部件 `Look.qml`、`Hook`，颜色令牌（用法写在 `Theme.qml` 旁） | [themes/README.md](src/app/qml/themes/README.md) |
 | AutoCAD、Blender、WPS、Tessoa、XYplorer 等自绘文件窗口 | [dialog-compatibility.md](docs/dialog-compatibility.md) |
 | 插件协议、宿主界面、SDK；同步协议 | [plugins.md](docs/plugins.md)、[DEVELOPMENT.md](src/plugins-sdk/DEVELOPMENT.md)、[shunsync-protocol.md](docs/shunsync-protocol.md) |
 | 发布新版本、海报和截图、插件库、CNB 镜像 | [releasing.md](docs/releasing.md)、[screenshots/README.md](tools/screenshots/README.md) |

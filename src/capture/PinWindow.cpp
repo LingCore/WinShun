@@ -723,7 +723,7 @@ void PinWindow::paintBorder()
     QImage canvas(m_bits, m_dibSize.width(), m_dibSize.height(), m_dibSize.width() * 4, QImage::Format_ARGB32_Premultiplied);
     const bool dark = m_host.dark && m_host.dark();
     // Theme.windowEdge whether active or not: Win顺's edges are one grey,
-    // never the accent (docs/colors.md); the shadow tells the pin apart.
+    // never the accent; the shadow tells the pin apart.
     // Firmer while a click-through pin is held reachable by Ctrl (#59).
     // The firmer grey has no token: the same in every 界面风格.
     const QColor edge = m_host.edge ? m_host.edge() : QColor();

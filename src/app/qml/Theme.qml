@@ -81,7 +81,7 @@ QtObject {
     readonly property real menuItemRadius: pick("menuItemRadius")
     readonly property real rowRadius: pick("rowRadius") // Chips and scrollbars keep their existing proportions in rounded mode.
     function pillRadius(size: real): real { return look.pill ? look.pill(size) : base.pill(size) }
-    // Edges on whole device pixels (docs/pitfalls.md, "边框 1 px 在 150% 下一边粗一边细").
+    // Edges on whole device pixels.
     // dpr is the window's: Screen.devicePixelRatio, so a window moved to another
     // screen asks again. Read it once at a component's root (or the window's)
     // and pass it down: every item that reads Screen has an attached object of
@@ -100,7 +100,7 @@ QtObject {
     readonly property color faint: pick("faint")
     readonly property color hover: pick("hover")
     readonly property color pressed: pick("pressed")
-    readonly property color selection: pick("selection")
+    readonly property color selection: pick("selection") // plainly stronger than hover: tst_appearance has the numbers (GitHub #474)
     readonly property color textSelection: pick("textSelection")
     readonly property color badge: pick("badge") // "应用" tag on app rows
     readonly property color tagFill: pick("tagFill") // 收藏 / 最近 beside a row's date
@@ -127,9 +127,11 @@ QtObject {
     readonly property color control: pick("control")
     readonly property color controlHover: pick("controlHover")
     readonly property color controlPressed: pick("controlPressed")
+    // Borders are neutral and 1 px, never the accent or 2 px: what is picked
+    // shows by its fill and the accent bar.
     readonly property color controlBorder: pick("controlBorder")
     readonly property color inputFocused: pick("inputFocused") // Words and marks on accentFill and dangerFill: white in both themes,
-    // never Windows 11's black on a light accent (see docs/colors.md).
+    // never Windows 11's black on a light accent (tools/check_repo.py).
     // Not "onAccent": a name of on + capital letter reads as a signal handler,
     // and such a property was never re-evaluated when the theme changed.
     readonly property color accentText: pick("accentText")
@@ -149,7 +151,7 @@ QtObject {
     readonly property int menuColumnMaxWidth: metrics.level < 2 ? 340 : metrics.size === "roomy" ? 460 : 420
     readonly property color danger: pick("danger") // words and glyphs
     readonly property color dangerFill: pick("dangerFill") // under white words (an armed delete button)
-    readonly property color success: pick("success") // Windows 11's status colours
+    readonly property color success: pick("success") // Windows 11's status colours: words and glyphs, never a solid fill
     readonly property color caution: pick("caution")
     // A clipboard note's colours (GitHub #398), Clip::noteColor 1–7 in this
     // order: words on the list's rows, ≥ 4.5:1 on every style's list (its

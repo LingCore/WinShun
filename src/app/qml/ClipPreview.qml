@@ -626,7 +626,7 @@ Item {
             Rectangle { // between the file and what it says
                 visible: fileText.visible
                 width: parent.width
-                height: 1
+                height: Theme.edge(preview.dpr)
                 color: Theme.divider
             }
             TextEdit { // one copied text file: its own words, as the search's preview shows them (GitHub #324)

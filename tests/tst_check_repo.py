@@ -27,11 +27,16 @@ BROKEN = {
     ],
     "links-made-by-the-guarded-helper": [
         {"tests/tst_new.cpp": 'QProcess::execute("cmd /c mklink /J a C:\\\\");'},
+        {"tests/tst_new.cpp": 'args << u"/c"_s << u"mklink"_s << u"/J"_s;'},
         {"tests/live/x.ps1": "New-Item -ItemType Junction -Path a -Target C:\\"},
     ],
     "sources-are-listed": [{"CMakeLists.txt": "add_executable(a a.cpp)", "tests/tst_new.cpp": ""}],
     "qml-names-are-free": [{"src/app/Pad.h": "class Pad : public QObject {\n    Q_OBJECT\n    QML_ELEMENT\n", "src/app/qml/Pad.qml": ""}],
     "glyphs-and-text-are-not-scaled": [{"src/app/qml/A.qml": "Item {\n  Glyph {\n    iconName: \"x\"\n    scale: 1.2\n  }\n}"}],
+    "lines-are-whole-device-pixels": [{"src/app/qml/A.qml": "Item {\n  Rectangle {\n    height: 1\n    color: Theme.divider\n  }\n}"}],
+    "white-stands-on-the-deep-accent": [
+        {"src/app/qml/A.qml": "Rectangle {\n  color: Theme.accent\n  Text { color: Theme.accentText }\n}"},
+    ],
     "qml-lines-do-not-run-together": [{"src/app/qml/A.qml": "Item {\n  function f() {\n    const a = b\n    (c || d).run()\n  }\n}"}],
     "translated-text-has-no-backslash": [{"src/app/qml/A.qml": 'Text { text: qsTr("如 D:\\\\Work") }'}],
     "translations-are-finished": [{"src/app/i18n/a.ts": '<translation type="unfinished"></translation>'}],
@@ -40,7 +45,7 @@ BROKEN = {
 }
 
 FINE = {
-    "no-plans-or-archives": {"docs/pitfalls/a.md": "", "docs/colors.md": "", "src/planner/Plan.cpp": ""},
+    "no-plans-or-archives": {"docs/pitfalls/a.md": "", "docs/releasing.md": "", "src/planner/Plan.cpp": ""},
     "links-resolve": {"AGENTS.md": "[a](docs/b.md#乱码与编码) `[x](y)` [w](https://a.b/c)", "docs/b.md": "## 乱码与编码"},
     "code-names-existing-documents": {"tests/a.cpp": 'const auto p = u"docs/a/b.md"_s; // Arke: docs/integration.md'},
     "listed-calls-only": {"src/app/New.cpp": "// AttachThreadInput( is not used\n"},
@@ -48,6 +53,8 @@ FINE = {
     "sources-are-listed": {"CMakeLists.txt": "foreach(name IN ITEMS PadRow)", "src/x-plugin/qml/PadRow.qml": ""},
     "qml-names-are-free": {"src/app/Pad.h": "class Pad : public QObject {\n Q_OBJECT\n QML_ELEMENT\n", "src/x-plugin/qml/Pad.qml": ""},
     "glyphs-and-text-are-not-scaled": {"src/app/qml/A.qml": "Rectangle {\n  scale: 2\n  Text { text: \"scale: 2\" }\n}"},
+    "lines-are-whole-device-pixels": {"src/app/qml/A.qml": "Item {\n  Item { width: 1; height: 8 }\n  Rectangle { height: 16 }\n}"},
+    "white-stands-on-the-deep-accent": {"src/app/qml/A.qml": "Rectangle {\n  color: on ? Theme.accentFill : Theme.control\n  Text { color: Theme.accentText }\n}"},
     "qml-lines-do-not-run-together": {"src/app/qml/A.qml": "Item {\n  property var a: [\n    [1, 2],\n    [3, 4]\n  ]\n}"},
     "colours-come-from-the-theme": {"src/app/qml/themes/new/Look.qml": 'Item { property color a: "#112233" }'},
 }

@@ -74,7 +74,7 @@ QtObject {
     property color text: dark ? "#F3F3F3" : "#1B1B1B"
     // Light: a touch darker than WinUI's secondary text (black 60.6 % on Mica,
     // #5F5F5F) and a hint a step under it, so both stay readable on a selected
-    // row or tile, a wallpaper-tinted Mica's too (docs/colors.md).
+    // row or tile, a wallpaper-tinted Mica's too (tst_appearance).
     property color subtext: dark ? "#B8B8B8" : "#5C5C5C"
     property color faint: dark ? "#8A8A8A" : "#7A7A7A"
     property color hover: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035))

@@ -143,7 +143,7 @@ struct SelectionContrast {
 constexpr SelectionContrast kSelectionLight {6.5, 4.5};
 constexpr SelectionContrast kSelectionDark {9.0, 6.0};
 
-// The words on it stay readable (docs/colors.md): text and subtext as body
+// The words on it stay readable: text and subtext as body
 // text, faint as a hint.
 void verifyTextOn(const QObject& look, const QColor& face)
 {

@@ -5,7 +5,7 @@
 - **UTF-8 路径被当成 GBK 解码（#346）**：外壳扩展或外部调用方可能将 UTF-8 字节按系统代码页（中文 Windows 为 CP936/GBK）解码（如 `预设` → `棰勮…`） → 用 `core/Mojibake.h`（`utf8ReadAsAnsi()`、`ungarbledPath()`）仅在还原路径磁盘存在时替换；文件对话框（`ShellDialogs.cpp` 的 `onDisk()`）先还原再试外壳解析名，读设置时同步还原备份与索引目录。
 - **文件编码与 BOM 规范（`tst_encoding`）**：Windows PowerShell 5.1 与 Inno Setup 将无 BOM 脚本按 ANSI 解析，中文字符串会吞掉引号或造成向导乱码 → 文本一律 UTF-8；含中文的 `.ps1/.psm1/.psd1` 及 `installer/` 下 `.iss`/`.isl` 必须带 UTF-8 BOM；`.bat/.cmd` 只用 ASCII；含非 ASCII 的 `.rc` 须写 `#pragma code_page(65001)`；改动后运行 `ctest -R ^tst_encoding$`。
 - **Win32 字符集与代码页调用白名单**：`A` 后缀 Win32 调用或随意转本地代码页在非中文区域下会静默损坏路径 → 代码内文字一律走 `QString` 与 `W` 后缀 Win32 API，禁止任何 `A` 后缀调用；仅当外部数据确属系统代码页（旧剪贴板格式、旧 zip、给 `cmd` 的 `.bat`、Everything ANSI 协议等）才允许 `fromLocal8Bit`/`CP_ACP`/`CP_OEMCP`，并须在 `tests/tst_encoding.cpp` 的 `kCodePageUsers` 登记理由，停用时及时移出。
-- **子进程与命令行输出编码**：设 `QT_FORCE_STDERR_LOGGING=1` 时 Qt 默认消息处理器按 ANSI 写 stderr；`cmd /c mklink` 按控制台代码页输出，且 `VsDevCmd` 找不到 `vswhere` 时在 GBK 控制台输出乱码 → 插件进程须装 UTF-8 消息处理器，运行器对非 UTF-8 stderr 回退 ANSI 转换且控制行绝不放非法 UTF-8；测试建联接用 `tests/TestJunction.h` 的 `makeJunction()`；进 MSVC 环境统一用 `scripts/devshell.ps1`。
+- **子进程与命令行输出编码**：设 `QT_FORCE_STDERR_LOGGING=1` 时 Qt 默认消息处理器按 ANSI 写 stderr；`cmd /c mklink` 按控制台代码页输出，且 `VsDevCmd` 找不到 `vswhere` 时在 GBK 控制台输出乱码 → 插件进程须装 UTF-8 消息处理器，运行器对非 UTF-8 stderr 回退 ANSI 转换且控制行绝不放非法 UTF-8；进 MSVC 环境统一用 `scripts/devshell.ps1`。
 - **向 Qt 子进程/探针写入 Unicode 环境变量**：`qputenv` 经字节接口受 ANSI 代码页影响（CP1252 下中文路径变乱码），而 `SetEnvironmentVariableW` 不更新 Qt 读取的 CRT 环境表 → 统一用 `_wputenv_s` 设置与清理环境变量，并在探针中断言 Qt 能读回相同路径。
 - **会上屏的测试与预览文字不能像乱码**：`tst_foldermenu`、`tst_pinwindow` 等测试和 `--preview-*` 会在用户屏幕上真实弹窗，`QString(90, u'长')` 这类单字重复或无意义填充（「长长长长…」「很长很长很长…」）编码没错，但看上去就是乱码 → 凡是会显示出来的测试数据都用读得通的真实名称（长名用 `tests/tst_foldermenu.cpp` 的 `longFolderName(n)` 这类按长度截取的自然文本）；改完看一眼实际弹出的画面，不只看断言通过。
 
@@ -56,7 +56,7 @@
 - **严禁往构建目录拷 Qt DLL，部署带齐运行库**：`build\` 里残留旧 Qt DLL 会在升 Qt 后盖过 `PATH` 报 `0xc0000139`；普通终端改 `PATH` 直接跑 `build\WinShun.exe` 在自提权后不继承修改的 `PATH`，弹 `0xC0000135` → 构建目录只留构建产物，测试/运行统一经 `./scripts/build.ps1 -Deploy`（`windeployqt` + `fonts` + `onnxruntime.dll` 所需的 `msvcp140_1.dll`）部署到 `dist\`，或在已提权终端运行。
 - **Qt 6.12 升级与进程内旧 `QTDIR`**：6.12 的 Qt Qml 依赖新拆出的 `Qt6TaskTree`（`aqtinstall` 默认不装）；VS Code 及子终端持启动时的旧 `QTDIR`；CMake 缓存记着旧 Qt 路径 → 安装加 `-m qttasktree`；按“装新版 → 改 `QTDIR` 并重启终端（或显式传 `-QtDir`）→ 对全部 `build/*`（含 `asan`）用 `--fresh` 重配编译实测 → 再删旧 Qt”推进。
 - **Qt 工具中文路径与无控制台弹窗坑**：`qmlimportscanner`、`lrelease`、`qmllint` 按 ACP（1252）读命令行或超 240 字符生成的 `.rsp` 文件，中文源路径全坏；无控制台时 `qmllint --version` 等 Qt CLI 工具弹消息框卡死脚本 → `qt_add_qml_module` 内直接写 `NO_IMPORT_SCAN`（事后设目标属性太晚），长路径编 `capture-probe-qt` 用短目录或 `subst`；`lrelease` 弃用 `qt_add_translations`，改 `qt_add_lupdate` + 源码目录相对路径 `add_custom_command` + `qt_add_resources`；跑 `qmllint` 切进 `src\app\qml` 用相对文件名或拷到纯英文目录；脚本禁调 `--version`/`--help`，改查 `C:\Qt` 目录名或 `qtpaths`。
-- **`lupdate` 译文“未完成”与跨会话误删**：`lupdate` 对他处已有同源文的条目自动填译文但标 `type="unfinished"`（`lrelease` 默认不收，界面仍显中文），且全扫工作区会删掉其他会话未提交的界面条目 → 跑完检索全部 `type="unfinished"` 而非仅空译文；运行前先 `git status`，有他人未提交 UI 改动时手工编辑 `.ts` 或 `git diff` 仅留己方变更。另外 `lupdate` 把 QML 字符串里的 `\\` 读丢（`"D:\\Work"` 记成 `D:Work`，运行时 `qsTr` 查 `D:\Work` 对不上而显中文）→ 源文里不写反斜杠，路径作参数传入：`qsTr("例如 %1 或 %2").arg("D:\\Work").arg("%TEMP%")`；跑完仍看 `git diff` 里有没有被删掉的译文。把字面量交给自写包装函数（如 `translated("…")` 内部调 `QCoreApplication::translate`）时 `lupdate` 根本看不到这些字符串，每次更新都会当作过时删掉 → 直接写 `类名::tr("…")`（自由函数、工作线程里也能用）或 `QT_TRANSLATE_NOOP`。命名空间里的自由 `tr()` 助手（如 `namespace ws::ocr { QString tr(const char*) }`），`lupdate` 把其中的字符串记在命名空间名（`ws::ocr`）下，助手若用别的上下文（类名、`"OcrPackage"`）调 `QCoreApplication::translate`，译文永远查不到 → 助手的上下文写成 `lupdate` 记的那个命名空间名，并在 `.ts` 里核对条目所在的 `<context>`。
+- **`lupdate` 跨会话误删译文、看不见的字符串**：`lupdate` 全扫工作区，会删掉其他会话未提交的界面条目 → 运行前先 `git status`，有他人未提交 UI 改动时手工编辑 `.ts` 或 `git diff` 仅留己方变更。跑完看 `git diff` 里有没有被删掉的译文。把字面量交给自写包装函数（如 `translated("…")` 内部调 `QCoreApplication::translate`）时 `lupdate` 根本看不到这些字符串，每次更新都会当作过时删掉 → 直接写 `类名::tr("…")`（自由函数、工作线程里也能用）或 `QT_TRANSLATE_NOOP`。命名空间里的自由 `tr()` 助手（如 `namespace ws::ocr { QString tr(const char*) }`），`lupdate` 把其中的字符串记在命名空间名（`ws::ocr`）下，助手若用别的上下文（类名、`"OcrPackage"`）调 `QCoreApplication::translate`，译文永远查不到 → 助手的上下文写成 `lupdate` 记的那个命名空间名，并在 `.ts` 里核对条目所在的 `<context>`。
 - **MSVC / Win32 头文件与宏雷区**：项目定义 `WIN32_LEAN_AND_MEAN` 时 `<uiautomation.h>` 缺 COM 定义报 C2146；`windows.h` 的 `minwindef.h` 定义了空宏 `near`/`far`（`NOMINMAX` 不处理） → 包含 `<uiautomation.h>` 前先 `#include <ole2.h>`；函数与变量禁叫 `near`/`far`。
 - **`moc` 原始字符串与 MSVC lambda 宽串拼接**：`moc` 词法器不认 `Q_OBJECT` 类里的 `R"(...)"` 原始字符串；MSVC（VS 2022）在 lambda 内把跨段 `u"a" "b"_s` 拼成窄串报 C3688 → `Q_OBJECT` 类中改用普通转义字符串；lambda 内多段拼接每段加 `u` 前缀（`u"a" u"b"_s`）。
 - **一个程序只能链一种 C 运行库；静态库不等它链的接口库先构建**：压缩包搜索插件是静态 CRT（/MT），提取进程 WinShunExtract.exe 随应用用动态 CRT（/MD），静态 /MT 的 libarchive 链不进 /MD 的程序 → winshun_libarchive(DYNAMIC_RUNTIME) 另编一份（_deps/libarchive-dll，目标 wsarchive_deps_dll），读取源码 src/archive-reader/ 各编各的；	arget_link_libraries 链接口库不会让**静态库**的编译等它（头文件还没装好报 C1083，可执行文件则会等）→ 静态库自己 dd_dependencies(<lib> <接口库>)，用 
@@ -87,7 +87,6 @@ inja -t query cmake_object_order_depends_target_<目标> 看有没有排上。(#
 - **极端长宽比图像击穿 OCR/ZXing 上限与 dump 回溯**：仅限总像素或并行“宽 ≤ X”与“短边 ≥ Y”会让超长条图（如 32739×35）被短边规则撑破宽度上限引发数 GB `bad_alloc`，2×/3× 放大还会超 ZXing 单边 65535 抛 `std::invalid_argument` → 超宽图横向分块检测，超长行空白切段，调用第三方库及放大前均校验单边上限；用户现场定位用 `tools/ocrtest` 在限额内抓 dump，`cdb` 查 dump 须加 `-i` 指向同版本 `onnxruntime.dll`。
 - **`UiStallWatch` 挂起抓栈防死锁与 Release 偏移符号化（#111）**：`SuspendThread` 停住界面线程时它可能握着堆锁、加载器锁或函数表锁，抓栈线程此时分配内存、调 `RtlLookupFunctionEntry` 或写日志会永久死锁 → 停住期间仅做 `GetThreadContext` 和 `memcpy` 到预分配缓冲，立刻放行后再在栈副本上 `RtlVirtualUnwind`（原栈区间指针重映射到副本并包 `__try`）；无 PDB 发布版的 `WinShun+<偏移>`，按同 tag 以 `/Z7 /bigobj` + 链接 `/DEBUG /OPT:REF /OPT:ICF` 仅重编 `WinShun`，用 `cdb -z WinShun.exe -y <pdb目录> -c "ln WinShun+<偏移>; q"` 或 `llvm-symbolizer --obj=WinShun.exe 0x<偏移+基址>` 还原。
 - **界面线程上的普通文件操作也能卡几十秒**：用户机器启动后全盘遍历（每个线程占满一个核）期间，界面线程的一次 `mkpath` 卡 49 s、一次 `QFile::exists` 卡 39 s（写诊断日志、定时查某个文件在不在）→ `diagnostics::record` 只排队，写线程落盘（直接读 `events.jsonl` 前先 `diagnostics::flush()`，`snapshot()` 自己会等）；定时器和呼出路径上要问磁盘的事只问一次并记住（`PluginSettings::updateCards`、`App::adminTapCheck`）；已有索引时的重扫只用少量线程（`rewalkThreads()`）。
-- **界面线程写 INI 卡成“未响应”（`QSettings` 锁文件）**：`QSettings` 每次落盘（`setValue` 后析构、`sync()`）先拿 `<文件>.lock`，`QLockFile::lock()` 没有超时，锁文件在就按 100→6400 ms 退避重试，直到它消失或满 30 s 算过期；只读的 `QSettings` 也会被卡：同进程同文件共用一个 `QConfFile`，写的一方等锁时一直握着它的互斥量。用户诊断包里是 `~QSettings → QLockFile::tryLock` 写 `state.ini`/`update.ini` 卡 12.7 s、25.5 s，另有两次被用户强关 → Win顺 自己的 INI 一律经 `platform/IniStore`：`ini::Store::of(file)`（`state.ini`、`update.ini`：内存读，改动交写线程）或 `ini::write(file, 改动)`（`WinShun.ini` 的 `Settings::save`、面板列、截图 `capture.ini`）；写线程在开 `QSettings` 前自己等锁，独占打开（share 0 + `FILE_FLAG_DELETE_ON_CLOSE`）成功即无人持有的残留锁，当场删掉；被占满 1 s 记 `settings-lock-wait`（锁文件里的 PID/程序 + Restart Manager 查到的占用进程）。要读回刚写内容的 `load()` 先 `ini::flush(file, 3 s)`；必须落盘才能继续的用 `ini::writeAndWait`（欢迎页 `saveChecked`，≤3 s）。新写 INI 的地方不要在界面线程直接 `QSettings::setValue`；测试直接读磁盘前先 `ini::flush`（各测试的 `settled()`），否则读到旧文件。
 
 ## 自动化测试、离屏探针与截图工具
 
@@ -107,14 +106,12 @@ inja -t query cmake_object_order_depends_target_<目标> 看有没有排上。(#
 
 **一、链接只能指向测试自己建的数据**
 
-- 测试里的联接、符号链接、挂载点，目标只允许在这三处：`%TEMP%` 之内（不含 `%TEMP%` 本身）、`WINSHUN_TEST_OTHER_DISK_DIR` 之内、`WINSHUN_TEST_SCRATCH_VOLUME` 指定的专用测试卷。绝不指向真实盘的根目录或卷名（`C:\`、`\\?\Volume{…}\`）、用户目录、`Program Files`、`Windows`、源码树。
-- 建联接一律用 `tests/TestJunction.h` 的 `makeJunction()`：它用 `testOwnsLinkTarget()` 检查目标，不合规就拒绝并报 `makeJunction: refused`。不得绕过它另写 `FSCTL_SET_REPARSE_POINT`、`cmd /c mklink` 或 PowerShell `New-Item -ItemType Junction`。直接调 `CreateSymbolicLinkW` 只允许相对目标（落在测试树内）或不存在的 UNC 路径。
+- C++ 测试里由 `tests/TestJunction.h` 把关（`makeJunction()` 拒绝别的目标，`MadeLinks` 先删链接）。脚本和手工操作也守同一条线：目标不得是真实盘的根目录或卷名、用户目录、`Program Files`、`Windows`、源码树。
 - 需要“整盘目标”“文件夹里挂了一个卷”这类用例时，只在专用测试卷上做：建一个 `.vhd`，挂载后把盘符填进 `WINSHUN_TEST_SCRATCH_VOLUME`（`testScratchVolume()` 会拒绝系统盘、`%TEMP%` 所在盘、用户目录所在盘和源码所在盘）。没设这个变量时，这部分断言跳过并在日志里写明，不拿真实盘顶替。
 - 这样即使测试被杀、`MadeLinks` 没来得及运行、残留目录后来被别的清理程序扫到，被删的也只是测试数据。
 
 **二、链接先于目录被删，按链接删**
 
-- 测试建的每个链接在创建之前登记到 `MadeLinks`（`made << 路径`），且 `MadeLinks` 声明在所有 `QTemporaryDir` 之后，析构时先用 `RemoveDirectoryW` 只删链接本身。
 - 对一个可能是链接的路径做“先清掉再重建”时，先 `removeLinkOnly()`，它返回 `false`（是普通目录）才允许递归删。
 - 手工或脚本清理测试残留：先列出目录内全部重解析点（`Get-ChildItem -Recurse -Force -Attributes ReparsePoint`），逐个 `[IO.Directory]::Delete(链接, $false)` 非递归删除，再列一遍确认为 0，最后才递归删目录。不用 `cmd /c rmdir /s`，不用 Windows PowerShell 5.1 的 `Remove-Item -Recurse` 处理含链接的目录。
 
