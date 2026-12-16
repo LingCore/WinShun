@@ -53,6 +53,7 @@ constexpr int kToolTimeoutMs = 60000;
 constexpr auto kDebounce = 250ms; // a newer query in that time: this one is not asked
 constexpr auto kPassEvery = 10min; // looking for changed files
 constexpr const char* kAgainSoon = "~"; // pass(): Win顺 had not read all its files yet
+constexpr const char* kModelLoading = "…"; // pass(): the 本地模型 plugin is still loading its model
 constexpr auto kPassWhileSettling = 2min; // … while Win顺 still reads or checks files (more come)
 constexpr std::size_t kFlushEvery = 20; // files
 constexpr auto kFlushAfter = 15s;
@@ -1030,6 +1031,14 @@ private:
         }
     }
 
+    // A driver that hangs takes it a minute, a big model on a slow disk
+    // longer: nothing has stopped, so it is not said to (GitHub #733).
+    void waitForModel()
+    {
+        setPhase(Phase::Failed, zh("模型正在加载，加载好会自己接着建", "its model is loading; the index goes on by itself"), true);
+        rest(5s);
+    }
+
     // One round of the indexer's loop: false when it is to end.
     bool indexStep(std::string& openedFor, int& failures)
     {
@@ -1046,12 +1055,17 @@ private:
             // The 本地模型 plugin's embedding model, asked every pass: with
             // another one there the index is another one too.
             std::string model;
-            if (const std::string error = localModel(p, chinese(), model); !error.empty()) {
+            bool loading = false;
+            if (const std::string error = localModel(p, chinese(), model, &loading); !error.empty()) {
                 // Asked again soon: a question to this computer costs
                 // nothing, and the model downloaded meanwhile (its card
                 // is a click away) is taken up within half a minute.
                 setPhase(Phase::Failed, error, true);
                 rest(30s);
+                return true;
+            }
+            if (loading) {
+                waitForModel();
                 return true;
             }
             const std::lock_guard lock(m_mutex);
@@ -1089,6 +1103,9 @@ private:
         } else if (failed == kAgainSoon) {
             failures = 0;
             rest(kPassWhileSettling);
+        } else if (failed == kModelLoading) {
+            failures = 0;
+            waitForModel();
         } else if (failed == "-") {
             // Waiting for the user's yes, or for a service or the content
             // index to be set up: until something changes. (A pass the
@@ -1232,6 +1249,7 @@ private:
 
     // One pass: what changed since the last is read and sent. "" when it
     // went through, kAgainSoon when Win顺 had not read all its files yet,
+    // kModelLoading when the model is not there yet,
     // "-" when it stopped for a reason already shown (or the settings
     // changed), else what went wrong.
     std::string pass(const Provider& p, std::uint64_t generation)
@@ -1366,7 +1384,7 @@ private:
                     wsplugin::crashnote::doing("indexer: storing vectors");
                     if (!e.error.empty() && !e.badInput) {
                         m_store->flush();
-                        return e.error;
+                        return e.loading ? kModelLoading : e.error;
                     }
                     for (std::size_t k = 0; k < e.vectors.size() && k < parts.size(); ++k)
                         file.passages.push_back({parts[k].where, snippet(parts[k].text, 160), e.vectors[k]});

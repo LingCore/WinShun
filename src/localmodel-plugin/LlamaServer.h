@@ -44,6 +44,7 @@ struct LogFacts {
     std::string device; // "NVIDIA GeForce RTX 4060 Laptop GPU": the GPU it offloaded to; empty: CPU
     int offloaded = -1; // layers on the GPU, -1 unknown
     int layers = -1;
+    bool atModel = false; // it has begun on the model: started, its devices found
 };
 void readLogLine(const std::string& line, LogFacts& facts);
 // Why it stopped, said for the user, from its last lines.
@@ -61,9 +62,11 @@ public:
 
     // Starts it and waits until it answers /health (the model loaded), it
     // ends, `cancel` is set or it has had `timeoutMs` (time the computer was
-    // asleep or the process frozen is not counted). False with `error` (a
-    // sentence for the user) when it is not serving.
-    bool start(const Launch& launch, const std::filesystem::path& log, const std::atomic_bool& cancel, int timeoutMs,
+    // asleep or the process frozen is not counted), `beginMs` of it to get to
+    // the model: usually half a second, and one that hangs as it starts
+    // (GitHub #733) is not waited for as long as a big model on a slow disk.
+    // False with `error` (a sentence for the user) when it is not serving.
+    bool start(const Launch& launch, const std::filesystem::path& log, const std::atomic_bool& cancel, int timeoutMs, int beginMs,
         std::string& error, bool chinese);
     // After a failed start: its time was up (it had neither come up nor ended).
     bool timedOut() const { return m_timedOut; }

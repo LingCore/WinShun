@@ -542,8 +542,9 @@ private slots:
         });
         const Provider p = providerFrom(
             Json::Object {{"provider", "local"}, {"localEndpoint", "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1"}}, true);
+        bool loading = true;
         const auto ask = [&](std::string& model) {
-            auto answer = std::async(std::launch::async, [&] { return localModel(p, true, model); });
+            auto answer = std::async(std::launch::async, [&] { return localModel(p, true, model, &loading); });
             while (answer.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             return answer.get();
@@ -551,7 +552,13 @@ private slots:
         std::string model;
         QCOMPARE(ask(model), std::string());
         QCOMPARE(model, std::string("bge-m3")); // the one that embeds, not the one that chats
+        QVERIFY(!loading); // a plugin before 1.2.6 does not say
         QCOMPARE(probes, 0);
+        Json busy = embedding;
+        busy.set("loading", true);
+        models = json(Json::Object {{"object", "list"}, {"data", Json::Array {chat, busy}}});
+        QCOMPARE(ask(model), std::string());
+        QVERIFY(loading);
 
         // None yet: it is asked for one, and its own words come back.
         models = json(Json::Object {{"object", "list"}, {"data", Json::Array {chat}}});

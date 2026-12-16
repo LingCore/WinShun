@@ -302,8 +302,10 @@ void setModel(Provider& provider, const std::string& model)
     prefixesFor(provider);
 }
 
-std::string localModel(const Provider& provider, bool chinese, std::string& model)
+std::string localModel(const Provider& provider, bool chinese, std::string& model, bool* loading)
 {
+    if (loading)
+        *loading = false;
     const auto models = crack(provider.endpoint + "/models");
     const auto embeddings = crack(provider.endpoint + "/embeddings");
     if (!models || !embeddings)
@@ -315,6 +317,8 @@ std::string localModel(const Provider& provider, bool chinese, std::string& mode
         for (const winshun::Json& entry : (*json)["data"].toArray()) {
             if (entry["kind"].toString() == "embedding" && entry["id"].isString()) {
                 model = entry["id"].toString();
+                if (loading)
+                    *loading = entry["loading"].toBool();
                 return {};
             }
         }
@@ -352,6 +356,10 @@ Embedded embed(const Provider& provider, const std::vector<std::string>& texts, 
         if (r.error) {
             out.error = networkError(r.error, provider, chinese);
             out.retryLater = true;
+            std::string model;
+            if (r.error == ERROR_WINHTTP_TIMEOUT && provider.id == "local" && localModel(provider, chinese, model, &out.loading).empty()
+                && out.loading)
+                out.error = chinese ? "本地模型正在加载，等一会儿再搜" : "The local model is loading: search again in a moment";
             return out;
         }
         if (r.status != 200) {

@@ -69,7 +69,7 @@ Target Engine::acquire()
     launch.embedding = config.embedding;
     std::string error;
     const auto start = [&] {
-        const bool up = m_server.start(launch, config.log, m_canceled, config.loadTimeoutMs, error, chinese);
+        const bool up = m_server.start(launch, config.log, m_canceled, config.loadTimeoutMs, config.beginTimeoutMs, error, chinese);
         if (!up && !m_canceled && m_report && !m_server.report().empty())
             m_report(config.alias + (launch.gpu ? " (GPU): " : " (CPU): ") + m_server.report());
         return up;

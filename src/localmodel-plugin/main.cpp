@@ -301,7 +301,8 @@ private:
 
     // What the relay answers itself, without loading a model: whether it is
     // there, and the models' names (clients ask before anything else).
-    // "kind" is Win顺's own: which one chats and which one embeds.
+    // "kind" and "loading" are Win顺's own: which one chats and which one
+    // embeds, and that a request now waits for it to load (按意思找 says so).
     std::optional<std::pair<int, std::string>> answerHere(const std::string& method, const std::string& path)
     {
         if (method != "GET")
@@ -313,7 +314,8 @@ private:
             for (const Role role : kRoles) {
                 if (const std::string alias = engine(role).alias(); !alias.empty() && engine(role).usable())
                     data.push_back(Json::Object {{"id", alias}, {"object", "model"}, {"owned_by", "winshun"},
-                        {"kind", role == Embed ? "embedding" : "chat"}});
+                        {"kind", role == Embed ? "embedding" : "chat"},
+                        {"loading", engine(role).state().phase == lm::Engine::Phase::Loading}});
             }
             return std::pair {200, Json(Json::Object {{"object", "list"}, {"data", Json(std::move(data))}}).dump()};
         }

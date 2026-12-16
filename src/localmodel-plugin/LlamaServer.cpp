@@ -126,6 +126,9 @@ std::wstring commandLine(const Launch& launch)
 
 void readLogLine(const std::string& line, LogFacts& facts)
 {
+    // tools/server: "srv    load_model: loading model '…'"
+    if (line.find("load_model: ") != std::string::npos || line.find("load_tensors: ") != std::string::npos)
+        facts.atModel = true;
     // llama.cpp, src/llama.cpp: "…: using device Vulkan0 (NVIDIA GeForce RTX 4060) (0000:01:00.0) - 7000 MiB free"
     if (const std::size_t at = line.find("using device "); at != std::string::npos) {
         const std::size_t open = line.find(" (", at);
@@ -383,7 +386,7 @@ void LlamaServer::readOutput(HANDLE pipe, std::filesystem::path log)
 }
 
 bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, const std::atomic_bool& cancel, int timeoutMs,
-    std::string& error, bool chinese)
+    int beginMs, std::string& error, bool chinese)
 {
     stop();
     {
@@ -479,11 +482,12 @@ bool LlamaServer::start(const Launch& launch, const std::filesystem::path& log, 
         last = now;
         had += std::min<Clock::duration>(step, kLongestStep);
         frozen += step - std::min<Clock::duration>(step, kLongestStep);
-        if (had >= std::chrono::milliseconds(timeoutMs)) {
+        const bool atModel = facts().atModel;
+        if (const int most = atModel ? timeoutMs : std::min(timeoutMs, beginMs); had >= std::chrono::milliseconds(most)) {
             m_timedOut = true;
-            giveUp("timed out", seconds(had), seconds(frozen), health);
-            error = chinese ? "模型过了 " + std::to_string(timeoutMs / 1000) + " 秒还没加载好，已停下"
-                            : "The model had not loaded after " + std::to_string(timeoutMs / 1000) + " s and was stopped";
+            giveUp(atModel ? "timed out" : "timed out before it got to the model", seconds(had), seconds(frozen), health);
+            error = chinese ? "模型过了 " + std::to_string(most / 1000) + " 秒还没加载好，已停下"
+                            : "The model had not loaded after " + std::to_string(most / 1000) + " s and was stopped";
             return false;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));

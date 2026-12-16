@@ -329,14 +329,16 @@ struct Pieces {
 // own file). The model's file name says how it behaves:
 //   stuck-on-gpu  never answers unless started with --device none
 //   never         never answers
+//   stuck-at-start  as stuck-on-gpu, but before it gets to the model
 //   slow-start    503 to /health until it has been asked sixteen times
 int fakeLlamaServer(const QStringList& args)
 {
     const auto after = [&](const QString& name) { return args.value(args.indexOf(name) + 1); };
     const QString how = QFileInfo(after(u"--model"_s)).completeBaseName();
-    std::fputs("load_tensors: loading model tensors\n", stderr);
+    const bool gpu = after(u"--device"_s) != u"none";
+    std::fputs(how == u"stuck-at-start" && gpu ? "llama_server: initializing ...\n" : "load_tensors: loading model tensors\n", stderr);
     std::fflush(stderr);
-    if (how == u"never" || (how == u"stuck-on-gpu" && after(u"--device"_s) != u"none"))
+    if (how == u"never" || (how.startsWith(u"stuck-") && gpu))
         ::Sleep(INFINITE);
     WSADATA wsa {};
     ::WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -943,6 +945,26 @@ private slots:
         QVERIFY(timer.elapsed() >= 2000);
     }
 
+    // Hung before it got to the model: not waited for as long as a big model
+    // from a slow disk is (GitHub #733).
+    void stuckAtStartIsGivenUpEarly()
+    {
+        QTemporaryDir dir;
+        std::vector<std::string> reports;
+        lm::Engine engine([] {}, [&](const std::string& report) { reports.push_back(report); });
+        lm::EngineConfig config = fakeModel(dir, "stuck-at-start");
+        config.loadTimeoutMs = 60000;
+        config.beginTimeoutMs = 1000;
+        engine.configure(config, true);
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(engine.acquire().port != 0);
+        QVERIFY2(timer.elapsed() < 30000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(engine.state().cpuFallback);
+        QCOMPARE(reports.size(), std::size_t(1));
+        QVERIFY2(reports[0].find("timed out before it got to the model") != std::string::npos, reports[0].c_str());
+    }
+
     // The CPU no better: said as what happened, without guessing at why.
     void loadThatNeverEnds()
     {
@@ -976,7 +998,7 @@ private slots:
         std::string error;
         QElapsedTimer timer;
         timer.start();
-        const bool up = server.start(launch, config.log, cancel, 6000, error, true);
+        const bool up = server.start(launch, config.log, cancel, 6000, 6000, error, true);
         const qint64 took = timer.elapsed();
         QVERIFY2(up, error.c_str());
         QVERIFY2(took >= 7000, qPrintable(u"the freeze did not come during the load: %1 ms"_s.arg(took)));

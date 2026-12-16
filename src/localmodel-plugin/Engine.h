@@ -29,6 +29,7 @@ struct EngineConfig {
     int context = 8192;
     bool embedding = false; // an embedding model (Launch::embedding)
     int loadTimeoutMs = 180'000; // a big model from a slow disk
+    int beginTimeoutMs = 45'000; // ... of it until the program gets to the model (LlamaServer::start)
 
     bool sameModel(const EngineConfig& other) const
     {

@@ -38,8 +38,9 @@ inline constexpr const char* kLocalModelCard = "winshun:settings/plugin/winshun.
 
 // The embedding model the 本地模型 plugin runs ("qwen3-embedding-0.6b"), into
 // model; else why there is none, for the user (not installed, not
-// downloaded yet…).
-std::string localModel(const Provider& provider, bool chinese, std::string& model);
+// downloaded yet…). `loading`: whether it is being loaded now, so that a
+// request would wait (a plugin before 1.2.6 does not say: false).
+std::string localModel(const Provider& provider, bool chinese, std::string& model, bool* loading = nullptr);
 // model as the provider's, with what its family wants before a text.
 void setModel(Provider& provider, const std::string& model);
 
@@ -47,6 +48,7 @@ struct Embedded {
     std::vector<std::vector<float>> vectors; // normalized; one per text, in order
     std::string error; // for the user; empty when it worked
     bool retryLater = false; // the service is away or busy: the same texts may work later
+    bool loading = false; // the 本地模型 plugin is still loading its model
     bool badInput = false; // the service refused these texts (too long…): skip them
 };
 
