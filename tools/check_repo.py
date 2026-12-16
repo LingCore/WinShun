@@ -125,10 +125,13 @@ class Repo:
 
     @classmethod
     def checkout(cls, root: Path) -> "Repo":
-        out = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True, check=True).stdout.decode("utf-8")
-        return cls({f: None for f in out.split("\0") if f and (root / f).is_file()}, root)
+        if (root / ".git").exists():
+            names = subprocess.run(
+                ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+        else: # sources unpacked from an archive
+            names = [p.relative_to(root).as_posix() for p in root.rglob("*") if not {"build", "dist"} & set(p.relative_to(root).parts[:1])]
+        return cls({f: None for f in names if f and (root / f).is_file()}, root)
 
     def text(self, path: str) -> str:
         if self._text[path] is None:
