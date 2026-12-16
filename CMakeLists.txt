@@ -25,6 +25,7 @@ include(cmake/Translations.cmake)
 include(cmake/Libarchive.cmake) # winshun_libarchive(): for src/archive-plugin
 include(cmake/Precompile.cmake)
 include(cmake/Stage.cmake)
+include(cmake/Programs.cmake)
 winshun_configure_mirrors("${CMAKE_BINARY_DIR}/generated/GitHubMirrors.h")
 
 # Shared compiler settings for every target in the project.
@@ -70,36 +71,15 @@ foreach(zstd_target zstd_decompress zstd_full)
     target_compile_definitions(${zstd_target} PRIVATE ZSTD_DISABLE_ASM)
 endforeach()
 
-add_subdirectory(src/extract)
-add_subdirectory(src/core)
-add_subdirectory(src/mcp)
-add_subdirectory(src/plugin)
-add_subdirectory(src/cli) # ws.exe; sets WS_CLI_SOURCES for tst_cli
-add_subdirectory(src/tools-plugin)
-add_subdirectory(src/kill-plugin)
-add_subdirectory(src/semantic-plugin)
-add_subdirectory(src/localsend-plugin)
-add_subdirectory(src/sync-plugin)
-add_subdirectory(src/break-plugin)
-add_subdirectory(src/explorer-tabs-plugin)
-add_subdirectory(src/gestures-plugin)
-add_subdirectory(src/expander-plugin)
-add_subdirectory(src/topmost-plugin)
-add_subdirectory(src/archive-plugin)
-add_subdirectory(src/switches-plugin)
-add_subdirectory(src/bookmarks-plugin)
-add_subdirectory(src/translate-plugin)
-add_subdirectory(src/localmodel-plugin) # sets WS_LLAMA_FILES: llama.cpp's runtime for the package
-add_subdirectory(src/cloudbackup-plugin)
-add_subdirectory(src/capture)
-add_subdirectory(src/capture-plugin)
-add_subdirectory(src/ocr-search-plugin)
-add_subdirectory(src/devtools-plugin)
-add_subdirectory(src/modelview-plugin)
-add_subdirectory(src/app)
-add_subdirectory(src/stub)
-add_subdirectory(src/service)
-add_subdirectory(src/updater)
+foreach(folder IN ITEMS extract core mcp plugin cli
+        tools-plugin kill-plugin switches-plugin # these three come with Win顺
+        archive-plugin bookmarks-plugin break-plugin cloudbackup-plugin expander-plugin explorer-tabs-plugin gestures-plugin localmodel-plugin
+        localsend-plugin semantic-plugin sync-plugin topmost-plugin translate-plugin web-plugin
+        capture capture-plugin ocr-search-plugin devtools-plugin modelview-plugin
+        app stub service updater)
+    add_subdirectory(src/${folder})
+endforeach()
+winshun_stage_library_plugins()
 
 # The plugins that come with Win顺 (plugins/, docs/plugins.md), staged next
 # to the build's WinShun.exe the way the installer lays them out: each
@@ -122,142 +102,6 @@ add_custom_target(bundled_plugins ALL
     VERBATIM)
 install(DIRECTORY "${bundled_plugins_dir}/" DESTINATION plugins)
 
-# The official plugins that do not come with Win顺 (GitHub #138): installed
-# from the plugin library (设置 → 插件 → 插件库) by who wants them. Each is
-# staged as its package will hold it -- the files of src/<name>/package and
-# its program -- in library-plugins/<id>; release.ps1 zips each folder into
-# <id>-<version>.wsplugin for the library, wsbench --semantic reads them there.
-# The screenshot's folder also comes with Win顺 (library-plugins\winshun.capture
-# beside WinShun.exe): the first-run guide installs it from there, with no
-# network (Onboarding::copyOfCapture); the library updates it from then on.
-set(library_plugins_dir "${CMAKE_BINARY_DIR}/library-plugins")
-file(READ "${PROJECT_SOURCE_DIR}/src/web-plugin/package/plugin.json" web_plugin_manifest)
-string(JSON web_plugin_manifest SET "${web_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/generated/web-plugin.json" CONTENT "${web_plugin_manifest}\n")
-# Content providers (commands[].contentSearch) are not in 0.17.0: like
-# winshun.web, the OCR plugin needs at least the version it is built with.
-set(ocr_plugin_source "${PROJECT_SOURCE_DIR}/src/ocr-search-plugin/package/plugin.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ocr_plugin_source}")
-file(READ "${ocr_plugin_source}" ocr_plugin_manifest)
-string(JSON ocr_plugin_manifest SET "${ocr_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-set(OCR_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/ocr-search-plugin.json")
-file(GENERATE OUTPUT "${OCR_PLUGIN_MANIFEST}" CONTENT "${ocr_plugin_manifest}\n")
-# The permission `elevated` is not in 0.18.0 (a host that does not know it
-# turns the whole plugin down): Explorer tabs, too, needs at least the version
-# it is built with; the release bumps that version before building it.
-set(tabs_plugin_source "${PROJECT_SOURCE_DIR}/src/explorer-tabs-plugin/package/plugin.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${tabs_plugin_source}")
-file(READ "${tabs_plugin_source}" tabs_plugin_manifest)
-string(JSON tabs_plugin_manifest SET "${tabs_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-set(TABS_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/explorer-tabs-plugin.json")
-file(GENERATE OUTPUT "${TABS_PLUGIN_MANIFEST}" CONTENT "${tabs_plugin_manifest}\n")
-# The developer tools' window is Qt Quick on Win顺's own Qt: built against
-# this version's, it needs at least this version of Win顺.
-set(devtools_plugin_source "${PROJECT_SOURCE_DIR}/src/devtools-plugin/package/plugin.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${devtools_plugin_source}")
-file(READ "${devtools_plugin_source}" devtools_plugin_manifest)
-string(JSON devtools_plugin_manifest SET "${devtools_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-set(DEVTOOLS_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/devtools-plugin.json")
-file(GENERATE OUTPUT "${DEVTOOLS_PLUGIN_MANIFEST}" CONTENT "${devtools_plugin_manifest}\n")
-# The FBX preview's window is Qt Quick on Win顺's own Qt, too, so it needs
-# at least this version of Win顺.
-set(models_plugin_source "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package/plugin.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${models_plugin_source}")
-file(READ "${models_plugin_source}" models_plugin_manifest)
-string(JSON models_plugin_manifest SET "${models_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-set(MODELS_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/models-plugin.json")
-file(GENERATE OUTPUT "${MODELS_PLUGIN_MANIFEST}" CONTENT "${models_plugin_manifest}\n")
-# list_files (the plugins' tool the archive search lists the archives with)
-# is not in 0.46.0: it needs at least the version it is built with.
-set(archive_plugin_source "${PROJECT_SOURCE_DIR}/src/archive-plugin/package/plugin.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${archive_plugin_source}")
-file(READ "${archive_plugin_source}" archive_plugin_manifest)
-string(JSON archive_plugin_manifest SET "${archive_plugin_manifest}" minWinShun "\"${PROJECT_VERSION}\"")
-set(ARCHIVE_PLUGIN_MANIFEST "${CMAKE_BINARY_DIR}/generated/archive-plugin.json")
-file(GENERATE OUTPUT "${ARCHIVE_PLUGIN_MANIFEST}" CONTENT "${archive_plugin_manifest}\n")
-list(GET WS_LIBARCHIVE_LICENSES 0 archive_license_libarchive)
-list(GET WS_LIBARCHIVE_LICENSES 1 archive_license_xz)
-list(GET WS_LIBARCHIVE_LICENSES 2 archive_license_zlib)
-set(llama_files "")
-foreach(file IN LISTS WS_LLAMA_FILES)
-    get_filename_component(name "${file}" NAME)
-    list(APPEND llama_files FILE "${file}" "${library_plugins_dir}/winshun.localmodel/llama/${name}")
-endforeach()
-winshun_stage(library_plugins
-    FOLDER "${PROJECT_SOURCE_DIR}/src/web-plugin/package" "${library_plugins_dir}/winshun.web"
-    FILE "${CMAKE_BINARY_DIR}/generated/web-plugin.json" "${library_plugins_dir}/winshun.web/plugin.json"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/ocr-search-plugin/package" "${library_plugins_dir}/winshun.ocr-search"
-    FILE "${OCR_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.ocr-search/plugin.json"
-    FILE "$<TARGET_FILE:WinShunOcrSearch>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearch.exe"
-    FILE "$<TARGET_FILE:WinShunOcrSearchApp>" "${library_plugins_dir}/winshun.ocr-search/WinShunOcrSearchApp.dll"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/miniz.txt"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/opencc/LICENSE" "${library_plugins_dir}/winshun.ocr-search/licenses/opencc.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/devtools-plugin/package" "${library_plugins_dir}/winshun.devtools"
-    FILE "${DEVTOOLS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.devtools/plugin.json"
-    FILE "$<TARGET_FILE:WinShunDevTools>" "${library_plugins_dir}/winshun.devtools/WinShunDevTools.exe"
-    FILE "$<TARGET_FILE:WinShunDevToolsApp>" "${library_plugins_dir}/winshun.devtools/WinShunDevToolsApp.dll"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/modelview-plugin/package" "${library_plugins_dir}/winshun.models"
-    FILE "${MODELS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.models/plugin.json"
-    FILE "$<TARGET_FILE:WinShunModels>" "${library_plugins_dir}/winshun.models/WinShunModels.exe"
-    FILE "$<TARGET_FILE:WinShunModelsApp>" "${library_plugins_dir}/winshun.models/WinShunModelsApp.dll"
-    # What is linked into WinShunModelsApp.dll: ufbx, the FBX reader.
-    FILE "${PROJECT_SOURCE_DIR}/third_party/ufbx/LICENSE" "${library_plugins_dir}/winshun.models/licenses/ufbx.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/semantic-plugin/package" "${library_plugins_dir}/winshun.semantic"
-    FILE "$<TARGET_FILE:WinShunSemantic>" "${library_plugins_dir}/winshun.semantic/WinShunSemantic.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/localsend-plugin/package" "${library_plugins_dir}/winshun.localsend"
-    FILE "$<TARGET_FILE:WinShunLocalSend>" "${library_plugins_dir}/winshun.localsend/WinShunLocalSend.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/sync-plugin/package" "${library_plugins_dir}/winshun.sync"
-    FILE "$<TARGET_FILE:WinShunSync>" "${library_plugins_dir}/winshun.sync/WinShunSync.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/break-plugin/package" "${library_plugins_dir}/winshun.break"
-    FILE "$<TARGET_FILE:WinShunBreak>" "${library_plugins_dir}/winshun.break/WinShunBreak.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/explorer-tabs-plugin/package" "${library_plugins_dir}/winshun.explorer-tabs"
-    FILE "${TABS_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.explorer-tabs/plugin.json"
-    FILE "$<TARGET_FILE:WinShunExplorerTabs>" "${library_plugins_dir}/winshun.explorer-tabs/WinShunExplorerTabs.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/gestures-plugin/package" "${library_plugins_dir}/winshun.gestures"
-    FILE "$<TARGET_FILE:WinShunGestures>" "${library_plugins_dir}/winshun.gestures/WinShunGestures.exe"
-    FILE "$<TARGET_FILE:WinShunGesturesEditor>" "${library_plugins_dir}/winshun.gestures/WinShunGesturesEditor.dll"
-    # The Phosphor icons embedded in WinShunGestures.exe (icons/PhosphorGestures.ttf, a subset).
-    FILE "${PROJECT_SOURCE_DIR}/third_party/phosphor/LICENSE" "${library_plugins_dir}/winshun.gestures/licenses/phosphor.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/expander-plugin/package" "${library_plugins_dir}/winshun.expander"
-    FILE "$<TARGET_FILE:WinShunExpander>" "${library_plugins_dir}/winshun.expander/WinShunExpander.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/topmost-plugin/package" "${library_plugins_dir}/winshun.topmost"
-    FILE "$<TARGET_FILE:WinShunTopmost>" "${library_plugins_dir}/winshun.topmost/WinShunTopmost.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/archive-plugin/package" "${library_plugins_dir}/winshun.archive"
-    FILE "${ARCHIVE_PLUGIN_MANIFEST}" "${library_plugins_dir}/winshun.archive/plugin.json"
-    FILE "$<TARGET_FILE:WinShunArchive>" "${library_plugins_dir}/winshun.archive/WinShunArchive.exe"
-    # What is linked into WinShunArchive.exe (cmake/Libarchive.cmake).
-    FILE "${archive_license_libarchive}" "${library_plugins_dir}/winshun.archive/licenses/libarchive.txt"
-    FILE "${archive_license_xz}" "${library_plugins_dir}/winshun.archive/licenses/xz.txt"
-    FILE "${archive_license_zlib}" "${library_plugins_dir}/winshun.archive/licenses/zlib.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/bookmarks-plugin/package" "${library_plugins_dir}/winshun.bookmarks"
-    FILE "$<TARGET_FILE:WinShunBookmarks>" "${library_plugins_dir}/winshun.bookmarks/WinShunBookmarks.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/translate-plugin/package" "${library_plugins_dir}/winshun.translate"
-    FILE "$<TARGET_FILE:WinShunTranslate>" "${library_plugins_dir}/winshun.translate/WinShunTranslate.exe"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.translate/licenses/miniz.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package" "${library_plugins_dir}/winshun.localmodel"
-    FILE "$<TARGET_FILE:WinShunLocalModel>" "${library_plugins_dir}/winshun.localmodel/WinShunLocalModel.exe"
-    # llama.cpp's llama-server with its DLLs and the C++ runtime they use (src/localmodel-plugin/CMakeLists.txt).
-    ${llama_files}
-    FILE "${PROJECT_SOURCE_DIR}/third_party/llama.cpp/LICENSE" "${library_plugins_dir}/winshun.localmodel/licenses/llama.cpp.txt"
-    FILE "${WS_LLAMA_LICENSE_OPENMP}" "${library_plugins_dir}/winshun.localmodel/licenses/llvm-openmp.txt"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/cloudbackup-plugin/package" "${library_plugins_dir}/winshun.cloudbackup"
-    FILE "$<TARGET_FILE:WinShunCloudBackup>" "${library_plugins_dir}/winshun.cloudbackup/WinShunCloudBackup.exe"
-    FOLDER "${PROJECT_SOURCE_DIR}/src/capture-plugin/package" "${library_plugins_dir}/winshun.capture"
-    FILE "$<TARGET_FILE:WinShunCapture>" "${library_plugins_dir}/winshun.capture/WinShunCapture.exe"
-    FILE "$<TARGET_FILE:WinShunCaptureApp>" "${library_plugins_dir}/winshun.capture/WinShunCaptureApp.dll"
-    # What is compiled into WinShunCaptureApp.dll; Qt, ONNX Runtime and the OCR models are Win顺's.
-    FILE "${PROJECT_SOURCE_DIR}/third_party/zxing-cpp/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/zxing-cpp.txt"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/miniz/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/miniz.txt"
-    # 公式识别 draws formulas with MicroTeX and the Latin Modern Math font's outlines.
-    FILE "${PROJECT_SOURCE_DIR}/third_party/microtex/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/microtex.txt"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/microtex/res/GUST-FONT-LICENSE.txt" "${library_plugins_dir}/winshun.capture/licenses/latinmodern-math.txt"
-    # The table model of 复制为表格 (src/capture-plugin/CMakeLists.txt), PaddleOCR's.
-    FILE "${WS_TABLE_MODEL}" "${library_plugins_dir}/winshun.capture/table/slanet-plus.onnx"
-    FILE "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE" "${library_plugins_dir}/winshun.capture/licenses/paddleocr.txt"
-    DEPENDS WinShunSemantic WinShunLocalSend WinShunSync WinShunBreak WinShunExplorerTabs WinShunGestures WinShunGesturesEditor WinShunExpander WinShunTopmost WinShunArchive WinShunBookmarks WinShunTranslate WinShunLocalModel WinShunCloudBackup WinShunCapture WinShunCaptureApp WinShunOcrSearch WinShunOcrSearchApp
-        WinShunDevTools WinShunDevToolsApp WinShunModels WinShunModelsApp)
-install(DIRECTORY "${library_plugins_dir}/winshun.capture" DESTINATION library-plugins)
-
 # Developer tool: index memory and search timings on the real snapshot.
 qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp src/app/platform/IniStore.cpp src/app/platform/Http.cpp
     src/app/platform/RegistryWatch.cpp src/app/platform/SettingBroadcast.cpp src/switches-plugin/platform/SwitchAudio.cpp
@@ -274,13 +118,11 @@ set_target_properties(wsbench PROPERTIES WIN32_EXECUTABLE OFF)
 # Memory report a user runs on their own machine (tools/memreport/README.md).
 # One exe with the C runtime and miniz built in, no Qt: it runs beside any
 # installed Win顺 version and is sent on its own, not installed.
-add_executable(WinShunMemReport tools/memreport/memreport.cpp ${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.c
-    ${PROJECT_SOURCE_DIR}/resources/WinShunMemReport.rc)
+add_executable(WinShunMemReport tools/memreport/memreport.cpp ${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.c)
 target_include_directories(WinShunMemReport PRIVATE ${PROJECT_SOURCE_DIR}/third_party/miniz)
 target_compile_definitions(WinShunMemReport PRIVATE MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_link_libraries(WinShunMemReport PRIVATE winshun_options advapi32 ole32 pdh psapi shell32 user32 version wevtapi)
-set_target_properties(WinShunMemReport PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
-    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunMemReport "Win顺 内存诊断 · WinShun memory report")
 
 # What reading the clipboard history's pictures does on a user's PC
 # (tools/ocrtest/README.md): their pictures and OCR component, each reading

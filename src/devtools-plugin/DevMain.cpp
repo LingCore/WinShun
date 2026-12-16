@@ -7,8 +7,8 @@
 #include "Launcher.h"
 #include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
-#include "FontFile.h"
 #include "Phosphor.h"
+#include "PluginWindow.h"
 #include "QmlRuntime.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
@@ -21,7 +21,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
@@ -29,7 +28,6 @@
 #include <QMimeData>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
-#include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>
@@ -39,8 +37,6 @@
 #include <QTranslator>
 
 #include <windows.h>
-#include <shellapi.h>
-#include <shlobj.h>
 
 using namespace Qt::StringLiterals;
 using namespace ws::devtools;
@@ -50,43 +46,6 @@ namespace {
 struct Text {
     Q_DECLARE_TR_FUNCTIONS(DevTools)
 };
-
-class AppIcon : public QQuickImageProvider {
-public:
-    explicit AppIcon(QString path)
-        : QQuickImageProvider(Image)
-        , m_path(std::move(path))
-    {
-    }
-    QImage requestImage(const QString&, QSize* size, const QSize& requested) override
-    {
-        const int side = requested.isValid() ? std::max(requested.width(), requested.height()) : 32;
-        HICON icon = nullptr;
-        ::SHDefExtractIconW(reinterpret_cast<LPCWSTR>(m_path.utf16()), 0, 0, &icon, nullptr, MAKELONG(side, 0));
-        QImage image;
-        if (icon) {
-            image = QImage::fromHICON(icon);
-            ::DestroyIcon(icon);
-        }
-        if (size)
-            *size = image.size();
-        return image;
-    }
-
-private:
-    QString m_path;
-};
-
-// Qt's own stderr logging writes the ANSI code page; the host reads UTF-8.
-void logToStderrAsUtf8(QtMsgType type, const QMessageLogContext& context, const QString& text)
-{
-    const HANDLE err = ::GetStdHandle(STD_ERROR_HANDLE);
-    if (!err || err == INVALID_HANDLE_VALUE)
-        return;
-    const QByteArray line = qFormatLogMessage(type, context, text).toUtf8() + '\n';
-    DWORD put = 0;
-    ::WriteFile(err, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
-}
 
 QString indentOf(const QJsonObject& settings)
 {
@@ -173,15 +132,9 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
 {
     const bool preview = mode == 1;
     const QString appDir = QString::fromWCharArray(host);
-    qInstallMessageHandler(logToStderrAsUtf8);
+    qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    QStringList arguments;
-    int count = 0;
-    if (LPWSTR* wide = ::CommandLineToArgvW(::GetCommandLineW(), &count)) {
-        for (int i = 1; i < count; ++i)
-            arguments.append(QString::fromWCharArray(wide[i]));
-        ::LocalFree(wide);
-    }
+    const QStringList arguments = ws::pluginwindow::arguments();
     const auto option = [&](const QString& name) {
         const int index = arguments.indexOf(name);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : QString();
@@ -216,13 +169,7 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
     QImageReader::setAllocationLimit(64);
     ws::SystemTheme::setBackdropAvailable(false);
     ws::phosphor::loadFonts();
-    const auto families = QFontDatabase::applicationFontFamilies(
-        ws::addFontFromFile(QDir(appDir).filePath(u"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"_s)));
-    if (!families.isEmpty()) {
-        QFont f(families.first());
-        f.setHintingPreference(QFont::PreferVerticalHinting);
-        QGuiApplication::setFont(f);
-    }
+    ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(appDir));
     // Where the window's size is kept; a preview without --data-dir keeps none.
     const QString dataDir
         = preview ? option(u"--data-dir"_s) : params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"));
@@ -236,20 +183,12 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
 
     QQmlApplicationEngine engine;
     engine.addImportPath(appDir + u"/qml"_s);
-    engine.addImageProvider(u"devappicon"_s, new AppIcon(QDir(appDir).filePath(u"WinShun.exe"_s)));
+    engine.addImageProvider(u"devappicon"_s, new ws::pluginwindow::AppIcon(QDir(appDir).filePath(u"WinShun.exe"_s)));
     ws::WindowFrame::setIcon(u"image://devappicon/app"_s);
     QQuickWindow* window = nullptr;
     const auto applyAppearance = [&](const QJsonObject& look) {
         qputenv("WS_LOCALE", look.value(u"locale"_s).toString(u"zh"_s).toUtf8());
-        const QString theme = look.value(u"themeSetting"_s).toString();
-        QGuiApplication::styleHints()->setColorScheme(theme == u"dark" ? Qt::ColorScheme::Dark
-                : theme == u"light"                                    ? Qt::ColorScheme::Light
-                                                                       : Qt::ColorScheme::Unknown);
-        ws::SystemTheme::setRoundedCorners(look.value(u"corners"_s).toString(u"round"_s) == u"round");
-        ws::SystemTheme::setUiSize(look.value(u"uiSize"_s).toString(u"standard"_s));
-        ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
-        ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
-        ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
+        ws::pluginwindow::applyLook(look);
         ws::uiLanguage::apply(translator, u"devtools"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
         if (window)
@@ -431,8 +370,8 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
         protocol->respond(
             first->value(u"id"_s), QJsonObject {{u"protocolVersion"_s, u"1"_s}, {u"name"_s, u"winshun.devtools"_s}});
     } else {
-        // --input <file> | --text <json>, --search <words>, --output <folder>:
-        // window.png and report.json, then quit (--keep-open stays).
+        // --input <file> | --text <json>, --search <words>, --select <row>, --text-hidden (the tree alone),
+        // --indent 2|4|tab, --output <folder>: window.png and report.json, then quit (--keep-open stays).
         if (!option(u"--input"_s).isEmpty()) {
             QString why;
             const std::optional<QString> text = readTextFile(option(u"--input"_s), &why);

@@ -1,6 +1,6 @@
 #pragma once
 
-// The SKILL.md built into ws.exe (resources/ws.rc), for AI agents.
+// The SKILL.md built into ws.exe (src/cli/CMakeLists.txt), for AI agents.
 
 #include "Result.h"
 

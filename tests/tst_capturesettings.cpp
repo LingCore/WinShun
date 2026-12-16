@@ -79,7 +79,7 @@ private slots:
     // matches, so it lists the same words as the plugin answers to.
     void featureWords()
     {
-        QFile file(QFINDTESTDATA("../src/capture-plugin/package/plugin.json"));
+        QFile file(QStringLiteral(WS_SOURCE_DIR) + u"/src/capture-plugin/package/plugin.json"_s);
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QJsonObject command = QJsonDocument::fromJson(file.readAll()).object().value(u"commands"_s).toArray().first().toObject();
         const QJsonObject trigger = command.value(u"triggers"_s).toArray().first().toObject();

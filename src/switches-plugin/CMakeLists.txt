@@ -18,9 +18,10 @@ qt_add_library(wsswitch_service STATIC SwitchProtocol.cpp SwitchProtocol.h Switc
 target_include_directories(wsswitch_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${app_dir} ${core_dir})
 target_link_libraries(wsswitch_service PUBLIC winshun_options Qt6::Core PRIVATE ole32 user32)
 
-add_executable(WinShunSwitches WIN32 stub.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunSwitches.rc)
+add_executable(WinShunSwitches WIN32 stub.cpp)
+target_include_directories(WinShunSwitches PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-common)
 target_link_libraries(WinShunSwitches PRIVATE winshun_options)
-set_target_properties(WinShunSwitches PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunSwitches "Win顺 系统开关插件 · WinShun system switches plugin")
 qt_add_library(WinShunSwitchesApp SHARED PluginMain.cpp)
 target_link_libraries(WinShunSwitchesApp PRIVATE wsswitch_native wsswitch_service)
 

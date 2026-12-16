@@ -186,7 +186,6 @@ qt_add_executable(WinShun WIN32
     platform/WinV.cpp platform/WinV.h
     platform/WindowEffects.cpp platform/WindowEffects.h
     platform/WindowGraphics.h
-    ${PROJECT_SOURCE_DIR}/resources/app.rc
     ${PROJECT_SOURCE_DIR}/resources/app.manifest
 )
 
@@ -561,6 +560,8 @@ qt_add_resources(WinShun "phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
           "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
+# IDI_ICON1 is also the icon of its windows (Qt) and of the tray (MessageWindow); 复制提示音: CopySound.
+winshun_version_info(WinShun "Win顺" DATA COPYSOUND WAVE sounds/copy.wav)
 target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # The QML compiler makes SettingsWindow.qml one C++ file with more sections
 # than an object file holds by default (C1128).

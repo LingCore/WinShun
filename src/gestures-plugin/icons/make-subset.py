@@ -11,7 +11,7 @@ them to code points). The code points are the font's own, so Cards.cpp
 spells them as constants: change ICONS here, run this, and copy the
 printed table into the `Icon` enum of Cards.cpp. The font is embedded in
 WinShunGestures.exe as the RCDATA resource PHOSPHOR_GESTURES
-(resources/WinShunGestures.rc).
+(../CMakeLists.txt).
 """
 
 import re

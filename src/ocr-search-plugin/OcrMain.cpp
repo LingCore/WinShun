@@ -3,8 +3,8 @@
 #include "OcrWorker.h"
 #include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
-#include "FontFile.h"
 #include "Phosphor.h"
+#include "PluginWindow.h"
 #include "QmlRuntime.h"
 #include "SavedWindowSize.h"
 #include "SystemTheme.h"
@@ -15,10 +15,8 @@
 #include "platform/OcrFiles.h"
 #include "platform/WindowEffects.h"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
@@ -27,71 +25,21 @@
 #include <QQmlComponent>
 #include <QQuickWindow>
 #include <QQuickItem>
-#include <QQuickImageProvider>
 #include <QScreen>
 #include <QStyleHints>
 #include <QTranslator>
 
-#include <shellapi.h>
-#include <shlobj.h>
-
 using namespace Qt::StringLiterals;
 using namespace ws::ocrsearch;
-
-namespace {
-class AppIcon : public QQuickImageProvider {
-public:
-    explicit AppIcon(QString path)
-        : QQuickImageProvider(Image)
-        , m_path(std::move(path))
-    {
-    }
-    QImage requestImage(const QString&, QSize* size, const QSize& requested) override
-    {
-        const int side = requested.isValid() ? std::max(requested.width(), requested.height()) : 32;
-        HICON icon = nullptr;
-        ::SHDefExtractIconW(reinterpret_cast<LPCWSTR>(m_path.utf16()), 0, 0, &icon, nullptr, MAKELONG(side, 0));
-        QImage image;
-        if (icon) {
-            image = QImage::fromHICON(icon);
-            ::DestroyIcon(icon);
-        }
-        if (size)
-            *size = image.size();
-        return image;
-    }
-
-private:
-    QString m_path;
-};
-
-// Qt's own stderr logging (QT_FORCE_STDERR_LOGGING) writes the ANSI code page;
-// the host and the window process, which read this process's stderr, take UTF-8.
-void logToStderrAsUtf8(QtMsgType type, const QMessageLogContext& context, const QString& text)
-{
-    const HANDLE err = ::GetStdHandle(STD_ERROR_HANDLE);
-    if (!err || err == INVALID_HANDLE_VALUE)
-        return;
-    const QByteArray line = qFormatLogMessage(type, context, text).toUtf8() + '\n';
-    DWORD put = 0;
-    ::WriteFile(err, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
-}
-} // namespace
 
 extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, int mode)
 {
     const bool preview = mode == 1;
     const bool worker = mode == 2;
     const QString appDir = QString::fromWCharArray(host);
-    qInstallMessageHandler(logToStderrAsUtf8); // the window, the preview and the worker alike
+    qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8); // the window, the preview and the worker alike
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    QStringList arguments;
-    int count = 0;
-    if (LPWSTR* wide = ::CommandLineToArgvW(::GetCommandLineW(), &count)) {
-        for (int i = 1; i < count; ++i)
-            arguments.append(QString::fromWCharArray(wide[i]));
-        ::LocalFree(wide);
-    }
+    const QStringList arguments = ws::pluginwindow::arguments();
     const auto option = [&](const QString& name) {
         const int index = arguments.indexOf(name);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : QString();
@@ -135,13 +83,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     }
     // Fonts only for the window (some 8 MB): the worker draws no text.
     ws::phosphor::loadFonts();
-    const auto families = QFontDatabase::applicationFontFamilies(
-        ws::addFontFromFile(QDir(appDir).filePath(u"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"_s)));
-    if (!families.isEmpty()) {
-        QFont f(families.first());
-        f.setHintingPreference(QFont::PreferVerticalHinting);
-        QGuiApplication::setFont(f);
-    }
+    ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(appDir));
     QString dataDir
         = preview ? option(u"--data-dir"_s) : params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"));
     // A standalone preview must name its own isolated profile explicitly.
@@ -164,20 +106,12 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     QQmlApplicationEngine engine;
     engine.addImportPath(appDir + u"/qml"_s);
     engine.addImageProvider(u"ocrpreview"_s, editor.imageProvider());
-    engine.addImageProvider(u"ocrappicon"_s, new AppIcon(QDir(appDir).filePath(u"WinShun.exe"_s)));
+    engine.addImageProvider(u"ocrappicon"_s, new ws::pluginwindow::AppIcon(QDir(appDir).filePath(u"WinShun.exe"_s)));
     ws::WindowFrame::setIcon(u"image://ocrappicon/app"_s);
     QQuickWindow* window = nullptr;
     const auto applyAppearance = [&](const QJsonObject& look) {
         qputenv("WS_LOCALE", look.value(u"locale"_s).toString(u"zh"_s).toUtf8());
-        const QString theme = look.value(u"themeSetting"_s).toString();
-        QGuiApplication::styleHints()->setColorScheme(theme == u"dark" ? Qt::ColorScheme::Dark
-                : theme == u"light"                                    ? Qt::ColorScheme::Light
-                                                                       : Qt::ColorScheme::Unknown);
-        ws::SystemTheme::setRoundedCorners(look.value(u"corners"_s).toString(u"round"_s) == u"round");
-        ws::SystemTheme::setUiSize(look.value(u"uiSize"_s).toString(u"standard"_s));
-        ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
-        ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
-        ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true)); // 外观 › 悬停提示
+        ws::pluginwindow::applyLook(look);
         ws::SavedWindowSize::setRemembering(look.value(u"rememberWindowSize"_s).toBool(true)); // 外观 › 记住窗口大小
         ws::uiLanguage::apply(translator, u"ocr-search"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
@@ -315,6 +249,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
             window->setWidth(qMax(window->minimumWidth(), option(u"--width"_s).toInt()));
         if (option(u"--height"_s).toInt() > 0)
             window->setHeight(qMax(window->minimumHeight(), option(u"--height"_s).toInt()));
+        // --folder <dir> searched, --exclude-folder <dir> left out, as added in the window.
         if (!option(u"--folder"_s).isEmpty())
             editor.addPath(option(u"--folder"_s));
         if (!option(u"--exclude-folder"_s).isEmpty())

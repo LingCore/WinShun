@@ -8,8 +8,8 @@ add_executable(WinShunExpander
     main.cpp
     Engine.cpp Engine.h
     Expander.cpp Expander.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunExpander.rc
 )
 target_include_directories(WinShunExpander PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunExpander PRIVATE winshun_options user32 imm32 advapi32)
-set_target_properties(WinShunExpander PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunExpander "Win顺 缩写展开")
+winshun_library_plugin(winshun.expander PROGRAMS WinShunExpander)

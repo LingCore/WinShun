@@ -19,8 +19,8 @@ add_library(wstools STATIC
 )
 target_include_directories(wstools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(wstools PUBLIC winshun_options bcrypt)
-set_target_properties(wstools PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(wstools)
 
-add_executable(WinShunTools main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunTools.rc)
+add_executable(WinShunTools main.cpp)
 target_link_libraries(WinShunTools PRIVATE wstools)
-set_target_properties(WinShunTools PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunTools "Win顺 小工具插件 · WinShun tools plugin")

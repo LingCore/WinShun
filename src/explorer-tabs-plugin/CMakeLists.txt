@@ -16,8 +16,9 @@ add_executable(WinShunExplorerTabs
     Hider.cpp Hider.h
     Closer.cpp Closer.h
     Modules.cpp Modules.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunExplorerTabs.rc
 )
 target_include_directories(WinShunExplorerTabs PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunExplorerTabs PRIVATE winshun_options ole32 oleaut32 shell32 user32 dwmapi advapi32 psapi)
-set_target_properties(WinShunExplorerTabs PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunExplorerTabs "Win顺 资源管理器标签页")
+# The permission `elevated` is not in 0.18.0: a host that does not know it turns the whole plugin down.
+winshun_library_plugin(winshun.explorer-tabs PROGRAMS WinShunExplorerTabs NEEDS_THIS_VERSION)

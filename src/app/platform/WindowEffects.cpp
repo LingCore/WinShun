@@ -165,7 +165,7 @@ void applyDarkFrame(HWND hwnd, bool dark)
     ::DwmSetWindowAttribute(hwnd, darkModeAttribute(), &value, sizeof value);
 }
 
-constexpr wchar_t kAppIconResource[] = L"IDI_ICON1"; // embedded by app.rc and each plugin's .rc
+constexpr wchar_t kAppIconResource[] = L"IDI_ICON1"; // in every program: resources/version.rc.in
 
 struct CachedAppIcon {
     int width = 0;

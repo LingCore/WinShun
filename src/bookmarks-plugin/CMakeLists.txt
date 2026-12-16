@@ -14,8 +14,8 @@ add_executable(WinShunBookmarks
     Firefox.cpp Firefox.h
     ${PROJECT_SOURCE_DIR}/src/core/Pinyin.cpp ${PROJECT_SOURCE_DIR}/src/core/Pinyin.h
     ${PROJECT_SOURCE_DIR}/src/core/PinyinTable.cpp
-    ${PROJECT_SOURCE_DIR}/resources/WinShunBookmarks.rc
 )
 target_include_directories(WinShunBookmarks PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(WinShunBookmarks PRIVATE winshun_options winsqlite3)
-set_target_properties(WinShunBookmarks PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunBookmarks "Win顺 浏览器书签")
+winshun_library_plugin(winshun.bookmarks PROGRAMS WinShunBookmarks)

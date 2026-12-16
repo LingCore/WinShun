@@ -14,16 +14,15 @@ add_library(wsplugin_lite STATIC
 )
 target_include_directories(wsplugin_lite PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner)
 target_link_libraries(wsplugin_lite PUBLIC winshun_options advapi32 userenv user32 shell32 ole32)
-set_target_properties(wsplugin_lite PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(wsplugin_lite)
 
 # WinShunPluginHost.exe: the runner (runner/main.cpp). The linker's default
 # manifest runs it as the invoker; Win顺 gives it Explorer's token.
 # It also runs two plugins that come with Win顺 on threads of its own
 # (runner/InProcess.cpp): winshun.tools built in, winshun.switches from its DLL.
-add_executable(WinShunPluginHost WIN32 runner/main.cpp runner/InProcess.cpp runner/InProcess.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunPluginHost.rc)
+add_executable(WinShunPluginHost WIN32 runner/main.cpp runner/InProcess.cpp runner/InProcess.h)
 target_link_libraries(WinShunPluginHost PRIVATE wsplugin_lite wstools shell32)
-set_target_properties(WinShunPluginHost PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunPluginHost "Win顺 插件进程 · WinShun plugin host")
 
 install(TARGETS WinShunPluginHost RUNTIME DESTINATION .)
 

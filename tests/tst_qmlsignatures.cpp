@@ -268,7 +268,7 @@ private slots:
     }
 
     // A plugin builds a few of Win顺's controls into its own module, by name
-    // (src/*-plugin/CMakeLists.txt). A shared control naming another one the
+    // (winshun_window in src/*-plugin/CMakeLists.txt). A shared control naming another one the
     // list leaves out still compiles, and the window then fails to open, "X is
     // not a type" (0.91.0: TitleBar naming TitleNavButton, every plugin's window).
     void pluginsListEveryControlTheirQmlNames()
@@ -283,17 +283,23 @@ private slots:
         static const QRegularExpression object(uR"((?:^|[:{;])[ \t]*([A-Z]\w+)[ \t]*\{)"_s,
             QRegularExpression::MultilineOption);
         static const QRegularExpression inlined(uR"(\bcomponent[ \t]+([A-Z]\w+)[ \t]*:)"_s); // a file's own
+        // The ones winshun_window_qml gives every window (cmake/Programs.cmake).
+        QSet<QString> common;
+        static const QRegularExpression always(uR"(foreach\(name IN ITEMS ([^)]*?) LISTS arg_SHARED\))"_s);
+        for (const QString& name : always.match(read(kRoot + u"/cmake/Programs.cmake"_s)).captured(1).simplified().split(u' '))
+            common.insert(name);
+        QVERIFY(common.contains(u"Theme"_s) && controls.contains(common));
         QStringList missing;
         int plugins = 0;
         QDirIterator lists(kRoot + u"/src"_s, {u"CMakeLists.txt"_s}, QDir::Files, QDirIterator::Subdirectories);
         while (lists.hasNext()) {
             const QString list = lists.next();
             QString cmake = read(list);
-            if (!cmake.contains(u"app_dir}/qml/"_s))
+            if (!cmake.contains(u"\nwinshun_window("_s))
                 continue;
             ++plugins;
             cmake.remove(comment);
-            QSet<QString> listed;
+            QSet<QString> listed = common;
             for (auto match = word.globalMatch(cmake); match.hasNext();) {
                 const QString name = match.next().captured();
                 if (controls.contains(name))

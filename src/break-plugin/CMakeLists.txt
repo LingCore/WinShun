@@ -13,8 +13,8 @@ add_executable(WinShunBreak
     Sense.cpp Sense.h
     Ui.cpp Ui.h
     WinShunBreak.manifest
-    ${PROJECT_SOURCE_DIR}/resources/WinShunBreak.rc
 )
 target_include_directories(WinShunBreak PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunBreak PRIVATE winshun_options d2d1 dwrite shcore wtsapi32 powrprof shell32 user32 gdi32)
-set_target_properties(WinShunBreak PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunBreak "Win顺 休息提醒")
+winshun_library_plugin(winshun.break PROGRAMS WinShunBreak)

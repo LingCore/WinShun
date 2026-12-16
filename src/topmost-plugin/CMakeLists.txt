@@ -11,8 +11,8 @@ add_executable(WinShunTopmost
     Draw.h
     Note.cpp Note.h
     Pins.cpp Pins.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunTopmost.rc
 )
 target_include_directories(WinShunTopmost PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunTopmost PRIVATE winshun_options user32 gdi32 dwmapi d2d1 dwrite shcore advapi32)
-set_target_properties(WinShunTopmost PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunTopmost "Win顺 窗口置顶")
+winshun_library_plugin(winshun.topmost PROGRAMS WinShunTopmost)

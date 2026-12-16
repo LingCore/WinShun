@@ -11,9 +11,9 @@ add_executable(WinShunSemantic
     Store.cpp Store.h
     # Where it was when it died, in plugins.log (plugins-common/CrashNote.h)
     ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunSemantic.rc
 )
 target_include_directories(WinShunSemantic PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common
     ${PROJECT_SOURCE_DIR}/src/app/platform)
 target_link_libraries(WinShunSemantic PRIVATE winshun_options winhttp psapi iphlpapi)
-set_target_properties(WinShunSemantic PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunSemantic "Win顺 按意思找插件 · WinShun semantic search plugin")
+winshun_library_plugin(winshun.semantic PROGRAMS WinShunSemantic)

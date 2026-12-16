@@ -120,7 +120,7 @@ private slots:
     // not have at all.
     void aFontQtDoesNotList()
     {
-        const QString file = QDir::toNativeSeparators(QStringLiteral(WINSHUN_SOURCE_DIR) + u"/third_party/phosphor/Phosphor-Fill.ttf"_s);
+        const QString file = QDir::toNativeSeparators(QStringLiteral(WS_SOURCE_DIR) + u"/third_party/phosphor/Phosphor-Fill.ttf"_s);
         QVERIFY2(QFile::exists(file), qPrintable(file));
         const QStringList before = ws::uifont::families();
         QVERIFY(::AddFontResourceExW(reinterpret_cast<LPCWSTR>(file.utf16()), FR_PRIVATE, nullptr) > 0);

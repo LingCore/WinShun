@@ -25,12 +25,11 @@ add_executable(WinShunSync
     main.cpp
     ClipboardWin.cpp ClipboardWin.h
     ${sync_sources}
-    ${PROJECT_SOURCE_DIR}/resources/WinShunSync.rc
 )
 target_include_directories(WinShunSync PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/plugins-sdk
     ${PROJECT_SOURCE_DIR}/src/localsend-plugin)
 target_link_libraries(WinShunSync PRIVATE winshun_options ${sync_libraries})
-set_target_properties(WinShunSync PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunSync "Win顺 剪贴板同步")
 
 # The protocol and the engine for tests/tst_shunsync.cpp (with the C runtime
 # the tests and Qt use).
@@ -39,3 +38,4 @@ target_include_directories(wsshunsync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJE
     ${PROJECT_SOURCE_DIR}/src/localsend-plugin)
 target_link_libraries(wsshunsync PUBLIC winshun_options ${sync_libraries})
 set_target_properties(wsshunsync PROPERTIES AUTOMOC OFF)
+winshun_library_plugin(winshun.sync PROGRAMS WinShunSync)
