@@ -15,16 +15,9 @@
 //     --brush-performance: visible 12-second, up-to-500-Hz stroke; records
 //     actual presentation intervals, process CPU and memory. --busy seeds
 //     50 rectangles and five cached mosaic redactions before the stroke.
-//     --selection-keys: native Grabber -> overlay mouse/keyboard events -> Capture export;
-//     WASD pointer moves, arrow-key nudges, ten completed regions, R/Shift+R, current pixels and an isolated copy callback.
-//     --save-options: real native Save As, cancellation, overwrite, split menu and old-folder save.
+//     --arrow-performance: the same for a curved arrow drawn.
 //     --key-hints: the shortcut hints in the real overlay over a made-up desktop (keyhints-*.png):
 //     the rows per state, see-through near the pointer, 不再显示 / 一直显示 / ?, moving and hiding.
-//     --code-marks: a selection's QR codes marked without being asked, in the real overlay over a
-//     made-up screen (codemarks-*.png): the button by the code, away while a tool is on, its click.
-//     --pick-windows: Tab's 只检测窗口 (#360) in the real overlay over a made-up desktop
-//     (pick-*.png): control / whole window with the pointer still, the size label's mark,
-//     the notice and hint row, the taskbar, Tab to the toolbar with a selection, 识别屏幕文字.
 //     --overlay-pixels (#510, on the screen for a few seconds): the real overlays over monitors
 //     of random pixels, a selection on each in turn, read back off the screen; each must show
 //     its frozen picture pixel for pixel up to its last column and row, and an overlay made a
@@ -50,8 +43,9 @@
 //     window of its own. --gif, --small-file, --high-quality, --ultra-quality,
 //     --fps 15|30|60, --clicks, --no-cursor, --no-countdown, --skip-countdown,
 //     --system-audio, --english.
-//     --ui-only: options, keyboard, short viewport and screen-edge checks;
-//     --failure-ui: invalid save folder, actual worker validation failure and retry.
+//     --ui-only: options, keyboard, short viewport and screen-edge checks.
+//     --full-screen records the whole screen, --screen-index <n> (0) on another one; --compact-width <px>:
+//     the panel that narrow.
 //
 //   WinShunCapture.exe --preview-long-capture <folder> --renderer d3d11 [--scale 1.5]
 //     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--square] [--english] [--dark]
@@ -65,6 +59,9 @@
 //     --square: the 直角 setting (as Windows 10): the panel and the preview
 //     have no shadow there and, beside the region, are not left out of the
 //     pictures others take (GitHub #581: black boxes over remote control).
+//     --sideways [--wheel-turns]: the page a quarter turned, scrolled left and right (by the
+//     up-and-down wheel too). --preview-over: the preview opened by hand over the region.
+//     --mouse-in (with --auto): the pointer over the region, so that SendInput's wheel is tried.
 //     --region x,y,w,h: the real long capture over another program's window
 //     there (by hand, or --auto); result.png and diagnostics.txt only.
 //     --preceding-capture first copies a regular capture locally, checking that
@@ -88,9 +85,7 @@ void prepare(const QStringList& args); // before QGuiApplication
 void note(const QString& line); // a line into the log, from the start on
 int run(const QStringList& args); // after it; the exit code
 int runLongCapture(const QStringList& args); // generated scroll fixture through real WGC (LongCapturePreview.cpp)
-int runCaptureSave(const QStringList& args); // isolated native save and QML menu checks
 int runOverlayPixels(const QStringList& args); // the overlay's picture read back off the screen (OverlayPixelsPreview.cpp)
-int runOverlayMemory(const QStringList& args); // what the overlays hold between captures, how fast they come back (OverlayMemoryPreview.cpp)
 int runLine(const QStringList& args); // 晾衣绳 on the real screen, read back (LinePreview.cpp)
 int runStartSearch(const QStringList& args); // the hotkey, and a window of ours, over Start with words in its search box (TaskViewPreview.cpp)
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)

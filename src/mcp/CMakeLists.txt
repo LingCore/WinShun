@@ -31,7 +31,8 @@ target_link_libraries(wsmcp PUBLIC wscore wsmcp_proto PRIVATE user32) # user32: 
 # A console program, as MCP's stdio transport wants; runs as the invoker, not
 # elevated like WinShun. Launch.cpp (is Win顺 running, starting it) is
 # Qt-free: ws.exe builds it in again.
-qt_add_executable(WinShunMcp relay/main.cpp Launch.cpp Launch.h ${PROJECT_SOURCE_DIR}/resources/WinShunMcp.rc)
+qt_add_executable(WinShunMcp relay/main.cpp Launch.cpp Launch.h)
+winshun_version_info(WinShunMcp "Win顺 MCP 服务器 · WinShun MCP server")
 set_target_properties(WinShunMcp PROPERTIES WIN32_EXECUTABLE OFF)
 target_link_libraries(WinShunMcp PRIVATE wsmcp_proto)
 

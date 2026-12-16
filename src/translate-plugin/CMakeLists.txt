@@ -8,8 +8,8 @@ add_executable(WinShunTranslate
     Dictionary.cpp Dictionary.h
     Http.cpp Http.h
     Translate.cpp Translate.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunTranslate.rc
 )
 target_include_directories(WinShunTranslate PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common ${PROJECT_SOURCE_DIR}/third_party/miniz)
 target_link_libraries(WinShunTranslate PRIVATE winshun_options winhttp iphlpapi winsqlite3 miniz)
-set_target_properties(WinShunTranslate PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunTranslate "Win顺 翻译")
+winshun_library_plugin(winshun.translate PROGRAMS WinShunTranslate FILES third_party/miniz/LICENSE licenses/miniz.txt)

@@ -8,8 +8,7 @@
 add_executable(WinShunKill
     main.cpp
     Processes.cpp Processes.h
-    ${PROJECT_SOURCE_DIR}/resources/WinShunKill.rc
 )
 target_include_directories(WinShunKill PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunKill PRIVATE winshun_options ntdll dwmapi version)
-set_target_properties(WinShunKill PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunKill "Win顺 结束进程")

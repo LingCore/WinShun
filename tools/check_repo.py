@@ -82,7 +82,8 @@ API_USERS = {
             "src/app/BackupFiles.cpp": "a backup's files, before the settings are read or on a worker",
             "src/app/MovedPlugins.cpp": "once, at the start",
             "src/app/PluginUpdates.cpp": "the staging, on its worker",
-            "src/app/probes/Preview.cpp": "previews and probes, on a throwaway profile",
+            "src/app/probes/PreviewPlugins.cpp": "on a throwaway profile",
+            "src/app/probes/PreviewRuntime.cpp": "on a throwaway profile",
             "src/app/Settings.cpp": "reads, and the one migration at the start",
             "src/app/SettingsSyncFiles.cpp": "reads the file to sync",
             "src/app/platform/IniStore.cpp": "the writer itself",
@@ -285,6 +286,56 @@ def code_names_existing_documents(repo):
 
 
 # --- Code -------------------------------------------------------------------
+
+# A file longer than this is past what one sitting, a person's or an AI's, can hold. What an older file is made of can
+# be split by responsibility as App*.cpp, Launcher*.cpp and probes/Preview*.cpp are: definitions moved, nothing rewritten.
+MOST_LINES = 4_500
+LONG_FILES = {
+    "src/app/SettingsEditor.cpp": 5_900,
+    "src/app/probes/NavigationProbe.cpp": 4_800,
+    "src/app/qml/SettingsWindow.qml": 10_500, # its pages use each other's ids
+    "tests/tst_core.cpp": 24_000, # one QtTest class
+    "tests/tst_plugin.cpp": 8_500, # one QtTest class
+    "tools/wsbench.cpp": 6_400,
+}
+
+
+@rule
+def files_stay_short(repo):
+    """no source file of ours grows past 4,500 lines (the few that are longer do not grow)"""
+    for f in repo.files:
+        if f.startswith(("third_party/", "tools/data/")) or not f.endswith((".cpp", ".h", ".qml", ".py", ".ps1", "CMakeLists.txt")) or f.endswith(".generated.h"):
+            continue
+        most = LONG_FILES.get(f, MOST_LINES)
+        lines = repo.text(f).count("\n")
+        if lines > most:
+            yield f, 1, f"{lines} lines, at most {most}: move a part with a responsibility of its own into a file of its own"
+        elif f in LONG_FILES and lines <= MOST_LINES:
+            yield "tools/check_repo.py", 1, f"{f} has {lines} lines now, take it off LONG_FILES"
+
+
+SWITCH = re.compile(r'(?:contains|indexOf|option|number|valueAfter|valuesAfter|argAfter)\((?:[^()"]*,\s*)?u?"(--[a-z][a-z0-9-]*[a-z0-9])"')
+
+
+@rule
+def preview_switches_are_told(repo):
+    """a switch of a preview or probe is explained in a comment, or named by the test, script or document using it"""
+    asked = {}
+    for f in repo.under("src/", ".cpp"):
+        if "/probes/" in f or re.search(r"-plugin/.*(Preview|Main)\.cpp$", f):
+            for m in SWITCH.finditer(repo.text(f)):
+                asked.setdefault(m[1], (f, line_of(repo.text(f), m.start())))
+    if not asked:
+        return
+    told = set()
+    for f in repo.files:
+        if f.startswith("third_party/") or not f.endswith((".cpp", ".h", ".md", ".py", ".ps1", "CMakeLists.txt")):
+            continue
+        told |= set(re.findall(r'(?<!")--[a-z][a-z0-9-]*[a-z0-9]', repo.text(f)))
+    for switch, (f, line) in asked.items():
+        if switch not in told:
+            yield f, line, f"{switch}: say in Preview.h (or beside it) what it shows; one that nobody runs is deleted once its change is in"
+
 
 @rule
 def listed_calls_only(repo):

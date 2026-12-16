@@ -14,7 +14,7 @@ std::chrono::milliseconds CopySound::userIdle()
 
 void CopySound::play()
 {
-    // From the exe's resources (app.rc). SND_SYSTEM: as loud as Windows' own
+    // From the exe's resources (COPYSOUND, src/app/CMakeLists.txt). SND_SYSTEM: as loud as Windows' own
     // sounds, so the volume mixer's 系统声音 turns it down or off.
     ::PlaySoundW(L"COPYSOUND", ::GetModuleHandleW(nullptr), SND_RESOURCE | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
 }

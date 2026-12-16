@@ -8,8 +8,8 @@
 
 #include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
-#include "FontFile.h"
 #include "Phosphor.h"
+#include "PluginWindow.h"
 #include "QmlRuntime.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
@@ -22,7 +22,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
@@ -33,7 +32,6 @@
 #include <QLocale>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
-#include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>
@@ -48,8 +46,6 @@
 #include <optional>
 
 #include <windows.h>
-#include <shellapi.h>
-#include <shlobj.h>
 #include <tlhelp32.h>
 
 using namespace Qt::StringLiterals;
@@ -64,43 +60,6 @@ struct Text {
 const QString kServerName = u"winshun.models.v1"_s;
 constexpr auto kUninstallKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
                                L"{C582F95C-EAF2-4AF2-961D-E35C4506652A}_is1"; // installer/WinShun.iss
-
-class AppIcon : public QQuickImageProvider {
-public:
-    explicit AppIcon(QString path)
-        : QQuickImageProvider(Image)
-        , m_path(std::move(path))
-    {
-    }
-    QImage requestImage(const QString&, QSize* size, const QSize& requested) override
-    {
-        const int side = requested.isValid() ? std::max(requested.width(), requested.height()) : 32;
-        HICON icon = nullptr;
-        ::SHDefExtractIconW(reinterpret_cast<LPCWSTR>(m_path.utf16()), 0, 0, &icon, nullptr, MAKELONG(side, 0));
-        QImage image;
-        if (icon) {
-            image = QImage::fromHICON(icon);
-            ::DestroyIcon(icon);
-        }
-        if (size)
-            *size = image.size();
-        return image;
-    }
-
-private:
-    QString m_path;
-};
-
-// Qt's own stderr logging writes the ANSI code page; the host reads UTF-8.
-void logToStderrAsUtf8(QtMsgType type, const QMessageLogContext& context, const QString& text)
-{
-    const HANDLE err = ::GetStdHandle(STD_ERROR_HANDLE);
-    if (!err || err == INVALID_HANDLE_VALUE)
-        return;
-    const QByteArray line = qFormatLogMessage(type, context, text).toUtf8() + '\n';
-    DWORD put = 0;
-    ::WriteFile(err, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
-}
 
 QString modulePath()
 {
@@ -242,16 +201,10 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
         appDir = qEnvironmentVariable("WS_APP_DIR");
     if (appDir.isEmpty())
         appDir = installLocation();
-    qInstallMessageHandler(logToStderrAsUtf8);
+    qInstallMessageHandler(ws::pluginwindow::logToStderrAsUtf8);
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
 
-    QStringList arguments;
-    int count = 0;
-    if (LPWSTR* wide = ::CommandLineToArgvW(::GetCommandLineW(), &count)) {
-        for (int i = 1; i < count; ++i)
-            arguments.append(QString::fromWCharArray(wide[i]));
-        ::LocalFree(wide);
-    }
+    const QStringList arguments = ws::pluginwindow::arguments();
     const auto option = [&](const QString& name) {
         const qsizetype index = arguments.indexOf(name);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : QString();
@@ -300,13 +253,7 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
     QImageReader::setAllocationLimit(256); // an 8192 × 8192 texture
     ws::SystemTheme::setBackdropAvailable(false);
     ws::phosphor::loadFonts();
-    const auto families = QFontDatabase::applicationFontFamilies(
-        ws::addFontFromFile(QDir(appDir).filePath(u"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"_s)));
-    if (!families.isEmpty()) {
-        QFont f(families.first());
-        f.setHintingPreference(QFont::PreferVerticalHinting);
-        QGuiApplication::setFont(f);
-    }
+    ws::pluginwindow::useUiFont(ws::pluginwindow::uiFontFile(appDir));
 
     QTranslator translator;
     ModelTool tool;
@@ -314,20 +261,12 @@ extern "C" __declspec(dllexport) int winshunModelsMain(const wchar_t* host, int 
 
     QQmlApplicationEngine engine;
     engine.addImportPath(appDir + u"/qml"_s);
-    engine.addImageProvider(u"modelappicon"_s, new AppIcon(exe));
+    engine.addImageProvider(u"modelappicon"_s, new ws::pluginwindow::AppIcon(exe));
     ws::WindowFrame::setIcon(u"image://modelappicon/app"_s);
     QQuickWindow* window = nullptr;
     const auto applyAppearance = [&](const QJsonObject& look) {
         qputenv("WS_LOCALE", look.value(u"locale"_s).toString(u"zh"_s).toUtf8());
-        const QString theme = look.value(u"themeSetting"_s).toString();
-        QGuiApplication::styleHints()->setColorScheme(theme == u"dark" ? Qt::ColorScheme::Dark
-                : theme == u"light"                                    ? Qt::ColorScheme::Light
-                                                                       : Qt::ColorScheme::Unknown);
-        ws::SystemTheme::setRoundedCorners(look.value(u"corners"_s).toString(u"round"_s) == u"round");
-        ws::SystemTheme::setUiSize(look.value(u"uiSize"_s).toString(u"standard"_s));
-        ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
-        ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
-        ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true));
+        ws::pluginwindow::applyLook(look);
         ws::uiLanguage::apply(translator, u"models"_s, look.value(u"locale"_s).toString());
         engine.retranslate();
         if (window)

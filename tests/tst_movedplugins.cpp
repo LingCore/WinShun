@@ -116,7 +116,7 @@ private slots:
         QCOMPARE(confirmed, original);
         const QString folder = userDir + u"/winshun.capture"_s;
         QVERIFY(QDir().mkpath(folder));
-        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_SOURCE_DIR) + u"/src/capture-plugin/package/plugin.json"_s,
+        QVERIFY(QFile::copy(QStringLiteral(WS_SOURCE_DIR) + u"/src/capture-plugin/package/plugin.json"_s,
             folder + u"/plugin.json"_s));
         ws::plugin::Catalog catalog(userDir, {});
         catalog.scan();

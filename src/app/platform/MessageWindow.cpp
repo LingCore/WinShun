@@ -50,7 +50,7 @@ bool isFolderPath(const QString& path)
         && path[2] != u'.';
     return drive || share;
 }
-constexpr wchar_t kAppIconResource[] = L"IDI_ICON1"; // see app.rc
+constexpr wchar_t kAppIconResource[] = L"IDI_ICON1"; // resources/version.rc.in
 // How long a second start waits for the running copy to take its command.
 constexpr std::chrono::milliseconds kRunningInstanceWait {30000};
 

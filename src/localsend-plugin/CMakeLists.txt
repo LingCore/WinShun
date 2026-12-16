@@ -25,11 +25,10 @@ set(localsend_libraries ws2_32 secur32 crypt32 ncrypt bcrypt iphlpapi ole32 olea
 add_executable(WinShunLocalSend
     main.cpp
     ${localsend_sources}
-    ${PROJECT_SOURCE_DIR}/resources/WinShunLocalSend.rc
 )
 target_include_directories(WinShunLocalSend PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunLocalSend PRIVATE winshun_options ${localsend_libraries})
-set_target_properties(WinShunLocalSend PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunLocalSend "Win顺 局域网传输")
 
 # The same code for tests/tst_localsend.cpp (with the C runtime the tests
 # and Qt use): the parsers, the names made safe, a loopback receiver and
@@ -38,3 +37,4 @@ add_library(wslocalsend STATIC ${localsend_sources})
 target_include_directories(wslocalsend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(wslocalsend PUBLIC winshun_options ${localsend_libraries})
 set_target_properties(wslocalsend PROPERTIES AUTOMOC OFF)
+winshun_library_plugin(winshun.localsend PROGRAMS WinShunLocalSend)

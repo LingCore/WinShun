@@ -62,8 +62,8 @@ Blender 的独立文件窗口是自绘 `GHOST_WindowClass`，不能套用 Win32 
 先构建 `WinShun`、`tst_filedialog` 等相关目标，再运行：
 
 ```powershell
-./tools/verify-blender-dialog.ps1 -Language en_US
-./tools/verify-blender-dialog.ps1 -Language zh_HANS
+./tests/live/file-dialogs/verify-blender-dialog.ps1 -Language en_US
+./tests/live/file-dialogs/verify-blender-dialog.ps1 -Language zh_HANS
 ./tools/build-blender-extension.ps1
 ```
 
@@ -128,7 +128,7 @@ Bandizip 7.36 实测（本机已装；7-Zip、WinRAR 本机没有，也没有为
 - `tst_pathbox`（24 项）：路径形状判断；替身窗口（真实控件，行为按上面的实测和源码）覆盖组合框与单行输入框、形似文件名的文件夹、中文加空格、共享路径、列表选中项被取消、没有被确认；十几种不认的情形。`ctest -R tst_pathbox_7zip` 和 `tst_pathbox_winrar` 用改名为 `7zG.exe`、`WinRAR.exe` 的测试副本覆盖这些替身窗口（7-Zip 含 ZS 版解压窗口和不接管的“添加到压缩包”；`realSevenZip` 设 `WINSHUN_TEST_7ZIP=<7zG.exe 所在目录>` 时改用真实程序）。两个解压替身（7-Zip 替身的确定按源码先读选中项，写入后它的回答就是写入的文件夹；WinRAR 替身收到“显示”时框里已是新文件夹，第一页被隐藏时也可以），原名运行时同样的窗口不被识别。副本里没有这两个软件的任何东西。
 - `tst_pathbox` 的 `realBandizip`（设 `WINSHUN_TEST_BANDIZIP=<Bandizip.exe>` 才跑）：启动真实 Bandizip 解压这里现做的压缩包，窗口被认出，写入中文加空格的文件夹，树的选中项随之改变，窗口还开着且什么都没解压；再按它的确定，文件出现在写入的文件夹里。
 - `tst_filedialog`、`tst_dialognav` 各加一项：界面端识别为选文件夹窗口、当前位置取自框里、跳转、不给文件名也不确认、认过之后保持；助手对不存在的文件夹和相对路径不动手。
-- 真实主程序：`./tools/verify-bandizip-dialog.ps1 -BuildDir build/dialog-pathbox -OutputDir build/dialog-pathbox/bandizip`。真实 `App`、`DialogJump`、`DialogBar` 和搜索引擎对着真实 Bandizip 窗口：搜索框出现在窗口下方并拿到焦点，搜到文件夹，选中后窗口的框里是该文件夹，窗口没有被关闭；随后取消窗口，确认什么都没解压。2026-11-13 通过，QML 运行告警 0。
+- 真实主程序：`./tests/live/file-dialogs/verify-bandizip-dialog.ps1 -BuildDir build/dialog-pathbox -OutputDir build/dialog-pathbox/bandizip`。真实 `App`、`DialogJump`、`DialogBar` 和搜索引擎对着真实 Bandizip 窗口：搜索框出现在窗口下方并拿到焦点，搜到文件夹，选中后窗口的框里是该文件夹，窗口没有被关闭；随后取消窗口，确认什么都没解压。2026-11-13 通过，QML 运行告警 0。
 - **没有实机结果的部分**：7-Zip 和 WinRAR 只有替身窗口的结果（依据分别是 7-Zip 源码和 Listary 插件源码）；管理员权限下的 Bandizip 没有实测（助手一侧只有替身窗口）。这两个软件的“复制到/移动到”等其他窗口没有处理。
 
 ## Pulse 接管的打开和另存为窗口

@@ -52,7 +52,7 @@ constexpr wchar_t kNoteClass[] = L"WinShun.Gestures.Note";
 constexpr wchar_t kCardClass[] = L"WinShun.Gestures.Card";
 constexpr wchar_t kBubbleClass[] = L"WinShun.Gestures.Bubble";
 constexpr wchar_t kBarClass[] = L"WinShun.Gestures.SelectionBar";
-constexpr wchar_t kIconResource[] = L"PHOSPHOR_GESTURES"; // RCDATA, resources/WinShunGestures.rc
+constexpr wchar_t kIconResource[] = L"PHOSPHOR_GESTURES"; // RCDATA, CMakeLists.txt
 
 constexpr UINT_PTR kHideTimer = 1; // the note: its time is up
 constexpr UINT_PTR kFadeTimer = 2; // the note: fading out

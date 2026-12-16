@@ -3,7 +3,7 @@ import QtQuick
 import WinShun
 
 // The 插件 page on its own (or, with `aiPage`, the AI 助手 page), for the
-// offscreen rendering Preview.cpp does (--preview-plugins): the sections
+// offscreen rendering PreviewPlugins.cpp does (--preview-plugins): the sections
 // (its three tabs one under another) in a column shaped like the settings
 // window's page column (what SettingsSection reads from its parent), over
 // the page's colour, and the permission dialog over it when asked. Never

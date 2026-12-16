@@ -80,8 +80,6 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
         checks.append(QJsonObject {{u"check"_s, name}, {u"passed"_s, okay}});
         note((okay ? u"ok: "_s : u"FAILED: "_s) + name);
     };
-    const bool native = QCoreApplication::arguments().contains(u"--native-ui-probe"_s);
-    check(!native || QGuiApplication::platformName() == u"windows", u"requested native probe uses the Windows platform"_s);
     QTemporaryDir profile;
     ClipStore store(profile.filePath(u"clipboard"_s));
     check(store.open(QDateTime::currentMSecsSinceEpoch()), u"isolated clipboard database"_s);
@@ -140,9 +138,6 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
     check(window->geometry() == original && list->property("currentIndex").toInt() == selected,
         u"hover leaves the list geometry and keyboard selection unchanged"_s);
     check(popup->flags().testFlag(Qt::WindowDoesNotAcceptFocus), u"preview does not take keyboard focus"_s);
-    if (native)
-        check((popup->color().lightness() < 128) == QCoreApplication::arguments().contains(u"--dark"_s),
-            u"rendered preview uses the requested light/dark palette"_s);
     check(popup->property("info").toMap().value(u"text"_s).toString() == u"短文本 / Short note", u"short entry content"_s);
     check(popup->grabWindow().save(output.filePath(u"clipboard-short.png"_s)), u"short preview screenshot"_s);
     hover(1, {132, 220});

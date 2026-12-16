@@ -19,6 +19,8 @@ BROKEN = {
     "links-resolve": [{"AGENTS.md": "[a](docs/gone.md)"}, {"AGENTS.md": "[a](docs/b.md#nowhere)", "docs/b.md": "# Here"}],
     "documents-are-reachable": [{"AGENTS.md": "", "tools/x/README.md": ""}],
     "code-names-existing-documents": [{"src/a.cpp": "// see docs/design-capture.md, 3\n"}],
+    "files-stay-short": [{"src/app/New.cpp": "\n" * 4_501}, {"tests/tst_core.cpp": "\n" * 24_001}, {"tools/wsbench.cpp": "\n"}],
+    "preview-switches-are-told": [{"src/app/probes/APreview.cpp": 'if (args.contains(u"--new-look"_s)) {'}],
     "listed-calls-only": [
         {"src/app/New.cpp": "m_hook = ::SetWindowsHookExW(WH_KEYBOARD_LL, &proc, module, 0);"},
         {"src/app/New.cpp": "::AttachThreadInput(a, b, TRUE);"},
@@ -49,6 +51,8 @@ FINE = {
     "no-plans-or-archives": {"docs/pitfalls/a.md": "", "docs/releasing.md": "", "src/planner/Plan.cpp": ""},
     "links-resolve": {"AGENTS.md": "[a](docs/b.md#乱码与编码) `[x](y)` [w](https://a.b/c)", "docs/b.md": "## 乱码与编码"},
     "code-names-existing-documents": {"tests/a.cpp": 'const auto p = u"docs/a/b.md"_s; // Arke: docs/integration.md'},
+    "files-stay-short": {"src/app/New.cpp": "\n" * 4_000, "third_party/a/a.cpp": "\n" * 9_000},
+    "preview-switches-are-told": {"src/app/probes/APreview.cpp": 'if (args.contains(u"--new-look"_s)) {', "tests/CMakeLists.txt": "winshun_app_test(tst_a 90 --preview-settings --new-look)"},
     "listed-calls-only": {"src/app/New.cpp": "// AttachThreadInput( is not used\n"},
     "links-made-by-the-guarded-helper": {"tests/tst_new.cpp": 'QVERIFY2(makeJunction(a, b), "mklink /J");'},
     "probes-stay-out-of-the-product": {"src/app/main.cpp": '#include "probes/Preview.h"\n', "src/app/probes/A.cpp": '#include "Preview.h"\n'},

@@ -50,28 +50,26 @@ endforeach()
 
 qt_add_executable(WinShun WIN32
     # Previews and probes, for tests and pictures: not in the program users get (WinShunShipped, below).
-    probes/Preview.cpp probes/Preview.h
+    probes/Preview.cpp probes/Preview.h probes/PreviewParts.h probes/PreviewPlugins.cpp probes/PreviewSettings.cpp probes/PreviewResults.cpp
+    probes/PreviewSearch.cpp probes/PreviewPanel.cpp probes/PreviewClipboard.cpp probes/PreviewDropPie.cpp probes/PreviewRuntime.cpp
     probes/PluginUiPreview.cpp probes/PluginUiPreview.h
     probes/ClipScrollBench.cpp probes/ClipScrollBench.h
     probes/ArchivePreviewProbe.cpp probes/ArchivePreviewProbe.h
-    probes/ClipboardAnimationProbe.cpp probes/ClipboardAnimationProbe.h
     probes/ContentPaneProbe.cpp probes/ContentPaneProbe.h
     probes/ForegroundMemoryProbe.cpp probes/ForegroundMemoryProbe.h
     probes/ForegroundUseProbe.cpp probes/ForegroundUseProbe.h
     probes/IdleOpenProbe.cpp probes/IdleOpenProbe.h
-    probes/InteractionOptimizationProbe.cpp probes/InteractionOptimizationProbe.h
     probes/LauncherSettingsProbe.cpp probes/LauncherSettingsProbe.h
     probes/MenuFirstFrameProbe.cpp probes/MenuFirstFrameProbe.h
     probes/NavigationProbe.cpp probes/NavigationProbe.h
     probes/PastePlainProbe.cpp probes/PastePlainProbe.h
     probes/PreviewInteractionProbe.cpp probes/PreviewInteractionProbe.h
-    probes/SearchShadowProbe.cpp probes/SearchShadowProbe.h
-    probes/SettingsMotionProbe.cpp probes/SettingsMotionProbe.h
     platform/WindowSearch.cpp platform/WindowSearch.h
     main.cpp
     DropPieHelper.cpp DropPieHelper.h
     AiSettings.cpp AiSettings.h
-    App.cpp App.h
+    App.cpp App.h AppParts.h AppHotkeys.cpp AppLauncherWindow.cpp AppClipboardWindow.cpp AppTyping.cpp AppDialogs.cpp
+    AppSettingsWindow.cpp AppIndex.cpp AppPlugins.cpp AppAi.cpp AppTray.cpp
     platform/PluginHotkeys.cpp platform/PluginHotkeys.h
     platform/PlainHotkeys.cpp platform/PlainHotkeys.h
     ClipboardDisplay.cpp ClipboardDisplay.h ClipboardDisplayProtocol.h
@@ -190,7 +188,6 @@ qt_add_executable(WinShun WIN32
     platform/WinV.cpp platform/WinV.h
     platform/WindowEffects.cpp platform/WindowEffects.h
     platform/WindowGraphics.h
-    ${PROJECT_SOURCE_DIR}/resources/app.rc
     ${PROJECT_SOURCE_DIR}/resources/app.manifest
 )
 
@@ -484,7 +481,8 @@ qt_add_qml_module(WinShun
         GleaningScene.cpp GleaningScene.h
         HotkeyRule.h
         IconBadge.cpp IconBadge.h
-        Launcher.cpp Launcher.h LauncherNavigation.h
+        Launcher.cpp Launcher.h LauncherNavigation.h LauncherParts.h LauncherSearch.cpp LauncherScope.cpp LauncherHome.cpp
+        LauncherPanel.cpp LauncherPreview.cpp LauncherActions.cpp LauncherRows.cpp LauncherPlugins.cpp LauncherHints.cpp
         Placement.cpp Placement.h
         PointerAfterKeys.cpp PointerAfterKeys.h # the keys for a row: the pointer's when it moved last
         PointerAim.cpp PointerAim.h # menu aim: rows passed on the way to what is beside them
@@ -565,6 +563,8 @@ qt_add_resources(WinShun "phosphor"
     FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
           "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
+# IDI_ICON1 is also the icon of its windows (Qt) and of the tray (MessageWindow); 复制提示音: CopySound.
+winshun_version_info(WinShun "Win顺" DATA COPYSOUND WAVE sounds/copy.wav)
 target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # The QML compiler makes SettingsWindow.qml one C++ file with more sections
 # than an object file holds by default (C1128).

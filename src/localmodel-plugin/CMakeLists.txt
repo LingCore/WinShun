@@ -51,8 +51,6 @@ endif()
 if(NOT llama_crt)
     message(FATAL_ERROR "No x64 VC++ runtime (msvcp140.dll) under VCToolsRedistDir: build from scripts/devshell.ps1")
 endif()
-set(WS_LLAMA_FILES ${llama_files} ${llama_crt} PARENT_SCOPE)
-set(WS_LLAMA_LICENSE_OPENMP "${LLAMA_CPP_DIR}/LICENSE-LLVM-OpenMP" PARENT_SCOPE)
 
 # The logic, without the protocol loop: compiled into the program (the C
 # runtime linked in) and, as wslocalmodel, into tst_localmodel (Qt's runtime).
@@ -69,11 +67,10 @@ set(localmodel_libraries ws2_32 winhttp bcrypt psapi)
 add_executable(WinShunLocalModel
     main.cpp
     ${localmodel_sources}
-    ${PROJECT_SOURCE_DIR}/resources/WinShunLocalModel.rc
 )
 target_include_directories(WinShunLocalModel PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/localsend-plugin)
 target_link_libraries(WinShunLocalModel PRIVATE winshun_options ${localmodel_libraries})
-set_target_properties(WinShunLocalModel PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+winshun_standalone(WinShunLocalModel "Win顺 本地模型")
 
 add_library(wslocalmodel STATIC ${localmodel_sources})
 target_include_directories(wslocalmodel
@@ -81,3 +78,10 @@ target_include_directories(wslocalmodel
     PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/localsend-plugin)
 target_link_libraries(wslocalmodel PUBLIC winshun_options ${localmodel_libraries})
 set_target_properties(wslocalmodel PROPERTIES AUTOMOC OFF)
+
+set(package_files third_party/llama.cpp/LICENSE licenses/llama.cpp.txt "${LLAMA_CPP_DIR}/LICENSE-LLVM-OpenMP" licenses/llvm-openmp.txt)
+foreach(file IN LISTS llama_files llama_crt)
+    cmake_path(GET file FILENAME name)
+    list(APPEND package_files "${file}" "llama/${name}")
+endforeach()
+winshun_library_plugin(winshun.localmodel PROGRAMS WinShunLocalModel FILES ${package_files})
