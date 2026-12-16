@@ -11,7 +11,7 @@
 3. **文档与截图**：发布说明、中英文 README、使用说明、features.en.md、涉及的插件文档；新功能补拍海报。
 4. **验证与打包**：`scripts/test.ps1`（只跑改动能影响到的）；`scripts/release.ps1 -OutputDir <目录>` 打包（自带安装实测）；本机跑一次应用内升级实测；验证结果（含没有覆盖的）写进发版提交的正文。
 5. **推送与发布**：推送 `main`；先发布有变化的官方插件到插件库；再用同一个 `-OutputDir` 运行 `scripts/release.ps1 -Publish`（直接上传已验证的那一份，不重新打包；GitHub Release、CNB 镜像、Scoop 一并完成）。
-6. **发布后核对**：GitHub 附件的 SHA256、CNB 下载、lcstp.com 两个接口、插件库 index；关闭这一版解决的 issue 并回复；回收分支、工作树和本次的临时构建目录。
+6. **发布后核对**：GitHub 附件的 SHA256、CNB 下载、lcstp.com 两个接口、插件库 index；关闭这一版解决的 issue 并回复；回收分支、工作树，以及这几轮留下的残留：`build/<任务名>/`、留给用户看的 `build/<任务名>-shots/`、探针被中断时留在 `%TEMP%` 的临时目录；别的会话没提交的工作树先问用户，再动。
 
 开始前先确认 GitHub 能不能用，见[GitHub 网页登录不了时](#github-网页登录不了时)。
 
