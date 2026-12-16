@@ -3,8 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Controls
 import WinShun
 
-// The capture toolbar's second row (docs/design-capture-roadmap.md, 3.5):
-// the style of the tool that is on, or of the selected object, as
+// The capture toolbar's second row: the style of the tool that is on, or of the selected object, as
 // AnnotationModel.panel describes it. What shows depends on the panel's kind
 // and keys; a change goes back through setPanel() and the other calls. One
 // row of fixed height, so the toolbar never moves when it appears. Shown

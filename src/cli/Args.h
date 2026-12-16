@@ -1,6 +1,6 @@
 #pragma once
 
-// The command line (docs/design-cli.md §3): GNU style. --long and --long=value,
+// The command line: GNU style. --long and --long=value,
 // -s, -s value and -svalue, flags bundled (-l0), "--" ends the options, /? and
 // -? ask for help. Options may come before or after the words. An unknown
 // option is an error with the likeliest one named, never taken as a query

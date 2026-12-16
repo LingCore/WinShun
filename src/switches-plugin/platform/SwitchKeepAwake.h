@@ -19,8 +19,7 @@ class QTimer;
 
 namespace ws {
 
-// Keep awake: the switch "keep-awake" (docs/design-system-switches.md 5.5).
-// Win顺 holds a power request (PowerCreateRequest) with the system required,
+// Keep awake: the switch "keep-awake". Win顺 holds a power request (PowerCreateRequest) with the system required,
 // and the display too unless the plugin's setting kScreenSetting is off
 // (GitHub #692): the computer does not sleep (and the screen stays on), until
 // the user ends it, the end time asked for comes, or Win顺 exits (the request

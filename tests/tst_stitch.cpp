@@ -1,5 +1,5 @@
 // The long screenshot's stitching (src/capture/ScrollStitcher) on frames cut
-// from a made-up long page (docs/design-capture-roadmap.md, 2.4 item 1): a
+// from a made-up long page: a
 // sticky header and footer, a fixed "back to top" button, pictures that fade
 // in, zebra rows that repeat themselves, scrolling back, a bounce at the end.
 // The result must be the page within 1 a channel (but where the button

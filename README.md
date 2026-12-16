@@ -318,7 +318,7 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 ./scripts/release.ps1                              # 打包安装程序和 SHA256SUMS.txt（需要 Inno Setup 6.5+）；加 -Publish 发布到 GitHub
 ```
 
-也可以用 Qt Creator 或 VS Code（CMake Tools）打开，预设见 `CMakePresets.json`。源码结构和设计见 [docs/architecture.md](docs/architecture.md)，踩过的坑见 [docs/pitfalls.md](docs/pitfalls.md)。
+也可以用 Qt Creator 或 VS Code（CMake Tools）打开，预设见 `CMakePresets.json`。项目约定和各部分的入口见 [AGENTS.md](AGENTS.md)，踩过的坑见 [docs/pitfalls.md](docs/pitfalls.md)。
 
 用 AI 助手改代码：在克隆下来的仓库里运行 `npx skills add LingCore/WinShun --skill winshun-dev`，它会先读到怎么编译、只跑哪些测试、界面规范和常见的坑（就是 [skills/winshun-dev](skills/winshun-dev/SKILL.md) 这份说明）。
 
@@ -605,7 +605,7 @@ To build without the full history, clone with `git clone --filter=blob:none http
 ./scripts/release.ps1                              # package the installer and SHA256SUMS.txt (needs Inno Setup 6.5+); -Publish makes the GitHub release
 ```
 
-Architecture, design notes and benchmarks (in Chinese) are in [docs/architecture.md](docs/architecture.md).
+The project's rules and where to start for each part (in Chinese) are in [AGENTS.md](AGENTS.md), the pitfalls in [docs/pitfalls.md](docs/pitfalls.md).
 
 With an AI assistant: run `npx skills add LingCore/WinShun --skill winshun-dev` in your clone. It tells the assistant how to build, which tests to run, the UI rules and the usual pitfalls ([skills/winshun-dev](skills/winshun-dev/SKILL.md)).
 

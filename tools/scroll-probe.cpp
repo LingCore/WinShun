@@ -1,4 +1,4 @@
-// Long screenshot, stage 6 (docs/design-capture-roadmap.md, 2.4): the three
+// Long screenshot, stage 6: the three
 // questions to answer before the long capture is written, asked of the real
 // screen and the real programs.
 //

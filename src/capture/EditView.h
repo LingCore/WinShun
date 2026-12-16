@@ -5,8 +5,8 @@
 #include <QRectF>
 #include <QSize>
 
-// How the editing window shows a picture (docs/design-capture-roadmap.md,
-// 2.2, 3.3, 3.4): the zoom, where the picture lies in the viewport, and
+// How the editing window shows a picture:
+// the zoom, where the picture lies in the viewport, and
 // which of the canvas's 256 px tiles that needs. Everything here is plain
 // numbers, in device pixels unless a name says image pixels: the window's
 // real buffer pixels, the unit in which 100 % is one image pixel to one
@@ -52,7 +52,7 @@ QList<int> nearestTiles(const QRect& range, int columns, int tile, QPointF centr
 // scale (device px per logical px).
 int deviceLength(double logical, double bufferScale);
 
-// ---- the ways out (docs/design-capture-roadmap.md, 2.2) ----
+// ---- the ways out ----
 
 // Where the picture came from.
 enum class Origin {

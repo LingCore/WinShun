@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// What lies on the picture of the annotations themselves (docs/design-
-// capture-roadmap.md, 3.5-3.9), in a capture overlay (AnnotateLayer) and in
+// What lies on the picture of the annotations themselves,
+// in a capture overlay (AnnotateLayer) and in
 // the editing window (EditWindow): the selected objects' outlines and
 // handles, the text box while a text is typed, the small box that renumbers
 // a number. Positions from the model are image px; px() and py() make them

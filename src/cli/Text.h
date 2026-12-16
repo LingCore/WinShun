@@ -1,6 +1,6 @@
 #pragma once
 
-// The two languages ws speaks (docs/design-cli.md §5): Win顺's own (its
+// The two languages ws speaks: Win顺's own (its
 // settings file), else the one Windows is shown in; WS_LANG overrides. Field
 // names of --json and the exit codes never change with it.
 

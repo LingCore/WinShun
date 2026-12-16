@@ -191,7 +191,7 @@ void PinPill::paint(QImage& canvas, const QString& text, double dpr, const Look&
         painter.drawRoundedRect(QRectF(body).adjusted(-i, -i + drop, i, i + drop), radius + i, radius + i);
     }
 
-    // Solid accent pill body (docs/colors.md: accentFill with white text).
+    // Solid accent pill body (accentFill with white text).
     const QColor fill = look.fill.isValid() ? QColor(look.fill.red(), look.fill.green(), look.fill.blue()) : QColor(0x0F, 0x6C, 0xBD);
     painter.setBrush(fill);
     painter.drawRoundedRect(QRectF(body), radius, radius);

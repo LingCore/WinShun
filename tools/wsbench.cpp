@@ -288,7 +288,7 @@
 //                      WINSHUN_SCROLL_DUMP=FOLDER: frame_NNNN.png and
 //                      steps.txt): each stitched as the capture did, the
 //                      step printed beside what it recorded then; --save
-//                      writes the picture (docs/design-capture-roadmap.md, 4.2)
+//                      writes the picture
 //
 // Default snapshot: %LOCALAPPDATA%\WinShun\index.bin
 #include "AiBridge.h"

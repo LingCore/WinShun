@@ -9,8 +9,8 @@
 
 #include <array>
 
-// The annotation tools and their styles (docs/design-capture-roadmap.md,
-// 3.5): the toolbar's order and keys, the defaults, and what each tool
+// The annotation tools and their styles:
+// the toolbar's order and keys, the defaults, and what each tool
 // remembers between captures, in logical px so it fits every screen.
 namespace ws::capture::annot {
 

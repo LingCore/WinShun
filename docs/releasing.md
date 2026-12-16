@@ -9,7 +9,7 @@
 1. **收拢代码**：查 `git status`、各分支和 `.worktrees/`、其他正在工作的会话；把做完的分支合并进 `main`，未提交的修改核对后提交；合并后全量构建一次（各分支自己的会话不一定构建过全部测试）。合并完的分支和工作树在发布成功后回收。
 2. **定版本**：改 `CMakeLists.txt` 的 `project(VERSION)`；有变化的官方插件各升一版。
 3. **文档与截图**：发布说明、中英文 README、使用说明、features.en.md、涉及的插件文档；新功能补拍海报。
-4. **验证与打包**：只跑本次改动涉及的测试；`scripts/release.ps1` 打包（自带安装实测）；本机跑一次应用内升级实测；写 `docs/validation/release<版本>/`。
+4. **验证与打包**：只跑本次改动涉及的测试；`scripts/release.ps1` 打包（自带安装实测）；本机跑一次应用内升级实测；验证结果（含没有覆盖的）写进发版提交的正文。
 5. **推送与发布**：推送 `main`；先发布有变化的官方插件到插件库；再 `scripts/release.ps1 -Publish`（GitHub Release、CNB 镜像、Scoop 一并完成）。
 6. **发布后核对**：GitHub 附件的 SHA256、CNB 下载、lcstp.com 两个接口、插件库 index；关闭这一版解决的 issue 并回复；回收分支、工作树和本次的临时构建目录。
 
@@ -26,7 +26,7 @@
 - README 中英文介绍、默认行为、快捷键和功能列表应与最终代码一致；README 只写概览（是什么、三步上手、功能表、插件表、常用按键、下载安装、最近更新、常见问题），细节写进 [使用说明](使用说明.md) 和英文的 [features.en.md](features.en.md)，三处同步更新。
 - README 的“最近更新”（英文 What's new）只留最近 4 个版本：加上新版本就删掉最旧的一个，最后一个版本那行保留“以往版本见 Releases”的链接。
 - 更新 `docs/使用说明.md`；涉及插件数据、权限或 SDK 的改动，同步中英文插件文档和示例。
-- 写 `docs/release-notes/v<版本>.md`。首段及 `## 新功能 · What's new` 是更新对话框解析的内容，保持现有格式，这两处不用反引号（0.80.0 及更早版本的弹窗会把它画成 Courier New）；写清下载文件名和升级时如何保留数据。
+- 写 `docs/release-notes/v<版本>.md`，README 的最近更新链到它；README 不再链接的旧版说明删掉（GitHub Releases 有原文，`tools/check_repo.py` 会查）。首段及 `## 新功能 · What's new` 是更新对话框解析的内容，保持现有格式，这两处不用反引号（0.80.0 及更早版本的弹窗会把它画成 Courier New）；写清下载文件名和升级时如何保留数据。
 - 先看旧海报及 [截图项目说明](../tools/screenshots/README.md)，再补拍新增和变动的界面。使用真实新版程序、生产 QML / 控制器与隔离演示数据；未变化的功能可沿用已核验的图。不要把伪造界面或旧验证结果当成本次证据。
 - 沿用 `art.compose(..., "square", ...)`：Logo、LingCore 署名、彩色标题、副标题、背景、底部文字均保留。海报使用原 `.jpg` 路径，1440×1440、质量 96、`subsampling=0`。README 只放封面图 `cover.jpg`；其余功能图放在 [docs/截图.md](截图.md)，按功能分组，以 `width="49%"` 排成两列，新功能的图加进对应分组。
 - 原图按物理像素或高像素密度实际渲染，不放大低清位图。逐张检查标题、裁切、文字、当前界面和私人信息，再检查 GitHub 上的真实双列效果。先提交更新的图片，再引用该提交 SHA 的不可变 raw 地址，避免同名旧图缓存；仓库内的图片路径保持不变。相对引用加版本查询参数已验证不能可靠刷新 GitHub raw 跳转，不再采用。
@@ -49,7 +49,7 @@
 
 脚本构建（传了 `-Tests` 就跑这几个测试），再生成标准安装包、便携包、完整离线安装包、独立增强 OCR 组件 ZIP、增量更新包及 `SHA256SUMS.txt`。输出目录内运行着 Win顺，或部署目录含 `data` 时应换一个新目录。不要删除用户数据以绕过保护。
 
-增量更新包（见 [diagnostics-and-updates.md](architecture/diagnostics-and-updates.md)）：脚本从 GitHub 下最近 `-DeltaCount`（默认 3）个能用增量的已发布版本的便携包（GitHub 下载慢或断时，用 `-EarlierPackages 'dist\release064','dist\release063-publish'` 指向本机留着的发布目录：文件的 SHA256 和 GitHub 给这个附件记的一致才用，否则照常下载；下载来的也要一致），各生成一个 `WinShun-<版本>-x64-delta-from-<旧版本>.zip`（`build\…\WinShunDelta.exe make`，带增量安装程序 `WinShun-<版本>-x64-delta-setup.exe`），再用同一个工具按 Win顺 的代码还原一遍，和这次部署逐个文件比对，不一致就停下。比安装包的 60% 还大的不发。生成的隐藏行写进 `<输出目录>\delta-notes-line.txt`，`-Publish` 时加在发布说明末尾（`docs/release-notes` 里的原文不改）一起上传；这些包也是 Release 附件，也写进 `SHA256SUMS.txt`。发布后查 lcstp.com 的回答时，`body` 末尾应有这行 `<!-- winshun-delta 1 … -->`。
+增量更新包（`src/app/UpdateDelta.h`）：脚本从 GitHub 下最近 `-DeltaCount`（默认 3）个能用增量的已发布版本的便携包（GitHub 下载慢或断时，用 `-EarlierPackages 'dist\release064','dist\release063-publish'` 指向本机留着的发布目录：文件的 SHA256 和 GitHub 给这个附件记的一致才用，否则照常下载；下载来的也要一致），各生成一个 `WinShun-<版本>-x64-delta-from-<旧版本>.zip`（`build\…\WinShunDelta.exe make`，带增量安装程序 `WinShun-<版本>-x64-delta-setup.exe`），再用同一个工具按 Win顺 的代码还原一遍，和这次部署逐个文件比对，不一致就停下。比安装包的 60% 还大的不发。生成的隐藏行写进 `<输出目录>\delta-notes-line.txt`，`-Publish` 时加在发布说明末尾（`docs/release-notes` 里的原文不改）一起上传；这些包也是 Release 附件，也写进 `SHA256SUMS.txt`。发布后查 lcstp.com 的回答时，`body` 末尾应有这行 `<!-- winshun-delta 1 … -->`。
 
 构建依赖与应用内公开 GitHub 文件的默认镜像统一维护在 `resources/downloads/github-mirrors.txt`；修改后重新配置并构建。`cmake/Download.cmake` 优先镜像、再原站，每个响应都按固定 SHA256 检查，失败不使用半个文件；下载回归包含本地故障注入，公网验证需显式开启 `WINSHUN_UPDATE_LIVE=1`，不会运行安装程序。
 
@@ -61,7 +61,7 @@
 
 ## 安装和升级必须实测
 
-安装、升级出问题已经反复出现（#68、#97、#274、#300），每次都是“脚本只编译过，没有真的跑过”。发布前这两项都要有结果，写进当次的发布验证记录：
+安装、升级出问题已经反复出现（#68、#97、#274、#300），每次都是“脚本只编译过，没有真的跑过”。发布前这两项都要有结果，写进发版提交的正文：
 
 - **占用文件的实测（自动，必过）**：`tools/verify-installer.ps1 -WorkDir <新目录>`。它用同一份 `installer/WinShun.iss` 编译测试版（`/DTestInstall`：独立的 AppId 和程序名，不建快捷方式、不跑 [Run]、不写卸载项、不提权，不会碰本机装着或运行着的 Win顺），真的安装、真的静默升级，覆盖：正常升级、自己的程序还在运行、别的程序加载着库不放、别的程序在读文件、文件被独占打开（应当很快放弃、说明是谁、旧版本完好）。`scripts/release.ps1` 在打包前自动运行，失败就不出包。改过 `installer/` 下任何文件，或 `src/updater`、`Updater.cpp` 里启动安装程序的部分，提交前就要先跑一遍。
 - **真实升级（在开发机上做，先问用户）**：`tools/verify-installed-upgrade.ps1` 对本机 Program Files 里装着的那份做真实更新，每种方式都可以加 `-Hold`（另一个程序加载着程序目录里的库不放），跑完核对版本、新版本是否以普通权限启动、索引服务、自启任务、设置和历史。它会关掉并**替换**本机装着的 Win顺、弹 UAC，所以每次都要先得到用户同意；跑完本机装的就是新构建。
@@ -69,8 +69,8 @@
   - `-Mode Setup -Setup <安装包>`：按应用内更新的参数直接静默运行安装包。
   - `-Mode Wizard -Setup <安装包>`：像双击那样走向导，页面由提权的 `tools/installer-wizard-clicks.ps1` 点过去。改过向导页面或安装模式的询问时跑。
   - `-Mode Portable -PortableZip <旧便携包> -Feed <发布目录> -Version <新版本>`：便携版自己更新（换文件的助手）。改过 `src/updater` 时跑；期间会暂时退出已装的那份，结束后恢复。
-  - “只为我安装”的升级要先卸载所有用户版（两种装法互斥），做法和注意事项见 `docs/validation/installer-held-files-20261112`（卸载会带走开机自启任务，装回后用 `WinShun.exe --take-autostart --had-autostart` 补上）。安装模式相关的代码有改动时才做。
-  - 没有做的项，在发布验证记录的“没有覆盖的”里写明，不要写成已验证。
+  - “只为我安装”的升级要先卸载所有用户版（两种装法互斥），顺序是：卸载所有用户版 → `/CURRENTUSER` 装旧版 → 应用内更新到新版（不应弹 UAC）→ 卸载 → 重新为所有用户安装，每一步核对退出码、设置、历史和剪贴板（卸载会带走开机自启任务，装回后用 `WinShun.exe --take-autostart --had-autostart` 补上）。安装模式相关的代码有改动时才做。
+  - 没有做的项，在发版提交的正文里写明，不要写成已验证。
 
 安装脚本处理被占用文件的办法（2026-11-12 起）：关掉 Win顺、结束所有从安装目录运行的程序之后，仍被占着的程序、库和字体文件改名挪到一边（`名字.wsold`），新文件照常写入，占用它的程序继续用旧的那份；旧文件在放开之后由本次安装结束时、下次安装、卸载或（为所有用户安装时）下次重启清掉。只有既打不开又挪不动的文件（被独占打开）才让安装停下，此时把已挪开的放回原名，旧版本保持完整，日志里写 `Update blocked by:`，Win顺 的通知据此说明是谁占着。不要再改回“等一会儿，不行就放弃或问用户”。
 
@@ -155,7 +155,7 @@ git ls-remote --heads origin main                                # 能列出提�
 
 发布后改主意：正常推送改成立即推送，就把公开 Release 的说明下载下来（`gh release view vX.Y.Z --repo LingCore/WinShun --json body --jq .body > notes.md`），在末尾加上这行，再 `gh release edit vX.Y.Z --repo LingCore/WinShun --notes-file notes.md`。lcstp.com 10 分钟内同步，各客户端在下一次检查时按立即推送提示。去掉这行就回到正常推送，已经弹出的提示不会撤回。
 
-客户端从启动时起每 10 分钟查一次 lcstp.com（第二次起带上一次回答的 ETag，没变时服务器只回 304，没有正文）。实现见 [diagnostics-and-updates.md](architecture/diagnostics-and-updates.md)，测试 `tst_updater` 的 `pushNowOrInTurn`；本机假服务 `tools/update-feed.py` 加 `--push-now` 模拟立即推送。
+客户端从启动时起每 10 分钟查一次 lcstp.com（第二次起带上一次回答的 ETag，没变时服务器只回 304，没有正文）。测试 `tst_updater` 的 `pushNowOrInTurn`；本机假服务 `tools/update-feed.py` 加 `--push-now` 模拟立即推送。
 
 Scoop：`scripts/release.ps1 -Publish` 在 Release 创建成功之后，把 `bucket/winshun.json` 的 `version`、`url`、`hash` 改成这次的便携包（只改这三处，保持 4 空格缩进和无 BOM 的 UTF-8），只提交这一个文件（`git commit --only`，工作区里可能有别人的修改）为 “Scoop: winshun <版本>” 并推送。用户用 `scoop bucket add winshun https://github.com/LingCore/WinShun` 加入的就是主仓库，所以推送要在 Release 之后，清单不能比 zip 先到。`checkver` / `autoupdate` 写好了（`$sha256\s+$basename` 只匹配便携包那一行），发布后可以用 Scoop 自带的 `bin\checkver.ps1 -App winshun -Dir bucket -Update`（先复制一份目录）核对：它会用公开的 SHA256SUMS.txt 算出同样的值。`tests/tst_scoopinstall.cpp` 检查清单是合法 JSON、正则能在样例校验文件里只匹配便携包。
 

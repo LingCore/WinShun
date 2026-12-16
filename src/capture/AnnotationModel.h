@@ -22,8 +22,8 @@
 
 namespace ws::capture {
 
-// The annotations of one capture, as the overlay shows and edits them
-// (docs/design-capture-roadmap.md, 3.2, 3.5-3.9): the document, its undo
+// The annotations of one capture, as the overlay shows and edits them:
+// the document, its undo
 // stack, the tool, the selected object, the text being typed, the style
 // panel. CaptureSession owns it and routes the mouse and keys to it (3.6);
 // the canvas (AnnotationCanvas) draws it; AnnotateLayer.qml and the toolbar

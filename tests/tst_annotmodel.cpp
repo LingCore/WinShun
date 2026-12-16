@@ -1,5 +1,5 @@
-// The overlay's annotations (src/capture/AnnotationModel, AnnotationCanvas;
-// docs/design-capture-roadmap.md, 3.5-3.9): every tool drawn with the mouse
+// The overlay's annotations (src/capture/AnnotationModel, AnnotationCanvas):
+// every tool drawn with the mouse
 // as CaptureSession routes it, undo and redo, the keys, numbers, typing,
 // the style panel and its memory, the wheel, the selection's bounds; the
 // regions the model reports covering every pixel that changed; and the

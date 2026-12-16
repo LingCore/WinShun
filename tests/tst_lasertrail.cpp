@@ -1,5 +1,5 @@
-// The presenter's laser pointer (src/capture/LaserTrail; GitHub #189,
-// docs/design-presenter.md 2.7): full width where newest, nothing at the
+// The presenter's laser pointer (src/capture/LaserTrail; GitHub #189):
+// full width where newest, nothing at the
 // life's end, gone a life after the last point, strokes kept apart, close
 // points merged, the outline and its bounds where the points are.
 #include "LaserTrail.h"

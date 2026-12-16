@@ -9,8 +9,8 @@
 
 namespace ws {
 
-// Dark mode, the apps and Windows together: the switch "theme"
-// (docs/design-system-switches.md 5.1), what the Settings app's "选择模式"
+// Dark mode, the apps and Windows together: the switch "theme",
+// what the Settings app's "选择模式"
 // sets. Read from HKCU …\Themes\Personalize: AppsUseLightTheme and
 // SystemUsesLightTheme (DWORD, missing means 1: light). Both 0: on (dark);
 // both 1: off; unlike: Mixed ("自定义"). Blocked under high contrast, whose

@@ -20,8 +20,7 @@
 
 class QFont;
 
-// Annotations drawn over a screenshot (docs/design-capture-roadmap.md, 3.2):
-// the document, its objects, and the pure functions that the commands, the
+// Annotations drawn over a screenshot: the document, its objects, and the pure functions that the commands, the
 // compositor, the project format and the tests share. Everything is in image
 // pixels, one image pixel being one pixel of the screenshot, so that a stroke
 // lands on whole pixels at any Windows scale (3.4).

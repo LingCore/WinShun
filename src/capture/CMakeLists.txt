@@ -1,13 +1,12 @@
-# The screen capture's parts that need no QML (docs/architecture.md, 截图):
-# the geometry the tests check (Geometry), the pictures (Grabber: Windows.
+# The screen capture's parts that need no QML: the geometry the tests check (Geometry), the pictures (Grabber: Windows.
 # Graphics.Capture through C++/WinRT from the Windows SDK, BitBlt; Hdr), the
 # windows on the screen (WindowSnapshot) and the PrtScn takeover
 # (PrintScreen), and the annotations' core (Annotation*: the document, its
 # commands, the compositor that draws tiles and exports, the project format
-# and the tools' styles; docs/design-capture-roadmap.md, 3) and the editing
+# and the tools' styles) and the editing
 # window's zoom and tile arithmetic (EditView), and the smart redaction's
 # rules (SmartRedact), and the long screenshot's stitching, scrolling and
-# diagnostics (Scroll*; docs/design-capture-roadmap.md, 4.2), and stage 7's
+# diagnostics (Scroll*), and stage 7's
 # parts that need no QML: the pins' turning, collapsing and text picking
 # (PinTools), the small features (CaptureTools), the QR reader (QrCode), the
 # UI Automation probe (UiaProbe), the elements read from the frozen picture

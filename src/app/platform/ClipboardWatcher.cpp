@@ -63,7 +63,7 @@ constexpr qsizetype kMaxText = 2 * 1024 * 1024; // characters: 4 MB, Windows' ow
 constexpr qsizetype kFormattedUpTo = 64 * 1024; // UTF-16 units; longer copies keep just their text
 // Word's formats cost more than the text: measured with Word 16, a table of
 // 2640 cells took 0.43 s to save as "Native" and 0.14 s as RTF, beside 0.19 s
-// for its text (docs/validation/word-table-formats). Only a small selection
+// for its text. Only a small selection
 // keeps them; a larger one keeps its text, as every Word copy did before.
 constexpr qsizetype kWordFormattedUpTo = 8 * 1024; // UTF-16 units
 constexpr SIZE_T kMaxWordNativeBytes = 1024 * 1024;
@@ -378,7 +378,7 @@ bool hasPicturePlaceholder(QStringView text)
 // Whether Word's copy (on the open clipboard) holds nothing that makes its RTF
 // large. RTF writes every picture again as a bitmap (a 1280 x 720 photo: 6 MiB
 // of it), so a few pictures keep the clipboard for seconds and freeze Word's
-// window (docs/validation/word-clipboard-f19). "Native" is the selection saved
+// window. "Native" is the selection saved
 // as a document, small even then, and the names of its parts are plain bytes:
 // a picture, an embedded object, a chart or a diagram each has one. Not
 // recognised, or too big to look at, counts as a picture.
@@ -1262,8 +1262,8 @@ void ClipboardWatcher::read()
         // Word's RTF of a small selection without a picture (GitHub #729): a
         // table pastes back as a table, words as they looked. Its HTML is not
         // read: Word 16 gave none on a real desktop or an unattended one, by
-        // GetClipboardData or OLE, to a program's copy or a real Ctrl+C
-        // (docs/validation/word-table-formats). The pictures and objects of
+        // GetClipboardData or OLE, to a program's copy or a real Ctrl+C.
+        // The pictures and objects of
         // Word's other formats stay unread (readRichFormats).
         QByteArray wordRtf;
         if (wordDocument && text.size() <= kWordFormattedUpTo && !hasPicturePlaceholder(text)

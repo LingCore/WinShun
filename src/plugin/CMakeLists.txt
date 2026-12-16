@@ -1,4 +1,4 @@
-# The plugin system (docs/architecture.md "插件"): manifests, the catalog of
+# The plugin system: manifests, the catalog of
 # installed plugins, zero-code commands, and plugin processes spoken to in
 # JSON-RPC lines -- started not by Win顺 (elevated) but by a runner with the
 # user's normal rights (WinShunPluginHost.exe), which Win顺 starts once.

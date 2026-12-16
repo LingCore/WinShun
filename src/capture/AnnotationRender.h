@@ -9,8 +9,8 @@
 #include <memory>
 #include <optional>
 
-// Drawing a document over its base picture (docs/design-capture-roadmap.md,
-// 3.3, 3.10, 3.11). The canvas's 256 x 256 tiles and the exported picture go
+// Drawing a document over its base picture.
+// The canvas's 256 x 256 tiles and the exported picture go
 // through the same render(), so the screen and the export are the same
 // pixels. Two things make any area come out exactly as the same pixels of
 // the whole picture:
@@ -57,7 +57,7 @@ public:
     // redactions' union changed.
     void invalidate(const Change& change);
     void clear();
-    // The presenter's (docs/design-presenter.md, 4.3): no picture beneath,
+    // The presenter's: no picture beneath,
     // the live desktop instead. render() then makes premultiplied ARGB areas
     // cleared to transparent, never reads the base, leaves out redactions
     // (they would sample pixels that are not there) and lays a marker over

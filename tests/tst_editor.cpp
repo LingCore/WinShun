@@ -1,5 +1,5 @@
-// The editing window's controller (src/capture/CaptureEditor; docs/design-
-// capture-roadmap.md, 2.2): the zoom and where the picture lies, the mouse
+// The editing window's controller (src/capture/CaptureEditor):
+// the zoom and where the picture lies, the mouse
 // as image pixels, the ways out (a new entry, the original again, a pin
 // replaced), Esc, the crop, and the window going away empty. No native
 // window: the owner's window hooks are stood in for, and the window is an

@@ -18,8 +18,8 @@ class QSGImageNode;
 
 namespace ws::capture {
 
-// The annotations as the overlay shows them (docs/design-capture-roadmap.md,
-// 3.3): the compositor's picture in 256 x 256 image px tiles, each a texture
+// The annotations as the overlay shows them:
+// the compositor's picture in 256 x 256 image px tiles, each a texture
 // of its own, so a change draws and uploads again only the tiles it reaches.
 // The tiles are drawn on the GUI thread (updatePolish), where the model and
 // its compositor live; the render thread only makes textures of the finished

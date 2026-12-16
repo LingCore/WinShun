@@ -5,7 +5,7 @@ import WinShun
 // 捐赠, in the settings' title bar (TitleBar.tools), after lcstp.com's 向我捐赠
 // button: its pixel heart and its pink, as a key of the app's (rounded, a
 // darker lower edge). The pink is the site's darkened until white words
-// read on it (4.6:1, docs/colors.md); hovered it darkens, as the site's does
+// read on it (4.6:1); hovered it darkens, as the site's does
 // not need to.
 // Hovered, it comes alive as there: the heart beats, the key shakes and the
 // words give way to a running "wow~". The shake only moves, by whole device

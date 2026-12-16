@@ -53,8 +53,7 @@ struct CursorLook {
     bool operator==(const CursorLook&) const = default;
 };
 
-// One monitor of the presenter (GitHub #189, docs/design-presenter.md 4.2):
-// its ink on the live desktop (`desk`) and, made the first time W or K is
+// One monitor of the presenter (GitHub #189): its ink on the live desktop (`desk`) and, made the first time W or K is
 // pressed there, the ink on its board (`boardModel`, the white board and the
 // black one share it). Both are annotation models on a picture the size of
 // the monitor in its physical pixels, at its scale, as the capture overlay's;
@@ -127,7 +126,7 @@ private:
     std::optional<CursorLook> m_cursorLook; // what the cursor shows now
 };
 
-// The presenter (GitHub #189, docs/design-presenter.md): drawing on the live
+// The presenter (GitHub #189): drawing on the live
 // desktop with the annotation tools, a laser pointer, white and black
 // boards, and the ink left on the screen while the mouse and keys go to the
 // programs beneath ("through"). This holds its state and its rules; the

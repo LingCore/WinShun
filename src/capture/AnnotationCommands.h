@@ -12,7 +12,7 @@
 #include <optional>
 #include <vector>
 
-// Undo and redo by differences (docs/design-capture-roadmap.md, 3.7). The
+// Undo and redo by differences. The
 // document changes only through commands: each keeps what it needs to go
 // both ways and reports what it touched, so the canvas redraws just those
 // tiles and the compositor drops just those caches. A gesture (drawing,

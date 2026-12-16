@@ -620,7 +620,7 @@ private slots:
         QVERIFY2(after >= 11, qPrintable(with));
     }
 
-    // ---- smart redaction: where the characters are (docs/design-capture-roadmap.md, 2.3, item 2) ----
+    // ---- smart redaction: where the characters are ----
 
     // The columns with any ink in `image`: first and last.
     static QPair<int, int> inkColumns(const QImage& image, QColor paper)

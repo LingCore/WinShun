@@ -1,7 +1,7 @@
 #pragma once
 
 // Opening a file for `ws open`, and making sure that the Win顺 whose answer is
-// opened is Win顺 (docs/design-cli.md §3).
+// opened is Win顺.
 
 #include "PipeClient.h"
 #include "Result.h"

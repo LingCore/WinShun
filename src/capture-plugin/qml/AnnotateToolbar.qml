@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The capture toolbar (docs/design-capture-roadmap.md, 3.5). In the capture
+// The capture toolbar. In the capture
 // overlay it is two cards, each as wide as its buttons, their edges together
 // at the end the pointer is at (atEnd: the right ones; else the left ones):
 // the common row (grip, select, rectangle, ellipse, arrow, pen, text, number, mosaic;

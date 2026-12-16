@@ -8,8 +8,7 @@
 
 namespace ws::capture::laser {
 
-// The presenter's laser pointer (GitHub #189, docs/design-presenter.md 2.7):
-// while the button is held, a trail that thins from full width at the newest
+// The presenter's laser pointer (GitHub #189): while the button is held, a trail that thins from full width at the newest
 // point to nothing at points kLifeMs old, and is gone kLifeMs after the last
 // one. It is never part of the drawing (no undo). Pure geometry: the item
 // that shows it (LaserTrailItem) fills outline() once, so where the trail

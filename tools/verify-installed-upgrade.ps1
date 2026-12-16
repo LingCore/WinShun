@@ -28,8 +28,8 @@
     only the full one. The report's "downloaded" says which it was.
 
     -Hold: another program keeps Qt6Core.dll of the program folder loaded
-    throughout (GitHub #300). The report is <Out>\<Mode>.json; first run and
-    what it does not cover: docs/validation/installer-held-files-20261112.
+    throughout (GitHub #300). The report is <Out>\<Mode>.json; what
+    was not run belongs into the release commit's message.
 .EXAMPLE
     ./tools/verify-installed-upgrade.ps1 -Mode Setup -Setup dist\release026\WinShun-0.26.0-x64-setup.exe -Out build\release026\upgrade -Hold
     ./tools/verify-installed-upgrade.ps1 -Mode InApp -Feed dist\release026 -Version 0.26.0 -Out build\release026\upgrade -Hold

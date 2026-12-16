@@ -1,4 +1,4 @@
-// skill: the SKILL.md built into ws.exe (docs/design-cli.md §11), printed or
+// skill: the SKILL.md built into ws.exe, printed or
 // installed for an AI client.
 
 #include "Commands.h"

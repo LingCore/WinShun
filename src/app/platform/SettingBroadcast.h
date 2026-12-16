@@ -10,7 +10,7 @@ enum class Area : unsigned char {
 };
 
 // Tells every program that a setting changed (WM_SETTINGCHANGE), Win顺's own
-// windows first (docs/design-system-switches.md 5.1). Those of the calling
+// windows first. Those of the calling
 // thread here and now: their window procedures run before this returns, so
 // on the GUI thread Qt (and with it the launcher, the tray icon) changes at
 // once. The rest on a thread of its own: Win顺's windows on other threads

@@ -12,8 +12,7 @@
 #include <optional>
 #include <vector>
 
-// The long screenshot's stitching (docs/design-capture-roadmap.md, 4.2):
-// frames of one region of the screen, taken while what is in it scrolls,
+// The long screenshot's stitching: frames of one region of the screen, taken while what is in it scrolls,
 // laid one under the other where they overlap. Plain C++ on pictures, no
 // windows, so the tests feed it frames directly.
 //

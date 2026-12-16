@@ -8,8 +8,8 @@
 #include <deque>
 #include <optional>
 
-// Taking the PrtScn key over from the Snipping Tool (docs/design-capture.md,
-// 4.5). Windows 11 gives PrtScn to the Snipping Tool while
+// Taking the PrtScn key over from the Snipping Tool.
+// Windows 11 gives PrtScn to the Snipping Tool while
 // HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled is not 0;
 // at 0 a RegisterHotKey on it gets WM_HOTKEY. The value is read when the
 // keyboard settings change, so every write is followed by WM_SETTINGCHANGE

@@ -2,8 +2,8 @@
 // testing, crisp strokes on whole pixels, tiles that are exactly the whole
 // picture, the command stack, numbers, redactions that cannot be undone, the
 // project format with its v1 sample, the overlay turned into a project, the
-// remembered styles and the tool table (docs/design-capture-roadmap.md,
-// 3.14). Random cases come from fixed seeds, so a failure fails again.
+// remembered styles and the tool table.
+// Random cases come from fixed seeds, so a failure fails again.
 #include "Annotation.h"
 #include "AnnotationCommands.h"
 #include "AnnotationFormat.h"

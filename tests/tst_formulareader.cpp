@@ -185,7 +185,7 @@ private slots:
 
     // Every picture in WINSHUN_FORMULA_CORPUS read, "name<TAB>score<TAB>latex"
     // a line into formula-corpus.txt beside the test, for the measuring
-    // script (docs/validation/formula-ocr).
+    // script.
     void corpus()
     {
         const QString folder = qEnvironmentVariable("WINSHUN_FORMULA_CORPUS");

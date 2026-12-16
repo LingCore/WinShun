@@ -8,8 +8,7 @@
 
 #include <memory>
 
-// The long screenshot's frames (docs/design-capture-roadmap.md, 4.2, 取帧):
-// the region's pixels through the grabber's stream (WGC: its resident
+// The long screenshot's frames: the region's pixels through the grabber's stream (WGC: its resident
 // device and the monitor's capture item; a frame only when something on
 // that monitor changed, the newest kept), or where WGC cannot, BitBlt every
 // 16 ms. Both leave out windows set to WDA_EXCLUDEFROMCAPTURE (the long

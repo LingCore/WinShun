@@ -269,7 +269,7 @@ add_executable(plugin-probe tools/plugin-probe.cpp)
 target_link_libraries(plugin-probe PRIVATE winshun_options advapi32 userenv user32 mpr)
 set_target_properties(plugin-probe PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# Screen capture, stage 0 (docs/design-capture.md, section 6). capture-probe
+# Screen capture, stage 0. capture-probe
 # times BitBlt and Windows.Graphics.Capture (C++/WinRT from the Windows SDK,
 # as in platform/TextRecognizer.cpp), reads HDR state, and tries the Start
 # menu and PrtScn cases; no Qt, so the timings are the capture paths' own.
@@ -316,7 +316,7 @@ qt_add_executable(capture-probe-qt tools/capture-probe-qt.cpp)
 target_link_libraries(capture-probe-qt PRIVATE winshun_options Qt6::Gui Qt6::Qml Qt6::Quick dwmapi dxgi psapi user32 gdi32)
 # Neither probe loads QML imports: no scan (it would walk the whole source tree).
 set_target_properties(capture-probe-qt PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-# Long screenshot, stage 6 (docs/design-capture-roadmap.md, 2.4): leaving our
+# Long screenshot, stage 6: leaving our
 # own windows out of the capture, posted wheel messages in real programs, and
 # the frame rate while a page scrolls. Run it with Qt's bin folder on PATH.
 qt_add_executable(scroll-probe tools/scroll-probe.cpp)

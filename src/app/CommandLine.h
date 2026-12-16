@@ -1,6 +1,6 @@
 #pragma once
 
-// The command line ws (src/cli, docs/design-cli.md) as the settings page sees
+// The command line ws (src/cli) as the settings page sees
 // it: where ws.exe is, whether its folder is on the PATH, whether another
 // program called ws comes first, and putting the folder on the user's PATH.
 // The PATH is read from the registry, not from this program's environment

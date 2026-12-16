@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import WinShun
 
-// The editing window (src/capture, CaptureEditor; docs/design-capture-
-// roadmap.md, 2.2): one window, made the first time and shown and hidden
+// The editing window (src/capture, CaptureEditor):
+// one window, made the first time and shown and hidden
 // after. Over the picture it holds what the capture overlay does, the same
 // model, canvas, toolbar and style panel, and adds the zoom, panning, the
 // crop and selecting several objects. CaptureEditor does the arithmetic and

@@ -178,7 +178,7 @@ Hook {
 
 `--preview-results <dir> --style-buttons --style fluent|brand|tactile|liquid [--dark] [--scale 1.5]` 检查真实按钮部件：图标选中、文字分页、打开预览、主操作、选中工具按钮、禁用、键盘焦点，以及用窗口内鼠标事件切换列表／大图。输出各状态 PNG 与 `buttons.json`；数据在临时目录，不操作系统剪贴板。
 
-`--preview-results <dir> --row-states --style … [--dark] [--scale 1]` 是真实搜索窗（Main.qml）里的三行结果：第一行是键盘所在行，第三行在指针下，看选中和悬停在真实行上分不分得开（`row-states.png`）。选中与悬停的量化门槛见 [配色规则](../../../../docs/colors.md) 第 9 条，`tst_appearance` 的 `rowStates`、`selectionTokens` 把关；改 `rowSelected`、`selection`、`hover`、托盘或灰字后跑它。
+`--preview-results <dir> --row-states --style … [--dark] [--scale 1]` 是真实搜索窗（Main.qml）里的三行结果：第一行是键盘所在行，第三行在指针下，看选中和悬停在真实行上分不分得开（`row-states.png`）。选中与悬停的量化门槛由 `tst_appearance` 的 `rowStates`、`selectionTokens` 把关；改 `rowSelected`、`selection`、`hover`、托盘或灰字后跑它。
 
 ## 6. 液态玻璃
 

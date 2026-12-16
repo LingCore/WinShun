@@ -21,8 +21,8 @@
 // to the folder tree; for a window with a folder box of its own, the edit
 // told to its owner and WinRAR's "Display" pressed: PathBoxDialog.h) and UI Automation (ExpandCollapse / SelectionItem on
 // the folder tree) -- exactly the operations a uiAccess accessibility tool is
-// meant to perform. That keeps it off the elevation-of-privilege path
-// (docs/architecture.md 权限分离).
+// meant to perform. That keeps it off the elevation-of-privilege path.
+//
 //
 // OK is sent in one place only (GitHub #143): the Windows XP style and
 // AutoCAD's own file window have no address bar, and their user goes to a

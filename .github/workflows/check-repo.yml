@@ -1,0 +1,14 @@
+name: check-repo
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/tst_check_repo.py
+      - run: python3 tools/check_repo.py

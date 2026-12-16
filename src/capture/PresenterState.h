@@ -7,7 +7,7 @@
 
 namespace ws::capture::presenter {
 
-// The presenter's rules (GitHub #189, docs/design-presenter.md 2.2-2.6) with
+// The presenter's rules (GitHub #189) with
 // no window in them, so tst_presenter checks them on their own: what the
 // hotkey does, the step back of Esc and the right button, which keys are the
 // presenter's own. Presenter asks these; nothing else decides them.
