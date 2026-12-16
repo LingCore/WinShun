@@ -11368,8 +11368,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Most opened</translation>
     </message>
     <message>
-        <source>如 ^IMG_d{4}；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:</source>
-        <translation>For example ^IMG_d{4}; ext:, !exclude and “ | ” work as usual. Press Ctrl+R in the search bar to turn it on; while on, .* shows beside the search bar. When it is off, you can still put regex: before a single word</translation>
+        <source>如 %1；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:</source>
+        <translation>For example %1; ext:, !exclude and “ | ” work as usual. Press Ctrl+R in the search bar to turn it on; while on, .* shows beside the search bar. When it is off, you can still put regex: before a single word</translation>
     </message>
     <message>
         <source>收藏的样式</source>

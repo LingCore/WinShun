@@ -50,6 +50,8 @@ $tag = "v$version"
 $notes = Join-Path $root "docs\release-notes\$tag.md"
 if ($Publish -and -not (Test-Path $notes)) { throw "Write the release notes first: $notes" }
 Write-Host "WinShun $version (push: $Push)"
+python (Join-Path $root 'tools\check_repo.py')
+if ($LASTEXITCODE) { throw 'tools/check_repo.py found broken rules (above): fix them first.' }
 if ($Publish) {
     $releaseCommit = (git -C $root rev-parse HEAD).Trim()
     if ($LASTEXITCODE) { throw 'Could not read the release commit.' }

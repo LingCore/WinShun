@@ -1344,7 +1344,7 @@ set_tests_properties(tst_annotmodel PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-# The presenter (GitHub #189, docs/design-presenter.md): its rules
+# The presenter (GitHub #189): its rules
 # (PresenterState), the session with no window (Presenter: boards, back,
 # through, undo across screens, styles), the transparent compositor, and how
 # long a pen move takes on a 4K canvas (the long stroke's cost).
@@ -2469,6 +2469,9 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME tst_pysdk COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tst_pysdk.py
         ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
+    # The repository's rules that need no build (tools/check_repo.py), and that each of them catches something.
+    add_test(NAME check_repo COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/check_repo.py)
+    add_test(NAME tst_check_repo COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_check_repo.py)
 endif()
 # Importing clipboard history (Ditto, text, CSV): the reader with a real store.
 qt_add_executable(tst_clipimport tst_clipimport.cpp ${PROJECT_SOURCE_DIR}/src/app/ClipImport.cpp
