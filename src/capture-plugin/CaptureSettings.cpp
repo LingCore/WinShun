@@ -1,5 +1,6 @@
 #include "CaptureSettings.h"
 
+#include "HoverMotion.h"
 #include "RecordingFolder.h"
 #include "ToolbarLayout.h"
 #include "platform/HotkeyText.h"
@@ -134,6 +135,11 @@ QString CaptureOptions::normalizedToolbarOrder(const QString& text)
     return capture::toolbar::normalizedOrder(text);
 }
 
+QString CaptureOptions::normalizedHoverAnimation(const QString& text)
+{
+    return capture::hoverSpeedName(capture::hoverSpeedFromName(text));
+}
+
 // Words separated by commas (also the Chinese ones, semicolons, line breaks),
 // each trimmed, none empty or twice.
 QStringList CaptureOptions::normalizedSmartWords(const QString& text)
@@ -207,6 +213,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.hdrFile = readOrDefault(s, u"Capture/HdrFile"_s, d.hdrFile);
     o.controlsUia = readOrDefault(s, u"Capture/ControlsUia"_s, d.controlsUia);
     o.windowsOnly = readOrDefault(s, u"Capture/WindowsOnly"_s, d.windowsOnly);
+    o.hoverAnimation = normalizedHoverAnimation(readOrDefault(s, u"Capture/HoverAnimation"_s, d.hoverAnimation));
     const int seconds = readOrDefault(s, u"Capture/DelaySeconds"_s, d.delay);
     o.delay = seconds == 3 || seconds == 5 || seconds == 10 ? seconds : d.delay;
     o.historyCount = std::clamp(readOrDefault(s, u"Capture/HistoryCount"_s, d.historyCount), 0, 100);
@@ -338,6 +345,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/HdrFile"_s, hdrFile);
     s.setValue(u"Capture/ControlsUia"_s, controlsUia);
     s.setValue(u"Capture/WindowsOnly"_s, windowsOnly);
+    s.setValue(u"Capture/HoverAnimation"_s, hoverAnimation);
     s.setValue(u"Capture/DelaySeconds"_s, delay);
     s.setValue(u"Capture/HistoryCount"_s, historyCount);
     s.setValue(u"Capture/ColorFormat"_s, colorFormat);

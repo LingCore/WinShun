@@ -951,6 +951,7 @@ void CaptureApp::apply()
     m_capture->setHdrFile(o.hdrFile);
     m_capture->setElementDetection(o.controlsUia);
     m_capture->setWindowsOnly(o.windowsOnly);
+    m_capture->setHoverAnimation(capture::hoverSpeedFromName(o.hoverAnimation));
     m_capture->setDelay(o.delay);
     m_capture->setHistory(QDir(m_dataDir).filePath(u"capture-history"_s), o.historyCount);
     m_capture->setColorFormat(capture::colorFormatFromName(o.colorFormat));

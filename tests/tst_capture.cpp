@@ -3987,6 +3987,174 @@ private slots:
         QCOMPARE(annot->tool(), -1);
         QCOMPARE(rig.screen.cursorShape(), int(Qt::SizeAllCursor));
     }
+
+    // GitHub #761: smooth hover outline transitions, speed settings, and gap anti-flicker.
+    void hoverMotionSmoothTransitionAndGapAntiFlicker()
+    {
+        const QRect elemA(100, 100, 80, 32);
+        const QRect elemB(190, 100, 80, 32);
+        const QRect bigWindow(0, 0, 1000, 800);
+
+        // First appearance snaps directly with no fly-in from (0,0,0,0).
+        HoverMotion motion;
+        QVERIFY(motion.setTarget(elemA, false));
+        QCOMPARE(motion.current(), elemA);
+        QCOMPARE(motion.committed(), elemA);
+        QVERIFY(!motion.active());
+        QVERIFY(!motion.holding());
+
+        // Fast sweep across a narrow gap: elemA -> bigWindow (25 ms) -> elemB.
+        // The enclosing window must not flash into view while crossing the gap.
+        QVERIFY(motion.setTarget(bigWindow, false));
+        QVERIFY(motion.holding());
+        QVERIFY(motion.active());
+        QCOMPARE(motion.current(), elemA);
+        QCOMPARE(motion.committed(), elemA);
+        motion.advance(0.025);
+        QVERIFY(motion.holding());
+        QCOMPARE(motion.current(), elemA);
+
+        // Landing on elemB cancels the held expansion and glides smoothly from elemA to elemB.
+        QVERIFY(motion.setTarget(elemB, false));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemB);
+        QVERIFY(motion.active());
+        int prevX = elemA.x();
+        for (int frame = 0; frame < 30 && motion.active(); ++frame) {
+            motion.advance(0.016);
+            const QRect r = motion.current();
+            QVERIFY2(r.x() >= prevX && r.x() <= elemB.x(), "monotone move with zero overshoot");
+            QCOMPARE(r.y(), elemA.y());
+            QCOMPARE(r.height(), elemA.height());
+            prevX = r.x();
+        }
+        QVERIFY(!motion.active());
+        QCOMPARE(motion.current(), elemB);
+
+        // Pausing in the gap past the hold window smoothly expands to the enclosing window.
+        QVERIFY(motion.setTarget(bigWindow, false));
+        QVERIFY(motion.holding());
+        motion.advance(0.060); // crosses the 50 ms hold and begins expanding
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), bigWindow);
+        QVERIFY(motion.active());
+        const QRect mid = motion.current();
+        QVERIFY(mid.width() > elemB.width() && mid.width() < bigWindow.width());
+        for (int frame = 0; frame < 40 && motion.active(); ++frame)
+            motion.advance(0.016);
+        QVERIFY(!motion.active());
+        QCOMPARE(motion.current(), bigWindow);
+
+        // Shrinking from window to element begins immediately with no hold.
+        QVERIFY(motion.setTarget(elemA, false));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemA);
+        motion.advance(0.030);
+        QVERIFY(motion.current().width() < bigWindow.width() && motion.current().width() > elemA.width());
+        for (int frame = 0; frame < 40 && motion.active(); ++frame)
+            motion.advance(0.016);
+        QCOMPARE(motion.current(), elemA);
+
+        // Immediate expansion (wheel / Tab) bypasses the gap hold.
+        QVERIFY(motion.setTarget(bigWindow, true));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), bigWindow);
+        motion.advance(0.020);
+        QVERIFY(motion.current().width() > elemA.width());
+
+        // Speed presets: Fast progresses farther than Normal, and Normal farther than Slow, in the same time.
+        const auto widthAfter = [&](HoverSpeed speed) {
+            HoverMotion m;
+            m.setSpeed(speed);
+            m.setTarget(elemA, true);
+            m.setTarget(bigWindow, true);
+            m.advance(0.040);
+            return m.current().width();
+        };
+        const int fastW = widthAfter(HoverSpeed::Fast);
+        const int normalW = widthAfter(HoverSpeed::Normal);
+        const int slowW = widthAfter(HoverSpeed::Slow);
+        QVERIFY(fastW > normalW && normalW > slowW);
+
+        // Off snaps immediately and stays inactive.
+        HoverMotion off;
+        off.setSpeed(HoverSpeed::Off);
+        off.setTarget(elemA, false);
+        off.setTarget(bigWindow, false);
+        QCOMPARE(off.current(), bigWindow);
+        QVERIFY(!off.active());
+
+        // Negative multi-monitor coordinates settle cleanly too.
+        HoverMotion spanning;
+        spanning.setTarget(QRect(-600, -100, 200, 150), true);
+        spanning.setTarget(QRect(-1000, -100, 1800, 800), true);
+        for (int frame = 0; frame < 50 && spanning.active(); ++frame)
+            spanning.advance(0.016);
+        QVERIFY(!spanning.active());
+        QCOMPARE(spanning.current(), QRect(-1000, -100, 1800, 800));
+    }
+
+    void hoverSessionTransitionIntegration()
+    {
+        Rig rig;
+        const QRect win(50, 50, 800, 600);
+        const QRect elemA(100, 100, 80, 40);
+        const QRect elemB(190, 100, 80, 40);
+        rig.tops = {win};
+        rig.children = {{elemA, elemB}};
+        rig.begin();
+
+        // First move onto elemA snaps immediately.
+        rig.session.pointerMove(0, {120, 120});
+        QCOMPARE(rig.screen.hover(), elemA);
+        QCOMPARE(rig.screen.shownHover(), elemA);
+        QVERIFY(!rig.screen.hoverAnimating());
+
+        // Crossing the 10 px gap between elemA and elemB hits `win` logically (so clicking stays accurate),
+        // while shownHover and hoverLabelRect stay on elemA during the brief hold.
+        rig.session.pointerMove(0, {185, 120});
+        QCOMPARE(rig.screen.hover(), win);
+        QCOMPARE(rig.screen.shownHover(), elemA);
+        QCOMPARE(rig.screen.hoverLabelRect(), elemA);
+        QVERIFY(rig.screen.hoverAnimating());
+        rig.screen.stepHoverAnimation(0.020);
+        QCOMPARE(rig.screen.shownHover(), elemA);
+
+        // Reaching elemB glides directly from elemA to elemB without ever flashing `win`.
+        rig.session.pointerMove(0, {210, 120});
+        QCOMPARE(rig.screen.hover(), elemB);
+        QCOMPARE(rig.screen.hoverLabelRect(), elemB);
+        QVERIFY(rig.screen.hoverAnimating());
+        for (int i = 0; i < 40 && rig.screen.hoverAnimating(); ++i) {
+            rig.screen.stepHoverAnimation(0.016);
+            QVERIFY(rig.screen.shownHover().width() <= elemB.width() + 2);
+        }
+        QVERIFY(!rig.screen.hoverAnimating());
+        QCOMPARE(rig.screen.shownHover(), elemB);
+
+        // Wheel stepping out bypasses the gap hold and starts expanding immediately.
+        rig.session.wheel(0, {210, 120}, 1);
+        QCOMPARE(rig.screen.hover(), win);
+        QCOMPARE(rig.screen.hoverLabelRect(), win);
+        rig.screen.stepHoverAnimation(0.025);
+        QVERIFY(rig.screen.shownHover().width() > elemB.width());
+
+        // Clicking picks the logical hover and stops the hover animation at once.
+        rig.click({210, 120});
+        QCOMPARE(rig.screen.selection(), win);
+        QVERIFY(!rig.screen.hoverAnimating());
+        QVERIFY(rig.screen.shownHover().isEmpty());
+
+        // Setting Off disables animation immediately on a fresh capture.
+        rig.session.setHoverAnimation(HoverSpeed::Off);
+        QCOMPARE(rig.session.hoverAnimation(), u"off"_s);
+        rig.begin();
+        rig.session.pointerMove(0, {120, 120});
+        QCOMPARE(rig.screen.shownHover(), elemA);
+        rig.session.pointerMove(0, {185, 120});
+        QCOMPARE(rig.screen.shownHover(), win);
+        QVERIFY(!rig.screen.hoverAnimating());
+    }
 };
 
 int main(int argc, char** argv)

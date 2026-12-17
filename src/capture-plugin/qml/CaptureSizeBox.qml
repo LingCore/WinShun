@@ -23,6 +23,7 @@ Item {
     required property Item keyTarget
     property real dpr: 1
     property rect shown // the selection here, else what a click would pick; physical px
+    property rect measured: shown // the dimensions written inside the chip (stable while hover animates, #761)
     property bool selectedHere: false
     property bool hoverHere: false
     // The window's size, logical px: the list opens where there is room.
@@ -99,8 +100,8 @@ Item {
         return n >= 1 && n <= 99999 ? n : 0
     }
     function load() {
-        wField.input.text = shown.width > 0 ? String(shown.width) : ""
-        hField.input.text = shown.height > 0 ? String(shown.height) : ""
+        wField.input.text = measured.width > 0 ? String(measured.width) : ""
+        hField.input.text = measured.height > 0 ? String(measured.height) : ""
     }
     function focusInput() {
         if (!editing)
@@ -236,7 +237,7 @@ Item {
                 color: Theme.accentText
             }
             Text {
-                text: qsTr("%1 × %2").arg(box.shown.width).arg(box.shown.height)
+                text: qsTr("%1 × %2").arg(box.measured.width).arg(box.measured.height)
                 color: Theme.accentText
                 font.pixelSize: Theme.fontCaption
             }

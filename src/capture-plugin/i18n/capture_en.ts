@@ -1527,6 +1527,35 @@
         <translation>Find elements inside windows</translation>
     </message>
     <message>
+        <source>选框切换过渡动画</source>
+        <translation>Outline transition animation</translation>
+    </message>
+    <message>
+        <source>框选前鼠标在窗口和界面元素之间移动时，选框平滑缩放过渡，快速划过元素间隙时不闪烁。系统关闭“动画效果”时自动停用。</source>
+        <translation>Smoothly eases the outline as the pointer moves between windows and UI elements before selection, preventing flashes across narrow gaps. Disabled automatically when Windows animation effects are off.</translation>
+    </message>
+    <message>
+        <source>动画;过渡;缩放;闪烁;速率;速度;丝滑;PixPin;hover;animation;transition</source>
+        <translation>animation;transition;scale;flicker;speed;rate;smooth;PixPin;hover</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <comment>hover animation</comment>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>快</source>
+        <translation>Fast</translation>
+    </message>
+    <message>
+        <source>标准</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>柔和</source>
+        <translation>Gentle</translation>
+    </message>
+    <message>
         <source>挂到晾衣绳</source>
         <translation>Hang on clothesline</translation>
     </message>

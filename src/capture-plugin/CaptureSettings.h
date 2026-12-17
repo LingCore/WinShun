@@ -78,6 +78,8 @@ struct CaptureOptions {
     // 只检测窗口 (#360): the hover picks whole windows, not their controls; Tab
     // in a capture switches it, and it is kept as it was left.
     bool windowsOnly = false;
+    // Smooth hover outline transition rate (#761): "off", "fast", "normal" or "slow".
+    QString hoverAnimation = QStringLiteral("normal");
     int delay = 5;
     // 截图历史: the last captures' whole screens, selection and annotations,
     // for , and . in the overlay (capture::CaptureHistory); 0: none kept.
@@ -145,6 +147,7 @@ struct CaptureOptions {
     void writeTo(QSettings& s) const;
     static QString normalizedToolbarHidden(const QString& text);
     static QString normalizedWholeAction(const QString& text); // copy, save, pin or none; anything else is copy
+    static QString normalizedHoverAnimation(const QString& text); // off, fast, normal or slow; anything else is normal
     static QString normalizedToolbarOrder(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
 };
@@ -198,6 +201,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureHdrFile READ captureHdrFile WRITE setCaptureHdrFile NOTIFY changed FINAL)
     Q_PROPERTY(bool captureControlsUia READ captureControlsUia WRITE setCaptureControlsUia NOTIFY changed FINAL)
     Q_PROPERTY(bool captureWindowsOnly READ captureWindowsOnly WRITE setCaptureWindowsOnly NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureHoverAnimation READ captureHoverAnimation WRITE setCaptureHoverAnimation NOTIFY changed FINAL)
     Q_PROPERTY(int captureDelay READ captureDelay WRITE setCaptureDelay NOTIFY changed FINAL)
     Q_PROPERTY(int captureHistoryCount READ captureHistoryCount WRITE setCaptureHistoryCount NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinsHotkey READ capturePinsHotkey WRITE setCapturePinsHotkey NOTIFY changed FINAL)
@@ -335,6 +339,8 @@ public:
     void setCaptureControlsUia(bool v) { change(m_options.controlsUia, v); }
     bool captureWindowsOnly() const { return m_options.windowsOnly; }
     void setCaptureWindowsOnly(bool v) { change(m_options.windowsOnly, v); }
+    QString captureHoverAnimation() const { return m_options.hoverAnimation; }
+    void setCaptureHoverAnimation(const QString& v) { change(m_options.hoverAnimation, CaptureOptions::normalizedHoverAnimation(v)); }
     void setFormulaFormat(const QString& v) { change(m_options.formulaFormat, v); }
     void setOcrPicture(bool v) { change(m_options.ocrPicture, v); }
     int captureDelay() const { return m_options.delay; }

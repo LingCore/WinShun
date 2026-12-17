@@ -1527,6 +1527,35 @@
         <translation>Найти элементы внутри окон</translation>
     </message>
     <message>
+        <source>选框切换过渡动画</source>
+        <translation>Анимация перехода рамки</translation>
+    </message>
+    <message>
+        <source>框选前鼠标在窗口和界面元素之间移动时，选框平滑缩放过渡，快速划过元素间隙时不闪烁。系统关闭“动画效果”时自动停用。</source>
+        <translation>Плавно масштабирует рамку при перемещении курсора между окнами и элементами интерфейса до выделения, устраняя мерцание на узких промежутках. Автоматически отключается, если в Windows выключены эффекты анимации.</translation>
+    </message>
+    <message>
+        <source>动画;过渡;缩放;闪烁;速率;速度;丝滑;PixPin;hover;animation;transition</source>
+        <translation>анимация;переход;масштаб;мерцание;скорость;плавность;PixPin;hover;animation;transition</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <comment>hover animation</comment>
+        <translation>Выкл.</translation>
+    </message>
+    <message>
+        <source>快</source>
+        <translation>Быстро</translation>
+    </message>
+    <message>
+        <source>标准</source>
+        <translation>Обычно</translation>
+    </message>
+    <message>
+        <source>柔和</source>
+        <translation>Плавно</translation>
+    </message>
+    <message>
         <source>挂到晾衣绳</source>
         <translation>Повесить на веревочку</translation>
     </message>

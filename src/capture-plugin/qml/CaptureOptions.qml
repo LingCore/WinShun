@@ -668,6 +668,19 @@ Column {
                         title: qsTr("识别窗口里的元素")
                         description: qsTr("鼠标指到哪，就框出那里的按钮、图片、卡片或一段文字，浏览器、VS Code、微信里也行；滚轮向上框得更大。关闭后只框窗口和系统控件。")
                     }
+                    SettingRow { // GitHub #761: smooth transition and gap anti-flicker between elements
+                        title: qsTr("选框切换过渡动画")
+                        description: qsTr("框选前鼠标在窗口和界面元素之间移动时，选框平滑缩放过渡，快速划过元素间隙时不闪烁。系统关闭“动画效果”时自动停用。")
+                        keywords: qsTr("动画;过渡;缩放;闪烁;速率;速度;丝滑;PixPin;hover;animation;transition").split(";")
+
+                        ScopeTabs {
+                            objectName: "captureHoverAnimationTabs"
+                            readonly property var values: ["off", "fast", "normal", "slow"]
+                            labels: [qsTr("关闭", "hover animation"), qsTr("快"), qsTr("标准"), qsTr("柔和")]
+                            current: Math.max(0, values.indexOf(card.editor.captureHoverAnimation))
+                            onActivated: (index) => card.editor.captureHoverAnimation = values[index]
+                        }
+                    }
                     ToggleRow {
                         key: "captureGridLines"
                         title: qsTr("选区显示三分线")

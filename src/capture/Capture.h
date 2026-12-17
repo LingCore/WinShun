@@ -221,6 +221,8 @@ public:
     void setElementDetection(bool on) { m_detectElements = on; }
     // The hover picks whole windows only, not their controls ([Capture] WindowsOnly, #360).
     void setWindowsOnly(bool on) { m_session.setWindowsOnly(on); }
+    // The hover outline's transition rate ([Capture] HoverAnimation, #761).
+    void setHoverAnimation(HoverSpeed speed) { m_session.setHoverAnimation(speed); }
     void setColorFormat(ColorFormat format) { m_session.setColorFormat(format); }
     // The sizes and shapes to pick from ([Capture] SizePresets, #308).
     void setSizePresets(const QString& text) { m_session.setSizePresets(parseSizePresets(text)); }

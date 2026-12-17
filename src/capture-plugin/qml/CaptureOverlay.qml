@@ -25,9 +25,13 @@ Window {
     readonly property int line: Math.max(1, Math.round(dpr))
     readonly property rect selection: screenModel.selection
     readonly property bool selectedHere: selection.width > 0
-    readonly property rect hover: screenModel.hover
+    readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"
+    readonly property rect hover: hoverMotionOn ? screenModel.shownHover : screenModel.hover
+    readonly property rect hoverLabel: hoverMotionOn ? screenModel.hoverLabelRect : screenModel.hover
     readonly property bool hoverHere: hover.width > 0 && !selectedHere
     readonly property rect shown: selectedHere ? selection : hover
+    readonly property rect shownLabel: selectedHere ? selection : hoverLabel
+    onHoverMotionOnChanged: if (!hoverMotionOn) screenModel.snapHoverAnimation()
     // Its size, toolbar and words are here (one over several monitors, GitHub #409, has them on one).
     readonly property bool home: screenModel.home
     readonly property bool homeSelected: selectedHere && home
@@ -43,6 +47,11 @@ Window {
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     color: "black"
     title: qsTr("截图")
+
+    FrameAnimation { // drives the hover outline's smooth transition only while it is moving or holding (#761)
+        running: overlay.visible && overlay.hoverHere && overlay.hoverMotionOn && overlay.screenModel.hoverAnimating
+        onTriggered: overlay.screenModel.stepHoverAnimation(frameTime)
+    }
 
     CaptureImage { // 1:1: the picture's pixels on the screen's
         x: 0
@@ -441,6 +450,7 @@ Window {
         keyTarget: keys
         dpr: overlay.dpr
         shown: overlay.shown
+        measured: overlay.shownLabel
         selectedHere: overlay.homeSelected
         hoverHere: overlay.hoverHere && overlay.home
         areaWidth: overlay.width

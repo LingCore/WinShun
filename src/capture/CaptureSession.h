@@ -4,6 +4,7 @@
 #include "CaptureTools.h"
 #include "CodeMarks.h"
 #include "Geometry.h"
+#include "HoverMotion.h"
 #include "KeyHintPolicy.h"
 #include "SizePresets.h"
 
@@ -49,6 +50,10 @@ class CaptureScreen : public QObject {
     // several monitors (GitHub #409) is given whole, in this monitor's own
     // pixels, beyond its edges: what lies elsewhere is cut by the window.
     Q_PROPERTY(QRect hover READ hover NOTIFY changed FINAL)
+    // Visually smoothed hover outline and its committed size target (HoverMotion, #761).
+    Q_PROPERTY(QRect shownHover READ shownHover NOTIFY hoverVisualChanged FINAL)
+    Q_PROPERTY(QRect hoverLabelRect READ hoverLabelRect NOTIFY hoverVisualChanged FINAL)
+    Q_PROPERTY(bool hoverAnimating READ hoverAnimating NOTIFY hoverVisualChanged FINAL)
     Q_PROPERTY(QRect selection READ selection NOTIFY changed FINAL)
     // The size, the toolbar and the words of what is picked or selected are on
     // this monitor: its own, or for one over several monitors the monitor of
@@ -93,6 +98,9 @@ public:
     qreal scaleX() const { return m_scaleX; }
     qreal scaleY() const { return m_scaleY; }
     QRect hover() const { return m_hover; }
+    QRect shownHover() const { return m_hoverMotion.current(); }
+    QRect hoverLabelRect() const { return m_hoverMotion.committed(); }
+    bool hoverAnimating() const { return m_hoverMotion.active(); }
     QRect selection() const { return m_selection; }
     bool home() const { return m_home; }
     QRect annotationArea() const { return m_annotationArea.isNull() ? bounds() : m_annotationArea; }
@@ -125,11 +133,15 @@ public:
     // `avoid`: what the label keeps clear of (the toolbar), logical px in the window; empty: nothing.
     Q_INVOKABLE QPointF placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid = {}) const;
     Q_INVOKABLE QPointF placeMagnifier(const QPoint& cursor, qreal width, qreal height) const;
+    // Advance the hover outline transition by one frame (FrameAnimation::frameTime).
+    Q_INVOKABLE void stepHoverAnimation(double dtSeconds);
+    Q_INVOKABLE void snapHoverAnimation();
 
 signals:
     void imageChanged();
     void geometryChanged();
     void changed();
+    void hoverVisualChanged();
     void cursorChanged();
     void flashChanged();
     void noticeChanged();
@@ -137,7 +149,8 @@ signals:
 private:
     friend class CaptureSession;
     void setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
-        bool home = false, const QRect& annotationArea = {});
+        bool home = false, const QRect& annotationArea = {}, bool hoverImmediate = true);
+    void setHoverSpeed(HoverSpeed speed);
     void setMagnifierShown(bool shown); // alone, between two setState()
     void setCursor(bool here, QPoint at, int shape, qreal brushSize = 0, QRgb brushColor = 0);
     void setFlash(const QString& text);
@@ -153,6 +166,7 @@ private:
     qreal m_scaleX = 1;
     qreal m_scaleY = 1;
     QRect m_hover;
+    HoverMotion m_hoverMotion;
     QRect m_selection;
     bool m_home = false;
     QRect m_annotationArea; // null: the monitor itself
@@ -262,6 +276,8 @@ class CaptureSession : public QObject {
     // screen), not the controls in them. Tab switches it before a selection;
     // kept between captures ([Capture] WindowsOnly).
     Q_PROPERTY(bool windowsOnly READ windowsOnly NOTIFY windowsOnlyChanged FINAL)
+    // Hover outline transition rate ("off", "fast", "normal", "slow"; [Capture] HoverAnimation, #761).
+    Q_PROPERTY(QString hoverAnimation READ hoverAnimation NOTIFY hoverAnimationChanged FINAL)
 
 public:
     // Pin: left on the screen where it was (PinWindow); Ocr: its words read (CaptureOcr);
@@ -431,6 +447,9 @@ public:
     // the new kind; a capture beginning or ending leaves it as it is.
     void setWindowsOnly(bool on);
     bool windowsOnly() const { return m_windowsOnly; }
+    QString hoverAnimation() const { return hoverSpeedName(m_hoverSpeed); }
+    HoverSpeed hoverSpeed() const { return m_hoverSpeed; }
+    void setHoverAnimation(HoverSpeed speed);
 
     // ---- the size panel (#308) ----
     bool sizeEditing() const { return m_sizeEditing; }
@@ -575,6 +594,7 @@ signals:
     void sizePresetsChanged();
     void sizePresetsEdited(); // by the user, in the panel: [Capture] SizePresets
     void windowsOnlyChanged(bool on); // Tab, or the setting: [Capture] WindowsOnly
+    void hoverAnimationChanged();
 
 private:
     // Annotating: a drawing, moving or reshaping gesture of the model's is
@@ -619,7 +639,7 @@ private:
     void updateHover(int screen, QPoint p);
     void updateCursor(int screen, QPoint p);
     void refreshCursor();
-    void publish(); // the state onto the screens
+    void publish(bool hoverImmediate = true); // the state onto the screens
     bool magnifierWanted() const; // by the pointer now
     CaptureScreen* colorScreen() const; // where C and a Shift alone have a colour shown
     void refreshMagnifier(); // that alone onto the screens: the model changed (a tool, the eyedropper)
@@ -683,6 +703,7 @@ private:
     bool m_pinOnCopy = false;
     QuickMode m_quickMode = QuickMode::None;
     bool m_windowsOnly = false;
+    HoverSpeed m_hoverSpeed = HoverSpeed::Normal;
     bool m_switchNotice = false; // the notice up is Tab's (switchPicking): a press that picks puts it away
     bool m_sizeEditing = false;
     QSize m_ratio; // the shape held; empty: none

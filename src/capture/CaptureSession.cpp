@@ -66,11 +66,13 @@ void CaptureScreen::setImage(const QImage& image)
 }
 
 void CaptureScreen::setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
-    bool home, const QRect& annotationArea)
+    bool home, const QRect& annotationArea, bool hoverImmediate)
 {
-    if (hover == m_hover && selection == m_selection && dimmed == m_dimmed && adjusting == m_adjusting
+    const bool flushHold = hoverImmediate && m_hoverMotion.holding() && hover == m_hover;
+    if (!flushHold && hover == m_hover && selection == m_selection && dimmed == m_dimmed && adjusting == m_adjusting
         && magnifierShown == m_magnifierShown && home == m_home && annotationArea == m_annotationArea)
         return;
+    const bool hoverChanged = hover != m_hover || flushHold;
     m_hover = hover;
     m_selection = selection;
     m_home = home;
@@ -78,7 +80,31 @@ void CaptureScreen::setState(const QRect& hover, const QRect& selection, bool di
     m_dimmed = dimmed;
     m_adjusting = adjusting;
     m_magnifierShown = magnifierShown;
+    bool visualChanged = false;
+    if (hoverChanged)
+        visualChanged = m_hoverMotion.setTarget(hover, hoverImmediate);
     emit changed();
+    if (visualChanged)
+        emit hoverVisualChanged();
+}
+
+void CaptureScreen::setHoverSpeed(HoverSpeed speed)
+{
+    if (m_hoverMotion.setSpeed(speed))
+        emit hoverVisualChanged();
+}
+
+void CaptureScreen::stepHoverAnimation(double dtSeconds)
+{
+    // Cap a single frame step so a cold-frame hiccup does not skip the motion.
+    if (m_hoverMotion.advance(std::clamp(dtSeconds, 0.0, 0.05)))
+        emit hoverVisualChanged();
+}
+
+void CaptureScreen::snapHoverAnimation()
+{
+    if (m_hoverMotion.snapToLatest())
+        emit hoverVisualChanged();
 }
 
 void CaptureScreen::setMagnifierShown(bool shown)
@@ -368,6 +394,15 @@ void CaptureSession::setWindowsOnly(bool on)
     }
 }
 
+void CaptureSession::setHoverAnimation(HoverSpeed speed)
+{
+    if (std::exchange(m_hoverSpeed, speed) == speed)
+        return;
+    for (CaptureScreen* s : m_screens)
+        s->setHoverSpeed(speed);
+    emit hoverAnimationChanged();
+}
+
 void CaptureSession::setHistoryAvailable(bool on)
 {
     m_historyAvailable = on;
@@ -557,6 +592,7 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     m_pickedCode.clear();
     m_hintPolicy.begin(hintNow()); // afresh (rule 8); publish() below sets its stage
     for (CaptureScreen* s : m_screens) {
+        s->setHoverSpeed(m_hoverSpeed);
         s->setFlash({});
         s->setNotice({});
         s->setColorFormat(m_colorFormat);
@@ -1076,7 +1112,7 @@ void CaptureSession::refreshMagnifier()
         s->setMagnifierShown(wanted && s->index() == m_cursorScreen);
 }
 
-void CaptureSession::publish()
+void CaptureSession::publish(bool hoverImmediate)
 {
     syncAnnotation();
     const bool pressedOverPrevious = m_phase == Phase::Pressed && m_previous.screen >= 0;
@@ -1103,7 +1139,7 @@ void CaptureSession::publish()
             selection = shown.rect;
         }
         s->setState(hover, selection, m_active, adjusting, magnifier && s->index() == m_cursorScreen, s->index() == home,
-            desktopAnnotations ? m_desktop.bounds().translated(desktopHere) : QRect());
+            desktopAnnotations ? m_desktop.bounds().translated(desktopHere) : QRect(), hoverImmediate);
     }
     refreshKeyHints();
 }
@@ -1223,7 +1259,7 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
     updateCursor(screen, p);
     if (moved)
         m_hintPolicy.input(hintNow()); // publish() below shows that
-    publish();
+    publish(m_phase != Phase::Hover && m_phase != Phase::Pressed);
 }
 
 void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
