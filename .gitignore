@@ -6,6 +6,7 @@
 /.vscode/
 /.qtcreator/
 /.claude/
+/.agents/
 CMakeUserPresets.json
 *.user
 __pycache__/
