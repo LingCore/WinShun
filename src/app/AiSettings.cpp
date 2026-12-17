@@ -916,6 +916,15 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/ClearOnOpen", QT_TRANSLATE_NOOP("AiSettings", "每次打开时清空搜索"), "results", 2,
                     "Each time the search box opens nothing is typed and the scope is 全部, instead of keeping the last words selected."},
         &Settings::clearOnOpen));
+    add(choice({"Launcher/OpenMode", QT_TRANSLATE_NOOP("AiSettings", "默认打开形态"), "results", 2,
+                   "How the launcher opens by default: small search box, search panel, or full-screen search panel."},
+        &Settings::openMode,
+        {{u"box"_s, u"small search box"_s, QT_TRANSLATE_NOOP("AiSettings", "小搜索框")},
+            {u"panel"_s, u"search panel"_s, QT_TRANSLATE_NOOP("AiSettings", "搜索面板")},
+            {u"fullscreen"_s, u"full-screen search panel"_s, QT_TRANSLATE_NOOP("AiSettings", "全屏面板")}}));
+    add(boolean({"Launcher/AutoPanelForContent", QT_TRANSLATE_NOOP("AiSettings", "内容与文件夹搜索自动展开面板"), "results", 2,
+                    "Automatically open the full search panel for Explorer folder search or when switching to the 内容 tab from the small box."},
+        &Settings::autoPanelForContent));
     add(boolean({"Launcher/ReopenWhereLeft", QT_TRANSLATE_NOOP("AiSettings", "回到上次的位置"), "results", 2,
                     "When the search box opens again with the same words, the row it was left on is selected and the list is as far down as it was, instead of starting on the first row."},
         &Settings::reopenWhereLeft));

@@ -668,6 +668,25 @@ void SettingsEditor::setClearOnOpen(bool on)
     commit();
 }
 
+void SettingsEditor::setOpenMode(const QString& mode)
+{
+    const QString clean = mode.trimmed().toLower();
+    if (clean != u"box" && clean != u"panel" && clean != u"fullscreen")
+        return;
+    if (m_settings.openMode == clean)
+        return;
+    m_settings.openMode = clean;
+    commit();
+}
+
+void SettingsEditor::setAutoPanelForContent(bool on)
+{
+    if (m_settings.autoPanelForContent == on)
+        return;
+    m_settings.autoPanelForContent = on;
+    commit();
+}
+
 void SettingsEditor::setPinnedOnTop(bool on)
 {
     if (m_settings.pinnedOnTop == on)

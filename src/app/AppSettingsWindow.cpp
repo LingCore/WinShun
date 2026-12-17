@@ -481,224 +481,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             const QString file = dialogRules().ensureFile();
             shell::open(file.isEmpty() ? Settings::dataDir() : file);
         });
-        connect(editor, &SettingsEditor::diagnosticsExportRequested, this, [this] {
-            if (m_diagnosticsExporting) {
-                m_settingsEditor->finishDiagnosticsExport(tr("诊断包正在生成，完成后会打开文件夹"));
-                return;
-            }
-            const auto log = diagnostics::current();
-            if (!log) {
-                m_settingsEditor->finishDiagnosticsExport(tr("诊断记录尚未初始化，请重新启动 Win顺 后重试"));
-                return;
-            }
-            QJsonObject context {{u"content_search_enabled"_s, m_settings.contentSearch}, {u"content_index_enabled"_s, m_settings.contentIndex},
-                {u"documents_enabled"_s, m_settings.contentDocuments},
-                {u"include_system_folders"_s, m_settings.contentInLowPriority}};
-            const KeyboardRawInput pieKeyboard = keyboardRawInput();
-            QJsonObject pie {
-                {u"enabled"_s, m_settings.dropPie},
-                {u"runtime"_s, m_dropPie ? u"local"_s : m_dropPieHelper ? u"helper"_s : u"off"_s},
-                {u"local_drop_target_ready"_s, m_dropPie && m_dropPie->dropReady()},
-                {u"local_listener_active"_s, m_dropPie && m_keyListener && m_keyListener->isActive()},
-                {u"local_keyboard_input"_s, !m_dropPie || !m_keyListener ? u"off"_s
-                    : pieKeyboard.error ? u"unknown"_s : !pieKeyboard.registration ? u"none"_s
-                    : pieKeyboard.registration->hwndTarget == m_keyListener->window() ? u"ok"_s : u"other"_s},
-                // Explorer elevated too (UAC off, the built-in Administrator):
-                // the helper is then as well (GitHub #150).
-                {u"shell_elevated"_s, integrity::elevated(::GetShellWindow())},
-                {u"uac"_s, QSettings(u"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"_s,
-                    QSettings::NativeFormat).value(u"EnableLUA"_s, 1).toInt() != 0},
-            };
-            if (m_dropPieKeyRefused)
-                pie.insert(u"local_key_refused"_s, qint64(m_dropPieKeyRefused));
-            context[u"drop_pie"_s] = pie;
-            if (m_dropPieHelper)
-                context[u"drop_pie_helper"_s] = m_dropPieHelper->state();
-            if (const auto service = std::dynamic_pointer_cast<ntfs::ServiceVolumeAccess>(m_index->volumeAccess()))
-                context[u"index_service_version"_s] = QString::fromStdWString(service->serviceVersion());
-            context[u"index_service_state"_s] = QString::fromLatin1(ntfs::ServiceVolumeAccess::stateName(ntfs::ServiceVolumeAccess::state()));
-            context[u"index_service_installable"_s] = userIsAdministrator();
-            auto* index = m_index.get(); // export thread joins before this object is destroyed
-            const auto access = m_index->volumeAccessKind();
-            context[u"index_access"_s] = access == ntfs::VolumeAccess::Kind::Direct ? u"direct"_s
-                : access == ntfs::VolumeAccess::Kind::Service ? u"service"_s : u"directory-walk"_s;
-            // As set (索引方式): a PC that walks with the service running chose to.
-            context[u"index_access_setting"_s] = m_settings.indexAccess;
-            // 索引哪些地方 (GitHub #52): in effect, as set, and each chosen folder's
-            // last walk (no paths: they name the user).
-            context[u"index_scope"_s] = m_foldersInEffect ? u"folders"_s : u"whole-disks"_s;
-            context[u"index_scope_setting"_s] = m_settings.indexScope;
-            // 搜索范围's disks: all, or those checked ("C:", "D:").
-            context[u"index_drives_setting"_s] = m_settings.selectedDrives
-                ? QJsonValue(QJsonArray::fromStringList(*m_settings.selectedDrives)) : QJsonValue(u"all"_s);
-            context[u"include_removable_drives"_s] = m_settings.includeRemovableDrives;
-            context[u"follow_indexed_links"_s] = m_settings.followIndexedLinks;
-            context[u"folder_verify_hours"_s] = m_settings.folderVerifyHours;
-            context[u"chosen_folder_count"_s] = static_cast<int>(m_settings.indexFolders.size());
-            QJsonArray chosen;
-            for (const IndexService::FolderStatus& f : m_index->folderStatuses()) {
-                using FolderState = IndexService::FolderStatus::State;
-                static constexpr std::pair<FolderState, const char*> kStates[] {{FolderState::Waiting, "waiting"},
-                    {FolderState::Verifying, "verifying"}, {FolderState::Ready, "ready"}, {FolderState::NotFound, "not-found"},
-                    {FolderState::Unreadable, "unreadable"}, {FolderState::Excluded, "excluded"},
-                    {FolderState::Offline, "offline"}, {FolderState::WholeDrive, "whole-drive"}};
-                const auto state = std::ranges::find(kStates, f.state, &std::pair<FolderState, const char*>::first);
-                chosen.append(QJsonObject {
-                    {u"state"_s, QString::fromLatin1(state != std::end(kStates) ? state->second : "?")},
-                    {u"items"_s, static_cast<qint64>(f.items)},
-                    {u"failed"_s, static_cast<qint64>(f.failed)},
-                    {u"last_verified"_s, f.lastVerified ? QDateTime::fromSecsSinceEpoch(f.lastVerified).toString(Qt::ISODate) : QString()},
-                    {u"took_ms"_s, static_cast<qint64>(f.took.count())},
-                    {u"watching"_s, f.watching},
-                });
-            }
-            context[u"chosen_folders"_s] = chosen;
-            QJsonObject display = diagnostics::display(m_renderer, SystemTheme::backdropAvailable()); // fonts: this thread's
-            // Why a window meant to be see-through may not be (GitHub #690).
-            display[u"materials"_s] = win::materialsEnabled(); // 透明效果 on, no high contrast
-            display[u"energy_saver"_s] = win::energySaverOn();
-            context[u"display"_s] = display;
-            // "A double tap does nothing over Task Manager" (GitHub #695): who
-            // hears it there (admintap::Listener), and whether it is heard at all.
-            context[u"double_tap"_s] = QJsonObject {{u"enabled"_s, m_settings.anyDoubleTap()},
-                {u"key"_s, m_settings.doubleTapKey}, {u"elevated"_s, integrity::processElevated()},
-                {u"listening"_s, m_keyListener && m_keyListener->isActive()},
-                {u"over_administrator_windows"_s, QString::fromLatin1(admintap::name(tapListener()))}};
-            if (m_clipWatcher)
-                context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
-            // "Win顺 uses a lot of memory" (GitHub #459): what holds the memory
-            // from going back, here; where it is, on the export thread below.
-            if (m_idleTrim)
-                context[u"idle_trim"_s] = m_idleTrim->status();
-            // Installed plugins: id, version, switched on (nothing else: no settings, no paths).
-            if (m_pluginHost) {
-                QJsonArray plugins;
-                for (const plugin::Entry& e : m_pluginHost->catalog().entries())
-                    plugins.append(QJsonObject {{u"id"_s, e.id}, {u"version"_s, e.manifest ? e.manifest->version : QString()},
-                        {u"enabled"_s, m_pluginHost->catalog().enabled(e.id)}, {u"usable"_s, e.usable()}});
-                context[u"plugins"_s] = plugins;
-            }
-            // Why a plugin is behind (2026-11-30: one 16 versions old): the
-            // switches, the last check and each plugin against the list.
-            context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
-                {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
-            // "It downloads without the proxy, not with it" (GitHub #594):
-            // which proxy Win顺 goes through and what Windows has set, no address.
-            context[u"network"_s] = http::proxyFacts();
-            // "The screenshot key does nothing" with only a journal to go on:
-            // which keys each plugin holds (the screenshot's), those Windows
-            // refused, and who has Win+S, Win+Shift+S, Win+V and PrtScn.
-            {
-                QJsonObject held;
-                for (const auto& [plugin, keys] : m_pluginHotkeys)
-                    held.insert(plugin, QJsonArray::fromStringList(keys));
-                QStringList refused = m_settingHotkeyErrors.keys(); // "plugin/key"
-                refused.sort();
-                context[u"hotkeys"_s] = QJsonObject {{u"plugins"_s, held},
-                    {u"plugin_refused"_s, QJsonArray::fromStringList(refused)}, {u"win_s"_s, m_winSState},
-                    {u"win_v"_s, m_winVState}, {u"explorer_without_s"_s, winv::releasedByExplorer(L'S')},
-                    {u"explorer_without_v"_s, winv::releasedByExplorer(L'V')},
-                    // PrintScreenKeyForSnippingEnabled: anything but 0 is the Snipping Tool's.
-                    {u"print_screen_snipping"_s, printscreen::encode(printscreen::read())}};
-            }
-            const QString dataFolder = Settings::dataDir();
-            const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
-                                              .filePath(u"WinShun"_s);
-            m_diagnosticsExporting = true;
-            m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, dataFolder, serviceFolder,
-                                                   launcherPages = m_launcherPages, clipPages = m_clipPages, barPages = m_barPages]() mutable {
-                context[u"file_index_ready"_s] = index->state() == IndexService::State::Ready;
-                context[u"file_index_entries"_s] = static_cast<qint64>(index->itemCount());
-                HealthMonitor::Blocks indexBlocks; // addresses only: compared with, never read
-                std::uint64_t indexTables = 0;
-                if (const auto files = index->index()) {
-                    const auto lock = files->readLock();
-                    const auto use = files->memoryUse();
-                    indexBlocks = files->memoryBlocks();
-                    indexTables = use.folderRecords + use.childTables + use.intern;
-                    context[u"file_index_storage"_s] = QJsonObject {
-                        {u"slots"_s, qint64(files->slotCount())}, {u"live"_s, qint64(files->liveCount())},
-                        {u"entries_bytes"_s, qint64(use.entries)}, {u"times_bytes"_s, qint64(use.times)},
-                        {u"names_bytes"_s, qint64(use.names)}, {u"private_chunks_bytes"_s, qint64(use.privateChunks)},
-                        {u"mapped_file_bytes"_s, qint64(use.mappedFiles)}, {u"mapping_failures"_s, qint64(use.mappingFailures)},
-                        {u"folder_tables_bytes"_s, qint64(use.folderRecords)},
-                        {u"child_tables_bytes"_s, qint64(use.childTables)}, {u"intern_bytes"_s, qint64(use.intern)}};
-                }
-                // The 运行状况 page's breakdown as of now (the settings window is
-                // up for this export, so its own share is in "windows").
-                context[u"memory"_s] = HealthMonitor::snapshot(std::move(indexBlocks), indexTables,
-                    static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes()),
-                    keptBlocks(launcherPages, clipPages, barPages, m_keptMost.load()));
-                context[u"file_index_refreshing"_s] = index->isRefreshing();
-                context[u"content"_s] = index->contentIndexer()->diagnosticStatus();
-                QJsonArray disks;
-                for (const auto& root : index->volumeRoots()) {
-                    const VolumePlacement placement = placementOf(root);
-                    disks.append(QJsonObject {{u"volume"_s, QString::fromStdWString(root)},
-                        {u"type"_s, placement.seeks ? u"HDD-or-unknown"_s : u"SSD"_s}});
-                }
-                context[u"disks"_s] = disks;
-                // Every local drive, and whether the index holds it: "a file on
-                // D: is not found" is told from here (no labels: they may name
-                // the user or their work).
-                QJsonArray drives;
-                const std::vector<std::wstring> indexedRoots = index->volumeRoots();
-                const DWORD mask = ::GetLogicalDrives();
-                for (int i = 2; i < 26; ++i) {
-                    if (!(mask & (1u << i)))
-                        continue;
-                    const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
-                    const UINT type = ::GetDriveTypeW(root);
-                    if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
-                        continue;
-                    const std::wstring_view letter(root, 2);
-                    wchar_t fileSystem[MAX_PATH + 1] {};
-                    const bool ready = ::GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fileSystem, MAX_PATH + 1);
-                    const DWORD notReady = ready ? ERROR_SUCCESS : ::GetLastError(); // locked (BitLocker), no media
-                    wchar_t device[MAX_PATH] {};
-                    const std::wstring name(letter);
-                    const bool subst = ::QueryDosDeviceW(name.c_str(), device, MAX_PATH) > 0
-                        && std::wstring_view(device).starts_with(L"\\??\\");
-                    drives.append(QJsonObject {{u"root"_s, QString::fromWCharArray(root, 2)},
-                        {u"type"_s, type == DRIVE_REMOVABLE ? u"removable"_s : u"fixed"_s},
-                        {u"external"_s, isExternalVolume(letter)},
-                        {u"system_disk"_s, isSystemDiskVolume(letter)},
-                        {u"subst"_s, subst},
-                        {u"file_system"_s, QString::fromWCharArray(fileSystem)},
-                        {u"not_ready_error"_s, static_cast<qint64>(notReady)},
-                        {u"indexed"_s, std::ranges::any_of(indexedRoots,
-                                           [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); })}});
-                }
-                context[u"drives"_s] = drives;
-                QJsonArray unready;
-                for (const UnreadyVolume& v : index->unreadyVolumes()) {
-                    unready.append(QJsonObject {{u"root"_s, QString::fromStdWString(v.root)},
-                        {u"error"_s, static_cast<qint64>(v.error)}});
-                }
-                if (!unready.isEmpty())
-                    context[u"unready_volumes"_s] = unready;
-                // How the displays are set up, off the UI thread (the event log, the drivers' keys).
-                QJsonObject display = context[u"display"_s].toObject();
-                display[u"monitors"_s] = diagnostics::monitors();
-                display[u"graphics_settings"_s] = diagnostics::graphicsSettings();
-                display[u"driver_settings"_s] = diagnostics::driverSettings();
-                display[u"display_events"_s] = diagnostics::displayEvents();
-                // Whether Windows says it draws its materials (GitHub #690): beside "materials" and "energy_saver".
-                display[u"effects"_s] = diagnostics::windowEffects();
-                context[u"display"_s] = display;
-                // Who may refuse to start Win顺's programs (a plugin's "错误 5").
-                context[u"security"_s] = QJsonObject {{u"products"_s, diagnostics::securityProducts()},
-                    {u"blocks"_s, diagnostics::programBlocks()}};
-                const auto exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context));
-                QMetaObject::invokeMethod(this, [this, exported] {
-                    m_diagnosticsExporting = false;
-                    if (m_settingsEditor)
-                        m_settingsEditor->finishDiagnosticsExport(exported.error);
-                    if (exported.error.isEmpty())
-                        shell::open(QFileInfo(exported.path).absolutePath());
-                }, Qt::QueuedConnection);
-            });
-        });
+        connect(editor, &SettingsEditor::diagnosticsExportRequested, this, [this] { exportDiagnostics(); });
         connect(editor, &SettingsEditor::opusRestarted, this, [this] { // the settings window back over it
             if (m_settingsWindow && m_settingsWindow->isVisible()) {
                 m_settingsWindow->raise();
@@ -1095,6 +878,243 @@ void App::dumpLauncher(const QString& file) const
     QFile out(file);
     if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
         out.write(QJsonDocument(state).toJson());
+}
+
+void App::exportDiagnostics(std::function<void(const QString&)> done)
+{
+    const auto tell = [this, &done](const QString& error) {
+        if (done)
+            done(error);
+        else if (m_settingsEditor)
+            m_settingsEditor->finishDiagnosticsExport(error);
+    };
+    if (m_diagnosticsExporting) {
+        tell(tr("诊断包正在生成，完成后会打开文件夹"));
+        return;
+    }
+    const auto log = diagnostics::current();
+    if (!log) {
+        tell(tr("诊断记录尚未初始化，请重新启动 Win顺 后重试"));
+        return;
+    }
+    QJsonObject context {{u"content_search_enabled"_s, m_settings.contentSearch}, {u"content_index_enabled"_s, m_settings.contentIndex},
+        {u"documents_enabled"_s, m_settings.contentDocuments},
+        {u"include_system_folders"_s, m_settings.contentInLowPriority}};
+    const KeyboardRawInput pieKeyboard = keyboardRawInput();
+    QJsonObject pie {
+        {u"enabled"_s, m_settings.dropPie},
+        {u"runtime"_s, m_dropPie ? u"local"_s : m_dropPieHelper ? u"helper"_s : u"off"_s},
+        {u"local_drop_target_ready"_s, m_dropPie && m_dropPie->dropReady()},
+        {u"local_listener_active"_s, m_dropPie && m_keyListener && m_keyListener->isActive()},
+        {u"local_keyboard_input"_s, !m_dropPie || !m_keyListener ? u"off"_s
+            : pieKeyboard.error ? u"unknown"_s : !pieKeyboard.registration ? u"none"_s
+            : pieKeyboard.registration->hwndTarget == m_keyListener->window() ? u"ok"_s : u"other"_s},
+        // Explorer elevated too (UAC off, the built-in Administrator):
+        // the helper is then as well (GitHub #150).
+        {u"shell_elevated"_s, integrity::elevated(::GetShellWindow())},
+        {u"uac"_s, QSettings(u"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"_s,
+            QSettings::NativeFormat).value(u"EnableLUA"_s, 1).toInt() != 0},
+    };
+    if (m_dropPieKeyRefused)
+        pie.insert(u"local_key_refused"_s, qint64(m_dropPieKeyRefused));
+    context[u"drop_pie"_s] = pie;
+    if (m_dropPieHelper)
+        context[u"drop_pie_helper"_s] = m_dropPieHelper->state();
+    if (const auto service = std::dynamic_pointer_cast<ntfs::ServiceVolumeAccess>(m_index->volumeAccess()))
+        context[u"index_service_version"_s] = QString::fromStdWString(service->serviceVersion());
+    context[u"index_service_state"_s] = QString::fromLatin1(ntfs::ServiceVolumeAccess::stateName(ntfs::ServiceVolumeAccess::state()));
+    context[u"index_service_installable"_s] = userIsAdministrator();
+    auto* index = m_index.get(); // export thread joins before this object is destroyed
+    const auto access = m_index->volumeAccessKind();
+    context[u"index_access"_s] = access == ntfs::VolumeAccess::Kind::Direct ? u"direct"_s
+        : access == ntfs::VolumeAccess::Kind::Service ? u"service"_s : u"directory-walk"_s;
+    // As set (索引方式): a PC that walks with the service running chose to.
+    context[u"index_access_setting"_s] = m_settings.indexAccess;
+    // 索引哪些地方 (GitHub #52): in effect, as set, and each chosen folder's
+    // last walk (no paths: they name the user).
+    context[u"index_scope"_s] = m_foldersInEffect ? u"folders"_s : u"whole-disks"_s;
+    context[u"index_scope_setting"_s] = m_settings.indexScope;
+    // 搜索范围's disks: all, or those checked ("C:", "D:").
+    context[u"index_drives_setting"_s] = m_settings.selectedDrives
+        ? QJsonValue(QJsonArray::fromStringList(*m_settings.selectedDrives)) : QJsonValue(u"all"_s);
+    context[u"include_removable_drives"_s] = m_settings.includeRemovableDrives;
+    context[u"follow_indexed_links"_s] = m_settings.followIndexedLinks;
+    context[u"folder_verify_hours"_s] = m_settings.folderVerifyHours;
+    context[u"chosen_folder_count"_s] = static_cast<int>(m_settings.indexFolders.size());
+    QJsonArray chosen;
+    for (const IndexService::FolderStatus& f : m_index->folderStatuses()) {
+        using FolderState = IndexService::FolderStatus::State;
+        static constexpr std::pair<FolderState, const char*> kStates[] {{FolderState::Waiting, "waiting"},
+            {FolderState::Verifying, "verifying"}, {FolderState::Ready, "ready"}, {FolderState::NotFound, "not-found"},
+            {FolderState::Unreadable, "unreadable"}, {FolderState::Excluded, "excluded"},
+            {FolderState::Offline, "offline"}, {FolderState::WholeDrive, "whole-drive"}};
+        const auto state = std::ranges::find(kStates, f.state, &std::pair<FolderState, const char*>::first);
+        chosen.append(QJsonObject {
+            {u"state"_s, QString::fromLatin1(state != std::end(kStates) ? state->second : "?")},
+            {u"items"_s, static_cast<qint64>(f.items)},
+            {u"failed"_s, static_cast<qint64>(f.failed)},
+            {u"last_verified"_s, f.lastVerified ? QDateTime::fromSecsSinceEpoch(f.lastVerified).toString(Qt::ISODate) : QString()},
+            {u"took_ms"_s, static_cast<qint64>(f.took.count())},
+            {u"watching"_s, f.watching},
+        });
+    }
+    context[u"chosen_folders"_s] = chosen;
+    QJsonObject display = diagnostics::display(m_renderer, SystemTheme::backdropAvailable()); // fonts: this thread's
+    // Why a window meant to be see-through may not be (GitHub #690).
+    display[u"materials"_s] = win::materialsEnabled(); // 透明效果 on, no high contrast
+    display[u"energy_saver"_s] = win::energySaverOn();
+    context[u"display"_s] = display;
+    // "A double tap does nothing over Task Manager" (GitHub #695): who
+    // hears it there (admintap::Listener), and whether it is heard at all.
+    context[u"double_tap"_s] = QJsonObject {{u"enabled"_s, m_settings.anyDoubleTap()},
+        {u"key"_s, m_settings.doubleTapKey}, {u"elevated"_s, integrity::processElevated()},
+        {u"listening"_s, m_keyListener && m_keyListener->isActive()},
+        {u"over_administrator_windows"_s, QString::fromLatin1(admintap::name(tapListener()))}};
+    if (m_clipWatcher)
+        context[u"clipboard"_s] = m_clipWatcher->diagnosticStatus();
+    // "Win顺 uses a lot of memory" (GitHub #459): what holds the memory
+    // from going back, here; where it is, on the export thread below.
+    if (m_idleTrim)
+        context[u"idle_trim"_s] = m_idleTrim->status();
+    // Installed plugins: id, version, switched on (nothing else: no settings, no paths).
+    if (m_pluginHost) {
+        QJsonArray plugins;
+        for (const plugin::Entry& e : m_pluginHost->catalog().entries())
+            plugins.append(QJsonObject {{u"id"_s, e.id}, {u"version"_s, e.manifest ? e.manifest->version : QString()},
+                {u"enabled"_s, m_pluginHost->catalog().enabled(e.id)}, {u"usable"_s, e.usable()}});
+        context[u"plugins"_s] = plugins;
+    }
+    // Why a plugin is behind (2026-11-30: one 16 versions old): the
+    // switches, the last check and each plugin against the list.
+    context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
+        {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
+    // "It downloads without the proxy, not with it" (GitHub #594):
+    // which proxy Win顺 goes through and what Windows has set, no address.
+    context[u"network"_s] = http::proxyFacts();
+    // "The screenshot key does nothing" with only a journal to go on:
+    // which keys each plugin holds (the screenshot's), those Windows
+    // refused, and who has Win+S, Win+Shift+S, Win+V and PrtScn.
+    {
+        QJsonObject held;
+        for (const auto& [plugin, keys] : m_pluginHotkeys)
+            held.insert(plugin, QJsonArray::fromStringList(keys));
+        QStringList refused = m_settingHotkeyErrors.keys(); // "plugin/key"
+        refused.sort();
+        context[u"hotkeys"_s] = QJsonObject {{u"plugins"_s, held},
+            {u"plugin_refused"_s, QJsonArray::fromStringList(refused)}, {u"win_s"_s, m_winSState},
+            {u"win_v"_s, m_winVState}, {u"explorer_without_s"_s, winv::releasedByExplorer(L'S')},
+            {u"explorer_without_v"_s, winv::releasedByExplorer(L'V')},
+            // PrintScreenKeyForSnippingEnabled: anything but 0 is the Snipping Tool's.
+            {u"print_screen_snipping"_s, printscreen::encode(printscreen::read())}};
+    }
+    const QString dataFolder = Settings::dataDir();
+    const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
+                                      .filePath(u"WinShun"_s);
+    m_diagnosticsExporting = true;
+    m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, dataFolder, serviceFolder,
+                                           launcherPages = m_launcherPages, clipPages = m_clipPages, barPages = m_barPages,
+                                           done = std::move(done)]() mutable {
+        diagnostics::Exported exported;
+        try {
+            context[u"file_index_ready"_s] = index->state() == IndexService::State::Ready;
+            context[u"file_index_entries"_s] = static_cast<qint64>(index->itemCount());
+            HealthMonitor::Blocks indexBlocks; // addresses only: compared with, never read
+            std::uint64_t indexTables = 0;
+            if (const auto files = index->index()) {
+                const auto lock = files->readLock();
+                const auto use = files->memoryUse();
+                indexBlocks = files->memoryBlocks();
+                indexTables = use.folderRecords + use.childTables + use.intern;
+                context[u"file_index_storage"_s] = QJsonObject {
+                    {u"slots"_s, qint64(files->slotCount())}, {u"live"_s, qint64(files->liveCount())},
+                    {u"entries_bytes"_s, qint64(use.entries)}, {u"times_bytes"_s, qint64(use.times)},
+                    {u"names_bytes"_s, qint64(use.names)}, {u"private_chunks_bytes"_s, qint64(use.privateChunks)},
+                    {u"mapped_file_bytes"_s, qint64(use.mappedFiles)}, {u"mapping_failures"_s, qint64(use.mappingFailures)},
+                    {u"folder_tables_bytes"_s, qint64(use.folderRecords)},
+                    {u"child_tables_bytes"_s, qint64(use.childTables)}, {u"intern_bytes"_s, qint64(use.intern)}};
+            }
+            // The 运行状况 page's breakdown as of now (the settings window is
+            // up for this export, so its own share is in "windows").
+            context[u"memory"_s] = HealthMonitor::snapshot(std::move(indexBlocks), indexTables,
+                static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes()),
+                keptBlocks(launcherPages, clipPages, barPages, m_keptMost.load()));
+            context[u"file_index_refreshing"_s] = index->isRefreshing();
+            context[u"content"_s] = index->contentIndexer()->diagnosticStatus();
+            QJsonArray disks;
+            for (const auto& root : index->volumeRoots()) {
+                const VolumePlacement placement = placementOf(root);
+                disks.append(QJsonObject {{u"volume"_s, QString::fromStdWString(root)},
+                    {u"type"_s, placement.seeks ? u"HDD-or-unknown"_s : u"SSD"_s}});
+            }
+            context[u"disks"_s] = disks;
+            // Every local drive, and whether the index holds it: "a file on
+            // D: is not found" is told from here (no labels: they may name
+            // the user or their work).
+            QJsonArray drives;
+            const std::vector<std::wstring> indexedRoots = index->volumeRoots();
+            const DWORD mask = ::GetLogicalDrives();
+            for (int i = 2; i < 26; ++i) {
+                if (!(mask & (1u << i)))
+                    continue;
+                const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
+                const UINT type = ::GetDriveTypeW(root);
+                if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
+                    continue;
+                const std::wstring_view letter(root, 2);
+                wchar_t fileSystem[MAX_PATH + 1] {};
+                const bool ready = ::GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fileSystem, MAX_PATH + 1);
+                const DWORD notReady = ready ? ERROR_SUCCESS : ::GetLastError(); // locked (BitLocker), no media
+                wchar_t device[MAX_PATH] {};
+                const std::wstring name(letter);
+                const bool subst = ::QueryDosDeviceW(name.c_str(), device, MAX_PATH) > 0
+                    && std::wstring_view(device).starts_with(L"\\??\\");
+                drives.append(QJsonObject {{u"root"_s, QString::fromWCharArray(root, 2)},
+                    {u"type"_s, type == DRIVE_REMOVABLE ? u"removable"_s : u"fixed"_s},
+                    {u"external"_s, isExternalVolume(letter)},
+                    {u"system_disk"_s, isSystemDiskVolume(letter)},
+                    {u"subst"_s, subst},
+                    {u"file_system"_s, QString::fromWCharArray(fileSystem)},
+                    {u"not_ready_error"_s, static_cast<qint64>(notReady)},
+                    {u"indexed"_s, std::ranges::any_of(indexedRoots,
+                                       [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); })}});
+            }
+            context[u"drives"_s] = drives;
+            QJsonArray unready;
+            for (const UnreadyVolume& v : index->unreadyVolumes()) {
+                unready.append(QJsonObject {{u"root"_s, QString::fromStdWString(v.root)},
+                    {u"error"_s, static_cast<qint64>(v.error)}});
+            }
+            if (!unready.isEmpty())
+                context[u"unready_volumes"_s] = unready;
+            // How the displays are set up, off the UI thread (the event log, the drivers' keys).
+            QJsonObject display = context[u"display"_s].toObject();
+            display[u"monitors"_s] = diagnostics::monitors();
+            display[u"graphics_settings"_s] = diagnostics::graphicsSettings();
+            display[u"driver_settings"_s] = diagnostics::driverSettings();
+            display[u"display_events"_s] = diagnostics::displayEvents();
+            // Whether Windows says it draws its materials (GitHub #690): beside "materials" and "energy_saver".
+            display[u"effects"_s] = diagnostics::windowEffects();
+            context[u"display"_s] = display;
+            // Who may refuse to start Win顺's programs (a plugin's "错误 5").
+            context[u"security"_s] = QJsonObject {{u"products"_s, diagnostics::securityProducts()},
+                {u"blocks"_s, diagnostics::programBlocks()}};
+            // Office / PDF preview handlers registered on this PC and recent failures (GitHub #764).
+            context[u"preview"_s] = FilePreview::diagnosticStatus();
+            exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context));
+        } catch (...) {
+            qWarning("WinShun: diagnostics export threw an unexpected exception");
+            exported.error = QCoreApplication::translate("ws::diagnostics", "生成诊断包失败");
+        }
+        QMetaObject::invokeMethod(this, [this, exported, done = std::move(done)] {
+            m_diagnosticsExporting = false;
+            if (done)
+                done(exported.error);
+            if (m_settingsEditor && (!done || m_settingsEditor->diagnosticsBusy()))
+                m_settingsEditor->finishDiagnosticsExport(exported.error);
+            if (exported.error.isEmpty())
+                shell::open(QFileInfo(exported.path).absolutePath());
+        }, Qt::QueuedConnection);
+    });
 }
 
 } // namespace ws

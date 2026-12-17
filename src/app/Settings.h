@@ -391,6 +391,12 @@ struct Settings {
     // Each time the launcher opens, nothing is typed and the scope is 全部, as
     // at its first opening (GitHub #24); else it keeps the words, selected.
     bool clearOnOpen = false;
+    // box | panel | fullscreen: how the launcher opens by default (small box,
+    // full search panel, or full-screen search panel filling the work area).
+    QString openMode = QStringLiteral("box");
+    // Open the search panel automatically for Explorer "search here" folder
+    // searches and when switching into 内容 from the small box.
+    bool autoPanelForContent = false;
     // Opened again on the same words, on the row it was left on and as far
     // down the list (feedback 2026-11-17); off: the first row, as ever (#361).
     bool reopenWhereLeft = false;

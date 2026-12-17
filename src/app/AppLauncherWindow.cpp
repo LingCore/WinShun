@@ -516,6 +516,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     reconcileScreenScale("launcher");
     // Opened for nothing in particular just after a copy (GitHub #171): the
     // copy is what is searched, selected so that typing replaces it.
+    const bool openAsPanel = asPanel || (!avoid && !inBox && !spot && m_settings.openMode != u"box");
     const bool mayFill = asked.isEmpty() && !avoid && !asPanel && !(m_launcher->pinned() && launcherShown());
     const QString query = mayFill ? copiedJustNow() : asked;
     const bool filled = asked.isEmpty() && !query.isEmpty();
@@ -571,8 +572,8 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     }
     if (m_launcher->pinned() && launcherShown()) {
         m_index->shares().lookedAt(); // a WebDAV server stopped meanwhile shows as offline (GitHub #114)
-        if (asPanel)
-            setPanel(true, true);
+        if (openAsPanel && !m_launcher->panel())
+            setPanel(true, false);
         // Pinned and up already, without the focus (or under another topmost
         // window): to the front where it stands, the words as they are. Not
         // placed again: that would take a window dragged aside back to its
@@ -623,7 +624,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     // box and the search panel, GitHub #759).
     QScreen* targetScreen = on ? on : QGuiApplication::screenAt(QCursor::pos());
     targetScreen = targetScreen ? targetScreen : QGuiApplication::primaryScreen();
-    if (asPanel) {
+    if (openAsPanel) {
         if (m_launcher->panel()) {
             // Reopened while still in panel mode (e.g. during slide-out): follow the cursor's screen too.
             if (!m_window->isVisible() || m_prewarming.load() || wasClosing)

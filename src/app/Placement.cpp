@@ -630,7 +630,7 @@ void Placement::applyPanelGeometry(QScreen* screen)
     const QRect rect = panelRect(on);
     m_place = rect.topLeft();
     m_window->setGeometry(rect);
-    if (m_panelFillWanted) { // left filling the screen the last time
+    if (m_panelFillWanted || m_defaultPanelFilled) { // left filling the screen, or openMode=fullscreen
         m_panelUnfilled = rect;
         fillPanel(on);
     }

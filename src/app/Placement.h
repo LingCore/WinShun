@@ -193,6 +193,7 @@ public:
     // user meanwhile, it no longer fills.
     Q_INVOKABLE void togglePanelFill();
     bool panelFilled() const { return m_panelFilled; }
+    void setDefaultPanelFilled(bool on) { m_defaultPanelFilled = on; }
     std::optional<taskbar::Spot> taskbarSpot() const { return m_taskbar ? m_taskbarSpot : std::nullopt; }
 
     // Glides back to the home spot and stays there from now on.
@@ -343,6 +344,7 @@ private:
     std::optional<QRect> m_panelUnfilled; // togglePanelFill: where it was before it filled the work area
     bool m_panelFilled = false; // now
     bool m_panelFillWanted = false; // remembered: the next panel fills too
+    bool m_defaultPanelFilled = false; // Launcher/OpenMode=fullscreen: always open the panel filled
     QPointF m_panelAnchor {0.5, 0.1}; // the panel's spot: centre across, top down (fractions of the work area)
     QSize m_panelSize; // logical pixels; empty: not set yet
     bool m_dropped = false; // was attached, then moved by the user: stays there

@@ -462,6 +462,7 @@ App::App()
 
 App::~App()
 {
+    FilePreview::setDiagnosticsExporter({});
     // Hidden first, while everything it reaches is still there: its reset
     // (SettingsWindow.resetForReopen) then, never from inside its destructor.
     if (m_settingsWindow)
@@ -884,6 +885,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_apps = std::make_unique<AppCatalog>();
     m_places = std::make_unique<SystemCatalog>();
     m_engine = std::make_unique<SearchEngine>(m_index.get(), m_apps.get(), m_places.get());
+    // Any preview (launcher, 空格预览, search panel, clipboard) can export WinShun-diagnostics.zip.
+    FilePreview::setDiagnosticsExporter([this](std::function<void(const QString&)> done) {
+        exportDiagnostics(std::move(done));
+    });
     m_launcher
         = std::make_unique<Launcher>(m_index.get(), m_apps.get(), m_places.get(), m_engine.get(), m_history.get());
     m_launcher->setFavorites(m_favorites.get());
@@ -1481,7 +1486,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     };
     callbacks.searchHere = [this](const QString& folder) {
         m_launcher->noteSearchHere(folder); // not indexed (GitHub #52): searched on the disk all the same
-        showLauncher(folder.endsWith(u'\\') ? folder + u' ' : folder + u"\\ "_s);
+        const bool asPanel = m_settings.openMode != u"box" || m_settings.autoPanelForContent;
+        showLauncher(folder.endsWith(u'\\') ? folder + u' ' : folder + u"\\ "_s, {}, false, nullptr, nullptr, false, {}, asPanel);
     };
     // Directory Opus's double or middle click on blank space (WinShunSearch.exe,
     // put into Opus's settings by SettingsEditor::setOpusFolderMenu): Opus runs
@@ -2631,14 +2637,17 @@ void App::applySettings(bool initial)
         watchCopies();
     m_launcher->setRowActions(m_settings.rowActions);
     m_launcher->setScopeButton(m_settings.scopeButton);
-    if (m_placement)
+    if (m_placement) {
         m_placement->setAnimated(m_settings.openAnimation);
+        m_placement->setDefaultPanelFilled(m_settings.openMode == u"fullscreen");
+    }
     if (m_clipPlacement)
         m_clipPlacement->setAnimated(m_settings.openAnimation); // the clipboard as the launcher (GitHub #377)
     m_launcher->setKeyboardHints(m_settings.shortcutHelp, m_settings.footerHints);
     m_launcher->setMaxRows(m_settings.maxRows);
     m_launcher->setPureSearch(m_settings.pureSearch && !m_launcherOverBox);
     m_launcher->setPanelListsAll(m_settings.panelListsAll);
+    m_launcher->setAutoPanelForContent(m_settings.autoPanelForContent);
     if (changed([](const Settings& s) { return std::tie(s.indexScope, s.indexFolders); }))
         tellLauncherFolders();
     m_clipboard->setNumberHints(m_settings.numberHints);

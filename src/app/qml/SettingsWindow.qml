@@ -6575,6 +6575,34 @@ Window {
                 }
 
                 SettingRow {
+                    title: qsTr("默认打开形态")
+                    keywords: qsTr("全屏;默认全屏;最大化;铺满;搜索面板;小窗;打开方式;fullscreen;panel;maximized").split(";")
+                    description: qsTr("呼出 Win顺 时的默认界面：小搜索框轻量快捷，搜索面板适合筛选和预览，全屏面板直接铺满整个屏幕工作区")
+
+                    ScopeTabs {
+                        objectName: "openModeChoice"
+                        readonly property var choices: ["box", "panel", "fullscreen"]
+                        labels: [qsTr("小搜索框"), qsTr("搜索面板"), qsTr("全屏面板")]
+                        current: Math.max(0, choices.indexOf(window.editor.openMode))
+                        onActivated: (index) => window.editor.openMode = choices[index]
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("内容与文件夹搜索自动展开面板")
+                    keywords: qsTr("内容搜索;文件夹搜索;自动展开;搜索面板;右键;预览;content;folder;panel").split(";")
+                    description: qsTr("在资源管理器右键“在此搜索”，或在搜索框切到“内容”时，自动展开为搜索面板（沿用上次是否铺满屏幕）")
+
+                    ToggleSwitch {
+                        objectName: "autoPanelForContentSwitch"
+                        dpr: window.dpr
+                        enabled: window.editor.openMode === "box"
+                        checked: window.editor.autoPanelForContent
+                        onToggled: (on) => window.editor.autoPanelForContent = on
+                    }
+                }
+
+                SettingRow {
                     title: qsTr("每次打开时清空搜索")
                     keywords: qsTr("清空;清除;上次;保留;隐私;搜索框;clear;privacy").split(";")
                     description: qsTr("打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换")

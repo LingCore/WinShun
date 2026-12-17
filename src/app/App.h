@@ -303,6 +303,7 @@ private:
     bool createClipWindow();
     QQuickWindow* createPreviewWindow(); // FilePreview's, the first time it is wanted
     QQuickWindow* createQuickLookWindow(); // 空格预览's, likewise
+    void exportDiagnostics(std::function<void(const QString& error)> done = {});
     QQuickWindow* makePreviewWindow(
         FilePreview& preview, QuickLook* quickLook, std::unique_ptr<WindowFrame>& frame, const QString& sizeGroup);
     bool openWebSearch(const QString& query); // false when the optional provider is unavailable

@@ -80,6 +80,9 @@ void Launcher::setScope(Scope scope)
     m_results.setStartPath({});
     m_tabHeld = false;
     refreshKeyHints(); // Tab: through the kinds in 文件
+    if (scope == Content && m_autoPanelForContent && !m_panel && !m_folderSearch && !m_inTaskbarBox
+        && m_window && m_window->isVisible())
+        emit panelToggleRequested();
     // Keep the old rows until the new results replace them: clearing first
     // collapses the window and then grows it back (flicker).
     search();

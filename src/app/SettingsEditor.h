@@ -294,6 +294,8 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool favoriteTiles READ favoriteTiles WRITE setFavoriteTiles NOTIFY changed FINAL)
     Q_PROPERTY(int favoriteTileLines READ favoriteTileLines WRITE setFavoriteTileLines NOTIFY changed FINAL) // 1..10
     Q_PROPERTY(bool clearOnOpen READ clearOnOpen WRITE setClearOnOpen NOTIFY changed FINAL)
+    Q_PROPERTY(QString openMode READ openMode WRITE setOpenMode NOTIFY changed FINAL) // box | panel | fullscreen
+    Q_PROPERTY(bool autoPanelForContent READ autoPanelForContent WRITE setAutoPanelForContent NOTIFY changed FINAL)
     Q_PROPERTY(bool reopenWhereLeft READ reopenWhereLeft WRITE setReopenWhereLeft NOTIFY changed FINAL)
     Q_PROPERTY(bool pinnedOnTop READ pinnedOnTop WRITE setPinnedOnTop NOTIFY changed FINAL)
     Q_PROPERTY(bool keepPinned READ keepPinned WRITE setKeepPinned NOTIFY changed FINAL)
@@ -1153,6 +1155,10 @@ public:
     void setFavoriteTileLines(int lines);
     bool clearOnOpen() const { return m_settings.clearOnOpen; }
     void setClearOnOpen(bool on);
+    QString openMode() const { return m_settings.openMode; }
+    void setOpenMode(const QString& mode);
+    bool autoPanelForContent() const { return m_settings.autoPanelForContent; }
+    void setAutoPanelForContent(bool on);
     bool reopenWhereLeft() const { return m_settings.reopenWhereLeft; }
     bool pinnedOnTop() const { return m_settings.pinnedOnTop; }
     void setPinnedOnTop(bool on);

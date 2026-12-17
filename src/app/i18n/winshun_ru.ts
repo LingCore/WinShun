@@ -2562,9 +2562,141 @@
         <source>刷新</source>
         <translation>Обновить</translation>
     </message>
+    <message>
+        <source>复制表格</source>
+        <translation>Копировать таблицу</translation>
+    </message>
+    <message>
+        <source>含表头</source>
+        <translation>С заголовком</translation>
+    </message>
+    <message>
+        <source>复制表格或匹配时自动附带表头行</source>
+        <translation>Включать строку заголовка при копировании таблицы или совпадений</translation>
+    </message>
+    <message>
+        <source>表格</source>
+        <translation>Таблица</translation>
+    </message>
+    <message>
+        <source>纯文本</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>当前为表格视图，点击切换为纯文本视图</source>
+        <translation>Табличный вид; нажмите, чтобы переключиться на текст</translation>
+    </message>
+    <message>
+        <source>当前为纯文本视图，点击切换为表格视图</source>
+        <translation>Текстовый вид; нажмите, чтобы переключиться на таблицу</translation>
+    </message>
+    <message>
+        <source>换行</source>
+        <translation>Перенос</translation>
+    </message>
+    <message>
+        <source>整行</source>
+        <translation>В строку</translation>
+    </message>
+    <message>
+        <source>当前自动换行，点击切换为整行显示</source>
+        <translation>Перенос строк включен; нажмите для показа целых строк</translation>
+    </message>
+    <message>
+        <source>当前整行显示，点击切换为自动换行</source>
+        <translation>Показ целых строк; нажмите, чтобы включить перенос</translation>
+    </message>
+    <message>
+        <source>缩小预览字号</source>
+        <translation>Уменьшить размер шрифта предпросмотра</translation>
+    </message>
+    <message>
+        <source>预览缩放 %1%，点击重置为 100%</source>
+        <translation>Масштаб предпросмотра %1%, нажмите для сброса на 100%</translation>
+    </message>
+    <message>
+        <source>放大预览字号</source>
+        <translation>Увеличить размер шрифта предпросмотра</translation>
+    </message>
+    <message>
+        <source>复制匹配或整表时自动附带表头行（制表符分列，粘贴到 Excel 自动对齐）</source>
+        <translation>Автоматически добавлять строку заголовка при копировании (TSV, ровно вставляется в Excel)</translation>
+    </message>
+    <message>
+        <source>切换为纯文本行视图</source>
+        <translation>Переключиться на построчный текст</translation>
+    </message>
+    <message>
+        <source>切换为原生态表格视图（固定表头、列对齐、无损复制）</source>
+        <translation>Переключиться на табличный вид (закрепленный заголовок, выравнивание столбцов, точное копирование)</translation>
+    </message>
+    <message>
+        <source>切换为整行不折行（表格上下行对应，支持横向滚动）</source>
+        <translation>Показывать целые строки без переноса (сохраняет выравнивание с горизонтальной прокруткой)</translation>
+    </message>
+    <message>
+        <source>切换为自动换行（按面板宽度折行显示）</source>
+        <translation>Переносить строки по ширине панели</translation>
+    </message>
+    <message>
+        <source>缩小预览字号（Ctrl+滚轮）</source>
+        <translation>Уменьшить шрифт (Ctrl+колесо)</translation>
+    </message>
+    <message>
+        <source>放大预览字号（Ctrl+滚轮）</source>
+        <translation>Увеличить шрифт (Ctrl+колесо)</translation>
+    </message>
+    <message>
+        <source>重置预览字号为 100%（Ctrl+滚轮缩放）</source>
+        <translation>Сбросить масштаб предпросмотра на 100% (Ctrl+колесо)</translation>
+    </message>
 </context>
 <context>
     <name>ContentPaneView</name>
+    <message>
+        <source>上一个命中文件，Alt+↑</source>
+        <translation>Предыдущий файл с совпадениями, Alt+↑</translation>
+    </message>
+    <message>
+        <source>下一个命中文件，Alt+↓</source>
+        <translation>Следующий файл с совпадениями, Alt+↓</translation>
+    </message>
+    <message>
+        <source>上一个命中文件</source>
+        <translation>Предыдущий файл с совпадениями</translation>
+    </message>
+    <message>
+        <source>下一个命中文件</source>
+        <translation>Следующий файл с совпадениями</translation>
+    </message>
+    <message>
+        <source>切换为左右分栏</source>
+        <translation>Переключить на боковое разделение</translation>
+    </message>
+    <message>
+        <source>切换为上下分栏</source>
+        <translation>Переключить на верхнее/нижнее разделение</translation>
+    </message>
+    <message>
+        <source>退出专注预览</source>
+        <translation>Выйти из режима фокуса</translation>
+    </message>
+    <message>
+        <source>专注预览（铺满结果区）</source>
+        <translation>Фокус на предпросмотре (на всю область результатов)</translation>
+    </message>
+    <message>
+        <source>切换为上下分栏，看宽表格更宽敞</source>
+        <translation>Переключить на верхнее/нижнее разделение для широких таблиц</translation>
+    </message>
+    <message>
+        <source>退出专注预览（Esc）</source>
+        <translation>Выйти из режима фокуса (Esc)</translation>
+    </message>
+    <message>
+        <source>专注预览（铺满结果区，Alt+↑/↓ 切换文件）</source>
+        <translation>Фокус на предпросмотре (на всю область, Alt+↑/↓ для смены файла)</translation>
+    </message>
     <message>
         <source>关闭预览</source>
         <translation>Закрыть предпросмотр</translation>
@@ -5310,6 +5442,85 @@
         <source>内容详情宽度，左右方向键调整</source>
         <translation>Ширина панели деталей; используйте стрелки Влево и Вправо для настройки</translation>
     </message>
+    <message>
+        <source>命中文件 (%1)</source>
+        <translation>Файлы (%1)</translation>
+    </message>
+    <message>
+        <source>内容详情宽度，左右方向键调整，双击快速切换宽视野</source>
+        <translation>Ширина панели деталей; стрелки Влево/Вправо для настройки, двойной клик для широкого вида</translation>
+    </message>
+    <message>
+        <source>内容详情高度，上下方向键调整</source>
+        <translation>Высота панели деталей; используйте стрелки Вверх и Вниз для настройки</translation>
+    </message>
+</context>
+<context>
+    <name>ContentTableView</name>
+    <message>
+        <source>复制单元格</source>
+        <translation>Копировать ячейку</translation>
+    </message>
+    <message>
+        <source>复制整行（TSV）</source>
+        <translation>Копировать строку (TSV)</translation>
+    </message>
+    <message>
+        <source>复制整行（含表头）</source>
+        <translation>Копировать строку (с заголовком)</translation>
+    </message>
+    <message>
+        <source>复制 %1 列全部值</source>
+        <translation>Копировать все значения столбца %1</translation>
+    </message>
+    <message>
+        <source>恢复自动识别表头</source>
+        <translation>Восстановить автоопределение заголовка</translation>
+    </message>
+    <message>
+        <source>将第 %1 行设为表头行</source>
+        <translation>Сделать строку %1 заголовком</translation>
+    </message>
+    <message>
+        <source>打开文件</source>
+        <translation>Открыть файл</translation>
+    </message>
+    <message>
+        <source>自适应本列宽度</source>
+        <translation>Подогнать ширину столбца</translation>
+    </message>
+    <message>
+        <source>隐藏表头行</source>
+        <translation>Скрыть строку заголовка</translation>
+    </message>
+    <message>
+        <source>已手动固定第 %1 行为表头（右键菜单可恢复自动识别）</source>
+        <translation>Строка %1 закреплена как заголовок (ПКМ для сброса)</translation>
+    </message>
+    <message>
+        <source>已自动识别第 %1 行为表头（在任意数据行右键可重新指定）</source>
+        <translation>Автоопределена строка заголовка %1 (ПКМ по любой строке, чтобы изменить)</translation>
+    </message>
+    <message>
+        <source>行号列（在任意数据行右键可将其设为表头行）</source>
+        <translation>Номера строк (ПКМ по любой строке, чтобы назначить заголовок)</translation>
+    </message>
+    <message>
+        <source>表格全文预览</source>
+        <translation>Полный предпросмотр таблицы</translation>
+    </message>
+    <message>
+        <source>表格匹配结果</source>
+        <translation>Совпадения в таблице</translation>
+    </message>
+    <message>
+        <source>没有可显示的内容，请检查筛选条件或读取提示</source>
+        <translation>Нет данных для отображения. Проверьте фильтры или статус чтения.</translation>
+    </message>
+    <message>
+        <source>选择左侧文件查看详情</source>
+        <translation>Выберите файл слева для просмотра деталей</translation>
+    </message>
 </context>
 <context>
     <name>PanelRow</name>
@@ -6583,6 +6794,14 @@
     <message>
         <source>重试</source>
         <translation>Попробовать снова</translation>
+    </message>
+    <message>
+        <source>导出诊断</source>
+        <translation>Экспорт диагностики</translation>
+    </message>
+    <message>
+        <source>正在导出…</source>
+        <translation>Экспорт…</translation>
     </message>
     <message>
         <source>正在打开预览…</source>
@@ -12200,6 +12419,42 @@
         <translation>Поисковая строка и горячие клавиши цифр</translation>
     </message>
     <message>
+        <source>默认打开形态</source>
+        <translation>Режим открытия по умолчанию</translation>
+    </message>
+    <message>
+        <source>全屏;默认全屏;最大化;铺满;搜索面板;小窗;打开方式;fullscreen;panel;maximized</source>
+        <translation>полный экран;на весь экран;максимизировать;панель поиска;компактное окно;режим открытия</translation>
+    </message>
+    <message>
+        <source>呼出 Win顺 时的默认界面：小搜索框轻量快捷，搜索面板适合筛选和预览，全屏面板直接铺满整个屏幕工作区</source>
+        <translation>Вид WinShun при открытии по умолчанию: компактное окно для быстрого поиска, панель поиска для фильтров и предпросмотра, или панель на весь экран</translation>
+    </message>
+    <message>
+        <source>小搜索框</source>
+        <translation>Компактное окно</translation>
+    </message>
+    <message>
+        <source>搜索面板</source>
+        <translation>Панель поиска</translation>
+    </message>
+    <message>
+        <source>全屏面板</source>
+        <translation>На весь экран</translation>
+    </message>
+    <message>
+        <source>内容与文件夹搜索自动展开面板</source>
+        <translation>Автоматически разворачивать панель для поиска по содержимому и в папке</translation>
+    </message>
+    <message>
+        <source>内容搜索;文件夹搜索;自动展开;搜索面板;右键;预览;content;folder;panel</source>
+        <translation>поиск по содержимому;поиск в папке;авторазворачивание;панель поиска;предпросмотр</translation>
+    </message>
+    <message>
+        <source>在资源管理器右键“在此搜索”，或在搜索框切到“内容”时，自动展开为搜索面板（沿用上次是否铺满屏幕）</source>
+        <translation>Автоматически разворачивать панель поиска при выборе «Искать здесь» в Проводнике или переключении на «Содержимое» (сохраняет состояние полного экрана)</translation>
+    </message>
+    <message>
         <source>全文搜索与内容索引</source>
         <translation>Полный текстовый поиск и индексирование содержимого</translation>
     </message>
@@ -16514,6 +16769,37 @@
     </message>
 </context>
 <context>
+    <name>ws::ContentTableModel</name>
+    <message>
+        <source>%1 · %2 处匹配</source>
+        <translation>%1 · совпадений: %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2 处匹配 · %3 行</source>
+        <translation>%1 · совпадений: %2 · строк: %3</translation>
+    </message>
+    <message>
+        <source>%1 · %2 行</source>
+        <translation>%1 · строк: %2</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>Строка %1</translation>
+    </message>
+    <message>
+        <source>%1 · 第 %2 行</source>
+        <translation>%1 · Строка %2</translation>
+    </message>
+    <message>
+        <source>工作表</source>
+        <translation>Лист</translation>
+    </message>
+    <message>
+        <source>行号</source>
+        <translation>Строка</translation>
+    </message>
+</context>
+<context>
     <name>ws::ContentPane</name>
     <message>
         <source>未开启</source>
@@ -16570,6 +16856,38 @@
     <message>
         <source>文件在读取时发生变化，请刷新重试</source>
         <translation>Файл изменился во время чтения. Обновите и попробуйте снова</translation>
+    </message>
+    <message>
+        <source>已复制 %1 行（含表头）</source>
+        <translation>Скопировано строк: %1 (с заголовком)</translation>
+    </message>
+    <message>
+        <source>已复制 %1 行（TSV）</source>
+        <translation>Скопировано строк: %1 (TSV)</translation>
+    </message>
+    <message>
+        <source>已复制匹配</source>
+        <translation>Совпадения скопированы</translation>
+    </message>
+    <message>
+        <source>已复制文本</source>
+        <translation>Текст скопирован</translation>
+    </message>
+    <message>
+        <source>已复制单元格</source>
+        <translation>Ячейка скопирована</translation>
+    </message>
+    <message>
+        <source>已复制整行（含表头）</source>
+        <translation>Строка скопирована (с заголовком)</translation>
+    </message>
+    <message>
+        <source>已复制整行（TSV）</source>
+        <translation>Строка скопирована (TSV)</translation>
+    </message>
+    <message>
+        <source>已复制 %1 列 · %2 项</source>
+        <translation>Скопирован столбец %1 · %2 шт.</translation>
     </message>
     <message>
         <source>正在向插件获取详情…</source>
@@ -17729,6 +18047,102 @@
     <message>
         <source>%1，%2</source>
         <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>预览程序之前多次没有响应，已暂时跳过；可点“重试”再试一次，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра несколько раз не отвечал и был временно пропущен; нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序（%1）之前多次没有响应，已暂时跳过；可点“重试”再试一次，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра (%1) несколько раз не отвечал и был временно пропущен; нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序长时间没有响应，可能正在启动或卡住，可点“重试”；若一直如此，请导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра долго не отвечает (возможно, запускается или завис). Нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序（%1）长时间没有响应，可能正在启动或卡住，可点“重试”；若一直如此，请导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра (%1) долго не отвечает (возможно, запускается или завис). Нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览区域还没准备好，请点“重试”；若仍无法显示，请导出诊断包发给开发者</source>
+        <translation>Область просмотра ещё не готова. Нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>（%1）</source>
+        <translation> (%1)</translation>
+    </message>
+    <message>
+        <source>WPS 的预览组件未注册或已失效%1。可在开始菜单打开「WPS Office 配置工具 › 高级 › 重置修复」重新注册组件后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра WPS не зарегистрирован или повреждён%1. Откройте «Средство настройки WPS Office › Дополнительно › Сброс и восстановление» в меню «Пуск», затем нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>Microsoft Office 的预览组件未注册或已失效%1。可在系统「已安装的应用」里对 Office 执行“快速修复”后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра Microsoft Office не зарегистрирован или повреждён%1. Выполните «Быстрое восстановление» Office в «Установленных приложениях» Windows, затем нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>系统的 Office / WPS 预览组件未注册或已失效%1。可在「WPS 配置工具 › 重置修复」或系统「已安装的应用 › Office 快速修复」修复后再点“重试”；仍有问题请导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра Office / WPS не зарегистрирован или повреждён%1. Выполните восстановление в «Средстве настройки WPS» или «Быстрое восстановление» Office в Windows, затем нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>系统的预览组件未注册或已失效%1，可尝试修复安装对应软件；仍有问题请导出诊断包发给开发者</source>
+        <translation>Системный обработчик просмотра не зарегистрирован или повреждён%1. Попробуйте восстановить связанную программу или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>文件正被其他程序占用，关闭后再点“重试”（%1）</source>
+        <translation>Файл занят другой программой. Закройте её и нажмите «Попробовать снова» (%1)</translation>
+    </message>
+    <message>
+        <source>预览程序启动被拒绝或没有权限（%1），可能被安全软件拦截或权限不匹配；可点“重试”或导出诊断包发给开发者</source>
+        <translation>Запуск обработчика просмотра отклонён или нет прав (%1) — возможно, мешает антивирус или несовпадение прав. Нажмите «Попробовать снова» или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>启动组件</source>
+        <translation>запуск компонента</translation>
+    </message>
+    <message>
+        <source>创建预览器</source>
+        <translation>создание просмотрщика</translation>
+    </message>
+    <message>
+        <source>加载文件</source>
+        <translation>загрузка файла</translation>
+    </message>
+    <message>
+        <source>绑定窗口</source>
+        <translation>привязка окна</translation>
+    </message>
+    <message>
+        <source>渲染页面</source>
+        <translation>отрисовка страницы</translation>
+    </message>
+    <message>
+        <source>响应超时</source>
+        <translation>превышено время ожидания</translation>
+    </message>
+    <message>
+        <source>准备预览区域</source>
+        <translation>подготовка области</translation>
+    </message>
+    <message>
+        <source>预览程序（%1）没能打开它（%2，%3）。可先确认资源管理器预览窗格（Alt+P）能否显示，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра (%1) не смог открыть файл (%2, %3). Проверьте область просмотра Проводника (Alt+P) или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序没能打开它（%1，%2）。可先确认资源管理器预览窗格（Alt+P）能否显示，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра не смог открыть файл (%1, %2). Проверьте область просмотра Проводника (Alt+P) или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序没能打开它（%1）。可先确认资源管理器预览窗格（Alt+P）能否显示，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра не смог открыть файл (%1). Проверьте область просмотра Проводника (Alt+P) или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>预览程序（%1）没能打开它（%2）。可先确认资源管理器预览窗格（Alt+P）能否显示，或导出诊断包发给开发者</source>
+        <translation>Обработчик просмотра (%1) не смог открыть файл (%2). Проверьте область просмотра Проводника (Alt+P) или экспортируйте диагностику для разработчика</translation>
+    </message>
+    <message>
+        <source>诊断包已生成，把 WinShun-diagnostics.zip 发给开发者即可</source>
+        <translation>Диагностический архив готов. Отправьте WinShun-diagnostics.zip разработчику.</translation>
     </message>
 </context>
 <context>

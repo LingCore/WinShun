@@ -788,6 +788,7 @@ public:
     // The panel with nothing typed and no filter chosen: every file (as
     // Everything), or nothing until something is (GitHub #321).
     void setPanelListsAll(bool on);
+    void setAutoPanelForContent(bool on) { m_autoPanelForContent = on; }
     int maxRows() const { return m_maxRows; }
     void setMaxRows(int rows);
     int numberKeysLeft() const { return static_cast<int>(m_numberKeysLeft); }
@@ -1995,6 +1996,7 @@ private:
     QString m_updateVersion;
     bool m_pureSearch = false;
     bool m_panelListsAll = true;
+    bool m_autoPanelForContent = false;
     bool m_scopeButton = false;
     bool m_typingAwaited = false; // awaitTyping, and ...
     QString m_awaitedText; // ... the box's text then, trimmed
