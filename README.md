@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.98.0**
+
+- 📊 **表格文件结构化预览**（搜索面板内容详情支持工作表切换与命中单元格高亮）；🖥️ 支持设置**默认打开形态**（小搜索框 / 搜索面板 / 全屏面板）与打开时清空搜索。
+- 🎯 **新增“窗内定位”插件**（经典列表/树直接打拼音定位，`Win+Alt+F` 搜全窗控件）；📄 文本/Markdown 预览支持 `Ctrl+A` 全选与**复制全部**（#755），单列视图支持左右键切文件（#762）。
+- ⚡ **搜索、240 Hz 滚动与设置页全面提速**；✨ 截图悬停框平滑过渡与防闪烁（#761）；🔍 支持 `desktop.ini` 文件夹显示名（#743）、剪贴板“仅选中”（#753）、预览失败一键导出诊断（#764）。
+
+详见 [0.98.0 发布说明](docs/release-notes/v0.98.0.md)。
+
 **0.97.0**
 
 - 🗜️ **空格预览压缩包，直接看到里面有什么**（#739）；🧩 应用的“运行”里也列出收在**托盘里的程序**（#738）。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - 🖱️ **手势能点鼠标、滚滚轮**，手势列表可拖动排序（#721）；Alt + 中键拖动窗口（#717，需手势插件 2.11.0）。
 - 🔎 **能搜 Win顺 自己的数据文件夹**（#714）；修好点预览标题栏后文档一直打不开（#718）。
 
-详见 [0.95.0 发布说明](docs/release-notes/v0.95.0.md)。
-
-**0.94.1**
-
-- 🛠️ **更新、卸载插件不再闪退**（#715，截图与录屏最容易碰到）。
-- 📋 **PPT 里复制的表格单元格能记进剪贴板**，粘回去仍是表格（#711）。
-- 🖱️ **鼠标移向预览时不再换掉内容**（#713）；对话框旁的列表记住“文件夹 / 文件”页签（#708）。
-
-详见 [0.94.1 发布说明](docs/release-notes/v0.94.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.95.0 发布说明](docs/release-notes/v0.95.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.98.0**
+
+- 📊 **Structured table preview** for spreadsheets and CSV in the Content pane; 🖥️ **default open mode** (Search box / Search panel / Fullscreen panel) and clear-on-open setting.
+- 🎯 **New “Find in window” plugin** (type pinyin in classic lists/trees or press `Win+Alt+F` to search any window's controls); 📄 **Ctrl+A select-all & Copy all** for text/Markdown previews (#755) and Left/Right file stepping in single-column views (#762).
+- ⚡ **AVX2 SIMD search, 240 Hz scroll fluency & lazy settings**; ✨ smooth capture hover transitions (#761); 🔍 `desktop.ini` folder display names (#743), clipboard “Select only” (#753), and one-click preview diagnostics export (#764).
+
+See the [0.98.0 release notes](docs/release-notes/v0.98.0.md).
+
 **0.97.0**
 
 - 🗜️ **Space previews an archive and shows what is in it** (#739); the Apps tab “Running” also lists **programs kept in the tray** (#738).
@@ -520,15 +528,7 @@ See the [0.96.0 release notes](docs/release-notes/v0.96.0.md).
 - 🖱️ **Gestures can click and scroll**, and the list is reordered by dragging (#721); Alt + middle-drag moves a window (#717, gestures plugin 2.11.0).
 - 🔎 **WinShun's own data folder can be searched** (#714); a preview no longer sticks after a click on its title bar (#718).
 
-See the [0.95.0 release notes](docs/release-notes/v0.95.0.md).
-
-**0.94.1**
-
-- 🛠️ **Updating or removing a plugin no longer crashes WinShun** (#715, the screenshot plugin most of all).
-- 📋 **Table cells copied in PowerPoint reach the clipboard history** and paste back as a table (#711).
-- 🖱️ **Heading for a preview no longer swaps it** (#713); the file dialog bar keeps your Folders / Files tab (#708).
-
-See the [0.94.1 release notes](docs/release-notes/v0.94.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.95.0 release notes](docs/release-notes/v0.95.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
