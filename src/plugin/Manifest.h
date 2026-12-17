@@ -27,8 +27,9 @@ inline constexpr const char* kProtocolVersion = "1";
 struct Text {
     QString zh;
     QString en;
-    bool isEmpty() const noexcept { return zh.isEmpty() && en.isEmpty(); }
-    QString pick(const QString& locale) const; // the locale's, else the other one
+    QString ru {};
+    bool isEmpty() const noexcept { return zh.isEmpty() && en.isEmpty() && ru.isEmpty(); }
+    QString pick(const QString& locale) const; // the locale's, else fallback
     friend bool operator==(const Text&, const Text&) = default;
 };
 

@@ -37,10 +37,12 @@ QString localPath(const QString& source)
 // A string, or {zh, en}.
 Text textOf(const QJsonValue& value)
 {
-    if (value.isString())
-        return Text {value.toString(), value.toString()};
+    if (value.isString()) {
+        const QString s = value.toString();
+        return Text {s, s, s};
+    }
     const QJsonObject o = value.toObject();
-    return Text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString()};
+    return Text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString(), o.value(u"ru"_s).toString()};
 }
 
 QStringList stringsOf(const QJsonValue& value)

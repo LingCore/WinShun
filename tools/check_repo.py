@@ -50,6 +50,7 @@ API_USERS = {
             "src/capture/KeyStream.cpp": "while a recording shows keys",
             "src/expander-plugin/Engine.cpp": "the plugin's purpose",
             "src/service/InputListener.cpp": "plain keys over an administrator's window",
+            "src/window-find-plugin/FocusWatch.cpp": "while a list control has focus",
         },
     ),
     "AttachThreadInput": (
@@ -68,6 +69,7 @@ API_USERS = {
             "src/app/platform/SelectionMark.cpp": "a bare overlay",
             "src/app/platform/WindowEffects.cpp": "the one place that decides it",
             "src/topmost-plugin/Border.cpp": "a bare overlay",
+            "src/window-find-plugin/HighlightMark.cpp": "a bare overlay",
         },
     ),
     "WDA_EXCLUDEFROMCAPTURE": (

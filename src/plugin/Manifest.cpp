@@ -17,9 +17,11 @@ namespace ws::plugin {
 
 QString Text::pick(const QString& locale) const
 {
-    if (locale.startsWith(u"en"_s) || locale.startsWith(u"ru"_s))
-        return en.isEmpty() ? zh : en;
-    return zh.isEmpty() ? en : zh;
+    if (locale.startsWith(u"ru"_s))
+        return !ru.isEmpty() ? ru : (!en.isEmpty() ? en : zh);
+    if (locale.startsWith(u"en"_s))
+        return !en.isEmpty() ? en : (!zh.isEmpty() ? zh : ru);
+    return !zh.isEmpty() ? zh : (!en.isEmpty() ? en : ru);
 }
 
 namespace {
@@ -121,13 +123,15 @@ std::optional<Text> readText(const QJsonValue& value, const QString& where, Chec
 {
     if (value.isUndefined() || value.isNull())
         return std::nullopt;
-    if (value.isString())
-        return Text {value.toString(), value.toString()};
+    if (value.isString()) {
+        const QString s = value.toString();
+        return Text {s, s, s};
+    }
     if (value.isObject()) {
         const QJsonObject o = value.toObject();
-        Text text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString()};
+        Text text {o.value(u"zh"_s).toString(), o.value(u"en"_s).toString(), o.value(u"ru"_s).toString()};
         if (text.isEmpty()) {
-            check.fail(where + u" 要有 zh 或 en"_s);
+            check.fail(where + u" 要有 zh、en 或 ru"_s);
             return std::nullopt;
         }
         return text;

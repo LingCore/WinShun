@@ -1,0 +1,95 @@
+{
+  "manifest": 1,
+  "id": "winshun.window-find",
+  "name": {"zh": "窗内定位", "en": "Find in window", "ru": "Поиск в окне"},
+  "version": "1.0.0",
+  "description": {
+    "zh": "在经典列表和树形控件里直接打拼音定位条目，或按 Win+Alt+F 用拼音搜索任意活动窗口的按钮、标签页、列表项、开关与输入框，实时高亮框选目标并一键定位或操作",
+    "en": "Type directly in classic list and tree controls to locate items, or press Win+Alt+F in any window to search its tabs, buttons, list items, switches and inputs with a live accent highlight",
+    "ru": "Набирайте текст прямо в классических списках и деревьях для быстрого перехода или нажмите Win+Alt+F в любом окне для поиска вкладок, кнопок, пунктов, переключателей и полей с живой подсветкой"
+  },
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.46.0",
+  "runtime": {"mode": "resident", "program": "WinShunWindowFind.exe", "start": "eager", "sandbox": "normal", "timeoutMs": 1500, "idleExitSec": 0, "memoryMB": 64},
+  "permissions": ["elevated", "ui"],
+  "commands": [{
+    "id": "window-find",
+    "keyword": ["窗内", "定位", "wf", "окно"],
+    "title": {"zh": "窗内定位", "en": "Find in window", "ru": "Поиск в окне"},
+    "description": {
+      "zh": "搜索上一个窗口的控件，或暂停/恢复列表直接打字定位",
+      "en": "Search controls in the previous window, or pause/resume list type-to-locate",
+      "ru": "Найти элементы в предыдущем окне или приостановить/возобновить ввод в списках"
+    },
+    "icon": "ph:crosshair-simple",
+    "hint": {
+      "zh": "Enter 搜上一个窗口，或暂停列表打字",
+      "en": "Enter to search the previous window or toggle list typing",
+      "ru": "Enter — поиск в предыдущем окне или пауза ввода в списках"
+    }
+  }],
+  "settings": [
+    {
+      "key": "hotkey",
+      "type": "hotkey",
+      "title": {
+        "zh": "搜索当前活动窗口的控件",
+        "en": "Search controls in the active window",
+        "ru": "Поиск элементов в активном окне"
+      },
+      "hint": {
+        "zh": "在任意窗口按下后用拼音或名称搜索标签页、按钮、列表项、开关与输入框；留空就不用快捷键",
+        "en": "Press in any window to search its tabs, buttons, list items, switches and inputs; leave empty for no shortcut",
+        "ru": "Нажмите в любом окне для поиска вкладок, кнопок, списков, переключателей и полей; оставьте пустым, чтобы отключить"
+      },
+      "default": "Win+Alt+F"
+    },
+    {
+      "key": "listTyping",
+      "type": "bool",
+      "title": {
+        "zh": "在列表和树形控件里直接打字定位",
+        "en": "Type directly in list and tree controls",
+        "ru": "Быстрый ввод прямо в списках и деревьях"
+      },
+      "hint": {
+        "zh": "焦点在经典列表或树形控件（SysListView32、SysTreeView32、ListBox 等）时，直接打拼音或字母即可筛选定位；资源管理器、桌面和文件对话框交由 Win顺 本体处理",
+        "en": "When focus is in a classic list or tree control (SysListView32, SysTreeView32, ListBox), typing letters or pinyin locates items immediately; Explorer, Desktop and file dialogs stay with WinShun",
+        "ru": "Когда фокус в классическом списке или дереве (SysListView32, SysTreeView32, ListBox), набор букв сразу фильтрует и выделяет элементы; Проводник, Рабочий стол и диалоги файлов остаются за WinShun"
+      },
+      "default": true
+    },
+    {
+      "key": "highlight",
+      "type": "bool",
+      "title": {
+        "zh": "给当前命中的控件加强调色高亮框",
+        "en": "Draw an accent frame over the highlighted control",
+        "ru": "Подсвечивать выбранный элемент рамкой"
+      },
+      "hint": {
+        "zh": "用上下键或鼠标挑结果时，在原窗口对应条目或按钮上画一圈强调色细线，所见即所得",
+        "en": "Shows a thin accent outline on the matching item or button in the target window as you move through results",
+        "ru": "Рисует тонкую акцентную рамку вокруг выбранного пункта или кнопки в целевом окне"
+      },
+      "default": true
+    },
+    {
+      "key": "exclude",
+      "type": "text",
+      "title": {
+        "zh": "这些程序里不自动触发列表打字",
+        "en": "Do not auto-trigger list typing in these programs",
+        "ru": "Не перехватывать ввод в списках этих программ"
+      },
+      "hint": {
+        "zh": "程序名用分号隔开；主动按快捷键搜整窗仍可用",
+        "en": "Program names separated by semicolons; the whole-window shortcut still works",
+        "ru": "Имена процессов через точку с запятой; глобальная горячая клавиша по-прежнему работает"
+      },
+      "default": "Everything.exe;TOTALCMD.EXE;TOTALCMD64.EXE;dopus.exe"
+    }
+  ]
+}
