@@ -18,6 +18,7 @@
 #include "SystemCatalog.h"
 #include "SwitchCommand.h"
 #include "ShareLister.h"
+#include "ShellDisplayName.h"
 #include "TextUtil.h"
 #include "Unc.h"
 #include "Win32Util.h"
@@ -564,7 +565,8 @@ SearchResult fromIndex(const FileIndex& index, EntryId id)
     const EntryScan& e = index.scan(id);
     SearchResult r;
     r.created = knownTime(index.created(id));
-    r.name = wtf8::toQString(index.name(e));
+    const std::string_view shown = e.isDir() ? index.displayName(id) : std::string_view {};
+    r.name = wtf8::toQString(shown.empty() ? index.name(e) : shown);
     r.path = index.path(id);
     r.isDir = e.isDir();
     if (const FileSize size = e.isDir() ? kUnknownSize : index.size(id); size != kUnknownSize)
@@ -599,7 +601,7 @@ SearchResults fromHits(const FileIndex& index, const std::vector<NameHit>& hits,
             const EntryScan& e = index.scan(id);
             SearchResult& row = out[i];
             row.created = knownTime(index.created(id));
-            row.name = wtf8::toQString(index.name(e));
+            const QString diskName = wtf8::toQString(index.name(e));
             if (e.parent == kNoEntry) {
                 row.path = index.path(id);
             } else {
@@ -610,10 +612,12 @@ SearchResults fromHits(const FileIndex& index, const std::vector<NameHit>& hits,
                     if (!slot.prefix.endsWith(u'\\'))
                         slot.prefix.append(u'\\');
                 }
-                row.path.reserve(slot.prefix.size() + row.name.size());
+                row.path.reserve(slot.prefix.size() + diskName.size());
                 row.path = slot.prefix;
-                row.path += row.name;
+                row.path += diskName;
             }
+            const std::string_view shown = e.isDir() ? index.displayName(id) : std::string_view {};
+            row.name = shown.empty() ? diskName : wtf8::toQString(shown);
             row.isDir = e.isDir();
             if (const FileSize size = e.isDir() ? kUnknownSize : index.size(id); size != kUnknownSize)
                 row.size = static_cast<std::int64_t>(unpackSize(size));
@@ -644,6 +648,10 @@ SearchResult fromDisk(const QString& path, const RecentOnDisk::Item& item)
     if (r.name.isEmpty())
         r.name = r.path;
     r.isDir = item.isDir;
+    if (r.isDir) {
+        if (const QString shown = shellname::folderDisplayName(r.path); !shown.isEmpty())
+            r.name = shown;
+    }
     r.recent = true;
     r.modified = item.modified;
     r.created = item.created;
@@ -881,17 +889,19 @@ qsizetype promoteHistory(SearchResults& results, const SearchEngine::Request& re
                 continue; // apps and places rank by their own rules (searchApps, searchPlaces)
             if (!fits(path))
                 continue;
-            if (matcher.matchPath(path, false) < 0 && matcher.matchPath(path, true) < 0)
-                continue; // cheap name check before scanning results or asking the disk
             const auto it = std::find_if(results.begin(), results.end(),
                 [&](const SearchResult& r) { return pathtext::samePath(r.path, path); });
             if (it != results.end()) {
+                if (it->fuzzy && matcher.matchPath(path, false) < 0 && matcher.matchPath(path, true) < 0)
+                    continue;
                 SearchResult r = *it;
                 r.recent = true;
                 results.erase(it);
                 round.emplace_back(std::move(r));
                 continue;
             }
+            if (matcher.matchPath(path, false) < 0 && matcher.matchPath(path, true) < 0)
+                continue; // cheap name check before asking the disk
             round.emplace_back(path);
             paths.push_back(path);
         }
@@ -968,8 +978,19 @@ SearchResults::iterator exactFirst(SearchResults::iterator begin, SearchResults:
     // the index or the live directory listing selected the best hits.
     if (matcher.isSuffixQuery())
         begin = std::stable_partition(begin, end, [](const SearchResult& r) { return r.exact; });
-    const auto exactEnd = std::stable_partition(
-        begin, end, [&](const SearchResult& r) { return !r.fuzzy && matcher.isExactName(r.name, r.isDir); });
+    const auto isExactRow = [&](const SearchResult& r) {
+        if (r.fuzzy)
+            return false;
+        if (matcher.isExactName(r.name, r.isDir))
+            return true;
+        if (r.isDir && !r.path.isEmpty()) {
+            const qsizetype slash = r.path.lastIndexOf(u'\\');
+            if (slash >= 0 && slash + 1 < r.path.size())
+                return matcher.isExactName(QStringView(r.path).mid(slash + 1), true);
+        }
+        return false;
+    };
+    const auto exactEnd = std::stable_partition(begin, end, isExactRow);
     if (!preferred.empty()) {
         std::stable_partition(begin, exactEnd, [&](const SearchResult& r) {
             return !r.isDir && !r.isApp() && preferred.hasName(wtf8::fromUtf16(wtf8::view(r.name)));

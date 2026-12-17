@@ -343,6 +343,11 @@ public:
     MatchResult matchDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
         SkipReason& reason, bool checkExcluded = true, bool skipFuzzyScore = false,
         bool skipPreVerifiedRegex = false) const;
+    // Matches `entry` using a folder's Shell display name (GitHub #743) in
+    // place of its on-disk name, reusing every filter, folder-segment,
+    // condition, and hidden-folder check.
+    MatchResult matchAliasDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
+        std::string_view aliasName, bool aliasHasHan, SkipReason& reason, bool checkExcluded = true) const;
     bool hasExcludedFiles() const noexcept;
     // Matches a full path that is not (necessarily) in the index, e.g. history.
     int matchPath(const QString& fullPath, bool isDir, FileTime modified = 0, FileSize size = kUnknownSize) const;
@@ -366,7 +371,8 @@ public:
 private:
     // matchDetailed() but for ParsedQuery::hiddenFolders.
     MatchResult matchShownDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
-        SkipReason& reason, bool checkExcluded, bool skipFuzzyScore, bool skipPreVerifiedRegex) const;
+        SkipReason& reason, bool checkExcluded, bool skipFuzzyScore, bool skipPreVerifiedRegex,
+        std::string_view overrideName = {}, bool overrideHan = false) const;
 
     bool m_invalid = false;
     bool m_suffixQuery = false;

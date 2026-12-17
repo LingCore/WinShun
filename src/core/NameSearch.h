@@ -128,6 +128,9 @@ struct NameSearchOptions {
     // Win顺's own folders (UnderOwn), left out: a list with nothing typed
     // would be its clipboard pictures and logs. Not owned; null: none.
     const OwnFolders* leaveOut = nullptr;
+    // Also match folders against their sparse Windows Shell display names
+    // (desktop.ini LocalizedResourceName, GitHub #743).
+    bool matchDisplayNames = true;
 };
 
 struct NameSearchOutput {

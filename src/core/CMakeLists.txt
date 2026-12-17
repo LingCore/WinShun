@@ -74,6 +74,7 @@ qt_add_library(wscore STATIC
     ShareReach.cpp ShareReach.h
     ShareRetry.h
     ShareWidth.cpp ShareWidth.h
+    ShellDisplayName.cpp ShellDisplayName.h
     HotkeySteps.h
     PasteKeys.h
     ShortcutAgain.h

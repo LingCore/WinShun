@@ -1128,7 +1128,7 @@ struct NameOrder {
     {
         if (a.id == b.id)
             return false;
-        const int c = compareNames(index.name(a.id), index.name(b.id));
+        const int c = compareNames(index.displayNameOrName(a.id), index.displayNameOrName(b.id));
         if (c != 0)
             return descending ? c > 0 : c < 0;
         return a.id < b.id;
@@ -2136,14 +2136,166 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     return output;
 }
 
+template <typename Order>
+void mergeDisplayNameHits(const FileIndex& index, const NameMatcher& matcher, const NameSearchOptions& options,
+    const Order& order, NameSearchOutput& output)
+{
+    const auto aliases = index.displayNames();
+    if (aliases.empty() || options.skipMode == NameSearchOptions::SkipMode::OnlyExcludedFiles)
+        return;
+
+    const std::size_t slotCount = index.slotCount();
+    const EntryFilter& filter = options.filter;
+    UnderAny under(index, filter.folders);
+    std::optional<UnderAny> typeScope;
+    if (!options.typeFolders.empty())
+        typeScope.emplace(index, options.typeFolders);
+    std::optional<UnderAny> withinScope;
+    if (!options.within.empty())
+        withinScope.emplace(index, options.within);
+    std::optional<UnderOwn> leftOut;
+    if (options.leaveOut)
+        leftOut.emplace(index, *options.leaveOut);
+    const std::vector<EntryId> insideOf
+        = options.insideFirst == kNoEntry ? std::vector<EntryId>() : std::vector<EntryId> {options.insideFirst};
+    std::optional<UnderAny> inside;
+    if (!insideOf.empty())
+        inside.emplace(index, insideOf);
+
+    const bool bySize = options.order.key == SortKey::Size;
+    std::shared_ptr<const std::vector<FileSize>> folderSizes;
+    const bool checkExcluded
+        = matcher.hasExcludedFiles() && options.skipMode != NameSearchOptions::SkipMode::OnlyHiddenFolders;
+    const bool apart = options.kindsApart && !options.foldersOnly;
+    if (options.tally && output.typeCounts.types.size() < options.tally->types.size())
+        output.typeCounts.types.resize(options.tally->types.size(), 0);
+
+    NameMatcher::Folders seen;
+    bool hitsChanged = false;
+    for (const FileIndex::DisplayName& alias : aliases) {
+        if (alias.id >= slotCount)
+            continue;
+        const EntryScan& e = index.scan(alias.id);
+        if (!e.isDir() || (e.flags & (EntryFlag::Deleted | EntryFlag::Root)))
+            continue;
+        const FileTime modified = knownTime(index.modified(alias.id));
+        if (filter.any()) {
+            if (!filter.fits(modified, kUnknownSize, true))
+                continue;
+            if (!filter.folders.empty() && !under(e))
+                continue;
+            if (filter.directIn != kNoEntry && e.parent != filter.directIn)
+                continue;
+        }
+        if (typeScope && !(*typeScope)(e))
+            continue;
+        if (withinScope && !std::ranges::binary_search(options.within, alias.id) && !(*withinScope)(e))
+            continue;
+        if (leftOut && (e.flags & EntryFlag::LowPriority) && (*leftOut)(alias.id))
+            continue;
+
+        NameMatcher::SkipReason aliasSkip = NameMatcher::SkipReason::None;
+        const NameMatcher::MatchResult aliasMatch = matcher.matchAliasDetailed(
+            index, e, seen, alias.id, alias.name, alias.hasHan, aliasSkip, checkExcluded);
+        if (!aliasMatch.matched())
+            continue;
+
+        NameMatcher::SkipReason diskSkip = NameMatcher::SkipReason::None;
+        const NameMatcher::MatchResult diskMatch
+            = matcher.matchDetailed(index, e, seen, alias.id, diskSkip, checkExcluded, false, false);
+
+        bool diskCounted = false;
+        if (options.skipMode == NameSearchOptions::SkipMode::Shown) {
+            if (aliasSkip == NameMatcher::SkipReason::HiddenFolder) {
+                if (!diskMatch.matched() || diskSkip != NameMatcher::SkipReason::HiddenFolder)
+                    ++output.hiddenFolderMatches;
+                continue;
+            }
+            if (aliasSkip == NameMatcher::SkipReason::ExcludedFile)
+                continue;
+            diskCounted = diskMatch.matched() && diskSkip == NameMatcher::SkipReason::None;
+        } else {
+            if (aliasSkip != NameMatcher::SkipReason::HiddenFolder)
+                continue;
+            diskCounted = diskMatch.matched() && diskSkip == NameMatcher::SkipReason::HiddenFolder;
+        }
+
+        if (!diskCounted) {
+            ++output.totalMatches;
+            if (options.tally) {
+                output.typeCounts.all = output.totalMatches;
+                ++output.typeCounts.folders;
+            }
+        }
+        if (options.countOnly)
+            continue;
+
+        NameHit hit {.id = alias.id,
+            .score = aliasMatch.score + staticBonus(e) - std::min(index.depth(alias.id), 12),
+            .modified = modified > options.trustedUntil ? FileTime {0} : modified,
+            .inside = inside ? (*inside)(e) : false,
+            .fuzzy = aliasMatch.fuzzy,
+            .exactSuffix = false,
+            .size = kUnknownSize};
+        if (bySize) {
+            if (!folderSizes)
+                folderSizes = index.cachedFolderSizes();
+            if (folderSizes && alias.id < folderSizes->size())
+                hit.size = (*folderSizes)[alias.id];
+        }
+
+        const auto existing = std::ranges::find_if(output.hits, [&](const NameHit& h) { return h.id == hit.id; });
+        if (existing != output.hits.end()) {
+            if (order(hit, *existing)) {
+                *existing = hit;
+                hitsChanged = true;
+            }
+        } else {
+            output.hits.push_back(hit);
+            hitsChanged = true;
+        }
+    }
+
+    if (!hitsChanged)
+        return;
+
+    if (apart) {
+        std::vector<NameHit> files;
+        std::vector<NameHit> folders;
+        files.reserve(output.hits.size());
+        for (const NameHit& h : output.hits) {
+            if (index.scan(h.id).isDir())
+                folders.push_back(h);
+            else
+                files.push_back(h);
+        }
+        keepBest(folders, options.limit, order);
+        output.hits.clear();
+        output.hits.reserve(files.size() + folders.size());
+        output.hits.insert(output.hits.end(), files.begin(), files.end());
+        output.hits.insert(output.hits.end(), folders.begin(), folders.end());
+        std::inplace_merge(output.hits.begin(), output.hits.end() - static_cast<std::ptrdiff_t>(folders.size()),
+            output.hits.end(), order);
+    } else {
+        keepBest(output.hits, options.limit, order);
+    }
+}
+
 template <typename MakeOrder>
 NameSearchOutput searchIn(const FileIndex& index, const NameMatcher& matcher, const NameSearchOptions& options,
     WorkerPool& pool, const std::function<bool()>& isCancelled, MakeOrder&& makeOrder)
 {
-    if (options.insideFirst == kNoEntry)
-        return search(index, matcher, options, pool, isCancelled, makeOrder);
-    return search(index, matcher, options, pool, isCancelled,
-        [&makeOrder](const FileIndex& i) { return InsideFirst<decltype(makeOrder(i))> {makeOrder(i)}; });
+    if (options.insideFirst == kNoEntry) {
+        NameSearchOutput out = search(index, matcher, options, pool, isCancelled, makeOrder);
+        if (!out.cancelled && options.matchDisplayNames && index.hasDisplayNames())
+            mergeDisplayNameHits(index, matcher, options, makeOrder(index), out);
+        return out;
+    }
+    auto wrapped = [&makeOrder](const FileIndex& i) { return InsideFirst<decltype(makeOrder(i))> {makeOrder(i)}; };
+    NameSearchOutput out = search(index, matcher, options, pool, isCancelled, wrapped);
+    if (!out.cancelled && options.matchDisplayNames && index.hasDisplayNames())
+        mergeDisplayNameHits(index, matcher, options, wrapped(index), out);
+    return out;
 }
 
 } // namespace
