@@ -6,6 +6,7 @@
 
 | 文件夹 | 改什么时跑 | 影响 |
 |---|---|---|
+| [`file-search`](../../.codex/skills/verify-winshun/SKILL.md) | 文件名搜索、后缀排序、切换搜索范围和筛选 | 桌面 |
 | `archive-plugin` | 压缩包搜索插件、`src/archive-reader` | 无 |
 | `semantic-plugin` | 按意思找：`empty`（没有文件时说什么）、`keep`（更新后索引还在）、`status`（建索引的进度）；`fake_embeddings.py` 是假的模型服务，也给 `wsbench --semantic` 用 | 无 |
 | `table-ocr` | “复制为表格”的识别；`corpus.py` 造样本，`score.py` 打分 | 无 |
