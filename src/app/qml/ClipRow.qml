@@ -98,7 +98,7 @@ Item {
     readonly property real formulaLetters: formula ? Math.min(titleSize, Math.max(metrics.uiCaption,
                                                          lookLetters * (textRoom - noteRoom - noteGap) / formulaWidth)) : 0
     readonly property real formulaFit: formulaLetters / lookLetters
-    readonly property real formulaNeeded: Math.ceil(formulaHeight * formulaFit) + 12 + detailRoom
+    readonly property real formulaNeeded: formula ? Math.ceil(formulaHeight * formulaFit) + 12 + detailRoom : 0
     readonly property real formulaShownFit: formula ? Math.max(0, Math.min(formulaFit, (height - 12 - detailRoom) / formulaHeight)) : 0
     readonly property int formulaShownWidth: Math.floor(formulaWidth * formulaShownFit)
     readonly property int formulaShownHeight: Math.floor(formulaHeight * formulaShownFit)
@@ -317,6 +317,15 @@ Item {
 
                 readonly property real dpr: row.dpr
                 readonly property bool ready: status === Image.Ready && implicitWidth > 0
+                // Keep sourceSize invariant across text <-> picture delegate reuse so Qt
+                // never cancels/re-requests intermediate 32x32, 108x32, or 32x68 sizes.
+                readonly property bool smallThumb: row.pictureSize === "small" && !row.simple
+                readonly property int thumbW: smallThumb ? row.iconSize
+                    : row.pictureSize === "large" ? 208
+                    : row.pictureSize === "small" ? Math.round(iconSlot.smallHeight * 1.6) : 108
+                readonly property int thumbH: smallThumb ? row.iconSize
+                    : row.pictureSize === "large" ? 130
+                    : row.pictureSize === "small" ? iconSlot.smallHeight : 68
 
                 // Scaled once, when loaded, to fit the slot (sourceSize: both
                 // set, the aspect kept), then drawn pixel for pixel, on whole
@@ -336,8 +345,7 @@ Item {
                 // An image provider: sourceSize in logical pixels (Qt asks
                 // for it times the device pixel ratio); the implicit size is
                 // its pixels over the ratio.
-                sourceSize.width: parent.width
-                sourceSize.height: parent.height
+                sourceSize: Qt.size(thumbW, thumbH)
                 asynchronous: true
                 autoTransform: true
                 smooth: false
@@ -436,7 +444,7 @@ Item {
                 width: row.noteRoom
                 height: row.upToPixel(implicitHeight)
                 text: row.formula ? row.title : ""
-                textFormat: Text.StyledText // escaped in C++
+                textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // escaped in C++
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 color: Theme.text
@@ -488,7 +496,7 @@ Item {
             width: parent.width
             height: row.upToPixel(implicitHeight)
             text: row.title
-            textFormat: Text.StyledText // highlighted; escaped in C++
+            textFormat: row.title.indexOf("<") < 0 && row.title.indexOf("&") < 0 ? Text.PlainText : Text.StyledText // highlighted; escaped in C++
             elide: Text.ElideRight
             wrapMode: row.wrapped ? Text.Wrap : Text.NoWrap
             maximumLineCount: row.wrapped ? 2 : 1
@@ -621,8 +629,9 @@ Item {
         readonly property RowAction hovered: row.actions !== null ? row.actions.hovered : null
         readonly property bool onKeys: !hovered && numberSlot.visible && numberSlot.opacity > 0
                                        && (row.hint > 0 || row.hintLetter.length > 0) && area.containsMouse && !area.pressed // (a hover handler under the area gets no hover)
-                                       && numberSlot.contains(numberSlot.mapFromItem(area, area.mouseX, area.mouseY))
+                                       && area.mouseX >= numberSlot.x && area.mouseX < numberSlot.x + numberSlot.width
         readonly property bool onMark: !hovered && !onKeys && pastedMark.visible && area.containsMouse && !area.pressed
+                                       && area.mouseX >= iconSlot.x - 2 && area.mouseX <= iconSlot.x + iconSlot.width + 10
                                        && pastedMark.contains(pastedMark.mapFromItem(area, area.mouseX, area.mouseY))
         target: hovered ? hovered : onKeys ? numberSlot : onMark ? pastedMark : null
         text: hovered ? hovered.tip

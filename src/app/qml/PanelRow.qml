@@ -80,7 +80,15 @@ Item {
 
     // As ResultRow's: the whole name and folder (NameTip) when either is cut.
     function cut(shown: string, whole: string): bool {
-        return shown.split("…").length > whole.split("…").length
+        let a = 0
+        for (let i = shown.indexOf("…"); i >= 0; i = shown.indexOf("…", i + 1))
+            ++a
+        if (a === 0)
+            return false
+        let b = 0
+        for (let j = whole.indexOf("…"); j >= 0; j = whole.indexOf("…", j + 1))
+            ++b
+        return a > b
     }
     readonly property bool nameCut: title.truncated || cut(title.text, name)
     readonly property bool folderCut: pathWidth > 0 && folderText.truncated
@@ -184,10 +192,11 @@ Item {
         width: Math.max(0, row.nameWidth - 28)
         y: row.onPixel((row.height - height) / 2)
         opacity: row.offline || row.missing ? 0.6 : 1
-        text: row.results && !row.isApp // the end kept, matches or none (see ResultRow)
+        readonly property string renderedText: row.results && !row.isApp // the end kept, matches or none (see ResultRow)
               ? row.results.elidedHtml(row.name, row.nameMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
               : row.nameHtml
-        textFormat: Text.StyledText
+        text: renderedText
+        textFormat: renderedText.indexOf("<") < 0 && renderedText.indexOf("&") < 0 ? Text.PlainText : Text.StyledText
         elide: Text.ElideRight
         maximumLineCount: 1
         color: Theme.text

@@ -121,6 +121,7 @@ Item {
                 view: flick
                 viewY: preview.parentTop + preview.y + flick.y
                 itemY: content.y
+                dpr: preview.dpr
                 pixelBias: 0.02
             }
 

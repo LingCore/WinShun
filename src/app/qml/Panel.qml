@@ -1377,6 +1377,7 @@ Item {
                 view: list
                 viewY: list.y
                 itemY: panelHighlight.y
+                dpr: panel.dpr
             }
             Hook {
                 anchors.fill: parent
@@ -1444,6 +1445,7 @@ Item {
                 view: list
                 viewY: list.y
                 itemY: panelRow.y
+                dpr: panel.dpr
             }
             onClicked: (index, modifiers) => panel.rowClicked(index, modifiers)
             onDoubleClicked: (index, modifiers) => panel.rowDoubleClicked(index, modifiers)

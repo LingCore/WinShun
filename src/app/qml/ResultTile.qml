@@ -33,7 +33,13 @@ Item {
     readonly property bool wantsTip: area.containsMouse && !area.pressed
     // The name or folder shown shortened (elidedHtml puts in a "…" of its own):
     // its tip comes with 外观 › 悬停提示 off too (NameTip).
-    readonly property bool cut: title.truncated || title.text.split("…").length > name.split("…").length || place.truncated
+    function countEllipses(s: string): int {
+        let count = 0
+        for (let at = s.indexOf("…"); at >= 0; at = s.indexOf("…", at + 1))
+            ++count
+        return count
+    }
+    readonly property bool cut: title.truncated || countEllipses(title.text) > countEllipses(name) || place.truncated
     signal clicked(int index, int modifiers)
     signal doubleClicked(int index, int modifiers)
     signal menuRequested(int index, point globalPos, int modifiers)
@@ -64,6 +70,11 @@ Item {
     }
     onWantsTipChanged: offerTip()
     onPathChanged: dropTip()
+    GridView.onPooled: {
+        tile.visible = false
+        dropTip()
+    }
+    GridView.onReused: tile.visible = true
     Component.onDestruction: dropTip()
 
     Rectangle {

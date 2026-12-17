@@ -6,7 +6,9 @@
 #include <QCache>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QImageReader>
+#include <QList>
 #include <QMutex>
 #include <QPainter>
 #include <QRunnable>
@@ -19,12 +21,17 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
 namespace ws {
 
 namespace {
+
+struct InFlight {
+    QList<PooledImageResponse::Handle> waiters;
+};
 
 // What is kept between requests. Never destroyed: at exit a thread may still
 // be decoding, and nothing should wait for it.
@@ -33,9 +40,22 @@ struct Store {
     // 32 MB: about 480 pictures at 150 % (162 x 102 px, 66 KB each), 130
     // large ones (312 x 195). Rows scrolled back to come from here.
     QCache<QString, QImage> images {32 * 1024 * 1024};
+    QHash<QString, std::shared_ptr<InFlight>> inFlight; // deduplicates concurrent decodes of the same key
     QThreadPool pool;
     std::atomic<int> order {0}; // the newest request runs first
 };
+
+// Normalize to a D3D11-native BGRA format on the worker thread so Qt's render
+// thread uploads the texture directly without copying/premultiplying.
+QImage toGpuFriendly(QImage image)
+{
+    if (image.isNull())
+        return image;
+    const QImage::Format fmt = image.format();
+    if (fmt != QImage::Format_ARGB32_Premultiplied && fmt != QImage::Format_RGB32)
+        image.convertTo(QImage::Format_ARGB32_Premultiplied);
+    return image;
+}
 
 Store& store()
 {
@@ -178,28 +198,51 @@ QQuickImageResponse* ClipThumbnailProvider::requestImageResponse(const QString& 
     }
     const QString key = id + u'@' + QString::number(requestedSize.width()) + u'x' + QString::number(requestedSize.height());
     Store& s = store();
+    std::shared_ptr<InFlight> flight;
     {
         QMutexLocker lock(&s.mutex);
         if (const QImage* kept = s.images.object(key)) {
             response->finish(*kept); // Qt picks this up although it came before it listened
             return response;
         }
+        if (const auto it = s.inFlight.find(key); it != s.inFlight.end()) {
+            it.value()->waiters.append(response->handle());
+            return response;
+        }
+        flight = std::make_shared<InFlight>();
+        flight->waiters.append(response->handle());
+        s.inFlight.insert(key, flight);
     }
-    s.pool.start(QRunnable::create([response = response->handle(), path, requestedSize, key, ink] {
-                     if (response.cancelled()) {
-                         response.finish({});
-                         return;
+    s.pool.start(QRunnable::create([flight, path, requestedSize, key, ink] {
+                     Store& s = store();
+                     {
+                         QMutexLocker lock(&s.mutex);
+                         const bool allCancelled = std::ranges::all_of(flight->waiters,
+                             [](const PooledImageResponse::Handle& h) { return h.cancelled(); });
+                         if (allCancelled) {
+                             s.inFlight.remove(key);
+                             auto waiters = std::move(flight->waiters);
+                             lock.unlock();
+                             for (auto& h : waiters)
+                                 h.finish({});
+                             return;
+                         }
                      }
                      QString error;
                      QImage image = decode(path, requestedSize, &error);
                      if (!image.isNull() && ink.isValid())
                          image = inked(image, ink);
-                     if (!image.isNull()) {
-                         Store& s = store();
+                     image = toGpuFriendly(std::move(image));
+                     QList<PooledImageResponse::Handle> waiters;
+                     {
                          QMutexLocker lock(&s.mutex);
-                         s.images.insert(key, new QImage(image), std::max<qsizetype>(1, image.sizeInBytes()));
+                         if (!image.isNull())
+                             s.images.insert(key, new QImage(image), std::max<qsizetype>(1, image.sizeInBytes()));
+                         s.inFlight.remove(key);
+                         waiters = std::move(flight->waiters);
                      }
-                     response.finish(std::move(image), std::move(error));
+                     for (auto& h : waiters)
+                         h.finish(image, error);
                  }),
         s.order.fetch_add(1, std::memory_order_relaxed));
     return response;

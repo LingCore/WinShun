@@ -11,7 +11,48 @@ Item {
     id: bar
 
     property ClipRow host: null // the row it is lent to; null: put away
-    readonly property real dpr: Screen.devicePixelRatio
+    property real dpr: 1 // passed from ClipboardPage (GitHub #111)
+
+    // Keep button state sticky across host -> null -> nextHost handoffs so
+    // RowAction buttons and their Row layout do not toggle visibility/reflow on every hover flip.
+    property bool cachedRowButtons: true
+    property bool cachedDense: false
+    property bool cachedMovable: false
+    property bool cachedClickToPaste: false
+    property bool cachedPinned: false
+    property string cachedPasteTip: qsTranslate("ClipRow", "粘贴")
+    property string cachedPreviewShortcut: "Alt+P"
+    property string cachedPinShortcut: "Ctrl+P"
+
+    function syncFromHost() {
+        if (!host)
+            return
+        cachedRowButtons = host.rowButtons
+        cachedDense = host.metrics.dense
+        cachedMovable = host.movable
+        cachedClickToPaste = host.clickToPaste
+        cachedPinned = host.pinned
+        cachedPasteTip = host.pasteTip
+        cachedPreviewShortcut = host.previewShortcut
+        cachedPinShortcut = host.pinShortcut
+    }
+    onHostChanged: syncFromHost()
+
+    Connections {
+        target: bar.host
+        function onRowButtonsChanged() { bar.cachedRowButtons = bar.host.rowButtons }
+        function onMetricsChanged() { bar.cachedDense = bar.host.metrics.dense }
+        function onMovableChanged() { bar.cachedMovable = bar.host.movable }
+        function onClickToPasteChanged() { bar.cachedClickToPaste = bar.host.clickToPaste }
+        function onPinnedChanged() { bar.cachedPinned = bar.host.pinned }
+        function onPasteTipChanged() { bar.cachedPasteTip = bar.host.pasteTip }
+        function onPreviewShortcutChanged() { bar.cachedPreviewShortcut = bar.host.previewShortcut }
+        function onPinShortcutChanged() { bar.cachedPinShortcut = bar.host.pinShortcut }
+    }
+    Connections {
+        target: bar.host ? bar.host.metrics : null
+        function onDenseChanged() { if (bar.host) bar.cachedDense = bar.host.metrics.dense }
+    }
 
     // For the row: the room the buttons take and the button the mouse rests
     // on (its HoverTip); its handle held, it tells the row (ClipRow.handleHeld).
@@ -37,8 +78,8 @@ Item {
             id: moveAction
             dpr: bar.dpr
             shared: true
-            small: bar.host !== null && bar.host.metrics.dense
-            visible: bar.host !== null && bar.host.movable
+            small: bar.cachedDense
+            visible: bar.cachedMovable
             draggable: true
             glyph: "" // GripperBarHorizontal
             tip: qsTranslate("ClipRow", "拖动调整顺序")
@@ -57,38 +98,43 @@ Item {
         }
         RowAction { // a click pastes already (clickToPaste): the preview here instead
             id: pasteAction
-            visible: host !== null && host.rowButtons
-            readonly property ClipRow host: bar.host
+            visible: bar.cachedRowButtons
             dpr: bar.dpr
             shared: true
-            small: host !== null && host.metrics.dense
-            glyph: host !== null && host.clickToPaste ? "" : "" // View, Paste
-            tip: host === null ? "" : host.clickToPaste ? qsTranslate("ClipRow", "预览") : host.pasteTip
-            tipShortcut: host !== null && host.clickToPaste ? host.previewShortcut : "Enter"
-            onClicked: host.clickToPaste ? host.previewRequested(host.index) : host.pasteRequested(host.index)
+            small: bar.cachedDense
+            glyph: bar.cachedClickToPaste ? "" : "" // View, Paste
+            tip: bar.cachedClickToPaste ? qsTranslate("ClipRow", "预览") : bar.cachedPasteTip
+            tipShortcut: bar.cachedClickToPaste ? bar.cachedPreviewShortcut : "Enter"
+            onClicked: {
+                if (!bar.host)
+                    return
+                if (bar.host.clickToPaste)
+                    bar.host.previewRequested(bar.host.index)
+                else
+                    bar.host.pasteRequested(bar.host.index)
+            }
         }
         RowAction {
             id: pinAction
-            visible: host !== null && host.rowButtons
-            readonly property ClipRow host: bar.host
+            visible: bar.cachedRowButtons
             dpr: bar.dpr
             shared: true
-            small: host !== null && host.metrics.dense
-            glyph: host !== null && host.pinned ? "" : "" // Unpin, Pin
-            tip: host !== null && host.pinned ? qsTranslate("ClipRow", "取消固定") : qsTranslate("ClipRow", "固定（不会过期）")
-            tipShortcut: host !== null ? host.pinShortcut : ""
-            onClicked: host.actionRequested(host.index, Clipboard.Pin)
+            small: bar.cachedDense
+            glyph: bar.cachedPinned ? "" : "" // Unpin, Pin
+            tip: bar.cachedPinned ? qsTranslate("ClipRow", "取消固定") : qsTranslate("ClipRow", "固定（不会过期）")
+            tipShortcut: bar.cachedPinShortcut
+            onClicked: if (bar.host) bar.host.actionRequested(bar.host.index, Clipboard.Pin)
         }
         RowAction {
             id: removeAction
-            visible: bar.host !== null && bar.host.rowButtons
+            visible: bar.cachedRowButtons
             dpr: bar.dpr
             shared: true
-            small: bar.host !== null && bar.host.metrics.dense
+            small: bar.cachedDense
             glyph: "" // Delete
             tip: qsTranslate("ClipRow", "删除")
             tipShortcut: "Delete"
-            onClicked: bar.host.actionRequested(bar.host.index, Clipboard.Remove)
+            onClicked: if (bar.host) bar.host.actionRequested(bar.host.index, Clipboard.Remove)
         }
     }
 }

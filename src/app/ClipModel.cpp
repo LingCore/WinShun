@@ -10,13 +10,15 @@
 #include "Query.h"
 
 #include <QDateTime>
-#include <QFileInfo>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QSet>
 #include <QTimeZone>
 
+#include <windows.h>
+
 #include <algorithm>
+#include <cstdint>
 
 using namespace Qt::StringLiterals;
 
@@ -26,10 +28,33 @@ namespace {
 
 constexpr qsizetype kTitleChars = 200; // more never fits on a row
 constexpr qsizetype kLeadIn = 16; // characters before a match deep in the text, when the title shows it
+constexpr qsizetype kMaxRowCache = 4096;
+constexpr std::int64_t kWinEpochDiffMs = 11644473600000LL; // 1601-01-01 to 1970-01-01 in ms
+
+enum RowCacheBit : std::uint8_t {
+    BitTitle  = 1u << 0,
+    BitSpoken = 1u << 1,
+    BitDetail = 1u << 2,
+    BitIcon   = 1u << 3,
+    BitImage  = 1u << 4,
+    BitSwatch = 1u << 5,
+};
+
+QString fastEscapeHtml(const QString& text)
+{
+    for (const QChar c : text) {
+        const char16_t u = c.unicode();
+        if (u == u'<' || u == u'>' || u == u'&' || u == u'"')
+            return text.toHtmlEscaped();
+    }
+    return text;
+}
 
 // Wraps the given ranges of `text` in the match colour, bold where `bold` (Text.StyledText).
 QString highlighted(const QString& text, QList<std::pair<qsizetype, qsizetype>> ranges, const QColor& color, bool bold)
 {
+    if (ranges.isEmpty())
+        return fastEscapeHtml(text);
     std::sort(ranges.begin(), ranges.end());
     QString html;
     html.reserve(text.size() + 64);
@@ -45,6 +70,76 @@ QString highlighted(const QString& text, QList<std::pair<qsizetype, qsizetype>> 
     }
     html += text.mid(pos).toHtmlEscaped();
     return html;
+}
+
+QString fastFileName(const QString& path)
+{
+    const qsizetype slash = std::max(path.lastIndexOf(u'\\'), path.lastIndexOf(u'/'));
+    if (slash < 0 || slash + 1 >= path.size())
+        return path;
+    return path.mid(slash + 1);
+}
+
+bool localSystemTime(qint64 epochMs, SYSTEMTIME* out)
+{
+    const std::int64_t shifted = epochMs + kWinEpochDiffMs;
+    if (shifted < 0)
+        return false;
+    const std::uint64_t ticks = static_cast<std::uint64_t>(shifted) * 10000ULL;
+    FILETIME ft {};
+    ft.dwLowDateTime = static_cast<DWORD>(ticks & 0xFFFFFFFFULL);
+    ft.dwHighDateTime = static_cast<DWORD>(ticks >> 32);
+    SYSTEMTIME utc {};
+    return ::FileTimeToSystemTime(&ft, &utc) && ::SystemTimeToTzSpecificLocalTime(nullptr, &utc, out);
+}
+
+QString formatHm(WORD hour, WORD minute)
+{
+    const char16_t buf[5] {
+        static_cast<char16_t>(u'0' + (hour / 10) % 10),
+        static_cast<char16_t>(u'0' + (hour % 10)),
+        u':',
+        static_cast<char16_t>(u'0' + (minute / 10) % 10),
+        static_cast<char16_t>(u'0' + (minute % 10)),
+    };
+    return QString::fromUtf16(buf, 5);
+}
+
+QString formatWhenWithToday(qint64 ms, qint64 now, const QDate& today, const QDate& yesterday)
+{
+    const qint64 minutes = (now - ms) / 60000;
+    if (minutes < 1)
+        return ClipModel::tr("刚刚");
+    if (minutes < 60)
+        return ClipModel::tr("%n 分钟前", nullptr, static_cast<int>(minutes));
+    SYSTEMTIME st {};
+    if (localSystemTime(ms, &st) && today.isValid()) {
+        const QDate thenDate(st.wYear, st.wMonth, st.wDay);
+        if (thenDate == today)
+            return formatHm(st.wHour, st.wMinute);
+        if (thenDate == yesterday)
+            return ClipModel::tr("昨天 %1").arg(formatHm(st.wHour, st.wMinute));
+        if (st.wYear == today.year()) {
+            const QString fmt = ClipModel::tr("M月d日");
+            if (fmt == u"M月d日")
+                return QString::number(st.wMonth) + u'月' + QString::number(st.wDay) + u'日';
+            return QLocale().toString(thenDate, fmt);
+        }
+        const QString fmt = ClipModel::tr("yyyy年M月d日");
+        if (fmt == u"yyyy年M月d日")
+            return QString::number(st.wYear) + u'年' + QString::number(st.wMonth) + u'月' + QString::number(st.wDay) + u'日';
+        return QLocale().toString(thenDate, fmt);
+    }
+    const QDateTime then = QDateTime::fromMSecsSinceEpoch(ms);
+    const QDate fallbackToday = today.isValid() ? today : QDateTime::fromMSecsSinceEpoch(now).date();
+    const QString time = formatHm(static_cast<WORD>(then.time().hour()), static_cast<WORD>(then.time().minute()));
+    if (then.date() == fallbackToday)
+        return time;
+    if (then.date() == fallbackToday.addDays(-1))
+        return ClipModel::tr("昨天 %1").arg(time);
+    if (then.date().year() == fallbackToday.year())
+        return QLocale().toString(then.date(), ClipModel::tr("M月d日"));
+    return QLocale().toString(then.date(), ClipModel::tr("yyyy年M月d日"));
 }
 
 // One line of text, its runs of white space (tabs, line breaks) as one space.
@@ -85,8 +180,47 @@ bool drawnFormula(const Clip& clip)
 ClipModel::ClipModel(const ClipStore* store, QObject* parent)
     : QAbstractListModel(parent)
     , m_store(store)
-    , m_now(QDateTime::currentMSecsSinceEpoch())
 {
+    updateNow(QDateTime::currentMSecsSinceEpoch());
+}
+
+void ClipModel::updateNow(qint64 now)
+{
+    m_now = now;
+    SYSTEMTIME st {};
+    if (localSystemTime(now, &st))
+        m_today = QDate(st.wYear, st.wMonth, st.wDay);
+    else
+        m_today = QDateTime::fromMSecsSinceEpoch(now).date();
+    m_yesterday = m_today.addDays(-1);
+}
+
+const ClipModel::FileProbe& ClipModel::probeLocalFile(const QString& path) const
+{
+    if (const auto it = m_fileProbes.constFind(path); it != m_fileProbes.cend())
+        return it.value();
+    if (m_fileProbes.size() >= kMaxRowCache)
+        m_fileProbes.clear();
+    FileProbe probe;
+    WIN32_FILE_ATTRIBUTE_DATA data {};
+    const std::wstring wide = path.toStdWString();
+    if (::GetFileAttributesExW(wide.c_str(), GetFileExInfoStandard, &data)) {
+        probe.exists = true;
+        probe.isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        const std::uint64_t ticks = (static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32)
+            | static_cast<std::uint64_t>(data.ftLastWriteTime.dwLowDateTime);
+        probe.modifiedMs = static_cast<qint64>(ticks / 10000ULL) - kWinEpochDiffMs;
+    }
+    return m_fileProbes.insert(path, probe).value();
+}
+
+ClipModel::CachedRow& ClipModel::cacheFor(qint64 id) const
+{
+    if (const auto it = m_rowCache.find(id); it != m_rowCache.end())
+        return it.value();
+    if (m_rowCache.size() >= kMaxRowCache)
+        m_rowCache.clear();
+    return m_rowCache[id];
 }
 
 int ClipModel::rowCount(const QModelIndex& parent) const
@@ -169,6 +303,8 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         case MissingRole:
         case ScreenshotRole:
             return false;
+        case DetailRole:
+            return detail(*c);
         default:
             break;
         }
@@ -179,67 +315,108 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
     case KindRole:
         return static_cast<int>(c->kind);
     case TitleRole: {
-        // The user's note first, in bold (the words found in it marked as in
-        // the entry's own line). A formula shows drawn (FormulaWidthRole), not
-        // its code: only its note here.
-        const QString line = drawnFormula(*c) ? QString() : title(*c, true);
-        if (c->note.isEmpty())
-            return line;
-        return line.isEmpty() ? noteHtml(*c) : noteHtml(*c) + u"\u2002"_s + line;
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitTitle)) {
+            // The user's note first, in bold (the words found in it marked as in
+            // the entry's own line). A formula shows drawn (FormulaWidthRole), not
+            // its code: only its note here.
+            const QString line = drawnFormula(*c) ? QString() : title(*c, true);
+            if (c->note.isEmpty())
+                entry.title = line;
+            else
+                entry.title = line.isEmpty() ? noteHtml(*c) : noteHtml(*c) + u"\u2002"_s + line;
+            entry.mask |= BitTitle;
+        }
+        return entry.title;
     }
     case SpokenRole: {
-        // As the title, plain; a formula drawn, by its code (what it pastes).
-        const QString line = drawnFormula(*c) ? oneLine(c->text) : title(*c, false);
-        if (c->note.isEmpty())
-            return line;
-        return line.isEmpty() ? c->note : tr("%1，%2", "a clipboard entry read aloud: its note, its words").arg(c->note, line);
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitSpoken)) {
+            // As the title, plain; a formula drawn, by its code (what it pastes).
+            const QString line = drawnFormula(*c) ? oneLine(c->text) : title(*c, false);
+            if (c->note.isEmpty())
+                entry.spoken = line;
+            else
+                entry.spoken = line.isEmpty() ? c->note : tr("%1，%2", "a clipboard entry read aloud: its note, its words").arg(c->note, line);
+            entry.mask |= BitSpoken;
+        }
+        return entry.spoken;
     }
-    case DetailRole:
-        return detail(*c);
+    case DetailRole: {
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitDetail)) {
+            entry.detail = detail(*c);
+            entry.mask |= BitDetail;
+        }
+        return entry.detail;
+    }
     case IconRole: {
         if (c->kind != ClipKind::Files && c->kind != ClipKind::Path)
             return QString();
-        const QStringList files = c->files();
-        if (files.isEmpty())
-            return QString();
-        const QString& first = files.constFirst();
-        // A folder has no extension to tell; asking the disk is quick for local ones.
-        const bool dir = isLocal(first) && !fileMissing(*c) && QFileInfo(first).isDir();
-        return FileIconProvider::iconUrl(first, dir);
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitIcon)) {
+            const QStringList files = c->files();
+            if (!files.isEmpty()) {
+                const QString& first = files.constFirst();
+                const bool dir = isLocal(first) && !fileMissing(*c) && probeLocalFile(first).isDir;
+                entry.icon = FileIconProvider::iconUrl(first, dir);
+            }
+            entry.mask |= BitIcon;
+        }
+        return entry.icon;
     }
     case ImageRole: {
         // Thumbnails decoded off the GUI thread and kept (ClipThumbnailProvider).
         // None until its file is written (pictureSaved). Never rewritten, but
         // an entry restored from a backup can bring the same id back with
         // another picture: its copy time tells them apart.
-        if (c->kind == ClipKind::Image || c->look) // a text's look: how it looked, a formula in it (GitHub #367)
-            return m_store->imagePending(c->id) ? QString() : ClipThumbnailProvider::url(m_store->imagePath(c->id), c->created);
+        if (c->kind == ClipKind::Image || c->look) { // a text's look: how it looked, a formula in it (GitHub #367)
+            if (m_store->imagePending(c->id))
+                return QString();
+            CachedRow& entry = cacheFor(c->id);
+            if (!(entry.mask & BitImage)) {
+                entry.image = ClipThumbnailProvider::url(m_store->imagePath(c->id), c->created);
+                entry.mask |= BitImage;
+            }
+            return entry.image;
+        }
         if (c->kind != ClipKind::Files && c->kind != ClipKind::Path)
             return QString();
-        const QStringList files = c->files();
-        if (files.isEmpty() || fileMissing(*c))
-            return QString();
-        const QString& path = files.constFirst();
-        // Presentation only: WeChat can copy a picture as a file, and several
-        // pictures copied in Explorer are files (the first one's thumbnail,
-        // the row says how many: GitHub #328). The entry keeps its kind and
-        // its paste formats. By their names alone: MatchExtension never reads
-        // a file's contents on the GUI thread; the first few stand for the rest.
-        static const QMimeDatabase mimes;
-        constexpr qsizetype kLooked = 16;
-        const auto picture = [](const QString& one) {
-            return isLocal(one) && mimes.mimeTypeForFile(one, QMimeDatabase::MatchExtension).name().startsWith(u"image/");
-        };
-        if (!std::all_of(files.cbegin(), files.cbegin() + std::min(files.size(), kLooked), picture))
-            return QString();
-        const QFileInfo file(path);
-        if (!file.isFile())
-            return QString();
-        // Written again since (the same name, another picture): another address.
-        return ClipThumbnailProvider::url(path, file.lastModified(QTimeZone::UTC).toMSecsSinceEpoch());
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitImage)) {
+            const QStringList files = c->files();
+            if (!files.isEmpty() && !fileMissing(*c)) {
+                const QString& path = files.constFirst();
+                // Presentation only: WeChat can copy a picture as a file, and several
+                // pictures copied in Explorer are files (the first one's thumbnail,
+                // the row says how many: GitHub #328). The entry keeps its kind and
+                // its paste formats. By their names alone: MatchExtension never reads
+                // a file's contents on the GUI thread; the first few stand for the rest.
+                static const QMimeDatabase mimes;
+                constexpr qsizetype kLooked = 16;
+                const auto picture = [](const QString& one) {
+                    return isLocal(one) && mimes.mimeTypeForFile(one, QMimeDatabase::MatchExtension).name().startsWith(u"image/");
+                };
+                if (std::all_of(files.cbegin(), files.cbegin() + std::min(files.size(), kLooked), picture)) {
+                    const FileProbe& probe = probeLocalFile(path);
+                    if (probe.exists && !probe.isDir)
+                        entry.image = ClipThumbnailProvider::url(path, probe.modifiedMs);
+                }
+            }
+            entry.mask |= BitImage;
+        }
+        return entry.image;
     }
-    case ColorRole:
-        return colorOf(*c);
+    case ColorRole: {
+        if (c->kind != ClipKind::Text)
+            return QString();
+        CachedRow& entry = cacheFor(c->id);
+        if (!(entry.mask & BitSwatch)) {
+            entry.swatch = colorOf(*c);
+            entry.mask |= BitSwatch;
+        }
+        return entry.swatch;
+    }
     case OrderRole:
         return static_cast<int>(m_selected.indexOf(c->id) + 1);
     case GroupRole:
@@ -295,16 +472,17 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     case ClipKind::Files: {
         const QStringList files = clip.files();
         QStringList names;
-        for (const QString& file : files) {
-            const QString name = QFileInfo(file).fileName();
-            names.append(name.isEmpty() ? file : name); // "D:\" has no name
-        }
+        names.reserve(files.size());
+        for (const QString& file : files)
+            names.append(fastFileName(file));
         QString line = names.isEmpty() ? QString() : names.constFirst();
         // The name that matched, if it is not the first.
-        for (const QString& name : names) {
-            if (!matcher.spans(name).isEmpty()) {
-                line = name;
-                break;
+        if (!m_query.isEmpty()) {
+            for (const QString& name : names) {
+                if (!matcher.spans(name).isEmpty()) {
+                    line = name;
+                    break;
+                }
             }
         }
         if (names.size() > 1)
@@ -318,7 +496,7 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     // address's place. Not when the words searched for are in the address
     // alone: then the address, with them marked.
     if (clip.kind == ClipKind::Link && !clip.title.isEmpty()
-        && (!matcher.spans(clip.title).isEmpty() || matcher.spans(clip.text).isEmpty()))
+        && (m_query.isEmpty() || !matcher.spans(clip.title).isEmpty() || matcher.spans(clip.text).isEmpty()))
         return mark(clip.title);
     // The first line with something in it; or, when the query matched further
     // down, the text from a little before that match.
@@ -331,13 +509,15 @@ QString ClipModel::title(const Clip& clip, bool marked) const
         return text.size();
     }();
     QString line = oneLine(text.mid(firstChar));
-    const QList<std::pair<qsizetype, qsizetype>> spans = matcher.spans(text);
-    if (!spans.isEmpty() && matcher.spans(line).size() < spans.size()) {
-        qsizetype first = text.size();
-        for (const auto& span : spans)
-            first = std::min(first, span.first);
-        const qsizetype from = std::max(firstChar, first - kLeadIn);
-        line = (from > firstChar ? u"…"_s : QString()) + oneLine(text.mid(from));
+    if (!m_query.isEmpty()) {
+        const QList<std::pair<qsizetype, qsizetype>> spans = matcher.spans(text);
+        if (!spans.isEmpty() && matcher.spans(line).size() < spans.size()) {
+            qsizetype first = text.size();
+            for (const auto& span : spans)
+                first = std::min(first, span.first);
+            const qsizetype from = std::max(firstChar, first - kLeadIn);
+            line = (from > firstChar ? u"…"_s : QString()) + oneLine(text.mid(from));
+        }
     }
     // Words that are all blank, with a page behind them: a table copied with
     // its cells empty (ClipboardWatcher, GitHub #729), from PowerPoint (HTML)
@@ -349,44 +529,52 @@ QString ClipModel::title(const Clip& clip, bool marked) const
 
 QString ClipModel::detail(const Clip& clip) const
 {
-    QStringList parts;
+    QString out;
+    out.reserve(48);
+    const auto appendPart = [&out](QStringView part) {
+        if (part.isEmpty())
+            return;
+        if (!out.isEmpty())
+            out += u" · "_s;
+        out += part;
+    };
     if (!clip.source.isEmpty())
-        parts.append(clip.source);
-    parts.append(when(clip.used, m_now));
+        appendPart(clip.source);
+    appendPart(formatWhenWithToday(clip.used, m_now, m_today, m_yesterday));
     if (clip.masked) { // nothing of what it is
-        parts.append(tr("已遮住"));
-        return parts.join(u" · "_s);
+        appendPart(tr("已遮住"));
+        return out;
     }
     if (clip.formula != ClipFormula::None) { // which of 公式识别's forms (GitHub #514): its letters say little
-        parts.append(formulaName(clip.formula));
-        return parts.join(u" · "_s);
+        appendPart(formulaName(clip.formula));
+        return out;
     }
     switch (clip.kind) {
     case ClipKind::Text:
-        parts.append(tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(clip.textLength, INT_MAX))));
+        appendPart(tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(clip.textLength, INT_MAX))));
         break;
     case ClipKind::Image:
-        parts.append(clip.animated ? tr("%1 动图").arg(clipImageExtension(clip.imageFormat).toUpper())
-                                   : clipImageExtension(clip.imageFormat).toUpper());
-        parts.append(sizeText(static_cast<std::uint64_t>(std::max<qint64>(clip.bytes, 0))));
+        appendPart(clip.animated ? tr("%1 动图").arg(clipImageExtension(clip.imageFormat).toUpper())
+                                 : clipImageExtension(clip.imageFormat).toUpper());
+        appendPart(sizeText(static_cast<std::uint64_t>(std::max<qint64>(clip.bytes, 0))));
         break;
     case ClipKind::Files: {
         const auto files = static_cast<int>(clip.files().size());
         if (files > 1)
-            parts.append(tr("%Ln 个文件", nullptr, files));
+            appendPart(tr("%Ln 个文件", nullptr, files));
         break;
     }
     case ClipKind::Link:
         // Its page's title is the row's line: the site it is on, which the address said.
         if (const QString site = clip.title.isEmpty() ? QString() : linkpage::host(clip.text); !site.isEmpty())
-            parts.append(site);
+            appendPart(site);
         break;
     default:
         break;
     }
     if (fileMissing(clip))
-        parts.append(tr("已不存在"));
-    return parts.join(u" · "_s);
+        appendPart(tr("已不存在"));
+    return out;
 }
 
 QString ClipModel::formulaName(ClipFormula formula)
@@ -430,7 +618,7 @@ bool ClipModel::fileMissing(const Clip& clip) const
     const auto it = m_missing.constFind(files.constFirst());
     if (it != m_missing.constEnd())
         return *it;
-    const bool gone = !QFileInfo::exists(files.constFirst());
+    const bool gone = !probeLocalFile(files.constFirst()).exists;
     m_missing.insert(files.constFirst(), gone);
     return gone;
 }
@@ -447,21 +635,10 @@ QString ClipModel::colorOf(const Clip& clip)
 
 QString ClipModel::when(qint64 ms, qint64 now)
 {
-    const qint64 minutes = (now - ms) / 60000;
-    if (minutes < 1)
-        return tr("刚刚");
-    if (minutes < 60)
-        return tr("%n 分钟前", nullptr, static_cast<int>(minutes));
-    const QDateTime then = QDateTime::fromMSecsSinceEpoch(ms);
-    const QDate today = QDateTime::fromMSecsSinceEpoch(now).date();
-    const QString time = QLocale().toString(then.time(), u"HH:mm"_s);
-    if (then.date() == today)
-        return time;
-    if (then.date() == today.addDays(-1))
-        return tr("昨天 %1").arg(time);
-    if (then.date().year() == today.year())
-        return QLocale().toString(then.date(), tr("M月d日"));
-    return QLocale().toString(then.date(), tr("yyyy年M月d日"));
+    SYSTEMTIME st {};
+    const QDate today = localSystemTime(now, &st) ? QDate(st.wYear, st.wMonth, st.wDay)
+                                                  : QDateTime::fromMSecsSinceEpoch(now).date();
+    return formatWhenWithToday(ms, now, today, today.addDays(-1));
 }
 
 void ClipModel::setMarksPasted(bool on)
@@ -480,7 +657,8 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query)
         m_query = query;
         m_matcher = ClipMatcher(query);
     }
-    m_now = QDateTime::currentMSecsSinceEpoch();
+    updateNow(QDateTime::currentMSecsSinceEpoch());
+    m_rowCache.clear();
     const auto& clips = m_store->clips();
     std::vector<qint64> ids;
     ids.reserve(rows.size());
@@ -515,6 +693,7 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query)
         beginResetModel();
         m_ids = std::move(ids);
         m_missing.clear();
+        m_fileProbes.clear();
         endResetModel();
     } else {
         for (int row = count() - 1; row >= 0;) {
@@ -594,14 +773,17 @@ bool ClipModel::moveOne(const std::vector<qint64>& ids)
 
 void ClipModel::refreshTimes()
 {
-    m_now = QDateTime::currentMSecsSinceEpoch();
+    updateNow(QDateTime::currentMSecsSinceEpoch());
     m_missing.clear();
+    m_fileProbes.clear();
+    m_rowCache.clear();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
 }
 
 void ClipModel::pictureSaved(qint64 id)
 {
+    m_rowCache.remove(id);
     const int row = rowOf(id);
     if (row >= 0)
         emit dataChanged(index(row), index(row), {ImageRole});
@@ -609,6 +791,7 @@ void ClipModel::pictureSaved(qint64 id)
 
 void ClipModel::pageRead(qint64 id)
 {
+    m_rowCache.remove(id);
     const int row = rowOf(id);
     if (row >= 0)
         emit dataChanged(index(row), index(row), {TitleRole, SpokenRole, DetailRole});
@@ -621,6 +804,7 @@ void ClipModel::fileRead(qint64 id)
 
 void ClipModel::pictureRead(qint64 id)
 {
+    m_rowCache.remove(id);
     const int row = rowOf(id);
     if (row >= 0)
         emit dataChanged(index(row), index(row), {TitleRole, SpokenRole});
@@ -729,6 +913,7 @@ void ClipModel::setHighlightWeight(int weight)
     if (weight == m_highlightWeight)
         return;
     m_highlightWeight = weight;
+    m_rowCache.clear();
     emit highlightColorChanged();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole});
@@ -739,6 +924,7 @@ void ClipModel::setHighlightColor(const QColor& color)
     if (color == m_highlightColor)
         return;
     m_highlightColor = color;
+    m_rowCache.clear();
     emit highlightColorChanged();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole});
@@ -749,6 +935,7 @@ void ClipModel::setNotePalette(const QStringList& colors)
     if (colors == m_notePalette)
         return;
     m_notePalette = colors;
+    m_rowCache.clear();
     emit highlightColorChanged();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole});

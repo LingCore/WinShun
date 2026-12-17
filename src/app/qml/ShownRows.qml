@@ -18,22 +18,85 @@ QtObject {
     // How many rows at most (the nine number keys; a letter each while the letters show).
     property int span: 9
     // -1 for none
-    readonly property int first: {
-        if (!tracking)
-            return -1
-        // The rows are asked directly (indexAt, itemAtIndex), which tells
-        // nothing when they move: these do, the rows' own box too (laid out
-        // after a change of the model, which may leave the rest as it was).
-        view.contentY; view.height; view.contentHeight; view.originY; view.count; view.verticalLayoutDirection
-        view.contentItem.childrenRect
-        return firstShown()
+    property int first: -1
+    property int last: -1
+
+    function recompute(full: bool) {
+        if (!tracking || !view || view.count === 0 || view.height <= 0) {
+            if (first !== -1)
+                first = -1
+            if (last !== -1)
+                last = -1
+            return
+        }
+        let nextFirst = -1
+        if (!full && first >= 0 && first < view.count) {
+            if (halfShown(first) && (first === 0 || !halfShown(first - 1)))
+                nextFirst = first
+            else if (first + 1 < view.count && halfShown(first + 1) && !halfShown(first))
+                nextFirst = first + 1
+            else if (first > 0 && halfShown(first - 1) && (first - 1 === 0 || !halfShown(first - 2)))
+                nextFirst = first - 1
+            else
+                nextFirst = firstShown()
+        } else {
+            nextFirst = firstShown()
+        }
+        if (nextFirst < 0) {
+            if (first !== -1)
+                first = -1
+            if (last !== -1)
+                last = -1
+            return
+        }
+        const maxLast = Math.min(view.count - 1, nextFirst + span - 1)
+        let nextLast = -1
+        if (!full && last >= nextFirst && last <= maxLast && halfShown(last)) {
+            nextLast = last
+            while (nextLast < maxLast && halfShown(nextLast + 1))
+                ++nextLast
+        } else if (!full && last > nextFirst && last - 1 <= maxLast && halfShown(last - 1)
+                   && (last > maxLast || !halfShown(last))) {
+            nextLast = last - 1
+        } else {
+            nextLast = lastShown(nextFirst)
+        }
+        if (first !== nextFirst)
+            first = nextFirst
+        if (last !== nextLast)
+            last = nextLast
     }
-    readonly property int last: {
-        if (first < 0)
-            return -1
-        span
-        view.contentY; view.height; view.contentHeight; view.originY; view.count; view.contentItem.childrenRect
-        return lastShown(first)
+
+    function scheduleFull() {
+        Qt.callLater(() => rows.recompute(true))
+    }
+
+    Component.onCompleted: recompute(true)
+    onTrackingChanged: recompute(true)
+    onSpanChanged: recompute(true)
+
+    readonly property Connections viewWatch: Connections {
+        target: rows.view
+        function onContentYChanged() { rows.recompute(false) }
+        function onHeightChanged() { rows.recompute(true) }
+        function onContentHeightChanged() { rows.recompute(true) }
+        function onOriginYChanged() { rows.recompute(true) }
+        function onCountChanged() { rows.recompute(true) }
+        function onVerticalLayoutDirectionChanged() { rows.recompute(true) }
+        function onModelChanged() { rows.recompute(true) }
+    }
+    readonly property Connections contentWatch: Connections {
+        target: rows.view ? rows.view.contentItem : null
+        function onChildrenChanged() { rows.recompute(true) }
+    }
+    readonly property Connections modelWatch: Connections {
+        target: rows.view && typeof rows.view.model === "object" ? rows.view.model : null
+        ignoreUnknownSignals: true
+        function onModelReset() { rows.scheduleFull() }
+        function onRowsInserted() { rows.scheduleFull() }
+        function onRowsRemoved() { rows.scheduleFull() }
+        function onRowsMoved() { rows.scheduleFull() }
+        function onLayoutChanged() { rows.scheduleFull() }
     }
 
     // The number that row shows (1…span), else 0.

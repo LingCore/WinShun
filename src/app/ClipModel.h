@@ -4,11 +4,13 @@
 
 #include <QAbstractListModel>
 #include <QColor>
+#include <QDate>
 #include <QHash>
 #include <QList>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
+#include <cstdint>
 #include <vector>
 
 namespace ws {
@@ -141,8 +143,26 @@ private:
     QString detail(const Clip& clip) const;
     QString groupName(qint64 group) const;
     bool fileMissing(const Clip& clip) const;
+    void updateNow(qint64 now);
     void selectionEdited(); // repaints the numbers
     bool moveOne(const std::vector<qint64>& ids); // m_ids to `ids` as one row moved (signalled); else false
+
+    struct CachedRow {
+        std::uint8_t mask = 0;
+        QString title;
+        QString spoken;
+        QString detail;
+        QString icon;
+        QString image;
+        QString swatch;
+    };
+    struct FileProbe {
+        bool exists = false;
+        bool isDir = false;
+        qint64 modifiedMs = 0;
+    };
+    const FileProbe& probeLocalFile(const QString& path) const;
+    CachedRow& cacheFor(qint64 id) const;
 
     const ClipStore* m_store;
     std::vector<qint64> m_ids; // of the rows
@@ -157,7 +177,11 @@ private:
     bool m_marksPasted = false;
     Movable m_movable = Movable::None;
     qint64 m_now = 0; // what "3 分钟前" is counted from
+    QDate m_today; // local date of m_now
+    QDate m_yesterday; // m_today.addDays(-1)
     mutable QHash<QString, bool> m_missing; // path -> gone, while the rows stay
+    mutable QHash<QString, FileProbe> m_fileProbes; // local path -> single-stat exists/isDir/modifiedMs
+    mutable QHash<qint64, CachedRow> m_rowCache; // clip id -> formatted role strings while rows/time stay fixed
 };
 
 } // namespace ws

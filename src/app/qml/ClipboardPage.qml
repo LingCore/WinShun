@@ -1350,16 +1350,24 @@ Item {
                 readonly property real scrollbarInset: page.previewOpen ? 0 : page.frame.resizeMargin(page.dpr)
 
                 // The rows' buttons: a few sets, lent to the rows that show them.
+                // Sized to the list while hidden so reparenting on hover flips never resizes 0 <-> width.
                 RowActionsPool {
                     id: clipActions
+                    width: list.width
+                    height: page.rowHeight
                     bar: Component {
-                        ClipActions {}
+                        ClipActions {
+                            dpr: page.dpr
+                        }
                     }
                 }
 
                 ListView {
                     id: list
-                    onContentYChanged: page.clearHover()
+                    onContentYChanged: {
+                        if (page.hoverIndex >= 0 || page.hoverCandidate >= 0 || page.hoverShown || hoverTimer.running || hoverLeaveTimer.running)
+                            page.clearHover()
+                    }
                     objectName: "clipboardEntries"
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("剪贴板历史")
@@ -1388,6 +1396,8 @@ Item {
                             view: list
                             viewY: page.y + body.y + list.y
                             itemY: currentHighlight.y
+                            dpr: page.dpr
+                            bottomUp: page.flipped
                         }
 
                         Hook {
@@ -1476,7 +1486,7 @@ Item {
                         height: clipRow.formula ? Math.max(page.rowHeight, Math.min(page.pictureRowHeight, clipRow.formulaNeeded))
                               : clipRow.picture ? page.pictureRowHeight : page.rowHeight
                         hint: page.numberKey >= 0 && !numberHints.jumping ? shownRows.numberOf(index) : 0
-                        hintLetter: numberHints.letterOf(shownRows.numberOf(index) - 1)
+                        hintLetter: numberHints.lettersShown ? numberHints.letterOf(shownRows.numberOf(index) - 1) : ""
                         hintArmed: numberHints.jumping
                         hintJumpKey: numberHints.jumpKeyName
                         reserveHintSpace: (page.numberKey >= 0 && page.clipboard.numberHints !== "off") || page.clipboard.letterJump
@@ -1510,6 +1520,8 @@ Item {
                             view: list
                             viewY: page.y + body.y + list.y
                             itemY: clipRow.y
+                            dpr: page.dpr
+                            bottomUp: page.flipped
                         }
                         onHoverMoved: (index, globalPos) => page.hoverRow(index, globalPos)
                         onHoverLeft: (index) => {

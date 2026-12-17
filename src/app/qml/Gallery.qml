@@ -26,6 +26,7 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds
     highlightMoveDuration: 0
     keyNavigationEnabled: false
+    reuseItems: true
     cacheBuffer: cellHeight
     property int previousColumns: 1
     property int previousCellHeight: 236

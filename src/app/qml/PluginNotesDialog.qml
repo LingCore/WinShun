@@ -182,6 +182,7 @@ Item {
                             view: scroll
                             viewY: dialog.y + card.y + content.y + notesBox.y + scroll.y
                             itemY: body.y
+                            dpr: dialog.dpr
                             pixelBias: 0.02
                         }
                         onLinkActivated: (link) => dialog.plugins.openReadmeLink(link)

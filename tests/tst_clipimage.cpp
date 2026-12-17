@@ -873,6 +873,37 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(allKept(), 20000);
     }
 
+    void clipThumbnailDedupAndGpuFormat()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(u"rgb888-dedup.png"_s);
+        QImage src(640, 400, QImage::Format_RGB888);
+        src.fill(QColor(40, 160, 90));
+        QVERIFY(src.save(path, "PNG"));
+
+        ClipThumbnailProvider provider;
+        const QString id = ClipThumbnailProvider::url(path, 777).mid(QStringLiteral("image://clipthumb/").size());
+        const QSize asked(162, 102);
+
+        // Two concurrent requests for the same uncached key share one decode and both receive a GPU-native image.
+        std::unique_ptr<QQuickImageResponse> first(provider.requestImageResponse(id, asked));
+        std::unique_ptr<QQuickImageResponse> second(provider.requestImageResponse(id, asked));
+        QSignalSpy spy1(first.get(), &QQuickImageResponse::finished);
+        QSignalSpy spy2(second.get(), &QQuickImageResponse::finished);
+        QTRY_VERIFY_WITH_TIMEOUT(!spy1.isEmpty() || first->textureFactory() != nullptr, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!spy2.isEmpty() || second->textureFactory() != nullptr, 10000);
+
+        std::unique_ptr<QQuickTextureFactory> f1(first->textureFactory());
+        std::unique_ptr<QQuickTextureFactory> f2(second->textureFactory());
+        QVERIFY(f1 && f2);
+        const QImage img1 = f1->image();
+        const QImage img2 = f2->image();
+        QCOMPARE(img1.size(), QSize(162, 101));
+        QCOMPARE(img1, img2);
+        QVERIFY(img1.format() == QImage::Format_ARGB32_Premultiplied || img1.format() == QImage::Format_RGB32);
+    }
+
     void imageFileRowLoadsAtBothSizesAndReusesItsDelegate()
     {
         QTest::failOnWarning(QRegularExpression(u"TypeError|ReferenceError|Cannot assign|Binding loop"_s));
