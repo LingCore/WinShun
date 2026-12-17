@@ -319,6 +319,8 @@ QString replace(Host& host, install::Candidate& candidate, const QString& userDi
     QString error;
     const QString placed = install::place(candidate, userDir, &error, asideForeignTo);
     install::discard(candidate);
+    if (!placed.isEmpty())
+        host.reload(id); // clear any crash-disabled state and restart an enabled resident plugin
     return placed.isEmpty() ? error : QString();
 }
 

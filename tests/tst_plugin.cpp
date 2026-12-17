@@ -4325,6 +4325,40 @@ private slots:
         QCOMPARE(updates::replace(*f.host, none, userDir), u"坏的"_s);
     }
 
+    void replaceClearsCrashDisabledAndRestarts()
+    {
+        Fixture f;
+        const QString userDir = f.dir.path() + u"/plugins"_s;
+        Spec bad;
+        bad.args = {u"--crash"_s, u"1"_s};
+        QVERIFY(!f.install(bad).isEmpty());
+        QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+        QVERIFY(QTest::qWaitFor([&] { return f.restarts.size() == 1; }, 5000));
+        QVERIFY(f.host->query(u"fk 2"_s, Scope::All, 2));
+        QVERIFY(QTest::qWaitFor([&] { return f.restarts.size() == 2; }, 5000));
+        QVERIFY(f.host->query(u"fk 3"_s, Scope::All, 3));
+        QVERIFY(QTest::qWaitFor([&] { return !f.disabled.empty(); }, 5000));
+        QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Crashed);
+
+        // Replacing with a fixed version clears crash-disabled state and lets the plugin run again.
+        QFile fakeExe(kFake);
+        QVERIFY(fakeExe.open(QIODevice::ReadOnly));
+        const QByteArray exeBytes = fakeExe.readAll();
+        Spec fixed;
+        fixed.version = u"1.1.0"_s;
+        const QString zip = f.dir.path() + u"/fixed.wsplugin"_s;
+        QVERIFY(writeZip(zip, {{u"plugin.json"_s, manifestFor(fixed)}, {u"fake.exe"_s, exeBytes}}));
+        std::optional<install::Candidate> c = install::inspect(zip);
+        QVERIFY(c.has_value() && c->manifest.has_value());
+        const QString error = updates::replace(*f.host, *c, userDir);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(f.host->state(u"test.fake"_s).status != Host::State::Status::Crashed);
+        QCOMPARE(f.host->state(u"test.fake"_s).crashes, 0);
+        QVERIFY(f.host->query(u"fk hi"_s, Scope::All, 10));
+        QVERIFY(f.waitFinal(10));
+        QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Ready);
+    }
+
     void prepareStaged()
     {
         QTemporaryDir dir;
