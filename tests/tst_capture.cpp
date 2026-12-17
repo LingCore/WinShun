@@ -4155,6 +4155,124 @@ private slots:
         QCOMPARE(rig.screen.shownHover(), win);
         QVERIFY(!rig.screen.hoverAnimating());
     }
+
+    // Uniformly expanding/shrinking a selection and Alt-symmetric handle drags (#763).
+    void expandRectAndSymmetricDrag()
+    {
+        const QRect screen(0, 0, 1000, 800);
+        const QRect box(100, 100, 200, 80);
+        // Symmetrical 4-side expand and exact round-trip shrink.
+        const QRect grown = expandRect(box, 4, {}, screen);
+        QCOMPARE(grown, QRect(96, 96, 208, 88));
+        QCOMPARE(expandRect(grown, -4, {}, screen), box);
+        // Touching one screen edge stops that side without shifting the element inside.
+        QCOMPARE(expandRect(QRect(2, 100, 200, 80), 4, {}, screen), QRect(0, 96, 206, 88));
+        // Shrinking past 1 px never flips and stays centred.
+        QCOMPARE(expandRect(QRect(100, 100, 6, 40), -4, {}, screen), QRect(102, 104, 1, 32));
+        QCOMPARE(expandRect(QRect(100, 100, 1, 1), -4, {}, screen), QRect(100, 100, 1, 1));
+        // Locked aspect ratio expands and shrinks symmetrically around the middle.
+        const QRect wide = expandRect(QRect(100, 100, 160, 90), 4, QSize(16, 9), screen);
+        QCOMPARE(wide, QRect(96, 98, 168, 95));
+        const QRect tall = expandRect(QRect(100, 100, 90, 160), 4, QSize(9, 16), screen);
+        QCOMPARE(tall, QRect(98, 96, 95, 168));
+        // Negative-origin multi-monitor desktop bounds.
+        const QRect desktop(-1920, 0, 3840, 1080);
+        QCOMPARE(expandRect(QRect(-1918, 20, 100, 50), 4, {}, desktop), QRect(-1920, 16, 106, 58));
+
+        // Symmetric handle dragging (Alt + edge / corner).
+        QCOMPARE(dragHandleSymmetric(box, Handle::Right, {20, 999}, {}, screen), QRect(80, 100, 240, 80));
+        QCOMPARE(dragHandleSymmetric(box, Handle::Left, {-20, 0}, {}, screen), QRect(80, 100, 240, 80));
+        QCOMPARE(dragHandleSymmetric(box, Handle::Top, {0, -10}, {}, screen), QRect(100, 90, 200, 100));
+        QCOMPARE(dragHandleSymmetric(box, Handle::BottomRight, {20, 15}, {}, screen), QRect(80, 85, 240, 110));
+        // Dragging past centre swaps cleanly around the original centre.
+        QCOMPARE(dragHandleSymmetric(box, Handle::Right, {-150, 0}, {}, screen), QRect(150, 100, 100, 80));
+        // Symmetric + locked ratio (Shift+Alt).
+        QCOMPARE(dragHandleSymmetric(QRect(100, 100, 200, 100), Handle::Right, {20, 0}, QSize(200, 100), screen),
+            QRect(80, 90, 240, 120));
+    }
+
+    void expandSelectionByWheelKeysAndAltDrag()
+    {
+        Rig rig;
+        CaptureSession& s = rig.session;
+        rig.begin();
+        rig.drag({100, 100}, {299, 179});
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 200, 80));
+        QVERIFY(s.keyHints().contains(u"expand"_s));
+
+        // Bare selection: wheel expands/shrinks 4 px per side; Ctrl 1 px; Shift 10 px.
+        s.wheelAngle(0, {150, 140}, 120, 100);
+        QCOMPARE(s.selectionRect(), QRect(96, 96, 208, 88));
+        s.wheelAngle(0, {150, 140}, -120, 200);
+        QCOMPARE(s.selectionRect(), QRect(100, 100, 200, 80));
+        s.wheelAngle(0, {150, 140}, 120, 300, Qt::ControlModifier);
+        QCOMPARE(s.selectionRect(), QRect(99, 99, 202, 82));
+        s.wheelAngle(0, {150, 140}, 120, 400, Qt::ShiftModifier);
+        QCOMPARE(s.selectionRect(), QRect(89, 89, 222, 102));
+
+        // Smooth touchpad deltas accumulate to one notch and reset on direction flip.
+        s.wheelAngle(0, {150, 140}, 60, 500);
+        QCOMPARE(s.selectionRect(), QRect(89, 89, 222, 102));
+        s.wheelAngle(0, {150, 140}, -60, 520); // flipped: discards the +60
+        QCOMPARE(s.selectionRect(), QRect(89, 89, 222, 102));
+        s.wheelAngle(0, {150, 140}, -60, 600);
+        QCOMPARE(s.selectionRect(), QRect(93, 93, 214, 94));
+
+        // +/- keys expand/shrink 4 px (Ctrl: 1 px), even while a tool is on.
+        QVERIFY(s.key(Qt::Key_Plus, Qt::ShiftModifier)); // main-row Shift+= still steps 4 px
+        QCOMPARE(s.selectionRect(), QRect(89, 89, 222, 102));
+        QVERIFY(s.key(Qt::Key_Equal, Qt::NoModifier));
+        QCOMPARE(s.selectionRect(), QRect(85, 85, 230, 110));
+        QVERIFY(s.key(Qt::Key_Minus, Qt::ControlModifier));
+        QCOMPARE(s.selectionRect(), QRect(86, 86, 228, 108));
+        QVERIFY(s.key(Qt::Key_Underscore, Qt::ShiftModifier));
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 220, 100));
+
+        // With an annotation tool on: plain wheel sizes the tool, Alt+wheel and +/- still expand the selection.
+        s.annotation()->setTool(0); // rectangle
+        const int widthBefore = s.annotation()->panel().value(u"width"_s).toInt();
+        s.wheelAngle(0, {150, 140}, 120, 700);
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 220, 100));
+        QVERIFY(s.annotation()->panel().value(u"width"_s).toInt() > widthBefore);
+        // Qt converts Alt+wheel into horizontal delta: wheeled() picks up angleDeltaX.
+        s.wheeled(0, 150, 140, 0, 120, Qt::AltModifier);
+        QCOMPARE(s.selectionRect(), QRect(86, 86, 228, 108));
+        QVERIFY(s.key(Qt::Key_Minus, Qt::NoModifier));
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 220, 100));
+
+        // While typing text, +/- and Alt+wheel do not touch the selection.
+        s.annotation()->setTool(6); // text
+        s.pointerPress(0, {140, 130}, Qt::LeftButton);
+        s.pointerRelease(0, {140, 130}, Qt::LeftButton);
+        QVERIFY(s.annotation()->editingText());
+        QVERIFY(!s.key(Qt::Key_Plus, Qt::ShiftModifier));
+        s.wheelAngle(0, {150, 140}, 120, 800, Qt::AltModifier);
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 220, 100));
+        s.key(Qt::Key_Escape, Qt::NoModifier); // close empty text
+        s.annotation()->setTool(-1);
+
+        // Alt + handle drag resizes symmetrically and toggles live mid-drag.
+        // Right edge of (90, 90, 220, 100) is x = 309 (exclusive 310).
+        s.pointerPress(0, {309, 140}, Qt::LeftButton);
+        s.pointerMove(0, {329, 140}, Qt::NoModifier);
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 240, 100));
+        QVERIFY(s.key(Qt::Key_Alt, Qt::AltModifier));
+        QCOMPARE(s.selectionRect(), QRect(70, 90, 260, 100));
+        s.keyReleased(Qt::Key_Alt);
+        QCOMPARE(s.selectionRect(), QRect(90, 90, 240, 100));
+        s.pointerMove(0, {329, 140}, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(s.selectionRect(), QRect(70, 81, 260, 118));
+        s.pointerRelease(0, {329, 140}, Qt::LeftButton);
+
+        // Expanding a recalled selection clears the recalled index; +/- does nothing before a selection.
+        s.key(Qt::Key_Return, Qt::NoModifier); // record selection into history
+        rig.begin();
+        QVERIFY(!s.key(Qt::Key_Plus, Qt::NoModifier));
+        QVERIFY(s.key(Qt::Key_R, Qt::NoModifier));
+        QCOMPARE(s.recalledSelection(), 0);
+        QVERIFY(s.key(Qt::Key_Equal, Qt::ControlModifier));
+        QCOMPARE(s.recalledSelection(), -1);
+    }
 };
 
 int main(int argc, char** argv)

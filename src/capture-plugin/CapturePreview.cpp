@@ -1924,7 +1924,7 @@ int runKeyHints(const QStringList& args)
     // Rule 2: the left button down on the picture takes even a shown-by-hand panel away, quickly.
     // The selection it begins ends right of the middle: the toolbar under it (two rows, wider
     // than the selection) then stays clear of the left corner at every 界面大小.
-    const QPointF selectFrom(560, 180), selectTo(1080, 470);
+    const QPointF selectFrom(560, 180), selectTo(1160, 470);
     move(selectFrom);
     send(QEvent::MouseButtonPress, selectFrom, Qt::LeftButton, Qt::LeftButton);
     check(!session.keyHintsShown(), u"a left press hides them at once"_s);
@@ -1943,7 +1943,7 @@ int runKeyHints(const QStringList& args)
     pump(idleMs + 300);
     check(session.keyHintsShown(), u"after %1 ms without input: the selection's rows"_s.arg(idleMs));
     grab(u"selected");
-    check(rows() == u"copy,save,pin,arrows,size,ocr,long", u"selected rows: "_s + rows());
+    check(rows() == u"copy,save,pin,arrows,expand,size,ocr,long", u"selected rows: "_s + rows());
     check(opacity() == 1 && hints->property("corner").toInt() == 0, u"still bottom-left with a selection in the middle"_s);
     move(QPointF(650, 335));
     check(!session.keyHintsShown(), u"a move after the pause hides them"_s);

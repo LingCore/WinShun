@@ -613,7 +613,7 @@ Window {
                 if (mouse.button === Qt.LeftButton)
                     overlay.session.mouseDoubleClicked(overlay.screenModel.index, mouse.x, mouse.y)
             }
-            onWheel: (wheel) => overlay.session.wheeled(overlay.screenModel.index, wheel.x, wheel.y, wheel.angleDelta.y)
+            onWheel: (wheel) => overlay.session.wheeled(overlay.screenModel.index, wheel.x, wheel.y, wheel.angleDelta.y, wheel.angleDelta.x, wheel.modifiers)
         }
     }
 
@@ -625,7 +625,7 @@ Window {
                 event.accepted = true
                 return
             }
-            if (event.key === Qt.Key_Shift && event.isAutoRepeat) { // held down: still the one press
+            if ((event.key === Qt.Key_Shift || event.key === Qt.Key_Alt) && event.isAutoRepeat) { // held down: still the one press
                 event.accepted = true
                 return
             }

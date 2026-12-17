@@ -541,8 +541,10 @@ public:
     void doubleClick(int screen, QPoint p);
     void wheel(int screen, QPoint p, int steps); // steps > 0: out (bigger)
     // The wheel over a selection with a tool on or an object selected sizes
-    // the tool; otherwise it is wheel()'s. `angleDelta` is Qt's (120 a notch).
-    void wheelAngle(int screen, QPoint p, int angleDelta, qint64 nowMs);
+    // the tool (unless Alt is held); over a bare selection it expands or
+    // shrinks all four edges (#763); before a selection it is wheel()'s.
+    // `angleDelta` is Qt's (120 a notch).
+    void wheelAngle(int screen, QPoint p, int angleDelta, qint64 nowMs, Qt::KeyboardModifiers modifiers = {});
     bool key(int key, Qt::KeyboardModifiers modifiers);
 
     // From QML, in the window's logical units (Qt's mouse positions).
@@ -552,7 +554,7 @@ public:
     Q_INVOKABLE void mouseDoubleClicked(int screen, qreal x, qreal y);
     // The picture lost the mouse: the toolbar above it took it, or another monitor.
     Q_INVOKABLE void mouseLeft(int screen);
-    Q_INVOKABLE void wheeled(int screen, qreal x, qreal y, int angleDeltaY);
+    Q_INVOKABLE void wheeled(int screen, qreal x, qreal y, int angleDeltaY, int angleDeltaX = 0, int modifiers = 0);
     Q_INVOKABLE bool keyPressed(int key, int modifiers, bool autoRepeat = false);
     Q_INVOKABLE void keyReleased(int key); // a Shift alone, let go of: the colour's next format
     Q_INVOKABLE void act(int action); // the toolbar's buttons: an Action
@@ -628,9 +630,9 @@ private:
     // else, while Shift is down, `withShift` (a square for a selection being
     // drawn, its own shape for one whose edge or corner is dragged); else none.
     QSize dragRatio(Qt::KeyboardModifiers modifiers, QSize withShift) const;
-    // Shift went down or up while the selection is drawn or resized: the
-    // shape follows at once, not at the next move of the mouse.
-    void shiftChanged(bool down);
+    // Shift or Alt went down or up while the selection is drawn or resized:
+    // the shape follows at once, not at the next move of the mouse.
+    void modifierChanged(Qt::KeyboardModifier modifier, bool down);
     // Space held while the selection is drawn: the box goes by `delta` (kept on
     // its monitor, or on the desktop where it spans them), the corner pressed
     // with it, so that the pointer stretches it from there once Space is let go.
@@ -652,6 +654,7 @@ private:
     std::optional<Action> actionOnSelect() const;
     void recallSelection(bool previous); // R: older; Shift+R: newer
     void nudgeSelection(int dx, int dy, bool shift); // Shift: resize a selection, ten pixels for the pointer
+    bool expandSelection(int delta); // +/- and wheel over a selection: grow or shrink all four edges (#763)
     void movePointer(int dx, int dy); // WASD: the mouse pointer, whatever the phase
     // Tab or Shift+Tab: true when it is the picking's (no selection, no size
     // panel); then, when resting, windowsOnly switched and the switch said.
@@ -774,6 +777,10 @@ private:
     QTimer m_noticeTimer;
     QElapsedTimer m_releaseClock; // the left button's last release (diagnostics)
     bool m_grewByClick = false; // the last click grew the selection (growTo): its double click does nothing
+    // Touchpad / wheel accumulator for expanding a selection (#763).
+    int m_wheelExpandSum = 0;
+    qint64 m_wheelExpandLastMs = 0;
+    bool m_wheelExpandNotched = false;
 };
 
 } // namespace ws::capture

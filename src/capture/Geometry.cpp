@@ -313,6 +313,95 @@ QRect nudgeRatio(const QRect& r, int dx, int dy, QSize ratio, const QRect& bound
     return QRect(r.topLeft(), ratioSize(asked, ratio, dx != 0 ? Qt::Horizontal : Qt::Vertical, room));
 }
 
+QRect expandRect(const QRect& r, int delta, QSize ratio, const QRect& bounds)
+{
+    if (r.isEmpty() || delta == 0 || bounds.isEmpty())
+        return r;
+    if (!ratio.isEmpty()) {
+        const QSize asked(std::max(1, r.width() + 2 * delta), std::max(1, r.height() + 2 * delta));
+        const Qt::Orientation lead = ratio.width() >= ratio.height() ? Qt::Horizontal : Qt::Vertical;
+        const QSize size = ratioSize(asked, ratio, lead, bounds.size());
+        const int left = r.left() + (r.width() - size.width()) / 2;
+        const int top = r.top() + (r.height() - size.height()) / 2;
+        return moveInto(QRect(left, top, size.width(), size.height()), bounds);
+    }
+    const int minX = bounds.left();
+    const int maxX = bounds.left() + bounds.width();
+    const int minY = bounds.top();
+    const int maxY = bounds.top() + bounds.height();
+    int left = r.left();
+    int right = r.left() + r.width();
+    int top = r.top();
+    int bottom = r.top() + r.height();
+    if (delta > 0) {
+        // Each edge stops at the screen edge on its own without shifting the element inside.
+        left = std::max(minX, left - delta);
+        right = std::min(maxX, right + delta);
+        top = std::max(minY, top - delta);
+        bottom = std::min(maxY, bottom + delta);
+    } else {
+        const int newW = std::max(1, r.width() + 2 * delta);
+        const int newH = std::max(1, r.height() + 2 * delta);
+        left = std::clamp(r.left() + (r.width() - newW) / 2, minX, maxX - 1);
+        right = std::min(maxX, left + newW);
+        top = std::clamp(r.top() + (r.height() - newH) / 2, minY, maxY - 1);
+        bottom = std::min(maxY, top + newH);
+    }
+    return QRect(left, top, right - left, bottom - top);
+}
+
+QRect dragHandleSymmetric(const QRect& start, Handle handle, QPoint delta, QSize ratio, const QRect& bounds)
+{
+    if (handle == Handle::None || handle == Handle::Move)
+        return dragHandle(start, handle, delta, bounds);
+    const int minX = bounds.left();
+    const int maxX = bounds.left() + bounds.width();
+    const int minY = bounds.top();
+    const int maxY = bounds.top() + bounds.height();
+    int left = start.left();
+    int right = start.left() + start.width();
+    int top = start.top();
+    int bottom = start.top() + start.height();
+    const bool across = movesLeft(handle) || movesRight(handle);
+    const bool down = movesTop(handle) || movesBottom(handle);
+    if (across) {
+        const int outX = movesRight(handle) ? delta.x() : -delta.x();
+        left = std::clamp(left - outX, minX, maxX);
+        right = std::clamp(right + outX, minX, maxX);
+        if (left > right)
+            std::swap(left, right);
+        if (right == left) {
+            if (right < maxX)
+                ++right;
+            else
+                --left;
+        }
+    }
+    if (down) {
+        const int outY = movesBottom(handle) ? delta.y() : -delta.y();
+        top = std::clamp(top - outY, minY, maxY);
+        bottom = std::clamp(bottom + outY, minY, maxY);
+        if (top > bottom)
+            std::swap(top, bottom);
+        if (bottom == top) {
+            if (bottom < maxY)
+                ++bottom;
+            else
+                --top;
+        }
+    }
+    const QRect rect(left, top, right - left, bottom - top);
+    if (ratio.isEmpty())
+        return rect;
+    const Qt::Orientation lead = across && down ? widerLead(rect.size(), ratio)
+        : across                                ? Qt::Horizontal
+                                                : Qt::Vertical;
+    const QSize size = ratioSize(rect.size(), ratio, lead, bounds.size());
+    const int cxLeft = start.left() + (start.width() - size.width()) / 2;
+    const int cyTop = start.top() + (start.height() - size.height()) / 2;
+    return moveInto(QRect(cxLeft, cyTop, size.width(), size.height()), bounds);
+}
+
 int cursorFor(Handle handle)
 {
     switch (handle) {

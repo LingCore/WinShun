@@ -62,6 +62,16 @@ Handle handleTowards(const QRect& selection, QPoint p);
 // `resize` (Shift) its right edge moves by dx and its bottom edge by dy
 // instead, never under 1x1. Kept in `bounds`.
 QRect nudge(const QRect& r, int dx, int dy, bool resize, const QRect& bounds);
+// All four edges of `r` grown out by `delta` pixels (or brought in when
+// negative), kept in `bounds` and never under 1x1 (#763). With `ratio` locked,
+// the shape is kept around `r`'s middle; without one, each side expands or
+// shrinks evenly and stops at `bounds` on its own.
+QRect expandRect(const QRect& r, int delta, QSize ratio, const QRect& bounds);
+// `start` with `handle` dragged by `delta` symmetrically about `start`'s
+// middle (Alt + handle drag, #763): an edge moves both sides along its axis,
+// a corner moves all four; with `ratio` set, the shape is kept around the
+// middle. Kept in `bounds`, never under 1x1.
+QRect dragHandleSymmetric(const QRect& start, Handle handle, QPoint delta, QSize ratio, const QRect& bounds);
 
 // ---- a selection of a size typed in or chosen (GitHub #308) -----------------
 

@@ -57,10 +57,12 @@ QtObject {
     readonly property var overlayRows: [
         "WASD", qsTranslate("AnnotateToolbar", "微调鼠标光标，每次 1 个物理像素；按住左键拖选区、拖手柄或画标注时也有效"),
         "Shift+WASD", qsTranslate("AnnotateToolbar", "微调鼠标光标，每次 10 个物理像素"),
-        qsTranslate("AnnotateToolbar", "滚轮"), qsTr("框选前扩大 / 缩小框选范围；有工具或选中对象时改粗细"),
+        qsTranslate("AnnotateToolbar", "滚轮"), qsTr("框选前切换识别范围；框选后四边同步扩缩 4 像素（Ctrl 1 像素、Shift 10 像素）；有工具或选中对象时改粗细，Alt+滚轮仍扩缩选区"),
+        "+  -", qsTr("框选后四边同步外扩 / 内缩 4 像素，Ctrl 1 像素（开着标注工具时也有效）"),
         "Tab", qsTr("框选前开关“只检测窗口”：只框整个窗口，不框里面的按钮等界面元素；下次截图沿用"),
         qsTranslate("AnnotateToolbar", "方向键"), qsTranslate("AnnotateToolbar", "挪动选中的对象；否则移动选区 1 个物理像素，Shift 调整选区大小；未框选时微调光标"),
         qsTr("拖动时按住 Shift"), qsTr("框选时拖出正方形；拖选区的边或角时保持原来的比例"),
+        qsTr("拖选区的边或角时按住 Alt"), qsTr("以选区中心对称缩放，配合 Shift 同时保持比例"),
         qsTr("框选时按住空格"), qsTr("选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小"),
         "F", qsTr("框选前按预设尺寸或比例框选；框选后输入尺寸、锁定比例、选预设"),
         "H", qsTranslate("AnnotateToolbar", "隐藏 / 显示工具条"),

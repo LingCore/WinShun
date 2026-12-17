@@ -105,6 +105,7 @@ Item {
         case "pin": return { keys: [annot ? annot.pinKeyText : ""], text: qsTr("贴到屏幕上") }
         case "hang": return { keys: [annot ? annot.hangKeyText : ""], text: qsTr("挂到晾衣绳") }
         case "arrows": return { keys: ["← ↑ ↓ →"], text: qsTr("移动选区，加 Shift 改大小") }
+        case "expand": return { keys: [qsTr("滚轮"), "+ -"], text: qsTr("四边外扩 / 内缩选区") }
         case "long": return { keys: [longKey, recordKey].filter(key => key.length > 0), // as the user set them (#455)
                               text: longKey.length === 0 ? qsTr("录屏") : recordKey.length === 0 ? qsTr("长截图") : qsTr("长截图 / 录屏") }
         case "recalled": return { keys: ["R", "Shift+R"],

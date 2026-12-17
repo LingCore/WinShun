@@ -929,6 +929,10 @@
         <translation>Move the area, with Shift resize it</translation>
     </message>
     <message>
+        <source>四边外扩 / 内缩选区</source>
+        <translation>Expand / shrink all sides</translation>
+    </message>
+    <message>
         <source>长截图 / 录屏</source>
         <translation>Long screenshot / record</translation>
     </message>
@@ -1016,8 +1020,12 @@
         <translation>Done: the pin shows the edited picture</translation>
     </message>
     <message>
-        <source>框选前扩大 / 缩小框选范围；有工具或选中对象时改粗细</source>
-        <translation>Grows / shrinks the selection before you select; changes the size while a tool is on or an object is selected</translation>
+        <source>框选前切换识别范围；框选后四边同步扩缩 4 像素（Ctrl 1 像素、Shift 10 像素）；有工具或选中对象时改粗细，Alt+滚轮仍扩缩选区</source>
+        <translation>Before selecting: switch the detected outline; after: expand / shrink all four sides by 4 px (Ctrl: 1 px, Shift: 10 px); with a tool or selected object: change size, Alt+wheel still expands / shrinks</translation>
+    </message>
+    <message>
+        <source>框选后四边同步外扩 / 内缩 4 像素，Ctrl 1 像素（开着标注工具时也有效）</source>
+        <translation>After selecting: expand / shrink all four sides by 4 px, with Ctrl 1 px (works with an annotation tool on too)</translation>
     </message>
     <message>
         <source>框选前开关“只检测窗口”：只框整个窗口，不框里面的按钮等界面元素；下次截图沿用</source>
@@ -1034,6 +1042,14 @@
     <message>
         <source>框选时拖出正方形；拖选区的边或角时保持原来的比例</source>
         <translation>Drawing the area: a square; dragging its edge or corner: keeps its shape</translation>
+    </message>
+    <message>
+        <source>拖选区的边或角时按住 Alt</source>
+        <translation>Hold Alt while dragging an edge or corner</translation>
+    </message>
+    <message>
+        <source>以选区中心对称缩放，配合 Shift 同时保持比例</source>
+        <translation>Resize symmetrically about the centre; with Shift, keep the shape too</translation>
     </message>
     <message>
         <source>框选时按住空格</source>
