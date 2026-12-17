@@ -4345,9 +4345,10 @@ private slots:
         QVERIFY(fakeExe.open(QIODevice::ReadOnly));
         const QByteArray exeBytes = fakeExe.readAll();
         Spec fixed;
-        fixed.version = u"1.1.0"_s;
+        QByteArray fixedManifest = manifestFor(fixed);
+        fixedManifest.replace("\"1.0.0\"", "\"1.1.0\"");
         const QString zip = f.dir.path() + u"/fixed.wsplugin"_s;
-        QVERIFY(writeZip(zip, {{u"plugin.json"_s, manifestFor(fixed)}, {u"fake.exe"_s, exeBytes}}));
+        QVERIFY(writeZip(zip, {{u"plugin.json"_s, fixedManifest}, {u"fake.exe"_s, exeBytes}}));
         std::optional<install::Candidate> c = install::inspect(zip);
         QVERIFY(c.has_value() && c->manifest.has_value());
         const QString error = updates::replace(*f.host, *c, userDir);
