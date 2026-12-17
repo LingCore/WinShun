@@ -57,6 +57,10 @@ bool isEligibleAutoTerm(std::string_view foldedTerm, std::size_t minCodePoints =
 // already be ASCII-folded (text::foldAscii). Returns std::nullopt on no match.
 std::optional<Match> match(std::string_view text, std::string_view foldedPattern, Slab* slab = nullptr);
 
+// Score-only fast path for search loops that never need byte offsets: skips
+// V2 backtracking and Unicode offset maps while returning the exact same score.
+std::optional<int> matchScore(std::string_view text, std::string_view foldedPattern, Slab* slab = nullptr);
+
 // Same as match(), plus exact sorted UTF-8 byte start offsets of each matched
 // code point (for discrete UI highlighting). Only called on visible rows.
 std::optional<Match> matchPositions(std::string_view text, std::string_view foldedPattern,

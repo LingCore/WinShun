@@ -32,20 +32,8 @@ std::size_t ByteFinder::find(const char* data, std::size_t length, std::size_t f
     const std::size_t m = m_needle.size();
     if (m == 0 || length < m || from > length - m)
         return text::npos;
-    const auto last = static_cast<unsigned char>(m_needle[m - 1]);
-    std::size_t i = from;
-    while (i <= length - m) {
-        const unsigned char c = text::fold(data[i + m - 1]);
-        if (c == last) {
-            std::size_t j = m - 1;
-            while (j > 0 && text::fold(data[i + j - 1]) == static_cast<unsigned char>(m_needle[j - 1]))
-                --j;
-            if (j == 0)
-                return i;
-        }
-        i += m_skip[c];
-    }
-    return text::npos;
+    const std::size_t hit = text::findFoldedSimd({data + from, length - from}, m_needle);
+    return hit == text::npos ? text::npos : from + hit;
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -487,12 +475,8 @@ bool ContentScanner::isUtf8(std::string_view b, bool allowTruncatedTail)
     const std::size_t n = b.size();
     std::size_t i = 0;
     while (i < n) {
-        // Eight ASCII bytes at a time: most text is.
-        for (std::uint64_t eight = 0; i + 8 <= n; i += 8) {
-            std::memcpy(&eight, b.data() + i, 8);
-            if (eight & 0x8080'8080'8080'8080ull)
-                break;
-        }
+        // SIMD 32/16-byte ASCII fast-skip: most text is ASCII.
+        i += text::findFirstNonAscii(b.data() + i, n - i);
         if (i >= n)
             break;
         const auto c = static_cast<unsigned char>(b[i]);

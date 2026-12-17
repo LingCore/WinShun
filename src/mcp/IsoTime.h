@@ -32,6 +32,9 @@ public:
     explicit LocalTimes(std::function<int(qint64 secs)> offsetAt = {});
 
     QJsonValue iso(qint64 secs);
+    // Writes compact ISO-8601 UTF-8 directly into `out` (zero allocations) and
+    // returns the byte length (0 when secs <= 0, representing JSON null).
+    std::size_t formatIso(qint64 secs, char out[32]);
 
 private:
     int offsetAt(qint64 secs) const;

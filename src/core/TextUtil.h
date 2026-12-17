@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -30,11 +31,24 @@ bool equalsFolded(std::string_view s, std::string_view folded) noexcept;
 bool equalsIgnoreAsciiCase(std::string_view a, std::string_view b) noexcept;
 std::size_t findFolded(std::string_view haystack, std::string_view folded, std::size_t from = 0) noexcept;
 
-// Same result as findFolded(haystack, folded), but compares 16 positions at a
-// time with SSE2. May read up to kReadPastEnd bytes beyond the haystack, so it
-// is only used on FileIndex names (whose storage is padded for this).
-inline constexpr std::size_t kReadPastEnd = 16;
+// Same result as findFolded(haystack, folded), but compares up to 32 positions
+// at a time with AVX2 (or 16 with SSE2). May read up to kReadPastEnd bytes
+// beyond the haystack, so it is only used on padded buffers (FileIndex names).
+inline constexpr std::size_t kReadPastEnd = 32;
+bool hasAvx2() noexcept;
 std::size_t findFoldedPadded(std::string_view haystack, std::string_view folded) noexcept;
+
+// SIMD ASCII-folded search on an unpadded buffer (safe for any span).
+std::size_t findFoldedSimd(std::string_view haystack, std::string_view folded) noexcept;
+
+// Scans a contiguous padded buffer [data, data + size) (with at least
+// kReadPastEnd readable bytes past `size`) for every occurrence of `folded`,
+// invoking `onHit(pos, ctx)` in ascending order. Stops early if `onHit` returns false.
+void scanFoldedPaddedChunk(
+    const char* data, std::size_t size, std::string_view folded, bool (*onHit)(std::uint32_t pos, void* ctx), void* ctx) noexcept;
+
+// Returns the offset of the first byte >= 0x80 in [data, data + size), or `size`.
+std::size_t findFirstNonAscii(const char* data, std::size_t size) noexcept;
 
 // True when `pos` starts a "word": after a separator, at a camelCase hump,
 // or at a letter/digit transition.

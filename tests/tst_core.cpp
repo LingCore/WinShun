@@ -28,6 +28,7 @@
 #include "FileIndex.h"
 #include "FileText.h"
 #include "FolderSize.h"
+#include "FuzzyMatch.h"
 #include "History.h"
 #include "HotkeySteps.h"
 #include "PasteKeys.h"
@@ -22753,6 +22754,283 @@ private slots:
         const std::wstring second = QDir::toNativeSeparators(temp.filePath(u"second"_s)).toStdWString();
         QCOMPARE(svcloc::ensureAnyProtectedDir({QDir::toNativeSeparators(link).toStdWString(), second}, chosen, &err), elevated);
         QCOMPARE(chosen, elevated ? second : std::wstring());
+    }
+
+    void simdTextPinyinMasksAndFuzzyScore()
+    {
+        // 1. SIMD text::findFoldedPadded, findFoldedSimd, scanFoldedPaddedChunk, findFirstNonAscii
+        //    checked exhaustively across lengths 0..96 and alignments against scalar findFolded.
+        std::vector<char> padded(256 + text::kReadPastEnd, '\0');
+        const std::string_view needles[] {"a", "z", "ab", "report", "x_y_z_1234567890_abcdef", "\xE6\x8A\xA5\xE5\x91\x8A"};
+        for (const std::string_view needle : needles) {
+            for (std::size_t len = 0; len <= 96; ++len) {
+                std::fill(padded.begin(), padded.end(), '\0');
+                for (std::size_t i = 0; i < len; ++i)
+                    padded[i] = static_cast<char>('b' + (i % 7));
+                // No-hit case
+                const std::string_view hayNoHit(padded.data(), len);
+                const std::size_t refNo = text::findFolded(hayNoHit, needle);
+                QCOMPARE(text::findFoldedPadded(hayNoHit, needle), refNo);
+                QCOMPARE(text::findFoldedSimd(hayNoHit, needle), refNo);
+                // Place needle at start, middle, and end (mixed ASCII upper/lower)
+                if (len >= needle.size()) {
+                    for (const std::size_t at : {std::size_t {0}, (len - needle.size()) / 2, len - needle.size()}) {
+                        std::fill(padded.begin(), padded.end(), '\0');
+                        for (std::size_t i = 0; i < len; ++i)
+                            padded[i] = static_cast<char>('k' + (i % 5));
+                        for (std::size_t j = 0; j < needle.size(); ++j) {
+                            const char c = needle[j];
+                            padded[at + j] = (c >= 'a' && c <= 'z' && ((at + j) & 1)) ? static_cast<char>(c - 32) : c;
+                        }
+                        const std::string_view hay(padded.data(), len);
+                        const std::size_t ref = text::findFolded(hay, needle);
+                        QCOMPARE(text::findFoldedPadded(hay, needle), ref);
+                        QCOMPARE(text::findFoldedSimd(hay, needle), ref);
+
+                        std::vector<std::uint32_t> scanned;
+                        text::scanFoldedPaddedChunk(
+                            padded.data(), len, needle,
+                            [](std::uint32_t pos, void* ctx) noexcept -> bool {
+                                static_cast<std::vector<std::uint32_t>*>(ctx)->push_back(pos);
+                                return true;
+                            },
+                            &scanned);
+                        std::vector<std::uint32_t> expected;
+                        for (std::size_t p = text::findFolded(hay, needle, 0); p != text::npos;
+                             p = text::findFolded(hay, needle, p + 1))
+                            expected.push_back(static_cast<std::uint32_t>(p));
+                        QCOMPARE(scanned, expected);
+                    }
+                }
+            }
+        }
+        for (std::size_t len = 0; len <= 96; ++len) {
+            std::string s(len, 'A');
+            QCOMPARE(text::findFirstNonAscii(s.data(), s.size()), len);
+            for (const std::size_t pos : {std::size_t {0}, len / 2, len > 0 ? len - 1 : std::size_t {0}}) {
+                if (len == 0)
+                    continue;
+                std::string t = s;
+                t[pos] = static_cast<char>(0xE4);
+                QCOMPARE(text::findFirstNonAscii(t.data(), t.size()), pos);
+            }
+        }
+
+        // 2. pinyin::masksUtf8 + Matcher::mayMatch soundness (no false negatives).
+        const std::vector<std::string> hanSamples {
+            "年度报告.docx", "2025年度报告终稿.pdf", "绿色环保.txt", "银行账单.xlsx", "重庆项目_v2.md", "西安地图.png",
+            "中文File123.txt",
+        };
+        const std::vector<std::string> pinyinTerms {
+            "ndbg", "baogao", "niandubaogao", "lvse", "luse", "yinhang", "chongqing", "zhongqing",
+            "bg2025", "2025nd", "xi'an", "zwfile123", "zzzz",
+        };
+        for (const std::string& term : pinyinTerms) {
+            const pinyin::Matcher m(term);
+            if (!m.valid())
+                continue;
+            for (const std::string& name : hanSamples) {
+                const pinyin::Masks masks = pinyin::masksUtf8(name);
+                if (m.findUtf8(name).has_value())
+                    QVERIFY2(m.mayMatch(masks), ("false negative: term=" + term + " name=" + name).c_str());
+            }
+        }
+
+        // 3. fuzzy::matchScore exact parity with fuzzy::match.
+        const std::vector<std::pair<std::string, std::string>> fuzzyCases {
+            {"NameSearch.cpp", "nsrch"},
+            {"Visual Studio Code.lnk", "vcode"},
+            {"年度报告终稿.docx", "年终"},
+            {"report_2025_final.pdf", "rpt25"},
+            {"short", "toolongpattern"},
+            {"abcdef", "xyz"},
+        };
+        for (const auto& [hay, pat] : fuzzyCases) {
+            const auto full = fuzzy::match(hay, pat);
+            const auto scoreOnly = fuzzy::matchScore(hay, pat);
+            QCOMPARE(scoreOnly.has_value(), full.has_value());
+            if (full)
+                QCOMPARE(*scoreOnly, full->score);
+        }
+    }
+
+    void searchAccelPrefixCacheAndMutations()
+    {
+        FileIndex index;
+        const EntryId root = index.addRoot("D:");
+        const EntryId reportsDir = index.add(root, "reports", EntryFlag::Directory);
+        const EntryId workDir = index.add(root, "work", EntryFlag::Directory);
+        const EntryId sysDir = index.add(root, "Windows", EntryFlag::Directory | EntryFlag::LowPriority);
+        const EntryId buildDir = index.add(workDir, "build", EntryFlag::Directory);
+        index.add(buildDir, "CMakeCache.txt", 0);
+
+        index.setInterning(true);
+        const EntryId f1 = index.add(reportsDir, "2025.txt", 0);
+        const EntryId f2 = index.add(workDir, "report_2025.pdf", 0);
+        const EntryId f3 = index.add(workDir, "annual_report.docx", 0);
+        const EntryId f4 = index.add(workDir, "报告.docx", 0);
+        const EntryId f5 = index.add(workDir, "年度报告终稿.pdf", 0);
+        const EntryId f6 = index.add(workDir, "IMG_20250101.jpg", 0);
+        const EntryId f7 = index.add(workDir, "hash_deadbeef01.bin", 0);
+        const EntryId f8 = index.add(workDir, "archive.tar.gz", 0);
+        const EntryId f9 = index.add(workDir, "中文名.txt", 0);
+        const EntryId f10 = index.add(sysDir, "a.exe", EntryFlag::LowPriority);
+        const EntryId f11 = index.add(workDir, "Visual Studio Code.exe", 0);
+        const EntryId f12 = index.add(workDir, "foo_item.log", 0);
+        const EntryId f13 = index.add(workDir, "bar_item.log", 0);
+        const EntryId f14 = index.add(buildDir, "generated.obj", 0);
+        index.setInterning(false);
+
+        index.setSize(f1, packSize(100));
+        index.setSize(f2, packSize(5000));
+        index.setSize(f3, packSize(2000));
+        index.setModified(f1, 1'700'000'100);
+        index.setModified(f2, 1'700'000'200);
+        index.setModified(f3, 1'700'000'300);
+        index.setModified(f14, 1'700'000'999);
+        static_cast<void>(f4);
+        static_cast<void>(f5);
+        static_cast<void>(f6);
+        static_cast<void>(f7);
+        static_cast<void>(f8);
+        static_cast<void>(f9);
+        static_cast<void>(f10);
+        static_cast<void>(f11);
+        static_cast<void>(f12);
+        static_cast<void>(f13);
+
+        WorkerPool pool(4);
+        const auto bruteCount = [&](const NameMatcher& m) {
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < index.slotCount(); ++i) {
+                const EntryScan& e = index.scan(static_cast<EntryId>(i));
+                if (e.flags & (EntryFlag::Deleted | EntryFlag::Root))
+                    continue;
+                if (m.match(index, e) >= 0)
+                    ++count;
+            }
+            return count;
+        };
+        const auto checkQuery = [&](const QString& q, bool autoFuzzy = false, SortOrder order = {}) -> NameSearchOutput {
+            const ParsedQuery pq = ws::parseQuery(q);
+            const NameMatcher m(pq, autoFuzzy);
+            const NameSearchOptions opts {.limit = 100, .filter = pq.filter, .order = order};
+            const NameSearchOutput out = searchNames(index, m, opts, pool, {});
+            if (out.totalMatches != bruteCount(m)) {
+                QTest::qFail(qPrintable(u"mismatch for %1: got %2 expected %3"_s.arg(q).arg(out.totalMatches).arg(bruteCount(m))),
+                    __FILE__, __LINE__);
+            }
+            return out;
+        };
+
+        // Incremental prefix narrowing + backspace + tricky transitions ("report" -> "report 2025", "b" -> "bg").
+        for (const QString& q : {u"re"_s, u"rep"_s, u"repo"_s, u"repor"_s, u"report"_s, u"rep"_s,
+                 u"report 2025"_s, u"b"_s, u"bg"_s, u"ndbg"_s, u"vsc"_s, u"a"_s, u".pdf"_s, u"*.pdf"_s,
+                 u"ext:pdf"_s, u"report*.pdf"_s, u"*.tar.gz"_s, u"ext:docx 报告"_s,
+                 u"regex:[0-9]{8}"_s, u"regex:\\d{4}"_s, u"regex:[a-f0-9]{8}"_s,
+                 u"regex:(foo|bar)"_s, u"regex:^IMG_\\d+\\.jpg$"_s, u"regex:\\w{3}"_s,
+                 u"fz:rpt"_s}) {
+            checkQuery(q);
+        }
+        // "report 2025" MUST still find D:\reports\2025.txt even after "report" was cached in PrefixCache!
+        {
+            const auto out = checkQuery(u"report 2025"_s);
+            const bool hasReports2025 = std::ranges::any_of(out.hits, [&](const NameHit& h) { return h.id == f1; });
+            QVERIFY(hasReports2025);
+        }
+        // "bg" MUST find 报告.docx even right after "b" was searched!
+        {
+            const auto out = checkQuery(u"bg"_s);
+            QVERIFY(out.totalMatches >= 2);
+        }
+        // Unicode regex \w{3} must still match 中文名.txt!
+        {
+            const auto out = checkQuery(u"regex:\\w{3}"_s);
+            const bool hasHan = std::ranges::any_of(out.hits, [&](const NameHit& h) { return h.id == f9; });
+            QVERIFY(hasHan);
+        }
+        // Auto-fuzzy parity.
+        checkQuery(u"report"_s, true);
+
+        // Version isolation: setModified touches none; setSize touches only sizeVersion.
+        const std::uint64_t topo0 = index.topologyVersion();
+        const std::uint64_t struct0 = index.structureVersion();
+        const std::uint64_t size0 = index.sizeVersion();
+        index.setModified(f1, 1'700'000'150);
+        QCOMPARE(index.topologyVersion(), topo0);
+        QCOMPARE(index.structureVersion(), struct0);
+        QCOMPARE(index.sizeVersion(), size0);
+        index.setSize(f1, packSize(99999));
+        QCOMPARE(index.topologyVersion(), topo0);
+        QCOMPARE(index.structureVersion(), struct0);
+        QVERIFY(index.sizeVersion() > size0);
+
+        // Cached folderSizes reflects new size of f1 inside reportsDir!
+        {
+            const auto sizes = index.cachedFolderSizes();
+            QCOMPARE((*sizes)[reportsDir], packSize(99999));
+        }
+
+        // Live mutations while SearchAccel + PrefixCache are warm:
+        // 1. Add new tail entry
+        const EntryId added = index.add(workDir, "report_new_tail.pdf", 0);
+        QCOMPARE(checkQuery(u"report"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"report"_s))));
+        QCOMPARE(checkQuery(u"ext:pdf"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"ext:pdf"_s))));
+
+        // 2. Rename A -> B, then back B -> A (must never duplicate or miss!)
+        QVERIFY(index.move(f2, workDir, "renamed_doc.txt"));
+        QCOMPARE(checkQuery(u"report"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"report"_s))));
+        QCOMPARE(checkQuery(u"renamed_doc"_s).totalMatches, std::size_t {1});
+        QVERIFY(index.move(f2, workDir, "report_2025.pdf"));
+        QCOMPARE(checkQuery(u"report"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"report"_s))));
+
+        // 3. Remove entry
+        index.remove(added);
+        QCOMPARE(checkQuery(u"report_new_tail"_s).totalMatches, std::size_t {0});
+
+        // 4. Folder rename invalidates cachedFolderRanks (Path sort: D:\aaa_dir\report_z.txt ranks before D:\work\...)
+        const auto ranksBefore = index.cachedFolderRanks();
+        const EntryId zDir = index.add(root, "zzz_dir", EntryFlag::Directory);
+        const EntryId zFile = index.add(zDir, "report_z.txt", 0);
+        const auto pathBefore = checkQuery(u"report"_s, false, {SortKey::Path, false});
+        QCOMPARE(pathBefore.hits.back().id, zFile); // D:\zzz_dir\report_z.txt is last before rename
+        QVERIFY(index.move(zDir, root, "aaa_dir"));
+        const auto pathSorted = checkQuery(u"report"_s, false, {SortKey::Path, false});
+        const auto posOf = [&](EntryId target) {
+            return std::find_if(pathSorted.hits.begin(), pathSorted.hits.end(),
+                       [&](const NameHit& h) { return h.id == target; })
+                - pathSorted.hits.begin();
+        };
+        QVERIFY(posOf(zFile) < posOf(f2)); // D:\aaa_dir\report_z.txt now ranks before D:\work\report_2025.pdf!
+
+        // 5. trimCaches() and compact() stay clean and consistent.
+        index.trimCaches();
+        QCOMPARE(checkQuery(u"report"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"report"_s))));
+        QVERIFY(index.compact() > 0);
+        QCOMPARE(checkQuery(u"report"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"report"_s))));
+        QCOMPARE(checkQuery(u"ext:pdf"_s).totalMatches, bruteCount(NameMatcher(ws::parseQuery(u"ext:pdf"_s))));
+
+        // 6. newestFiles: giant busy folder must not crowd out other folders, and OutputTrees skips buildDir.
+        const EntryId giantDir = index.add(root, "giant", EntryFlag::Directory);
+        for (int i = 0; i < 400; ++i) {
+            const EntryId gid = index.add(giantDir, "g_" + std::to_string(i) + ".txt", 0);
+            index.setModified(gid, 1'700'500'000u + static_cast<FileTime>(i));
+        }
+        const EntryId quietDir = index.add(root, "quiet", EntryFlag::Directory);
+        const EntryId quietFile = index.add(quietDir, "notes.txt", 0);
+        index.setModified(quietFile, 1'700'400'000u);
+
+        NewestOptions nopts;
+        nopts.limit = 10;
+        nopts.perFolder = 2;
+        nopts.perTree = 3;
+        const NewestOutput newest = ws::newestFiles(index, nopts, pool, {});
+        QVERIFY(!newest.cancelled);
+        const bool hasQuiet = std::ranges::any_of(newest.hits, [&](const NameHit& h) { return h.id == quietFile; });
+        QVERIFY(hasQuiet);
+        const bool hasBuildOut = std::ranges::any_of(
+            newest.hits, [&](const NameHit& h) { return index.name(h.id) == "generated.obj"; });
+        QVERIFY(!hasBuildOut);
     }
 };
 

@@ -302,6 +302,429 @@ QString requiredLiteral(QStringView pattern)
     return best;
 }
 
+void setAsciiCaseBit(std::uint64_t& lo, std::uint64_t& hi, unsigned char ch) noexcept
+{
+    auto setOne = [&](unsigned char c) {
+        if (c < 64)
+            lo |= std::uint64_t {1} << c;
+        else if (c < 128)
+            hi |= std::uint64_t {1} << (c - 64);
+    };
+    setOne(ch);
+    if (ch >= 'a' && ch <= 'z')
+        setOne(static_cast<unsigned char>(ch - 32));
+    else if (ch >= 'A' && ch <= 'Z')
+        setOne(static_cast<unsigned char>(ch + 32));
+}
+
+// Parses a non-negated pure-ASCII bracket class [...] starting at `i` ('[').
+// Returns index past ']', or -1 if unsupported / contains non-ASCII / escapes.
+qsizetype parsePureAsciiBracketClass(QStringView pattern, qsizetype i, std::uint64_t& lo, std::uint64_t& hi) noexcept
+{
+    const qsizetype n = pattern.size();
+    qsizetype j = i + 1;
+    if (j >= n || pattern[j] == u'^')
+        return -1;
+    lo = 0;
+    hi = 0;
+    bool first = true;
+    while (j < n) {
+        const QChar c = pattern[j];
+        if (c == u']' && !first)
+            return j + 1;
+        first = false;
+        if (c.unicode() >= 0x80 || c == u'\\')
+            return -1;
+        if (c == u'[' && j + 1 < n && (pattern[j + 1] == u':' || pattern[j + 1] == u'.' || pattern[j + 1] == u'='))
+            return -1;
+        if (j + 2 < n && pattern[j + 1] == u'-' && pattern[j + 2] != u']') {
+            const QChar endC = pattern[j + 2];
+            if (endC.unicode() >= 0x80 || endC == u'\\' || endC < c)
+                return -1;
+            for (int ch = c.unicode(); ch <= endC.unicode(); ++ch)
+                setAsciiCaseBit(lo, hi, static_cast<unsigned char>(ch));
+            j += 3;
+        } else {
+            setAsciiCaseBit(lo, hi, static_cast<unsigned char>(c.unicode()));
+            ++j;
+        }
+    }
+    return -1;
+}
+
+// Strips a single balanced outer "(...)" wrapping the whole pattern, when not "(?...)".
+QStringView stripOuterParens(QStringView pattern) noexcept
+{
+    while (pattern.size() >= 2 && pattern.front() == u'(' && pattern.back() == u')'
+        && !(pattern.size() >= 2 && pattern[1] == u'?')) {
+        int depth = 0;
+        bool wrapsAll = true;
+        bool inClass = false;
+        for (qsizetype i = 0; i < pattern.size(); ++i) {
+            const QChar c = pattern[i];
+            if (c == u'\\') {
+                ++i;
+                continue;
+            }
+            if (inClass) {
+                if (c == u']')
+                    inClass = false;
+                continue;
+            }
+            if (c == u'[') {
+                inClass = true;
+                if (i + 1 < pattern.size() && pattern[i + 1] == u'^')
+                    ++i;
+                if (i + 1 < pattern.size() && pattern[i + 1] == u']')
+                    ++i;
+                continue;
+            }
+            if (c == u'(') {
+                ++depth;
+            } else if (c == u')') {
+                --depth;
+                if (depth == 0 && i + 1 < pattern.size()) {
+                    wrapsAll = false;
+                    break;
+                }
+            }
+        }
+        if (!wrapsAll || depth != 0)
+            break;
+        pattern = pattern.sliced(1, pattern.size() - 2);
+    }
+    return pattern;
+}
+
+QueryTerm::RegexPrefilter buildRegexPrefilter(QStringView pattern, bool hasRequiredLiteral)
+{
+    QueryTerm::RegexPrefilter pf;
+    if (pattern.isEmpty() || pattern.contains(u"(?") || pattern.contains(u"(*"))
+        return pf;
+
+    // 1. Top-level alternation literal prefilter (e.g. "foo|bar", "(foo|bar)"):
+    //    only when requiredLiteral() found nothing.
+    const QStringView stripped = stripOuterParens(pattern);
+    {
+        std::vector<QStringView> branches;
+        int depth = 0;
+        bool inClass = false;
+        qsizetype start = 0;
+        for (qsizetype i = 0; i < stripped.size(); ++i) {
+            const QChar c = stripped[i];
+            if (c == u'\\') {
+                ++i;
+                continue;
+            }
+            if (inClass) {
+                if (c == u']')
+                    inClass = false;
+                continue;
+            }
+            if (c == u'[') {
+                inClass = true;
+                if (i + 1 < stripped.size() && stripped[i + 1] == u'^')
+                    ++i;
+                if (i + 1 < stripped.size() && stripped[i + 1] == u']')
+                    ++i;
+                continue;
+            }
+            if (c == u'(')
+                ++depth;
+            else if (c == u')')
+                depth = std::max(0, depth - 1);
+            else if (c == u'|' && depth == 0) {
+                branches.push_back(stripped.sliced(start, i - start));
+                start = i + 1;
+            }
+        }
+        if (!branches.empty()) {
+            branches.push_back(stripped.sliced(start));
+            if (!hasRequiredLiteral && branches.size() <= 16) {
+                bool allHaveLit = true;
+                for (const QStringView b : branches) {
+                    const QString lit = requiredLiteral(b);
+                    if (lit.isEmpty()) {
+                        allHaveLit = false;
+                        break;
+                    }
+                    pf.anyLiterals.push_back(foldedUtf8(lit));
+                }
+                if (!allHaveLit)
+                    pf.anyLiterals.clear();
+            }
+            return pf; // top-level alternation: no single mandatory class run
+        }
+    }
+
+    // 2. Mandatory ASCII character-class run (e.g. [0-9]{8}, \d{4}, [a-f0-9]{16}).
+    std::uint64_t bestLo = 0;
+    std::uint64_t bestHi = 0;
+    std::uint16_t bestRun = 0;
+    bool bestBracket = false;
+    std::uint64_t curLo = 0;
+    std::uint64_t curHi = 0;
+    std::uint32_t curRun = 0;
+    bool curBracket = false;
+
+    const auto commitRun = [&] {
+        if (curRun >= 2 && (curLo != 0 || curHi != 0)) {
+            const auto runClamped = static_cast<std::uint16_t>(std::min<std::uint32_t>(curRun, 0xFFFFu));
+            const int curBits = std::popcount(curLo) + std::popcount(curHi);
+            const int bestBits = std::popcount(bestLo) + std::popcount(bestHi);
+            if (runClamped > bestRun || (runClamped == bestRun && (bestRun == 0 || curBits < bestBits))) {
+                bestLo = curLo;
+                bestHi = curHi;
+                bestRun = runClamped;
+                bestBracket = curBracket;
+            }
+        }
+        curLo = 0;
+        curHi = 0;
+        curRun = 0;
+        curBracket = false;
+    };
+
+    int depth = 0;
+    int topLevelAtoms = 0;
+    bool singleBracketExact = false;
+    qsizetype i = 0;
+    const qsizetype n = pattern.size();
+    while (i < n) {
+        const QChar c = pattern[i];
+        std::uint64_t atomLo = 0;
+        std::uint64_t atomHi = 0;
+        bool atomValid = false;
+        bool atomBracket = false;
+        if (c == u'\\') {
+            if (i + 1 >= n)
+                return {};
+            const QChar next = pattern[i + 1];
+            if (next == u'd') {
+                for (unsigned char d = '0'; d <= '9'; ++d)
+                    atomLo |= std::uint64_t {1} << d;
+                atomValid = true;
+            } else if (next == u'w') {
+                for (unsigned char d = '0'; d <= '9'; ++d)
+                    atomLo |= std::uint64_t {1} << d;
+                for (unsigned char ch = 'a'; ch <= 'z'; ++ch)
+                    setAsciiCaseBit(atomLo, atomHi, ch);
+                atomHi |= std::uint64_t {1} << ('_' - 64);
+                atomValid = true;
+            } else if (next.isDigit() || QStringView(u"xpPNuocgkQE").contains(next)) {
+                return {};
+            }
+            i += 2;
+        } else if (c == u'[') {
+            if (depth == 0) {
+                const qsizetype after = parsePureAsciiBracketClass(pattern, i, atomLo, atomHi);
+                if (after > 0) {
+                    atomValid = (atomLo != 0 || atomHi != 0);
+                    atomBracket = atomValid;
+                    i = after;
+                } else {
+                    qsizetype j = i + 1;
+                    if (j < n && pattern[j] == u'^')
+                        ++j;
+                    if (j < n && pattern[j] == u']')
+                        ++j;
+                    for (; j < n && pattern[j] != u']'; ++j) {
+                        if (pattern[j] == u'\\')
+                            ++j;
+                        else if (pattern[j] == u'[' && j + 1 < n && pattern[j + 1] == u':')
+                            j = std::max(j, pattern.indexOf(u":]", j + 2) + 1);
+                    }
+                    if (j >= n)
+                        return {};
+                    i = j + 1;
+                }
+            } else {
+                qsizetype j = i + 1;
+                if (j < n && pattern[j] == u'^')
+                    ++j;
+                if (j < n && pattern[j] == u']')
+                    ++j;
+                for (; j < n && pattern[j] != u']'; ++j) {
+                    if (pattern[j] == u'\\')
+                        ++j;
+                }
+                if (j >= n)
+                    return {};
+                i = j + 1;
+            }
+        } else if (c == u'(') {
+            if (depth == 0)
+                ++topLevelAtoms;
+            ++depth;
+            commitRun();
+            ++i;
+            continue;
+        } else if (c == u')') {
+            depth = std::max(0, depth - 1);
+            ++i;
+        } else if (c == u'|') {
+            if (depth == 0)
+                return {};
+            ++i;
+            continue;
+        } else if (c == u'*' || c == u'+' || c == u'?' || c == u'{') {
+            return {};
+        } else {
+            ++i;
+        }
+
+        if (depth == 0)
+            ++topLevelAtoms;
+
+        // Parse optional quantifier on this atom.
+        std::uint32_t least = 1;
+        bool exactQuant = true;
+        if (i < n) {
+            const QChar q = pattern[i];
+            if (q == u'*' || q == u'?') {
+                least = 0;
+                exactQuant = false;
+                ++i;
+            } else if (q == u'+') {
+                least = 1;
+                exactQuant = true;
+                ++i;
+            } else if (q == u'{') {
+                const qsizetype close = pattern.indexOf(u'}', i);
+                if (close < 0)
+                    return {};
+                const QStringView inside = pattern.sliced(i + 1, close - i - 1);
+                const qsizetype comma = inside.indexOf(u',');
+                bool ok = false;
+                const int minVal = (comma < 0 ? inside : inside.first(comma)).toInt(&ok);
+                if (!ok || minVal < 0)
+                    return {};
+                if (comma >= 0 && comma + 1 < inside.size()) {
+                    bool maxOk = false;
+                    const int maxVal = inside.sliced(comma + 1).toInt(&maxOk);
+                    if (!maxOk || maxVal < minVal)
+                        return {};
+                }
+                least = static_cast<std::uint32_t>(minVal);
+                exactQuant = least >= 1;
+                i = close + 1;
+            }
+            if (i < n && (pattern[i] == u'?' || pattern[i] == u'+'))
+                ++i;
+        }
+
+        if (depth == 0 && atomValid && least > 0) {
+            if (curRun > 0 && curLo == atomLo && curHi == atomHi && curBracket == atomBracket) {
+                curRun += least;
+            } else {
+                commitRun();
+                curLo = atomLo;
+                curHi = atomHi;
+                curRun = least;
+                curBracket = atomBracket;
+            }
+            if (topLevelAtoms == 1 && i == n && atomBracket && exactQuant && least >= 1)
+                singleBracketExact = true;
+        } else {
+            commitRun();
+        }
+    }
+    commitRun();
+
+    if (bestRun >= 2) {
+        pf.asciiLo = bestLo;
+        pf.asciiHi = bestHi;
+        pf.minRun = bestRun;
+        // Under Unicode case folding, only ASCII 'i', 'k', 's' have non-ASCII fold aliases
+        // (Kelvin sign U+212A, Long S U+017F, dotless i). Other pure ASCII bracket classes
+        // can NEVER match any non-ASCII byte.
+        constexpr std::uint64_t kUnicodeFoldMask = (std::uint64_t {1} << ('i' - 64))
+            | (std::uint64_t {1} << ('I' - 64)) | (std::uint64_t {1} << ('k' - 64))
+            | (std::uint64_t {1} << ('K' - 64)) | (std::uint64_t {1} << ('s' - 64))
+            | (std::uint64_t {1} << ('S' - 64));
+        pf.nonAsciiCannotMatch = bestBracket && (bestHi & kUnicodeFoldMask) == 0;
+        pf.exactAscii = singleBracketExact && topLevelAtoms == 1 && bestBracket;
+    }
+    return pf;
+}
+
+enum class RunCheck : std::uint8_t { NoMatch, MaybeMatch, ExactMatch };
+
+RunCheck checkAsciiClassRun(std::string_view name, const QueryTerm::RegexPrefilter& pf) noexcept
+{
+    if (pf.minRun == 0)
+        return RunCheck::MaybeMatch;
+    const std::size_t n = name.size();
+    const std::size_t need = pf.minRun;
+    if (n < need)
+        return RunCheck::NoMatch;
+    const std::uint64_t lo = pf.asciiLo;
+    const std::uint64_t hi = pf.asciiHi;
+    const char* const p = name.data();
+    // Ultra-fast path for pure ASCII digit runs ([0-9]{N}): 1 unsigned subtract per byte.
+    constexpr std::uint64_t kDigitsLo = 0x03FF'0000'0000'0000ull; // bits 48..57 ('0'..'9')
+    if (pf.nonAsciiCannotMatch && lo == kDigitsLo && hi == 0) {
+        std::size_t run = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (static_cast<unsigned char>(p[i] - '0') < 10u) {
+                if (++run >= need)
+                    return pf.exactAscii ? RunCheck::ExactMatch : RunCheck::MaybeMatch;
+            } else {
+                run = 0;
+                if (n - i <= need)
+                    return RunCheck::NoMatch;
+            }
+        }
+        return RunCheck::NoMatch;
+    }
+    if (pf.nonAsciiCannotMatch) {
+        std::size_t asciiRun = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto b = static_cast<unsigned char>(p[i]);
+            const bool ok = b < 64 ? (((lo >> b) & 1ull) != 0) : (b < 128 && (((hi >> (b - 64)) & 1ull) != 0));
+            if (ok) {
+                if (++asciiRun >= need)
+                    return pf.exactAscii ? RunCheck::ExactMatch : RunCheck::MaybeMatch;
+            } else {
+                asciiRun = 0;
+                if (n - i <= need)
+                    return RunCheck::NoMatch;
+            }
+        }
+        return RunCheck::NoMatch;
+    }
+    std::size_t anyRun = 0;
+    std::size_t asciiRun = 0;
+    bool maybe = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto b = static_cast<unsigned char>(p[i]);
+        if (b < 128) {
+            const bool ok = b < 64 ? (((lo >> b) & 1ull) != 0) : (((hi >> (b - 64)) & 1ull) != 0);
+            if (ok) {
+                ++anyRun;
+                if (++asciiRun >= need)
+                    return pf.exactAscii ? RunCheck::ExactMatch : RunCheck::MaybeMatch;
+                if (anyRun >= need) {
+                    if (!pf.exactAscii)
+                        return RunCheck::MaybeMatch;
+                    maybe = true;
+                }
+            } else {
+                anyRun = 0;
+                asciiRun = 0;
+            }
+        } else {
+            asciiRun = 0;
+            if (++anyRun >= need) {
+                if (!pf.exactAscii)
+                    return RunCheck::MaybeMatch;
+                maybe = true;
+            }
+        }
+    }
+    return maybe ? RunCheck::MaybeMatch : RunCheck::NoMatch;
+}
+
 // A regular expression on an index name, decoded into one buffer per
 // thread rather than two new strings a name.
 bool regexMatches(const QRegularExpression& expression, std::string_view name)
@@ -942,6 +1365,8 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
             }
             term.expression.optimize();
             term.literal = foldedUtf8(regex ? requiredLiteral(pattern) : token);
+            if (regex)
+                term.regexPrefilter = buildRegexPrefilter(pattern, !term.literal.empty());
             if (!regex && !term.negated && !token.isEmpty())
                 q.highlights.append(token);
             q.terms.push_back(std::move(term));
@@ -1232,11 +1657,37 @@ template <bool Padded> std::size_t find(std::string_view haystack, std::string_v
         return text::findFolded(haystack, folded);
 }
 
+template <bool Padded> bool regexMatchesTerm(const QueryTerm& t, std::string_view name)
+{
+    if (!t.literal.empty() && find<Padded>(name, t.literal) == text::npos)
+        return false;
+    const QueryTerm::RegexPrefilter& pf = t.regexPrefilter;
+    if (!pf.anyLiterals.empty()) {
+        bool any = false;
+        for (const std::string& lit : pf.anyLiterals) {
+            if (find<Padded>(name, lit) != text::npos) {
+                any = true;
+                break;
+            }
+        }
+        if (!any)
+            return false;
+    }
+    if (pf.minRun > 0) {
+        const RunCheck rc = checkAsciiClassRun(name, pf);
+        if (rc == RunCheck::NoMatch)
+            return false;
+        if (rc == RunCheck::ExactMatch)
+            return true;
+    }
+    return regexMatches(t.expression, name);
+}
+
 } // namespace
 
 template <bool Padded, typename Han, typename AncestorsMatch, typename FolderTerms>
 NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t extLength,
-    AncestorsMatch&& ancestorsMatch, FolderTerms&& folderTerms, bool skipFuzzyScore) const
+    AncestorsMatch&& ancestorsMatch, FolderTerms&& folderTerms, bool skipFuzzyScore, bool skipPreVerifiedRegex) const
 {
     if (m_invalid || (m_filesOnly && isDir))
         return {};
@@ -1260,9 +1711,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
         const QueryTerm& t = p.term;
         if (!t.text.empty() || t.regex) {
             if (t.regex) {
-                if (!t.literal.empty() && find<Padded>(name, t.literal) == text::npos)
-                    return {};
-                if (!regexMatches(t.expression, name))
+                if (!skipPreVerifiedRegex && !regexMatchesTerm<Padded>(t, name))
                     return {};
                 score += 20;
                 ++literalNameTerms;
@@ -1283,10 +1732,10 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
                 if (i < 64) {
                     deferredFuzzy |= std::uint64_t {1} << i;
                 } else {
-                    const auto matched = fuzzy::match(name, t.text);
+                    const auto matched = fuzzy::matchScore(name, t.text);
                     if (!matched)
                         return {};
-                    score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+                    score += fuzzy::normalizedScore(*matched, p.patternChars, countNameChars());
                     usedFuzzy = true;
                     nonDeferredInName = true;
                 }
@@ -1303,9 +1752,9 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
                     if (fuzzy::isSubsequence(name, t.text)) {
                         if (i < 64) {
                             deferredFuzzy |= std::uint64_t {1} << i;
-                        } else if (const auto matched = fuzzy::match(name, t.text);
-                                   matched && fuzzy::passesAutoThreshold(matched->score, p.patternChars)) {
-                            score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+                        } else if (const auto matched = fuzzy::matchScore(name, t.text);
+                                   matched && fuzzy::passesAutoThreshold(*matched, p.patternChars)) {
+                            score += fuzzy::normalizedScore(*matched, p.patternChars, countNameChars());
                             usedFuzzy = true;
                             nonDeferredInName = true;
                         } else {
@@ -1364,7 +1813,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
     // such a folder; "!tmp\*.log" only the .log files in one; "!fz:abc" fuzzy exclusion.
     for (const auto& t : m_negative) {
         const bool nameHit
-            = t.regex ? (t.literal.empty() || find<Padded>(name, t.literal) != text::npos) && regexMatches(t.expression, name)
+            = t.regex ? regexMatchesTerm<Padded>(t, name)
             : t.fuzzy ? fuzzy::isSubsequence(name, t.text)
             : t.text.empty() || (t.wildcard ? text::globMatch(name, t.text) : find<Padded>(name, t.text) != text::npos);
         if (nameHit && (t.ancestors.empty() || ancestorsMatch(t.ancestors, nullptr)))
@@ -1407,9 +1856,9 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
             score += 1;
             usedFuzzy = true;
             ++fuzzyInName;
-        } else if (const auto matched = fuzzy::match(name, t.text);
-                   matched && (p.explicitFuzzy || fuzzy::passesAutoThreshold(matched->score, p.patternChars))) {
-            score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+        } else if (const auto matched = fuzzy::matchScore(name, t.text);
+                   matched && (p.explicitFuzzy || fuzzy::passesAutoThreshold(*matched, p.patternChars))) {
+            score += fuzzy::normalizedScore(*matched, p.patternChars, countNameChars());
             usedFuzzy = true;
             ++fuzzyInName;
         } else if (!p.explicitFuzzy && (m_folderTerms >> i & 1) && (loadFolders() >> i & 1)) {
@@ -1527,10 +1976,11 @@ int NameMatcher::match(const FileIndex& index, const EntryScan& entry, Folders& 
 }
 
 NameMatcher::MatchResult NameMatcher::matchDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders,
-    EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const
+    EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore, bool skipPreVerifiedRegex) const
 {
     reason = SkipReason::None;
-    const MatchResult scored = matchShownDetailed(index, entry, folders, id, reason, checkExcluded, skipFuzzyScore);
+    const MatchResult scored
+        = matchShownDetailed(index, entry, folders, id, reason, checkExcluded, skipFuzzyScore, skipPreVerifiedRegex);
     if (!scored.matched())
         return {};
     // Last: only what matches is looked up in its folders.
@@ -1547,7 +1997,8 @@ NameMatcher::MatchResult NameMatcher::matchDetailed(const FileIndex& index, cons
 }
 
 NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index, const EntryScan& entry,
-    Folders& folders, EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const
+    Folders& folders, EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore,
+    bool skipPreVerifiedRegex) const
 {
     reason = SkipReason::None;
     if (m_invalid)
@@ -1567,7 +2018,7 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
         for (std::size_t i = 0; i < m_alternatives.size(); ++i) {
             SkipReason branchReason = SkipReason::None;
             const MatchResult s = m_alternatives[i].matchDetailed(
-                index, entry, folders.m_alternatives[i], id, branchReason, checkExcluded, false);
+                index, entry, folders.m_alternatives[i], id, branchReason, checkExcluded, false, false);
             if (!s.matched())
                 continue;
             if (branchReason == SkipReason::None)
@@ -1599,12 +2050,12 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
     // the rest when skipped counts are not asked for, so that the name is not
     // searched for nothing. Not in nameMayMatch: a name is shared by a file
     // and a folder.
+    std::size_t entryExtLength = 0;
+    const std::string_view entryName = entry.isDir() ? index.name(entry) : index.fileName(entry, entryExtLength);
     bool excludedExt = false;
     if (!m_excluded.empty() && !entry.isDir()) {
-        const std::size_t extLength = index.extLength(entry);
-        if (extLength > 0 && extLength <= m_excludedLongest) {
-            const std::string_view name = index.name(entry);
-            const std::string_view ext = name.substr(name.size() - extLength);
+        if (entryExtLength > 0 && entryExtLength <= m_excludedLongest) {
+            const std::string_view ext = entryName.substr(entryName.size() - entryExtLength);
             if (std::any_of(m_excluded.begin(), m_excluded.end(),
                     [&](const std::string& e) { return text::equalsFolded(ext, e); })) {
                 if (!checkExcluded)
@@ -1614,7 +2065,7 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
         }
     }
     const MatchResult scored = score<true>(
-        index.name(entry), entry.isDir(), [&] { return (entry.flags & EntryFlag::Han) != 0; }, index.extLength(entry),
+        entryName, entry.isDir(), [&] { return (entry.flags & EntryFlag::Han) != 0; }, entryExtLength,
         [&](const std::vector<std::string>& segments, const pinyin::Matcher* folders) {
             // Walk up from the parent, consuming segments innermost-first.
             auto j = static_cast<std::ptrdiff_t>(segments.size()) - 1;
@@ -1627,12 +2078,13 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
             }
             return j < 0;
         },
-        [&] { return termsInFolders(index, entry.parent, &folders); }, skipFuzzyScore);
+        [&] { return termsInFolders(index, entry.parent, &folders); }, skipFuzzyScore,
+        skipPreVerifiedRegex && singleRegexPreVerified());
     if (!scored.matched())
         return {};
     // A skipped file name, files only as above; after the rest, as a pattern
     // costs more than an extension and few names that match are skipped.
-    if (excludedExt || (!m_excludedNames.empty() && !entry.isDir() && nameMatchesAny(index.name(entry), m_excludedNames))) {
+    if (excludedExt || (!m_excludedNames.empty() && !entry.isDir() && nameMatchesAny(entryName, m_excludedNames))) {
         if (!checkExcluded)
             return {};
         reason = SkipReason::ExcludedFile;
@@ -1673,13 +2125,29 @@ NameMatcher::NameCandidate NameMatcher::classifyName(std::string_view name, std:
             } else {
                 if (!p.autoFuzzy || !fuzzy::isSubsequence(name, p.term.text))
                     return NameCandidate::None;
-                const auto matched = fuzzy::match(name, p.term.text);
-                if (!matched || !fuzzy::passesAutoThreshold(matched->score, p.patternChars))
+                const auto matched = fuzzy::matchScore(name, p.term.text);
+                if (!matched || !fuzzy::passesAutoThreshold(*matched, p.patternChars))
                     return NameCandidate::None;
                 if (m_quickDecides)
                     return NameCandidate::FuzzyOnly;
             }
         }
+    } else if (!m_hasFuzzy && m_positive.size() == 1 && m_positive[0].term.regex && m_negative.empty()
+        && m_extensions.empty()) {
+        return regexMatchesTerm<true>(m_positive[0].term, name) ? NameCandidate::Normal : NameCandidate::None;
+    } else if (!m_hasFuzzy && !m_positive.empty() && m_extensions.empty() && m_negative.empty()
+        && m_positive.size() <= 64
+        && (m_positive.size() == 64 ? m_folderTerms == ~std::uint64_t {0}
+                                    : m_folderTerms == ((std::uint64_t {1} << m_positive.size()) - 1))) {
+        // Multi-term plain query ("report 2025"): skip full score() work; any
+        // positive term present in the name suffices for Pass 1.
+        for (const Positive& p : m_positive) {
+            if (text::findFoldedPadded(name, p.term.text) != text::npos
+                || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
+                || (p.initials && programInitials(name, fileExtLength, p.term.text)))
+                return NameCandidate::Normal;
+        }
+        return NameCandidate::None;
     }
     // What depends on the entry, at its most lenient: a file, in folders
     // that hold every term. Exclusions by folder rule nothing out here (they
@@ -1691,6 +2159,290 @@ NameMatcher::NameCandidate NameMatcher::classifyName(std::string_view name, std:
     if (!res.matched())
         return NameCandidate::None;
     return res.fuzzy ? NameCandidate::FuzzyOnly : NameCandidate::Normal;
+}
+
+bool NameMatcher::singleRegexPreVerified() const noexcept
+{
+    return !m_invalid && m_alternatives.empty() && m_conditions.empty() && m_positive.size() == 1
+        && m_positive[0].term.regex && m_positive[0].term.ancestors.empty() && m_negative.empty()
+        && m_extensions.empty();
+}
+
+bool NameMatcher::canPreScoreName() const noexcept
+{
+    return !m_invalid && m_alternatives.empty() && m_conditions.empty() && !m_filter.any()
+        && m_quick == 0 && m_quickDecides && !m_hasFuzzy && m_positive[0].term.ancestors.empty();
+}
+
+NameMatcher::PreScoredName NameMatcher::preScoreName(
+    std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded, bool wantExactName) const
+{
+    PreScoredName out;
+    if (!m_excluded.empty() && fileExtLength > 0 && fileExtLength <= m_excludedLongest) {
+        const std::string_view ext = name.substr(name.size() - fileExtLength);
+        out.excludedFile = std::any_of(m_excluded.begin(), m_excluded.end(),
+            [&](const std::string& e) { return text::equalsFolded(ext, e); });
+    }
+    if (!out.excludedFile && !m_excludedNames.empty())
+        out.excludedFile = nameMatchesAny(name, m_excludedNames);
+
+    const Positive& p = m_positive[0];
+    const std::string& t = p.term.text;
+    const std::size_t fileStem
+        = fileExtLength > 0 && name.size() > fileExtLength + 1 ? name.size() - fileExtLength - 1 : name.size();
+
+    if (std::size_t pos = text::findFoldedPadded(name, t); pos != text::npos) {
+        int base = 4;
+        if (pos == 0) {
+            base = 30;
+        } else {
+            for (int tries = 0; tries < 4 && pos != text::npos; ++tries) {
+                if (text::isWordStart(name, pos)) {
+                    base = 18;
+                    break;
+                }
+                pos = text::findFolded(name, t, pos + 1);
+            }
+        }
+        if (!name.empty())
+            base += static_cast<int>(25 * std::min(t.size(), name.size()) / name.size());
+        int fileScore = base;
+        int dirScore = m_filesOnly ? -1 : base;
+        if (text::equalsFolded(name, t)) {
+            fileScore += 60;
+            if (!m_filesOnly)
+                dirScore += 60;
+            out.exactNameFile = true;
+        } else if (fileStem < name.size() && text::equalsFolded(name.substr(0, fileStem), t)) {
+            fileScore += 45;
+            out.exactNameFile = true;
+        }
+        out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : fileScore;
+        out.dirScore = dirScore;
+        out.exactSuffix = m_suffixQuery && name.size() >= t.size()
+            && text::equalsFolded(name.substr(name.size() - t.size()), t);
+        return out;
+    }
+
+    auto span = p.pinyin.valid() && han ? p.pinyin.findUtf8(name) : std::nullopt;
+    if (span) {
+        int base = -12;
+        if (const auto common = p.commonPinyin.findUtf8(name)) {
+            span = common;
+            base = 0;
+        }
+        base += span->start == 0 ? 26 : text::isWordStart(name, span->start) ? 16 : 4;
+        if (!name.empty() && span->length > 0)
+            base += static_cast<int>(25 * std::min(span->length, name.size()) / name.size());
+        int fileScore = base;
+        int dirScore = m_filesOnly ? -1 : base;
+        if (span->start == 0) {
+            if (span->length >= fileStem)
+                fileScore += 40;
+            if (!m_filesOnly && span->length >= name.size())
+                dirScore += 40;
+        }
+        out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : fileScore;
+        out.dirScore = dirScore;
+        out.exactSuffix = m_suffixQuery && name.size() >= t.size()
+            && text::equalsFolded(name.substr(name.size() - t.size()), t);
+        if (wantExactName)
+            out.exactNameFile = text::equalsFolded(name, t)
+                || (fileStem < name.size() && text::equalsFolded(name.substr(0, fileStem), t));
+        return out;
+    }
+
+    if (p.initials && programInitials(name, fileExtLength, t)) {
+        int fileScore = 12;
+        if (!name.empty())
+            fileScore += static_cast<int>(25 * std::min(t.size(), name.size()) / name.size());
+        if (text::equalsFolded(name, t)) {
+            fileScore += 60;
+            out.exactNameFile = true;
+        } else if (fileStem < name.size() && text::equalsFolded(name.substr(0, fileStem), t)) {
+            fileScore += 45;
+            out.exactNameFile = true;
+        }
+        out.fileScore = (!checkExcluded && out.excludedFile) ? -1 : fileScore;
+        out.dirScore = -1; // programInitials applies only to files
+        out.exactSuffix = m_suffixQuery && name.size() >= t.size()
+            && text::equalsFolded(name.substr(name.size() - t.size()), t);
+    }
+    return out;
+}
+
+NameMatcher::ExtFastPath NameMatcher::extensionFastPath() const
+{
+    ExtFastPath out;
+    if (m_invalid || !m_alternatives.empty() || m_hasFuzzy)
+        return out;
+    if (!m_extensions.empty()) {
+        for (const std::string& e : m_extensions) {
+            if (e.empty() || e.size() >= 0x80)
+                return {};
+            if (std::ranges::find(out.extensions, e) == out.extensions.end())
+                out.extensions.push_back(e);
+        }
+        out.decides = m_positive.empty() && m_negative.empty();
+        return out;
+    }
+    // Single or multi-term query containing a wildcard ending in ".<ext>" (e.g. "*.pdf", "report*.pdf", "*.tar.gz").
+    for (const Positive& p : m_positive) {
+        const QueryTerm& t = p.term;
+        if (!t.wildcard || t.text.empty())
+            continue;
+        const std::size_t dot = t.text.rfind('.');
+        if (dot == std::string::npos || dot + 1 >= t.text.size())
+            continue;
+        const std::string_view suffix = std::string_view(t.text).substr(dot + 1);
+        if (suffix.size() >= 0x80 || suffix.find('*') != std::string_view::npos
+            || suffix.find('?') != std::string_view::npos)
+            continue;
+        out.extensions.emplace_back(suffix);
+        out.decides = m_positive.size() == 1 && m_negative.empty() && dot == 1 && t.text[0] == '*';
+        return out;
+    }
+    return out;
+}
+
+NameMatcher::LiteralFastPath NameMatcher::literalFastPath() const
+{
+    LiteralFastPath out;
+    if (m_invalid || !m_alternatives.empty() || m_hasFuzzy || m_positive.empty())
+        return out;
+    if (m_quick >= 0) {
+        const Positive& p = m_positive[static_cast<std::size_t>(m_quick)];
+        out.mode = LiteralFastPath::Mode::Required;
+        out.decides = m_quickDecides;
+        out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials});
+        return out;
+    }
+    // Multi-term plain query ("report 2025"): every positive term is a folder-eligible plain term,
+    // and at least one must match the filename itself.
+    if (m_extensions.empty() && m_positive.size() <= 8
+        && m_folderTerms == ((std::uint64_t {1} << m_positive.size()) - 1)) {
+        out.mode = LiteralFastPath::Mode::AnyOf;
+        out.decides = m_negative.empty();
+        out.terms.reserve(m_positive.size());
+        for (const Positive& p : m_positive)
+            out.terms.push_back({p.term.text, p.pinyin.valid() ? &p.pinyin : nullptr, p.initials});
+        return out;
+    }
+    // Required literal inside a positive regex or wildcard term (e.g. "regex:^IMG_\d+", "*report*.txt").
+    const QueryTerm* bestLit = nullptr;
+    for (const Positive& p : m_positive) {
+        const QueryTerm& t = p.term;
+        if ((t.regex || t.wildcard) && !t.literal.empty()
+            && (!bestLit || t.literal.size() > bestLit->literal.size()))
+            bestLit = &t;
+    }
+    if (bestLit) {
+        out.mode = LiteralFastPath::Mode::Required;
+        out.decides = false;
+        out.terms.push_back({bestLit->literal, nullptr, false});
+        return out;
+    }
+    // Top-level alternation regex whose branches all require literals (e.g. "regex:(foo|bar)").
+    for (const Positive& p : m_positive) {
+        const QueryTerm& t = p.term;
+        if (t.regex && !t.regexPrefilter.anyLiterals.empty() && t.regexPrefilter.anyLiterals.size() <= 8) {
+            out.mode = LiteralFastPath::Mode::AnyOf;
+            out.decides = false;
+            out.terms.reserve(t.regexPrefilter.anyLiterals.size());
+            for (const std::string& lit : t.regexPrefilter.anyLiterals)
+                out.terms.push_back({lit, nullptr, false});
+            return out;
+        }
+    }
+    return out;
+}
+
+namespace {
+
+void appendKeyBytes(std::string& key, std::string_view s)
+{
+    const auto len = static_cast<std::uint32_t>(s.size());
+    key.append(reinterpret_cast<const char*>(&len), sizeof len);
+    key.append(s);
+}
+
+} // namespace
+
+NameMatcher::CacheSignature NameMatcher::cacheSignature() const
+{
+    CacheSignature sig;
+    if (m_invalid)
+        return sig;
+    sig.cacheable = true;
+    std::string& key = sig.fullKey;
+    key.reserve(64);
+    const auto altCount = static_cast<std::uint32_t>(m_alternatives.size());
+    key.append(reinterpret_cast<const char*>(&altCount), sizeof altCount);
+    if (!m_alternatives.empty()) {
+        for (const NameMatcher& alt : m_alternatives) {
+            const CacheSignature sub = alt.cacheSignature();
+            if (!sub.cacheable)
+                return {};
+            appendKeyBytes(key, sub.fullKey);
+        }
+        return sig;
+    }
+    key.append(reinterpret_cast<const char*>(&m_folderTerms), sizeof m_folderTerms);
+    const auto posCount = static_cast<std::uint32_t>(m_positive.size());
+    key.append(reinterpret_cast<const char*>(&posCount), sizeof posCount);
+    for (const Positive& p : m_positive) {
+        const std::uint8_t flags = static_cast<std::uint8_t>(
+            (p.term.wildcard ? 1 : 0) | (p.term.regex ? 2 : 0) | (p.explicitFuzzy ? 4 : 0) | (p.autoFuzzy ? 8 : 0));
+        key.push_back(static_cast<char>(flags));
+        if (p.term.regex) {
+            const QByteArray pat = p.term.expression.pattern().toUtf8();
+            appendKeyBytes(key, {pat.data(), static_cast<std::size_t>(pat.size())});
+        } else {
+            appendKeyBytes(key, p.term.text);
+        }
+    }
+    for (const QueryTerm& n : m_negative) {
+        if (!n.ancestors.empty())
+            continue; // ancestor-scoped exclusions do not affect classifyName()
+        const std::uint8_t flags = static_cast<std::uint8_t>(
+            0x80 | (n.wildcard ? 1 : 0) | (n.regex ? 2 : 0) | (n.fuzzy ? 4 : 0));
+        key.push_back(static_cast<char>(flags));
+        if (n.regex) {
+            const QByteArray pat = n.expression.pattern().toUtf8();
+            appendKeyBytes(key, {pat.data(), static_cast<std::size_t>(pat.size())});
+        } else {
+            appendKeyBytes(key, n.text);
+        }
+    }
+    key.push_back(0x7F); // separator before extensions
+    for (const std::string& e : m_extensions)
+        appendKeyBytes(key, e);
+
+    if (!m_hasFuzzy && m_quick == 0 && m_quickDecides) {
+        const Positive& p = m_positive[0];
+        sig.singleSimpleTerm = true;
+        sig.termText = p.term.text;
+        sig.hasPinyin = p.pinyin.valid();
+        sig.hasInitials = p.initials;
+        sig.hasSyllableMarks = p.pinyin.hasSyllableMarks();
+    }
+    return sig;
+}
+
+bool NameMatcher::canNarrowFrom(const CacheSignature& cached) const noexcept
+{
+    if (!cached.cacheable || !cached.singleSimpleTerm || cached.termText.empty())
+        return false;
+    if (m_invalid || !m_alternatives.empty() || m_hasFuzzy || m_quick < 0)
+        return false;
+    const Positive& p = m_positive[static_cast<std::size_t>(m_quick)];
+    if (p.term.text.size() <= cached.termText.size() || !p.term.text.starts_with(cached.termText))
+        return false;
+    if (p.pinyin.valid() && (!cached.hasPinyin || cached.hasSyllableMarks || p.pinyin.hasSyllableMarks()))
+        return false;
+    if (p.initials && !cached.hasInitials)
+        return false;
+    return true;
 }
 
 bool NameMatcher::nameMayMatch(std::string_view name, std::size_t fileExtLength, bool han) const

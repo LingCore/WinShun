@@ -62,6 +62,37 @@ std::uint32_t initials(char32_t c) noexcept
     return detail::kInitials[c - kFirstHan];
 }
 
+constexpr std::uint32_t kDigitBit = std::uint32_t {1} << 26;
+
+constexpr std::uint32_t maskBitOfAscii(unsigned char folded) noexcept
+{
+    if (folded >= 'a' && folded <= 'z')
+        return std::uint32_t {1} << (folded - 'a');
+    if (folded >= '0' && folded <= '9')
+        return kDigitBit;
+    return 0;
+}
+
+const std::array<std::uint32_t, 512>& syllableMasks() noexcept
+{
+    static const std::array<std::uint32_t, 512> table = [] {
+        std::array<std::uint32_t, 512> masks {};
+        for (std::size_t i = 0; i < detail::kSyllableCount && i < masks.size(); ++i) {
+            std::uint32_t m = 0;
+            for (const char ch : detail::kSyllables[i]) {
+                if (ch >= 'a' && ch <= 'z') {
+                    m |= std::uint32_t {1} << (ch - 'a');
+                    if (ch == 'v')
+                        m |= std::uint32_t {1} << ('u' - 'a');
+                }
+            }
+            masks[i] = m;
+        }
+        return masks;
+    }();
+    return table;
+}
+
 } // namespace
 
 Readings readings(char32_t c) noexcept
@@ -89,6 +120,28 @@ bool hasHan(std::string_view s) noexcept
             return true;
     }
     return false;
+}
+
+Masks masksUtf8(std::string_view s) noexcept
+{
+    const auto& syl = syllableMasks();
+    Masks out;
+    std::size_t len = 0;
+    for (std::size_t i = 0; i < s.size(); i += len) {
+        const char32_t c = decodeAt(s, i, len);
+        if (c < 0x80) {
+            const std::uint32_t bit = maskBitOfAscii(text::fold(static_cast<char>(c)));
+            out.start |= bit;
+            out.chars |= bit;
+        } else if (isHan(c)) {
+            out.start |= initials(c);
+            for (std::uint32_t packed = detail::kReadings[c - kFirstHan]; packed != 0; packed >>= 10) {
+                if (const std::uint32_t syllable = packed & 0x3FF; syllable > 0 && syllable <= detail::kSyllableCount)
+                    out.chars |= syl[syllable - 1];
+            }
+        }
+    }
+    return out;
 }
 
 std::optional<Span> findInitialUtf16(std::u16string_view text, char foldedLetter) noexcept
@@ -152,8 +205,13 @@ Matcher::Matcher(std::string_view term, bool commonOnly)
     m_length = term.size();
     m_first = term[0];
     m_firstInitial = isAsciiLetter(term[0]) ? std::uint32_t {1} << (term[0] - 'a') : 0;
-    for (std::size_t p = 0; p < term.size(); ++p)
-        m_at[static_cast<unsigned char>(term[p])] |= std::uint64_t {1} << p;
+    m_startBit = maskBitOfAscii(static_cast<unsigned char>(term[0]));
+    m_charsMask = 0;
+    for (std::size_t p = 0; p < term.size(); ++p) {
+        const auto ch = static_cast<unsigned char>(term[p]);
+        m_at[ch] |= std::uint64_t {1} << p;
+        m_charsMask |= maskBitOfAscii(ch);
+    }
 }
 
 // From the term positions reached so far, those reached after `c`.

@@ -820,6 +820,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         return (m_clipWindow && m_clipWindow->isVisible() && !m_clipPrewarming.load())
             || (m_launcher && m_launcher->pinned() && launcherShown()) || (m_dialogBar && m_dialogBar->isShown());
     }, [this](IdleTrim::Keep keep) {
+        if (const std::shared_ptr<FileIndex> index = m_index ? m_index->index() : nullptr)
+            index->trimCaches();
         // What the launcher and the clipboard need to come up stays (HotPages),
         // up to m_keptMost: HotPages::keptBytes() for this computer, less for a probe.
         if (keep == IdleTrim::Keep::Lean)

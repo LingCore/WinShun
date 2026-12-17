@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <utility>
 
 namespace ws::mcp {
@@ -37,15 +38,16 @@ QJsonValue isoTime(qint64 secs)
     return time.toOffsetFromUtc(time.offsetFromUtc()).toString(Qt::ISODate);
 }
 
-QString isoText(qint64 secs, int offset)
+namespace {
+
+std::size_t writeIsoText(qint64 secs, int offset, char out[32]) noexcept
 {
     using namespace std::chrono;
     const qint64 local = secs + offset;
     const qint64 day = floorDiv(local, kDay);
     const year_month_day date {sys_days {days {day}}};
     const qint64 inDay = local - day * kDay;
-    std::array<char, 32> text {};
-    char* at = text.data();
+    char* at = out;
     at = putDigits(at, static_cast<int>(date.year()), 4);
     *at++ = '-';
     at = putDigits(at, static_cast<int>(static_cast<unsigned>(date.month())), 2);
@@ -66,7 +68,16 @@ QString isoText(qint64 secs, int offset)
         *at++ = ':';
         at = putDigits(at, minutes % 60, 2);
     }
-    return QString::fromLatin1(text.data(), at - text.data());
+    return static_cast<std::size_t>(at - out);
+}
+
+} // namespace
+
+QString isoText(qint64 secs, int offset)
+{
+    char text[32];
+    const std::size_t len = writeIsoText(secs, offset, text);
+    return QString::fromLatin1(text, static_cast<qsizetype>(len));
 }
 
 LocalTimes::LocalTimes(std::function<int(qint64)> offsetAt)
@@ -100,6 +111,23 @@ QJsonValue LocalTimes::iso(qint64 secs)
     if (offset % 60 != 0)
         return QDateTime::fromSecsSinceEpoch(secs, QTimeZone::UTC).toOffsetFromUtc(offset).toString(Qt::ISODate);
     return isoText(secs, offset);
+}
+
+std::size_t LocalTimes::formatIso(qint64 secs, char out[32])
+{
+    if (secs <= 0)
+        return 0;
+    const qint64 day = floorDiv(secs, kDay);
+    const int start = dayStart(day);
+    const int offset = start == dayStart(day + 1) ? start : offsetAt(secs);
+    if (offset % 60 != 0) {
+        const QByteArray s
+            = QDateTime::fromSecsSinceEpoch(secs, QTimeZone::UTC).toOffsetFromUtc(offset).toString(Qt::ISODate).toLatin1();
+        const std::size_t len = std::min<std::size_t>(static_cast<std::size_t>(s.size()), 32);
+        std::memcpy(out, s.constData(), len);
+        return len;
+    }
+    return writeIsoText(secs, offset, out);
 }
 
 } // namespace ws::mcp

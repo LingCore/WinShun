@@ -3600,6 +3600,87 @@ private slots:
         QCOMPARE(changed.count(), before);
         host.shutdown();
     }
+
+    // CLI streaming JSON encoder matches the QJsonDocument AI encoder across
+    // CJK names, UTF-16 surrogate pairs (emoji), null/ISO modified times,
+    // files with/without sizes, folders, and excluded paths.
+    void cliStreamingJsonParity()
+    {
+        Fixture f;
+        const QString cjk = f.write(u"dir\\stream_年度报告_2026.txt"_s, "hello", 1'700'000'123);
+        const QString emoji = f.write(u"dir\\stream_note_\U0001F600.txt"_s, "world!!", 1'700'000'456);
+        const QString zeroTime = f.write(u"dir\\stream_zero_time.txt"_s, "abc", 0);
+        f.subfolder(u"dir\\stream_sub_dir"_s, 1'700'000'789);
+        f.write(u"secret\\stream_hidden.txt"_s, "secret", 1'700'000'999);
+        {
+            const auto index = f.service->index();
+            const auto lock = index->writeLock();
+            index->setModified(index->findPath(zeroTime.toStdWString()), 0);
+        }
+        Policy policy = f.host->policy();
+        policy.excludedPaths = {f.root + u"\\secret"_s};
+        f.host->setPolicy(policy);
+
+        Session cli(f.server.get());
+        QVERIFY(cli.initialize(u"2025-11-25"_s, u"ws"_s));
+        Session ai(f.server.get());
+        QVERIFY(ai.initialize());
+
+        for (const bool withSize : {true, false}) {
+            const QJsonObject args {{u"query"_s, u"stream"_s}, {u"limit"_s, 50}, {u"size"_s, withSize}, {u"sort"_s, u"name"_s}};
+            const auto cliReply = cli.exchange(callLine(withSize ? 2 : 3, u"search_files"_s, args));
+            const auto aiReply = ai.exchange(callLine(withSize ? 2 : 3, u"search_files"_s, args));
+            QVERIFY(cliReply && aiReply);
+
+            QJsonParseError err {};
+            const QJsonDocument cliDoc = QJsonDocument::fromJson(*cliReply, &err);
+            QVERIFY2(err.error == QJsonParseError::NoError, qPrintable(err.errorString()));
+            const Outcome cliOut = outcomeOf(*cliReply);
+            const Outcome aiOut = outcomeOf(*aiReply);
+            QVERIFY2(!cliOut.isError, qPrintable(cliOut.text));
+            QVERIFY2(!aiOut.isError, qPrintable(aiOut.text));
+            QVERIFY(cliDoc.object().value(u"result"_s).toObject().value(u"content"_s).toArray().isEmpty());
+            QCOMPARE(cliOut.structured.value(u"returned"_s).toInt(), aiOut.structured.value(u"returned"_s).toInt());
+            QCOMPARE(cliOut.structured.value(u"truncated"_s).toBool(), aiOut.structured.value(u"truncated"_s).toBool());
+
+            const QJsonArray cliItems = cliOut.structured.value(u"items"_s).toArray();
+            const QJsonArray aiItems = aiOut.structured.value(u"items"_s).toArray();
+            QCOMPARE(cliItems.size(), aiItems.size());
+            QVERIFY(cliItems.size() >= 4);
+            for (qsizetype i = 0; i < cliItems.size(); ++i) {
+                const QJsonObject ci = cliItems.at(i).toObject();
+                const QJsonObject aiObj = aiItems.at(i).toObject();
+                QCOMPARE(ci.value(u"path"_s).toString(), aiObj.value(u"path"_s).toString());
+                QCOMPARE(ci.value(u"type"_s).toString(), aiObj.value(u"type"_s).toString());
+                QCOMPARE(ci.value(u"modified"_s), aiObj.value(u"modified"_s));
+                QVERIFY(!ci.contains(u"name"_s));
+                QCOMPARE(ci.contains(u"size"_s), aiObj.contains(u"size"_s));
+                if (ci.contains(u"size"_s))
+                    QCOMPARE(ci.value(u"size"_s).toInteger(), aiObj.value(u"size"_s).toInteger());
+                QVERIFY(!ci.value(u"path"_s).toString().contains(u"\\secret\\"_s));
+            }
+            const auto hasPath = [&](const QString& target) {
+                return std::ranges::any_of(cliItems, [&](const QJsonValue& v) {
+                    return v.toObject().value(u"path"_s).toString().compare(target, Qt::CaseInsensitive) == 0;
+                });
+            };
+            QVERIFY(hasPath(cjk));
+            QVERIFY(hasPath(emoji));
+            QVERIFY(hasPath(zeroTime));
+        }
+
+        // LocalTimes::formatIso matches LocalTimes::iso across offsets and null.
+        LocalTimes utc([](qint64) { return 0; });
+        LocalTimes plus8([](qint64) { return 8 * 3600; });
+        LocalTimes minus5([](qint64) { return -5 * 3600; });
+        char buf[32];
+        QCOMPARE(utc.formatIso(0, buf), std::size_t {0});
+        for (LocalTimes* lt : {&utc, &plus8, &minus5}) {
+            const std::size_t n = lt->formatIso(1'700'000'123, buf);
+            QVERIFY(n > 0);
+            QCOMPARE(QString::fromLatin1(buf, static_cast<qsizetype>(n)), lt->iso(1'700'000'123).toString());
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMcp)

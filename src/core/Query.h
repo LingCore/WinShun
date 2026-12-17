@@ -79,11 +79,21 @@ struct QueryTerm {
     bool wildcard = false;
     bool quoted = false; // surrounded by quotes: always literal, never fuzzy
     bool fuzzy = false; // explicit fz:/fuzzy: subsequence term (independent of normal syntax)
+    struct RegexPrefilter {
+        std::vector<std::string> anyLiterals; // top-level alternation: every match contains >= 1 folded literal
+        std::uint64_t asciiLo = 0; // bytes 0..63 allowed in mandatory class run
+        std::uint64_t asciiHi = 0; // bytes 64..127 allowed in mandatory class run
+        std::uint16_t minRun = 0;  // minimum consecutive matching bytes required (0: disabled)
+        bool nonAsciiCannotMatch = false; // true for pure ASCII bracket classes without Unicode case-fold aliases
+        bool exactAscii = false; // entire regex is just this unanchored ASCII class run (skip PCRE2 on ASCII hits)
+    };
+
     // A cheap pre-filter, folded: wildcard terms' longest part without * or ?;
     // a regular expression's longest run every match has (may be empty).
     std::string literal;
     bool regex = false;
     QRegularExpression expression; // compiled once; names only, no pinyin expansion
+    RegexPrefilter regexPrefilter;
 };
 
 struct ParsedQuery {
@@ -260,6 +270,63 @@ public:
     // Whether this matcher has any explicit fz: or automatic fuzzy terms.
     bool hasFuzzyTerms() const noexcept { return m_hasFuzzy; }
 
+    // Fast-path introspection for NameSearch / SearchAccel.
+    bool isInvalid() const noexcept { return m_invalid; }
+    bool hasHiddenFolders() const noexcept { return m_hidden != nullptr; }
+    const HiddenFolders* hiddenFolders() const noexcept { return m_hidden.get(); }
+    bool singleRegexPreVerified() const noexcept;
+    bool canPreScoreName() const noexcept;
+    bool singleLiteralGuaranteesMatch() const noexcept
+    {
+        return canPreScoreName() && !m_filesOnly && !m_hidden && m_excluded.empty() && m_excludedNames.empty()
+            && !m_suffixQuery && !m_positive[0].pinyin.valid() && !m_positive[0].initials;
+    }
+    std::size_t singleLiteralLength() const noexcept
+    {
+        return m_positive.size() == 1 ? m_positive[0].term.text.size() : 0;
+    }
+
+    struct PreScoredName {
+        int fileScore = -1;
+        int dirScore = -1;
+        bool exactSuffix = false;
+        bool excludedFile = false;
+        bool exactNameFile = false;
+    };
+    PreScoredName preScoreName(std::string_view name, std::size_t fileExtLength, bool han, bool checkExcluded,
+        bool wantExactName) const;
+
+    struct ExtFastPath {
+        std::vector<std::string> extensions; // folded, without dot, each 1..127 bytes
+        bool decides = false; // true: membership in bucket guarantees classifyName == Normal
+    };
+    ExtFastPath extensionFastPath() const;
+
+    struct LiteralTermRef {
+        std::string_view text;
+        const pinyin::Matcher* pinyin = nullptr; // non-null when valid()
+        bool initials = false;
+    };
+    struct LiteralFastPath {
+        enum class Mode : std::uint8_t { None, Required, AnyOf };
+        Mode mode = Mode::None;
+        bool decides = false; // true: hitting a term guarantees classifyName == Normal
+        std::vector<LiteralTermRef> terms;
+    };
+    LiteralFastPath literalFastPath() const;
+
+    struct CacheSignature {
+        bool cacheable = false;
+        bool singleSimpleTerm = false; // 1 plain term, no neg/ext/alts/fuzzy
+        bool hasPinyin = false;
+        bool hasInitials = false;
+        bool hasSyllableMarks = false;
+        std::string termText;
+        std::string fullKey; // canonical key for classifyName() equivalence
+    };
+    CacheSignature cacheSignature() const;
+    bool canNarrowFrom(const CacheSignature& cached) const noexcept;
+
     // Why an entry that matched the query was left out.
     enum class SkipReason : std::uint8_t { None, ExcludedFile, HiddenFolder };
 
@@ -274,7 +341,8 @@ public:
     // by classifyName(), skips redundant V2 DP scoring on single-term queries
     // while keeping every filter/exclusion check exact for totalMatches.
     MatchResult matchDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
-        SkipReason& reason, bool checkExcluded = true, bool skipFuzzyScore = false) const;
+        SkipReason& reason, bool checkExcluded = true, bool skipFuzzyScore = false,
+        bool skipPreVerifiedRegex = false) const;
     bool hasExcludedFiles() const noexcept;
     // Matches a full path that is not (necessarily) in the index, e.g. history.
     int matchPath(const QString& fullPath, bool isDir, FileTime modified = 0, FileSize size = kUnknownSize) const;
@@ -298,7 +366,7 @@ public:
 private:
     // matchDetailed() but for ParsedQuery::hiddenFolders.
     MatchResult matchShownDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
-        SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const;
+        SkipReason& reason, bool checkExcluded, bool skipFuzzyScore, bool skipPreVerifiedRegex) const;
 
     bool m_invalid = false;
     bool m_suffixQuery = false;
@@ -323,7 +391,7 @@ private:
     // matters, as working it out reads the name).
     template <bool Padded, typename Han, typename AncestorsMatch, typename FolderTerms>
     MatchResult score(std::string_view name, bool isDir, Han&& han, std::size_t extLength, AncestorsMatch&& ancestorsMatch,
-        FolderTerms&& folderTerms, bool skipFuzzyScore = false) const;
+        FolderTerms&& folderTerms, bool skipFuzzyScore = false, bool skipPreVerifiedRegex = false) const;
     // Which of m_folderTerms a folder's own name has.
     std::uint64_t termsInFolder(std::string_view name, bool han, bool padded) const;
     // ... it or any folder it is in.

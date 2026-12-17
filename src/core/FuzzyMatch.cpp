@@ -229,7 +229,7 @@ std::optional<CoreMatch> matchV1Core(const CharT* text, std::size_t n, const std
     return CoreMatch {score, sidx, eidx};
 }
 
-template <typename CharT>
+template <typename CharT, bool NeedSpan = true>
 std::optional<CoreMatch> matchV2Core(const CharT* text, std::size_t n, const std::int16_t* bonus,
     const CharT* pat, std::size_t m, Slab& slab, std::vector<std::size_t>* outIndices)
 {
@@ -375,6 +375,10 @@ std::optional<CoreMatch> matchV2Core(const CharT* text, std::size_t n, const std
     if (bestScore <= kNegInf)
         return std::nullopt;
 
+    if constexpr (!NeedSpan) {
+        return CoreMatch {bestScore, minIdx, minIdx + bestCol};
+    }
+
     // Backtrack from (m - 1, bestCol) to find exact start index (and positions if requested).
     std::size_t col = bestCol;
     std::size_t firstMatchIdx = minIdx;
@@ -400,6 +404,7 @@ std::optional<CoreMatch> matchV2Core(const CharT* text, std::size_t n, const std
 // Fast ASCII-pattern path directly over UTF-8 bytes. Because UTF-8 multi-byte
 // sequences only use bytes >= 0x80, an ASCII pattern byte (< 0x80) can never
 // spuriously match inside a multi-byte character.
+template <bool NeedSpan = true>
 std::optional<Match> matchAsciiPattern(
     std::string_view text, std::string_view foldedPattern, Slab& slab, std::vector<std::size_t>* bytePositions)
 {
@@ -424,13 +429,14 @@ std::optional<Match> matchAsciiPattern(
     }
 
     const auto* pat = reinterpret_cast<const std::uint8_t*>(foldedPattern.data());
-    const auto core = matchV2Core(slab.folded.data(), n, slab.bonus.data(), pat, m, slab, bytePositions);
+    const auto core = matchV2Core<std::uint8_t, NeedSpan>(slab.folded.data(), n, slab.bonus.data(), pat, m, slab, bytePositions);
     if (!core)
         return std::nullopt;
     return Match {core->score, core->startIdx, core->endIdx + 1};
 }
 
 // General UTF-8/WTF-8 code-point path when the pattern contains non-ASCII.
+template <bool NeedSpan = true>
 std::optional<Match> matchUnicodePattern(
     std::string_view text, std::string_view foldedPattern, Slab& slab, std::vector<std::size_t>* bytePositions)
 {
@@ -441,8 +447,10 @@ std::optional<Match> matchUnicodePattern(
         return std::nullopt;
 
     slab.textCp.clear();
-    slab.textByteStart.clear();
-    slab.textByteEnd.clear();
+    if constexpr (NeedSpan) {
+        slab.textByteStart.clear();
+        slab.textByteEnd.clear();
+    }
     slab.bonus.clear();
     CharClass prev = White;
     for (std::size_t i = 0; i < text.size();) {
@@ -450,18 +458,24 @@ std::optional<Match> matchUnicodePattern(
         const char32_t raw = nextCodePoint(text, i);
         const CharClass cur = charClassOf(raw);
         slab.textCp.push_back(foldCodePoint(raw));
-        slab.textByteStart.push_back(start);
-        slab.textByteEnd.push_back(i);
+        if constexpr (NeedSpan) {
+            slab.textByteStart.push_back(start);
+            slab.textByteEnd.push_back(i);
+        }
         slab.bonus.push_back(kBonusMatrix[prev][cur]);
         prev = cur;
     }
 
     std::vector<std::size_t> cpIndices;
     std::vector<std::size_t>* indicesPtr = bytePositions ? &cpIndices : nullptr;
-    const auto core = matchV2Core(
+    const auto core = matchV2Core<char32_t, NeedSpan>(
         slab.textCp.data(), slab.textCp.size(), slab.bonus.data(), slab.patCp.data(), slab.patCp.size(), slab, indicesPtr);
     if (!core)
         return std::nullopt;
+
+    if constexpr (!NeedSpan) {
+        return Match {core->score, 0, 0};
+    }
 
     if (bytePositions) {
         bytePositions->resize(cpIndices.size());
@@ -544,8 +558,18 @@ std::optional<Match> match(std::string_view text, std::string_view foldedPattern
         return std::nullopt;
     Slab& s = slab ? *slab : threadSlab();
     if (isPureAscii(foldedPattern))
-        return matchAsciiPattern(text, foldedPattern, s, nullptr);
-    return matchUnicodePattern(text, foldedPattern, s, nullptr);
+        return matchAsciiPattern<true>(text, foldedPattern, s, nullptr);
+    return matchUnicodePattern<true>(text, foldedPattern, s, nullptr);
+}
+
+std::optional<int> matchScore(std::string_view text, std::string_view foldedPattern, Slab* slab)
+{
+    if (foldedPattern.empty() || foldedPattern.size() > text.size())
+        return std::nullopt;
+    Slab& s = slab ? *slab : threadSlab();
+    const auto m = isPureAscii(foldedPattern) ? matchAsciiPattern<false>(text, foldedPattern, s, nullptr)
+                                              : matchUnicodePattern<false>(text, foldedPattern, s, nullptr);
+    return m ? std::optional<int>(m->score) : std::nullopt;
 }
 
 std::optional<Match> matchPositions(

@@ -1,11 +1,335 @@
 #include "TextUtil.h"
 
 #include <emmintrin.h> // SSE2: always available on x64
+#include <immintrin.h> // AVX2: dispatched at runtime after CPUID + XGETBV
+#include <intrin.h>
 
 #include <algorithm>
 #include <bit>
+#include <cstdint>
 
 namespace ws::text {
+
+namespace {
+
+bool detectAvx2() noexcept
+{
+    int info[4] {};
+    __cpuid(info, 0);
+    if (info[0] < 7)
+        return false;
+    __cpuid(info, 1);
+    const bool osxsave = (info[2] & (1 << 27)) != 0;
+    const bool avx = (info[2] & (1 << 28)) != 0;
+    if (!osxsave || !avx)
+        return false;
+    if ((_xgetbv(0) & 0x6) != 0x6)
+        return false;
+    __cpuidex(info, 7, 0);
+    return (info[1] & (1 << 5)) != 0;
+}
+
+inline unsigned char foldMaskOf(unsigned char foldedByte) noexcept
+{
+    return (foldedByte >= 'a' && foldedByte <= 'z') ? 0x20u : 0x00u;
+}
+
+inline bool verifyInner(const char* p, std::size_t pos, std::string_view needle) noexcept
+{
+    const std::size_t m = needle.size();
+    std::size_t j = 1;
+    while (j + 1 < m && fold(p[pos + j]) == static_cast<unsigned char>(needle[j]))
+        ++j;
+    return j + 1 >= m;
+}
+
+__declspec(noinline) std::size_t findFoldedPaddedAvx2(std::string_view hay, std::string_view needle) noexcept
+{
+    const std::size_t n = hay.size();
+    const std::size_t m = needle.size();
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m256i fMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m256i fVal = _mm256_set1_epi8(static_cast<char>(first));
+    const char* const p = hay.data();
+    const std::size_t lastStart = n - m;
+
+    if (m == 1) {
+        for (std::size_t i = 0; i <= lastStart; i += 32) {
+            const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+            const __m256i hit = _mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal);
+            const auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(hit));
+            if (mask) {
+                const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+                return pos <= lastStart ? pos : npos;
+            }
+        }
+        return npos;
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m256i lMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m256i lVal = _mm256_set1_epi8(static_cast<char>(last));
+    for (std::size_t i = 0; i <= lastStart; i += 32) {
+        const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + m - 1));
+        const __m256i hit = _mm256_and_si256(
+            _mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal),
+            _mm256_cmpeq_epi8(_mm256_or_si256(b, lMask), lVal));
+        auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (pos > lastStart)
+                return npos;
+            if (verifyInner(p, pos, needle))
+                return pos;
+            mask &= mask - 1;
+        }
+    }
+    return npos;
+}
+
+std::size_t findFoldedPaddedSse2(std::string_view hay, std::string_view needle) noexcept
+{
+    const std::size_t n = hay.size();
+    const std::size_t m = needle.size();
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m128i fMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m128i fVal = _mm_set1_epi8(static_cast<char>(first));
+    const char* const p = hay.data();
+    const std::size_t lastStart = n - m;
+
+    if (m == 1) {
+        for (std::size_t i = 0; i <= lastStart; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            const __m128i hit = _mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal);
+            const auto mask = static_cast<unsigned>(_mm_movemask_epi8(hit));
+            if (mask) {
+                const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+                return pos <= lastStart ? pos : npos;
+            }
+        }
+        return npos;
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m128i lMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m128i lVal = _mm_set1_epi8(static_cast<char>(last));
+    for (std::size_t i = 0; i <= lastStart; i += 16) {
+        const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + m - 1));
+        const __m128i hit = _mm_and_si128(
+            _mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal),
+            _mm_cmpeq_epi8(_mm_or_si128(b, lMask), lVal));
+        auto mask = static_cast<unsigned>(_mm_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (pos > lastStart)
+                return npos;
+            if (verifyInner(p, pos, needle))
+                return pos;
+            mask &= mask - 1;
+        }
+    }
+    return npos;
+}
+
+__declspec(noinline) std::size_t findFoldedSimdAvx2(std::string_view hay, std::string_view needle) noexcept
+{
+    const std::size_t n = hay.size();
+    const std::size_t m = needle.size();
+    const char* const p = hay.data();
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m256i fMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m256i fVal = _mm256_set1_epi8(static_cast<char>(first));
+
+    std::size_t i = 0;
+    if (m == 1) {
+        for (; i + 32 <= n; i += 32) {
+            const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+            const auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal)));
+            if (mask)
+                return i + static_cast<std::size_t>(std::countr_zero(mask));
+        }
+        return findFolded(hay, needle, i);
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m256i lMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m256i lVal = _mm256_set1_epi8(static_cast<char>(last));
+    const std::size_t safeEnd = n >= m - 1 + 32 ? n - (m - 1) - 32 + 1 : 0;
+    for (; i < safeEnd; i += 32) {
+        const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + m - 1));
+        const __m256i hit = _mm256_and_si256(
+            _mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal),
+            _mm256_cmpeq_epi8(_mm256_or_si256(b, lMask), lVal));
+        auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (verifyInner(p, pos, needle))
+                return pos;
+            mask &= mask - 1;
+        }
+    }
+    return findFolded(hay, needle, i);
+}
+
+std::size_t findFoldedSimdSse2(std::string_view hay, std::string_view needle) noexcept
+{
+    const std::size_t n = hay.size();
+    const std::size_t m = needle.size();
+    const char* const p = hay.data();
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m128i fMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m128i fVal = _mm_set1_epi8(static_cast<char>(first));
+
+    std::size_t i = 0;
+    if (m == 1) {
+        for (; i + 16 <= n; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            const auto mask = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal)));
+            if (mask)
+                return i + static_cast<std::size_t>(std::countr_zero(mask));
+        }
+        return findFolded(hay, needle, i);
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m128i lMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m128i lVal = _mm_set1_epi8(static_cast<char>(last));
+    const std::size_t safeEnd = n >= m - 1 + 16 ? n - (m - 1) - 16 + 1 : 0;
+    for (; i < safeEnd; i += 16) {
+        const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + m - 1));
+        const __m128i hit = _mm_and_si128(
+            _mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal),
+            _mm_cmpeq_epi8(_mm_or_si128(b, lMask), lVal));
+        auto mask = static_cast<unsigned>(_mm_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (verifyInner(p, pos, needle))
+                return pos;
+            mask &= mask - 1;
+        }
+    }
+    return findFolded(hay, needle, i);
+}
+
+__declspec(noinline) void scanFoldedPaddedChunkAvx2(
+    const char* p, std::size_t size, std::string_view needle, bool (*onHit)(std::uint32_t, void*), void* ctx) noexcept
+{
+    const std::size_t m = needle.size();
+    const std::size_t lastStart = size - m;
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m256i fMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m256i fVal = _mm256_set1_epi8(static_cast<char>(first));
+
+    if (m == 1) {
+        for (std::size_t i = 0; i <= lastStart; i += 32) {
+            const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+            auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal)));
+            while (mask) {
+                const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+                if (pos > lastStart)
+                    return;
+                if (!onHit(static_cast<std::uint32_t>(pos), ctx))
+                    return;
+                mask &= mask - 1;
+            }
+        }
+        return;
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m256i lMask = _mm256_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m256i lVal = _mm256_set1_epi8(static_cast<char>(last));
+    for (std::size_t i = 0; i <= lastStart; i += 32) {
+        const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + m - 1));
+        const __m256i hit = _mm256_and_si256(
+            _mm256_cmpeq_epi8(_mm256_or_si256(a, fMask), fVal),
+            _mm256_cmpeq_epi8(_mm256_or_si256(b, lMask), lVal));
+        auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (pos > lastStart)
+                return;
+            if (verifyInner(p, pos, needle) && !onHit(static_cast<std::uint32_t>(pos), ctx))
+                return;
+            mask &= mask - 1;
+        }
+    }
+}
+
+void scanFoldedPaddedChunkSse2(
+    const char* p, std::size_t size, std::string_view needle, bool (*onHit)(std::uint32_t, void*), void* ctx) noexcept
+{
+    const std::size_t m = needle.size();
+    const std::size_t lastStart = size - m;
+    const auto first = static_cast<unsigned char>(needle[0]);
+    const __m128i fMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(first)));
+    const __m128i fVal = _mm_set1_epi8(static_cast<char>(first));
+
+    if (m == 1) {
+        for (std::size_t i = 0; i <= lastStart; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            auto mask = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal)));
+            while (mask) {
+                const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+                if (pos > lastStart)
+                    return;
+                if (!onHit(static_cast<std::uint32_t>(pos), ctx))
+                    return;
+                mask &= mask - 1;
+            }
+        }
+        return;
+    }
+
+    const auto last = static_cast<unsigned char>(needle[m - 1]);
+    const __m128i lMask = _mm_set1_epi8(static_cast<char>(foldMaskOf(last)));
+    const __m128i lVal = _mm_set1_epi8(static_cast<char>(last));
+    for (std::size_t i = 0; i <= lastStart; i += 16) {
+        const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + m - 1));
+        const __m128i hit = _mm_and_si128(
+            _mm_cmpeq_epi8(_mm_or_si128(a, fMask), fVal),
+            _mm_cmpeq_epi8(_mm_or_si128(b, lMask), lVal));
+        auto mask = static_cast<unsigned>(_mm_movemask_epi8(hit));
+        while (mask) {
+            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
+            if (pos > lastStart)
+                return;
+            if (verifyInner(p, pos, needle) && !onHit(static_cast<std::uint32_t>(pos), ctx))
+                return;
+            mask &= mask - 1;
+        }
+    }
+}
+
+__declspec(noinline) std::size_t findFirstNonAsciiAvx2(const char* p, std::size_t size) noexcept
+{
+    std::size_t i = 0;
+    for (; i + 32 <= size; i += 32) {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(v));
+        if (mask)
+            return i + static_cast<std::size_t>(std::countr_zero(mask));
+    }
+    for (; i < size; ++i) {
+        if (static_cast<unsigned char>(p[i]) >= 0x80)
+            return i;
+    }
+    return size;
+}
+
+} // namespace
+
+bool hasAvx2() noexcept
+{
+    static const bool yes = detectAvx2();
+    return yes;
+}
 
 std::string foldAscii(std::string_view s)
 {
@@ -60,45 +384,53 @@ std::size_t findFolded(std::string_view hay, std::string_view needle, std::size_
 
 std::size_t findFoldedPadded(std::string_view hay, std::string_view needle) noexcept
 {
-    const std::size_t n = hay.size();
-    const std::size_t m = needle.size();
-    if (m == 0)
+    if (needle.empty())
         return 0;
-    if (n < m)
+    if (hay.size() < needle.size())
         return npos;
+    if (hasAvx2())
+        return findFoldedPaddedAvx2(hay, needle);
+    return findFoldedPaddedSse2(hay, needle);
+}
 
-    // Candidates must match the needle's first AND last byte (either case);
-    // only those get the full comparison. Most names fail right here.
-    const auto first = static_cast<unsigned char>(needle[0]);
-    const auto last = static_cast<unsigned char>(needle[m - 1]);
-    const auto upper
-        = [](unsigned char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : static_cast<char>(c); };
-    const __m128i f1 = _mm_set1_epi8(static_cast<char>(first));
-    const __m128i f2 = _mm_set1_epi8(upper(first));
-    const __m128i l1 = _mm_set1_epi8(static_cast<char>(last));
-    const __m128i l2 = _mm_set1_epi8(upper(last));
-    const char* p = hay.data();
-    const std::size_t lastStart = n - m;
+std::size_t findFoldedSimd(std::string_view hay, std::string_view needle) noexcept
+{
+    if (needle.empty())
+        return 0;
+    if (hay.size() < needle.size())
+        return npos;
+    if (hasAvx2())
+        return findFoldedSimdAvx2(hay, needle);
+    return findFoldedSimdSse2(hay, needle);
+}
 
-    for (std::size_t i = 0; i <= lastStart; i += 16) {
-        const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
-        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + m - 1));
-        const __m128i hit = _mm_and_si128(_mm_or_si128(_mm_cmpeq_epi8(a, f1), _mm_cmpeq_epi8(a, f2)),
-            _mm_or_si128(_mm_cmpeq_epi8(b, l1), _mm_cmpeq_epi8(b, l2)));
-        auto mask = static_cast<unsigned>(_mm_movemask_epi8(hit));
-        while (mask) {
-            const std::size_t pos = i + static_cast<std::size_t>(std::countr_zero(mask));
-            if (pos > lastStart)
-                return npos; // past the end: padding bytes
-            std::size_t j = 1;
-            while (j + 1 < m && fold(p[pos + j]) == static_cast<unsigned char>(needle[j]))
-                ++j;
-            if (j + 1 >= m)
-                return pos;
-            mask &= mask - 1;
-        }
+void scanFoldedPaddedChunk(
+    const char* data, std::size_t size, std::string_view folded, bool (*onHit)(std::uint32_t pos, void* ctx), void* ctx) noexcept
+{
+    if (folded.empty() || size < folded.size())
+        return;
+    if (hasAvx2())
+        scanFoldedPaddedChunkAvx2(data, size, folded, onHit, ctx);
+    else
+        scanFoldedPaddedChunkSse2(data, size, folded, onHit, ctx);
+}
+
+std::size_t findFirstNonAscii(const char* data, std::size_t size) noexcept
+{
+    if (hasAvx2())
+        return findFirstNonAsciiAvx2(data, size);
+    std::size_t i = 0;
+    for (; i + 16 <= size; i += 16) {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
+        const auto mask = static_cast<unsigned>(_mm_movemask_epi8(v));
+        if (mask)
+            return i + static_cast<std::size_t>(std::countr_zero(mask));
     }
-    return npos;
+    for (; i < size; ++i) {
+        if (static_cast<unsigned char>(data[i]) >= 0x80)
+            return i;
+    }
+    return size;
 }
 
 namespace {

@@ -48,6 +48,16 @@ Readings readings(char32_t c) noexcept;
 // Whether UTF-8 (WTF-8) text contains a Chinese character.
 bool hasHan(std::string_view utf8) noexcept;
 
+// Precomputed 27-bit letter/digit masks for fast pinyin pre-filtering:
+// bits 0..25 are 'a'..'z', bit 26 marks any ASCII digit.
+//   start: ASCII letters/digits present OR any Han character's reading initials
+//   chars: ASCII letters/digits present OR every letter of any Han reading ('v' also sets 'u')
+struct Masks {
+    std::uint32_t start = 0;
+    std::uint32_t chars = 0;
+};
+Masks masksUtf8(std::string_view utf8) noexcept;
+
 // Whether a folded query term is worth trying as pinyin: two or more ASCII
 // letters and digits, at least one of them a letter.
 bool isPinyinTerm(std::string_view folded) noexcept;
@@ -76,6 +86,13 @@ public:
     explicit Matcher(std::string_view foldedTerm, bool commonOnly = false);
 
     bool valid() const noexcept { return m_length > 0; }
+    bool hasSyllableMarks() const noexcept { return m_syllableEdges != 0; }
+    std::uint32_t startBit() const noexcept { return m_startBit; }
+    std::uint32_t charsMask() const noexcept { return m_charsMask; }
+    bool mayMatch(Masks nameMasks) const noexcept
+    {
+        return (nameMasks.start & m_startBit) != 0 && (nameMasks.chars & m_charsMask) == m_charsMask;
+    }
 
     // The leftmost match, in code points.
     std::optional<Span> find(std::span<const char32_t> text) const noexcept;
@@ -95,6 +112,8 @@ private:
     std::uint64_t m_syllableEdges = 0;
     char m_first = 0;
     std::uint32_t m_firstInitial = 0; // m_first as a bit, if a letter
+    std::uint32_t m_startBit = 0; // bit 0..25 for a..z, bit 26 for digit
+    std::uint32_t m_charsMask = 0; // union of all term letter/digit bits
     std::array<std::uint64_t, 128> m_at {}; // per ASCII character: positions in the term that hold it
 };
 
