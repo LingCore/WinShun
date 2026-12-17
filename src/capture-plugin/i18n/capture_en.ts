@@ -3612,16 +3612,16 @@ click here to cancel</translation>
 <context>
     <name>ws::capture::LongCapture</name>
     <message>
-        <source>正在自动滚动，移动鼠标可暂停。Enter 完成，Esc 取消</source>
-        <translation>Auto-scrolling (move mouse to pause). Enter finishes, Esc cancels</translation>
+        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 完成，Esc 取消</source>
+        <translation>Auto-scrolling (move mouse to pause). Ctrl+C copies, Enter finishes, Esc cancels</translation>
     </message>
     <message>
-        <source>在区域内向左或向右滚动（Shift+滚轮），滚完按 Enter 或点“完成”</source>
-        <translation>Scroll left or right in the region (Shift+wheel). Enter or “Done” finishes</translation>
+        <source>在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 完成</source>
+        <translation>Scroll left or right in the region (Shift+wheel). Ctrl+C copies, Enter finishes</translation>
     </message>
     <message>
-        <source>在区域内向上或向下滚动，滚完按 Enter 或点“完成”</source>
-        <translation>Scroll up or down in the region. Enter or “Done” finishes</translation>
+        <source>在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 完成，Esc 取消</source>
+        <translation>Scroll up or down in the region. Ctrl+C copies, Enter finishes, Esc cancels</translation>
     </message>
     <message>
         <source>已暂停：把鼠标移回要滚动的区域继续，或点“完成”</source>

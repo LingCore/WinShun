@@ -202,7 +202,13 @@ public:
     void setToolbarOrder(const QString& order) { m_session.setToolbarOrder(order); }
     // The shortcut hints in a corner of the capture ([Capture] KeyHints).
     void setKeyHints(bool on) { m_session.setKeyHints(on); }
-    void setKeys(const CaptureKeys& keys) { m_session.setKeys(keys); } // the pin and save keys (#187)
+    void setKeys(const CaptureKeys& keys)
+    {
+        m_keys = keys;
+        m_session.setKeys(keys);
+        if (m_long)
+            m_long->setKeys(keys);
+    } // the pin and save keys (#187, #752)
     // A save folder was chosen: Save goes straight into it, 另存为… asks (#194).
     void setSaveDirect(bool on) { m_session.setSaveDirect(on); }
     // The mouse cursor drawn into the frozen picture ([Capture] IncludeCursor).
@@ -407,6 +413,7 @@ private:
     Callbacks m_callbacks;
     std::unique_ptr<Grabber> m_grabber;
     // After the grabber: its thread streams the frames, so it goes first.
+    CaptureKeys m_keys;
     std::unique_ptr<LongCapture> m_long;
     struct LongRegion {
         QRect rect; // physical, virtual desktop

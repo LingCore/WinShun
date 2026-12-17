@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <vector>
 
 namespace ws::capture {
 
@@ -430,5 +431,42 @@ private:
 
     std::array<QKeyCombination, keys::kCount> m_keys;
 };
+
+// Temporary global hotkeys registered while a long screenshot runs (#752):
+// Esc (cancel), Enter (finish to editor) and Ctrl+C (copy), plus the user's
+// capture Save and Pin keys (Ctrl+S and F3 by default) when set.
+enum class LongCaptureKeyAction { Cancel, Finish, Copy, Save, Pin };
+
+struct LongCaptureHotkey {
+    LongCaptureKeyAction action;
+    CaptureKeys::VirtualKey key;
+    QString label;
+    bool operator==(const LongCaptureHotkey&) const = default;
+};
+
+inline std::vector<LongCaptureHotkey> longCaptureHotkeys(const CaptureKeys& keys)
+{
+    std::vector<LongCaptureHotkey> list;
+    list.reserve(5);
+    const auto add = [&](LongCaptureKeyAction action, CaptureKeys::VirtualKey vk, QString label) {
+        for (const LongCaptureHotkey& existing : list) {
+            if (existing.key == vk)
+                return;
+        }
+        list.push_back({action, vk, std::move(label)});
+    };
+    add(LongCaptureKeyAction::Cancel, {0u, keys::kVkEscape}, QStringLiteral("Esc"));
+    add(LongCaptureKeyAction::Finish, {0u, keys::kVkReturn}, QStringLiteral("Enter"));
+    add(LongCaptureKeyAction::Copy, {2u, 'C'}, QStringLiteral("Ctrl+C"));
+    const auto addCaptureKey = [&](LongCaptureKeyAction action, KeyAction captureAction) {
+        if (!keys.has(captureAction))
+            return;
+        if (const auto vk = CaptureKeys::toVirtualKey(keys.key(captureAction)))
+            add(action, *vk, keys.text(captureAction));
+    };
+    addCaptureKey(LongCaptureKeyAction::Save, KeyAction::Save);
+    addCaptureKey(LongCaptureKeyAction::Pin, KeyAction::Pin);
+    return list;
+}
 
 } // namespace ws::capture

@@ -29,6 +29,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStringList>
 #include <QSysInfo>
 
 #include <dwmapi.h>
@@ -57,8 +58,7 @@ constexpr int kWatchdogMs = 5000;
 constexpr int kPreviewEveryMs = 60; // ~16 fps live preview while actively growing
 constexpr double kOverlayLogical = 16; // the overlay scroll bar's strip on the right, left out of the comparing
 constexpr double kUserCursorMoveLogical = 24; // cursor travel indicating the user took back the mouse
-constexpr int kHotkeyEsc = 0x5701;
-constexpr int kHotkeyEnter = 0x5702;
+constexpr int kHotkeyBase = 0x5701;
 constexpr int kChunk = 3000; // characters of the diagnostics a log entry (entries are cut at 8 KB)
 constexpr auto kCopiedShown = 1500ms;
 const wchar_t* const kBorderClass = L"WinShunLongCaptureEdge";
@@ -229,10 +229,8 @@ private:
     {
         if (message == WM_HOTKEY) {
             auto* owner = reinterpret_cast<LongCapture*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-            if (owner && wParam == kHotkeyEsc)
-                owner->cancel();
-            else if (owner && wParam == kHotkeyEnter)
-                owner->finish();
+            if (owner)
+                owner->hotkeyPressed(int(wParam));
             return 0;
         }
         return ::DefWindowProcW(hwnd, message, wParam, lParam);
@@ -357,10 +355,10 @@ QString LongCapture::hint() const
 {
     switch (m_hint) {
     case Hint::Auto:
-        return tr("正在自动滚动，移动鼠标可暂停。Enter 完成，Esc 取消");
+        return tr("正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 完成，Esc 取消");
     case Hint::Manual:
-        return m_horizontal ? tr("在区域内向左或向右滚动（Shift+滚轮），滚完按 Enter 或点“完成”")
-                            : tr("在区域内向上或向下滚动，滚完按 Enter 或点“完成”");
+        return m_horizontal ? tr("在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 完成")
+                            : tr("在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 完成，Esc 取消");
     case Hint::MouseOutside:
         return tr("已暂停：把鼠标移回要滚动的区域继续，或点“完成”");
     case Hint::Elevated:
@@ -495,23 +493,67 @@ void LongCapture::placePanel(const QRect& region, HMONITOR monitor)
     }
 }
 
+void LongCapture::setKeys(const CaptureKeys& keys)
+{
+    if (m_keys == keys)
+        return;
+    m_keys = keys;
+    if (m_hotkeys) {
+        hotkeys(false);
+        hotkeys(true);
+    }
+}
+
 void LongCapture::hotkeys(bool on)
 {
     const HWND keys = m_border ? m_border->keys() : nullptr;
     if (!keys)
         return;
     if (on && !m_hotkeys) {
-        // Only while it runs. A key another program holds leaves the panel's buttons.
-        const bool esc = ::RegisterHotKey(keys, kHotkeyEsc, MOD_NOREPEAT, VK_ESCAPE);
-        const bool enter = ::RegisterHotKey(keys, kHotkeyEnter, MOD_NOREPEAT, VK_RETURN);
-        if (!esc || !enter)
-            qWarning().noquote() << u"Long screenshot: Esc %1, Enter %2"_s.arg(esc ? u"registered"_s : u"held by another program"_s,
-                enter ? u"registered"_s : u"held by another program"_s);
+        // Only while it runs. A key another program (or our own global pin hotkey) holds leaves the panel's buttons.
+        m_registeredHotkeys.clear();
+        QStringList held;
+        int id = kHotkeyBase;
+        for (const LongCaptureHotkey& entry : longCaptureHotkeys(m_keys)) {
+            if (::RegisterHotKey(keys, id, entry.key.modifiers | MOD_NOREPEAT, entry.key.vk))
+                m_registeredHotkeys.push_back({id, entry.action});
+            else
+                held.append(entry.label);
+            ++id;
+        }
+        if (!held.isEmpty())
+            qWarning().noquote() << u"Long screenshot: hotkeys held by another program: %1"_s.arg(held.join(u", "_s));
         m_hotkeys = true;
     } else if (!on && m_hotkeys) {
-        ::UnregisterHotKey(keys, kHotkeyEsc);
-        ::UnregisterHotKey(keys, kHotkeyEnter);
+        for (const RegisteredHotkey& item : m_registeredHotkeys)
+            ::UnregisterHotKey(keys, item.id);
+        m_registeredHotkeys.clear();
         m_hotkeys = false;
+    }
+}
+
+void LongCapture::hotkeyPressed(int id)
+{
+    const auto it = std::ranges::find_if(m_registeredHotkeys, [id](const RegisteredHotkey& item) { return item.id == id; });
+    if (it == m_registeredHotkeys.end())
+        return;
+    const LongCaptureKeyAction action = it->action;
+    switch (action) {
+    case LongCaptureKeyAction::Cancel:
+        cancel();
+        break;
+    case LongCaptureKeyAction::Finish:
+        finish();
+        break;
+    case LongCaptureKeyAction::Copy:
+        exportTo(Output::Copy);
+        break;
+    case LongCaptureKeyAction::Save:
+        exportTo(Output::Save);
+        break;
+    case LongCaptureKeyAction::Pin:
+        exportTo(Output::Pin);
+        break;
     }
 }
 

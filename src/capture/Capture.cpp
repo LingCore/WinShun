@@ -860,6 +860,10 @@ void Capture::triggerWhole(Whole what, const QString& after)
 
 bool Capture::pinByHotkey()
 {
+    if (m_long && m_long->running()) {
+        m_long->exportTo(LongCapture::Output::Pin);
+        return true;
+    }
     if (m_state == State::Idle)
         return false;
     if (m_state != State::Showing)
@@ -2403,6 +2407,7 @@ LongCapture& Capture::longCapture()
         };
         hooks.graphicsReleased = m_callbacks.graphicsReleased;
         m_long = std::make_unique<LongCapture>(m_engine, grabber(), std::move(hooks));
+        m_long->setKeys(m_keys);
     }
     return *m_long;
 }

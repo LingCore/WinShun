@@ -3612,16 +3612,16 @@
 <context>
     <name>ws::capture::LongCapture</name>
     <message>
-        <source>正在自动滚动，移动鼠标可暂停。Enter 完成，Esc 取消</source>
-        <translation>Авто-прокрутка (переместите мышь, чтобы поставить на паузу). Enter — завершить, Esc — отменить</translation>
+        <source>正在自动滚动，移动鼠标可暂停。Ctrl+C 复制，Enter 完成，Esc 取消</source>
+        <translation>Авто-прокрутка (переместите мышь, чтобы поставить на паузу). Ctrl+C — копировать, Enter — завершить, Esc — отменить</translation>
     </message>
     <message>
-        <source>在区域内向左或向右滚动（Shift+滚轮），滚完按 Enter 或点“完成”</source>
-        <translation>Прокрутите влево или вправо в области (Shift+колёк). Enter или «Готово» завершит</translation>
+        <source>在区域内向左或向右滚动（Shift+滚轮），滚完按 Ctrl+C 复制，Enter 完成</source>
+        <translation>Прокрутите влево или вправо в области (Shift+колесо). Ctrl+C — копировать, Enter — завершить</translation>
     </message>
     <message>
-        <source>在区域内向上或向下滚动，滚完按 Enter 或点“完成”</source>
-        <translation>Прокрутите вверх или вниз в области. Enter или «Готово» завершит</translation>
+        <source>在区域内向上或向下滚动，滚完按 Ctrl+C 复制，Enter 完成，Esc 取消</source>
+        <translation>Прокрутите вверх или вниз в области. Ctrl+C — копировать, Enter — завершить, Esc — отменить</translation>
     </message>
     <message>
         <source>已暂停：把鼠标移回要滚动的区域继续，或点“完成”</source>

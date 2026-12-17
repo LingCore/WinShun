@@ -320,6 +320,53 @@ private slots:
                 QVERIFY(keys::pinCanHear(a.key.key()));
         }
     }
+
+    // GitHub #752: while a long screenshot runs, Ctrl+C copies and the user's
+    // Save / Pin keys save or pin just as in a regular capture.
+    void longCaptureHotkeyList()
+    {
+        using Action = LongCaptureKeyAction;
+        using VK = CaptureKeys::VirtualKey;
+
+        // Defaults: Esc, Enter, Ctrl+C, Ctrl+S, F3.
+        const auto defaults = longCaptureHotkeys(CaptureKeys::defaults());
+        QCOMPARE(defaults.size(), std::size_t(5));
+        QCOMPARE(defaults[0], (LongCaptureHotkey {Action::Cancel, VK {0u, keys::kVkEscape}, u"Esc"_s}));
+        QCOMPARE(defaults[1], (LongCaptureHotkey {Action::Finish, VK {0u, keys::kVkReturn}, u"Enter"_s}));
+        QCOMPARE(defaults[2], (LongCaptureHotkey {Action::Copy, VK {2u, 'C'}, u"Ctrl+C"_s}));
+        QCOMPARE(defaults[3], (LongCaptureHotkey {Action::Save, VK {2u, 'S'}, u"Ctrl+S"_s}));
+        QCOMPARE(defaults[4], (LongCaptureHotkey {Action::Pin, VK {0u, keys::kVkF1 + 2u}, u"F3"_s}));
+
+        // Custom Save / Pin keys (chord and bare letter) are followed; cleared ones are omitted.
+        CaptureKeys custom;
+        custom.set(KeyAction::Save, combo(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_S));
+        custom.set(KeyAction::Pin, combo({}, Qt::Key_P));
+        const auto modified = longCaptureHotkeys(custom);
+        QCOMPARE(modified.size(), std::size_t(5));
+        QCOMPARE(modified[3], (LongCaptureHotkey {Action::Save, VK {2u | 4u, 'S'}, u"Ctrl+Shift+S"_s}));
+        QCOMPARE(modified[4], (LongCaptureHotkey {Action::Pin, VK {0u, 'P'}, u"P"_s}));
+
+        custom.set(KeyAction::Save, QKeyCombination());
+        custom.set(KeyAction::Pin, QKeyCombination());
+        const auto minimal = longCaptureHotkeys(custom);
+        QCOMPARE(minimal.size(), std::size_t(3));
+        QCOMPARE(minimal[2].action, Action::Copy);
+
+        // Hand-edited duplicates or non-virtual keys do not shadow the fixed keys or register twice.
+        CaptureKeys edge;
+        edge.set(KeyAction::Save, combo(Qt::ControlModifier, Qt::Key_C)); // duplicates Copy
+        edge.set(KeyAction::Pin, combo(Qt::ControlModifier, Qt::Key_Comma)); // no virtual key in toVirtualKey
+        const auto filtered = longCaptureHotkeys(edge);
+        QCOMPARE(filtered.size(), std::size_t(3));
+        QCOMPARE(filtered[2].action, Action::Copy);
+
+        CaptureKeys dup;
+        dup.set(KeyAction::Save, combo(Qt::AltModifier, Qt::Key_S));
+        dup.set(KeyAction::Pin, combo(Qt::AltModifier, Qt::Key_S));
+        const auto deduped = longCaptureHotkeys(dup);
+        QCOMPARE(deduped.size(), std::size_t(4));
+        QCOMPARE(deduped[3].action, Action::Save);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestCaptureKeys)

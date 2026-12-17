@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CaptureKeys.h"
 #include "ScrollAutoEngine.h"
 
 #include <QImage>
@@ -17,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <thread>
+#include <vector>
 
 class QQmlEngine;
 class QQuickWindow;
@@ -40,9 +42,10 @@ class Grabber;
 // alone (on a reporter's Windows the strip came out black, GitHub #519):
 // the strip shows only once the first frame is in, sits inside the region
 // only at its top (scrolling down, the stitch keeps the first frame's rows
-// there), and goes before the last frames, at 完成 and at auto-scroll's end. Esc and
-// Enter are global hotkeys for as long as it runs (cancel, finish), always
-// given back; the capture hotkey finishes too (Capture::trigger).
+// there), and goes before the last frames, at 完成 and at auto-scroll's end. Esc,
+// Enter, Ctrl+C and the capture Save/Pin keys are global hotkeys for as long as
+// it runs (cancel, finish, copy, save, pin), always given back; the capture
+// hotkey finishes too (Capture::trigger).
 //
 // The work is on a thread of its own (COM's multithreaded apartment, for UI
 // Automation): frames (ScrollGrabber), the scrolling (ScrollInput,
@@ -108,6 +111,7 @@ public:
 
     // `region`: physical pixels, virtual desktop, on `monitor` (at `dpr`).
     void start(const QRect& region, HMONITOR monitor, double dpr);
+    void setKeys(const CaptureKeys& keys);
     bool running() const { return m_run != nullptr; }
 
     Status status() const { return m_status; }
@@ -161,16 +165,24 @@ private:
     void showPanel(); // once the first frame is in (start)
     void updateExclusion();
     void hotkeys(bool on);
+    void hotkeyPressed(int id);
+
+    struct RegisteredHotkey {
+        int id = 0;
+        LongCaptureKeyAction action = LongCaptureKeyAction::Cancel;
+    };
 
     QQmlEngine* m_engine;
     Grabber& m_grabber;
     Hooks m_hooks;
+    CaptureKeys m_keys;
     std::unique_ptr<Run> m_run;
     std::jthread m_thread;
     std::unique_ptr<Border> m_border;
     QPointer<QQuickWindow> m_panel;
     QPointer<QQuickWindow> m_previewWindow;
     int m_panelShadow = 0; // the two windows' shadow's reach, logical px (panelShadowReach)
+    std::vector<RegisteredHotkey> m_registeredHotkeys;
     bool m_hotkeys = false;
 
     Status m_status = Status::Waiting;
