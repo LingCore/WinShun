@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.98.1**
+
+- 🛠️ **安装包自带“截图与录屏”升至 1.1.90**，修复 1.1.89 启动预热崩溃（`0xc0000409`）。
+- 🔄 **修复崩溃停用插件更新后不自动恢复**：更新插件后自动清除旧版崩溃停用状态并重启新版本。
+- 📦 离线插件库补齐“窗内定位”分类，发布脚本新增构建依赖完整性守卫。
+
+详见 [0.98.1 发布说明](docs/release-notes/v0.98.1.md)。
+
 **0.98.0**
 
 - 📊 **表格文件结构化预览**（搜索面板内容详情支持工作表切换与命中单元格高亮）；🖥️ 支持设置**默认打开形态**（小搜索框 / 搜索面板 / 全屏面板）与打开时清空搜索。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - ⌨️ **快捷键能录 Ctrl+] 这类标点键**；拖着文件时点**鼠标中键**也能弹出收藏圆盘（#723）。
 - 💾 备份可选保留 3、5、10 份（#728）；翻译插件能查**中文词典**（#731）；截图可选**快门声**（#727）。
 
-详见 [0.96.0 发布说明](docs/release-notes/v0.96.0.md)。
-
-**0.95.0**
-
-- 📝 **Markdown 按排版预览**，预览窗口记住位置；文件夹和指定的扩展名可以不弹（#691）。
-- 🖱️ **手势能点鼠标、滚滚轮**，手势列表可拖动排序（#721）；Alt + 中键拖动窗口（#717，需手势插件 2.11.0）。
-- 🔎 **能搜 Win顺 自己的数据文件夹**（#714）；修好点预览标题栏后文档一直打不开（#718）。
-
-详见 [0.95.0 发布说明](docs/release-notes/v0.95.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.96.0 发布说明](docs/release-notes/v0.96.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.98.1**
+
+- 🛠️ **Bundled “Screenshot and recording” updated to 1.1.90**, fixing the startup prewarm crash (`0xc0000409`) in 1.1.89.
+- 🔄 **Updating a crash-disabled plugin now automatically clears its crash state and restarts it** without manual reload or restarting WinShun.
+- 📦 Added category metadata for “Find in window” in the offline plugin library and `.ninja_deps` integrity check in release builds.
+
+See the [0.98.1 release notes](docs/release-notes/v0.98.1.md).
+
 **0.98.0**
 
 - 📊 **Structured table preview** for spreadsheets and CSV in the Content pane; 🖥️ **default open mode** (Search box / Search panel / Fullscreen panel) and clear-on-open setting.
@@ -520,15 +528,7 @@ See the [0.97.0 release notes](docs/release-notes/v0.97.0.md).
 - ⌨️ **Shortcuts can use keys like Ctrl+]**; the middle button also brings up the favorites pie while you drag (#723).
 - 💾 Keep 3, 5 or 10 backups (#728); a **Chinese dictionary** in Translate (#731); an optional **shutter sound** (#727).
 
-See the [0.96.0 release notes](docs/release-notes/v0.96.0.md).
-
-**0.95.0**
-
-- 📝 **Markdown previews laid out**, the preview opens where you left it, and folders or chosen extensions can be left alone (#691).
-- 🖱️ **Gestures can click and scroll**, and the list is reordered by dragging (#721); Alt + middle-drag moves a window (#717, gestures plugin 2.11.0).
-- 🔎 **WinShun's own data folder can be searched** (#714); a preview no longer sticks after a click on its title bar (#718).
-
-See the [0.95.0 release notes](docs/release-notes/v0.95.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.96.0 release notes](docs/release-notes/v0.96.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
