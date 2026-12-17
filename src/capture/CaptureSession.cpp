@@ -123,7 +123,6 @@ void CaptureScreen::setCursor(bool here, QPoint at, int shape, qreal brushSize, 
     m_brushSize = brushSize;
     m_brushColor = brushColor;
     const bool moved = here != m_cursorHere || at != m_cursor;
-    const QPoint prevCursor = m_cursor;
     const bool wasHere = m_cursorHere;
     m_cursorHere = here;
     m_cursor = at;
@@ -132,26 +131,33 @@ void CaptureScreen::setCursor(bool here, QPoint at, int shape, qreal brushSize, 
         bool visualChanged = false;
         if (!here) {
             m_cursorClock.invalidate();
+            m_speedOrigin = {-1, -1};
             m_cursorSpeed = 0.0;
-            visualChanged = m_hoverMotion.setPointerSpeed(0.0);
+            visualChanged = m_hoverMotion.notePointerMove(0.0, 0.0);
         } else {
             if (wasHere && m_cursorClock.isValid()) {
                 const qint64 ns = m_cursorClock.nsecsElapsed();
                 if (ns > 150'000'000) {
                     m_cursorSpeed = 0.0;
-                    visualChanged = m_hoverMotion.setPointerSpeed(0.0);
+                    m_speedOrigin = at;
+                    visualChanged = m_hoverMotion.notePointerMove(0.0, double(ns) * 1e-9);
                     m_cursorClock.restart();
-                } else if (ns >= 1'000'000) {
+                } else if (ns >= 4'000'000) { // >= 4 ms window avoids 1000 Hz sub-ms quantization jitter
                     const double dt = double(ns) * 1e-9;
-                    const double dx = double(at.x() - prevCursor.x()) / std::max(0.5, double(m_scaleX));
-                    const double dy = double(at.y() - prevCursor.y()) / std::max(0.5, double(m_scaleY));
+                    // m_scaleX / m_scaleY map physical pixels -> logical units (= 1 / dpr).
+                    const double dx = double(at.x() - m_speedOrigin.x()) * (m_scaleX > 0.0 ? double(m_scaleX) : 1.0);
+                    const double dy = double(at.y() - m_speedOrigin.y()) * (m_scaleY > 0.0 ? double(m_scaleY) : 1.0);
                     const double inst = std::hypot(dx, dy) / dt;
-                    m_cursorSpeed = m_cursorSpeed * 0.45 + inst * 0.55;
-                    visualChanged = m_hoverMotion.setPointerSpeed(m_cursorSpeed);
+                    // Time-constant EMA (tau = 20 ms) so speed reacts cleanly across any polling rate.
+                    const double alpha = 1.0 - std::exp(-dt / 0.020);
+                    m_cursorSpeed = m_cursorSpeed * (1.0 - alpha) + inst * alpha;
+                    m_speedOrigin = at;
+                    visualChanged = m_hoverMotion.notePointerMove(m_cursorSpeed, dt);
                     m_cursorClock.restart();
                 }
             } else {
                 m_cursorSpeed = 0.0;
+                m_speedOrigin = at;
                 m_cursorClock.restart();
             }
         }

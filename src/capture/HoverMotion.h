@@ -1,21 +1,26 @@
 #pragma once
 
-// Smooth transition and gap anti-flicker for the screen capture's hover
-// outline (CaptureOverlay.qml, GitHub #761).
+// Smooth, velocity-aware transition and anti-flicker for the screen capture's
+// hover outline (CaptureOverlay.qml, GitHub #761).
 //
-// Moving quickly from one small UI element across a narrow gap to another
-// briefly hits the enclosing window or panel between them. Without damping,
-// the lit area flashes open to the whole window for one frame and snaps back
-// to the next element. Here:
-//   1. A sudden pointer-driven expansion into a much larger enclosing region
-//      is held for a few tens of milliseconds (`kHoldSeconds`); if the pointer
-//      reaches another element before that elapses, the enclosing jump never
-//      flashes on screen. Wheel steps, Tab ("windows only") and first appearance
-//      bypass the hold (`immediate = true`).
-//   2. Each of the four edges (left, top, right, bottom) tracks the committed
+// Moving across dense UI hits many transient elements of wildly different sizes
+// plus narrow gaps that reveal the enclosing window. To stay calm during fast
+// sweeps yet feel instantaneous when landing on a target:
+//   1. Parent-container expansions (`isContainerExpansion`) always hold briefly
+//      (`holdSecondsFor`) so crossing a gap between elements never flashes the
+//      whole window.
+//   2. Pointer velocity, rapid element-hopping, and dramatic area jumps hold
+//      transient elements during transit (`transitHoldSecondsFor` /
+//      `jumpHoldSecondsFor`), resetting dwell on each passed-over element so
+//      fast sweeps never strobe big-small-big-small across intermediate UI.
+//   3. The moment the pointer brakes sharply or rests for ~24 ms
+//      (`stillLandSecondsFor`), any held transit target commits immediately for
+//      one direct, confident glide straight to the landing target.
+//   4. Each of the four edges (left, top, right, bottom) tracks the committed
 //      rect with an exact frame-rate-independent critically damped spring
-//      (zero overshoot, C1-continuous retargeting), snapping to exact physical
-//      pixels once settled so borders stay crisp and the frame animation stops.
+//      (zero overshoot, C1-continuous retargeting), using a brisker magnetic
+//      spring for similar-size siblings and a calmer spring for dramatic size
+//      jumps, snapping to exact physical pixels once settled.
 //
 // Pure math and state machine (no QObject, no timers): driven by CaptureOverlay's
 // FrameAnimation and covered directly by tst_capture.
@@ -62,36 +67,38 @@ inline QString hoverSpeedName(HoverSpeed speed)
 
 class HoverMotion {
 public:
-    // Spring angular frequency (rad/s): 95% arrival is ~4.74 / omega.
-    //   Fast   (48): ~99 ms   | Normal (30): ~158 ms  | Slow (20): ~237 ms
+    // Spring angular frequency (rad/s) for similar-size sibling moves (95% ~ 4.74 / omega):
+    //   Fast (60): ~79 ms   | Normal (46): ~103 ms  | Slow (32): ~148 ms
     static constexpr double omegaFor(HoverSpeed speed) noexcept
     {
         switch (speed) {
-        case HoverSpeed::Fast: return 48.0;
-        case HoverSpeed::Normal: return 30.0;
-        case HoverSpeed::Slow: return 20.0;
+        case HoverSpeed::Fast: return 60.0;
+        case HoverSpeed::Normal: return 46.0;
+        case HoverSpeed::Slow: return 32.0;
         case HoverSpeed::Off: return 0.0;
         }
-        return 30.0;
+        return 46.0;
     }
 
-    // How long a sudden parent-container jump waits while moving across a gap.
+    // Calmer spring for dramatic area jumps (>= 2.2x) so the full-screen dim mask
+    // breathes smoothly without dragging:
+    //   Fast (50): ~95 ms   | Normal (38): ~125 ms  | Slow (26): ~182 ms
+    static constexpr double jumpOmegaFor(HoverSpeed speed) noexcept
+    {
+        switch (speed) {
+        case HoverSpeed::Fast: return 50.0;
+        case HoverSpeed::Normal: return 38.0;
+        case HoverSpeed::Slow: return 26.0;
+        case HoverSpeed::Off: return 0.0;
+        }
+        return 38.0;
+    }
+
+    // How long a sudden parent-container jump waits while barely moving across a gap.
     static constexpr double holdSecondsFor(HoverSpeed speed) noexcept
     {
         switch (speed) {
-        case HoverSpeed::Fast: return 0.045;
-        case HoverSpeed::Normal: return 0.055;
-        case HoverSpeed::Slow: return 0.075;
-        case HoverSpeed::Off: return 0.0;
-        }
-        return 0.055;
-    }
-
-    // How long a fast pointer sweep holds transient elements it merely flies over.
-    static constexpr double transitHoldSecondsFor(HoverSpeed speed) noexcept
-    {
-        switch (speed) {
-        case HoverSpeed::Fast: return 0.055;
+        case HoverSpeed::Fast: return 0.065;
         case HoverSpeed::Normal: return 0.085;
         case HoverSpeed::Slow: return 0.110;
         case HoverSpeed::Off: return 0.0;
@@ -99,22 +106,67 @@ public:
         return 0.085;
     }
 
-    // Brief micro-debounce for moderate-speed sweeps across sibling elements.
-    static constexpr double glideHoldSecondsFor(HoverSpeed speed) noexcept
+    // How long a moving pointer holds transient elements (during fast cruise) or
+    // parent-container gaps (while browsing across margins between items).
+    // Braking or stopping commits immediately so there is no landing lag.
+    static constexpr double cruiseHoldSecondsFor(HoverSpeed speed) noexcept
     {
         switch (speed) {
-        case HoverSpeed::Fast: return 0.0;
-        case HoverSpeed::Normal: return 0.022;
+        case HoverSpeed::Fast: return 0.190;
+        case HoverSpeed::Normal: return 0.260;
+        case HoverSpeed::Slow: return 0.340;
+        case HoverSpeed::Off: return 0.0;
+        }
+        return 0.260;
+    }
+
+    // How long medium-speed rapid-hopping or dramatic size jumps hold before committing.
+    static constexpr double transitHoldSecondsFor(HoverSpeed speed) noexcept
+    {
+        switch (speed) {
+        case HoverSpeed::Fast: return 0.065;
+        case HoverSpeed::Normal: return 0.095;
+        case HoverSpeed::Slow: return 0.130;
+        case HoverSpeed::Off: return 0.0;
+        }
+        return 0.095;
+    }
+
+    // Pointer stillness duration that signals the user has stopped on a target.
+    static constexpr double stillLandSecondsFor(HoverSpeed speed) noexcept
+    {
+        switch (speed) {
+        case HoverSpeed::Fast: return 0.018;
+        case HoverSpeed::Normal: return 0.024;
         case HoverSpeed::Slow: return 0.032;
         case HoverSpeed::Off: return 0.0;
         }
-        return 0.022;
+        return 0.024;
+    }
+
+    // Dead-stop stillness duration when intentionally stopping on an enclosing container/window.
+    static constexpr double containerLandSecondsFor(HoverSpeed speed) noexcept
+    {
+        switch (speed) {
+        case HoverSpeed::Fast: return 0.030;
+        case HoverSpeed::Normal: return 0.042;
+        case HoverSpeed::Slow: return 0.055;
+        case HoverSpeed::Off: return 0.0;
+        }
+        return 0.042;
     }
 
     // Pointer speed thresholds in logical px/s.
-    static constexpr double kTransitSpeed = 700.0;
-    static constexpr double kGlideSpeed = 260.0;
-    static constexpr double kLandSpeed = 180.0;
+    static constexpr double kTransitSpeed = 420.0;
+    static constexpr double kHopSpeed = 200.0;
+    static constexpr double kJumpSpeed = 190.0;
+    static constexpr double kLandSpeed = 140.0;
+    static constexpr double kContainerMoveSpeed = 80.0;
+    static constexpr double kBrakePeakSpeed = 420.0;
+    static constexpr double kBrakeCeiling = 260.0;
+    static constexpr double kBrakeRatio = 0.35;
+    static constexpr double kHopWindowSec = 0.150;
+    static constexpr double kAreaJumpRatio = 2.2;
 
     // True when `to` is a much larger container covering almost all of `from`
     // (the background panel, window or monitor seen in a gap between elements).
@@ -133,6 +185,15 @@ public:
         return overlapArea * 5 >= fromArea * 4;
     }
 
+    static double areaRatio(const QRect& a, const QRect& b) noexcept
+    {
+        if (a.isEmpty() || b.isEmpty())
+            return 1.0;
+        const double aa = std::max(1.0, double(a.width()) * double(a.height()));
+        const double ab = std::max(1.0, double(b.width()) * double(b.height()));
+        return aa >= ab ? (aa / ab) : (ab / aa);
+    }
+
     HoverSpeed speed() const noexcept { return m_speed; }
 
     // Changing to Off snaps immediately to the latest logical target.
@@ -146,20 +207,29 @@ public:
         return false;
     }
 
-    // Update smoothed pointer speed (logical px/s). When the pointer slows down
-    // onto a held transit candidate, commit it immediately for a decisive glide.
+    // Feed a new pointer velocity sample (logical px/s) and elapsed time since
+    // the previous pointer move. Resets stillness and immediately commits a held
+    // transit target if the pointer just braked onto it.
+    bool notePointerMove(double logicalPxPerSec, double dtSeconds = 0.0) noexcept
+    {
+        if (!active() && dtSeconds > 0.0 && std::isfinite(dtSeconds))
+            m_clockSec += std::min(dtSeconds, 1.0);
+        const double v = std::isfinite(logicalPxPerSec) ? std::clamp(logicalPxPerSec, 0.0, 20000.0) : 0.0;
+        m_pointerSpeed = v;
+        if (dtSeconds > 0.0 && std::isfinite(dtSeconds))
+            m_peakSpeed = std::max(m_peakSpeed * std::exp(-std::min(dtSeconds, 1.0) / 0.12), v);
+        else
+            m_peakSpeed = std::max(m_peakSpeed, v);
+        m_stillTime = 0.0;
+        if (m_holding && m_holdReason == HoldReason::Transit && isBraking())
+            return commitPending();
+        return false;
+    }
+
+    // Convenience for callers/tests setting current speed directly without dt.
     bool setPointerSpeed(double logicalPxPerSec) noexcept
     {
-        m_pointerSpeed = std::isfinite(logicalPxPerSec) ? std::clamp(logicalPxPerSec, 0.0, 20000.0) : 0.0;
-        if (m_holding && m_holdReason == HoldReason::Transit && m_pointerSpeed < kLandSpeed) {
-            const QRect pending = std::exchange(m_pending, {});
-            m_holding = false;
-            m_holdReason = HoldReason::None;
-            m_holdElapsed = 0.0;
-            m_holdLimit = 0.0;
-            return commit(pending);
-        }
-        return false;
+        return notePointerMove(logicalPxPerSec, 0.0);
     }
 
     bool reset() noexcept
@@ -168,12 +238,19 @@ public:
         m_current = {};
         m_committed = {};
         m_pending = {};
+        m_lastTarget = {};
         m_edge = {};
         m_holding = false;
         m_holdReason = HoldReason::None;
         m_holdElapsed = 0.0;
         m_holdLimit = 0.0;
         m_pointerSpeed = 0.0;
+        m_peakSpeed = 0.0;
+        m_stillTime = 0.0;
+        m_clockSec = 0.0;
+        m_hopTimes = {};
+        m_hopCount = 0;
+        m_commitOmega = 0.0;
         m_moving = false;
         return was;
     }
@@ -187,8 +264,8 @@ public:
         return snapTo(goal);
     }
 
-    // Feed a new logical hover rect (physical pixels). `immediate` skips the
-    // expand hold (wheel level change, Tab windows-only toggle, initial pick).
+    // Feed a new logical hover rect (physical pixels). `immediate` skips all
+    // holds (wheel level change, Tab windows-only toggle, initial pick).
     // Returns true if current(), committed() or active() changed.
     bool setTarget(const QRect& target, bool immediate = false) noexcept
     {
@@ -196,6 +273,12 @@ public:
             return reset();
         if (m_speed == HoverSpeed::Off || m_committed.isEmpty())
             return snapTo(target);
+        const bool container = isContainerExpansion(m_committed, target);
+        if (target != m_lastTarget) {
+            m_lastTarget = target;
+            if (!container)
+                recordHop();
+        }
         if (target == m_committed) {
             const bool hadHold = std::exchange(m_holding, false);
             m_holdReason = HoldReason::None;
@@ -205,17 +288,25 @@ public:
             return hadHold;
         }
         if (!immediate) {
-            const bool container = isContainerExpansion(m_committed, target);
-            const double limit = container
-                ? std::max(holdSecondsFor(m_speed), m_pointerSpeed >= kTransitSpeed ? transitHoldSecondsFor(m_speed) : 0.0)
-                : (m_pointerSpeed >= kTransitSpeed
-                        ? transitHoldSecondsFor(m_speed)
-                        : (m_pointerSpeed >= kGlideSpeed ? glideHoldSecondsFor(m_speed) : 0.0));
+            const double ratio = areaRatio(m_committed, target);
+            const bool rapidHop = recentHops() >= 2 && m_pointerSpeed >= kHopSpeed;
+            const bool braking = isBraking();
+            double limit = 0.0;
+            HoldReason reason = HoldReason::None;
+            if (container) {
+                limit = m_pointerSpeed >= kContainerMoveSpeed ? cruiseHoldSecondsFor(m_speed) : holdSecondsFor(m_speed);
+                reason = HoldReason::Container;
+            } else if (!braking && m_pointerSpeed >= kTransitSpeed) {
+                limit = cruiseHoldSecondsFor(m_speed);
+                reason = HoldReason::Transit;
+            } else if (!braking && (rapidHop || (ratio >= kAreaJumpRatio && m_pointerSpeed >= kJumpSpeed))) {
+                limit = transitHoldSecondsFor(m_speed);
+                reason = HoldReason::Transit;
+            }
             if (limit > 0.0) {
-                const HoldReason reason = container ? HoldReason::Container : HoldReason::Transit;
                 const bool changed = !m_holding || m_pending != target || m_holdReason != reason;
-                if (!m_holding || reason == HoldReason::Transit)
-                    m_holdElapsed = 0.0; // fast transit resets dwell on each passed-over element
+                if (changed || reason == HoldReason::Transit)
+                    m_holdElapsed = 0.0; // reset dwell on every new target or transit pass-over
                 m_holding = true;
                 m_holdReason = reason;
                 m_holdLimit = limit;
@@ -242,13 +333,23 @@ public:
 
         bool changed = false;
         double remaining = dtSeconds;
+        m_clockSec += dtSeconds;
+        m_stillTime += dtSeconds;
         if (m_pointerSpeed > 0.0) {
-            m_pointerSpeed *= std::exp(-dtSeconds / 0.038);
+            m_pointerSpeed *= std::exp(-dtSeconds / 0.025);
             if (m_pointerSpeed < 1.0)
                 m_pointerSpeed = 0.0;
         }
+        if (m_peakSpeed > 0.0) {
+            m_peakSpeed *= std::exp(-dtSeconds / 0.12);
+            if (m_peakSpeed < 1.0)
+                m_peakSpeed = 0.0;
+        }
         if (m_holding) {
-            const bool landed = m_holdReason == HoldReason::Transit && m_pointerSpeed < kLandSpeed;
+            const bool landed = (m_holdReason == HoldReason::Transit
+                    && (m_stillTime >= stillLandSecondsFor(m_speed) || isBraking()))
+                || (m_holdReason == HoldReason::Container
+                    && m_stillTime >= containerLandSecondsFor(m_speed));
             const double limit = m_holdLimit > 0.0 ? m_holdLimit : holdSecondsFor(m_speed);
             const double need = landed ? 0.0 : std::max(0.0, limit - m_holdElapsed);
             if (remaining < need) {
@@ -256,16 +357,11 @@ public:
                 remaining = 0.0;
             } else {
                 remaining -= need;
-                const QRect pending = std::exchange(m_pending, {});
-                m_holding = false;
-                m_holdReason = HoldReason::None;
-                m_holdElapsed = 0.0;
-                m_holdLimit = 0.0;
-                changed = commit(pending) || changed;
+                changed = commitPending() || changed;
             }
         }
         if (m_moving && remaining > 0.0) {
-            const double omega = omegaFor(m_speed);
+            const double omega = m_commitOmega > 0.0 ? m_commitOmega : omegaFor(m_speed);
             const double decay = std::exp(-omega * remaining);
             const std::array<double, 4> goal = edgesOf(m_committed);
             bool settled = true;
@@ -308,9 +404,53 @@ private:
         double pos = 0.0;
         double vel = 0.0;
     };
+    enum class HoldReason : unsigned char { None, Container, Transit };
 
-    static constexpr double kStopPixels = 0.45;
-    static constexpr double kStopVelocity = 1.0;
+    static constexpr double kStopPixels = 0.6;
+    static constexpr double kStopVelocity = 16.0;
+
+    bool isBraking() const noexcept
+    {
+        return m_pointerSpeed < kLandSpeed
+            || (m_peakSpeed >= kBrakePeakSpeed && m_pointerSpeed < m_peakSpeed * kBrakeRatio
+                && m_pointerSpeed < kBrakeCeiling);
+    }
+
+    void recordHop() noexcept
+    {
+        std::size_t keep = 0;
+        for (std::size_t i = 0; i < m_hopCount; ++i) {
+            if (m_clockSec - m_hopTimes[i] <= kHopWindowSec)
+                m_hopTimes[keep++] = m_hopTimes[i];
+        }
+        if (keep == m_hopTimes.size()) {
+            for (std::size_t i = 1; i < keep; ++i)
+                m_hopTimes[i - 1] = m_hopTimes[i];
+            keep = m_hopTimes.size() - 1;
+        }
+        m_hopTimes[keep++] = m_clockSec;
+        m_hopCount = keep;
+    }
+
+    std::size_t recentHops() const noexcept
+    {
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < m_hopCount; ++i) {
+            if (m_clockSec - m_hopTimes[i] <= kHopWindowSec)
+                ++count;
+        }
+        return count;
+    }
+
+    bool commitPending() noexcept
+    {
+        const QRect pending = std::exchange(m_pending, {});
+        m_holding = false;
+        m_holdReason = HoldReason::None;
+        m_holdElapsed = 0.0;
+        m_holdLimit = 0.0;
+        return commit(pending);
+    }
 
     static std::array<double, 4> edgesOf(const QRect& r) noexcept
     {
@@ -334,11 +474,13 @@ private:
             m_edge[i] = {goal[i], 0.0};
         m_current = target;
         m_committed = target;
+        m_lastTarget = target;
         m_pending = {};
         m_holding = false;
         m_holdReason = HoldReason::None;
         m_holdElapsed = 0.0;
         m_holdLimit = 0.0;
+        m_commitOmega = omegaFor(m_speed);
         m_moving = false;
         return was;
     }
@@ -346,6 +488,8 @@ private:
     bool commit(const QRect& target) noexcept
     {
         const bool was = m_committed != target || !m_moving;
+        const QRect from = m_current.isEmpty() ? m_committed : m_current;
+        m_commitOmega = areaRatio(from, target) >= kAreaJumpRatio ? jumpOmegaFor(m_speed) : omegaFor(m_speed);
         m_committed = target;
         const std::array<double, 4> goal = edgesOf(target);
         bool moving = false;
@@ -362,18 +506,23 @@ private:
         return was;
     }
 
-    enum class HoldReason : unsigned char { None, Container, Transit };
-
     HoverSpeed m_speed = HoverSpeed::Normal;
     std::array<Edge, 4> m_edge {}; // left, top, right, bottom (half-open physical pixels)
     QRect m_current;
     QRect m_committed;
+    QRect m_lastTarget;
     QRect m_pending;
     bool m_holding = false;
     HoldReason m_holdReason = HoldReason::None;
     double m_holdElapsed = 0.0;
     double m_holdLimit = 0.0;
     double m_pointerSpeed = 0.0; // smoothed logical px/s
+    double m_peakSpeed = 0.0; // decaying recent peak speed for brake detection
+    double m_stillTime = 0.0; // seconds since last pointer movement
+    double m_clockSec = 0.0; // monotonic logical clock for rapid-hop window
+    std::array<double, 6> m_hopTimes {};
+    std::size_t m_hopCount = 0;
+    double m_commitOmega = 0.0;
     bool m_moving = false;
 };
 

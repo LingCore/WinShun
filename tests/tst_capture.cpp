@@ -4106,40 +4106,106 @@ private slots:
         QCOMPARE(motion.current(), elemA);
 
         // Fast sweep across elemB and elemC toward elemD: intermediate elements are held, never flashing.
-        motion.setPointerSpeed(1200.0);
+        motion.notePointerMove(1200.0, 0.016);
         QVERIFY(motion.setTarget(elemB, false));
         QVERIFY(motion.holding());
         QCOMPARE(motion.committed(), elemA);
-        motion.advance(0.020);
+        motion.advance(0.016);
         QCOMPARE(motion.current(), elemA);
 
-        motion.setPointerSpeed(1100.0);
+        motion.notePointerMove(1100.0, 0.016);
         QVERIFY(motion.setTarget(elemC, false));
         QVERIFY(motion.holding());
         QCOMPARE(motion.committed(), elemA);
-        motion.advance(0.020);
+        motion.advance(0.016);
         QCOMPARE(motion.current(), elemA);
 
-        motion.setPointerSpeed(900.0);
+        motion.notePointerMove(900.0, 0.016);
         QVERIFY(motion.setTarget(elemD, false));
         QVERIFY(motion.holding());
         QCOMPARE(motion.committed(), elemA);
 
         // Decelerating onto elemD commits immediately for one direct glide from elemA to elemD.
-        QVERIFY(motion.setPointerSpeed(120.0));
+        QVERIFY(motion.notePointerMove(120.0, 0.016));
         QVERIFY(!motion.holding());
         QCOMPARE(motion.committed(), elemD);
         QVERIFY(motion.active());
-        for (int frame = 0; frame < 45 && motion.active(); ++frame)
+        for (int frame = 0; frame < 50 && motion.active(); ++frame)
             motion.advance(0.016);
         QVERIFY(!motion.active());
         QCOMPARE(motion.current(), elemD);
 
-        // Slow, deliberate move commits immediately with no transit hold.
-        motion.setPointerSpeed(100.0);
-        QVERIFY(motion.setTarget(elemC, false));
+        // Stopping dead (no further pointer moves) commits within ~24 ms stillness, never lagging 70+ ms.
+        motion.notePointerMove(900.0, 0.016);
+        QVERIFY(motion.setTarget(elemA, false));
+        QVERIFY(motion.holding());
+        motion.advance(0.016);
+        QVERIFY(motion.holding());
+        motion.advance(0.016); // total stillTime = 32 ms >= 24 ms -> commits immediately!
         QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemA);
+        for (int frame = 0; frame < 50 && motion.active(); ++frame)
+            motion.advance(0.016);
+        QCOMPARE(motion.current(), elemA);
+
+        // Medium-speed rapid hopping across mixed-size elements (380 px/s) suppresses intermediate strobing.
+        motion.notePointerMove(380.0, 0.016);
+        QVERIFY(motion.setTarget(elemB, false));
+        QVERIFY(motion.holding()); // dramatic size jump (>=2.5x) held
+        motion.notePointerMove(380.0, 0.016);
+        QVERIFY(motion.setTarget(elemC, false));
+        QVERIFY(motion.holding()); // rapid hop stays held
+        QCOMPARE(motion.committed(), elemA);
+
+        // Slow, deliberate move to a new element commits immediately with no transit hold.
+        QVERIFY(motion.notePointerMove(100.0, 0.050)); // braking onto held elemC commits it immediately
         QCOMPARE(motion.committed(), elemC);
+        for (int frame = 0; frame < 50 && motion.active(); ++frame)
+            motion.advance(0.016);
+        motion.notePointerMove(100.0, 0.016);
+        QVERIFY(motion.setTarget(elemD, false));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemD);
+
+        // Cruising fast across a wide intermediate element (> 100 ms transit) keeps holding without flashing.
+        motion.notePointerMove(1000.0, 0.016);
+        QVERIFY(motion.setTarget(elemB, false));
+        QVERIFY(motion.holding());
+        for (int i = 0; i < 8; ++i) { // 128 ms still flying at 1000 px/s
+            motion.advance(0.016);
+            motion.notePointerMove(1000.0, 0.016);
+        }
+        QVERIFY(motion.holding());
+        QCOMPARE(motion.committed(), elemD);
+
+        // Browsing down a list across wide parent-window gaps (150 ms each at 190 px/s) glides row-to-row
+        // without ever flashing the enclosing window, then stopping dead on the window commits in ~42 ms.
+        const QRect window(0, 0, 1920, 1080);
+        const QRect row1(40, 200, 260, 28);
+        const QRect row2(40, 270, 240, 28);
+        HoverMotion browse;
+        QVERIFY(browse.setTarget(row1, false));
+        QCOMPARE(browse.committed(), row1);
+        browse.notePointerMove(190.0, 0.016);
+        QVERIFY(browse.setTarget(window, false)); // enter 30px gap
+        for (int i = 0; i < 10; ++i) { // 160 ms crossing gap while moving
+            browse.advance(0.016);
+            browse.notePointerMove(190.0, 0.016);
+        }
+        QVERIFY(browse.holding());
+        QCOMPARE(browse.committed(), row1); // never flashed the whole window
+        QVERIFY(browse.setTarget(row2, false));
+        QVERIFY(!browse.holding());
+        QCOMPARE(browse.committed(), row2); // glided directly to row2!
+
+        browse.notePointerMove(190.0, 0.016);
+        QVERIFY(browse.setTarget(window, false)); // move onto empty window and stop dead
+        browse.advance(0.016);
+        browse.advance(0.016);
+        QVERIFY(browse.holding()); // 32 ms < 42 ms
+        browse.advance(0.016); // 48 ms >= 42 ms stillness -> commits window
+        QVERIFY(!browse.holding());
+        QCOMPARE(browse.committed(), window);
     }
 
     void hoverSessionTransitionIntegration()
