@@ -123,9 +123,41 @@ void CaptureScreen::setCursor(bool here, QPoint at, int shape, qreal brushSize, 
     m_brushSize = brushSize;
     m_brushColor = brushColor;
     const bool moved = here != m_cursorHere || at != m_cursor;
+    const QPoint prevCursor = m_cursor;
+    const bool wasHere = m_cursorHere;
     m_cursorHere = here;
     m_cursor = at;
     m_cursorShape = shape;
+    if (moved) {
+        bool visualChanged = false;
+        if (!here) {
+            m_cursorClock.invalidate();
+            m_cursorSpeed = 0.0;
+            visualChanged = m_hoverMotion.setPointerSpeed(0.0);
+        } else {
+            if (wasHere && m_cursorClock.isValid()) {
+                const qint64 ns = m_cursorClock.nsecsElapsed();
+                if (ns > 150'000'000) {
+                    m_cursorSpeed = 0.0;
+                    visualChanged = m_hoverMotion.setPointerSpeed(0.0);
+                    m_cursorClock.restart();
+                } else if (ns >= 1'000'000) {
+                    const double dt = double(ns) * 1e-9;
+                    const double dx = double(at.x() - prevCursor.x()) / std::max(0.5, double(m_scaleX));
+                    const double dy = double(at.y() - prevCursor.y()) / std::max(0.5, double(m_scaleY));
+                    const double inst = std::hypot(dx, dy) / dt;
+                    m_cursorSpeed = m_cursorSpeed * 0.45 + inst * 0.55;
+                    visualChanged = m_hoverMotion.setPointerSpeed(m_cursorSpeed);
+                    m_cursorClock.restart();
+                }
+            } else {
+                m_cursorSpeed = 0.0;
+                m_cursorClock.restart();
+            }
+        }
+        if (visualChanged)
+            emit hoverVisualChanged();
+    }
     if (moved && here && !m_image.isNull()) {
         const bool inside = at.x() >= 0 && at.y() >= 0 && at.x() < m_image.width() && at.y() < m_image.height();
         m_rgb = inside ? m_image.pixel(at) : 0;

@@ -175,6 +175,8 @@ private:
     bool m_magnifierShown = false;
     bool m_cursorHere = false;
     QPoint m_cursor {-1, -1};
+    QElapsedTimer m_cursorClock;
+    double m_cursorSpeed = 0.0; // smoothed logical px/s for hover transit gating
     mutable QImage m_loupe;
     mutable QPoint m_loupeAt {-1, -1};
     mutable qint64 m_loupeImageKey = 0;

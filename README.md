@@ -209,7 +209,7 @@ winget install LingCore.WinShun
 
 **0.98.1**
 
-- 🛠️ **安装包自带“截图与录屏”升至 1.1.90**，修复 1.1.89 启动预热崩溃（`0xc0000409`）。
+- ✨ **截图识别蓝框升级速度感知与落点预测**（截图与录屏 1.1.91），高速扫屏不乱跳、减速直达目标，并修复 1.1.89 启动崩溃（`0xc0000409`）。
 - 🔄 **修复崩溃停用插件更新后不自动恢复**：更新插件后自动清除旧版崩溃停用状态并重启新版本。
 - 📦 离线插件库补齐“窗内定位”分类，发布脚本新增构建依赖完整性守卫。
 
@@ -500,7 +500,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 **0.98.1**
 
-- 🛠️ **Bundled “Screenshot and recording” updated to 1.1.90**, fixing the startup prewarm crash (`0xc0000409`) in 1.1.89.
+- ✨ **Velocity-aware, predictive capture hover rhythm** (Screenshot and recording 1.1.91): calm during fast sweeps, decisive glide on landing, and fixes the 1.1.89 startup crash (`0xc0000409`).
 - 🔄 **Updating a crash-disabled plugin now automatically clears its crash state and restarts it** without manual reload or restarting WinShun.
 - 📦 Added category metadata for “Find in window” in the offline plugin library and `.ninja_deps` integrity check in release builds.
 

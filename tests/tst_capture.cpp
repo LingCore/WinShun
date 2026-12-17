@@ -4094,6 +4094,54 @@ private slots:
         QCOMPARE(spanning.current(), QRect(-1000, -100, 1800, 800));
     }
 
+    void hoverMotionVelocityTransitAndLanding()
+    {
+        const QRect elemA(50, 50, 80, 32);
+        const QRect elemB(180, 50, 240, 140);
+        const QRect elemC(460, 80, 60, 28);
+        const QRect elemD(620, 260, 140, 48);
+
+        HoverMotion motion;
+        QVERIFY(motion.setTarget(elemA, false));
+        QCOMPARE(motion.current(), elemA);
+
+        // Fast sweep across elemB and elemC toward elemD: intermediate elements are held, never flashing.
+        motion.setPointerSpeed(1200.0);
+        QVERIFY(motion.setTarget(elemB, false));
+        QVERIFY(motion.holding());
+        QCOMPARE(motion.committed(), elemA);
+        motion.advance(0.020);
+        QCOMPARE(motion.current(), elemA);
+
+        motion.setPointerSpeed(1100.0);
+        QVERIFY(motion.setTarget(elemC, false));
+        QVERIFY(motion.holding());
+        QCOMPARE(motion.committed(), elemA);
+        motion.advance(0.020);
+        QCOMPARE(motion.current(), elemA);
+
+        motion.setPointerSpeed(900.0);
+        QVERIFY(motion.setTarget(elemD, false));
+        QVERIFY(motion.holding());
+        QCOMPARE(motion.committed(), elemA);
+
+        // Decelerating onto elemD commits immediately for one direct glide from elemA to elemD.
+        QVERIFY(motion.setPointerSpeed(120.0));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemD);
+        QVERIFY(motion.active());
+        for (int frame = 0; frame < 45 && motion.active(); ++frame)
+            motion.advance(0.016);
+        QVERIFY(!motion.active());
+        QCOMPARE(motion.current(), elemD);
+
+        // Slow, deliberate move commits immediately with no transit hold.
+        motion.setPointerSpeed(100.0);
+        QVERIFY(motion.setTarget(elemC, false));
+        QVERIFY(!motion.holding());
+        QCOMPARE(motion.committed(), elemC);
+    }
+
     void hoverSessionTransitionIntegration()
     {
         Rig rig;
