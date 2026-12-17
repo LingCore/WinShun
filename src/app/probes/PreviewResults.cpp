@@ -221,8 +221,20 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     settle(window, 8);
     check(saveGrab(window, output.filePath(u"apps-all.png"_s)), u"render 全部"_s);
 
-    // The keys along the tiles: nothing typed, so ← → move too.
+    // The keys along the tiles: nothing typed, so ← → move too (wrapping at ends,
+    // and Home/End jump to the first/last tile; GitHub #756).
     const int columns = grid->property("columns").toInt();
+    const int totalApps = grid->property("count").toInt();
+    if (totalApps >= 2) {
+        key(Qt::Key_Left);
+        check(grid->property("currentIndex").toInt() == totalApps - 1, u"#756: ← from first app did not wrap to last"_s);
+        key(Qt::Key_Right);
+        check(grid->property("currentIndex").toInt() == 0, u"#756: → from last app did not wrap to first"_s);
+        key(Qt::Key_End);
+        check(grid->property("currentIndex").toInt() == totalApps - 1, u"#756: End did not jump to last app"_s);
+        key(Qt::Key_Home);
+        check(grid->property("currentIndex").toInt() == 0, u"#756: Home did not jump to first app"_s);
+    }
     key(Qt::Key_Right);
     check(grid->property("currentIndex").toInt() == 1, u"→ did not go to the second tile"_s);
     key(Qt::Key_Down);
@@ -748,8 +760,20 @@ bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
     }
     check(saveGrab(window, output.filePath(u"home-frequent.png"_s)), u"render the row"_s);
 
-    // ↑ from the first row goes to the row, → along it; the Menu key there is the app's menu.
+    // ↑ from the first row goes to the row, → along it; ←/→ wrap and Home/End jump (#756);
+    // the Menu key there is the app's menu.
     key(Qt::Key_Up);
+    const int freqCount = static_cast<int>(launcher.frequentApps().size());
+    if (freqCount >= 2) {
+        key(Qt::Key_Left);
+        check(homeIndex() == freqCount - 1, u"#756: ← on home apps did not wrap to last (%1)"_s.arg(homeIndex()));
+        key(Qt::Key_Right);
+        check(homeIndex() == 0, u"#756: → on home apps did not wrap to first (%1)"_s.arg(homeIndex()));
+        key(Qt::Key_End);
+        check(homeIndex() == freqCount - 1, u"#756: End on home apps did not jump to last (%1)"_s.arg(homeIndex()));
+        key(Qt::Key_Home);
+        check(homeIndex() == 0, u"#756: Home on home apps did not jump to first (%1)"_s.arg(homeIndex()));
+    }
     key(Qt::Key_Right);
     check(homeIndex() == 1, u"↑ then → is not the second app (%1)"_s.arg(homeIndex()));
     key(Qt::Key_O, Qt::ControlModifier); // the menu's own key

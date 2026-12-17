@@ -601,7 +601,7 @@ Window {
 
     onClipboardBelowChanged: closeContextMenu()
 
-    function moveSelection(delta) {
+    function moveSelection(delta, wrap) {
         selectionMoved()
         if (hintIndex >= 0) { // on the hints after the last row: ↓ ↑ along them, ↑ from the first back to the last row
             if (delta > 0)
@@ -614,6 +614,10 @@ Window {
             const next = view.currentIndex + delta
             if (delta === 1 && next >= view.count && showHints)
                 enterHints() // ↓ past the last row
+            else if (wrap && next < 0)
+                view.currentIndex = view.count - 1
+            else if (wrap && next >= view.count)
+                view.currentIndex = 0
             else
                 view.currentIndex = Math.max(0, Math.min(view.count - 1, next))
         } else if (hints.length > 0) { // nothing found: along the hints under 没有找到, the first already shown as current
@@ -1138,9 +1142,24 @@ Window {
                 event.accepted = true
                 return
             }
+            const appCount = launcher.frequentApps.length
             switch (key) {
-            case Qt.Key_Left: homeIndex = Math.max(0, homeIndex - 1); break
-            case Qt.Key_Right: homeIndex = Math.min(launcher.frequentApps.length - 1, homeIndex + 1); break
+            case Qt.Key_Left:
+                if (appCount > 0)
+                    homeIndex = (homeIndex - 1 + appCount) % appCount
+                break
+            case Qt.Key_Right:
+                if (appCount > 0)
+                    homeIndex = (homeIndex + 1) % appCount
+                break
+            case Qt.Key_Home:
+                if (appCount > 0)
+                    homeIndex = 0
+                break
+            case Qt.Key_End:
+                if (appCount > 0)
+                    homeIndex = appCount - 1
+                break
             case Qt.Key_Down: leaveHome(); break
             case Qt.Key_Up: break
             case Qt.Key_Return:
@@ -1152,16 +1171,21 @@ Window {
             return
         }
         // On a favorite's tile (nothing typed, so ← → move nothing else): the
-        // arrows go along the grid; ↓ from its last line to the list's first row.
+        // arrows go along the grid (wrapping at the ends, GitHub #756); ↓ from
+        // its last line to the list's first row.
         if (isTileRow(view.currentIndex) && hintIndex < 0 && searchBar.composition.length === 0 && !shift && !ctrl
                 && (event.modifiers & Qt.AltModifier) === 0) {
             const at = view.currentIndex
             const columns = favoriteTiles.columns
             let next = -1
             if (event.key === Qt.Key_Left) {
-                next = Math.max(0, at - 1)
+                next = at > 0 ? at - 1 : tileRows - 1
             } else if (event.key === Qt.Key_Right) {
-                next = Math.min(tileRows - 1, at + 1)
+                next = at < tileRows - 1 ? at + 1 : 0
+            } else if (event.key === Qt.Key_Home) {
+                next = 0
+            } else if (event.key === Qt.Key_End) {
+                next = tileRows - 1
             } else if (key === Qt.Key_Up) {
                 if (at < columns && homeHasApps) {
                     enterHome()
@@ -1212,7 +1236,7 @@ Window {
                  || (appsMode && searchBar.composition.length === 0 && (galleryNavigation || launcher.query.length === 0)))
                     && !ctrl && !(event.modifiers & Qt.AltModifier)) {
                 const delta = event.key === Qt.Key_Right ? 1 : -1
-                shift ? extendSelection(delta) : moveSelection(delta)
+                shift ? extendSelection(delta) : moveSelection(delta, true)
                 break
             }
             // At the end of the query, Right enters the selected row's menu.
@@ -1226,6 +1250,28 @@ Window {
                     || searchBar.composition.length > 0
                     || !window.launcher.stepSwitch(view.currentIndex, event.key === Qt.Key_Right ? 1 : -1))
                 return
+            break
+        case Qt.Key_Home:
+        case Qt.Key_End:
+            // Jump to the first or last item when no query text needs caret
+            // movement, or while navigating the gallery/apps grid (GitHub #756).
+            if (ctrl || (event.modifiers & Qt.AltModifier) !== 0 || searchBar.composition.length > 0
+                    || view.count === 0
+                    || (launcher.query.length > 0 && !(panel && launcher.gallery && galleryNavigation)
+                        && !(appsMode && galleryNavigation)))
+                return
+            pointerKeys.keysMoved()
+            if (((panel && launcher.gallery) || appsMode) && searchBar.composition.length === 0)
+                galleryNavigation = true
+            selectionMoved()
+            hintIndex = -1
+            if (shift) {
+                selectTo(event.key === Qt.Key_Home ? 0 : view.count - 1, false)
+            } else {
+                view.currentIndex = event.key === Qt.Key_Home ? 0 : view.count - 1
+                selectionAnchor = -1
+            }
+            chooseCurrentRow()
             break
         case Qt.Key_Return:
         case Qt.Key_Enter: {
