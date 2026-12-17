@@ -1541,6 +1541,11 @@ Item {
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
                                     page.clipboard.clearSelection()
                                 list.currentIndex = index
+                            } else if (page.clipboard.clickAction === "none") {
+                                if (page.selectedCount > 0)
+                                    page.clipboard.clearSelection()
+                                list.currentIndex = index
+                                page.selectionAnchor = index
                             } else if (page.clipboard.clickAction !== "select") {
                                 // As Enter: a picked row takes all the picked ones; another, just itself.
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))

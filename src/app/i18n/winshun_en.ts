@@ -1383,6 +1383,10 @@
         <translation>When an entry is clicked</translation>
     </message>
     <message>
+        <source>仅选中</source>
+        <translation>Select only</translation>
+    </message>
+    <message>
         <source>预览</source>
         <translation>Preview</translation>
     </message>
@@ -9982,6 +9986,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>When an entry is clicked</translation>
     </message>
     <message>
+        <source>仅选中</source>
+        <translation>Select only</translation>
+    </message>
+    <message>
         <source>预览</source>
         <translation>Preview</translation>
     </message>
@@ -10022,8 +10030,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Pressing Esc or switching windows stops typing at once and leaves the system clipboard untouched; cannot type into programs run as administrator</translation>
     </message>
     <message>
-        <source>单击;点击;点一下;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
-        <translation>click;single click;one click;click to copy;click to paste;copy only;paste directly;double click;remote;phone;touch</translation>
+        <source>单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
+        <translation>click;single click;one click;select only;no preview;off;click to copy;click to paste;copy only;paste directly;double click;remote;phone;touch</translation>
+    </message>
+    <message>
+        <source>点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
+        <translation>One click only selects the entry without opening preview; double-click or press Enter to paste. Ctrl+click and Shift+click pick several</translation>
     </message>
     <message>
         <source>点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选</source>

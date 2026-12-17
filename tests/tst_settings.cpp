@@ -3164,7 +3164,7 @@ private slots:
         }
     }
 
-    // 单击一条时: a choice of three. The 单击粘贴 switch it was, left on, is "paste".
+    // 单击一条时: a choice of four (none | select | copy | paste). The 单击粘贴 switch it was, left on, is "paste".
     void clipboardClickActionAndTheOldSwitch()
     {
         QTemporaryDir profile;
@@ -3173,7 +3173,7 @@ private slots:
         ws::Settings fresh;
         fresh.load();
         QCOMPARE(fresh.clipboardClickAction, u"select"_s);
-        for (const QString& action : {u"copy"_s, u"paste"_s, u"select"_s}) {
+        for (const QString& action : {u"none"_s, u"copy"_s, u"paste"_s, u"select"_s}) {
             fresh.clipboardClickAction = action;
             QVERIFY(fresh.saveChecked());
             ws::Settings restored;

@@ -8873,17 +8873,19 @@ Window {
 
                 SettingRow {
                     title: qsTr("单击一条时")
-                    keywords: qsTr("单击;点击;点一下;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏").split(";")
-                    description: window.editor.clipboardClickAction === "copy"
-                                 ? qsTr("点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选")
-                                 : window.editor.clipboardClickAction === "paste"
-                                   ? qsTr("点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选")
-                                   : qsTr("点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选")
+                    keywords: qsTr("单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏").split(";")
+                    description: window.editor.clipboardClickAction === "none"
+                                 ? qsTr("点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选")
+                                 : window.editor.clipboardClickAction === "copy"
+                                   ? qsTr("点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选")
+                                   : window.editor.clipboardClickAction === "paste"
+                                     ? qsTr("点一下就粘贴，和 Windows 自带的剪贴板一样，手机远程操作时也方便。按住 Ctrl 或 Shift 点击是多选")
+                                     : qsTr("点一下预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选")
 
                     ScopeTabs {
                         objectName: "clipboardClickChoice"
-                        readonly property var actions: ["select", "copy", "paste"]
-                        labels: [qsTr("预览"), qsTr("复制"), qsTr("粘贴")]
+                        readonly property var actions: ["none", "select", "copy", "paste"]
+                        labels: [qsTr("仅选中"), qsTr("预览"), qsTr("复制"), qsTr("粘贴")]
                         current: Math.max(0, actions.indexOf(window.editor.clipboardClickAction))
                         onActivated: (index) => window.editor.clipboardClickAction = actions[index]
                     }

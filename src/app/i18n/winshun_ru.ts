@@ -1383,6 +1383,10 @@
         <translation>При клике на запись</translation>
     </message>
     <message>
+        <source>仅选中</source>
+        <translation>Только выбрать</translation>
+    </message>
+    <message>
         <source>预览</source>
         <translation>Предпросмотр</translation>
     </message>
@@ -10008,6 +10012,10 @@
         <translation>При клике</translation>
     </message>
     <message>
+        <source>仅选中</source>
+        <translation>Выбрать</translation>
+    </message>
+    <message>
         <source>预览</source>
         <translation>Предварительный просмотр</translation>
     </message>
@@ -10048,8 +10056,12 @@
         <translation>Esc или смена окна сразу останавливает ввод. Буфер обмена не меняется. Ввод недоступен в программах, запущенных от имени администратора.</translation>
     </message>
     <message>
-        <source>单击;点击;点一下;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
-        <translation>клик; одиночный клик; один клик; клик для копирования; клик для вставки; только копирование; вставка сразу; двойной клик; удаленный; телефон; сенсорный экран</translation>
+        <source>单击;点击;点一下;仅选中;不预览;关闭;off;单击复制;单击粘贴;只复制;直接粘贴;双击;远程;手机;触屏</source>
+        <translation>клик;одиночный клик;один клик;только выбрать;без предпросмотра;выкл;off;клик для копирования;клик для вставки;только копирование;вставка сразу;двойной клик;удаленный;телефон;сенсорный экран</translation>
+    </message>
+    <message>
+        <source>点一下只选中这一条，不打开预览，双击或按 Enter 粘贴。按住 Ctrl 或 Shift 点击是多选</source>
+        <translation>Один клик только выделяет запись без предпросмотра; двойной клик или Enter вставляют. Нажатие Ctrl или Shift — множественный выбор</translation>
     </message>
     <message>
         <source>点一下就复制并收起剪贴板，到要用的地方按 Ctrl+V。按住 Ctrl 或 Shift 点击是多选</source>

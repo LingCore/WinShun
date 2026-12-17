@@ -110,9 +110,10 @@ class Clipboard : public QObject {
     // Customizable window and entry shortcuts inside the clipboard panel (#530):
     // keyed by clipkeys::ActionInfo::id -> {text, key, modifiers}.
     Q_PROPERTY(QVariantMap actionKeys READ actionKeys NOTIFY actionKeysChanged FINAL)
-    // What a click on a row does (Settings::clipboardClickAction): "select"
-    // picks and previews it, a double click pastes; "copy" puts it on the
-    // clipboard (copyAndGo); "paste" pastes it, as Windows' own history does
+    // What a click on a row does (Settings::clipboardClickAction): "none" only
+    // selects it (GitHub #753), a double click pastes; "select" picks and
+    // previews it, a double click pastes; "copy" puts it on the clipboard
+    // (copyAndGo); "paste" pastes it, as Windows' own history does
     // (forum #137: the PC driven from a phone, where a double click is hard to hit).
     Q_PROPERTY(QString clickAction READ clickAction NOTIFY rowOptionsChanged FINAL)
     // The usual paste (Enter, a click, the number keys) drops the words'
