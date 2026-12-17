@@ -13,6 +13,8 @@ struct Item {
     std::wstring path; // on disk; empty for what is not (a phone's files, the inside of a zip, 此电脑 on the desktop)
     std::wstring name; // as Explorer shows it
     bool folder = false; // a folder, not a zip file that opens like one
+    // Single-column list (Explorer Details / Content, Opus Details / Power): Left / Right do not switch files (#762).
+    bool singleColumn = false;
 };
 
 // The files and folders selected in the window in front (its top level):

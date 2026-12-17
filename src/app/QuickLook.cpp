@@ -43,6 +43,19 @@ constexpr auto kAfterKey = 30ms;
 constexpr auto kLetGo = 250ms;
 constexpr int kHintTimes = 3;
 
+void sendOwnKey(WORD vk, bool extended)
+{
+    INPUT keys[2] {};
+    keys[0].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = vk;
+    keys[0].ki.wScan = static_cast<WORD>(::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+    keys[0].ki.dwFlags = extended ? KEYEVENTF_EXTENDEDKEY : 0;
+    keys[0].ki.dwExtraInfo = kOwnInput;
+    keys[1] = keys[0];
+    keys[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+    ::SendInput(2, keys, sizeof(INPUT));
+}
+
 QScreen* screenOfWindow(HWND window)
 {
     const HMONITOR monitor = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
@@ -143,6 +156,11 @@ bool QuickLook::holdsFile() const
     return m_preview->isOpen() && (m_preview->kind() == FilePreview::Video || m_preview->kind() == FilePreview::Handler);
 }
 
+bool QuickLook::singleColumn() const
+{
+    return m_preview->isOpen() && m_singleColumn;
+}
+
 void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
 {
     switch (act) {
@@ -177,6 +195,15 @@ void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
         break;
     case spacepreview::Act::Release:
         typeAfterClosing(vk);
+        break;
+    case spacepreview::Act::Step:
+        if (isShowing()) {
+            if (m_pinned && root != m_root) {
+                m_root = root;
+                m_tab = tab;
+            }
+            stepSelection(vk);
+        }
         break;
     case spacepreview::Act::None:
         break;
@@ -264,6 +291,7 @@ void QuickLook::open(HWND root, HWND tab)
     m_lookAgain = false;
     m_buttonWasDown = false;
     m_rootInFront = true;
+    m_singleColumn = false;
     // The desktop spans every monitor: the one the pointer is on.
     QScreen* screen = tab ? screenOfWindow(root) : QGuiApplication::screenAt(QCursor::pos());
     m_preview->setStandalone(screen ? screen : QGuiApplication::primaryScreen());
@@ -278,6 +306,7 @@ void QuickLook::close()
     m_waiting = false;
     m_lookAgain = false;
     m_external = m_follows = false;
+    m_singleColumn = false;
     m_root = m_tab = nullptr;
     m_watch.stop();
     m_watch.setInterval(kWatchEvery);
@@ -347,6 +376,7 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
         shown.isDir = item->folder;
         if (shown.path.isEmpty())
             shown.message = tr("“%1”不是电脑上的文件，没法预览").arg(shown.name);
+        const bool layoutChanged = std::exchange(m_singleColumn, item->singleColumn) != item->singleColumn;
         if (m_waiting) {
             if (!m_external && spacepreview::skipped(shown.path, shown.isDir, m_skipTypes, m_folders)) {
                 close(); // not a kind to open (another program's asking is)
@@ -360,6 +390,8 @@ void QuickLook::looked(quint64 session, std::optional<explorerselection::Item> i
             emit stateChanged();
         } else {
             m_preview->follow(shown);
+            if (layoutChanged)
+                emit stateChanged();
         }
     } else if (m_waiting) {
         close(); // nothing selected: nothing to show
@@ -442,6 +474,21 @@ void QuickLook::watchOpus()
         look();
 }
 
+// Left / Right in a single-column list (Explorer Details / Content, Opus Details;
+// GitHub #762): the file manager does not move its selection on Left / Right, so
+// send Up / Down instead (marked kOwnInput so our hook passes it through).
+void QuickLook::stepSelection(unsigned vk)
+{
+    if (!isShowing() || ::GetForegroundWindow() != m_root)
+        return;
+    if ((::GetAsyncKeyState(VK_CONTROL) | ::GetAsyncKeyState(VK_SHIFT) | ::GetAsyncKeyState(VK_MENU)
+            | ::GetAsyncKeyState(VK_LWIN) | ::GetAsyncKeyState(VK_RWIN))
+        & 0x8000)
+        return;
+    sendOwnKey(vk == VK_LEFT ? VK_UP : VK_DOWN, true);
+    QTimer::singleShot(kAfterKey, this, &QuickLook::look);
+}
+
 // Delete or F2 with a video or a document open: Explorer would say the file
 // is in use. Closed first, the key typed again a moment later (as Win顺's
 // own, which no hook of ours takes).
@@ -452,15 +499,7 @@ void QuickLook::typeAfterClosing(unsigned vk)
     QTimer::singleShot(kLetGo, this, [root, vk] {
         if (::GetForegroundWindow() != root)
             return;
-        INPUT keys[2] {};
-        keys[0].type = INPUT_KEYBOARD;
-        keys[0].ki.wVk = static_cast<WORD>(vk);
-        keys[0].ki.wScan = static_cast<WORD>(::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
-        keys[0].ki.dwFlags = vk == VK_DELETE ? KEYEVENTF_EXTENDEDKEY : 0;
-        keys[0].ki.dwExtraInfo = kOwnInput;
-        keys[1] = keys[0];
-        keys[1].ki.dwFlags |= KEYEVENTF_KEYUP;
-        ::SendInput(2, keys, sizeof(INPUT));
+        sendOwnKey(static_cast<WORD>(vk), vk == VK_DELETE);
     });
 }
 

@@ -201,6 +201,58 @@ private slots:
         QVERIFY(!skipped(u"C:\\a\\folder.exe", true, types, true)); // a folder is no .exe
         QVERIFY(skipped(u"C:\\a\\folder", true, {}, false));
     }
+
+    // GitHub #762: Left / Right step through files in a single-column list (Details, Content),
+    // keeping key repeat alive, while multi-column / desktop views keep their own arrows.
+    void leftAndRightStepInSingleColumnView()
+    {
+        constexpr Decision kStep {Act::Step, true};
+        Keys keys;
+        Context c = upOverFiles();
+        c.singleColumn = true;
+
+        // Press, auto-repeat while held, and release.
+        QCOMPARE(keys.key(kVkRight, true, c, 1000), kStep);
+        QCOMPARE(keys.key(kVkRight, true, c, 1400), kStep);
+        QCOMPARE(keys.key(kVkRight, true, c, 1433), kStep);
+        QCOMPARE(keys.key(kVkRight, false, c, 1460), kSwallow);
+        QCOMPARE(keys.key(kVkRight, false, c, 1470), kPass);
+
+        QCOMPARE(keys.key(kVkLeft, true, c, 2000), kStep);
+        QCOMPARE(keys.key(kVkLeft, false, c, 2040), kSwallow);
+
+        // Multi-column views (Icons, Tiles, List, Desktop): Explorer handles Left / Right itself.
+        QCOMPARE(keys.key(kVkLeft, true, upOverFiles(), 3000), kFollow);
+        QCOMPARE(keys.key(kVkRight, true, upOverFiles(), 3010), kFollow);
+
+        // Not showing: Left / Right are untouched even in a single-column view.
+        Context hidden = onFiles();
+        hidden.singleColumn = true;
+        QCOMPARE(keys.key(kVkLeft, true, hidden, 3500), kPass);
+        QCOMPARE(keys.key(kVkRight, true, hidden, 3510), kPass);
+
+        // Modifiers (Alt+Left Back, Shift+Left, Ctrl+Left) and mouse drag are never taken.
+        for (const auto set : {&Context::ctrl, &Context::shift, &Context::altOrWin, &Context::dragging}) {
+            Context mod = c;
+            mod.*set = true;
+            QCOMPARE(keys.key(kVkLeft, true, mod, 4000), kFollow);
+            QCOMPARE(keys.key(kVkLeft, false, mod, 4020), kPass);
+        }
+
+        // If a modifier is pressed while Right is held, repeat stops stepping but still swallows until release.
+        QCOMPARE(keys.key(kVkRight, true, c, 5000), kStep);
+        Context altDown = c;
+        altDown.altOrWin = true;
+        QCOMPARE(keys.key(kVkRight, true, altDown, 5050), kSwallow);
+        QCOMPARE(keys.key(kVkRight, false, altDown, 5080), kSwallow);
+
+        // Left / Right also end an in-progress type-to-jump name, just like Up / Down.
+        QCOMPARE(keys.key('A', true, c, 6000), kFollow);
+        QCOMPARE(keys.key(kVkRight, true, c, 6100), kStep);
+        QCOMPARE(keys.key(kVkRight, false, c, 6120), kSwallow);
+        QCOMPARE(keys.key(kVkSpace, true, c, 6200), kClose);
+        QCOMPARE(keys.key(kVkSpace, false, Context {}, 6220), kSwallow);
+    }
 };
 
 QTEST_GUILESS_MAIN(SpacePreviewTest)

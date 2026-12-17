@@ -213,6 +213,9 @@ std::optional<Item> Reader::readOpus(HWND view)
         item.path = path;
         item.folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
+    wchar_t cls[32] {};
+    if (::GetClassNameW(view, cls, int(std::size(cls))) > 0)
+        item.singleColumn = std::wstring_view(cls) == L"dopus.filedisplay";
     return item;
 }
 
@@ -272,6 +275,11 @@ std::optional<Item> Reader::read(HWND tab)
     SFGAOF attributes = 0;
     if (SUCCEEDED(chosen->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attributes)))
         item.folder = (attributes & SFGAO_FOLDER) && !(attributes & SFGAO_STREAM);
+    if (tab) {
+        UINT mode = 0;
+        if (SUCCEEDED(view->GetCurrentViewMode(&mode)))
+            item.singleColumn = mode == FVM_DETAILS || mode == FVM_CONTENT;
+    }
     return item;
 }
 

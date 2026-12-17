@@ -85,6 +85,7 @@ public:
     bool isShowing() const; // up, or about to be
     bool hasTextPicked() const;
     bool holdsFile() const; // a video or a document: the file is still open
+    bool singleColumn() const; // the list shown is single-column (Details / Content; #762)
 
     bool hint() const { return m_hint; }
     Q_INVOKABLE void dismissHint();
@@ -108,6 +109,7 @@ private:
     void watch(); // while open: what is in front, what is selected
     void watchOpus(); // ... in Directory Opus
     bool externalInFront() const;
+    void stepSelection(unsigned vk);
     void typeAfterClosing(unsigned vk);
     void countForHint();
 
@@ -124,6 +126,7 @@ private:
     bool m_hint = false;
     bool m_pinned = false; // togglePin, until closed
     bool m_rootInFront = true; // the folder window was in front before the preview was
+    bool m_singleColumn = false; // Explorer Details/Content or Opus Details/Power
     bool m_external = false; // another program's (previewFile)
     bool m_follows = false; // ... whose selection it follows (Arke)
     QString m_asked; // ... the file it last named

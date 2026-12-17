@@ -159,7 +159,8 @@ void App::tellTypingPreview()
     // Another program's preview is not the hook's: its keys are hotkeys.
     const QuickLook* look = m_quickLook && !m_quickLook->external() ? m_quickLook.get() : nullptr;
     if (m_typing)
-        m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile());
+        m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile(),
+            look && look->singleColumn());
 }
 
 // 关掉空格预览, pressed under a preview.

@@ -32,13 +32,20 @@ inline constexpr std::uint32_t kPeekMs = 600;
 // went to another window, where the hook did not see it.
 inline constexpr std::uint32_t kRepeatMs = 1500;
 
-inline constexpr unsigned kVkBack = 0x08, kVkReturn = 0x0D, kVkEscape = 0x1B, kVkSpace = 0x20, kVkPrior = 0x21, kVkDown = 0x28,
-                          kVkDelete = 0x2E, kVkF2 = 0x71;
+inline constexpr unsigned kVkBack = 0x08, kVkReturn = 0x0D, kVkEscape = 0x1B, kVkSpace = 0x20, kVkPrior = 0x21,
+                          kVkLeft = 0x25, kVkRight = 0x27, kVkDown = 0x28, kVkDelete = 0x2E, kVkF2 = 0x71;
 
 // The keys that move Explorer's selection: Page Up, Page Down, End, Home and the arrows.
 inline constexpr bool moves(unsigned vk) noexcept
 {
     return vk >= kVkPrior && vk <= kVkDown;
+}
+
+// Left / Right in a single-column list (Details, Content): Explorer scrolls or
+// does nothing instead of switching files, so the preview steps Up / Down (#762).
+inline constexpr bool steps(unsigned vk) noexcept
+{
+    return vk == kVkLeft || vk == kVkRight;
 }
 
 // Whether the key is looked at at all (the rest cost the hook nothing).
@@ -55,6 +62,7 @@ enum class Act : unsigned char {
     Follow,  // the key goes on and may move the selection: looked at again
     Copy,    // the text picked in the preview, not the file
     Release, // the preview has the file open (a video, a document): closed, then the key typed again
+    Step,    // Left / Right in a single-column list: taken and stepped to the previous / next item (#762)
 };
 
 struct Decision {
@@ -74,6 +82,7 @@ struct Context {
     bool showing = false; // our preview is up (or about to be)
     bool textPicked = false; // ... with text picked in it
     bool holdsFile = false; // ... and the file still open
+    bool singleColumn = false; // ... over a single-column list (Details, Content) where Left/Right do not switch files
 };
 
 class Keys {
@@ -94,6 +103,9 @@ public:
         if (m_taken[vk]) {
             if (ticks - m_downAt < kRepeatMs) {
                 m_downAt = ticks;
+                const bool plain = !now.ctrl && !now.shift && !now.altOrWin;
+                if (steps(vk) && now.files && now.showing && now.singleColumn && plain && !now.dragging)
+                    return {Act::Step, true}; // held Left / Right keeps stepping through files
                 return {Act::None, true}; // held down: once for one press
             }
             m_taken[vk] = false; // let go unseen
@@ -120,6 +132,8 @@ public:
             return took(vk, Act::Copy, ticks);
         if ((vk == kVkDelete || vk == kVkF2) && now.holdsFile && !now.ctrl && !now.altOrWin)
             return took(vk, Act::Release, ticks);
+        if (steps(vk) && plain && !now.dragging && now.singleColumn)
+            return took(vk, Act::Step, ticks);
         if (moves(vk) || vk == kVkBack || vk == kVkDelete)
             return {Act::Follow, false};
         return {};
