@@ -70,6 +70,15 @@ public:
     // which would tip a ↓ a little off its axis into a slant, or a slant out
     // of being one.
     std::string slant() const;
+    // "DU" when the whole of it is a V, "UD" when it is one upside down;
+    // else empty. Two straight arms about alike, each up to 60 degrees off
+    // the vertical and leaning the same way; a hook before or after them is
+    // forgiven. By its steps alone (gesture()) a V is ↓↑ only while its arms
+    // are steep: opened 80 degrees, one arm or both favour neither axis or
+    // the other one, and it read as ↓→, which closes the window.
+    std::string vee() const;
+    // What the whole of it is by its shape, not its steps: slant() or vee() (no drawing is both); else empty.
+    std::string shape() const;
     bool tooLong() const { return circle().empty() && strokes(kHookShare).size() > kMaxDirections; }
 
     // A stroke shorter than the longest over this is none of the gesture's
@@ -79,6 +88,8 @@ public:
 
 private:
     std::string_view circle() const;
+    // m_trail to where the pointer is; empty when it went on too long to be a shape.
+    std::vector<std::pair<int, int>> wholeTrail() const;
     // The directions of the strokes at least a `share`th of the longest;
     // what is left next to its like is one stroke.
     std::string strokes(int share) const;
@@ -110,8 +121,8 @@ private:
     double m_heading = 0; // radians, of the last segment
     double m_turned = 0; // radians, clockwise on the screen positive
     // Where it went, a point each half stroke (the segments of the turning),
-    // from where it began: for slant(). Not past kTrailMost: that is no one
-    // stroke.
+    // from where it began: for shape(). Not past kTrailMost: that is no one
+    // stroke, nor two.
     static constexpr std::size_t kTrailMost = 256;
     std::vector<std::pair<int, int>> m_trail;
 };
@@ -453,11 +464,12 @@ const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Con
 // when no rule holds for that and one does for `loose`, its long strokes
 // alone (Recognizer::loose), that one. Drawn carelessly, a gesture lands on
 // the nearest one that is set rather than on one that is not; a gesture
-// that is set is never read as another. Before either: `slant`
-// (Recognizer::slant) where a rule holds for it, so that a slant is one only
-// for who set one, and only that way of the four.
+// that is set is never read as another. Before either: `shape`
+// (Recognizer::shape) where a rule holds for it, so that a slant is one only
+// for who set one, and only that way of the four, and a wide V is ↓↑ only
+// for who set that.
 std::string settled(const std::vector<Rule>& rules, const std::string& gesture, const std::string& loose, const Context& context,
-    const std::string& slant = {});
+    const std::string& shape = {});
 // Whether pressing `chord` right now (with `stroke` drawn so far while holding
 // `context.button`) could trigger an active (non-Nothing) rule (either plain
 // or with selected text).
@@ -544,7 +556,7 @@ struct SessionResult {
     MouseButton button = MouseButton::Any; // active trigger button for the emitted event
     std::string gesture; // for Move / End
     std::string loose; // for Move / End, drawn: its long strokes alone (settled())
-    std::string slant; // ... and the slant it is, when it is one (settled())
+    std::string shape; // ... and the slant or the V it is, when it is one (settled())
     bool wheelUp = false; // for Wheel
     int wheelNotches = 0; // for Wheel
 };
