@@ -410,21 +410,26 @@ Structure ruledStructure(const QImage& picture, double textHeight)
         rule.drawn.emplace_back(0, length);
         return rule;
     };
-    if (down.front().at - left > 2 * textHeight)
+    if (down.front().at - left > 0.8 * textHeight)
         down.insert(down.begin(), outer(left, h));
-    if (right - down.back().at > 2 * textHeight)
+    if (right - down.back().at > 0.8 * textHeight)
         down.push_back(outer(right, h));
     if (across.front().at - top > 0.8 * textHeight)
         across.insert(across.begin(), outer(top, w));
     if (bottom - across.back().at > 0.8 * textHeight)
         across.push_back(outer(bottom, w));
-    // A line across is the table's when a stretch of it reaches from one line
-    // down to another: a link's underline and the edges of a coloured label
-    // in a cell end inside it.
+    // A line across is the table's when a stretch of it spans at least one
+    // column (from one line down to the next, even if the gridline extends past
+    // the outermost vertical line to the crop edge): a link's underline and the
+    // edges of a coloured label inside a cell end short of the column lines.
     const double reach = std::max(4.0, 0.25 * textHeight);
     std::erase_if(across, [&](const Rule& rule) {
         return std::ranges::none_of(rule.drawn, [&](const std::pair<int, int>& stretch) {
-            return nearAny(down, stretch.first, reach) && nearAny(down, stretch.second, reach);
+            for (std::size_t c = 0; c + 1 < down.size(); ++c) {
+                if (stretch.first <= down[c].at + reach && stretch.second >= down[c + 1].at - reach)
+                    return true;
+            }
+            return false;
         });
     });
     const int rows = static_cast<int>(across.size()) - 1;
@@ -527,14 +532,28 @@ OcrTable filled(const Structure& structure, const QList<OcrPiece>& pieces, int* 
             continue;
         }
         placed.push_back({box, cells[best].row, cells[best].row + cells[best].rows - 1});
-        // Across several cells side by side (at least a character's width
-        // into each, and a good part of the line): cut between them.
+        // Across several cells side by side: cut between them when each cell
+        // holds a real piece of the line (a character's width, or a narrow
+        // character such as a digit whose centre falls inside that cell; #765).
         std::vector<std::size_t> across;
         if (bestArea > 0 && !piece.chars.isEmpty()) {
+            const auto hasCharInside = [&](const QRectF& cell) {
+                for (const auto& [index, pos] : piece.chars) {
+                    if (index < 0 || index >= piece.text.size() || pos < 0 || piece.text[index].isSpace())
+                        continue;
+                    const double x = box.left() + pos * box.width();
+                    if (x >= cell.left() && x <= cell.right())
+                        return true;
+                }
+                return false;
+            };
             for (std::size_t i = 0; i < cells.size(); ++i) {
                 const QRectF both = box.intersected(cells[i].box);
-                if (!both.isEmpty() && both.height() >= 0.3 * box.height() && both.width() >= box.height()
-                    && both.width() >= 0.15 * box.width())
+                if (both.isEmpty() || both.height() < 0.3 * box.height())
+                    continue;
+                const bool wide = both.width() >= box.height() && both.width() >= 0.15 * box.width();
+                const bool narrowChar = both.width() >= 0.25 * box.height() && hasCharInside(cells[i].box);
+                if (wide || narrowChar)
                     across.push_back(i);
             }
             std::ranges::sort(across, {}, [&](std::size_t i) { return cells[i].box.left(); });

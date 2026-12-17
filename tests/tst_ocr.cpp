@@ -1058,6 +1058,90 @@ private slots:
         QVERIFY2(table.isEmpty(), qPrintable(table.tabbed()));
     }
 
+    // GitHub #765: narrow digits right-aligned in one cell and left-aligned in
+    // the next (Excel default gridlines) can be detected as a single OCR piece
+    // ("12") spanning the cell border. `table::filled()` must split it along
+    // the cell boundary even when each cell holds less than `box.height()` px.
+    void tableSplitsNarrowAdjacentCells()
+    {
+        ws::table::Structure s;
+        s.rows = 3;
+        s.columns = 3;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c)
+                s.cells.push_back({r, c, 1, 1, QRectF(c * 72.0, r * 20.0, 72.0, 20.0)});
+        }
+        const auto merged = [](double y, const QString& text) {
+            ws::OcrPiece p;
+            p.quad = {QPointF(63, y), QPointF(83, y), QPointF(83, y + 18), QPointF(63, y + 18)};
+            p.text = text;
+            p.chars = {{0, 0.25f}, {1, 0.75f}};
+            return p;
+        };
+        const auto single = [](double x, double y, const QString& text) {
+            ws::OcrPiece p;
+            p.quad = {QPointF(x, y), QPointF(x + 10, y), QPointF(x + 10, y + 18), QPointF(x, y + 18)};
+            p.text = text;
+            p.chars = {{0, 0.5f}};
+            return p;
+        };
+        const QList<ws::OcrPiece> pieces {
+            merged(1, u"12"_s), single(146, 1, u"3"_s),
+            merged(21, u"45"_s), single(146, 21, u"6"_s),
+            merged(41, u"78"_s), single(146, 41, u"9"_s),
+        };
+        const ws::OcrTable filled = ws::table::filled(s, pieces);
+        const QList<QStringList> expected {{u"1"_s, u"2"_s, u"3"_s}, {u"4"_s, u"5"_s, u"6"_s}, {u"7"_s, u"8"_s, u"9"_s}};
+        QCOMPARE(filled.rows, expected);
+
+        // Also check a single cell whose text slightly grazes the neighboring
+        // cell border (no character center inside the neighbor): must NOT split.
+        ws::OcrPiece grazing;
+        grazing.quad = {QPointF(62, 1), QPointF(76, 1), QPointF(76, 19), QPointF(62, 19)};
+        grazing.text = u"10"_s;
+        grazing.chars = {{0, 0.25f}, {1, 0.60f}}; // both centers at x=65.5 and x=70.4 (< 72)
+        const ws::OcrTable kept = ws::table::filled(s, {grazing, single(146, 1, u"3"_s), single(10, 21, u"a"_s), single(146, 21, u"b"_s)});
+        QCOMPARE(kept.rows[0][0], u"10"_s);
+        QVERIFY(kept.rows[0][1].isEmpty());
+
+        // Also test ruledStructure when horizontal gridlines extend slightly
+        // past the outermost vertical line (cropped spreadsheet margin, #765).
+        QImage grid(232, 92, QImage::Format_RGB32);
+        grid.fill(Qt::white);
+        {
+            QPainter painter(&grid);
+            painter.setPen(QColor(0xE6, 0xE6, 0xE6));
+            for (int y = 18; y <= 74; y += 18)
+                painter.drawLine(0, y, grid.width() - 1, y);
+            for (int x : {0, 72, 144, 216}) // 16 px overhang on the right (< 0.8 * textHeight)
+                painter.drawLine(x, 0, x, grid.height() - 1);
+            QFont font(u"Microsoft YaHei UI"_s);
+            font.setPixelSize(13);
+            painter.setFont(font);
+            painter.setPen(Qt::black);
+            const char16_t rows[3][3] = {{u'1', u'2', u'3'}, {u'4', u'5', u'6'}, {u'7', u'8', u'9'}};
+            for (int r = 0; r < 3; ++r) {
+                const int top = 18 + r * 18;
+                painter.drawText(QRect(0, top, 70, 18), Qt::AlignRight | Qt::AlignVCenter, QString(rows[r][0]));
+                painter.drawText(QRect(74, top, 70, 18), Qt::AlignLeft | Qt::AlignVCenter, QString(rows[r][1]));
+                painter.drawText(QRect(146, top, 70, 18), Qt::AlignLeft | Qt::AlignVCenter, QString(rows[r][2]));
+            }
+        }
+        const ws::table::Structure cropped = ws::table::ruledStructure(grid, 22);
+        QVERIFY2(cropped.rows >= 3 && cropped.columns >= 3,
+            qPrintable(u"cropped grid lost its lines: %1 x %2"_s.arg(cropped.rows).arg(cropped.columns)));
+
+        ws::PaddleOcr::setTableModel(QString::fromUtf8(WINSHUN_TABLE_MODEL));
+        const auto restore = qScopeGuard([] { ws::PaddleOcr::setTableModel({}); });
+        QString error;
+        const std::unique_ptr<ws::PaddleOcr> ocr = ws::PaddleOcr::load(QCoreApplication::applicationDirPath(), 2, &error);
+        QVERIFY2(ocr, qPrintable(error));
+        QStringList lines;
+        ws::OcrTable table;
+        QVERIFY2(ocr->readTable(grid, 1.0, &lines, &table, &error), qPrintable(error));
+        QVERIFY2(table.rows == expected, qPrintable(table.tabbed()));
+    }
+
     // 合并换行: joins soft-wrapped lines inside paragraphs while preserving
     // blank-line paragraph breaks, sentence boundaries, and list items.
     void mergeLines()
