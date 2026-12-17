@@ -724,8 +724,51 @@ private slots:
         QCOMPARE(offer.rendered, 1); // the text
         QCOMPARE(offer.renderedOthers[nativeFormat], nativeAsked);
         QCOMPARE(offer.renderedOthers[rtfFormat], rtfAsked);
-        QCOMPARE(offer.unexpectedRenders, 0); // HTML, the object formats: never asked
+        // A table's HTML is asked for once, and not given here; the object formats never are.
+        QCOMPARE(offer.unexpectedRenders, keepsRtf && rtf.contains("\\trowd") ? 1 : 0);
         QCOMPARE(event[u"source_exe"_s].toString().toLower(), u"winword.exe"_s);
+    }
+
+    // PowerPoint makes a table of a Word table's HTML alone: from its RTF it makes a text box (#729).
+    void watcherKeepsTheHtmlOfAWordTable()
+    {
+        if (!runningAsWord()) {
+            const QString failed = runAsWord(u"watcherKeepsTheHtmlOfAWordTable"_s);
+            QVERIFY2(failed.isEmpty(), qPrintable(failed));
+            return;
+        }
+        const QByteArray rtf = "{\\rtf1\\ansi\\trowd\\cellx1000\\intbl a\\cell\\row}";
+        const QByteArray html = "Version:0.9\r\n<table><tr><td>a</td></tr></table>";
+        const UINT rtfFormat = ::RegisterClipboardFormatW(L"Rich Text Format");
+        const UINT htmlFormat = ::RegisterClipboardFormatW(L"HTML Format");
+        const UINT nativeFormat = ::RegisterClipboardFormatW(L"Native");
+        DelayedClipboardData offer {unicodeBytes(u"a\r\n"_s)};
+        offer.others.emplace_back(rtfFormat, rtf);
+        offer.others.emplace_back(htmlFormat, html);
+        offer.others.emplace_back(nativeFormat, QByteArray("Package PK word/document.xml PK"));
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        std::promise<ClipCapture> promise;
+        auto heard = promise.get_future();
+        std::atomic<bool> fulfilled = false;
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) {
+            if (!fulfilled.exchange(true))
+                promise.set_value(std::move(capture));
+        }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        {
+            QVERIFY(::OpenClipboard(window));
+            const auto close = qScopeGuard([] { ::CloseClipboard(); });
+            QVERIFY(::EmptyClipboard());
+            for (const UINT format : {UINT(CF_UNICODETEXT), htmlFormat, rtfFormat, nativeFormat})
+                ::SetClipboardData(format, nullptr);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(heard.wait_for(0ms) == std::future_status::ready, 3000);
+        const ClipCapture capture = heard.get();
+        QCOMPARE(capture.rtf, rtf);
+        QCOMPARE(capture.html, html);
     }
 
     void watcherKeepsRichTextAtTheHistoryLimit()
