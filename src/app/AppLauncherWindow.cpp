@@ -619,8 +619,19 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
         m_searchBox->setText({.active = m_launcherOverBox});
     else if (m_searchBox && wasClosing && wasInBox) // the field has not changed, nor said so again
         m_searchBox->setText(m_fieldShown);
-    if (asPanel)
-        setPanel(true, true); // lay out the full panel before its first visible frame
+    // On the monitor asked for, else the one under the mouse (both the search
+    // box and the search panel, GitHub #759).
+    QScreen* targetScreen = on ? on : QGuiApplication::screenAt(QCursor::pos());
+    targetScreen = targetScreen ? targetScreen : QGuiApplication::primaryScreen();
+    if (asPanel) {
+        if (m_launcher->panel()) {
+            // Reopened while still in panel mode (e.g. during slide-out): follow the cursor's screen too.
+            if (!m_window->isVisible() || m_prewarming.load() || wasClosing)
+                m_placement->placePanelOn(targetScreen);
+        } else {
+            setPanel(true, true, targetScreen); // lay out the full panel before its first visible frame
+        }
+    }
     if (m_launcher->panel()) {
         // Up as the panel (asked for again while it is): as it is.
     } else if (spot) {
@@ -628,8 +639,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     } else {
         // On the monitor asked for, else the one under the mouse; where the
         // user last put it (see Placement).
-        QScreen* screen = on ? on : QGuiApplication::screenAt(QCursor::pos());
-        screen = screen ? screen : QGuiApplication::primaryScreen();
+        QScreen* screen = targetScreen;
         RECT bounds {};
         const auto native = [](const RECT& r) { return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top); };
         if (avoid && ::GetWindowRect(avoid, &bounds)) {
@@ -1406,7 +1416,7 @@ void App::launcherPinnedChanged()
     m_launcher->setPureSearch(m_settings.pureSearch);
 }
 
-void App::setPanel(bool on, bool opening)
+void App::setPanel(bool on, bool opening, QScreen* target)
 {
     if (!m_window || on == m_launcher->panel())
         return;
@@ -1443,7 +1453,7 @@ void App::setPanel(bool on, bool opening)
         m_launcher->setPanel(true); // Main.qml lets go of the window's size and lays the panel out
         applySearchShadow(); // the standard one before adding WS_THICKFRAME so style flags settle in one direction
         m_frame->setResizable(true);
-        m_placement->enterPanel(m_window->screen()); // one move and resize: the panel's size at its spot
+        m_placement->enterPanel(target ? target : m_window->screen()); // one move and resize: the panel's size at its spot
         if (seen)
             armPanelUncloak();
         return;

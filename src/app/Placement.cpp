@@ -5,6 +5,7 @@
 #include "SystemTheme.h"
 #include "WindowAvoidance.h"
 #include "platform/IniStore.h"
+#include "platform/WindowEffects.h"
 
 #include <QEasingCurve>
 #include <QEvent>
@@ -618,6 +619,23 @@ QRect Placement::panelRect(QScreen* screen) const
     return {QPoint(x, y), size};
 }
 
+void Placement::applyPanelGeometry(QScreen* screen)
+{
+    QScreen* on = screen ? screen : m_window->screen();
+    if (!on)
+        return;
+    // Onto that monitor first so Windows sends WM_DPICHANGED before sizing on
+    // mixed-DPI setups (docs/pitfalls/ui-qml-and-windows.md, GitHub #631/#759).
+    win::moveToMonitorOf(m_window, on->geometry().center());
+    const QRect rect = panelRect(on);
+    m_place = rect.topLeft();
+    m_window->setGeometry(rect);
+    if (m_panelFillWanted) { // left filling the screen the last time
+        m_panelUnfilled = rect;
+        fillPanel(on);
+    }
+}
+
 void Placement::enterPanel(QScreen* screen)
 {
     if (!m_window || m_panel)
@@ -632,14 +650,23 @@ void Placement::enterPanel(QScreen* screen)
     setTaskbar({}); // the spot stays in m_taskbarSpot for leavePanel's caller
     m_panel = true;
     m_panelUnfilled.reset();
-    QScreen* on = screen ? screen : m_window->screen();
-    const QRect rect = panelRect(on);
-    m_place = rect.topLeft();
-    m_window->setGeometry(rect);
-    if (m_panelFillWanted && on) { // left filling the screen the last time
-        m_panelUnfilled = rect;
-        fillPanel(on);
-    }
+    applyPanelGeometry(screen);
+}
+
+void Placement::placePanelOn(QScreen* screen)
+{
+    if (!m_window || !m_panel)
+        return;
+    m_glide.stop();
+    m_avoid.reset();
+    m_avoidInside = false;
+    settleSlide();
+    m_box.reset();
+    setAbove(false);
+    m_dropped = false;
+    setTaskbar({});
+    m_panelUnfilled.reset();
+    applyPanelGeometry(screen);
 }
 
 void Placement::leavePanel()

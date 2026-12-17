@@ -162,6 +162,49 @@ private slots:
         }
     }
 
+    // GitHub #759: opening the search panel (and reopening while still in panel
+    // mode) places it on the requested monitor at that monitor's scale, both at
+    // its own size and when filling the work area.
+    void panelFollowsTargetScreen()
+    {
+        const QList<QScreen*> screens = QGuiApplication::screens();
+        QVERIFY(!screens.isEmpty());
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        QWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(760, 420);
+        window.create();
+        ws::win::setCloaked(&window, true);
+        ws::Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+        placement.setWindow(&window);
+
+        QList<QScreen*> order = screens;
+        if (screens.size() >= 2)
+            order += QList<QScreen*>(screens.rbegin(), screens.rend());
+        for (QScreen* screen : order) {
+            placement.enterPanel(screen);
+            window.show();
+            QTest::qWait(120);
+            const QRect area = screen->availableGeometry();
+            QVERIFY2(screen->geometry().contains(window.geometry().center()), qPrintable(screen->name()));
+            QVERIFY2(area.contains(window.geometry()), qPrintable(screen->name()));
+            placement.leavePanel();
+            window.hide();
+            QTest::qWait(60);
+        }
+
+        // Re-placing while already in panel mode (e.g. reopened during slide-out) moves to the new screen too.
+        placement.enterPanel(screens.first());
+        for (QScreen* screen : order) {
+            placement.placePanelOn(screen);
+            QTest::qWait(60);
+            QVERIFY2(screen->geometry().contains(window.geometry().center()), qPrintable(screen->name()));
+            QVERIFY2(screen->availableGeometry().contains(window.geometry()), qPrintable(screen->name()));
+        }
+        placement.leavePanel();
+    }
+
     // GitHub #401: the settings window's size, between runs.
     void savedSizeFitsTheWorkArea()
     {
