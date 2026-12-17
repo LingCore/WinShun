@@ -690,7 +690,14 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: visible ? Math.max(44, reason.implicitHeight + 16) : 0
+        readonly property bool showRetry: body.preview.plain === FilePreview.FromInternet || body.preview.plain === FilePreview.HandlerFailed
+        readonly property bool showDiagnostics: body.preview.plain === FilePreview.HandlerFailed && body.preview.canExportDiagnostics
+        readonly property bool hasButtons: showRetry || showDiagnostics
+        readonly property real inlineRoom: hasButtons
+            ? width - body.padding - 12 - whyButtons.width - 8
+            : width - 2 * body.padding
+        readonly property bool stacked: hasButtons && reasonMetrics.width > inlineRoom && inlineRoom < 280
+        height: visible ? (stacked ? reason.implicitHeight + whyButtons.height + 20 : Math.max(44, reason.implicitHeight + 16)) : 0
 
         Hook {
             width: parent.width
@@ -698,33 +705,60 @@ Item {
             part: Theme.separator
             dpr: body.dpr
         }
+        TextMetrics {
+            id: reasonMetrics
+            font: reason.font
+            text: reason.text
+        }
         Text {
             id: reason
-            anchors.left: parent.left
-            anchors.leftMargin: body.padding
-            anchors.right: formatButton.visible ? formatButton.left : parent.right
-            anchors.rightMargin: formatButton.visible ? 12 : body.padding
-            anchors.verticalCenter: parent.verticalCenter
+            objectName: "previewWhyReason"
+            x: body.padding
+            y: why.stacked ? 8 : body.onPixel((why.height - height) / 2)
+            width: Math.max(0, why.stacked ? why.width - 2 * body.padding : why.inlineRoom)
             text: body.preview.plain === FilePreview.FromInternet ? qsTr("网上下载的文件，解除锁定后才能按原样显示")
                 : body.preview.plain === FilePreview.StaysLocked ? qsTr("没能解除锁定：文件是只读的，或者没有权限修改它")
-                : body.preview.plain === FilePreview.HandlerFailed ? qsTr("预览程序没能打开它")
+                : body.preview.plain === FilePreview.HandlerFailed
+                    ? (body.preview.diagnosticsNotice.length > 0 ? body.preview.diagnosticsNotice
+                       : body.preview.plainNote.length > 0 ? body.preview.plainNote
+                       : qsTr("预览程序没能打开它"))
                 : qsTr("电脑上没有它的预览程序，不能按原样显示（Word、Excel、PowerPoint 文件要装 Microsoft Office 或较新的 WPS Office）")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: Theme.subtext
             font.pixelSize: Theme.uiCaption
         }
-        FlatButton {
-            id: formatButton
-            objectName: "previewShowFormatted"
+        Row {
+            id: whyButtons
+            visible: why.hasButtons
             anchors.right: parent.right
             anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            visible: body.preview.plain === FilePreview.FromInternet || body.preview.plain === FilePreview.HandlerFailed
-            dpr: body.dpr
-            height: 32
-            text: body.preview.plain === FilePreview.FromInternet ? qsTr("解除锁定") : qsTr("重试")
-            onClicked: body.preview.showFormatted()
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: why.stacked ? 6 : body.onPixel((why.height - height) / 2)
+            spacing: 4
+
+            FlatButton {
+                id: diagnosticsButton
+                objectName: "previewExportDiagnostics"
+                visible: why.showDiagnostics
+                dpr: body.dpr
+                flat: true
+                height: 32
+                enabled: !body.preview.diagnosticsBusy
+                text: body.preview.diagnosticsBusy ? qsTr("正在导出…") : qsTr("导出诊断")
+                Accessible.name: text
+                onClicked: body.preview.exportDiagnostics()
+            }
+            FlatButton {
+                id: formatButton
+                objectName: "previewShowFormatted"
+                visible: why.showRetry
+                dpr: body.dpr
+                height: 32
+                text: body.preview.plain === FilePreview.FromInternet ? qsTr("解除锁定") : qsTr("重试")
+                Accessible.name: text
+                onClicked: body.preview.showFormatted()
+            }
         }
     }
 

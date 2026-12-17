@@ -53,8 +53,8 @@ public:
     bool answered() const { return m_window != nullptr; }
 
 signals:
-    void shown(quint64 ticket, HWND popup);
-    void failed(quint64 ticket, int step, long error); // PreviewHost::Failure
+    void shown(quint64 ticket, HWND popup, const QUuid& usedHandler);
+    void failed(quint64 ticket, int step, unsigned detail, long error); // PreviewHost::Failure
     void gone(); // it ended by itself: good for nothing from here on
 
 private:
@@ -69,6 +69,7 @@ private:
     std::unique_ptr<QWinEventNotifier> m_ended;
     HWND m_window = nullptr; // where it listens, once it does
     QByteArray m_request; // not sent yet
+    QUuid m_lastFallback; // handler that opened the next kShown when it differed from the requested one
 };
 
 // The process (it needs a QCoreApplication): `arguments` as PreviewHelper gave

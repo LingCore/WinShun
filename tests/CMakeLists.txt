@@ -143,9 +143,9 @@ winshun_test(tst_ocrsearch
     PROPERTIES TIMEOUT 180)
 
 winshun_test(tst_contentdetails
-    SOURCES app/platform/ContentReportPrint.cpp
-    INCLUDES app
-    LIBRARIES wscore miniz comdlg32 gdi32 ole32
+    SOURCES app/platform/ContentReportPrint.cpp app/ContentTable.cpp app/ContentTable.h
+    INCLUDES app extract
+    LIBRARIES wscore wsextract miniz Qt6::Gui Qt6::Qml comdlg32 gdi32 ole32
     PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 winshun_app_test(tst_contentpane 120 --preview-results --content-pane --renderer d3d11)
 
@@ -176,7 +176,7 @@ winshun_test(tst_previewhost
     SOURCES app/platform/PreviewHost.cpp app/platform/PreviewHost.h app/platform/PreviewHelper.cpp
         app/platform/PreviewHelper.h app/platform/FrontKeeper.cpp app/platform/WindowEffects.cpp app/platform/Foreground.cpp
     INCLUDES app core
-    LIBRARIES Qt6::Gui comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
+    LIBRARIES Qt6::Gui advapi32 comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
     PROPERTIES TIMEOUT 90)
 
 qt_add_executable(tst_spacepreview tst_spacepreview.cpp) # 空格预览's keys (GitHub #637)
@@ -835,6 +835,19 @@ winshun_test(tst_topmost
     LIBRARIES user32 gdi32 dwmapi d2d1 dwrite shcore advapi32
     DEFINITIONS WINSHUN_TOPMOST_EXE="$<TARGET_FILE:WinShunTopmost>"
     DEPENDS WinShunTopmost)
+
+# winshun.window-find's matcher/rules/layout (Matcher), UIA scanner/actions
+# (UiaScanner), highlight overlay (HighlightMark), and end-to-end JSON-RPC
+# lifecycle of WinShunWindowFind.exe against off-screen cross-process controls.
+winshun_test(tst_windowfind
+    SOURCES window-find-plugin/Matcher.cpp window-find-plugin/UiaScanner.cpp
+            window-find-plugin/HighlightMark.cpp window-find-plugin/PopupWindow.cpp
+            window-find-plugin/FocusWatch.cpp
+    INCLUDES window-find-plugin plugins-common core
+    LIBRARIES wsplugin Qt6::Gui user32 gdi32 comctl32 dwmapi d2d1 dwrite shcore ole32 oleaut32 oleacc uiautomationcore psapi advapi32
+    DEFINITIONS WINSHUN_WINDOWFIND_EXE="$<TARGET_FILE:WinShunWindowFind>"
+                WINSHUN_WINDOWFIND_MANIFEST="${PROJECT_SOURCE_DIR}/src/window-find-plugin/package/plugin.json"
+    DEPENDS WinShunWindowFind)
 
 # winshun.archive (src/archive-plugin): its index of the names inside archives
 # (Index), built in again; the reading of archives (libarchive, linked into

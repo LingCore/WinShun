@@ -14,7 +14,7 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 | 截图遮罩、HDR、标注、贴图、长截图、录屏、OCR | [pitfalls/capture-ocr-and-recording.md](docs/pitfalls/capture-ocr-and-recording.md) |
 | 插件沙箱 `strict`、`WinShunPluginHost`、MCP、`ws.exe`、官方插件 | [pitfalls/plugins-mcp-and-cli.md](docs/pitfalls/plugins-mcp-and-cli.md) |
 | `installer/`、应用内更新、`WinShunService`、CMake、`lupdate`、`IdleTrim`、崩溃、`--preview-*` 和探针、**任何递归删除** | [pitfalls/installer-build-and-testing.md](docs/pitfalls/installer-build-and-testing.md) |
-| 线程、DPI、安全和隐私边界（各处通用） | [pitfalls.md](docs/pitfalls.md) |
+| 线程、DPI、异常提示与诊断、安全和隐私边界（各处通用） | [pitfalls.md](docs/pitfalls.md) |
 | 主题部件 `Look.qml`、`Hook`，颜色令牌（用法写在 `Theme.qml` 旁） | [themes/README.md](src/app/qml/themes/README.md) |
 | AutoCAD、Blender、WPS、Tessoa、XYplorer 等自绘文件窗口 | [dialog-compatibility.md](docs/dialog-compatibility.md) |
 | 插件协议、宿主界面、SDK；同步协议 | [plugins.md](docs/plugins.md)、[DEVELOPMENT.md](src/plugins-sdk/DEVELOPMENT.md)、[shunsync-protocol.md](docs/shunsync-protocol.md) |
@@ -44,6 +44,7 @@ C++20 + Qt 6 Quick 的 Windows 搜索与启动工具。代码、注释和测试�
 
 - 紧凑、现代、简洁，4 套主题的浅色和深色一致，100%–175% 缩放按实际像素检查。
 - 功能图标用内置的 Phosphor（`Glyph { iconName: … }`），同一含义复用同一图标；没有合适的才按它的网格、线宽、端点和留白在统一入口补绘 Regular/Fill。“复制完整路径”保留自定义设计，品牌、系统文件和用户图片保留原样。
+- 涉及外部程序、系统组件、权限、网络或驱动的失败不能只写“打不开/失败”：说清常见可自修原因，异常故障给可读阶段或错误码，引导导出 `WinShun-diagnostics.zip` 并同步写日志与结构化诊断（详见 [pitfalls.md](docs/pitfalls.md#异常提示与可诊断性)）。
 - 用户可见的改动同步 [docs/使用说明.md](docs/使用说明.md)、中英文 [README.md](README.md) 和 [docs/features.en.md](docs/features.en.md)。
 
 ## 发布新版本

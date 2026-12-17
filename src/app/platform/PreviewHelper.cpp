@@ -8,6 +8,8 @@
 #include <QWinEventNotifier>
 
 #include <chrono>
+#include <cstring>
+#include <utility>
 
 using namespace std::chrono_literals;
 using namespace Qt::StringLiterals;
@@ -28,6 +30,9 @@ constexpr UINT kEnd = WM_APP + 3;
 constexpr UINT kReady = WM_APP + 4; // lParam: the helper's window
 constexpr UINT kShown = WM_APP + 5; // wParam: the ticket; lParam: the popup
 constexpr UINT kFailed = WM_APP + 6; // wParam: the ticket; lParam: the step and the error
+constexpr UINT kFallback = WM_APP + 7; // wParam/lParam: 128-bit GUID of the alternate handler used for the next kShown
+
+static_assert(sizeof(WPARAM) == 8 && sizeof(LPARAM) == 8 && sizeof(GUID) == 16);
 
 constexpr ULONG_PTR kShowData = 0x57535056; // "WSPV"
 
@@ -146,7 +151,7 @@ PreviewHelper::PreviewHelper(HWND inbox, win32::UniqueHandle process)
     , m_ended(std::make_unique<QWinEventNotifier>(m_process.get()))
 {
     ::SetWindowLongPtrW(m_inbox, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-    for (const UINT message : {kReady, kShown, kFailed}) // from a program with fewer rights
+    for (const UINT message : {kReady, kShown, kFailed, kFallback}) // from a program with fewer rights
         ::ChangeWindowMessageFilterEx(m_inbox, message, MSGFLT_ALLOW, nullptr);
     connect(m_ended.get(), &QWinEventNotifier::activated, this, [this] {
         m_ended->setEnabled(false);
@@ -183,13 +188,27 @@ void PreviewHelper::hear(UINT message, WPARAM wParam, LPARAM lParam)
             send();
         }
         break;
-    case kShown:
+    case kFallback: {
+        GUID guid {};
+        const quint64 lo = static_cast<quint64>(wParam);
+        const quint64 hi = static_cast<quint64>(lParam);
+        std::memcpy(&guid, &lo, 8);
+        std::memcpy(reinterpret_cast<char*>(&guid) + 8, &hi, 8);
+        m_lastFallback = QUuid(guid);
+        break;
+    }
+    case kShown: {
+        const QUuid used = std::exchange(m_lastFallback, QUuid());
         if (const auto popup = reinterpret_cast<HWND>(lParam); ours(popup))
-            emit shown(wParam, popup);
+            emit shown(wParam, popup, used);
         break;
-    case kFailed:
-        emit failed(wParam, int(firstOf(quint64(lParam))), secondOf(quint64(lParam)));
+    }
+    case kFailed: {
+        m_lastFallback = {};
+        const long packed = firstOf(quint64(lParam));
+        emit failed(wParam, packed & 0xFF, unsigned((packed >> 8) & 0xFFFF), secondOf(quint64(lParam)));
         break;
+    }
     default:
         break;
     }
@@ -237,12 +256,21 @@ int runPreviewHelper(const QStringList& arguments)
         return 2;
 
     Served served {.answers = answers};
+    QObject::connect(&served.host, &PreviewHost::fallbackUsed, &served.host,
+        [&served](const QString&, const QUuid&, const QUuid& alternate) {
+            const GUID guid = static_cast<GUID>(alternate);
+            quint64 lo = 0, hi = 0;
+            std::memcpy(&lo, &guid, 8);
+            std::memcpy(&hi, reinterpret_cast<const char*>(&guid) + 8, 8);
+            ::PostMessageW(served.answers, kFallback, static_cast<WPARAM>(lo), static_cast<LPARAM>(hi));
+        });
     QObject::connect(&served.host, &PreviewHost::shown, &served.host, [&served](quint64 ticket) {
         ::PostMessageW(served.answers, kShown, ticket, reinterpret_cast<LPARAM>(served.host.popup()));
     });
     QObject::connect(&served.host, &PreviewHost::failed, &served.host, [&served](quint64 ticket) {
         const PreviewHost::Failure why = served.host.failure();
-        ::PostMessageW(served.answers, kFailed, ticket, LPARAM(pair(int(why.step), why.error)));
+        const long packed = (int(why.step) & 0xFF) | (int(why.detail & 0xFFFFu) << 8);
+        ::PostMessageW(served.answers, kFailed, ticket, LPARAM(pair(packed, why.error)));
     });
     const HWND window = messageWindow(kHelperClass, helperProc);
     if (!window)

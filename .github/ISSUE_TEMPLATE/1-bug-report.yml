@@ -61,9 +61,9 @@ body:
     attributes:
       label: 截图、日志及补充信息（选填） / Screenshots, logs and context (optional)
       description: |
-        可拖入截图、录屏或诊断包。诊断包可在「设置 › 高级 › 诊断日志」中导出。
+        可拖入截图、录屏或诊断包。诊断包可在「设置 › 常规 › 诊断日志」中导出。
         如涉及显示或兼容性，请补充缩放比例、显示器、输入法、相关软件，以及是否以管理员身份运行。
-        Attach screenshots, recordings or diagnostic logs exported from Settings › Advanced › Diagnostic logs.
+        Attach screenshots, recordings or diagnostic logs exported from Settings › General › Diagnostic logs.
         For display or compatibility issues, include scaling, monitors, input method, related apps and whether WinShun runs as administrator.
     validations:
       required: false

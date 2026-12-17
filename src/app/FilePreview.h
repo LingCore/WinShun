@@ -3,6 +3,7 @@
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QJsonObject>
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -103,6 +104,12 @@ class FilePreview : public QObject {
     // A document shown without its formatting (its text, or only what is
     // known of it): why, which PreviewBody says under it.
     Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
+    // Specific reason when plain === HandlerFailed (what failed and what to do).
+    Q_PROPERTY(QString plainNote READ plainNote NOTIFY contentChanged FINAL)
+    // Export WinShun-diagnostics.zip straight from a failed preview.
+    Q_PROPERTY(bool canExportDiagnostics READ canExportDiagnostics NOTIFY diagnosticsChanged FINAL)
+    Q_PROPERTY(bool diagnosticsBusy READ diagnosticsBusy NOTIFY diagnosticsChanged FINAL)
+    Q_PROPERTY(QString diagnosticsNotice READ diagnosticsNotice NOTIFY diagnosticsChanged FINAL)
     // A Markdown file (GitHub #691): shown laid out unless its user chose
     // the source (toggleMarkdownSource) or words searched for are in it
     // (the source's lines mark them); `markdown`: it can be laid out.
@@ -286,6 +293,13 @@ public:
 
     Q_INVOKABLE void openFile(); // 打开 in the header: as Enter on the row
     Plain plain() const { return m_plain; }
+    QString plainNote() const { return m_plainNote; }
+    bool canExportDiagnostics() const { return static_cast<bool>(s_exportDiagnostics); }
+    bool diagnosticsBusy() const { return m_diagnosticsBusy; }
+    QString diagnosticsNotice() const { return m_diagnosticsNotice; }
+    Q_INVOKABLE void exportDiagnostics();
+    static void setDiagnosticsExporter(std::function<void(std::function<void(const QString& error)>)> exporter);
+    static QJsonObject diagnosticStatus();
     // The button under it: the downloaded file unblocked and drawn, or the
     // handler that failed asked once more.
     Q_INVOKABLE void showFormatted();
@@ -305,9 +319,12 @@ public:
     static void setReadProbe(std::function<void(const QString& path)> probe);
     // For the checks: the drive letters as this process has them.
     void setDrives(unc::DiskProbe drives) { m_drives = std::move(drives); }
+    // For the checks: put the preview in a specific plain-reason state to verify layout.
+    void setPlainForCheck(Plain plain, const QString& note);
 
 signals:
     void contentChanged();
+    void diagnosticsChanged();
     void slowChanged();
     void enlargedChanged();
     void selectionChanged(); // text picked, or none any more (hasSelection)
@@ -365,8 +382,22 @@ private:
     std::unique_ptr<PreviewHost> m_host;
     std::shared_ptr<Images> m_images;
 
+    struct PendingFailure {
+        int step = 0;
+        long error = 0;
+        unsigned detail = 0;
+        bool viaHelper = false;
+        QUuid handler;
+        bool recorded = false;
+    };
+    void clearDiagnosticsNotice();
+
     Kind m_kind = Loading;
     Plain m_plain = Formatted;
+    QString m_plainNote;
+    bool m_diagnosticsBusy = false;
+    QString m_diagnosticsNotice;
+    static inline std::function<void(std::function<void(const QString& error)>)> s_exportDiagnostics;
     QString m_summary;
     QString m_imageUrl;
     QSize m_imageSize;
@@ -411,6 +442,7 @@ private:
     QTimer m_relayout; // the launcher moved or changed size: placed again
     QTimer m_externalCheck; // Seer asked: did it show anything? (GitHub #131)
     QString m_noHandlerFor; // the file shown, its handler having failed: its text or facts instead
+    std::optional<PendingFailure> m_failedHandler;
 };
 
 } // namespace ws

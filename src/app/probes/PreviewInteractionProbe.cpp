@@ -17,6 +17,7 @@
 #include "WindowFrame.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Integrity.h"
+#include "platform/PreviewHost.h"
 #include "platform/Shell.h"
 
 #include <QDateTime>
@@ -645,6 +646,65 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             wait(80);
             lookWindow->grabWindow().save(output.filePath(u"wide-hint.png"_s));
             check(off && bar->height() == off->height() + 12, u"with room, the hint is beside its keys"_s);
+            bar->setProperty("visible", false);
+        }
+        // GitHub #764: a failed document preview explains what failed and offers
+        // both 导出诊断 and 重试 without crowding or clipping at narrow or wide sizes.
+        {
+            int exported = 0;
+            FilePreview::setDiagnosticsExporter([&exported](std::function<void(const QString&)> done) {
+                ++exported;
+                if (done)
+                    done({});
+            });
+            PreviewHost::Failure fail;
+            fail.step = PreviewHost::Failure::Drawing;
+            fail.error = E_FAIL;
+            PreviewHost::HandlerInfo info;
+            info.extension = u".docx"_s;
+            info.name = u"Microsoft Word previewer"_s;
+            info.server = u"prevhost.exe"_s;
+            look->setPlainForCheck(FilePreview::HandlerFailed, PreviewHost::failureMessage(fail, info));
+            auto* whyBar = named(lookWindow->contentItem(), u"previewWhyPlain");
+            auto* whyText = named(lookWindow->contentItem(), u"previewWhyReason");
+            auto* diagBtn = named(lookWindow->contentItem(), u"previewExportDiagnostics");
+            auto* retryBtn = named(lookWindow->contentItem(), u"previewShowFormatted");
+            picture(u"handler-failed-narrow.png"_s);
+            check(whyBar && whyBar->isVisible(), u"failed preview shows its reason bar"_s);
+            check(whyText && !whyText->property("truncated").toBool()
+                    && whyText->property("contentWidth").toReal() <= whyText->width() + 1,
+                u"narrow, the failure reason is whole"_s);
+            check(diagBtn && diagBtn->isVisible() && diagBtn->mapToScene({0, 0}).x() >= 0
+                    && retryBtn && retryBtn->isVisible()
+                    && retryBtn->mapToScene({retryBtn->width(), 0}).x() <= lookWindow->width(),
+                u"narrow, both 导出诊断 and 重试 stay within the window"_s);
+            check(whyText && diagBtn
+                    && whyText->mapToScene({0, whyText->height()}).y() <= diagBtn->mapToScene({0, 0}).y() + 1,
+                u"narrow, stacked failure text stays above the buttons"_s);
+            lookWindow->resize(820, 480);
+            wait(80);
+            lookWindow->grabWindow().save(output.filePath(u"handler-failed-wide.png"_s));
+            check(whyText && diagBtn
+                    && whyText->mapToScene({whyText->width(), 0}).x() <= diagBtn->mapToScene({0, 0}).x() + 1,
+                u"wide, failure text sits beside the buttons without overlap"_s);
+            PreviewHost::Failure notReg;
+            notReg.step = PreviewHost::Failure::Starting;
+            notReg.error = REGDB_E_CLASSNOTREG;
+            PreviewHost::HandlerInfo wpsInfo;
+            wpsInfo.extension = u".docx"_s;
+            wpsInfo.progId = u"KWPS.Document.12"_s;
+            look->setPlainForCheck(FilePreview::HandlerFailed, PreviewHost::failureMessage(notReg, wpsInfo));
+            wait(40);
+            lookWindow->grabWindow().save(output.filePath(u"handler-failed-wps.png"_s));
+            check(whyText && !whyText->property("truncated").toBool()
+                    && whyText->mapToScene({whyText->width(), 0}).x() <= diagBtn->mapToScene({0, 0}).x() + 1,
+                u"wide, WPS repair hint fits beside buttons without clipping or overlap"_s);
+            look->exportDiagnostics();
+            wait(40);
+            check(exported == 1 && whyText && whyText->property("text").toString().contains(u"WinShun-diagnostics.zip"_s),
+                u"导出诊断 runs the exporter and confirms what to send"_s);
+            look->setPlainForCheck(FilePreview::Formatted, {});
+            FilePreview::setDiagnosticsExporter({});
         }
         look->setWindowFactory({});
     }

@@ -9,7 +9,11 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryFile>
 #include <QtTest>
@@ -396,6 +400,8 @@ private slots:
         QCOMPARE(failed.first().first().toULongLong(), 2ULL);
         QCOMPARE(host.failure().step, ws::PreviewHost::Failure::Starting);
         QCOMPARE(host.failure().error, REGDB_E_CLASSNOTREG);
+        QFETCH_GLOBAL(bool, helper);
+        QCOMPARE(host.failure().viaHelper, helper);
         QTest::qWait(300);
         QCOMPARE(failed.size(), 1);
     }
@@ -587,6 +593,208 @@ private slots:
         QCOMPARE(but([](FrontTaken& now) { now.previewers = false; }), FrontStep::Leave); // Explorer's copying, not shown yet
         QCOMPARE(but([](FrontTaken& now) { now.keptIsThere = false; }), FrontStep::Leave);
         QCOMPARE(but([](FrontTaken& now) { now.keptIsOurs = true; }), FrontStep::Leave); // the search box sees to it
+    }
+
+    // GitHub #764: preview failures record privacy-safe handler metadata and
+    // explain what failed instead of a bare "could not open it".
+    void inspectAndExplainFailures()
+    {
+        QFETCH_GLOBAL(bool, helper);
+        if (helper)
+            return; // pure inspection / formatting, run once
+
+        const QUuid missingClsid(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b99}"_s);
+        const ws::PreviewHost::HandlerInfo missing = ws::PreviewHost::inspect(u"C:\\secret\\report.docx"_s, missingClsid, true);
+        QCOMPARE(missing.extension, u".docx"_s);
+        QCOMPARE(missing.clsid, missingClsid);
+        QCOMPARE(missing.scope, u"missing"_s);
+        QVERIFY(missing.server.isEmpty()); // missing CLSID must not fabricate "dllhost.exe"
+
+        // Register a temporary HKCU class with InprocServer32 + AppID + DllSurrogate.
+        const QUuid probeClsid(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b98}"_s);
+        const QUuid probeAppId(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b97}"_s);
+        const std::wstring clsidPath = L"Software\\Classes\\CLSID\\" + probeClsid.toString(QUuid::WithBraces).toStdWString();
+        const std::wstring appIdPath = L"Software\\Classes\\AppID\\" + probeAppId.toString(QUuid::WithBraces).toStdWString();
+        const auto regWrite = [](const std::wstring& subKey, const wchar_t* value, const std::wstring& data) {
+            return ::RegSetKeyValueW(HKEY_CURRENT_USER, subKey.c_str(), value, REG_SZ, data.c_str(),
+                       DWORD((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+        };
+        const auto cleanupReg = qScopeGuard([&] {
+            ::RegDeleteTreeW(HKEY_CURRENT_USER, clsidPath.c_str());
+            ::RegDeleteTreeW(HKEY_CURRENT_USER, appIdPath.c_str());
+        });
+        const std::wstring appIdStr = probeAppId.toString(QUuid::WithBraces).toStdWString();
+        const std::wstring existingExe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath()).toStdWString();
+        QVERIFY(regWrite(clsidPath, nullptr, L"Test Word Previewer"));
+        QVERIFY(regWrite(clsidPath + L"\\InprocServer32", nullptr, existingExe));
+        QVERIFY(regWrite(clsidPath, L"AppID", appIdStr));
+        QVERIFY(regWrite(appIdPath, L"DllSurrogate", L"%SystemRoot%\\system32\\prevhost.exe"));
+
+        const ws::PreviewHost::HandlerInfo found = ws::PreviewHost::inspect(u"D:\\private\\季度财报.docx"_s, probeClsid, true);
+        QVERIFY(found.scope.contains(u"hkcu"_s));
+        QCOMPARE(found.name, u"Test Word Previewer"_s);
+        QCOMPARE(found.surrogate, u"prevhost.exe"_s);
+        QCOMPARE(found.server, u"prevhost.exe"_s);
+        QCOMPARE(found.inproc, QFileInfo(QCoreApplication::applicationFilePath()).fileName().toLower());
+        QCOMPARE(found.serverFileExists, std::optional<bool>(true));
+
+        // Empty DllSurrogate maps to COM's default dllhost.exe; a nonexistent local path sets serverFileExists=false.
+        QVERIFY(regWrite(appIdPath, L"DllSurrogate", L""));
+        QVERIFY(regWrite(clsidPath + L"\\LocalServer32", nullptr, L"\"C:\\NoSuchWinShunDir\\fakeword.exe\" -Embedding"));
+        const ws::PreviewHost::HandlerInfo broken = ws::PreviewHost::inspect(u".docx"_s, probeClsid, true);
+        QCOMPARE(broken.surrogate, u"dllhost.exe"_s);
+        QCOMPARE(broken.localServer, u"fakeword.exe"_s);
+        QCOMPARE(broken.server, u"fakeword.exe"_s);
+        QCOMPARE(broken.serverFileExists, std::optional<bool>(false));
+
+        // JSON payload never contains user paths or file names.
+        ws::PreviewHost::Failure drawFail;
+        drawFail.step = ws::PreviewHost::Failure::Drawing;
+        drawFail.error = E_FAIL;
+        drawFail.detail = ws::PreviewHost::Failure::TriedStream | ws::PreviewHost::Failure::TriedFile
+            | ws::PreviewHost::Failure::Retried | ws::PreviewHost::Failure::TriedAlternate;
+        drawFail.viaHelper = true;
+        const QJsonObject json = ws::PreviewHost::failureJson(drawFail, found, true);
+        const QString serialized = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+        QVERIFY(!serialized.contains(u"private"_s));
+        QVERIFY(!serialized.contains(u"季度财报"_s));
+        QVERIFY(!serialized.contains(u":\\"_s));
+        QCOMPARE(json[u"step"_s].toString(), u"do_preview"_s);
+        QCOMPARE(json[u"hresult"_s].toString(), u"0x80004005"_s);
+        QCOMPARE(json[u"via_helper"_s].toBool(), true);
+        QCOMPARE(json[u"retried"_s].toBool(), true);
+        QCOMPARE(json[u"tried_alternate"_s].toBool(), true);
+        QCOMPARE(json[u"init"_s].toArray().size(), 2);
+
+        // Distinct human-readable failure messages by cause.
+        const QString msgGeneric = ws::PreviewHost::failureMessage(drawFail, found);
+        QVERIFY(msgGeneric.contains(u"Test Word Previewer"_s));
+        QVERIFY(msgGeneric.contains(u"渲染页面"_s));
+        QVERIFY(msgGeneric.contains(u"0x80004005"_s));
+        QVERIFY(msgGeneric.contains(u"Alt+P"_s));
+        QVERIFY(msgGeneric.contains(u"诊断包"_s));
+
+        ws::PreviewHost::Failure setWinFail = drawFail;
+        setWinFail.step = ws::PreviewHost::Failure::SettingWindow;
+        QVERIFY(ws::PreviewHost::failureMessage(setWinFail, found).contains(u"绑定窗口"_s));
+
+        ws::PreviewHost::Failure timeoutFail;
+        timeoutFail.step = ws::PreviewHost::Failure::NoAnswer;
+        QVERIFY(ws::PreviewHost::failureMessage(timeoutFail, found).contains(u"长时间没有响应"_s));
+        QVERIFY(ws::PreviewHost::failureMessage(timeoutFail, found, true).contains(u"之前多次没有响应"_s));
+
+        ws::PreviewHost::Failure areaFail;
+        areaFail.step = ws::PreviewHost::Failure::AreaNotReady;
+        QVERIFY(ws::PreviewHost::failureMessage(areaFail, found).contains(u"预览区域还没准备好"_s));
+
+        ws::PreviewHost::Failure notReg;
+        notReg.step = ws::PreviewHost::Failure::Starting;
+        notReg.error = REGDB_E_CLASSNOTREG;
+
+        ws::PreviewHost::HandlerInfo wpsInfo;
+        wpsInfo.extension = u".docx"_s;
+        wpsInfo.progId = u"KWPS.Document.12"_s;
+        wpsInfo.clsid = missingClsid;
+        const QString wpsNotReg = ws::PreviewHost::failureMessage(notReg, wpsInfo);
+        QVERIFY(wpsNotReg.contains(u"WPS Office 配置工具"_s) && wpsNotReg.contains(u"0x80040154"_s));
+
+        ws::PreviewHost::HandlerInfo msOfficeInfo;
+        msOfficeInfo.extension = u".docx"_s;
+        msOfficeInfo.progId = u"Word.Document.12"_s;
+        msOfficeInfo.clsid = missingClsid;
+        const QString msNotReg = ws::PreviewHost::failureMessage(notReg, msOfficeInfo);
+        QVERIFY(msNotReg.contains(u"Microsoft Office"_s) && msNotReg.contains(u"快速修复"_s) && msNotReg.contains(u"0x80040154"_s));
+
+        ws::PreviewHost::HandlerInfo msOfficeByClsid;
+        msOfficeByClsid.extension = u".xlsx"_s;
+        msOfficeByClsid.clsid = QUuid(u"{00020827-0000-0000-C000-000000000046}"_s);
+        QVERIFY(ws::PreviewHost::failureMessage(notReg, msOfficeByClsid).contains(u"Microsoft Office"_s));
+
+        ws::PreviewHost::HandlerInfo genericOfficeInfo;
+        genericOfficeInfo.extension = u".docx"_s;
+        genericOfficeInfo.clsid = missingClsid;
+        const QString officeNotReg = ws::PreviewHost::failureMessage(notReg, genericOfficeInfo);
+        QVERIFY(officeNotReg.contains(u"Office / WPS"_s) && officeNotReg.contains(u"0x80040154"_s));
+
+        ws::PreviewHost::HandlerInfo pdfInfo;
+        pdfInfo.extension = u".pdf"_s;
+        pdfInfo.clsid = missingClsid;
+        const QString pdfNotReg = ws::PreviewHost::failureMessage(notReg, pdfInfo);
+        QVERIFY(!pdfNotReg.contains(u"Office / WPS"_s) && pdfNotReg.contains(u"对应软件"_s));
+
+        ws::PreviewHost::Failure locked;
+        locked.step = ws::PreviewHost::Failure::Giving;
+        locked.error = HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION);
+        QVERIFY(ws::PreviewHost::failureMessage(locked, found).contains(u"占用"_s));
+
+        ws::PreviewHost::Failure denied;
+        denied.step = ws::PreviewHost::Failure::Starting;
+        denied.error = E_ACCESSDENIED;
+        QVERIFY(ws::PreviewHost::failureMessage(denied, found).contains(u"没有权限"_s));
+    }
+
+    // GitHub #764: when the default preview handler fails with missing COM registration
+    // (common with dual-installed WPS + Microsoft Office), automatically fall back to a
+    // healthy alternate registered for the same extension and remember it until tryAgain().
+    void missingPrimaryFallsBackToHealthyAlternate()
+    {
+        const QUuid brokenPrimary(u"{7d0c4c7e-5a1b-4a55-9a63-2f6a0d9c1b90}"_s);
+        constexpr wchar_t kIid[] = L"{8895b1c6-b41f-4c1c-a562-0d564250836f}";
+        const std::wstring extKey = L"Software\\Classes\\.wsalt";
+        const std::wstring brokenProgKey = L"Software\\Classes\\WinShun.TestBroken.1";
+        const std::wstring altProgKey = L"Software\\Classes\\WinShun.TestAlt.1";
+        const auto regWrite = [](const std::wstring& subKey, const wchar_t* value, const std::wstring& data) {
+            return ::RegSetKeyValueW(HKEY_CURRENT_USER, subKey.c_str(), value, REG_SZ, data.c_str(),
+                       DWORD((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+        };
+
+        QTemporaryFile altFile(QDir::tempPath() + u"/wsalt_XXXXXX.wsalt"_s);
+        QVERIFY(altFile.open());
+        const UsersOwnClass registeredAlt(kHandler);
+        QVERIFY(registeredAlt.ok());
+        const auto cleanupReg = qScopeGuard([&] {
+            ws::PreviewHost::tryAgain(altFile.fileName());
+            ::RegDeleteTreeW(HKEY_CURRENT_USER, extKey.c_str());
+            ::RegDeleteTreeW(HKEY_CURRENT_USER, brokenProgKey.c_str());
+            ::RegDeleteTreeW(HKEY_CURRENT_USER, altProgKey.c_str());
+        });
+
+        const std::wstring primaryStr = brokenPrimary.toString(QUuid::WithBraces).toStdWString();
+        const std::wstring altStr = kHandler.toString(QUuid::WithBraces).toStdWString();
+        QVERIFY(regWrite(extKey, nullptr, L"WinShun.TestBroken.1"));
+        QVERIFY(regWrite(extKey + L"\\shellex\\" + kIid, nullptr, primaryStr));
+        QVERIFY(regWrite(brokenProgKey + L"\\shellex\\" + kIid, nullptr, primaryStr));
+        QVERIFY(regWrite(extKey + L"\\OpenWithProgids", L"WinShun.TestAlt.1", L""));
+        QVERIFY(regWrite(altProgKey + L"\\shellex\\" + kIid, nullptr, altStr));
+
+        const ws::PreviewHost::HandlerInfo inspected = ws::PreviewHost::inspect(altFile.fileName(), {}, true);
+        QCOMPARE(inspected.clsid, brokenPrimary);
+        QCOMPARE(inspected.hkcuShellex.toLower(), brokenPrimary.toString(QUuid::WithBraces).toLower());
+        QCOMPARE(ws::PreviewHost::handlerFor(altFile.fileName()), std::optional<QUuid>(brokenPrimary));
+        const QList<QUuid> alts = ws::PreviewHost::alternateHandlers(altFile.fileName(), brokenPrimary, true);
+        QVERIFY(alts.contains(kHandler));
+
+        ws::PreviewHost host(way());
+        QSignalSpy failed(&host, &ws::PreviewHost::failed);
+        QSignalSpy fallback(&host, &ws::PreviewHost::fallbackUsed);
+        Server server;
+        QVERIFY(server.ready());
+
+        host.show(1, altFile.fileName(), brokenPrimary, -4000, 100, -3600, 500, nullptr, false);
+        QTRY_VERIFY_WITH_TIMEOUT(shownPage(host) || !failed.isEmpty(), 15'000);
+        QCOMPARE(failed.size(), 0);
+        QVERIFY(shownPage(host));
+        QCOMPARE(fallback.size(), 1);
+        QCOMPARE(fallback.first().at(1).toUuid(), brokenPrimary);
+        QCOMPARE(fallback.first().at(2).toUuid(), kHandler);
+        QCOMPARE(host.lastHandler(), kHandler);
+        QCOMPARE(ws::PreviewHost::handlerFor(altFile.fileName()), std::optional<QUuid>(kHandler));
+
+        host.hide();
+        QTRY_VERIFY(!shownPage(host));
+
+        ws::PreviewHost::tryAgain(altFile.fileName());
+        QCOMPARE(ws::PreviewHost::handlerFor(altFile.fileName()), std::optional<QUuid>(brokenPrimary));
     }
 
 private:
