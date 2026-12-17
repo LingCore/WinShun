@@ -12,6 +12,7 @@
 #include "platform/Foreground.h"
 
 #include <QDir>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QFontInfo>
 #include <QGuiApplication>
@@ -19,6 +20,7 @@
 #include <QOperatingSystemVersion>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlIncubator>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
@@ -395,6 +397,116 @@ private slots:
         QVERIFY2(outline > 0 && pinned > outline * 3 / 2, qPrintable(u"pinned %1, outline %2"_s.arg(pinned).arg(outline)));
     }
 
+    // The chip of a choice (ScopeTabs) is under its words, whatever made the
+    // tabs wider or narrower since they were made. `incubated`: a piece at a
+    // time, as the settings window makes its other pages while it is idle: the
+    // tabs had their words one after the other, and the chip stayed where it
+    // was before the last of them, 13 px off (GitHub #750).
+    void choiceChipUnderItsWords_data()
+    {
+        QTest::addColumn<bool>("incubated");
+        QTest::newRow("at once") << false;
+        QTest::newRow("a piece at a time") << true;
+    }
+
+    void choiceChipUnderItsWords()
+    {
+        QFETCH(const bool, incubated);
+        QQuickWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(600, 200);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        const QUrl folder = qmlFolder();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import WinShun
+            Item {
+                id: host
+                property real controlRoom: 600 // what a SettingRow says
+                property var labels: ["圆角", "直角"]
+                property int current: 0
+                width: 600; height: 200
+                Row {
+                    x: host.width - width
+                    ScopeTabs { objectName: "tabs"; labels: host.labels; current: host.current }
+                }
+            }
+        )", folder);
+        const QVariantMap inWindow {{u"parent"_s, QVariant::fromValue(window.contentItem())}};
+        std::unique_ptr<QObject> made;
+        QQmlIncubationController pieces;
+        if (incubated) {
+            engine.setIncubationController(&pieces);
+            QQmlIncubator incubator(QQmlIncubator::Asynchronous);
+            incubator.setInitialProperties(inWindow);
+            component.create(incubator);
+            QDeadlineTimer limit(5000);
+            while (incubator.isLoading() && !limit.hasExpired()) {
+                std::atomic<bool> go = false; // one step
+                pieces.incubateWhile(&go);
+                QCoreApplication::processEvents();
+            }
+            QVERIFY2(incubator.isReady(), qPrintable(component.errorString()));
+            made.reset(incubator.object());
+        } else {
+            made.reset(component.createWithInitialProperties(inWindow));
+        }
+        const auto noController = qScopeGuard([&] { engine.setIncubationController(nullptr); });
+        QVERIFY2(made, qPrintable(component.errorString()));
+        auto* host = qobject_cast<QQuickItem*>(made.get());
+        auto* tabs = host->findChild<QQuickItem*>(u"tabs"_s);
+        QVERIFY(tabs);
+
+        // The words' boxes and the tracks' segments, both in `tabs`; as text, to be read when they differ.
+        struct Places {
+            QStringList words;
+            QStringList chips;
+        };
+        const auto places = [&] {
+            Places all;
+            const auto box = [](QPointF at, qreal width) { return u"%1,%2+%3"_s.arg(at.x()).arg(at.y()).arg(width); };
+            const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+                if (item->metaObject()->indexOfProperty("labelWidth") >= 0)
+                    all.words << box(item->mapToItem(tabs, QPointF()), item->width());
+                if (item->isVisible() && qobject_cast<StyleHook*>(item)) {
+                    const QVariant value = item->property("segments");
+                    for (const QVariant& one : (value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value).toList()) {
+                        const QVariantMap segment = one.toMap();
+                        all.chips << box(item->mapToItem(tabs, QPointF(segment.value(u"x"_s).toReal(), 0)), segment.value(u"width"_s).toReal());
+                    }
+                }
+                for (QQuickItem* child : item->childItems())
+                    walk(child);
+            };
+            walk(tabs);
+            return all;
+        };
+        const Places first = places();
+        QCOMPARE(first.words.size(), 2);
+        QCOMPARE(first.chips, first.words);
+
+        const auto change = [&](const char* property, const QVariant& value) {
+            host->setProperty(property, value);
+            QTest::qWait(300);
+            return places();
+        };
+        Places now = change("current", 1);
+        QCOMPARE(now.chips, now.words);
+        for (const QStringList& labels : {QStringList {u"标准标准"_s, u"无"_s}, QStringList {u"标准"_s, u"浅"_s, u"无"_s}, QStringList {u"标准"_s, u"无"_s}}) {
+            now = change("labels", labels);
+            QCOMPARE(now.words.size(), labels.size());
+            QCOMPARE(now.chips, now.words);
+        }
+        for (const qreal room : {80.0, 600.0}) { // on two lines, and back on one
+            now = change("controlRoom", room);
+            QCOMPARE(now.words[0].section(u',', 1).section(u'+', 0, 0) != now.words[1].section(u',', 1).section(u'+', 0, 0), room < 100);
+            QCOMPARE(now.chips, now.words);
+        }
+    }
     // The generated name table is the whole bundled icon set: every name
     // resolves in both weights, and a name nobody has never reaches the
     // system icon font (Glyph.qml keeps the room but draws nothing).

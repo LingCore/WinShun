@@ -56,11 +56,11 @@ Rectangle {
     property int pressedIndex: -1
     // The tabs are laid out here (placeSegments), not by a Row, so that they can go on lines.
     // `place`: where each is in `row` ({x, y, line, local: its number in its line}); `lines`: of each
-    // line the number of tabs, where its track is in this item (trackX, trackWidth; -1: as wide as this
-    // item) and its segments in the part's terms ([{x, width, label}] of each tab; label = the words'
-    // part of it, before a chip).
+    // line, which starts at the row's left, its width and its segments ([{x, width, label}] of each
+    // tab, in `row`; label = the words' part of it, before a chip). A track's own segments come from
+    // where the row is (segmentsIn): the words and the chip under them have the one place.
     property var place: []
-    property var lines: [{ count: 0, trackX: 0, trackWidth: -1, segments: [] }]
+    property var lines: [{ width: 0, segments: [] }]
     property real naturalWidth: 0 // the tabs on one line, without the margin: what implicitWidth says, wrapped or not
     property real contentWidth: 0 // what `row` is: the tabs on one line, or the room less the margin when wrapped
     // Lines of the full tab height; one line as high as the tabs are shown (a host may hold them lower).
@@ -86,7 +86,6 @@ Rectangle {
     readonly property int slack: 12
     property bool wrapped: false
     onRoomChanged: placeSegments()
-    onWidthChanged: placeSegments() // a host that sets the width: the row is centred in it, the part's segments with it
     Component.onCompleted: placeSegments()
 
     readonly property int currentTab: {
@@ -112,14 +111,25 @@ Rectangle {
         return hook ? hook.call(name, [spot ? spot.local : index], fallback) : fallback
     }
 
-    // Not again from what it itself sets (the width, when it wraps): it has all of that already.
+    // A line's segments in its track's terms, the track's left being `inset` left of the row's.
+    function segmentsIn(line: var, inset: real): var {
+        return line ? line.segments.map(segment => ({ x: inset + segment.x, width: segment.width, label: segment.label })) : []
+    }
+
+    // What layOut sets can change a tab's width in turn (a tab on another line, its word bolder or not):
+    // laid out once more then, not in the middle of it. It settles at once; the count is for a style that never would.
     property bool placing: false
+    property bool placeAgain: false
     function placeSegments() {
+        placeAgain = true
         if (placing)
             return
         placing = true
         try {
-            layOut()
+            for (let round = 0; placeAgain && round < 4; ++round) {
+                placeAgain = false
+                layOut()
+            }
         } finally {
             placing = false
         }
@@ -152,26 +162,17 @@ Rectangle {
                 ++line
             }
             if (!made[line])
-                made[line] = { count: 0, left: x, right: x, segments: [] }
+                made[line] = { width: 0, segments: [] }
             const own = made[line]
-            spots.push({ x: x, y: line * pitch, line: line, local: own.count })
+            spots.push({ x: x, y: line * pitch, line: line, local: own.segments.length })
             own.segments.push({ x: x, width: widths[i], label: words[i] })
-            ++own.count
-            own.right = x + widths[i]
+            own.width = x + widths[i]
             x += widths[i] + tabGap
         }
         if (made.length === 0)
-            made.push({ count: 0, left: 0, right: 0, segments: [] })
+            made.push({ width: 0, segments: [] })
         const rowWidth = wrapped ? fit : natural
-        const rowX = tabs.onPixel((tabs.width - rowWidth) / 2)
-        for (const own of made) {
-            // On one line the track is the item's whole width, as it always was; on lines, each its tabs'.
-            own.trackX = wrapped ? rowX + own.left - margin : 0
-            own.trackWidth = wrapped ? own.right - own.left + 2 * margin : -1
-            for (const segment of own.segments)
-                segment.x += rowX - own.trackX
-        }
-        const signature = JSON.stringify([spots, made, rowWidth, natural, line])
+        const signature = JSON.stringify([spots, made, rowWidth, natural])
         if (signature === placed)
             return
         placed = signature
@@ -209,17 +210,18 @@ Rectangle {
     Hook { // over the tabs' row, not the margin around it: a hover fill as tall as a tab
         id: track
         readonly property var ownLine: tabs.lines[0]
-        x: tabs.wrapped ? ownLine.trackX : 0
+        // On one line the track is the item's whole width; on lines, each its tabs'.
+        x: tabs.wrapped ? row.x - tabs.margin : 0
         y: row.y
-        width: tabs.wrapped ? ownLine.trackWidth : parent.width
+        width: tabs.wrapped ? ownLine.width + 2 * tabs.margin : parent.width
         height: tabs.shownTabHeight
         visible: tabs.segmentedPart
         part: tabs.segmentedPart ? Theme.segmented : null
-        count: tabs.wrapped ? ownLine.count : tabs.labels.length
+        count: tabs.wrapped ? ownLine.segments.length : tabs.labels.length
         currentIndex: tabs.localOf(0, tabs.currentTab)
         hoveredIndex: tabs.localOf(0, tabs.hoveredIndex)
         pressedIndex: tabs.localOf(0, tabs.pressedIndex)
-        segments: ownLine.segments
+        segments: tabs.segmentsIn(ownLine, tabs.wrapped ? tabs.margin : row.x)
         role: tabs.role
         dpr: tabs.dpr
     }
@@ -232,17 +234,17 @@ Rectangle {
             id: more
             required property int index
             readonly property var ownLine: tabs.lines[index + 1] // gone for a moment when the lines are fewer
-            x: ownLine ? ownLine.trackX : 0
+            x: row.x - tabs.margin
             y: row.y + (index + 1) * (tabs.tabHeight + tabs.lineGap)
-            width: ownLine ? ownLine.trackWidth : 0
+            width: ownLine ? ownLine.width + 2 * tabs.margin : 0
             height: tabs.shownTabHeight
             visible: tabs.segmentedPart && ownLine !== undefined
             part: tabs.segmentedPart ? Theme.segmented : null
-            count: ownLine ? ownLine.count : 0
+            count: ownLine ? ownLine.segments.length : 0
             currentIndex: tabs.localOf(more.index + 1, tabs.currentTab)
             hoveredIndex: tabs.localOf(more.index + 1, tabs.hoveredIndex)
             pressedIndex: tabs.localOf(more.index + 1, tabs.pressedIndex)
-            segments: ownLine ? ownLine.segments : []
+            segments: tabs.segmentsIn(ownLine, tabs.margin)
             role: tabs.role
             dpr: tabs.dpr
         }

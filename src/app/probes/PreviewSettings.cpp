@@ -36,6 +36,7 @@
 #include "SettingsCommand.h"
 #include "SettingsEditor.h"
 #include "SettingsSyncFiles.h"
+#include "StyleHook.h"
 #include "SystemTheme.h"
 #include "Updater.h"
 #include "WindowAvoidance.h"
@@ -74,6 +75,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlIncubationController>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
@@ -164,6 +166,53 @@ int choicesPastTheirRows(QQuickItem* root, const QString& where)
     };
     walk(root, nullptr);
     return count;
+}
+
+// The chip or line a style draws for a choice (ScopeTabs) belongs under its words: it stayed where they had
+// been while the page was being made (GitHub #750). One warning for each choice shown where they differ.
+void choicesOffTheirWords(QQuickItem* root, const QString& where)
+{
+    const auto isA = [](const QQuickItem* item, QLatin1StringView type) {
+        return QString::fromLatin1(item->metaObject()->className()).section(u'_', 0, 0) == type;
+    };
+    // The left and width of every tab and of every segment drawn, in order, from the choice's own left.
+    const auto placesIn = [](QQuickItem* tabs, QList<std::pair<qreal, qreal>>& words, QList<std::pair<qreal, qreal>>& drawn) {
+        const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+            if (!item->isVisible())
+                return;
+            if (item->metaObject()->indexOfProperty("labelWidth") >= 0)
+                words.emplaceBack(item->mapToItem(tabs, QPointF()).x(), item->width());
+            if (qobject_cast<StyleHook*>(item)) {
+                const QVariant value = item->property("segments");
+                for (const QVariant& one : (value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value).toList()) {
+                    const QVariantMap segment = one.toMap();
+                    drawn.emplaceBack(item->mapToItem(tabs, QPointF(segment.value(u"x"_s).toReal(), 0)).x(), segment.value(u"width"_s).toReal());
+                }
+            }
+            for (QQuickItem* child : item->childItems())
+                walk(child);
+        };
+        walk(tabs);
+    };
+    const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        if (!item->isVisible())
+            return;
+        if (isA(item, "ScopeTabs"_L1) && !item->property("multiSelect").toBool()) {
+            QList<std::pair<qreal, qreal>> words;
+            QList<std::pair<qreal, qreal>> drawn;
+            placesIn(item, words, drawn);
+            const bool same = std::ranges::equal(words, drawn, [](const auto& a, const auto& b) {
+                return std::abs(a.first - b.first) < 0.5 && std::abs(a.second - b.second) < 0.5;
+            });
+            if (!same)
+                qWarning("preview: %s: the chip of a choice is at %.1f, its words at %.1f", qUtf8Printable(where),
+                    drawn.isEmpty() ? -1.0 : drawn.first().first, words.isEmpty() ? -1.0 : words.first().first);
+            return;
+        }
+        for (QQuickItem* child : item->childItems())
+            walk(child);
+    };
+    walk(root);
 }
 
 // Exercise the real add/edit actions and form on the preview's temporary
@@ -1117,6 +1166,17 @@ int runSettings(const QStringList& args)
         return finish(window, previewPageMemory(window, args, out));
     if (args.contains(u"--component-memory"_s))
         return finish(window, previewComponentMemory(&engine, window, args, out));
+    // The pages made as users have them, a piece at a time in the background (PageSlot.prefetch): one
+    // made at once can look right where that one does not (GitHub #750).
+    engine.setIncubationController(window->incubationController());
+    QMetaObject::invokeMethod(window, "fillInBackground");
+    QElapsedTimer filling;
+    filling.start();
+    while (!window->property("searchReady").toBool() && filling.elapsed() < 60'000)
+        pump(20);
+    if (!window->property("searchReady").toBool())
+        qWarning("preview: the pages were not made in the background");
+    engine.setIncubationController(nullptr);
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
@@ -1366,6 +1426,7 @@ int runSettings(const QStringList& args)
             if (tree)
                 writeTree(window, file + u".tree.txt"_s);
             choicesPastTheirRows(window->contentItem(), title);
+            choicesOffTheirWords(window->contentItem(), title);
             saved = saveGrab(window, file) && saved;
             if (!favoritesBy.isEmpty())
                 favorites.restoreOrder();
