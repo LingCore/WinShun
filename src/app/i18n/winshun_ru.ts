@@ -19154,6 +19154,26 @@
         <translation>Есть изменения. Список обновится, когда вы уберёте указатель</translation>
     </message>
     <message>
+        <source>文件有变动，列表已自动刷新</source>
+        <translation>Файлы изменились, список обновлён автоматически</translation>
+    </message>
+    <message>
+        <source>已暂停自动刷新</source>
+        <translation>Автообновление приостановлено</translation>
+    </message>
+    <message>
+        <source>已暂停自动刷新，有新变化</source>
+        <translation>Автообновление приостановлено, есть изменения</translation>
+    </message>
+    <message>
+        <source>暂停</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Продолжить</translation>
+    </message>
+    <message>
         <source>打开所在位置</source>
         <translation>Открыть расположение файла</translation>
     </message>

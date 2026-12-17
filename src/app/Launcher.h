@@ -108,8 +108,9 @@ class Launcher : public QObject {
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
     // The word that goes with the status when it can be acted on (the footer's
-    // link, takeFlashAction); empty for every other message.
-    Q_PROPERTY(QString flashActionText READ flashActionText NOTIFY statusChanged FINAL)
+    // link, takeStatusAction): 启用 after the expand hint, 暂停 / 继续 for the
+    // list that refreshes by itself; empty for every other message.
+    Q_PROPERTY(QString statusActionText READ statusActionText NOTIFY statusChanged FINAL)
     // The sign of a line to run typed alone (">", core/RunLine.h): an empty
     // list then says what to type, not that nothing was found.
     Q_PROPERTY(bool runPrompt READ runPrompt NOTIFY statusChanged FINAL)
@@ -579,8 +580,8 @@ public:
     // changed so (Favorites::move).
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const;
-    QString flashActionText() const;
-    Q_INVOKABLE void takeFlashAction();
+    QString statusActionText() const;
+    Q_INVOKABLE void takeStatusAction();
     bool pointerOnRows() const { return m_pointerOnRows; }
     void setPointerOnRows(bool on);
     bool runPrompt() const;
@@ -2121,7 +2122,7 @@ private:
     int m_expandHintsTold = kExpandHints;
     bool m_openedByShortcut = false;
     bool m_againExpands = false;
-    QString m_expandHintFlash; // the footer's words while they carry the link (flashActionText)
+    QString m_expandHintFlash; // the footer's words while they carry the link (statusActionText)
     void setExpandHintsTold(int told);
     void tellExpandHint();
     // Toggles waiting for their state (Switches::Outcome::Waiting), by switch id.
@@ -2181,11 +2182,25 @@ private:
     FileStamp fileStamp() const;
     void watchFiles();
     void setChangesWaiting(bool waiting);
+    // What shows in the footer's link (statusActionText, takeStatusAction).
+    enum class StatusAction : std::uint8_t { None, EnableExpand, PauseLive, ResumeLive };
+    StatusAction statusAction() const;
+    // The list on screen is one that follows the files (自动刷新结果 is on,
+    // the window is up, and it is a list of files).
+    bool listIsLive() const;
+    // The list just changed by itself: the footer says so for a few seconds,
+    // with 暂停 beside it; 暂停 holds the list as it is until 继续 or until
+    // the window is hidden.
+    void noteLiveUpdate();
+    void setLivePaused(bool paused);
     bool newestOnTop() const; // the list is by time, the latest first
     bool m_liveRefresh = false;
     bool m_rowsHeld = false; // a row's menu is open (Main.qml): the rows stay as they are
     bool m_pointerOnRows = false; // the pointer is on the rows (Main.qml): they stay as they are
     bool m_changesWaiting = false; // files changed under the pointer: the footer says so (statusText)
+    bool m_livePaused = false; // 暂停 in the footer: nothing refreshes until 继续 (or the window is hidden)
+    bool m_pausedChanges = false; // files changed while paused: the footer says so
+    QTimer m_liveNote; // 5 s from the last refresh that changed the rows: the footer's word for it
     FileStamp m_filesSeen;
     // Why searchAgainNow calls search(): files changed, or that and no more.
     enum class Refresh : std::uint8_t { No, Files, FilesOnly };

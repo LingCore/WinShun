@@ -103,24 +103,59 @@ void Launcher::tellExpandHint()
     flash(m_expandHintFlash, 8s);
 }
 
-QString Launcher::flashActionText() const
+// The word of the footer's link, what the words beside it offer (a passing
+// message first, as in statusText).
+Launcher::StatusAction Launcher::statusAction() const
 {
-    return !m_flash.isEmpty() && m_flash == m_expandHintFlash ? tr("启用") : QString();
+    if (!m_flash.isEmpty())
+        return m_flash == m_expandHintFlash ? StatusAction::EnableExpand : StatusAction::None;
+    if (m_livePaused && listIsLive())
+        return StatusAction::ResumeLive;
+    // Under the pointer the list waits anyway, and the way off the rows is the way to the link.
+    if (!m_changesWaiting && m_liveNote.isActive() && listIsLive())
+        return StatusAction::PauseLive;
+    return StatusAction::None;
 }
 
-// The footer's link was clicked: the shortcut pressed again expands from now
-// on. The app keeps it in the settings and says so (expandOnAgainRequested).
-void Launcher::takeFlashAction()
+QString Launcher::statusActionText() const
 {
-    if (flashActionText().isEmpty())
-        return;
-    setExpandHintsTold(kExpandHints); // found: nothing more to tell
-    m_againExpands = true;
-    m_flashTimer.stop();
-    m_flash.clear();
-    m_expandHintFlash.clear();
-    emit statusChanged();
-    emit expandOnAgainRequested();
+    switch (statusAction()) {
+    case StatusAction::EnableExpand:
+        return tr("启用");
+    case StatusAction::PauseLive:
+        return tr("暂停");
+    case StatusAction::ResumeLive:
+        return tr("继续");
+    case StatusAction::None:
+        break;
+    }
+    return {};
+}
+
+// The footer's link was clicked. 启用: the shortcut pressed again expands from
+// now on (the app keeps it in the settings and says so, expandOnAgainRequested).
+// 暂停 / 继续: the list that refreshes by itself holds still, or goes on.
+void Launcher::takeStatusAction()
+{
+    switch (statusAction()) {
+    case StatusAction::EnableExpand:
+        setExpandHintsTold(kExpandHints); // found: nothing more to tell
+        m_againExpands = true;
+        m_flashTimer.stop();
+        m_flash.clear();
+        m_expandHintFlash.clear();
+        emit statusChanged();
+        emit expandOnAgainRequested();
+        break;
+    case StatusAction::PauseLive:
+        setLivePaused(true);
+        break;
+    case StatusAction::ResumeLive:
+        setLivePaused(false);
+        break;
+    case StatusAction::None:
+        break;
+    }
 }
 
 void Launcher::setPanelSidebarVisible(bool visible)

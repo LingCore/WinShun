@@ -19041,6 +19041,26 @@ Run it with normal rights to preview this file</translation>
         <translation>Changes waiting. The list refreshes when the pointer moves off</translation>
     </message>
     <message>
+        <source>文件有变动，列表已自动刷新</source>
+        <translation>Files changed, list refreshed automatically</translation>
+    </message>
+    <message>
+        <source>已暂停自动刷新</source>
+        <translation>Automatic refresh paused</translation>
+    </message>
+    <message>
+        <source>已暂停自动刷新，有新变化</source>
+        <translation>Automatic refresh paused, changes waiting</translation>
+    </message>
+    <message>
+        <source>暂停</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
         <source>打开所在位置</source>
         <translation>Open file location</translation>
     </message>

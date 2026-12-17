@@ -447,8 +447,8 @@ struct LauncherSettingsProbe {
             pump(700);
         };
         const auto told = [&] {
-            QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerFlashAction"_s);
-            return link && link->isVisible() && !launcher->flashActionText().isEmpty();
+            QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerStatusAction"_s);
+            return link && link->isVisible() && !launcher->statusActionText().isEmpty();
         };
         const auto ctrlE = [&] { // Main.qml's Key_E, from the field that has the keyboard
             QQuickItem* field = itemNamed(app.m_window->contentItem(), u"searchField"_s);
@@ -484,7 +484,7 @@ struct LauncherSettingsProbe {
         check("Ctrl+E expands it, and the footer says pressing again can, with the link", launcher->panel() && told());
         QImage shot = app.m_window->grabWindow();
         check("the picture is saved", shot.save(output.filePath(u"expand-hint.png"_s)));
-        if (QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerFlashAction"_s); link && told()) {
+        if (QQuickItem* link = itemNamed(app.m_window->contentItem(), u"footerStatusAction"_s); link && told()) {
             const QPointF at = link->mapToScene(QPointF(link->width() / 2, link->height() / 2));
             QMouseEvent press(QEvent::MouseButtonPress, at, app.m_window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
             QMouseEvent release(QEvent::MouseButtonRelease, at, app.m_window->mapToGlobal(at), Qt::LeftButton, {}, {});
