@@ -382,8 +382,14 @@ void QuickLook::watch()
     const HWND front = ::GetForegroundWindow();
     if (m_follows && !front)
         return;
-    if (front && !m_preview->owns(front))
+    if (front && !m_preview->owns(front)) {
+        // One nobody can see: no switch to another program. WPS's table program
+        // takes the front as it starts for a preview, not known for the
+        // previewer's until its page is there.
+        if (!::IsWindowVisible(front))
+            return;
         m_rootInFront = front == m_root;
+    }
     if (front && front != m_root) {
         if (m_preview->owns(front)) {
             // A click into a document: the keys go back to the files, once the

@@ -914,6 +914,8 @@ void PreviewHost::move(int left, int top, int right, int bottom)
 
 void PreviewHost::hide()
 {
+    if (const HWND popup = this->popup(); popup && (m_waiting || ::IsWindowVisible(popup)))
+        m_front.keep(popup);
     m_watchdog.stop();
     m_waiting = 0;
     lieOver(nullptr, nullptr);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FrontKeeper.h"
 #include "PreviewHelper.h"
 
 #include <QElapsedTimer>
@@ -97,6 +98,7 @@ private:
     PreviewHelper::Request m_request; // the last one
     Failure m_failure;
     HWND m_over = nullptr; // the window watched
+    FrontKeeper m_front; // as a file is let go
     QTimer m_watchdog;
     quint64 m_waiting = 0; // the ticket the watchdog waits on
     QElapsedTimer m_since; // since show(): the handler's program counts as ours for a few seconds

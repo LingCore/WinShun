@@ -508,7 +508,7 @@ HWND TypeToSearch::openedBehind(HWND front) const
 
 void TypeToSearch::foregroundChanged(HWND window, HWND named)
 {
-    m_front = window;
+    const HWND left = std::exchange(m_front, window);
     m_startInFront = m_surfaces.startMenu && isStartMenu(window);
     if (!m_startInFront)
         m_windowsSearch = false; // Left Alt counts for one opening
@@ -526,14 +526,16 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     m_dialog = place == Place::Dialog ? window : nullptr;
     // One that may come to the front later with no event: the one the event
     // names while another stays in front (or before GetForegroundWindow says
-    // so), the one kept from before, and the desktop, each while it can.
+    // so), the one just left (given the front back before its thread heard of
+    // losing it: FrontKeeper), the one kept from before, and the desktop, each
+    // while it can.
     const auto counted = [this, window](HWND other) {
         return other != window && placeOf(other) != Place::None ? other : nullptr;
     };
     const HWND kept = m_behind;
     const HWND desktop = activeWindowOf(::GetShellWindow());
     m_behind = searchtyping::waitingBehind<HWND>(
-        window, {{counted(named), true}, {counted(kept), activeBehind(kept)}, {counted(desktop), true}});
+        window, {{counted(named), true}, {counted(left), activeBehind(left)}, {counted(kept), activeBehind(kept)}, {counted(desktop), true}});
     m_pasteTaken = false; // V's release goes where the front went
     m_previewKeys.frontChanged();
     m_elsewhereAt.reset(); // OneCommander, Arke / attached desktop cooldown: not after the front moved

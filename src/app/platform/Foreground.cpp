@@ -1,5 +1,6 @@
 #include "Foreground.h"
 
+#include "OwnInput.h"
 #include "Win32Util.h"
 
 #include <shellapi.h>
@@ -123,6 +124,21 @@ ForegroundFacts facts()
     GUITHREADINFO gui {sizeof gui};
     facts.cursorCaptured = ::GetGUIThreadInfo(thread, &gui) && gui.hwndCapture;
     return facts;
+}
+
+bool give(HWND window)
+{
+    const auto tryIt = [window] {
+        ::SetForegroundWindow(window);
+        return ::GetForegroundWindow() == window;
+    };
+    if (::AllowSetForegroundWindow(::GetCurrentProcessId()) && tryIt())
+        return true;
+    INPUT nothing {};
+    nothing.type = INPUT_MOUSE;
+    nothing.mi.dwExtraInfo = kOwnInput;
+    ::SendInput(1, &nothing, sizeof nothing);
+    return tryIt();
 }
 
 FrontTaker takerOf(HWND front, HWND target)

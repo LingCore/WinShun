@@ -65,7 +65,7 @@ endforeach()
 # null once a second engine (the settings window's) has loaded that type.
 winshun_test(tst_qmlsignatures LIBRARIES Qt6::Core)
 
-winshun_test(tst_paster SOURCES app/platform/Paster.cpp INCLUDES app core LIBRARIES user32 comctl32)
+winshun_test(tst_paster SOURCES app/platform/Paster.cpp app/platform/Foreground.cpp INCLUDES app core LIBRARIES user32 comctl32)
 
 # The paste the index service presses in an administrator's window (GitHub
 # #277): the keys, and the request (its live part needs the elevated harness).
@@ -174,7 +174,7 @@ set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
 # started again: a handler of the test's own, served by a second process.
 winshun_test(tst_previewhost
     SOURCES app/platform/PreviewHost.cpp app/platform/PreviewHost.h app/platform/PreviewHelper.cpp
-        app/platform/PreviewHelper.h app/platform/WindowEffects.cpp app/platform/Foreground.cpp
+        app/platform/PreviewHelper.h app/platform/FrontKeeper.cpp app/platform/WindowEffects.cpp app/platform/Foreground.cpp
     INCLUDES app core
     LIBRARIES Qt6::Gui comctl32 gdi32 dwmapi ole32 shell32 shlwapi user32
     PROPERTIES TIMEOUT 90)
@@ -1037,7 +1037,8 @@ winshun_test(tst_scoopinstall
 # The history's watcher and winshun.sync's (ClipboardWin) on the same station.
 winshun_test(tst_pinclipboard
     SOURCES capture-plugin/PinImage.cpp capture-plugin/FileClip.cpp app/PictureFile.cpp app/ClipImage.cpp
-            app/platform/ClipboardWatcher.cpp app/platform/Paster.cpp sync-plugin/ClipboardWin.cpp
+            app/platform/ClipboardWatcher.cpp app/platform/Paster.cpp app/platform/Foreground.cpp
+            sync-plugin/ClipboardWin.cpp
     INCLUDES capture-plugin capture app
     LIBRARIES wscore wscapture wsshunsync Qt6::Gui user32 gdi32 shell32 shcore ole32 windowscodecs version
     DEFINITIONS WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"

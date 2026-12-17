@@ -70,6 +70,12 @@ constexpr bool isShellView(const ShellWindowFacts& window)
 // own windows and the desktop.
 ForegroundFacts facts();
 
+// Gives the front to `window`, any program's: directly when Windows lets this
+// process (it got the latest input), else after an input that does nothing (a
+// mouse event without a move), which makes this process the one that sent the
+// latest input. Whether it has it now.
+bool give(HWND window);
+
 // What kind of window `front` is for a panel opened over `target` (see
 // GameGuard's FrontTaker): none, Win顺's, the target's program, the desktop
 // or the taskbar, another.

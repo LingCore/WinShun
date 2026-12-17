@@ -126,6 +126,7 @@ qt_add_executable(WinShun WIN32
     platform/EverythingServer.cpp platform/EverythingServer.h
     platform/FolderViewHit.cpp platform/FolderViewHit.h
     platform/Foreground.cpp platform/Foreground.h
+    platform/FrontKeeper.cpp platform/FrontKeeper.h
     platform/HoldWatch.cpp platform/HoldWatch.h
     platform/Http.cpp platform/Http.h
     platform/PageRead.cpp platform/PageRead.h

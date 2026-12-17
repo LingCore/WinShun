@@ -2,6 +2,7 @@
 // with a handler of the test's own: this program started again with --serve,
 // the way WINWORD.EXE or prevhost.exe serves a real one. Each way it works,
 // in this process and in the helper's (PreviewHelper: this program again).
+#include "platform/FrontKeeper.h"
 #include "platform/PreviewHelper.h"
 #include "platform/PreviewHost.h"
 
@@ -564,6 +565,28 @@ private slots:
         ::SetWindowPos(window.handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         QTest::qWait(200);
         QVERIFY(!shownPage(host));
+    }
+
+    // GitHub #750: an Office file's preview closed, WPS activated a window it never shows, and as that one
+    // went Windows brought another program's up over the folder. What gets the front back, and what does not.
+    void theFrontStaysAsThePreviewerGoes()
+    {
+        using ws::FrontStep;
+        using ws::FrontTaken;
+        using ws::frontStep;
+        constexpr FrontTaken wps {.inFront = true, .previewers = true, .keptIsThere = true};
+        QCOMPARE(frontStep(wps), FrontStep::GiveBack);
+        const auto but = [&](auto change) {
+            FrontTaken now = wps;
+            change(now);
+            return frontStep(now);
+        };
+        QCOMPARE(but([](FrontTaken& now) { now.userWentOn = true; }), FrontStep::Stop);
+        QCOMPARE(but([](FrontTaken& now) { now.inFront = false; }), FrontStep::Leave); // Windows refused it
+        QCOMPARE(but([](FrontTaken& now) { now.visible = true; }), FrontStep::Follow);
+        QCOMPARE(but([](FrontTaken& now) { now.previewers = false; }), FrontStep::Leave); // Explorer's copying, not shown yet
+        QCOMPARE(but([](FrontTaken& now) { now.keptIsThere = false; }), FrontStep::Leave);
+        QCOMPARE(but([](FrontTaken& now) { now.keptIsOurs = true; }), FrontStep::Leave); // the search box sees to it
     }
 
 private:

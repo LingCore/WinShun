@@ -1,5 +1,6 @@
 #include "Paster.h"
 
+#include "Foreground.h"
 #include "KeyRouter.h"
 #include "OwnInput.h"
 #include "PasteInput.h"
@@ -37,27 +38,6 @@ HWND standIn()
     return window && ::IsWindow(window) ? window : nullptr;
 }
 
-// The front for a window of this thread, as win::bringToFront gets it:
-// directly when Windows lets this process (it got the latest input), else
-// after an input that does nothing (a mouse event without a move), which
-// makes this process the one that sent the latest input.
-bool takeFront(HWND window)
-{
-    const auto tryIt = [window] {
-        ::SetForegroundWindow(window);
-        return ::GetForegroundWindow() == window;
-    };
-    const auto sendNothing = [] {
-        INPUT nothing {};
-        nothing.type = INPUT_MOUSE;
-        nothing.mi.dwExtraInfo = kOwnInput;
-        ::SendInput(1, &nothing, sizeof nothing);
-    };
-    if (::AllowSetForegroundWindow(::GetCurrentProcessId()) && tryIt())
-        return true;
-    sendNothing();
-    return tryIt();
-}
 
 } // namespace
 
@@ -138,7 +118,7 @@ bool reactivate(HWND target)
     if (!window || !target || !isForeground(target))
         return false;
     ::ShowWindow(window, SW_SHOWNOACTIVATE);
-    const bool taken = takeFront(window);
+    const bool taken = foreground::give(window);
     if (taken)
         activate(target); // in front now, Win顺 may give it away
     ::ShowWindow(window, SW_HIDE);
