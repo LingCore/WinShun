@@ -2394,6 +2394,12 @@ private slots:
         QCOMPARE(names(pathtext::listTyped({root, u"xm"_s}, false, 50)), (QStringList {u"项目资料\\"_s})); // pinyin
         QCOMPARE(names(pathtext::listTyped({root, {}}, false, 2)), (QStringList {self, u"Alpha\\"_s}));
         QVERIFY(pathtext::listTyped({root + u"\\nothing here"_s, {}}, false, 50).isEmpty());
+
+        for (const QString& name : {u".txtignore"_s, u".txt.yaml"_s}) {
+            QFile file(root + u'\\' + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QCOMPARE(names(pathtext::listTyped({root, u".txt"_s}, false, 1)), (QStringList {u"alpha.txt"_s}));
     }
 
 
@@ -10820,6 +10826,41 @@ private slots:
         QVERIFY(!full.has("x32"));
     }
 
+    void extensionRanking()
+    {
+        FileIndex index;
+        const EntryId root = index.addRoot("F:");
+        const EntryId prefix = index.add(root, ".packignore", 0);
+        index.setModified(prefix, 1'700'000'000);
+        index.add(root, ".pack-metadata.yaml", 0);
+        index.add(root, ".pack.exe", 0);
+        index.add(root, "folder.pack", EntryFlag::Directory);
+        const EntryId temp = index.add(root, "Temp", EntryFlag::Directory | EntryFlag::LowPriority);
+        const EntryId file = index.add(temp, "很长的中文文件名.PACK", EntryFlag::LowPriority);
+        WorkerPool pool(2);
+        const NameMatcher matcher(ws::parseQuery(u".pack"_s));
+        NameSearchOptions options {.limit = 1, .preferred = PreferredTypes({"exe"})};
+        const auto best = searchNames(index, matcher, options, pool, {});
+        QCOMPARE(best.totalMatches, std::size_t {5});
+        QCOMPARE(best.hits.size(), std::size_t {1});
+        QCOMPARE(best.hits.front().id, file);
+
+        options.rankBy = RankBy::Newest;
+        QCOMPARE(searchNames(index, matcher, options, pool, {}).hits.front().id, prefix);
+        QVERIFY(matcher.matchPathDetailed(u"F:\\Temp\\报告.pack"_s, false).exactSuffix);
+        QVERIFY(!matcher.matchPathDetailed(u"F:\\.packignore"_s, false).exactSuffix);
+        QVERIFY(!matcher.matchPathDetailed(u"F:\\folder.pack"_s, true).exactSuffix);
+        QVERIFY(!NameMatcher(ws::parseQuery(u"."_s)).isSuffixQuery());
+        QVERIFY(!NameMatcher(ws::parseQuery(u"*.pack"_s)).isSuffixQuery());
+        QVERIFY(!NameMatcher(ws::parseQuery(u"pack"_s)).isSuffixQuery());
+        QVERIFY(!NameMatcher(ws::parseQuery(u".pack more"_s)).isSuffixQuery());
+        const NameMatcher compound(ws::parseQuery(u".tar.gz"_s));
+        QVERIFY(compound.matchNameDetailed("归档.TAR.GZ").exactSuffix);
+        QVERIFY(!compound.matchNameDetailed("归档.tar.gz.bak").exactSuffix);
+        QVERIFY(!NameMatcher(ws::parseQuery(u".pack | other"_s)).matchNameDetailed("test.pack").exactSuffix);
+        QVERIFY(!NameMatcher(ws::parseQuery(u".pack | other"_s)).matchPathDetailed(u"F:\\test.pack"_s, false).exactSuffix);
+    }
+
     // The scores the types listed first get (forum #104, #116), in the
     // search over the index: comparable matches go their way, much better
     // ones stay ahead, and a program named just what was typed loses nothing
@@ -10907,6 +10948,9 @@ private slots:
             for (const char* name : {"curl.h", "curl.exe", "curl-config", "libcurl.dll", "tools-helper.exe"})
                 index->add(test, name, 0);
             index->add(test, "tools", EntryFlag::Directory);
+            index->add(test, ".pack.exe", 0);
+            index->add(test, "folder.pack", EntryFlag::Directory);
+            index->add(test, "report.PACK", EntryFlag::LowPriority);
             const EntryId c = index->addRoot("C:");
             const auto aside = static_cast<std::uint8_t>(EntryFlag::Directory | EntryFlag::LowPriority);
             const EntryId system32 = index->add(index->add(c, "Windows", aside), "System32", aside);
@@ -10942,6 +10986,9 @@ private slots:
 
         // Forum #116: "curl" lists curl.exe first, not the folder curl or curl.h.
         for (const Scope scope : {Scope::All, Scope::Files}) {
+            const auto suffix = search(u".pack"_s, scope, programs, KindOrder::FoldersFirst);
+            QCOMPARE(suffix.size(), 3);
+            QCOMPARE(suffix.first(), u"F:\\wsexetest\\report.PACK"_s);
             const QStringList found = search(u"curl"_s, scope, programs);
             QCOMPARE(found.mid(0, 4), (QStringList {exe, systemExe, folder, header}));
             QCOMPARE(found.size(), 6);

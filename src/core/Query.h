@@ -219,6 +219,7 @@ public:
     struct MatchResult {
         int score = -1;
         bool fuzzy = false; // matched only via FZF subsequence (explicit fz: or auto fuzzy)
+        bool exactSuffix = false;
         bool matched() const noexcept { return score >= 0; }
     };
 
@@ -277,6 +278,7 @@ public:
     bool hasExcludedFiles() const noexcept;
     // Matches a full path that is not (necessarily) in the index, e.g. history.
     int matchPath(const QString& fullPath, bool isDir, FileTime modified = 0, FileSize size = kUnknownSize) const;
+    MatchResult matchPathDetailed(const QString& fullPath, bool isDir, FileTime modified = 0, FileSize size = kUnknownSize) const;
     // Matches a bare UTF-8 name with no folders or extension, such as an
     // app's display name: folder terms and ext: never match it.
     int matchName(std::string_view name) const;
@@ -289,6 +291,9 @@ public:
     // The same for a name as Qt holds it, converted only when its length
     // allows it to be one.
     bool isExactName(QStringView name, bool isDir) const;
+    // A single literal such as ".pdf" or ".tar.gz". Other name matches
+    // still qualify, but files ending in the whole literal come first.
+    bool isSuffixQuery() const noexcept { return m_suffixQuery; }
 
 private:
     // matchDetailed() but for ParsedQuery::hiddenFolders.
@@ -296,6 +301,7 @@ private:
         SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const;
 
     bool m_invalid = false;
+    bool m_suffixQuery = false;
     bool m_hasFuzzy = false;
     bool m_filesOnly = false; // ParsedQuery::filesOnly
     std::shared_ptr<const HiddenFolders> m_hidden;

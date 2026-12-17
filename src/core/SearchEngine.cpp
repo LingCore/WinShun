@@ -593,6 +593,7 @@ SearchResults fromHits(const FileIndex& index, const std::vector<NameHit>& hits,
             row.modified = knownTime(index.modified(hit.id));
             row.elsewhere = insideFirst && !hit.inside;
             row.fuzzy = hit.fuzzy;
+            row.exact = hit.exactSuffix;
             if (row.isDir && hit.size != kUnknownSize)
                 row.size = static_cast<std::int64_t>(unpackSize(hit.size));
         }
@@ -904,6 +905,10 @@ void markRecent(SearchResults& results, const QStringList& history)
 SearchResults::iterator exactFirst(SearchResults::iterator begin, SearchResults::iterator end, const NameMatcher& matcher,
     const PreferredTypes& preferred)
 {
+    // A matching stem (".pdf.txt") must not displace a real suffix after
+    // the index or the live directory listing selected the best hits.
+    if (matcher.isSuffixQuery())
+        begin = std::stable_partition(begin, end, [](const SearchResult& r) { return r.exact; });
     const auto exactEnd = std::stable_partition(
         begin, end, [&](const SearchResult& r) { return !r.fuzzy && matcher.isExactName(r.name, r.isDir); });
     if (!preferred.empty()) {
@@ -2661,6 +2666,8 @@ void SearchEngine::runDriveWalk(const Job& job)
             return;
         const FileTime until = trustedUntil();
         std::ranges::stable_sort(batch, [rankBy, until](const Hit& a, const Hit& b) {
+            if (a.row.exact != b.row.exact)
+                return a.row.exact;
             const FileTime ta = sortTime(a.row.modified, until);
             const FileTime tb = sortTime(b.row.modified, until);
             if (rankBy != RankBy::Match && ta != tb) {
@@ -2729,16 +2736,17 @@ void SearchEngine::runDriveWalk(const Job& job)
             return;
         if (!hidden.empty() && !ofType(qpath, isDir, {}, hidden))
             return;
-        int score = matcher.matchPath(qpath, isDir, modified, packedSize);
-        if (score < 0)
+        const auto match = matcher.matchPathDetailed(qpath, isDir, modified, packedSize);
+        if (!match.matched())
             return;
         const int prev = found.fetch_add(1, std::memory_order_relaxed);
         if (prev >= request.limit)
             return;
         if (prev + 1 >= request.limit && !request.countWalk)
             stopWalk.store(true, std::memory_order_relaxed);
-        score -= std::min(depth + 1, 12); // as a name search ranks depth
+        int score = match.score - std::min(depth + 1, 12); // as a name search ranks depth
         SearchResult r;
+        r.exact = rankBy == RankBy::Match && match.exactSuffix;
         r.path = qpath;
         r.name = QString::fromWCharArray(name.data(), static_cast<qsizetype>(name.size()));
         if (preferred && !isDir && preferred->hasName(wtf8::fromUtf16(wtf8::view(r.name))))
