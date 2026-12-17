@@ -369,7 +369,7 @@ struct FilePreview::Loaded {
     int firstMark = -1;
     int lineCount = 0;
     int rows = 0; // Text: lines as shown, long ones wrapped (about)
-    QString markdown; // a Markdown file's source to lay out, and its folder
+    markdownpreview::Document markdownDoc; // virtualized Markdown blocks prepared off the GUI thread
     QUrl markdownBase;
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
@@ -698,11 +698,17 @@ bool FilePreview::selectAll()
         const QStringList rows = m_lines.stringList();
         const int last = static_cast<int>(rows.size()) - 1;
         setSelection(0, 0, last, static_cast<int>(rows[last].size()));
+    } else {
+        QStringList parts;
+        parts.reserve(static_cast<qsizetype>(m_markdownDoc.blocks.size()));
+        for (const markdownpreview::Block& b : m_markdownDoc.blocks) {
+            if (!b.plain.isEmpty())
+                parts.append(b.plain);
+        }
+        const QString joined = parts.join(u'\n');
+        setPickedText(joined.isEmpty() ? allText() : joined);
     }
     emit selectAllRequested();
-    // Without a QML view attached (e.g. unit tests), rendered Markdown still marks all text selected.
-    if (markdownRendered() && m_picked.isEmpty())
-        setPickedText(allText());
     m_selectingAll = false;
     return hasSelection();
 }
@@ -718,6 +724,89 @@ void FilePreview::setPickedText(const QString& text)
         emit selectionChanged();
 }
 
+void FilePreview::setMarkdownSelection(int fromBlock, int fromPos, int toBlock, int toPos,
+    const QString& firstText, const QString& lastText)
+{
+    const int count = static_cast<int>(m_markdownDoc.blocks.size());
+    if (count == 0 || (fromBlock == toBlock && fromPos == toPos)) {
+        setPickedText({});
+        return;
+    }
+    const bool forward = fromBlock < toBlock || (fromBlock == toBlock && fromPos <= toPos);
+    const int first = std::clamp(forward ? fromBlock : toBlock, 0, count - 1);
+    const int last = std::clamp(forward ? toBlock : fromBlock, 0, count - 1);
+    const int startPos = std::max(0, forward ? fromPos : toPos);
+    const int endPos = std::max(0, forward ? toPos : fromPos);
+    if (first == last) {
+        if (!firstText.isEmpty()) {
+            setPickedText(firstText);
+            return;
+        }
+        const QString& plain = m_markdownDoc.blocks[static_cast<std::size_t>(first)].plain;
+        const int a = std::clamp(startPos, 0, static_cast<int>(plain.size()));
+        const int b = std::clamp(endPos, a, static_cast<int>(plain.size()));
+        setPickedText(plain.mid(a, b - a));
+        return;
+    }
+    QStringList parts;
+    parts.reserve(last - first + 1);
+    for (int i = first; i <= last; ++i) {
+        const QString& plain = m_markdownDoc.blocks[static_cast<std::size_t>(i)].plain;
+        QString piece;
+        if (i == first)
+            piece = !firstText.isNull() ? firstText : plain.mid(std::clamp(startPos, 0, static_cast<int>(plain.size())));
+        else if (i == last)
+            piece = !lastText.isNull() ? lastText : plain.left(std::clamp(endPos, 0, static_cast<int>(plain.size())));
+        else
+            piece = plain;
+        if (!piece.isEmpty())
+            parts.append(piece);
+    }
+    setPickedText(parts.join(u'\n'));
+}
+
+int FilePreview::markdownBlockKind(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? static_cast<int>(m_markdownDoc.blocks[static_cast<std::size_t>(index)].kind)
+        : 0;
+}
+
+QString FilePreview::markdownBlockText(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].text
+        : QString();
+}
+
+QUrl FilePreview::markdownBlockImageUrl(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].imageUrl
+        : QUrl();
+}
+
+QSize FilePreview::markdownBlockImageSize(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].imageSize
+        : QSize();
+}
+
+qreal FilePreview::markdownBlockTopGap(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].topGap
+        : 0.0;
+}
+
+qreal FilePreview::markdownBlockBottomGap(int index) const
+{
+    return index >= 0 && index < static_cast<int>(m_markdownDoc.blocks.size())
+        ? m_markdownDoc.blocks[static_cast<std::size_t>(index)].bottomGap
+        : 0.0;
+}
+
 void FilePreview::toggleMarkdownSource()
 {
     s_markdownSource = !s_markdownSource;
@@ -731,6 +820,21 @@ void FilePreview::setMarkdownSource(bool source, std::function<void(bool)> keep)
 {
     s_markdownSource = source;
     s_keepMarkdownSource = std::move(keep);
+}
+
+bool FilePreview::styleMarkdownBlock(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
+    const QColor& rule, const QColor& page, qreal line) const
+{
+    if (document && document->textDocument() && width > 0)
+        return markdownpreview::styleBlock(*document->textDocument(), m_markdownBase, width, m_markdownDoc.imageSizes,
+            link, code, rule, page, line);
+    return false;
+}
+
+void FilePreview::resizeMarkdownBlockImages(QQuickTextDocument* document, qreal width) const
+{
+    if (document && document->textDocument() && width > 0)
+        markdownpreview::resizeBlockImages(*document->textDocument(), m_markdownBase, width, m_markdownDoc.imageSizes);
 }
 
 void FilePreview::styleMarkdown(QQuickTextDocument* document, qreal width, const QColor& link, const QColor& code,
@@ -874,7 +978,7 @@ void FilePreview::close()
     m_spans.clear();
     m_marks.clear();
     m_firstMarkRow = -1;
-    m_markdown.clear();
+    m_markdownDoc = {};
     m_textInteracted = false;
     m_pointerInText = false;
     setSelection(0, 0, 0, 0);
@@ -1270,8 +1374,8 @@ void FilePreview::load(const Item& item, bool followed)
                     step("its lines and their colours");
                     const int count = split(head.text, *loaded);
                     if (language == syntax::Language::Markdown && head.text.size() <= markdownpreview::kMostChars) {
-                        loaded->markdown = markdownpreview::withoutRemoteImages(head.text);
                         loaded->markdownBase = QUrl::fromLocalFile(QFileInfo(path).absolutePath() + u'/');
+                        loaded->markdownDoc = markdownpreview::prepare(head.text, loaded->markdownBase);
                     }
                     QString encoding;
                     switch (head.encoding) {
@@ -1402,7 +1506,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_spans = loaded->spans;
     m_marks = loaded->marks;
     m_firstMarkRow = loaded->firstMark;
-    m_markdown = loaded->markdown;
+    m_markdownDoc = std::move(loaded->markdownDoc);
     m_markdownBase = loaded->markdownBase;
     ++m_revision;
     m_textInteracted = false;
@@ -1437,7 +1541,7 @@ void FilePreview::showReading()
     m_shown = m_item;
     m_source = m_item.path;
     m_kind = Loading;
-    m_markdown.clear();
+    m_markdownDoc = {};
     m_plain = Formatted;
     m_plainNote.clear();
     m_message.clear();

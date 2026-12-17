@@ -170,6 +170,11 @@ add_test(NAME tst_previewinteractions COMMAND WinShun --preview-results
     "${CMAKE_CURRENT_BINARY_DIR}/preview-interactions" --preview-interactions)
 set_tests_properties(tst_previewinteractions PROPERTIES TIMEOUT 40)
 
+winshun_test(tst_markdownpreview
+    SOURCES app/MarkdownPreview.cpp app/MarkdownPreview.h
+    INCLUDES app
+    LIBRARIES Qt6::Gui)
+
 # A preview handler whose program has gone (Word closed behind Win顺's back) is
 # started again: a handler of the test's own, served by a second process.
 winshun_test(tst_previewhost
