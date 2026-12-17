@@ -144,6 +144,11 @@ struct NameSearchOutput {
 NameSearchOutput searchNames(const FileIndex& index, const NameMatcher& matcher, const NameSearchOptions& options,
     WorkerPool& pool, const std::function<bool()>& isCancelled);
 
+// Prebuilds SearchAccel ahead of the first search (e.g. while the launcher opens
+// after IdleTrim). Single-flight per FileIndex; no-op when already warm or ineligible.
+// Caller holds index.readLock() or index.longReadLock().
+bool warmSearchAccel(const FileIndex& index, WorkerPool& pool = WorkerPool::sharedNamesPool());
+
 struct NewestOptions {
     std::size_t limit = 5;
     // The folders those files are in instead, each once (a folder's own time

@@ -367,6 +367,7 @@ public:
         std::size_t intern = 0;
         std::size_t privateChunks = 0;
         std::size_t mappedFiles = 0;
+        std::size_t hotMappedFiles = 0;
         std::size_t mappingFailures = 0;
     };
     MemoryUse memoryUse() const noexcept;
@@ -400,6 +401,8 @@ public:
     static constexpr std::size_t kAccelMaxTail = 8192;
     static constexpr std::size_t kAccelMaxMoved = 4096;
     bool accelEligible() const noexcept;
+    bool hasSearchAccel() const noexcept { return m_hasAccel.load(std::memory_order_acquire); }
+    std::mutex& accelBuildMutex() const noexcept { return m_accelBuildMutex; }
     std::shared_ptr<const SearchAccel> cachedSearchAccel(std::vector<EntryId>& movedOut, std::uint64_t& trimEpochOut) const;
     std::shared_ptr<const SearchAccel> installSearchAccel(
         std::shared_ptr<const SearchAccel> accel, std::uint64_t trimEpoch, std::vector<EntryId>& movedOut) const;
@@ -723,6 +726,7 @@ private:
     bool m_foldersMoved = false;
     std::mutex m_changesTaking; // one caller at a time
     // Lazily built derived read caches (freed by trimCaches() and compact()).
+    mutable std::mutex m_accelBuildMutex;
     mutable std::mutex m_cacheMutex;
     mutable std::uint64_t m_trimEpoch = 0;
     mutable std::atomic<bool> m_hasAccel {false};

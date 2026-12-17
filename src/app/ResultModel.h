@@ -217,9 +217,11 @@ signals:
     void elsewhereRowChanged();
 
 private:
+    struct Cache;
     // SizeRole's text; `work` false: never starts a folder's size (widestText).
     QString sizeCell(const SearchResult& r, bool work) const;
     QString switchTitle(const SearchResult& r) const; // a switch row's title when it is not its name, else empty
+    const QDateTime& cachedNow() const;
     void keepSelectionInList(); // after rows went away
     void findElsewhere(); // after rows changed: elsewhereRow
     int m_elsewhereRow = -1;
@@ -237,6 +239,9 @@ private:
     bool m_folderSizesEnabled = false;
     bool m_sizesKept = false;
     std::unique_ptr<FolderSizes> m_folderSizes;
+    std::unique_ptr<Cache> m_cache;
+    mutable QDateTime m_cachedNow;
+    mutable std::uint64_t m_cachedNowTick = 0;
 };
 
 } // namespace ws

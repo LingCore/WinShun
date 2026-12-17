@@ -36,6 +36,9 @@
 
 #include <algorithm>
 #include <optional>
+#include <vector>
+
+#include <windows.h>
 
 using namespace Qt::StringLiterals;
 
@@ -76,108 +79,174 @@ void mergeRanges(QList<std::pair<qsizetype, qsizetype>>& ranges)
     ranges = std::move(merged);
 }
 
-bool isWordInitialsHighlight(const QString& name, const QString& term)
+struct CompiledHighlightTerm {
+    QString term;
+    std::string foldedUtf8;
+    std::size_t patChars = 0;
+    pinyin::Matcher pinyinMatcher;
+    bool explicitFuzzy = false;
+    bool eligibleAutoFuzzy = false;
+    bool canWordInitials = false;
+};
+
+std::vector<CompiledHighlightTerm> compileHighlightTerms(const QStringList& terms, const QStringList& fuzzyTerms)
 {
-    if (term.size() < 2 || term.size() > 12)
-        return false;
-    const std::string folded = text::foldAscii(wtf8::fromUtf16(wtf8::view(term)));
-    return text::wordInitialsMatch(wtf8::fromUtf16(wtf8::view(name)), folded);
+    QStringList longestFirst = terms;
+    std::ranges::stable_sort(longestFirst, std::ranges::greater {}, &QString::size);
+    std::vector<CompiledHighlightTerm> out;
+    out.reserve(static_cast<std::size_t>(longestFirst.size()));
+    for (const QString& term : std::as_const(longestFirst)) {
+        if (term.isEmpty())
+            continue;
+        std::string foldedUtf8 = text::foldAscii(wtf8::fromUtf16(wtf8::view(term)));
+        const std::size_t patChars = fuzzy::codePointCount(foldedUtf8);
+        pinyin::Matcher matcher(foldedUtf8);
+        const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
+        const bool eligibleAutoFuzzy = fuzzy::isEligibleAutoTerm(foldedUtf8);
+        const bool canWordInitials = term.size() >= 2 && term.size() <= 12;
+        out.push_back(CompiledHighlightTerm {
+            .term = term,
+            .foldedUtf8 = std::move(foldedUtf8),
+            .patChars = patChars,
+            .pinyinMatcher = std::move(matcher),
+            .explicitFuzzy = explicitFuzzy,
+            .eligibleAutoFuzzy = eligibleAutoFuzzy,
+            .canWordInitials = canWordInitials,
+        });
+    }
+    return out;
 }
 
-bool passesAutoFuzzyName(const QString& name, const QString& term)
+bool passesAutoFuzzyCompiled(const QString& name, const CompiledHighlightTerm& c, std::string& utf8Name)
 {
-    const std::string utf8Name = wtf8::fromUtf16(wtf8::view(name));
-    const std::string utf8Term = text::foldAscii(wtf8::fromUtf16(wtf8::view(term)));
-    const std::size_t patChars = fuzzy::codePointCount(utf8Term);
-    if (!fuzzy::isEligibleAutoTerm(utf8Term))
+    if (!c.eligibleAutoFuzzy)
         return false;
-    const auto matched = fuzzy::match(utf8Name, utf8Term);
-    return matched && fuzzy::passesAutoThreshold(matched->score, patChars);
+    if (utf8Name.empty())
+        utf8Name = wtf8::fromUtf16(wtf8::view(name));
+    const auto score = fuzzy::matchScore(utf8Name, c.foldedUtf8);
+    return score && fuzzy::passesAutoThreshold(*score, c.patChars);
 }
 
 // Where the terms are in a name: as they are, read as pinyin ("bg" for 报告),
 // or as discrete FZF character positions when the row/term matched fuzzily
 // (or via word initials such as "hsm" -> HiBit Startup Manager.exe). The
 // longest first, so a short word does not take its place (placeToMark).
-QList<std::pair<qsizetype, qsizetype>> nameMatches(const QString& name, const QStringList& terms,
-    bool rowFuzzy = false, const QStringList& fuzzyTerms = {}, bool allowInitials = false)
+elide::Ranges compiledNameMatches(const QString& name, const std::vector<CompiledHighlightTerm>& terms,
+    bool rowFuzzy = false, bool useFuzzy = true, bool allowInitials = false)
 {
-    QList<std::pair<qsizetype, qsizetype>> ranges;
-    QStringList longestFirst = terms;
-    std::ranges::stable_sort(longestFirst, std::ranges::greater {}, &QString::size);
-    for (const QString& term : std::as_const(longestFirst)) {
-        if (term.isEmpty())
-            continue;
-        const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
-        const qsizetype i = placeToMark(name, term, ranges);
+    elide::Ranges ranges;
+    if (terms.empty() || name.isEmpty())
+        return ranges;
+    std::string utf8Name;
+    const std::u16string_view nameView = wtf8::view(name);
+    for (const CompiledHighlightTerm& c : terms) {
+        const bool explicitFuzzy = useFuzzy && c.explicitFuzzy;
+        const qsizetype i = placeToMark(name, c.term, ranges);
         if (i >= 0) {
-            ranges.append({i, term.size()});
+            ranges.append({i, c.term.size()});
             continue;
         }
         if (!explicitFuzzy) {
-            const pinyin::Matcher matcher(term.toLower().toStdString());
-            if (const auto span = matcher.findUtf16(wtf8::view(name))) {
-                ranges.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
-                continue;
+            if (c.pinyinMatcher.valid()) {
+                if (const auto span = c.pinyinMatcher.findUtf16(nameView)) {
+                    ranges.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
+                    continue;
+                }
             }
-            if (allowInitials && isWordInitialsHighlight(name, term)) {
-                ranges.append(fuzzy::highlightRanges(name, term));
-                continue;
+            if (allowInitials && c.canWordInitials) {
+                if (utf8Name.empty())
+                    utf8Name = wtf8::fromUtf16(nameView);
+                if (text::wordInitialsMatch(utf8Name, c.foldedUtf8)) {
+                    ranges.append(fuzzy::highlightRanges(name, c.term));
+                    continue;
+                }
             }
-            if (rowFuzzy && passesAutoFuzzyName(name, term))
-                ranges.append(fuzzy::highlightRanges(name, term));
+            if (rowFuzzy && passesAutoFuzzyCompiled(name, c, utf8Name))
+                ranges.append(fuzzy::highlightRanges(name, c.term));
             continue;
         }
-        ranges.append(fuzzy::highlightRanges(name, term));
+        ranges.append(fuzzy::highlightRanges(name, c.term));
     }
     mergeRanges(ranges);
     return ranges;
 }
 
-// Whether a name has a term (see nameMatches).
-bool nameHas(const QString& name, const QString& term, bool rowFuzzy = false, const QStringList& fuzzyTerms = {})
+// Whether a name has a term (see compiledNameMatches).
+bool compiledNameHas(const QString& name, const CompiledHighlightTerm& c, bool rowFuzzy, std::string& utf8Name)
 {
-    if (name.contains(term, Qt::CaseInsensitive))
+    if (name.contains(c.term, Qt::CaseInsensitive))
         return true;
-    const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
-    if (explicitFuzzy)
-        return !fuzzy::highlightRanges(name, term).isEmpty();
-    if (pinyin::Matcher(term.toLower().toStdString()).findUtf16(wtf8::view(name)).has_value())
+    if (c.explicitFuzzy)
+        return !fuzzy::highlightRanges(name, c.term).isEmpty();
+    if (c.pinyinMatcher.valid() && c.pinyinMatcher.findUtf16(wtf8::view(name)).has_value())
         return true;
-    return rowFuzzy && passesAutoFuzzyName(name, term);
+    return rowFuzzy && passesAutoFuzzyCompiled(name, c, utf8Name);
 }
 
 // Where the terms a name lacks are in its folder, found there ("弯管机" in
 // F:\模型\3轴弯管机模型): as they are, or as pinyin in a folder's name.
-QList<std::pair<qsizetype, qsizetype>> folderMatches(
-    const QString& name, const QString& folder, const QStringList& terms, bool rowFuzzy = false,
-    const QStringList& fuzzyTerms = {})
+elide::Ranges compiledFolderMatches(
+    const QString& name, const QString& folder, const std::vector<CompiledHighlightTerm>& terms, bool rowFuzzy = false)
 {
-    QList<std::pair<qsizetype, qsizetype>> ranges;
-    for (const QString& term : terms) {
-        if (nameHas(name, term, rowFuzzy, fuzzyTerms))
+    elide::Ranges ranges;
+    if (terms.empty() || folder.isEmpty())
+        return ranges;
+    std::string utf8Name;
+    const std::u16string_view all = wtf8::view(folder);
+    for (const CompiledHighlightTerm& c : terms) {
+        if (compiledNameHas(name, c, rowFuzzy, utf8Name))
             continue;
         bool found = false;
-        for (qsizetype i = folder.indexOf(term, 0, Qt::CaseInsensitive); i >= 0;
-            i = folder.indexOf(term, i + term.size(), Qt::CaseInsensitive)) {
-            ranges.append({i, term.size()});
+        for (qsizetype i = folder.indexOf(c.term, 0, Qt::CaseInsensitive); i >= 0;
+            i = folder.indexOf(c.term, i + c.term.size(), Qt::CaseInsensitive)) {
+            ranges.append({i, c.term.size()});
             found = true;
         }
-        const pinyin::Matcher matcher(term.toLower().toStdString());
-        if (found || !matcher.valid())
+        if (found || !c.pinyinMatcher.valid())
             continue;
-        const std::u16string_view all = wtf8::view(folder);
         for (qsizetype from = 0; from < folder.size();) {
             qsizetype to = folder.indexOf(u'\\', from);
             if (to < 0)
                 to = folder.size();
-            if (const auto span = matcher.findUtf16(all.substr(from, to - from)))
+            if (const auto span = c.pinyinMatcher.findUtf16(all.substr(from, to - from)))
                 ranges.append({from + static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
             from = to + 1;
         }
     }
-    std::sort(ranges.begin(), ranges.end());
+    if (ranges.size() > 1)
+        std::sort(ranges.begin(), ranges.end());
     return ranges;
+}
+
+QString formatYmdHm(std::uint32_t secs)
+{
+    if (knownTime(secs) == 0)
+        return {};
+    const std::uint64_t ticks = (static_cast<std::uint64_t>(secs) + 11'644'473'600ull) * 10'000'000ull;
+    FILETIME ft {static_cast<DWORD>(ticks & 0xFFFF'FFFFu), static_cast<DWORD>(ticks >> 32)};
+    SYSTEMTIME utc {};
+    SYSTEMTIME local {};
+    if (!::FileTimeToSystemTime(&ft, &utc) || !::SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local))
+        return QDateTime::fromSecsSinceEpoch(secs).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
+    char16_t buf[16];
+    const auto put2 = [](char16_t* dst, unsigned v) noexcept {
+        dst[0] = static_cast<char16_t>(u'0' + (v / 10) % 10);
+        dst[1] = static_cast<char16_t>(u'0' + v % 10);
+    };
+    const unsigned y = local.wYear;
+    buf[0] = static_cast<char16_t>(u'0' + (y / 1000) % 10);
+    buf[1] = static_cast<char16_t>(u'0' + (y / 100) % 10);
+    buf[2] = static_cast<char16_t>(u'0' + (y / 10) % 10);
+    buf[3] = static_cast<char16_t>(u'0' + y % 10);
+    buf[4] = u'-';
+    put2(buf + 5, local.wMonth);
+    buf[7] = u'-';
+    put2(buf + 8, local.wDay);
+    buf[10] = u' ';
+    put2(buf + 11, local.wHour);
+    buf[13] = u':';
+    put2(buf + 14, local.wMinute);
+    return QString(reinterpret_cast<const QChar*>(buf), 16);
 }
 
 // A web search's row reads 在 GitHub 中搜索“WinShun”; `words`: where they are in it.
@@ -311,8 +380,47 @@ QString clockText(int minutesAfterMidnight)
 
 } // namespace
 
+struct ResultModel::Cache {
+    struct Row {
+        bool nameReady = false;
+        bool folderReady = false;
+        elide::Ranges nameRanges;
+        elide::Ranges folderRanges;
+    };
+
+    std::vector<CompiledHighlightTerm> terms;
+    std::vector<Row> rows;
+
+    const elide::Ranges& nameMatchesFor(int row, const SearchResult& r)
+    {
+        static const elide::Ranges kEmpty;
+        if (terms.empty() || row < 0 || static_cast<std::size_t>(row) >= rows.size())
+            return kEmpty;
+        Row& slot = rows[static_cast<std::size_t>(row)];
+        if (!slot.nameReady) {
+            slot.nameRanges = compiledNameMatches(r.name, terms, r.fuzzy, true, true);
+            slot.nameReady = true;
+        }
+        return slot.nameRanges;
+    }
+
+    const elide::Ranges& folderMatchesFor(int row, const SearchResult& r)
+    {
+        static const elide::Ranges kEmpty;
+        if (terms.empty() || r.isApp() || r.line > 0 || row < 0 || static_cast<std::size_t>(row) >= rows.size())
+            return kEmpty;
+        Row& slot = rows[static_cast<std::size_t>(row)];
+        if (!slot.folderReady) {
+            slot.folderRanges = compiledFolderMatches(r.name, parentFolder(r.path), terms, r.fuzzy);
+            slot.folderReady = true;
+        }
+        return slot.folderRanges;
+    }
+};
+
 ResultModel::ResultModel(QObject* parent)
     : QAbstractListModel(parent)
+    , m_cache(std::make_unique<Cache>())
 {
     // Store apps' logos come in a light and a dark variant; sites' icons may sit on a plate.
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
@@ -488,9 +596,20 @@ QString ResultModel::iconFor(const SearchResult& r)
     return FileIconProvider::appIconUrl(appIdOf(r.path), r.isPackagedApp(), dark);
 }
 
+const QDateTime& ResultModel::cachedNow() const
+{
+    const std::uint64_t tick = ::GetTickCount64();
+    if (!m_cachedNow.isValid() || tick - m_cachedNowTick >= 1000) {
+        m_cachedNow = QDateTime::currentDateTime();
+        m_cachedNowTick = tick;
+    }
+    return m_cachedNow;
+}
+
 QVariant ResultModel::data(const QModelIndex& index, int role) const
 {
-    const SearchResult* r = at(index.row());
+    const int row = index.row();
+    const SearchResult* r = at(row);
     if (!r)
         return {};
     switch (role) {
@@ -502,29 +621,34 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return r->isWeb() && !r->words.isEmpty() ? webSearchTitle(*r) : r->name;
     case NameHtmlRole: {
         if (r->suggestion) // what was typed stands out in it, as in a file's name
-            return highlighted(r->words, nameMatches(r->words, m_highlights), m_highlightColor, elide::boldWeight(m_highlightWeight));
+            return highlighted(r->words, compiledNameMatches(r->words, m_cache->terms, false, false, false),
+                m_highlightColor, elide::boldWeight(m_highlightWeight));
         if (const QString title = switchTitle(*r); !title.isEmpty())
-            return highlighted(title, nameMatches(title, m_highlights), m_highlightColor, elide::boldWeight(m_highlightWeight));
+            return highlighted(title, compiledNameMatches(title, m_cache->terms, false, false, false),
+                m_highlightColor, elide::boldWeight(m_highlightWeight));
         if (r->isWeb() && !r->words.isEmpty()) { // the words stand out, whatever the query's terms
             std::pair<qsizetype, qsizetype> words;
             const QString title = webSearchTitle(*r, &words);
             return highlighted(title, {words}, m_highlightColor, elide::boldWeight(m_highlightWeight));
         }
-        auto matches = nameMatches(r->name, m_highlights, r->fuzzy, m_fuzzyHighlights, true);
+        const elide::Ranges& cached = m_cache->nameMatchesFor(row, *r);
         // An app the one letter typed brought back (searchApps, GitHub
         // #292): the character that starts with it.
-        if (matches.isEmpty() && r->isApp() && m_highlights.size() == 1 && m_highlights.front().size() == 1) {
+        if (cached.isEmpty() && r->isApp() && m_highlights.size() == 1 && m_highlights.front().size() == 1) {
             const char16_t letter = m_highlights.front().front().toLower().unicode();
             if (const auto span = letter < 0x80 ? pinyin::findInitialUtf16(wtf8::view(r->name), static_cast<char>(letter)) : std::nullopt)
-                matches.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
+                return highlighted(r->name, {{static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)}},
+                    m_highlightColor, elide::boldWeight(m_highlightWeight));
         }
-        return highlighted(r->name, matches, m_highlightColor, elide::boldWeight(m_highlightWeight));
+        return highlighted(r->name, cached, m_highlightColor, elide::boldWeight(m_highlightWeight));
     }
     case NameMatchesRole: {
         QVariantList out;
         if (r->isApp()) // short names; a web search's title is its own
             return out;
-        for (const auto& [start, length] : nameMatches(r->name, m_highlights, r->fuzzy, m_fuzzyHighlights, true))
+        const elide::Ranges& ranges = m_cache->nameMatchesFor(row, *r);
+        out.reserve(ranges.size() * 2);
+        for (const auto& [start, length] : ranges)
             out << start << length;
         return out;
     }
@@ -607,13 +731,13 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case SelectedRole:
         return m_selected.contains(r->path);
     case ModifiedRole:
-        return r->isApp() && !r->isPlugin() && r->clipId == 0 ? QString() : modifiedText(r->modified, QDateTime::currentDateTime(), m_showModifiedTime);
+        return r->isApp() && !r->isPlugin() && r->clipId == 0 ? QString() : modifiedText(r->modified, cachedNow(), m_showModifiedTime);
     case ModifiedFullRole:
         return r->isApp() && !r->isPlugin() && r->clipId == 0 ? QString() : modifiedFullText(r->modified);
     case ModifiedDateRole:
-        if ((r->isApp() && !r->isPlugin() && r->clipId == 0) || knownTime(r->modified) == 0)
+        if (r->isApp() && !r->isPlugin() && r->clipId == 0)
             return QString();
-        return QDateTime::fromSecsSinceEpoch(r->modified).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
+        return formatYmdHm(r->modified);
     case SizeRole:
         return sizeCell(*r, true);
     case OfflineRole:
@@ -627,8 +751,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case PresentationRole:
         return r->isPlugin() && r->plugin ? r->plugin->presentation : QString();
     case CreatedDateRole:
-        return knownTime(r->created) == 0 ? QString()
-            : QDateTime::fromSecsSinceEpoch(r->created).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
+        return formatYmdHm(r->created);
     case TypeNameRole:
         return resultType(*r);
     case FolderNameRole:
@@ -649,7 +772,9 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         QVariantList out;
         if (r->isApp() || r->line > 0) // a content match has every term in the file
             return out;
-        for (const auto& [start, length] : folderMatches(r->name, parentFolder(r->path), m_highlights, r->fuzzy, m_fuzzyHighlights))
+        const elide::Ranges& ranges = m_cache->folderMatchesFor(row, *r);
+        out.reserve(ranges.size() * 2);
+        for (const auto& [start, length] : ranges)
             out << start << length;
         return out;
     }
@@ -814,13 +939,6 @@ qreal ResultModel::widestText(const QString& column, const QFont& font, int maxR
         }
         return extra;
     };
-    const auto flatRanges = [](const QVariant& pairs) { // NameMatchesRole, FolderMatchesRole: start, length, start, length…
-        QList<std::pair<qsizetype, qsizetype>> ranges;
-        const QVariantList flat = pairs.toList();
-        for (qsizetype i = 0; i + 1 < flat.size(); i += 2)
-            ranges.append({flat[i].toLongLong(), flat[i + 1].toLongLong()});
-        return ranges;
-    };
     qreal widest = 0;
     const int rows = std::min(count(), maxRows);
     for (int i = 0; i < rows; ++i) {
@@ -830,10 +948,10 @@ qreal ResultModel::widestText(const QString& column, const QFont& font, int maxR
             const QModelIndex row = index(i);
             const QString text = data(row, *role).toString();
             width = metrics.horizontalAdvance(text);
-            if (*role == NameRole)
-                width += boldExtra(text, flatRanges(data(row, NameMatchesRole)));
+            if (*role == NameRole && !r->isApp())
+                width += boldExtra(text, m_cache->nameMatchesFor(i, *r));
             else if (*role == FolderRole)
-                width += boldExtra(text, flatRanges(data(row, FolderMatchesRole)));
+                width += boldExtra(text, m_cache->folderMatchesFor(i, *r));
         } else if (column == u"size")
             width = metrics.horizontalAdvance(sizeCell(*r, false)); // folders not worked out yet are left out: nothing here starts that work
         else if (column == u"match") {
@@ -871,67 +989,112 @@ QString ResultModel::elidedHtml(
     const QString& text, const QVariantList& matches, qreal width, const QFont& font, const QColor& color, int weight)
 {
     elide::Ranges ranges;
-    for (qsizetype i = 0; i + 1 < matches.size(); i += 2) {
-        const qsizetype start = matches[i].toLongLong();
-        const qsizetype length = matches[i + 1].toLongLong();
-        if (start >= 0 && length > 0 && start + length <= text.size())
-            ranges.append({start, length});
+    if (!matches.isEmpty()) {
+        ranges.reserve(matches.size() / 2);
+        for (qsizetype i = 0; i + 1 < matches.size(); i += 2) {
+            const qsizetype start = matches[i].toLongLong();
+            const qsizetype length = matches[i + 1].toLongLong();
+            if (start >= 0 && length > 0 && start + length <= text.size())
+                ranges.append({start, length});
+        }
     }
     if (!ranges.isEmpty())
         diagnostics::watchHighlightFont(font); // GitHub #70: the highlights drawn as other characters
-    return elide::shortenedHtml(text, ranges, width, font, color, elide::boldWeight(weight));
+    return elide::shortenedHtml(text, std::move(ranges), width, font, color, elide::boldWeight(weight));
 }
 
 QString ResultModel::highlightedHtml(const QString& text, const QVariantList& matches, const QColor& color, int weight)
 {
     elide::Ranges ranges;
-    for (qsizetype i = 0; i + 1 < matches.size(); i += 2) {
-        const qsizetype start = matches[i].toLongLong();
-        const qsizetype length = matches[i + 1].toLongLong();
-        if (start >= 0 && length > 0 && start + length <= text.size())
-            ranges.append({start, length});
+    if (!matches.isEmpty()) {
+        ranges.reserve(matches.size() / 2);
+        for (qsizetype i = 0; i + 1 < matches.size(); i += 2) {
+            const qsizetype start = matches[i].toLongLong();
+            const qsizetype length = matches[i + 1].toLongLong();
+            if (start >= 0 && length > 0 && start + length <= text.size())
+                ranges.append({start, length});
+        }
     }
-    return elide::highlighted(text, ranges, color, elide::boldWeight(weight));
+    return elide::highlighted(text, std::move(ranges), color, elide::boldWeight(weight));
 }
 
 void ResultModel::assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights)
 {
     if (m_folderSizes && !m_sizesKept) m_folderSizes->reset();
+    m_cachedNow = QDateTime::currentDateTime();
+    m_cachedNowTick = ::GetTickCount64();
     const int oldCount = count();
     const int newCount = static_cast<int>(items.size());
     const int common = std::min(oldCount, newCount);
 
-    // Rows present before and after: overwrite in place. The name HTML of
-    // every row depends on the highlights.
-    int first = -1;
-    int last = -1;
-    if ((highlights != m_highlights || fuzzyHighlights != m_fuzzyHighlights) && common > 0) {
-        first = 0;
-        last = common - 1;
+    const bool highlightsChanged = highlights != m_highlights || fuzzyHighlights != m_fuzzyHighlights;
+    if (highlightsChanged) {
+        m_highlights = std::move(highlights);
+        m_fuzzyHighlights = std::move(fuzzyHighlights);
+        m_cache->terms = compileHighlightTerms(m_highlights, m_fuzzyHighlights);
     }
-    m_highlights = std::move(highlights);
-    m_fuzzyHighlights = std::move(fuzzyHighlights);
+
+    // Rows present before and after: overwrite only those whose item changed.
+    // Rows whose item stayed identical only emit the roles that depend on the
+    // new highlights (or folder sizes), keeping the remaining ~46 delegate
+    // bindings untouched while typing.
+    std::vector<std::uint8_t> itemChanged(static_cast<std::size_t>(common), 0);
+    bool anyItemChanged = false;
     for (int i = 0; i < common; ++i) {
-        if (m_items[i] == items[i])
+        if (m_items[i] == items[i]) {
+            if (highlightsChanged) {
+                m_cache->rows[static_cast<std::size_t>(i)].nameReady = false;
+                m_cache->rows[static_cast<std::size_t>(i)].folderReady = false;
+            }
             continue;
+        }
         m_items[i] = std::move(items[i]);
-        if (first < 0)
-            first = i;
-        last = std::max(last, i);
+        m_cache->rows[static_cast<std::size_t>(i)] = {};
+        itemChanged[static_cast<std::size_t>(i)] = 1;
+        anyItemChanged = true;
     }
-    if (first >= 0)
-        emit dataChanged(index(first), index(last));
-    else if (m_folderSizesEnabled && common > 0)
-        emit dataChanged(index(0), index(common - 1), {SizeRole});
+    if (anyItemChanged) {
+        for (int i = 0; i < common;) {
+            if (!itemChanged[static_cast<std::size_t>(i)]) {
+                ++i;
+                continue;
+            }
+            int end = i;
+            while (end + 1 < common && itemChanged[static_cast<std::size_t>(end + 1)])
+                ++end;
+            emit dataChanged(index(i), index(end));
+            i = end + 1;
+        }
+    }
+    if (common > 0 && (highlightsChanged || m_folderSizesEnabled)) {
+        QList<int> roles;
+        if (highlightsChanged)
+            roles = {NameHtmlRole, NameMatchesRole, FolderMatchesRole};
+        if (m_folderSizesEnabled)
+            roles.append(SizeRole);
+        for (int i = 0; i < common;) {
+            if (itemChanged[static_cast<std::size_t>(i)]) {
+                ++i;
+                continue;
+            }
+            int end = i;
+            while (end + 1 < common && !itemChanged[static_cast<std::size_t>(end + 1)])
+                ++end;
+            emit dataChanged(index(i), index(end), roles);
+            i = end + 1;
+        }
+    }
 
     if (newCount > oldCount) {
         beginInsertRows({}, oldCount, newCount - 1);
         for (int i = oldCount; i < newCount; ++i)
             m_items.append(std::move(items[i]));
+        m_cache->rows.resize(static_cast<std::size_t>(newCount));
         endInsertRows();
     } else if (newCount < oldCount) {
         beginRemoveRows({}, newCount, oldCount - 1);
         m_items.resize(newCount);
+        m_cache->rows.resize(static_cast<std::size_t>(newCount));
         endRemoveRows();
     }
     if (newCount != oldCount)
@@ -945,6 +1108,7 @@ void ResultModel::update(int row, const SearchResult& item)
     if (row < 0 || row >= count() || m_items[row] == item)
         return;
     m_items[row] = item;
+    m_cache->rows[static_cast<std::size_t>(row)] = {};
     emit dataChanged(index(row), index(row));
     findElsewhere();
 }
@@ -955,6 +1119,7 @@ void ResultModel::append(const SearchResults& items)
         return;
     beginInsertRows({}, count(), count() + static_cast<int>(items.size()) - 1);
     m_items.append(items);
+    m_cache->rows.resize(static_cast<std::size_t>(m_items.size()));
     endInsertRows();
     emit countChanged();
     findElsewhere();
@@ -965,6 +1130,7 @@ void ResultModel::insert(int row, const SearchResult& item)
     row = std::clamp(row, 0, count());
     beginInsertRows({}, row, row);
     m_items.insert(row, item);
+    m_cache->rows.insert(m_cache->rows.begin() + row, Cache::Row {});
     endInsertRows();
     emit countChanged();
     findElsewhere();
@@ -977,6 +1143,7 @@ bool ResultModel::remove(const QString& path)
         return false;
     beginRemoveRows({}, row, row);
     m_items.removeAt(row);
+    m_cache->rows.erase(m_cache->rows.begin() + row);
     endRemoveRows();
     emit countChanged();
     keepSelectionInList();
@@ -991,6 +1158,7 @@ void ResultModel::removeRange(int row, int rows)
         return;
     beginRemoveRows({}, row, row + rows - 1);
     m_items.remove(row, rows);
+    m_cache->rows.erase(m_cache->rows.begin() + row, m_cache->rows.begin() + row + rows);
     endRemoveRows();
     emit countChanged();
     keepSelectionInList();
@@ -1025,6 +1193,7 @@ int ResultModel::removeAll(const QSet<QString>& paths)
             --start;
         beginRemoveRows({}, start, row);
         m_items.remove(start, row - start + 1);
+        m_cache->rows.erase(m_cache->rows.begin() + start, m_cache->rows.begin() + row + 1);
         endRemoveRows();
         removed += row - start + 1;
         row = start - 1;
@@ -1068,20 +1237,22 @@ QString ResultModel::modifiedText(std::uint32_t modified, const QDateTime& now, 
     const QDateTime when = QDateTime::fromSecsSinceEpoch(modified).toLocalTime();
     const QDate day = when.date();
     const qint64 daysAgo = day.daysTo(now.date());
-    const QString time = locale.toString(when.time(), QLocale::ShortFormat);
     if (daysAgo < 0)
         return locale.toString(when, QLocale::ShortFormat); // ahead of the clock: no guessing
-    if (daysAgo == 0)
-        return tr("今天 %1").arg(time);
-    if (daysAgo == 1)
-        return tr("昨天 %1").arg(time);
-    if (daysAgo < 7)
+    if (daysAgo < 7) {
+        const QString time = locale.toString(when.time(), QLocale::ShortFormat);
+        if (daysAgo == 0)
+            return tr("今天 %1").arg(time);
+        if (daysAgo == 1)
+            return tr("昨天 %1").arg(time);
         return locale.dayName(day.dayOfWeek(), QLocale::ShortFormat) + u' ' + time;
+    }
+    const QString time = withTime ? u' ' + locale.toString(when.time(), QLocale::ShortFormat) : QString();
     //: A date this year, as QLocale::toString formats it: "Oct 3"
     if (day.year() == now.date().year())
-        return locale.toString(day, tr("M月d日")) + (withTime ? u' ' + time : QString());
+        return locale.toString(day, tr("M月d日")) + time;
     //: An earlier date, as QLocale::toString formats it: "Mar 5, 2024"
-    return locale.toString(day, tr("yyyy年M月d日")) + (withTime ? u' ' + time : QString());
+    return locale.toString(day, tr("yyyy年M月d日")) + time;
 }
 
 QString ResultModel::modifiedFullText(std::uint32_t modified)

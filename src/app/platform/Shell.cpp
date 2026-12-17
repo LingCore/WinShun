@@ -1619,8 +1619,25 @@ void rename(const QString& path, const QString& newName, HWND owner, std::functi
 
 bool canRunAsAdministrator(const QString& path)
 {
-    static const QStringList kRunnable {u"exe"_s, u"bat"_s, u"cmd"_s, u"msi"_s, u"ps1"_s, u"lnk"_s, u"com"_s};
-    return kRunnable.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive);
+    const QStringView view(path);
+    qsizetype nameStart = 0;
+    for (qsizetype i = view.size(); i-- > 0;) {
+        const char16_t c = view[i].unicode();
+        if (c == u'\\' || c == u'/') {
+            nameStart = i + 1;
+            break;
+        }
+    }
+    const qsizetype dot = view.lastIndexOf(u'.');
+    if (dot <= nameStart || dot + 4 != view.size())
+        return false;
+    const QStringView ext = view.sliced(dot + 1, 3);
+    static constexpr QStringView kRunnable[] {u"exe", u"bat", u"cmd", u"msi", u"ps1", u"lnk", u"com"};
+    for (const QStringView candidate : kRunnable) {
+        if (ext.compare(candidate, Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
 }
 
 void prepareMenuHooks()

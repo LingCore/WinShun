@@ -517,20 +517,33 @@ void ClipModel::setRows(const std::vector<int>& rows, const QString& query)
         m_missing.clear();
         endResetModel();
     } else {
-        for (int row = count() - 1; row >= 0; --row) {
-            if (wanted.contains(m_ids[static_cast<std::size_t>(row)]))
+        for (int row = count() - 1; row >= 0;) {
+            if (wanted.contains(m_ids[static_cast<std::size_t>(row)])) {
+                --row;
                 continue;
-            beginRemoveRows({}, row, row);
-            m_ids.erase(m_ids.begin() + row);
+            }
+            int start = row;
+            while (start > 0 && !wanted.contains(m_ids[static_cast<std::size_t>(start - 1)]))
+                --start;
+            beginRemoveRows({}, start, row);
+            m_ids.erase(m_ids.begin() + start, m_ids.begin() + row + 1);
             endRemoveRows();
+            row = start - 1;
         }
-        for (std::size_t row = 0; row < ids.size(); ++row) {
-            if (row < m_ids.size() && m_ids[row] == ids[row])
+        for (std::size_t row = 0; row < ids.size();) {
+            if (row < m_ids.size() && m_ids[row] == ids[row]) {
+                ++row;
                 continue;
-            const int at = static_cast<int>(row);
-            beginInsertRows({}, at, at);
-            m_ids.insert(m_ids.begin() + at, ids[row]);
+            }
+            std::size_t end = row;
+            while (end + 1 < ids.size() && (row >= m_ids.size() || m_ids[row] != ids[end + 1]))
+                ++end;
+            const int first = static_cast<int>(row);
+            const int last = static_cast<int>(end);
+            beginInsertRows({}, first, last);
+            m_ids.insert(m_ids.begin() + first, ids.begin() + first, ids.begin() + last + 1);
             endInsertRows();
+            row = end + 1;
         }
         if (count() > 0) // times, titles (the query), groups
             emit dataChanged(index(0), index(count() - 1));

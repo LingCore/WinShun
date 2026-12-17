@@ -23032,6 +23032,77 @@ private slots:
             newest.hits, [&](const NameHit& h) { return index.name(h.id) == "generated.obj"; });
         QVERIFY(!hasBuildOut);
     }
+
+    void hotColdStorageTieringAndWarmSearchAccel()
+    {
+        // Tight private budget (4 MiB): cold columns (EntryLinks, times, created)
+        // hit the 1 MiB cold cap and spill to temp mapped files, while hot search
+        // columns (EntryScan, names) stay 100% in private memory and keep SearchAccel active.
+        FileIndex index(4u << 20);
+        const EntryId root = index.addRoot("C:");
+        const EntryId dir = index.add(root, "docs", EntryFlag::Directory);
+        const auto sharedName = index.storeName("quarterly_report.pdf");
+        const auto count = FileIndex::kChunkSize * 3 + 500;
+        for (std::size_t i = 0; i < count; ++i)
+            index.addStored(dir, sharedName, 0);
+        const EntryId target = index.add(dir, "年度财务报告_2026.docx", 0);
+        index.setModified(target, 1'750'000'000u);
+        index.setCreated(target, 1'740'000'000u);
+        index.setSize(target, packSize(54321));
+
+        const FileIndex::MemoryUse mem = index.memoryUse();
+        QVERIFY(mem.privateChunks > 0);
+        QVERIFY(mem.mappedFiles > 0); // cold chunks spilled to mapped segments
+        QCOMPARE(mem.hotMappedFiles, std::size_t {0}); // hot scan + name chunks stayed private
+        QVERIFY(index.accelEligible());
+        QVERIFY(!index.hasSearchAccel());
+
+        // Single-flight concurrent warmSearchAccel from 4 threads under readLock().
+        WorkerPool pool(2);
+        std::atomic<int> warmed {0};
+        {
+            std::vector<std::thread> threads;
+            for (int t = 0; t < 4; ++t) {
+                threads.emplace_back([&] {
+                    const auto lock = index.readLock();
+                    if (ws::warmSearchAccel(index, pool))
+                        warmed.fetch_add(1, std::memory_order_relaxed);
+                });
+            }
+            for (auto& th : threads)
+                th.join();
+        }
+        QCOMPARE(warmed.load(), 4);
+        QVERIFY(index.hasSearchAccel());
+
+        // Verify accelerated search matches expected entries even with cold columns mapped.
+        {
+            const auto lock = index.readLock();
+            const NameSearchOutput out1 = searchNames(index, NameMatcher(ws::parseQuery(u"ext:docx ndcwbg"_s)), {}, pool, {});
+            QCOMPARE(out1.totalMatches, std::size_t {1});
+            QCOMPARE(out1.hits.front().id, target);
+            const NameSearchOutput out2 = searchNames(index, NameMatcher(ws::parseQuery(u"quarterly_report"_s)), {}, pool, {});
+            QCOMPARE(out2.totalMatches, count);
+            QCOMPARE(index.modified(target), FileTime {1'750'000'000u});
+            QCOMPARE(index.created(target), FileTime {1'740'000'000u});
+            QCOMPARE(index.size(target), packSize(54321));
+        }
+
+        index.trimCaches();
+        QVERIFY(!index.hasSearchAccel());
+
+        // Budget 0: still fully disk-backed with accel disabled.
+        FileIndex zeroBudget(0);
+        const EntryId zroot = zeroBudget.addRoot("D:");
+        zeroBudget.add(zroot, "disk_only.txt", 0);
+        QCOMPARE(zeroBudget.memoryUse().privateChunks, std::size_t {0});
+        QVERIFY(zeroBudget.memoryUse().hotMappedFiles > 0);
+        QVERIFY(!zeroBudget.accelEligible());
+        {
+            const auto lock = zeroBudget.readLock();
+            QVERIFY(!ws::warmSearchAccel(zeroBudget, pool));
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(CoreTest)

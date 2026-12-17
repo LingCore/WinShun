@@ -473,6 +473,46 @@ private slots:
         model.setRows(store.find({}), {});
         QCOMPARE(model.count(), n);
     }
+
+    void batchFilterRemovalsAndInsertions()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        store.setLimits({0, 0}, kStart);
+        ClipModel model(&store);
+        constexpr int n = 300;
+        for (int i = 0; i < n; ++i) {
+            const bool keep = (i >= 20 && i < 35) || (i >= 120 && i < 140) || (i >= 250 && i < 260);
+            store.add(text(keep ? u"keep_%1"_s.arg(i) : u"drop_%1"_s.arg(i)), kStart + i);
+        }
+        const std::vector<int> all = store.find({});
+        model.setRows(all, {});
+        QCOMPARE(model.count(), n);
+
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+
+        // Narrow to 3 disjoint kept blocks -> 4 contiguous removed runs (not 255 single-row signals).
+        const std::vector<int> kept = store.find({ClipFilter::Category::All, 0, u"keep_"_s});
+        QCOMPARE(static_cast<int>(kept.size()), 45);
+        model.setRows(kept, u"keep_"_s);
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(model.count(), 45);
+        QCOMPARE(removed.size(), 4);
+        QCOMPARE(inserted.size(), 0);
+        for (int i = 0; i < 45; ++i)
+            QCOMPARE(model.idAt(i), store.clips()[static_cast<std::size_t>(kept[static_cast<std::size_t>(i)])].id);
+
+        // Expand back to all 300 rows -> 4 contiguous inserted runs (not 255 single-row signals).
+        model.setRows(all, {});
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(model.count(), n);
+        QCOMPARE(inserted.size(), 4);
+        for (int i = 0; i < n; ++i)
+            QCOMPARE(model.idAt(i), store.clips()[static_cast<std::size_t>(all[static_cast<std::size_t>(i)])].id);
+    }
 };
 
 QTEST_MAIN(ClipSelectTest)

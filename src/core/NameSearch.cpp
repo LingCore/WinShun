@@ -546,6 +546,9 @@ std::shared_ptr<const SearchAccel> acquireSearchAccel(
     std::uint64_t trimEpoch = 0;
     if (auto cached = index.cachedSearchAccel(movedOut, trimEpoch))
         return cached;
+    const std::lock_guard buildLock(index.accelBuildMutex());
+    if (auto cached = index.cachedSearchAccel(movedOut, trimEpoch))
+        return cached;
     auto built = buildSearchAccel(index, pool);
     return index.installSearchAccel(std::move(built), trimEpoch, movedOut);
 }
@@ -2237,6 +2240,12 @@ NameSearchOutput searchNames(const FileIndex& index, const NameMatcher& matcher,
         break;
     }
     return searchIn(index, matcher, options, pool, isCancelled, [](const FileIndex&) { return RankOrder<RankBy::Match> {}; });
+}
+
+bool warmSearchAccel(const FileIndex& index, WorkerPool& pool)
+{
+    std::vector<EntryId> moved;
+    return acquireSearchAccel(index, pool, moved) != nullptr;
 }
 
 namespace {

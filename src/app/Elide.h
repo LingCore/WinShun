@@ -28,5 +28,6 @@ inline bool boldWeight(int weight) { return weight >= QFont::DemiBold; }
 // near. Fits already, or the ranges alone are too wide: highlighted(), for
 // the Text to elide.
 QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFont& font, const QColor& color, bool bold = true);
+void clearMetricsCache();
 
 } // namespace ws::elide

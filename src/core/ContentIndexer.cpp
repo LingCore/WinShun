@@ -886,14 +886,16 @@ ContentIndexer::Plan ContentIndexer::plan(const FileIndex& index, const ContentI
         } else {
             w.order = orderOf(place.inProfile, (e.flags & EntryFlag::Hidden) != 0, false); // crowded: below
         }
-        w.document = documents.matches(index.name(e), index.extLength(e));
+        std::size_t extLen = 0;
+        const std::string_view nm = index.fileName(e, extLen);
+        w.document = documents.matches(nm, extLen);
         w.volume = volume->volume;
         work.push_back(w);
     };
     if (only) {
         for (const EntryId id : *only) {
             if (id < index.slotCount())
-                look(id, index.entry(id));
+                look(id, index.scan(id));
         }
     } else {
         for (std::size_t c = 0; c < index.chunkCount(); ++c) {

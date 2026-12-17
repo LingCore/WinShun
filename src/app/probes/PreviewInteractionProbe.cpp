@@ -2,6 +2,7 @@
 #include "AppCatalog.h"
 #include "Clipboard.h"
 #include "ContentPane.h"
+#include "Elide.h"
 #include "FilePreview.h"
 #include "History.h"
 #include "IndexService.h"
@@ -9,12 +10,14 @@
 #include "Placement.h"
 #include "Preview.h"
 #include "QuickLook.h"
+#include "ResultModel.h"
 #include "SearchEngine.h"
 #include "SystemCatalog.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Integrity.h"
+#include "platform/Shell.h"
 
 #include <QDateTime>
 #include <QBuffer>
@@ -619,6 +622,102 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             check(off && bar->height() == off->height() + 12, u"with room, the hint is beside its keys"_s);
         }
         look->setWindowFactory({});
+    }
+    // ResultModel precision role diffing, timestamp parity, Elide cache bit-exactness, and elevatable suffix check.
+    {
+        ResultModel model;
+        SearchResults rows;
+        const std::uint32_t stamps[] {1'704'067'200u, 1'720'000'000u, 1'750'500'123u, 0u};
+        for (int i = 0; i < 6; ++i) {
+            SearchResult r;
+            r.name = i == 0 ? u"年度财务报告_2026.docx"_s : u"report_item_%1.txt"_s.arg(i);
+            r.path = u"D:\\工作目录\\项目报告\\"_s + r.name;
+            r.modified = stamps[i % 4];
+            r.created = stamps[(i + 1) % 4];
+            rows.append(r);
+        }
+        model.assign(rows, {u"rep"_s});
+        struct Change {
+            int top = 0;
+            int bottom = 0;
+            QList<int> roles;
+        };
+        QList<Change> changes;
+        const auto conn = QObject::connect(&model, &QAbstractItemModel::dataChanged, &model,
+            [&](const QModelIndex& tl, const QModelIndex& br, const QList<int>& roles) {
+                changes.append({tl.row(), br.row(), roles});
+            });
+        SearchResults updated = rows;
+        updated[4].name = u"report_changed_4.pdf"_s;
+        updated[4].path = u"D:\\工作目录\\report_changed_4.pdf"_s;
+        updated[5].name = u"report_changed_5.pdf"_s;
+        updated[5].path = u"D:\\工作目录\\report_changed_5.pdf"_s;
+        model.assign(std::move(updated), {u"report"_s});
+        QObject::disconnect(conn);
+
+        const bool sawFullChanged = std::ranges::any_of(changes, [](const Change& c) {
+            return c.top == 4 && c.bottom == 5 && c.roles.isEmpty();
+        });
+        const bool sawTargetedUnchanged = std::ranges::any_of(changes, [](const Change& c) {
+            return c.top == 0 && c.bottom == 3 && !c.roles.isEmpty()
+                && c.roles.contains(ResultModel::NameHtmlRole) && c.roles.contains(ResultModel::NameMatchesRole)
+                && c.roles.contains(ResultModel::FolderMatchesRole) && !c.roles.contains(ResultModel::IconRole);
+        });
+        check(sawFullChanged && sawTargetedUnchanged,
+            u"ResultModel::assign separates changed rows from highlight-only unchanged rows"_s);
+
+        // Local yyyy-MM-dd HH:mm formatter parity with QDateTime::toLocalTime().
+        bool dateParity = true;
+        for (int i = 0; i < 4; ++i) {
+            const std::uint32_t ts = stamps[i];
+            const QString expected = knownTime(ts) == 0 ? QString()
+                : QDateTime::fromSecsSinceEpoch(ts).toLocalTime().toString(u"yyyy-MM-dd HH:mm"_s);
+            const QString got = model.data(model.index(i), ResultModel::ModifiedDateRole).toString();
+            if (got != expected)
+                dateParity = false;
+        }
+        check(dateParity, u"ResultModel ModifiedDateRole matches QDateTime local formatting"_s);
+
+        // Compiled highlight cache matches both NameHtmlRole / NameMatchesRole / FolderMatchesRole.
+        const QVariantList nameM = model.data(model.index(1), ResultModel::NameMatchesRole).toList();
+        const QString nameH = model.data(model.index(1), ResultModel::NameHtmlRole).toString();
+        check(nameM.size() == 2 && nameM[0].toInt() == 0 && nameM[1].toInt() == 6 && nameH.contains(u"<b>report</b>"_s),
+            u"ResultModel compiled highlights match expected spans"_s);
+
+        // Elide cache parity across ASCII, CJK, emoji surrogate pairs, HTML escaping, bold/non-bold, and narrow widths.
+        QFont f;
+        f.setPixelSize(14);
+        QFont boldFont = f;
+        boldFont.setBold(true);
+        const QColor col(u"#005FB8"_s);
+        const QString samples[] {
+            u"F:\\项目资料\\2026\\年度财务报告_<final>&\"v3\"_🔥_release.pdf"_s,
+            u"very_long_ascii_filename_for_elide_cache_verification_2026.tar.gz"_s,
+            u"short.txt"_s,
+        };
+        bool elideParity = true;
+        for (const QString& s : samples) {
+            const elide::Ranges r {{4, 6}, {16, 4}};
+            for (const qreal w : {-10.0, 0.0, 90.0, 180.0, 800.0}) {
+                for (const bool b : {true, false}) {
+                    elide::clearMetricsCache();
+                    const QString cold = elide::shortenedHtml(s, r, w, b ? f : boldFont, col, b);
+                    const QString warm = elide::shortenedHtml(s, r, w, b ? f : boldFont, col, b);
+                    if (cold != warm)
+                        elideParity = false;
+                }
+            }
+        }
+        check(elideParity, u"elide::shortenedHtml cached and uncached outputs are bit-identical"_s);
+
+        // Zero-allocation canRunAsAdministrator suffix parity.
+        const bool elevOk = shell::canRunAsAdministrator(u"C:\\Tools\\app.exe"_s)
+            && shell::canRunAsAdministrator(u"C:\\Tools\\run.CMD"_s)
+            && shell::canRunAsAdministrator(u"C:\\Tools\\script.ps1"_s)
+            && !shell::canRunAsAdministrator(u"C:\\Tools\\.exe"_s)
+            && !shell::canRunAsAdministrator(u"C:\\dir.exe\\readme.txt"_s)
+            && !shell::canRunAsAdministrator(u"C:\\Tools\\app.exex"_s);
+        check(elevOk, u"shell::canRunAsAdministrator matches executable suffixes without false positives"_s);
     }
     QFile report(output.filePath(u"preview-interactions.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;

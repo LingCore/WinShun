@@ -120,13 +120,21 @@ void RecordTable::erase(std::uint32_t record) noexcept
     --m_count;
 }
 
-// A bounded heap tier for ordinary indexes, then file-backed segments. A
-// segment lives as long as any of its chunks: compaction can release old
+// A bounded heap tier for ordinary indexes, then file-backed segments. Hot
+// search columns (EntryScan, name chunks) get priority in the private budget;
+// cold columns (EntryLinks, timestamps) spill to OS-cached mapped files once
+// they reach a quarter of the budget so hot search pages stay in private RAM.
+// A segment lives as long as any of its chunks: compaction can release old
 // names and tail entries without invalidating the chunks that remain.
 struct FileIndex::Storage {
+    enum class Tier : std::uint8_t { Hot, Cold };
+
     struct Usage {
         std::size_t privateBytes = 0;
+        std::size_t hotPrivateBytes = 0;
+        std::size_t coldPrivateBytes = 0;
         std::size_t mappedBytes = 0;
+        std::size_t hotMappedBytes = 0;
         std::size_t failures = 0;
     };
     struct Segment {
@@ -135,6 +143,7 @@ struct FileIndex::Storage {
         void* data = nullptr;
         std::size_t used = 0;
         std::size_t size = 0;
+        bool hot = false;
         std::shared_ptr<Usage> usage;
 
         ~Segment()
@@ -142,17 +151,20 @@ struct FileIndex::Storage {
             if (data) {
                 ::UnmapViewOfFile(data);
                 usage->mappedBytes -= size;
+                if (hot)
+                    usage->hotMappedBytes -= size;
             }
         }
     };
     static constexpr std::size_t kSegmentBytes = 16u << 20;
     std::shared_ptr<Usage> usage = std::make_shared<Usage>();
-    std::weak_ptr<Segment> current;
+    std::weak_ptr<Segment> currentHot;
+    std::weak_ptr<Segment> currentCold;
     const std::size_t budget;
 
     explicit Storage(std::size_t privateBudget) : budget(privateBudget) {}
 
-    std::shared_ptr<Segment> segment()
+    std::shared_ptr<Segment> segment(bool hot)
     {
         auto block = std::make_shared<Segment>();
         const QString path = QDir::temp().filePath(QStringLiteral("WinShun-index-%1.tmp")
@@ -170,22 +182,30 @@ struct FileIndex::Storage {
         if (!block->data)
             return {};
         block->size = kSegmentBytes;
+        block->hot = hot;
         block->usage = usage;
         usage->mappedBytes += block->size;
+        if (hot)
+            usage->hotMappedBytes += block->size;
         return block;
     }
 
-    template <typename T> std::shared_ptr<T[]> allocate(std::size_t count)
+    template <typename T> std::shared_ptr<T[]> allocate(std::size_t count, Tier tier)
     {
         static_assert(std::is_trivially_destructible_v<T>);
         const std::size_t bytes = count * sizeof(T);
         assert(bytes <= kSegmentBytes);
-        if (bytes > budget || usage->privateBytes > budget - bytes) {
-            auto block = current.lock();
+        const bool isHot = tier == Tier::Hot;
+        const std::size_t coldBudget = budget / 4;
+        const bool spill = bytes > budget || usage->privateBytes > budget - bytes
+            || (!isHot && (bytes > coldBudget || usage->coldPrivateBytes > coldBudget - bytes));
+        if (spill) {
+            std::weak_ptr<Segment>& slot = isHot ? currentHot : currentCold;
+            auto block = slot.lock();
             std::size_t offset = block ? (block->used + alignof(T) - 1) & ~(alignof(T) - 1) : 0;
             if (!block || offset + bytes > block->size) {
-                block = segment();
-                current = block;
+                block = segment(isHot);
+                slot = block;
                 offset = 0;
             }
             if (block) {
@@ -201,9 +221,17 @@ struct FileIndex::Storage {
         }
         T* data = new T[count]();
         usage->privateBytes += bytes;
-        return std::shared_ptr<T[]>(data, [usage = usage, bytes](T* p) {
+        if (isHot)
+            usage->hotPrivateBytes += bytes;
+        else
+            usage->coldPrivateBytes += bytes;
+        return std::shared_ptr<T[]>(data, [usage = usage, bytes, isHot](T* p) {
             delete[] p;
             usage->privateBytes -= bytes;
+            if (isHot)
+                usage->hotPrivateBytes -= bytes;
+            else
+                usage->coldPrivateBytes -= bytes;
         });
     }
 };
@@ -246,6 +274,7 @@ FileIndex::MemoryUse FileIndex::memoryUse() const noexcept
     use.intern = m_intern.capacity() * sizeof(std::uint64_t);
     use.privateChunks = m_storage->usage->privateBytes;
     use.mappedFiles = m_storage->usage->mappedBytes;
+    use.hotMappedFiles = m_storage->usage->hotMappedBytes;
     use.mappingFailures = m_storage->usage->failures;
     return use;
 }
@@ -303,8 +332,9 @@ void FileIndex::warm() const noexcept
     // A large index must not fault several GiB back in just because the
     // launcher opened. Demand paging serves searches; dates are only read
     // for matches, and the folders' lists of children (EntryLinks) by none.
-    // Keep the fast warm-up for small, privately held indexes.
-    if (m_storage->usage->mappedBytes != 0 || m_storage->usage->privateBytes > defaultPrivateBudget())
+    // Keep the fast warm-up whenever hot search blocks fit in private memory.
+    if (m_storage->budget == 0 || m_storage->usage->hotMappedBytes != 0
+        || m_storage->usage->hotPrivateBytes > defaultPrivateBudget())
         return;
     std::vector<WIN32_MEMORY_RANGE_ENTRY> ranges;
     ranges.reserve(m_scan.size() + m_names.size());
@@ -422,7 +452,8 @@ std::shared_ptr<const std::vector<FileSize>> FileIndex::cachedFolderSizes() cons
 
 bool FileIndex::accelEligible() const noexcept
 {
-    return m_count > 0 && !m_names.empty() && m_count <= kAccelMaxSlots && m_storage->usage->mappedBytes == 0;
+    return m_count > 0 && !m_names.empty() && m_count <= kAccelMaxSlots
+        && m_storage->budget > 0 && m_storage->usage->hotMappedBytes == 0;
 }
 
 std::shared_ptr<const SearchAccel> FileIndex::cachedSearchAccel(
@@ -512,10 +543,10 @@ void FileIndex::noteAccelMoved(EntryId id)
 EntryId FileIndex::allocate()
 {
     if ((m_count >> kChunkBits) == m_scan.size()) {
-        m_scan.push_back(m_storage->allocate<EntryScan>(kChunkSize));
-        m_links.push_back(m_storage->allocate<EntryLinks>(kChunkSize));
-        m_times.push_back(m_storage->allocate<FileTime>(kChunkSize));
-        m_created.push_back(m_storage->allocate<FileTime>(kChunkSize));
+        m_scan.push_back(m_storage->allocate<EntryScan>(kChunkSize, Storage::Tier::Hot));
+        m_links.push_back(m_storage->allocate<EntryLinks>(kChunkSize, Storage::Tier::Cold));
+        m_times.push_back(m_storage->allocate<FileTime>(kChunkSize, Storage::Tier::Cold));
+        m_created.push_back(m_storage->allocate<FileTime>(kChunkSize, Storage::Tier::Cold));
     }
     assert(m_count < kNoEntry);
     return static_cast<EntryId>(m_count++);
@@ -747,7 +778,7 @@ std::uint32_t FileIndex::appendName(std::string_view name)
     if (m_nameUsed + head + name.size() > kNameChunkSize) {
         // Zeroed: the rest of a chunk reads as its end. Padding lets SIMD
         // name matching read a little past the last name.
-        m_names.push_back(m_storage->allocate<char>(kNameChunkSize + text::kReadPastEnd));
+        m_names.push_back(m_storage->allocate<char>(kNameChunkSize + text::kReadPastEnd, Storage::Tier::Hot));
         m_nameUsed = 0;
     }
     const auto offset = static_cast<std::uint32_t>(((m_names.size() - 1) << kNameChunkBits) + m_nameUsed);

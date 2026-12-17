@@ -1,63 +1,267 @@
 #include "Elide.h"
 
 #include <QFontMetricsF>
+#include <QGuiApplication>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <mutex>
+#include <optional>
 #include <vector>
 
 using namespace Qt::StringLiterals;
 
 namespace ws::elide {
 
+namespace {
+
+void appendHtmlEscaped(QString& out, QStringView text)
+{
+    qsizetype run = 0;
+    const qsizetype n = text.size();
+    for (qsizetype i = 0; i < n; ++i) {
+        QStringView entity;
+        switch (text[i].unicode()) {
+        case u'<': entity = u"&lt;"; break;
+        case u'>': entity = u"&gt;"; break;
+        case u'&': entity = u"&amp;"; break;
+        case u'"': entity = u"&quot;"; break;
+        default: continue;
+        }
+        if (i > run)
+            out.append(text.sliced(run, i - run));
+        out.append(entity);
+        run = i + 1;
+    }
+    if (run < n)
+        out.append(text.sliced(run));
+}
+
+// Pure-data per-font glyph advance cache (holds no QFont/QFontMetricsF
+// statically so shutdown order with ~QGuiApplication is always safe, and uses
+// zero thread_local storage).
+struct FontAdvanceEntry {
+    static constexpr std::size_t kBmpSlots = 512; // power of two
+    struct BmpSlot {
+        char16_t ch = 0;
+        double advance = 0;
+    };
+
+    QString key;
+    double dpr = 0;
+    double ellipsis = -1;
+    std::array<std::uint8_t, 128> asciiReady {};
+    std::array<double, 128> ascii {};
+    std::array<BmpSlot, kBmpSlots> bmp {};
+    std::uint64_t lastUse = 0;
+
+    void reset(QString fontKey, double scale, std::uint64_t stamp)
+    {
+        key = std::move(fontKey);
+        dpr = scale;
+        ellipsis = -1;
+        asciiReady.fill(0);
+        bmp.fill({});
+        lastUse = stamp;
+    }
+
+    double advanceFor(QChar ch, std::optional<QFontMetricsF>& metrics, const QFont& font)
+    {
+        const char16_t u = ch.unicode();
+        if (u < 128) {
+            if (!asciiReady[u]) {
+                if (!metrics)
+                    metrics.emplace(font);
+                ascii[u] = metrics->horizontalAdvance(ch);
+                asciiReady[u] = 1;
+            }
+            return ascii[u];
+        }
+        const std::size_t slot = static_cast<std::size_t>((std::uint32_t {u} * 2654435761u) >> 23) & (kBmpSlots - 1);
+        BmpSlot& entry = bmp[slot];
+        if (entry.ch != u) {
+            if (!metrics)
+                metrics.emplace(font);
+            entry.advance = metrics->horizontalAdvance(ch);
+            entry.ch = u;
+        }
+        return entry.advance;
+    }
+
+    double ellipsisWidth(std::optional<QFontMetricsF>& metrics, const QFont& font)
+    {
+        if (ellipsis < 0) {
+            if (!metrics)
+                metrics.emplace(font);
+            ellipsis = metrics->horizontalAdvance(u"…"_s);
+        }
+        return ellipsis;
+    }
+};
+
+struct FontAdvanceCache {
+    static constexpr std::size_t kEntries = 8;
+    std::mutex mutex;
+    std::array<FontAdvanceEntry, kEntries> entries;
+    std::uint64_t clock = 0;
+
+    FontAdvanceEntry& acquireLocked(const QFont& font, double dpr)
+    {
+        const QString key = font.key();
+        const std::uint64_t stamp = ++clock;
+        std::size_t victim = 0;
+        std::uint64_t oldest = entries[0].lastUse;
+        for (std::size_t i = 0; i < kEntries; ++i) {
+            if (entries[i].lastUse != 0 && entries[i].dpr == dpr && entries[i].key == key) {
+                entries[i].lastUse = stamp;
+                return entries[i];
+            }
+            if (entries[i].lastUse < oldest) {
+                oldest = entries[i].lastUse;
+                victim = i;
+            }
+        }
+        entries[victim].reset(key, dpr, stamp);
+        return entries[victim];
+    }
+
+    void clear()
+    {
+        const std::lock_guard lock(mutex);
+        for (FontAdvanceEntry& e : entries) {
+            e.key.clear();
+            e.dpr = 0;
+            e.lastUse = 0;
+        }
+        clock = 0;
+    }
+};
+
+FontAdvanceCache& metricsCache()
+{
+    static FontAdvanceCache cache;
+    return cache;
+}
+
+} // namespace
+
+void clearMetricsCache()
+{
+    metricsCache().clear();
+}
+
 QString highlighted(const QString& text, Ranges ranges, const QColor& color, bool bold)
 {
-    std::sort(ranges.begin(), ranges.end());
-    QString html;
-    html.reserve(text.size() + 64);
-    const QString open = u"<font color=\"%1\">%2"_s.arg(color.name(), bold ? u"<b>"_s : QString());
-    const QString close = bold ? u"</b></font>"_s : u"</font>"_s;
-    qsizetype pos = 0;
-    for (const auto& [start, length] : ranges) {
-        if (start < pos || length <= 0)
-            continue; // overlapping ranges: keep the first
-        html += text.mid(pos, start - pos).toHtmlEscaped();
-        html += open + text.mid(start, length).toHtmlEscaped() + close;
-        pos = start + length;
+    if (text.isEmpty())
+        return {};
+    if (ranges.isEmpty()) {
+        QString html;
+        html.reserve(text.size() + 16);
+        appendHtmlEscaped(html, text);
+        return html;
     }
-    html += text.mid(pos).toHtmlEscaped();
+    if (ranges.size() > 1)
+        std::sort(ranges.begin(), ranges.end());
+    QString html;
+    html.reserve(text.size() + ranges.size() * 36 + 16);
+    QString open;
+    open.reserve(28);
+    open.append(u"<font color=\"");
+    open.append(color.name());
+    open.append(bold ? u"\"><b>" : u"\">");
+    const QStringView close = bold ? QStringView(u"</b></font>") : QStringView(u"</font>");
+    const QStringView view(text);
+    qsizetype pos = 0;
+    for (const auto& [start, length] : std::as_const(ranges)) {
+        if (start < pos || length <= 0 || start >= text.size())
+            continue; // overlapping ranges: keep the first
+        const qsizetype clamped = std::min(length, text.size() - start);
+        if (start > pos)
+            appendHtmlEscaped(html, view.sliced(pos, start - pos));
+        html.append(open);
+        appendHtmlEscaped(html, view.sliced(start, clamped));
+        html.append(close);
+        pos = start + clamped;
+    }
+    if (pos < text.size())
+        appendHtmlEscaped(html, view.sliced(pos));
     return html;
 }
 
 QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFont& font, const QColor& color, bool bold)
 {
-    std::sort(ranges.begin(), ranges.end());
+    if (text.isEmpty())
+        return {};
+    if (ranges.size() > 1)
+        std::sort(ranges.begin(), ranges.end());
+    const qreal room = width - 2; // what the advances leave out (kerning, rounding)
+    if (room <= 0 && !ranges.isEmpty())
+        return highlighted(text, std::move(ranges), color, bold);
+
+    const qsizetype n = text.size();
+    constexpr qsizetype kStackCap = 256;
+    qreal stackBefore[kStackCap];
+    std::vector<qreal> heapBefore;
+    qreal* before = stackBefore;
+    if (n + 1 > kStackCap) {
+        heapBefore.resize(static_cast<std::size_t>(n) + 1);
+        before = heapBefore.data();
+    }
+    before[0] = 0;
 
     // Each character's advance, the highlighted ones bold; a surrogate pair's on its first half.
-    QFont matched = font;
-    matched.setBold(bold);
-    const QFontMetricsF plain(font);
-    const QFontMetricsF strong(matched);
-    std::vector<qreal> before(static_cast<std::size_t>(text.size()) + 1); // of the text up to each place
-    for (qsizetype i = 0, r = 0; i < text.size(); ++i) {
-        while (r < ranges.size() && ranges[r].first + ranges[r].second <= i)
-            ++r;
-        const bool strongHere = r < ranges.size() && ranges[r].first <= i;
-        qreal advance = 0;
-        if (text[i].isHighSurrogate() && i + 1 < text.size())
-            advance = (strongHere ? strong : plain).horizontalAdvance(text.mid(i, 2));
-        else if (!text[i].isLowSurrogate())
-            advance = (strongHere ? strong : plain).horizontalAdvance(text[i]);
-        before[i + 1] = before[i] + advance;
+    const bool needStrong = !ranges.isEmpty() && (bold != font.bold());
+    const double dpr = qGuiApp ? qGuiApp->devicePixelRatio() : 1.0;
+    qreal ellipsis = 0;
+    bool fitsAll = false;
+    {
+        FontAdvanceCache& cache = metricsCache();
+        const std::lock_guard lock(cache.mutex);
+        FontAdvanceEntry& plainEntry = cache.acquireLocked(font, dpr);
+        std::optional<QFontMetricsF> plainMetrics;
+        std::optional<QFont> matchedFont;
+        FontAdvanceEntry* strongEntry = &plainEntry;
+        std::optional<QFontMetricsF> strongMetrics;
+        if (needStrong) {
+            matchedFont.emplace(font);
+            matchedFont->setBold(bold);
+            strongEntry = &cache.acquireLocked(*matchedFont, dpr);
+        }
+        const QChar* const chars = text.constData();
+        const qsizetype rangeCount = ranges.size();
+        for (qsizetype i = 0, r = 0; i < n; ++i) {
+            while (r < rangeCount && ranges[r].first + ranges[r].second <= i)
+                ++r;
+            const bool strongHere = needStrong && r < rangeCount && ranges[r].first <= i;
+            qreal advance = 0;
+            if (chars[i].isHighSurrogate() && i + 1 < n) {
+                if (strongHere) {
+                    if (!strongMetrics)
+                        strongMetrics.emplace(*matchedFont);
+                    advance = strongMetrics->horizontalAdvance(text.mid(i, 2));
+                } else {
+                    if (!plainMetrics)
+                        plainMetrics.emplace(font);
+                    advance = plainMetrics->horizontalAdvance(text.mid(i, 2));
+                }
+            } else if (!chars[i].isLowSurrogate()) {
+                advance = strongHere ? strongEntry->advanceFor(chars[i], strongMetrics, *matchedFont)
+                                     : plainEntry.advanceFor(chars[i], plainMetrics, font);
+            }
+            before[i + 1] = before[i] + advance;
+        }
+        fitsAll = before[n] <= room;
+        if (!fitsAll)
+            ellipsis = plainEntry.ellipsisWidth(plainMetrics, font);
     }
     const auto widthOf = [&](qsizetype from, qsizetype to) { return before[to] - before[from]; };
-    const qreal room = width - 2; // what the advances leave out (kerning, rounding)
-    if (widthOf(0, text.size()) <= room)
-        return highlighted(text, ranges, color, bold);
+    if (fitsAll)
+        return highlighted(text, std::move(ranges), color, bold);
 
     // Shortened in its middle, keeping as much of its end as of its start
     // (the end of a file's name says which one: "…第三版.docx", "…(2).pdf").
     // In a path, the end starts where a folder's name does, if one is near.
-    const qreal ellipsis = plain.horizontalAdvance(u"…"_s);
     const auto starts = [&](qsizetype i) { return text[i] == u'\\'; };
     const auto shortened = [&](qsizetype from, qsizetype to, qreal fit) {
         if (widthOf(from, to) <= fit)
@@ -98,19 +302,19 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
         return text.mid(from, head - from) + u"…"_s + text.mid(tail, to - tail);
     };
     if (ranges.isEmpty())
-        return shortened(0, text.size(), room).toHtmlEscaped();
+        return highlighted(shortened(0, n, room), {}, color, bold);
 
     // Each side of the ranges shortened in its middle: the start of the
     // text and what is just before them; just after them and the end.
     const qsizetype coreFrom = ranges.front().first;
     qsizetype coreTo = 0;
-    for (const auto& [start, length] : ranges)
+    for (const auto& [start, length] : std::as_const(ranges))
         coreTo = std::max(coreTo, start + length);
     const qreal spare = room - widthOf(coreFrom, coreTo);
     if (spare <= 0)
-        return highlighted(text, ranges, color, bold); // the Text elides it
+        return highlighted(text, std::move(ranges), color, bold); // the Text elides it
     const qreal leftWidth = widthOf(0, coreFrom);
-    const qreal rightWidth = widthOf(coreTo, text.size());
+    const qreal rightWidth = widthOf(coreTo, n);
     qreal leftRoom = spare / 2;
     qreal rightRoom = spare / 2;
     if (leftWidth < leftRoom) {
@@ -121,10 +325,10 @@ QString shortenedHtml(const QString& text, Ranges ranges, qreal width, const QFo
         rightRoom = rightWidth;
     }
     const QString leftPart = shortened(0, coreFrom, leftRoom);
-    const QString shown = leftPart + text.mid(coreFrom, coreTo - coreFrom) + shortened(coreTo, text.size(), rightRoom);
+    const QString shown = leftPart + text.mid(coreFrom, coreTo - coreFrom) + shortened(coreTo, n, rightRoom);
     for (auto& range : ranges)
         range.first += leftPart.size() - coreFrom;
-    return highlighted(shown, ranges, color, bold);
+    return highlighted(shown, std::move(ranges), color, bold);
 }
 
 } // namespace ws::elide
