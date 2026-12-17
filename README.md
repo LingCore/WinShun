@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.98.2**
+
+- ⚡ **Markdown 预览彻底重构为后台分块与虚拟化按屏渲染**：长文档首屏排版与改窗宽耗时从上百毫秒降至毫秒级，本地图片异步解码，上限提升至 1 MB。
+- 📊 **修复表格识别合并窄相邻单元格**（#765，截图与录屏 1.1.92 / 图片文字搜索 1.0.52）；📋 **剪贴板短暂占用自动等待重试并记录占用进程**（#768，主程序 / 截图与录屏 / 鼠标手势 2.12.1）。
+- ✨ 微调截图悬停识别框落点节奏，并在设置与提示中明确贴图快捷键支持直接贴复制的图片文件（#766）。
+
+详见 [0.98.2 发布说明](docs/release-notes/v0.98.2.md)。
+
 **0.98.1**
 
 - ✨ **截图识别蓝框升级速度感知与落点预测**（截图与录屏 1.1.91），高速扫屏不乱跳、减速直达目标，并修复 1.1.89 启动崩溃（`0xc0000409`）。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - 📚 **内容搜索能读 epub 电子书**；📖 手势划词翻译的气泡里带上**词典**（#731）。
 - 📦 **离线安装包带上官方插件**，内网电脑也能装手势、翻译等；手势设置里删掉一条后再删，不会删错行；V 形手势画宽了也认得。
 
-详见 [0.97.0 发布说明](docs/release-notes/v0.97.0.md)。
-
-**0.96.0**
-
-- 🌐 **收藏夹可以直接收藏网址**；搜出来的东西不想再看到，**右键排除它所在的文件夹**。
-- ⌨️ **快捷键能录 Ctrl+] 这类标点键**；拖着文件时点**鼠标中键**也能弹出收藏圆盘（#723）。
-- 💾 备份可选保留 3、5、10 份（#728）；翻译插件能查**中文词典**（#731）；截图可选**快门声**（#727）。
-
-详见 [0.96.0 发布说明](docs/release-notes/v0.96.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.97.0 发布说明](docs/release-notes/v0.97.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.98.2**
+
+- ⚡ **Virtualized block-level Markdown preview**: worker-thread parsing, on-demand list rendering, async local image decoding and a 1 MB cap cut long-document open and resize stalls from hundreds of milliseconds to ~1 ms.
+- 📊 **Fixed ruled table OCR merging narrow adjacent cells** (#765; Screenshot and recording 1.1.92 / Text in pictures 1.0.52); 📋 **wait out transient clipboard locks and log blocking processes** (#768; host / Capture / Mouse gestures 2.12.1).
+- ✨ Refined capture hover outline landing rhythm and clarified that the pin shortcut also pins copied image files (#766).
+
+See the [0.98.2 release notes](docs/release-notes/v0.98.2.md).
+
 **0.98.1**
 
 - ✨ **Velocity-aware, predictive capture hover rhythm** (Screenshot and recording 1.1.91): calm during fast sweeps, decisive glide on landing, and fixes the 1.1.89 startup crash (`0xc0000409`).
@@ -520,15 +528,7 @@ See the [0.98.0 release notes](docs/release-notes/v0.98.0.md).
 - 📚 **Content search reads EPUB e-books**; the mouse gestures' selection translation shows a **dictionary** under the translation (#731).
 - 📦 **The offline installer carries the official plugins**, so an intranet PC can install gestures, Translate and the rest; deleting a gesture no longer makes the next delete remove the wrong one, and a V drawn wide is recognized.
 
-See the [0.97.0 release notes](docs/release-notes/v0.97.0.md).
-
-**0.96.0**
-
-- 🌐 **Web addresses can be favorites**; **leave a folder out** from a result's right-click menu.
-- ⌨️ **Shortcuts can use keys like Ctrl+]**; the middle button also brings up the favorites pie while you drag (#723).
-- 💾 Keep 3, 5 or 10 backups (#728); a **Chinese dictionary** in Translate (#731); an optional **shutter sound** (#727).
-
-See the [0.96.0 release notes](docs/release-notes/v0.96.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.97.0 release notes](docs/release-notes/v0.97.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
