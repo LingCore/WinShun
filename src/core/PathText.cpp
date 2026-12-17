@@ -248,14 +248,19 @@ SearchResults listTyped(const TypedPath& typed, bool foldersOnly, int max)
         row.modified = static_cast<std::uint32_t>(std::max<qint64>(0, entry.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
         if (!row.isDir)
             row.size = entry.size(); // for the sorts by size (#44)
-        const int score = all ? 0 : matcher.matchName(wtf8::fromUtf16(wtf8::view(row.name)));
-        if (score >= 0)
-            found.push_back({std::move(row), score});
+        const auto match = all ? NameMatcher::MatchResult {0}
+                               : matcher.matchNameDetailed(wtf8::fromUtf16(wtf8::view(row.name)));
+        if (match.matched()) {
+            row.exact = !row.isDir && match.exactSuffix;
+            found.push_back({std::move(row), match.score});
+        }
     }
     QCollator collator; // Explorer's order: "2" before "10", case aside
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     const auto before = [&](const Found& a, const Found& b) {
+        if (a.row.exact != b.row.exact)
+            return a.row.exact;
         if (a.row.isDir != b.row.isDir)
             return a.row.isDir;
         if (a.score != b.score)

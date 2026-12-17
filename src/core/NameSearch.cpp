@@ -67,6 +67,8 @@ template <RankBy By> bool better(const NameHit& a, const NameHit& b) noexcept
     if constexpr (By == RankBy::Match) {
         if (a.fuzzy != b.fuzzy)
             return !a.fuzzy; // normal hits always rank before fuzzy-only hits
+        if (a.exactSuffix != b.exactSuffix)
+            return a.exactSuffix; // before the per-slice limit and any folder penalties
         if (a.score != b.score)
             return a.score > b.score;
         if (a.modified != b.modified)
@@ -716,6 +718,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     .modified = modified > options.trustedUntil ? FileTime {0} : modified,
                     .inside = inside.has_value(),
                     .fuzzy = matched.fuzzy,
+                    .exactSuffix = rankByMatch && matched.exactSuffix,
                     .size = size};
                 if (bySize && e.isDir()) {
                     std::call_once(folderSizesOnce, [&] { folderSizes = indexedFolderSizes(index); });

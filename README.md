@@ -138,6 +138,7 @@
 | `ndbg`、`niandubaogao` | 拼音首字母、全拼 |
 | `"年度 报告"` | 引号里的当成一个整体 |
 | `!草稿` | 不要名字里有“草稿”的 |
+| `.pdf`、`.tar.gz` | 按“最匹配”排序时，优先列出以该后缀结尾的文件 |
 | `*.pdf`、`ext:pdf,docx` | 按扩展名找 |
 | `报告 \| 总结` | 有“报告”或有“总结” |
 | `项目\readme` | 在名字含“项目”的文件夹里找 readme |
@@ -427,6 +428,7 @@ All keys: [docs/features.en.md](docs/features.en.md#keys).
 | `ndbg`, `niandubaogao` | Pinyin initials or full pinyin |
 | `"annual report"` | The exact phrase |
 | `!draft` | Leaves out names with “draft” |
+| `.pdf`, `.tar.gz` | Best match lists files ending in the typed suffix first |
 | `*.pdf`, `ext:pdf,docx` | By extension |
 | `report \| summary` | Either word |
 | `project\readme` | readme inside folders named project |

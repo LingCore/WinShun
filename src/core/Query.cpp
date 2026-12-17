@@ -1141,6 +1141,7 @@ NameMatcher::NameMatcher(const ParsedQuery& query, bool autoFuzzy)
     m_filter = query.filter;
     for (const ParsedQuery& branch : query.alternatives) {
         m_alternatives.emplace_back(branch, autoFuzzy);
+        m_alternatives.back().m_suffixQuery = false; // one OR branch must not outrank the others
         m_hasFuzzy = m_hasFuzzy || m_alternatives.back().hasFuzzyTerms();
     }
     for (const ParsedQuery& condition : query.conditions)
@@ -1192,6 +1193,10 @@ NameMatcher::NameMatcher(const ParsedQuery& query, bool autoFuzzy)
         }
     }
     m_quickDecides = m_quick >= 0 && m_positive.size() == 1 && m_negative.empty() && m_extensions.empty();
+    if (m_positive.size() == 1 && m_alternatives.empty()) {
+        const QueryTerm& t = m_positive.front().term;
+        m_suffixQuery = !t.wildcard && !t.regex && !t.fuzzy && t.text.starts_with('.') && !t.text.ends_with('.');
+    }
 }
 
 namespace {
@@ -1426,9 +1431,12 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
     if (usedFuzzy && m_positive.size() > 1)
         score += literalNameTerms * 100 + std::popcount(elsewhere) * 85;
 
+    bool exactSuffix = false;
     if (!usedFuzzy && m_positive.size() == 1 && !m_positive[0].term.wildcard && !m_positive[0].term.regex
         && !m_positive[0].term.text.empty()) {
         const std::string& t = m_positive[0].term.text;
+        exactSuffix = m_suffixQuery && !isDir && name.size() >= t.size()
+            && text::equalsFolded(name.substr(name.size() - t.size()), t);
         const std::size_t stem
             = extLength > 0 && name.size() > extLength + 1 ? name.size() - extLength - 1 : name.size();
         if (pinyinMatch) {
@@ -1443,7 +1451,7 @@ NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, H
 
     if (!name.empty() && covered > 0)
         score += static_cast<int>(25 * std::min(covered, name.size()) / name.size());
-    return {score, usedFuzzy};
+    return {score, usedFuzzy, exactSuffix};
 }
 
 namespace {
@@ -1710,21 +1718,26 @@ int NameMatcher::match(const FileIndex& index, const EntryScan& entry) const
 
 int NameMatcher::matchPath(const QString& fullPath, bool isDir, FileTime modified, FileSize size) const
 {
+    return matchPathDetailed(fullPath, isDir, modified, size).score;
+}
+
+NameMatcher::MatchResult NameMatcher::matchPathDetailed(const QString& fullPath, bool isDir, FileTime modified, FileSize size) const
+{
     if (m_invalid)
-        return -1;
+        return {};
     if (std::ranges::any_of(m_conditions, [&](const NameMatcher& m) { return m.matchPath(fullPath, isDir, modified, size) < 0; }))
-        return -1;
+        return {};
     if (!m_alternatives.empty()) {
         int best = -1;
         for (const NameMatcher& m : m_alternatives)
             best = std::max(best, m.matchPath(fullPath, isDir, modified, size));
-        return best;
+        return {best};
     }
     if (!m_filter.fits(modified, size, isDir))
-        return -1;
+        return {};
     QStringList parts = fullPath.split(separatorRegex(), Qt::SkipEmptyParts);
     if (parts.isEmpty())
-        return -1;
+        return {};
     const std::string name = wtf8::fromUtf16(wtf8::view(parts.takeLast()));
     const std::size_t extLength = extensionLength(name, isDir);
     return score<false>(
@@ -1746,8 +1759,7 @@ int NameMatcher::matchPath(const QString& fullPath, bool isDir, FileTime modifie
                 terms |= termsInFolder(folder, pinyin::hasHan(folder), false);
             }
             return terms;
-        })
-        .score;
+        });
 }
 
 bool NameMatcher::isExactName(std::string_view name, bool isDir) const

@@ -193,8 +193,8 @@ struct SearchResult {
     QString path; // full path; for an app "shell:AppsFolder\<id>", which opens it
     bool isDir = false;
     bool recent = false;
-    // 全部: named just what was typed (arrange's second run of files; an app
-    // so named). With `recent`, what a plugin's rows never go above.
+    // An exact name or a file matching a single dotted suffix query.
+    // With `recent`, what a plugin's rows never go above.
     bool exact = false;
     // Files and folders: when last written, in seconds since 1970 (UTC);
     // 0 when not known.

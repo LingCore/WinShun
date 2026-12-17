@@ -72,7 +72,7 @@ RelativePath splitRelative(const QString& text);
 
 // What `typed.folder` holds that `typed.name` matches, as the search box
 // matches names (anywhere in the name, by pinyin too; everything when no
-// name is typed): folders first, then the best matches, then in Explorer's
+// name is typed): exact suffixes first, then folders, by match and in Explorer's
 // order (numbers by their value). With no name typed, the folder itself
 // comes first. Hidden entries are left out, as Explorer leaves them out; at
 // most `max`. Reads the disk: not on the GUI thread.
