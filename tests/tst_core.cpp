@@ -14154,6 +14154,22 @@ private slots:
             QVERIFY2(names(typed).contains(u"以管理员身份重新启动 Win顺"_s), qPrintable(typed));
     }
 
+    // The folders Explorer shows under another name than the disk has (#743): "图片" is Pictures.
+    void foldersByTheNameExplorerShows()
+    {
+        const PlaceList places = switchPlaces();
+        const auto first = [&](const QString& text) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            const std::vector<PlaceHit> hits = searchPlaces(places, query, matcher, {});
+            return hits.empty() ? QString() : places[hits.front().index].command;
+        };
+        for (const auto& [typed, opens] : {std::pair {u"下载"_s, u"shell:Downloads"_s}, {u"文档"_s, u"shell:Personal"_s},
+                 {u"我的文档"_s, u"shell:Personal"_s}, {u"图片"_s, u"shell:My Pictures"_s}, {u"音乐"_s, u"shell:My Music"_s},
+                 {u"视频"_s, u"shell:My Video"_s}, {u"桌面"_s, u"shell:Desktop"_s}, {u"下载文件夹"_s, u"shell:Downloads"_s}})
+            QCOMPARE(first(typed), opens);
+    }
+
     // Built-in Windows power and session actions (GitHub #428): bilingual
     // names, Phosphor icons, confirmation rules, and weak-guess demotion.
     void powerPlaces()

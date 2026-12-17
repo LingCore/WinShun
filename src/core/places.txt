@@ -481,6 +481,39 @@ name = 此电脑 | This PC
 open = shell:MyComputerFolder
 keywords = 我的电脑; 计算机; 这台电脑; my computer
 
+# 资源管理器里显示中文名、磁盘上却是英文名的文件夹（#743）：按看到的名字也能找到。
+# shell: 打开的是 Windows 记着的位置，搬到别的盘也对。
+
+[downloads-folder]
+name = 下载文件夹 | Downloads folder
+open = shell:Downloads
+keywords = 下载; 我的下载
+
+[documents-folder]
+name = 文档文件夹 | Documents folder
+open = shell:Personal
+keywords = 文档; 我的文档
+
+[pictures-folder]
+name = 图片文件夹 | Pictures folder
+open = shell:My Pictures
+keywords = 图片; 我的图片
+
+[music-folder]
+name = 音乐文件夹 | Music folder
+open = shell:My Music
+keywords = 音乐; 我的音乐
+
+[videos-folder]
+name = 视频文件夹 | Videos folder
+open = shell:My Video
+keywords = 视频; 我的视频
+
+[desktop-folder]
+name = 桌面文件夹 | Desktop folder
+open = shell:Desktop
+keywords = 桌面; 我的桌面
+
 [startup-folder]
 name = 启动文件夹 | Startup folder
 open = shell:startup
