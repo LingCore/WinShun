@@ -108,6 +108,13 @@ QString defaultWebSearchUrl(const WebShortcuts& shortcuts, const QString& words)
     return u"https://www.bing.com/search?q="_s + QString::fromLatin1(QUrl::toPercentEncoding(trimmed));
 }
 
+QString selectedWordsUrl(const WebShortcuts& shortcuts, const QString& words)
+{
+    if (const std::optional<QString> address = typedWebAddress(words))
+        return *address;
+    return shortcuts.isEmpty() ? QString() : defaultWebSearchUrl(shortcuts, words);
+}
+
 qsizetype defaultWebSearch(const WebShortcuts& shortcuts) noexcept
 {
     for (qsizetype i = 0; i < shortcuts.size(); ++i) {

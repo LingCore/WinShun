@@ -2565,6 +2565,12 @@ private slots:
         // The OCR's 网页搜索: the first of the list that searches.
         QCOMPARE(defaultWebSearchUrl(shortcuts, u" 天气 预报 "_s), u"https://www.baidu.com/s?wd=%E5%A4%A9%E6%B0%94%20%E9%A2%84%E6%8A%A5"_s);
         QVERIFY(defaultWebSearchUrl(shortcuts, u"  "_s).isEmpty());
+        // Words selected that are an address are opened, not searched (#742); a file's name and words around one are words.
+        QCOMPARE(selectedWordsUrl(shortcuts, u" https://example.com/a?b=1 "_s), u"https://example.com/a?b=1"_s);
+        QCOMPARE(selectedWordsUrl({}, u"github.com/LingCore"_s), u"https://github.com/LingCore"_s);
+        for (const QString& words : {u"readme.md"_s, u"see github.com"_s, u"javascript:alert(1)"_s})
+            QCOMPARE(selectedWordsUrl(shortcuts, words), defaultWebSearchUrl(shortcuts, words));
+        QVERIFY(selectedWordsUrl({}, u"weather"_s).isEmpty()); // nowhere to search
         {
             WebShortcuts own = shortcuts;
             std::rotate(own.begin(), own.begin() + 1, own.end()); // 必应 on top

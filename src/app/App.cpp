@@ -2022,9 +2022,7 @@ void App::applyWebSearch()
 
 bool App::openWebSearch(const QString& query)
 {
-    if (activeWebShortcuts().isEmpty())
-        return false;
-    const QString url = defaultWebSearchUrl(activeWebShortcuts(), query);
+    const QString url = selectedWordsUrl(activeWebShortcuts(), query);
     if (url.isEmpty())
         return false;
     static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");

@@ -69,6 +69,10 @@ WebShortcuts withNewDefaults(WebShortcuts shortcuts, const WebShortcuts& default
 // the top is the default and the list's order is the user's to change; Bing's
 // when the list has none. Empty when `words` has none.
 QString defaultWebSearchUrl(const WebShortcuts& shortcuts, const QString& words);
+// What 网页搜索 opens for words selected on the screen or read from a picture:
+// the address they are (typedWebAddress), else the default search for them.
+// Empty when they are no address and no shortcut of the list searches.
+QString selectedWordsUrl(const WebShortcuts& shortcuts, const QString& words);
 // That shortcut: the first of the list that searches; -1 when none does.
 qsizetype defaultWebSearch(const WebShortcuts& shortcuts) noexcept;
 
