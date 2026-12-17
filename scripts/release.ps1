@@ -125,6 +125,15 @@ if ($Tests) { $buildArgs.Tests = $Tests }
 if ($PSBoundParameters.ContainsKey('QtDir')) { $buildArgs.QtDir = $QtDir } # else build.ps1 looks at QTDIR itself
 & (Join-Path $PSScriptRoot 'build.ps1') @buildArgs
 
+# Poisoned .ninja_deps (e.g. from Git Bash CP1252) records #deps 0 on .cpp.obj files,
+# skipping recompilation after header edits and causing ABI/stack corruption at runtime.
+$zeroDeps = & ninja -C $binary -t deps | Where-Object {
+    $_ -match '^src/[^:]+?\.cpp\.obj: #deps 0,' -and $_ -notmatch 'mocs_compilation|/\.qt/|/\.rcc/'
+}
+if ($zeroDeps) {
+    throw "Poisoned .ninja_deps in ${binary}: $($zeroDeps.Count) source object(s) have 0 header dependencies (first: $($zeroDeps[0])). Delete .ninja_deps and affected objects, then rebuild in PowerShell."
+}
+
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $dist 'WinShun\LICENSE.txt')
 
 # Everything else is made of that one folder, side by side.
