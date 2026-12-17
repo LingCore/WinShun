@@ -136,8 +136,14 @@ void Launcher::setLiveRefresh(bool on)
     if (m_liveRefresh == on)
         return;
     m_liveRefresh = on;
-    if (on)
+    if (on) {
         m_filesSeen = fileStamp(); // changes from now on, not from whenever it was last looked at
+    } else {
+        m_liveNote.stop();
+        m_livePaused = false; // nothing follows the files, so nothing is held back either
+        m_pausedChanges = false;
+        emit statusChanged();
+    }
 }
 
 Launcher::FileStamp Launcher::fileStamp() const
@@ -161,20 +167,67 @@ void Launcher::setChangesWaiting(bool waiting)
     emit statusChanged();
 }
 
+// Only a list of files, with the window up: not the apps, the contents (their
+// own index), a plugin's command or a line to run. With nothing typed, the
+// recent items and the favorites are the user's own record, not the disk's;
+// the newest files (最近修改) and what the panel lists are the disk's.
+bool Launcher::listIsLive() const
+{
+    if (!m_liveRefresh || !m_window || !m_window->isVisible() || m_window->windowStates().testFlag(Qt::WindowMinimized))
+        return false;
+    return !(m_keyword || m_scope == Content || m_scope == Apps || (showsStartList() && m_startList != RecentlyModified)
+             || runLine());
+}
+
+// The rows just changed by themselves (onNameResults): the footer says why
+// they moved, for as long as they keep doing it and a few seconds after (a
+// program writing its log makes the list re-sort every second, and nothing
+// else said it was the files). 暂停 is beside the words.
+void Launcher::noteLiveUpdate()
+{
+    if (m_livePaused)
+        return; // one that was on its way when it was held: shown, nothing to say
+    const bool shown = m_liveNote.isActive();
+    m_liveNote.start();
+    if (!shown)
+        emit statusChanged();
+}
+
+void Launcher::setLivePaused(bool paused)
+{
+    if (m_livePaused == paused)
+        return;
+    m_livePaused = paused;
+    m_pausedChanges = false;
+    if (paused) {
+        m_liveNote.stop();
+        setChangesWaiting(false); // held for good now, not for the pointer
+        // A search for files changed that was only waiting its turn does not
+        // come; that the list is behind is said at the next look (watchFiles).
+        if (m_filesAsked && !m_otherAsked) {
+            m_searchAgain.stop();
+            m_filesAsked = false;
+            m_filesSeen = {};
+        }
+    }
+    emit statusChanged();
+}
+
 // Called every half second while the window is up (m_statusPoll). What cannot
 // be refreshed for now leaves the change unseen, to be looked at again.
 void Launcher::watchFiles()
 {
-    if (!m_liveRefresh || !m_window || !m_window->isVisible() || m_window->windowStates().testFlag(Qt::WindowMinimized)) {
+    if (!listIsLive()) {
         setChangesWaiting(false);
         return;
     }
-    // Only a list of files: not the apps, the contents (their own index), a
-    // plugin's command or a line to run. With nothing typed, the recent items
-    // and the favorites are the user's own record, not the disk's; the newest
-    // files (最近修改) and what the panel lists are the disk's.
-    if (m_keyword || m_scope == Content || m_scope == Apps || (showsStartList() && m_startList != RecentlyModified) || runLine()) {
-        setChangesWaiting(false);
+    // Held with 暂停: nothing is searched, and the footer says once files changed.
+    if (m_livePaused) {
+        const bool changed = fileStamp() != m_filesSeen;
+        if (m_pausedChanges != changed) {
+            m_pausedChanges = changed;
+            emit statusChanged();
+        }
         return;
     }
     // Not yet: a system menu is open, or a search is to show. While the index

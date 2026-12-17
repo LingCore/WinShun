@@ -1325,6 +1325,81 @@ bool rowsHoldLive(QQmlEngine* engine, const QDir& output, bool panel, Checks& ch
     check(waitFor([&] { said = said || noted(); return launcher.results()->count() == 5; }, 6000),
         at + u"the pointer off them all along: the list took the file by itself"_s);
     check(!said, at + u"and nothing was said"_s);
+
+    // The rows moved by themselves, and the footer says why, with 暂停 beside it
+    // (Launcher::noteLiveUpdate), then holds the list until 继续.
+    const QString updated = Launcher::tr("文件有变动，列表已自动刷新");
+    const QString held = Launcher::tr("已暂停自动刷新");
+    const QString heldChanged = Launcher::tr("已暂停自动刷新，有新变化");
+    const auto linkIs = [&](const QString& word) {
+        QQuickItem* link = item(window->contentItem(), u"footerStatusAction"_s);
+        return link && link->isVisible() && launcher.statusActionText() == word;
+    };
+    const auto clickLink = [&] {
+        if (QQuickItem* link = item(window->contentItem(), u"footerStatusAction"_s)) {
+            const QPointF atLink = link->mapToScene(QPointF(link->width() / 2, link->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, atLink, window->mapToGlobal(atLink), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, atLink, window->mapToGlobal(atLink), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window);
+        }
+    };
+    // The words whole and the link beside them, clear of the key hints.
+    const auto footerFits = [&] {
+        QQuickItem* status = item(window->contentItem(), u"footerStatus"_s);
+        QQuickItem* link = item(window->contentItem(), u"footerStatusAction"_s);
+        QQuickItem* keyHints = item(window->contentItem(), u"footerKeyHints"_s);
+        if (!status || !link)
+            return false;
+        const double linkRight = link->mapToScene(QPointF(link->width(), 0)).x();
+        const double hintsLeft = keyHints && keyHints->isVisible() && keyHints->width() > 0
+            ? keyHints->mapToScene(QPointF(0, 0)).x() : static_cast<double>(window->width());
+        return !status->property("truncated").toBool() && linkRight <= hintsLeft;
+    };
+    check(waitFor([&] { return launcher.statusText().contains(updated) && linkIs(Launcher::tr("暂停")); }, 3000),
+        at + u"the list took the file by itself: the footer says why, with 暂停 beside it"_s);
+    settle(window);
+    check(footerFits(), at + u"the words are whole, the link beside them"_s);
+    check(window->grabWindow().save(output.filePath(panel ? u"rows-live-note-panel.png"_s : u"rows-live-note-box.png"_s)),
+        at + u"picture saved (live note)"_s);
+    const QSize roomy = window->size();
+    window->resize(640, roomy.height()); // as narrow as the panel goes
+    settle(window);
+    check(footerFits(), at + u"nor are they cut in the narrowest window"_s);
+    check(window->grabWindow().save(output.filePath(panel ? u"rows-live-note-narrow-panel.png"_s : u"rows-live-note-narrow-box.png"_s)),
+        at + u"picture saved (live note, narrow)"_s);
+    window->resize(roomy);
+    settle(window);
+
+    clickLink(); // 暂停
+    check(launcher.statusText().contains(held) && !launcher.statusText().contains(updated) && linkIs(Launcher::tr("继续")),
+        at + u"暂停 holds the list: the footer says so, and 继续 is beside it"_s);
+    add(6);
+    check(waitFor([&] { return launcher.statusText().contains(heldChanged); }, 3000),
+        at + u"a file came in while held: the footer says there are changes"_s);
+    waitFor([] { return false; }, 1500); // a refresh that should not come has had its time
+    check(launcher.results()->count() == 5, at + u"and the list stayed as it was"_s);
+    settle(window);
+    check(window->grabWindow().save(output.filePath(panel ? u"rows-live-held-panel.png"_s : u"rows-live-held-box.png"_s)),
+        at + u"picture saved (held)"_s);
+    clickLink(); // 继续
+    check(waitFor([&] { return launcher.results()->count() == 6; }, 5000), at + u"继续: the list took the file that came"_s);
+    check(waitFor([&] { return launcher.statusText().contains(updated) && linkIs(Launcher::tr("暂停")); }, 3000),
+        at + u"and says it refreshed by itself"_s);
+    check(waitFor([&] { return !launcher.statusText().contains(updated) && launcher.statusActionText().isEmpty(); }, 8000),
+        at + u"with nothing more coming in, the words and the link go"_s);
+
+    // 暂停 is for this opening only: shown again, the list follows the files.
+    add(7);
+    check(waitFor([&] { return launcher.results()->count() == 7 && linkIs(Launcher::tr("暂停")); }, 5000), at + u"another file, said again"_s);
+    launcher.takeStatusAction();
+    add(8);
+    check(waitFor([&] { return launcher.statusText().contains(heldChanged); }, 3000), at + u"held again, with a file in"_s);
+    launcher.handleHidden();
+    launcher.handleShown();
+    check(waitFor([&] { return launcher.results()->count() == 8; }, 6000) && !launcher.statusText().contains(held),
+        at + u"the window shown again is not held: it searched and follows the files"_s);
     window->hide();
     return true;
 }
@@ -2202,9 +2277,9 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
         QObject::connect(&launcher, &Launcher::panelToggleRequested, &launcher, [&] { launcher.setPanel(!launcher.panel()); });
         int asked = 0;
         QObject::connect(&launcher, &Launcher::expandOnAgainRequested, &launcher, [&] { ++asked; });
-        auto* link = item(window->contentItem(), u"footerFlashAction"_s);
+        auto* link = item(window->contentItem(), u"footerStatusAction"_s);
         check(link != nullptr, u"the footer has a link for a message that can be acted on"_s);
-        const auto told = [&] { return link && link->isVisible() && !launcher.flashActionText().isEmpty(); };
+        const auto told = [&] { return link && link->isVisible() && !launcher.statusActionText().isEmpty(); };
         const auto expandBy = [&](bool byShortcut, bool againExpands, int width = 1100) {
             launcher.setPanel(false);
             launcher.setOpenedByShortcut(byShortcut, againExpands);

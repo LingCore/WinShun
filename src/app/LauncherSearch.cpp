@@ -343,13 +343,16 @@ void Launcher::search(bool more)
     const bool wasReplacing = m_replacePending && m_replaceClock.isValid();
     // A search its user asked for drops the footer's message; a refresh of the
     // same rows keeps it (已加入收藏夹 is followed by one at once).
-    if (!why)
+    if (!why) {
         m_flash.clear();
+        m_liveNote.stop(); // the rows come for what was asked, not for the files
+    }
     m_contentDebounce.stop();
     m_slowSearch.stop();
     m_searchSlow = false;
     if (m_liveRefresh) { // the rows are of the files as they are now: nothing is waiting to show (nor again, as it was)
         m_filesSeen = fileStamp();
+        m_pausedChanges = false; // held with 暂停, the list is up to date again as asked
         setChangesWaiting(false);
     }
     const QString text = searchText();
@@ -1298,8 +1301,14 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     m_results.setSizesKept(follow); // the folders' sizes are not worked out again each time
     showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
     m_results.setSizesKept(false);
-    if (follow)
+    if (follow) {
         followCurrentRow(before, currentPath, holdRow);
+        bool moved = before.size() != m_results.count(); // rows came, went or changed places: that is what is seen
+        for (int i = 0; !moved && i < m_results.count(); ++i)
+            moved = m_results.at(i)->path != before[i];
+        if (moved)
+            noteLiveUpdate();
+    }
     refreshStatus();
     emit namesShown();
 }

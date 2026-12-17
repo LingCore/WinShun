@@ -382,6 +382,10 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
         emit statusChanged();
     });
 
+    m_liveNote.setSingleShot(true); // the footer's word for a list that changed by itself (noteLiveUpdate)
+    m_liveNote.setInterval(5s);
+    connect(&m_liveNote, &QTimer::timeout, this, [this] { emit statusChanged(); });
+
     m_armedPowerTimer.setSingleShot(true);
     m_armedPowerTimer.setInterval(5s);
     connect(&m_armedPowerTimer, &QTimer::timeout, this, [this] { disarmPower(); });
@@ -1459,6 +1463,9 @@ void Launcher::handleHidden()
     m_otherAsked = false;
     m_followFiles = false;
     setChangesWaiting(false); // showing the window searches again
+    m_liveNote.stop(); // so does it end a 暂停: held for this opening only
+    m_livePaused = false;
+    m_pausedChanges = false;
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();

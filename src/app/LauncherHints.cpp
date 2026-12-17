@@ -708,16 +708,23 @@ void Launcher::finishLeftOut(bool stopped)
     flash(said);
 }
 
-// A message of the moment (flash) first. Else the status; with files changed
-// under the pointer (自动刷新结果), the rows wait for it to leave, and it says so.
+// A message of the moment (flash) first. Else the status, and what the list
+// that follows the files (自动刷新结果) has to say: held with 暂停 (and whether
+// files changed since); with files changed under the pointer, the rows wait for
+// it to leave; or just changed by itself, so that nobody wonders why the rows
+// moved (noteLiveUpdate).
 QString Launcher::statusText() const
 {
     if (!m_flash.isEmpty())
         return m_flash;
-    if (!m_changesWaiting)
-        return m_status;
-    const QString waiting = tr("有新变化，鼠标移开后刷新");
-    return m_status.isEmpty() ? waiting : m_status + u" · "_s + waiting;
+    const auto said = [this](const QString& note) { return m_status.isEmpty() ? note : m_status + u" · "_s + note; };
+    if (m_livePaused && listIsLive())
+        return said(m_pausedChanges ? tr("已暂停自动刷新，有新变化") : tr("已暂停自动刷新"));
+    if (m_changesWaiting)
+        return said(tr("有新变化，鼠标移开后刷新"));
+    if (m_liveNote.isActive() && listIsLive())
+        return said(tr("文件有变动，列表已自动刷新"));
+    return m_status;
 }
 
 void Launcher::refreshStatus()
