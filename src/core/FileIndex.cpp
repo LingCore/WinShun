@@ -709,6 +709,9 @@ std::size_t FileIndex::compact(bool always, const std::function<void(const Renum
         t.second.remap(renumber);
         return t.first == kNoEntry;
     });
+    for (DisplayName& d : m_displayNames)
+        d.id = renumber(d.id);
+    std::erase_if(m_displayNames, [](const DisplayName& d) { return d.id == kNoEntry; });
 
     m_count = live;
     m_scan.resize((live + kChunkSize - 1) >> kChunkBits); // frees the emptied chunks
@@ -1291,6 +1294,60 @@ int FileIndex::depth(EntryId id) const noexcept
     for (EntryId cur = scan(id).parent; cur != kNoEntry; cur = scan(cur).parent)
         ++d;
     return d;
+}
+
+const FileIndex::DisplayName* FileIndex::findDisplayName(EntryId id) const noexcept
+{
+    if (m_displayNames.empty() || id == kNoEntry)
+        return nullptr;
+    const auto it = std::lower_bound(m_displayNames.begin(), m_displayNames.end(), id,
+        [](const DisplayName& entry, EntryId key) { return entry.id < key; });
+    return it != m_displayNames.end() && it->id == id ? &*it : nullptr;
+}
+
+std::string_view FileIndex::displayName(EntryId id) const noexcept
+{
+    if (const DisplayName* entry = findDisplayName(id))
+        return entry->name;
+    return {};
+}
+
+std::string_view FileIndex::displayNameOrName(EntryId id) const noexcept
+{
+    if (const DisplayName* entry = findDisplayName(id))
+        return entry->name;
+    return name(id);
+}
+
+bool FileIndex::setDisplayNames(std::vector<DisplayName> entries)
+{
+    std::erase_if(entries, [](const DisplayName& d) { return d.id == kNoEntry || d.name.empty(); });
+    std::ranges::sort(entries, [](const DisplayName& a, const DisplayName& b) { return a.id < b.id; });
+    entries.erase(std::unique(entries.begin(), entries.end(),
+                      [](const DisplayName& a, const DisplayName& b) { return a.id == b.id; }),
+        entries.end());
+    if (entries == m_displayNames)
+        return false;
+    m_displayNames = std::move(entries);
+    return true;
+}
+
+void FileIndex::setDisplayName(EntryId id, std::string_view display)
+{
+    if (id == kNoEntry)
+        return;
+    const auto it = std::lower_bound(m_displayNames.begin(), m_displayNames.end(), id,
+        [](const DisplayName& entry, EntryId key) { return entry.id < key; });
+    if (display.empty()) {
+        if (it != m_displayNames.end() && it->id == id)
+            m_displayNames.erase(it);
+        return;
+    }
+    DisplayName updated {id, std::string(display), pinyin::hasHan(display)};
+    if (it != m_displayNames.end() && it->id == id)
+        *it = std::move(updated);
+    else
+        m_displayNames.insert(it, std::move(updated));
 }
 
 } // namespace ws

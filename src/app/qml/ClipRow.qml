@@ -614,7 +614,7 @@ Item {
                 return
             // Where a click copies or pastes, the first of the two did it already.
             if (mouse.button === Qt.LeftButton && (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
-                && row.clickAction === "select")
+                && (row.clickAction === "select" || row.clickAction === "none"))
                 row.pasteRequested(row.index)
             else if (mouse.button === Qt.MiddleButton)
                 row.previewRequested(row.index)

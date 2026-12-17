@@ -1443,8 +1443,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
             settingsHotkey();
         else if (id == kDropPieHotkeyId)
             dropPieForSelection();
-        else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + 4) {
-            constexpr UINT kKeys[] {VK_ESCAPE, VK_DELETE, VK_F2, 'C'};
+        else if (id >= kPreviewHotkeyId && id < kPreviewHotkeyId + 5) {
+            constexpr UINT kKeys[] {VK_ESCAPE, VK_DELETE, VK_F2, 'C', 'A'};
             if (m_quickLook)
                 m_quickLook->heldKey(kKeys[id - kPreviewHotkeyId]);
         } else if (id != kDialogJumpHotkeyId) {

@@ -43,6 +43,7 @@
 #include "Query.h"
 #include "Release.h"
 #include "SearchEngine.h"
+#include "ShellDisplayName.h"
 #include "SearchTyping.h"
 #include "ServiceLocation.h"
 #include "ServiceVolumeAccess.h"
@@ -23102,6 +23103,320 @@ private slots:
             const auto lock = zeroBudget.readLock();
             QVERIFY(!ws::warmSearchAccel(zeroBudget, pool));
         }
+    }
+
+    // GitHub #743: desktop.ini LocalizedResourceName parsing (encodings & indirect DLL refs).
+    void shellDisplayNameParsing()
+    {
+        // Plain UTF-8
+        QCOMPARE(QString::fromStdWString(shellname::parseLocalizedResourceName(
+                     "; comment\r\n[.ShellClassInfo]\r\nLocalizedResourceName = 项目资料库 \r\n")),
+            u"项目资料库"_s);
+
+        // UTF-8 BOM + case-insensitive section and key + other section ignored
+        const std::string bomUtf8 = "\xEF\xBB\xBF[Other]\nLocalizedResourceName=Wrong\n"
+                                    "[.shellclassinfo]\nlocalizedresourcename=我的工程\n";
+        QCOMPARE(QString::fromStdWString(shellname::parseLocalizedResourceName(bomUtf8)), u"我的工程"_s);
+
+        // UTF-16 LE BOM (standard Windows desktop.ini encoding)
+        const std::u16string ini16 = u"[.ShellClassInfo]\r\nLocalizedResourceName=开发工具箱\r\n";
+        std::string le;
+        le.push_back('\xFF');
+        le.push_back('\xFE');
+        for (const char16_t c : ini16) {
+            le.push_back(static_cast<char>(c & 0xFF));
+            le.push_back(static_cast<char>((c >> 8) & 0xFF));
+        }
+        QCOMPARE(QString::fromStdWString(shellname::parseLocalizedResourceName(le)), u"开发工具箱"_s);
+
+        // UTF-16 BE BOM
+        std::string be;
+        be.push_back('\xFE');
+        be.push_back('\xFF');
+        for (const char16_t c : ini16) {
+            be.push_back(static_cast<char>((c >> 8) & 0xFF));
+            be.push_back(static_cast<char>(c & 0xFF));
+        }
+        QCOMPARE(QString::fromStdWString(shellname::parseLocalizedResourceName(be)), u"开发工具箱"_s);
+
+        // Indirect resource syntax: @module,-id, quoted paths with commas, trailing comments.
+        std::wstring mod;
+        UINT id = 0;
+        QVERIFY(shellname::parseIndirectResource(L"@%SystemRoot%\\system32\\shell32.dll,-21798", mod, id));
+        QCOMPARE(QString::fromStdWString(mod), u"%SystemRoot%\\system32\\shell32.dll"_s);
+        QCOMPARE(id, UINT {21798});
+
+        QVERIFY(shellname::parseIndirectResource(L"@D:\\Dev\\ResTool\\bin\\Release\\Res.dll,-110", mod, id));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\Dev\\ResTool\\bin\\Release\\Res.dll"_s);
+        QCOMPARE(id, UINT {110});
+
+        QVERIFY(shellname::parseIndirectResource(L"@\"D:\\My Dev, 2026\\Res.dll\", -42 ; comment", mod, id));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\My Dev, 2026\\Res.dll"_s);
+        QCOMPARE(id, UINT {42});
+
+        QVERIFY(!shellname::parseIndirectResource(L"plain text", mod, id));
+        QVERIFY(!shellname::parseIndirectResource(L"@Res.dll,0", mod, id));
+        QVERIFY(!shellname::parseIndirectResource(L"@Res.dll,-70000", mod, id));
+        QVERIFY(!shellname::parseIndirectResource(L"@Res.dll,abc", mod, id));
+    }
+
+    // GitHub #743: sparse desktop.ini display names in FileIndex, NameSearch, compaction,
+    // real DLL resource resolution (shell32.dll), and pathtext::listTyped.
+    void shellDisplayNameSearchAndListing()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString rootPath = QDir::toNativeSeparators(temp.path());
+        const QDir rootDir(rootPath);
+
+        const QString projPath = rootPath + u"\\proj_01"_s;
+        const QString sysDlPath = rootPath + u"\\sys_dl"_s;
+        const QString noAttrPath = rootPath + u"\\plain_no_attr"_s;
+        const QString sameNamePath = rootPath + u"\\same_name"_s;
+        for (const QString& p : {projPath, sysDlPath, noAttrPath, sameNamePath})
+            QVERIFY(rootDir.mkpath(p));
+
+        const auto clearAttrs = qScopeGuard([&] {
+            for (const QString& p : {projPath, sysDlPath, noAttrPath, sameNamePath})
+                ::SetFileAttributesW(p.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY);
+        });
+
+        const auto writeIniUtf16 = [](const QString& folder, const std::u16string& content) {
+            QFile f(folder + u"\\desktop.ini"_s);
+            if (!f.open(QIODevice::WriteOnly))
+                return false;
+            QByteArray bytes;
+            bytes.append('\xFF');
+            bytes.append('\xFE');
+            for (const char16_t c : content) {
+                bytes.append(static_cast<char>(c & 0xFF));
+                bytes.append(static_cast<char>((c >> 8) & 0xFF));
+            }
+            return f.write(bytes) == bytes.size();
+        };
+
+        // 1. Plain Chinese localized folder (+R attribute as Explorer requires)
+        QVERIFY(writeIniUtf16(projPath, u"[.ShellClassInfo]\r\nLocalizedResourceName=项目资料库\r\n"));
+        QVERIFY(::SetFileAttributesW(projPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+        {
+            QFile child(projPath + u"\\年度报告.txt"_s);
+            QVERIFY(child.open(QIODevice::WriteOnly));
+            child.write("ok");
+        }
+
+        // 2. Real Windows DLL resource reference (@%SystemRoot%\system32\shell32.dll,-21798)
+        QVERIFY(writeIniUtf16(sysDlPath, u"[.ShellClassInfo]\r\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21798\r\n"));
+        QVERIFY(::SetFileAttributesW(sysDlPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // 3. Folder WITHOUT Read-Only / System attribute: Explorer ignores its desktop.ini.
+        QVERIFY(writeIniUtf16(noAttrPath, u"[.ShellClassInfo]\r\nLocalizedResourceName=不该生效\r\n"));
+
+        // 4. Folder whose display name equals its disk name: no redundant alias stored.
+        QVERIFY(writeIniUtf16(sameNamePath, u"[.ShellClassInfo]\r\nLocalizedResourceName=same_name\r\n"));
+        QVERIFY(::SetFileAttributesW(sameNamePath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // Populate FileIndex reflecting the exact disk layout.
+        FileIndex index;
+        const QStringList parts = rootPath.split(u'\\', Qt::SkipEmptyParts);
+        QVERIFY(!parts.isEmpty());
+        EntryId cur = index.addRoot(parts.first().toStdString());
+        for (qsizetype i = 1; i < parts.size(); ++i)
+            cur = index.add(cur, wtf8::fromUtf16(wtf8::view(parts[i])), EntryFlag::Directory);
+        const EntryId tempRootId = cur;
+
+        const EntryId projId = index.add(tempRootId, "proj_01", EntryFlag::Directory);
+        const EntryId projIniId = index.add(projId, "desktop.ini", EntryFlag::Hidden);
+        const EntryId reportId = index.add(projId, "年度报告.txt", 0);
+        const EntryId sysDlId = index.add(tempRootId, "sys_dl", EntryFlag::Directory);
+        index.add(sysDlId, "desktop.ini", EntryFlag::Hidden);
+        const EntryId noAttrId = index.add(tempRootId, "plain_no_attr", EntryFlag::Directory);
+        index.add(noAttrId, "desktop.ini", EntryFlag::Hidden);
+        const EntryId sameNameId = index.add(tempRootId, "same_name", EntryFlag::Directory);
+        index.add(sameNameId, "desktop.ini", EntryFlag::Hidden);
+        const EntryId deadId = index.add(tempRootId, "to_remove.tmp", 0);
+
+        const shellname::RefreshStats first = shellname::refreshIndex(index);
+        QCOMPARE(first.candidates, std::size_t {4});
+        QCOMPARE(first.resolved, std::size_t {2});
+        QVERIFY(first.changed);
+
+        // Unchanged refresh does not bump writeCount().
+        const std::uint64_t writesAfterFirst = index.writeCount();
+        const shellname::RefreshStats second = shellname::refreshIndex(index);
+        QVERIFY(!second.changed);
+        QCOMPARE(index.writeCount(), writesAfterFirst);
+
+        WorkerPool pool(2);
+        {
+            const auto lock = index.readLock();
+            QCOMPARE(wtf8::toQString(index.displayName(projId)), u"项目资料库"_s);
+            const QString resolvedDllName = wtf8::toQString(index.displayName(sysDlId));
+            QVERIFY2(!resolvedDllName.isEmpty() && resolvedDllName != u"sys_dl"_s, qPrintable(resolvedDllName));
+            QVERIFY(index.displayName(noAttrId).empty());
+            QVERIFY(index.displayName(sameNameId).empty());
+
+            // Warm SearchAccel so both accelerated CSR and alias merge paths are exercised.
+            QVERIFY(ws::warmSearchAccel(index, pool));
+
+            // Match by Chinese display name
+            const NameSearchOutput byDisplay = searchNames(index, NameMatcher(ws::parseQuery(u"项目资料库"_s)), {}, pool, {});
+            QCOMPARE(byDisplay.totalMatches, std::size_t {1});
+            QCOMPARE(byDisplay.hits.size(), std::size_t {1});
+            QCOMPARE(byDisplay.hits.front().id, projId);
+
+            // Match by pinyin initials of the display name
+            const NameSearchOutput byPinyin = searchNames(index, NameMatcher(ws::parseQuery(u"xmzlk"_s)), {}, pool, {});
+            QCOMPARE(byPinyin.totalMatches, std::size_t {1});
+            QCOMPARE(byPinyin.hits.front().id, projId);
+
+            // Match by DLL-resolved display name (e.g. "下载" on zh-CN or "Downloads" on en-US)
+            const NameSearchOutput byDllName = searchNames(index, NameMatcher(ws::parseQuery(resolvedDllName)), {}, pool, {});
+            QCOMPARE(byDllName.totalMatches, std::size_t {1});
+            QCOMPARE(byDllName.hits.front().id, sysDlId);
+
+            // Match by original disk name still works
+            const NameSearchOutput byDisk = searchNames(index, NameMatcher(ws::parseQuery(u"proj_01"_s)), {}, pool, {});
+            QCOMPARE(byDisk.totalMatches, std::size_t {1});
+            QCOMPARE(byDisk.hits.front().id, projId);
+
+            // Matching both disk name and display name via OR never double-counts
+            const NameSearchOutput both = searchNames(index, NameMatcher(ws::parseQuery(u"proj_01 | 项目资料库"_s)), {}, pool, {});
+            QCOMPARE(both.totalMatches, std::size_t {1});
+            QCOMPARE(both.hits.size(), std::size_t {1});
+            QCOMPARE(both.hits.front().id, projId);
+
+            // Child file matched via ancestor folder's display name (both space and path separator)
+            const NameSearchOutput childSpace = searchNames(index, NameMatcher(ws::parseQuery(u"项目资料库 年度报告"_s)), {}, pool, {});
+            QCOMPARE(childSpace.totalMatches, std::size_t {1});
+            QCOMPARE(childSpace.hits.front().id, reportId);
+            const NameSearchOutput childSlash = searchNames(index, NameMatcher(ws::parseQuery(u"项目资料库\\年度报告"_s)), {}, pool, {});
+            QCOMPARE(childSlash.totalMatches, std::size_t {1});
+            QCOMPARE(childSlash.hits.front().id, reportId);
+
+            // Everything IPC mode (matchDisplayNames = false) ignores display names
+            NameSearchOptions diskOnly;
+            diskOnly.matchDisplayNames = false;
+            const NameSearchOutput ignored = searchNames(index, NameMatcher(ws::parseQuery(u"项目资料库"_s)), diskOnly, pool, {});
+            QCOMPARE(ignored.totalMatches, std::size_t {0});
+
+            // Folder without +R/+S attribute is ignored
+            const NameSearchOutput noAttr = searchNames(index, NameMatcher(ws::parseQuery(u"不该生效"_s)), {}, pool, {});
+            QCOMPARE(noAttr.totalMatches, std::size_t {0});
+        }
+
+        // Compaction preserves and remaps display names cleanly.
+        {
+            auto lock = index.writeLock();
+            index.remove(deadId);
+            index.compact(true);
+        }
+        {
+            const auto lock = index.readLock();
+            const EntryId newProjId = index.findPath(projPath.toStdWString());
+            QVERIFY(newProjId != kNoEntry);
+            QCOMPARE(wtf8::toQString(index.displayName(newProjId)), u"项目资料库"_s);
+        }
+
+        // Live directory listing (Explorer type-to-filter & path browsing) resolves and displays Shell names.
+        const SearchResults byDisplayList = pathtext::listTyped({rootPath, u"项目资料"_s}, false, 50);
+        QCOMPARE(byDisplayList.size(), 1);
+        QCOMPARE(byDisplayList.front().name, u"项目资料库"_s);
+        QCOMPARE(byDisplayList.front().path, projPath);
+
+        const SearchResults byPinyinList = pathtext::listTyped({rootPath, u"xmzlk"_s}, false, 50);
+        QCOMPARE(byPinyinList.size(), 1);
+        QCOMPARE(byPinyinList.front().name, u"项目资料库"_s);
+        QCOMPARE(byPinyinList.front().path, projPath);
+
+        const SearchResults byDiskList = pathtext::listTyped({rootPath, u"proj_01"_s}, false, 50);
+        QCOMPARE(byDiskList.size(), 1);
+        QCOMPARE(byDiskList.front().name, u"项目资料库"_s);
+        QCOMPARE(byDiskList.front().path, projPath);
+
+        // End-to-end IndexService + SearchEngine: automatic background desktop.ini
+        // resolution, global search displaying Shell name, and Explorer currentFolder filtering.
+        {
+            QTemporaryDir store;
+            QVERIFY(store.isValid());
+            IndexService::Options svcOptions = walkedOptions(std::vector<std::wstring> {rootPath.toStdWString()});
+            svcOptions.selectedDrives = std::vector<std::wstring> {rootPath.left(2).toStdWString()};
+            IndexService service(store.path(), svcOptions);
+            service.start();
+            QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+            QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                const auto idx = service.index();
+                const auto lock = idx->readLock();
+                const EntryId id = idx->findPath(projPath.toStdWString());
+                return id != kNoEntry && wtf8::toQString(idx->displayName(id)) == u"项目资料库"_s;
+            }()), 5'000);
+
+            SearchEngine engine(&service);
+            const auto runQuery = [&](SearchEngine::Request req) -> SearchResults {
+                SearchResults got;
+                bool done = false;
+                quint64 want = 0;
+                const auto conn = QObject::connect(&engine, &SearchEngine::resultsReady, &engine,
+                    [&](quint64 id, const SearchResults& rows) {
+                        if (id == want) {
+                            got = rows;
+                            done = true;
+                        }
+                    });
+                want = engine.submit(std::move(req));
+                if (!QTest::qWaitFor([&] { return done; }, 5'000))
+                    got.clear();
+                QObject::disconnect(conn);
+                return got;
+            };
+
+            SearchEngine::Request globalReq;
+            globalReq.scope = Scope::Files;
+            globalReq.text = u"项目资料库"_s;
+            const SearchResults globalRows = runQuery(globalReq);
+            QCOMPARE(globalRows.size(), 1);
+            QCOMPARE(globalRows.front().name, u"项目资料库"_s);
+            QCOMPARE(globalRows.front().path, projPath);
+            QVERIFY(globalRows.front().exact);
+
+            SearchEngine::Request diskReq;
+            diskReq.scope = Scope::Files;
+            diskReq.text = u"proj_01"_s;
+            const SearchResults diskRows = runQuery(diskReq);
+            QCOMPARE(diskRows.size(), 1);
+            QCOMPARE(diskRows.front().name, u"项目资料库"_s);
+            QCOMPARE(diskRows.front().path, projPath);
+            QVERIFY(diskRows.front().exact);
+
+            SearchEngine::Request explorerReq;
+            explorerReq.scope = Scope::Files;
+            explorerReq.currentFolder = rootPath;
+            explorerReq.currentFolderOnly = true;
+            explorerReq.text = u"项目资料"_s;
+            const SearchResults explorerRows = runQuery(explorerReq);
+            QCOMPARE(explorerRows.size(), 1);
+            QCOMPARE(explorerRows.front().name, u"项目资料库"_s);
+            QCOMPARE(explorerRows.front().path, projPath);
+
+            service.shutdown();
+        }
+
+        // Removing desktop.ini drops the display name on the next refresh.
+        QVERIFY(QFile::remove(projPath + u"\\desktop.ini"_s));
+        {
+            auto lock = index.writeLock();
+            const EntryId curIni = index.findPath((projPath + u"\\desktop.ini"_s).toStdWString());
+            if (curIni != kNoEntry)
+                index.remove(curIni);
+        }
+        const shellname::RefreshStats afterRemove = shellname::refreshIndex(index);
+        QVERIFY(afterRemove.changed);
+        {
+            const auto lock = index.readLock();
+            const EntryId curProj = index.findPath(projPath.toStdWString());
+            QVERIFY(curProj != kNoEntry);
+            QVERIFY(index.displayName(curProj).empty());
+        }
+        Q_UNUSED(projIniId);
     }
 };
 

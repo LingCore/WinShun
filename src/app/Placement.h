@@ -184,6 +184,7 @@ public:
     bool panel() const { return m_panel; }
     QRect panelRect(QScreen* screen) const;
     void enterPanel(QScreen* screen);
+    void placePanelOn(QScreen* screen); // already the panel: move it onto `screen` (GitHub #759)
     void leavePanel();
     // The panel over its monitor's whole work area, or back where it was
     // (F11, GitHub #354: a file's content read large; the button beside
@@ -299,6 +300,7 @@ private:
     void rememberSpot(); // after a move
     QScreen* takeSpot(); // the spot from where the window is; its screen, null if none
     void savePanel(); // the panel's size and spot, after a move or a resize
+    void applyPanelGeometry(QScreen* screen); // onto `screen` (mixed-DPI safe), filled if wanted
     void fillPanel(QScreen* screen); // over the work area, to the physical pixel
     void setPanelFilled(bool filled, bool remember);
     void glideTo(const QPoint& target);

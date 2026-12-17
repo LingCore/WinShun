@@ -22,6 +22,7 @@ Item {
     property real offsetY
     readonly property FilePreview filePreview: host.filePreview
     readonly property var hostWindow: Window.window
+    readonly property real dpr: Screen.devicePixelRatio
     // A picture: the badge in its corner opens it large (ClipPictureViewer,
     // GitHub #414); the wheel and a double click zoom it here as ever.
     property bool pictureViewed: false
@@ -36,6 +37,18 @@ Item {
         if (picked.length > 0)
             host.copyText(picked, true)
         return picked.length > 0
+    }
+    function copyAll(): bool {
+        const text = visible ? filePreview.allText() : ""
+        if (text.length > 0)
+            host.copyText(text, true)
+        return text.length > 0
+    }
+    function takesSelectAll(): bool {
+        return visible && filePreview.hasText && filePreview.textInteracted()
+    }
+    function selectAll(): bool {
+        return visible && filePreview.selectAll()
     }
 
     objectName: "clipboardPreviewFile"
@@ -102,13 +115,55 @@ Item {
         x: view.padding
         anchors.top: header.bottom
         anchors.topMargin: 2
-        width: parent.width - 2 * view.padding
+        width: parent.width - 2 * view.padding - (copyAllButton.visible ? copyAllButton.width + 6 : 0)
         visible: text.length > 0
         text: view.filePreview.summary
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: Theme.subtext
         font.pixelSize: view.metrics.uiCaption
+    }
+    FlatButton {
+        id: copyAllButton
+        objectName: "clipboardFileCopyAll"
+        property bool copied: false
+        dpr: view.dpr
+        visible: view.filePreview.hasText
+        flat: true
+        width: 24
+        height: 24
+        glyphSize: 14
+        anchors.right: parent.right
+        anchors.rightMargin: view.padding - 4
+        anchors.verticalCenter: summary.visible ? summary.verticalCenter : undefined
+        anchors.top: summary.visible ? undefined : header.bottom
+        glyph: copied ? "ph:check" : "ph:copy"
+        Accessible.name: qsTr("复制全部内容")
+        onClicked: {
+            copyAllTip.dismiss()
+            if (view.copyAll()) {
+                copied = true
+                copiedReset.restart()
+            }
+        }
+        Connections {
+            target: view.filePreview
+            function onContentChanged() {
+                copyAllButton.copied = false
+                copiedReset.stop()
+            }
+        }
+        Timer {
+            id: copiedReset
+            interval: 1500
+            onTriggered: copyAllButton.copied = false
+        }
+        HoverTip {
+            id: copyAllTip
+            target: copyAllButton.hovered ? copyAllButton : null
+            text: copyAllButton.copied ? qsTr("已复制全部内容") : copyAllButton.Accessible.name
+            dpr: copyAllButton.dpr
+        }
     }
     HoverHandler { id: pointer }
     PreviewBody {
@@ -120,7 +175,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.topMargin: 4
         preview: view.filePreview
-        dpr: Screen.devicePixelRatio
+        dpr: view.dpr
         padding: view.padding
     }
     Rectangle { // a picture's: shows it large

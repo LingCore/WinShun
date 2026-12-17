@@ -731,6 +731,8 @@ private slots:
         QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"off"_s), env).askAlways());
         // A switch that shows nothing more is not asked.
         QVERIFY(!makePlan(state, one(u"Clipboard/ClickAction"_s, u"copy"_s), env).askAlways());
+        const Plan noneAction = makePlan(state, one(u"Clipboard/ClickAction"_s, u"none"_s), env);
+        QVERIFY(noneAction.problems.isEmpty() && !noneAction.askAlways());
         // The model is told which ones ask.
         Query q;
         q.keys = {u"Clipboard/Enabled"_s};

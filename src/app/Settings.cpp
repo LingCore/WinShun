@@ -1568,7 +1568,7 @@ void Settings::load()
     // Clipboard/ClickToPaste was a switch until 0.83: on is "paste".
     clipboardClickAction = readOrDefault(s, u"Clipboard/ClickAction"_s,
         s.value(u"Clipboard/ClickToPaste"_s, false).toBool() ? u"paste"_s : d.clipboardClickAction).trimmed().toLower();
-    if (clipboardClickAction != u"select" && clipboardClickAction != u"copy" && clipboardClickAction != u"paste")
+    if (clipboardClickAction != u"none" && clipboardClickAction != u"select" && clipboardClickAction != u"copy" && clipboardClickAction != u"paste")
         clipboardClickAction = d.clipboardClickAction;
     clipboardPlainByDefault = readOrDefault(s, u"Clipboard/PlainByDefault"_s, d.clipboardPlainByDefault);
     clipboardTypeTextPaste = readOrDefault(s, u"Clipboard/TypeTextPaste"_s, d.clipboardTypeTextPaste);

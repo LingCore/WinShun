@@ -146,6 +146,11 @@ bool QuickLook::isShowing() const
     return m_waiting || m_preview->isOpen();
 }
 
+bool QuickLook::hasText() const
+{
+    return m_preview->isOpen() && m_preview->hasText();
+}
+
 bool QuickLook::hasTextPicked() const
 {
     return m_preview->isOpen() && m_preview->hasSelection();
@@ -192,6 +197,9 @@ void QuickLook::key(spacepreview::Act act, HWND root, HWND tab, unsigned vk)
     case spacepreview::Act::Copy:
         if (const QString text = m_preview->selectedText(); !text.isEmpty())
             QGuiApplication::clipboard()->setText(text);
+        break;
+    case spacepreview::Act::SelectAll:
+        m_preview->selectAll();
         break;
     case spacepreview::Act::Release:
         typeAfterClosing(vk);
@@ -257,6 +265,8 @@ void QuickLook::heldKey(unsigned vk)
         close();
     else if (vk == 'C')
         key(spacepreview::Act::Copy, m_root, m_tab, vk);
+    else if (vk == 'A')
+        key(spacepreview::Act::SelectAll, m_root, m_tab, vk);
     else
         typeAfterClosing(vk); // Delete, F2
 }
@@ -273,7 +283,8 @@ void QuickLook::holdKeys()
 {
     unsigned keys = 0;
     if (externalInFront())
-        keys = HoldEscape | (holdsFile() ? HoldFileKeys : 0u) | (hasTextPicked() ? HoldCopy : 0u);
+        keys = HoldEscape | (holdsFile() ? HoldFileKeys : 0u) | (hasTextPicked() ? HoldCopy : 0u)
+            | (hasText() ? HoldSelectAll : 0u);
     if (std::exchange(m_held, keys) != keys)
         emit heldKeysChanged(keys);
 }

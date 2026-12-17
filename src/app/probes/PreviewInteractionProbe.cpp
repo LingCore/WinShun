@@ -451,15 +451,19 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
             lookWindow->resize(660, 440);
             wait(150);
             auto* page = named(lookWindow->contentItem(), u"previewMarkdownText");
+            auto* copyAll = named(lookWindow->contentItem(), u"previewCopyAll");
             check(look->markdownRendered() && page && page->isVisible(), u"#691: a .md is laid out"_s);
+            check(look->hasText() && copyAll && copyAll->isVisible(), u"#755: copy-all button is shown for Markdown"_s);
+            check(look->allText().contains(u"# 发版清单") && look->allText().contains(u"winget install LingCore.WinShun"),
+                u"#755: allText returns the full Markdown source"_s);
             check(!look->markdownText().contains(u"shields.io"), u"#691: no picture from the internet"_s);
             check(lookWindow->grabWindow().save(output.filePath(u"markdown.png"_s)), u"markdown screenshot"_s);
             if (page) {
-                QMetaObject::invokeMethod(page, "selectAll");
+                check(look->selectAll(), u"#755: selectAll succeeds on rendered Markdown"_s);
                 wait(50);
                 const QString picked = look->selectedText();
                 check(picked.contains(u"发版清单") && picked.contains(u"winget install LingCore.WinShun") && !picked.contains(u'#'),
-                    u"#691: what is picked is the words as laid out, got: "_s + picked.left(60));
+                    u"#691/#755: selectAll picks all laid out words, got: "_s + picked.left(60));
             }
             auto* source = named(lookWindow->contentItem(), u"previewSource");
             check(source && source->isVisible(), u"#691: a button shows the source"_s);
@@ -467,9 +471,30 @@ bool checkPreviewInteractions(QQmlEngine* engine, const QDir& output)
                 QMetaObject::invokeMethod(source, "clicked");
             wait(100);
             check(!look->markdownRendered() && look->lineCount() > 0 && !look->hasSelection(), u"#691: the source"_s);
+            check(look->selectAll() && look->selectedText() == look->allText(),
+                u"#755: selectAll in Markdown source selects every line"_s);
             check(lookWindow->grabWindow().save(output.filePath(u"markdown-source.png"_s)), u"markdown source screenshot"_s);
             look->toggleMarkdownSource();
             check(look->markdownRendered(), u"#691: laid out again"_s);
+            quickLook.close();
+
+            // GitHub #755: long plain-text file spanning multiple screens: selectAll covers off-screen rows too.
+            const QString longTxt = QDir::toNativeSeparators(profile.filePath(u"长文档.txt"_s));
+            QStringList expectedLines;
+            for (int i = 1; i <= 120; ++i)
+                expectedLines << u"第 %1 行示例文本内容"_s.arg(i);
+            const QString expectedBody = expectedLines.join(u'\n');
+            QFile txtFile(longTxt);
+            check(txtFile.open(QIODevice::WriteOnly) && txtFile.write(expectedBody.toUtf8()) > 0, u"#755: write long txt"_s);
+            txtFile.close();
+            look->show({.path = longTxt, .name = u"长文档.txt"_s});
+            for (int i = 0; i < 100 && (look->reading() || !lookWindow->isVisible()); ++i)
+                wait(20);
+            wait(120);
+            check(look->hasText() && !look->markdownRendered() && copyAll && copyAll->isVisible(),
+                u"#755: plain text preview shows copy-all button"_s);
+            check(look->selectAll() && look->selectedText() == expectedBody && look->allText() == expectedBody,
+                u"#755: selectAll and allText include off-screen lines of long txt"_s);
             quickLook.close();
         }
 

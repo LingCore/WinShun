@@ -161,6 +161,24 @@ private slots:
         QCOMPARE(keys.key('C', false, c, 2050), kSwallow);
     }
 
+    // GitHub #755: Ctrl+A selects all preview text when a text/Markdown file is
+    // shown, and leaves Explorer's Ctrl+A alone otherwise.
+    void selectsAllPreviewTextAndOtherwiseLeavesCtrlAAlone()
+    {
+        Keys keys;
+        Context c = upOverFiles();
+        c.ctrl = true;
+        QCOMPARE(keys.key('A', true, c, 1000), kPass); // picture/archive/folder: Explorer keeps Ctrl+A
+        c.hasText = true;
+        QCOMPARE(keys.key('A', true, c, 2000), (Decision {Act::SelectAll, true}));
+        QCOMPARE(keys.key('A', false, c, 2050), kSwallow);
+        c.shift = true;
+        QCOMPARE(keys.key('A', true, c, 3000), kPass);
+        c.shift = false;
+        c.files = false;
+        QCOMPARE(keys.key('A', true, c, 4000), kPass);
+    }
+
     void letsGoOfAFileItHoldsBeforeDeleteOrRename()
     {
         Keys keys;
@@ -182,6 +200,7 @@ private slots:
     void looksOnlyAtItsKeys()
     {
         QVERIFY(concerns(kVkSpace));
+        QVERIFY(concerns('A'));
         QVERIFY(concerns('C'));
         QVERIFY(concerns(kVkF2));
         QVERIFY(!concerns(0x70)); // F1

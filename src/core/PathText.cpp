@@ -1,6 +1,7 @@
 #include "PathText.h"
 
 #include "Query.h"
+#include "ShellDisplayName.h"
 #include "Unc.h"
 #include "Win32Util.h"
 #include "Wtf8.h"
@@ -239,17 +240,29 @@ SearchResults listTyped(const TypedPath& typed, bool foldersOnly, int max)
         int score;
     };
     std::vector<Found> found;
+    shellname::Resolver displayNames;
+    const bool resolveLocalDisplayNames = !typed.folder.startsWith(u"\\\\");
     using Flag = QDirListing::IteratorFlag;
     for (const QDirListing::DirEntry& entry : QDirListing(typed.folder, foldersOnly ? Flag::DirsOnly : Flag::ExcludeOther)) {
         SearchResult row;
-        row.name = entry.fileName();
-        row.path = prefix + row.name;
+        const QString diskName = entry.fileName();
+        row.path = prefix + diskName;
         row.isDir = entry.isDir();
+        const QString displayName
+            = row.isDir && resolveLocalDisplayNames ? displayNames.resolveFolderQ(row.path, diskName) : QString();
+        row.name = displayName.isEmpty() ? diskName : displayName;
         row.modified = static_cast<std::uint32_t>(std::max<qint64>(0, entry.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
         if (!row.isDir)
             row.size = entry.size(); // for the sorts by size (#44)
-        const auto match = all ? NameMatcher::MatchResult {0}
-                               : matcher.matchNameDetailed(wtf8::fromUtf16(wtf8::view(row.name)));
+        NameMatcher::MatchResult match = all ? NameMatcher::MatchResult {0}
+                                             : matcher.matchNameDetailed(wtf8::fromUtf16(wtf8::view(diskName)));
+        if (!all && !displayName.isEmpty()) {
+            const auto displayMatch = matcher.matchNameDetailed(wtf8::fromUtf16(wtf8::view(displayName)));
+            if (displayMatch.matched()
+                && (!match.matched() || (match.fuzzy && !displayMatch.fuzzy)
+                    || (match.fuzzy == displayMatch.fuzzy && displayMatch.score > match.score)))
+                match = displayMatch;
+        }
         if (match.matched()) {
             row.exact = !row.isDir && match.exactSuffix;
             found.push_back({std::move(row), match.score});
@@ -278,7 +291,10 @@ SearchResults listTyped(const TypedPath& typed, bool foldersOnly, int max)
         SearchResult row;
         row.path = typed.folder;
         const qsizetype slash = typed.folder.lastIndexOf(u'\\');
-        row.name = slash < 0 || slash == typed.folder.size() - 1 ? typed.folder : typed.folder.mid(slash + 1);
+        const QString diskName = slash < 0 || slash == typed.folder.size() - 1 ? typed.folder : typed.folder.mid(slash + 1);
+        const QString displayName
+            = resolveLocalDisplayNames ? displayNames.resolveFolderQ(typed.folder, diskName) : QString();
+        row.name = displayName.isEmpty() ? diskName : displayName;
         row.isDir = true;
         row.modified = static_cast<std::uint32_t>(std::max<qint64>(0, folderInfo.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
         rows.append(std::move(row));

@@ -98,6 +98,8 @@ class FilePreview : public QObject {
     // owns it from one run to the next.
     Q_PROPERTY(bool enlarged READ enlarged WRITE setEnlarged NOTIFY enlargedChanged FINAL)
     Q_PROPERTY(bool textPicked READ hasSelection NOTIFY selectionChanged FINAL) // the header's 复制
+    Q_PROPERTY(bool allTextPicked READ allSelected NOTIFY selectionChanged FINAL)
+    Q_PROPERTY(bool hasText READ hasText NOTIFY contentChanged FINAL) // text or Markdown ready to select/copy (GitHub #755)
     // A document shown without its formatting (its text, or only what is
     // known of it): why, which PreviewBody says under it.
     Q_PROPERTY(Plain plain READ plain NOTIFY contentChanged FINAL)
@@ -235,8 +237,17 @@ public:
     // of one long line joined again. Gone with the content.
     Q_INVOKABLE void setSelection(int fromRow, int fromPos, int toRow, int toPos);
     Q_INVOKABLE QString selectedText() const;
+    Q_INVOKABLE QString allText() const;
     Q_INVOKABLE void copySelection() const; // to the clipboard; nothing picked: nothing
+    Q_INVOKABLE bool copyAllText() const; // all loaded text/Markdown to the clipboard (GitHub #755)
+    Q_INVOKABLE bool selectAll(); // selects all loaded text/Markdown (GitHub #755)
+    Q_INVOKABLE void markTextInteracted() { m_textInteracted = true; }
+    Q_INVOKABLE void setPointerInText(bool inside) { m_pointerInText = inside; }
+    Q_INVOKABLE bool textInteracted() const { return m_textInteracted || m_pointerInText || hasSelection(); }
+    void clearTextInteracted() { m_textInteracted = false; }
+    bool hasText() const { return m_kind == Text && m_lines.rowCount() > 0; }
     bool hasSelection() const { return !m_picked.isEmpty() || m_selFromRow != m_selToRow || m_selFromPos != m_selToPos; }
+    bool allSelected() const;
     bool markdown() const { return m_kind == Text && !m_markdown.isEmpty() && m_firstMarkRow < 0; }
     bool markdownRendered() const { return markdown() && !s_markdownSource; }
     QString markdownText() const { return markdownRendered() ? m_markdown : QString(); }
@@ -300,6 +311,7 @@ signals:
     void slowChanged();
     void enlargedChanged();
     void selectionChanged(); // text picked, or none any more (hasSelection)
+    void selectAllRequested(); // PreviewBody selects every row or the rendered Markdown (GitHub #755)
     void closedByUser();
     void openRequested(const QString& path); // 打开: the launcher opens it, as Enter would
     void spotChosen(const QPointF& spot); // its user moved 空格预览's window there
@@ -309,6 +321,7 @@ private:
     struct Lane; // a thread files are read on, and what it is at
     class Images;
 
+    QString textRange(int firstRow, int firstPos, int lastRow, int lastPos) const;
     void load(const Item& item, bool followed = false); // followed: a handler waits until the row stayed
     void showReading(); // nothing of the file yet: its name, and that it is being read
     void apply(quint64 generation, std::shared_ptr<Loaded> loaded);
@@ -369,6 +382,10 @@ private:
     QString m_markdown; // the source to lay out; none: not a Markdown file (or too long)
     QUrl m_markdownBase;
     QString m_picked; // setPickedText
+    bool m_allPicked = false; // Markdown rendered selectAll() selected the whole document
+    bool m_selectingAll = false; // re-entrancy guard during selectAll()
+    bool m_textInteracted = false; // clicked or selected in the text/Markdown body (for Ctrl+A)
+    bool m_pointerInText = false; // pointer currently over the text/Markdown body
     static inline bool s_markdownSource = false;
     static inline std::function<void(bool)> s_keepMarkdownSource;
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet

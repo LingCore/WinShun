@@ -113,6 +113,7 @@ void App::holdPreviewKeys(unsigned keys)
         {kPreviewHotkeyId + 1, QuickLook::HoldFileKeys, 0, VK_DELETE},
         {kPreviewHotkeyId + 2, QuickLook::HoldFileKeys, 0, VK_F2},
         {kPreviewHotkeyId + 3, QuickLook::HoldCopy, MOD_CONTROL, 'C'},
+        {kPreviewHotkeyId + 4, QuickLook::HoldSelectAll, MOD_CONTROL, 'A'},
     };
     // RegisterHotKey itself, not plainkeys: those are relayed past programs
     // run as administrator, and listening for that starts anew at each change.
@@ -160,7 +161,7 @@ void App::tellTypingPreview()
     const QuickLook* look = m_quickLook && !m_quickLook->external() ? m_quickLook.get() : nullptr;
     if (m_typing)
         m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile(),
-            look && look->singleColumn());
+            look && look->hasText(), look && look->singleColumn());
 }
 
 // 关掉空格预览, pressed under a preview.

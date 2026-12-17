@@ -324,6 +324,22 @@ public:
     EntryId parent(EntryId id) const noexcept { return scan(id).parent; }
     std::string_view name(const EntryScan& e) const noexcept { return nameAt(e.nameOffset); }
     std::string_view name(EntryId id) const noexcept { return name(scan(id)); }
+
+    // Sparse Windows Shell display names (desktop.ini LocalizedResourceName,
+    // GitHub #743): only for folders whose Explorer display name differs from
+    // their disk name. Sorted by EntryId; empty until populated (<10 KB even
+    // with hundreds of localized folders).
+    struct DisplayName {
+        EntryId id = kNoEntry;
+        std::string name; // WTF-8
+        bool hasHan = false;
+        friend bool operator==(const DisplayName&, const DisplayName&) = default;
+    };
+    bool hasDisplayNames() const noexcept { return !m_displayNames.empty(); }
+    std::span<const DisplayName> displayNames() const noexcept { return m_displayNames; }
+    const DisplayName* findDisplayName(EntryId id) const noexcept;
+    std::string_view displayName(EntryId id) const noexcept;
+    std::string_view displayNameOrName(EntryId id) const noexcept;
     // Bytes after the last '.' of a file's name; 0 for folders and names without one.
     std::size_t extLength(const EntryScan& e) const noexcept { return e.isDir() ? 0 : nameExtLength(e.nameOffset); }
     // A file's name and its extLength, from one read of the record (for passes over every file).
@@ -632,6 +648,11 @@ public:
     void forgetFolderRecord(EntryId root, std::uint32_t record) noexcept;
     const RecordTable* folderRecords(EntryId root) const noexcept;
 
+    // Replaces or updates the sparse folder display-name table (caller holds
+    // writeLock()). Returns true when the table changed.
+    bool setDisplayNames(std::vector<DisplayName> entries);
+    void setDisplayName(EntryId id, std::string_view name);
+
 private:
     unsigned char nameTraits(std::uint32_t offset) const noexcept
     {
@@ -718,6 +739,7 @@ private:
     std::vector<std::uint64_t> m_intern; // open addressing: offset<<32 | length<<16 | hash tag; 0 = empty
     std::size_t m_internCount = 0;
     std::vector<std::pair<EntryId, RecordTable>> m_folderRecords; // by volume root
+    std::vector<DisplayName> m_displayNames; // sorted by EntryId (GitHub #743)
     std::unordered_map<EntryId, ChildTable> m_childTables; // by folder; compact() drops them all
     // takeChanges(): written under the write lock, taken under a read lock.
     std::vector<EntryId> m_changes;

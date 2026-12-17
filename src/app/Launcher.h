@@ -1111,6 +1111,10 @@ public:
     Q_INVOKABLE QRectF previewWindowArea() const;
     // Ctrl+C with text picked in the preview: true when it was copied.
     Q_INVOKABLE bool copyPreviewSelection();
+    // Ctrl+A while interacting with or hovering a text/Markdown preview (GitHub #755).
+    Q_INVOKABLE bool previewTakesSelectAll() const;
+    Q_INVOKABLE bool selectAllPreviewText();
+    Q_INVOKABLE void clearPreviewTextInteracted();
     Q_INVOKABLE bool closePreview();
     bool panelPreviewOpen() const { return m_panelPreviewOpen; }
     Q_INVOKABLE void closePanelPreview();

@@ -244,7 +244,7 @@ public:
     // its spot (or over the taskbar it came from). Opening anew is always
     // the box: the panel is a mode its user asks for. Hidden as the panel,
     // it goes back quietly.
-    void setPanel(bool on, bool opening = false);
+    void setPanel(bool on, bool opening = false, QScreen* target = nullptr);
     void togglePanel();
     void expandOnAgain(); // the footer's 启用: the shortcut pressed again expands, kept in the settings
     // Launcher::pinned changed. Pinned over Win顺's box on the taskbar, the

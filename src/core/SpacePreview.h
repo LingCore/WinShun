@@ -56,13 +56,14 @@ inline constexpr bool concerns(unsigned vk) noexcept
 }
 
 enum class Act : unsigned char {
-    None,    // nothing to do
-    Show,    // the selected file's preview
+    None,      // nothing to do
+    Show,      // the selected file's preview
     Close,
-    Follow,  // the key goes on and may move the selection: looked at again
-    Copy,    // the text picked in the preview, not the file
-    Release, // the preview has the file open (a video, a document): closed, then the key typed again
-    Step,    // Left / Right in a single-column list: taken and stepped to the previous / next item (#762)
+    Follow,    // the key goes on and may move the selection: looked at again
+    Copy,      // the text picked in the preview, not the file
+    SelectAll, // select all text in the preview, not Explorer's files (GitHub #755)
+    Release,   // the preview has the file open (a video, a document): closed, then the key typed again
+    Step,      // Left / Right in a single-column list: taken and stepped to the previous / next item (#762)
 };
 
 struct Decision {
@@ -81,6 +82,7 @@ struct Context {
     bool others = false; // QuickLook or Seer runs
     bool showing = false; // our preview is up (or about to be)
     bool textPicked = false; // ... with text picked in it
+    bool hasText = false; // ... showing selectable text or Markdown (GitHub #755)
     bool holdsFile = false; // ... and the file still open
     bool singleColumn = false; // ... over a single-column list (Details, Content) where Left/Right do not switch files
 };
@@ -130,6 +132,8 @@ public:
             return {Act::Close, false}; // Explorer opens the file
         if (vk == 'C' && now.ctrl && !now.shift && !now.altOrWin && now.textPicked)
             return took(vk, Act::Copy, ticks);
+        if (vk == 'A' && now.ctrl && !now.shift && !now.altOrWin && now.hasText)
+            return took(vk, Act::SelectAll, ticks);
         if ((vk == kVkDelete || vk == kVkF2) && now.holdsFile && !now.ctrl && !now.altOrWin)
             return took(vk, Act::Release, ticks);
         if (steps(vk) && plain && !now.dragging && now.singleColumn)

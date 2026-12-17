@@ -514,6 +514,8 @@ private:
     std::error_code moveFiles(const QString& to, std::stop_token stop);
     void prewarmLoop(std::stop_token stop);
     void prewarm(std::stop_token stop);
+    void displayNamesLoop(std::stop_token stop);
+    void scheduleDisplayNameRefresh(bool immediate = false);
     void saveInBackground();
     void setState(State state);
     void setRefreshing(bool refreshing);
@@ -624,6 +626,10 @@ private:
     std::condition_variable_any m_prewarmCv;
     std::optional<std::chrono::steady_clock::time_point> m_prewarmAt; // asked for, not started yet
     std::jthread m_prewarmer; // from start() on
+    std::mutex m_displayNamesMutex;
+    std::condition_variable_any m_displayNamesCv;
+    std::optional<std::chrono::steady_clock::time_point> m_displayNamesAt;
+    std::jthread m_displayNamesWorker; // refreshes sparse desktop.ini display names (GitHub #743)
     std::future<void> m_pendingSave;
     QTimer m_saveTimer; // checks whether a save is due
     std::atomic<std::chrono::steady_clock::time_point> m_lastSave {std::chrono::steady_clock::now()};

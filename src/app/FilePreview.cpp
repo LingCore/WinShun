@@ -591,12 +591,14 @@ void FilePreview::show(const Item& item)
 void FilePreview::setSelection(int fromRow, int fromPos, int toRow, int toPos)
 {
     const bool had = hasSelection();
+    const bool hadAll = allSelected();
     m_picked.clear();
+    m_allPicked = false;
     m_selFromRow = fromRow;
     m_selFromPos = fromPos;
     m_selToRow = toRow;
     m_selToPos = toPos;
-    if (hasSelection() != had)
+    if (hasSelection() != had || allSelected() != hadAll)
         emit selectionChanged();
 }
 
@@ -606,12 +608,60 @@ void FilePreview::copySelection() const
         QGuiApplication::clipboard()->setText(text);
 }
 
+bool FilePreview::copyAllText() const
+{
+    const QString text = allText();
+    if (text.isEmpty())
+        return false;
+    QGuiApplication::clipboard()->setText(text);
+    return true;
+}
+
+bool FilePreview::allSelected() const
+{
+    if (!hasText() || !hasSelection())
+        return false;
+    if (!m_picked.isEmpty())
+        return m_allPicked;
+    const QStringList rows = m_lines.stringList();
+    if (rows.isEmpty())
+        return false;
+    const bool forward = m_selFromRow < m_selToRow || (m_selFromRow == m_selToRow && m_selFromPos <= m_selToPos);
+    const int firstRow = forward ? m_selFromRow : m_selToRow;
+    const int firstPos = forward ? m_selFromPos : m_selToPos;
+    const int lastRow = forward ? m_selToRow : m_selFromRow;
+    const int lastPos = forward ? m_selToPos : m_selFromPos;
+    const int endRow = static_cast<int>(rows.size()) - 1;
+    return firstRow == 0 && firstPos == 0 && lastRow == endRow && lastPos >= static_cast<int>(rows[endRow].size());
+}
+
+bool FilePreview::selectAll()
+{
+    if (!hasText())
+        return false;
+    m_textInteracted = true;
+    m_selectingAll = true;
+    if (!markdownRendered()) {
+        const QStringList rows = m_lines.stringList();
+        const int last = static_cast<int>(rows.size()) - 1;
+        setSelection(0, 0, last, static_cast<int>(rows[last].size()));
+    }
+    emit selectAllRequested();
+    // Without a QML view attached (e.g. unit tests), rendered Markdown still marks all text selected.
+    if (markdownRendered() && m_picked.isEmpty())
+        setPickedText(allText());
+    m_selectingAll = false;
+    return hasSelection();
+}
+
 void FilePreview::setPickedText(const QString& text)
 {
     const bool had = hasSelection();
+    const bool hadAll = allSelected();
     m_picked = text;
     m_picked.replace(QChar::ParagraphSeparator, u'\n').replace(QChar::LineSeparator, u'\n').remove(QChar::ObjectReplacementCharacter);
-    if (hasSelection() != had)
+    m_allPicked = m_selectingAll && !m_picked.isEmpty();
+    if (hasSelection() != had || allSelected() != hadAll)
         emit selectionChanged();
 }
 
@@ -644,27 +694,46 @@ void FilePreview::openLink(const QString& link) const
         shell::openUrl(link);
 }
 
+QString FilePreview::textRange(int firstRow, int firstPos, int lastRow, int lastPos) const
+{
+    const QStringList rows = m_lines.stringList();
+    if (rows.isEmpty())
+        return {};
+    firstRow = std::clamp(firstRow, 0, static_cast<int>(rows.size()) - 1);
+    lastRow = std::clamp(lastRow, 0, static_cast<int>(rows.size()) - 1);
+    QString text;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        if (row > firstRow && lineNumberAt(row) > 0)
+            text += u'\n';
+        const int from = row == firstRow ? std::clamp(firstPos, 0, static_cast<int>(rows[row].size())) : 0;
+        const int to = row == lastRow ? std::clamp(lastPos, from, static_cast<int>(rows[row].size()))
+                                      : static_cast<int>(rows[row].size());
+        text += rows[row].mid(from, to - from);
+    }
+    return text;
+}
+
+QString FilePreview::allText() const
+{
+    if (!hasText())
+        return {};
+    const QStringList rows = m_lines.stringList();
+    const int last = static_cast<int>(rows.size()) - 1;
+    return textRange(0, 0, last, static_cast<int>(rows[last].size()));
+}
+
 QString FilePreview::selectedText() const
 {
     if (!m_picked.isEmpty())
         return m_picked;
     if (m_selFromRow == m_selToRow && m_selFromPos == m_selToPos)
         return {};
-    const QStringList rows = m_lines.stringList();
     const bool forward = m_selFromRow < m_selToRow || (m_selFromRow == m_selToRow && m_selFromPos <= m_selToPos);
     const int firstRow = forward ? m_selFromRow : m_selToRow;
     const int firstPos = forward ? m_selFromPos : m_selToPos;
     const int lastRow = forward ? m_selToRow : m_selFromRow;
     const int lastPos = forward ? m_selToPos : m_selFromPos;
-    QString text;
-    for (int row = std::max(firstRow, 0); row <= lastRow && row < rows.size(); ++row) {
-        if (row > firstRow && lineNumberAt(row) > 0)
-            text += u'\n';
-        const int from = row == firstRow ? firstPos : 0;
-        const int to = row == lastRow ? lastPos : rows[row].size();
-        text += rows[row].mid(from, to - from);
-    }
-    return text;
+    return textRange(firstRow, firstPos, lastRow, lastPos);
 }
 
 void FilePreview::follow(const std::optional<Item>& item)
@@ -747,6 +816,8 @@ void FilePreview::close()
     m_marks.clear();
     m_firstMarkRow = -1;
     m_markdown.clear();
+    m_textInteracted = false;
+    m_pointerInText = false;
     setSelection(0, 0, 0, 0);
     m_images->set({}, {});
     m_imageUrl.clear();
@@ -1251,6 +1322,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_markdown = loaded->markdown;
     m_markdownBase = loaded->markdownBase;
     ++m_revision;
+    m_textInteracted = false;
     setSelection(0, 0, 0, 0);
     m_lineCount = loaded->lineCount;
     m_textRows = loaded->rows;

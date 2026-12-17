@@ -682,6 +682,7 @@ Rows find(const FileIndex& index, WorkerPool& pool, const Query& query, const st
     const std::size_t wanted = std::min<std::size_t>(most, std::size_t {query.offset} + query.maxResults);
     // Files alone are picked from the hits afterwards: all of them are needed then.
     options.limit = std::max<std::size_t>(search.kind == Kind::Files ? most : wanted, 1);
+    options.matchDisplayNames = false; // Everything IPC matches and reports physical disk names
     const auto stop = [&cancelled] { return cancelled && cancelled(); };
     NameSearchOutput found = searchNames(index, NameMatcher(parsed), options, pool, stop);
     if (found.cancelled || stop())

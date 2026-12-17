@@ -1934,7 +1934,10 @@ std::uint64_t NameMatcher::termsInFolders(const FileIndex& index, EntryId folder
     const auto slotOf = [&](EntryId id) -> Folders::Slot& { return folders->m_slots[id % Folders::kSlots]; };
     const auto own = [&](EntryId id) {
         const EntryScan& e = index.scan(id);
-        return termsInFolder(index.name(e), e.flags & EntryFlag::Han, true);
+        std::uint64_t t = termsInFolder(index.name(e), e.flags & EntryFlag::Han, true);
+        if (const auto* alias = index.findDisplayName(id))
+            t |= termsInFolder(alias->name, alias->hasHan, true);
+        return t;
     };
 
     // Up to a folder known already (or the top), then down again, noting each.
@@ -1996,18 +1999,46 @@ NameMatcher::MatchResult NameMatcher::matchDetailed(const FileIndex& index, cons
     return scored;
 }
 
+NameMatcher::MatchResult NameMatcher::matchAliasDetailed(const FileIndex& index, const EntryScan& entry,
+    Folders& folders, EntryId id, std::string_view aliasName, bool aliasHasHan, SkipReason& reason,
+    bool checkExcluded) const
+{
+    reason = SkipReason::None;
+    const MatchResult scored
+        = matchShownDetailed(index, entry, folders, id, reason, checkExcluded, false, false, aliasName, aliasHasHan);
+    if (!scored.matched())
+        return {};
+    if (m_hidden && m_hidden->hides(index, entry, folders.m_hidden)) {
+        if (reason == SkipReason::None) {
+            reason = SkipReason::HiddenFolder;
+            return scored;
+        }
+        reason = SkipReason::None;
+        return {};
+    }
+    return scored;
+}
+
 NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index, const EntryScan& entry,
     Folders& folders, EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore,
-    bool skipPreVerifiedRegex) const
+    bool skipPreVerifiedRegex, std::string_view overrideName, bool overrideHan) const
 {
     reason = SkipReason::None;
     if (m_invalid)
         return {};
+    const bool usingAlias = !overrideName.empty();
     if (!m_conditions.empty()) {
         folders.m_conditions.resize(m_conditions.size());
         for (std::size_t i = 0; i < m_conditions.size(); ++i) {
-            if (m_conditions[i].match(index, entry, folders.m_conditions[i], id) < 0)
+            if (usingAlias) {
+                SkipReason condReason = SkipReason::None;
+                const MatchResult cond = m_conditions[i].matchAliasDetailed(
+                    index, entry, folders.m_conditions[i], id, overrideName, overrideHan, condReason, false);
+                if (!cond.matched() || condReason != SkipReason::None)
+                    return {};
+            } else if (m_conditions[i].match(index, entry, folders.m_conditions[i], id) < 0) {
                 return {};
+            }
         }
     }
     if (!m_alternatives.empty()) {
@@ -2017,8 +2048,11 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
         MatchResult bestHidden;
         for (std::size_t i = 0; i < m_alternatives.size(); ++i) {
             SkipReason branchReason = SkipReason::None;
-            const MatchResult s = m_alternatives[i].matchDetailed(
-                index, entry, folders.m_alternatives[i], id, branchReason, checkExcluded, false, false);
+            const MatchResult s = usingAlias
+                ? m_alternatives[i].matchAliasDetailed(
+                      index, entry, folders.m_alternatives[i], id, overrideName, overrideHan, branchReason, checkExcluded)
+                : m_alternatives[i].matchDetailed(
+                      index, entry, folders.m_alternatives[i], id, branchReason, checkExcluded, false, false);
             if (!s.matched())
                 continue;
             if (branchReason == SkipReason::None)
@@ -2051,7 +2085,8 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
     // searched for nothing. Not in nameMayMatch: a name is shared by a file
     // and a folder.
     std::size_t entryExtLength = 0;
-    const std::string_view entryName = entry.isDir() ? index.name(entry) : index.fileName(entry, entryExtLength);
+    const std::string_view entryName
+        = usingAlias ? overrideName : (entry.isDir() ? index.name(entry) : index.fileName(entry, entryExtLength));
     bool excludedExt = false;
     if (!m_excluded.empty() && !entry.isDir()) {
         if (entryExtLength > 0 && entryExtLength <= m_excludedLongest) {
@@ -2065,21 +2100,26 @@ NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index,
         }
     }
     const MatchResult scored = score<true>(
-        entryName, entry.isDir(), [&] { return (entry.flags & EntryFlag::Han) != 0; }, entryExtLength,
+        entryName, entry.isDir(), [&] { return usingAlias ? overrideHan : (entry.flags & EntryFlag::Han) != 0; },
+        entryExtLength,
         [&](const std::vector<std::string>& segments, const pinyin::Matcher* folders) {
             // Walk up from the parent, consuming segments innermost-first.
             auto j = static_cast<std::ptrdiff_t>(segments.size()) - 1;
             for (EntryId cur = entry.parent; cur != kNoEntry && j >= 0; cur = index.parent(cur)) {
                 const auto k = static_cast<std::size_t>(j);
                 const EntryScan& folder = index.scan(cur);
+                const auto* alias = index.findDisplayName(cur);
                 if (folderMatches(index.name(folder), folder.flags & EntryFlag::Han, segments[k],
-                        folders ? &folders[k] : nullptr, true))
+                        folders ? &folders[k] : nullptr, true)
+                    || (alias
+                        && folderMatches(
+                            alias->name, alias->hasHan, segments[k], folders ? &folders[k] : nullptr, true)))
                     --j;
             }
             return j < 0;
         },
         [&] { return termsInFolders(index, entry.parent, &folders); }, skipFuzzyScore,
-        skipPreVerifiedRegex && singleRegexPreVerified());
+        !usingAlias && skipPreVerifiedRegex && singleRegexPreVerified());
     if (!scored.matched())
         return {};
     // A skipped file name, files only as above; after the rest, as a pattern

@@ -35,7 +35,7 @@ Item {
         id: summary
         x: 12
         y: 8
-        width: parent.width - 24
+        width: parent.width - 24 - (copyAllButton.visible ? copyAllButton.width + 6 : 0)
         visible: text.length > 0
         text: root.preview.summary
         textFormat: Text.PlainText
@@ -43,10 +43,52 @@ Item {
         color: Theme.subtext
         font.pixelSize: Theme.uiCaption
     }
+    FlatButton {
+        id: copyAllButton
+        objectName: "contentPreviewCopyAll"
+        property bool copied: false
+        dpr: root.pixelRatio
+        visible: root.preview.hasText
+        flat: true
+        width: 24
+        height: 24
+        glyphSize: 14
+        anchors.right: parent.right
+        anchors.rightMargin: 10
+        anchors.verticalCenter: summary.visible ? summary.verticalCenter : undefined
+        y: summary.visible ? 0 : 4
+        glyph: copied ? "ph:check" : "ph:copy"
+        Accessible.name: qsTr("复制全部内容")
+        onClicked: {
+            copyAllTip.dismiss()
+            if (root.preview.copyAllText()) {
+                copied = true
+                copiedReset.restart()
+            }
+        }
+        Connections {
+            target: root.preview
+            function onContentChanged() {
+                copyAllButton.copied = false
+                copiedReset.stop()
+            }
+        }
+        Timer {
+            id: copiedReset
+            interval: 1500
+            onTriggered: copyAllButton.copied = false
+        }
+        HoverTip {
+            id: copyAllTip
+            target: copyAllButton.hovered ? copyAllButton : null
+            text: copyAllButton.copied ? qsTr("已复制全部内容") : copyAllButton.Accessible.name
+            dpr: root.pixelRatio
+        }
+    }
     PreviewBody {
         objectName: "contentPreviewBody"
         anchors.fill: parent
-        anchors.topMargin: summary.visible ? summary.y + summary.height + 2 : 0
+        anchors.topMargin: summary.visible ? summary.y + summary.height + 2 : (copyAllButton.visible ? 30 : 0)
         preview: root.preview
         dpr: root.pixelRatio
         padding: 12

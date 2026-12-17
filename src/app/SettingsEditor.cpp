@@ -3104,7 +3104,8 @@ void SettingsEditor::setClipboardMissingFiles(const QString& mode)
 
 void SettingsEditor::setClipboardClickAction(const QString& action)
 {
-    if (m_settings.clipboardClickAction == action || (action != u"select" && action != u"copy" && action != u"paste"))
+    if (m_settings.clipboardClickAction == action
+        || (action != u"none" && action != u"select" && action != u"copy" && action != u"paste"))
         return;
     m_settings.clipboardClickAction = action;
     commit();
