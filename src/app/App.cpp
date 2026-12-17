@@ -420,9 +420,19 @@ App::App()
     m_cliTallyTimer.setInterval(500ms);
     connect(&m_cliTallyTimer, &QTimer::timeout, this, &App::refreshCliTally);
     m_contentStatusTimer.setInterval(2s);
-    connect(&m_contentStatusTimer, &QTimer::timeout, this, &App::refreshContentIndexStatus);
-    connect(&m_contentStatusTimer, &QTimer::timeout, this, &App::refreshShareStatuses); // counts while reading
-    connect(&m_contentStatusTimer, &QTimer::timeout, this, &App::refreshFolderStatuses); // "10 分钟前" moves on
+    connect(&m_contentStatusTimer, &QTimer::timeout, this, [this] {
+        if (!m_settingsWindow || !m_settingsWindow->isVisible())
+            return;
+        // Only Scope page (or active Settings search) displays content index / share / folder statuses.
+        const bool searching = m_settingsWindow->property("searching").toBool();
+        const int page = m_settingsWindow->property("currentPage").toInt();
+        const int scopePage = m_settingsWindow->property("scopePage").toInt();
+        if (!searching && page != scopePage)
+            return;
+        refreshContentIndexStatus();
+        refreshShareStatuses(); // counts while reading
+        refreshFolderStatuses(); // "10 分钟前" moves on
+    });
     m_serviceRetry.setSingleShot(true); // serviceProbed() starts the next
     connect(&m_serviceRetry, &QTimer::timeout, this, &App::probeService);
     m_settingsUnload.setSingleShot(true);
@@ -2416,6 +2426,12 @@ QString App::doubleCtrlName() const
 
 void App::applySettings(bool initial)
 {
+    const Settings* prev = (!initial && m_appliedSettings) ? &*m_appliedSettings : nullptr;
+    const bool hostChanged = m_appliedPluginHost != static_cast<bool>(m_pluginHost);
+    const auto changed = [prev, this](auto&& proj) -> bool {
+        return !prev || proj(*prev) != proj(m_settings);
+    };
+
     // Answering for Everything (GitHub #40): its window only while the switch is on.
     if (m_settings.everythingCompat != static_cast<bool>(m_everything)) {
         if (m_settings.everythingCompat)
@@ -2425,50 +2441,116 @@ void App::applySettings(bool initial)
     }
     // 网络代理 (GitHub #84): for every request over WinHTTP, from the next on. A
     // manual address that is not a good one follows the system's, as the page says.
-    if (const proxy::Address address = proxy::parse(m_settings.proxyAddress); m_settings.proxyMode == u"none")
-        http::setProxy(http::Proxy::None);
-    else if (m_settings.proxyMode == u"manual" && address.ok())
-        http::setProxy(http::Proxy::Named, address.server);
-    else
-        http::setProxy(http::Proxy::System);
+    if (changed([](const Settings& s) { return std::tie(s.proxyMode, s.proxyAddress); })) {
+        if (const proxy::Address address = proxy::parse(m_settings.proxyAddress); m_settings.proxyMode == u"none")
+            http::setProxy(http::Proxy::None);
+        else if (m_settings.proxyMode == u"manual" && address.ok())
+            http::setProxy(http::Proxy::Named, address.server);
+        else
+            http::setProxy(http::Proxy::System);
+    }
+
+    const bool languageChanged = changed([](const Settings& s) { return s.language; });
+    const bool pluginsListChanged = changed([](const Settings& s) { return s.plugins; });
+    const bool globalHotkeysChanged = languageChanged || pluginsListChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.hotkey, s.panelHotkey, s.settingsHotkey, s.dropPie, s.dropPieHotkey, s.folderMenu,
+                s.folderMenuHotkey, s.pastePlainHotkey, s.clipboardHotkey, s.clipboardWinV, s.clipboardNumberKeys,
+                s.clipboardQuickPaste, s.numberKeys, s.taskbarWinS, s.doubleCtrl, s.doubleTapKey, s.doubleCtrlKey,
+                s.doubleTapAction);
+        });
+    const bool keyListenerChanged = globalHotkeysChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.doubleCtrlPauseInGames, s.doubleCtrlPauseInFullScreen, s.doubleCtrlExcludedApps,
+                s.clipboardDoubleTap, s.folderMenuDouble, s.folderMenuMiddle, s.folderMenuExplorer,
+                s.folderMenuDesktop, s.folderMenuArke);
+        });
+    const bool appearanceChanged = languageChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.corners, s.searchShadow, s.uiStyle, s.glassTransparency, s.glassClarity, s.hoverTips,
+                s.hoverTipsInterface, s.hoverTipsActions, s.hoverTipsPaths, s.rememberWindowSize, s.uiSize,
+                s.clipboardUiSize, s.clipboardClickAction, s.clipboardPictureSize, s.transparency, s.theme,
+                s.taskbarIcon, s.taskbarSearchBoxStyle, s.taskbarSearchBoxSide);
+        });
+    const bool clipboardCoreChanged = globalHotkeysChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.clipboard, s.clipboardMaxItems, s.clipboardMaxDays, s.clipboardKeepPlace,
+                s.clipboardDuplicates, s.clipboardMissingFiles, s.clipboardImages, s.clipboardExcludedApps,
+                s.clipboardDoubleTap, s.clipboardKeys);
+        });
+    const bool taskbarChanged = globalHotkeysChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.taskbarStartTyping, s.taskbarSearchBox, s.taskbarSearchBoxStyle, s.taskbarSearchBoxSide,
+                s.explorerTyping, s.explorerTypingFrame, s.opusTyping, s.oneCommanderTyping, s.arkeTyping,
+                s.desktopTyping, s.pasteFileEnabled, s.pasteFileCtrlV, s.spacePreview, s.spacePreviewFolders,
+                s.spacePreviewSkipTypes, s.dialogBar, s.dialogTyping);
+        });
+    const bool mcpChanged = pluginsListChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.mcp, s.mcpAllowOpen, s.mcpClipboard, s.clipboard, s.mcpScreenshot, s.mcpSettings,
+                s.mcpExcludedPaths, s.mcpPlugins, s.mcpPluginActions, s.contentSearch, s.contentExtensions,
+                s.contentMaxSizeMB, s.contentDocuments, s.contentInLowPriority, s.excludedTypes, s.excludedFileNames,
+                s.kindOrder);
+        });
+
     applyFolderMenu(); // before the listener, which tells it double clicks
-    applyDropPie(); // likewise its key
-    applyKeyListener();
-    refreshDoubleTapNote();
+    if (appearanceChanged || changed([](const Settings& s) { return std::tie(s.dropPie, s.dropPieHotkey); }))
+        applyDropPie(); // likewise its key
+    if (keyListenerChanged) {
+        applyKeyListener();
+        refreshDoubleTapNote();
+    }
     applyDialogs();
-    applyClipboard(initial);
-    applyTaskbar(initial);
+    if (initial || clipboardCoreChanged)
+        applyClipboard(initial);
+    if (initial || taskbarChanged)
+        applyTaskbar(initial);
     // The tray's icon and the taskbar box's: Win顺's colours, or the taskbar's one.
-    m_messages->setTrayIconMono(m_settings.taskbarIcon == u"mono");
-    m_messages->setTrayTooltip(trayTooltip()); // which Ctrl
-    updateSearchBoxLook();
-    applyMcp();
-    m_apps->setUserApps(m_settings.userApps()); // portable programs and the names given to apps (#505)
+    if (appearanceChanged)
+        m_messages->setTrayIconMono(m_settings.taskbarIcon == u"mono");
+    if (keyListenerChanged || languageChanged)
+        m_messages->setTrayTooltip(trayTooltip()); // which Ctrl
+    if (appearanceChanged || taskbarChanged)
+        updateSearchBoxLook();
+    if (mcpChanged)
+        applyMcp();
+    if (changed([](const Settings& s) { return std::tie(s.portableFolders, s.appNames, s.hiddenApps); }))
+        m_apps->setUserApps(m_settings.userApps()); // portable programs and the names given to apps (#505)
     filemanager::setCustomCommands(m_settings.fileManagerOpenCommand, m_settings.fileManagerRevealCommand);
     for (const auto& [kind, name] : filemanager::kSettingNames) {
         if (m_settings.fileManager == QLatin1StringView(name))
             shell::setFileManager(kind);
     }
 
-    if (!initial)
+    if (!initial && appearanceChanged)
         applyAppearance();
-    shellmenu::apply(m_settings.explorerMenu); // in Windows' language, not Win顺's (GitHub #190)
-    if (m_pluginHost || !m_settings.explorerPinPicture)
+    if (changed([](const Settings& s) { return s.explorerMenu; }))
+        shellmenu::apply(m_settings.explorerMenu); // in Windows' language, not Win顺's (GitHub #190)
+    if ((hostChanged || pluginsListChanged || changed([](const Settings& s) { return s.explorerPinPicture; }))
+        && (m_pluginHost || !m_settings.explorerPinPicture))
         shellmenu::applyPinPicture(m_settings.explorerPinPicture && !picturePlugin(u"pin"_s).isEmpty());
-    if (m_pluginHost || !m_settings.explorerHangPicture)
+    if ((hostChanged || pluginsListChanged || changed([](const Settings& s) { return s.explorerHangPicture; }))
+        && (m_pluginHost || !m_settings.explorerHangPicture))
         shellmenu::applyHangPicture(m_settings.explorerHangPicture && !picturePlugin(u"pin"_s).isEmpty());
-    shellmenu::applyUriProtocol(m_settings.uriProtocol);
-    shellmenu::applyPasteFile(m_settings.pasteFileEnabled && m_settings.pasteFileMenu);
+    if (changed([](const Settings& s) { return s.uriProtocol; }))
+        shellmenu::applyUriProtocol(m_settings.uriProtocol);
+    if (changed([](const Settings& s) { return s.pasteFileEnabled && s.pasteFileMenu; }))
+        shellmenu::applyPasteFile(m_settings.pasteFileEnabled && m_settings.pasteFileMenu);
     m_updater->setNotify(m_settings.updateNotify);
     m_updater->setAutomatic(m_settings.autoUpdate);
     m_updater->setReporting(m_settings.usageReport);
-    if (m_pluginUpdates) {
+    if (m_pluginUpdates
+        && (pluginsListChanged || changed([](const Settings& s) { return std::tie(s.pluginAutoUpdate, s.pluginDeveloperMode); }))) {
         m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }
-    m_backup->setKeep(m_settings.backupKeep);
-    m_backup->setFolder(m_settings.backupFolder);
-    if (m_sync) {
+    if (changed([](const Settings& s) { return std::tie(s.backupKeep, s.backupFolder); })) {
+        m_backup->setKeep(m_settings.backupKeep);
+        m_backup->setFolder(m_settings.backupFolder);
+    }
+    if (m_sync
+        && (pluginsListChanged
+            || changed([](const Settings& s) { return std::tie(s.settingsSync, s.backupFolder, s.settingsSyncFavorites); }))) {
         // Besides the backup folder, settings sync can go through the cloud
         // backup plugin once it is on and has an address.
         const PluginConfig* cloud = m_settings.plugin(u"winshun.cloudbackup");
@@ -2499,9 +2581,11 @@ void App::applySettings(bool initial)
     m_launcher->setFuzzyMode(m_settings.fuzzyMode);
     m_launcher->setFolderTyping(m_settings.folderTyping);
     m_launcher->results()->setShowModifiedTime(m_settings.showModifiedTime);
-    m_launcher->setPreferredTypes(m_settings.preferredTypes);
+    if (changed([](const Settings& s) { return s.preferredTypes; }))
+        m_launcher->setPreferredTypes(m_settings.preferredTypes);
     m_launcher->setFolderKeyword(m_settings.folderKeyword);
-    m_launcher->setExcludedFiles(m_settings.excludedTypes, m_settings.excludedFileNames);
+    if (changed([](const Settings& s) { return std::tie(s.excludedTypes, s.excludedFileNames); }))
+        m_launcher->setExcludedFiles(m_settings.excludedTypes, m_settings.excludedFileNames);
     // Changed in the settings only: a quick filter's own order in force is not set aside by any other change.
     if (const auto sort = static_cast<Launcher::Sort>(sortIndex(m_settings.sort)); sort != m_launcher->chosenSort())
         m_launcher->setSort(sort);
@@ -2528,10 +2612,12 @@ void App::applySettings(bool initial)
     if (std::exchange(m_keptPinned, m_settings.keepPinned) != m_settings.keepPinned)
         m_launcher->setPinned(m_settings.keepPinned);
     applyLauncherPin();
-    m_preview->setTextExtensions(m_settings.contentExtensions);
-    if (m_quickLook)
-        m_quickLook->preview()->setTextExtensions(m_settings.contentExtensions);
-    m_clipboard->filePreview()->setTextExtensions(m_settings.contentExtensions);
+    if (changed([](const Settings& s) { return s.contentExtensions; })) {
+        m_preview->setTextExtensions(m_settings.contentExtensions);
+        if (m_quickLook)
+            m_quickLook->preview()->setTextExtensions(m_settings.contentExtensions);
+        m_clipboard->filePreview()->setTextExtensions(m_settings.contentExtensions);
+    }
     m_clipboard->setNumberKeys(m_settings.clipboardNumberKeys);
     const bool clipKeysChanged = m_clipboard->keys() != m_settings.clipboardKeys;
     m_clipboard->setActionKeys(m_settings.clipboardKeys);
@@ -2541,7 +2627,8 @@ void App::applySettings(bool initial)
     m_launcher->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
     m_launcher->setLetterJumpOnOpen(m_settings.letterJumpLauncherOnOpen);
     m_launcher->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
-    watchCopies();
+    if (changed([](const Settings& s) { return s.clipboardFillSeconds; }))
+        watchCopies();
     m_launcher->setRowActions(m_settings.rowActions);
     m_launcher->setScopeButton(m_settings.scopeButton);
     if (m_placement)
@@ -2552,7 +2639,8 @@ void App::applySettings(bool initial)
     m_launcher->setMaxRows(m_settings.maxRows);
     m_launcher->setPureSearch(m_settings.pureSearch && !m_launcherOverBox);
     m_launcher->setPanelListsAll(m_settings.panelListsAll);
-    tellLauncherFolders();
+    if (changed([](const Settings& s) { return std::tie(s.indexScope, s.indexFolders); }))
+        tellLauncherFolders();
     m_clipboard->setNumberHints(m_settings.numberHints);
     m_clipboard->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
     m_clipboard->setLetterJumpOnOpen(m_settings.letterJumpClipboardOnOpen);
@@ -2580,22 +2668,52 @@ void App::applySettings(bool initial)
     m_clipboard->setOpenTab(m_settings.clipboardOpenTab);
     if (!m_settings.clipboardHoldToStep && (m_hold || m_browseHotkey))
         endClipboardHold("setting-off");
-    updateNumberKeys();
-    applyHotkey();
-    applyFolderMenuHotkey(); // after applyFolderMenu: the menu it brings up
-    applyPastePlainHotkey();
-    applyScreenshots();
-    restorePrintScreen();
-    m_launcher->setContentOptions(m_settings.contentSearch, m_settings.contentExtensions,
-        m_settings.contentSizeLimits(), m_settings.contentInLowPriority, m_settings.contentDocuments);
-    m_launcher->setContentIndex(m_settings.contentIndex);
-    m_launcher->setFileTypes(m_settings.namedFileTypes(), m_settings.folderChipAt); // after applyAppearance: the built-in ones' names
-    m_launcher->setQuickFilters(m_settings.quickFilters);
-    applyPlugins();
-    if (!initial) {
-        m_indexOptionsApply.start();
-        applyIndexFolder();
+    if (globalHotkeysChanged) {
+        updateNumberKeys();
+        applyHotkey();
+        applyFolderMenuHotkey(); // after applyFolderMenu: the menu it brings up
+        applyPastePlainHotkey();
     }
+    const bool pluginsChanged = hostChanged || mcpChanged || globalHotkeysChanged
+        || changed([](const Settings& s) {
+            return std::tie(s.pluginDeveloperMode, s.pluginMaxResident, s.webShortcuts, s.webBrowser,
+                s.webFallback, s.webSuggestions, s.captureKeyword, s.capturePrintScreenBefore,
+                s.explorerPinPicture, s.explorerHangPicture);
+        });
+    if (pluginsChanged) {
+        applyScreenshots();
+        restorePrintScreen();
+    }
+    if (changed([](const Settings& s) {
+            return std::tie(s.contentSearch, s.contentExtensions, s.contentMaxSizeMB, s.contentInLowPriority,
+                s.contentDocuments, s.contentIndex);
+        })) {
+        m_launcher->setContentOptions(m_settings.contentSearch, m_settings.contentExtensions,
+            m_settings.contentSizeLimits(), m_settings.contentInLowPriority, m_settings.contentDocuments);
+        m_launcher->setContentIndex(m_settings.contentIndex);
+    }
+    if (languageChanged || changed([](const Settings& s) { return std::tie(s.fileTypes, s.folderChipAt); }))
+        m_launcher->setFileTypes(m_settings.namedFileTypes(), m_settings.folderChipAt); // after applyAppearance: the built-in ones' names
+    if (changed([](const Settings& s) { return s.quickFilters; }))
+        m_launcher->setQuickFilters(m_settings.quickFilters);
+    if (pluginsChanged)
+        applyPlugins();
+    if (!initial) {
+        const bool indexChanged = changed([](const Settings& s) {
+            return std::tie(s.indexScope, s.indexAccess, s.indexFolder, s.indexFolders, s.includeRemovableDrives,
+                s.selectedDrives, s.rescanOnStartup, s.searchOwnData, s.excludedPaths, s.excludedNames, s.shares,
+                s.networkScanScheduled, s.networkScanFrom, s.networkScanUntil, s.contentSearch, s.contentIndex,
+                s.contentIndexPaused, s.contentIndexWhenIdle, s.contentExtensions, s.contentMaxSizeMB,
+                s.contentInLowPriority, s.contentDocuments, s.contentFolders, s.followIndexedLinks,
+                s.folderVerifyHours);
+        });
+        if (indexChanged) {
+            m_indexOptionsApply.start();
+            applyIndexFolder();
+        }
+    }
+    m_appliedSettings = m_settings;
+    m_appliedPluginHost = static_cast<bool>(m_pluginHost);
 }
 
 // 〔现在就归还〕: this process and Win顺's own under it, busy or not (what the
@@ -2611,6 +2729,7 @@ void App::giveMemoryBack()
     QPixmapCache::clear();
     win::trimD3d11Device(m_window);
     win::trimD3d11Device(m_clipWindow);
+    win::trimD3d11Device(m_settingsWindow);
     for (QQuickWindow* secondary : {m_barWindow.data(), m_folderMenuWindow.data(), m_dropPieWindow.data(), m_noticeWindow.data(), m_pointerNote.data()})
         win::releaseWindowGraphics(secondary);
     if (m_qml) {

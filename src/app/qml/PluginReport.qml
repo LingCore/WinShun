@@ -17,7 +17,7 @@ Item {
     // with the last step last: cut it only where a click shows the rest
     // (PluginTile), for there is no other place to read it (PR #693).
     property int maximumLineCount: 0
-    property real dpr: Screen.devicePixelRatio
+    property real dpr: 1
 
     readonly property bool hasBar: progress >= 0
     readonly property color toneColor: tone === "ok" ? Theme.success

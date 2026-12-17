@@ -83,7 +83,11 @@ Window {
     readonly property string clipboardOpenKeys: [editor.doubleCtrl && editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(tapKey) : "", editor.clipboardTapInForce ? qsTr("双击 %1").arg(editor.clipboardTapInForce) : "", editor.clipboardWinV ? "Win+V" : "", editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / ")
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
+    // Skipped until the Keys page or search needs it, avoiding ~150 JS object
+    // allocations on Settings open and on every unrelated editor.changed().
     readonly property var shortcutSections: {
+        if (!keysSlot.item && !shortcutsWanted && !allPagesLoaded)
+            return []
         const context = {
             all: true,
             openKeys: window.openKeys,
@@ -496,9 +500,9 @@ Window {
     }
     // Everything made now (showSetting, which looks a row up at once).
     function loadAllPages() {
-        makeShortcuts(shortcutSections.length) // before allPagesLoaded: the search finds them too
         for (let i = 0; i < pageSlots.length; ++i)
             pageSlots[i].load()
+        makeShortcuts(shortcutSections.length) // after keysSlot loads so shortcutSections is populated
         fillTimer.stop()
         allPagesLoaded = true
     }
@@ -697,8 +701,8 @@ Window {
         const title = pages[index].title
         const pid = entry.pluginId ?? ""
         if (index === pluginsPage && ((entry.tab ?? 0) === 0 || (entry.tab ?? 0) === 1) && pid.length > 0) {
-            const card = pageItem(pluginsPage)?.parts.pluginsSection.cardOf(pid)
-            return title + " › " + (card?.name ?? pid)
+            const name = pageItem(pluginsPage)?.parts.pluginsSection.pluginName(pid)
+            return title + " › " + (name && name.length > 0 ? name : pid)
         }
         const tabs = pageTabs[index] ?? []
         const tabIdx = entry.tab ?? 0
@@ -793,7 +797,7 @@ Window {
                 const section = pageItem(pluginsPage)?.parts.pluginsSection
                 if (section) {
                     const targetPlugin = entry.pluginId ?? ""
-                    if (targetPlugin.length > 0 && section.cardOf(targetPlugin))
+                    if (targetPlugin.length > 0 && window.editor.plugins.hasPlugin(targetPlugin))
                         section.open(targetPlugin)
                     else
                         section.expandedIds = []
@@ -1311,8 +1315,11 @@ Window {
     function layoutNow() {
         for (let i = 0; i < page.children.length; ++i) {
             const child = page.children[i]
-            if (child.layoutNow)
-                child.layoutNow()
+            if (!child.visible || !child.layoutNow)
+                continue
+            if (!searching && child.index !== undefined && child.index !== currentPage && child.implicitHeight <= 0)
+                continue
+            child.layoutNow()
         }
         page.forceLayout()
     }
@@ -3780,6 +3787,7 @@ Window {
                                 required property string modelData
 
                                 width: Math.min(196, (themeCards.width - themeCards.spacing * 2) / 3)
+                                dpr: window.dpr
                                 mode: modelData
                                 label: themeCards.labels[index]
                                 selected: window.editor.theme === modelData
@@ -3816,6 +3824,7 @@ Window {
 
                                 objectName: "styleCard_" + modelData
                                 width: Math.min(196, (styleCards.width - styleCards.spacing * (styleCards.columns - 1)) / styleCards.columns)
+                                dpr: window.dpr
                                 look: Theme.lookFor(modelData)
                                 label: styleCards.labels[index]
                                 selected: window.editor.uiStyle === modelData
@@ -10182,6 +10191,7 @@ Window {
         visible: active
         Component.onCompleted: window.frame.addPopup(webDialog)
         sourceComponent: WebShortcutForm {
+            dpr: window.dpr
             editor: window.editor
             index: window.webEditing
             // Copy the draft once. Saving rebuilds the list and its delegates.

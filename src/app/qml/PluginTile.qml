@@ -43,7 +43,7 @@ Rectangle {
     required property var reportActions
     property bool marked: false // just opened for (PluginsSection.reveal)
 
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    property real dpr: 1 // passed from PluginsSection (GitHub #111)
     readonly property real pad: 14
     // Starting, waiting for a yes, or broken: said on the tile. Running or ready is only in the tip.
     readonly property bool noteworthy: tone === "busy" || tone === "warn" || tone === "error"

@@ -14,8 +14,8 @@ Item {
     property string label
     property bool selected: false
     property QtObject look: null
-    // Read once for the picture and its parts (GitHub #111; docs/pitfalls.md).
-    readonly property real dpr: Screen.devicePixelRatio
+    // Passed from SettingsWindow (GitHub #111; docs/pitfalls.md).
+    property real dpr: 1
 
     signal activated()
 

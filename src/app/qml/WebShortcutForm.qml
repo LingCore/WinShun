@@ -368,7 +368,7 @@ FocusScope {
                         height: 24
 
                         Image {
-                            readonly property real dpr: Screen.devicePixelRatio
+                            readonly property real dpr: form.dpr
                             readonly property int pixels: Math.round(iconPreview.width * dpr)
 
                             // Exactly its device pixels, unsmoothed (as in ResultRow).

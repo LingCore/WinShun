@@ -17,7 +17,7 @@ Rectangle {
 
     property SettingsEditor editor: null
     required property bool webSearch
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    property real dpr: 1 // passed from PluginsSection / PluginGallerySection (GitHub #111)
     readonly property Item webOptions: detailsLoader.item ? detailsLoader.item.webOptions : null
     readonly property bool detailsSettled: !expanded || (detailsLoader.item !== null
         && Math.abs(details.height - detailsLoader.item.implicitHeight) < 0.5)
@@ -553,6 +553,7 @@ Rectangle {
                 width: parent.width
                 active: card.webSearch && card.expanded && card.pluginEnabled && card.editor !== null
                 sourceComponent: WebSearchOptions {
+                    dpr: card.dpr
                     editor: card.editor
                     onEditRequested: (index, button) => card.editWebShortcut(index, button)
                 }

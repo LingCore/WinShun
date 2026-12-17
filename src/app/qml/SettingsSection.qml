@@ -21,6 +21,8 @@ Column {
 
     // The column of pages in the settings window (see above).
     readonly property var column: parent
+    readonly property var host: column && column.host !== undefined ? column.host : null
+    readonly property var cardSeparatorExtra: ({ card: true })
     readonly property SettingsSearch search: column && column.search !== undefined ? column.search : null
     readonly property bool searching: search !== null && search.active
     readonly property var pageInfo: column && column.pages !== undefined ? column.pages[page] ?? null : null
@@ -66,8 +68,11 @@ Column {
 
     property Item leadHeader: null
     onLeadsChanged: {
-        if (leads && !leadHeader)
-            leadHeader = Qt.createComponent("SettingsSectionLead.qml").createObject(leadSlot, { section: section }) as Item
+        if (leads && !leadHeader) {
+            const comp = section.host ? section.host.cachedComponent("SettingsSectionLead.qml")
+                                      : Qt.createComponent("SettingsSectionLead.qml")
+            leadHeader = comp.createObject(leadSlot, { section: section }) as Item
+        }
     }
 
     Item { // the page's name over its results (content created only while searching)

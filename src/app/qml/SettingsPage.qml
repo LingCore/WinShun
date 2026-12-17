@@ -31,12 +31,19 @@ Column {
     function holdInView(item: Item, change: var): void { settingsPage.host.holdRequested(item, change) }
     // Positions the sections and rows now, rather than before the next frame.
     function layoutNow(): void {
+        if (!settingsPage.visible)
+            return
+        let anyVisible = false
         for (let i = 0; i < settingsPage.children.length; ++i) {
             const child = settingsPage.children[i]
-            if (child.layoutNow)
-                child.layoutNow()
+            if (child.visible) {
+                anyVisible = true
+                if (child.layoutNow)
+                    child.layoutNow()
+            }
         }
-        settingsPage.forceLayout()
+        if (anyVisible || settingsPage.implicitHeight > 0)
+            settingsPage.forceLayout()
     }
 
     width: parent ? parent.width : 0

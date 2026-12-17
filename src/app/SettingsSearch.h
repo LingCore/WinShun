@@ -78,11 +78,16 @@ private:
     };
 
     void recount();
+    void scheduleRecount();
 
     QString m_query;
     settingsmatch::Query m_parsed;
     QColor m_color;
+    QString m_colorName;
     int m_revision = 0;
+    bool m_batching = false;
+    bool m_countsDirty = false;
+    bool m_recountQueued = false;
     QHash<QObject*, Shown> m_shown;
     QSet<QObject*> m_watched; // rows whose going away is watched
     QList<int> m_counts;

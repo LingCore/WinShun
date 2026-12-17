@@ -65,7 +65,7 @@ SettingsSection {
                             visible: pathRow.index > 0
                             x: 12
                             width: parent.width - 24
-                            height: Theme.edge(Screen.devicePixelRatio)
+                            height: Theme.edge(privacySection.dpr)
                             color: Theme.divider
                         }
                         Glyph {

@@ -35,6 +35,7 @@
 #include "Settings.h"
 #include "SettingsCommand.h"
 #include "SettingsEditor.h"
+#include "SettingsSearch.h"
 #include "SettingsSyncFiles.h"
 #include "StyleHook.h"
 #include "SystemTheme.h"
@@ -857,13 +858,28 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
     settle(window, 2);
     bool passed = true;
     int tried = 0;
+    int countsEmitted = 0;
+    int maxCountsPerQuery = 0;
+    QMetaObject::Connection countsConn;
+    if (auto* searchObj = qobject_cast<SettingsSearch*>(settingsSearch))
+        countsConn = QObject::connect(searchObj, &SettingsSearch::countsChanged, [&countsEmitted] { ++countsEmitted; });
     for (const Probe& probe : probes) {
         if (onlyPage >= 0 && probe.page != onlyPage)
             continue;
         ++tried;
+        const bool readyBefore = window->property("searchReady").toBool();
+        countsEmitted = 0;
         input->setProperty("text", probe.word);
         settle(window, 3);
         pump(300);
+        if (readyBefore) {
+            maxCountsPerQuery = std::max(maxCountsPerQuery, countsEmitted);
+            if (countsEmitted > 2) {
+                passed = false;
+                qWarning("preview: settings search '%s' emitted countsChanged %d times (expected batched <= 2)",
+                    qUtf8Printable(probe.word), countsEmitted);
+            }
+        }
         QObject* current = settingsSearch->property("current").value<QObject*>();
         const int total = settingsSearch->property("total").toInt();
         const QString rowTitle = current ? current->property("title").toString() : u"(none)"_s;
@@ -900,7 +916,10 @@ bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* setti
         input->setProperty("text", QString());
         settle(window, 2);
     }
-    say(u"settings search: %1 word(s) tried, %2"_s.arg(tried).arg(passed ? u"all landed"_s : u"FAILED"_s));
+    if (countsConn)
+        QObject::disconnect(countsConn);
+    say(u"settings search: %1 word(s) tried, max countsChanged/query=%2, %3"_s.arg(tried).arg(maxCountsPerQuery)
+            .arg(passed ? u"all landed"_s : u"FAILED"_s));
     return passed && tried > 0;
 }
 
@@ -1727,7 +1746,7 @@ int runSettings(const QStringList& args)
     }
 
     // The settings search, the pictures too (checkSettingsSearch).
-    checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, true, saved, onePage ? wantedPage : -1);
+    saved = checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, true, saved, onePage ? wantedPage : -1) && saved;
     const int scopePage = window->property("scopePage").toInt();
     const int resultsPage = window->property("resultsPage").toInt();
     const int integrationPage = window->property("integrationPage").toInt();
@@ -1840,6 +1859,47 @@ int runSettings(const QStringList& args)
             editor->setClipboardNumberKeys(clipNumKeysBefore);
             editor->setLetterJump(jumpBefore);
             settle(window, 2);
+        }
+        // Derived signal hygiene: unrelated edits must not fire drivesChanged (Win32 storage IOCTLs)
+        // or clipboardKeysChanged (full conflict map rebuild).
+        {
+            int drivesCount = 0;
+            int clipKeysCount = 0;
+            const auto c1 = QObject::connect(editor, &SettingsEditor::drivesChanged, [&drivesCount] { ++drivesCount; });
+            const auto c2 = QObject::connect(editor, &SettingsEditor::clipboardKeysChanged, [&clipKeysCount] { ++clipKeysCount; });
+            const bool showModBefore = editor->showModified();
+            editor->setShowModified(!showModBefore);
+            editor->setShowModified(showModBefore);
+            if (drivesCount != 0 || clipKeysCount != 0) {
+                saved = false;
+                qWarning("preview: unrelated showModified edit emitted drivesChanged=%d clipboardKeysChanged=%d",
+                    drivesCount, clipKeysCount);
+            }
+            const bool remBefore = editor->includeRemovableDrives();
+            editor->setIncludeRemovableDrives(!remBefore);
+            if (drivesCount != 1) {
+                saved = false;
+                qWarning("preview: includeRemovableDrives edit emitted drivesChanged=%d (expected 1)", drivesCount);
+            }
+            editor->setIncludeRemovableDrives(remBefore);
+            QObject::disconnect(c1);
+            QObject::disconnect(c2);
+        }
+        // Guard against duplicate tipBadge creation in SettingRow (e.g. signal firing before tipBadge: null initializer).
+        {
+            QHash<QObject*, int> tipCounts;
+            for (QObject* obj : window->contentItem()->findChildren<QObject*>()) {
+                if (QString::fromLatin1(obj->metaObject()->className()).startsWith(u"SettingRowTip"_s)) {
+                    if (QObject* p = obj->parent())
+                        ++tipCounts[p];
+                }
+            }
+            for (auto it = tipCounts.cbegin(); it != tipCounts.cend(); ++it) {
+                if (it.value() > 1) {
+                    saved = false;
+                    qWarning("preview: SettingRow titleRow has %d SettingRowTip badges (expected 1)", it.value());
+                }
+            }
         }
         say(u"cross-page settings links & global shortcuts list checked"_s);
     }

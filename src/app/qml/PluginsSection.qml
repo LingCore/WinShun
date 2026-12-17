@@ -41,9 +41,9 @@ SettingsSection {
     }
     // Unfolds the card at `index` (the offscreen previews).
     function expandAt(index) {
-        const card = cardsRepeater.itemAt(index)
-        if (card)
-            setExpanded(card.pluginId, true)
+        const slot = cardsRepeater.itemAt(index)
+        if (slot)
+            setExpanded(slot.pluginId, true)
     }
     // A tile clicked: that plugin alone, its card open.
     function open(pluginId) {
@@ -60,18 +60,29 @@ SettingsSection {
     onDetailOpenChanged: detailToggled(detailOpen)
     // A plugin removed while open: the grid again.
     function pruneExpanded() {
-        const kept = expandedIds.filter(id => cardOf(id) !== null)
+        const kept = expandedIds.filter(id => plugins.hasPlugin(id))
         if (kept.length !== expandedIds.length)
             expandedIds = kept
     }
 
-    readonly property Item captureCardItem: cardOf("winshun.capture")
+    // The display name of an installed plugin without instantiating its card.
+    function pluginName(pluginId) {
+        for (let i = 0; i < cardsRepeater.count; ++i) {
+            const slot = cardsRepeater.itemAt(i)
+            if (slot && slot.pluginId === pluginId)
+                return slot.name
+        }
+        return ""
+    }
     // The card of a plugin, or null (SettingsWindow.showPluginPage).
+    // Forces that single slot's Loader active on demand so hidden cards stay unloaded.
     function cardOf(pluginId) {
         for (let i = 0; i < cardsRepeater.count; ++i) {
-            const card = cardsRepeater.itemAt(i)
-            if (card && card.pluginId === pluginId)
-                return card
+            const slot = cardsRepeater.itemAt(i)
+            if (slot && slot.pluginId === pluginId) {
+                slot.forced = true
+                return slot.cardItem
+            }
         }
         return null
     }
@@ -95,6 +106,11 @@ SettingsSection {
         expandedIds = []
         revealTimer.stop()
         revealed = ""
+        for (let i = 0; i < cardsRepeater.count; ++i) {
+            const slot = cardsRepeater.itemAt(i)
+            if (slot)
+                slot.forced = false
+        }
         for (const loader of pasteCard.parent.children) {
             if (loader.item && loader.item.expanded === true)
                 loader.item.expanded = false
@@ -270,7 +286,8 @@ SettingsSection {
         bodyShown: expanded
 
         // The names and words of the cards, and whether the words searched fit each.
-        readonly property var pasteTerms: pasteCard.item ? pasteCard.item.searchTerms : []
+        // Declared here rather than read off pasteCard.item so all 8 built-in cards stay unloaded while collapsed.
+        readonly property var pasteTerms: qsTr("粘贴为文件;PasteEx;Paste As File;剪贴板;新建文本文档;保存图片;另存为文件;txt;png;Ctrl+V;右键菜单").split(";")
         readonly property string folderMenuTitle: qsTr("文件夹菜单")
         readonly property var folderMenuTerms: qsTr("双击空白处;收藏的文件夹;最近的文件夹;Listary;folder menu").split(";")
         readonly property string dialogBarTitle: qsTr("对话框搜索框")
@@ -359,7 +376,7 @@ SettingsSection {
 
             Loader {
                 id: pasteCard
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.pasteFound)
                 sourceComponent: PasteFileCard {
                     editor: pluginsSection.editor
@@ -371,7 +388,7 @@ SettingsSection {
 
             // The others: their switch here, the rest of their settings on their own page.
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.folderMenuFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -387,7 +404,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.dialogBarFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -403,7 +420,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.explorerTypingFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -419,7 +436,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.opusTypingFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -435,7 +452,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.oneCommanderTypingFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -451,7 +468,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.arkeTypingFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -467,7 +484,7 @@ SettingsSection {
                 }
             }
             Loader {
-                active: pluginsSection.editor !== null
+                active: pluginsSection.editor !== null && builtinRow.expanded
                 visible: builtinRow.kept(builtinRow.dropPieFound)
                 sourceComponent: BuiltinCard {
                     tile: true
@@ -576,6 +593,7 @@ SettingsSection {
                             readonly property bool filterHit: pluginsSection.filterFits(index)
 
                             visible: filterHit
+                            dpr: pluginsSection.dpr
                             plugins: pluginsSection.plugins
                             marked: pluginsSection.revealed.length > 0 && pluginId === pluginsSection.revealed
                             onOpenRequested: pluginsSection.open(pluginId)
@@ -594,10 +612,49 @@ SettingsSection {
                         id: cardsRepeater
                         model: pluginsSection.plugins.list
 
-                        delegate: PluginCard {
-                            id: pluginCard
+                        // Lightweight slot: the heavy PluginCard is only instantiated while
+                        // opened, matched during settings search, or requested via cardOf().
+                        delegate: Item {
+                            id: cardSlot
 
                             required property int index
+                            required property string pluginId
+                            required property string name
+                            required property string version
+                            required property string author
+                            required property string homepage
+                            required property string feedback
+                            required property string description
+                            required property bool bundled
+                            required property bool official
+                            required property string icon
+                            required property bool pluginEnabled
+                            required property bool usable
+                            required property string status
+                            required property string tone
+                            required property string error
+                            required property bool crashed
+                            required property bool resident
+                            required property var keywords
+                            required property var permissions
+                            required property var settings
+                            required property bool hasReadme
+                            required property bool settingsWindow
+                            required property bool webSearch
+                            required property bool hasData
+                            required property bool aiExpose
+                            required property bool aiEnabled
+                            required property string aiNote
+                            required property string elevation
+                            required property string elevationNote
+                            required property string staged
+                            required property string report
+                            required property string reportTone
+                            required property real progress
+                            required property var reportActions
+
+                            property bool forced: false
+                            readonly property Item cardItem: cardLoader.item
                             // The filter's verdict; a card it leaves out keeps its place in the list (and what is unfolded).
                             readonly property bool filterHit: pluginsSection.filterFits(index)
                             // The search found something inside it, not only its name: unfolded while it searches.
@@ -607,17 +664,65 @@ SettingsSection {
                                     || (webSearch && pluginsSection.editor && pluginsSection.editor.webShortcuts.some(
                                         site => listRow.valueFound(site.name) || listRow.valueFound(site.keyword) || listRow.valueFound(site.shownUrl)))
                                     || (aiExpose && listRow.valueFound(qsTr("给 AI 用"))))
+                            readonly property bool expanded: pluginsSection.expandedIds.indexOf(pluginId) >= 0 || foundInside
+                            readonly property bool shownCard: filterHit && (listRow.searching || expanded)
 
-                            visible: filterHit && (listRow.searching || expanded)
+                            visible: shownCard
                             width: cards.width
-                            editor: pluginsSection.editor
-                            onEditWebShortcut: (index, button) => pluginsSection.editWebShortcut(index, button)
-                            plugins: pluginsSection.plugins
-                            animated: !pluginsSection.plugins.preview
-                            expanded: pluginsSection.expandedIds.indexOf(pluginId) >= 0 || foundInside
-                            marked: listRow.valueFound(name) || foundInside
-                                    || (pluginsSection.revealed.length > 0 && pluginId === pluginsSection.revealed)
-                            onExpandRequested: (on) => pluginsSection.setExpanded(pluginId, on)
+                            height: shownCard && cardLoader.item ? cardLoader.item.implicitHeight : 0
+
+                            Loader {
+                                id: cardLoader
+                                width: cardSlot.width
+                                active: cardSlot.shownCard || cardSlot.forced
+
+                                sourceComponent: PluginCard {
+                                    width: cardLoader.width
+                                    dpr: pluginsSection.dpr
+                                    editor: pluginsSection.editor
+                                    plugins: pluginsSection.plugins
+                                    animated: !pluginsSection.plugins.preview
+                                    expanded: cardSlot.expanded
+                                    marked: listRow.valueFound(cardSlot.name) || cardSlot.foundInside
+                                            || (pluginsSection.revealed.length > 0 && cardSlot.pluginId === pluginsSection.revealed)
+                                    pluginId: cardSlot.pluginId
+                                    name: cardSlot.name
+                                    version: cardSlot.version
+                                    author: cardSlot.author
+                                    homepage: cardSlot.homepage
+                                    feedback: cardSlot.feedback
+                                    description: cardSlot.description
+                                    bundled: cardSlot.bundled
+                                    official: cardSlot.official
+                                    icon: cardSlot.icon
+                                    pluginEnabled: cardSlot.pluginEnabled
+                                    usable: cardSlot.usable
+                                    status: cardSlot.status
+                                    tone: cardSlot.tone
+                                    error: cardSlot.error
+                                    crashed: cardSlot.crashed
+                                    resident: cardSlot.resident
+                                    keywords: cardSlot.keywords
+                                    permissions: cardSlot.permissions
+                                    settings: cardSlot.settings
+                                    hasReadme: cardSlot.hasReadme
+                                    settingsWindow: cardSlot.settingsWindow
+                                    webSearch: cardSlot.webSearch
+                                    hasData: cardSlot.hasData
+                                    aiExpose: cardSlot.aiExpose
+                                    aiEnabled: cardSlot.aiEnabled
+                                    aiNote: cardSlot.aiNote
+                                    elevation: cardSlot.elevation
+                                    elevationNote: cardSlot.elevationNote
+                                    staged: cardSlot.staged
+                                    report: cardSlot.report
+                                    reportTone: cardSlot.reportTone
+                                    progress: cardSlot.progress
+                                    reportActions: cardSlot.reportActions
+                                    onEditWebShortcut: (index, button) => pluginsSection.editWebShortcut(index, button)
+                                    onExpandRequested: (on) => pluginsSection.setExpanded(cardSlot.pluginId, on)
+                                }
+                            }
                         }
                     }
                 }

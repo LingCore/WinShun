@@ -11,6 +11,16 @@ QtObject {
     property int currentTab: 0
     property var pages: []
     property var pageKeywords: []
+    property var _components: ({})
+
+    function cachedComponent(file: string): var {
+        let comp = _components[file]
+        if (!comp) {
+            comp = Qt.createComponent(file)
+            _components[file] = comp
+        }
+        return comp
+    }
 
     signal openRequested(var which, var tab)
     signal partRequested(var which, string name)

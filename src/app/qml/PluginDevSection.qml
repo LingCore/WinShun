@@ -190,7 +190,7 @@ SettingsSection {
             },
             Rectangle {
                 width: parent.width
-                height: Math.max(40, Math.min(logList.contentHeight + 2 * Theme.edge(Screen.devicePixelRatio), 360))
+                height: Math.max(40, Math.min(logList.contentHeight + 2 * Theme.edge(devSection.dpr), 360))
                 radius: Theme.controlRadius
                 color: "transparent"
                 border.width: 1
@@ -215,7 +215,7 @@ SettingsSection {
 
                     objectName: "pluginLogList"
                     anchors.fill: parent
-                    anchors.margins: Theme.edge(Screen.devicePixelRatio) // inside the border
+                    anchors.margins: Theme.edge(devSection.dpr) // inside the border
                     model: devSection.plugins.log
                     boundsBehavior: Flickable.StopAtBounds
                     // Scrolls only when the lines do not fit: then the wheel
@@ -266,7 +266,7 @@ SettingsSection {
                             visible: logLine.index > 0
                             x: 8
                             width: parent.width - 16
-                            height: Theme.edge(Screen.devicePixelRatio)
+                            height: Theme.edge(devSection.dpr)
                             color: Theme.divider
                         }
                         Row {

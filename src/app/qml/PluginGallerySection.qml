@@ -210,6 +210,7 @@ SettingsSection {
 
                                 sourceComponent: PluginCard {
                                     width: cardLoader.width
+                                    dpr: gallerySection.dpr
                                     editor: gallerySection.editor
                                     plugins: gallerySection.plugins
                                     animated: false

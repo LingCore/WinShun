@@ -32,6 +32,7 @@ Window {
         id: page
 
         readonly property SettingsSearch search: settingsSearch
+        readonly property real dpr: Screen.devicePixelRatio
         readonly property int currentPage: 0
         readonly property int currentTab: 0
         readonly property var pages: [{ title: preview.aiPage ? qsTr("AI 助手") : qsTr("插件"), glyph: preview.aiPage ? "" : "" }]

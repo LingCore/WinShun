@@ -58,6 +58,8 @@
 #include <QQmlIncubator>
 #include <QRegularExpression>
 #include <QProcess>
+#include <QScreen>
+#include <QThreadPool>
 #include <QTimer>
 #include <QSaveFile>
 #include <QSet>
@@ -65,6 +67,8 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QWinEventNotifier>
+
+#include <objbase.h>
 
 #include <algorithm>
 #include <array>
@@ -198,6 +202,13 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
     , m_knownFolders(Settings::knownFolders())
     , m_foldersAnnounced(settings.indexFolders)
     , m_sharesAnnounced(settings.shares)
+    , m_selectedDrivesAnnounced(settings.selectedDrives)
+    , m_includeRemovableAnnounced(settings.includeRemovableDrives)
+    , m_clipboardKeysAnnounced(clipboardKeysDepsOf(settings))
+    , m_doubleCtrlAnnounced(settings.doubleCtrl)
+    , m_doubleTapKeyAnnounced(settings.doubleTapKey)
+    , m_doubleCtrlKeyAnnounced(settings.doubleCtrlKey)
+    , m_clipboardDoubleTapAnnounced(settings.clipboardDoubleTap)
     , m_taskbarWatch(std::make_unique<TaskbarWatch>())
     , m_plugins(new PluginSettings(this, this))
     , m_favorites(new FavoritesSettings(this, this))
@@ -207,8 +218,6 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
     m_autostart = autostart::lastRead().value_or(false); // App::readAutostart reads the task as the window opens
     ocr::setComponentsRoot(Settings::dataDir() + u"/components"_s);
     useOcrPackage(new OcrPackage(this));
-    connect(this, &SettingsEditor::changed, this, &SettingsEditor::drivesChanged);
-    connect(this, &SettingsEditor::changed, this, &SettingsEditor::clipboardKeysChanged);
     connect(this, &SettingsEditor::clipboardEntryHotkeysChanged, this, &SettingsEditor::clipboardKeysChanged);
     connect(this, &SettingsEditor::screenshotPluginChanged, this, &SettingsEditor::clipboardKeysChanged);
     connect(siteicons::notifier(), &siteicons::Notifier::fetched, this, [this] {
@@ -242,22 +251,62 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
 
 SettingsEditor::~SettingsEditor() = default; // here, where ShortcutCapture and TaskbarWatch are complete
 
+SettingsEditor::ClipboardKeysDeps SettingsEditor::clipboardKeysDepsOf(const Settings& settings)
+{
+    return {
+        settings.clipboardKeys,
+        settings.clipboardNumberKeys,
+        settings.clipboardQuickPaste,
+        settings.hotkey,
+        settings.panelHotkey,
+        settings.settingsHotkey,
+        settings.clipboardHotkey,
+        settings.folderMenuHotkey,
+        settings.pastePlainHotkey,
+        settings.dropPieHotkey,
+        settings.commandHotkeys(),
+    };
+}
+
 void SettingsEditor::commit()
 {
     m_settings.save();
     emit changed();
     emit edited(m_settings);
-    noteFoldersEdited();
+    noteDerivedChanges();
 }
 
-void SettingsEditor::noteFoldersEdited()
+void SettingsEditor::noteDerivedChanges()
 {
     // The cards and the folders offered follow the list (added, removed, restored).
-    if (m_settings.indexFolders == m_foldersAnnounced && m_settings.shares == m_sharesAnnounced)
-        return;
-    m_foldersAnnounced = m_settings.indexFolders;
-    m_sharesAnnounced = m_settings.shares; // a known folder on a server is offered until it is a share
-    emit foldersChanged();
+    if (m_settings.indexFolders != m_foldersAnnounced || m_settings.shares != m_sharesAnnounced) {
+        m_foldersAnnounced = m_settings.indexFolders;
+        m_sharesAnnounced = m_settings.shares; // a known folder on a server is offered until it is a share
+        emit foldersChanged();
+    }
+    // Drive chips only depend on selectedDrives and includeRemovableDrives (plus hardware/index state).
+    // Avoiding unconditional changed() -> drivesChanged() prevents Win32 storage IOCTLs on every slider tick.
+    if (m_settings.selectedDrives != m_selectedDrivesAnnounced
+        || m_settings.includeRemovableDrives != m_includeRemovableAnnounced) {
+        m_selectedDrivesAnnounced = m_settings.selectedDrives;
+        m_includeRemovableAnnounced = m_settings.includeRemovableDrives;
+        emit drivesChanged();
+    }
+    const ClipboardKeysDeps clipDeps = clipboardKeysDepsOf(m_settings);
+    if (clipDeps != m_clipboardKeysAnnounced) {
+        m_clipboardKeysAnnounced = clipDeps;
+        emit clipboardKeysChanged();
+    }
+    if (m_settings.doubleCtrl != m_doubleCtrlAnnounced
+        || m_settings.doubleTapKey != m_doubleTapKeyAnnounced
+        || m_settings.doubleCtrlKey != m_doubleCtrlKeyAnnounced
+        || m_settings.clipboardDoubleTap != m_clipboardDoubleTapAnnounced) {
+        m_doubleCtrlAnnounced = m_settings.doubleCtrl;
+        m_doubleTapKeyAnnounced = m_settings.doubleTapKey;
+        m_doubleCtrlKeyAnnounced = m_settings.doubleCtrlKey;
+        m_clipboardDoubleTapAnnounced = m_settings.clipboardDoubleTap;
+        emit doubleCtrlClashChanged();
+    }
 }
 
 void SettingsEditor::setSettings(const Settings& settings)
@@ -289,7 +338,7 @@ void SettingsEditor::setSettings(const Settings& settings)
         emit sharesChanged();
     if (drives)
         emit foldersChanged(); // drive selection is also shown on each folder's card
-    noteFoldersEdited();
+    noteDerivedChanges();
     if (keys)
         refreshNumberKeys();
 }
@@ -1104,6 +1153,8 @@ void SettingsEditor::setClipboardDoubleTap(const QString& key)
         return;
     m_settings.clipboardDoubleTap = key;
     commit();
+    if (tapkey::family(key) == u"ctrl")
+        refreshDoubleCtrlClash();
 }
 
 QString SettingsEditor::tapKeyName(const QString& key)
@@ -1249,30 +1300,39 @@ QString SettingsEditor::clipboardDoubleTapProblem() const
         return tr("现在不起作用：这个键已经在“快捷键”里用掉了，换一个");
     // PowerToys' Find My Mouse comes on a double tap of one of the Ctrls.
     if (tapkey::family(key) == u"ctrl") {
-        const QString clash = findMyMouseCtrl();
         const char16_t side = tapkey::side(key);
-        if (!clash.isEmpty() && (side == 0 || (side == u'l') == (clash == u"left")))
+        if (!m_powerToysCtrl.isEmpty() && (side == 0 || (side == u'l') == (m_powerToysCtrl == u"left")))
             return tr("PowerToys 的“查找鼠标”也是双击这个键，两边会一起出来");
-        if (pulseTakesDoubleCtrl())
+        if (m_pulseCtrl)
             return tr("Pulse 的全局搜索也是双击 Ctrl，两边会一起出来");
     }
     return {};
 }
 
-void SettingsEditor::refreshDoubleCtrlClash()
+void SettingsEditor::applyDoubleCtrlClash(const QString& powerToysCtrl, bool pulseCtrl)
 {
+    const bool rawChanged = powerToysCtrl != m_powerToysCtrl || pulseCtrl != m_pulseCtrl;
+    m_powerToysCtrl = powerToysCtrl;
+    m_pulseCtrl = pulseCtrl;
     QString clash;
     if (m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl") {
-        clash = findMyMouseCtrl();
+        clash = m_powerToysCtrl;
         if (m_settings.doubleCtrlKey != u"both" && m_settings.doubleCtrlKey != clash)
             clash.clear();
     }
-    const bool pulse = m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl" && pulseTakesDoubleCtrl();
-    if (clash == m_doubleCtrlClash && pulse == m_pulseCtrlClash)
+    const bool pulse = m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl" && m_pulseCtrl;
+    if (!rawChanged && clash == m_doubleCtrlClash && pulse == m_pulseCtrlClash)
         return;
     m_doubleCtrlClash = clash;
     m_pulseCtrlClash = pulse;
     emit doubleCtrlClashChanged();
+}
+
+void SettingsEditor::refreshDoubleCtrlClash()
+{
+    const bool needCheck = (m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl")
+        || tapkey::family(m_settings.clipboardDoubleTap) == u"ctrl";
+    applyDoubleCtrlClash(needCheck ? findMyMouseCtrl() : QString(), needCheck && pulseTakesDoubleCtrl());
 }
 
 void SettingsEditor::setDoubleCtrlPauseInGames(bool on)
@@ -1953,6 +2013,14 @@ QString SettingsEditor::pickFileManagerProgram()
     return pathtext::commandArgument(QDir::toNativeSeparators(path)) + u" {path}"_s;
 }
 
+void SettingsEditor::applyFileManagers(const QStringList& managers)
+{
+    if (managers == m_fileManagers)
+        return;
+    m_fileManagers = managers;
+    emit fileManagersChanged();
+}
+
 void SettingsEditor::refreshFileManagers()
 {
     QStringList managers;
@@ -1960,10 +2028,7 @@ void SettingsEditor::refreshFileManagers()
         if (filemanager::installed(kind))
             managers.append(QString::fromLatin1(name));
     }
-    if (managers == m_fileManagers)
-        return;
-    m_fileManagers = managers;
-    emit fileManagersChanged();
+    applyFileManagers(managers);
 }
 
 namespace {
@@ -1977,14 +2042,18 @@ QString arkePreviewProgram()
 
 } // namespace
 
+void SettingsEditor::applyArkePreview(bool connected)
+{
+    if (std::exchange(m_arkePreviewConnected, connected) != connected)
+        emit arkePreviewChanged();
+}
+
 void SettingsEditor::refreshArkePreview()
 {
     const QString set = m_fileManagers.contains(u"arke"_s)
         ? filemanager::arkeSettings().value(u"external_preview").toString()
         : QString();
-    const bool connected = pathtext::arkePreviewMatches(set, arkePreviewProgram());
-    if (std::exchange(m_arkePreviewConnected, connected) != connected)
-        emit arkePreviewChanged();
+    applyArkePreview(pathtext::arkePreviewMatches(set, arkePreviewProgram()));
 }
 
 QString SettingsEditor::connectArkePreview()
@@ -2017,7 +2086,19 @@ void SettingsEditor::hurryIncubation(QObject* window, bool on)
                 m_incubationHurry->stop();
                 return;
             }
-            controller->incubateFor(8);
+            // Scale incubation slice to the display refresh rate so hovering or searching
+            // does not blow through a 144Hz (6.9ms) or 240Hz (4.16ms) frame budget.
+            int budgetMs = 6;
+            if (const auto* win = qobject_cast<QWindow*>(m_incubationWindow)) {
+                if (const QScreen* screen = win->screen()) {
+                    const qreal hz = screen->refreshRate();
+                    if (hz >= 140.0)
+                        budgetMs = 3;
+                    else if (hz >= 90.0)
+                        budgetMs = 4;
+                }
+            }
+            controller->incubateFor(budgetMs);
         });
     }
     m_incubationHurry->start();
@@ -2051,32 +2132,46 @@ using pathtext::OpusClick;
 
 } // namespace
 
-void SettingsEditor::refreshOpusFolderMenu()
-{
-    if (m_opusFolderMenu == u"busy")
-        return;
-    QString state = u"manual"_s;
+namespace {
+
+struct OpusProbeResult {
+    QString state;
     QString taken;
+    bool running = false;
+};
+
+OpusProbeResult probeOpusFolderMenu(const QString& leftCmd, const QString& middleCmd)
+{
+    OpusProbeResult out {u"manual"_s, {}, false};
     if (const std::wstring file = filemanager::opusPrefsFile(); !file.empty()) {
         QFile prefs(QString::fromStdWString(file));
         const QByteArray text = prefs.open(QIODevice::ReadOnly) ? prefs.readAll() : QByteArray();
         const pathtext::OpusBlankClick click = pathtext::opusBlankClick(text);
         if (!click.hasPlace) {
-            state = u"manual"_s;
+            out.state = u"manual"_s;
         } else if (click.enabled && isFolderMenuCommand(click.command)) {
             const pathtext::OpusBlankClick middle = pathtext::opusBlankClick(text, OpusClick::Middle);
-            const bool current = click.command.compare(opusFolderMenuCommand(), Qt::CaseInsensitive) == 0
-                && middle.enabled && middle.command.compare(opusFolderMenuCommand(true), Qt::CaseInsensitive) == 0
+            const bool current = click.command.compare(leftCmd, Qt::CaseInsensitive) == 0
+                && middle.enabled && middle.command.compare(middleCmd, Qt::CaseInsensitive) == 0
                 && pathtext::opusSingleMiddleClick(text);
-            state = current ? u"on"_s : u"stale"_s;
+            out.state = current ? u"on"_s : u"stale"_s;
         } else if (click.enabled && !click.command.trimmed().isEmpty()) {
-            state = u"taken"_s;
-            taken = click.command;
+            out.state = u"taken"_s;
+            out.taken = click.command;
         } else {
-            state = u"off"_s;
+            out.state = u"off"_s;
         }
     }
-    const bool running = filemanager::opusRunning();
+    out.running = filemanager::opusRunning();
+    return out;
+}
+
+} // namespace
+
+void SettingsEditor::applyOpusFolderMenu(const QString& state, const QString& taken, bool running)
+{
+    if (m_opusFolderMenu == u"busy")
+        return;
     if (state == m_opusFolderMenu && taken == m_opusFolderMenuTaken && running == m_opusRunning)
         return;
     if (!m_opusFolderMenu.isEmpty() && state != m_opusFolderMenu)
@@ -2085,6 +2180,14 @@ void SettingsEditor::refreshOpusFolderMenu()
     m_opusFolderMenuTaken = taken;
     m_opusRunning = running;
     emit opusFolderMenuChanged();
+}
+
+void SettingsEditor::refreshOpusFolderMenu()
+{
+    if (m_opusFolderMenu == u"busy")
+        return;
+    const OpusProbeResult res = probeOpusFolderMenu(opusFolderMenuCommand(), opusFolderMenuCommand(true));
+    applyOpusFolderMenu(res.state, res.taken, res.running);
 }
 
 void SettingsEditor::setOpusFolderMenu(bool on)
@@ -2913,12 +3016,8 @@ std::wstring taskbarButton()
 
 } // namespace
 
-void SettingsEditor::refreshTaskbarState()
+void SettingsEditor::applyTaskbarState(bool pinned, bool shown, bool inSettings, bool canChooseSide)
 {
-    const bool pinned = taskbar::buttonPinned(taskbarButton());
-    const bool shown = taskbar::windowsSearchShown();
-    const bool inSettings = taskbar::windowsSearchInSettings();
-    const bool canChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
     if (pinned == m_taskbarButtonPinned && shown == m_windowsSearchShown
         && inSettings == m_windowsTaskbarSearchInSettings && canChooseSide == m_searchBoxCanChooseSide)
         return;
@@ -2927,6 +3026,12 @@ void SettingsEditor::refreshTaskbarState()
     m_windowsTaskbarSearchInSettings = inSettings;
     m_searchBoxCanChooseSide = canChooseSide;
     emit taskbarStateChanged();
+}
+
+void SettingsEditor::refreshTaskbarState()
+{
+    applyTaskbarState(taskbar::buttonPinned(taskbarButton()), taskbar::windowsSearchShown(),
+        taskbar::windowsSearchInSettings(), taskbar::isWindows11() || taskbar::classicIconsCentred());
 }
 
 bool SettingsEditor::pinTaskbarButton()
@@ -5484,117 +5589,6 @@ void SettingsEditor::copyText(const QString& text)
     shell::copyText(text);
 }
 
-// ---- AI 助手 -----------------------------------------------------------------
-
-void SettingsEditor::setMcp(bool on)
-{
-    if (m_settings.mcp == on)
-        return;
-    m_settings.mcp = on;
-    commit();
-}
-
-void SettingsEditor::setMcpAllowOpen(bool on)
-{
-    if (m_settings.mcpAllowOpen == on)
-        return;
-    m_settings.mcpAllowOpen = on;
-    commit();
-}
-
-void SettingsEditor::setMcpClipboard(bool on)
-{
-    if (m_settings.mcpClipboard == on)
-        return;
-    m_settings.mcpClipboard = on;
-    commit();
-}
-
-void SettingsEditor::setMcpScreenshot(bool on)
-{
-    if (m_settings.mcpScreenshot == on)
-        return;
-    m_settings.mcpScreenshot = on;
-    commit();
-}
-
-void SettingsEditor::setMcpPlugins(bool on)
-{
-    if (m_settings.mcpPlugins == on)
-        return;
-    m_settings.mcpPlugins = on;
-    commit();
-}
-
-void SettingsEditor::setMcpSettings(const QString& mode)
-{
-    if (m_settings.mcpSettings == mode || (mode != u"ask" && mode != u"auto" && mode != u"off"))
-        return;
-    m_settings.mcpSettings = mode;
-    commit();
-}
-
-void SettingsEditor::setMcpPluginActions(bool on)
-{
-    if (m_settings.mcpPluginActions == on)
-        return;
-    m_settings.mcpPluginActions = on;
-    commit();
-}
-
-QStringList SettingsEditor::mcpExcludedPaths() const
-{
-    QStringList out;
-    for (const QString& path : m_settings.mcpExcludedPaths)
-        out.push_back(displayPath(path));
-    return out;
-}
-
-void SettingsEditor::addMcpExcludedFolder()
-{
-    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
-    const QString folder = shell::pickFolder(owner, tr("选择不让 AI 看到的文件夹"));
-    if (folder.isEmpty() || containsIgnoreCase(mcpExcludedPaths(), displayPath(folder)))
-        return;
-    m_settings.mcpExcludedPaths.append(folder);
-    commit();
-}
-
-void SettingsEditor::removeMcpExcludedPath(int index)
-{
-    if (index < 0 || index >= m_settings.mcpExcludedPaths.size())
-        return;
-    m_settings.mcpExcludedPaths.removeAt(index);
-    commit();
-}
-
-void SettingsEditor::setMcpStatus(const QString& status)
-{
-    if (m_mcpStatus == status)
-        return;
-    m_mcpStatus = status;
-    emit mcpStatusChanged();
-}
-
-void SettingsEditor::setCliTally(const QString& tally)
-{
-    if (m_cliTally == tally)
-        return;
-    m_cliTally = tally;
-    emit cliTallyChanged();
-}
-
-void SettingsEditor::refreshMcpClients()
-{
-    QVariantList clients = mcpclients::toVariant(mcpclients::detect());
-    QString relayPath = mcpclients::relayPath();
-    if (clients == m_mcpClients && relayPath == m_mcpRelayPath)
-        return; // as they were: the cards are not made again
-    m_mcpClients = std::move(clients);
-    m_mcpRelayPath = std::move(relayPath);
-    emit mcpClientsChanged();
-}
-
 void SettingsEditor::refreshOnReturn()
 {
     refreshTaskbarState();
@@ -5606,35 +5600,164 @@ void SettingsEditor::refreshOnReturn()
     m_cli->refresh(); // the PATH changed in a terminal or another program
 }
 
+void SettingsEditor::refreshOnReturnAsync(bool full, bool knownPlaces)
+{
+    if (m_returnRefreshInFlight) {
+        m_returnRefreshPending = true;
+        m_returnRefreshPendingFull = m_returnRefreshPendingFull || full;
+        m_returnRefreshPendingKnownPlaces = m_returnRefreshPendingKnownPlaces || knownPlaces;
+        return;
+    }
+    m_returnRefreshInFlight = true;
+    const std::wstring button = taskbarButton();
+    const QString arkeProg = arkePreviewProgram();
+    const bool needDoubleCtrl = (m_settings.doubleCtrl && m_settings.doubleTapKey == u"ctrl")
+        || tapkey::family(m_settings.clipboardDoubleTap) == u"ctrl";
+    const bool checkOpus = m_opusFolderMenu != u"busy";
+    const QString opusLeft = checkOpus ? opusFolderMenuCommand() : QString();
+    const QString opusMiddle = checkOpus ? opusFolderMenuCommand(true) : QString();
+
+    struct ReturnSnapshot {
+        bool taskbarPinned = false;
+        bool windowsSearchShown = true;
+        bool windowsSearchInSettings = true;
+        bool searchBoxCanChooseSide = true;
+        QStringList fileManagers;
+        bool arkePreviewConnected = false;
+        bool hasDoubleCtrl = false;
+        QString powerToysCtrl;
+        bool pulseCtrl = false;
+        bool hasOpus = false;
+        OpusProbeResult opus;
+        bool hasMcp = false;
+        QVariantList mcpClients;
+        QString mcpRelayPath;
+        bool hasSkill = false;
+        QString skillFile;
+        bool skillThere = false;
+        bool hasKnownPlaces = false;
+        std::vector<unc::Known> knownShares;
+        std::vector<wsl::Distribution> knownWsl;
+        std::vector<Settings::KnownFolder> knownFolders;
+    };
+
+    QThreadPool::globalInstance()->start([guard = QPointer<SettingsEditor>(this), full, knownPlaces, button, arkeProg,
+                                             needDoubleCtrl, checkOpus, opusLeft, opusMiddle] {
+        ReturnSnapshot snap;
+        {
+            const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            snap.taskbarPinned = taskbar::buttonPinned(button);
+            if (SUCCEEDED(com))
+                ::CoUninitialize();
+        }
+        snap.windowsSearchShown = taskbar::windowsSearchShown();
+        snap.windowsSearchInSettings = taskbar::windowsSearchInSettings();
+        snap.searchBoxCanChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
+
+        for (const auto& [kind, name] : filemanager::kSettingNames) {
+            if (filemanager::installed(kind))
+                snap.fileManagers.append(QString::fromLatin1(name));
+        }
+        if (snap.fileManagers.contains(u"arke"_s)) {
+            const QString set = filemanager::arkeSettings().value(u"external_preview").toString();
+            snap.arkePreviewConnected = pathtext::arkePreviewMatches(set, arkeProg);
+        }
+        snap.hasDoubleCtrl = true;
+        if (needDoubleCtrl) {
+            snap.powerToysCtrl = findMyMouseCtrl();
+            snap.pulseCtrl = pulseTakesDoubleCtrl();
+        }
+        if (checkOpus) {
+            snap.hasOpus = true;
+            snap.opus = probeOpusFolderMenu(opusLeft, opusMiddle);
+        }
+        if (full) {
+            snap.hasMcp = true;
+            snap.mcpClients = mcpclients::toVariant(mcpclients::detect());
+            snap.mcpRelayPath = mcpclients::relayPath();
+        } else {
+            snap.hasSkill = true;
+            snap.skillFile = mcpclients::skillPath();
+            snap.skillThere = QFileInfo::exists(snap.skillFile);
+        }
+        if (knownPlaces) {
+            snap.hasKnownPlaces = true;
+            snap.knownShares = unc::knownShares();
+            snap.knownWsl = wsl::distributions();
+            snap.knownFolders = Settings::knownFolders();
+        }
+
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [guard, snap = std::move(snap)]() mutable {
+                if (!guard)
+                    return;
+                guard->m_returnRefreshInFlight = false;
+                guard->applyTaskbarState(snap.taskbarPinned, snap.windowsSearchShown,
+                    snap.windowsSearchInSettings, snap.searchBoxCanChooseSide);
+                guard->applyFileManagers(snap.fileManagers);
+                guard->applyArkePreview(snap.arkePreviewConnected);
+                if (snap.hasDoubleCtrl)
+                    guard->applyDoubleCtrlClash(snap.powerToysCtrl, snap.pulseCtrl);
+                if (snap.hasOpus)
+                    guard->applyOpusFolderMenu(snap.opus.state, snap.opus.taken, snap.opus.running);
+                if (snap.hasMcp)
+                    guard->applyMcpClients(std::move(snap.mcpClients), std::move(snap.mcpRelayPath));
+                else if (snap.hasSkill)
+                    guard->applySkillState(snap.skillFile, snap.skillThere);
+                if (snap.hasKnownPlaces) {
+                    guard->applyKnownPlaces(std::move(snap.knownShares), std::move(snap.knownWsl),
+                        std::move(snap.knownFolders));
+                }
+                if (std::exchange(guard->m_returnRefreshPending, false)) {
+                    const bool nextFull = std::exchange(guard->m_returnRefreshPendingFull, false);
+                    const bool nextPlaces = std::exchange(guard->m_returnRefreshPendingKnownPlaces, false);
+                    guard->refreshOnReturnAsync(nextFull, nextPlaces);
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
 void SettingsEditor::windowActivated()
 {
     if (m_opening)
         return; // finishOpening() reads it all, after the first frame
-    refreshOnReturn();
-    refreshSkillState(); // the Skill file deleted (not the whole look: it walks the PATH)
+    if (m_lastReturnRefresh.isValid() && m_lastReturnRefresh.elapsed() < 2000)
+        return; // rapid focus bounces (tooltips, popups, Alt-Tab) skip redundant probes
+    m_lastReturnRefresh.restart();
+    refreshNumberKeys();
+    m_cli->refresh();
+    refreshOnReturnAsync(false, false);
 }
 
 void SettingsEditor::finishOpening()
 {
     m_opening = false;
-    refreshOnReturn();
-    refreshMcpClients(); // the Skill's state with them
-    if (!std::exchange(m_knownPlacesFresh, false))
-        refreshKnownPlaces(); // not right after the constructor read them
+    m_lastReturnRefresh.restart();
+    const bool refreshPlaces = !std::exchange(m_knownPlacesFresh, false);
+    refreshNumberKeys();
+    m_cli->refresh();
+    refreshOnReturnAsync(true, refreshPlaces);
+}
+
+void SettingsEditor::applyKnownPlaces(std::vector<unc::Known> shares, std::vector<wsl::Distribution> wsl,
+    std::vector<Settings::KnownFolder> folders)
+{
+    const QVariantList prevShares = knownShares();
+    const QVariantList prevDistros = wslFolders();
+    const QVariantList prevCommon = commonFolders();
+    m_knownShares = std::move(shares);
+    m_knownWsl = std::move(wsl);
+    m_knownFolders = std::move(folders);
+    if (knownShares() != prevShares || wslFolders() != prevDistros)
+        emit sharesChanged();
+    if (commonFolders() != prevCommon)
+        emit foldersChanged();
 }
 
 void SettingsEditor::refreshKnownPlaces()
 {
-    const QVariantList shares = knownShares();
-    const QVariantList distros = wslFolders();
-    const QVariantList common = commonFolders();
-    m_knownShares = unc::knownShares();
-    m_knownWsl = wsl::distributions();
-    m_knownFolders = Settings::knownFolders();
-    if (knownShares() != shares || wslFolders() != distros)
-        emit sharesChanged();
-    if (commonFolders() != common)
-        emit foldersChanged();
+    applyKnownPlaces(unc::knownShares(), wsl::distributions(), Settings::knownFolders());
 }
 
 void SettingsEditor::forgetMessages()
@@ -5658,102 +5781,6 @@ void SettingsEditor::forgetMessages()
     m_plugins->clearMessage();
     m_favorites->clearMessage();
     m_cli->clearMessage();
-}
-
-void SettingsEditor::refreshSkillState()
-{
-    const QString file = mcpclients::skillPath();
-    const bool there = QFileInfo::exists(file);
-    bool changed = false;
-    for (QVariant& item : m_mcpClients) {
-        QVariantMap client = item.toMap();
-        if (client.value(u"id"_s).toString() != u"claude-code"
-            || (client.value(u"skillInstalled"_s).toBool() == there && client.value(u"skillPath"_s).toString() == file))
-            continue;
-        client.insert(u"skillInstalled"_s, there);
-        client.insert(u"skillPath"_s, file);
-        item = client;
-        changed = true;
-    }
-    if (changed)
-        emit mcpClientsChanged();
-}
-
-void SettingsEditor::connectMcpClient(const QString& id)
-{
-    // Connecting a client is wanting the connection: the switch goes on with it.
-    if (!m_settings.mcp) {
-        m_settings.mcp = true;
-        commit();
-    }
-    setMcpMessage(tr("正在连接…"));
-    mcpclients::connect(id, this, [this](const mcpclients::Result& result) {
-        setMcpMessage(result.message);
-        refreshMcpClients();
-    });
-}
-
-void SettingsEditor::copyMcpSnippet(const QString& id)
-{
-    shell::copyText(mcpclients::snippet(id));
-    setMcpMessage(id == u"claude-code" ? tr("已复制命令，在终端里运行它就行") : tr("已复制，粘贴到那个客户端的 MCP 配置文件里"));
-}
-
-void SettingsEditor::installMcpSkill(const QString& id)
-{
-    if (id != u"claude-code" || m_mcpSkillBusy)
-        return; // a second click while ws runs would start a second ws (the two meet over one file)
-    m_mcpSkillBusy = true;
-    setMcpMessage(tr("正在装 Skill…"));
-    emit mcpMessageChanged(); // the busy flag too, whether or not the text changed
-    mcpclients::installSkill(cli::wsExe(cli::binFolder()), this, [this](const mcpclients::Result& result) {
-        m_mcpSkillBusy = false;
-        setMcpMessage(result.message);
-        refreshMcpClients();
-        emit mcpMessageChanged();
-    });
-}
-
-void SettingsEditor::setMcpMessage(const QString& message)
-{
-    if (m_mcpMessage == message)
-        return;
-    m_mcpMessage = message;
-    emit mcpMessageChanged();
-}
-
-void SettingsEditor::openMcpLog()
-{
-    const QString log = Settings::dataDir() + u"\\mcp.log"_s;
-    shell::open(QFileInfo::exists(log) ? log : Settings::dataDir());
-}
-
-QVariantList SettingsEditor::findWindowsSettings(const QString& query, int max) const
-{
-    QVariantList found;
-    const auto places = m_places ? m_places->places() : nullptr;
-    const ParsedQuery parsed = parseQuery(query);
-    if (!places || parsed.isEmpty())
-        return found;
-    const NameMatcher matcher(parsed);
-    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-    for (const PlaceHit& hit : searchPlaces(*places, parsed, matcher, {})) {
-        if (found.size() >= max)
-            break;
-        const PlaceInfo& place = (*places)[hit.index];
-        if (isOwnPlace(place)) // these very settings
-            continue;
-        // As the launcher shows them (ResultModel): the logo of Settings, or the place's own icon.
-        const QString icon = place.icon.startsWith(u"app:") ? FileIconProvider::appIconUrl(place.icon.mid(4), true, dark)
-                                                            : FileIconProvider::placeIconUrl(place.icon, dark);
-        found.append(QVariantMap {{u"name"_s, place.name}, {u"icon"_s, icon}, {u"command"_s, place.command}});
-    }
-    return found;
-}
-
-void SettingsEditor::openWindowsSetting(const QString& command)
-{
-    shell::run(command);
 }
 
 } // namespace ws

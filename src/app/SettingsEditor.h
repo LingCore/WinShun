@@ -8,6 +8,7 @@
 #include "Wsl.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QVariantList>
@@ -355,7 +356,7 @@ class SettingsEditor : public QObject {
     // force (empty: none).
     Q_PROPERTY(QString clipboardDoubleTap READ clipboardDoubleTap WRITE setClipboardDoubleTap NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardDoubleTapName READ clipboardDoubleTapName NOTIFY changed FINAL)
-    Q_PROPERTY(QString clipboardDoubleTapProblem READ clipboardDoubleTapProblem NOTIFY changed FINAL)
+    Q_PROPERTY(QString clipboardDoubleTapProblem READ clipboardDoubleTapProblem NOTIFY doubleCtrlClashChanged FINAL)
     Q_PROPERTY(QString clipboardTapInForce READ clipboardTapInForce NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardHotkeyError READ clipboardHotkeyError NOTIFY hotkeyErrorChanged FINAL)
     Q_PROPERTY(int clipboardMaxItems READ clipboardMaxItems WRITE setClipboardMaxItems NOTIFY changed FINAL)
@@ -1630,8 +1631,18 @@ private:
     QPointer<QObject> m_incubationWindow;
     void commit();
     void refreshKnownPlaces(); // m_knownShares, m_knownWsl, m_knownFolders read again; told when they changed
-    void refreshOnReturn(); // windowActivated()'s
-    void noteFoldersEdited(); // foldersChanged() when the chosen folders (or the shares) are others now
+    void refreshOnReturn(); // windowActivated()'s (sync)
+    void refreshOnReturnAsync(bool full, bool knownPlaces = false); // off the GUI thread, coalescing overlapping activations
+    void applyTaskbarState(bool pinned, bool shown, bool inSettings, bool canChooseSide);
+    void applyFileManagers(const QStringList& managers);
+    void applyArkePreview(bool connected);
+    void applyDoubleCtrlClash(const QString& powerToysCtrl, bool pulseCtrl);
+    void applyOpusFolderMenu(const QString& state, const QString& taken, bool running);
+    void applyMcpClients(QVariantList clients, QString relayPath);
+    void applySkillState(const QString& file, bool there);
+    void applyKnownPlaces(std::vector<unc::Known> shares, std::vector<wsl::Distribution> wsl,
+        std::vector<Settings::KnownFolder> folders);
+    void noteDerivedChanges(); // foldersChanged / drivesChanged / clipboardKeysChanged / doubleCtrlClashChanged when their inputs changed
     // m_settings.indexFolders as IndexService has them (Settings::indexFolderPath),
     // worked out when they change, not each time the cards are: no disk is read for those.
     const std::vector<std::wstring>& folderKeys() const;
@@ -1654,6 +1665,8 @@ private:
     QString m_clipboardQuickPasteError;
     QString m_doubleCtrlClash;
     bool m_pulseCtrlClash = false;
+    QString m_powerToysCtrl;
+    bool m_pulseCtrl = false;
     QVariantList m_doubleTapPluginActions;
     QString m_doubleTapNote;
     QString m_folderMenuHotkeyError;
@@ -1715,6 +1728,34 @@ private:
     std::vector<Settings::KnownFolder> m_knownFolders; // read with the window, again as it opens (refreshKnownPlaces)
     QStringList m_foldersAnnounced; // as foldersChanged() last had them
     QList<NetworkShare> m_sharesAnnounced;
+    std::optional<QStringList> m_selectedDrivesAnnounced;
+    bool m_includeRemovableAnnounced = false;
+    struct ClipboardKeysDeps {
+        ClipboardKeys keys;
+        QString numberKeys;
+        QString quickPaste;
+        QString hotkey;
+        QString panelHotkey;
+        QString settingsHotkey;
+        QString clipboardHotkey;
+        QString folderMenuHotkey;
+        QString pastePlainHotkey;
+        QString dropPieHotkey;
+        QList<Settings::CommandHotkey> commandHotkeys;
+
+        bool operator==(const ClipboardKeysDeps&) const = default;
+    };
+    static ClipboardKeysDeps clipboardKeysDepsOf(const Settings& settings);
+    ClipboardKeysDeps m_clipboardKeysAnnounced;
+    bool m_doubleCtrlAnnounced = false;
+    QString m_doubleTapKeyAnnounced;
+    QString m_doubleCtrlKeyAnnounced;
+    QString m_clipboardDoubleTapAnnounced;
+    QElapsedTimer m_lastReturnRefresh;
+    bool m_returnRefreshInFlight = false;
+    bool m_returnRefreshPending = false;
+    bool m_returnRefreshPendingFull = false;
+    bool m_returnRefreshPendingKnownPlaces = false;
     mutable QStringList m_folderKeysOf; // folderKeys(): of these
     mutable std::vector<std::wstring> m_folderKeys;
     SystemCatalog* m_places = nullptr; // the app's; outlives the window

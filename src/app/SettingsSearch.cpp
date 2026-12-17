@@ -21,6 +21,7 @@ QStringList stringsOf(const QVariant& value)
 
 SettingsSearch::SettingsSearch(QObject* parent)
     : QObject(parent)
+    , m_colorName(m_color.name())
 {
 }
 
@@ -32,10 +33,20 @@ void SettingsSearch::setQuery(const QString& query)
     m_query = query;
     m_parsed = settingsmatch::parse(query);
     ++m_revision;
+    // Batch every row's report() triggered synchronously by revisionChanged /
+    // activeChanged into a single recount() + countsChanged() emission instead
+    // of O(N^2) per-row cascades across all sections and sidebar badges.
+    m_batching = true;
+    m_countsDirty = false;
     emit queryChanged();
     emit revisionChanged();
     if (active() != wasActive)
         emit activeChanged();
+    m_batching = false;
+    if (m_countsDirty) {
+        m_countsDirty = false;
+        recount();
+    }
     emit queryApplied(wasActive);
 }
 
@@ -44,6 +55,7 @@ void SettingsSearch::setHighlightColor(const QColor& color)
     if (color == m_color)
         return;
     m_color = color;
+    m_colorName = m_color.name();
     ++m_revision;
     emit highlightColorChanged();
     emit revisionChanged();
@@ -73,17 +85,18 @@ QVariant SettingsSearch::match(int /*revision*/, const QVariantMap& fields) cons
     const settingsmatch::Match found = settingsmatch::match(m_parsed, f);
     if (found.score < 0)
         return {};
-    const QString color = m_color.name();
     QStringList values;
+    values.reserve(found.values.size());
     for (const int i : found.values)
         values.append(f.values.value(i));
     QStringList inner;
+    inner.reserve(found.inner.size());
     for (const int i : found.inner)
         inner.append(f.inner.value(i));
     return QVariantMap {
         {u"score"_s, found.score},
-        {u"title"_s, settingsmatch::highlight(f.title, found.title, color)},
-        {u"description"_s, settingsmatch::highlight(f.description, found.description, color)},
+        {u"title"_s, settingsmatch::highlight(f.title, found.title, m_colorName)},
+        {u"description"_s, settingsmatch::highlight(f.description, found.description, m_colorName)},
         {u"values"_s, values},
         {u"inner"_s, inner},
     };
@@ -95,11 +108,11 @@ void SettingsSearch::report(QObject* row, QObject* section, int page, int score)
         return;
     if (!m_watched.contains(row)) {
         m_watched.insert(row);
-        // Rows go away with their window, without a word.
+        // Rows go away with their window or unloaded page, without a word.
         connect(row, &QObject::destroyed, this, [this, row] {
             m_watched.remove(row);
             if (m_shown.remove(row))
-                recount();
+                scheduleRecount();
         });
     }
     if (score < 0) {
@@ -114,7 +127,25 @@ void SettingsSearch::report(QObject* row, QObject* section, int page, int score)
         else
             *it = {section, page, score};
     }
-    recount();
+    if (m_batching)
+        m_countsDirty = true;
+    else
+        recount();
+}
+
+void SettingsSearch::scheduleRecount()
+{
+    if (m_batching) {
+        m_countsDirty = true;
+        return;
+    }
+    if (m_recountQueued)
+        return;
+    m_recountQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_recountQueued = false;
+        recount();
+    }, Qt::QueuedConnection);
 }
 
 int SettingsSearch::sectionCount(QObject* section) const

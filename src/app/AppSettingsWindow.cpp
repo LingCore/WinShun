@@ -84,6 +84,7 @@
 #include "platform/WinV.h"
 #include "platform/WindowEffects.h"
 #include "platform/WindowGraphics.h"
+#include "platform/WindowGraphics.h"
 #include "PrintScreen.h" // restorePrintScreen
 #include "platform/HotkeyText.h"
 #include "UserAppsSettings.h"
@@ -742,6 +743,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
 
         prepareBackdrop(window); // once: the format is the window's for good
         window->create();
+        win::attachIdleGraphics(window, 3s); // return D3D11 staging/command buffers 3s after hide while keeping instant reopen
         window->installEventFilter(this); // pasting into its fields
         frame->setWindow(window);
         styleWindow(window, SystemTheme::backdropAvailable()); // applyTheme styles it again, hidden or not
