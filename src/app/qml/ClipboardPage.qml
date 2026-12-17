@@ -853,6 +853,12 @@ Item {
                 clipboard.copy(takeTargetRow())
             break
         case Qt.Key_A:
+            // When hovering or interacting with a previewed text/Markdown file,
+            // Ctrl+A selects all of its text (GitHub #755).
+            if (ctrl && !shift && !alt && fileView.shown && (fileView.item?.takesSelectAll() ?? false)) {
+                if (fileView.item.selectAll())
+                    break
+            }
             // The field's own first: Ctrl+A selects its text. With no text, or
             // all of it selected already, it picks the listed rows (not what
             // is in a group, unless this is a group's tab).

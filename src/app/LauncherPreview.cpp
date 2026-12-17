@@ -18,6 +18,7 @@
 #include "platform/IniStore.h"
 #include "platform/Shell.h"
 
+#include <QCursor>
 #include <QJsonDocument>
 #include <QPointer>
 #include <QTimer>
@@ -318,6 +319,40 @@ bool Launcher::copyPreviewSelection()
         return false;
     copyText(text);
     return true;
+}
+
+bool Launcher::previewTakesSelectAll() const
+{
+    if (m_preview && m_preview->isOpen() && m_preview->hasText()) {
+        if (m_preview->textInteracted())
+            return true;
+        if (const QQuickWindow* window = m_preview->window(); window && window->isVisible()
+            && window->geometry().contains(QCursor::pos()))
+            return true;
+        return false;
+    }
+    if ((m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+        && m_contentPane->filePreview()->hasText())
+        return m_contentPane->filePreview()->textInteracted();
+    return false;
+}
+
+bool Launcher::selectAllPreviewText()
+{
+    if (m_preview && m_preview->isOpen() && m_preview->hasText())
+        return m_preview->selectAll();
+    if ((m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+        && m_contentPane->filePreview()->hasText())
+        return m_contentPane->filePreview()->selectAll();
+    return false;
+}
+
+void Launcher::clearPreviewTextInteracted()
+{
+    if (m_preview)
+        m_preview->clearTextInteracted();
+    if (m_contentPane)
+        m_contentPane->filePreview()->clearTextInteracted();
 }
 
 void Launcher::setPreviewWanted(bool on)

@@ -113,6 +113,7 @@ void App::holdPreviewKeys(unsigned keys)
         {kPreviewHotkeyId + 1, QuickLook::HoldFileKeys, 0, VK_DELETE},
         {kPreviewHotkeyId + 2, QuickLook::HoldFileKeys, 0, VK_F2},
         {kPreviewHotkeyId + 3, QuickLook::HoldCopy, MOD_CONTROL, 'C'},
+        {kPreviewHotkeyId + 4, QuickLook::HoldSelectAll, MOD_CONTROL, 'A'},
     };
     // RegisterHotKey itself, not plainkeys: those are relayed past programs
     // run as administrator, and listening for that starts anew at each change.
@@ -159,7 +160,8 @@ void App::tellTypingPreview()
     // Another program's preview is not the hook's: its keys are hotkeys.
     const QuickLook* look = m_quickLook && !m_quickLook->external() ? m_quickLook.get() : nullptr;
     if (m_typing)
-        m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile());
+        m_typing->setPreview(look && look->isShowing(), look && look->hasTextPicked(), look && look->holdsFile(),
+            look && look->hasText());
 }
 
 // 关掉空格预览, pressed under a preview.

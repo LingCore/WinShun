@@ -92,24 +92,69 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
 
-            // While text is picked: copies it whatever window has the keyboard
-            // (a pinned preview beside an editor gets no Ctrl+C).
+            // While partial text is picked: copies it whatever window has the
+            // keyboard (a pinned preview beside an editor gets no Ctrl+C).
+            // Hidden once the whole document is selected (copyAllButton covers it).
             FlatButton {
                 id: copyButton
                 objectName: "previewCopy"
                 dpr: window.dpr
-                visible: window.preview.textPicked
+                visible: window.preview.textPicked && !window.preview.allTextPicked
                 flat: true
-                width: 32
                 height: 32
                 glyph: "ph:copy"
+                text: window.width < 580 ? "" : qsTr("复制选中")
                 Accessible.name: qsTr("复制选中的文字")
-                onClicked: window.preview.copySelection()
+                onClicked: {
+                    copyTip.dismiss()
+                    window.preview.copySelection()
+                }
                 Component.onCompleted: window.frame.addControl(copyButton)
 
                 HoverTip {
+                    id: copyTip
                     target: copyButton.hovered ? copyButton : null
                     text: copyButton.Accessible.name
+                    dpr: window.dpr
+                }
+            }
+            // All loaded text/Markdown in one click (GitHub #755).
+            FlatButton {
+                id: copyAllButton
+                objectName: "previewCopyAll"
+                property bool copied: false
+                dpr: window.dpr
+                visible: window.preview.hasText
+                flat: true
+                height: 32
+                glyph: copied ? "ph:check" : "ph:copy"
+                text: window.width < 520 ? "" : (copied ? qsTr("已复制") : qsTr("复制全部"))
+                Accessible.name: qsTr("复制全部内容")
+                onClicked: {
+                    copyAllTip.dismiss()
+                    if (window.preview.copyAllText()) {
+                        copied = true
+                        copiedReset.restart()
+                    }
+                }
+                Component.onCompleted: window.frame.addControl(copyAllButton)
+
+                Connections {
+                    target: window.preview
+                    function onContentChanged() {
+                        copyAllButton.copied = false
+                        copiedReset.stop()
+                    }
+                }
+                Timer {
+                    id: copiedReset
+                    interval: 1500
+                    onTriggered: copyAllButton.copied = false
+                }
+                HoverTip {
+                    id: copyAllTip
+                    target: copyAllButton.hovered ? copyAllButton : null
+                    text: copyAllButton.copied ? qsTr("已复制全部内容") : copyAllButton.Accessible.name
                     dpr: window.dpr
                 }
             }

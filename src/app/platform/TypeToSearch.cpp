@@ -750,6 +750,7 @@ bool TypeToSearch::handlePreviewKey(UINT vk, bool press)
         now.dragging = held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON);
         now.others = vk == VK_SPACE && !now.showing && extpreview::othersRunning();
         now.textPicked = (state & kPreviewTextPicked) != 0;
+        now.hasText = (state & kPreviewHasText) != 0;
         now.holdsFile = (state & kPreviewHoldsFile) != 0;
     }
     const spacepreview::Decision decision = m_previewKeys.key(vk, press, now, ::GetTickCount());

@@ -23,6 +23,16 @@ Item {
 
     clip: true
 
+    // Tracks pointer over text/Markdown so Ctrl+A in the launcher or clipboard
+    // selects preview text instead of result rows (GitHub #755).
+    HoverHandler {
+        id: textHover
+        enabled: lines.shown || markdown.shown
+        onHoveredChanged: body.preview.setPointerInText(enabled && hovered)
+        onEnabledChanged: body.preview.setPointerInText(enabled && hovered)
+    }
+    Component.onDestruction: body.preview.setPointerInText(false)
+
     // A picture: fitted in, never larger than its own size (one pixel of
     // it on one of the screen's); the wheel zooms about the pointer, a
     // double click toggles fitted and its own size.
@@ -189,6 +199,12 @@ Item {
                 if (lines.shown && row > 0)
                     Qt.callLater(() => lines.positionViewAtIndex(Math.min(row, lines.count - 1), ListView.Center))
             }
+            function onSelectAllRequested() {
+                if (lines.shown && lines.count > 0) {
+                    const last = lines.count - 1
+                    lines.pick(0, 0, last, body.preview.lineAt(last).length)
+                }
+            }
         }
 
         delegate: Item {
@@ -279,6 +295,7 @@ Item {
                 mouse.accepted = false
                 return
             }
+            body.preview.markTextInteracted()
             const at = lines.pointAt(mouse.x, mouse.y)
             if (at)
                 lines.pick(at.row, at.pos, at.row, at.pos)
@@ -338,7 +355,14 @@ Item {
 
         Connections {
             target: body.preview
-            function onContentChanged() { markdown.contentY = 0 }
+            function onContentChanged() {
+                markdown.contentY = 0
+                page.deselect()
+            }
+            function onSelectAllRequested() {
+                if (markdown.shown)
+                    page.selectAll()
+            }
         }
 
         TextEdit {
@@ -379,6 +403,7 @@ Item {
         PointHandler {
             id: held
             acceptedButtons: Qt.LeftButton
+            onActiveChanged: if (active) body.preview.markTextInteracted()
         }
         Timer {
             interval: 30

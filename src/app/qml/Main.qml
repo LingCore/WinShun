@@ -655,6 +655,7 @@ Window {
     function selectionMoved() {
         spaceTogglesPreview = true
         previewHoverTimer.stop()
+        window.launcher.clearPreviewTextInteracted()
     }
     function extendSelection(delta) {
         selectionMoved()
@@ -1337,6 +1338,11 @@ Window {
                 return
             break
         case Qt.Key_A:
+            // When hovering or interacting with a text/Markdown preview, Ctrl+A
+            // selects all of its text (GitHub #755).
+            if (ctrl && !shift && (event.modifiers & Qt.AltModifier) === 0
+                    && window.launcher.previewTakesSelectAll() && window.launcher.selectAllPreviewText())
+                break
             // Ctrl+A: the words in the box first, as in any box; once they
             // are all selected (or there are none, or rows are picked
             // already), every row (website feedback ff46a6f0), as the

@@ -29,8 +29,8 @@ constexpr int kFolderMenuHotkeyId = 7; // the folder menu in the window in front
 constexpr int kPanelHotkeyId = 8; // directly open the full search panel (#206)
 constexpr int kPastePlainHotkeyId = 9; // the clipboard pasted as plain text into the window in front (#408)
 constexpr int kSettingsHotkeyId = 10; // directly open or toggle the settings window
-constexpr int kPreviewHotkeyId = 11; // + 0…3: Esc, Delete, F2, Ctrl+C while another program's preview is up
-constexpr int kDropPieHotkeyId = 15; // the drop pie for the files selected (GitHub #687)
+constexpr int kPreviewHotkeyId = 11; // + 0…4: Esc, Delete, F2, Ctrl+C, Ctrl+A while another program's preview is up
+constexpr int kDropPieHotkeyId = 16; // the drop pie for the files selected (GitHub #687)
 constexpr int kQuickPasteHotkeyId = 20; // + 1…9: paste without opening the clipboard
 // + 0…kEntryHotkeys - 1: entries' own shortcuts (Clip::hotkey), pasting each anywhere.
 constexpr int kEntryHotkeyId = 100;

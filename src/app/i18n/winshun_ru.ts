@@ -1974,6 +1974,14 @@
         <source>看大图</source>
         <translation>Увеличить</translation>
     </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Копировать всё содержимое</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>Всё содержимое скопировано</translation>
+    </message>
 </context>
 <context>
     <name>ClipGroupPicker</name>
@@ -2611,6 +2619,14 @@
     <message>
         <source>选择文件查看原始外观</source>
         <translation>Выберите файл для предварительного просмотра</translation>
+    </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Копировать всё содержимое</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>Всё содержимое скопировано</translation>
     </message>
 </context>
 <context>
@@ -6622,6 +6638,26 @@
     <message>
         <source>复制选中的文字</source>
         <translation>Копировать выделенный текст</translation>
+    </message>
+    <message>
+        <source>复制选中</source>
+        <translation>Копировать выделенное</translation>
+    </message>
+    <message>
+        <source>复制全部</source>
+        <translation>Копировать всё</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Скопировано</translation>
+    </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Копировать всё содержимое</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>Всё содержимое скопировано</translation>
     </message>
     <message>
         <source>取消固定</source>

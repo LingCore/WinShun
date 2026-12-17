@@ -78,11 +78,13 @@ public:
         HoldEscape = 1,
         HoldFileKeys = 2, // Delete, F2: the file is let go of first
         HoldCopy = 4, // Ctrl+C: text is picked in the preview
+        HoldSelectAll = 8, // Ctrl+A: text or Markdown is shown in the preview (GitHub #755)
     };
     void heldKey(unsigned vk);
     void holdKeys(); // on foreground changes too: never hold another program's keys
 
     bool isShowing() const; // up, or about to be
+    bool hasText() const; // showing selectable text or Markdown
     bool hasTextPicked() const;
     bool holdsFile() const; // a video or a document: the file is still open
 

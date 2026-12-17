@@ -1973,6 +1973,14 @@
         <source>看大图</source>
         <translation>View large</translation>
     </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Copy all content</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>All content copied</translation>
+    </message>
 </context>
 <context>
     <name>ClipGroupPicker</name>
@@ -2604,6 +2612,14 @@
     <message>
         <source>选择文件查看原始外观</source>
         <translation>Select a file to preview its appearance</translation>
+    </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Copy all content</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>All content copied</translation>
     </message>
 </context>
 <context>
@@ -6608,6 +6624,26 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>复制选中的文字</source>
         <translation>Copy the selected text</translation>
+    </message>
+    <message>
+        <source>复制选中</source>
+        <translation>Copy selection</translation>
+    </message>
+    <message>
+        <source>复制全部</source>
+        <translation>Copy all</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
+    <message>
+        <source>复制全部内容</source>
+        <translation>Copy all content</translation>
+    </message>
+    <message>
+        <source>已复制全部内容</source>
+        <translation>All content copied</translation>
     </message>
     <message>
         <source>取消固定</source>
