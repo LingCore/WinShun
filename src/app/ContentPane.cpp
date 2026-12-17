@@ -52,6 +52,23 @@ doctext::DocText plainText(const QString& text, bool cut)
     plain.truncated = cut;
     return plain;
 }
+bool isTabularSuffix(const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    static const QStringList kKinds {u"xlsx"_s, u"xlsm"_s, u"xls"_s, u"xlt"_s, u"xltx"_s, u"xltm"_s, u"et"_s, u"csv"_s, u"tsv"_s};
+    return kKinds.contains(suffix);
+}
+bool isDelimitedSuffix(const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    return suffix == u"csv" || suffix == u"tsv";
+}
+bool isSpreadsheetDocSuffix(const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    static const QStringList kKinds {u"xlsx"_s, u"xlsm"_s, u"xls"_s, u"xlt"_s, u"xltx"_s, u"xltm"_s, u"et"_s};
+    return kKinds.contains(suffix);
+}
 QString readError(filetext::Status status)
 {
     switch (status) {
@@ -180,31 +197,89 @@ QString ContentLines::plainText() const
 }
 
 struct ContentPane::Worker {
-    struct Cached { std::shared_ptr<const contentdetails::Document> document; bool fromIndex = false; };
-    struct Read { std::shared_ptr<const contentdetails::Document> document; QString error; bool fromIndex = false; };
+    struct Cached {
+        std::shared_ptr<const contentdetails::Document> document;
+        std::shared_ptr<const tableproto::Workbook> workbook;
+        bool fromIndex = false;
+        bool tableAttempted = false;
+    };
+    struct Read {
+        std::shared_ptr<const contentdetails::Document> document;
+        std::shared_ptr<const tableproto::Workbook> workbook;
+        QString error;
+        bool fromIndex = false;
+    };
     std::atomic<quint64> generation {0};
     QCache<QString, Cached> cache {32768}; // KiB, includes decoded text and line metadata
     QString lastKey;
     Cached last;
     std::unique_ptr<DocExtractor> extractor;
-    Read read(const QString& path, filetext::Sources sources, qint64 limit, quint64 ticket)
+
+    std::shared_ptr<const tableproto::Workbook> loadWorkbook(const QString& path,
+        const std::shared_ptr<const contentdetails::Document>& doc, qint64 limit, const std::function<bool()>& cancel)
+    {
+        if (!doc || cancel())
+            return {};
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (isSpreadsheetDocSuffix(path) || !doc->sheets.isEmpty()) {
+            if (!extractor)
+                extractor = std::make_unique<DocExtractor>(1, DocExtractor::Priority::Normal);
+            const auto res = extractor->extractTableFile(path.toStdWString(), limit, cancel);
+            if (cancel())
+                return {};
+            if (res.status == extractproto::Status::Ok && !res.workbook.sheets.empty())
+                return std::make_shared<const tableproto::Workbook>(std::move(res.workbook));
+            // Fallback for a CSV saved under an .xls name.
+            if (res.status == extractproto::Status::Unsupported && isTabularSuffix(path) && doc->sheets.isEmpty()) {
+                auto wb = contenttable::parseDelimited(doc->text, false, doc->truncated, cancel);
+                if (wb && !wb->sheets.empty() && wb->sheets.front().maxCol >= 2)
+                    return wb;
+            }
+            return {};
+        }
+        if (isDelimitedSuffix(path)) {
+            auto wb = contenttable::parseDelimited(doc->text, suffix == u"tsv", doc->truncated, cancel);
+            if (wb && !wb->sheets.empty() && wb->sheets.front().maxCol >= 2)
+                return wb;
+        }
+        return {};
+    }
+
+    Read read(const QString& path, filetext::Sources sources, qint64 limit, quint64 ticket, bool wantTable = false)
     {
         const auto cancel = [&] { return generation.load() != ticket; };
         if (cancel()) return {};
         const QString version = versionOf(path);
-        if (version.isEmpty()) return {{}, ContentPane::tr("无法读取文件属性"), false};
+        if (version.isEmpty()) return {{}, {}, ContentPane::tr("无法读取文件属性"), false};
         const QString key = path.toCaseFolded() + u'\n' + version;
-        if (lastKey == key && last.document) return {last.document, {}, last.fromIndex};
-        if (const auto* cached = cache.object(key))
-            return {cached->document, {}, cached->fromIndex};
+        if (lastKey == key && last.document) {
+            if (wantTable && !last.tableAttempted) {
+                last.workbook = loadWorkbook(path, last.document, limit, cancel);
+                if (cancel()) return {};
+                last.tableAttempted = true;
+                if (auto* cached = cache.object(key)) {
+                    cached->workbook = last.workbook;
+                    cached->tableAttempted = true;
+                }
+            }
+            return {last.document, last.workbook, {}, last.fromIndex};
+        }
+        if (auto* cached = cache.object(key)) {
+            if (wantTable && !cached->tableAttempted) {
+                cached->workbook = loadWorkbook(path, cached->document, limit, cancel);
+                if (cancel()) return {};
+                cached->tableAttempted = true;
+            }
+            return {cached->document, cached->workbook, {}, cached->fromIndex};
+        }
         if (!extractor) extractor = std::make_unique<DocExtractor>(1, DocExtractor::Priority::Normal);
         sources.extractor = extractor.get();
         sources.verifyFileVersion = true;
         sources.preserveLocations = true;
         const filetext::Result read = filetext::read(path.toStdWString(), sources, limit, cancel);
         if (cancel()) return {};
-        if (read.status != filetext::Status::Ok) return {{}, readError(read.status), false};
-        if (version != versionOf(path)) return {{}, ContentPane::tr("文件在读取时发生变化，请刷新重试"), false};
+        if (read.status != filetext::Status::Ok) return {{}, {}, readError(read.status), false};
+        if (version != versionOf(path)) return {{}, {}, ContentPane::tr("文件在读取时发生变化，请刷新重试"), false};
         doctext::DocText plain;
         if (!read.structured) {
             plain.text = read.text.toUtf8().toStdString();
@@ -212,11 +287,16 @@ struct ContentPane::Worker {
         }
         const auto doc = contentdetails::document(read.structured ? *read.structured : plain, cancel);
         if (!doc || cancel()) return {};
+        std::shared_ptr<const tableproto::Workbook> wb;
+        if (wantTable) {
+            wb = loadWorkbook(path, doc, limit, cancel);
+            if (cancel()) return {};
+        }
         const auto cost = (doc->text.size() * 2 + static_cast<qsizetype>(doc->lines.size() * sizeof(contentdetails::Line))) / 1024 + 1;
-        cache.insert(key, new Cached {doc, read.fromIndex}, static_cast<int>(std::min<qsizetype>(cost, INT_MAX)));
+        cache.insert(key, new Cached {doc, wb, read.fromIndex, wantTable}, static_cast<int>(std::min<qsizetype>(cost, INT_MAX)));
         lastKey = key;
-        last = {doc, read.fromIndex};
-        return {doc, {}, read.fromIndex};
+        last = {doc, wb, read.fromIndex, wantTable};
+        return {doc, wb, {}, read.fromIndex};
     }
 };
 
@@ -227,6 +307,19 @@ ContentPane::ContentPane(IndexService* index, QObject* parent)
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_debounce, &QTimer::timeout, this, &ContentPane::load);
+    m_copyFeedbackTimer.setSingleShot(true);
+    m_copyFeedbackTimer.setInterval(1800);
+    connect(&m_copyFeedbackTimer, &QTimer::timeout, this, [this] {
+        if (!m_copyFeedback.isEmpty()) {
+            m_copyFeedback.clear();
+            emit copyFeedbackChanged();
+        }
+    });
+    const auto syncWidth = [this](int rawCol, int width) {
+        m_userColWidths.insert(rawCol, width);
+    };
+    connect(&m_hitTable, &ContentTableModel::columnWidthEdited, this, syncWidth);
+    connect(&m_textTable, &ContentTableModel::columnWidthEdited, this, syncWidth);
 }
 ContentPane::~ContentPane()
 {
@@ -241,10 +334,19 @@ void ContentPane::loadPreferences(const QString& file)
     if (!file.isEmpty()) {
         const ini::Store& state = ini::Store::of(file);
         m_opened = state.value(u"ContentPane/Open"_s, true).toBool();
-        m_width = std::clamp(state.value(u"ContentPane/Width"_s, 420).toInt(), 320, 1200);
+        m_width = std::clamp(state.value(u"ContentPane/Width"_s, 420).toInt(), 320, 4000);
+        m_height = std::clamp(state.value(u"ContentPane/Height"_s, 420).toInt(), 180, 3000);
+        const QString layout = state.value(u"ContentPane/Layout"_s, u"right"_s).toString().trimmed().toLower();
+        m_layout = layout == u"bottom" ? u"bottom"_s : u"right"_s;
+        m_fontScale = std::clamp(state.value(u"ContentPane/FontScale"_s, 100).toInt(), 70, 160);
+        m_wrapText = state.value(u"ContentPane/WrapText"_s, true).toBool();
+        m_wrapTable = state.value(u"ContentPane/WrapTable"_s, false).toBool();
+        m_tableMode = state.value(u"ContentPane/TableMode"_s, true).toBool();
+        m_copyWithHeader = state.value(u"ContentPane/CopyWithHeader"_s, true).toBool();
         m_tab = std::clamp(state.value(u"ContentPane/Tab"_s, 1).toInt(), 0, 4);
     }
     emit preferencesChanged();
+    emit changed();
 }
 void ContentPane::savePreferences()
 {
@@ -252,23 +354,155 @@ void ContentPane::savePreferences()
     ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(u"ContentPane/Open"_s, m_opened);
     state.setValue(u"ContentPane/Width"_s, m_width);
+    state.setValue(u"ContentPane/Height"_s, m_height);
+    state.setValue(u"ContentPane/Layout"_s, m_layout);
+    state.setValue(u"ContentPane/FontScale"_s, m_fontScale);
+    state.setValue(u"ContentPane/WrapText"_s, m_wrapText);
+    state.setValue(u"ContentPane/WrapTable"_s, m_wrapTable);
+    state.setValue(u"ContentPane/TableMode"_s, m_tableMode);
+    state.setValue(u"ContentPane/CopyWithHeader"_s, m_copyWithHeader);
     state.setValue(u"ContentPane/Tab"_s, m_tab);
 }
 void ContentPane::setOpened(bool value)
 {
     if (m_opened == value) return;
     m_opened = value;
+    if (!value)
+        m_focused = false;
     savePreferences();
     schedule();
     emit preferencesChanged();
 }
 void ContentPane::setPreferredWidth(int value)
 {
-    value = std::clamp(value, 320, 1200);
+    value = std::clamp(value, 320, 4000);
     if (m_width == value) return;
     m_width = value;
     savePreferences();
     emit preferencesChanged();
+}
+void ContentPane::setPreferredHeight(int value)
+{
+    value = std::clamp(value, 180, 3000);
+    if (m_height == value) return;
+    m_height = value;
+    savePreferences();
+    emit preferencesChanged();
+}
+void ContentPane::setLayout(const QString& value)
+{
+    const QString clean = value.trimmed().toLower() == u"bottom" ? u"bottom"_s : u"right"_s;
+    if (m_layout == clean) return;
+    m_layout = clean;
+    savePreferences();
+    emit preferencesChanged();
+}
+void ContentPane::toggleLayout()
+{
+    setLayout(m_layout == u"bottom" ? u"right"_s : u"bottom"_s);
+}
+void ContentPane::setFocused(bool value)
+{
+    if (m_focused == value) return;
+    m_focused = value;
+    emit preferencesChanged();
+}
+void ContentPane::toggleFocused()
+{
+    setFocused(!m_focused);
+}
+void ContentPane::setFontScale(int value)
+{
+    value = std::clamp(value, 70, 160);
+    if (m_fontScale == value) return;
+    m_fontScale = value;
+    savePreferences();
+    emit preferencesChanged();
+}
+void ContentPane::adjustFontScale(int delta)
+{
+    if (delta == 0) {
+        setFontScale(100);
+        return;
+    }
+    static constexpr int kSteps[] {70, 80, 90, 100, 110, 120, 130, 145, 160};
+    int scale = m_fontScale;
+    const int count = std::min(std::abs(delta), static_cast<int>(std::size(kSteps)));
+    for (int stepIndex = 0; stepIndex < count; ++stepIndex) {
+        if (delta > 0) {
+            int next = kSteps[std::size(kSteps) - 1];
+            for (const int step : kSteps) {
+                if (step > scale) {
+                    next = step;
+                    break;
+                }
+            }
+            scale = next;
+        } else {
+            int next = kSteps[0];
+            for (int i = static_cast<int>(std::size(kSteps)) - 1; i >= 0; --i) {
+                if (kSteps[i] < scale) {
+                    next = kSteps[i];
+                    break;
+                }
+            }
+            scale = next;
+        }
+    }
+    setFontScale(scale);
+}
+bool ContentPane::tabular() const
+{
+    if (hasTable())
+        return true;
+    if (m_matches && m_matches->document && !m_matches->document->sheets.isEmpty())
+        return true;
+    return isTabularSuffix(m_path);
+}
+bool ContentPane::hasTable() const
+{
+    return m_workbook && !m_workbook->sheets.empty();
+}
+void ContentPane::setTableMode(bool value)
+{
+    if (m_tableMode == value) return;
+    m_tableMode = value;
+    savePreferences();
+    emit preferencesChanged();
+    emit changed();
+}
+void ContentPane::toggleTableMode()
+{
+    setTableMode(!m_tableMode);
+}
+void ContentPane::setCopyWithHeader(bool value)
+{
+    if (m_copyWithHeader == value) return;
+    m_copyWithHeader = value;
+    savePreferences();
+    emit preferencesChanged();
+}
+void ContentPane::flashCopyFeedback(const QString& text)
+{
+    m_copyFeedback = text;
+    emit copyFeedbackChanged();
+    if (!text.isEmpty())
+        m_copyFeedbackTimer.start();
+    else
+        m_copyFeedbackTimer.stop();
+}
+bool ContentPane::wordWrap() const
+{
+    return tabular() ? m_wrapTable : m_wrapText;
+}
+void ContentPane::setWordWrap(bool value)
+{
+    bool& slot = tabular() ? m_wrapTable : m_wrapText;
+    if (slot == value) return;
+    slot = value;
+    savePreferences();
+    emit preferencesChanged();
+    emit changed();
 }
 void ContentPane::setTab(int value)
 {
@@ -320,8 +554,13 @@ void ContentPane::update(SearchEngine::Request request, const QString& words, co
             m_reportStatus.clear();
             emit reportChanged();
         }
+        if (fileChanged) {
+            m_headerOverrides.clear();
+            m_userColWidths.clear();
+        }
         m_sheet = -1;
         m_matches.reset();
+        m_workbook.reset();
         m_rows = {};
         m_current = -1;
         m_message = current.message;
@@ -391,19 +630,21 @@ void ContentPane::load()
         const auto cancel = [&] { return state->generation.load() != ticket; };
         if (cancel()) return;
         // A plugin's text (GitHub #202): lines as a text file's.
-        const auto read = text ? Worker::Read {contentdetails::document(plainText(*text, cut), cancel), {}, false}
-                               : state->read(path, sources, limit, ticket);
+        const auto read = text ? Worker::Read {contentdetails::document(plainText(*text, cut), cancel), {}, {}, false}
+                               : state->read(path, sources, limit, ticket, true);
         auto matches = std::make_shared<contentdetails::Matches>(contentdetails::find(read.document, terms, cancel));
         auto rows = contentdetails::filter(*matches, enabled, filter, context, sheet, cancel);
         if (cancel()) return;
-        QMetaObject::invokeMethod(this, [this, state, ticket, matches, rows = std::move(rows), error = read.error,
-                                          fromIndex = read.fromIndex] () mutable {
+        QMetaObject::invokeMethod(this, [this, state, ticket, matches, workbook = read.workbook, rows = std::move(rows),
+                                          error = read.error, fromIndex = read.fromIndex] () mutable {
             if (state->generation.load() != ticket) return;
             m_matches = matches;
+            m_workbook = std::move(workbook);
             m_rows = std::move(rows);
             m_busy = false;
             m_message = !error.isEmpty() ? error : !m_rows.error.isEmpty() ? tr("筛选表达式无效：%1").arg(m_rows.error)
-                : matches->truncated || m_rows.truncated ? tr("仅显示部分内容或匹配，计数不是全文总数")
+                : matches->truncated || m_rows.truncated || (m_workbook && m_workbook->truncated)
+                    ? tr("仅显示部分内容或匹配，计数不是全文总数")
                 : fromIndex ? tr("来自当前版本的内容索引") : QString();
             m_current = m_rows.matches.empty() ? -1 : std::clamp(m_current, 0, static_cast<int>(m_rows.matches.size()) - 1);
             showRows();
@@ -422,11 +663,27 @@ void ContentPane::showRows()
             if (m_sheet < 0 || doc.lines[i].sheet == m_sheet) text.push_back(i);
     }
     m_text.assign(m_matches, std::move(text), m_rows.matches, m_color, m_weight >= 600, refinements);
+    if (m_workbook && !m_workbook->sheets.empty()) {
+        m_hitTable.assign(m_workbook, m_matches, m_rows.lines, m_rows.matches, m_needles, m_enabled, m_filter,
+            m_sheet, false, m_color, m_weight >= 600, m_headerOverrides, m_userColWidths);
+        m_textTable.assign(m_workbook, m_matches, {}, m_rows.matches, m_needles, m_enabled, m_filter,
+            m_sheet, true, m_color, m_weight >= 600, m_headerOverrides, m_userColWidths);
+    } else {
+        m_hitTable.clear();
+        m_textTable.clear();
+    }
     if (m_current >= 0 && m_current < std::ssize(m_rows.matches)) {
         const int line = m_matches->items[m_rows.matches[m_current]].line;
         m_hits.setCurrent(line);
         m_text.setCurrent(line);
+        m_hitTable.setCurrent(line);
+        m_textTable.setCurrent(line);
         emit positionRequested(m_hits.indexOf(line), m_text.indexOf(line));
+        if (hasTable()) {
+            const int htRow = m_hitTable.indexOfSourceLine(line);
+            const int ttRow = m_textTable.indexOfSourceLine(line);
+            emit tableCellRequested(htRow, ttRow, m_hitTable.firstMatchedColumnAt(htRow), m_textTable.firstMatchedColumnAt(ttRow));
+        }
     }
 }
 QString ContentPane::title() const
@@ -501,7 +758,14 @@ void ContentPane::nextMatch(int delta)
     const int line = m_matches->items[m_rows.matches[m_current]].line;
     m_hits.setCurrent(line);
     m_text.setCurrent(line);
+    m_hitTable.setCurrent(line);
+    m_textTable.setCurrent(line);
     emit positionRequested(m_hits.indexOf(line), m_text.indexOf(line));
+    if (hasTable()) {
+        const int htRow = m_hitTable.indexOfSourceLine(line);
+        const int ttRow = m_textTable.indexOfSourceLine(line);
+        emit tableCellRequested(htRow, ttRow, m_hitTable.firstMatchedColumnAt(htRow), m_textTable.firstMatchedColumnAt(ttRow));
+    }
     emit changed();
 }
 void ContentPane::activateLine(int row, bool textView)
@@ -544,6 +808,18 @@ void ContentPane::refresh()
 void ContentPane::copyText(bool matchesOnly)
 {
     if (m_busy || !m_matches || !m_matches->document) return;
+    if (hasTable() && m_tableMode) {
+        const ContentTableModel& model = matchesOnly ? m_hitTable : m_textTable;
+        int copiedRows = 0;
+        const QString tsv = model.formatTsv(m_copyWithHeader, -1, &copiedRows);
+        if (!tsv.isEmpty()) {
+            QGuiApplication::clipboard()->setText(tsv);
+            flashCopyFeedback(m_copyWithHeader && model.headerRowNumber() > 0
+                ? tr("已复制 %1 行（含表头）").arg(copiedRows)
+                : tr("已复制 %1 行（TSV）").arg(copiedRows));
+        }
+        return;
+    }
     const auto matches = m_matches;
     const auto lines = m_rows.lines;
     const int sheet = m_sheet;
@@ -564,10 +840,81 @@ void ContentPane::copyText(bool matchesOnly)
                 if (sheet < 0 || doc.lines[i].sheet == sheet) text += contentdetails::lineText(doc, i) + u'\n';
             }
         }
-        QMetaObject::invokeMethod(this, [state, ticket, text = std::move(text)] {
-            if (state->generation.load() == ticket) QGuiApplication::clipboard()->setText(text);
+        QMetaObject::invokeMethod(this, [this, state, ticket, matchesOnly, text = std::move(text)] {
+            if (state->generation.load() == ticket) {
+                QGuiApplication::clipboard()->setText(text);
+                flashCopyFeedback(matchesOnly ? tr("已复制匹配") : tr("已复制文本"));
+            }
         }, Qt::QueuedConnection);
     });
+}
+void ContentPane::copyTableCell(int row, int col, bool textView)
+{
+    if (m_busy || !hasTable()) return;
+    const ContentTableModel& model = textView ? m_textTable : m_hitTable;
+    const QString text = model.cellTextAt(row, col);
+    if (text.isEmpty()) return;
+    QGuiApplication::clipboard()->setText(text);
+    flashCopyFeedback(tr("已复制单元格"));
+}
+void ContentPane::copyTableRow(int row, bool textView, bool withHeader)
+{
+    if (m_busy || !hasTable()) return;
+    const ContentTableModel& model = textView ? m_textTable : m_hitTable;
+    int copied = 0;
+    const QString tsv = model.formatTsv(withHeader, row, &copied);
+    if (tsv.isEmpty()) return;
+    QGuiApplication::clipboard()->setText(tsv);
+    flashCopyFeedback(withHeader ? tr("已复制整行（含表头）") : tr("已复制整行（TSV）"));
+}
+void ContentPane::copyTableColumn(int col, bool textView)
+{
+    if (m_busy || !hasTable()) return;
+    const ContentTableModel& model = textView ? m_textTable : m_hitTable;
+    int count = 0;
+    const QString values = model.formatColumnValues(col, &count);
+    if (values.isEmpty()) return;
+    QGuiApplication::clipboard()->setText(values);
+    flashCopyFeedback(tr("已复制 %1 列 · %2 项").arg(model.columnLetterAt(col)).arg(count));
+}
+void ContentPane::setTableHeaderRow(int sheetIndex, int rowNumber)
+{
+    if (sheetIndex < 0 || !hasTable()) return;
+    if (rowNumber == 0)
+        m_headerOverrides.remove(sheetIndex);
+    else
+        m_headerOverrides.insert(sheetIndex, rowNumber);
+    showRows();
+    emit changed();
+}
+void ContentPane::selectTableCell(int row, int col, bool textView)
+{
+    ContentTableModel& model = textView ? m_textTable : m_hitTable;
+    model.setSelection(row, col);
+    const int line = model.sourceLineAt(row);
+    if (line < 0 || !m_matches) return;
+    for (int i = 0; i < std::ssize(m_rows.matches); ++i) {
+        if (m_matches->items[m_rows.matches[i]].line == line) {
+            m_current = i;
+            m_hits.setCurrent(line);
+            m_text.setCurrent(line);
+            m_hitTable.setCurrent(line);
+            m_textTable.setCurrent(line);
+            emit changed();
+            return;
+        }
+    }
+}
+void ContentPane::activateTableRow(int row, bool textView)
+{
+    const ContentTableModel& model = textView ? m_textTable : m_hitTable;
+    const int line = model.sourceLineAt(row);
+    if (line >= 0 && m_matches && m_matches->document && line < std::ssize(m_matches->document->lines)) {
+        const auto& at = m_matches->document->lines[line];
+        emit openRequested(m_subject.key, m_path, at.kind == doctext::PlaceKind::None ? static_cast<int>(at.number) : 0);
+        return;
+    }
+    openCurrent();
 }
 
 QVariantMap ContentPane::reportOptions() const

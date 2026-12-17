@@ -1,7 +1,11 @@
 #include "ContentDetails.h"
 #include "ContentReport.h"
 #include "ContentScanner.h"
+#include "ContentTable.h"
+#include "ExcelDate.h"
+#include "Extract.h"
 #include "FileText.h"
+#include "TableProtocol.h"
 #include "platform/ContentReportPrint.h"
 
 #include <QFile>
@@ -194,6 +198,189 @@ private slots:
         QVERIFY(!contentreport::save(report, contentreport::Format::Text, dir.filePath(u"existing"_s)));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("preserve user data"));
+    }
+    void tableProtocolRoundTripAndValidation()
+    {
+        tableproto::Workbook wb;
+        wb.truncated = true;
+        tableproto::Sheet s;
+        s.name = "华东订单";
+        s.maxCol = 27;
+        s.rows.push_back({2, {{0, "订单号"}, {3, "金额"}, {26, "备注"}}});
+        s.rows.push_back({10, {{0, "ORD-01"}, {26, "加急"}}});
+        wb.sheets.push_back(std::move(s));
+
+        const std::string bytes = tableproto::serialize(wb);
+        const auto parsed = tableproto::parse(bytes);
+        QVERIFY(parsed.has_value());
+        QVERIFY(parsed->truncated);
+        QCOMPARE(parsed->sheets.size(), 1u);
+        QCOMPARE(parsed->sheets[0].name, std::string("华东订单"));
+        QCOMPARE(parsed->sheets[0].maxCol, static_cast<std::uint16_t>(27));
+        QCOMPARE(parsed->sheets[0].rows.size(), 2u);
+        QCOMPARE(parsed->sheets[0].rows[0].cells[2].col, static_cast<std::uint16_t>(26));
+        QCOMPARE(parsed->sheets[0].rows[1].cells[1].text, std::string("加急"));
+
+        // Reject malformed inputs from untrusted child process.
+        QVERIFY(!tableproto::parse(std::string_view(bytes).substr(0, bytes.size() - 1)).has_value());
+        std::string extra = bytes + "x";
+        QVERIFY(!tableproto::parse(extra).has_value());
+        std::string badMagic = bytes;
+        badMagic[0] = 'X';
+        QVERIFY(!tableproto::parse(badMagic).has_value());
+        tableproto::Workbook badCol;
+        badCol.sheets.push_back({"S", 0, {{1, {{static_cast<std::uint16_t>(tableproto::kMaxCol + 1), "x"}}}}});
+        QVERIFY(!tableproto::parse(tableproto::serialize(badCol)).has_value());
+    }
+    void excelDateRecognitionAndFormatting()
+    {
+        QCOMPARE(extract::builtInExcelDateKind(14), extract::ExcelDateKind::Date);
+        QCOMPARE(extract::builtInExcelDateKind(22), extract::ExcelDateKind::DateTime);
+        QCOMPARE(extract::builtInExcelDateKind(18), extract::ExcelDateKind::Time);
+        QCOMPARE(extract::builtInExcelDateKind(31), extract::ExcelDateKind::Date);
+        QCOMPARE(extract::builtInExcelDateKind(0), extract::ExcelDateKind::None);
+
+        QCOMPARE(extract::excelDateKindForFormat("yyyy-mm-dd"), extract::ExcelDateKind::Date);
+        QCOMPARE(extract::excelDateKindForFormat("yyyy\"年\"m\"月\"d\"日\""), extract::ExcelDateKind::Date);
+        QCOMPARE(extract::excelDateKindForFormat("yyyy/mm/dd hh:mm"), extract::ExcelDateKind::DateTime);
+        QCOMPARE(extract::excelDateKindForFormat("#,##0.00"), extract::ExcelDateKind::None);
+
+        // 2026-01-01 = serial 46023 in 1900 epoch; 46023.5 = 2026-01-01 12:00.
+        QCOMPARE(extract::formatExcelDate(46023.0, false, extract::ExcelDateKind::Date), std::optional<std::string>("2026-01-01"));
+        QCOMPARE(extract::formatExcelDate(46023.5, false, extract::ExcelDateKind::DateTime), std::optional<std::string>("2026-01-01 12:00"));
+        QCOMPARE(extract::formatExcelDate(60.0, false, extract::ExcelDateKind::Date), std::optional<std::string>("1900-02-29"));
+        QCOMPARE(extract::formatExcelDate(0.25, false, extract::ExcelDateKind::Time), std::optional<std::string>("06:00"));
+        QCOMPARE(extract::formatExcelDate(0.0, true, extract::ExcelDateKind::Date), std::optional<std::string>("1904-01-01"));
+    }
+    void extractTableOoxmlAndMarkup()
+    {
+        // Build a real .xlsx with styles (built-in date + custom CJK date), sharedStrings,
+        // banner row, header row, empty middle column B, and column AA.
+        mz_zip_archive zip {};
+        QVERIFY(mz_zip_writer_init_heap(&zip, 0, 0));
+        const auto put = [&](const char* name, const QByteArray& bytes) {
+            return mz_zip_writer_add_mem(&zip, name, bytes.constData(), static_cast<size_t>(bytes.size()), MZ_BEST_SPEED);
+        };
+        QVERIFY(put("_rels/.rels",
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"));
+        QVERIFY(put("xl/workbook.xml",
+            u"<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+            "<sheets><sheet name=\"销售\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"_s.toUtf8()));
+        QVERIFY(put("xl/_rels/workbook.xml.rels",
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
+            "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+            "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/></Relationships>"));
+        QVERIFY(put("xl/styles.xml",
+            u"<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"yyyy&quot;年&quot;m&quot;月&quot;d&quot;日&quot;\"/></numFmts>"
+            "<cellXfs count=\"3\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/><xf numFmtId=\"164\"/></cellXfs></styleSheet>"_s.toUtf8()));
+        QVERIFY(put("xl/sharedStrings.xml",
+            u"<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            "<si><t>2026年销售总表</t></si><si><t>订单号</t></si><si><t>日期</t></si><si><t>客户</t></si><si><t>远列备注</t></si></sst>"_s.toUtf8()));
+        QVERIFY(put("xl/worksheets/sheet1.xml",
+            u"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>"
+            "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"C2\" t=\"s\"><v>2</v></c><c r=\"D2\" t=\"s\"><v>3</v></c><c r=\"AA2\" t=\"s\"><v>4</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>ORD-101</t></is></c><c r=\"C3\" s=\"1\"><v>46023</v></c><c r=\"D3\" t=\"inlineStr\"><is><t>华东科技</t></is></c><c r=\"AA3\" t=\"inlineStr\"><is><t>重点</t></is></c></row>"
+            "<row r=\"4\"><c r=\"A4\" t=\"inlineStr\"><is><t>ORD-102</t></is></c><c r=\"C4\" s=\"2\"><v>46095</v></c><c r=\"D4\" t=\"inlineStr\"><is><t>华南贸易</t></is></c></row>"
+            "</sheetData></worksheet>"_s.toUtf8()));
+        void* raw = nullptr;
+        size_t len = 0;
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&zip, &raw, &len));
+        const std::string xlsx(static_cast<const char*>(raw), len);
+        mz_free(raw);
+        mz_zip_writer_end(&zip);
+
+        extract::MemorySource mem(xlsx);
+        tableproto::Workbook wb;
+        QCOMPARE(extract::extractTable(mem, {}, wb), extract::Status::Ok);
+        QCOMPARE(wb.sheets.size(), 1u);
+        QCOMPARE(wb.sheets[0].name, std::string("销售"));
+        QCOMPARE(wb.sheets[0].maxCol, static_cast<std::uint16_t>(27));
+        QCOMPARE(wb.sheets[0].rows.size(), 4u);
+        QCOMPARE(wb.sheets[0].rows[2].cells[1].col, static_cast<std::uint16_t>(2));
+        QCOMPARE(wb.sheets[0].rows[2].cells[1].text, std::string("2026-01-01"));
+        QCOMPARE(wb.sheets[0].rows[2].cells[3].col, static_cast<std::uint16_t>(26));
+        QCOMPARE(wb.sheets[0].rows[3].cells[1].text, std::string("2026-03-14"));
+        // Smart header skips Row 1 single-cell banner and picks Row 2.
+        QCOMPARE(contenttable::detectHeaderRow(wb.sheets[0]), 2u);
+
+        // HTML table exported as .xls (with colspan + entity).
+        const QByteArray htmlXls = u"<html><meta charset=\"utf-8\"><table>"
+            "<tr><th>单号</th><th colspan=\"2\">客户 &amp; 区域</th><th>金额</th></tr>"
+            "<tr><td>H-1</td><td>星辰</td><td>华东</td><td>8800</td></tr></table></html>"_s.toUtf8();
+        extract::MemorySource htmlMem(std::string_view(htmlXls.constData(), static_cast<std::size_t>(htmlXls.size())));
+        tableproto::Workbook htmlWb;
+        QCOMPARE(extract::extractTable(htmlMem, {}, htmlWb), extract::Status::Ok);
+        QCOMPARE(htmlWb.sheets.size(), 1u);
+        QCOMPARE(htmlWb.sheets[0].rows.size(), 2u);
+        QCOMPARE(htmlWb.sheets[0].rows[0].cells[1].text, std::string("客户 & 区域"));
+        QCOMPARE(htmlWb.sheets[0].rows[0].cells[2].col, static_cast<std::uint16_t>(3)); // after colspan=2
+        QCOMPARE(htmlWb.sheets[0].rows[1].cells[3].text, std::string("8800"));
+
+        // SpreadsheetML (Excel 2003 XML).
+        const QByteArray xmlXls = u"<?xml version=\"1.0\"?><Workbook><Worksheet ss:Name=\"明细\"><Table>"
+            "<Row><Cell><Data>A</Data></Cell><Cell ss:Index=\"4\"><Data>D</Data></Cell></Row>"
+            "</Table></Worksheet></Workbook>"_s.toUtf8();
+        extract::MemorySource xmlMem(std::string_view(xmlXls.constData(), static_cast<std::size_t>(xmlXls.size())));
+        tableproto::Workbook xmlWb;
+        QCOMPARE(extract::extractTable(xmlMem, {}, xmlWb), extract::Status::Ok);
+        QCOMPARE(xmlWb.sheets[0].name, std::string("明细"));
+        QCOMPARE(xmlWb.sheets[0].rows[0].cells[1].col, static_cast<std::uint16_t>(3));
+    }
+    void csvTsvParsingAndTableModel()
+    {
+        QCOMPARE(contenttable::excelColumnName(0), u"A"_s);
+        QCOMPARE(contenttable::excelColumnName(25), u"Z"_s);
+        QCOMPARE(contenttable::excelColumnName(26), u"AA"_s);
+
+        const QString csv = u"订单,客户,,备注\n"
+                             "1001,\"华东, 上海\",,\"含\"\"引号\"\"与\n换行\"\n"
+                             "1002,华南,,普通\n"_s;
+        const auto wb = contenttable::parseDelimited(csv, false, false);
+        QVERIFY(wb && wb->sheets.size() == 1);
+        QCOMPARE(wb->sheets[0].rows.size(), 3u);
+        QCOMPARE(wb->sheets[0].rows[1].cells.size(), 3u); // col 2 is empty and omitted sparsely
+        QCOMPARE(wb->sheets[0].rows[1].cells[1].text, std::string("华东, 上海"));
+        QCOMPARE(wb->sheets[0].rows[1].cells[2].col, static_cast<std::uint16_t>(3));
+        QCOMPARE(wb->sheets[0].rows[1].cells[2].text, std::string("含\"引号\"与 换行"));
+        QCOMPARE(contenttable::detectHeaderRow(wb->sheets[0]), 1u);
+
+        // Build matching Document & verify ContentTableModel pruning, match col, and lossless TSV copy.
+        doctext::DocText dt;
+        dt.text = csv.toUtf8().toStdString();
+        const auto doc = cd::document(dt);
+        const auto needles = contentPattern(u"上海"_s, false).needles;
+        const auto matches = std::make_shared<cd::Matches>(cd::find(doc, needles));
+        const auto rows = cd::filter(*matches, {true}, {}, 0);
+
+        ContentTableModel model;
+        model.assign(wb, matches, rows.lines, rows.matches, needles, {true}, {}, -1, false,
+            QColor(u"#0066CC"_s), true, {}, {});
+        QCOMPARE(model.headerRowNumber(), 1);
+        // Column C (index 2) is completely empty and pruned; active cols are A (0), B (1), D (3).
+        QCOMPARE(model.columns().size(), 3);
+        QCOMPARE(model.columns()[0].toMap().value(u"letter"_s).toString(), u"A"_s);
+        QCOMPARE(model.columns()[1].toMap().value(u"letter"_s).toString(), u"B"_s);
+        QCOMPARE(model.columns()[2].toMap().value(u"letter"_s).toString(), u"D"_s);
+        QCOMPARE(model.columns()[1].toMap().value(u"title"_s).toString(), u"客户"_s);
+        QVERIFY(model.columns()[1].toMap().value(u"hasMatch"_s).toBool());
+        QVERIFY(!model.columns()[0].toMap().value(u"hasMatch"_s).toBool());
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.firstMatchedColumnAt(0), 1);
+
+        int copiedRows = 0;
+        const QString tsvWithHeader = model.formatTsv(true, -1, &copiedRows);
+        QCOMPARE(copiedRows, 1);
+        QCOMPARE(tsvWithHeader, u"订单\t客户\t备注\n1001\t华东, 上海\t含\"引号\"与 换行\n"_s);
+        const QString tsvNoHeader = model.formatTsv(false, -1, &copiedRows);
+        QCOMPARE(tsvNoHeader, u"1001\t华东, 上海\t含\"引号\"与 换行\n"_s);
+
+        int colItems = 0;
+        QCOMPARE(model.formatColumnValues(1, &colItems), u"华东, 上海\n"_s);
+        QCOMPARE(colItems, 1);
     }
 };
 QTEST_GUILESS_MAIN(ContentDetailsTest)

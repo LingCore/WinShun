@@ -3,6 +3,7 @@
 #include "DocText.h"
 #include "Protocol.h"
 #include "Source.h"
+#include "TableProtocol.h"
 
 #include <cstdint>
 
@@ -24,6 +25,12 @@ struct Options {
 // parsers on untrusted input: the app calls it only in WinShunExtract.exe,
 // a sandboxed process (DocExtractor).
 Status extract(Source& source, const Options& options, doctext::DocText& out);
+
+// Structured spreadsheet cells (preserving real column indices and formatting
+// Excel dates) for the content pane's table preview. Supports OOXML workbooks,
+// Excel 97–2003 / BIFF5 (.xls, .et), and HTML / SpreadsheetML tables exported
+// as .xls. Returns Unsupported for non-tabular files.
+Status extractTable(Source& source, const Options& options, tableproto::Workbook& out);
 
 const char* statusName(Status status) noexcept;
 

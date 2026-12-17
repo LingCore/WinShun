@@ -1,12 +1,14 @@
 // Office Open XML: Word (docx), Excel (xlsx) and PowerPoint (pptx), with
 // their macro-enabled and template kinds, and WPS files saved in them.
 
+#include "ExcelDate.h"
 #include "Formats.h"
 #include "Xml.h"
 #include "Zip.h"
 
 #include <algorithm>
 #include <charconv>
+#include <unordered_map>
 
 namespace ws::extract {
 
@@ -354,6 +356,239 @@ std::uint32_t rowOfCellReference(std::string_view ref)
     return parseNumber(ref.substr(i));
 }
 
+// "A12" → 0, "AA12" → 26.
+std::optional<std::uint16_t> colOfCellReference(std::string_view ref)
+{
+    std::uint32_t col = 0;
+    bool any = false;
+    for (const char ch : ref) {
+        if (ch >= 'A' && ch <= 'Z') {
+            any = true;
+            col = col * 26 + static_cast<std::uint32_t>(ch - 'A' + 1);
+        } else if (ch >= 'a' && ch <= 'z') {
+            any = true;
+            col = col * 26 + static_cast<std::uint32_t>(ch - 'a' + 1);
+        } else {
+            break;
+        }
+        if (col > tableproto::kMaxCol + 1)
+            return std::nullopt;
+    }
+    if (!any)
+        return std::nullopt;
+    return static_cast<std::uint16_t>(col - 1);
+}
+
+std::vector<ExcelDateKind> readStyleDateKinds(Zip& zip, std::string_view part)
+{
+    std::unordered_map<std::uint32_t, ExcelDateKind> customFormats;
+    std::vector<std::uint32_t> xfFormatIds;
+    readPart(zip, part, [&](XmlReader& xml) {
+        bool inNumFmts = false;
+        bool inCellXfs = false;
+        for (Token t = xml.next(); t != Token::Done; t = xml.next()) {
+            if (t == Token::Start) {
+                const std::string_view name = xml.name();
+                if (name == "numFmts") {
+                    inNumFmts = true;
+                } else if (name == "cellXfs") {
+                    inCellXfs = true;
+                } else if (inNumFmts && name == "numFmt") {
+                    const std::string idAttr = xml.attribute("numFmtId");
+                    const std::string code = xml.attribute("formatCode");
+                    if (!idAttr.empty())
+                        customFormats[parseNumber(idAttr)] = excelDateKindForFormat(code);
+                } else if (inCellXfs && name == "xf") {
+                    const std::string idAttr = xml.attribute("numFmtId");
+                    xfFormatIds.push_back(idAttr.empty() ? 0u : parseNumber(idAttr));
+                }
+            } else if (t == Token::End) {
+                const std::string_view name = xml.name();
+                if (name == "numFmts")
+                    inNumFmts = false;
+                else if (name == "cellXfs")
+                    inCellXfs = false;
+            }
+        }
+    });
+    std::vector<ExcelDateKind> kinds;
+    kinds.reserve(xfFormatIds.size());
+    for (const std::uint32_t id : xfFormatIds) {
+        const auto it = customFormats.find(id);
+        kinds.push_back(it != customFormats.end() ? it->second : builtInExcelDateKind(id));
+    }
+    return kinds;
+}
+
+struct TableBudget {
+    std::size_t maxText = tableproto::kMaxTextBytes;
+    std::uint32_t rows = 0;
+    std::uint32_t cells = 0;
+    std::size_t textBytes = 0;
+    bool truncated = false;
+};
+
+void readTableSheet(XmlReader& xml, const std::vector<std::string>& strings,
+    const std::vector<ExcelDateKind>& styleDateKinds, bool date1904, tableproto::Sheet& sheet, TableBudget& budget)
+{
+    std::uint32_t rowNum = 0;
+    std::uint32_t nextCol = 0;
+    tableproto::Row currentRow;
+    bool inRow = false;
+    std::string type;
+    std::uint32_t styleIndex = UINT32_MAX;
+    std::uint32_t cellCol = 0;
+    bool cellColValid = false;
+    std::string value;
+    bool inValue = false;
+    bool inInline = false;
+    int inText = 0;
+    int skip = 0;
+
+    const auto flushRow = [&] {
+        if (!inRow || currentRow.cells.empty()) {
+            currentRow.cells.clear();
+            inRow = false;
+            return;
+        }
+        // Keep cells in strictly ascending column order (deduplicating malformed repeats).
+        bool ordered = true;
+        for (std::size_t i = 1; i < currentRow.cells.size(); ++i) {
+            if (currentRow.cells[i].col <= currentRow.cells[i - 1].col) {
+                ordered = false;
+                break;
+            }
+        }
+        if (!ordered) {
+            std::stable_sort(currentRow.cells.begin(), currentRow.cells.end(),
+                [](const tableproto::Cell& a, const tableproto::Cell& b) { return a.col < b.col; });
+            std::vector<tableproto::Cell> dedup;
+            dedup.reserve(currentRow.cells.size());
+            for (auto& cell : currentRow.cells) {
+                if (!dedup.empty() && dedup.back().col == cell.col)
+                    dedup.back().text = std::move(cell.text);
+                else
+                    dedup.push_back(std::move(cell));
+            }
+            currentRow.cells = std::move(dedup);
+        }
+        std::size_t rowBytes = 0;
+        for (const auto& cell : currentRow.cells)
+            rowBytes += cell.text.size();
+        if (budget.rows + 1 > tableproto::kMaxRows
+            || budget.cells + currentRow.cells.size() > tableproto::kMaxCells
+            || budget.textBytes + rowBytes > budget.maxText) {
+            budget.truncated = true;
+            currentRow.cells.clear();
+            inRow = false;
+            return;
+        }
+        const std::uint16_t lastCol = static_cast<std::uint16_t>(currentRow.cells.back().col + 1);
+        if (lastCol > sheet.maxCol)
+            sheet.maxCol = lastCol;
+        ++budget.rows;
+        budget.cells += static_cast<std::uint32_t>(currentRow.cells.size());
+        budget.textBytes += rowBytes;
+        sheet.rows.push_back(std::move(currentRow));
+        currentRow = {};
+        inRow = false;
+    };
+
+    for (Token t = xml.next(); t != Token::Done && !budget.truncated; t = xml.next()) {
+        if (t == Token::Start) {
+            const std::string_view name = xml.name();
+            if (skip > 0 || name == "rPh" || name == "f") {
+                ++skip;
+            } else if (name == "row") {
+                flushRow();
+                const std::string r = xml.attribute("r");
+                rowNum = r.empty() ? rowNum + 1 : parseNumber(r);
+                currentRow = {};
+                currentRow.number = rowNum;
+                inRow = true;
+                nextCol = 0;
+            } else if (name == "c") {
+                type = xml.attribute("t");
+                const std::string sAttr = xml.attribute("s");
+                styleIndex = sAttr.empty() ? UINT32_MAX : parseNumber(sAttr);
+                const std::string r = xml.attribute("r");
+                if (!r.empty()) {
+                    const std::uint32_t refRow = rowOfCellReference(r);
+                    if (refRow > 0) {
+                        rowNum = std::max(rowNum, refRow);
+                        currentRow.number = rowNum;
+                    }
+                }
+                if (const auto colOpt = colOfCellReference(r)) {
+                    cellCol = *colOpt;
+                    cellColValid = true;
+                } else if (nextCol <= tableproto::kMaxCol) {
+                    cellCol = nextCol;
+                    cellColValid = true;
+                } else {
+                    cellColValid = false;
+                }
+                if (cellColValid)
+                    nextCol = cellCol + 1;
+                value.clear();
+            } else if (name == "v") {
+                inValue = true;
+            } else if (name == "is") {
+                inInline = true;
+            } else if (name == "t") {
+                ++inText;
+            }
+        } else if (t == Token::End) {
+            const std::string_view name = xml.name();
+            if (skip > 0) {
+                --skip;
+            } else if (name == "v") {
+                inValue = false;
+            } else if (name == "is") {
+                inInline = false;
+            } else if (name == "t") {
+                inText = std::max(0, inText - 1);
+            } else if (name == "c") {
+                if (inRow && cellColValid) {
+                    std::string resolved;
+                    if (type == "s") {
+                        const std::uint32_t i = parseNumber(value);
+                        if (i < strings.size())
+                            resolved = cleanCellText(strings[i]);
+                    } else if (type == "b") {
+                        if (!value.empty())
+                            resolved = (value == "1" || value == "true" || value == "TRUE") ? "TRUE" : "FALSE";
+                    } else if (type == "e" || type == "str" || type == "inlineStr" || type == "d") {
+                        resolved = cleanCellText(value);
+                    } else {
+                        // Numeric cell (or empty type): format Excel date serials when styled as date/time.
+                        const ExcelDateKind dk = styleIndex < styleDateKinds.size()
+                            ? styleDateKinds[styleIndex]
+                            : ExcelDateKind::None;
+                        if (dk != ExcelDateKind::None && !value.empty()) {
+                            double num = 0.0;
+                            const auto res = std::from_chars(value.data(), value.data() + value.size(), num);
+                            if (res.ec == std::errc {}) {
+                                if (auto formatted = formatExcelDate(num, date1904, dk))
+                                    resolved = std::move(*formatted);
+                            }
+                        }
+                        if (resolved.empty())
+                            resolved = cleanCellText(value);
+                    }
+                    if (!resolved.empty())
+                        currentRow.cells.push_back({static_cast<std::uint16_t>(cellCol), std::move(resolved)});
+                }
+            } else if (name == "row") {
+                flushRow();
+            }
+        } else if (skip == 0 && (inValue || (inInline && inText > 0))) {
+            value.append(xml.text());
+        }
+    }
+    flushRow();
+}
+
 void readSheet(XmlReader& xml, const std::vector<std::string>& strings, std::uint16_t sheet, Writer& out)
 {
     std::uint32_t row = 0;
@@ -486,6 +721,82 @@ Status extractOoxml(Zip& zip, Writer& out, doctext::DocText& doc)
     if (root == "presentation")
         return readPresentation(zip, main, out);
     return Status::Unsupported;
+}
+
+Status extractOoxmlTable(Zip& zip, const Options& options, tableproto::Workbook& out)
+{
+    out = {};
+    std::string main;
+    for (const Relationship& r : readRelationships(zip, "")) {
+        if (isKind(r.type, "officeDocument")) {
+            main = r.target;
+            break;
+        }
+    }
+    if (main.empty() || main.ends_with(".bin"))
+        return Status::Unsupported;
+    const auto index = zip.find(main);
+    if (!index)
+        return Status::Broken;
+    if (rootElementOf(zip, *index) != "workbook")
+        return Status::Unsupported;
+
+    const std::vector<Relationship> rels = readRelationships(zip, main);
+    struct SheetRef {
+        std::string name;
+        std::string part;
+    };
+    std::vector<SheetRef> sheetRefs;
+    bool date1904 = false;
+    if (!readPart(zip, main, [&](XmlReader& xml) {
+            for (Token t = xml.next(); t != Token::Done; t = xml.next()) {
+                if (t != Token::Start)
+                    continue;
+                const std::string_view name = xml.name();
+                if (name == "workbookPr") {
+                    const std::string d1904 = xml.attribute("date1904");
+                    date1904 = (d1904 == "1" || d1904 == "true" || d1904 == "TRUE");
+                } else if (name == "sheet") {
+                    const Relationship* r = byId(rels, xml.prefixedAttribute("id"));
+                    if (r && isKind(r->type, "worksheet") && sheetRefs.size() < tableproto::kMaxSheets)
+                        sheetRefs.push_back({xml.attribute("name"), r->target});
+                }
+            }
+        }))
+        return Status::Broken;
+
+    std::vector<std::string> strings;
+    std::vector<ExcelDateKind> styleDateKinds;
+    for (const Relationship& r : rels) {
+        if (strings.empty() && isKind(r.type, "sharedStrings"))
+            strings = readSharedStrings(zip, r.target, kMaxSharedStringBytes);
+        else if (styleDateKinds.empty() && isKind(r.type, "styles"))
+            styleDateKinds = readStyleDateKinds(zip, r.target);
+    }
+
+    TableBudget budget;
+    budget.maxText = std::min<std::size_t>(options.maxText, tableproto::kMaxTextBytes);
+    for (const SheetRef& ref : sheetRefs) {
+        if (budget.truncated)
+            break;
+        if (budget.textBytes + ref.name.size() > budget.maxText) {
+            budget.truncated = true;
+            break;
+        }
+        tableproto::Sheet sheet;
+        sheet.name = ref.name;
+        budget.textBytes += sheet.name.size();
+        readPart(zip, ref.part, [&](XmlReader& xml) {
+            readTableSheet(xml, strings, styleDateKinds, date1904, sheet, budget);
+        });
+        out.sheets.push_back(std::move(sheet));
+    }
+    out.truncated = budget.truncated;
+    for (const auto& s : out.sheets) {
+        if (!s.rows.empty())
+            return Status::Ok;
+    }
+    return Status::NoText;
 }
 
 } // namespace ws::extract

@@ -88,4 +88,38 @@ Status extract(Source& source, const Options& options, doctext::DocText& out)
     return status;
 }
 
+Status extractTable(Source& source, const Options& options, tableproto::Workbook& out)
+{
+    out = {};
+    const unsigned codePage = options.codePage != 0 ? options.codePage : ::GetACP();
+    char buffer[2048];
+    const std::size_t got = source.read(0, buffer, sizeof buffer);
+    const std::string_view head(buffer, got);
+
+    if (head.starts_with("PK\x03\x04")) {
+        Zip zip(source, options.unpackBudget);
+        if (!zip.ok())
+            return Status::Broken;
+        if (zip.find("META-INF/container.xml"))
+            return Status::Unsupported;
+        return extractOoxmlTable(zip, options, out);
+    }
+    if (Cfb::isCfb(head)) {
+        Cfb cfb(source);
+        if (!cfb.ok())
+            return Status::Broken;
+        if (cfb.has(u"EncryptedPackage"))
+            return Status::Encrypted;
+        if (cfb.has(u"Workbook") || cfb.has(u"Book"))
+            return extractXlsTable(cfb, codePage, options, out);
+        return Status::Unsupported;
+    }
+    if (isText(head) && looksLikeMarkup(head)) {
+        std::string bytes(static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxTextFile)), '\0');
+        bytes.resize(source.read(0, bytes.data(), bytes.size()));
+        return extractMarkupTable(bytes, codePage, options, out);
+    }
+    return Status::Unsupported;
+}
+
 } // namespace ws::extract

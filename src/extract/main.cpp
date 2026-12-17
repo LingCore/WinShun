@@ -21,6 +21,7 @@
 #include "Extract.h"
 #include "Protocol.h"
 #include "Render.h"
+#include "TableProtocol.h"
 #include "Thumbnails.h"
 
 #include <windows.h>
@@ -86,9 +87,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
         if (!readExact(pipe, &request, sizeof request))
             return 0; // WinShun closed the pipe
         if (request.magic != ws::extractproto::kRequestMagic && request.magic != ws::extractproto::kRenderMagic
-            && request.magic != ws::extractproto::kListMagic)
+            && request.magic != ws::extractproto::kListMagic && request.magic != ws::extractproto::kTableMagic)
             return 3;
         const auto file = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(request.file));
+        if (request.magic == ws::extractproto::kTableMagic) { // structured spreadsheet cells
+            ws::extract::Options options;
+            options.maxText = static_cast<std::size_t>(std::min<std::uint64_t>(request.maxText, ws::tableproto::kMaxTextBytes));
+            options.codePage = request.codePage;
+            ws::tableproto::Workbook workbook;
+            ws::extract::HandleSource source(file, request.fileSize);
+            const ws::extractproto::Status status = ws::extract::extractTable(source, options, workbook);
+            ::CloseHandle(file);
+            const std::string payload = status == ws::extractproto::Status::Ok
+                ? ws::tableproto::serialize(workbook)
+                : std::string();
+            ws::extractproto::ResponseHeader header;
+            header.status = status;
+            header.payloadBytes = payload.size();
+            if (!writeExact(pipe, &header, sizeof header) || !writeExact(pipe, payload.data(), payload.size()))
+                return 0;
+            continue;
+        }
         if (request.magic == ws::extractproto::kListMagic) { // what is in the archive
             std::string payload;
             const ws::extractproto::Status status = ws::extract::listArchive(file, request.codePage, request.maxText, payload);

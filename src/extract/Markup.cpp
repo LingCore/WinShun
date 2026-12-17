@@ -2,6 +2,7 @@
 // that web systems export as ".xls", Excel 2003's XML spreadsheets, CSV
 // saved as ".xls", and the like.
 
+#include "ExcelDate.h"
 #include "Formats.h"
 
 #include <algorithm>
@@ -287,6 +288,357 @@ bool looksLikeMarkup(std::string_view head)
         && (startsWithFolded(rest, "<html") || startsWithFolded(rest, "<!doctype") || startsWithFolded(rest, "<?xml")
             || startsWithFolded(rest, "<table") || startsWithFolded(rest, "<meta") || startsWithFolded(rest, "<head")
             || startsWithFolded(rest, "<body") || startsWithFolded(rest, "<!--") || startsWithFolded(rest, "<style"));
+}
+
+namespace {
+
+// Attribute lookup inside a raw "<...>" markup tag (case-insensitive local name, ignoring namespace prefix).
+std::u16string tagAttribute(std::u16string_view tag, std::string_view wantLocal)
+{
+    std::size_t i = 0;
+    while (i < tag.size() && !isSpace(tag[i]))
+        ++i; // skip tag name
+    while (i < tag.size()) {
+        while (i < tag.size() && (isSpace(tag[i]) || tag[i] == '/'))
+            ++i;
+        if (i >= tag.size())
+            break;
+        const std::size_t nameStart = i;
+        while (i < tag.size() && !isSpace(tag[i]) && tag[i] != '=' && tag[i] != '/')
+            ++i;
+        std::string attr;
+        for (std::size_t k = nameStart; k < i && attr.size() < 32; ++k)
+            attr.push_back(tag[k] < 0x80 ? lower(static_cast<char>(tag[k])) : '?');
+        if (const std::size_t colon = attr.find(':'); colon != std::string::npos)
+            attr.erase(0, colon + 1);
+        while (i < tag.size() && isSpace(tag[i]))
+            ++i;
+        std::u16string value;
+        if (i < tag.size() && tag[i] == '=') {
+            ++i;
+            while (i < tag.size() && isSpace(tag[i]))
+                ++i;
+            if (i < tag.size() && (tag[i] == '"' || tag[i] == '\'')) {
+                const char16_t quote = tag[i++];
+                const std::size_t valStart = i;
+                while (i < tag.size() && tag[i] != quote)
+                    ++i;
+                value.assign(tag.substr(valStart, i - valStart));
+                if (i < tag.size())
+                    ++i;
+            } else {
+                const std::size_t valStart = i;
+                while (i < tag.size() && !isSpace(tag[i]) && tag[i] != '/')
+                    ++i;
+                value.assign(tag.substr(valStart, i - valStart));
+            }
+        }
+        if (attr == wantLocal)
+            return value;
+    }
+    return {};
+}
+
+std::uint32_t parseUnsigned(std::u16string_view s)
+{
+    std::uint32_t v = 0;
+    for (const char16_t ch : s) {
+        if (ch < u'0' || ch > u'9')
+            break;
+        if (v > 100'000'000u)
+            break;
+        v = v * 10u + static_cast<std::uint32_t>(ch - u'0');
+    }
+    return v;
+}
+
+std::string decodeEntitiesUtf8(std::u16string_view raw)
+{
+    std::u16string out;
+    out.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size();) {
+        if (raw[i] == u'&') {
+            const std::size_t semi = raw.find(u';', i);
+            if (semi != std::u16string_view::npos && semi - i <= 10) {
+                if (const char32_t e = entity(raw.substr(i + 1, semi - i - 1))) {
+                    if (e <= 0xFFFF) {
+                        out.push_back(static_cast<char16_t>(e));
+                    } else {
+                        const char32_t cp = e - 0x10000;
+                        out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
+                        out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+                    }
+                    i = semi + 1;
+                    continue;
+                }
+            }
+        }
+        out.push_back(raw[i++]);
+    }
+    return cleanCellText(utf16ToUtf8(out));
+}
+
+} // namespace
+
+Status extractMarkupTable(std::string_view bytes, unsigned codePage, const Options& options, tableproto::Workbook& out)
+{
+    out = {};
+    const std::u16string text = decodeText(bytes, codePage, true);
+    const std::u16string_view s(text);
+    const std::size_t maxText = std::min<std::size_t>(options.maxText, tableproto::kMaxTextBytes);
+
+    std::uint32_t totalRows = 0;
+    std::uint32_t totalCells = 0;
+    std::size_t totalTextBytes = 0;
+    bool truncated = false;
+
+    tableproto::Sheet currentSheet;
+    bool hasSheet = false;
+    bool inRow = false;
+    std::uint32_t rowNum = 0;
+    tableproto::Row currentRow;
+    bool inCell = false;
+    std::uint32_t nextCol = 0;
+    std::uint32_t cellCol = 0;
+    std::uint32_t cellSpan = 1;
+    std::u16string cellBuf;
+    bool cellPrevSpace = false;
+
+    const auto ensureSheet = [&](std::string name) {
+        if (!hasSheet) {
+            currentSheet = {};
+            currentSheet.name = std::move(name);
+            hasSheet = true;
+            rowNum = 0;
+        }
+    };
+    const auto flushCell = [&] {
+        if (!inCell)
+            return;
+        inCell = false;
+        if (inRow && cellCol <= tableproto::kMaxCol) {
+            std::string cleaned = cleanCellText(utf16ToUtf8(cellBuf));
+            if (!cleaned.empty()) {
+                if (!currentRow.cells.empty() && currentRow.cells.back().col == cellCol)
+                    currentRow.cells.back().text = std::move(cleaned);
+                else if (currentRow.cells.empty() || currentRow.cells.back().col < cellCol)
+                    currentRow.cells.push_back({static_cast<std::uint16_t>(cellCol), std::move(cleaned)});
+            }
+        }
+        cellBuf.clear();
+        cellPrevSpace = false;
+        nextCol = cellCol + std::max<std::uint32_t>(1, cellSpan);
+    };
+    const auto flushRow = [&] {
+        flushCell();
+        if (!inRow)
+            return;
+        inRow = false;
+        if (currentRow.cells.empty())
+            return;
+        std::size_t rowBytes = 0;
+        for (const auto& cell : currentRow.cells)
+            rowBytes += cell.text.size();
+        if (totalRows + 1 > tableproto::kMaxRows
+            || totalCells + currentRow.cells.size() > tableproto::kMaxCells
+            || totalTextBytes + rowBytes > maxText) {
+            truncated = true;
+            currentRow.cells.clear();
+            return;
+        }
+        const std::uint16_t lastCol = static_cast<std::uint16_t>(currentRow.cells.back().col + 1);
+        if (lastCol > currentSheet.maxCol)
+            currentSheet.maxCol = lastCol;
+        ++totalRows;
+        totalCells += static_cast<std::uint32_t>(currentRow.cells.size());
+        totalTextBytes += rowBytes;
+        currentSheet.rows.push_back(std::move(currentRow));
+        currentRow = {};
+    };
+    const auto flushSheet = [&] {
+        flushRow();
+        if (!hasSheet)
+            return;
+        hasSheet = false;
+        if (currentSheet.rows.empty()) {
+            currentSheet = {};
+            return;
+        }
+        if (out.sheets.size() >= tableproto::kMaxSheets
+            || totalTextBytes + currentSheet.name.size() > maxText) {
+            truncated = true;
+            currentSheet = {};
+            return;
+        }
+        totalTextBytes += currentSheet.name.size();
+        out.sheets.push_back(std::move(currentSheet));
+        currentSheet = {};
+    };
+
+    std::size_t i = 0;
+    while (i < s.size() && !truncated) {
+        const char16_t c = s[i];
+        if (c == '&') {
+            if (inCell) {
+                const std::size_t semi = s.find(u';', i);
+                if (semi != std::u16string_view::npos && semi - i <= 10) {
+                    if (const char32_t e = entity(s.substr(i + 1, semi - i - 1))) {
+                        if (e <= 0xFFFF) {
+                            cellBuf.push_back(static_cast<char16_t>(e));
+                        } else {
+                            const char32_t cp = e - 0x10000;
+                            cellBuf.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
+                            cellBuf.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+                        }
+                        cellPrevSpace = (e == ' ');
+                        i = semi + 1;
+                        continue;
+                    }
+                }
+                cellBuf.push_back(u'&');
+                cellPrevSpace = false;
+            }
+            ++i;
+            continue;
+        }
+        if (c != '<') {
+            if (inCell) {
+                if (isSpace(c)) {
+                    if (!cellBuf.empty() && !cellPrevSpace) {
+                        cellBuf.push_back(u' ');
+                        cellPrevSpace = true;
+                    }
+                } else {
+                    cellBuf.push_back(c);
+                    cellPrevSpace = false;
+                }
+            }
+            ++i;
+            continue;
+        }
+        if (s.substr(i).starts_with(u"<!--")) {
+            const std::size_t end = s.find(u"-->", i + 4);
+            i = end == std::u16string_view::npos ? s.size() : end + 3;
+            continue;
+        }
+        std::size_t end = i + 1;
+        char16_t quote = 0;
+        while (end < s.size() && (quote || s[end] != '>')) {
+            if (quote && s[end] == quote)
+                quote = 0;
+            else if (!quote && (s[end] == '"' || s[end] == '\''))
+                quote = s[end];
+            ++end;
+        }
+        const std::u16string_view tag = s.substr(i + 1, end - (i + 1));
+        std::string name;
+        std::size_t k = 0;
+        const bool closing = k < tag.size() && tag[k] == '/';
+        if (closing)
+            ++k;
+        for (; k < tag.size() && !isSpace(tag[k]) && tag[k] != '/' && name.size() < 16; ++k)
+            name.push_back(tag[k] < 0x80 ? lower(static_cast<char>(tag[k])) : '?');
+        if (const std::size_t colon = name.find(':'); colon != std::string::npos)
+            name.erase(0, colon + 1);
+        const bool selfClosing = !tag.empty() && tag.back() == '/';
+        i = end < s.size() ? end + 1 : s.size();
+
+        if ((name == "script" || name == "style") && !closing && !selfClosing) {
+            const std::u16string close = name == "script" ? u"</script" : u"</style";
+            std::size_t at = i;
+            for (;;) {
+                at = s.find(u"</", at);
+                if (at == std::u16string_view::npos) {
+                    i = s.size();
+                    break;
+                }
+                std::string tail;
+                for (std::size_t m = at; m < s.size() && m < at + close.size(); ++m)
+                    tail.push_back(s[m] < 0x80 ? lower(static_cast<char>(s[m])) : '?');
+                if (std::equal(tail.begin(), tail.end(), close.begin(), close.end())) {
+                    const std::size_t gt = s.find(u'>', at);
+                    i = gt == std::u16string_view::npos ? s.size() : gt + 1;
+                    break;
+                }
+                at += 2;
+            }
+            continue;
+        }
+
+        if (name == "worksheet") {
+            if (closing) {
+                flushSheet();
+            } else {
+                flushSheet();
+                ensureSheet(decodeEntitiesUtf8(tagAttribute(tag, "name")));
+            }
+        } else if (name == "table") {
+            if (closing) {
+                flushRow();
+            } else if (hasSheet && !currentSheet.rows.empty()) {
+                flushSheet();
+                ensureSheet({});
+            } else {
+                ensureSheet({});
+            }
+        } else if (name == "tr" || name == "row") {
+            if (closing) {
+                flushRow();
+            } else {
+                flushRow();
+                ensureSheet({});
+                const std::uint32_t explicitRow = parseUnsigned(tagAttribute(tag, "index"));
+                rowNum = explicitRow > 0 ? explicitRow : rowNum + 1;
+                currentRow = {};
+                currentRow.number = rowNum;
+                inRow = true;
+                nextCol = 0;
+            }
+        } else if (name == "td" || name == "th" || name == "cell") {
+            if (closing) {
+                flushCell();
+            } else {
+                flushCell();
+                if (!inRow) {
+                    ensureSheet({});
+                    ++rowNum;
+                    currentRow = {};
+                    currentRow.number = rowNum;
+                    inRow = true;
+                    nextCol = 0;
+                }
+                const std::uint32_t explicitCol = parseUnsigned(tagAttribute(tag, "index"));
+                cellCol = explicitCol > 0 ? explicitCol - 1 : nextCol;
+                std::uint32_t span = 1;
+                if (const std::uint32_t cs = parseUnsigned(tagAttribute(tag, "colspan")); cs > 1)
+                    span = std::min<std::uint32_t>(cs, 128);
+                else if (const std::uint32_t ma = parseUnsigned(tagAttribute(tag, "mergeacross")); ma > 0)
+                    span = std::min<std::uint32_t>(ma + 1, 128);
+                cellSpan = span;
+                cellBuf.clear();
+                cellPrevSpace = false;
+                inCell = true;
+                if (selfClosing)
+                    flushCell();
+            }
+        } else if (inCell && (name == "br" || name == "p" || name == "div")) {
+            if (!cellBuf.empty() && !cellPrevSpace) {
+                cellBuf.push_back(u' ');
+                cellPrevSpace = true;
+            }
+        }
+    }
+    flushSheet();
+    out.truncated = truncated;
+    if (out.sheets.empty())
+        return Status::Unsupported;
+    if (out.sheets.size() > 1) {
+        for (std::size_t idx = 0; idx < out.sheets.size(); ++idx) {
+            if (out.sheets[idx].name.empty())
+                out.sheets[idx].name = "Table " + std::to_string(idx + 1);
+        }
+    }
+    return Status::Ok;
 }
 
 } // namespace ws::extract

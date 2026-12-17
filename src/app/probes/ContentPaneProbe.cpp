@@ -15,6 +15,7 @@
 #include "platform/ContentOpen.h"
 #include "platform/PreviewHost.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -71,6 +72,40 @@ QByteArray spreadsheet()
         && put("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/></Relationships>")
         && put("xl/worksheets/sheet1.xml", u"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"7\"><c r=\"A7\" t=\"inlineStr\"><is><t>needle 华北销售</t></is></c><c r=\"D7\" t=\"inlineStr\"><is><t>region</t></is></c></row><row r=\"53\"><c r=\"C53\" t=\"inlineStr\"><is><t>预算说明</t></is></c></row><row r=\"90\"><c r=\"B90\" t=\"inlineStr\"><is><t>needle</t></is></c></row></sheetData></worksheet>"_s.toUtf8())
         && put("xl/worksheets/sheet2.xml", "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"5\"><c r=\"A5\" t=\"inlineStr\"><is><t>needle South</t></is></c></row></sheetData></worksheet>");
+    void* bytes = nullptr;
+    size_t size = 0;
+    const bool finished = ok && mz_zip_writer_finalize_heap_archive(&zip, &bytes, &size);
+    QByteArray result;
+    if (finished) result = QByteArray(static_cast<const char*>(bytes), static_cast<qsizetype>(size));
+    mz_free(bytes);
+    mz_zip_writer_end(&zip);
+    return result;
+}
+QByteArray richSpreadsheet()
+{
+    mz_zip_archive zip {};
+    if (!mz_zip_writer_init_heap(&zip, 0, 0)) return {};
+    const auto put = [&](const char* path, const QByteArray& bytes) {
+        return mz_zip_writer_add_mem(&zip, path, bytes.constData(), static_cast<size_t>(bytes.size()), MZ_BEST_SPEED);
+    };
+    const bool ok = put("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/></Types>")
+        && put("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+        && put("xl/workbook.xml", u"<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"华东订单\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"华南订单\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>"_s.toUtf8())
+        && put("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/><Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>")
+        && put("xl/styles.xml", "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cellXfs count=\"2\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>")
+        // Row 1: single-cell title banner; Row 2: 8-col header (col D intentionally blank spacer); Rows 3..7: realistic orders with Excel date serials.
+        && put("xl/worksheets/sheet1.xml", u"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>"
+            "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>2026年Q3 华东区销售订单明细表</t></is></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>订单编号</t></is></c><c r=\"B2\" t=\"inlineStr\"><is><t>客户名称</t></is></c><c r=\"C2\" t=\"inlineStr\"><is><t>产品型号</t></is></c><c r=\"E2\" t=\"inlineStr\"><is><t>区域</t></is></c><c r=\"F2\" t=\"inlineStr\"><is><t>下单日期</t></is></c><c r=\"G2\" t=\"inlineStr\"><is><t>金额(元)</t></is></c><c r=\"H2\" t=\"inlineStr\"><is><t>负责人</t></is></c><c r=\"I2\" t=\"inlineStr\"><is><t>备注</t></is></c></row>"
+            "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>SO-260301</t></is></c><c r=\"B3\" t=\"inlineStr\"><is><t>星辰精密制造</t></is></c><c r=\"C3\" t=\"inlineStr\"><is><t>PLC-400 Pro</t></is></c><c r=\"E3\" t=\"inlineStr\"><is><t>上海</t></is></c><c r=\"F3\" s=\"1\"><v>46095</v></c><c r=\"G3\"><v>128500</v></c><c r=\"H3\" t=\"inlineStr\"><is><t>林工</t></is></c><c r=\"I3\" t=\"inlineStr\"><is><t>首批交付完成</t></is></c></row>"
+            "<row r=\"4\"><c r=\"A4\" t=\"inlineStr\"><is><t>SO-260302</t></is></c><c r=\"B4\" t=\"inlineStr\"><is><t>宏远自动化</t></is></c><c r=\"C4\" t=\"inlineStr\"><is><t>HMI-10T</t></is></c><c r=\"E4\" t=\"inlineStr\"><is><t>苏州</t></is></c><c r=\"F4\" s=\"1\"><v>46096</v></c><c r=\"G4\"><v>64200</v></c><c r=\"H4\" t=\"inlineStr\"><is><t>周敏</t></is></c></row>"
+            "<row r=\"5\"><c r=\"A5\" t=\"inlineStr\"><is><t>SO-260303</t></is></c><c r=\"B5\" t=\"inlineStr\"><is><t>明德光电</t></is></c><c r=\"C5\" t=\"inlineStr\"><is><t>IO-16DI</t></is></c><c r=\"E5\" t=\"inlineStr\"><is><t>杭州</t></is></c><c r=\"F5\" s=\"1\"><v>46098</v></c><c r=\"G5\"><v>43000</v></c><c r=\"H5\" t=\"inlineStr\"><is><t>陈涛</t></is></c><c r=\"I5\" t=\"inlineStr\"><is><t>星辰渠道转介绍，优先发货</t></is></c></row>"
+            "<row r=\"6\"><c r=\"A6\" t=\"inlineStr\"><is><t>SO-260304</t></is></c><c r=\"B6\" t=\"inlineStr\"><is><t>星辰能源设备</t></is></c><c r=\"C6\" t=\"inlineStr\"><is><t>HMI-15W</t></is></c><c r=\"E6\" t=\"inlineStr\"><is><t>南京</t></is></c><c r=\"F6\" s=\"1\"><v>46100</v></c><c r=\"G6\"><v>95000</v></c><c r=\"H6\" t=\"inlineStr\"><is><t>林工</t></is></c><c r=\"I6\" t=\"inlineStr\"><is><t>含定制固件</t></is></c></row>"
+            "</sheetData></worksheet>"_s.toUtf8())
+        && put("xl/worksheets/sheet2.xml", u"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>"
+            "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>订单编号</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>客户名称</t></is></c><c r=\"E1\" t=\"inlineStr\"><is><t>区域</t></is></c><c r=\"I1\" t=\"inlineStr\"><is><t>备注</t></is></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>SO-260399</t></is></c><c r=\"B2\" t=\"inlineStr\"><is><t>星辰深圳分公司</t></is></c><c r=\"E2\" t=\"inlineStr\"><is><t>深圳</t></is></c><c r=\"I2\" t=\"inlineStr\"><is><t>华南大客户</t></is></c></row>"
+            "</sheetData></worksheet>"_s.toUtf8());
     void* bytes = nullptr;
     size_t size = 0;
     const bool finished = ok && mz_zip_writer_finalize_heap_archive(&zip, &bytes, &size);
@@ -345,12 +380,60 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
     check(u"tab_shortcut"_s, until([&] { return pane->tab() == 2; }));
     check(u"spreadsheet_load"_s, choose(sheet));
     check(u"real_sheets"_s, pane->sheets().size() == 2 && termCount() == 3);
+    check(u"spreadsheet_default_nowrap"_s, pane->tabular() && !pane->wordWrap());
+    pane->setTab(1);
+    check(u"sheet_chips_visible_in_hits"_s, until([&] {
+        auto* row = named(window->contentItem(), u"contentSheetRow"_s);
+        return row && row->isVisible();
+    }));
     pane->setSheet(0);
+    check(u"sheet_filter_in_hits"_s, until([&] { return !pane->busy() && pane->hits()->rowCount() > 0 && pane->hits()->rowCount() <= 3; }));
+    pane->setTab(2);
     check(u"sheet_filter"_s, until([&] { return !pane->busy() && pane->textLines()->rowCount() == 3; }));
     const auto first = pane->textLines()->index(0, 0);
     check(u"real_row_number"_s, pane->textLines()->data(first, ContentLines::Location).toString().contains(u"7"));
     check(u"separated_cells"_s, pane->textLines()->data(first, ContentLines::Value).toString().contains(u'\t'));
     check(u"text_screenshot"_s, snap(u"text-sheets"_s));
+    // Phase 1: flexible width (>1200 allowed), narrow compact list, bottom split, focus preview & zoom.
+    pane->setTab(1);
+    pane->setSheet(-1);
+    check(u"sheet_reset_all"_s, until([&] { return !pane->busy() && pane->hits()->rowCount() >= 3; }));
+    pane->setPreferredWidth(920);
+    check(u"narrow_list_activates"_s, until([&] {
+        auto* narrowHeader = named(window->contentItem(), u"narrowListHeader"_s);
+        auto* list = named(window->contentItem(), u"panelResultList"_s);
+        return narrowHeader && narrowHeader->isVisible() && list && list->width() >= 180 && list->width() < 280;
+    }));
+    check(u"narrow_list_screenshot"_s, snap(u"narrow-list"_s));
+    pane->setLayout(u"bottom"_s);
+    pane->setPreferredHeight(360);
+    check(u"bottom_split_geometry"_s, until([&] {
+        auto* detail = named(window->contentItem(), u"contentPaneView"_s);
+        auto* list = named(window->contentItem(), u"panelResultList"_s);
+        return detail && list && detail->isVisible()
+            && detail->mapToScene(QPointF(0, 0)).y() > list->mapToScene(QPointF(0, 0)).y()
+            && detail->width() >= 1000;
+    }));
+    check(u"bottom_split_screenshot"_s, snap(u"bottom-split"_s));
+    pane->setFocused(true);
+    check(u"focus_mode_geometry"_s, until([&] {
+        auto* detail = named(window->contentItem(), u"contentPaneView"_s);
+        auto* nav = named(window->contentItem(), u"contentPaneFileNav"_s);
+        return detail && detail->width() == window->width() && nav && nav->isVisible();
+    }));
+    check(u"focus_mode_screenshot"_s, snap(u"focus-mode"_s));
+    key(Qt::Key_Escape, Qt::NoModifier);
+    check(u"escape_exits_focus_mode"_s, until([&] { return !pane->focused(); }));
+    pane->setLayout(u"right"_s);
+    pane->adjustFontScale(-2);
+    check(u"zoom_scales_down"_s, pane->fontScale() == 80);
+    pane->adjustFontScale(0);
+    check(u"zoom_resets"_s, pane->fontScale() == 100);
+    pane->setPreferredWidth(1600);
+    check(u"wide_width_not_capped_at_1200"_s, pane->preferredWidth() == 1600);
+    pane->setPreferredWidth(420);
+    pane->setTab(2);
+    check(u"back_to_text_tab"_s, until([&] { return !pane->busy(); }));
     auto* resultList = named(window->contentItem(), u"panelResultList"_s);
     for (int i = 0; i < 25; ++i) if (resultList) resultList->setProperty("currentIndex", launcher.results()->indexOf(i % 2 ? text : sheet));
     if (resultList) resultList->setProperty("currentIndex", launcher.results()->indexOf(other));
@@ -615,6 +698,113 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
             && launcher.results()->count() == 0);
         launcher.setQuery(u"发布"_s);
         check(u"plain_word_still_found"_s, until([&] { return !launcher.searching() && found(notice); }));
+    }
+    {
+        // Phase 2: Native structured table preview (smart sticky header, empty-col pruning,
+        // Excel date formatting, CSV support, lossless TSV copy with/without header, cell & column copy).
+        window->resize(1300, 820);
+        launcher.setContentOptions(true, {u"txt"_s, u"md"_s, u"csv"_s}, ContentSizeLimits{}, false, true);
+        const QString ledger = write(u"月度订单明细.xlsx"_s, richSpreadsheet());
+        const QString csvFile = write(u"客户清单.csv"_s,
+            u"编号,客户名称,城市,备注\nC-01,\"星辰科技, 上海\",上海,重点签约\nC-02,远航电气,宁波,常规\n"_s.toUtf8());
+        pane->setTab(1);
+        pane->setTableMode(true);
+        pane->setCopyWithHeader(true);
+        pane->setLayout(u"right"_s);
+        pane->setPreferredWidth(880);
+        launcher.setQuery(u"星辰"_s);
+        check(u"rich_table_found"_s, until([&] {
+            return !launcher.searching() && launcher.results()->indexOf(ledger) >= 0 && launcher.results()->indexOf(csvFile) >= 0;
+        }));
+        check(u"rich_table_selected"_s, choose(ledger));
+        check(u"table_mode_active"_s, pane->hasTable() && pane->tableMode());
+        auto* hitTable = pane->hitTable();
+        auto* textTable = pane->textTable();
+        check(u"table_smart_header_skips_banner"_s, hitTable->headerRowNumber() == 2 && !hitTable->headerPinned());
+        // Column D (rawCol 3) is completely blank and pruned -> 8 columns: A, B, C, E, F, G, H, I.
+        QStringList colLetters;
+        bool colBMatched = false;
+        bool colIMatched = false;
+        for (const QVariant& item : hitTable->columns()) {
+            const auto map = item.toMap();
+            const QString letter = map.value(u"letter"_s).toString();
+            colLetters.append(letter);
+            if (letter == u"B") colBMatched = map.value(u"hasMatch"_s).toBool();
+            if (letter == u"I") colIMatched = map.value(u"hasMatch"_s).toBool();
+        }
+        check(u"table_prunes_empty_spacer_col"_s, colLetters == QStringList {u"A"_s, u"B"_s, u"C"_s, u"E"_s, u"F"_s, u"G"_s, u"H"_s, u"I"_s});
+        check(u"table_hit_column_indicator"_s, colBMatched && colIMatched);
+        // Find first data row of 华东订单 (row 3 -> col F is display col 4 = formatted date 2026-03-14).
+        int firstDataRow = -1;
+        for (int r = 0; r < hitTable->rowCount(); ++r) {
+            if (!hitTable->isSectionAt(r) && hitTable->rowNumberAt(r) == 3) {
+                firstDataRow = r;
+                break;
+            }
+        }
+        check(u"table_formats_excel_date"_s, firstDataRow >= 0 && hitTable->cellTextAt(firstDataRow, 4) == u"2026-03-14"_s);
+        // Filter to sheet 0 (华东订单) for clean single-sheet TSV copy checks + screenshots.
+        pane->setSheet(0);
+        check(u"rich_sheet0_filtered"_s, until([&] { return !pane->busy() && hitTable->rowCount() >= 3; }));
+        check(u"table_rich_hits_screenshot"_s, snap(u"table-rich-hits"_s));
+
+        pane->copyText(true);
+        const QString copiedWithHdr = QGuiApplication::clipboard()->text();
+        check(u"table_lossless_tsv_copy_with_header"_s,
+            copiedWithHdr.startsWith(u"订单编号\t客户名称\t产品型号\t区域\t下单日期\t金额(元)\t负责人\t备注\n"_s)
+            && copiedWithHdr.contains(u"SO-260301\t星辰精密制造\tPLC-400 Pro\t上海\t2026-03-14\t128500\t林工\t首批交付完成\n"_s)
+            && !pane->copyFeedback().isEmpty());
+        pane->setCopyWithHeader(false);
+        pane->copyText(true);
+        const QString copiedNoHdr = QGuiApplication::clipboard()->text();
+        check(u"table_copy_without_header"_s, !copiedNoHdr.startsWith(u"订单编号"_s) && copiedNoHdr.contains(u"SO-260301\t星辰精密制造"_s));
+        pane->setCopyWithHeader(true);
+
+        // Copy single cell & copy entire column values.
+        pane->copyTableCell(0, 1, false);
+        check(u"table_copy_cell"_s, QGuiApplication::clipboard()->text() == u"星辰精密制造"_s);
+        pane->copyTableColumn(0, false);
+        const QString colA = QGuiApplication::clipboard()->text();
+        check(u"table_copy_column"_s, colA.contains(u"SO-260301"_s) && colA.contains(u"SO-260303"_s));
+
+        // Manual header override & restore.
+        pane->setTableHeaderRow(0, 3);
+        check(u"table_manual_header_override"_s, hitTable->headerRowNumber() == 3 && hitTable->headerPinned());
+        pane->setTableHeaderRow(0, 0);
+        check(u"table_restore_auto_header"_s, hitTable->headerRowNumber() == 2 && !hitTable->headerPinned());
+
+        // Full Text table view screenshot, Bottom-split table screenshot, Focus-mode table screenshot.
+        pane->setTab(2);
+        check(u"rich_text_tab_loaded"_s, until([&] { return !pane->busy() && textTable->rowCount() == 6; }));
+        check(u"table_rich_text_screenshot"_s, snap(u"table-rich-text"_s));
+        pane->setTab(1);
+        pane->setSheet(-1);
+        check(u"rich_all_sheets_loaded"_s, until([&] { return !pane->busy() && hitTable->rowCount() >= 5; }));
+        pane->setLayout(u"bottom"_s);
+        pane->setPreferredHeight(420);
+        check(u"table_rich_bottom_screenshot"_s, snap(u"table-rich-bottom"_s));
+        pane->setFocused(true);
+        check(u"table_rich_focus_screenshot"_s, snap(u"table-rich-focus"_s));
+        pane->setFocused(false);
+        pane->setLayout(u"right"_s);
+
+        // Toggle table mode <-> plain lines mode cleanly.
+        pane->toggleTableMode();
+        check(u"table_toggle_to_plain_lines"_s, !pane->tableMode() && until([&] {
+            auto* lines = named(window->contentItem(), u"contentHitLines"_s);
+            return lines && lines->isVisible();
+        }));
+        pane->toggleTableMode();
+        check(u"table_toggle_back_to_grid"_s, pane->tableMode() && until([&] {
+            auto* grid = named(window->contentItem(), u"contentHitTable"_s);
+            return grid && grid->isVisible();
+        }));
+
+        // RFC-4180 CSV file opens directly as native grid with quoted comma intact.
+        check(u"csv_table_selected"_s, choose(csvFile));
+        check(u"table_csv_native_grid"_s, pane->hasTable() && hitTable->headerRowNumber() == 1
+            && hitTable->columns().size() == 4 && hitTable->cellTextAt(0, 1) == u"星辰科技, 上海"_s);
+        pane->setPreferredWidth(420);
     }
     pane->setActive(false);
     window->hide();

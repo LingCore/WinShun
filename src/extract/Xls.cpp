@@ -5,11 +5,13 @@
 // page to guess; BIFF5's are in the workbook's code page.
 
 #include "Cfb.h"
+#include "ExcelDate.h"
 #include "Formats.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <unordered_map>
 
 namespace ws::extract {
 
@@ -24,18 +26,22 @@ constexpr std::size_t kMaxCells = 8u << 20; // per sheet
 enum Record : std::uint16_t {
     kFormula = 0x0006,
     kEof = 0x000A,
+    kDateMode = 0x0022,
     kFilePass = 0x002F,
     kContinue = 0x003C,
     kCodePage = 0x0042,
     kBoundSheet = 0x0085,
     kMulRk = 0x00BD,
     kRString = 0x00D6,
+    kXf = 0x00E0,
     kSst = 0x00FC,
     kLabelSst = 0x00FD,
     kNumber = 0x0203,
     kLabel = 0x0204,
+    kBoolErr = 0x0205,
     kString = 0x0207,
     kRk = 0x027E,
+    kFormat = 0x041E,
     kBof = 0x0809,
     kBofBiff5 = 0x0409, // BIFF4's, seen in some writers' BIFF5
 };
@@ -174,9 +180,11 @@ struct Cell {
 
 class Workbook {
 public:
-    Workbook(std::string_view stream, Writer& out, unsigned codePage)
+    Workbook(std::string_view stream, Writer* out, tableproto::Workbook* table, std::size_t maxTableText, unsigned codePage)
         : m_stream(stream)
         , m_out(out)
+        , m_table(table)
+        , m_maxTableText(std::min<std::size_t>(maxTableText, tableproto::kMaxTextBytes))
         , m_codePage(codePage)
     {
     }
@@ -188,8 +196,9 @@ public:
         bool globals = true;
         bool inSheet = false; // a worksheet's own records (not a chart's in it)
         std::uint16_t sheet = doctext::Place::kNoSheet;
+        std::string sheetName;
         std::size_t pendingFormula = SIZE_MAX; // the cell whose string a STRING record holds
-        while (pos + 4 <= m_stream.size() && !m_out.full()) {
+        while (pos + 4 <= m_stream.size() && !isFull()) {
             const std::size_t at = pos;
             const std::uint16_t type = u16(m_stream, pos);
             const std::uint16_t length = u16(m_stream, pos + 2);
@@ -206,7 +215,8 @@ public:
                     const auto it = std::find_if(m_sheets.begin(), m_sheets.end(),
                         [&](const SheetInfo& s) { return s.offset == at; });
                     inSheet = kind == 0x0010 && (it == m_sheets.end() || it->worksheet);
-                    sheet = m_out.addSheet(it != m_sheets.end() ? it->name : std::string());
+                    sheetName = it != m_sheets.end() ? it->name : std::string();
+                    sheet = m_out ? m_out->addSheet(sheetName) : doctext::Place::kNoSheet;
                     m_cells.clear();
                 } else if (depth == 1) {
                     m_biff8 = u16(data, 0) == 0x0600;
@@ -216,7 +226,7 @@ public:
             if (type == kEof) {
                 if (depth == 1) {
                     if (inSheet)
-                        flushSheet(sheet);
+                        flushSheet(sheet, sheetName);
                     inSheet = false;
                     globals = false;
                 }
@@ -227,12 +237,23 @@ public:
                 switch (type) {
                 case kFilePass:
                     return Status::Encrypted;
+                case kDateMode:
+                    if (data.size() >= 2 && u16(data, 0) == 1)
+                        m_date1904 = true;
+                    break;
                 case kCodePage:
                     if (const std::uint16_t cp = u16(data, 0); cp != 1200)
                         m_codePage = cp == 0x8001 ? 1252 : cp == 0x8000 ? 10000 : cp;
                     break;
                 case kBoundSheet:
                     readBoundSheet(data);
+                    break;
+                case kFormat:
+                    readFormat(data);
+                    break;
+                case kXf:
+                    if (data.size() >= 4)
+                        m_xfFormatIds.push_back(u16(data, 2));
                     break;
                 case kSst:
                     readSst(data, pos);
@@ -246,6 +267,7 @@ public:
                 continue;
             const std::uint32_t row = u16(data, 0);
             const std::uint16_t col = u16(data, 2);
+            const std::uint16_t xf = u16(data, 4);
             switch (type) {
             case kLabelSst:
                 if (const std::uint32_t i = u32(data, 6); i < m_strings.size())
@@ -259,28 +281,36 @@ public:
                 if (data.size() >= 14) {
                     double v;
                     std::memcpy(&v, data.data() + 6, 8);
-                    add(row, col, number(v));
+                    add(row, col, formatNumeric(v, xf));
                 }
                 break;
             case kRk:
                 if (data.size() >= 10)
-                    add(row, col, number(rkValue(u32(data, 6))));
+                    add(row, col, formatNumeric(rkValue(u32(data, 6)), xf));
                 break;
             case kMulRk: {
                 const std::size_t n = data.size() >= 6 ? (data.size() - 6) / 6 : 0;
-                for (std::size_t k = 0; k < n; ++k)
-                    add(row, static_cast<std::uint16_t>(col + k), number(rkValue(u32(data, 4 + 6 * k + 2))));
+                for (std::size_t k = 0; k < n; ++k) {
+                    const std::uint16_t cellXf = u16(data, 4 + 6 * k);
+                    add(row, static_cast<std::uint16_t>(col + k), formatNumeric(rkValue(u32(data, 4 + 6 * k + 2)), cellXf));
+                }
                 break;
             }
+            case kBoolErr:
+                if (m_table && data.size() >= 8 && data[7] == 0)
+                    add(row, col, data[6] ? u"TRUE" : u"FALSE");
+                break;
             case kFormula:
                 if (data.size() >= 14) {
                     if (u16(data, 12) != 0xFFFF) {
                         double v;
                         std::memcpy(&v, data.data() + 6, 8);
-                        add(row, col, number(v));
+                        add(row, col, formatNumeric(v, xf));
                     } else if (data[6] == 0) { // a string, in the STRING record that follows
                         m_cells.push_back({row, col, {}});
                         pendingFormula = m_cells.size() - 1;
+                    } else if (m_table && data[6] == 1) {
+                        add(row, col, data[8] ? u"TRUE" : u"FALSE");
                     }
                 }
                 break;
@@ -294,7 +324,9 @@ public:
             }
         }
         if (inSheet)
-            flushSheet(sheet);
+            flushSheet(sheet, sheetName);
+        if (m_table)
+            m_table->truncated = m_tableTruncated;
         return Status::Ok;
     }
 
@@ -304,6 +336,45 @@ private:
         std::string name;
         bool worksheet;
     };
+
+    bool isFull() const
+    {
+        return (m_out && m_out->full()) || (m_table && m_tableTruncated);
+    }
+
+    void readFormat(std::string_view data)
+    {
+        if (data.size() < 3)
+            return;
+        const std::uint16_t fmtId = u16(data, 0);
+        std::u16string code;
+        if (m_biff8) {
+            code = label(data.substr(2));
+        } else {
+            const std::uint8_t count = static_cast<std::uint8_t>(data[2]);
+            code = decodeCodePage(data.substr(3, std::min<std::size_t>(count, data.size() - 3)), m_codePage);
+        }
+        m_customFormats[fmtId] = excelDateKindForFormat(utf16ToUtf8(code));
+    }
+
+    ExcelDateKind dateKindForXf(std::uint16_t xf) const
+    {
+        if (!m_table || xf >= m_xfFormatIds.size())
+            return ExcelDateKind::None;
+        const std::uint16_t fmtId = m_xfFormatIds[xf];
+        if (const auto it = m_customFormats.find(fmtId); it != m_customFormats.end())
+            return it->second;
+        return builtInExcelDateKind(fmtId);
+    }
+
+    std::u16string formatNumeric(double v, std::uint16_t xf) const
+    {
+        if (const ExcelDateKind kind = dateKindForXf(xf); kind != ExcelDateKind::None) {
+            if (auto formatted = formatExcelDate(v, m_date1904, kind))
+                return std::u16string(formatted->begin(), formatted->end());
+        }
+        return number(v);
+    }
 
     // A string of a cell or a sheet name: BIFF8's XLUnicodeString (16-bit
     // length, flags, characters) or BIFF5's (16-bit length, bytes).
@@ -382,36 +453,103 @@ private:
             m_cells.push_back({row, col, std::move(text)});
     }
 
-    void flushSheet(std::uint16_t sheet)
+    void flushSheet(std::uint16_t sheet, const std::string& sheetName)
     {
         std::stable_sort(m_cells.begin(), m_cells.end(),
             [](const Cell& a, const Cell& b) { return a.row != b.row ? a.row < b.row : a.col < b.col; });
-        std::uint32_t row = UINT32_MAX;
-        for (Cell& c : m_cells) {
-            if (c.text.empty())
-                continue;
-            for (char16_t& u : c.text) {
-                if (u == '\n' || u == '\r' || u == '\t')
-                    u = ' ';
+        if (m_out) {
+            std::uint32_t row = UINT32_MAX;
+            for (Cell& c : m_cells) {
+                if (c.text.empty())
+                    continue;
+                for (char16_t& u : c.text) {
+                    if (u == '\n' || u == '\r' || u == '\t')
+                        u = ' ';
+                }
+                if (c.row != row) {
+                    row = c.row;
+                    m_out->place(PlaceKind::Row, row + 1, sheet);
+                } else {
+                    m_out->tab();
+                }
+                m_out->put(c.text);
             }
-            if (c.row != row) {
-                row = c.row;
-                m_out.place(PlaceKind::Row, row + 1, sheet);
-            } else {
-                m_out.tab();
+            m_out->newline();
+        } else if (m_table && !m_tableTruncated && m_table->sheets.size() < tableproto::kMaxSheets) {
+            if (m_tableTextBytes + sheetName.size() > m_maxTableText) {
+                m_tableTruncated = true;
+                m_cells.clear();
+                return;
             }
-            m_out.put(c.text);
+            tableproto::Sheet outSheet;
+            outSheet.name = sheetName;
+            m_tableTextBytes += outSheet.name.size();
+            std::uint32_t currentRowNum = UINT32_MAX;
+            tableproto::Row currentRow;
+            const auto commitRow = [&] {
+                if (currentRow.cells.empty())
+                    return;
+                std::size_t rowBytes = 0;
+                for (const auto& cell : currentRow.cells)
+                    rowBytes += cell.text.size();
+                if (m_tableRows + 1 > tableproto::kMaxRows
+                    || m_tableCells + currentRow.cells.size() > tableproto::kMaxCells
+                    || m_tableTextBytes + rowBytes > m_maxTableText) {
+                    m_tableTruncated = true;
+                    currentRow.cells.clear();
+                    return;
+                }
+                const std::uint16_t lastCol = static_cast<std::uint16_t>(currentRow.cells.back().col + 1);
+                if (lastCol > outSheet.maxCol)
+                    outSheet.maxCol = lastCol;
+                ++m_tableRows;
+                m_tableCells += static_cast<std::uint32_t>(currentRow.cells.size());
+                m_tableTextBytes += rowBytes;
+                outSheet.rows.push_back(std::move(currentRow));
+                currentRow = {};
+            };
+            for (const Cell& c : m_cells) {
+                if (m_tableTruncated || c.text.empty() || c.col > tableproto::kMaxCol)
+                    continue;
+                std::string text = cleanCellText(utf16ToUtf8(c.text));
+                if (text.empty())
+                    continue;
+                const std::uint32_t rowNum = c.row + 1;
+                if (rowNum != currentRowNum) {
+                    commitRow();
+                    if (m_tableTruncated)
+                        break;
+                    currentRowNum = rowNum;
+                    currentRow = {};
+                    currentRow.number = rowNum;
+                }
+                if (!currentRow.cells.empty() && currentRow.cells.back().col == c.col)
+                    currentRow.cells.back().text = std::move(text);
+                else
+                    currentRow.cells.push_back({c.col, std::move(text)});
+            }
+            if (!m_tableTruncated)
+                commitRow();
+            m_table->sheets.push_back(std::move(outSheet));
         }
-        m_out.newline();
         m_cells.clear();
     }
 
     std::string_view m_stream;
-    Writer& m_out;
+    Writer* m_out = nullptr;
+    tableproto::Workbook* m_table = nullptr;
+    std::size_t m_maxTableText = tableproto::kMaxTextBytes;
+    std::uint32_t m_tableRows = 0;
+    std::uint32_t m_tableCells = 0;
+    std::size_t m_tableTextBytes = 0;
+    bool m_tableTruncated = false;
     unsigned m_codePage;
     bool m_biff8 = true;
+    bool m_date1904 = false;
     std::vector<SheetInfo> m_sheets;
     std::vector<std::u16string> m_strings;
+    std::vector<std::uint16_t> m_xfFormatIds;
+    std::unordered_map<std::uint16_t, ExcelDateKind> m_customFormats;
     std::vector<Cell> m_cells;
 };
 
@@ -422,7 +560,23 @@ Status extractXls(Cfb& cfb, Writer& out, unsigned codePage)
     std::string stream;
     if (!cfb.read(u"Workbook", stream, kMaxStream) && !cfb.read(u"Book", stream, kMaxStream))
         return Status::Broken;
-    return Workbook(stream, out, codePage).read();
+    return Workbook(stream, &out, nullptr, 0, codePage).read();
+}
+
+Status extractXlsTable(Cfb& cfb, unsigned codePage, const Options& options, tableproto::Workbook& out)
+{
+    out = {};
+    std::string stream;
+    if (!cfb.read(u"Workbook", stream, kMaxStream) && !cfb.read(u"Book", stream, kMaxStream))
+        return Status::Broken;
+    const Status st = Workbook(stream, nullptr, &out, options.maxText, codePage).read();
+    if (st != Status::Ok)
+        return st;
+    for (const auto& s : out.sheets) {
+        if (!s.rows.empty())
+            return Status::Ok;
+    }
+    return Status::NoText;
 }
 
 } // namespace ws::extract

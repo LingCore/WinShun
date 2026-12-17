@@ -2,6 +2,7 @@
 
 #include "ContentDetails.h"
 #include "ContentReport.h"
+#include "ContentTable.h"
 #include "FilePreview.h"
 #include "SearchEngine.h"
 
@@ -54,6 +55,16 @@ class ContentPane final : public QObject {
     QML_UNCREATABLE("Provided by the launcher")
     Q_PROPERTY(bool opened READ opened WRITE setOpened NOTIFY preferencesChanged FINAL)
     Q_PROPERTY(int preferredWidth READ preferredWidth WRITE setPreferredWidth NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(int preferredHeight READ preferredHeight WRITE setPreferredHeight NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(bool focused READ focused WRITE setFocused NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(int fontScale READ fontScale WRITE setFontScale NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(bool tabular READ tabular NOTIFY changed FINAL)
+    Q_PROPERTY(bool hasTable READ hasTable NOTIFY changed FINAL)
+    Q_PROPERTY(bool tableMode READ tableMode WRITE setTableMode NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(bool copyWithHeader READ copyWithHeader WRITE setCopyWithHeader NOTIFY preferencesChanged FINAL)
+    Q_PROPERTY(QString copyFeedback READ copyFeedback NOTIFY copyFeedbackChanged FINAL)
+    Q_PROPERTY(bool wordWrap READ wordWrap WRITE setWordWrap NOTIFY changed FINAL)
     Q_PROPERTY(int tab READ tab WRITE setTab NOTIFY preferencesChanged FINAL)
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY changed FINAL)
@@ -67,6 +78,8 @@ class ContentPane final : public QObject {
     Q_PROPERTY(int context READ context WRITE setContext NOTIFY changed FINAL)
     Q_PROPERTY(QAbstractItemModel* hits READ hits CONSTANT FINAL)
     Q_PROPERTY(QAbstractItemModel* textLines READ textLines CONSTANT FINAL)
+    Q_PROPERTY(ws::ContentTableModel* hitTable READ hitTable CONSTANT FINAL)
+    Q_PROPERTY(ws::ContentTableModel* textTable READ textTable CONSTANT FINAL)
     Q_PROPERTY(QString summary READ summary NOTIFY summaryChanged FINAL)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY summaryChanged FINAL)
     Q_PROPERTY(bool reporting READ reporting NOTIFY reportChanged FINAL)
@@ -109,6 +122,27 @@ public:
     void setOpened(bool value);
     int preferredWidth() const { return m_width; }
     void setPreferredWidth(int value);
+    int preferredHeight() const { return m_height; }
+    void setPreferredHeight(int value);
+    QString layout() const { return m_layout; }
+    void setLayout(const QString& value);
+    Q_INVOKABLE void toggleLayout();
+    bool focused() const { return m_focused; }
+    void setFocused(bool value);
+    Q_INVOKABLE void toggleFocused();
+    int fontScale() const { return m_fontScale; }
+    void setFontScale(int value);
+    Q_INVOKABLE void adjustFontScale(int delta);
+    bool tabular() const;
+    bool hasTable() const;
+    bool tableMode() const { return m_tableMode; }
+    void setTableMode(bool value);
+    Q_INVOKABLE void toggleTableMode();
+    bool copyWithHeader() const { return m_copyWithHeader; }
+    void setCopyWithHeader(bool value);
+    QString copyFeedback() const { return m_copyFeedback; }
+    bool wordWrap() const;
+    void setWordWrap(bool value);
     int tab() const { return m_tab; }
     void setTab(int value);
     bool active() const { return m_active; }
@@ -126,6 +160,8 @@ public:
     void setContext(int value);
     QAbstractItemModel* hits() { return &m_hits; }
     QAbstractItemModel* textLines() { return &m_text; }
+    ContentTableModel* hitTable() { return &m_hitTable; }
+    ContentTableModel* textTable() { return &m_textTable; }
     QString summary() const { return m_summary; }
     QVariantList groups() const { auto out = m_countGroups; out.append(m_groups); return out; }
     bool reporting() const { return m_reporting; }
@@ -157,6 +193,12 @@ public:
     Q_INVOKABLE void openCurrent();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void copyText(bool matchesOnly);
+    Q_INVOKABLE void copyTableCell(int row, int col, bool textView = false);
+    Q_INVOKABLE void copyTableRow(int row, bool textView = false, bool withHeader = false);
+    Q_INVOKABLE void copyTableColumn(int col, bool textView = false);
+    Q_INVOKABLE void setTableHeaderRow(int sheetIndex, int rowNumber);
+    Q_INVOKABLE void selectTableCell(int row, int col, bool textView = false);
+    Q_INVOKABLE void activateTableRow(int row, bool textView = false);
     Q_INVOKABLE void prepareReport(bool selectedOnly, bool allFiles, bool includeFiles, bool includeMatches, bool context);
     Q_INVOKABLE void setReportOptions(int scope, bool includeFiles, bool includeMatches, bool context);
     Q_INVOKABLE void cancelReport();
@@ -180,7 +222,9 @@ signals:
     void changed();
     void summaryChanged();
     void reportChanged();
+    void copyFeedbackChanged();
     void positionRequested(int hitRow, int textRow);
+    void tableCellRequested(int hitRow, int textRow, int hitCol, int textCol);
     // `key`: the Subject's, whose row it is (a plugin's opens as its permissions allow).
     void openRequested(const QString& key, const QString& path, int line);
 private:
@@ -188,6 +232,7 @@ private:
     void schedule();
     void load();
     void showRows();
+    void flashCopyFeedback(const QString& text);
     void savePreferences();
     void buildReport(SearchResults files, bool full, bool complete, bool includeFiles, bool includeMatches, bool context);
     void startPreview();
@@ -196,6 +241,16 @@ private:
     bool m_opened = true;
     bool m_active = false;
     int m_width = 420;
+    int m_height = 420;
+    QString m_layout = QStringLiteral("right");
+    bool m_focused = false;
+    int m_fontScale = 100;
+    bool m_wrapText = true;
+    bool m_wrapTable = false;
+    bool m_tableMode = true;
+    bool m_copyWithHeader = true;
+    QString m_copyFeedback;
+    QTimer m_copyFeedbackTimer;
     int m_tab = 1;
     int m_sheet = -1;
     int m_context = 1;
@@ -207,6 +262,10 @@ private:
     std::vector<bool> m_enabled;
     contentdetails::Filter m_filter;
     ContentLines m_hits, m_text;
+    ContentTableModel m_hitTable, m_textTable;
+    std::shared_ptr<const tableproto::Workbook> m_workbook;
+    QHash<int, int> m_headerOverrides;
+    QHash<int, int> m_userColWidths;
     std::shared_ptr<const contentdetails::Matches> m_matches;
     contentdetails::Rows m_rows;
     int m_current = -1;

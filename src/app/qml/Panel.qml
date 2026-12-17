@@ -24,7 +24,7 @@ Item {
     // The pointer is on the rows: the list stays as it is under it (Launcher.pointerOnRows).
     readonly property bool pointerOnRows: launcher.gallery ? gallery.pointerOnRows : listHover.hovered
     readonly property alias searchBar: bar
-    readonly property int rowHeight: launcher.gallery ? gallery.cellHeight : Theme.panelRowHeight
+    readonly property int rowHeight: launcher.gallery ? gallery.cellHeight : narrowList ? Math.max(Theme.panelRowHeight + 12, 46) : Theme.panelRowHeight
     readonly property int gridColumns: launcher.gallery ? gallery.columns : 1
     // The rows are the last query's while a slow search has found nothing yet (Main.qml's dimRows).
     property bool dimmed: false
@@ -164,19 +164,46 @@ Item {
     signal rowPreviewRequested(int index)
     signal rowHoverMoved(int index, point globalPos)
 
-    readonly property int sidebarWidth: launcher.panelSidebarVisible && !filtersOnTop ? 176 : 0
     readonly property bool contentMode: launcher.scope === Launcher.Content
     readonly property bool detailsVisible: contentMode && launcher.contentPane.opened
     readonly property bool paneVisible: detailsVisible || launcher.panelPreviewOpen
-    readonly property bool compactDetails: width - sidebarWidth < 720
+    readonly property int normalSidebarWidth: launcher.panelSidebarVisible && !filtersOnTop ? 176 : 0
+    readonly property bool compactDetails: width - normalSidebarWidth < 720
+    readonly property bool focusDetails: detailsVisible && !launcher.panelPreviewOpen && !compactDetails && launcher.contentPane.focused
+    readonly property bool bottomDetails: detailsVisible && !launcher.panelPreviewOpen && !compactDetails && !focusDetails && launcher.contentPane.layout === "bottom"
+    readonly property bool sideDetails: paneVisible && !compactDetails && !focusDetails && !bottomDetails
+    readonly property int sidebarWidth: focusDetails ? 0 : normalSidebarWidth
     property real draggedPaneWidth: 0
-    readonly property real paneWidth: compactDetails ? width
-        : Math.min(Math.max(320, draggedPaneWidth > 0 ? draggedPaneWidth : launcher.contentPane.preferredWidth), width - sidebarWidth - 340)
+    readonly property real paneWidth: compactDetails || focusDetails ? width
+        : Math.min(Math.max(320, draggedPaneWidth > 0 ? draggedPaneWidth : launcher.contentPane.preferredWidth),
+                   Math.max(320, width - sidebarWidth - 180))
+    property real draggedPaneHeight: 0
+    readonly property real verticalBudget: Math.max(300, footer.y - (filterTop.y + filterTop.height))
+    readonly property real paneHeight: Math.min(
+        Math.max(180, draggedPaneHeight > 0 ? draggedPaneHeight : launcher.contentPane.preferredHeight),
+        Math.max(180, verticalBudget - 120))
+    readonly property bool narrowList: contentMode && sideDetails && !launcher.gallery && list.width > 0 && list.width < 280
+    function stepResult(delta) {
+        const count = launcher.results.count
+        if (count <= 0)
+            return
+        const current = view.currentIndex >= 0 ? view.currentIndex : 0
+        const next = Math.max(0, Math.min(count - 1, current + delta))
+        if (next !== view.currentIndex) {
+            view.currentIndex = next
+            launcher.chooseRow(next)
+        }
+    }
     function handleContentKey(event) {
         const digit = SearchKeys.shiftDigit(event)
         if (contentMode && digit > 0) {
             launcher.contentPane.opened = true
             launcher.contentPane.tab = digit - 1
+            event.accepted = true
+            return true
+        }
+        if (focusDetails && event.key === Qt.Key_Escape && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier) {
+            launcher.contentPane.focused = false
             event.accepted = true
             return true
         }
@@ -189,7 +216,11 @@ Item {
     }
     Item {
         id: resultsBoundary
-        x: panel.paneVisible && !panel.compactDetails ? panel.width - panel.paneWidth - 6 : panel.width
+        x: panel.sideDetails ? panel.width - panel.paneWidth - 6 : panel.width
+    }
+    Item {
+        id: resultsBottomBoundary
+        y: panel.bottomDetails ? footer.y - panel.paneHeight - 6 : footer.y
     }
     readonly property var columnSpecs: launcher.panelColumns.visibleColumns
     property string resizingColumn: ""
@@ -835,7 +866,7 @@ Item {
     Item {
         id: sidebar
         objectName: "panelSidebar"
-        visible: panel.launcher.panelSidebarVisible && !panel.filtersOnTop && !(panel.paneVisible && panel.compactDetails)
+        visible: panel.launcher.panelSidebarVisible && !panel.filtersOnTop && !(panel.paneVisible && panel.compactDetails) && !panel.focusDetails
         anchors.top: topDivider.bottom
         anchors.bottom: footer.top
         width: panel.sidebarWidth
@@ -1318,7 +1349,7 @@ Item {
         clip: true
 
         Repeater {
-            model: panel.columnSpecs
+            model: panel.narrowList ? [] : panel.columnSpecs
             delegate: Header {
                 required property var modelData
                 required property int index
@@ -1333,6 +1364,19 @@ Item {
                 alignRight: modelData.id === "size"
                 showSeparator: index < panel.columnSpecs.length - 1 || horizontalScroll.visible
             }
+        }
+        Text {
+            objectName: "narrowListHeader"
+            visible: panel.narrowList
+            x: 12
+            width: Math.max(0, parent.width - 24)
+            y: panel.onPixel((parent.height - height) / 2)
+            text: qsTr("命中文件 (%1)").arg(panel.launcher.results.count)
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.subtext
+            font.pixelSize: Theme.uiBody
+            font.weight: Theme.fontStrong
         }
 
         Rectangle {
@@ -1392,7 +1436,7 @@ Item {
             }
         }
         reuseItems: true
-        contentWidth: Math.max(width, panel.columnsWidth)
+        contentWidth: panel.narrowList ? width : Math.max(width, panel.columnsWidth)
         flickableDirection: Flickable.AutoFlickIfNeeded
         // Shown only while the columns are wider than the list. Not left to
         // the policy: Controls keeps the bar itself visible and fades its own
@@ -1400,7 +1444,7 @@ Item {
         ScrollBar.horizontal: ScrollBar {
             id: horizontalScroll
             objectName: "panelColumnsScrollBar"
-            visible: panel.columnsWidth > list.width
+            visible: !panel.narrowList && panel.columnsWidth > list.width
             height: 8
             contentItem: Rectangle { implicitHeight: 6; radius: Theme.pillRadius(height); color: Theme.faint }
         }
@@ -1435,7 +1479,8 @@ Item {
         delegate: PanelRow {
             id: panelRow
             width: list.contentWidth
-            height: Theme.panelRowHeight
+            height: panel.narrowList ? Math.max(Theme.panelRowHeight + 12, 46) : Theme.panelRowHeight
+            narrowMode: panel.narrowList
             columns: panel.columnSpecs
             columnLayout: panel.columnLayout
             nameTip: panel.nameTip
@@ -1619,7 +1664,7 @@ Item {
         anchors.leftMargin: 12
         anchors.right: resultsBoundary.left
         anchors.rightMargin: 12
-        anchors.bottom: footer.top
+        anchors.bottom: resultsBottomBoundary.top
 
         Text {
             anchors.left: parent.left
@@ -1691,21 +1736,30 @@ Item {
         width: 6
         anchors.top: filterTop.bottom
         anchors.bottom: footer.top
-        visible: panel.paneVisible && !panel.compactDetails
+        visible: panel.sideDetails
         cursorShape: Qt.SizeHorCursor
         hoverEnabled: true
         preventStealing: true
         activeFocusOnTab: true
         Accessible.role: Accessible.Separator
-        Accessible.name: qsTr("内容详情宽度，左右方向键调整")
+        Accessible.name: qsTr("内容详情宽度，左右方向键调整，双击快速切换宽视野")
         property real startX: 0
         property real startWidth: 0
         onPressed: mouse => { startX = mapToGlobal(mouse.x, mouse.y).x; startWidth = panel.paneWidth }
         onPositionChanged: mouse => {
-            if (pressed) panel.draggedPaneWidth = Math.max(320, startWidth + startX - mapToGlobal(mouse.x, mouse.y).x)
+            if (pressed) {
+                const most = Math.max(320, panel.width - panel.sidebarWidth - 180)
+                panel.draggedPaneWidth = Math.max(320, Math.min(most, startWidth + startX - mapToGlobal(mouse.x, mouse.y).x))
+            }
         }
         onReleased: { panel.launcher.contentPane.preferredWidth = panel.paneWidth; panel.draggedPaneWidth = 0 }
         onCanceled: panel.draggedPaneWidth = 0
+        onDoubleClicked: {
+            const avail = Math.max(320, panel.width - panel.sidebarWidth - 180)
+            const wide = Math.round(avail * 0.92)
+            panel.launcher.contentPane.preferredWidth = panel.paneWidth >= wide - 24 ? 420 : wide
+            panel.draggedPaneWidth = 0
+        }
         Keys.onLeftPressed: panel.launcher.contentPane.preferredWidth = panel.paneWidth + 24
         Keys.onRightPressed: panel.launcher.contentPane.preferredWidth = panel.paneWidth - 24
         Rectangle {
@@ -1715,22 +1769,72 @@ Item {
             color: paneResize.containsMouse || paneResize.pressed || paneResize.activeFocus ? Theme.accent : Theme.divider
         }
     }
+    MouseArea {
+        id: paneResizeBottom
+        objectName: "contentPaneResizeBottom"
+        x: sidebar.visible ? sidebar.width + Theme.edge(panel.dpr) : 0
+        width: Math.max(0, panel.width - x)
+        y: resultsBottomBoundary.y
+        height: 6
+        visible: panel.bottomDetails
+        cursorShape: Qt.SizeVerCursor
+        hoverEnabled: true
+        preventStealing: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Separator
+        Accessible.name: qsTr("内容详情高度，上下方向键调整")
+        property real startY: 0
+        property real startHeight: 0
+        onPressed: mouse => { startY = mapToGlobal(mouse.x, mouse.y).y; startHeight = panel.paneHeight }
+        onPositionChanged: mouse => {
+            if (pressed) {
+                const most = Math.max(180, panel.verticalBudget - 120)
+                panel.draggedPaneHeight = Math.max(180, Math.min(most, startHeight + startY - mapToGlobal(mouse.x, mouse.y).y))
+            }
+        }
+        onReleased: { panel.launcher.contentPane.preferredHeight = panel.paneHeight; panel.draggedPaneHeight = 0 }
+        onCanceled: panel.draggedPaneHeight = 0
+        onDoubleClicked: {
+            const tall = Math.round(Math.max(180, panel.verticalBudget * 0.65))
+            panel.launcher.contentPane.preferredHeight = panel.paneHeight >= tall - 24 ? 320 : tall
+            panel.draggedPaneHeight = 0
+        }
+        Keys.onUpPressed: panel.launcher.contentPane.preferredHeight = panel.paneHeight + 24
+        Keys.onDownPressed: panel.launcher.contentPane.preferredHeight = panel.paneHeight - 24
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            height: paneResizeBottom.containsMouse || paneResizeBottom.pressed || paneResizeBottom.activeFocus ? 2 : Theme.edge(panel.dpr)
+            color: paneResizeBottom.containsMouse || paneResizeBottom.pressed || paneResizeBottom.activeFocus ? Theme.accent : Theme.divider
+        }
+    }
     Loader {
         id: details
-        anchors.right: parent.right
-        anchors.top: filterTop.bottom
-        anchors.bottom: footer.top
-        width: panel.paneWidth
+        x: panel.compactDetails || panel.focusDetails ? 0
+            : panel.bottomDetails ? (sidebar.visible ? sidebar.width + Theme.edge(panel.dpr) : 0)
+            : panel.width - panel.paneWidth
+        y: panel.bottomDetails ? resultsBottomBoundary.y + 6 : filterTop.y + filterTop.height
+        width: panel.compactDetails || panel.focusDetails ? panel.width
+            : panel.bottomDetails ? Math.max(0, panel.width - x)
+            : panel.paneWidth
+        height: panel.bottomDetails ? panel.paneHeight : Math.max(0, footer.y - y)
         active: panel.paneVisible
         visible: active
         onXChanged: panel.launcher.contentPane.movePreview()
+        onYChanged: panel.launcher.contentPane.movePreview()
+        onWidthChanged: panel.launcher.contentPane.movePreview()
+        onHeightChanged: panel.launcher.contentPane.movePreview()
         sourceComponent: ContentPaneView {
             dpr: panel.dpr
             pane: panel.launcher.contentPane
             launcher: panel.launcher
             compact: panel.compactDetails
+            focused: panel.focusDetails
             previewOnly: panel.launcher.panelPreviewOpen
+            resultIndex: panel.view.currentIndex
+            resultCount: panel.launcher.results.count
             onSearchFocusRequested: panel.searchBar.focusAtEnd()
+            onStepResultRequested: delta => panel.stepResult(delta)
         }
     }
     Footer {

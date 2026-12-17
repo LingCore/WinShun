@@ -13,7 +13,10 @@
 // rar...): `maxText` is then the time it may take, in milliseconds, and the
 // payload an ArchiveProtocol.h list; the status says what became of it (Ok:
 // listed, though perhaps not all; Encrypted: its names need a password;
-// Unsupported: not an archive it reads; Broken: damaged from its start). Qt-free.
+// Unsupported: not an archive it reads; Broken: damaged from its start). A
+// request with kTableMagic asks for a spreadsheet's sparse cells in their real
+// columns (TableProtocol.h, for the content pane's table preview): `maxText` is
+// the text-byte cap. Qt-free.
 
 #include <cstdint>
 
@@ -24,6 +27,7 @@ inline constexpr std::uint32_t kResponseMagic = 0x53525857; // "WXRS"
 inline constexpr std::uint32_t kReadyMagic = 0x59525857; // "WXRY"
 inline constexpr std::uint32_t kRenderMagic = 0x50525857; // "WXRP": a Request for a picture
 inline constexpr std::uint32_t kListMagic = 0x534C5857; // "WXLS": a Request for the members of an archive
+inline constexpr std::uint32_t kTableMagic = 0x42545857; // "WXTB": a Request for structured spreadsheet cells
 
 enum class Status : std::uint8_t {
     Ok, // text found

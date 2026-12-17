@@ -11,13 +11,17 @@ Rectangle {
     required property ContentPane pane
     required property Launcher launcher
     property bool compact: false
+    property bool focused: false
     property bool previewOnly: false
+    property int resultIndex: -1
+    property int resultCount: 0
     property int hoveredTab: -1
     property int pressedTab: -1
     signal searchFocusRequested()
+    signal stepResultRequested(int delta)
     // Beside the rows it may be the window's own surface (liquid's glass);
-    // over them (compact) it has to hide them.
-    color: !root.compact && Theme.tok("paneClear", false) ? "transparent" : Theme.background
+    // over them (compact or focused) it has to hide them.
+    color: !root.compact && !root.focused && Theme.tok("paneClear", false) ? "transparent" : Theme.background
     objectName: "contentPaneView"
 
     function handleKey(event) {
@@ -33,6 +37,8 @@ Rectangle {
         } else if (event.key === Qt.Key_F && mods === Qt.ControlModifier) {
             pane.tab = 1
             Qt.callLater(() => { if (page.status === Loader.Ready && page.item.focusFilter) page.item.focusFilter() })
+        } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && mods === Qt.AltModifier && root.resultCount > 1) {
+            root.stepResultRequested(event.key === Qt.Key_Up ? -1 : 1)
         } else return false
         event.accepted = true
         return true
@@ -40,6 +46,11 @@ Rectangle {
     Keys.onPressed: event => {
         if (root.handleKey(event)) return
         if (event.key === Qt.Key_Escape) {
+            if (root.focused) {
+                root.pane.focused = false
+                event.accepted = true
+                return
+            }
             if (root.previewOnly)
                 root.launcher.closePanelPreview()
             root.searchFocusRequested()
@@ -51,7 +62,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        enabled: root.compact
+        enabled: root.compact || root.focused
         acceptedButtons: Qt.AllButtons
         onWheel: wheel => { wheel.accepted = true }
     }
@@ -62,7 +73,54 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: 10
-            spacing: 6
+            spacing: 4
+            RowLayout {
+                objectName: "contentPaneFileNav"
+                visible: (root.focused || root.compact) && !root.previewOnly && root.resultCount > 1 && root.pane.tab > 0 && root.pane.tab < 4
+                spacing: 2
+                FlatButton {
+                    id: prevFileBtn
+                    objectName: "contentPanePrevFile"
+                    dpr: root.pixelRatio
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    flat: true
+                    glyph: "ph:caret-left"
+                    glyphSize: 14
+                    enabled: root.resultIndex > 0
+                    onClicked: { fileNavTip.dismiss(); root.stepResultRequested(-1) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("上一个命中文件，Alt+↑")
+                }
+                Text {
+                    text: (root.resultIndex >= 0 ? root.resultIndex + 1 : 0) + "/" + root.resultCount
+                    textFormat: Text.PlainText
+                    color: Theme.subtext
+                    font.pixelSize: Theme.uiCaption
+                    font.features: ({ "tnum": 1 })
+                }
+                FlatButton {
+                    id: nextFileBtn
+                    objectName: "contentPaneNextFile"
+                    dpr: root.pixelRatio
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    flat: true
+                    glyph: "ph:caret-right"
+                    glyphSize: 14
+                    enabled: root.resultIndex >= 0 && root.resultIndex + 1 < root.resultCount
+                    onClicked: { fileNavTip.dismiss(); root.stepResultRequested(1) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("下一个命中文件，Alt+↓")
+                }
+                HoverTip {
+                    id: fileNavTip
+                    dpr: root.pixelRatio
+                    target: prevFileBtn.hovered ? prevFileBtn : nextFileBtn.hovered ? nextFileBtn : null
+                    text: prevFileBtn.hovered ? qsTr("上一个命中文件") : qsTr("下一个命中文件")
+                    shortcut: prevFileBtn.hovered ? "Alt+↑" : "Alt+↓"
+                }
+            }
             Text {
                 Layout.fillWidth: true
                 text: root.previewOnly ? (root.pane.filePreview.name || qsTr("预览"))
@@ -73,6 +131,43 @@ Rectangle {
                 color: Theme.text
                 font.pixelSize: Theme.uiBody
                 font.weight: Theme.fontStrong
+            }
+            FlatButton {
+                id: layoutBtn
+                objectName: "contentPaneLayoutToggle"
+                dpr: root.pixelRatio
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
+                flat: true
+                visible: !root.previewOnly && !root.compact && !root.focused
+                glyph: root.pane.layout === "bottom" ? "ph:split-horizontal" : "ph:split-vertical"
+                glyphSize: 16
+                onClicked: { headerBtnTip.dismiss(); root.pane.toggleLayout() }
+                Accessible.role: Accessible.Button
+                Accessible.name: root.pane.layout === "bottom" ? qsTr("切换为左右分栏") : qsTr("切换为上下分栏")
+            }
+            FlatButton {
+                id: focusBtn
+                objectName: "contentPaneFocusToggle"
+                dpr: root.pixelRatio
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
+                flat: true
+                highlighted: root.focused
+                visible: !root.previewOnly && !root.compact
+                glyph: root.focused ? "ph:corners-in" : "ph:corners-out"
+                glyphSize: 16
+                onClicked: { headerBtnTip.dismiss(); root.pane.toggleFocused() }
+                Accessible.role: Accessible.Button
+                Accessible.name: root.focused ? qsTr("退出专注预览") : qsTr("专注预览（铺满结果区）")
+            }
+            HoverTip {
+                id: headerBtnTip
+                dpr: root.pixelRatio
+                target: layoutBtn.hovered ? layoutBtn : focusBtn.hovered ? focusBtn : null
+                text: layoutBtn.hovered
+                    ? (root.pane.layout === "bottom" ? qsTr("切换为左右分栏") : qsTr("切换为上下分栏，看宽表格更宽敞"))
+                    : (root.focused ? qsTr("退出专注预览（Esc）") : qsTr("专注预览（铺满结果区，Alt+↑/↓ 切换文件）"))
             }
             FlatButton {
                 dpr: root.pixelRatio
@@ -178,8 +273,8 @@ Rectangle {
         }
     }
     Component { id: summaryPage; ContentSummaryView { pane: root.pane; launcher: root.launcher } }
-    Component { id: hitsPage; ContentMatchesView { pane: root.pane; dpr: root.pixelRatio } }
-    Component { id: textPage; ContentMatchesView { pane: root.pane; textView: true; dpr: root.pixelRatio } }
+    Component { id: hitsPage; ContentMatchesView { pane: root.pane; launcher: root.launcher; dpr: root.pixelRatio } }
+    Component { id: textPage; ContentMatchesView { pane: root.pane; launcher: root.launcher; textView: true; dpr: root.pixelRatio } }
     Component { id: previewPage; ContentPreviewView { pane: root.pane; dpr: root.pixelRatio } }
     Component { id: reportPage; ContentReportView { pane: root.pane; dpr: root.pixelRatio } }
 }

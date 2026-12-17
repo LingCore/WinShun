@@ -44,16 +44,17 @@ Item {
     required property bool favorite
     required property bool recent
     // Where the columns start and how wide they are (Panel.qml's header).
+    property bool narrowMode: false
     property var columns: []
     property var columnLayout: ({})
     function columnX(id) { return columnLayout[id] ? columnLayout[id].x + 12 : 0 }
     function columnWidth(id) { return columnLayout[id] ? columnLayout[id].width - 24 : 0 }
-    readonly property real nameX: columnX("name")
-    readonly property real pathX: columnX("path")
-    readonly property real nameWidth: columnWidth("name")
-    readonly property real pathWidth: columnWidth("path")
-    readonly property real matchX: columnX("match")
-    readonly property real matchWidth: columnWidth("match")
+    readonly property real nameX: narrowMode ? 12 : columnX("name")
+    readonly property real pathX: narrowMode ? 0 : columnX("path")
+    readonly property real nameWidth: narrowMode ? Math.max(0, row.width - 24) : columnWidth("name")
+    readonly property real pathWidth: narrowMode ? 0 : columnWidth("path")
+    readonly property real matchX: narrowMode ? 0 : columnX("match")
+    readonly property real matchWidth: narrowMode ? 0 : columnWidth("match")
     property NameTip nameTip: null // the window's tip for a name or folder cut short
 
     readonly property bool current: ListView.isCurrentItem
@@ -92,9 +93,11 @@ Item {
     }
     readonly property bool nameCut: title.truncated || cut(title.text, name)
     readonly property bool folderCut: pathWidth > 0 && folderText.truncated
-    readonly property bool wantsTip: nameTip !== null && (nameCut || folderCut) && area.containsMouse && !area.pressed
-                                     && ((area.mouseX >= nameX && area.mouseX < nameX + nameWidth)
-                                         || (area.mouseX >= pathX && area.mouseX < pathX + pathWidth))
+    readonly property bool wantsTip: nameTip !== null && area.containsMouse && !area.pressed
+                                     && (narrowMode ? (nameCut || folder.length > 0)
+                                                    : ((nameCut || folderCut)
+                                                       && ((area.mouseX >= nameX && area.mouseX < nameX + nameWidth)
+                                                           || (area.mouseX >= pathX && area.mouseX < pathX + pathWidth))))
     onWantsTipChanged: offerTip()
     function offerTip() {
         if (!nameTip)
@@ -190,7 +193,7 @@ Item {
         id: title
         x: row.nameX + 28
         width: Math.max(0, row.nameWidth - 28)
-        y: row.onPixel((row.height - height) / 2)
+        y: row.narrowMode ? row.onPixel(row.height / 2 - height) : row.onPixel((row.height - height) / 2)
         opacity: row.offline || row.missing ? 0.6 : 1
         readonly property string renderedText: row.results && !row.isApp // the end kept, matches or none (see ResultRow)
               ? row.results.elidedHtml(row.name, row.nameMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
@@ -201,6 +204,24 @@ Item {
         maximumLineCount: 1
         color: Theme.text
         font.pixelSize: Theme.uiTitle
+        font.preferTypoLineMetrics: row.narrowMode
+    }
+    Text { // compact subtitle in narrow file list mode: location + parent folder
+        id: narrowSub
+        objectName: "panelNarrowSub"
+        visible: row.narrowMode && text.length > 0
+        x: row.nameX + 28
+        width: Math.max(0, row.nameWidth - 28)
+        y: row.onPixel(row.height / 2 + 2)
+        text: row.location.length > 0
+            ? (row.folderName.length > 0 ? row.location + " · " + row.folderName : row.location)
+            : row.folderName
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        color: Theme.faint
+        font.pixelSize: Theme.uiCaption
+        font.preferTypoLineMetrics: true
     }
 
     // The folder (an app: its origin), always from its start and cut off at its end, whatever was
@@ -259,7 +280,7 @@ Item {
         delegate: Text {
             required property var modelData
             readonly property string columnId: modelData.id
-            visible: columnId !== "name" && columnId !== "path" && columnId !== "match"
+            visible: !row.narrowMode && columnId !== "name" && columnId !== "path" && columnId !== "match"
             x: row.columnX(columnId)
             width: Math.max(0, row.columnWidth(columnId))
             y: row.onPixel((row.height - height) / 2)
