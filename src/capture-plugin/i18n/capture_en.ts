@@ -1774,8 +1774,8 @@
         <translation>Pin image shortcut</translation>
     </message>
     <message>
-        <source>优先贴剪贴板里的图片或文字；连续按下会按顺序贴出之前的历史截图与贴图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作</source>
-        <translation>Pins the picture or text on the clipboard first; pressing again cycles through earlier captures and closed pins (keeping annotations). While capturing it pins the selection, so it may be the same key as While capturing › Pin to screen. Still available from the tray menu if left unset</translation>
+        <source>优先贴剪贴板里的图片、复制的图片文件或文字（本地图片在资源管理器 Ctrl+C 后按此键即可贴图）；连续按下会按顺序贴出之前的历史截图与贴图（并保留标注）。截图时按它直接贴出选区，可以和“截图时 › 贴到屏幕”设成同一个键。不设时仍可从托盘菜单操作</source>
+        <translation>Pins a clipboard image, copied image file, or text first (press Ctrl+C on an image file in Explorer, then press this shortcut); pressing again cycles through earlier captures and closed pins (keeping annotations). While capturing it pins the selection, so it may be the same key as While capturing › Pin to screen. Still available from the tray menu if left unset</translation>
     </message>
     <message>
         <source>隐藏 / 显示全部贴图的快捷键</source>
@@ -4647,8 +4647,8 @@ Original video kept at: %2</translation>
         <translation>Deleted group “%1”; its pins moved back to Default</translation>
     </message>
     <message>
-        <source>优先剪贴板图片，否则贴回最近截图并保留标注</source>
-        <translation>Pin a clipboard image, or restore the last screenshot with annotations</translation>
+        <source>优先贴剪贴板图片、复制的图片文件或文字，否则贴回最近截图</source>
+        <translation>Pin a clipboard image, copied image file, or text; otherwise restore the last capture</translation>
     </message>
     <message>
         <source>结束演示</source>

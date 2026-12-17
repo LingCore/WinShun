@@ -505,7 +505,7 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
                                                            : tr("快捷键 %1").arg(m_settings.options().translateHotkey),
             u"E8C1"_s, u"翻译 截图翻译 屏幕翻译 译文 translate screen ocr"_s);
         add(u"delay"_s, tr("%1 秒后截图").arg(m_settings.options().delay), tr("先打开要截的菜单或提示"), u"E916"_s, u"延时 延迟 定时 delay timer later"_s);
-        add(u"last"_s, tr("贴图"), tr("优先剪贴板图片，否则贴回最近截图并保留标注"), u"E718"_s, u"贴 钉 贴图 pin paste sticker"_s);
+        add(u"last"_s, tr("贴图"), tr("优先贴剪贴板图片、复制的图片文件或文字，否则贴回最近截图"), u"E718"_s, u"贴 钉 贴图 pin paste sticker"_s);
         add(u"present"_s, presenterOpen() ? tr("结束演示") : tr("演示 / 白板"),
             m_settings.options().presentHotkey.isEmpty() ? tr("在屏幕上画、激光笔、白板黑板") : tr("快捷键 %1").arg(m_settings.options().presentHotkey),
             u"E70F"_s, u"演示 白板 黑板 激光笔 画笔 present presenter whiteboard blackboard draw pen laser"_s);
