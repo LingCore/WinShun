@@ -4357,7 +4357,7 @@ private slots:
         QCOMPARE(f.host->state(u"test.fake"_s).crashes, 0);
         QVERIFY(f.host->query(u"fk hi"_s, Scope::All, 10));
         QVERIFY(f.waitFinal(10));
-        QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Ready);
+        QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Running);
     }
 
     void prepareStaged()
