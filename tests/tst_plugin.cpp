@@ -6896,9 +6896,12 @@ private slots:
         // The runner dies under a query: the plugin dies with it (its job),
         // the query fails, and after the backoff the next query brings a
         // new runner and a new plugin process, without another keystroke.
+        // Slow enough that the query is still unanswered when the runner dies on a busy PC
+        // (400 ms was not: the whole of these tests side by side).
         Fixture f;
         Spec spec;
-        spec.args = {u"--slow"_s, u"400"_s};
+        spec.args = {u"--slow"_s, u"2500"_s};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 8000}};
         QVERIFY(!f.install(spec).isEmpty());
         QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
         QVERIFY(f.waitFinal(1));
@@ -6912,7 +6915,7 @@ private slots:
         QVERIFY(::TerminateProcess(runner, 9));
         ::CloseHandle(runner);
         QVERIFY2(processGone(pluginPid, 3000), "the plugin must die with the runner (its job)");
-        QVERIFY(f.waitFailure(2));
+        QVERIFY2(f.waitFailure(2), f.finalFor(2) ? "answered before the runner died" : qPrintable(f.logs.join(u'\n')));
         QVERIFY(!f.finalFor(2));
         QVERIFY(QTest::qWaitFor([&] { return !f.restarts.empty(); }, 3000));
         QVERIFY(f.host->query(u"fk 3"_s, Scope::All, 3));
