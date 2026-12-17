@@ -19,6 +19,7 @@
 #include "platform/DragOut.h"
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
+#include "platform/Foreground.h"
 #include "platform/Integrity.h"
 #include "platform/PageRead.h"
 #include "platform/Paster.h"
@@ -69,7 +70,7 @@ constexpr qint64 kSettleMs = 60;
 // (Photoshop: its Ctrl+V went in with the old picture sent at once, the new
 // one 150 ms after; GitHub #432).
 constexpr qint64 kReactivatedSettleMs = 150;
-constexpr qint64 kClipboardWaitMs = 300; // held open longer than that, the paste goes ahead anyway
+constexpr qint64 kClipboardWaitMs = 1000; // held open longer than that (e.g. remote-control sync, #768), the paste goes ahead anyway
 // The search box by a file dialog shows again only once the dialog is back
 // in front.
 constexpr qint64 kFieldWaitMs = 1000;
@@ -1653,6 +1654,16 @@ void Clipboard::onWritten(std::optional<DWORD> sequence)
     // clipboard (which is written only to hold it after, as any paste
     // leaves it): no reason to stop.
     if (!sequence && m_into != Into::Field) {
+        DWORD blockerPid = 0;
+        if (const HWND holder = ::GetOpenClipboardWindow())
+            ::GetWindowThreadProcessId(holder, &blockerPid);
+        diagnostics::record(u"clipboard-write-failed"_s,
+            {{u"into"_s, m_into == Into::Clipboard ? u"clipboard"_s
+                 : m_into == Into::ClipboardThenGo ? u"clipboard-then-go"_s
+                 : m_into == Into::CurrentProgram  ? u"current-program"_s
+                                                   : u"program"_s},
+             {u"blocker_pid"_s, qint64(blockerPid)},
+             {u"blocker_exe"_s, blockerPid ? foreground::programOfProcess(blockerPid) : QString()}});
         failPaste(tr("剪贴板正被别的程序占用，请再试一次"));
         return;
     }

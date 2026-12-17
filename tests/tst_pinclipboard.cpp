@@ -1342,6 +1342,58 @@ private slots:
         QCOMPARE(read().status, pin::ClipboardStatus::Busy);
     }
 
+    // GitHub #768: remote-control tools (e.g. Sunlogin / 向日葵) can hold the
+    // clipboard open for several hundred milliseconds while syncing a newly
+    // copied screenshot. Both ClipboardWatcher::write and pinimage::readClipboard
+    // must wait out a ~450 ms lock instead of failing early as "busy", and a
+    // genuinely stuck write must record the blocking process in diagnostics.
+    void writeAndPinWaitOutRemoteClipboardHold()
+    {
+        const HWND holder = ::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0,
+            HWND_MESSAGE, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(holder);
+        const auto destroy = qScopeGuard([holder] { ::DestroyWindow(holder); });
+
+        // 1. Hold clipboard for 450 ms while ClipboardWatcher::write copies a screenshot.
+        QVERIFY(::OpenClipboard(holder));
+        bool closed1 = false;
+        const auto guard1 = qScopeGuard([&] { if (!closed1) ::CloseClipboard(); });
+        QTimer::singleShot(450, this, [&] { closed1 = true; ::CloseClipboard(); });
+        ClipboardWatcher writer({}, {});
+        ClipWrite data;
+        data.text = u"after-remote-sync"_s;
+        std::atomic<int> wrote = -1;
+        writer.write(std::move(data), [&](std::optional<DWORD> seq) { wrote = seq ? 1 : 0; });
+        QTRY_COMPARE_WITH_TIMEOUT(wrote.load(), 1, 3000);
+
+        // 2. Hold clipboard for 450 ms while pinimage::readClipboard runs on a worker thread.
+        QVERIFY(::OpenClipboard(holder));
+        bool closed2 = false;
+        const auto guard2 = qScopeGuard([&] { if (!closed2) ::CloseClipboard(); });
+        QTimer::singleShot(450, this, [&] { closed2 = true; ::CloseClipboard(); });
+        auto pendingPin = std::async(std::launch::async, [] { return pin::readClipboard({}); });
+        QTRY_VERIFY_WITH_TIMEOUT(pendingPin.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 3000);
+        const pin::ClipboardPicture pic = pendingPin.get();
+        QCOMPARE(pic.status, pin::ClipboardStatus::Text);
+        QCOMPARE(pic.text, u"after-remote-sync"_s);
+
+        // 3. Permanently held clipboard fails write and records blocker diagnostics.
+        QVERIFY(::OpenClipboard(holder));
+        const auto release = qScopeGuard([] { ::CloseClipboard(); });
+        ClipWrite blocked;
+        blocked.text = u"still-held"_s;
+        std::atomic<int> failed = -1;
+        writer.write(std::move(blocked), [&](std::optional<DWORD> seq) { failed = seq ? 1 : 0; });
+        QTRY_COMPARE_WITH_TIMEOUT(failed.load(), 0, 4000);
+        const QJsonArray writes = writer.diagnosticStatus().value(u"recent_writes"_s).toArray();
+        QVERIFY(!writes.isEmpty());
+        const QJsonObject last = writes.last().toObject();
+        QCOMPARE(last.value(u"outcome"_s).toString(), u"open-failed"_s);
+        QCOMPARE(last.value(u"blocker_pid"_s).toInteger(), static_cast<qint64>(::GetCurrentProcessId()));
+        QVERIFY(!last.value(u"blocker_exe"_s).toString().isEmpty());
+        QVERIFY(last.value(u"open_attempts"_s).toInt() > 1);
+    }
+
     void placement_data()
     {
         QTest::addColumn<qreal>("scale");

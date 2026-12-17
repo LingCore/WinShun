@@ -501,14 +501,15 @@ bool copyPicture(HWND owner, const QrCode& code)
     for (int y = picture.side - 1; y >= 0; --y) // a bitmap's rows go from the bottom
         out = std::copy_n(picture.pixels.data() + static_cast<std::size_t>(y) * picture.side, picture.side, out);
     ::GlobalUnlock(memory);
-    for (int attempt = 0; attempt < 10; ++attempt, ::Sleep(10)) {
-        if (!::OpenClipboard(owner))
-            continue;
-        const bool done = ::EmptyClipboard() && ::SetClipboardData(CF_DIB, memory) != nullptr;
-        ::CloseClipboard();
-        if (!done)
-            ::GlobalFree(memory); // still ours
-        return done;
+    for (int attempt = 0; attempt < 30; ++attempt) {
+        if (::OpenClipboard(owner)) {
+            const bool done = ::EmptyClipboard() && ::SetClipboardData(CF_DIB, memory) != nullptr;
+            ::CloseClipboard();
+            if (!done)
+                ::GlobalFree(memory); // still ours
+            return done;
+        }
+        ::Sleep(attempt < 5 ? 10 : 30);
     }
     ::GlobalFree(memory);
     return false;

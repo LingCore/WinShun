@@ -5,6 +5,8 @@
 #include "PictureFile.h"
 #include "PinTools.h"
 
+#include <QDebug>
+#include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QPainter>
@@ -338,14 +340,48 @@ bool awaitClipboardWrite(const std::function<bool()>& writing, int limitMs)
 
 ClipboardPicture readClipboard(const LastCapture& last)
 {
+    // Remote-control tools (e.g. Sunlogin / 向日葵) may hold the clipboard open
+    // briefly while syncing a newly copied screenshot (#768). Runs on a worker
+    // thread, so progressive backoff up to ~1 s never stalls the UI.
+    const auto started = std::chrono::steady_clock::now();
+    const auto deadline = started + std::chrono::milliseconds(1000);
     bool opened = false;
-    for (int attempt = 0; attempt != 8 && !opened; ++attempt) {
+    int attempts = 0;
+    DWORD lastError = ERROR_SUCCESS;
+    for (;;) {
+        ++attempts;
         opened = ::OpenClipboard(nullptr) != FALSE;
-        if (!opened)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (opened)
+            break;
+        lastError = ::GetLastError();
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline)
+            break;
+        const int step = attempts <= 4 ? 10 : attempts <= 12 ? 25 : 50;
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min<long long>(step, std::max<long long>(1, remaining))));
     }
-    if (!opened)
+    if (!opened) {
+        DWORD pid = 0;
+        if (const HWND holder = ::GetOpenClipboardWindow())
+            ::GetWindowThreadProcessId(holder, &pid);
+        QString exe;
+        if (pid) {
+            if (const HANDLE proc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+                std::wstring path(32768, L'\0');
+                DWORD len = static_cast<DWORD>(path.size());
+                if (::QueryFullProcessImageNameW(proc, 0, path.data(), &len))
+                    exe = QFileInfo(QString::fromWCharArray(path.data(), static_cast<int>(len))).fileName();
+                ::CloseHandle(proc);
+            }
+        }
+        qWarning().noquote() << u"Pin clipboard: OpenClipboard failed after %1 attempts (error %2, held by %3 pid %4)"_s
+                                    .arg(attempts)
+                                    .arg(lastError)
+                                    .arg(exe.isEmpty() ? u"unknown"_s : exe)
+                                    .arg(pid);
         return {ClipboardStatus::Busy, {}};
+    }
     auto close = qScopeGuard([] { ::CloseClipboard(); });
     const DWORD sequence = ::GetClipboardSequenceNumber();
     QByteArray origin = clipboardBytes(::RegisterClipboardFormatW(kImageOriginFormat), 128);

@@ -147,7 +147,7 @@ private:
     void askAgain(std::chrono::steady_clock::duration took, QJsonObject& diagnostic);
     void releaseHeld(bool record); // the held copy into the history, or dropped
     std::optional<DWORD> writeNow(const ClipWrite& data);
-    bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr);
+    bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr, int maxWaitMs = 240);
     void startWorker(bool captureInitial); // m_lifecycleMutex held
     void configureWatching(HWND window); // on the worker
     bool recordingEnabled();
@@ -158,6 +158,7 @@ private:
     Options m_options; // guarded by m_mutex
     mutable std::mutex m_diagnosticsMutex;
     QJsonArray m_recentReads; // guarded by m_diagnosticsMutex
+    QJsonArray m_recentWrites; // guarded by m_diagnosticsMutex (failures & contention, #768)
     qint64 m_readAttempts = 0; // guarded by m_diagnosticsMutex
     std::mutex m_lifecycleMutex; // starting, posting writes, and retiring an idle writer
     std::atomic<HWND> m_window {nullptr};
