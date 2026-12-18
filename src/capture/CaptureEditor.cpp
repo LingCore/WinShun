@@ -869,6 +869,10 @@ void CaptureEditor::mouseDoubleClicked(qreal x, qreal y)
 
 void CaptureEditor::spaceReleased()
 {
+    if (m_model.setSpaceHeld(false)) {
+        refreshCursor();
+        return;
+    }
     constexpr qint64 kTapMs = 500; // longer is a hold, meant for dragging
     const bool tap = m_space && !m_spaceUsed && m_spaceSince.elapsed() < kTapMs;
     spaceHeld(false);
@@ -878,6 +882,16 @@ void CaptureEditor::spaceReleased()
 
 void CaptureEditor::spaceHeld(bool held, int modifiers)
 {
+    if (held && m_pressed && !m_panning) {
+        // Space pressed mid-drag: carry the annotation / crop / marquee instead of switching to hand-pan.
+        m_spaceUsed = true;
+        const auto mods = Qt::KeyboardModifiers(modifiers);
+        if (!(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && m_model.setSpaceHeld(true))
+            refreshCursor();
+        return;
+    }
+    if (!held && m_model.setSpaceHeld(false))
+        refreshCursor();
     if (m_space == held)
         return;
     m_space = held;

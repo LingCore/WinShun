@@ -3905,6 +3905,216 @@ private slots:
         QCOMPARE(selectedId(m), id1);
     }
 
+    void spaceCarriesDrawnShapesLinesAndNumbers()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        // Selection is (40, 30, 360, 270) -> left=40, top=30, right=399, bottom=299.
+        const QRect sel = m.selectionRect();
+
+        // 1) Rectangle: draw, hold Space to move, clamp at selection edge, release Space to keep stretching.
+        m.setTool(toolIndex(Kind::Rect));
+        press(m, QPoint(80, 60));
+        m.move(QPoint(179, 109), {});
+        QCOMPARE(itemBox(m.document().items.last()), QRect(80, 60, 100, 50));
+        QVERIFY(m.key(Qt::Key_Space, Qt::NoModifier));
+        QVERIFY(m.spaceHeld());
+        QCOMPARE(m.cursorAt(QPoint(179, 109)), int(Qt::SizeAllCursor));
+        m.move(QPoint(209, 129), {}); // +30, +20
+        QCOMPARE(itemBox(m.document().items.last()), QRect(110, 80, 100, 50));
+        // Push past bottom-right of selection: stops at selection edge without shrinking.
+        m.move(QPoint(600, 500), {});
+        QCOMPARE(itemBox(m.document().items.last()), QRect(sel.right() - 99, sel.bottom() - 49, 100, 50));
+        // Push past top-left of selection: stops at sel.topLeft().
+        m.move(QPoint(-100, -100), {});
+        QCOMPARE(itemBox(m.document().items.last()), QRect(sel.topLeft(), QSize(100, 50)));
+        // Release while Space is still held (clampToSelection(p) == pressAt): box is kept!
+        m.release(QPoint(-100, -100));
+        QVERIFY(!m.spaceHeld());
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(itemBox(m.document().items.last()), QRect(sel.topLeft(), QSize(100, 50)));
+
+        // 2) Ellipse + Shift (circle) carried with Space, then stretched further after releasing Space.
+        m.setTool(toolIndex(Kind::Ellipse));
+        press(m, QPoint(100, 80), Qt::ShiftModifier);
+        m.move(QPoint(159, 110), Qt::ShiftModifier); // square 60x60 at (100, 80)
+        QCOMPARE(itemBox(m.document().items.last()), QRect(100, 80, 60, 60));
+        QVERIFY(m.key(Qt::Key_Space, Qt::ShiftModifier));
+        m.move(QPoint(189, 130), Qt::ShiftModifier); // +30, +20
+        QCOMPARE(itemBox(m.document().items.last()), QRect(130, 100, 60, 60));
+        QVERIFY(m.setSpaceHeld(false));
+        QCOMPARE(itemBox(m.document().items.last()), QRect(130, 100, 60, 60)); // zero jump on Space release
+        m.move(QPoint(209, 130), Qt::ShiftModifier); // stretches to 80x80 from carried corner (130, 100)
+        QCOMPARE(itemBox(m.document().items.last()), QRect(130, 100, 80, 80));
+        m.release(QPoint(209, 130));
+        QCOMPARE(itemBox(m.document().items.last()), QRect(130, 100, 80, 80));
+
+        // 3) Redact box & Spotlight rect & Marker rectangle.
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel({{u"shape"_s, u"box"_s}});
+        press(m, QPoint(60, 50));
+        m.move(QPoint(109, 89), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(129, 99), {}); // +20, +10
+        m.release(QPoint(129, 99));
+        QCOMPARE(itemBox(*lastOf(m, Kind::Redact)), QRect(80, 60, 50, 40));
+
+        m.setTool(toolIndex(Kind::Spotlight));
+        m.setPanel({{u"spotlightShape"_s, u"rect"_s}});
+        press(m, QPoint(70, 50));
+        m.move(QPoint(119, 89), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(139, 109), {}); // +20, +20
+        m.release(QPoint(139, 109));
+        QCOMPARE(itemBox(*lastOf(m, Kind::Spotlight)), QRect(90, 70, 50, 40));
+
+        m.setTool(toolIndex(Kind::Marker));
+        m.setPanel({{u"markerMode"_s, u"rectangle"_s}});
+        press(m, QPoint(70, 60));
+        m.move(QPoint(119, 89), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(134, 99), {}); // +15, +10
+        m.release(QPoint(134, 99));
+        QCOMPARE(itemBox(*lastOf(m, Kind::Marker)), QRect(85, 70, 50, 30));
+
+        // 4) Arrow (Straight & Bezier): both endpoints (and curve controls) translate together, then resume.
+        m.setTool(toolIndex(Kind::Arrow));
+        m.setPanel({{u"lineMode"_s, u"straight"_s}});
+        press(m, QPoint(80, 80));
+        m.move(QPoint(160, 120), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(190, 140), {}); // +30, +20
+        QCOMPARE(m.document().items.last().points[0], QPointF(110.5, 100.5));
+        QCOMPARE(m.document().items.last().points[1], QPointF(190.5, 140.5));
+        QVERIFY(m.setSpaceHeld(false));
+        m.move(QPoint(220, 150), {});
+        m.release(QPoint(220, 150));
+        QCOMPARE(m.document().items.last().points[0], QPointF(110.5, 100.5));
+        QCOMPARE(m.document().items.last().points[1], QPointF(220.5, 150.5));
+
+        m.setPanel({{u"lineMode"_s, u"bezier"_s}});
+        press(m, QPoint(80, 90));
+        m.move(QPoint(180, 90), {});
+        const QList<QPointF> beforeCarry = m.document().items.last().points;
+        QCOMPARE(beforeCarry.size(), qsizetype(4));
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(200, 115), {}); // +20, +25
+        for (qsizetype i = 0; i < 4; ++i)
+            QCOMPARE(m.document().items.last().points[i], beforeCarry[i] + QPointF(20, 25));
+        m.release(QPoint(200, 115));
+
+        // 5) Number with leader arrow: carries both disc and arrow tip.
+        m.setTool(toolIndex(Kind::Number));
+        press(m, QPoint(100, 100));
+        m.move(QPoint(180, 140), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(200, 155), {}); // +20, +15
+        QCOMPARE(m.document().items.last().points[0], QPointF(120.5, 115.5));
+        QCOMPARE(m.document().items.last().points[1], QPointF(200.5, 155.5));
+        m.release(QPoint(200, 155));
+        m.commitPending();
+        QCOMPARE(lastOf(m, Kind::Number)->points[0], QPointF(120.5, 115.5));
+        QCOMPARE(lastOf(m, Kind::Number)->points[1], QPointF(200.5, 155.5));
+
+        // 6) Stroke tools (Pen, Redact brush, Spotlight lasso), Polyline, Eraser, and idle do NOT take Space.
+        QVERIFY(!m.setSpaceHeld(true)); // idle
+        m.setTool(toolIndex(Kind::Pen));
+        press(m, QPoint(80, 80));
+        m.move(QPoint(120, 100), {});
+        QVERIFY(!m.setSpaceHeld(true));
+        m.cancelGesture();
+
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel({{u"shape"_s, u"brush"_s}});
+        press(m, QPoint(80, 80));
+        m.move(QPoint(120, 100), {});
+        QVERIFY(!m.setSpaceHeld(true));
+        m.cancelGesture();
+
+        m.setTool(toolIndex(Kind::Spotlight));
+        m.setPanel({{u"spotlightShape"_s, u"freehand"_s}});
+        press(m, QPoint(80, 80));
+        m.move(QPoint(120, 100), {});
+        QVERIFY(!m.setSpaceHeld(true));
+        m.cancelGesture();
+
+        m.setTool(toolIndex(Kind::Line));
+        m.setPanel({{u"lineMode"_s, u"polyline"_s}});
+        press(m, QPoint(80, 80));
+        QVERIFY(m.pathActive());
+        QVERIFY(!m.setSpaceHeld(true));
+        m.cancelGesture();
+
+        m.setErasing(true);
+        press(m, QPoint(80, 80));
+        QVERIFY(!m.setSpaceHeld(true));
+        m.cancelGesture();
+    }
+
+    void spaceCarriesReshapeCropAndMarquee()
+    {
+        EditRig rig;
+        AnnotationModel& m = rig.model; // 400x300 editor canvas
+
+        // 1) Reshape a Rect's BottomRight handle, hold Space to move it, resume reshaping, Esc/Undo restores original.
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(60, 50), QPoint(159, 129));
+        QCOMPARE(itemBox(m.document().items.first()), QRect(60, 50, 100, 80));
+        // Grab BottomRight handle at (159, 129), stretch +20,+10 -> 120x90, then Space-carry +30,+20.
+        QVERIFY(m.pressFirst(QPoint(159, 129), {}));
+        m.move(QPoint(179, 139), {});
+        QCOMPARE(itemBox(m.document().items.first()), QRect(60, 50, 120, 90));
+        QVERIFY(m.setSpaceHeld(true));
+        QCOMPARE(m.cursorAt(QPoint(179, 139)), int(Qt::SizeAllCursor));
+        m.move(QPoint(209, 159), {}); // +30, +20
+        QCOMPARE(itemBox(m.document().items.first()), QRect(90, 70, 120, 90));
+        QVERIFY(m.setSpaceHeld(false));
+        QCOMPARE(itemBox(m.document().items.first()), QRect(90, 70, 120, 90)); // zero jump
+        m.move(QPoint(219, 169), {}); // +10, +10 more resize
+        QCOMPARE(itemBox(m.document().items.first()), QRect(90, 70, 130, 100));
+        // Esc cancels BOTH the resize and the Space carry back to the original rect.
+        QVERIFY(m.escape());
+        QCOMPARE(itemBox(m.document().items.first()), QRect(60, 50, 100, 80));
+        // Do it again and commit: one Ctrl+Z undoes both.
+        QVERIFY(m.pressFirst(QPoint(159, 129), {}));
+        m.move(QPoint(179, 139), {});
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(209, 159), {});
+        m.release(QPoint(209, 159));
+        QCOMPARE(itemBox(m.document().items.first()), QRect(90, 70, 120, 90));
+        m.undo();
+        QCOMPARE(itemBox(m.document().items.first()), QRect(60, 50, 100, 80));
+
+        // 2) Editor Crop handle drag + Space carry + resume + Undo.
+        m.setTool(-1);
+        m.escape(); // deselect
+        QVERIFY(m.pressFirst(QPoint(399, 299), {})); // BottomRight crop handle
+        m.move(QPoint(299, 199), {}); // crop -> (0, 0, 300, 200)
+        QCOMPARE(m.cropRect(), QRect(0, 0, 300, 200));
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(349, 239), {}); // carry +50, +40 -> (50, 40, 300, 200)
+        QCOMPARE(m.cropRect(), QRect(50, 40, 300, 200));
+        QVERIFY(m.setSpaceHeld(false));
+        QCOMPARE(m.cropRect(), QRect(50, 40, 300, 200)); // zero jump
+        m.move(QPoint(369, 249), {}); // grow +20, +10 -> (50, 40, 320, 210)
+        QCOMPARE(m.cropRect(), QRect(50, 40, 320, 210));
+        m.release(QPoint(369, 249));
+        QCOMPARE(m.cropRect(), QRect(50, 40, 320, 210));
+        m.undo();
+        QCOMPARE(m.cropRect(), QRect(0, 0, 400, 300));
+
+        // 3) Editor Marquee selection box + Space carry moves the box onto the rect and selects it.
+        press(m, QPoint(250, 200));
+        m.move(QPoint(309, 249), {}); // 60x50 box away from rect (60, 50, 100, 80)
+        QCOMPARE(m.selectedCount(), 0);
+        QVERIFY(m.setSpaceHeld(true));
+        m.move(QPoint(159, 129), {}); // carry by (-150, -120) -> box overlaps rect at (100, 80, 60, 50)
+        QCOMPARE(m.marquee(), QRectF(100, 80, 60, 50));
+        QCOMPARE(m.selectedCount(), 1);
+        m.release(QPoint(159, 129));
+        QCOMPARE(m.selectedCount(), 1);
+    }
+
     void qmlAnnotateObjectsLiveTextBorderDrag();
 };
 

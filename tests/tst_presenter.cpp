@@ -523,6 +523,27 @@ private slots:
         QCOMPARE(canvas.tilesShown(), fresh.tilesShown());
     }
 
+    void spaceCarriesDrawnShapeInPresenter()
+    {
+        Host host;
+        Presenter p;
+        p.setHooks(host.hooks());
+        p.hotkey();
+        PresenterScreen* s = p.screen(1); // 1920x1080 at dpr 1.0
+        QVERIFY(s);
+        p.setTool(int(annot::Kind::Rect));
+        s->mousePressed(100, 100, Qt::LeftButton, 0);
+        s->mouseMoved(199, 179, 0);
+        QCOMPARE(annot::itemBox(s->model()->document().items.last()), QRect(100, 100, 100, 80));
+        QVERIFY(s->keyPressed(Qt::Key_Space, 0));
+        s->mouseMoved(239, 209, 0); // +40, +30
+        QCOMPARE(annot::itemBox(s->model()->document().items.last()), QRect(140, 130, 100, 80));
+        s->keyReleased(Qt::Key_Space);
+        s->mouseMoved(259, 219, 0); // stretches from carried corner (140, 130)
+        s->mouseReleased(259, 219, Qt::LeftButton);
+        QCOMPARE(annot::itemBox(s->model()->document().items.last()), QRect(140, 130, 120, 90));
+    }
+
 };
 
 int main(int argc, char** argv)

@@ -41,6 +41,10 @@ Window {
         Keys.onPressed: (event) => {
             event.accepted = window.screenModel.keyPressed(event.key, event.modifiers, event.isAutoRepeat)
         }
+        Keys.onReleased: (event) => {
+            if (!event.isAutoRepeat)
+                window.screenModel.keyReleased(event.key)
+        }
 
         AnnotationCanvas { // the ink on the desktop
             anchors.fill: parent

@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <utility>
 
@@ -129,6 +130,42 @@ QPoint clampInto(QPoint p, const QRect& room)
     if (room.isEmpty())
         return p;
     return QPoint(std::clamp(p.x(), room.left(), room.right()), std::clamp(p.y(), room.top(), room.bottom()));
+}
+
+// Clamps a whole-pixel translation `delta` of `item` so it does not push any
+// part of it further outside `bounds` (and never shrinks or jumps an item that
+// already overhangs an edge).
+QPoint clampedItemStep(const annot::Item& item, QPoint delta, const QRect& bounds)
+{
+    if (delta.isNull() || bounds.isEmpty())
+        return delta;
+    int minX = 0, maxX = 0, minY = 0, maxY = 0;
+    if (annot::isBoxItem(item)) {
+        const QRect box = annot::itemBox(item);
+        if (box.isEmpty())
+            return {};
+        minX = box.left();
+        maxX = box.right();
+        minY = box.top();
+        maxY = box.bottom();
+    } else {
+        if (item.points.isEmpty())
+            return {};
+        minX = minY = std::numeric_limits<int>::max();
+        maxX = maxY = std::numeric_limits<int>::min();
+        for (const QPointF& pt : item.points) {
+            const QPoint px = annot::pixelAt(pt);
+            minX = std::min(minX, px.x());
+            maxX = std::max(maxX, px.x());
+            minY = std::min(minY, px.y());
+            maxY = std::max(maxY, px.y());
+        }
+    }
+    const int loX = std::min(0, bounds.left() - minX);
+    const int hiX = std::max(0, bounds.right() - maxX);
+    const int loY = std::min(0, bounds.top() - minY);
+    const int hiY = std::max(0, bounds.bottom() - maxY);
+    return QPoint(std::clamp(delta.x(), loX, hiX), std::clamp(delta.y(), loY, hiY));
 }
 
 int logicalValue(const QVariant& value)
@@ -420,6 +457,10 @@ struct AnnotationModel::Private {
     QPoint last;
     QPoint erasedTo; // Erase: how far along the way the tip has been looked under
     Qt::KeyboardModifiers modifiers;
+    // Space held during a drag: the gesture carries its item/box instead of stretching it.
+    bool spaceHeld = false;
+    bool spaceMoved = false;
+    QPoint spaceAt;
     annot::Item before; // Draw: the item as the press made it; Reshape: the item before
     int handle = -1; // Reshape: of the item (BoxHandle, LineHandle); Crop: a Handle of Geometry.h
     QPoint own; // Reshape: the pixel the handle stands for (handlePixel)
@@ -613,6 +654,8 @@ void AnnotationModel::reset()
     d->placing.reset();
     d->applied = false;
     d->dragging = false;
+    d->spaceHeld = false;
+    d->spaceMoved = false;
     d->pathNodes.clear();
     d->wheelSum = 0;
     d->notched = false;
@@ -2000,12 +2043,164 @@ void AnnotationModel::move(QPoint p, Qt::KeyboardModifiers modifiers)
     if (m_gesture == Gesture::None
         || (!d->command && m_gesture != Gesture::Marquee && m_gesture != Gesture::MoveEditing && m_gesture != Gesture::Erase))
         return;
+    if (d->spaceHeld && canCarryGesture()) {
+        carryGesture(p - d->spaceAt);
+        d->spaceAt = p;
+        d->last = p;
+        d->modifiers = modifiers;
+        sync();
+        return;
+    }
     d->last = p;
     d->modifiers = modifiers;
     if (!d->dragging && (p - d->pressAt).manhattanLength() >= dragStart())
         d->dragging = true;
     updateGesture();
     sync();
+}
+
+bool AnnotationModel::canCarryGesture() const
+{
+    if (!active() || m_editing)
+        return false;
+    switch (m_gesture) {
+    case Gesture::Draw:
+        return d->command && !pathActive() && !annot::isStrokeItem(d->before);
+    case Gesture::Reshape:
+    case Gesture::Marquee:
+        return true;
+    case Gesture::Crop:
+        return d->handle != int(Handle::Move);
+    case Gesture::Move:
+    case Gesture::MoveEditing:
+    case Gesture::Erase:
+    case Gesture::None:
+        return false;
+    }
+    return false;
+}
+
+bool AnnotationModel::spaceHeld() const
+{
+    return d->spaceHeld && canCarryGesture();
+}
+
+bool AnnotationModel::setSpaceHeld(bool held)
+{
+    if (held) {
+        if (!canCarryGesture())
+            return false;
+        if (!d->spaceHeld) {
+            d->spaceHeld = true;
+            d->spaceAt = d->last;
+        }
+        return true;
+    }
+    if (!std::exchange(d->spaceHeld, false))
+        return false;
+    if (m_gesture != Gesture::None) {
+        updateGesture();
+        sync();
+    }
+    return true;
+}
+
+void AnnotationModel::carryGesture(QPoint delta)
+{
+    if (delta.isNull())
+        return;
+    switch (m_gesture) {
+    case Gesture::Draw: {
+        auto* add = static_cast<annot::AddItems*>(d->command.get());
+        if (!add || add->items.isEmpty())
+            return;
+        const QRect room = this->room();
+        if (d->applied) {
+            const QPoint step = clampedItemStep(add->items[0], delta, room);
+            if (step.isNull())
+                return;
+            d->pressAt += step;
+            d->before = annot::translated(d->before, step);
+            annot::Change change = add->revert(m_document);
+            add->items[0] = annot::translated(add->items[0], step);
+            change.merge(add->apply(m_document));
+            touched(change);
+            d->spaceMoved = true;
+        } else {
+            const QPoint nextPress = clampInto(d->pressAt + delta, room);
+            const QPoint step = nextPress - d->pressAt;
+            if (step.isNull())
+                return;
+            d->pressAt = nextPress;
+            d->before = annot::translated(d->before, step);
+            add->items[0] = annot::translated(add->items[0], step);
+            d->spaceMoved = true;
+        }
+        break;
+    }
+    case Gesture::Reshape: {
+        auto* reshape = static_cast<annot::Reshape*>(d->command.get());
+        if (!reshape)
+            return;
+        const QRect canvas(QPoint(0, 0), m_document.canvas);
+        const QPoint step = clampedItemStep(reshape->after, delta, canvas);
+        if (step.isNull())
+            return;
+        d->dragging = true;
+        d->pressAt += step;
+        d->own += step;
+        d->before = annot::translated(d->before, step);
+        annot::Change change = reshape->revert(m_document);
+        reshape->after = annot::translated(reshape->after, step);
+        change.merge(reshape->apply(m_document));
+        touched(change);
+        d->spaceMoved = true;
+        break;
+    }
+    case Gesture::Crop: {
+        auto* crop = static_cast<annot::SetCrop*>(d->command.get());
+        if (!crop)
+            return;
+        const QRect canvas(QPoint(0, 0), m_document.canvas);
+        const QRect moved = dragHandle(m_document.crop, Handle::Move, delta, canvas);
+        const QPoint step = moved.topLeft() - m_document.crop.topLeft();
+        if (step.isNull())
+            return;
+        d->dragging = true;
+        d->pressAt += step;
+        d->cropStart.translate(step);
+        annot::Change change = crop->revert(m_document);
+        crop->after = moved;
+        change.merge(crop->apply(m_document));
+        touched(change);
+        d->spaceMoved = true;
+        break;
+    }
+    case Gesture::Marquee: {
+        const QRect canvas(QPoint(0, 0), m_document.canvas);
+        const QRect moved = dragHandle(d->marqueeBox, Handle::Move, delta, canvas);
+        const QPoint step = moved.topLeft() - d->marqueeBox.topLeft();
+        if (step.isNull())
+            return;
+        d->pressAt += step;
+        d->marqueeBox = moved;
+        QList<quint32> picked = d->marqueeBase;
+        if (d->dragging) {
+            for (const annot::Item& item : std::as_const(m_document.items)) {
+                if (!picked.contains(item.id) && annot::bounds(m_document, item).intersects(QRectF(d->marqueeBox)))
+                    picked.append(item.id);
+            }
+        }
+        m_picked = picked;
+        d->spaceMoved = true;
+        break;
+    }
+    case Gesture::Move:
+    case Gesture::MoveEditing:
+    case Gesture::Erase:
+    case Gesture::None:
+        break;
+    }
 }
 
 // The gesture's command brought to where the mouse is: reverted, changed
@@ -2141,10 +2336,16 @@ void AnnotationModel::release(QPoint p)
     if (m_gesture == Gesture::None)
         return;
     if (p != d->last) {
-        d->last = p;
-        if (!d->dragging && (p - d->pressAt).manhattanLength() >= dragStart())
-            d->dragging = true;
-        updateGesture();
+        if (d->spaceHeld && canCarryGesture()) {
+            carryGesture(p - d->spaceAt);
+            d->spaceAt = p;
+            d->last = p;
+        } else {
+            d->last = p;
+            if (!d->dragging && (p - d->pressAt).manhattanLength() >= dragStart())
+                d->dragging = true;
+            updateGesture();
+        }
     }
     // A click on empty space with 曲线 (LineMode::Bezier) enters click-by-click
     // smooth spline mode (#785); a drag still draws a single cubic Bezier.
@@ -2198,13 +2399,29 @@ bool AnnotationModel::finishPath(bool closed)
 void AnnotationModel::finishGesture()
 {
     d->pathNodes.clear();
+    const bool wasSpaceHeld = std::exchange(d->spaceHeld, false);
+    const bool wasSpaceMoved = std::exchange(d->spaceMoved, false);
     std::unique_ptr<annot::Command> command = std::move(d->command);
     const Gesture gesture = std::exchange(m_gesture, Gesture::None);
     bool applied = std::exchange(d->applied, false);
     // A shape spans from the press to the release, both inside the
     // selection: a drag along its edge, out of it, made nothing wider.
+    // When released while Space is still held (possibly after hitting an edge),
+    // measure the shape itself so a real box/line is not discarded.
     const QPoint end = gesture == Gesture::Draw ? clampToSelection(d->last) : d->last;
-    const bool shortDrag = (end - d->pressAt).manhattanLength() < dragStart();
+    bool shortDrag = (end - d->pressAt).manhattanLength() < dragStart();
+    if (wasSpaceHeld && gesture == Gesture::Draw && command && applied) {
+        const auto* add = static_cast<const annot::AddItems*>(command.get());
+        if (!add->items.isEmpty()) {
+            const annot::Item& item = add->items[0];
+            if (annot::isBoxItem(item)) {
+                const QRect box = annot::itemBox(item);
+                shortDrag = (box.width() - 1) + (box.height() - 1) < dragStart();
+            } else if (annot::isLineItem(item) && item.points.size() >= 2) {
+                shortDrag = (annot::pixelAt(item.points[1]) - annot::pixelAt(item.points[0])).manhattanLength() < dragStart();
+            }
+        }
+    }
     if (gesture == Gesture::Draw)
         d->clickMade = 0;
     // A click with the pen or the freehand marker, never dragged: a dot of
@@ -2225,7 +2442,8 @@ void AnnotationModel::finishGesture()
     // A hand slips a few pixels in a click: on a line that is a click still,
     // not a speck of a box that then takes the next clicks (GitHub #499).
     const QPoint slipped = end - d->pressAt;
-    const bool lineClick = shortDrag || std::max(std::abs(slipped.x()), std::abs(slipped.y())) <= 2 * dragStart();
+    const bool lineClick = !wasSpaceMoved
+        && (shortDrag || std::max(std::abs(slipped.x()), std::abs(slipped.y())) <= 2 * dragStart());
     if (gesture == Gesture::Draw && command && lineClick && d->before.kind == Kind::Redact) {
         if (const std::optional<QRect> line = textLineAt(d->pressAt)) {
             if (applied)
@@ -2350,6 +2568,8 @@ void AnnotationModel::finishGesture()
 void AnnotationModel::cancelGesture()
 {
     d->pathNodes.clear();
+    d->spaceHeld = false;
+    d->spaceMoved = false;
     if (m_gesture == Gesture::None)
         return;
     std::unique_ptr<annot::Command> command = std::move(d->command);
@@ -2372,6 +2592,8 @@ int AnnotationModel::cursorAt(QPoint p) const
 {
     if (!active())
         return -1;
+    if (d->spaceHeld && canCarryGesture())
+        return Qt::SizeAllCursor;
     switch (m_gesture) {
     case Gesture::Move:
     case Gesture::MoveEditing:
@@ -2551,12 +2773,16 @@ bool AnnotationModel::key(int key, Qt::KeyboardModifiers modifiers)
     }
     if (m_gesture != Gesture::None && key == Qt::Key_Shift) {
         // Shift pressed while the mouse holds still: the square or the 15
-        // degree step shows at once, not at the next move.
+        // degree step shows at once, not at the next move (held back while Space carries).
         d->modifiers |= Qt::ShiftModifier;
-        updateGesture();
-        sync();
+        if (!d->spaceHeld) {
+            updateGesture();
+            sync();
+        }
         return false;
     }
+    if (!ctrl && !other && key == Qt::Key_Space && setSpaceHeld(true))
+        return true;
 
     if (!ctrl && !other && shift && key == Qt::Key_B) {
         smartRedact(); // Shift+B: not the tool, whose key is B alone

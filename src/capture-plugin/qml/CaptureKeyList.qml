@@ -42,6 +42,7 @@ QtObject {
         qsTranslate("AnnotateToolbar", "用序号时拖动"), qsTranslate("AnnotateToolbar", "序号放在按下的地方，拉出一个箭头指到松手处"),
         qsTranslate("AnnotateToolbar", "画的时候按住 Shift"), qsTranslate("AnnotateToolbar", "正方形、正圆；线和箭头吸附 15°；画笔、荧光笔画直线"),
         qsTranslate("AnnotateToolbar", "画线、箭头时按住 Ctrl"), qsTranslate("AnnotateToolbar", "端点吸到附近线条的端点或拐点上，把线接起来"),
+        qsTr("画标注 / 调大小时按住空格"), qsTr("矩形、椭圆、箭头、直线、打码、聚光灯、序号、拖控制柄、裁剪或框选时保持大小跟着鼠标走，松开继续拉"),
         qsTranslate("AnnotateToolbar", "双击"), qsTranslate("AnnotateToolbar", "文字：改文字；序号：改号，序号旁的字：改字"),
         "Ctrl+Enter、Esc", qsTranslate("AnnotateToolbar", "写完文字（Enter 换行；序号旁的字 Enter 就写完）"),
         "Ctrl+C、Enter", pin ? qsTr("完成：贴图换成改好的图") : qsTranslate("AnnotateToolbar", "复制")
@@ -64,7 +65,7 @@ QtObject {
         qsTr("拖动时按住 Shift"), qsTr("框选时拖出正方形；拖选区的边或角时保持原来的比例"),
         qsTr("选区外 Shift+点击"), qsTr("把光标下的界面元素并入当前选区（连续点选多个相邻项）"),
         qsTr("拖选区的边或角时按住 Alt"), qsTr("以选区中心对称缩放，配合 Shift 同时保持比例"),
-        qsTr("框选时按住空格"), qsTr("选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小"),
+        qsTr("框选 / 调选区时按住空格"), qsTr("选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小"),
         "F", qsTr("框选前按预设尺寸或比例框选；框选后输入尺寸、锁定比例、选预设"),
         "H", qsTranslate("AnnotateToolbar", "隐藏 / 显示工具条"),
         "?、F1", qsTranslate("AnnotateToolbar", "显示 / 隐藏屏幕角落的快捷键提示（只管这次截图）"),

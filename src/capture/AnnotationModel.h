@@ -325,6 +325,12 @@ public:
     // [ and ], Ctrl+[ and Ctrl+], Ctrl+A (all objects), Ctrl+D (a copy of
     // the selected ones, a little aside), I (the eyedropper). True when taken.
     bool key(int key, Qt::KeyboardModifiers modifiers);
+    // Space held while a shape, line, number, reshape, crop or marquee drag is
+    // under way: the item/box keeps its size and moves with the pointer; once
+    // Space is let go, the pointer stretches/reshapes it from there again.
+    // Returns true when the model took the change.
+    bool setSpaceHeld(bool held);
+    bool spaceHeld() const;
     // The keys whose owner decides (the pin and save keys, #187): the text
     // box hands them over instead of typing them. The defaults until the owner sets them.
     void setKeys(const CaptureKeys& keys)
@@ -486,6 +492,8 @@ private:
     void startErase(QPoint p);
     void eraseTo(QPoint p); // what the tip touches on the way from where it was
     qreal eraserRadius() const; // image px
+    bool canCarryGesture() const;
+    void carryGesture(QPoint delta);
     void updateGesture();
     void finishGesture();
     annot::Item shapeTo(QPoint p, bool constrain) const;

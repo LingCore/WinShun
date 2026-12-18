@@ -1088,8 +1088,16 @@
         <translation>Resize symmetrically about the centre; with Shift, keep the shape too</translation>
     </message>
     <message>
-        <source>框选时按住空格</source>
-        <translation>Hold Space while selecting</translation>
+        <source>画标注 / 调大小时按住空格</source>
+        <translation>Hold Space while drawing or resizing</translation>
+    </message>
+    <message>
+        <source>矩形、椭圆、箭头、直线、打码、聚光灯、序号、拖控制柄、裁剪或框选时保持大小跟着鼠标走，松开继续拉</source>
+        <translation>Keep the size and move with the pointer while drawing rectangles, ellipses, arrows, lines, redactions, spotlights or numbers, or while dragging handles, cropping or marquee-selecting; release to keep stretching</translation>
+    </message>
+    <message>
+        <source>框选 / 调选区时按住空格</source>
+        <translation>Hold Space while selecting or resizing the area</translation>
     </message>
     <message>
         <source>选框保持大小，跟着鼠标走；松开空格，接着从新位置拉大小</source>

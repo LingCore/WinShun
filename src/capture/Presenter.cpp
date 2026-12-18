@@ -243,7 +243,23 @@ bool PresenterScreen::keyPressed(int key, int modifiers, bool autoRepeat)
 {
     if (m_presenter->mode() != Mode::Draw)
         return false;
-    return m_presenter->commandKey(this, key, Qt::KeyboardModifiers(modifiers), autoRepeat);
+    const bool taken = m_presenter->commandKey(this, key, Qt::KeyboardModifiers(modifiers), autoRepeat);
+    if (taken && key == Qt::Key_Space) {
+        if (const QPoint p = model()->pointer(); p.x() >= 0)
+            showCursor(p);
+    }
+    return taken;
+}
+
+void PresenterScreen::keyReleased(int key)
+{
+    if (m_presenter->mode() != Mode::Draw || key != Qt::Key_Space)
+        return;
+    AnnotationModel* m = model();
+    if (m && m->setSpaceHeld(false)) {
+        if (const QPoint p = m->pointer(); p.x() >= 0)
+            showCursor(p);
+    }
 }
 
 // ---- Presenter ---------------------------------------------------------------------------

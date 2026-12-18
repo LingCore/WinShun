@@ -138,7 +138,10 @@ Window {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 cursorShape: undefined // inherit CapturePointer's
-                onPressed: (m) => window.editor.mousePressed(view.x + m.x, view.y + m.y, m.button, m.modifiers)
+                onPressed: (m) => {
+                    keys.forceActiveFocus()
+                    window.editor.mousePressed(view.x + m.x, view.y + m.y, m.button, m.modifiers)
+                }
                 onPositionChanged: (m) => window.editor.mouseMoved(view.x + m.x, view.y + m.y, m.modifiers)
                 onReleased: (m) => window.editor.mouseReleased(view.x + m.x, view.y + m.y, m.button)
                 onEntered: window.editor.mouseMoved(view.x + mouseX, view.y + mouseY, Qt.NoModifier)

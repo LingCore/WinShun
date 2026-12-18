@@ -1574,6 +1574,73 @@ private slots:
             QVERIFY(!editor.isOpen());
         }
     }
+
+    // Space pressed AFTER left button down carries the annotation being drawn
+    // instead of switching to hand-pan or triggering a PinEdit Space tap.
+    void spaceCarriesDrawnAnnotationWithoutPanning()
+    {
+        Rig rig(QSize(1200, 800), false);
+        QVERIFY(rig.editor.openImage(rig.base));
+        rig.editor.zoomTo(2.0); // zoomed in so canvas can pan
+        const QPointF origin = rig.editor.contentOrigin();
+        const int beforeCount = rig.editor.model()->itemCount();
+
+        // Start drawing a Rect in image coordinates, then hold Space to carry it.
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        const QPointF p0 = rig.at(QPoint(400, 250));
+        const QPointF p1 = rig.at(QPoint(460, 295));
+        const QPointF p2 = rig.at(QPoint(480, 305)); // +20, +10 image px
+        const QPointF p3 = rig.at(QPoint(490, 315)); // +10, +10 image px more
+        rig.editor.mousePressed(p0.x(), p0.y(), Qt::LeftButton, 0);
+        rig.editor.mouseMoved(p1.x(), p1.y(), 0);
+        const QRect beforeCarry = annot::itemBox(rig.editor.model()->document().items.last());
+        rig.editor.spaceHeld(true);
+        QCOMPARE(rig.editor.cursorShape(), int(Qt::SizeAllCursor));
+        rig.editor.mouseMoved(p2.x(), p2.y(), 0);
+        QCOMPARE(rig.editor.contentOrigin(), origin); // canvas did NOT pan
+        QCOMPARE(annot::itemBox(rig.editor.model()->document().items.last()), beforeCarry.translated(20, 10));
+        rig.editor.spaceReleased();
+        QCOMPARE(rig.editor.cursorShape(), int(Qt::CrossCursor));
+        rig.editor.mouseMoved(p3.x(), p3.y(), 0); // resumes stretching by +10, +10 image px
+        rig.editor.mouseReleased(p3.x(), p3.y(), Qt::LeftButton);
+        QCOMPARE(rig.editor.model()->itemCount(), beforeCount + 1);
+        QCOMPARE(annot::itemBox(rig.editor.model()->document().items.last()),
+            QRect(beforeCarry.topLeft() + QPoint(20, 10), beforeCarry.size() + QSize(10, 10)));
+
+        // Pen stroke: Space pressed mid-stroke does not switch cursor to OpenHandCursor.
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Pen));
+        rig.editor.mousePressed(200, 150, Qt::LeftButton, 0);
+        rig.editor.mouseMoved(240, 170, 0);
+        rig.editor.spaceHeld(true);
+        QVERIFY(rig.editor.cursorShape() != int(Qt::OpenHandCursor));
+        rig.editor.spaceReleased();
+        rig.editor.mouseReleased(240, 170, Qt::LeftButton);
+
+        // Pin editor with PinEdit = Space: carrying a Rect with Space never closes the pin.
+        CaptureKeys keys;
+        keys.set(KeyAction::PinEdit, QKeyCombination(Qt::Key_Space));
+        rig.editor.setKeys(keys);
+        CaptureEditor::PinTarget target;
+        target.image = noise(QSize(300, 200), 11);
+        target.picture = QRect(400, 300, 300, 200);
+        target.zoom = 1.0;
+        target.alive = [] { return true; };
+        target.setShown = [](bool) {};
+        target.replace = [](const QImage&, const QByteArray&) {};
+        QVERIFY(rig.editor.openPin(std::move(target)));
+        rig.editor.model()->setTool(rig.toolIndex(Kind::Rect));
+        const QPointF q0 = rig.at(QPoint(40, 40));
+        const QPointF q1 = rig.at(QPoint(100, 90));
+        const QPointF q2 = rig.at(QPoint(120, 105));
+        rig.editor.mousePressed(q0.x(), q0.y(), Qt::LeftButton, 0);
+        rig.editor.mouseMoved(q1.x(), q1.y(), 0);
+        rig.editor.spaceHeld(true);
+        rig.editor.mouseMoved(q2.x(), q2.y(), 0);
+        rig.editor.spaceReleased();
+        rig.editor.mouseReleased(q2.x(), q2.y(), Qt::LeftButton);
+        QVERIFY(rig.editor.isOpen()); // not dismissed as a PinEdit tap
+        QCOMPARE(annot::itemBox(rig.editor.model()->document().items.last()), QRect(60, 55, 61, 51));
+    }
 };
 
 int main(int argc, char** argv)

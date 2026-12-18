@@ -98,6 +98,7 @@ public:
     Q_INVOKABLE void wheeled(int angleDelta);
     // A key held down repeats: the presenter's own keys (W, K, X, H, Delete, Esc) act once.
     Q_INVOKABLE bool keyPressed(int key, int modifiers, bool autoRepeat = false);
+    Q_INVOKABLE void keyReleased(int key);
 
 signals:
     void boardChanged();

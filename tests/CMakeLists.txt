@@ -394,6 +394,9 @@ winshun_test(tst_capturesettings
 winshun_test(tst_capture SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
 # Qt6::Qml only for QML_ELEMENT's macros: no QML imports to look for.
 
+# Space-hold-to-move gestures in CaptureSession (selection drag, resize, annotations).
+winshun_test(tst_capturespace SOURCES capture/CaptureSession.cpp capture/AnnotationModel.cpp LIBRARIES wscapture Qt6::Qml)
+
 # The Band-2 UIAccess capture surface protocol and plugin-side bridge.
 winshun_test(tst_capturesurface
     SOURCES capture/CaptureSurfaceBridge.cpp capture/CaptureSurfaceBridge.h
