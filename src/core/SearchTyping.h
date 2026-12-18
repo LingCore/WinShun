@@ -307,6 +307,19 @@ constexpr Window waitingBehind(Window front, const std::vector<Behind<Window>>& 
     return Window {};
 }
 
+// Whether TypeToSearch keeps its WH_KEYBOARD_LL hook installed:
+// - while holding keys to hand off to the launcher: always (KeyboardRawInputAside
+//   is held for the duration of the hold);
+// - while a window of Win顺's own process is in front and not holding: never
+//   (keeping our WH_KEYBOARD_LL installed alongside KeyListener's keyboard Raw
+//   Input while our own window is in front makes Windows skip our hook and every
+//   downstream WH_KEYBOARD_LL hook such as AutoHotkey — GitHub #770);
+// - otherwise: while a watched surface is in front or waiting behind (#648).
+constexpr bool wantsHook(bool holding, bool frontOurs, bool watchedInFront, bool waitingBehind) noexcept
+{
+    return holding || (!frontOurs && (watchedInFront || waitingBehind));
+}
+
 // What to do with the keys held back once the launcher says it has the
 // keyboard (or the next batch of them is due). They go out only while a window
 // of Win顺's is really in front: Qt can call the launcher active while the

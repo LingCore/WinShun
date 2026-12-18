@@ -19624,6 +19624,16 @@ private slots:
         QCOMPARE(waitingBehind(1, Waiting {{1, true}, {2, true}}), 2); // behind the folder window in front
         QCOMPARE(waitingBehind(9, Waiting {{3, true}, {2, true}}), 3); // two: the first, one is enough
         QCOMPARE(waitingBehind(0, Waiting {{2, true}}), 2); // nothing in front (switching): kept, the key looks
+        // Win顺 in front with a window still waiting behind (GitHub #770):
+        // drop WH_KEYBOARD_LL unless actively holding keys (which sets aside
+        // keyboard Raw Input), so downstream hooks like AutoHotkey are never
+        // blinded while Win顺 is in front.
+        QVERIFY(!wantsHook(false, true, false, true)); // own window in front + waiting behind -> unhook
+        QVERIFY(!wantsHook(false, true, true, false)); // own window in front + watched -> unhook
+        QVERIFY(wantsHook(true, true, false, true)); // holding keys into launcher -> keep hook (RawInputAside held)
+        QVERIFY(wantsHook(false, false, false, true)); // foreign window in front + waiting behind (#648) -> keep hook
+        QVERIFY(wantsHook(false, false, true, false)); // watched window in front -> keep hook
+        QVERIFY(!wantsHook(false, false, false, false)); // nothing watched -> unhook
         // The keys typed again go by first; the ones typed meanwhile wait
         // behind the last of them (GitHub #39: "qz" came out "zq").
         Retyped retyped;

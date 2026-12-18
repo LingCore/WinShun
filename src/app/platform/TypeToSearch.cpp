@@ -43,10 +43,15 @@ constexpr UINT kPassedMessage = WM_APP + 3; // to the hook's thread: the keys ty
 constexpr UINT kLookAgainMessage = WM_APP + 4; // to the hook's thread: the front changed while keys wait for it
 constexpr UINT kHandOverMessage = WM_APP + 5; // to the hook's thread (handOver)
 constexpr UINT kDialogMessage = WM_APP + 6; // to the hook's thread (setDialog)
+constexpr UINT kCheckFrontMessage = WM_APP + 7; // to the hook's thread (checkFront)
 constexpr UINT kToUnicodeKeepState = 0x4; // ToUnicodeEx: leave the dead key state alone (Windows 10 1607)
 // Keys for the launcher wait while Win顺 is not in front (GitHub #66): how often
 // to look again, besides at each foreground event.
 constexpr UINT kFrontPollMs = 20;
+// Re-check GetForegroundWindow() right after our own foreground window hides
+// or starts minimizing so a waiting-behind window (#648) is hooked immediately
+// even if it comes forward with no EVENT_SYSTEM_FOREGROUND.
+constexpr UINT kOwnFrontCheckMs = 50;
 
 bool held(int vk)
 {
@@ -303,7 +308,13 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
                 }
             } else if (msg.hwnd == nullptr && msg.message == kDialogMessage)
                 foregroundChanged(::GetForegroundWindow(), nullptr);
-            else if (msg.hwnd == nullptr && msg.message == kPassedMessage)
+            else if (msg.hwnd == nullptr && msg.message == kCheckFrontMessage)
+                lookAtFront();
+            else if (msg.hwnd == nullptr && msg.message == WM_TIMER && m_ownFrontCheckTimer && msg.wParam == m_ownFrontCheckTimer) {
+                ::KillTimer(nullptr, m_ownFrontCheckTimer);
+                m_ownFrontCheckTimer = 0;
+                lookAtFront();
+            } else if (msg.hwnd == nullptr && msg.message == kPassedMessage)
                 apply(m_hold.passed(front(), ::GetTickCount()));
             else if (msg.hwnd == nullptr && msg.message == kHandOverMessage)
                 handOverHeld();
@@ -322,6 +333,7 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
         const searchtyping::Hold::Step last = m_hold.stop();
         setHooked(false);
         watchFocusProcess(0);
+        watchOwnFront(false);
         if (!last.send.empty())
             sendStrokes(last.send, false);
         m_rawInputAside.reset();
@@ -342,6 +354,12 @@ void TypeToSearch::setDialog(HWND dialog) noexcept
 {
     if (m_dialogGiven.exchange(dialog) != dialog)
         ::PostThreadMessageW(m_threadId.load(), kDialogMessage, 0, 0);
+}
+
+void TypeToSearch::checkFront() noexcept
+{
+    if (const DWORD thread = m_threadId.load())
+        ::PostThreadMessageW(thread, kCheckFrontMessage, 0, 0);
 }
 
 void TypeToSearch::deliver(bool ready)
@@ -432,6 +450,39 @@ void TypeToSearch::watchFocusProcess(DWORD process)
     if (process)
         m_focusHook = ::SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr, &TypeToSearch::focusProc,
             process, 0, WINEVENT_OUTOFCONTEXT);
+}
+
+void CALLBACK TypeToSearch::ownFrontProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD)
+{
+    if (!t_typing || !t_typing->m_frontOurs || hwnd != t_typing->m_front)
+        return;
+    if (event == EVENT_OBJECT_HIDE && (idObject != OBJID_WINDOW || idChild != CHILDID_SELF))
+        return;
+    t_typing->lookAtFront();
+    if (t_typing->m_frontOurs && !t_typing->m_ownFrontCheckTimer)
+        t_typing->m_ownFrontCheckTimer = ::SetTimer(nullptr, 0, kOwnFrontCheckMs, nullptr);
+}
+
+void TypeToSearch::watchOwnFront(bool on)
+{
+    if (on == (m_ownHideHook != nullptr))
+        return;
+    if (on) {
+        const DWORD pid = ::GetCurrentProcessId();
+        m_ownHideHook = ::SetWinEventHook(EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE, nullptr,
+            &TypeToSearch::ownFrontProc, pid, 0, WINEVENT_OUTOFCONTEXT);
+        m_ownMinHook = ::SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr,
+            &TypeToSearch::ownFrontProc, pid, 0, WINEVENT_OUTOFCONTEXT);
+    } else {
+        if (m_ownHideHook)
+            ::UnhookWinEvent(std::exchange(m_ownHideHook, nullptr));
+        if (m_ownMinHook)
+            ::UnhookWinEvent(std::exchange(m_ownMinHook, nullptr));
+        if (m_ownFrontCheckTimer) {
+            ::KillTimer(nullptr, m_ownFrontCheckTimer);
+            m_ownFrontCheckTimer = 0;
+        }
+    }
 }
 
 // Told by its classes alone; whether it runs with more rights than Win顺
@@ -542,12 +593,14 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     DWORD process = 0;
     if (window)
         ::GetWindowThreadProcessId(window, &process);
+    m_frontOurs = process != 0 && process == ::GetCurrentProcessId();
     // Focus events while OneCommander, Arke or a desktop-attached organizer is in front
     // (counted from its popups too: rename and search fields).
     if (m_paneWindow || (m_desktop && m_desktopAttached))
         watchFocusProcess(process);
     else if (!process || process != m_focusProcess)
         watchFocusProcess(0);
+    watchOwnFront(m_frontOurs && m_behind != nullptr);
     setHooked(wantsHook());
     // Keys waiting for Win顺 to come to the front: maybe now. Looked at from
     // the loop, as the timer's are, not from here: the event can come while
@@ -560,7 +613,8 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
 
 bool TypeToSearch::wantsHook() const
 {
-    return m_startInFront || m_explorer || m_opus || m_paneWindow || m_desktop || m_dialog || m_behind || m_hold.holding();
+    const bool watched = m_startInFront || m_explorer || m_opus || m_paneWindow || m_desktop || m_dialog;
+    return searchtyping::wantsHook(m_hold.holding(), m_frontOurs, watched, m_behind != nullptr);
 }
 
 void TypeToSearch::setHooked(bool hooked)
@@ -569,9 +623,11 @@ void TypeToSearch::setHooked(bool hooked)
         return;
     if (hooked) {
         m_hook = ::SetWindowsHookExW(WH_KEYBOARD_LL, &TypeToSearch::keyboardProc, ::GetModuleHandleW(nullptr), 0);
+        m_hooked.store(m_hook != nullptr, std::memory_order_release);
     } else {
         ::UnhookWindowsHookEx(m_hook);
         m_hook = nullptr;
+        m_hooked.store(false, std::memory_order_release);
         // Nothing is seen go by now: a Caps Lock let go of while unhooked
         // would never be seen coming up, and would keep every key a chord.
         m_capsLockHeld = false;
@@ -1056,6 +1112,7 @@ void TypeToSearch::endHolding()
     m_timer = 0;
     ::KillTimer(nullptr, m_frontTimer);
     m_frontTimer = 0;
+    lookAtFront(); // pick up Win顺 in front before deciding whether the hook stays (#770)
     setHooked(wantsHook()); // the launcher is in front: gone
     m_rawInputAside.reset(); // after the hook went, if it did: both with the launcher in front blind every hook
 }

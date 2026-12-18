@@ -219,11 +219,18 @@ public:
         int presses = 0;
     };
     Timing timing() const noexcept;
+    // Re-read the foreground window on the hook's thread (e.g. when one of
+    // Win顺's own windows leaves or enters the foreground without an external
+    // EVENT_SYSTEM_FOREGROUND, GitHub #770). Any thread.
+    void checkFront() noexcept;
+    // Whether WH_KEYBOARD_LL is currently installed (diagnostics / tests).
+    bool isHooked() const noexcept { return m_hooked.load(std::memory_order_acquire); }
 
 private:
     static LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam);
     static void CALLBACK foregroundProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD);
     static void CALLBACK focusProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD); // OneCommander's
+    static void CALLBACK ownFrontProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD);
     bool handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event); // true: taken
     bool startsHold(UINT vk, bool press);
     bool stillElsewhere(DWORD process); // keys were just given back there (m_elsewhereAt)
@@ -236,6 +243,7 @@ private:
     bool paneFocused(); // its main window in front, no menu, not known to be typed in elsewhere
     bool dialogFocused(HWND& view) const; // m_dialog's file list has the focus: it
     void watchFocusProcess(DWORD process); // EVENT_OBJECT_FOCUS while OneCommander, Arke or an attached desktop is in front
+    void watchOwnFront(bool on); // EVENT_OBJECT_HIDE/MINIMIZESTART while our window is in front with m_behind waiting (#770)
     bool sourceFocused() const; // keys returned only to their original file display
     folderview::DesktopFocus desktopFocus(HWND& focusWindow); // m_desktop is in front and ready for desktop typing/paste
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
@@ -266,13 +274,19 @@ private:
     std::atomic<std::chrono::steady_clock::rep> m_firstKeyAt = 0;
     std::atomic<std::chrono::steady_clock::rep> m_sentAt = 0;
     std::atomic<int> m_sentPresses = 0;
+    std::atomic<bool> m_hooked = false;
 
     // The hook's thread only.
     HHOOK m_hook = nullptr;
     HWND m_front = nullptr; // the window in front as last seen (foregroundChanged), whose the state below is
+    bool m_frontOurs = false; // m_front belongs to Win顺's own process (never keep WH_KEYBOARD_LL without RawInputAside, #770)
     // One whose keys count that may come to the front with no event
-    // (searchtyping::waitingBehind): the hook stays, the key looks (lookAtFront).
+    // (searchtyping::waitingBehind): the hook stays while another process is in
+    // front, and while ours is in front watchOwnFront/checkFront re-checks it.
     HWND m_behind = nullptr;
+    HWINEVENTHOOK m_ownHideHook = nullptr;
+    HWINEVENTHOOK m_ownMinHook = nullptr;
+    UINT_PTR m_ownFrontCheckTimer = 0;
     bool m_startInFront = false;
     HWND m_explorer = nullptr; // the Explorer folder window in front, when typing there counts
     HWND m_opus = nullptr; // the Opus lister in front, while typing or Space there is wanted

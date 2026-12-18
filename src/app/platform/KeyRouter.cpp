@@ -1,6 +1,7 @@
 #include "KeyRouter.h"
 
 #include "FolderViewHit.h"
+#include "KeyListener.h" // KeyboardRawInputAside
 #include "QtKeys.h"
 #include "ThreadQos.h"
 
@@ -316,6 +317,7 @@ KeyRouter::KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::Keyboard
             return true;
         };
         ready.count_down();
+        std::optional<KeyboardRawInputAside> drainRawInputAside;
         if (m_active) {
             // Another window may have come to the front between the caller's
             // look at it and the event hook above: no event will say so. (The
@@ -335,6 +337,12 @@ KeyRouter::KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::Keyboard
                     unhookPassive();
                     if (m_taken.none())
                         break;
+                    // While draining, Win顺's own window may now be in front
+                    // (e.g. clicking Clipboard's search box): set keyboard Raw
+                    // Input aside until m_keyboard is unhooked so downstream
+                    // WH_KEYBOARD_LL hooks like AutoHotkey stay unblinded (#770).
+                    if (!drainRawInputAside)
+                        drainRawInputAside.emplace();
                     if (!m_drainCap) {
                         const UINT capMs = msg.wParam ? static_cast<UINT>(msg.wParam) : 2000u;
                         m_drainCap = ::SetTimer(nullptr, 0, capMs, nullptr);
@@ -369,6 +377,7 @@ KeyRouter::KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::Keyboard
         if (const UINT_PTR cap = std::exchange(m_drainCap, 0))
             ::KillTimer(nullptr, cap);
         unhookAll();
+        drainRawInputAside.reset();
         t_router = nullptr;
         // All hooks are off and the loop is done: joining this thread from now
         // on only waits for the thread epilogue, never for another hook chain.

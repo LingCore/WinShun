@@ -1,7 +1,9 @@
 #include "platform/Foreground.h"
 #include "platform/HoldWatch.h"
+#include "platform/KeyListener.h"
 #include "platform/KeyRouter.h"
 #include "platform/QtKeys.h"
+#include "platform/TypeToSearch.h"
 #include "Diagnostics.h"
 
 #include <QCoreApplication>
@@ -105,6 +107,36 @@ int receiver(bool shellCompanion = false, bool inDesktop = false)
         ::TranslateMessage(&message);
         ::DispatchMessageW(&message);
     }
+    return 0;
+}
+
+// Separate-process WH_KEYBOARD_LL witness standing in for AutoHotkey (#770):
+// prints "ready" once hooked, then "up:<vk>" on each synthetic kTestInput key up.
+int hookWitness()
+{
+    const HHOOK hook = ::SetWindowsHookExW(
+        WH_KEYBOARD_LL,
+        [](int code, WPARAM message, LPARAM data) -> LRESULT {
+            if (code == HC_ACTION && (message == WM_KEYUP || message == WM_SYSKEYUP)) {
+                const auto& event = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
+                if (event.dwExtraInfo == kTestInput) {
+                    std::printf("up:%u\n", static_cast<unsigned>(event.vkCode));
+                    std::fflush(stdout);
+                }
+            }
+            return ::CallNextHookEx(nullptr, code, message, data);
+        },
+        ::GetModuleHandleW(nullptr), 0);
+    if (!hook)
+        return 1;
+    std::puts("ready");
+    std::fflush(stdout);
+    MSG message;
+    while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
+        ::TranslateMessage(&message);
+        ::DispatchMessageW(&message);
+    }
+    ::UnhookWindowsHookEx(hook);
     return 0;
 }
 
@@ -412,6 +444,79 @@ private slots:
         QCOMPARE(record.value(u"details"_s).toObject().value(u"router"_s).toObject(), status);
     }
 
+    // GitHub #770: with keyboard Raw Input active (KeyListener) and a watched
+    // window still waiting behind Win顺, keeping TypeToSearch's WH_KEYBOARD_LL
+    // installed while a window of our own process is in front makes Windows
+    // skip our hook and every downstream WH_KEYBOARD_LL hook (AutoHotkey).
+    void liveTypeToSearchDoesNotBlindDownstreamHookOverOwnWindow()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("set WINSHUN_KEYROUTER_LIVE=1 to run live foreground hook tests");
+        // Separate-process downstream hook standing in for AutoHotkey, installed
+        // BEFORE TypeToSearch hooks the foreign window.
+        QProcess ahk;
+        ahk.setProcessChannelMode(QProcess::MergedChannels);
+        ahk.start(QCoreApplication::applicationFilePath(), {u"--hook-witness"_s});
+        const auto stopAhk = qScopeGuard([&] {
+            if (ahk.state() != QProcess::NotRunning) {
+                ahk.kill();
+                ahk.waitForFinished(3000);
+            }
+        });
+        QVERIFY(ahk.waitForStarted(5000));
+        QByteArray ahkOut;
+        QVERIFY(QTest::qWaitFor([&] {
+            ahkOut += ahk.readAll();
+            return ahkOut.contains("ready");
+        }, 5000));
+
+        KeyListener listener({.doubleCtrl = [](const KeyListener::Tap&) {}});
+        QVERIFY(listener.isActive());
+
+        // Start a foreign window first so TypeToSearch hooks it (putting
+        // TypeToSearch's WH_KEYBOARD_LL ahead of `ahk` in the hook chain),
+        // then bring a window of our own process to the front while the foreign
+        // window remains watched.
+        Receiver foreign;
+        QVERIFY(foreign.start());
+        TypeToSearch typing(TypeToSearch::Surfaces {.desktop = true, .dialog = true}, TypeToSearch::Callbacks {});
+        typing.setDialog(foreign.window);
+        QTRY_VERIFY_WITH_TIMEOUT(typing.isHooked(), 2000);
+
+        const HWND own = ::CreateWindowExW(0, L"STATIC", L"WinShun own foreground test",
+            WS_OVERLAPPEDWINDOW, 160, 160, 420, 180, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(own);
+        const auto destroyOwn = qScopeGuard([&] { ::DestroyWindow(own); });
+        ::ShowWindow(own, SW_SHOWNORMAL);
+        QVERIFY(foreground::give(own));
+        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), own, 2000);
+        typing.checkFront();
+
+        // While our own window is in front (and not holding keys), TypeToSearch
+        // must drop WH_KEYBOARD_LL so downstream hooks (AutoHotkey) still see keys.
+        QTRY_VERIFY_WITH_TIMEOUT(!typing.isHooked(), 2000);
+        const auto sendF24 = [&](bool up) {
+            INPUT input {};
+            input.type = INPUT_KEYBOARD;
+            input.ki.wVk = VK_F24;
+            input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+            input.ki.dwExtraInfo = kTestInput;
+            return ::SendInput(1, &input, sizeof input) == 1;
+        };
+        QVERIFY(sendF24(false));
+        QVERIFY(sendF24(true));
+        QVERIFY(QTest::qWaitFor([&] {
+            ahkOut += ahk.readAll();
+            return ahkOut.contains("up:135");
+        }, 2000));
+
+        // Hiding our own window brings the watched foreign window back forward:
+        // TypeToSearch must notice and re-install its hook (#648 preserved).
+        ::ShowWindow(own, SW_HIDE);
+        QTRY_COMPARE_WITH_TIMEOUT(::GetForegroundWindow(), foreign.window, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(typing.isHooked(), 2000);
+    }
+
 };
 
 int main(int argc, char** argv)
@@ -422,6 +527,8 @@ int main(int argc, char** argv)
         return receiver(true);
     if (argc > 1 && qstrcmp(argv[1], "--desktop-receiver") == 0)
         return receiver(false, true);
+    if (argc > 1 && qstrcmp(argv[1], "--hook-witness") == 0)
+        return hookWitness();
     QCoreApplication app(argc, argv);
     KeyRouterTest test;
     return QTest::qExec(&test, argc, argv);

@@ -456,6 +456,8 @@ App::App()
                 m_idleCacheTrim.stop();
             else
                 m_idleCacheTrim.start();
+            if (m_typing)
+                m_typing->checkFront();
         });
     }
 }

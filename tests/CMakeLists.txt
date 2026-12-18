@@ -277,7 +277,8 @@ winshun_test(tst_foldermenu
     SOURCES app/FolderMenu.cpp app/PointerAim.cpp app/PointerAim.h app/PieGeometry.cpp app/WindowFrame.cpp app/FileIconProvider.cpp
             app/ThumbnailProvider.cpp app/ThumbnailHost.cpp app/SiteIconImage.cpp app/SvgIcon.cpp app/SystemTheme.cpp
             app/PhosphorGlyph.cpp app/StyleHook.cpp app/Phosphor.cpp app/platform/SiteIcons.cpp app/platform/Http.cpp
-            app/RecentFolders.cpp app/platform/ComWorker.cpp app/platform/KeyRouter.cpp app/platform/WindowEffects.cpp
+            app/RecentFolders.cpp app/platform/ComWorker.cpp app/platform/KeyRouter.cpp app/platform/KeyListener.cpp
+            app/platform/WindowEffects.cpp
             app/platform/Foreground.cpp app/platform/Shell.cpp app/platform/ShellDialogs.cpp app/platform/DragOut.cpp
             ${file_dialog_backend} app/platform/FileManagers.cpp app/platform/IniStore.cpp app/platform/FolderViewHit.cpp
             app/platform/Integrity.cpp app/platform/Power.cpp
@@ -547,9 +548,10 @@ winshun_test(tst_keylistener
 
 winshun_test(tst_keyrouter
     SOURCES app/platform/KeyRouter.cpp app/platform/HoldWatch.cpp app/Diagnostics.cpp app/platform/FolderViewHit.cpp
-            app/platform/Foreground.cpp
+            app/platform/Foreground.cpp app/platform/KeyListener.cpp app/platform/TypeToSearch.cpp
+            app/platform/ExternalPreview.cpp app/platform/Integrity.cpp
     INCLUDES app core
-    LIBRARIES wscore miniz user32 imm32 oleacc oleaut32 ole32
+    LIBRARIES wscore miniz user32 advapi32 shcore dwmapi comctl32 imm32 oleacc oleaut32 ole32
     PROPERTIES RESOURCE_LOCK hotkeys)
 
 # Win顺's INI files written without the caller waiting (diagnostics
