@@ -1927,6 +1927,7 @@ QJsonObject FilePreview::diagnosticStatus()
     }
     return {
         {u"handlers"_s, handlers},
+        {u"registered_previewers"_s, PreviewHost::registeredPreviewers()},
         {u"recent_failures"_s, recent},
         {u"failure_count"_s, count},
         {u"recent_fallbacks"_s, fallbacks},

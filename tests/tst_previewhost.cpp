@@ -797,6 +797,38 @@ private slots:
         QCOMPARE(ws::PreviewHost::handlerFor(altFile.fileName()), std::optional<QUuid>(brokenPrimary));
     }
 
+    void registeredPreviewersListsHkcuEntries()
+    {
+        QFETCH_GLOBAL(bool, helper);
+        if (helper)
+            return; // pure registry inspection
+        const QUuid probeClsid = QUuid::createUuid();
+        const std::wstring clsidText = probeClsid.toString(QUuid::WithBraces).toStdWString();
+        static constexpr wchar_t kKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers";
+        HKEY key = nullptr;
+        QCOMPARE(::RegCreateKeyExW(HKEY_CURRENT_USER, kKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &key, nullptr),
+            ERROR_SUCCESS);
+        const auto cleanup = qScopeGuard([&] {
+            ::RegDeleteValueW(key, clsidText.c_str());
+            ::RegCloseKey(key);
+        });
+        static constexpr wchar_t kLabel[] = L"WinShun Test Previewer";
+        QCOMPARE(::RegSetValueExW(key, clsidText.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(kLabel), sizeof kLabel),
+            ERROR_SUCCESS);
+        const QJsonArray list = ws::PreviewHost::registeredPreviewers();
+        bool found = false;
+        for (const QJsonValue& item : list) {
+            const QJsonObject o = item.toObject();
+            if (o.value(u"clsid"_s).toString().compare(probeClsid.toString(QUuid::WithBraces), Qt::CaseInsensitive) == 0
+                && o.value(u"hive"_s).toString() == u"hkcu"_s) {
+                QCOMPARE(o.value(u"name"_s).toString(), u"WinShun Test Previewer"_s);
+                found = true;
+                break;
+            }
+        }
+        QVERIFY(found);
+    }
+
 private:
     void show(ws::PreviewHost& host, quint64 ticket, const QUuid& handler = kHandler)
     {

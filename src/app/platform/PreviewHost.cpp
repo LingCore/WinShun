@@ -1392,6 +1392,67 @@ QJsonObject PreviewHost::failureJson(const Failure& failure, const HandlerInfo& 
     return o;
 }
 
+QJsonArray PreviewHost::registeredPreviewers()
+{
+    static constexpr wchar_t kKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers";
+    struct Root {
+        HKEY hive;
+        REGSAM view;
+        const char* label;
+    };
+    const Root kRoots[] = {
+        {HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, "hklm"},
+        {HKEY_CURRENT_USER, KEY_WOW64_64KEY, "hkcu"},
+        {HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY, "hklm-wow64"},
+        {HKEY_CURRENT_USER, KEY_WOW64_32KEY, "hkcu-wow64"},
+    };
+    QJsonArray out;
+    QStringList seen;
+    for (const Root& root : kRoots) {
+        HKEY handle = nullptr;
+        if (::RegOpenKeyExW(root.hive, kKey, 0, KEY_QUERY_VALUE | root.view, &handle) != ERROR_SUCCESS)
+            continue;
+        wchar_t name[128] {};
+        wchar_t data[256] {};
+        for (DWORD index = 0; index < 64 && out.size() < 64; ++index) {
+            DWORD nameLen = static_cast<DWORD>(std::size(name));
+            DWORD dataBytes = sizeof data;
+            DWORD type = 0;
+            const LSTATUS status = ::RegEnumValueW(
+                handle, index, name, &nameLen, nullptr, &type, reinterpret_cast<LPBYTE>(data), &dataBytes);
+            if (status == ERROR_NO_MORE_ITEMS)
+                break;
+            if (status != ERROR_SUCCESS || nameLen == 0)
+                continue;
+            const QString clsid = QString::fromWCharArray(name, static_cast<qsizetype>(nameLen)).trimmed();
+            const std::optional<QUuid> parsed = parseUuid(clsid);
+            if (!parsed)
+                continue;
+            const QString key = parsed->toString(QUuid::WithBraces).toLower() + u'@' + QString::fromLatin1(root.label);
+            if (seen.contains(key))
+                continue;
+            seen << key;
+            QString label;
+            if ((type == REG_SZ || type == REG_EXPAND_SZ) && dataBytes >= sizeof(wchar_t)) {
+                const auto chars = static_cast<qsizetype>(dataBytes / sizeof(wchar_t));
+                label = QString::fromWCharArray(data, chars).trimmed();
+                while (!label.isEmpty() && label.back() == u'\0')
+                    label.chop(1);
+                label = label.trimmed();
+            }
+            QJsonObject entry {
+                {u"clsid"_s, parsed->toString(QUuid::WithBraces)},
+                {u"hive"_s, QString::fromLatin1(root.label)},
+            };
+            if (!label.isEmpty())
+                entry[u"name"_s] = label;
+            out.append(entry);
+        }
+        ::RegCloseKey(handle);
+    }
+    return out;
+}
+
 void PreviewHost::show(quint64 ticket, const QString& path, const QUuid& handler, int left, int top, int right,
     int bottom, HWND window, bool dark)
 {

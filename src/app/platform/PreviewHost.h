@@ -4,6 +4,7 @@
 #include "PreviewHelper.h"
 
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -106,6 +107,9 @@ public:
     static QString failureMessage(const Failure& failure, const HandlerInfo& info, bool skippedEarlier = false);
     static QJsonObject handlerJson(const HandlerInfo& info);
     static QJsonObject failureJson(const Failure& failure, const HandlerInfo& info, bool elevated);
+    // Registered Windows preview handlers under HKLM/HKCU ...\CurrentVersion\PreviewHandlers
+    // (CLSID + display name + registry view; no file paths or user data), for diagnostics (#764).
+    static QJsonArray registeredPreviewers();
 
     Failure failure() const { return m_failure; }
     QUuid lastHandler() const { return m_handler; }
