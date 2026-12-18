@@ -41,8 +41,13 @@ Item {
     required property string folderName
     required property bool offline
     required property bool missing
+    required property bool empty // a folder with nothing in it, a file of 0 bytes (GitHub #391)
+    required property bool opened // opened from this list already, the same words searched for: tagged
     required property bool favorite
     required property bool recent
+    readonly property string emptyTag: !empty ? "" : isDir ? qsTranslate("ResultRow", "空文件夹") : qsTranslate("ResultRow", "空文件")
+    readonly property string openedTag: opened ? qsTranslate("ResultRow", "打开过") : ""
+    readonly property string fullNameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTranslate("ResultRow", "打开过 · %1").arg(emptyTag) : openedTag
     // Where the columns start and how wide they are (Panel.qml's header).
     property bool narrowMode: false
     property var columns: []
@@ -78,6 +83,7 @@ Item {
     signal hoverMoved(int index, point globalPos)
 
     function onPixel(y) { return Math.round(y * row.dpr) / row.dpr }
+    function upToPixel(y) { return Math.ceil(y * row.dpr - 1e-6) / row.dpr }
 
     // As ResultRow's: the whole name and folder (NameTip) when either is cut.
     function cut(shown: string, whole: string): bool {
@@ -189,14 +195,33 @@ Item {
         }
     }
 
+    readonly property real nameAreaWidth: Math.max(0, row.nameWidth - 28)
+    readonly property real nameTagGap: 8
+    readonly property real minNameWidth: Math.min(nameAreaWidth, Math.max(88, Math.floor(nameAreaWidth * 0.42)))
+    readonly property real nameTagMaxWidth: Math.max(0, nameAreaWidth - minNameWidth - nameTagGap)
+    TextMetrics {
+        id: fullTagMetrics
+        font.pixelSize: Theme.uiCaption
+        text: row.opened && row.emptyTag.length > 0 ? row.fullNameTag : ""
+    }
+    // Keep the filename readable first: when both 打开过 and 空文件/空文件夹 apply
+    // but the combined pill does not fit the column's tag budget (e.g. English/Russian
+    // at default width), show the primary 打开过 pill instead of crushing the filename.
+    readonly property string nameTag: row.opened && row.emptyTag.length > 0
+        && Math.ceil(fullTagMetrics.advanceWidth) + 12 > nameTagMaxWidth ? row.openedTag : row.fullNameTag
+    readonly property bool showNameTag: row.nameTag.length > 0 && nameTagMaxWidth >= 36
+    readonly property real nameTagRoom: showNameTag ? Math.min(Math.ceil(emptyText.implicitWidth) + 12, nameTagMaxWidth) + nameTagGap : 0
+    readonly property real nameRoom: Math.max(0, nameAreaWidth - nameTagRoom)
+
     Text { // the name, shortened around its matches
         id: title
+        objectName: "panelRowTitle"
         x: row.nameX + 28
-        width: Math.max(0, row.nameWidth - 28)
+        width: Math.min(implicitWidth, row.nameRoom)
         y: row.narrowMode ? row.onPixel(row.height / 2 - height) : row.onPixel((row.height - height) / 2)
         opacity: row.offline || row.missing ? 0.6 : 1
         readonly property string renderedText: row.results && !row.isApp // the end kept, matches or none (see ResultRow)
-              ? row.results.elidedHtml(row.name, row.nameMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
+              ? row.results.elidedHtml(row.name, row.nameMatches, row.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
               : row.nameHtml
         text: renderedText
         textFormat: renderedText.indexOf("<") < 0 && renderedText.indexOf("&") < 0 ? Text.PlainText : Text.StyledText
@@ -205,6 +230,30 @@ Item {
         color: Theme.text
         font.pixelSize: Theme.uiTitle
         font.preferTypoLineMetrics: row.narrowMode
+    }
+    Rectangle {
+        id: emptyChip
+        objectName: "emptyTag"
+        visible: row.showNameTag
+        x: row.onPixel(title.x + title.width + row.nameTagGap)
+        y: row.onPixel(title.y + (title.height - height) / 2)
+        width: Math.min(Math.ceil(emptyText.implicitWidth) + 12, row.nameTagMaxWidth)
+        height: row.upToPixel(emptyText.implicitHeight) + 2
+        radius: Theme.pillRadius(height)
+        color: Theme.tagFill
+
+        Text {
+            id: emptyText
+            x: 6
+            width: Math.max(0, emptyChip.width - 12)
+            y: row.onPixel((emptyChip.height - height) / 2)
+            text: row.nameTag
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+            font.preferTypoLineMetrics: true
+        }
     }
     Text { // compact subtitle in narrow file list mode: location + parent folder
         id: narrowSub

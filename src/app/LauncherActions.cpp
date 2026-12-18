@@ -667,6 +667,8 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     case OpenWithProgram:
         remember(r.path, m_shownText);
         shell::openWith(program, r.path, reportFailure(QFileInfo(program).fileName()));
+        if (fromSearch)
+            markOpened(r);
         emit dismissRequested();
         break;
     case Open:

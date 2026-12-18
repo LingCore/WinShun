@@ -34,4 +34,8 @@ bool checkGleaningAnnounce(QQuickWindow* window, SettingsEditor* editor, const Q
 // (security software) and a package that did not check out, each with its
 // words, 打开下载页 and 重试, the buttons in one row inside the card.
 bool checkUpdateFailed(QQuickWindow* window, Updater* updater, const QDir& output);
+// The search panel's list and gallery show 打开过 and 空文件/空文件夹 tags inside
+// the name column and gallery tiles, and OpenWithProgram marks rows opened
+// (--panel-opened-tag); writes panel-opened-*.png and panel-opened-tag.json.
+bool checkPanelOpenedTag(QQmlEngine* engine, const QDir& output);
 }

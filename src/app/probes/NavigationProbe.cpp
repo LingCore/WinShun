@@ -12,6 +12,7 @@
 #include "IndexService.h"
 #include "ContentPane.h"
 #include "Launcher.h"
+#include "LauncherParts.h"
 #include "Placement.h"
 #include "PointerAfterKeys.h"
 #include "PluginReadme.h"
@@ -1245,6 +1246,160 @@ bool checkRowStatesPoster(QQmlEngine* engine, const QDir& output)
     check(window->grabWindow().save(output.filePath(u"row-states.png"_s)), u"row states: picture saved"_s);
     window->hide();
     return writeChecks(check, output, u"row-states.json"_s);
+}
+
+bool checkPanelOpenedTag(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    DemoSearch demo(engine, true);
+    check(demo.window != nullptr, u"panel opened tag: the search panel loads: "_s + demo.error);
+    if (!demo.window)
+        return false;
+    QQuickWindow* window = demo.window;
+    Launcher& launcher = demo.launcher;
+
+    // Add a 0-byte empty file, an empty folder, and a real file on disk for OpenWithProgram.
+    const QString realDir = QDir::toNativeSeparators(demo.profile.filePath(u"opened-with"_s));
+    QDir().mkpath(realDir);
+    const QString realPath = QDir::toNativeSeparators(QDir(realDir).filePath(u"2026 外部程序报告.txt"_s));
+    {
+        QFile f(realPath);
+        check(f.open(QIODevice::WriteOnly), u"panel opened tag: create real probe file"_s);
+        f.write("report");
+    }
+    constexpr qint64 today = 1795132800 + 4 * 86400 - 8 * 3600;
+    {
+        const auto files = demo.index.index();
+        const auto lock = files->writeLock();
+        const EntryId drive = files->addRoot("D:");
+        const EntryId folder = files->add(drive, "2026 年度归档", EntryFlag::Directory);
+        const EntryId emptyFile = files->add(folder, "2026 空报告.docx", 0);
+        files->setModified(emptyFile, static_cast<FileTime>(today + 18 * 3600));
+        files->setSize(emptyFile, 0);
+        const EntryId emptyDir = files->add(folder, "2026 报告空目录", EntryFlag::Directory);
+        files->setModified(emptyDir, static_cast<FileTime>(today + 17 * 3600));
+        // Real file path split into root + segments so QFileInfo::exists() succeeds in OpenWithProgram.
+        const QStringList parts = QDir::fromNativeSeparators(realPath).split(u'/', Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            EntryId cur = files->addRoot(parts.first().toStdString());
+            for (int i = 1; i + 1 < parts.size(); ++i)
+                cur = files->add(cur, parts[i].toStdString(), EntryFlag::Directory);
+            const EntryId realId = files->add(cur, parts.last().toStdString(), 0);
+            files->setModified(realId, static_cast<FileTime>(today + 19 * 3600));
+            files->setSize(realId, packSize(6));
+        }
+    }
+    launcher.setQuery({});
+    launcher.setQuery(u"报告"_s);
+    settle(window);
+
+    const auto findRow = [&](const QString& suffix) {
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            if (launcher.results()->pathAt(i).endsWith(suffix, Qt::CaseInsensitive))
+                return i;
+        }
+        return -1;
+    };
+    const int normalRow = findRow(u"2026 年度工作报告.docx"_s);
+    const int emptyFileRow = findRow(u"2026 空报告.docx"_s);
+    const int emptyDirRow = findRow(u"2026 报告空目录"_s);
+    const int openWithRow = findRow(u"2026 外部程序报告.txt"_s);
+    check(normalRow >= 0 && emptyFileRow >= 0 && emptyDirRow >= 0 && openWithRow >= 0,
+        u"panel opened tag: all probe rows found"_s);
+
+    // Trigger OpenWithProgram first so Launcher::m_openedWords is set for this query.
+    if (openWithRow >= 0) {
+        launcher.setFileActions({}, {rowactions::Program {.path = demo.profile.filePath(u"noop.exe"_s)}});
+        launcher.trigger(openWithRow, launcherparts::kProgramAction);
+        check(launcher.results()->opened(launcher.results()->pathAt(openWithRow)),
+            u"panel opened tag: OpenWithProgram marks row opened"_s);
+    }
+    if (normalRow >= 0)
+        launcher.results()->markOpened(launcher.results()->pathAt(normalRow));
+    if (emptyFileRow >= 0)
+        launcher.results()->markOpened(launcher.results()->pathAt(emptyFileRow));
+    settle(window);
+
+    const auto collectItems = [](QQuickItem* root, QStringView name) {
+        QList<QQuickItem*> found;
+        const auto walk = [&](auto&& self, QQuickItem* node) -> void {
+            if (!node)
+                return;
+            if (node->objectName() == name)
+                found.append(node);
+            for (QQuickItem* child : node->childItems())
+                self(self, child);
+        };
+        walk(walk, root);
+        return found;
+    };
+
+    // Check visible PanelRow chips in normal 1060px panel list.
+    const auto inspectPanelChips = [&](const QString& label, bool requireVisible) {
+        int visibleChips = 0;
+        bool insideNameColumn = true;
+        bool clearOfTitle = true;
+        for (QQuickItem* chip : collectItems(window->contentItem(), u"emptyTag")) {
+            if (!chip->isVisible())
+                continue;
+            QQuickItem* rowItem = chip->parentItem();
+            if (!rowItem || !rowItem->isVisible() || !rowItem->property("nameWidth").isValid())
+                continue;
+            ++visibleChips;
+            const qreal nameX = rowItem->property("nameX").toReal();
+            const qreal nameWidth = rowItem->property("nameWidth").toReal();
+            if (chip->x() < nameX || chip->x() + chip->width() > nameX + nameWidth + 0.5)
+                insideNameColumn = false;
+            for (QQuickItem* titleItem : collectItems(rowItem, u"panelRowTitle")) {
+                if (chip->x() < titleItem->x() + titleItem->width() + 2)
+                    clearOfTitle = false;
+            }
+        }
+        if (requireVisible)
+            check(visibleChips >= 3, label + u": visible opened/empty chips in panel list: "_s + QString::number(visibleChips));
+        check(insideNameColumn, label + u": every chip stays inside the name column"_s);
+        check(clearOfTitle, label + u": every chip stays clear of the filename text"_s);
+    };
+
+    inspectPanelChips(u"wide"_s, true);
+    check(window->grabWindow().save(output.filePath(u"panel-opened-list.png"_s)), u"panel opened tag: list screenshot saved"_s);
+
+    // Minimum name column width (120px): chips must never overflow into the path column.
+    launcher.panelColumns()->resize(u"name"_s, 120);
+    settle(window);
+    inspectPanelChips(u"min-name-col"_s, false);
+    check(window->grabWindow().save(output.filePath(u"panel-opened-mincol.png"_s)), u"panel opened tag: min-col screenshot saved"_s);
+    launcher.panelColumns()->reset();
+    settle(window);
+
+    // Narrowest panel window (640x420).
+    window->resize(640, 420);
+    settle(window);
+    inspectPanelChips(u"narrow-window"_s, true);
+    check(window->grabWindow().save(output.filePath(u"panel-opened-narrow.png"_s)), u"panel opened tag: narrow screenshot saved"_s);
+
+    // Gallery mode: opened tiles show openedTag inside tile bounds.
+    window->resize(1060, 560);
+    launcher.setGallery(true);
+    settle(window);
+    int visibleTileTags = 0;
+    bool tilesInBounds = true;
+    for (QQuickItem* chip : collectItems(window->contentItem(), u"openedTag")) {
+        if (!chip->isVisible())
+            continue;
+        QQuickItem* tile = chip->parentItem();
+        if (!tile || !tile->isVisible())
+            continue;
+        ++visibleTileTags;
+        if (chip->x() < 0 || chip->y() < 0 || chip->x() + chip->width() > tile->width() + 0.5)
+            tilesInBounds = false;
+    }
+    check(visibleTileTags >= 2, u"gallery: visible opened tags on tiles: "_s + QString::number(visibleTileTags));
+    check(tilesInBounds, u"gallery: every opened tag stays inside its tile"_s);
+    check(window->grabWindow().save(output.filePath(u"panel-opened-gallery.png"_s)), u"panel opened tag: gallery screenshot saved"_s);
+
+    window->hide();
+    return writeChecks(check, output, u"panel-opened-tag.json"_s);
 }
 
 namespace {

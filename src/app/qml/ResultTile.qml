@@ -19,6 +19,8 @@ Item {
     required property bool pluginFile // a plugin's row that stands for a file: dragged out as that file (GitHub #448)
     required property bool offline
     required property bool missing
+    required property bool opened // opened from this list already, the same words searched for: tagged
+    readonly property string openedTag: opened ? qsTranslate("ResultRow", "打开过") : ""
     readonly property bool startWsl: offline && /^\\\\wsl(?:\$|\.localhost)\\/i.test(path)
     readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property bool selected
@@ -113,6 +115,32 @@ Item {
             asynchronous: true
             smooth: true
             visible: status === Image.Ready && implicitWidth > 0
+        }
+    }
+    Rectangle {
+        id: openedChip
+        objectName: "openedTag"
+        visible: tile.openedTag.length > 0 && picture.width >= 40
+        width: Math.min(Math.ceil(openedText.implicitWidth) + 12, Math.max(0, picture.width - 4))
+        height: Math.ceil((openedText.implicitHeight + 2) * tile.dpr - 1e-6) / tile.dpr
+        x: Math.round((picture.x + picture.width - width) * tile.dpr) / tile.dpr
+        y: Math.round(picture.y * tile.dpr) / tile.dpr
+        radius: Theme.pillRadius(height)
+        color: Theme.card
+        border.width: Theme.edge(tile.dpr)
+        border.color: Theme.cardBorder
+
+        Text {
+            id: openedText
+            x: 6
+            width: Math.max(0, openedChip.width - 12)
+            y: Math.round(((openedChip.height - height) / 2) * tile.dpr) / tile.dpr
+            text: tile.openedTag
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: Theme.subtext
+            font.pixelSize: Theme.uiCaption
+            font.preferTypoLineMetrics: true
         }
     }
     Text {
