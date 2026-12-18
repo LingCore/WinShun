@@ -215,6 +215,9 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
         } else if (key == u"hollowArrow" && kind == Kind::Arrow) {
             style.hollowArrow = value.toBool();
             any = true;
+        } else if (key == u"taperedArrow" && kind == Kind::Arrow) {
+            style.taperedArrow = value.toBool();
+            any = true;
         } else if (key == u"endBars" && kind == Kind::Line) {
             style.endBars = value.toBool();
             any = true;
@@ -877,6 +880,7 @@ QVariantMap AnnotationModel::panel() const
         t.lineStyle = s.lineStyle;
         t.cornerRadius = s.cornerRadius > 0 ? std::min(64, annot::toLogicalPx(s.cornerRadius, dpr)) : 0;
         t.hollowArrow = s.hollowArrow;
+        t.taperedArrow = s.taperedArrow;
         t.endBars = s.endBars;
         t.markerOpacity = s.markerOpacity;
         t.size = annot::toLogicalPx(s.fontPx, dpr);
@@ -927,14 +931,16 @@ QVariantMap AnnotationModel::panel() const
     }
     if (annot::isLine(kind))
         m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
-    if (usesLineStyle(kind))
+    if (usesLineStyle(kind) && !(kind == Kind::Arrow && t.taperedArrow))
         m[u"lineStyle"_s] = annot::lineStyleName(t.lineStyle);
     if (kind == Kind::Rect || (kind == Kind::Marker && markerMode == annot::MarkerMode::Rectangle)) {
         m[u"cornerRadius"_s] = t.cornerRadius;
         m[u"cornerRadii"_s] = variantList(annot::cornerRadiusPresets());
     }
-    if (kind == Kind::Arrow)
+    if (kind == Kind::Arrow) {
         m[u"hollowArrow"_s] = t.hollowArrow;
+        m[u"taperedArrow"_s] = t.taperedArrow;
+    }
     if (kind == Kind::Line)
         m[u"endBars"_s] = t.endBars;
     if (kind == Kind::Marker) {

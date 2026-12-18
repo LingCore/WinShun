@@ -792,6 +792,111 @@ private slots:
         QCOMPARE(loadedCompositor.exportImage(*reopened, base, base.rect()), whole);
     }
 
+    // Tapered arrow (#783): pointed tail widening smoothly into a swept-back
+    // head across straight, polyline and bezier modes (solid and hollow),
+    // cached in ArrowMemo and pixel-identical across tile boundaries.
+    void taperedArrowGeometryAndTiling()
+    {
+        Item straight = lineItem(Kind::Arrow, {40.5, 100.5}, {240.5, 100.5});
+        straight.style.width = 8;
+        straight.style.taperedArrow = true;
+        const QPainterPath solid = arrowPath(straight, 1);
+        QVERIFY(!solid.isEmpty());
+        QVERIFY(bounds(straight, 1).contains(solid.boundingRect()));
+        // Tail starts narrow; shaft widens steadily toward the neck.
+        QVERIFY(solid.contains(QPointF(50.5, 100.5)));
+        QVERIFY(!solid.contains(QPointF(50.5, 103.5))); // narrow near the tail
+        QVERIFY(solid.contains(QPointF(200.5, 103.5))); // wider near the neck
+        // Swept-back wings reach behind the neck while leaving the notch open.
+        const qreal head = arrowHeadLength(8, 1) * 1.15;
+        QVERIFY(solid.contains(QPointF(240.5 - head * 0.85, 100.5 + head * 0.35))); // inside wing
+        QVERIFY(!solid.contains(QPointF(240.5 - head * 0.90, 100.5 + head * 0.20))); // open behind wing notch
+
+        // Very short and zero-length arrows never degenerate into empty/invalid shapes.
+        Item tiny = straight;
+        tiny.points[1] = QPointF(48.5, 100.5);
+        QVERIFY(!arrowPath(tiny, 1).isEmpty());
+        Item zero = straight;
+        zero.points[1] = zero.points[0];
+        QVERIFY(arrowPath(zero, 1).isEmpty());
+
+        // Hollow straight tapered arrow leaves interior open while staying inside solid bounds.
+        Item hollow = straight;
+        hollow.style.hollowArrow = true;
+        const QPainterPath ring = arrowPath(hollow, 1);
+        QVERIFY(!ring.isEmpty());
+        QVERIFY(!ring.contains(QPointF(215.5, 100.5))); // open inside head/neck
+        QVERIFY(solid.boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01).contains(ring.boundingRect()));
+
+        // Memoization caches tapered shapes across repeated bounds/hitTest queries.
+        Document doc = emptyDoc(QSize(500, 400));
+        addItem(doc, straight);
+        Item curve = lineItem(Kind::Arrow, {40.5, 220.5}, {360.5, 220.5});
+        curve.style.width = 8;
+        curve.style.lineMode = LineMode::Bezier;
+        curve.style.taperedArrow = true;
+        curve.points << QPointF(140.5, 140.5) << QPointF(260.5, 300.5);
+        addItem(doc, curve);
+        Item hollowCurve = translated(curve, {0, 70});
+        hollowCurve.style.hollowArrow = true;
+        addItem(doc, hollowCurve);
+        Item bent = lineItem(Kind::Arrow, {40.5, 350.5}, {180.5, 350.5});
+        bent.style.width = 8;
+        bent.style.lineMode = LineMode::Polyline;
+        bent.style.taperedArrow = true;
+        bent.points << QPointF(220.5, 280.5) << QPointF(420.5, 280.5);
+        addItem(doc, bent);
+        Item hollowBent = translated(bent, {20, 30});
+        hollowBent.style.hollowArrow = true;
+        addItem(doc, hollowBent);
+
+        // Warm memo, then verify repeated bounds + hitTest builds zero extra shapes.
+        for (const Item& item : doc.items) {
+            const QPainterPath p = arrowPath(item, 1);
+            QVERIFY(!p.isEmpty());
+            QVERIFY(bounds(item, 1).contains(p.boundingRect()));
+        }
+        const qint64 before = arrowShapesBuilt();
+        QVERIFY(hitTest(doc, QPointF(200.5, 100.5), 2));
+        QVERIFY(!hitTest(doc, QPointF(200.5, 30.5), 2));
+        for (const Item& item : doc.items)
+            QVERIFY(!bounds(item, 1).isEmpty());
+        QCOMPARE(arrowShapesBuilt(), before);
+
+        // Tile rendering and .wsedit round-trip match the whole export pixel-for-pixel.
+        const QImage base = plainImage(doc.canvas, kWhite);
+        Compositor wholeCompositor;
+        const QImage whole = renderArea(wholeCompositor, doc, base, base.rect(), base.rect());
+        for (int tile : {64, 127, 256}) {
+            Compositor tiledCompositor;
+            QCOMPARE(renderTiled(tiledCompositor, doc, base, base.rect(), base.rect(), {13, -19}, tile), whole);
+        }
+        const auto reopened = fromJson(toJson(doc), nullptr);
+        QVERIFY(reopened);
+        for (const Item& item : reopened->items)
+            QVERIFY(item.style.taperedArrow);
+        Compositor loadedCompositor;
+        QCOMPARE(loadedCompositor.exportImage(*reopened, base, base.rect()), whole);
+
+        // Measure uncached build latency for straight, bezier, and hollow bezier tapered arrows.
+        const auto measureAvgUs = [](Item sample, int runs) -> double {
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < runs; ++i) {
+                sample.points[1].rx() += 1.0;
+                if (arrowPath(sample, 1).isEmpty())
+                    return -1.0;
+            }
+            return timer.nsecsElapsed() / (1000.0 * runs);
+        };
+        const double straightUs = measureAvgUs(straight, 100);
+        const double bezierUs = measureAvgUs(curve, 100);
+        const double hollowBezierUs = measureAvgUs(hollowCurve, 50);
+        QVERIFY(straightUs >= 0 && bezierUs >= 0 && hollowBezierUs >= 0);
+        qInfo("Tapered arrow build avg: straight %.1f us, bezier %.1f us, hollow bezier %.1f us",
+            straightUs, bezierUs, hollowBezierUs);
+    }
+
     // --- geometry -----------------------------------------------------------
 
     void geometryBoxes()

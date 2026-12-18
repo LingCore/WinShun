@@ -176,6 +176,18 @@ Item {
             onWheeled: () => panel.change({hollowArrow: !checked})
         }
         WordButton {
+            objectName: "taperedArrowButton"
+            visible: panel.p.taperedArrow !== undefined
+            words: qsTr("渐宽")
+            tip: qsTr("渐宽箭头：从细尾渐宽到箭头")
+            checked: panel.p.taperedArrow === true
+            Accessible.checkable: true
+            Accessible.checked: checked
+            Accessible.onPressAction: clicked()
+            onClicked: panel.change({taperedArrow: !checked})
+            onWheeled: () => panel.change({taperedArrow: !checked})
+        }
+        WordButton {
             objectName: "endBarsButton"
             visible: panel.p.endBars !== undefined
             words: qsTr("尺寸线")

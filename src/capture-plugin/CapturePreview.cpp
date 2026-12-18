@@ -1104,7 +1104,7 @@ int runArrowPerformance(QQuickWindow* window, capture::CaptureSession& session, 
     };
     for (int i = 0; i < 16; ++i) {
         styleTool(i % 2 == 1);
-        drag(QPointF(180 + (i % 4) * 12, 150 + i * 20), QPointF(890 - (i % 3) * 25, 480 - i * 19));
+        drag(QPointF(180 + (i % 4) * 12, 145 + i * 13), QPointF(890 - (i % 3) * 25, 480 - i * 19));
     }
     int drawn = 0;
     int hollow = 0;
@@ -2041,9 +2041,11 @@ int runKeyHints(const QStringList& args)
     return finish(window, ok);
 }
 
-// --preview-capture-tools <dir> --edit-window: the editing window (EditWindow,
-// 编辑 on a pin or a picture) over a plain picture, off the screen, in the
-// 界面风格 asked for: its title bar, toolbar and canvas (edit-window.png).
+// --preview-capture-tools <dir> --edit-window [--english|--russian] [--arrow]:
+// the editing window (EditWindow, 编辑 on a pin or a picture) over a plain
+// picture, off the screen, in the 界面风格 asked for: its title bar, toolbar
+// and canvas (edit-window.png). With --arrow, selects the Arrow tool (and
+// snaps to the window's minimum width) to inspect the arrow style panel.
 int runEditWindow(const QStringList& args)
 {
     using namespace capture;
@@ -2051,7 +2053,10 @@ int runEditWindow(const QStringList& args)
     QDir().mkpath(out.path());
     QTranslator translator;
     const bool english = args.contains(u"--english"_s);
+    const bool russian = args.contains(u"--russian"_s);
     if (english && translator.load(u":/i18n/capture_en.qm"_s))
+        QCoreApplication::installTranslator(&translator);
+    else if (russian && translator.load(u":/i18n/capture_ru.qm"_s))
         QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     CaptureEditor editor;
@@ -2087,6 +2092,17 @@ int runEditWindow(const QStringList& args)
         say(u"edit window: the picture did not open"_s);
     if (!window->isVisible())
         showOffScreen(window);
+    if (args.contains(u"--arrow"_s)) {
+        for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+            if (annot::tools()[i].kind == annot::Kind::Arrow) {
+                editor.model()->setTool(int(i));
+                break;
+            }
+        }
+        settle(window);
+        if (const int minW = window->minimumWidth(); minW > 0)
+            window->resize(minW, window->height());
+    }
     settle(window);
     pump(400);
     settle(window, 2);
@@ -2390,6 +2406,71 @@ int runCaptureTools(const QStringList& args)
         saved = saved && ok;
     }
     model.setPanel({{u"lineMode"_s, u"straight"_s}, {u"hollowArrow"_s, false}});
+    // Tapered arrows (#783): straight (solid & hollow), bezier curve, and polyline.
+    {
+        QImage taperedBase(900, 400, QImage::Format_RGB32);
+        taperedBase.fill(Qt::white);
+        QPainter tp(&taperedBase);
+        tp.setPen(QColor(228, 232, 238));
+        for (int gx = 0; gx < 900; gx += 40)
+            tp.drawLine(gx, 0, gx, 400);
+        for (int gy = 0; gy < 400; gy += 40)
+            tp.drawLine(0, gy, 900, gy);
+        AnnotationModel taperedModel;
+        taperedModel.begin(taperedBase, 1, StyleMemory{});
+        taperedModel.setSelection(taperedBase.rect());
+        int arrowIndex = -1;
+        for (qsizetype i = 0; i < tools().size(); ++i) {
+            if (tools()[i].kind == Kind::Arrow) {
+                arrowIndex = int(i);
+                break;
+            }
+        }
+        taperedModel.setTool(arrowIndex);
+        taperedModel.setPanel({{u"lineMode"_s, u"straight"_s}, {u"taperedArrow"_s, true}, {u"width"_s, 6}, {u"color"_s, u"#E53935"_s}});
+        const auto pressT = [&](QPoint point) {
+            if (!taperedModel.pressFirst(point, {}))
+                taperedModel.pressSecond(point, {});
+        };
+        const auto dragT = [&](QPoint a, QPoint b) {
+            pressT(a);
+            taperedModel.move(b, {});
+            taperedModel.release(b);
+        };
+        dragT({60, 90}, {320, 60}); // diagonal medium (like PixPin sample)
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"width"_s, 4}, {u"color"_s, u"#1E88E5"_s}});
+        dragT({60, 150}, {320, 150}); // horizontal thin
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"width"_s, 10}, {u"hollowArrow"_s, true}, {u"color"_s, u"#E53935"_s}});
+        dragT({60, 230}, {340, 200}); // hollow tapered straight
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"lineMode"_s, u"bezier"_s}, {u"width"_s, 6}, {u"hollowArrow"_s, false}, {u"color"_s, u"#43A047"_s}});
+        dragT({420, 120}, {820, 80}); // tapered bezier curve (then bend control handle)
+        if (!taperedModel.document().items.isEmpty()) {
+            const QPoint c1 = taperedModel.document().items.last().points[2].toPoint();
+            dragT(c1, c1 + QPoint(0, -65));
+        }
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"lineMode"_s, u"bezier"_s}, {u"width"_s, 8}, {u"hollowArrow"_s, true}, {u"color"_s, u"#FB8C00"_s}});
+        dragT({420, 220}, {820, 180}); // hollow tapered bezier curve
+        if (!taperedModel.document().items.isEmpty()) {
+            const QPoint c1 = taperedModel.document().items.last().points[2].toPoint();
+            dragT(c1, c1 + QPoint(0, -55));
+        }
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"lineMode"_s, u"polyline"_s}, {u"width"_s, 6}, {u"hollowArrow"_s, false}, {u"color"_s, u"#8E24AA"_s}});
+        for (QPoint p : {QPoint(420, 320), QPoint(580, 320), QPoint(620, 270), QPoint(820, 270)}) {
+            pressT(p);
+            taperedModel.release(p);
+        }
+        taperedModel.finishPath();
+        taperedModel.escape(false);
+        taperedModel.setPanel({{u"lineMode"_s, u"straight"_s}, {u"hollowArrow"_s, false}, {u"taperedArrow"_s, true}});
+        engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &taperedModel);
+        grab(u"arrow-tapered");
+        engine.rootContext()->setContextProperty(u"previewAnnotation"_s, &model);
+    }
     // The line's 尺寸线: a bar across each end, level, upright and slanted.
     model.escape(false);
     tool(Kind::Line);

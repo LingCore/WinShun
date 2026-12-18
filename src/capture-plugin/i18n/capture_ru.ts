@@ -37,6 +37,14 @@
         <translation>Контурная стрелка</translation>
     </message>
     <message>
+        <source>渐宽</source>
+        <translation>Сужение</translation>
+    </message>
+    <message>
+        <source>渐宽箭头：从细尾渐宽到箭头</source>
+        <translation>Заострённая стрелка: плавно расширяется к острию</translation>
+    </message>
+    <message>
         <source>尺寸线</source>
         <translation>Размер</translation>
     </message>

@@ -1087,6 +1087,52 @@ private slots:
         QVERIFY(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).hollowArrow);
     }
 
+    void taperedArrowStyle()
+    {
+        Rig rig(QSize(400, 300), false);
+        QVERIFY(rig.editor.openHistory(7));
+        AnnotationModel* model = rig.editor.model();
+        model->setTool(rig.toolIndex(Kind::Arrow));
+        QVERIFY(model->panel().contains(u"taperedArrow"_s));
+        QVERIFY(!model->panel().value(u"taperedArrow"_s).toBool());
+        QVERIFY(model->panel().contains(u"lineStyle"_s));
+        model->setPanel({{u"taperedArrow"_s, true}, {u"width"_s, 10}});
+        QVERIFY(model->panel().value(u"taperedArrow"_s).toBool());
+        QVERIFY(!model->panel().contains(u"lineStyle"_s)); // dashed/dotted hidden while tapered
+        rig.drag(QPoint(30, 140), QPoint(350, 140));
+        QCOMPARE(model->document().items.size(), qsizetype(1));
+        const auto& doc = model->document();
+        QVERIFY(doc.items.first().style.taperedArrow);
+
+        // Selecting the arrow allows toggling taperedArrow with full undo/redo.
+        model->setTool(-1);
+        rig.click(QPoint(260, 140));
+        QVERIFY(model->panel().value(u"selected"_s).toBool());
+        model->setPanel({{u"taperedArrow"_s, false}});
+        QVERIFY(!doc.items.first().style.taperedArrow);
+        QVERIFY(model->panel().contains(u"lineStyle"_s));
+        model->undo();
+        QVERIFY(doc.items.first().style.taperedArrow);
+        model->redo();
+        QVERIFY(!doc.items.first().style.taperedArrow);
+        model->setPanel({{u"taperedArrow"_s, true}, {u"hollowArrow"_s, true}});
+        QVERIFY(doc.items.first().style.taperedArrow);
+        QVERIFY(doc.items.first().style.hollowArrow);
+        rig.editor.done();
+
+        QCOMPARE(rig.calls.copied.size(), qsizetype(1));
+        const QImage& painted = rig.calls.copied.first();
+        QCOMPARE(painted.pixel(315, 140), rig.base.pixel(315, 140)); // hollow tapered head interior open
+        const auto project = readProject(rig.calls.copiedProjects.first(), nullptr);
+        QVERIFY(project.has_value());
+        QVERIFY(project->doc.items.first().style.taperedArrow);
+        QVERIFY(project->doc.items.first().style.hollowArrow);
+        Compositor compositor;
+        QCOMPARE(differing(compositor.exportImage(project->doc, project->base, project->doc.crop), painted), 0);
+        QVERIFY(!rig.calls.styles.isEmpty());
+        QVERIFY(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).taperedArrow);
+    }
+
     void stylesAreRememberedWhenClosing()
     {
         Rig rig;

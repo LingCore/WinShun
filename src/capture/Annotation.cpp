@@ -199,7 +199,7 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
         return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
     case Kind::Arrow: {
-        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier || isPolylineArrow(item))
+        if (item.style.hollowArrow || item.style.taperedArrow || item.style.lineMode == LineMode::Bezier || isPolylineArrow(item))
             return nearArrowPath(item, dpr, q, tolerance);
         const ArrowShape shape = arrowShape(item, dpr);
         if (shape.head.isEmpty())
@@ -956,8 +956,200 @@ QPainterPath lineShape(const Item& item, qreal dpr)
 
 namespace {
 
+QPainterPath buildTaperedArrowPath(const Item& item, qreal dpr)
+{
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    const bool curve = item.style.lineMode == LineMode::Bezier && item.points.size() == 4;
+    const bool bent = isPolylineArrow(item);
+    const int w = std::max(1, item.style.width);
+    const qreal headTarget = arrowHeadLength(w, dpr) * 1.15;
+
+    if (!curve && !bent) {
+        if (item.points.size() < 2)
+            return path;
+        const QPointF s = item.points[0];
+        const QPointF e = item.points[1];
+        const QPointF v = e - s;
+        const qreal length = std::hypot(v.x(), v.y());
+        if (length <= 0)
+            return path;
+        const QPointF u = v / length;
+        const QPointF n(-u.y(), u.x());
+        const qreal head = std::min(headTarget, length);
+        const qreal wingHalf = 0.48 * head;
+        const qreal neckBack = 0.68 * head;
+        const qreal neckHalf = std::min(wingHalf * 0.45, std::max(0.55 * w, 0.16 * head));
+        const QPointF wingBase = e - u * head;
+        const QPointF neck = e - u * neckBack;
+        QPolygonF poly {
+            e,
+            wingBase + n * wingHalf,
+            neck + n * neckHalf,
+            s,
+            neck - n * neckHalf,
+            wingBase - n * wingHalf,
+        };
+        orient(poly);
+        path.addPolygon(poly);
+        path.closeSubpath();
+        return item.style.hollowArrow ? outlineArrow(path, w) : path;
+    }
+
+    QList<QPointF> samples;
+    QList<qreal> distances;
+    QPointF start;
+    QPointF end;
+    QPointF tangent;
+
+    if (curve) {
+        start = item.points[0];
+        end = item.points[1];
+        const QPointF c1 = item.points[2];
+        const QPointF c2 = item.points[3];
+        tangent = end - c2;
+        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
+            tangent = end - c1;
+        if (qFuzzyIsNull(std::hypot(tangent.x(), tangent.y())))
+            tangent = end - start;
+        constexpr int kSteps = 64;
+        samples.reserve(kSteps + 1);
+        distances.reserve(kSteps + 1);
+        qreal total = 0;
+        for (int i = 0; i <= kSteps; ++i) {
+            const qreal t = qreal(i) / kSteps;
+            const qreal mt = 1.0 - t;
+            const QPointF pt = start * (mt * mt * mt) + c1 * (3.0 * mt * mt * t) + c2 * (3.0 * mt * t * t) + end * (t * t * t);
+            if (i > 0)
+                total += std::hypot(pt.x() - samples.back().x(), pt.y() - samples.back().y());
+            samples.append(pt);
+            distances.append(total);
+        }
+    } else {
+        const QList<QPointF>& vertices = item.points;
+        if (vertices.size() < 2)
+            return path;
+        start = vertices.first();
+        end = vertices.last();
+        samples.reserve(vertices.size());
+        distances.reserve(vertices.size());
+        qreal total = 0;
+        samples.append(vertices[0]);
+        distances.append(0);
+        for (qsizetype i = 1; i < vertices.size(); ++i) {
+            const QPointF step = vertices[i] - samples.back();
+            const qreal span = std::hypot(step.x(), step.y());
+            if (span <= 0)
+                continue;
+            total += span;
+            samples.append(vertices[i]);
+            distances.append(total);
+            tangent = step;
+        }
+    }
+
+    if (samples.size() < 2)
+        return path;
+    const qreal length = distances.back();
+    const qreal magnitude = std::hypot(tangent.x(), tangent.y());
+    if (length <= 0 || magnitude <= 0)
+        return path;
+    const QPointF unit = tangent / magnitude;
+    const QPointF normal(-unit.y(), unit.x());
+    const qreal head = std::min(headTarget, length);
+    const qreal wingHalf = 0.48 * head;
+    const qreal neckBack = 0.68 * head;
+    const qreal neckHalf = std::min(wingHalf * 0.45, std::max(0.55 * w, 0.16 * head));
+    const QPointF wingBase = end - unit * head;
+    const QPointF neck = end - unit * neckBack;
+    QPolygonF dart {end, wingBase + normal * wingHalf, neck, wingBase - normal * wingHalf};
+    orient(dart);
+    path.addPolygon(dart);
+    path.closeSubpath();
+
+    if (length > neckBack) {
+        const qreal neckLen = std::max<qreal>(1.0, length - neckBack);
+        const qreal shaftEnd = length - 0.55 * head;
+        QList<QPointF> pts;
+        QList<qreal> dists;
+        pts.reserve(samples.size() + 1);
+        dists.reserve(samples.size() + 1);
+        pts.append(samples[0]);
+        dists.append(0);
+        for (qsizetype i = 1; i < samples.size(); ++i) {
+            if (distances[i] <= shaftEnd) {
+                pts.append(samples[i]);
+                dists.append(distances[i]);
+            } else {
+                const qreal seg = distances[i] - distances[i - 1];
+                if (seg > 0 && shaftEnd > distances[i - 1]) {
+                    const qreal frac = (shaftEnd - distances[i - 1]) / seg;
+                    pts.append(samples[i - 1] + (samples[i] - samples[i - 1]) * frac);
+                    dists.append(shaftEnd);
+                }
+                break;
+            }
+        }
+        if (pts.size() >= 2) {
+            QList<QPointF> left;
+            QList<QPointF> right;
+            left.reserve(pts.size());
+            right.reserve(pts.size());
+            const auto segNormal = [](QPointF a, QPointF b) -> QPointF {
+                const QPointF d = b - a;
+                const qreal len = std::hypot(d.x(), d.y());
+                return len > 0 ? QPointF(-d.y() / len, d.x() / len) : QPointF();
+            };
+            for (qsizetype i = 1; i < pts.size(); ++i) {
+                const qreal r = neckHalf * std::min<qreal>(1.0, dists[i] / neckLen);
+                QPointF offset;
+                if (curve) {
+                    const QPointF d = (i + 1 < pts.size() ? pts[i + 1] : pts[i]) - pts[i - 1];
+                    const qreal len = std::hypot(d.x(), d.y());
+                    const QPointF n = len > 0 ? QPointF(-d.y() / len, d.x() / len) : normal;
+                    offset = n * r;
+                } else {
+                    const QPointF nIn = segNormal(pts[i - 1], pts[i]);
+                    if (i + 1 < pts.size()) {
+                        const QPointF nOut = segNormal(pts[i], pts[i + 1]);
+                        const QPointF bis = nIn + nOut;
+                        const qreal bLen = std::hypot(bis.x(), bis.y());
+                        if (bLen > 1e-4) {
+                            const QPointF bUnit = bis / bLen;
+                            const qreal denom = std::max<qreal>(0.5, bUnit.x() * nIn.x() + bUnit.y() * nIn.y());
+                            offset = bUnit * (r / denom);
+                        } else {
+                            offset = nIn * r;
+                        }
+                    } else {
+                        offset = nIn * r;
+                    }
+                }
+                left.append(pts[i] + offset);
+                right.append(pts[i] - offset);
+            }
+            QPolygonF shaftPoly;
+            shaftPoly.reserve(1 + left.size() + right.size());
+            shaftPoly.append(pts[0]);
+            for (const QPointF& p : left)
+                shaftPoly.append(p);
+            for (qsizetype i = right.size() - 1; i >= 0; --i)
+                shaftPoly.append(right[i]);
+            orient(shaftPoly);
+            QPainterPath shaftPath;
+            shaftPath.setFillRule(Qt::WindingFill);
+            shaftPath.addPolygon(shaftPoly);
+            shaftPath.closeSubpath();
+            path = path.united(shaftPath);
+        }
+    }
+    return item.style.hollowArrow ? outlineArrow(path, w) : path;
+}
+
 QPainterPath buildArrowPath(const Item& item, qreal dpr)
 {
+    if (item.style.taperedArrow)
+        return buildTaperedArrowPath(item, dpr);
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
     const bool curve = item.style.lineMode == LineMode::Bezier && item.points.size() == 4;
@@ -1067,6 +1259,7 @@ struct ArrowMemo {
         QList<QPointF> points; // relative to the anchor
         int width = 0;
         bool hollow = false;
+        bool tapered = false;
         LineMode mode = LineMode::Straight;
         LineStyle lineStyle = LineStyle::Solid;
         qreal dpr = 0;
@@ -1083,7 +1276,8 @@ thread_local ArrowMemo t_arrows;
 
 bool sameStyle(const ArrowMemo::Entry& e, const Item& local, qreal dpr)
 {
-    if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.mode != local.style.lineMode
+    if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.tapered != local.style.taperedArrow
+        || e.mode != local.style.lineMode
         || e.lineStyle != local.style.lineStyle || e.dpr != dpr
         || e.points.size() != local.points.size())
         return false;
@@ -1101,7 +1295,8 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
     Item local = item;
     for (QPointF& p : local.points)
         p -= QPointF(anchor);
-    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, int(local.style.lineMode), int(local.style.lineStyle), dpr);
+    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, local.style.taperedArrow, int(local.style.lineMode),
+        int(local.style.lineStyle), dpr);
     for (const QPointF& p : std::as_const(local.points))
         h = qHashMulti(h, p.x(), p.y());
     ArrowMemo& memo = t_arrows;
@@ -1115,6 +1310,7 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
         entry.points = local.points;
         entry.width = local.style.width;
         entry.hollow = local.style.hollowArrow;
+        entry.tapered = local.style.taperedArrow;
         entry.mode = local.style.lineMode;
         entry.lineStyle = local.style.lineStyle;
         entry.dpr = dpr;

@@ -37,6 +37,14 @@
         <translation>Outline arrow</translation>
     </message>
     <message>
+        <source>渐宽</source>
+        <translation>Tapered</translation>
+    </message>
+    <message>
+        <source>渐宽箭头：从细尾渐宽到箭头</source>
+        <translation>Tapered arrow: widens smoothly toward the head</translation>
+    </message>
+    <message>
         <source>尺寸线</source>
         <translation>Dimension</translation>
     </message>

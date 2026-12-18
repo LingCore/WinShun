@@ -74,6 +74,8 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"cornerRadius"_s] = s.cornerRadius;
     if (kind == Kind::Arrow && s.hollowArrow)
         o[u"hollowArrow"_s] = true;
+    if (kind == Kind::Arrow && s.taperedArrow)
+        o[u"taperedArrow"_s] = true;
     if (kind == Kind::Line && s.endBars)
         o[u"endBars"_s] = true;
     if (kind == Kind::Marker && s.markerMode != MarkerMode::Freehand)
@@ -120,8 +122,10 @@ Style styleFrom(Kind kind, const QJsonObject& o)
         if (const auto radius = wholeFrom(o.value(u"cornerRadius"_s), 0, kMaxCornerRadius))
             s.cornerRadius = int(*radius);
     }
-    if (kind == Kind::Arrow)
+    if (kind == Kind::Arrow) {
         s.hollowArrow = o.value(u"hollowArrow"_s).toBool();
+        s.taperedArrow = o.value(u"taperedArrow"_s).toBool();
+    }
     if (kind == Kind::Line)
         s.endBars = o.value(u"endBars"_s).toBool();
     s.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);

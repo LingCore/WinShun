@@ -279,8 +279,10 @@ StyleMemory StyleMemory::fromJson(const QString& json)
                     t.markerOpacity = int(d);
             }
         }
-        if (*kind == Kind::Arrow)
+        if (*kind == Kind::Arrow) {
             t.hollowArrow = o.value(u"hollowArrow"_s).toBool();
+            t.taperedArrow = o.value(u"taperedArrow"_s).toBool();
+        }
         if (*kind == Kind::Line)
             t.endBars = o.value(u"endBars"_s).toBool();
         if (f.color) {
@@ -359,6 +361,8 @@ QString StyleMemory::toJson() const
             o[u"cornerRadius"_s] = t.cornerRadius;
         if (kind == Kind::Arrow && t.hollowArrow)
             o[u"hollowArrow"_s] = true;
+        if (kind == Kind::Arrow && t.taperedArrow)
+            o[u"taperedArrow"_s] = true;
         if (kind == Kind::Line && t.endBars)
             o[u"endBars"_s] = true;
         if (kind == Kind::Marker && t.markerMode != MarkerMode::Freehand)
@@ -411,8 +415,10 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
         s.lineStyle = t.lineStyle;
     if (f.cornerRadius)
         s.cornerRadius = t.cornerRadius > 0 ? std::min(kMaxCornerRadius, toImagePx(t.cornerRadius, dpr)) : 0;
-    if (kind == Kind::Arrow)
+    if (kind == Kind::Arrow) {
         s.hollowArrow = t.hollowArrow;
+        s.taperedArrow = t.taperedArrow;
+    }
     if (kind == Kind::Line)
         s.endBars = t.endBars;
     if (kind == Kind::Marker)
@@ -458,8 +464,10 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
         t.lineStyle = style.lineStyle;
     if (f.cornerRadius)
         t.cornerRadius = style.cornerRadius > 0 ? std::min(64, toLogicalPx(style.cornerRadius, dpr)) : 0;
-    if (kind == Kind::Arrow)
+    if (kind == Kind::Arrow) {
         t.hollowArrow = style.hollowArrow;
+        t.taperedArrow = style.taperedArrow;
+    }
     if (kind == Kind::Line)
         t.endBars = style.endBars;
     if (kind == Kind::Marker)
