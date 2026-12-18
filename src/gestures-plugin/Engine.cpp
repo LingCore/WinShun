@@ -976,8 +976,8 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
         const Context ctx {.zone = m_downZone, .selection = false, .program = m_program, .button = m_session.activeButton(),
             .modifiers = mods};
         const SessionResult res = m_session.onWheel(delta, s->wheel, s->settings, ctx);
-        if (res.swallow && mods != 0 && m_modifiers == 0) {
-            m_modifiers = mods;
+        if (res.swallow && (mods & ~m_modifiers) != 0) {
+            m_modifiers |= mods;
             ::PostMessageW(m_window, kMask, 0, 0);
         }
         applySessionResult(res, info.pt, mods);
