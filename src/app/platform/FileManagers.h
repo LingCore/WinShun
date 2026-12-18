@@ -52,7 +52,7 @@ enum class Kind {
     Custom,
     Tessoa, // current-folder queries only; no default-open setting
     Arke,
-    Rustyfiles, // asked only, through its state pipe; no default-open setting
+    Rustyfiles,
 };
 
 // The names Settings::fileManager knows them by.
@@ -64,6 +64,7 @@ inline constexpr std::pair<Kind, const char*> kSettingNames[] {
     {Kind::Pulse, "pulse"},
     {Kind::OneCommander, "onecommander"},
     {Kind::Arke, "arke"},
+    {Kind::Rustyfiles, "rustyfiles"},
     {Kind::Custom, "custom"},
 };
 

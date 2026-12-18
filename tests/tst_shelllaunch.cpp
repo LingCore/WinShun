@@ -1417,6 +1417,33 @@ private slots:
         const HWND popup = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"popup"_s).toInteger()));
         QVERIFY(ws::filemanager::kindOf(window) == ws::filemanager::Kind::Rustyfiles);
         QVERIFY(!ws::filemanager::kindOf(popup));
+        QVERIFY(ws::filemanager::installed(ws::filemanager::Kind::Rustyfiles));
+
+        // Opening a folder and revealing a file invoke rustyfiles.exe with expected args.
+        const QDir fixtureDir(QFileInfo(executable).path());
+        const QString targetFile = QDir::toNativeSeparators(QDir(front).filePath(u"a.txt"_s));
+        {
+            QFile probe(targetFile);
+            QVERIFY(probe.open(QIODevice::WriteOnly));
+            probe.write("x");
+        }
+        const auto readLoggedCalls = [&]() {
+            QStringList calls;
+            for (const QString& name : fixtureDir.entryList({u"rustyfiles-call-*.txt"_s}, QDir::Files)) {
+                QFile f(fixtureDir.filePath(name));
+                if (f.open(QIODevice::ReadOnly))
+                    calls.append(QString::fromUtf8(f.readAll()).trimmed());
+            }
+            return calls;
+        };
+        QVERIFY(ws::filemanager::openFolder(ws::filemanager::Kind::Rustyfiles, behind.toStdWString()));
+        QVERIFY(ws::filemanager::goToInFront(ws::filemanager::Kind::Rustyfiles, front.toStdWString()));
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::Rustyfiles, {targetFile.toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(readLoggedCalls().size() >= 3, 5000);
+        const QStringList logged = readLoggedCalls();
+        QVERIFY(logged.contains(behind));
+        QVERIFY(logged.contains(front));
+        QVERIFY(logged.contains(u"--select|"_s + targetFile));
 
         // Its only window, without the keyboard: still that one.
         QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(window)), front);
@@ -2198,6 +2225,16 @@ int main(int argc, char** argv)
         return tessoaFixture(args[2], args[3]);
     if (args.size() == 4 && args[1] == u"--rustyfiles-fixture")
         return rustyfilesFixture(args[2], args[3]);
+    // When invoked as the copied rustyfiles.exe by openFolder/reveal tests, record the received args and exit.
+    if (QFileInfo(QCoreApplication::applicationFilePath()).fileName().compare(u"rustyfiles.exe"_s, Qt::CaseInsensitive) == 0
+        && args.size() >= 2) {
+        const QString file = QDir(QCoreApplication::applicationDirPath())
+            .filePath(u"rustyfiles-call-%1.txt"_s.arg(QCoreApplication::applicationPid()));
+        QFile log(file);
+        if (log.open(QIODevice::WriteOnly))
+            log.write(args.mid(1).join(u'|').toUtf8());
+        return 0;
+    }
     if (args.contains(u"--picker-probe"_s))
         return pickerProbe();
     if (args.size() >= 4 && args[1] == u"--run-silent") { // a silent custom command, then its answer

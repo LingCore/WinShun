@@ -334,7 +334,8 @@ bool Launcher::matchesShownRows() const
 void Launcher::search(bool more)
 {
     m_deferredSearchRefresh = false;
-    if (!m_openedWords.isEmpty() && searchText() != m_openedWords) { // other words: another search, nothing of it opened yet
+    const QString openKey = openedKey();
+    if (!m_openedWords.isEmpty() && openKey != m_openedWords) { // other words or empty-query panel filters: another search
         m_results.clearOpened();
         m_openedWords.clear();
     }

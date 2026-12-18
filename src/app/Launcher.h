@@ -1542,9 +1542,10 @@ private:
     // Opened: into the history, if it is kept. `query`: the text the list it
     // was opened from is for (m_shownText); none when it was not found by typing.
     void remember(const QString& path, const QString& query = {});
-    // A file or folder of the list opened: tagged 已打开 there while the same
-    // words are searched for (ResultModel::markOpened). Not from the start
-    // list (nothing typed: what it lists was all opened before).
+    // A file or folder of the list opened: tagged 打开过 there while the same
+    // words (or empty-query panel filters) are searched for (ResultModel::markOpened).
+    // Not from the start list (nothing typed in the box: what it lists was all opened before).
+    QString openedKey() const;
     void markOpened(const SearchResult& r);
     bool canRememberAdmin(const SearchResult& r) const; // the setting on, and a row that can run as administrator
     bool adminRemembered(const SearchResult& r) const; // its Enter runs as administrator

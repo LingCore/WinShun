@@ -488,6 +488,72 @@ QList<pathtext::ArkeWindow> arkeWindows(HWND window)
 std::mutex g_rustyfilesMutex;
 std::function<void()> g_rustyfilesOff; // setRustyfilesOff
 
+HWND rustyfilesWindow(bool visibleOnly = true)
+{
+    struct Search {
+        bool visibleOnly;
+        HWND found = nullptr;
+    } search {visibleOnly};
+    ::EnumWindows(
+        [](HWND hwnd, LPARAM param) -> BOOL {
+            auto& search = *reinterpret_cast<Search*>(param);
+            if ((!search.visibleOnly || ::IsWindowVisible(hwnd)) && kindOf(hwnd) == Kind::Rustyfiles) {
+                search.found = hwnd;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
+std::wstring rustyfilesProgram()
+{
+    if (std::wstring running = programOf(rustyfilesWindow(false)); !running.empty())
+        return remembering("Rustyfiles", std::move(running));
+    // Velopack user install and App Paths registry entries.
+    constexpr const wchar_t* kUninstall = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\rustyfiles";
+    for (const HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
+            std::wstring dir = registryText(root, kUninstall, L"InstallLocation", view);
+            while (dir.ends_with(L'\\'))
+                dir.pop_back();
+            if (!dir.empty()) {
+                for (const wchar_t* suffix : {L"\\current\\rustyfiles.exe", L"\\rustyfiles.exe"}) {
+                    if (isFile(dir + suffix))
+                        return dir + suffix;
+                }
+            }
+            std::wstring exe = registryText(root, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\rustyfiles.exe", nullptr, view);
+            if (exe.size() >= 2 && exe.front() == L'"' && exe.back() == L'"')
+                exe = exe.substr(1, exe.size() - 2);
+            if (!exe.empty() && isFile(exe))
+                return exe;
+        }
+    }
+    for (const KNOWNFOLDERID& id : {FOLDERID_LocalAppData, FOLDERID_ProgramFiles}) {
+        PWSTR folder = nullptr;
+        const HRESULT result = ::SHGetKnownFolderPath(id, 0, nullptr, &folder);
+        const std::wstring base = SUCCEEDED(result) ? folder : L"";
+        ::CoTaskMemFree(folder);
+        if (base.empty())
+            continue;
+        for (const wchar_t* suffix :
+            {L"\\rustyfiles\\current\\rustyfiles.exe", L"\\Programs\\Rustyfiles\\rustyfiles.exe", L"\\Rustyfiles\\rustyfiles.exe"}) {
+            if (isFile(base + suffix))
+                return base + suffix;
+        }
+    }
+    return remembered("Rustyfiles");
+}
+
+void letRustyfilesToFront()
+{
+    DWORD pid = 0;
+    if (const HWND window = rustyfilesWindow(false); window && ::GetWindowThreadProcessId(window, &pid) && pid)
+        ::AllowSetForegroundWindow(pid);
+}
+
 // What Rustyfiles' windows show (pathtext::rustyfilesWindows), asked of the
 // program of `window`, one of them; its switch found off is told.
 QList<pathtext::RustyfilesWindow> rustyfilesWindows(HWND window)
@@ -2076,13 +2142,14 @@ std::wstring program(Kind kind)
         return oneCommanderProgram();
     case Kind::Arke:
         return arkeProgram();
+    case Kind::Rustyfiles:
+        return rustyfilesProgram();
     case Kind::Custom: {
         const std::lock_guard lock(g_customMutex);
         return QDir::toNativeSeparators(customProgram(g_customOpen)).toStdWString();
     }
     case Kind::Explorer:
     case Kind::Tessoa: // read-only current-folder integration
-    case Kind::Rustyfiles: // likewise
         break;
     }
     return {};
@@ -2143,10 +2210,12 @@ bool openFolder(Kind kind, const std::wstring& folder)
         if (const HWND window = arkeWindow(); window && openInArke(window, folder, true))
             return true;
         return run(exe, pathtext::commandArgument(QString::fromStdWString(folder)).toStdWString(), false);
+    case Kind::Rustyfiles:
+        letRustyfilesToFront();
+        return run(exe, pathtext::commandArgument(QString::fromStdWString(folder)).toStdWString(), false);
     case Kind::Custom:
     case Kind::Explorer:
     case Kind::Tessoa:
-    case Kind::Rustyfiles:
         break;
     }
     return false;
@@ -2311,6 +2380,7 @@ bool goToInFront(Kind kind, const std::wstring& folder)
     }
     case Kind::XYplorer:
     case Kind::Pulse:
+    case Kind::Rustyfiles:
         return openFolder(kind, folder);
     case Kind::OneCommander:
         if (const HWND window = oneCommanderWindow(); window && OneCommanderAutomation(window).goTo(folder)) {
@@ -2325,7 +2395,6 @@ bool goToInFront(Kind kind, const std::wstring& folder)
     case Kind::Explorer:
     case Kind::Custom:
     case Kind::Tessoa:
-    case Kind::Rustyfiles:
         break;
     }
     return false;
@@ -2592,6 +2661,23 @@ bool openFoldersOf(const QString& openCommand, const std::vector<std::wstring>& 
     return shown;
 }
 
+// Rustyfiles supports `--select <path>` to open the parent folder and select
+// the item; a drive root has no parent and is opened directly.
+bool revealInRustyfiles(const std::wstring& exe, const std::vector<std::wstring>& paths)
+{
+    bool shown = false;
+    for (const std::wstring& path : paths) {
+        const QFileInfo info(QString::fromStdWString(path));
+        const std::wstring arg = pathtext::commandArgument(QDir::toNativeSeparators(info.filePath())).toStdWString();
+        const std::wstring args = info.isRoot() ? arg : L"--select " + arg;
+        letRustyfilesToFront();
+        if (!run(exe, args, paths.size() > 1))
+            return shown;
+        shown = true;
+    }
+    return shown;
+}
+
 } // namespace
 
 bool reveal(Kind kind, const std::vector<std::wstring>& paths)
@@ -2627,6 +2713,8 @@ bool reveal(Kind kind, const std::vector<std::wstring>& paths)
         return revealInXYplorer(exe, paths);
     if (kind == Kind::Pulse)
         return revealInPulse(exe, paths);
+    if (kind == Kind::Rustyfiles)
+        return revealInRustyfiles(exe, paths);
     std::vector<std::wstring> folders; // shown already
     const bool more = paths.size() > 1;
     bool shown = false;

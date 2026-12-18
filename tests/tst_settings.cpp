@@ -1624,6 +1624,15 @@ private slots:
         ini.sync();
         restored.load();
         QCOMPARE(restored.fileManager, u"onecommander"_s);
+
+        settings.fileManager = u"rustyfiles"_s;
+        settings.save();
+        restored.load();
+        QCOMPARE(restored.fileManager, u"rustyfiles"_s);
+        ini.setValue(u"Launcher/FileManager"_s, u" Rustyfiles "_s);
+        ini.sync();
+        restored.load();
+        QCOMPARE(restored.fileManager, u"rustyfiles"_s);
     }
 
     void everythingCompat() // GitHub #40: off unless asked for, kept once on

@@ -276,6 +276,7 @@ std::vector<Entry> buildCatalog()
                 {u"pulse"_s, u"Pulse, an open-source file manager"_s, "Pulse"},
                 {u"onecommander"_s, u"OneCommander"_s, "OneCommander"},
                 {u"arke"_s, u"Arke, an open-source file manager"_s, "Arke"},
+                {u"rustyfiles"_s, u"Rustyfiles, an open-source file manager"_s, "Rustyfiles"},
                 {u"custom"_s, u"a program with the user's own command lines"_s, QT_TRANSLATE_NOOP("AiSettings", "其他（自定义）")}}));
         e.check = [](const State& s, const QString& value, const Env& env) -> QString {
             if (value == u"custom" && s.settings.fileManagerOpenCommand.isEmpty())
@@ -604,7 +605,7 @@ std::vector<Entry> buildCatalog()
             &Settings::hoverTipsPaths));
         e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "显示哪些悬停提示");
     }
-    add(boolean({"Appearance/RememberWindowSize", QT_TRANSLATE_NOOP("AiSettings", "记住窗口大小"), "appearance", -1,
+    add(boolean({"Appearance/RememberWindowSize", QT_TRANSLATE_NOOP("AiSettings", "记住辅助窗口大小"), "appearance", -1,
                     "true: the settings window, the screenshot plugin's settings and picture text search open at the size their user last "
                     "dragged them to, maximized if they were left so, the next run too. false: each run they open at their default size "
                     "(a size dragged out lasts while it runs) and what was saved is forgotten. "
@@ -781,10 +782,10 @@ std::vector<Entry> buildCatalog()
     add(integer({"Results/FavoriteTileLines", QT_TRANSLATE_NOOP("AiSettings", "收藏图标最多显示行数"), "results", 1,
                     "With the favorites as icons, how many lines of them show at once; the rest scroll by the wheel. Fewer where the screen has no room."},
         &Settings::favoriteTileLines, 1, 10));
-    add(boolean({"Results/DoubleClickToOpen", QT_TRANSLATE_NOOP("AiSettings", "双击打开结果"), "results", 1,
+    add(boolean({"Results/DoubleClickToOpen", QT_TRANSLATE_NOOP("AiSettings", "双击打开结果"), "results", 2,
                     "A click on a result only selects it; a double click (or Enter) opens it. Off: a click opens it."},
         &Settings::doubleClickToOpen));
-    add(boolean({"Results/ClickPreviews", QT_TRANSLATE_NOOP("AiSettings", "单击预览"), "results", 1,
+    add(boolean({"Results/ClickPreviews", QT_TRANSLATE_NOOP("AiSettings", "单击预览"), "results", 2,
                     "With Results/DoubleClickToOpen on: a click on a result also shows its preview (as a middle click does); a double click or Enter still opens it."},
         &Settings::clickPreviews));
     add(boolean({"Results/DefaultSystemMenu", QT_TRANSLATE_NOOP("AiSettings", "默认使用系统右键菜单"), "results", 1,

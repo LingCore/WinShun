@@ -927,7 +927,7 @@
         <translation>Какие подсказки показывать</translation>
     </message>
     <message>
-        <source>记住窗口大小</source>
+        <source>记住辅助窗口大小</source>
         <translation>Запоминать размер окон</translation>
     </message>
     <message>
@@ -7490,6 +7490,10 @@
         <translation>Свернуть до поискового поля</translation>
     </message>
     <message>
+        <source>最小化（Esc 可关闭）</source>
+        <translation>Свернуть (Esc — закрыть)</translation>
+    </message>
+    <message>
         <source>展开为搜索面板；呼出键再按一次也能展开（设置 › 快捷键）</source>
         <translation>Развернуть в панель поиска; то же делает повторное нажатие горячей клавиши (Настройки › Горячие клавиши)</translation>
     </message>
@@ -9211,8 +9215,8 @@
         <translation>Файловый менеджер для открытия папок</translation>
     </message>
     <message>
-        <source>文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Q-Dir;QDir;自定义;其他;Tessoa;custom</source>
-        <translation>файловый менеджер;проводник;проводник файлов;по умолчанию;открыть папку;открыть расположение;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Q-Dir;QDir;пользовательский;другие;Tessoa</translation>
+        <source>文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;自定义;其他;Tessoa;custom</source>
+        <translation>файловый менеджер;проводник;проводник файлов;по умолчанию;открыть папку;открыть расположение;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;пользовательский;другие;Tessoa</translation>
     </message>
     <message>
         <source>Ctrl+G 转到文件管理器的文件夹</source>
@@ -11426,20 +11430,20 @@
         <translation>Размер текста и высота строк в поиске, настройках и истории буфера обмена. Для быстрого переключения нажимайте Ctrl++, Ctrl+- или Ctrl+0. В плотном режиме каждый результат занимает одну строку.</translation>
     </message>
     <message>
-        <source>记住窗口大小</source>
-        <translation>Запоминать размеры окна</translation>
+        <source>记住辅助窗口大小</source>
+        <translation>Запоминать размеры вспомогательных окон</translation>
     </message>
     <message>
         <source>设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除</source>
         <translation>Настройки, настройки скриншота и окно поиска текста на картинках открываются в том размере, который вы последний раз перетащили, — если вы оставляли их развернутыми на весь экран, они останутся развернутыми. Закрыв их, вы сбрасываете запомненные размеры, и при следующем запуске WinShun они откроются со стандартными размерами</translation>
     </message>
     <message>
-        <source>双击这些窗口的边框，随时恢复默认大小</source>
-        <translation>Дважды щёлкните по краю окна, чтобы вернуть исходный размер</translation>
+        <source>双击这些窗口的边框，随时恢复默认大小；搜索框默认以小窗、面板或全屏打开，请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
+        <translation>Дважды щёлкните по краю окна, чтобы вернуть исходный размер; чтобы сразу открывать панель поиска или полный экран, выберите режим в «Результаты › Поведение › Вид при открытии»</translation>
     </message>
     <message>
-        <source>记住;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;remember;window size;size;maximize</source>
-        <translation>remember;размер окна;размер;максимизация;стандартный размер;настройки окна;восстановление</translation>
+        <source>记住;记住窗口大小;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;搜索面板;remember;window size;size;maximize</source>
+        <translation>remember;размер окна;размер;максимизация;стандартный размер;настройки окна;восстановление;панель поиска</translation>
     </message>
     <message>
         <source>设置页滚轮触边翻页</source>
@@ -12548,8 +12552,8 @@
         <translation>{path} в команде заменяется на полный путь (автоматически добавляются кавычки)</translation>
     </message>
     <message>
-        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander 和 Arke</source>
-        <translation>Кастомные файловые менеджеры не могут сообщать о текущей отображаемой папке: Ctrl+G в диалогах и подсказки поиска поддерживают только File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander и Arke</translation>
+        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
+        <translation>Кастомные файловые менеджеры не могут сообщать о текущей отображаемой папке: Ctrl+G в диалогах и подсказки поиска поддерживают только File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa и Rustyfiles</translation>
     </message>
     <message>
         <source>文件列表有焦点时直接打字即可用 Win顺 搜索</source>

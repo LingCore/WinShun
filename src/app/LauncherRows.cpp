@@ -96,14 +96,24 @@ void Launcher::markHistoryDirty()
     emit historyChanged();
 }
 
-void Launcher::markOpened(const SearchResult& r)
+QString Launcher::openedKey() const
 {
     const QString words = searchText();
-    if (words.isEmpty() || r.isApp() || r.path.isEmpty())
+    if (!words.isEmpty())
+        return u"q:"_s + words;
+    if (m_panel && (filtersActive() || m_panelListsAll))
+        return u"p:"_s + panelKey();
+    return {};
+}
+
+void Launcher::markOpened(const SearchResult& r)
+{
+    const QString key = openedKey();
+    if (key.isEmpty() || r.isApp() || r.path.isEmpty())
         return;
-    if (words != m_openedWords) {
+    if (key != m_openedWords) {
         m_results.clearOpened();
-        m_openedWords = words;
+        m_openedWords = key;
     }
     m_results.markOpened(r.path);
 }

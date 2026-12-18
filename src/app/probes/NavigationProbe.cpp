@@ -1398,6 +1398,55 @@ bool checkPanelOpenedTag(QQmlEngine* engine, const QDir& output)
     check(tilesInBounds, u"gallery: every opened tag stays inside its tile"_s);
     check(window->grabWindow().save(output.filePath(u"panel-opened-gallery.png"_s)), u"panel opened tag: gallery screenshot saved"_s);
 
+    // Empty-query filtered panel also tracks 打开过 while the filter stays active.
+    launcher.setGallery(false);
+    launcher.setQuery({});
+    launcher.setNameFilter(u"2026 外部"_s, {}, {});
+    settle(window);
+    const int filteredRow = findRow(u"2026 外部程序报告.txt"_s);
+    check(filteredRow >= 0, u"filtered-empty-panel: probe row listed"_s);
+    if (filteredRow >= 0) {
+        launcher.trigger(filteredRow, launcherparts::kProgramAction);
+        check(launcher.results()->opened(launcher.results()->pathAt(filteredRow)),
+            u"filtered-empty-panel: opening a row marks it opened without search words"_s);
+        launcher.setNameFilter({}, {}, {});
+        settle(window);
+        check(!launcher.results()->opened(realPath),
+            u"filtered-empty-panel: changing filters clears the opened marks"_s);
+    }
+
+    // Pinned search window shows a minimize button at the right corner (hidden when unpinned).
+    launcher.setQuery(u"报告"_s);
+    settle(window);
+    auto findFirst = [&](QStringView name) -> QQuickItem* {
+        const auto items = collectItems(window->contentItem(), name);
+        return items.isEmpty() ? nullptr : items.first();
+    };
+    QQuickItem* panelMin = findFirst(u"panelMinimizeButton");
+    QQuickItem* panelCollapse = findFirst(u"panelCollapseButton");
+    check(panelMin && !panelMin->isVisible(), u"pinned minimize: hidden while unpinned in panel"_s);
+    launcher.togglePin();
+    settle(window);
+    check(panelMin && panelMin->isVisible() && panelCollapse && panelCollapse->isVisible()
+            && panelMin->x() >= panelCollapse->x() + panelCollapse->width() + 4
+            && panelMin->x() + panelMin->width() <= panelMin->parentItem()->width(),
+        u"pinned minimize: visible at right of collapse button in panel"_s);
+    window->resize(640, 420);
+    settle(window);
+    check(window->grabWindow().save(output.filePath(u"panel-pinned-narrow.png"_s)), u"pinned minimize: narrow panel screenshot saved"_s);
+
+    // Pinned compact search box also shows searchMinimizeButton cleanly beside expand.
+    launcher.setPanel(false);
+    window->resize(760, 420);
+    settle(window);
+    QQuickItem* boxMin = findFirst(u"searchMinimizeButton");
+    QQuickItem* boxExpand = findFirst(u"searchExpandButton");
+    check(boxMin && boxMin->isVisible() && boxExpand && boxExpand->isVisible()
+            && boxMin->x() >= boxExpand->x() + boxExpand->width() + 4
+            && boxMin->x() + boxMin->width() <= boxMin->parentItem()->width(),
+        u"pinned minimize: visible at right of expand button in compact box"_s);
+    check(window->grabWindow().save(output.filePath(u"box-pinned.png"_s)), u"pinned minimize: compact box screenshot saved"_s);
+
     window->hide();
     return writeChecks(check, output, u"panel-opened-tag.json"_s);
 }

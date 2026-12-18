@@ -927,8 +927,8 @@
         <translation>Which hover tips to show</translation>
     </message>
     <message>
-        <source>记住窗口大小</source>
-        <translation>Remember window sizes</translation>
+        <source>记住辅助窗口大小</source>
+        <translation>Remember tool window sizes</translation>
     </message>
     <message>
         <source>设置页滚轮触边翻页</source>
@@ -7476,6 +7476,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Collapse to the search box</translation>
     </message>
     <message>
+        <source>最小化（Esc 可关闭）</source>
+        <translation>Minimize (Esc to close)</translation>
+    </message>
+    <message>
         <source>展开为搜索面板；呼出键再按一次也能展开（设置 › 快捷键）</source>
         <translation>Expand to the search panel; pressing the shortcut again does it too (Settings › Shortcuts)</translation>
     </message>
@@ -9186,8 +9190,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>File manager for opening folders</translation>
     </message>
     <message>
-        <source>文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Q-Dir;QDir;自定义;其他;Tessoa;custom</source>
-        <translation>file manager;explorer;file browser;default file manager;open folder;open file location;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Q-Dir;QDir;custom;other;Tessoa</translation>
+        <source>文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;自定义;其他;Tessoa;custom</source>
+        <translation>file manager;explorer;file browser;default file manager;open folder;open file location;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Rustyfiles;Q-Dir;QDir;custom;other;Tessoa</translation>
     </message>
     <message>
         <source>Ctrl+G 转到文件管理器的文件夹</source>
@@ -11400,20 +11404,20 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Text size and row height of the search box, search panel, Settings, clipboard and dialog bar; also switchable with Ctrl++ / Ctrl+- / Ctrl+0. Dense is one small line per result</translation>
     </message>
     <message>
-        <source>记住窗口大小</source>
-        <translation>Remember window sizes</translation>
+        <source>记住辅助窗口大小</source>
+        <translation>Remember tool window sizes</translation>
     </message>
     <message>
         <source>设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除</source>
         <translation>Settings, Screenshot settings and Image text search open at the size you last dragged them to, maximized if you left them so. Off: they open at their default size each time WinShun starts, and the sizes remembered are cleared</translation>
     </message>
     <message>
-        <source>双击这些窗口的边框，随时恢复默认大小</source>
-        <translation>Double-click the edge of one of these windows to give it its default size at any time</translation>
+        <source>双击这些窗口的边框，随时恢复默认大小；搜索框默认以小窗、面板或全屏打开，请在“结果列表 › 操作习惯 › 默认打开形态”里选择</source>
+        <translation>Double-click the edge of one of these windows to give it its default size at any time; to open the search box as the panel or full screen by default, choose Default open mode under Results › Behavior</translation>
     </message>
     <message>
-        <source>记住;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;remember;window size;size;maximize</source>
-        <translation>remember;window size;size;maximize;default size;settings window;restore</translation>
+        <source>记住;记住窗口大小;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;搜索面板;remember;window size;size;maximize</source>
+        <translation>remember;window size;size;maximize;default size;settings window;restore;search panel</translation>
     </message>
     <message>
         <source>设置页滚轮触边翻页</source>
@@ -12520,8 +12524,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>{path} in the command is replaced with the full path (automatically quoted)</translation>
     </message>
     <message>
-        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander 和 Arke</source>
-        <translation>Custom file managers cannot report the currently displayed folder: Ctrl+G in dialogs and search suggestions only support File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander and Arke</translation>
+        <source>自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander、Arke、Tessoa 和 Rustyfiles</source>
+        <translation>Custom file managers cannot report the currently displayed folder: Ctrl+G in dialogs and search suggestions only support File Explorer, Total Commander, Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa and Rustyfiles</translation>
     </message>
     <message>
         <source>文件列表有焦点时直接打字即可用 Win顺 搜索</source>

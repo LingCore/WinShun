@@ -321,6 +321,7 @@ Item {
         frame.addControl(fieldHit)
         frame.addControl(tabs)
         frame.addControl(compactScope)
+        frame.addControl(minimizeButton)
         frame.addControl(expand)
         frame.addControl(sidebarToggle)
         frame.addControl(fillButton)
@@ -852,6 +853,25 @@ Item {
         onClicked: bar.showFavorites(false)
     }
 
+    // When the search window is pinned (clicking outside no longer hides it),
+    // mouse-first users have a direct minimize button at the right corner.
+    IconKey {
+        id: minimizeButton
+        objectName: bar.panelMode ? "panelMinimizeButton" : "searchMinimizeButton"
+        visible: bar.launcher.pinned && !bar.minimal && !bar.pureKeys && !bar.inBox
+        anchors.right: parent.right
+        anchors.rightMargin: bar.keysRight
+        y: bar.onPixel((bar.height - height) / 2)
+        height: bar.keyHeight
+        dpr: bar.dpr
+        glyph: "ph:minus"
+        tip: qsTr("最小化（Esc 可关闭）")
+        onClicked: {
+            if (bar.Window.window)
+                bar.Window.window.showMinimized()
+        }
+    }
+
     IconKey {
         id: expand
         objectName: bar.panelMode ? "panelCollapseButton" : "searchExpandButton"
@@ -859,8 +879,8 @@ Item {
         // Gone with pureKeys, it takes no room either: what is anchored to
         // its left (the scope tabs) moves up to the box's edge.
         width: bar.pureKeys ? 0 : height
-        anchors.right: parent.right
-        anchors.rightMargin: bar.keysRight
+        anchors.right: minimizeButton.visible ? minimizeButton.left : parent.right
+        anchors.rightMargin: minimizeButton.visible ? 6 : bar.keysRight
         y: bar.onPixel((bar.height - height) / 2)
         height: bar.keyHeight
         dpr: bar.dpr
