@@ -419,6 +419,54 @@ private slots:
         QCOMPARE(store.clips().size(), std::size_t(9));
     }
 
+    // Texts differing only in the last two characters are never deduplicated,
+    // even when an earlier entry is pinned, masked and noted (#782); exact
+    // duplicates report their prior metadata for privacy-safe diagnostics.
+    void dedupDistinguishesTrailingCharsAndReportsMerge()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        QVERIFY(!store.keepsDuplicates());
+
+        std::optional<ClipStore::AddDeduplicated> dedup;
+        const qint64 first = store.add(text(u"Passw0rd!2026aa"_s), kStart, &dedup);
+        QVERIFY(first > 0);
+        QVERIFY(!dedup.has_value());
+        store.setNote(first, u"密码"_s);
+        store.setMasked(std::span(&first, 1), true);
+        store.setGroup(std::span(&first, 1), ClipStore::kPinned);
+
+        const qint64 second = store.add(text(u"Passw0rd!2026bb"_s), kStart + 1000, &dedup);
+        QVERIFY(second > 0);
+        QVERIFY(second != first);
+        QVERIFY(!dedup.has_value());
+        QCOMPARE(store.clips().size(), std::size_t(2));
+
+        // Exact repeat merges into the pinned/masked/noted entry and reports it.
+        const qint64 merged = store.add(text(u"Passw0rd!2026aa"_s), kStart + 5000, &dedup);
+        QCOMPARE(merged, first);
+        QVERIFY(dedup.has_value());
+        QCOMPARE(dedup->previousUsed, kStart);
+        QCOMPARE(dedup->group, ClipStore::kPinned);
+        QVERIFY(dedup->masked);
+        QVERIFY(dedup->hasNote);
+        QCOMPARE(store.clips().size(), std::size_t(2));
+
+        // Initial clipboard read is not reported as a dedup merge.
+        ClipCapture initial = text(u"Passw0rd!2026aa"_s);
+        initial.initial = true;
+        QCOMPARE(store.add(initial, kStart + 6000, &dedup), first);
+        QVERIFY(!dedup.has_value());
+
+        // With keepsDuplicates on (past kSameCopyMs), a repeat creates a new row.
+        store.setKeepsDuplicates(true);
+        const qint64 kept = store.add(text(u"Passw0rd!2026aa"_s), kStart + 10000, &dedup);
+        QVERIFY(kept != first);
+        QVERIFY(!dedup.has_value());
+        QCOMPARE(store.clips().size(), std::size_t(3));
+    }
+
     // An entry's own shortcut (Clip::hotkey): one entry each, kept in 固定,
     // on disk, and back with the entry on undo.
     void entryHotkeys()

@@ -901,8 +901,10 @@ void ClipStore::moveToFront(std::size_t index)
             m_clips.begin() + static_cast<std::ptrdiff_t>(index) + 1);
 }
 
-qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
+qint64 ClipStore::add(const ClipCapture& capture, qint64 now, std::optional<AddDeduplicated>* deduplicated)
 {
+    if (deduplicated)
+        deduplicated->reset();
     if (!m_open)
         return 0;
     const QByteArray hash = capture.hash.isEmpty() ? clipHash(capture.kind, capture.text) : capture.hash;
@@ -923,6 +925,8 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
     if (same != m_clips.end() && capture.initial)
         return same->id; // listed already, and not copied just now
     if (same != m_clips.end()) {
+        if (deduplicated)
+            *deduplicated = AddDeduplicated {same->used, same->group, same->masked, !same->note.isEmpty()};
         // Copied again: to the top, from where it was copied this time, with
         // the formats it came with this time if it has them.
         const qint64 id = same->id;

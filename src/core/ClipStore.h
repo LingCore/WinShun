@@ -389,10 +389,19 @@ public:
     const ClipGroup* group(qint64 id) const;
     int groupSize(qint64 id) const;
 
+    // Metadata reported when add() merges a copy into an existing entry instead
+    // of inserting a new one (for privacy-safe diagnostics; holds no content).
+    struct AddDeduplicated {
+        qint64 previousUsed = 0; // timestamp before this copy updated it
+        qint64 group = 0;        // ClipStore::kPinned or custom group id (0 = none)
+        bool masked = false;
+        bool hasNote = false;
+    };
+
     // A new entry, or the same content copied again: that entry moves to the
     // top (and keeps its group), unless the capture is `initial` (see also
     // setKeepsDuplicates). Returns its id, 0 if it could not be saved.
-    qint64 add(const ClipCapture& capture, qint64 now);
+    qint64 add(const ClipCapture& capture, qint64 now, std::optional<AddDeduplicated>* deduplicated = nullptr);
     // Pasted from the history: `pasted` is set, and the entry goes to the top
     // (unless keepsPlaceOnPaste).
     void touch(qint64 id, qint64 now);

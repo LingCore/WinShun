@@ -1279,7 +1279,21 @@ void App::clipCaptured(const ClipCapture& capture)
 {
     if (!m_settings.clipboard || m_clipboardPaused)
         return; // turned off since the watcher read it
-    m_clipStore->add(capture, QDateTime::currentMSecsSinceEpoch());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    std::optional<ClipStore::AddDeduplicated> dedup;
+    const qint64 id = m_clipStore->add(capture, now, &dedup);
+    if (id != 0 && dedup && !capture.initial) {
+        diagnostics::record(u"clipboard-dedup"_s, {
+            {u"kind"_s, static_cast<int>(capture.kind)},
+            {u"text_len"_s, static_cast<qint64>(capture.text.size())},
+            {u"keeps_duplicates"_s, m_settings.clipboardDuplicates},
+            {u"pinned"_s, dedup->group == ClipStore::kPinned},
+            {u"grouped"_s, dedup->group != 0},
+            {u"masked"_s, dedup->masked},
+            {u"has_note"_s, dedup->hasNote},
+            {u"age_ms"_s, std::max<qint64>(0, now - dedup->previousUsed)},
+        });
+    }
     m_clipboard->historyChanged();
     if (m_settingsEditor)
         m_settingsEditor->setClipboardCount(static_cast<int>(m_clipStore->clips().size()));
