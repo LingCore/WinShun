@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.0**
+
+- 🖼️ **截图自定义文件名模板、Shift+点击合并相邻元素与单次切换光标**（#778、#776、#758，截图与录屏 1.1.93）：支持占位符与实时预览、选区外按住 `Shift` 点击连续并入兄弟节点、工具条或 `Ctrl+M` 临时显隐本次光标。
+- 📋 **剪贴板自定义保留天数与终端 `Shift+Insert` 粘贴**（#772、#771，含管理员窗口代按）；🖱️ **鼠标手势滚轮支持 `Ctrl / Shift / Alt` 修饰键**（#769，鼠标手势 2.12.2）。
+- 🔍 **搜索面板补齐“打开过”标记、钉住态最小化按钮与 Rustyfiles 内置支持**；🛠️ 修复微信 4.x 从应用唤起无响应（#774）与打字搜文件干扰 AutoHotkey（#770）。
+
+详见 [0.99.0 发布说明](docs/release-notes/v0.99.0.md)。
+
 **0.98.2**
 
 - ⚡ **Markdown 预览彻底重构为后台分块与虚拟化按屏渲染**：长文档首屏排版与改窗宽耗时从上百毫秒降至毫秒级，本地图片异步解码，上限提升至 1 MB。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - 🎯 **新增“窗内定位”插件**（经典列表/树直接打拼音定位，`Win+Alt+F` 搜全窗控件）；📄 文本/Markdown 预览支持 `Ctrl+A` 全选与**复制全部**（#755），单列视图支持左右键切文件（#762）。
 - ⚡ **搜索、240 Hz 滚动与设置页全面提速**；✨ 截图悬停框平滑过渡与防闪烁（#761）；🔍 支持 `desktop.ini` 文件夹显示名（#743）、剪贴板“仅选中”（#753）、预览失败一键导出诊断（#764）。
 
-详见 [0.98.0 发布说明](docs/release-notes/v0.98.0.md)。
-
-**0.97.0**
-
-- 🗜️ **空格预览压缩包，直接看到里面有什么**（#739）；🧩 应用的“运行”里也列出收在**托盘里的程序**（#738）。
-- 📚 **内容搜索能读 epub 电子书**；📖 手势划词翻译的气泡里带上**词典**（#731）。
-- 📦 **离线安装包带上官方插件**，内网电脑也能装手势、翻译等；手势设置里删掉一条后再删，不会删错行；V 形手势画宽了也认得。
-
-详见 [0.97.0 发布说明](docs/release-notes/v0.97.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.98.0 发布说明](docs/release-notes/v0.98.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.0**
+
+- 🖼️ **Custom screenshot filename templates, `Shift`+click sibling element merging & per-capture cursor toggle** (#778, #776, #758; Screenshot and recording 1.1.93) with placeholder chips, live preview and `Ctrl+M` toggle.
+- 📋 **Custom clipboard retention days (1–3650) & terminal `Shift+Insert` paste** (#772, #771, including elevated relay); 🖱️ **Ctrl/Shift/Alt modifiers for mouse-wheel gestures** (#769; Mouse gestures 2.12.2).
+- 🔍 **Opened badges in panel list & gallery, pinned minimize button & built-in Rustyfiles support**; 🛠️ fixed waking WeChat 4.x from Apps (#774) and Type-to-Search interfering with AutoHotkey (#770).
+
+See the [0.99.0 release notes](docs/release-notes/v0.99.0.md).
+
 **0.98.2**
 
 - ⚡ **Virtualized block-level Markdown preview**: worker-thread parsing, on-demand list rendering, async local image decoding and a 1 MB cap cut long-document open and resize stalls from hundreds of milliseconds to ~1 ms.
@@ -520,15 +528,7 @@ See the [0.98.1 release notes](docs/release-notes/v0.98.1.md).
 - 🎯 **New “Find in window” plugin** (type pinyin in classic lists/trees or press `Win+Alt+F` to search any window's controls); 📄 **Ctrl+A select-all & Copy all** for text/Markdown previews (#755) and Left/Right file stepping in single-column views (#762).
 - ⚡ **AVX2 SIMD search, 240 Hz scroll fluency & lazy settings**; ✨ smooth capture hover transitions (#761); 🔍 `desktop.ini` folder display names (#743), clipboard “Select only” (#753), and one-click preview diagnostics export (#764).
 
-See the [0.98.0 release notes](docs/release-notes/v0.98.0.md).
-
-**0.97.0**
-
-- 🗜️ **Space previews an archive and shows what is in it** (#739); the Apps tab “Running” also lists **programs kept in the tray** (#738).
-- 📚 **Content search reads EPUB e-books**; the mouse gestures' selection translation shows a **dictionary** under the translation (#731).
-- 📦 **The offline installer carries the official plugins**, so an intranet PC can install gestures, Translate and the rest; deleting a gesture no longer makes the next delete remove the wrong one, and a V drawn wide is recognized.
-
-See the [0.97.0 release notes](docs/release-notes/v0.97.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.98.0 release notes](docs/release-notes/v0.98.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
