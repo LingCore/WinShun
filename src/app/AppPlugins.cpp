@@ -205,14 +205,10 @@ QImage readHandedPicture(const QString& path)
     return image;
 }
 
-// `path` is a file inside `folder` (a plugin's data folder).
+// `path` is a file inside `folder` (a plugin's data folder), with no symlink/junction escape.
 bool insideFolder(const QString& path, const QString& folder)
 {
-    if (path.isEmpty() || !QFileInfo(path).isAbsolute())
-        return false;
-    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
-    const QString base = QDir::cleanPath(QDir::fromNativeSeparators(folder)) + u'/';
-    return clean.startsWith(base, Qt::CaseInsensitive) && !clean.contains(u"/../"_s);
+    return backupfiles::insideFolder(path, folder);
 }
 
 mcp::ToolResult toolError(const QString& text)

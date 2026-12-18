@@ -107,7 +107,7 @@ public:
     Server& operator=(const Server&) = delete;
 
     const Options& options() const noexcept { return m_options; }
-    void setDeviceWatch(DeviceWatch* watch) noexcept { m_watch = watch; }
+    void setDeviceWatch(DeviceWatch* watch) noexcept;
 
     bool start(DWORD* error); // the first pipe instance and the accept thread
     void stop(); // ends every connection, waits for their threads (a while at most)
@@ -123,21 +123,27 @@ public:
     unsigned closeVolume(std::wstring_view root, DWORD pid, DWORD waitMs);
 
 private:
+    struct Shared {
+        mutable std::mutex mutex;
+        std::condition_variable finished;
+        std::vector<std::shared_ptr<Connection>> connections;
+        DeviceWatch* watch = nullptr;
+        bool stopping = false;
+    };
+
     HANDLE createInstance(bool first, DWORD* error);
     void acceptLoop();
-    void serve(std::shared_ptr<Connection> conn);
+    void serve(std::shared_ptr<Shared> state, std::shared_ptr<Connection> conn);
     bool handshake(Connection& conn);
+    static void unbindState(Shared& state, Connection& conn);
 
     Options m_options;
-    DeviceWatch* m_watch = nullptr;
     PSECURITY_DESCRIPTOR m_descriptor = nullptr;
     HANDLE m_listening = INVALID_HANDLE_VALUE;
     HANDLE m_stopEvent = nullptr;
     std::atomic<bool> m_running {false};
     std::thread m_acceptor;
-    mutable std::mutex m_mutex;
-    std::condition_variable m_finished;
-    std::vector<std::shared_ptr<Connection>> m_connections;
+    std::shared_ptr<Shared> m_state;
     std::uint32_t m_nextId = 1;
 };
 

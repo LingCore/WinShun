@@ -170,6 +170,17 @@ private:
 
 // ---- GitHub ---------------------------------------------------------------------
 
+bool isLoopbackHttp(const std::string& url)
+{
+    const std::string low = lower(url);
+    for (const char* prefix : {"http://127.0.0.1", "http://localhost", "http://[::1]"}) {
+        const std::size_t n = std::strlen(prefix);
+        if (startsWith(low, prefix) && (low.size() == n || low[n] == ':' || low[n] == '/'))
+            return true;
+    }
+    return false;
+}
+
 class GitHub final : public Target {
 public:
     GitHub(const Settings& s, std::optional<Repo> repo, bool chinese, const std::atomic_bool* canceled)
@@ -193,6 +204,8 @@ public:
             syncFiles->clear();
         if (!m_valid)
             return {m_zh ? "GitHub 仓库要写成“用户名/仓库名”，或直接贴仓库的网址" : "Write the GitHub repository as owner/name, or paste its address"};
+        if (const Outcome bad = checkApi(); !bad.ok())
+            return bad;
         // A backup holds the settings and the favorites: never into a
         // repository everybody can read.
         const Response about = send(request("GET", repoUrl(), kQuickMs));
@@ -232,6 +245,8 @@ public:
 
     Outcome upload(const std::string& name, const std::string& bytes, const std::string& replacing) override
     {
+        if (const Outcome bad = checkApi(); !bad.ok())
+            return bad;
         if (bytes.size() > kMaxGithub)
             return {m_zh ? "备份有 " + megabytes(bytes.size()) + "，GitHub 这样传最多 50 MB：删掉用不着的插件，或改用 WebDAV"
                          : "The backup is " + megabytes(bytes.size()) + "; GitHub takes at most 50 MB this way: remove plugins you do not use, or use WebDAV"};
@@ -251,6 +266,8 @@ public:
 
     Outcome download(const Remote& backup, std::string& bytes) override
     {
+        if (const Outcome bad = checkApi(); !bad.ok())
+            return bad;
         Request q = request("GET", folderUrl() + "/" + urlEncode(backup.name), kTransferMs);
         q.headers["Accept"] = "application/vnd.github.raw+json";
         q.maxBody = kMaxBackup;
@@ -265,6 +282,8 @@ public:
 
     Outcome remove(const Remote& backup) override
     {
+        if (const Outcome bad = checkApi(); !bad.ok())
+            return bad;
         Request q = request("DELETE", folderUrl() + "/" + urlEncode(backup.name), kQuickMs);
         q.headers["Content-Type"] = "application/json";
         q.body = Json(Json::Object {{"message", "Win顺 backup: remove " + backup.name}, {"sha", backup.sha}}).dump();
@@ -277,6 +296,13 @@ public:
     }
 
 private:
+    Outcome checkApi() const
+    {
+        if (!startsWith(lower(m_api), "https://") && !isLoopbackHttp(m_api))
+            return {m_zh ? "GitHub API 地址必须使用 https://" : "The GitHub API address must use https://"};
+        return {};
+    }
+
     std::string repoUrl() const { return m_api + "/repos/" + urlEncode(m_repo.owner) + "/" + urlEncode(m_repo.name); }
     std::string folderUrl() const { return repoUrl() + "/contents/" + kGithubFolder; }
 

@@ -192,7 +192,14 @@ LRESULT DeviceWatch::onEvent(DWORD eventType, const void* data)
 
 Server::Server(Options options)
     : m_options(std::move(options))
+    , m_state(std::make_shared<Shared>())
 {
+}
+
+void Server::setDeviceWatch(DeviceWatch* watch) noexcept
+{
+    const std::lock_guard lock(m_state->mutex);
+    m_state->watch = watch;
 }
 
 Server::~Server()
@@ -234,6 +241,10 @@ bool Server::start(DWORD* error)
     if (!m_stopEvent)
         m_stopEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
     ::ResetEvent(m_stopEvent);
+    {
+        const std::lock_guard lock(m_state->mutex);
+        m_state->stopping = false;
+    }
     m_running = true;
     m_acceptor = std::thread([this] { acceptLoop(); });
     log::write(L"listening on \\\\.\\pipe\\%ls", m_options.pipeName.c_str());
@@ -253,18 +264,23 @@ void Server::stop()
         m_listening = INVALID_HANDLE_VALUE;
     }
     // Every connection lets go and ends itself; wait for the last, a while.
-    std::unique_lock lock(m_mutex);
-    for (auto& c : m_connections)
+    std::unique_lock lock(m_state->mutex);
+    m_state->stopping = true;
+    for (auto& c : m_state->connections) {
         ::SetEvent(c->abort);
-    if (!m_finished.wait_for(lock, std::chrono::milliseconds(kStopWaitMs), [this] { return m_connections.empty(); }))
-        log::write(L"stopping with %zu connections still open", m_connections.size());
+        if (const HANDLE h = c->channel.handle(); h != INVALID_HANDLE_VALUE)
+            ::CancelIoEx(h, nullptr);
+    }
+    if (!m_state->finished.wait_for(lock, std::chrono::milliseconds(kStopWaitMs), [this] { return m_state->connections.empty(); }))
+        log::write(L"stopping with %zu connections still open", m_state->connections.size());
+    m_state->watch = nullptr;
     log::write(L"stopped");
 }
 
 unsigned Server::connectionCount() const
 {
-    const std::lock_guard lock(m_mutex);
-    return static_cast<unsigned>(m_connections.size());
+    const std::lock_guard lock(m_state->mutex);
+    return static_cast<unsigned>(m_state->connections.size());
 }
 
 void Server::acceptLoop()
@@ -301,15 +317,19 @@ void Server::acceptLoop()
 
         auto conn = std::make_shared<Connection>();
         conn->channel = Channel(m_listening);
+        m_listening = INVALID_HANDLE_VALUE;
         conn->abort = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
         conn->released = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        ::GetNamedPipeClientProcessId(m_listening, &conn->pid);
+        ::GetNamedPipeClientProcessId(conn->channel.handle(), &conn->pid);
+        auto state = m_state;
         {
-            const std::lock_guard lock(m_mutex);
+            const std::lock_guard lock(state->mutex);
             conn->id = m_nextId++;
-            m_connections.push_back(conn);
+            state->connections.push_back(conn);
         }
-        std::thread([this, conn] { serve(conn); }).detach();
+        std::thread([this, state = std::move(state), conn = std::move(conn)]() mutable {
+            serve(std::move(state), std::move(conn));
+        }).detach();
 
         // The next instance, for the next client. A failure (handles run
         // out?) is tried again after a moment.
@@ -349,8 +369,8 @@ bool Server::handshake(Connection& conn)
     conn.minor = hello.minor;
     unsigned held = 0;
     {
-        const std::lock_guard lock(m_mutex);
-        for (const auto& c : m_connections)
+        const std::lock_guard lock(m_state->mutex);
+        for (const auto& c : m_state->connections)
             held += c->pid == conn.pid ? 1 : 0;
     }
     if (held > m_options.maxPerProcess) {
@@ -391,68 +411,81 @@ bool Server::handshake(Connection& conn)
     return conn.channel.write(w.finish(Type::HelloOk), m_options.writeTimeoutMs);
 }
 
-void Server::serve(std::shared_ptr<Connection> conn)
+void Server::serve(std::shared_ptr<Shared> state, std::shared_ptr<Connection> conn)
 {
-    if (handshake(*conn)) {
-        Type type {};
-        std::vector<std::byte> payload;
-        if (conn->channel.read(type, payload, m_options.helloTimeoutMs, conn->abort)) {
-            switch (type) {
-            case Type::OpenMft:
-                serveOpenMft(*this, *conn, payload);
-                break;
-            case Type::QueryJournal:
-                serveQueryJournal(*this, *conn, payload);
-                break;
-            case Type::FollowJournal:
-                serveFollowJournal(*this, *conn, payload);
-                break;
-            case Type::CloseVolume:
-                serveCloseVolume(*this, *conn, payload);
-                break;
-            case Type::OpenBulkRead:
-                serveOpenBulkRead(*this, *conn, payload);
-                break;
-            case Type::OpenKeyListener:
-                serveInputListener(*this, *conn, payload);
-                break;
-            case Type::OpenDialogNav:
-                serveDialogNav(*this, *conn, payload);
-                break;
-            case Type::OpenPaste:
-                servePaste(*this, *conn, payload);
-                break;
-            case Type::OpenClipboardDisplay:
-                serveClipboardDisplay(*this, *conn, payload);
-                break;
-            case Type::OpenCaptureSurface:
-                serveCaptureSurface(*this, *conn, payload);
-                break;
-            default:
-                log::write(L"pid %lu: unknown request %u", conn->pid, static_cast<unsigned>(type));
-                replyError(*conn, ERROR_INVALID_FUNCTION, L"unknown request", m_options.writeTimeoutMs);
-                break;
+    try {
+        if (handshake(*conn)) {
+            Type type {};
+            std::vector<std::byte> payload;
+            if (conn->channel.read(type, payload, m_options.helloTimeoutMs, conn->abort)) {
+                switch (type) {
+                case Type::OpenMft:
+                    serveOpenMft(*this, *conn, payload);
+                    break;
+                case Type::QueryJournal:
+                    serveQueryJournal(*this, *conn, payload);
+                    break;
+                case Type::FollowJournal:
+                    serveFollowJournal(*this, *conn, payload);
+                    break;
+                case Type::CloseVolume:
+                    serveCloseVolume(*this, *conn, payload);
+                    break;
+                case Type::OpenBulkRead:
+                    serveOpenBulkRead(*this, *conn, payload);
+                    break;
+                case Type::OpenKeyListener:
+                    serveInputListener(*this, *conn, payload);
+                    break;
+                case Type::OpenDialogNav:
+                    serveDialogNav(*this, *conn, payload);
+                    break;
+                case Type::OpenPaste:
+                    servePaste(*this, *conn, payload);
+                    break;
+                case Type::OpenClipboardDisplay:
+                    serveClipboardDisplay(*this, *conn, payload);
+                    break;
+                case Type::OpenCaptureSurface:
+                    serveCaptureSurface(*this, *conn, payload);
+                    break;
+                default:
+                    log::write(L"pid %lu: unknown request %u", conn->pid, static_cast<unsigned>(type));
+                    replyError(*conn, ERROR_INVALID_FUNCTION, L"unknown request", m_options.writeTimeoutMs);
+                    break;
+                }
             }
         }
+    } catch (...) {
+        log::write(L"pid %lu: unexpected exception in connection handler", conn->pid);
     }
-    unbind(*conn);
-    ::FlushFileBuffers(conn->channel.handle()); // the last reply reaches the client before the disconnect
+    unbindState(*state, *conn);
+    bool stopping = false;
+    {
+        const std::lock_guard lock(state->mutex);
+        stopping = state->stopping;
+    }
+    if (!stopping && ::WaitForSingleObject(conn->abort, 0) != WAIT_OBJECT_0)
+        ::FlushFileBuffers(conn->channel.handle()); // the last reply reaches the client before the disconnect
     ::DisconnectNamedPipe(conn->channel.handle());
     conn->channel.close();
     {
-        const std::lock_guard lock(m_mutex);
-        std::erase(m_connections, conn);
+        const std::lock_guard lock(state->mutex);
+        std::erase(state->connections, conn);
         ::SetEvent(conn->released);
     }
-    m_finished.notify_all();
+    state->finished.notify_all();
 }
 
 bool Server::bind(Connection& conn, std::wstring root, Bind kind)
 {
+    DeviceWatch* watch = nullptr;
     {
-        const std::lock_guard lock(m_mutex);
+        const std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping)
+            return false;
         if (kind != Bind::Journal) {
-            for (const auto& c : m_connections) {
+            for (const auto& c : m_state->connections) {
                 if (c.get() != &conn && c->bound && c->kind == kind && c->pid == conn.pid
                     && win32::equalsIgnoreCase(c->root, root))
                     return false;
@@ -462,34 +495,48 @@ bool Server::bind(Connection& conn, std::wstring root, Bind kind)
         conn.bound = true;
         conn.kind = kind;
         ::ResetEvent(conn.released);
+        watch = m_state->watch;
     }
-    if (m_watch)
-        conn.watch = m_watch->watch(conn.root);
+    if (watch) {
+        void* token = watch->watch(conn.root);
+        const std::lock_guard lock(m_state->mutex);
+        if (conn.bound && !m_state->stopping)
+            conn.watch = token;
+        else if (m_state->watch)
+            m_state->watch->unwatch(token);
+    }
     return true;
 }
 
-void Server::unbind(Connection& conn)
+void Server::unbindState(Shared& state, Connection& conn)
 {
-    void* watch = nullptr;
+    void* watchToken = nullptr;
+    DeviceWatch* watch = nullptr;
     {
-        const std::lock_guard lock(m_mutex);
+        const std::lock_guard lock(state.mutex);
         if (!conn.bound)
             return;
         conn.bound = false;
         conn.kind = Bind::Journal;
-        watch = std::exchange(conn.watch, nullptr);
+        watchToken = std::exchange(conn.watch, nullptr);
+        watch = state.watch;
         ::SetEvent(conn.released);
     }
-    if (m_watch)
-        m_watch->unwatch(watch);
+    if (watch && watchToken)
+        watch->unwatch(watchToken);
+}
+
+void Server::unbind(Connection& conn)
+{
+    unbindState(*m_state, conn);
 }
 
 unsigned Server::closeVolume(std::wstring_view root, DWORD pid, DWORD waitMs)
 {
     std::vector<std::shared_ptr<Connection>> targets;
     {
-        const std::lock_guard lock(m_mutex);
-        for (const auto& c : m_connections) {
+        const std::lock_guard lock(m_state->mutex);
+        for (const auto& c : m_state->connections) {
             if (c->bound && (pid == 0 || c->pid == pid) && win32::equalsIgnoreCase(c->root, root))
                 targets.push_back(c);
         }

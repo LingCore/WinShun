@@ -2548,6 +2548,46 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(QString::fromStdString(tr::emptyRow("hi", true).title), QString::fromUtf8("没有译文"));
         QCOMPARE(QString::fromStdString(tr::emptyRow("hi", false).title), QString::fromUtf8("No translation came back"));
     }
+
+    void httpRejectsCrlfInAuthorizationAndBlocksAuthRedirect()
+    {
+        const tr::Response crlf = tr::post("http://127.0.0.1:1/v1", "{}", "Bearer ok\r\nX-Evil: 1", 2000);
+        QCOMPARE(crlf.error, DWORD(ERROR_INVALID_PARAMETER));
+
+        QTcpServer trap;
+        QVERIFY(trap.listen(QHostAddress::LocalHost));
+        bool trapHit = false;
+        QObject::connect(&trap, &QTcpServer::newConnection, &trap, [&] {
+            while (QTcpSocket* s = trap.nextPendingConnection()) {
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trapHit] {
+                    trapHit = true;
+                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    s->disconnectFromHost();
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        QTcpServer redirector;
+        QVERIFY(redirector.listen(QHostAddress::LocalHost));
+        QObject::connect(&redirector, &QTcpServer::newConnection, &redirector, [&] {
+            while (QTcpSocket* s = redirector.nextPendingConnection()) {
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trap] {
+                    const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/steal";
+                    s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    s->disconnectFromHost();
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        auto fut = std::async(std::launch::async, [&] {
+            return tr::post("http://LOCALHOST:" + std::to_string(redirector.serverPort()) + "/v1", "{}", "Bearer key", 5000);
+        });
+        QVERIFY(QTest::qWaitFor([&] { return fut.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 6000));
+        const tr::Response r = fut.get();
+        QCOMPARE(r.error, DWORD(0));
+        QCOMPARE(r.status, DWORD(302));
+        QVERIFY(!trapHit);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTranslate)

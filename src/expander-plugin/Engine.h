@@ -73,7 +73,7 @@ private:
     };
 
     std::shared_ptr<const Settings> shared() const;
-    void hookThread(std::promise<bool>* ready);
+    void hookThread(std::promise<DWORD>* ready);
     bool onKey(WPARAM message, const KBDLLHOOKSTRUCT& key);
     void forget();
     void push(std::wstring_view chars);

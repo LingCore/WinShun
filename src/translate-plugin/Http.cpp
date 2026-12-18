@@ -29,7 +29,7 @@ HINTERNET session(bool direct)
 
 bool onThisComputer(const std::wstring& host)
 {
-    return host == L"127.0.0.1" || host == L"localhost" || host == L"::1" || host == L"[::1]";
+    return host == L"127.0.0.1" || _wcsicmp(host.c_str(), L"localhost") == 0 || host == L"::1" || host == L"[::1]";
 }
 
 // One request, one absolute deadline. Only the calling thread uses or closes
@@ -186,14 +186,25 @@ static Response request(const char* method, const std::string& url, const std::s
         return failed(::GetLastError());
     request.callbacks = true;
     ::WinHttpSetTimeouts(request.handle, budgetMs, budgetMs, budgetMs, budgetMs);
+    bool hasAuth = !authorization.empty();
     std::wstring headers = L"Content-Type: application/json\r\n";
-    if (!authorization.empty())
+    if (!authorization.empty()) {
+        if (authorization.find_first_of("\r\n") != std::string::npos)
+            return failed(ERROR_INVALID_PARAMETER);
         headers += L"Authorization: " + winshun::wide(authorization) + L"\r\n";
+    }
     for (const auto& [name, value] : extraHeaders) {
         if (name.find_first_of("\r\n:") != std::string::npos || value.find_first_of("\r\n") != std::string::npos)
             return failed(ERROR_INVALID_PARAMETER);
+        if (_stricmp(name.c_str(), "Authorization") == 0 || _stricmp(name.c_str(), "x-api-key") == 0
+            || _stricmp(name.c_str(), "api-key") == 0)
+            hasAuth = true;
         headers += winshun::wide(name) + L": " + winshun::wide(value) + L"\r\n";
     }
+    DWORD redirectPolicy = hasAuth ? WINHTTP_OPTION_REDIRECT_POLICY_NEVER
+                                   : WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    if (!::WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof redirectPolicy))
+        return failed(::GetLastError());
     DWORD error = request.wait(::WinHttpSendRequest(request.handle, headers.c_str(), static_cast<DWORD>(headers.size()),
         const_cast<char*>(body.data()), static_cast<DWORD>(body.size()), static_cast<DWORD>(body.size()), context),
         WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, deadline);
@@ -310,7 +321,7 @@ std::string networkError(const Response& r, bool chinese)
     switch (r.error) {
     case ERROR_WINHTTP_CANNOT_CONNECT:
     case ERROR_WINHTTP_CONNECTION_ERROR:
-        if (r.host.starts_with("127.0.0.1") || r.host.starts_with("localhost") || r.host.starts_with("::1") || r.host.starts_with("[::1]"))
+        if (r.host.starts_with("127.0.0.1") || _strnicmp(r.host.c_str(), "localhost", 9) == 0 || r.host.starts_with("::1") || r.host.starts_with("[::1]"))
             return chinese ? "本机的 " + r.host + " 没有程序在回答" : "Nothing answers at " + r.host + " on this computer";
         return chinese ? "连不上 " + r.host + "：检查网络或代理" : "Cannot reach " + r.host + ": check the network or proxy";
     case ERROR_WINHTTP_NAME_NOT_RESOLVED:

@@ -78,9 +78,9 @@ QString unpackArchive(const QByteArray& bytes, const QString& dir)
         const bool directory = mz_zip_reader_is_file_a_directory(&zip, i) || name.endsWith(u'/');
         if (name.contains(u"../"_s) || name.contains(u"/.."_s) || name == u".."_s || name.contains(u':'))
             return u"压缩包里有越出文件夹的路径：%1"_s.arg(name);
-        total += stat.m_uncomp_size;
-        if (total > static_cast<quint64>(kMaxArchiveBytes))
+        if (stat.m_uncomp_size > static_cast<quint64>(kMaxArchiveBytes) - total)
             return u"解压后超过 %1 MB"_s.arg(kMaxArchiveBytes >> 20);
+        total += stat.m_uncomp_size;
         const qsizetype slash = name.indexOf(u'/');
         const QString top = slash < 0 ? QString() : name.left(slash + 1);
         if (firstEntry) {
@@ -104,6 +104,7 @@ QString unpackArchive(const QByteArray& bytes, const QString& dir)
 
     if (!QDir().mkpath(dir))
         return u"建不了临时文件夹 %1"_s.arg(QDir::toNativeSeparators(dir));
+    quint64 extractedTotal = 0;
     for (const Found& e : entries) {
         const QString relative = root.isEmpty() ? e.name : e.name.mid(root.size());
         if (relative.isEmpty())
@@ -114,16 +115,38 @@ QString unpackArchive(const QByteArray& bytes, const QString& dir)
             continue;
         }
         QDir().mkpath(QFileInfo(target).path());
-        size_t size = 0;
-        void* data = mz_zip_reader_extract_to_heap(&zip, e.index, &size, 0);
-        if (!data)
-            return u"解压 %1 失败"_s.arg(e.name);
         QFile out(target);
-        const bool written = out.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            && out.write(static_cast<const char*>(data), static_cast<qint64>(size)) == static_cast<qint64>(size);
-        mz_free(data);
-        if (!written)
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
             return u"写不了 %1"_s.arg(QDir::toNativeSeparators(target));
+        struct Sink {
+            QFile* out;
+            quint64* total;
+            bool tooBig = false;
+            bool writeFailed = false;
+        } sink {&out, &extractedTotal};
+        const auto writeChunk = [](void* opaque, mz_uint64, const void* buffer, size_t n) -> size_t {
+            auto* s = static_cast<Sink*>(opaque);
+            if (n > static_cast<quint64>(kMaxArchiveBytes) - *s->total) {
+                s->tooBig = true;
+                return 0;
+            }
+            if (s->out->write(static_cast<const char*>(buffer), static_cast<qint64>(n)) != static_cast<qint64>(n)) {
+                s->writeFailed = true;
+                return 0;
+            }
+            *s->total += n;
+            return n;
+        };
+        const bool ok = mz_zip_reader_extract_to_callback(&zip, e.index, writeChunk, &sink, 0) != 0;
+        out.close();
+        if (!ok) {
+            QFile::remove(target);
+            if (sink.tooBig)
+                return u"解压后超过 %1 MB"_s.arg(kMaxArchiveBytes >> 20);
+            if (sink.writeFailed)
+                return u"写不了 %1"_s.arg(QDir::toNativeSeparators(target));
+            return u"解压 %1 失败"_s.arg(e.name);
+        }
     }
     return {};
 }

@@ -321,7 +321,11 @@ void Runner::shutdown()
     if (!m_process)
         return;
     m_stopping = true;
-    sendRaw("_ {\"op\":\"shutdown\"}");
+    if (m_channel && m_ready) {
+        sendRaw("_ {\"op\":\"shutdown\"}");
+        // Give the runner time to flush the shutdown frame, close plugins cleanly, and exit.
+        ::WaitForSingleObject(m_process, 1500);
+    }
     closeAll();
 }
 

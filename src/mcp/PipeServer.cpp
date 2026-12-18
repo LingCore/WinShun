@@ -144,13 +144,14 @@ void Server::acceptLoop()
             continue;
 
         auto connection = std::make_shared<Connection>();
+        const HANDLE handle = m_listening;
+        m_listening = INVALID_HANDLE_VALUE;
+        Id id = 0;
         {
             const std::lock_guard lock(m_mutex);
-            connection->id = m_nextId++;
-            m_connections.emplace(connection->id, connection);
+            id = m_nextId++;
         }
-        const Id id = connection->id;
-        const HANDLE handle = m_listening;
+        connection->id = id;
         LineChannel::Callbacks callbacks;
         callbacks.firstData = [this, id, handle] {
             // Only once the client has written can it be impersonated.
@@ -165,6 +166,15 @@ void Server::acceptLoop()
                 m_callbacks.line(id, std::move(line));
         };
         connection->channel = std::make_unique<LineChannel>(handle, std::move(callbacks));
+        {
+            const std::lock_guard lock(m_mutex);
+            if (!m_running) {
+                ::DisconnectNamedPipe(handle);
+                connection->channel.reset();
+                break;
+            }
+            m_connections.emplace(id, connection);
+        }
         std::thread([this, connection] { serve(connection); }).detach();
 
         // The next instance, for the next client. A failure (handles run

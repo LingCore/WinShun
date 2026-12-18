@@ -175,12 +175,19 @@ Response send(const Request& q)
         return failed(::GetLastError());
     call.callbacks = true;
     ::WinHttpSetTimeouts(call.handle, q.budgetMs, q.budgetMs, q.budgetMs, q.budgetMs);
+    bool hasAuth = false;
     std::wstring headers;
     for (const auto& [name, value] : q.headers) {
         if (name.find_first_of("\r\n:") != std::string::npos || value.find_first_of("\r\n") != std::string::npos)
             return failed(ERROR_INVALID_PARAMETER);
+        if (_stricmp(name.c_str(), "Authorization") == 0)
+            hasAuth = true;
         headers += winshun::wide(name) + L": " + winshun::wide(value) + L"\r\n";
     }
+    DWORD redirectPolicy = hasAuth ? WINHTTP_OPTION_REDIRECT_POLICY_NEVER
+                                   : WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    if (!::WinHttpSetOption(call.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof redirectPolicy))
+        return failed(::GetLastError());
     const DWORD length = static_cast<DWORD>(q.body.size());
     DWORD error = call.wait(::WinHttpSendRequest(call.handle, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
         static_cast<DWORD>(headers.size()), length ? const_cast<char*>(q.body.data()) : WINHTTP_NO_REQUEST_DATA, length, length, context),

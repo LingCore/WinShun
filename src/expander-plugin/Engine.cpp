@@ -11,7 +11,7 @@ namespace expander {
 namespace {
 
 constexpr ULONG_PTR kOwnInput = 0x57534558; // "WSEX": keys this plugin sends
-constexpr UINT kImeWaitMs = 50; // asking the input method, at most (the hook is waited on)
+constexpr UINT kImeWaitMs = 20; // asking the input method, at most (two calls stay well under LowLevelHooksTimeout)
 // WM_IME_CONTROL's questions (the DDK's ime.h, not in the SDK).
 constexpr WPARAM kImcGetConversionMode = 0x0001;
 constexpr WPARAM kImcGetOpenStatus = 0x0005;
@@ -77,10 +77,10 @@ bool imeComposes(HWND focus)
     if (!ime)
         return false;
     DWORD_PTR open = 0;
-    if (!::SendMessageTimeoutW(ime, WM_IME_CONTROL, kImcGetOpenStatus, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, kImeWaitMs, &open) || !open)
+    if (!::SendMessageTimeoutW(ime, WM_IME_CONTROL, kImcGetOpenStatus, 0, SMTO_ABORTIFHUNG, kImeWaitMs, &open) || !open)
         return false;
     DWORD_PTR mode = 0;
-    if (!::SendMessageTimeoutW(ime, WM_IME_CONTROL, kImcGetConversionMode, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, kImeWaitMs, &mode))
+    if (!::SendMessageTimeoutW(ime, WM_IME_CONTROL, kImcGetConversionMode, 0, SMTO_ABORTIFHUNG, kImeWaitMs, &mode))
         return false;
     return (mode & IME_CMODE_NATIVE) != 0;
 }
@@ -165,11 +165,11 @@ void Engine::start()
     if (g_engine)
         return;
     g_engine = this;
-    std::promise<bool> ready;
+    std::promise<DWORD> ready;
     auto started = ready.get_future();
     m_thread = std::thread([this, &ready] { hookThread(&ready); });
-    if (!started.get())
-        m_options.log("cannot hook the keyboard: error " + std::to_string(::GetLastError()));
+    if (const DWORD error = started.get(); error != 0)
+        m_options.log("cannot hook the keyboard: error " + std::to_string(error));
 }
 
 void Engine::stop()
@@ -182,7 +182,7 @@ void Engine::stop()
         g_engine = nullptr;
 }
 
-void Engine::hookThread(std::promise<bool>* ready)
+void Engine::hookThread(std::promise<DWORD>* ready)
 {
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     m_threadId = ::GetCurrentThreadId();
@@ -193,8 +193,11 @@ void Engine::hookThread(std::promise<bool>* ready)
     m_numLock = (::GetKeyState(VK_NUMLOCK) & 1) != 0;
     const HMODULE module = ::GetModuleHandleW(nullptr);
     const HHOOK keyboard = ::SetWindowsHookExW(WH_KEYBOARD_LL, &Engine::keyboardProc, module, 0);
+    DWORD error = keyboard ? 0 : ::GetLastError();
     const HHOOK mouse = keyboard ? ::SetWindowsHookExW(WH_MOUSE_LL, &Engine::mouseProc, module, 0) : nullptr;
-    ready->set_value(keyboard && mouse);
+    if (keyboard && !mouse)
+        error = ::GetLastError();
+    ready->set_value(error);
     if (keyboard && mouse) {
         while (::GetMessageW(&msg, nullptr, 0, 0) > 0)
             ::DispatchMessageW(&msg);

@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -66,7 +67,7 @@ private:
     HANDLE m_stopEvent = nullptr; // manual-reset: stop() sets it
     HANDLE m_listening = INVALID_HANDLE_VALUE; // the instance waiting for a client
     std::thread m_acceptor;
-    bool m_running = false;
+    std::atomic<bool> m_running {false};
     mutable std::mutex m_mutex; // guards the connections
     std::condition_variable m_finished; // a connection's thread ended
     std::map<Id, std::shared_ptr<Connection>> m_connections; // their threads run detached

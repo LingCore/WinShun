@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -131,9 +132,20 @@ class Gestures : public winshun::Plugin {
 public:
     ~Gestures() override
     {
-        // The editor goes before the engine (members): the engine's thread must not reach it then.
-        const std::lock_guard lock(m_editorMutex);
-        m_ending = true;
+        // Stop the editor and engine first so no new gesture callbacks start,
+        // cancel in-flight host calls, and wait for all worker threads before destruction.
+        {
+            const std::lock_guard lock(m_editorMutex);
+            m_ending = true;
+        }
+        {
+            const std::lock_guard lock(m_workersMutex);
+            m_stopping = true;
+        }
+        m_editor.reset();
+        m_engine.reset();
+        std::unique_lock lock(m_workersMutex);
+        m_workersDone.wait(lock, [this] { return m_activeWorkers == 0; });
     }
 
 protected:
@@ -148,22 +160,25 @@ protected:
         o.showSearch = [this] { showSearch(); };
         o.screenshot = [this](const std::string& item) { screenshot(item); };        o.open = [this](const std::wstring& target) { open(target); };
         o.run = [this](const std::wstring& line, const std::wstring& words, bool hidden, bool admin) {
-            std::thread([this, line = winshun::utf8(line), words = winshun::utf8(words), hidden, admin] {
+            spawnWorker([this, line = winshun::utf8(line), words = winshun::utf8(words), hidden, admin] {
                 runLine(line, words, hidden, admin);
-            }).detach();
+            });
         };
         o.findInWinShun = [this](const std::wstring& words) { askHost("show_launcher", Json::Object {{"text", winshun::utf8(words)}}); };
         o.webSearch = [this](const std::wstring& words) { askHost("web_search", Json::Object {{"text", winshun::utf8(words)}}); };
         o.translate = [this](const std::wstring& words, std::function<void(gestures::Translation)> done) {
-            std::thread([this, text = winshun::utf8(words), done = std::move(done)] { done(translate(text)); }).detach();
+            spawnWorker([this, text = winshun::utf8(words), done = std::move(done)] {
+                if (!m_stopping)
+                    done(translate(text));
+            });
         };
         o.translateSetup = [this] { askHost("translate_text", Json::Object {{"setup", true}}); };
         o.copy = [this](const std::wstring& words) {
-            std::thread([this, text = winshun::utf8(words)] {
+            spawnWorker([this, text = winshun::utf8(words)] {
                 const Json answer = tool("clipboard_copy", Json::Object {{"text", text}}, &m_stopping);
                 if (answer.has("error"))
                     log("warning", "clipboard_copy: " + answer["error"]["message"].toString());
-            }).detach();
+            });
         };
         o.selectedText = [this](HWND root, bool copy) -> gestures::Selected {
             Json arguments = Json::Object {{"window", static_cast<double>(reinterpret_cast<std::uintptr_t>(root))}};
@@ -446,15 +461,51 @@ private:
         return item;
     }
 
+    template <typename Fn>
+    void spawnWorker(Fn&& fn)
+    {
+        {
+            const std::lock_guard lock(m_workersMutex);
+            if (m_stopping)
+                return;
+            ++m_activeWorkers;
+        }
+        try {
+            std::thread([this, task = std::forward<Fn>(fn)]() mutable {
+                struct Guard {
+                    Gestures* self;
+                    ~Guard()
+                    {
+                        {
+                            const std::lock_guard lock(self->m_workersMutex);
+                            --self->m_activeWorkers;
+                        }
+                        self->m_workersDone.notify_all();
+                    }
+                } guard {this};
+                try {
+                    task();
+                } catch (...) {
+                }
+            }).detach();
+        } catch (...) {
+            {
+                const std::lock_guard lock(m_workersMutex);
+                --m_activeWorkers;
+            }
+            m_workersDone.notify_all();
+        }
+    }
+
     // A tool of Win顺's that answers at once; on a thread of its own so the
     // engine's window thread does not wait for it.
     void askHost(std::string name, Json arguments)
     {
-        std::thread([this, name = std::move(name), arguments = std::move(arguments)]() mutable {
+        spawnWorker([this, name = std::move(name), arguments = std::move(arguments)]() mutable {
             const Json answer = tool(name, std::move(arguments), &m_stopping);
             if (answer.has("error"))
                 log("warning", name + ": " + answer["error"]["message"].toString());
-        }).detach();
+        });
     }
 
     gestures::Translation translate(const std::string& text)
@@ -518,7 +569,7 @@ private:
     void screenshot(const std::string& item)
     {
         letWinShunToTheFront();
-        std::thread([this, item] {
+        spawnWorker([this, item] {
             const Json answer = tool("screenshot", Json::Object {{"item", item}}, &m_stopping);
             const bool zh = chinese();
             if (answer.has("error")) {
@@ -532,7 +583,7 @@ private:
             } else if (answer["state"].toString() == "off") {
                 notifyUser(zh ? "“截图与录屏”插件没有打开" : "The Screenshot plugin is off");
             }
-        }).detach();
+        });
     }
 
     static std::string needsNewerWinShun(bool zh)
@@ -547,7 +598,7 @@ private:
     // Win顺 before 0.85.0 cannot.
     void open(const std::wstring& target)
     {
-        std::thread([this, t = winshun::utf8(target)] {
+        spawnWorker([this, t = winshun::utf8(target)] {
             const bool web = gestures::isWebAddress(winshun::wide(t));
             const bool fullPath = (t.size() >= 3 && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0;
             if (!web && !fullPath) {
@@ -560,7 +611,7 @@ private:
                 log("warning", "open " + t + ": " + answer["error"]["message"].toString());
                 notifyUser((chinese() ? "鼠标手势没能打开 " : "The gesture could not open ") + t);
             }
-        }).detach();
+        });
     }
 
     // A command line run by Win顺 (run_line); waits for its answer, so on a
@@ -599,6 +650,9 @@ private:
     bool m_ending = false;
     std::wstring m_pauseFile; // <dataDir>\paused: there while paused (survives a restart)
     std::atomic_bool m_stopping {false};
+    std::mutex m_workersMutex;
+    std::condition_variable m_workersDone;
+    int m_activeWorkers = 0;
 };
 
 } // namespace

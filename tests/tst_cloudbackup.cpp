@@ -855,6 +855,56 @@ private slots:
         QVERIFY(links.call("shutdown", Json::Object {}).isObject());
         QTRY_COMPARE(links.process.state(), QProcess::NotRunning);
     }
+
+    void githubApiRequiresHttpsOutsideLoopbackAndNoAuthRedirect()
+    {
+        cb::Settings insecure;
+        insecure.githubRepo = "me/backups";
+        insecure.githubToken = "secret-token";
+        insecure.githubApi = "http://example.invalid";
+        auto gh = cb::githubTarget(insecure, true, nullptr);
+        QVERIFY(gh != nullptr);
+        std::vector<cb::Remote> listed;
+        const cb::Outcome out = gh->list(listed);
+        QVERIFY(!out.ok());
+        QVERIFY(out.error.find("https://") != std::string::npos);
+
+        // Redirect with Authorization must not be followed automatically.
+        QTcpServer trap;
+        QVERIFY(trap.listen(QHostAddress::LocalHost));
+        bool trapHit = false;
+        QObject::connect(&trap, &QTcpServer::newConnection, &trap, [&] {
+            while (QTcpSocket* s = trap.nextPendingConnection()) {
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trapHit] {
+                    trapHit = true;
+                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    s->disconnectFromHost();
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        QTcpServer redirector;
+        QVERIFY(redirector.listen(QHostAddress::LocalHost));
+        QObject::connect(&redirector, &QTcpServer::newConnection, &redirector, [&] {
+            while (QTcpSocket* s = redirector.nextPendingConnection()) {
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trap] {
+                    const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/steal";
+                    s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    s->disconnectFromHost();
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        cb::Request req;
+        req.method = "GET";
+        req.url = "http://127.0.0.1:" + std::to_string(redirector.serverPort()) + "/repos/me/backups";
+        req.headers["Authorization"] = "Bearer secret-token";
+        req.budgetMs = 5000;
+        const cb::Response r = away([&] { return cb::send(req); });
+        QCOMPARE(r.error, DWORD(0));
+        QCOMPARE(r.status, DWORD(302));
+        QVERIFY(!trapHit);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCloudBackup)

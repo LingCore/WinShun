@@ -96,8 +96,12 @@ TlsChannel::~TlsChannel()
 
 bool TlsChannel::receiveMore()
 {
+    constexpr std::size_t kMaxInBuffer = 256 * 1024;
+    if (m_in.size() >= kMaxInBuffer)
+        return false;
     char buffer[32 * 1024];
-    const int got = ::recv(m_socket, buffer, sizeof buffer, 0);
+    const int limit = static_cast<int>(std::min<std::size_t>(sizeof buffer, kMaxInBuffer - m_in.size()));
+    const int got = ::recv(m_socket, buffer, limit, 0);
     if (got <= 0)
         return false;
     m_in.append(buffer, static_cast<std::size_t>(got));

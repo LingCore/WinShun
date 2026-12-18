@@ -1,5 +1,6 @@
 #include "BackupFiles.h"
 #include "BackupSecrets.h"
+#include "TestJunction.h"
 
 #include <QDir>
 #include <QCryptographicHash>
@@ -758,6 +759,27 @@ private slots:
         ::CloseHandle(lock);
         QVERIFY(!problem.isEmpty());
         QCOMPARE(readFile(archive), QByteArray("original export"));
+    }
+
+    void insideFolderRejectsJunctionEscape()
+    {
+        const QString base = m_tmp.filePath(u"inside-base"_s);
+        const QString outside = m_tmp.filePath(u"inside-outside"_s);
+        QVERIFY(QDir().mkpath(base));
+        QVERIFY(QDir().mkpath(outside));
+        writeFile(base + u"/ok.zip"_s, "ok");
+        writeFile(outside + u"/secret.txt"_s, "secret");
+
+        QVERIFY(insideFolder(base + u"/ok.zip"_s, base));
+        QVERIFY(!insideFolder(base + u"/sub/.."_s, base));
+
+        const QString link = base + u"/escape"_s;
+        QVERIFY2(makeJunction(link, outside), "makeJunction");
+        const auto removeLink = qScopeGuard([&] { QDir().rmdir(link); });
+
+        QVERIFY(!insideFolder(link, base));
+        QVERIFY(!insideFolder(link + u"/secret.txt"_s, base));
+        QVERIFY(!insideFolder(link + u"/nested/new.zip"_s, base));
     }
 };
 

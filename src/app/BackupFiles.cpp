@@ -545,9 +545,16 @@ bool insideFolder(const QString& path, const QString& folder)
 {
     if (path.isEmpty() || folder.isEmpty() || !QFileInfo(path).isAbsolute())
         return false;
-    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
-    const QString base = QDir::cleanPath(QDir::fromNativeSeparators(folder)) + u'/';
-    return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
+    const QString native = QDir::fromNativeSeparators(path);
+    if (native.contains(u"/../"_s) || native.endsWith(u"/.."_s))
+        return false;
+    const QString clean = QDir::cleanPath(native);
+    const QString cleanFolder = QDir::cleanPath(QDir::fromNativeSeparators(folder));
+    const QString base = cleanFolder.endsWith(u'/') ? cleanFolder : cleanFolder + u'/';
+    if (!clean.startsWith(base, Qt::CaseInsensitive))
+        return false;
+    const QString relative = clean.mid(base.size());
+    return !relative.isEmpty() && !hasLinkedParent(cleanFolder, relative);
 }
 
 namespace {

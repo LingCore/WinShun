@@ -1268,7 +1268,12 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
             entry.index = static_cast<std::uint32_t>(index);
             if (entry.relativePath.find('/') == std::string::npos)
                 (entry.directory ? in.view.folders : in.view.files) += 1; // what was copied, not what is in it
-            in.view.totalBytes += entry.directory ? 0 : entry.size;
+            if (!entry.directory) {
+                if (entry.size > std::numeric_limits<std::uint64_t>::max() - in.view.totalBytes)
+                    in.view.totalBytes = std::numeric_limits<std::uint64_t>::max();
+                else
+                    in.view.totalBytes += entry.size;
+            }
             in.entries.push_back(std::move(entry));
             if (in.entries.size() > kMaxEntries)
                 return;
@@ -1283,10 +1288,16 @@ void Engine::onJson(const std::shared_ptr<Conn>& conn, const std::string& text)
         {
             const std::lock_guard lock(m_mutex);
             m_incoming[transferId] = std::move(in);
-            // The oldest lists go: at most 20 kept.
+            // The oldest non-pulling lists go: at most 20 kept (plus any actively pulling).
             while (m_incoming.size() > 20) {
-                auto oldest = std::ranges::min_element(m_incoming, {}, [](const auto& p) { return p.second.view.timestampMs; });
-                if (oldest->second.view.stage == FilesView::Stage::Pulling)
+                auto oldest = m_incoming.end();
+                for (auto it = m_incoming.begin(); it != m_incoming.end(); ++it) {
+                    if (it->second.view.stage == FilesView::Stage::Pulling)
+                        continue;
+                    if (oldest == m_incoming.end() || it->second.view.timestampMs < oldest->second.view.timestampMs)
+                        oldest = it;
+                }
+                if (oldest == m_incoming.end())
                     break;
                 m_incoming.erase(oldest);
             }
