@@ -1160,30 +1160,20 @@ void CaptureApp::applyHotkeys()
         if (o.printScreen)
             take(PrintScreenKey, u"PrintScreen"_s);
         problems.note = m_settings.captureNote();
-        problems.hotkey = take(CaptureKey, o.hotkey);
-        problems.pinsHotkey = take(PinsKey, o.pinsHotkey);
-        problems.pinsRestoreHotkey = take(PinsRestoreKey, o.pinsRestoreHotkey);
-        problems.lastPinHotkey = take(LastPinKey, o.lastPinHotkey);
-        problems.presentHotkey = take(PresentKey, o.presentHotkey);
-        // The same key as one of the others: that one keeps it, this says so.
-        problems.ocrHotkey = m_settings.ocrHotkeyClash();
-        if (problems.ocrHotkey.isEmpty())
-            problems.ocrHotkey = take(OcrKey, o.ocrHotkey);
-        problems.ocrTableHotkey = m_settings.ocrTableHotkeyClash();
-        if (problems.ocrTableHotkey.isEmpty())
-            problems.ocrTableHotkey = take(OcrTableKey, o.ocrTableHotkey);
-        problems.translateHotkey = m_settings.translateHotkeyClash();
-        if (problems.translateHotkey.isEmpty())
-            problems.translateHotkey = take(TranslateKey, o.translateHotkey);
-        problems.pinCaptureHotkey = m_settings.pinCaptureHotkeyClash();
-        if (problems.pinCaptureHotkey.isEmpty())
-            problems.pinCaptureHotkey = take(PinCaptureKey, o.pinCaptureHotkey);
-        problems.pinGroupHotkey = m_settings.pinGroupHotkeyClash();
-        if (problems.pinGroupHotkey.isEmpty())
-            problems.pinGroupHotkey = take(PinGroupKey, o.pinGroupHotkey);
-        problems.copyCaptureHotkey = m_settings.copyCaptureHotkeyClash();
-        if (problems.copyCaptureHotkey.isEmpty())
-            problems.copyCaptureHotkey = take(CopyCaptureKey, o.copyCaptureHotkey);
+        const auto registerOrClash = [&](int id, const QString& key, const QString& clash) {
+            return !clash.isEmpty() ? clash : take(id, key);
+        };
+        problems.hotkey = registerOrClash(CaptureKey, o.hotkey, m_settings.captureHotkeyClash());
+        problems.pinsHotkey = registerOrClash(PinsKey, o.pinsHotkey, m_settings.pinsHotkeyClash());
+        problems.pinsRestoreHotkey = registerOrClash(PinsRestoreKey, o.pinsRestoreHotkey, m_settings.pinsRestoreHotkeyClash());
+        problems.lastPinHotkey = registerOrClash(LastPinKey, o.lastPinHotkey, m_settings.lastPinHotkeyClash());
+        problems.presentHotkey = registerOrClash(PresentKey, o.presentHotkey, m_settings.presentHotkeyClash());
+        problems.ocrHotkey = registerOrClash(OcrKey, o.ocrHotkey, m_settings.ocrHotkeyClash());
+        problems.ocrTableHotkey = registerOrClash(OcrTableKey, o.ocrTableHotkey, m_settings.ocrTableHotkeyClash());
+        problems.translateHotkey = registerOrClash(TranslateKey, o.translateHotkey, m_settings.translateHotkeyClash());
+        problems.pinCaptureHotkey = registerOrClash(PinCaptureKey, o.pinCaptureHotkey, m_settings.pinCaptureHotkeyClash());
+        problems.pinGroupHotkey = registerOrClash(PinGroupKey, o.pinGroupHotkey, m_settings.pinGroupHotkeyClash());
+        problems.copyCaptureHotkey = registerOrClash(CopyCaptureKey, o.copyCaptureHotkey, m_settings.copyCaptureHotkeyClash());
         if (m_presenter)
             m_presenter->setHotkeyText(o.presentHotkey);
         m_settings.setProblems(problems); // shown next to each shortcut
@@ -1246,35 +1236,20 @@ void CaptureApp::applyHotkeys()
                     const QString reason = reasons.value(key).toString();
                     return reason.isEmpty() ? hotkeyProblem(key) : reason;
                 };
-                problems.hotkey = problem(o.hotkey);
-                problems.pinsHotkey = problem(o.pinsHotkey);
-                problems.pinsRestoreHotkey = problem(o.pinsRestoreHotkey);
-                problems.lastPinHotkey = problem(o.lastPinHotkey);
-                problems.presentHotkey = problem(o.presentHotkey);
-                if (const QString clash = m_settings.ocrHotkeyClash(); !clash.isEmpty())
-                    problems.ocrHotkey = clash;
-                else
-                    problems.ocrHotkey = problem(o.ocrHotkey);
-                if (const QString clash = m_settings.ocrTableHotkeyClash(); !clash.isEmpty())
-                    problems.ocrTableHotkey = clash;
-                else
-                    problems.ocrTableHotkey = problem(o.ocrTableHotkey);
-                if (const QString clash = m_settings.translateHotkeyClash(); !clash.isEmpty())
-                    problems.translateHotkey = clash;
-                else
-                    problems.translateHotkey = problem(o.translateHotkey);
-                if (const QString clash = m_settings.pinCaptureHotkeyClash(); !clash.isEmpty())
-                    problems.pinCaptureHotkey = clash;
-                else
-                    problems.pinCaptureHotkey = problem(o.pinCaptureHotkey);
-                if (const QString clash = m_settings.pinGroupHotkeyClash(); !clash.isEmpty())
-                    problems.pinGroupHotkey = clash;
-                else
-                    problems.pinGroupHotkey = problem(o.pinGroupHotkey);
-                if (const QString clash = m_settings.copyCaptureHotkeyClash(); !clash.isEmpty())
-                    problems.copyCaptureHotkey = clash;
-                else
-                    problems.copyCaptureHotkey = problem(o.copyCaptureHotkey);
+                const auto hostOrClash = [&](const QString& key, const QString& clash) {
+                    return !clash.isEmpty() ? clash : problem(key);
+                };
+                problems.hotkey = hostOrClash(o.hotkey, m_settings.captureHotkeyClash());
+                problems.pinsHotkey = hostOrClash(o.pinsHotkey, m_settings.pinsHotkeyClash());
+                problems.pinsRestoreHotkey = hostOrClash(o.pinsRestoreHotkey, m_settings.pinsRestoreHotkeyClash());
+                problems.lastPinHotkey = hostOrClash(o.lastPinHotkey, m_settings.lastPinHotkeyClash());
+                problems.presentHotkey = hostOrClash(o.presentHotkey, m_settings.presentHotkeyClash());
+                problems.ocrHotkey = hostOrClash(o.ocrHotkey, m_settings.ocrHotkeyClash());
+                problems.ocrTableHotkey = hostOrClash(o.ocrTableHotkey, m_settings.ocrTableHotkeyClash());
+                problems.translateHotkey = hostOrClash(o.translateHotkey, m_settings.translateHotkeyClash());
+                problems.pinCaptureHotkey = hostOrClash(o.pinCaptureHotkey, m_settings.pinCaptureHotkeyClash());
+                problems.pinGroupHotkey = hostOrClash(o.pinGroupHotkey, m_settings.pinGroupHotkeyClash());
+                problems.copyCaptureHotkey = hostOrClash(o.copyCaptureHotkey, m_settings.copyCaptureHotkeyClash());
                 if (o.printScreen && (!error.isEmpty() || errors.contains(u"PrintScreen"_s)))
                     problems.note = hotkeyProblem(u"PrintScreen"_s);
                 m_settings.setProblems(problems);
@@ -2389,6 +2364,16 @@ void CaptureApp::applyLine()
             return;
         LineHost::Callbacks callbacks;
         callbacks.copy = [this](const QImage& image, const QByteArray& project) { copyImage(image, project, true, true); };
+        callbacks.copyFile = [this](const QString& sourceFile) {
+            const QString staged = stageFileCopy(sourceFile, QDir(m_dataDir).filePath(u"copied"_s));
+            if (staged.isEmpty())
+                return false;
+            if (!copyFileToClipboard(staged)) {
+                QFile::remove(staged);
+                return false;
+            }
+            return true;
+        };
         // In the editing window as a picture from the history is, under a
         // number no history entry has: its annotations can be changed again.
         callbacks.edit = [this](quint64 id, const QString& file, const QByteArray& project) {

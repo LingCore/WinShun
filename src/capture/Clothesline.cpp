@@ -284,12 +284,25 @@ void Store::load()
 {
     m_items.clear();
     m_next = 1;
-    QFile file(QDir(m_folder).filePath(QLatin1StringView(kIndex)));
+    const QDir dir(m_folder);
+    const QString indexPath = dir.filePath(QLatin1StringView(kIndex));
+    QFile file(indexPath);
     if (!file.open(QIODevice::ReadOnly))
         return;
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    const QByteArray bytes = file.readAll();
     file.close();
-    const QDir dir(m_folder);
+    if (bytes.trimmed().isEmpty())
+        return;
+    QJsonParseError parseError {};
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        const QString backup = dir.filePath(u"index.corrupt-%1.json"_s.arg(QDateTime::currentMSecsSinceEpoch()));
+        QFile::copy(indexPath, backup);
+        qWarning().noquote() << u"Clothesline: corrupt %1 (%2), backed up to %3"_s
+                                    .arg(indexPath, parseError.errorString(), backup);
+        return;
+    }
+    const QJsonObject root = doc.object();
     bool changed = false;
     for (const QJsonValue& value : root.value(u"items"_s).toArray()) {
         const QJsonObject o = value.toObject();

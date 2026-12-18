@@ -419,10 +419,11 @@ void LineHost::copy(quint64 id)
 {
     if (!m_store.find(id))
         return;
-    m_window.sayCopied(id); // said at the click: reading the file takes a moment
-    withPicture(id, [this](const QImage& image, const QByteArray& project, const line::Item&) {
-        if (m_callbacks.copy)
+    withPicture(id, [this, id](const QImage& image, const QByteArray& project, const line::Item&) {
+        if (m_callbacks.copy) {
             m_callbacks.copy(image, project);
+            m_window.sayCopied(id);
+        }
     });
 }
 
@@ -526,9 +527,12 @@ void LineHost::menu(quint64 id)
         copy(id);
         break;
     case CopyFile:
-        // Its own file, named to hand over: what dragging it into a folder gives, by Ctrl+V (#589).
-        if (const line::Item* item = m_store.find(id); item && copyFileToClipboard(item->file))
-            m_window.sayCopied(id);
+        // Stage to an independent folder so taking down or evicting the card never breaks Ctrl+V (#589).
+        if (const line::Item* item = m_store.find(id)) {
+            const bool copied = m_callbacks.copyFile ? m_callbacks.copyFile(item->file) : copyFileToClipboard(item->file);
+            if (copied)
+                m_window.sayCopied(id);
+        }
         break;
     case Pin:
         pinToScreen(id);

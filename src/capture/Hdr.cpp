@@ -2,7 +2,10 @@
 
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QScopeGuard>
+#include <QUuid>
 
 #include <windows.h>
 #include <wincodec.h>
@@ -103,6 +106,8 @@ float halfToFloat(std::uint16_t h)
 
 std::uint8_t encodeSrgb(float c)
 {
+    if (!std::isfinite(c))
+        c = std::isnan(c) || c < 0.0f ? 0.0f : 1.0f;
     c = std::clamp(c, 0.0f, 1.0f);
     const float v = c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
     return static_cast<std::uint8_t>(std::lround(v * 255.0f));
@@ -113,6 +118,7 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
     if (!pixels || width <= 0 || height <= 0)
         return {};
     const float scale = static_cast<float>(80.0 / std::max(sdrWhiteNits, 1.0));
+    constexpr float kMaxFiniteHalf = 65504.0f; // largest finite IEEE 754 binary16
     const auto row = [&](int y) {
         return reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(pixels) + std::size_t(rowBytes) * y);
     };
@@ -120,14 +126,25 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
     for (int y = 0; y < height; ++y) {
         const std::uint16_t* p = row(y);
         for (int x = 0; x < width; ++x) {
-            for (int c = 0; c < 3; ++c)
-                brightest = std::max(brightest, halfToFloat(p[x * 4 + c]) * scale);
+            for (int c = 0; c < 3; ++c) {
+                const float v = halfToFloat(p[x * 4 + c]);
+                if (std::isfinite(v) && v > 0.0f)
+                    brightest = std::max(brightest, v * scale);
+            }
         }
     }
     constexpr float knee = 0.8f;
     const bool roll = brightest > 1.0f + 1e-4f;
     // The roll-off's white point, in units of the room above the knee.
     const float wp = (brightest - knee) / (1.0f - knee);
+    const auto channel = [scale](std::uint16_t raw) noexcept -> float {
+        const float v = halfToFloat(raw);
+        if (std::isnan(v) || v <= 0.0f)
+            return 0.0f;
+        if (!std::isfinite(v))
+            return kMaxFiniteHalf * scale;
+        return std::min(v, kMaxFiniteHalf) * scale;
+    };
     // The sRGB curve's pow per pixel is the cost: about 150 ms for
     // 2560x1600 in stage 0, paid only on HDR monitors.
     QImage out(width, height, QImage::Format_RGB32);
@@ -135,10 +152,10 @@ QImage mapScRgbToSdr(const std::uint16_t* pixels, int width, int height, int row
         const std::uint16_t* p = row(y);
         auto* o = reinterpret_cast<QRgb*>(out.scanLine(y));
         for (int x = 0; x < width; ++x) {
-            // Out-of-gamut (negative) components have no sRGB value: clipped.
-            float r = std::max(0.0f, halfToFloat(p[x * 4]) * scale);
-            float g = std::max(0.0f, halfToFloat(p[x * 4 + 1]) * scale);
-            float b = std::max(0.0f, halfToFloat(p[x * 4 + 2]) * scale);
+            // Out-of-gamut (negative) or NaN components clip to 0; +Inf clamps finite before roll-off.
+            float r = channel(p[x * 4]);
+            float g = channel(p[x * 4 + 1]);
+            float b = channel(p[x * 4 + 2]);
             const float m = std::max({r, g, b});
             if (roll && m > knee) {
                 const float t = (m - knee) / (1.0f - knee);
@@ -255,7 +272,13 @@ bool writeJxr(const QString& path, const HdrPixels& pixels)
             ::CoUninitialize();
     });
     const QString native = QDir::toNativeSeparators(path);
-    const auto* name = reinterpret_cast<const wchar_t*>(native.utf16());
+    const QFileInfo info(native);
+    if (!info.dir().exists())
+        return false;
+    const QString tempPath = QDir::toNativeSeparators(
+        info.dir().filePath(u".winshun-hdr-%1.jxr"_s.arg(QUuid::createUuid().toString(QUuid::WithoutBraces))));
+    auto removeTemp = qScopeGuard([&] { QFile::remove(tempPath); });
+    const auto* tempName = reinterpret_cast<const wchar_t*>(tempPath.utf16());
     const auto encode = [&]() -> HRESULT {
         ComPtr<IWICImagingFactory> factory;
         HRESULT hr = ::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
@@ -263,7 +286,7 @@ bool writeJxr(const QString& path, const HdrPixels& pixels)
         if (SUCCEEDED(hr))
             hr = factory->CreateStream(&stream);
         if (SUCCEEDED(hr))
-            hr = stream->InitializeFromFilename(name, GENERIC_WRITE);
+            hr = stream->InitializeFromFilename(tempName, GENERIC_WRITE);
         ComPtr<IWICBitmapEncoder> encoder;
         if (SUCCEEDED(hr))
             hr = factory->CreateEncoder(GUID_ContainerFormatWmp, nullptr, &encoder);
@@ -304,10 +327,21 @@ bool writeJxr(const QString& path, const HdrPixels& pixels)
     };
     const HRESULT hr = encode();
     if (FAILED(hr)) {
-        ::DeleteFileW(name); // no half a file
         qWarning().noquote() << u"Screen capture: no HDR file at %1 (0x%2)"_s.arg(native).arg(static_cast<quint32>(hr), 8, 16, QChar(u'0'));
         return false;
     }
+    const std::wstring wTemp = tempPath.toStdWString();
+    const std::wstring wTarget = native.toStdWString();
+    bool replaced = false;
+    if (::GetFileAttributesW(wTarget.c_str()) != INVALID_FILE_ATTRIBUTES)
+        replaced = ::ReplaceFileW(wTarget.c_str(), wTemp.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr) != FALSE;
+    if (!replaced)
+        replaced = ::MoveFileExW(wTemp.c_str(), wTarget.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    if (!replaced) {
+        qWarning().noquote() << u"Screen capture: could not place HDR file at %1 (error %2)"_s.arg(native).arg(::GetLastError());
+        return false;
+    }
+    removeTemp.dismiss();
     return true;
 }
 

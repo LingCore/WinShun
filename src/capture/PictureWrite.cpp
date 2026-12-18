@@ -157,14 +157,44 @@ void extractRgbRow(const QImage& image, int sliceX, int y, int sliceW, std::vect
     }
 }
 
-bool encodePdf(const QImage& image, const QString& filePath)
+DWORD fileErrorCode(const QFile& file, DWORD winErr) noexcept
+{
+    if (winErr != 0)
+        return winErr;
+    switch (file.error()) {
+    case QFileDevice::PermissionsError:
+        return ERROR_ACCESS_DENIED;
+    case QFileDevice::ResourceError:
+        return ERROR_DISK_FULL;
+    default:
+        return 0;
+    }
+}
+
+DWORD hresultWinError(HRESULT hr) noexcept
+{
+    if (hr == E_ACCESSDENIED)
+        return ERROR_ACCESS_DENIED;
+    if (hr == STG_E_MEDIUMFULL)
+        return ERROR_DISK_FULL;
+    if (HRESULT_FACILITY(hr) == FACILITY_WIN32)
+        return HRESULT_CODE(hr);
+    return 0;
+}
+
+bool encodePdf(const QImage& image, const QString& filePath, DWORD* winError)
 {
     if (image.isNull() || image.width() <= 0 || image.height() <= 0)
         return false;
 
     QFile out(filePath);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    auto fail = [&]() {
+        if (winError)
+            *winError = fileErrorCode(out, ::GetLastError());
         return false;
+    };
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return fail();
 
     std::vector<QRect> slices;
     for (int y = 0; y < image.height(); y += kMaxPdfPagePixels) {
@@ -329,9 +359,12 @@ bool encodePdf(const QImage& image, const QString& filePath)
     const QByteArray trailer = "trailer\n<< /Size " + QByteArray::number(totalObjects)
         + " /Root 1 0 R /Info 3 0 R >>\nstartxref\n" + QByteArray::number(xrefOffset) + "\n%%EOF\n";
     if (!writeAll(out, trailer) || !out.flush())
-        return false;
+        return fail();
+    const bool ok = out.error() == QFileDevice::NoError;
+    if (!ok)
+        fail();
     out.close();
-    return out.error() == QFileDevice::NoError;
+    return ok;
 }
 
 QImage flattenOpaque(const QImage& image)
@@ -346,38 +379,44 @@ QImage flattenOpaque(const QImage& image)
     return flat;
 }
 
-bool encodeWithWic(const QImage& image, const QString& filePath, Format format)
+bool encodeWithWic(const QImage& image, const QString& filePath, Format format, DWORD* winError)
 {
+    const auto failHr = [&](HRESULT hr) {
+        if (winError)
+            *winError = hresultWinError(hr);
+        return false;
+    };
     const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
     const auto uninit = qScopeGuard([com] {
         if (SUCCEEDED(com))
             ::CoUninitialize();
     });
     if (FAILED(com) && com != RPC_E_CHANGED_MODE)
-        return false;
+        return failHr(com);
 
     ComPtr<IWICImagingFactory> wic;
-    if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))))
-        return false;
+    HRESULT hr = ::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    if (FAILED(hr))
+        return failHr(hr);
 
     const std::wstring native = QDir::toNativeSeparators(filePath).toStdWString();
     ComPtr<IWICStream> stream;
-    if (FAILED(wic->CreateStream(&stream)) || FAILED(stream->InitializeFromFilename(native.c_str(), GENERIC_WRITE)))
-        return false;
+    if (FAILED(hr = wic->CreateStream(&stream)) || FAILED(hr = stream->InitializeFromFilename(native.c_str(), GENERIC_WRITE)))
+        return failHr(hr);
 
     const GUID container = format == Format::Jpeg ? GUID_ContainerFormatJpeg
         : format == Format::Bmp                   ? GUID_ContainerFormatBmp
         : format == Format::Tiff                  ? GUID_ContainerFormatTiff
                                                   : GUID_ContainerFormatPng;
     ComPtr<IWICBitmapEncoder> encoder;
-    if (FAILED(wic->CreateEncoder(container, nullptr, &encoder))
-        || FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)))
-        return false;
+    if (FAILED(hr = wic->CreateEncoder(container, nullptr, &encoder))
+        || FAILED(hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)))
+        return failHr(hr);
 
     ComPtr<IWICBitmapFrameEncode> frame;
     ComPtr<IPropertyBag2> props;
-    if (FAILED(encoder->CreateNewFrame(&frame, &props)))
-        return false;
+    if (FAILED(hr = encoder->CreateNewFrame(&frame, &props)))
+        return failHr(hr);
 
     if (format == Format::Jpeg && props) {
         PROPBAG2 option {};
@@ -390,8 +429,8 @@ bool encodeWithWic(const QImage& image, const QString& filePath, Format format)
         ::VariantClear(&value);
     }
 
-    if (FAILED(frame->Initialize(props.Get())))
-        return false;
+    if (FAILED(hr = frame->Initialize(props.Get())))
+        return failHr(hr);
 
     const bool keepAlpha = (format == Format::Png || format == Format::Tiff) && image.hasAlphaChannel();
     QImage pixels;
@@ -409,30 +448,32 @@ bool encodeWithWic(const QImage& image, const QString& filePath, Format format)
 
     const UINT w = static_cast<UINT>(pixels.width());
     const UINT h = static_cast<UINT>(pixels.height());
-    if (FAILED(frame->SetSize(w, h)))
-        return false;
+    if (FAILED(hr = frame->SetSize(w, h)))
+        return failHr(hr);
 
     WICPixelFormatGUID targetFormat = sourceFormat;
-    if (FAILED(frame->SetPixelFormat(&targetFormat)))
-        return false;
+    if (FAILED(hr = frame->SetPixelFormat(&targetFormat)))
+        return failHr(hr);
 
     if (targetFormat == sourceFormat) {
-        if (FAILED(frame->WritePixels(h, static_cast<UINT>(pixels.bytesPerLine()),
+        if (FAILED(hr = frame->WritePixels(h, static_cast<UINT>(pixels.bytesPerLine()),
                 static_cast<UINT>(pixels.sizeInBytes()), const_cast<BYTE*>(pixels.constBits()))))
-            return false;
+            return failHr(hr);
     } else {
         ComPtr<IWICBitmap> bitmap;
         ComPtr<IWICFormatConverter> converter;
-        if (FAILED(wic->CreateBitmapFromMemory(w, h, sourceFormat, static_cast<UINT>(pixels.bytesPerLine()),
+        if (FAILED(hr = wic->CreateBitmapFromMemory(w, h, sourceFormat, static_cast<UINT>(pixels.bytesPerLine()),
                 static_cast<UINT>(pixels.sizeInBytes()), const_cast<BYTE*>(pixels.constBits()), &bitmap))
-            || FAILED(wic->CreateFormatConverter(&converter))
-            || FAILED(converter->Initialize(bitmap.Get(), targetFormat, WICBitmapDitherTypeNone, nullptr, 0,
+            || FAILED(hr = wic->CreateFormatConverter(&converter))
+            || FAILED(hr = converter->Initialize(bitmap.Get(), targetFormat, WICBitmapDitherTypeNone, nullptr, 0,
                 WICBitmapPaletteTypeMedianCut))
-            || FAILED(frame->WriteSource(converter.Get(), nullptr)))
-            return false;
+            || FAILED(hr = frame->WriteSource(converter.Get(), nullptr)))
+            return failHr(hr);
     }
 
-    return SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+    if (FAILED(hr = frame->Commit()) || FAILED(hr = encoder->Commit()))
+        return failHr(hr);
+    return true;
 }
 
 bool isInsideDirectory(const QString& path, const QString& dir)
@@ -553,23 +594,26 @@ QString writeImageFile(const QImage& image, const QString& targetPath)
     auto removeTemp = qScopeGuard([&] { QFile::remove(tempPath); });
 
     bool encoded = false;
+    DWORD encodeErr = 0;
     if (pdf) {
-        encoded = encodePdf(image, tempPath);
+        encoded = encodePdf(image, tempPath, &encodeErr);
     } else if (format == Format::Png) {
         QFile out(tempPath);
         if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             QImageWriter writer(&out, "png");
-            encoded = writer.write(image) && out.flush();
+            encoded = writer.write(image) && out.flush() && out.error() == QFileDevice::NoError;
+            if (!encoded)
+                encodeErr = fileErrorCode(out, ::GetLastError());
             out.close();
+        } else {
+            encodeErr = fileErrorCode(out, ::GetLastError());
         }
     } else {
-        encoded = encodeWithWic(image, tempPath, format);
+        encoded = encodeWithWic(image, tempPath, format, &encodeErr);
     }
 
-    if (!encoded) {
-        const DWORD err = ::GetLastError();
-        return winErrorMessage(nativeTarget, err);
-    }
+    if (!encoded)
+        return winErrorMessage(nativeTarget, encodeErr ? encodeErr : ::GetLastError());
 
     const std::wstring wTemp = tempPath.toStdWString();
     const std::wstring wTarget = nativeTarget.toStdWString();

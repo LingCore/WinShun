@@ -298,6 +298,7 @@ private slots:
         line::Store store(temp.path());
         store.load();
         QCOMPARE(store.count(), 0);
+        QCOMPARE(QDir(temp.path()).entryList({u"index.corrupt-*.json"_s}, QDir::Files).size(), 1);
         const line::Item a = hang(store, QSize(40, 30), kNoon);
         QVERIFY(a.id != 0);
         line::Store again(temp.path());

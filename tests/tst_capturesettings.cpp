@@ -1379,6 +1379,13 @@ private slots:
                      [&](const QString& n) { return taken.contains(n); }),
             u"cap_Chrome_20261019_1.png"_s);
 
+        // #786 #9: past 9999 collisions, falls back to millisecond timestamp instead of overwriting _9999.
+        const QString overflowName = uniqueScreenshotFileName(u"fixed"_s, {when, {}, {}},
+            [](const QString& n) { return n == u"fixed.png" || (n.startsWith(u"fixed_") && n.size() <= 14); });
+        QVERIFY(overflowName != u"fixed_9999.png");
+        QVERIFY(overflowName.startsWith(u"fixed_"));
+        QVERIFY(overflowName.endsWith(u".png"));
+
         // INI round-trip & preview
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -1393,6 +1400,33 @@ private slots:
         settings.setCaptureSaveNameFormat(u"  proj_{yyyy}-{MM}-{dd}_{HHmmss}  "_s);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(CaptureOptions::load(file).saveNameFormat, u"proj_{yyyy}-{MM}-{dd}_{HHmmss}"_s);
+    }
+
+    // #786 #10: first 6 global hotkeys also detect self-clashes in exact registration order.
+    void firstSixHotkeysSelfClashInRegistrationOrder()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        ws::captureplugin::CaptureSettings settings(dir.filePath(u"capture.ini"_s));
+        settings.setCapturePrintScreen(true);
+        settings.setCaptureHotkey(u"PrintScreen"_s);
+        QVERIFY(settings.captureHotkeyClash().contains(u"PrtScn"_s));
+
+        settings.setCaptureHotkey(u"Ctrl+Alt+A"_s);
+        settings.setCapturePinsHotkey(u"Ctrl+Alt+A"_s);
+        QVERIFY(settings.captureHotkeyClash().isEmpty());
+        QVERIFY(settings.pinsHotkeyClash().contains(u"开始截图"_s));
+
+        settings.setCapturePinsRestoreHotkey(u"Ctrl+Alt+A"_s);
+        QVERIFY(settings.pinsRestoreHotkeyClash().contains(u"开始截图"_s));
+
+        settings.setCapturePinsHotkey(u"Ctrl+Alt+P"_s);
+        settings.setCaptureLastPinHotkey(u"Ctrl+Alt+P"_s);
+        QVERIFY(settings.pinsHotkeyClash().isEmpty());
+        QVERIFY(settings.lastPinHotkeyClash().contains(u"隐藏 / 显示全部贴图"_s));
+
+        settings.setCapturePresentHotkey(u"Ctrl+Alt+P"_s);
+        QVERIFY(settings.presentHotkeyClash().contains(u"隐藏 / 显示全部贴图"_s));
     }
 };
 

@@ -217,6 +217,12 @@ inline QString uniqueScreenshotFileName(QStringView format, const SaveNameContex
     QString name = stem + extension;
     for (int n = 1; taken && taken(name) && n < 10000; ++n)
         name = stem + QChar(u'_') + QString::number(n) + extension;
+    if (taken && taken(name)) {
+        const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz"));
+        name = stem + QChar(u'_') + stamp + extension;
+        for (int extra = 1; taken(name) && extra < 1000; ++extra)
+            name = stem + QChar(u'_') + stamp + QChar(u'_') + QString::number(extra) + extension;
+    }
     return name;
 }
 

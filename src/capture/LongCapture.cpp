@@ -281,6 +281,8 @@ LongCapture::LongCapture(QQmlEngine* engine, Grabber& grabber, Hooks hooks, QObj
             emit changed();
         }
     });
+    m_panelTimer.setSingleShot(true);
+    connect(&m_panelTimer, &QTimer::timeout, this, &LongCapture::showPanel);
 }
 
 LongCapture::~LongCapture()
@@ -602,7 +604,7 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
     // after kPanelLateMs: that frame, the top of every result and the whole
     // of one that never scrolls, has nothing of ours in it, however the
     // system draws a window left out of pictures (GitHub #519: black).
-    QTimer::singleShot(kPanelLateMs, this, &LongCapture::showPanel);
+    m_panelTimer.start(kPanelLateMs);
     hotkeys(true);
     qInfo().noquote() << u"Long screenshot: %1x%2 at %3,%4, auto-scroll %5"_s.arg(region.width())
                              .arg(region.height())
@@ -626,6 +628,7 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
 
 void LongCapture::showPanel()
 {
+    m_panelTimer.stop();
     if (!m_run || m_run->stop || !m_panel || m_panel->isVisible())
         return;
     m_panel->show();
@@ -650,6 +653,7 @@ void LongCapture::finish()
     if (!m_run || m_run->stop)
         return;
     dumpPanel();
+    m_panelTimer.stop();
     m_run->stop = 1;
     // Gone at once; the engine ends its step and hands the picture over (ended()).
     hotkeys(false);
@@ -671,6 +675,7 @@ void LongCapture::cancel()
     if (!m_run || m_run->stop)
         return;
     dumpPanel();
+    m_panelTimer.stop();
     m_run->stop = 2;
     hotkeys(false);
     m_border->hide();
@@ -727,6 +732,7 @@ void LongCapture::wrapUp()
     if (m_panel)
         m_panel->hide();
     m_copiedTimer.stop();
+    m_panelTimer.stop();
     m_preview = QImage();
     emit previewChanged();
     // Both windows release their scene graphs after the idle interval.

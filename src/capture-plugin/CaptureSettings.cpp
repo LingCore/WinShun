@@ -75,13 +75,13 @@ QString settingsTr(const char* text)
 }
 
 // The plugin's global hotkeys with their names for the user (untranslated),
-// in registration order: earlier entries keep a duplicated key.
+// in exact registration order (CaptureApp::applyHotkeys): earlier entries keep a duplicated key.
 enum class HotkeySlot : std::size_t {
-    Capture,
     PrintScreen,
-    LastPin,
+    Capture,
     Pins,
     PinsRestore,
+    LastPin,
     Present,
     Ocr,
     OcrTable,
@@ -94,11 +94,11 @@ enum class HotkeySlot : std::size_t {
 std::vector<std::pair<QString, const char*>> ownHotkeys(const CaptureOptions& o)
 {
     return {
-        {o.hotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "开始截图")},
         {o.printScreen ? u"PrintScreen"_s : QString(), QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "用 PrtScn 键截图")},
-        {o.lastPinHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "贴图")},
+        {o.hotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "开始截图")},
         {o.pinsHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "隐藏 / 显示全部贴图")},
         {o.pinsRestoreHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "找回穿透贴图")},
+        {o.lastPinHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "贴图")},
         {o.presentHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "演示 / 白板")},
         {o.ocrHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "识别屏幕文字")},
         {o.ocrTableHotkey, QT_TRANSLATE_NOOP("ws::captureplugin::CaptureSettings", "识别屏幕表格")},
@@ -601,6 +601,31 @@ QString CaptureSettings::hotkeyConflict(QKeyCombination key, bool askSystem, cap
             return tr("其他程序或 Win顺 已把它设为全局快捷键，按下时这里收不到");
     }
     return {};
+}
+
+QString CaptureSettings::captureHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::Capture));
+}
+
+QString CaptureSettings::pinsHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::Pins));
+}
+
+QString CaptureSettings::pinsRestoreHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::PinsRestore));
+}
+
+QString CaptureSettings::lastPinHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::LastPin));
+}
+
+QString CaptureSettings::presentHotkeyClash() const
+{
+    return clashBefore(ownHotkeys(m_options), static_cast<std::size_t>(HotkeySlot::Present));
 }
 
 QString CaptureSettings::ocrHotkeyClash() const

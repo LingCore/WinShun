@@ -187,6 +187,8 @@ private:
         struct Written {
             const PinWindow* pin = nullptr;
             quint64 id = 0;
+            quint64 revision = 0;
+            bool twoSides = false;
             pinkeep::Files files;
             QSize size;
             bool ok = false;

@@ -418,6 +418,12 @@ public:
         friend bool operator==(const Problems&, const Problems&) = default;
     };
     const Problems& problems() const { return m_problems; }
+    // Self-clash checks in registration order: earlier hotkeys keep a duplicated key.
+    QString captureHotkeyClash() const;
+    QString pinsHotkeyClash() const;
+    QString pinsRestoreHotkeyClash() const;
+    QString lastPinHotkeyClash() const;
+    QString presentHotkeyClash() const;
     // The 识别屏幕文字 hotkey is one of the plugin's other hotkeys (or PrtScn,
     // taken): why it cannot be registered too, in words; empty when not.
     // The other one keeps the key (it was there first).

@@ -1,5 +1,6 @@
 #include "FileClip.h"
 
+#include "FileNameTemplate.h"
 #include "Geometry.h"
 #include "PictureWrite.h"
 
@@ -54,6 +55,21 @@ int dropOldCopies(const QString& folder, qint64 olderThanMs)
             ++gone;
     }
     return gone;
+}
+
+QString stageFileCopy(const QString& sourceFile, const QString& folder)
+{
+    const QFileInfo info(sourceFile);
+    if (!info.isFile() || folder.isEmpty() || !QDir().mkpath(folder))
+        return {};
+    dropOldCopies(folder, kCopyKeptMs);
+    const QDir dir(folder);
+    const QString suffix = info.suffix().isEmpty() ? u".png"_s : u"."_s + info.suffix();
+    const QString target = dir.filePath(capture::uniqueScreenshotFileName({}, {QDateTime::currentDateTime(), {}, {}},
+        [&](const QString& name) { return dir.exists(name); }, suffix));
+    if (!QFile::copy(sourceFile, target))
+        return {};
+    return target;
 }
 
 QString writePictureCopy(const QImage& image, const QString& folder)

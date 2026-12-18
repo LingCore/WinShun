@@ -198,6 +198,7 @@ private:
     bool m_partial = false;
     QImage m_preview;
     QTimer m_copiedTimer;
+    QTimer m_panelTimer; // fallback timer to reveal panel after kPanelLateMs; stopped on cancel/wrapUp
 };
 
 } // namespace ws::capture

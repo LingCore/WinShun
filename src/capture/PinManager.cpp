@@ -1099,12 +1099,11 @@ void PinManager::syncKept()
         content.text = pin->copiedText();
         content.words = pin->translatedWords();
         const QSize size = pin->imageSize();
-        kept.revision = pin->revision();
-        kept.twoSides = translated;
+        const quint64 revision = pin->revision();
         kept.writing = true;
         const pinkeep::Files files = m_store->reserve(kept.id, content);
-        m_keepPool.start([this, work = m_keptWork, pin, id = kept.id, files, size, content = std::move(content)] {
-            KeptWork::Written written {pin, id, files, size, pinkeep::write(files, content)};
+        m_keepPool.start([this, work = m_keptWork, pin, id = kept.id, revision, translated, files, size, content = std::move(content)] {
+            KeptWork::Written written {pin, id, revision, translated, files, size, pinkeep::write(files, content)};
             {
                 const std::scoped_lock lock(work->mutex);
                 work->written.push_back(std::move(written));
@@ -1139,7 +1138,11 @@ void PinManager::drainKept()
         if (!done.ok) {
             qWarning() << "Screen capture: a pin's picture could not be kept in" << m_store->folder();
             m_store->discard(done.files);
-            continue; // tried again when the pin changes, not in a loop
+            continue; // revision stays unadvanced so the next save or shutdown retries without a tight loop
+        }
+        if (there) {
+            kept->second.revision = done.revision;
+            kept->second.twoSides = done.twoSides;
         }
         m_store->written(done.id, done.files, done.size);
         // Changed again while that was written (turned twice in a row).

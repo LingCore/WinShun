@@ -158,7 +158,7 @@ Result supervise(const WorkerProgram& program, QJsonObject request, const Option
         const bool stopNow = control.stop.load();
         const bool discardNow = control.discard.load();
         const bool pausedNow = control.paused.load();
-        if (capturing && stopNow && !stopping.isValid()) stopping.start();
+        if (stopNow && !stopping.isValid()) stopping.start();
         QJsonArray clicks;
         if (inputs && inputs->clickInput) {
             const auto batch = inputs->clickInput->take();
@@ -348,7 +348,7 @@ static int runWorker()
     options.clickInput = std::make_shared<ClickStream>(options.region);
     options.keyInput = std::make_shared<KeyStream>();
     Control control;
-    const auto pollInterval = (options.clickHighlights || options.keys.mode != keycaps::Mode::Off)
+    const auto pollInterval = (options.clickHighlights || options.keys.mode != keycaps::Mode::Off || options.keys.mouse)
         ? std::chrono::milliseconds(8)
         : std::chrono::milliseconds(16);
     std::jthread commands([&, pollInterval](std::stop_token stop) {

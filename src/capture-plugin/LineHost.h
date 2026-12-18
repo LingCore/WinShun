@@ -38,6 +38,8 @@ public:
     struct Callbacks {
         // Onto the clipboard and into the history, as a screenshot copied.
         std::function<void(const QImage&, const QByteArray& project)> copy;
+        // Stages an existing image file to an independent folder and copies it as a file; true on success.
+        std::function<bool(const QString& file)> copyFile;
         // Into the editing window, with its annotations when it has them.
         std::function<void(quint64 id, const QString& file, const QByteArray& project)> edit;
         // 贴到屏幕, its top left at `at` (physical).

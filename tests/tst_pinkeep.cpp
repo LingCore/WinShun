@@ -543,6 +543,34 @@ private slots:
         // The pins go with the manager here: all three stay kept.
         QCOMPARE(store.items().size(), 3);
     }
+
+    // #786 #8: corrupt index.json is backed up and existing pin-* files are not wiped.
+    void corruptIndexBacksUpAndKeepsPinFiles()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString folder = temp.filePath(u"pins"_s);
+        {
+            pinkeep::Store store(folder);
+            pinkeep::State s;
+            pinkeep::Content c;
+            c.picture = sample({40, 30}, Qt::red);
+            QVERIFY(keep(store, s, c));
+        }
+        const QStringList beforePngs = QDir(folder).entryList({u"pin-*.png"_s}, QDir::Files);
+        QCOMPARE(beforePngs.size(), 1);
+
+        QFile idx(QDir(folder).filePath(u"index.json"_s));
+        QVERIFY(idx.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        idx.write("{ truncated json");
+        idx.close();
+
+        pinkeep::Store store(folder);
+        store.load();
+        QVERIFY(store.items().isEmpty());
+        QCOMPARE(QDir(folder).entryList({u"pin-*.png"_s}, QDir::Files), beforePngs);
+        QCOMPARE(QDir(folder).entryList({u"index.corrupt-*.json"_s}, QDir::Files).size(), 1);
+    }
 };
 
 QTEST_MAIN(PinKeepTest)

@@ -16,6 +16,10 @@ namespace ws::captureplugin {
 // `path` (a file that is there) on the clipboard. False: Windows would not take it.
 bool copyFileToClipboard(const QString& path);
 
+// Copies an existing image file into `folder` (staging it independently of
+// cache eviction/deletion) and drops old copies. Empty on failure.
+QString stageFileCopy(const QString& sourceFile, const QString& folder);
+
 // A picture with no file of its own (a pin) written as a PNG, named as a saved
 // screenshot is, into `folder` (made when missing; the plugin's own, for these
 // files alone). The files of earlier days are deleted first: one is of use

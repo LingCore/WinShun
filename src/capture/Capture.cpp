@@ -1789,9 +1789,6 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
 {
     if (m_state != State::Showing && m_state != State::Waiting)
         return;
-    const QuickPurpose quickPurpose = std::exchange(m_quickPurpose, QuickPurpose::None);
-    const bool ocrOnly = quickPurpose == QuickPurpose::ReadText || quickPurpose == QuickPurpose::ReadTable
-        || quickPurpose == QuickPurpose::Translate;
     QString savePath;
     if (action == CaptureSession::Action::Save || action == CaptureSession::Action::SavePdf) {
         // The picker over the monitor of the toolbar (one over several monitors has it on one, #409).
@@ -1846,6 +1843,9 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         }
         m_session.rememberSelection(m_session.virtualRect(screen, rect));
     }
+    const QuickPurpose quickPurpose = std::exchange(m_quickPurpose, QuickPurpose::None);
+    const bool ocrOnly = quickPurpose == QuickPurpose::ReadText || quickPurpose == QuickPurpose::ReadTable
+        || quickPurpose == QuickPurpose::Translate;
     const bool wasSurface = m_usingSurface;
     // Close the Band-2 mirror BEFORE clearing overlay images so the DWM
     // thumbnail never flashes a cleared frame over the full-screen video.
@@ -2643,21 +2643,31 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
         QString path = chosen;
         QString error;
         try {
-            if (!path.isEmpty()) { // 另存为… or direct save-back (#427)
+            const bool jxrChosen = hdr && !path.isEmpty() && QFileInfo(path).suffix().compare(u"jxr"_s, Qt::CaseInsensitive) == 0;
+            if (jxrChosen) {
+                if (!QFileInfo(path).dir().exists())
+                    error = Capture::tr("无法保存到 %1（目录不存在）").arg(QDir::toNativeSeparators(path));
+                else if (!writeJxr(path, *hdr))
+                    error = Capture::tr("无法保存到 %1").arg(QDir::toNativeSeparators(path));
+            } else if (!path.isEmpty()) { // 另存为… or direct save-back (#427)
                 error = writeImageFile(image, path);
             } else if (folder.isEmpty()) {
                 error = Capture::tr("找不到“屏幕截图”文件夹");
             } else {
                 const QDir dir(folder);
-                // A name neither file has yet.
-                path = QDir::toNativeSeparators(dir.filePath(screenshotFileName(QDateTime::currentDateTime(),
-                    [&](const QString& name) {
-                        return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
-                    },
-                    nameFormat, image.size(), sourceApp)));
-                error = writeImageFile(image, path);
+                if (!dir.exists() && !QDir().mkpath(folder)) {
+                    error = Capture::tr("无法创建文件夹 %1").arg(QDir::toNativeSeparators(folder));
+                } else {
+                    // A name neither file has yet.
+                    path = QDir::toNativeSeparators(dir.filePath(screenshotFileName(QDateTime::currentDateTime(),
+                        [&](const QString& name) {
+                            return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
+                        },
+                        nameFormat, image.size(), sourceApp)));
+                    error = writeImageFile(image, path);
+                }
             }
-            if (hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(hdrPath(path), *hdr))
+            if (!jxrChosen && hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(hdrPath(path), *hdr))
                 error = Capture::tr("截图已保存，但 HDR 图片没能保存到 %1").arg(hdrPath(path));
         } catch (...) {
             error = Capture::tr("无法保存到 %1").arg(path);

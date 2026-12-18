@@ -3,6 +3,7 @@
 #include "PinHistory.h"
 #include "PinTools.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -125,11 +126,24 @@ void Store::load()
     m_nextFile = 1;
     m_dirty = false;
     const QDir dir(m_folder);
-    QFile file(dir.filePath(QLatin1StringView(kIndex)));
+    const QString indexPath = dir.filePath(QLatin1StringView(kIndex));
+    QFile file(indexPath);
     QJsonObject root;
     if (file.open(QIODevice::ReadOnly)) {
-        root = QJsonDocument::fromJson(file.readAll()).object();
+        const QByteArray bytes = file.readAll();
         file.close();
+        if (!bytes.trimmed().isEmpty()) {
+            QJsonParseError parseError {};
+            const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+            if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+                const QString backup = dir.filePath(u"index.corrupt-%1.json"_s.arg(QDateTime::currentMSecsSinceEpoch()));
+                QFile::copy(indexPath, backup);
+                qWarning().noquote() << u"PinKeep: corrupt %1 (%2), backed up to %3 and skipping orphan cleanup"_s
+                                            .arg(indexPath, parseError.errorString(), backup);
+                return;
+            }
+            root = doc.object();
+        }
     }
     QStringList named;
     for (const QJsonValue& value : root.value(u"items"_s).toArray()) {
