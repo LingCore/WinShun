@@ -30,7 +30,7 @@ struct Result {
     explicit operator bool() const noexcept { return outcome == Outcome::Pasted; }
 };
 
-Result paste(HWND window, std::optional<DWORD> expectedClipboard = std::nullopt);
+Result paste(HWND window, std::optional<DWORD> expectedClipboard = std::nullopt, bool shiftInsert = false);
 
 // For the diagnostics journal.
 constexpr const char* name(Outcome outcome) noexcept

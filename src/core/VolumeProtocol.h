@@ -84,6 +84,7 @@ constexpr std::uint32_t kCapabilityPasteRelay = 64; // minor 7: presses the past
 constexpr std::uint32_t kCapabilityDialogNavName = 128; // minor 8: OpenDialogNav takes a file's name too (#353)
 constexpr std::uint32_t kCapabilityCaptureSurface = 256; // minor 9: Band-2 DWM mirror surface for capture over full-screen Store apps
 constexpr std::uint32_t kCapabilityPasteSequence = 512; // minor 11: optional sequence on OpenPaste
+constexpr std::uint32_t kCapabilityPasteShiftInsert = 1024; // minor 12: optional Shift+Insert flag on OpenPaste (#771)
 constexpr std::size_t kMaxBulkWants = 4u << 20; // files one bulk session may ask about
 constexpr wchar_t kPipeName[] = L"WinShun.Volumes"; // one service for the whole machine
 constexpr wchar_t kPipeEnvironment[] = L"WINSHUN_PIPE"; // another pipe's name, for tests (--console --pipe)

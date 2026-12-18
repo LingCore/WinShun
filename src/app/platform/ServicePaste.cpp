@@ -26,7 +26,7 @@ Channel connect()
 }
 } // namespace
 
-Result paste(HWND window, std::optional<DWORD> expectedClipboard)
+Result paste(HWND window, std::optional<DWORD> expectedClipboard, bool shiftInsert)
 {
     Channel channel = connect();
     Writer hello;
@@ -44,8 +44,11 @@ Result paste(HWND window, std::optional<DWORD> expectedClipboard)
         return {.outcome = Outcome::NotOffered};
     Writer request;
     request.u64(reinterpret_cast<std::uintptr_t>(window));
-    if (expectedClipboard)
+    if (expectedClipboard) {
         request.u32(*expectedClipboard);
+        if (shiftInsert && (ok.capabilities & kCapabilityPasteShiftInsert))
+            request.u8(1);
+    }
     if (!channel.write(request.finish(Type::OpenPaste), kTimeout) || !channel.read(type, payload, kPasteTimeout))
         return {.outcome = Outcome::Failed, .error = ERROR_TIMEOUT};
     if (type == Type::PasteDone)

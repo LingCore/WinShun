@@ -1282,8 +1282,10 @@ void Clipboard::pasteThroughService(HWND target)
         m_elevatedPasteWorker = std::make_unique<ComWorker>(ComWorker::Apartment::MultiThreaded);
     // Still pasting until it answers: the helper is started and waited for.
     const DWORD expected = m_pasteSequence;
-    m_elevatedPasteWorker->post([this, target, expected] {
-        const servicepaste::Result result = servicepaste::paste(target, expected);
+    const bool shiftInsert = !m_shiftInsertApps.empty()
+        && pastekeys::forTarget({}, paste::programNameOf(target), m_shiftInsertApps) == pastekeys::Keys::ShiftInsert;
+    m_elevatedPasteWorker->post([this, target, expected, shiftInsert] {
+        const servicepaste::Result result = servicepaste::paste(target, expected, shiftInsert);
         QMetaObject::invokeMethod(
             this,
             [this, result] {

@@ -44,7 +44,7 @@ int runInputListener(DWORD clientPid, HWND target, const std::vector<std::uint32
 // box (#353). 0 when the dialog is in the folder, else a Win32 error.
 int runDialogNav(HWND dialog, const std::wstring& folder, const std::wstring& name = {});
 // The --paste-keys helper: validates the token and the window, then presses
-// Ctrl+V (Shift+Insert where the window takes that). 0 on success, else a
-// Win32 error.
-int runPaste(HWND window, std::optional<DWORD> expectedClipboard);
+// Ctrl+V (Shift+Insert where the window takes that, or when `shiftInsert` is set).
+// 0 on success, else a Win32 error.
+int runPaste(HWND window, std::optional<DWORD> expectedClipboard, bool shiftInsert = false);
 } // namespace ws::service

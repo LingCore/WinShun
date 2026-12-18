@@ -876,9 +876,20 @@ void servePaste(Server& server, Connection& conn, std::span<const std::byte> pay
         return;
     }
     const bool hasSequence = !r.done();
-    if (hasSequence && (!r.u32(sequence) || !r.done())) {
-        replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste sequence", 1000);
-        return;
+    bool shiftInsert = false;
+    if (hasSequence) {
+        if (!r.u32(sequence)) {
+            replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste sequence", 1000);
+            return;
+        }
+        if (!r.done()) {
+            std::uint8_t flag = 0;
+            if (!r.u8(flag) || flag > 1 || !r.done()) {
+                replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste flags", 1000);
+                return;
+            }
+            shiftInsert = flag != 0;
+        }
     }
     // As the navigator: an interactive session, and Win顺's own UI.
     DWORD session = 0;
@@ -902,6 +913,8 @@ void servePaste(Server& server, Connection& conn, std::span<const std::byte> pay
     std::wstring args = L"--paste-keys " + std::to_wstring(window);
     if (hasSequence)
         args += L" " + std::to_wstring(sequence);
+    if (shiftInsert)
+        args += L" --shift-insert";
     if (!server.options().keyListener || !job.valid()
         || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
         || !launchSessionHelper(conn, args, job.get(), child, childPid, operation)) {
@@ -945,7 +958,7 @@ bool isSessionHelper()
 
 // runPaste's checks and its one job: the one chord, into the window in front,
 // and only where the UI's own keys do not reach.
-int pasteInto(HWND window, std::optional<DWORD> expectedClipboard)
+int pasteInto(HWND window, std::optional<DWORD> expectedClipboard, bool shiftInsert)
 {
     if (!isSessionHelper())
         return ERROR_ACCESS_DENIED;
@@ -983,8 +996,8 @@ int pasteInto(HWND window, std::optional<DWORD> expectedClipboard)
         }
         ::CloseHandle(proc);
     }
-    const std::vector<pastekeys::Key> keys
-        = pastekeys::sequence(pastekeys::forTarget(className, program), pastekeys::heldSides(), false);
+    const pastekeys::Keys chord = shiftInsert ? pastekeys::Keys::ShiftInsert : pastekeys::forTarget(className, program);
+    const std::vector<pastekeys::Key> keys = pastekeys::sequence(chord, pastekeys::heldSides(), false);
     std::vector<INPUT> inputs = pastekeys::inputs(keys);
     const auto count = static_cast<UINT>(inputs.size());
     if (!inFront())
@@ -1044,10 +1057,10 @@ int navigateDialog(HWND dialog, const std::wstring& folder, const std::wstring& 
 }
 } // namespace
 
-int runPaste(HWND window, std::optional<DWORD> expectedClipboard)
+int runPaste(HWND window, std::optional<DWORD> expectedClipboard, bool shiftInsert)
 {
     try {
-        return pasteInto(window, expectedClipboard);
+        return pasteInto(window, expectedClipboard, shiftInsert);
     } catch (const std::bad_alloc&) {
         return ERROR_NOT_ENOUGH_MEMORY;
     } catch (...) {

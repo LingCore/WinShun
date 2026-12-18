@@ -380,7 +380,7 @@ bool Server::handshake(Connection& conn)
         // Pressing the paste keys there (#277) types into that window: its own UI only.
         ok.capabilities |= own
             ? kCapabilityDialogNav | kCapabilityDialogNavName | kCapabilityHotkeyRelay | kCapabilityPasteRelay
-                | kCapabilityPasteSequence
+                | kCapabilityPasteSequence | kCapabilityPasteShiftInsert
             : kCapabilityDialogNavBesideOnly;
         if (canStartClipboardDisplay(conn.pid))
             ok.capabilities |= kCapabilityClipboardDisplay;

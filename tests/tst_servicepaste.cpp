@@ -36,6 +36,7 @@ private slots:
         QCOMPARE(pastekeys::forWindowClass(L"KiTTY"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forWindowClass(L"MoTTY"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forWindowClass(L"TMobaXtermForm"), Keys::ShiftInsert);
+        QCOMPARE(pastekeys::forWindowClass(L"VanDykeCRTFrame"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forWindowClass(L"VanDyke Software - SecureCRT"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forWindowClass(L"Notepad"), Keys::CtrlV);
         QCOMPARE(pastekeys::forWindowClass(L"ConsoleWindowClass"), Keys::CtrlV);
@@ -43,10 +44,12 @@ private slots:
         QCOMPARE(pastekeys::forWindowClass({}), Keys::CtrlV);
 
         // Executable-name matching and custom Shift+Insert list (GitHub #771).
-        QCOMPARE(pastekeys::forTarget(L"XshellMainWindow", L"Xshell.exe"), Keys::ShiftInsert);
+        QCOMPARE(pastekeys::forTarget(L"Xshell7::MainFrame_0", L"Xshell.exe"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forTarget(L"XshellMainWindow", L"XSHELLCORE.EXE"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forTarget(L"SomeClass", L"MobaXterm_Personal_24.2.exe"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forTarget(L"SomeClass", L"motty.exe"), Keys::ShiftInsert);
+        QCOMPARE(pastekeys::forTarget(L"SomeClass", L"kitty_portable.exe"), Keys::ShiftInsert);
+        QCOMPARE(pastekeys::forTarget(L"SomeClass", L"kitty_nographics.exe"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forTarget(L"SomeClass", L"SecureCRT.exe"), Keys::ShiftInsert);
         QCOMPARE(pastekeys::forTarget(L"SomeClass", L"notepad.exe"), Keys::CtrlV);
         const std::vector<std::wstring> custom {L"MyTerminal.exe"};

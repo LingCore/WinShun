@@ -69,7 +69,7 @@ constexpr Keys forWindowClass(std::wstring_view className) noexcept
 {
     return className == L"mintty" || className == L"PuTTY" || className == L"KiTTY"
             || className == L"MoTTY" || className == L"TMobaXtermForm"
-            || className == L"VanDyke Software - SecureCRT"
+            || className == L"VanDykeCRTFrame" || className == L"VanDyke Software - SecureCRT"
         ? Keys::ShiftInsert
         : Keys::CtrlV;
 }
@@ -81,7 +81,7 @@ constexpr bool isShiftInsertProgram(std::wstring_view program) noexcept
 {
     if (program.empty())
         return false;
-    if (startsWithIgnoreCaseAscii(program, L"mobaxterm"))
+    if (startsWithIgnoreCaseAscii(program, L"mobaxterm") || startsWithIgnoreCaseAscii(program, L"kitty_"))
         return true;
     return equalIgnoreCaseAscii(program, L"mintty.exe")
         || equalIgnoreCaseAscii(program, L"putty.exe")

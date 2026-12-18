@@ -596,19 +596,27 @@ int wmain(int argc, wchar_t** argv)
                 return ERROR_INVALID_PARAMETER;
             return ws::service::runDialogNav(reinterpret_cast<HWND>(window), argv[3], argc == 5 ? argv[4] : L"");
         }
-        if (option == L"--paste-keys" && (argc == 3 || argc == 4)) {
+        if (option == L"--paste-keys" && (argc >= 3 && argc <= 5)) {
             wchar_t* end = nullptr;
             const auto window = std::wcstoull(argv[2], &end, 10);
             if (!window || !end || *end)
                 return ERROR_INVALID_PARAMETER;
             std::optional<DWORD> expectedClipboard;
-            if (argc == 4) {
-                const auto sequence = std::wcstoull(argv[3], &end, 10);
-                if (end == argv[3] || *end || sequence > MAXDWORD)
+            bool shiftInsert = false;
+            for (int i = 3; i < argc; ++i) {
+                const std::wstring_view arg(argv[i]);
+                if (arg == L"--shift-insert" && !shiftInsert) {
+                    shiftInsert = true;
+                } else if (!expectedClipboard) {
+                    const auto sequence = std::wcstoull(argv[i], &end, 10);
+                    if (end == argv[i] || *end || sequence > MAXDWORD)
+                        return ERROR_INVALID_PARAMETER;
+                    expectedClipboard = static_cast<DWORD>(sequence);
+                } else {
                     return ERROR_INVALID_PARAMETER;
-                expectedClipboard = static_cast<DWORD>(sequence);
+                }
             }
-            return ws::service::runPaste(reinterpret_cast<HWND>(window), expectedClipboard);
+            return ws::service::runPaste(reinterpret_cast<HWND>(window), expectedClipboard, shiftInsert);
         }
         if (option == L"--capture-surface" && argc == 5) {
             wchar_t* end = nullptr;
