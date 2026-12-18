@@ -684,13 +684,13 @@ private:
     ClipWrite writeFor(
         const std::vector<const Clip*>& clips, bool plainText, QString* problem, HWND target = nullptr) const;
     void startPaste(ClipWrite write, Into into, std::vector<qint64> touched, QString done);
-    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, QString imageOrigin = {},
-        std::optional<QString> words = {}, bool quiet = false);
+    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, std::uint64_t generation,
+        QString imageOrigin = {}, std::optional<QString> words = {}, bool quiet = false);
     // copyImage's (and recordImage's), encoded
     // `image`: the pixels `png` was made of, for the clipboard (none for the history alone).
     void storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember, bool screenshot,
-        const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words,
-        bool quiet);
+        const QByteArray& project, bool toClipboard, std::uint64_t generation, const QString& imageOrigin,
+        const std::optional<QString>& words, bool quiet, int retries = 0);
     void onWritten(std::optional<DWORD> sequence);
     void reactivateTarget(); // m_pasteWindow, in front all along, if it reads the clipboard only as it comes
     void returnToField(QString text); // `text` typed into it; none: Esc
@@ -852,12 +852,15 @@ private:
     QString m_returnText;
     QElapsedTimer m_returnClock;
     QTimer m_returnTimer; // waits for the field to have the keyboard
+    bool m_readingPlain = false; // pastePlainNow: waiting on the watcher's background read
+    bool m_writeAnnounced = false; // clipboardWriteStarted emitted and not yet paired with clipboardWritten
+    std::uint64_t m_imageCopyGen = 0; // latest copyImage generation (drops superseded retries)
     std::unique_ptr<ComWorker> m_filePasteWorker;
     std::unique_ptr<ComWorker> m_typeWorker; // sendTypedText: off the GUI thread (#624)
     std::unique_ptr<ComWorker> m_elevatedPasteWorker; // pasteThroughService: the pipe to the index service
     std::unique_ptr<ComWorker> m_saveWorker; // saveAsFiles: asks the file manager, copies the files
     std::unique_ptr<ComWorker> m_sendWorker; // exports a stable history selection, without copying source folders
-    std::jthread m_imageEncoder; // copyImage's PNG; last, so joined first
+    std::unique_ptr<ComWorker> m_imageWorker; // copyImage's PNG queue; last, so joined first without blocking the GUI thread
 };
 
 } // namespace ws

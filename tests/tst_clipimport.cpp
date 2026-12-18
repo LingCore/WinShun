@@ -1048,6 +1048,60 @@ private slots:
         QVERIFY(report.added < 450);
         QVERIFY(report.added > 0);
     }
+
+    // #786 #19 & #21: odd DROPFILES::pFiles in even-length buffer does not over-read,
+    // and CopyQ multiline/long notes normalize to single-line <= ClipStore::kNoteLength.
+    void dittoOddOffsetDropAndCopyQNoteNormalized()
+    {
+        QTemporaryDir dir;
+        QTemporaryDir data;
+        // #19: pFiles = 21 (odd), total length = 26 (even): 2 UTF-16 units ("a\0") + 1 trailing byte.
+        QByteArray malformed(26, '\0');
+        const DWORD offset = 21;
+        const DWORD wide = 1;
+        std::memcpy(malformed.data(), &offset, 4);
+        std::memcpy(malformed.data() + 16, &wide, 4);
+        const char16_t a = u'A';
+        std::memcpy(malformed.data() + 21, &a, 2);
+        malformed[25] = 'X';
+        const QString dittoFile = dir.filePath(u"odd.db"_s);
+        {
+            DittoDb ditto(dittoFile);
+            ditto.clip(u"A"_s, 1'700'000'100, -1, 10, DittoDb::kNotSticky, {{u"CF_HDROP"_s, malformed}});
+        }
+        ClipStore store(data.path());
+        QVERIFY(store.open(kStart));
+        const Report dittoReport = runImport(store, dittoFile);
+        QCOMPARE(dittoReport.error, Error::None);
+        QCOMPARE(dittoReport.added, 1);
+        QCOMPARE(store.clips().front().text, u"A"_s);
+
+        // #21: CopyQ tab with multiline note > 60 chars.
+        const QString copyqDir = dir.filePath(u"copyq"_s);
+        QVERIFY(QDir().mkpath(copyqDir));
+        const QString longNote = u"  第一行\n\t第二行  "_s + QString(100, u'字');
+        QFile tab(copyqDir + u"/copyq_tab_dGVzdA==.dat"_s);
+        QVERIFY(tab.open(QIODevice::WriteOnly));
+        QDataStream out(&tab);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << qint32(1) << qint32(-2) << qint32(2)
+            << u"4"_s << false << QByteArray("copyq item text")
+            << u"2"_s << false << longNote.toUtf8();
+        tab.close();
+        const Report copyqReport = runImport(store, tab.fileName());
+        QCOMPARE(copyqReport.error, Error::None);
+        QCOMPARE(copyqReport.added, 1);
+        const Clip* imported = nullptr;
+        for (const Clip& c : store.clips()) {
+            if (c.text == u"copyq item text"_s)
+                imported = &c;
+        }
+        QVERIFY(imported);
+        QVERIFY(!imported->note.contains(u'\n'));
+        QVERIFY(!imported->note.contains(u'\t'));
+        QCOMPARE(imported->note.size(), ClipStore::kNoteLength);
+        QVERIFY(imported->note.startsWith(u"第一行 第二行 "_s));
+    }
 };
 
 QTEST_GUILESS_MAIN(ClipImportTest)

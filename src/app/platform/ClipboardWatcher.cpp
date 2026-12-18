@@ -41,6 +41,7 @@ constexpr wchar_t kClassName[] = L"WinShun.ClipboardWatcher";
 constexpr UINT kWriteMessage = WM_APP + 1; // lParam: a WriteJob
 constexpr UINT kOptionsMessage = WM_APP + 2;
 constexpr UINT kRecordHeldMessage = WM_APP + 3;
+constexpr UINT kReadPlainTextMessage = WM_APP + 4; // lParam: a ReadPlainTextJob
 constexpr UINT_PTR kReadTimer = 1;
 constexpr UINT_PTR kIdleTimer = 2;
 constexpr UINT_PTR kHoldTimer = 3;
@@ -750,6 +751,10 @@ struct ClipboardWatcher::WriteJob {
     std::function<void(std::optional<DWORD>)> done;
 };
 
+struct ClipboardWatcher::ReadPlainTextJob {
+    std::function<void(std::optional<QString>)> done;
+};
+
 namespace {
 ClipboardWatcher::Options normalizedOptions(ClipboardWatcher::Options options)
 {
@@ -880,6 +885,36 @@ void ClipboardWatcher::write(ClipWrite data, std::function<void(std::optional<DW
         job->done(std::nullopt);
 }
 
+void ClipboardWatcher::readPlainText(std::function<void(std::optional<QString>)> done)
+{
+    auto job = std::make_unique<ReadPlainTextJob>(ReadPlainTextJob{std::move(done)});
+    {
+        std::lock_guard lock(m_lifecycleMutex);
+        startWorker(false);
+        ++m_pendingWrites;
+        if (const HWND hwnd = m_window.load(); hwnd && ::PostMessageW(hwnd, kReadPlainTextMessage, 0, reinterpret_cast<LPARAM>(job.get()))) {
+            job.release();
+            return;
+        }
+        --m_pendingWrites;
+    }
+    if (job->done)
+        job->done(std::nullopt);
+}
+
+std::optional<QString> ClipboardWatcher::readPlainTextNow()
+{
+    if (!openClipboard(nullptr, nullptr, 300))
+        return std::nullopt;
+    ClipboardLock lock(true);
+    if (!::IsClipboardFormatAvailable(CF_UNICODETEXT))
+        return QString();
+    qint64 tooBig = 0;
+    QJsonObject metadata;
+    bool refused = false;
+    return readText(&tooBig, metadata, &refused);
+}
+
 void ClipboardWatcher::recordHeldNow()
 {
     if (const HWND hwnd = m_window.load())
@@ -917,6 +952,7 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
     case WM_CLIPBOARDUPDATE:
         if (self && self->m_listening) {
             self->m_asked = 0; // a new copy
+            self->m_readRetries = 0;
             ::SetTimer(hwnd, kReadTimer, kSettleMs, nullptr); // read once they are done
         }
         return 0;
@@ -940,6 +976,19 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         const auto sequence = self ? self->writeNow(job->data) : std::nullopt;
         if (job->done)
             job->done(sequence);
+        delete job;
+        if (self) {
+            --self->m_pendingWrites;
+            if (!self->recordingEnabled())
+                ::SetTimer(hwnd, kIdleTimer, kIdleMs, nullptr);
+        }
+        return 0;
+    }
+    case kReadPlainTextMessage: {
+        auto* job = reinterpret_cast<ReadPlainTextJob*>(lParam);
+        const auto text = self ? self->readPlainTextNow() : std::nullopt;
+        if (job->done)
+            job->done(text);
         delete job;
         if (self) {
             --self->m_pendingWrites;
@@ -1108,7 +1157,7 @@ void ClipboardWatcher::read()
     const Formats& f = formats();
     // Our own write, put back by another program (one that restores the
     // clipboard after using it). Our writes themselves are not read back.
-    const bool ours = ::IsClipboardFormatAvailable(f.ours);
+    bool ours = ::IsClipboardFormatAvailable(f.ours);
     // The copy held back goes now, one way or the other: this is the next
     // change. Made by a program in the background, neither the one that made
     // that copy nor this one, it is a program putting back what it borrowed
@@ -1127,7 +1176,7 @@ void ClipboardWatcher::read()
     // A live test's own copy (WINSHUN_TEST_NO_CLIP_HISTORY, --duplicates-check):
     // marked to stay out of Windows' history and of the Win顺 that runs, and
     // recorded here all the same, as the copy of a program that it stands for.
-    const bool testCopy = ::IsClipboardFormatAvailable(f.testCopy) && qEnvironmentVariableIsSet("WINSHUN_TEST_NO_CLIP_HISTORY");
+    bool testCopy = ::IsClipboardFormatAvailable(f.testCopy) && qEnvironmentVariableIsSet("WINSHUN_TEST_NO_CLIP_HISTORY");
     if (!ours
         && (!options.record
             || (!testCopy && (::IsClipboardFormatAvailable(f.excludeMonitoring) || ::IsClipboardFormatAvailable(f.viewerIgnore))))) {
@@ -1143,13 +1192,13 @@ void ClipboardWatcher::read()
     DWORD pid = 0;
     if (const HWND owner = ::GetClipboardOwner())
         ::GetWindowThreadProcessId(owner, &pid);
-    const bool fromOwner = pid != 0;
+    bool fromOwner = pid != 0;
     if (pid == 0) {
         if (const HWND foreground = ::GetForegroundWindow())
             ::GetWindowThreadProcessId(foreground, &pid);
     }
-    const std::wstring path = processPath(pid);
-    const QString sourceExe = executableName(path);
+    std::wstring path = processPath(pid);
+    QString sourceExe = executableName(path);
     if (!ours && options.excludedApps.contains(appName(sourceExe), Qt::CaseInsensitive)) {
         m_lastSequence = sequence;
         diagnostic.remove(u"owner_pid_before"_s);
@@ -1174,11 +1223,12 @@ void ClipboardWatcher::read()
         return;
     }
     m_readRetries = 0;
-    m_lastSequence = sequence;
-    const bool initial = sequence == m_startSequence;
+    const DWORD sequenceOpened = ::GetClipboardSequenceNumber();
+    m_lastSequence = sequenceOpened;
+    const bool initial = sequence == m_startSequence && sequenceOpened == m_startSequence;
     ClipboardLock lock(true);
     Clock::duration lockedFor {};
-    diagnostic[u"sequence_opened"_s] = static_cast<qint64>(::GetClipboardSequenceNumber());
+    diagnostic[u"sequence_opened"_s] = static_cast<qint64>(sequenceOpened);
     diagnostic[u"initial"_s] = initial;
     // Take the end sample before closing: later image conversion and callbacks
     // must not be mistaken for changes *during* a clipboard read. A changed
@@ -1196,6 +1246,44 @@ void ClipboardWatcher::read()
         if (lock.isOpen())
             finishReading();
     });
+    // The clipboard may have changed during OpenClipboard retries (e.g. user switched to a
+    // password manager): re-verify privacy flags and excluded apps under the lock before reading.
+    if (sequenceOpened != sequence) {
+        if (clipboard_borrow::active()) {
+            m_lastSequence = 0;
+            diagnostic[u"outcome"_s] = u"borrow-pending"_s;
+            ::SetTimer(m_window.load(), kReadTimer, 200, nullptr);
+            return;
+        }
+        if (clipboard_borrow::borrowed(sequenceOpened)) {
+            diagnostic[u"outcome"_s] = u"borrowed"_s;
+            return;
+        }
+        ours = ::IsClipboardFormatAvailable(f.ours);
+        testCopy = ::IsClipboardFormatAvailable(f.testCopy) && qEnvironmentVariableIsSet("WINSHUN_TEST_NO_CLIP_HISTORY");
+        if (!ours
+            && (!options.record
+                || (!testCopy && (::IsClipboardFormatAvailable(f.excludeMonitoring) || ::IsClipboardFormatAvailable(f.viewerIgnore))))) {
+            diagnostic[u"outcome"_s] = options.record ? u"monitoring-excluded"_s : u"disabled"_s;
+            return;
+        }
+        DWORD currentPid = 0;
+        if (const HWND owner = ::GetClipboardOwner())
+            ::GetWindowThreadProcessId(owner, &currentPid);
+        fromOwner = currentPid != 0;
+        if (currentPid == 0) {
+            if (const HWND foreground = ::GetForegroundWindow())
+                ::GetWindowThreadProcessId(foreground, &currentPid);
+        }
+        pid = currentPid;
+        path = processPath(pid);
+        sourceExe = executableName(path);
+        if (!ours && options.excludedApps.contains(appName(sourceExe), Qt::CaseInsensitive)) {
+            diagnostic.remove(u"owner_pid_before"_s);
+            diagnostic[u"outcome"_s] = u"app-excluded"_s;
+            return;
+        }
+    }
     if (ours) {
         const QByteArray id = readBytes(f.ours, 64);
         diagnostic[u"outcome"_s] = u"own-write"_s;

@@ -292,14 +292,22 @@ QStringList dittoFiles(const QByteArray& drop)
         return {};
     QStringList files;
     if (wide) {
-        const auto* p = reinterpret_cast<const char16_t*>(drop.constData() + offset);
-        const auto* end = reinterpret_cast<const char16_t*>(drop.constData() + drop.size() - drop.size() % 2);
-        while (p < end && *p) {
-            const char16_t* q = p;
-            while (q < end && *q)
-                ++q;
-            files.append(QString::fromUtf16(p, q - p));
-            p = q + 1;
+        const qsizetype units = (drop.size() - static_cast<qsizetype>(offset)) / 2;
+        const char* base = drop.constData() + offset;
+        const auto unitAt = [base](qsizetype i) {
+            char16_t c = 0;
+            std::memcpy(&c, base + i * 2, sizeof c);
+            return c;
+        };
+        qsizetype i = 0;
+        while (i < units && unitAt(i) != 0) {
+            QString name;
+            while (i < units && unitAt(i) != 0) {
+                name.append(QChar(unitAt(i)));
+                ++i;
+            }
+            files.append(std::move(name));
+            ++i;
         }
     } else {
         for (const QByteArray& name : drop.mid(offset).split('\0')) {
@@ -521,8 +529,6 @@ Report importDitto(const QString& path, const Hooks& hooks)
 
 // ---- CopyQ ----------------------------------------------------------------------
 
-constexpr qsizetype kMaxNote = 2000;
-
 // CopyQ keeps a copy's HTML by itself; the history keeps Windows' "HTML
 // Format" (CfHtml.h).
 QByteArray htmlFormat(const QByteArray& html)
@@ -552,7 +558,7 @@ QString wordsOfHtml(QString html)
 // One of CopyQ's items as an entry; false when there is nothing the history keeps.
 bool fromCopyQ(const copyq::Item& data, ClipImportItem& item)
 {
-    item.note = QString::fromUtf8(data.value(u"application/x-copyq-item-notes"_s)).trimmed().left(kMaxNote);
+    item.note = QString::fromUtf8(data.value(u"application/x-copyq-item-notes"_s)).simplified().left(ClipStore::kNoteLength);
     const auto asText = [&item](const QString& text) {
         item.kind = kindOfText(text);
         item.text = text;

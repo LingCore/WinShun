@@ -130,12 +130,16 @@ public:
     // there with the sequence that identifies this write. A failed write has
     // no sequence.
     void write(ClipWrite data, std::function<void(std::optional<DWORD>)> done);
+    // Reads raw CF_UNICODETEXT on the watcher's thread (with OpenClipboard retry,
+    // preserving \r\n). std::nullopt when the clipboard could not be opened.
+    void readPlainText(std::function<void(std::optional<QString>)> done);
     // The history is about to be looked at: a copy held back (see above)
     // goes into it now. Any thread.
     void recordHeldNow();
 
 private:
     struct WriteJob;
+    struct ReadPlainTextJob;
     // A copy held back, and the process that made it.
     struct Held {
         ClipCapture capture;
@@ -147,6 +151,7 @@ private:
     void askAgain(std::chrono::steady_clock::duration took, QJsonObject& diagnostic);
     void releaseHeld(bool record); // the held copy into the history, or dropped
     std::optional<DWORD> writeNow(const ClipWrite& data);
+    std::optional<QString> readPlainTextNow();
     bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr, int maxWaitMs = 240);
     void startWorker(bool captureInitial); // m_lifecycleMutex held
     void configureWatching(HWND window); // on the worker

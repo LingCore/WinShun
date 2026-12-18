@@ -73,7 +73,7 @@ DecodedClipImage decodeClipImage(QByteArray data, bool hashed)
     else if (format != "png" && format != "bmp")
         return result;
     const QSize size = reader.size();
-    if (static_cast<qint64>(size.width()) * size.height() > kClipMaxPixels) {
+    if (size.isValid() && static_cast<qint64>(size.width()) * size.height() > kClipMaxPixels) {
         result.tooBig = true;
         return result;
     }
@@ -81,6 +81,11 @@ DecodedClipImage decodeClipImage(QByteArray data, bool hashed)
     result.firstFrame = reader.read();
     if (result.firstFrame.isNull())
         return {};
+    if (static_cast<qint64>(result.firstFrame.width()) * result.firstFrame.height() > kClipMaxPixels) {
+        DecodedClipImage over;
+        over.tooBig = true;
+        return over;
+    }
     if (format == "bmp")
         return encodeClipImage(result.firstFrame);
     if (!hashed) {

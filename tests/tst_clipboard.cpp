@@ -2468,6 +2468,56 @@ private slots:
         Q_UNUSED(u1);
         Q_UNUSED(u2);
     }
+
+    // #786 #17 & #18: restore() writes masked/note/hotkey atomically in the same
+    // transaction as the row, and project() clears the in-memory flag when a
+    // .wsedit file is missing so remove()+restore() does not resurrect project=1.
+    void restoreAtomicAndLostProjectClearsInMemory()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+
+        // #17: masked + note + hotkey restored atomically (immediately visible in SQLite).
+        const qint64 secretId = store.add(text(u"sk-secret-value"_s), kStart);
+        store.setNote(secretId, u"API 密钥"_s, 2);
+        store.setMasked(std::span(&secretId, 1), true);
+        store.setHotkey(secretId, u"Ctrl+Alt+9"_s);
+        std::vector<ClipRecord> removedSecret = store.remove(std::span(&secretId, 1));
+        QCOMPARE(removedSecret.size(), std::size_t(1));
+        store.restore(std::move(removedSecret));
+        // Even without waiting on any post() queue, reopening immediately sees masked/note/hotkey.
+        store.close();
+        QVERIFY(store.open(kStart + 1));
+        const Clip* restored = store.clip(secretId);
+        QVERIFY(restored);
+        QVERIFY(restored->masked);
+        QCOMPARE(restored->note, u"API 密钥"_s);
+        QCOMPARE(restored->noteColor, 2);
+        QCOMPARE(restored->hotkey, u"Ctrl+Alt+9"_s);
+
+        // #18: missing .wsedit clears both SQL and in-memory Clip::project.
+        ClipCapture shot;
+        shot.kind = ClipKind::Image;
+        shot.imageData = "fake-png";
+        shot.hash = QByteArray("img-hash-18");
+        shot.width = 10;
+        shot.height = 10;
+        shot.screenshot = true;
+        shot.project = "wsedit-bytes";
+        const qint64 imgId = store.add(shot, kStart + 2);
+        store.flush();
+        QVERIFY(store.clip(imgId)->project);
+        QVERIFY(QFile::remove(store.projectPath(imgId)));
+        QVERIFY(store.project(imgId).isEmpty());
+        QVERIFY(!store.clip(imgId)->project);
+        std::vector<ClipRecord> removedImg = store.remove(std::span(&imgId, 1));
+        store.restore(std::move(removedImg));
+        QVERIFY(!store.clip(imgId)->project);
+        store.close();
+        QVERIFY(store.open(kStart + 3));
+        QVERIFY(!store.clip(imgId)->project);
+    }
 };
 
 QTEST_GUILESS_MAIN(ClipboardTest)

@@ -839,7 +839,7 @@ QByteArray ClipStore::project(qint64 id) const
         return {};
     // On the writer's thread, after what was queued before: a project just
     // copied is written by then, and a lost one is told in the database.
-    return m_writer->call([this, id](QSqlDatabase& db) {
+    QByteArray bytes = m_writer->call([this, id](QSqlDatabase& db) {
         QFile file(projectPath(id));
         QByteArray bytes;
         if (file.open(QIODevice::ReadOnly))
@@ -852,6 +852,11 @@ QByteArray ClipStore::project(qint64 id) const
         }
         return bytes;
     });
+    if (bytes.isEmpty()) {
+        if (auto* live = const_cast<Clip*>(clip(id)))
+            live->project = false;
+    }
+    return bytes;
 }
 
 std::vector<qint64> ClipStore::unreadPictures(bool all) const
@@ -1218,8 +1223,8 @@ void ClipStore::restore(std::vector<ClipRecord> records)
         QSqlQuery query(db);
         query.prepare(u"INSERT OR REPLACE INTO clips (id, kind, text, length, html, rtf, hash, created, used, source, "
                       u"sourcePath, groupId, width, height, bytes, ocr, rank, screenshot, project, formats, imageFormat, animated, "
-                      u"pasted, look) "
-                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"_s);
+                      u"pasted, look, note, noteColor, masked, title, summary, hotkey) "
+                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"_s);
         for (const ClipRecord& record : records) {
             const Clip& c = record.clip;
             query.addBindValue(c.id);
@@ -1246,92 +1251,17 @@ void ClipStore::restore(std::vector<ClipRecord> records)
             query.addBindValue(c.animated ? 1 : 0);
             query.addBindValue(c.pasted);
             query.addBindValue(lookColumn(c.look, c.formula)); // its file kept until discardImages()
+            query.addBindValue(text(c.note));
+            query.addBindValue(c.note.isEmpty() ? 0 : c.noteColor);
+            query.addBindValue(c.masked ? (c.secret ? kMaskedSecret : 1) : 0);
+            query.addBindValue(c.kind == ClipKind::Link ? text(c.title) : text(QString()));
+            query.addBindValue(c.kind == ClipKind::Link ? text(c.summary) : text(QString()));
+            query.addBindValue(text(c.hotkey));
             written.push_back(run(query, "Restoring an entry"));
         }
         db.commit();
         return written;
     });
-    // Their notes with them, in their colours (the row written above has none yet).
-    struct Note {
-        qint64 id;
-        QString words;
-        int color;
-    };
-    std::vector<Note> notes;
-    for (std::size_t i = 0; i < records.size(); ++i) {
-        if (written[i] && !records[i].clip.note.isEmpty())
-            notes.push_back({records[i].clip.id, records[i].clip.note, records[i].clip.noteColor});
-    }
-    if (!notes.empty()) {
-        m_writer->post([notes](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            query.prepare(u"UPDATE clips SET note = ?, noteColor = ? WHERE id = ?"_s);
-            for (const Note& note : notes) {
-                query.addBindValue(text(note.words));
-                query.addBindValue(note.color);
-                query.addBindValue(note.id);
-                run(query, "Restoring an entry's note");
-            }
-        });
-    }
-    // And kept from view as they were.
-    std::vector<std::pair<qint64, int>> masked;
-    for (std::size_t i = 0; i < records.size(); ++i) {
-        if (written[i] && records[i].clip.masked)
-            masked.emplace_back(records[i].clip.id, records[i].clip.secret ? kMaskedSecret : 1);
-    }
-    if (!masked.empty()) {
-        m_writer->post([masked](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            query.prepare(u"UPDATE clips SET masked = ? WHERE id = ?"_s);
-            for (const auto& [id, how] : masked) {
-                query.addBindValue(how);
-                query.addBindValue(id);
-                run(query, "Restoring an entry kept from view");
-            }
-        });
-    }
-    // With their shortcuts.
-    // Links' pages likewise.
-    struct PageOf {
-        qint64 id;
-        QString title;
-        QString summary;
-    };
-    std::vector<PageOf> pages;
-    for (std::size_t i = 0; i < records.size(); ++i) {
-        const Clip& c = records[i].clip;
-        if (written[i] && c.kind == ClipKind::Link && !(c.title.isEmpty() && c.summary.isEmpty()))
-            pages.push_back({c.id, c.title, c.summary});
-    }
-    if (!pages.empty()) {
-        m_writer->post([pages](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            query.prepare(u"UPDATE clips SET title = ?, summary = ? WHERE id = ?"_s);
-            for (const PageOf& page : pages) {
-                query.addBindValue(text(page.title));
-                query.addBindValue(text(page.summary));
-                query.addBindValue(page.id);
-                run(query, "Restoring a link's page");
-            }
-        });
-    }
-    std::vector<std::pair<qint64, QString>> hotkeys;
-    for (std::size_t i = 0; i < records.size(); ++i) {
-        if (written[i] && !records[i].clip.hotkey.isEmpty())
-            hotkeys.emplace_back(records[i].clip.id, records[i].clip.hotkey);
-    }
-    if (!hotkeys.empty()) {
-        m_writer->post([hotkeys](QSqlDatabase& db) {
-            QSqlQuery query(db);
-            query.prepare(u"UPDATE clips SET hotkey = ? WHERE id = ?"_s);
-            for (const auto& [id, keys] : hotkeys) {
-                query.addBindValue(keys);
-                query.addBindValue(id);
-                run(query, "Restoring an entry's shortcut");
-            }
-        });
-    }
     for (std::size_t i = 0; i < records.size(); ++i) {
         if (!written[i])
             continue;
@@ -1754,7 +1684,7 @@ ClipImportResult ClipStore::importClips(std::vector<ClipImportItem> items, const
         clip.created = item.created;
         clip.used = std::max(item.used, item.created);
         clip.source = item.source;
-        clip.note = item.note;
+        clip.note = item.note.simplified().left(kNoteLength);
         clip.group = groupId;
         clip.rank = nextRank[groupId]++;
         clip.width = item.width;
