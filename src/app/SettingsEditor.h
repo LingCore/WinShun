@@ -397,6 +397,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool clipboardHoverPreview READ clipboardHoverPreview WRITE setClipboardHoverPreview NOTIFY changed FINAL)
     Q_PROPERTY(bool clipboardRowButtons READ clipboardRowButtons WRITE setClipboardRowButtons NOTIFY changed FINAL)
     Q_PROPERTY(QStringList clipboardExcludedApps READ clipboardExcludedApps NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList clipboardShiftInsertApps READ clipboardShiftInsertApps NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardCount READ clipboardCount NOTIFY clipboardCountChanged FINAL)
     Q_PROPERTY(bool clipboardImporting READ clipboardImporting NOTIFY clipboardImportChanged FINAL)
     Q_PROPERTY(QString clipboardImportMessage READ clipboardImportMessage NOTIFY clipboardImportChanged FINAL)
@@ -1059,6 +1060,7 @@ public:
     void setClipboardRowButtons(bool on);
     void setClipboardSearchBox(bool on);
     QStringList clipboardExcludedApps() const { return m_settings.clipboardExcludedApps; }
+    QStringList clipboardShiftInsertApps() const { return m_settings.clipboardShiftInsertApps; }
     int clipboardCount() const { return m_clipboardCount; }
     void setClipboardCount(int count); // set by the app
     QString clipboardNumberKeys() const { return m_settings.clipboardNumberKeys; }
@@ -1385,6 +1387,8 @@ public:
     Q_INVOKABLE void removeContentExtension(int index);
     Q_INVOKABLE bool addClipboardExcludedApp(const QString& name); // "KeePass", "keepass.exe"
     Q_INVOKABLE void removeClipboardExcludedApp(int index);
+    Q_INVOKABLE bool addClipboardShiftInsertApp(const QString& name); // "xshell", "motty.exe"
+    Q_INVOKABLE void removeClipboardShiftInsertApp(int index);
     Q_INVOKABLE bool addDoubleCtrlExcludedApp(const QString& name); // "TheFinals", "thefinals.exe"
     Q_INVOKABLE void removeDoubleCtrlExcludedApp(int index);
     // Adds a web shortcut (`index` -1) or changes the one at `index`. Returns

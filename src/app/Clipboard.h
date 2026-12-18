@@ -285,6 +285,7 @@ public:
     // Into a program run as administrator, the index service presses the
     // paste keys (GitHub #277); off: the user is told to press them.
     void setPasteElevated(bool on);
+    void setShiftInsertApps(const QStringList& apps);
     bool holding() const { return m_holding; }
     bool holdHint() const { return m_holdHint; }
     QString holdKeys() const { return m_holdKeys; }
@@ -795,6 +796,7 @@ private:
     bool m_searchLogo = true;
     bool m_holdToStep = false;
     bool m_pasteElevated = true;
+    std::vector<std::wstring> m_shiftInsertApps;
     bool m_holding = false; // beginSteps .. endSteps
     bool m_holdHint = false;
     bool m_spotOffered = false;

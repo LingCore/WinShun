@@ -1495,6 +1495,10 @@
         <translation>Вставка в программы от имени администратора</translation>
     </message>
     <message>
+        <source>用 Shift+Insert 粘贴的程序</source>
+        <translation>Программы со вставкой через Shift+Insert</translation>
+    </message>
+    <message>
         <source>最多保留</source>
         <translation>Хранить не более</translation>
     </message>
@@ -9515,8 +9519,13 @@
         <translation>Хранить в течение</translation>
     </message>
     <message>
-        <source>过期;天数;自动删除</source>
-        <translation>истекать;дни;самоликвидация</translation>
+        <source>过期;天数;自动删除;自定义;一直保留</source>
+        <translation>истекать;дни;самоликвидация;своё значение;хранить всегда</translation>
+    </message>
+    <message>
+        <source>天</source>
+        <comment>clipboard days</comment>
+        <translation>дн.</translation>
     </message>
     <message numerus="yes">
         <source>%n 天</source>
@@ -12741,6 +12750,22 @@
     <message>
         <source>Win顺 以普通权限运行，Windows 不让它向管理员程序发按键。开启后，选中的内容先放上剪贴板，再由索引服务在那个窗口里按一次 Ctrl+V（终端里是 Shift+Insert）；它只按这一组键，只对正在最前面的管理员窗口。没有安装索引服务时，仍然要自己按 Ctrl+V</source>
         <translation>WinShun работает с обычными правами, Windows не позволяет ему отправлять клавиши в программу, запущенную от имени администратора. При включении выбранный контент сначала помещается в буфер обмена, а затем индексная служба нажимает Ctrl+V в этом окне (Shift+Insert в терминалях); нажимается только эта комбинация клавиш, и только в активном окне администратора. Без установленной индексной службы все равно нужно нажимать Ctrl+V вручную</translation>
+    </message>
+    <message>
+        <source>用 Shift+Insert 粘贴的程序</source>
+        <translation>Программы со вставкой через Shift+Insert</translation>
+    </message>
+    <message>
+        <source>终端;Shift+Insert;Ctrl+V;乱码;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal</source>
+        <translation>терминал;Shift+Insert;Ctrl+V;кракозябры;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal</translation>
+    </message>
+    <message>
+        <source>已内置支持 Xshell、MobaXterm / MoTTY、PuTTY、mintty 等终端；其他在粘贴时出现乱码的终端可添在这里</source>
+        <translation>Xshell, MobaXterm / MoTTY, PuTTY, mintty и похожие терминалы уже используют Shift+Insert; добавьте сюда другие терминалы, где Ctrl+V вставляет с искажениями</translation>
+    </message>
+    <message>
+        <source>输入程序文件名，例如 Xshell.exe</source>
+        <translation>Имя файла программы, напр. Xshell.exe</translation>
     </message>
     <message>
         <source>按住快捷键里的 Ctrl、Alt、Shift 或 Win，每再按一下就往下选一条，松开就粘贴；按住约一秒再松开，粘贴第一条；按住时按 Esc 不粘贴。开启后按住再按快捷键不再关闭窗口</source>

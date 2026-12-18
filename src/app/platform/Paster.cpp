@@ -89,22 +89,28 @@ bool readsClipboardOnActivation(std::wstring_view program) noexcept
     });
 }
 
-bool readsClipboardOnActivation(HWND target)
+std::wstring programNameOf(HWND target)
 {
     DWORD pid = 0;
     if (!target || !::GetWindowThreadProcessId(target, &pid) || !pid)
-        return false;
+        return {};
     const std::unique_ptr<void, decltype(&::CloseHandle)> process(
         ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), &::CloseHandle);
     if (!process)
-        return false;
+        return {};
     std::array<wchar_t, 1024> path {};
     auto size = static_cast<DWORD>(path.size());
     if (!::QueryFullProcessImageNameW(process.get(), 0, path.data(), &size))
-        return false;
+        return {};
     const std::wstring_view full(path.data(), size);
     const std::size_t slash = full.find_last_of(L"\\/");
-    return readsClipboardOnActivation(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+    return std::wstring(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+}
+
+bool readsClipboardOnActivation(HWND target)
+{
+    const std::wstring program = programNameOf(target);
+    return !program.empty() && readsClipboardOnActivation(program);
 }
 
 bool isStandIn(HWND window)
@@ -125,7 +131,8 @@ bool reactivate(HWND target)
     return taken;
 }
 
-Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<DWORD> expectedClipboard)
+Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<DWORD> expectedClipboard,
+    std::span<const std::wstring> shiftInsertApps)
 {
     const auto clipboardChanged = [&] {
         return expectedClipboard && ::GetClipboardSequenceNumber() != *expectedClipboard;
@@ -136,7 +143,7 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<
         return {.error = ERROR_INVALID_WINDOW_HANDLE};
     wchar_t className[64] {};
     ::GetClassNameW(target, className, static_cast<int>(std::size(className)));
-    const pastekeys::Keys keys = pastekeys::forWindowClass(className);
+    const pastekeys::Keys keys = pastekeys::forTarget(className, programNameOf(target), shiftInsertApps);
     // The modifiers right before the keys go: pressed again meanwhile, the
     // user keeps them (pastekeys::sequence). A press still on its way through
     // the low-level hooks is not in the key state yet: only the guard's hook

@@ -1186,6 +1186,10 @@ std::vector<Entry> buildCatalog()
                     "Into a program run as administrator, the index service presses the paste keys (Windows drops the "
                     "ones Win顺 sends there). Off: the entry is only copied and the user presses Ctrl+V. Needs the index service."},
         &Settings::clipboardPasteElevated));
+    add(list({"Clipboard/ShiftInsertApps", QT_TRANSLATE_NOOP("AiSettings", "用 Shift+Insert 粘贴的程序"), "clipboard", 1,
+                 "Extra program files (like motty.exe) where clipboard paste sends Shift+Insert instead of Ctrl+V. "
+                 "Common terminals (Xshell, MobaXterm/MoTTY, PuTTY, mintty, KiTTY, SecureCRT) already use Shift+Insert automatically."},
+        &Settings::clipboardShiftInsertApps, ListKind::Programs));
     add(choice({"Clipboard/NumberKeys", QT_TRANSLATE_NOOP("AiSettings", "面板内数字键粘贴"), "clipboard", 1,
                    "Which modifier with 1…9 pastes the nth row while the clipboard panel is open."},
         &Settings::clipboardNumberKeys,

@@ -972,8 +972,19 @@ int pasteInto(HWND window, std::optional<DWORD> expectedClipboard)
         return ERROR_NOT_READY;
     wchar_t className[64] {};
     ::GetClassNameW(window, className, static_cast<int>(std::size(className)));
+    std::wstring program;
+    if (const HANDLE proc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+        std::array<wchar_t, 1024> path {};
+        auto size = static_cast<DWORD>(path.size());
+        if (::QueryFullProcessImageNameW(proc, 0, path.data(), &size)) {
+            const std::wstring_view full(path.data(), size);
+            const std::size_t slash = full.find_last_of(L"\\/");
+            program.assign(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+        }
+        ::CloseHandle(proc);
+    }
     const std::vector<pastekeys::Key> keys
-        = pastekeys::sequence(pastekeys::forWindowClass(className), pastekeys::heldSides(), false);
+        = pastekeys::sequence(pastekeys::forTarget(className, program), pastekeys::heldSides(), false);
     std::vector<INPUT> inputs = pastekeys::inputs(keys);
     const auto count = static_cast<UINT>(inputs.size());
     if (!inFront())

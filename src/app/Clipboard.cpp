@@ -325,7 +325,8 @@ Clipboard::Clipboard(ClipStore* store, ClipboardWatcher* watcher, QObject* paren
         }
         m_pasting = false;
         if (front) {
-            const auto result = paste::sendPasteKeys(m_pasteWindow, guard.get(), &::SendInput, m_pasteSequence);
+            const auto result = paste::sendPasteKeys(
+                m_pasteWindow, guard.get(), &::SendInput, m_pasteSequence, m_shiftInsertApps);
             if (result.error == ERROR_REVISION_MISMATCH) {
                 cancelOverwrittenPaste(::GetClipboardSequenceNumber());
                 return;
@@ -1325,6 +1326,17 @@ void Clipboard::cancelOverwrittenPaste(DWORD current)
 void Clipboard::setPasteElevated(bool on)
 {
     m_pasteElevated = on;
+}
+
+void Clipboard::setShiftInsertApps(const QStringList& apps)
+{
+    m_shiftInsertApps.clear();
+    m_shiftInsertApps.reserve(static_cast<std::size_t>(apps.size()));
+    for (const QString& app : apps) {
+        const QString trimmed = app.trimmed();
+        if (!trimmed.isEmpty())
+            m_shiftInsertApps.push_back(trimmed.toStdWString());
+    }
 }
 
 void Clipboard::failPaste(const QString& message)

@@ -3107,7 +3107,10 @@ void SettingsEditor::setClipboardMaxItems(int items)
 
 void SettingsEditor::setClipboardMaxDays(int days)
 {
-    if (m_settings.clipboardMaxDays == days || days < 0)
+    if (days < 0)
+        return;
+    days = std::clamp(days, 0, 3650);
+    if (m_settings.clipboardMaxDays == days)
         return;
     m_settings.clipboardMaxDays = days;
     commit();
@@ -3673,6 +3676,22 @@ void SettingsEditor::removeClipboardExcludedApp(int index)
     if (index < 0 || index >= m_settings.clipboardExcludedApps.size())
         return;
     m_settings.clipboardExcludedApps.removeAt(index);
+    commit();
+}
+
+bool SettingsEditor::addClipboardShiftInsertApp(const QString& name)
+{
+    if (!addProgram(m_settings.clipboardShiftInsertApps, name))
+        return false;
+    commit();
+    return true;
+}
+
+void SettingsEditor::removeClipboardShiftInsertApp(int index)
+{
+    if (index < 0 || index >= m_settings.clipboardShiftInsertApps.size())
+        return;
+    m_settings.clipboardShiftInsertApps.removeAt(index);
     commit();
 }
 

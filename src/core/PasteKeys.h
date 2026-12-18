@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -41,11 +42,70 @@ enum class Keys {
     ShiftInsert,
 };
 
+constexpr wchar_t lowerAscii(wchar_t c) noexcept
+{
+    return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+}
+
+constexpr bool equalIgnoreCaseAscii(std::wstring_view a, std::wstring_view b) noexcept
+{
+    if (a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (lowerAscii(a[i]) != lowerAscii(b[i]))
+            return false;
+    }
+    return true;
+}
+
+constexpr bool startsWithIgnoreCaseAscii(std::wstring_view text, std::wstring_view prefix) noexcept
+{
+    return text.size() >= prefix.size() && equalIgnoreCaseAscii(text.substr(0, prefix.size()), prefix);
+}
+
 // Which of them a window takes, by its class: the UI's choice and the
 // service's helper's (a paste into a window run as administrator) are one.
 constexpr Keys forWindowClass(std::wstring_view className) noexcept
 {
-    return className == L"mintty" || className == L"PuTTY" ? Keys::ShiftInsert : Keys::CtrlV;
+    return className == L"mintty" || className == L"PuTTY" || className == L"KiTTY"
+            || className == L"MoTTY" || className == L"TMobaXtermForm"
+            || className == L"VanDyke Software - SecureCRT"
+        ? Keys::ShiftInsert
+        : Keys::CtrlV;
+}
+
+// Executable basenames (case-insensitive) of terminals / SSH clients that
+// interpret Ctrl+V as quoted-insert (lnext) instead of paste and take
+// Shift+Insert (GitHub #771).
+constexpr bool isShiftInsertProgram(std::wstring_view program) noexcept
+{
+    if (program.empty())
+        return false;
+    if (startsWithIgnoreCaseAscii(program, L"mobaxterm"))
+        return true;
+    return equalIgnoreCaseAscii(program, L"mintty.exe")
+        || equalIgnoreCaseAscii(program, L"putty.exe")
+        || equalIgnoreCaseAscii(program, L"kitty.exe")
+        || equalIgnoreCaseAscii(program, L"motty.exe")
+        || equalIgnoreCaseAscii(program, L"xshell.exe")
+        || equalIgnoreCaseAscii(program, L"xshellcore.exe")
+        || equalIgnoreCaseAscii(program, L"securecrt.exe");
+}
+
+// Which paste chord `target` takes by its window class, executable basename,
+// and user-configured Shift+Insert program list (GitHub #771).
+inline Keys forTarget(std::wstring_view className, std::wstring_view program,
+    std::span<const std::wstring> customPrograms = {}) noexcept
+{
+    if (forWindowClass(className) == Keys::ShiftInsert || isShiftInsertProgram(program))
+        return Keys::ShiftInsert;
+    if (!program.empty()) {
+        for (const std::wstring& listed : customPrograms) {
+            if (!listed.empty() && equalIgnoreCaseAscii(listed, program))
+                return Keys::ShiftInsert;
+        }
+    }
+    return Keys::CtrlV;
 }
 
 inline constexpr std::uint16_t kShift = 0x10; // VK_SHIFT

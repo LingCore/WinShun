@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -73,7 +74,8 @@ struct Result {
 };
 using InputSender = decltype(&::SendInput);
 Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput,
-    std::optional<DWORD> expectedClipboard = std::nullopt);
+    std::optional<DWORD> expectedClipboard = std::nullopt,
+    std::span<const std::wstring> shiftInsertApps = {});
 
 // Hard cap on simulated keyboard typing so accidentally triggering it on a huge
 // log or document never locks up input delivery.

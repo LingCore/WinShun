@@ -185,6 +185,24 @@ private slots:
         QCOMPARE(stopped.charsTyped, std::size_t(0));
         QVERIFY(batchSizes.empty());
     }
+
+    // Custom Shift+Insert list causes sendPasteKeys to emit Shift+Insert
+    // for the current executable's window (GitHub #771).
+    void customShiftInsertAppSendsShiftInsert()
+    {
+        static std::vector<WORD> sentVks;
+        sentVks.clear();
+        const auto record = [](UINT count, LPINPUT inputs, int) -> UINT {
+            for (UINT i = 0; i < count; ++i)
+                sentVks.push_back(inputs[i].ki.wVk);
+            return count;
+        };
+        const std::vector<std::wstring> custom {L"tst_paster.exe"};
+        const auto result = paste::sendPasteKeys(m_root, nullptr, record, std::nullopt, custom);
+        QCOMPARE(result.method, paste::Result::Method::Keys);
+        QVERIFY(std::ranges::find(sentVks, WORD(VK_INSERT)) != sentVks.end());
+        QVERIFY(std::ranges::find(sentVks, WORD('V')) == sentVks.end());
+    }
 };
 
 QTEST_GUILESS_MAIN(PasterTest)

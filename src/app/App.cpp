@@ -2673,6 +2673,7 @@ void App::applySettings(bool initial)
     m_clipboard->setSearchLogo(m_settings.searchLogo); // one switch for every search box of ours (GitHub #547)
     m_clipboard->setHoldToStep(m_settings.clipboardHoldToStep);
     m_clipboard->setPasteElevated(m_settings.clipboardPasteElevated);
+    m_clipboard->setShiftInsertApps(m_settings.clipboardShiftInsertApps);
     m_clipboard->setPreviewRestore(m_settings.clipboardPreviewRestore);
     m_clipboard->setLinkTitles(m_settings.clipboardLinkTitles);
     m_clipboard->setMaskSecrets(m_settings.clipboardMaskSecrets);

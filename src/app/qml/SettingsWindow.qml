@@ -9434,6 +9434,50 @@ Window {
                         onToggled: (on) => window.editor.clipboardPasteElevated = on
                     }
                 }
+
+                SettingRow {
+                    id: clipboardShiftInsertRow
+                    title: qsTr("用 Shift+Insert 粘贴的程序")
+                    keywords: qsTr("终端;Shift+Insert;Ctrl+V;乱码;Xshell;MoTTY;MobaXterm;PuTTY;SSH;terminal").split(";")
+                    values: window.editor.clipboardShiftInsertApps
+                    description: qsTr("已内置支持 Xshell、MobaXterm / MoTTY、PuTTY、mintty 等终端；其他在粘贴时出现乱码的终端可添在这里")
+
+                    body: [
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+
+                            Repeater {
+                                model: window.editor.clipboardShiftInsertApps
+
+                                delegate: Chip {
+                                    required property int index
+                                    required property string modelData
+                                    text: modelData
+                                    marked: clipboardShiftInsertRow.valueFound(modelData)
+                                    onRemoveClicked: window.editor.removeClipboardShiftInsertApp(index)
+                                }
+                            }
+                        },
+                        Row {
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: shiftInsertAppInput
+                                width: 240
+                                placeholder: qsTr("输入程序文件名，例如 Xshell.exe")
+                                onAccepted: if (window.editor.addClipboardShiftInsertApp(text)) clear()
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                text: qsTr("添加")
+                                enabled: shiftInsertAppInput.text.trim().length > 0
+                                onClicked: if (window.editor.addClipboardShiftInsertApp(shiftInsertAppInput.text)) shiftInsertAppInput.clear()
+                            }
+                        }
+                    ]
+                }
             }
 
             SettingsSection {
@@ -9816,14 +9860,54 @@ Window {
                 }
 
                 SettingRow {
+                    id: clipDaysRow
+
+                    // Four choices, or any number of days typed in (GitHub #772); 0 = no limit.
+                    readonly property var presets: [7, 30, 90, 0]
+                    readonly property int maxDays: window.editor.clipboardMaxDays
+                    readonly property string typedText: presets.includes(maxDays) ? "" : String(maxDays)
+
                     title: qsTr("保留时间")
-                    keywords: qsTr("过期;天数;自动删除").split(";")
+                    keywords: qsTr("过期;天数;自动删除;自定义;一直保留").split(";")
                     description: qsTr("这么久没用过的自动删除，分组里的除外")
 
-                    ScopeTabs {
-                        labels: [qsTr("%n 天", "", 7), qsTr("%n 天", "", 30), qsTr("%n 天", "", 90), qsTr("一直保留")]
-                        current: [7, 30, 90, 0].indexOf(window.editor.clipboardMaxDays)
-                        onActivated: (index) => window.editor.clipboardMaxDays = [7, 30, 90, 0][index]
+                    body: Flow {
+                        width: parent.width
+                        spacing: 8
+
+                        ScopeTabs {
+                            labels: [qsTr("%n 天", "", 7), qsTr("%n 天", "", 30), qsTr("%n 天", "", 90), qsTr("一直保留")]
+                            current: clipDaysRow.presets.indexOf(clipDaysRow.maxDays)
+                            onActivated: (index) => window.editor.clipboardMaxDays = clipDaysRow.presets[index]
+                        }
+                        Row {
+                            spacing: 8
+                            height: clipDaysInput.implicitHeight
+
+                            InputBox {
+                                id: clipDaysInput
+                                objectName: "clipDaysInput"
+                                dpr: window.dpr
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 80
+                                horizontalAlignment: TextInput.AlignHCenter
+                                placeholder: qsTr("自定义")
+                                text: clipDaysRow.typedText
+                                validator: RegularExpressionValidator { regularExpression: /\s*\d{0,4}\s*/ }
+                                onEditingFinished: {
+                                    const n = parseInt(text, 10)
+                                    if (n > 0)
+                                        window.editor.clipboardMaxDays = Math.min(3650, Math.max(1, n))
+                                    text = Qt.binding(() => clipDaysRow.typedText)
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("天", "clipboard days")
+                                color: Theme.subtext
+                                font.pixelSize: Theme.fontBody
+                            }
+                        }
                     }
                 }
 
