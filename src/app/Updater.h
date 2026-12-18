@@ -76,6 +76,9 @@ class Updater : public QObject {
     Q_PROPERTY(double installProgress READ installProgress NOTIFY installChanged FINAL) // 0..1 while downloading
     Q_PROPERTY(double downloadedMB READ downloadedMB NOTIFY installChanged FINAL)
     Q_PROPERTY(double packageMB READ packageMB NOTIFY installChanged FINAL)
+    // While Stage::Plugins is downloading plugins: 1-based index and total (0 while checking list).
+    Q_PROPERTY(int pluginIndex READ pluginIndex NOTIFY installChanged FINAL)
+    Q_PROPERTY(int pluginCount READ pluginCount NOTIFY installChanged FINAL)
     Q_PROPERTY(QString installProblem READ installProblem NOTIFY installChanged FINAL) // why the last attempt failed
     // How many computers use each of the author's works, as the 拾穗 service
     // counts them (usage::userCounts): {"winshun": 1234, ...}; empty until
@@ -105,6 +108,8 @@ public:
     double installProgress() const;
     double downloadedMB() const { return m_received / 1048576.0; }
     double packageMB() const { return m_total / 1048576.0; }
+    int pluginIndex() const { return m_pluginIndex; }
+    int pluginCount() const { return m_pluginCount; }
     QString installProblem() const { return m_installProblem; }
     QVariantMap userCounts() const { return m_userCounts; }
 
@@ -124,7 +129,16 @@ public:
     // the package checked waits for pluginsReady() before it is put in
     // place, kPluginWaitMs at most (what is not ready by then the new
     // version fetches itself).
+    struct PluginProgress {
+        bool checking = false;
+        int current = 0; // 1-based while downloading, 0 while checking
+        int total = 0;
+        qint64 received = 0;
+        qint64 itemSize = 0;
+    };
     void setPluginsPending(std::function<bool()> pending);
+    void setPluginsProgress(std::function<PluginProgress()> progress);
+    void refreshPluginProgress();
     void pluginsReady();
     static constexpr int kPluginWaitMs = 60'000;
     // At start, before afterStart(): how many plugins this start put in
@@ -144,6 +158,7 @@ public:
     Q_INVOKABLE void noteShown(); // the update dialog opened for the known version: keep the tray badge on until skipped
     Q_INVOKABLE void install(); // download, check and install the newer version
     Q_INVOKABLE void cancelInstall(); // while downloading
+    Q_INVOKABLE void skipPluginsWait(); // while waiting for plugins: install Win顺 now
     Q_INVOKABLE void copyScoopCommand(); // for a Scoop copy that cannot run it itself
     // Asks the service for userCounts, when the page showing them opens; at
     // most once in ten minutes. A failure leaves the counts as they were.
@@ -220,10 +235,13 @@ private:
     Stage m_stage = Stage::Idle;
     qint64 m_received = 0;
     qint64 m_total = 0;
+    int m_pluginIndex = 0;
+    int m_pluginCount = 0;
     QString m_installProblem;
     std::shared_ptr<Job> m_job;
     QTimer m_progressTimer; // the download's bytes, shown a few times a second
     std::function<bool()> m_pluginsPending;
+    std::function<PluginProgress()> m_pluginsProgress;
     std::function<bool()> m_noticeShowable;
     QTimer m_pluginWait; // kPluginWaitMs, in Stage::Plugins
     std::chrono::steady_clock::time_point m_pluginWaitStarted {};

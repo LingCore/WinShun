@@ -788,6 +788,69 @@ private slots:
         QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
     }
 
+    // follow() reports which plugin (index / total) and how many bytes are on
+    // their way, then clears the progress once done.
+    void followReportsProgressAcrossPlugins()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.install(u"test.b"_s, u"1.0.0"_s);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}, {u"test.b"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+
+        std::atomic_bool gateA {false};
+        std::atomic_bool seenA {false};
+        std::atomic_bool gateB {false};
+        std::atomic_bool seenB {false};
+        const plugin::gallery::Fetcher web = [&](const QString& url, qint64, const plugin::gallery::Progress& progress) {
+            const QString file = url.mid(url.lastIndexOf(u'/') + 1);
+            const QByteArray bytes = readFile(f.list + u'/' + file);
+            if (bytes.isEmpty())
+                return plugin::gallery::Fetched {404, {}, 0};
+            if (file.contains(u"test.a"_s)) {
+                if (progress)
+                    progress(bytes.size() / 2);
+                seenA = true;
+                while (!gateA)
+                    QThread::msleep(10);
+            } else if (file.contains(u"test.b"_s)) {
+                if (progress)
+                    progress(bytes.size() / 3);
+                seenB = true;
+                while (!gateB)
+                    QThread::msleep(10);
+            }
+            return plugin::gallery::Fetched {200, bytes, 0};
+        };
+        f.startSigned(m_key, u"https://example.test/list/index.json"_s, web);
+        QSignalSpy followed(f.svc.get(), &PluginUpdates::followed);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+
+        QVERIFY(QTest::qWaitFor([&] { return seenA.load(); }, 10000));
+        const PluginUpdates::FollowProgress p1 = f.svc->followProgress();
+        QVERIFY(!p1.checking);
+        QCOMPARE(p1.current, 1);
+        QCOMPARE(p1.total, 2);
+        QVERIFY(p1.itemSize > 0);
+        QCOMPARE(p1.received, p1.itemSize / 2);
+
+        gateA = true;
+        QVERIFY(QTest::qWaitFor([&] { return seenB.load(); }, 10000));
+        const PluginUpdates::FollowProgress p2 = f.svc->followProgress();
+        QCOMPARE(p2.current, 2);
+        QCOMPARE(p2.total, 2);
+        QVERIFY(p2.itemSize > 0);
+        QCOMPARE(p2.received, p2.itemSize / 3);
+
+        gateB = true;
+        QVERIFY(followed.wait(10000));
+        const PluginUpdates::FollowProgress done = f.svc->followProgress();
+        QVERIFY(!done.checking);
+        QCOMPARE(done.current, 0);
+        QCOMPARE(done.total, 0);
+        QCOMPARE(done.received, 0);
+        QCOMPARE(done.itemSize, 0);
+    }
+
     // Win顺 another version than the one that checked: checked again at
     // once, not a day later (a newer one may let newer plugins in).
     void checksAgainOnceWinShunChanged()

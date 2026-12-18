@@ -1,13 +1,17 @@
 #include "Updates.h"
 
+#include "DiagnosticLog.h"
 #include "Host.h"
 
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDeadlineTimer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSet>
 #include <QUrl>
 
@@ -243,15 +247,14 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
     const auto isList = [&](const QByteArray& b) { return b.size() <= gallery::kMaxIndexBytes && gallery::parse(b, source, nullptr).has_value(); };
     const auto isSignature = [](const QByteArray& b) { return signing::parseFile(b, nullptr).has_value(); };
 
-    out.list = gallery::fetch(source, gallery::kMaxIndexBytes + 1, web, {}, isList);
-    if (!fetchedOk(out.list, gallery::kMaxIndexBytes)) {
-        out.list.body.clear();
-        out.why = u"the list could not be fetched"_s;
-        return out;
-    }
-    const gallery::Fetched sig = gallery::fetch(sigSource, signing::kMaxSignatureBytes + 1, web, {}, isSignature);
-
     if (!isWebSource(source)) {
+        out.list = gallery::fetch(source, gallery::kMaxIndexBytes + 1, web, {}, isList);
+        if (!fetchedOk(out.list, gallery::kMaxIndexBytes)) {
+            out.list.body.clear();
+            out.why = u"the list could not be fetched"_s;
+            return out;
+        }
+        const gallery::Fetched sig = gallery::fetch(sigSource, signing::kMaxSignatureBytes + 1, web, {}, isSignature);
         if (sig.status != 200) {
             if (sig.error == ERROR_FILE_NOT_FOUND) {
                 out.trusted = true;
@@ -268,48 +271,74 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
         return out;
     }
 
-    signing::Verdict verdict {false, {}, u"no signature file"_s};
-    if (fetchedOk(sig, signing::kMaxSignatureBytes))
-        verdict = signing::verify(out.list.body, sig.body, keys);
-    if (verdict.ok) {
-        out.trusted = true;
-        out.key = verdict.key;
+    // Fetch each source's list and signature together as a coherent pair so
+    // an unreachable host is never queried twice and a stale mirror cache
+    // cannot pair with another mirror's signature.
+    const QStringList listUrls = gallery::listSources(source);
+    const QStringList sigUrls = gallery::listSources(sigSource);
+    if (!web || listUrls.isEmpty() || listUrls.size() != sigUrls.size()) {
+        out.why = u"the list could not be fetched"_s;
         return out;
     }
-    // The pair may come from two moments (a mirror's cache, an upload in
-    // between): both once more from a single source (the origin, then any
-    // coherent copy appended after it in listSources, such as CNB's).
-    if (web) {
-        const auto tryPair = [&](const QString& listUrl, const QString& sigUrl) {
-            const gallery::Fetched list = web(listUrl, gallery::kMaxIndexBytes + 1, {});
-            if (!fetchedOk(list, gallery::kMaxIndexBytes) || !isList(list.body))
-                return false;
-            const gallery::Fetched signature = web(sigUrl, signing::kMaxSignatureBytes + 1, {});
-            if (!fetchedOk(signature, signing::kMaxSignatureBytes))
-                return false;
-            const signing::Verdict again = signing::verify(list.body, signature.body, keys);
-            if (again.ok) {
-                out.list = list;
-                out.trusted = true;
-                out.key = again.key;
-                return true;
-            }
-            verdict = again;
-            return false;
-        };
-        if (tryPair(source, sigSource))
-            return out;
-        const QStringList listUrls = gallery::listSources(source);
-        const QStringList sigUrls = gallery::listSources(sigSource);
-        const qsizetype originAt = listUrls.indexOf(source);
-        if (originAt >= 0 && listUrls.size() == sigUrls.size()) {
-            for (qsizetype i = originAt + 1; i < listUrls.size(); ++i) {
-                if (tryPair(listUrls[i], sigUrls[i]))
-                    return out;
-            }
+
+    const QString name = QUrl(source).fileName();
+    QJsonArray failures;
+    const auto noteFailure = [&](const QString& url, const QString& why, qint64 bytes, qint64 elapsedMs) {
+        failures.append(QJsonObject {{u"from"_s, QUrl(url).host()}, {u"why"_s, why}, {u"bytes"_s, bytes}, {u"ms"_s, elapsedMs}});
+    };
+    const auto record = [&](qsizetype from, qint64 bytes, qint64 elapsedMs) {
+        QJsonObject details {{u"file"_s, name}, {u"ok"_s, from >= 0}, {u"sources"_s, listUrls.size()}};
+        if (from >= 0) {
+            details.insert(u"from"_s, QUrl(listUrls[from]).host());
+            details.insert(u"source"_s, from + 1);
+            details.insert(u"bytes"_s, bytes);
+            details.insert(u"ms"_s, elapsedMs);
         }
+        if (!failures.isEmpty())
+            details.insert(u"failed"_s, failures);
+        diagnostics::record(u"download"_s, std::move(details));
+    };
+
+    gallery::Fetched firstValidList;
+    signing::Verdict lastVerdict {false, {}, u"no signature file"_s};
+    for (qsizetype i = 0; i < listUrls.size(); ++i) {
+        QElapsedTimer timer;
+        timer.start();
+        const gallery::Fetched list = web(listUrls[i], gallery::kMaxIndexBytes + 1, {});
+        if (!fetchedOk(list, gallery::kMaxIndexBytes)) {
+            noteFailure(listUrls[i], u"failed: status %1, error %2"_s.arg(list.status).arg(list.error), list.body.size(), timer.elapsed());
+            continue;
+        }
+        if (!isList(list.body)) {
+            noteFailure(listUrls[i], u"gave something else (wrong size, digest or content)"_s, list.body.size(), timer.elapsed());
+            continue;
+        }
+        if (firstValidList.body.isEmpty())
+            firstValidList = list;
+        const gallery::Fetched sig = web(sigUrls[i], signing::kMaxSignatureBytes + 1, {});
+        if (!fetchedOk(sig, signing::kMaxSignatureBytes) || !isSignature(sig.body)) {
+            noteFailure(sigUrls[i], u"signature missing or invalid (status %1, error %2)"_s.arg(sig.status).arg(sig.error),
+                sig.body.size(), timer.elapsed());
+            continue;
+        }
+        const signing::Verdict verdict = signing::verify(list.body, sig.body, keys);
+        if (verdict.ok) {
+            record(i, list.body.size(), timer.elapsed());
+            out.list = list;
+            out.trusted = true;
+            out.key = verdict.key;
+            return out;
+        }
+        lastVerdict = verdict;
+        noteFailure(listUrls[i], u"signature mismatch"_s, list.body.size(), timer.elapsed());
     }
-    out.why = verdict.why;
+    record(-1, 0, 0);
+    if (firstValidList.body.isEmpty()) {
+        out.why = u"the list could not be fetched"_s;
+        return out;
+    }
+    out.list = std::move(firstValidList);
+    out.why = lastVerdict.why;
     return out;
 }
 

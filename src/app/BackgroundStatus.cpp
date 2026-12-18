@@ -115,7 +115,12 @@ std::vector<BackgroundStatus::Task> BackgroundStatus::tasks()
         } else if (stage == u"verifying"_s) {
             out.push_back({tr("正在校验更新包"), {}, {}, -1, false});
         } else if (stage == u"plugins"_s) {
-            out.push_back({tr("正在下载顺带更新的插件"), {}, {}, -1, false});
+            if (m_updater->pluginCount() > 0) {
+                out.push_back({tr("正在下载顺带更新的插件（%1 / %2）").arg(m_updater->pluginIndex()).arg(m_updater->pluginCount()),
+                    {}, {}, m_updater->packageMB() > 0 ? m_updater->installProgress() : -1.0, false});
+            } else {
+                out.push_back({tr("正在下载顺带更新的插件"), {}, {}, -1, false});
+            }
         } else if (stage == u"installing"_s) {
             out.push_back({tr("正在安装更新"), {}, {}, -1, false});
         }

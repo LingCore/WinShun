@@ -4610,6 +4610,36 @@ private slots:
         QCOMPARE(cnbCalls, 2); // matched list + .sig from CNB
     }
 
+    // When mirrors and GitHub all time out, each unreachable host is only
+    // queried once (for index.json) and never a second time for index.json.sig
+    // before falling through to CNB.
+    void fetchSignedSkipsDeadHostsForSignature()
+    {
+        namespace up = ws::plugin::updates;
+        const QString source(gallery::kIndexUrl);
+        const QByteArray good = "{\"schema\":1,\"plugins\":[]}\n";
+        const QByteArray sigFile = sigFileOf({{u"test-key"_s, kVectorSignature}});
+        const QList<signing::PublicKey> keys {{u"test-key"_s, QByteArray::fromHex(kVectorKey)}};
+
+        QHash<QString, int> callsByHost;
+        int sigCallsOnDeadHosts = 0;
+        const gallery::Fetcher web = [&](const QString& url, qint64, const gallery::Progress&) {
+            const QString host = QUrl(url).host();
+            callsByHost[host]++;
+            if (url.startsWith(u"https://cnb.cool/"_s))
+                return gallery::Fetched {200, url.endsWith(u".sig"_s) ? sigFile : good, 0};
+            if (url.endsWith(u".sig"_s))
+                ++sigCallsOnDeadHosts;
+            return gallery::Fetched {0, {}, 12002};
+        };
+        const up::SignedList got = up::fetchSigned(source, web, keys);
+        QVERIFY2(got.trusted, qPrintable(got.why));
+        QCOMPARE(got.list.body, good);
+        QCOMPARE(sigCallsOnDeadHosts, 0);
+        QCOMPARE(callsByHost.value(u"github.com"_s), 1);
+        QCOMPARE(callsByHost.value(u"cnb.cool"_s), 2);
+    }
+
     void uninstallRemovesEverything()
     {
         Fixture f;

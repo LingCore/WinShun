@@ -3013,15 +3013,17 @@ bool checkUpdateStages(QQuickWindow* window, Updater* updater, const QDir& outpu
     struct Case {
         const char* stage;
         const char* button;
+        const char* laterButton;
         bool expectBusy;
         bool expectProgress;
         bool expectLater;
     };
     const Case cases[] = {
-        {"downloading", "正在下载…", false, true, true},
-        {"verifying", "正在校验…", true, false, false},
-        {"plugins", "等待插件…", true, false, false},
-        {"installing", "正在安装…", true, false, false},
+        {"downloading", "正在下载…", "取消", false, true, true},
+        {"verifying", "正在校验…", "", true, false, false},
+        {"plugins", "等待插件…", "先安装 Win顺", true, false, true},
+        {"plugins-downloading", "等待插件…", "先安装 Win顺", false, true, true},
+        {"installing", "正在安装…", "", true, false, false},
     };
     for (const Case& c : cases) {
         const QString stage = QString::fromLatin1(c.stage);
@@ -3040,8 +3042,12 @@ bool checkUpdateStages(QQuickWindow* window, Updater* updater, const QDir& outpu
         check(left(primary) >= margin - 0.5 && right(primary) <= card->width() - margin + 0.5,
             u"%1: primary button stays inside card (%2..%3 of %4)"_s.arg(stage).arg(left(primary)).arg(right(primary)).arg(card->width()));
         if (c.expectLater) {
+            const QString expectedLater = QCoreApplication::translate("UpdateDialog", c.laterButton);
+            check(later->property("text").toString() == expectedLater,
+                u"%1: secondary button text (%2 vs %3)"_s.arg(stage, later->property("text").toString(), expectedLater));
             check(left(later) >= margin - 0.5 && right(later) + 8 <= left(primary) + 0.5 && qAbs(top(later) - top(primary)) < 0.5,
-                u"%1: cancel and primary buttons stay apart on one row"_s.arg(stage));
+                u"%1: secondary and primary buttons stay apart on one row (%2..%3 / %4..%5)"_s.arg(stage)
+                    .arg(left(later)).arg(right(later)).arg(left(primary)).arg(right(primary)));
         }
         if (c.expectBusy) {
             check(right(text) <= left(busy) + 0.5 && right(busy) <= card->width() - margin + 0.5,

@@ -14185,8 +14185,16 @@
         <translation>Проверка пакета…</translation>
     </message>
     <message>
-        <source>正在下载插件的新版本，好了就安装，插件和 Win顺 一起换上…</source>
-        <translation>Скачивание новых версий плагинов; затем установка, чтобы плагины и WinShun обновились вместе…</translation>
+        <source>正在下载插件（%1 / %2）… %3 / %4 MB</source>
+        <translation>Скачивание плагина (%1 / %2)… %3 / %4 МБ</translation>
+    </message>
+    <message>
+        <source>正在下载插件的新版本（%1 / %2），好了就安装，插件和 Win顺 一起换上…</source>
+        <translation>Скачивание новых версий плагинов (%1 / %2); затем установка, чтобы плагины и WinShun обновились вместе…</translation>
+    </message>
+    <message>
+        <source>正在检查插件更新，好了就安装，插件和 Win顺 一起换上…</source>
+        <translation>Проверка обновлений плагинов; затем установка, чтобы плагины и WinShun обновились вместе…</translation>
     </message>
     <message>
         <source>Win顺 马上关闭，Scoop 在新打开的窗口里更新，完成后自动重新打开。</source>
@@ -14223,6 +14231,10 @@
     <message>
         <source>取消</source>
         <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>先安装 Win顺</source>
+        <translation>Установить сейчас</translation>
     </message>
     <message>
         <source>打开下载页</source>
@@ -15855,6 +15867,10 @@
     <message>
         <source>正在下载顺带更新的插件</source>
         <translation>Скачивание обновлений плагинов</translation>
+    </message>
+    <message>
+        <source>正在下载顺带更新的插件（%1 / %2）</source>
+        <translation>Скачивание обновлений плагинов (%1 / %2)</translation>
     </message>
     <message>
         <source>正在安装更新</source>

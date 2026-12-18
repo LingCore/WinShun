@@ -34,6 +34,10 @@ constexpr int kHourMs = 60 * 60 * 1000;
 constexpr int kFirstCheckMs = 90 * 1000;
 constexpr int kDaySecs = 24 * 3600;
 constexpr int kTimeoutMs = 30000;
+// While the user is actively waiting in UpdateDialog (60 s budget total),
+// skip unreachable mirrors/GitHub faster so the coherent CNB copy is reached
+// well inside the wait window.
+constexpr int kFollowListTimeoutMs = 8000;
 constexpr int kQuietLookMs = 3 * 60 * 1000;
 
 qint64 windowsIdleMs()
@@ -87,6 +91,7 @@ PluginUpdates::PluginUpdates(plugin::Host* host, Options options, QObject* paren
     , m_host(host)
     , m_options(std::move(options))
 {
+    m_customWeb = static_cast<bool>(m_options.web);
     if (!m_options.web)
         m_options.web = webFetcher(kTimeoutMs);
     if (m_options.appVersion.isEmpty())
@@ -290,10 +295,17 @@ bool PluginUpdates::follow(const QString& appVersion)
         return false;
     m_target = appVersion;
     m_followPending = true;
+    m_followTotal = m_queue.size() + (m_working ? 1 : 0);
+    m_followDone = 0;
+    if (!m_working) {
+        m_followItemSize = 0;
+        m_followReceived.reset();
+    }
     armQuiet(); // nothing is put in place now: the next start does it
     qInfo().noquote() << "Plugin updates: WinShun" << appVersion << "is being installed, the plugins come along";
     evaluate(false);
     startCheck(); // a list of now: plugins are often published with the release
+    emit followProgressChanged();
     return true;
 }
 
@@ -304,9 +316,27 @@ void PluginUpdates::unfollow()
     qInfo().noquote() << "Plugin updates: WinShun stays" << m_options.appVersion << "- judged for it again";
     m_target.clear();
     m_followPending = false;
+    m_followTotal = 0;
+    m_followDone = 0;
+    m_followItemSize = 0;
+    m_followReceived.reset();
+    emit followProgressChanged();
     evaluate(false);
     applyStaged(); // what this version cannot run goes; plugins not running get theirs now
     armQuiet();
+}
+
+PluginUpdates::FollowProgress PluginUpdates::followProgress() const
+{
+    FollowProgress p;
+    p.checking = m_checking;
+    p.total = m_followTotal;
+    if (m_working && m_followTotal > 0) {
+        p.current = std::min(m_followDone + 1, m_followTotal);
+        p.itemSize = m_followItemSize;
+        p.received = m_followReceived ? m_followReceived->load(std::memory_order_relaxed) : 0;
+    }
+    return p;
 }
 
 void PluginUpdates::settleFollow()
@@ -314,6 +344,11 @@ void PluginUpdates::settleFollow()
     if (!m_followPending || m_checking || m_working || !m_queue.isEmpty())
         return;
     m_followPending = false;
+    m_followTotal = 0;
+    m_followDone = 0;
+    m_followItemSize = 0;
+    m_followReceived.reset();
+    emit followProgressChanged();
     qInfo().noquote() << "Plugin updates: ready for WinShun" << m_target;
     emit followed();
 }
@@ -504,7 +539,8 @@ void PluginUpdates::startCheck()
     if (m_checking)
         return;
     m_checking = true;
-    QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, source = m_options.source, web = m_options.web,
+    const gallery::Fetcher fetcher = (!m_target.isEmpty() && !m_customWeb) ? webFetcher(kFollowListTimeoutMs) : m_options.web;
+    QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, source = m_options.source, web = fetcher,
                                              keys = m_options.keys] {
         auto list = std::make_shared<updates::SignedList>(updates::fetchSigned(source, web, keys));
         if (cancel->load())
@@ -591,6 +627,8 @@ void PluginUpdates::evaluate(bool installs)
             if (installs && v.decision.action == updates::Action::Install && s.value(key("Staged", e.id)).toString() != item->version
                 && !m_queue.contains(e.id)) {
                 m_queue.push_back(e.id);
+                if (!m_target.isEmpty())
+                    ++m_followTotal;
                 qInfo().noquote() << "Plugin updates:" << e.id << v.decision.why;
             }
         }
@@ -638,18 +676,32 @@ void PluginUpdates::startNext()
     while (!m_queue.isEmpty()) {
         const QString id = m_queue.takeFirst();
         const gallery::Item* found = m_index.find(id);
-        if (!found || m_verdicts.value(id).decision.action != updates::Action::Install)
+        if (!found || m_verdicts.value(id).decision.action != updates::Action::Install) {
+            if (!m_target.isEmpty() && m_followTotal > 0)
+                --m_followTotal;
             continue;
+        }
         if (claimed(id)) {
+            if (!m_target.isEmpty() && m_followTotal > 0)
+                --m_followTotal;
             qInfo().noquote() << "Plugin updates:" << id << "is being changed, later";
             continue;
         }
         m_working = true;
+        auto received = std::make_shared<std::atomic<qint64>>(0);
+        if (!m_target.isEmpty()) {
+            m_followItemSize = found->size;
+            m_followReceived = received;
+            emit followProgressChanged();
+        }
         const QString root = stagingRoot();
-        QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, item = *found, web = m_options.web, root] {
+        QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, received, item = *found, web = m_options.web, root] {
             auto d = std::make_shared<Downloaded>();
             d->item = item;
-            const gallery::Fetched f = gallery::fetchPackage(item, web, [cancel](qint64) { return !cancel->load(); });
+            const gallery::Fetched f = gallery::fetchPackage(item, web, [cancel, received](qint64 got) {
+                received->store(got, std::memory_order_relaxed);
+                return !cancel->load();
+            });
             if (cancel->load())
                 return;
             if (f.status != 200 || f.error != 0)
@@ -689,6 +741,12 @@ void PluginUpdates::startNext()
 void PluginUpdates::finishDownload(const Downloaded& downloaded)
 {
     m_working = false;
+    if (!m_target.isEmpty()) {
+        ++m_followDone;
+        m_followItemSize = 0;
+        m_followReceived.reset();
+        emit followProgressChanged();
+    }
     const gallery::Item& item = downloaded.item;
     const QString& id = item.id;
     std::optional<plugin::install::Candidate> candidate = downloaded.candidate;

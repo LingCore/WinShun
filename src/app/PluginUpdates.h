@@ -101,6 +101,14 @@ public:
     // was kept aside for the other one that this one cannot run goes.
     void unfollow();
     bool following() const { return m_followPending; } // follow()'s work under way
+    struct FollowProgress {
+        bool checking = false;
+        int current = 0; // 1-based index of the plugin currently downloading, or 0
+        int total = 0; // plugins queued for this follow pass
+        qint64 received = 0; // bytes downloaded for the current plugin
+        qint64 itemSize = 0; // expected bytes of the current plugin
+    };
+    FollowProgress followProgress() const;
     void setList(const QByteArray& bytes); // the 插件库 tab's list: hints only, never installed from
 
     int count() const; // badge and tray line
@@ -138,6 +146,7 @@ signals:
     void automaticChanged(); // the 自动更新 switch
     void consentNeeded(const QStringList& ids); // enabled plugins whose newer version asks for permissions, once per version
     void followed(); // follow()'s work is done
+    void followProgressChanged(); // stage or plugin index/total during follow() changed
 
 private:
     struct Downloaded;
@@ -178,6 +187,11 @@ private:
     QTimer m_quiet; // applyWhenQuiet
     QString m_target; // follow(): the Win顺 version coming
     bool m_followPending = false;
+    bool m_customWeb = false;
+    int m_followTotal = 0;
+    int m_followDone = 0;
+    qint64 m_followItemSize = 0;
+    std::shared_ptr<std::atomic<qint64>> m_followReceived;
     bool m_automatic = false;
     bool m_developerMode = false;
     QHash<QString, std::pair<bool, QStringList>> m_switches; // id -> enabled, confirmed

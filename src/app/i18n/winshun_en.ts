@@ -14157,8 +14157,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Checking the package…</translation>
     </message>
     <message>
-        <source>正在下载插件的新版本，好了就安装，插件和 Win顺 一起换上…</source>
-        <translation>Downloading the plugins&apos; new versions; then installing, so plugins and WinShun switch together…</translation>
+        <source>正在下载插件（%1 / %2）… %3 / %4 MB</source>
+        <translation>Downloading plugin (%1 / %2)… %3 / %4 MB</translation>
+    </message>
+    <message>
+        <source>正在下载插件的新版本（%1 / %2），好了就安装，插件和 Win顺 一起换上…</source>
+        <translation>Downloading new plugin versions (%1 / %2); then installing, so plugins and WinShun switch together…</translation>
+    </message>
+    <message>
+        <source>正在检查插件更新，好了就安装，插件和 Win顺 一起换上…</source>
+        <translation>Checking for plugin updates; then installing, so plugins and WinShun switch together…</translation>
     </message>
     <message>
         <source>Win顺 马上关闭，Scoop 在新打开的窗口里更新，完成后自动重新打开。</source>
@@ -14195,6 +14203,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>取消</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>先安装 Win顺</source>
+        <translation>Install WinShun now</translation>
     </message>
     <message>
         <source>打开下载页</source>
@@ -15815,6 +15827,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>正在下载顺带更新的插件</source>
         <translation>Downloading plugin updates</translation>
+    </message>
+    <message>
+        <source>正在下载顺带更新的插件（%1 / %2）</source>
+        <translation>Downloading plugin updates (%1 / %2)</translation>
     </message>
     <message>
         <source>正在安装更新</source>

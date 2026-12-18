@@ -194,9 +194,11 @@ Updater::Updater(QObject* parent)
     connect(&m_reportTimer, &QTimer::timeout, this, &Updater::reportIfDue);
     m_progressTimer.setInterval(200);
     connect(&m_progressTimer, &QTimer::timeout, this, [this] {
-        if (m_job && m_job->received != m_received) {
+        if (m_stage == Stage::Downloading && m_job && m_job->received != m_received) {
             m_received = m_job->received;
             emit installChanged();
+        } else if (m_stage == Stage::Plugins) {
+            refreshPluginProgress();
         }
     });
     m_pluginWait.setSingleShot(true);
@@ -216,6 +218,29 @@ Updater::Updater(QObject* parent)
 void Updater::setPluginsPending(std::function<bool()> pending)
 {
     m_pluginsPending = std::move(pending);
+}
+
+void Updater::setPluginsProgress(std::function<PluginProgress()> progress)
+{
+    m_pluginsProgress = std::move(progress);
+}
+
+void Updater::refreshPluginProgress()
+{
+    if (m_stage != Stage::Plugins || !m_pluginsProgress)
+        return;
+    const PluginProgress p = m_pluginsProgress();
+    const int index = p.checking ? 0 : p.current;
+    const int count = p.checking ? 0 : p.total;
+    const qint64 received = count > 0 ? p.received : 0;
+    const qint64 total = count > 0 ? p.itemSize : 0;
+    if (index == m_pluginIndex && count == m_pluginCount && received == m_received && total == m_total)
+        return;
+    m_pluginIndex = index;
+    m_pluginCount = count;
+    m_received = received;
+    m_total = total;
+    emit installChanged();
 }
 
 void Updater::pluginsReady()
@@ -595,6 +620,10 @@ void Updater::showStageForPreview(const QString& version, const QString& notes, 
     m_installProblem.clear();
     m_progressTimer.stop();
     m_pluginWait.stop();
+    m_pluginIndex = 0;
+    m_pluginCount = 0;
+    m_received = 0;
+    m_total = 0;
     if (stage == u"downloading"_s) {
         m_stage = Stage::Downloading;
         m_total = 10LL << 20;
@@ -603,6 +632,12 @@ void Updater::showStageForPreview(const QString& version, const QString& notes, 
         m_stage = Stage::Verifying;
     } else if (stage == u"plugins"_s) {
         m_stage = Stage::Plugins;
+    } else if (stage == u"plugins-downloading"_s) {
+        m_stage = Stage::Plugins;
+        m_pluginIndex = 1;
+        m_pluginCount = 2;
+        m_total = 12LL << 20;
+        m_received = 4404019; // ~4.2 MB
     } else if (stage == u"installing"_s) {
         m_stage = Stage::Installing;
     } else {
@@ -634,10 +669,28 @@ void Updater::noteShown()
 void Updater::setStage(Stage stage)
 {
     m_stage = stage;
-    if (stage == Stage::Downloading)
+    if (stage == Stage::Downloading || stage == Stage::Plugins)
         m_progressTimer.start();
     else
         m_progressTimer.stop();
+    if (stage == Stage::Plugins) {
+        m_pluginIndex = 0;
+        m_pluginCount = 0;
+        m_received = 0;
+        m_total = 0;
+        if (m_pluginsProgress) {
+            const PluginProgress p = m_pluginsProgress();
+            if (!p.checking && p.total > 0) {
+                m_pluginIndex = p.current;
+                m_pluginCount = p.total;
+                m_received = p.received;
+                m_total = p.itemSize;
+            }
+        }
+    } else {
+        m_pluginIndex = 0;
+        m_pluginCount = 0;
+    }
     if (stage == Stage::Idle)
         m_job.reset();
     emit installChanged();
@@ -784,6 +837,18 @@ void Updater::cancelInstall()
     m_job->cancel = true;
     m_installProblem.clear();
     setStage(Stage::Idle); // the worker ends by itself and cleans up after it
+}
+
+void Updater::skipPluginsWait()
+{
+    if (m_stage != Stage::Plugins)
+        return;
+    const auto waitMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - m_pluginWaitStarted).count();
+    recordInstall(m_job ? m_job->release.version : QString(), u"plugins-skipped"_s,
+        {{u"wait_ms"_s, static_cast<qint64>(waitMs)}});
+    qInfo() << "Update: user skipped waiting for plugins, installing now";
+    switchOver();
 }
 
 void Updater::downloaded(const std::shared_ptr<Job>& job, const update::DownloadResult& result)

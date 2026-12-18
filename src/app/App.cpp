@@ -1381,8 +1381,15 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // and the switch waits for it (a minute at most); one restart for both.
     if (m_pluginUpdates) {
         m_updater->setPluginsPending([this] { return m_pluginUpdates && m_pluginUpdates->following(); });
+        m_updater->setPluginsProgress([this] {
+            if (!m_pluginUpdates)
+                return Updater::PluginProgress {};
+            const PluginUpdates::FollowProgress p = m_pluginUpdates->followProgress();
+            return Updater::PluginProgress {p.checking, p.current, p.total, p.received, p.itemSize};
+        });
         connect(m_updater.get(), &Updater::installStarted, m_pluginUpdates.get(), &PluginUpdates::follow);
         connect(m_pluginUpdates.get(), &PluginUpdates::followed, m_updater.get(), &Updater::pluginsReady);
+        connect(m_pluginUpdates.get(), &PluginUpdates::followProgressChanged, m_updater.get(), &Updater::refreshPluginProgress);
         connect(m_updater.get(), &Updater::installChanged, m_pluginUpdates.get(), [this] {
             if (m_updater->installStage().isEmpty())
                 m_pluginUpdates->unfollow(); // cancelled or failed: this version stays
