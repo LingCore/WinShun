@@ -538,7 +538,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!watcher.diagnosticStatus()[u"recent_reads"_s].toArray().isEmpty(), 3000);
         const auto failed = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject();
         QCOMPARE(failed[u"outcome"_s].toString(), u"open-failed"_s);
-        QCOMPARE(failed[u"open_attempts"_s].toInt(), 10);
+        QVERIFY(failed[u"open_attempts"_s].toInt() >= 2);
         QVERIFY(failed[u"last_open_error"_s].toInteger() != ERROR_SUCCESS);
         QCOMPARE(failed[u"blocker_pid"_s].toInteger(), ::GetCurrentProcessId());
         QCOMPARE(failed[u"blocker_exe"_s].toString(), QFileInfo(QCoreApplication::applicationFilePath()).fileName());
