@@ -92,18 +92,30 @@ struct WindowFacts {
     bool visible = false;
     bool owned = false; // has an owner window
     QString title;
+    QString className;
 };
+
+// Qt 5/6 QWidget windows hidden to the tray via QWidget::hide() clear Qt's
+// internal WA_WState_Visible / WA_Mapped state; forcing them visible from
+// outside with Win32 ShowWindowAsync paints a frozen window that drops input
+// (GitHub #774).
+bool isQtWindowClass(const QString& className);
+
+// Whether an Explorer notification-area button's tooltip (`iconName`) belongs
+// to one of `candidates` (app display name or executable stem).
+bool trayIconNameMatches(const QString& iconName, const QStringList& candidates);
 
 // The main window a program hid when it went to the tray, among its windows,
 // by index: one that is not shown, has no owner, a caption, a frame to resize
-// it by, a title and some size, and is no tool window. The largest of such
-// (WeChat has, beside its main window, a captioned message window for its
-// icon that is larger and lacks the sizing frame).
+// it by, a title and some size, is no tool window, and is not a Qt hidden
+// window (which must be restored through its tray icon, not ShowWindowAsync).
+// The largest of such.
 std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& windows);
 
-// Shows the window a program of `programs` hid, as its tray icon would, and
-// brings it to the front (the caller must hold the foreground). False when
-// there is none, so that the app is started instead.
-bool showHiddenWindow(const QStringList& programs);
+// Restores a tray-resident app: first tries invoking its notification-area
+// icon via UI Automation (so Qt apps like WeChat 4.x restore their own window
+// state cleanly, #774); falls back to ShowWindowAsync only for non-Qt hidden
+// main windows. False when neither applies, so that the app is started instead.
+bool showHiddenWindow(const QStringList& programs, const QString& appName = {});
 
 } // namespace ws::tray

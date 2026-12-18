@@ -590,7 +590,7 @@ bool Launcher::showTrayWindow(const SearchResult& app) const
         return false;
     for (const tray::TrayApp& inTray : m_trayApps) {
         if (inTray.app < m_trayFor->size() && (*m_trayFor)[inTray.app].launchPath() == app.path)
-            return tray::showHiddenWindow(inTray.programs);
+            return tray::showHiddenWindow(inTray.programs, app.name);
     }
     return false;
 }

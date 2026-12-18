@@ -16,6 +16,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
+#include <uiautomation.h>
+#include <wrl/client.h>
 
 using namespace Qt::StringLiterals;
 
@@ -479,6 +481,183 @@ std::vector<TrayApp> running(const AppList& apps, const SearchResults& windows)
     return result;
 }
 
+bool isQtWindowClass(const QString& className)
+{
+    return (className.startsWith(u"Qt5"_s) || className.startsWith(u"Qt6"_s))
+        && className.contains(u"QWindow"_s);
+}
+
+bool trayIconNameMatches(const QString& iconName, const QStringList& candidates)
+{
+    const QString name = iconName.trimmed();
+    if (name.isEmpty())
+        return false;
+    const auto isBoundary = [](QChar c) {
+        return c.isSpace() || c == u'-' || c == u'\u2013' || c == u'\u2014' || c == u'(' || c == u'\uFF08'
+            || c == u':' || c == u'\uFF1A' || c == u'/' || c == u'|' || c == u'·';
+    };
+    for (const QString& raw : candidates) {
+        const QString cand = raw.trimmed();
+        if (cand.isEmpty())
+            continue;
+        if (name.compare(cand, Qt::CaseInsensitive) == 0)
+            return true;
+        if (name.size() > cand.size() && name.startsWith(cand, Qt::CaseInsensitive)
+            && isBoundary(name.at(cand.size())))
+            return true;
+    }
+    return false;
+}
+
+namespace {
+
+HWND visibleMainWindowOf(const QSet<QString>& wanted)
+{
+    struct FindContext {
+        const QSet<QString>* wanted = nullptr;
+        QHash<DWORD, QString> paths;
+        HWND best = nullptr;
+        qint64 bestArea = 0;
+    } ctx {&wanted};
+    ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& c = *reinterpret_cast<FindContext*>(data);
+        if (!::IsWindowVisible(window) || ::GetWindow(window, GW_OWNER) != nullptr)
+            return TRUE;
+        const auto exStyle = static_cast<quint32>(::GetWindowLongPtrW(window, GWL_EXSTYLE));
+        if (exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE))
+            return TRUE;
+        DWORD pid = 0;
+        ::GetWindowThreadProcessId(window, &pid);
+        if (!pid)
+            return TRUE;
+        auto path = c.paths.find(pid);
+        if (path == c.paths.end())
+            path = c.paths.insert(pid, programOf(pid));
+        if (!c.wanted->contains(*path))
+            return TRUE;
+        RECT rect {};
+        ::GetWindowRect(window, &rect);
+        const qint64 w = rect.right - rect.left;
+        const qint64 h = rect.bottom - rect.top;
+        if (w >= 200 && h >= 150 && w * h > c.bestArea) {
+            c.best = window;
+            c.bestArea = w * h;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&ctx));
+    return ctx.best;
+}
+
+bool invokeTrayIcon(const QStringList& candidates, const QSet<QString>& wanted)
+{
+    if (candidates.isEmpty())
+        return false;
+    using Microsoft::WRL::ComPtr;
+    const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool uninit = SUCCEEDED(init);
+    struct CoGuard {
+        bool active;
+        ~CoGuard() { if (active) ::CoUninitialize(); }
+    } guard {uninit};
+
+    ComPtr<IUIAutomation> uia;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia)))
+        && FAILED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia))))
+        return false;
+    ComPtr<IUIAutomation2> timed;
+    if (SUCCEEDED(uia.As(&timed))) {
+        timed->put_ConnectionTimeout(800);
+        timed->put_TransactionTimeout(800);
+    }
+
+    auto makeButtonCondition = [&]() -> ComPtr<IUIAutomationCondition> {
+        VARIANT v;
+        ::VariantInit(&v);
+        v.vt = VT_I4;
+        v.lVal = UIA_ButtonControlTypeId;
+        ComPtr<IUIAutomationCondition> cond;
+        uia->CreatePropertyCondition(UIA_ControlTypePropertyId, v, &cond);
+        ::VariantClear(&v);
+        return cond;
+    };
+    auto makeIdCondition = [&](const wchar_t* id) -> ComPtr<IUIAutomationCondition> {
+        VARIANT v;
+        ::VariantInit(&v);
+        v.vt = VT_BSTR;
+        v.bstrVal = ::SysAllocString(id);
+        ComPtr<IUIAutomationCondition> cond;
+        uia->CreatePropertyCondition(UIA_AutomationIdPropertyId, v, &cond);
+        ::VariantClear(&v);
+        return cond;
+    };
+
+    const ComPtr<IUIAutomationCondition> buttonCond = makeButtonCondition();
+    if (!buttonCond)
+        return false;
+    ComPtr<IUIAutomationCondition> win11TrayCond;
+    if (const ComPtr<IUIAutomationCondition> idCond = makeIdCondition(L"NotifyItemIcon"))
+        uia->CreateAndCondition(buttonCond.Get(), idCond.Get(), &win11TrayCond);
+
+    const auto tryContainer = [&](HWND container, IUIAutomationCondition* cond) -> bool {
+        if (!container || !cond)
+            return false;
+        ComPtr<IUIAutomationElement> root;
+        if (FAILED(uia->ElementFromHandle(container, &root)) || !root)
+            return false;
+        ComPtr<IUIAutomationElementArray> found;
+        if (FAILED(root->FindAll(TreeScope_Descendants, cond, &found)) || !found)
+            return false;
+        int count = 0;
+        found->get_Length(&count);
+        for (int i = 0; i < count; ++i) {
+            ComPtr<IUIAutomationElement> elem;
+            if (FAILED(found->GetElement(i, &elem)) || !elem)
+                continue;
+            BSTR rawName = nullptr;
+            if (FAILED(elem->get_CurrentName(&rawName)) || !rawName)
+                continue;
+            const QString name = QString::fromWCharArray(rawName, static_cast<int>(::SysStringLen(rawName)));
+            ::SysFreeString(rawName);
+            if (!trayIconNameMatches(name, candidates))
+                continue;
+            ComPtr<IUIAutomationInvokePattern> invoke;
+            if (SUCCEEDED(elem->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&invoke))) && invoke
+                && SUCCEEDED(invoke->Invoke())) {
+                for (int waited = 0; waited < 400; waited += 15) {
+                    if (const HWND shown = visibleMainWindowOf(wanted)) {
+                        ::SetForegroundWindow(shown);
+                        return true;
+                    }
+                    ::Sleep(15);
+                }
+                return true; // Invoke succeeded; the app may still be animating up
+            }
+        }
+        return false;
+    };
+
+    const HWND taskbar = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+    // Windows 11 notification-area icons inside Shell_TrayWnd (AutomationId == NotifyItemIcon,
+    // never matching pinned taskbar app buttons).
+    if (win11TrayCond && tryContainer(taskbar, win11TrayCond.Get()))
+        return true;
+    // Windows 10 taskbar tray icons (TrayNotifyWnd only, never the main taskbar buttons)
+    // and Windows 10 overflow tray (NotifyIconOverflowWindow, populated even while hidden).
+    if (taskbar) {
+        if (const HWND notify = ::FindWindowExW(taskbar, nullptr, L"TrayNotifyWnd", nullptr)) {
+            if (tryContainer(notify, buttonCond.Get()))
+                return true;
+        }
+    }
+    if (const HWND overflow = ::FindWindowW(L"NotifyIconOverflowWindow", nullptr)) {
+        if (tryContainer(overflow, buttonCond.Get()))
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
 std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& windows)
 {
     constexpr quint32 kCaption = WS_CAPTION; // border and dialog frame, both
@@ -490,8 +669,9 @@ std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& wind
     qint64 bestArea = 0;
     for (std::size_t i = 0; i < windows.size(); ++i) {
         const WindowFacts& w = windows[i];
-        if (w.visible || w.owned || (w.style & kCaption) != kCaption || !(w.style & kResizable) || (w.exStyle & kNotAMainWindow)
-            || w.title.trimmed().isEmpty() || w.width < kLeastWidth || w.height < kLeastHeight)
+        if (w.visible || w.owned || isQtWindowClass(w.className) || (w.style & kCaption) != kCaption
+            || !(w.style & kResizable) || (w.exStyle & kNotAMainWindow) || w.title.trimmed().isEmpty()
+            || w.width < kLeastWidth || w.height < kLeastHeight)
             continue;
         if (const qint64 area = static_cast<qint64>(w.width) * w.height; area > bestArea) {
             best = i;
@@ -501,16 +681,31 @@ std::optional<std::size_t> hiddenMainWindow(const std::vector<WindowFacts>& wind
     return best;
 }
 
-bool showHiddenWindow(const QStringList& programs)
+bool showHiddenWindow(const QStringList& programs, const QString& appName)
 {
     if (programs.isEmpty())
         return false;
+    const QSet<QString> wanted(programs.cbegin(), programs.cend());
+    QStringList candidates;
+    if (!appName.trimmed().isEmpty())
+        candidates << appName.trimmed();
+    for (const QString& program : programs) {
+        const QString stem = QFileInfo(program).completeBaseName();
+        if (!stem.isEmpty() && !candidates.contains(stem, Qt::CaseInsensitive))
+            candidates << stem;
+    }
+    // 1. Prefer invoking the program's tray icon via Explorer UI Automation so the
+    //    app restores its own window state cleanly (fixes WeChat 4.x / Qt5 QWidget
+    //    becoming frozen when forced visible via external ShowWindowAsync, #774).
+    if (invokeTrayIcon(candidates, wanted))
+        return true;
+
     struct Context {
         QSet<QString> wanted;
         QHash<DWORD, QString> paths;
         std::vector<WindowFacts> facts;
     } context;
-    context.wanted = QSet<QString>(programs.cbegin(), programs.cend());
+    context.wanted = wanted;
     ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
         auto& c = *reinterpret_cast<Context*>(data);
         DWORD pid = 0;
@@ -526,6 +721,8 @@ bool showHiddenWindow(const QStringList& programs)
         ::GetWindowRect(window, &rect);
         std::array<wchar_t, 256> title; // another process's caption, read without a message to it
         const int length = ::GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
+        std::array<wchar_t, 128> cls {};
+        const int clsLen = ::GetClassNameW(window, cls.data(), static_cast<int>(cls.size()));
         WindowFacts facts;
         facts.handle = reinterpret_cast<quintptr>(window);
         facts.style = static_cast<quint32>(::GetWindowLongPtrW(window, GWL_STYLE));
@@ -535,6 +732,7 @@ bool showHiddenWindow(const QStringList& programs)
         facts.visible = ::IsWindowVisible(window);
         facts.owned = ::GetWindow(window, GW_OWNER) != nullptr;
         facts.title = QString::fromWCharArray(title.data(), length);
+        facts.className = QString::fromWCharArray(cls.data(), clsLen);
         c.facts.push_back(std::move(facts));
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
