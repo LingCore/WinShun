@@ -82,10 +82,11 @@ public:
     // Picked entries stay picked while they are in the history, listed or
     // not: pick one, search for the next, pick that too.
     void setRows(const std::vector<int>& rows, const QString& query);
-    // How the next setRows() is listed: "固定" first, which rows can move.
-    void setOrdering(bool pinnedFirst, Movable movable)
+    // How the next setRows() is listed: how many leading rows are promoted "固定"
+    // entries (for AfterPinnedRole separator), and which rows can move.
+    void setOrdering(int pinnedLeading, Movable movable)
     {
-        m_pinnedFirst = pinnedFirst;
+        m_pinnedLeading = std::max(0, pinnedLeading);
         m_movable = movable;
     }
     bool movable(int row) const;
@@ -173,7 +174,7 @@ private:
     QColor m_highlightColor {0x00, 0x5F, 0xB8};
     int m_highlightWeight = 700; // QFont::Bold
     QStringList m_notePalette;
-    bool m_pinnedFirst = false;
+    int m_pinnedLeading = 0;
     bool m_marksPasted = false;
     Movable m_movable = Movable::None;
     qint64 m_now = 0; // what "3 分钟前" is counted from

@@ -2256,12 +2256,20 @@
         <translation>No colour</translation>
     </message>
     <message>
-        <source>固定的排在最前（可拖动调整顺序）。点一下改为全部按时间</source>
-        <translation>Pinned items first (drag to reorder). Click to list everything by time</translation>
+        <source>取消固定排在最前</source>
+        <translation>Turn off pinned items first</translation>
     </message>
     <message>
-        <source>全部按时间排列。点一下让固定的排在最前</source>
-        <translation>Everything by time. Click to put pinned items first</translation>
+        <source>固定排在最前</source>
+        <translation>Put pinned items first</translation>
+    </message>
+    <message>
+        <source>固定的始终排在最前（可拖动调整顺序）。点一下改为平时按时间</source>
+        <translation>Pinned items always first (drag to reorder). Click to list by time when not searching</translation>
+    </message>
+    <message>
+        <source>平时按时间，搜索时固定优先。点一下让平时也固定排在最前</source>
+        <translation>By time normally; pinned items first in search. Click to always put pinned items first</translation>
     </message>
     <message>
         <source>新建分组：放进分组的内容不会过期</source>
@@ -16091,12 +16099,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Copied. That window did not come back to the front: press Ctrl+V there</translation>
     </message>
     <message>
-        <source>固定的内容排在最前</source>
-        <translation>Pinned items first</translation>
+        <source>固定的内容始终排在最前</source>
+        <translation>Pinned items always first</translation>
     </message>
     <message>
-        <source>全部按时间排列，最新的在前</source>
-        <translation>Everything by time, newest first</translation>
+        <source>平时按时间排列，搜索时固定优先</source>
+        <translation>By time normally; pinned items first in search</translation>
     </message>
     <message>
         <source>全部</source>

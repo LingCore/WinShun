@@ -504,7 +504,7 @@ void Clipboard::setPinnedFirst(bool on)
     emit pinnedFirstChanged();
     refresh();
     emit listChanged();
-    flash(on ? tr("固定的内容排在最前") : tr("全部按时间排列，最新的在前"));
+    flash(on ? tr("固定的内容始终排在最前") : tr("平时按时间排列，搜索时固定优先"));
 }
 
 void Clipboard::setField(QQuickItem* field, const QString& name)
@@ -1066,12 +1066,14 @@ void Clipboard::refresh()
     // A group's own order is set by moving its rows, but not in a search:
     // where a row would go among the others is not to be seen there.
     const bool group = category.kind == ClipFilter::Category::Group;
-    m_model.setOrdering(m_pinnedFirst && !group,
+    int pinnedLeading = 0;
+    const std::vector<int> found = m_store->find({category.kind, category.group, query, m_pinnedFirst}, &pinnedLeading);
+    m_model.setOrdering(pinnedLeading,
         !query.isEmpty() ? ClipModel::Movable::None
             : group      ? ClipModel::Movable::All
             : m_pinnedFirst ? ClipModel::Movable::Pinned
                             : ClipModel::Movable::None);
-    m_model.setRows(m_store->find({category.kind, category.group, query, m_pinnedFirst}), query);
+    m_model.setRows(found, query);
     refreshSourceChoices(query);
     refreshStatus();
     // The entries' own shortcuts, for App to register: given, taken away,

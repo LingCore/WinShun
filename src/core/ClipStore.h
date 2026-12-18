@@ -289,12 +289,16 @@ public:
     explicit ClipMatcher(const QString& query, std::span<const Clip> history = {});
 
     bool empty() const { return m_terms.isEmpty() && m_sourceTerms.isEmpty(); }
+    // Whether at least one content keyword is present (not just "@source").
+    bool hasTerms() const { return !m_terms.isEmpty(); }
     // Whether a program is being named ("@", "@wx"): the ones to choose from
     // are shown then (clipSources, GitHub #598).
     bool namesSource() const { return m_namesSource; }
     // Whether the program so named may be this one; any, when none is.
     bool matchesSource(QStringView source) const;
     bool matches(const Clip& clip) const;
+    // Whether any content keyword matches the entry's user-written note.
+    bool matchesNote(const Clip& clip) const;
     // Where the words occur in `text` (start, length), at most one each.
     QList<std::pair<qsizetype, qsizetype>> spans(QStringView text) const;
 
@@ -507,10 +511,17 @@ public:
     void setJudged(bool judged) { m_judged = judged; }
     bool judged() const { return m_judged; }
 
+    // Maximum number of matching "固定" entries promoted to the top of search
+    // results when pinnedFirst is off (GitHub #781): keeps pinned hits instant
+    // without pushing recent copies off the first page on broad queries.
+    static constexpr int kSearchPinnedPromoted = 3;
+
     // Indexes into clips() of the entries to list: newest first; a group's
-    // in their order (and "固定"'s first with pinnedFirst); screenshots by
-    // when they were taken.
-    std::vector<int> find(const ClipFilter& filter) const;
+    // in their order (and "固定"'s first with pinnedFirst, or up to
+    // kSearchPinnedPromoted matching "固定" entries first during keyword search);
+    // screenshots by when they were taken. When `pinnedLeading` is non-null,
+    // receives how many leading rows are promoted "固定" entries.
+    std::vector<int> find(const ClipFilter& filter, int* pinnedLeading = nullptr) const;
     // The first nine of All, independent of a window's search or category.
     // Stable entry id (not a model row), or 0 when that slot is empty.
     qint64 quickPasteEntry(int number, bool pinnedFirst) const;

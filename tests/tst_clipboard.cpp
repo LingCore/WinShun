@@ -2343,6 +2343,83 @@ private slots:
         QVERIFY(!isAnsiMisread(date, date, 936));
         QVERIFY(!isAnsiMisread(QString(QChar(0)), u"ab"_s, 936));
     }
+
+    // GitHub #781: when pinnedFirst is off (newest-first browsing), typing a
+    // content query promotes up to kSearchPinnedPromoted matching "固定" items
+    // to the top (note matches first, then pinned rank order) so pinned items
+    // are easy to reach without burying recent copies under broad matches.
+    void searchPromotesPinnedWithinCap()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+
+        const auto addText = [&](const QString& body, qint64 at, const QString& source = u"记事本"_s) {
+            return store.add(text(body, source), at);
+        };
+
+        // Five pinned entries matching "地址", added earlier than the transient copies.
+        const qint64 p1 = addText(u"固定地址1"_s, kStart, u"微信"_s);
+        const qint64 p2 = addText(u"固定地址2"_s, kStart + 1, u"浏览器"_s);
+        const qint64 p3 = addText(u"固定地址3"_s, kStart + 2, u"微信"_s);
+        const qint64 p4 = addText(u"固定地址4"_s, kStart + 3, u"记事本"_s);
+        const qint64 p5 = addText(u"常用条目5"_s, kStart + 4, u"记事本"_s); // matches "地址" via note only
+        // Pin p1..p5 so rank order in "固定" is p5, p4, p3, p2, p1.
+        for (const qint64 id : {p1, p2, p3, p4, p5})
+            store.setGroup(std::span(&id, 1), ClipStore::kPinned);
+        // Move p5 to the bottom of "固定" rank order, then give p5 a note containing "地址":
+        // note-matched pinned entries should still outrank body-only pinned matches.
+        store.moveInGroup(p5, p1);
+        store.setNote(p5, u"公司地址"_s);
+        // Expected pinned rank order now: p4, p3, p2, p1, p5.
+        QCOMPARE(store.groupOrder(ClipStore::kPinned), (std::vector<qint64> {p4, p3, p2, p1, p5}));
+
+        // Newer unpinned entries matching "地址" (newest first: u2, u1).
+        const qint64 u1 = addText(u"临时地址1"_s, kStart + 10, u"微信"_s);
+        const qint64 u2 = addText(u"临时地址2"_s, kStart + 11, u"微信"_s);
+
+        // 1. Empty query with pinnedFirst=false: pure chronological, leading == 0.
+        int leading = -1;
+        QCOMPARE(texts(store, store.find({}, &leading)),
+            (QStringList {u"临时地址2"_s, u"临时地址1"_s, u"常用条目5"_s, u"固定地址4"_s, u"固定地址3"_s, u"固定地址2"_s, u"固定地址1"_s}));
+        QCOMPARE(leading, 0);
+
+        // 2. Source-only query ("@微信") with pinnedFirst=false: pure chronological, leading == 0.
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::All, 0, u"@微信"_s, false}, &leading)),
+            (QStringList {u"临时地址2"_s, u"临时地址1"_s, u"固定地址3"_s, u"固定地址1"_s}));
+        QCOMPARE(leading, 0);
+
+        // 3. Broad keyword query ("地址") with pinnedFirst=false:
+        //    promotes at most kSearchPinnedPromoted (3) pinned items (note-match p5 first, then p4, p3 by rank),
+        //    followed by newest unpinned copies (u2, u1) and remaining pinned matches (p2, p1) in chronological order.
+        QCOMPARE(ClipStore::kSearchPinnedPromoted, 3);
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::All, 0, u"地址"_s, false}, &leading)),
+            (QStringList {u"常用条目5"_s, u"固定地址4"_s, u"固定地址3"_s, u"临时地址2"_s, u"临时地址1"_s, u"固定地址2"_s, u"固定地址1"_s}));
+        QCOMPARE(leading, 3);
+
+        // 4. Narrower query ("地址1") where only 1 pinned item matches: promoted right to row 0.
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::All, 0, u"地址1"_s, false}, &leading)),
+            (QStringList {u"固定地址1"_s, u"临时地址1"_s}));
+        QCOMPARE(leading, 1);
+
+        // 5. Combined source + keyword ("@微信 地址"): promotes matching pinned clips from WeChat.
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::All, 0, u"@微信 地址"_s, false}, &leading)),
+            (QStringList {u"固定地址3"_s, u"固定地址1"_s, u"临时地址2"_s, u"临时地址1"_s}));
+        QCOMPARE(leading, 2);
+
+        // 6. pinnedFirst=true: all 5 pinned matches stay promoted in exact pinned rank order (unchanged).
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::All, 0, u"地址"_s, true}, &leading)),
+            (QStringList {u"固定地址4"_s, u"固定地址3"_s, u"固定地址2"_s, u"固定地址1"_s, u"常用条目5"_s, u"临时地址2"_s, u"临时地址1"_s}));
+        QCOMPARE(leading, 5);
+
+        // 7. Inside "固定" group tab: stays in group rank order, leading == 0 (no divider).
+        QCOMPARE(texts(store, store.find({ClipFilter::Category::Group, ClipStore::kPinned, u"地址"_s, false}, &leading)),
+            (QStringList {u"固定地址4"_s, u"固定地址3"_s, u"固定地址2"_s, u"固定地址1"_s, u"常用条目5"_s}));
+        QCOMPARE(leading, 0);
+
+        Q_UNUSED(u1);
+        Q_UNUSED(u2);
+    }
 };
 
 QTEST_GUILESS_MAIN(ClipboardTest)

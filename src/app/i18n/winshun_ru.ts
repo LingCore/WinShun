@@ -2260,12 +2260,20 @@
         <translation>Без цвета</translation>
     </message>
     <message>
-        <source>固定的排在最前（可拖动调整顺序）。点一下改为全部按时间</source>
-        <translation>Закрепленные в начале (можно перетаскивать). Нажмите для сортировки по времени</translation>
+        <source>取消固定排在最前</source>
+        <translation>Отключить закреплённые в начале</translation>
     </message>
     <message>
-        <source>全部按时间排列。点一下让固定的排在最前</source>
-        <translation>Сортировка по времени. Нажмите, чтобы закрепить важные в начале</translation>
+        <source>固定排在最前</source>
+        <translation>Закреплённые в начале</translation>
+    </message>
+    <message>
+        <source>固定的始终排在最前（可拖动调整顺序）。点一下改为平时按时间</source>
+        <translation>Закреплённые всегда в начале (можно перетаскивать). Нажмите для сортировки по времени без поиска</translation>
+    </message>
+    <message>
+        <source>平时按时间，搜索时固定优先。点一下让平时也固定排在最前</source>
+        <translation>Обычно по времени, при поиске закреплённые вверху. Нажмите, чтобы всегда держать их вверху</translation>
     </message>
     <message>
         <source>新建分组：放进分组的内容不会过期</source>
@@ -16138,12 +16146,12 @@
         <translation>Скопировано. Это окно не вернулось на передний план, нажмите Ctrl+V там</translation>
     </message>
     <message>
-        <source>固定的内容排在最前</source>
-        <translation>Закрепленные элементы вверху</translation>
+        <source>固定的内容始终排在最前</source>
+        <translation>Закреплённые всегда вверху</translation>
     </message>
     <message>
-        <source>全部按时间排列，最新的在前</source>
-        <translation>Все по времени, сначала новые</translation>
+        <source>平时按时间排列，搜索时固定优先</source>
+        <translation>Обычно по времени, при поиске закреплённые вверху</translation>
     </message>
     <message>
         <source>全部</source>

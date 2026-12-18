@@ -349,6 +349,15 @@ bool ClipMatcher::matches(const Clip& clip) const
     return true;
 }
 
+bool ClipMatcher::matchesNote(const Clip& clip) const
+{
+    if (m_terms.isEmpty() || clip.note.isEmpty())
+        return false;
+    qsizetype start = 0;
+    qsizetype length = 0;
+    return std::ranges::any_of(m_terms, [&](const Term& term) { return find(term, clip.note, &start, &length); });
+}
+
 std::vector<ClipSource> clipSources(const std::vector<Clip>& clips)
 {
     std::vector<ClipSource> sources;
@@ -1994,7 +2003,7 @@ qint64 ClipStore::quickPasteEntry(int number, bool pinnedFirst) const
     return m_clips[static_cast<std::size_t>(rows[static_cast<std::size_t>(number - 1)])].id;
 }
 
-std::vector<int> ClipStore::find(const ClipFilter& filter) const
+std::vector<int> ClipStore::find(const ClipFilter& filter, int* pinnedLeading) const
 {
     using Category = ClipFilter::Category;
     const ClipMatcher matcher(filter.query, m_clips);
@@ -2034,6 +2043,9 @@ std::vector<int> ClipStore::find(const ClipFilter& filter) const
     }
     // A group's entries in their own order; with pinnedFirst, those in
     // "固定" so before the rest (newest first, as they are in clips()).
+    // Without pinnedFirst, keyword searches still surface up to
+    // kSearchPinnedPromoted matching "固定" entries (note matches first).
+    int leading = 0;
     const auto rank = [this](int row) { return m_clips[static_cast<std::size_t>(row)].rank; };
     if (filter.screenshots) { // by when taken, newest first; the later id first on a tie
         std::ranges::stable_sort(rows, [this](int a, int b) {
@@ -2048,7 +2060,44 @@ std::vector<int> ClipStore::find(const ClipFilter& filter) const
             return m_clips[static_cast<std::size_t>(row)].group == kPinned;
         });
         std::ranges::stable_sort(rows.begin(), rest.begin(), {}, rank);
+        leading = static_cast<int>(rest.begin() - rows.begin());
+    } else if (matcher.hasTerms()) {
+        std::vector<int> pinned;
+        for (const int row : rows) {
+            if (m_clips[static_cast<std::size_t>(row)].group == kPinned)
+                pinned.push_back(row);
+        }
+        if (!pinned.empty()) {
+            std::ranges::stable_sort(pinned, [&](int a, int b) {
+                const Clip& x = m_clips[static_cast<std::size_t>(a)];
+                const Clip& y = m_clips[static_cast<std::size_t>(b)];
+                const bool xNote = matcher.matchesNote(x);
+                const bool yNote = matcher.matchesNote(y);
+                if (xNote != yNote)
+                    return xNote;
+                return x.rank < y.rank;
+            });
+            const std::size_t promote = std::min<std::size_t>(pinned.size(), kSearchPinnedPromoted);
+            std::vector<int> reordered;
+            reordered.reserve(rows.size());
+            reordered.insert(reordered.end(), pinned.begin(), pinned.begin() + static_cast<std::ptrdiff_t>(promote));
+            const auto promoted = [&](int row) {
+                for (std::size_t k = 0; k < promote; ++k) {
+                    if (pinned[k] == row)
+                        return true;
+                }
+                return false;
+            };
+            for (const int row : rows) {
+                if (!promoted(row))
+                    reordered.push_back(row);
+            }
+            rows = std::move(reordered);
+            leading = static_cast<int>(promote);
+        }
     }
+    if (pinnedLeading)
+        *pinnedLeading = leading;
     return rows;
 }
 

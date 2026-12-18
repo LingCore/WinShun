@@ -439,10 +439,8 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         return drawnFormula(*c) ? c->width / kClipLookScale : 0.0;
     case FormulaHeightRole:
         return drawnFormula(*c) ? c->height / kClipLookScale : 0.0;
-    case AfterPinnedRole: {
-        const Clip* above = at(index.row() - 1);
-        return m_pinnedFirst && c->group != ClipStore::kPinned && above && above->group == ClipStore::kPinned;
-    }
+    case AfterPinnedRole:
+        return m_pinnedLeading > 0 && index.row() == m_pinnedLeading;
     default:
         return {};
     }

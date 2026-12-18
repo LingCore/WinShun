@@ -568,6 +568,31 @@ private slots:
         QVERIFY(!model.data(rowOf(idLink), ClipModel::TitleRole).toString().contains(u"Docs Title"_s));
         QVERIFY(model.data(rowOf(idLink), ClipModel::DetailRole).toString().contains(u"已遮住"_s));
     }
+
+    // GitHub #781: AfterPinnedRole marks only the boundary right after the
+    // promoted leading pinned rows (even when capped and another pinned item
+    // remains in chronological order below).
+    void afterPinnedSeparatorMatchesPromotedLeadingCount()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(1'700'000'000'000ll));
+        for (int i = 1; i <= 4; ++i) {
+            const qint64 id = store.add(text(u"固定条目 %1"_s.arg(i)), 1'700'000'000'000ll + i);
+            store.setGroup(std::span(&id, 1), ClipStore::kPinned);
+        }
+        store.add(text(u"普通条目 1"_s), 1'700'000'000'010ll);
+
+        ClipModel model(&store);
+        int leading = 0;
+        const auto rows = store.find({ClipFilter::Category::All, 0, u"条目"_s, false}, &leading);
+        QCOMPARE(leading, ClipStore::kSearchPinnedPromoted);
+        model.setOrdering(leading, ClipModel::Movable::None);
+        model.setRows(rows, u"条目"_s);
+        QCOMPARE(model.count(), 5);
+        for (int r = 0; r < model.count(); ++r)
+            QCOMPARE(model.data(model.index(r), ClipModel::AfterPinnedRole).toBool(), r == leading);
+    }
 };
 
 QTEST_MAIN(ClipSelectTest)

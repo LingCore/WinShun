@@ -485,6 +485,11 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: height
         height: tabs.metrics.chipHeight + 2
+        Accessible.role: Accessible.Button
+        Accessible.name: tabs.clipboard.pinnedFirst ? qsTr("取消固定排在最前") : qsTr("固定排在最前")
+        Accessible.checkable: true
+        Accessible.checked: tabs.clipboard.pinnedFirst
+        Accessible.onPressAction: tabs.clipboard.pinnedFirst = !tabs.clipboard.pinnedFirst
 
         Hook { // the style's key: "固定的排在最前" on is its checked state
             id: orderKey
@@ -500,8 +505,8 @@ Item {
         }
 
         Glyph {
-            x: Theme.snap((parent.width - width) / 2, Screen.devicePixelRatio) // on whole device pixels
-            y: Theme.snap((parent.height - height) / 2, Screen.devicePixelRatio)
+            x: Theme.snap((parent.width - width) / 2, tabs.dpr) // on whole device pixels
+            y: Theme.snap((parent.height - height) / 2, tabs.dpr)
             glyph: "" // Sort
             size: tabs.metrics.dense ? 18 : 24 // as the header's pin button (RowAction)
             color: orderKey.out("foreground", tabs.clipboard.pinnedFirst ? Theme.accentText : orderArea.containsMouse ? Theme.text : Theme.subtext)
@@ -519,8 +524,8 @@ Item {
 
     HoverTip {
         target: orderArea.containsMouse ? orderChip : null
-        text: tabs.clipboard.pinnedFirst ? qsTr("固定的排在最前（可拖动调整顺序）。点一下改为全部按时间")
-                                         : qsTr("全部按时间排列。点一下让固定的排在最前")
+        text: tabs.clipboard.pinnedFirst ? qsTr("固定的始终排在最前（可拖动调整顺序）。点一下改为平时按时间")
+                                         : qsTr("平时按时间，搜索时固定优先。点一下让平时也固定排在最前")
     }
 
     function ensureVisible(item) {
