@@ -187,12 +187,12 @@ Item {
             hints.instant = true
             hints.shownRows = hints.rows
             hints.corner = hints.blocked(0) && !hints.blocked(1) ? 1 : 0
-            Qt.callLater(() => { hints.instant = false })
+            Qt.callLater(() => { if (hints) hints.instant = false })
         }
     }
     Component.onCompleted: {
         shownRows = rows
-        Qt.callLater(() => { hints.instant = false })
+        Qt.callLater(() => { if (hints) hints.instant = false })
     }
 
     Item {
