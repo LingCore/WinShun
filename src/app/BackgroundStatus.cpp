@@ -107,9 +107,18 @@ std::vector<BackgroundStatus::Task> BackgroundStatus::tasks()
     }
     if (m_index->moving())
         out.push_back({tr("正在搬索引文件夹 %1%").arg(m_movePercent), {}, {}, m_movePercent / 100.0, true});
-    if (m_updater && m_updater->installStage() == u"downloading"_s) {
-        out.push_back({tr("正在下载更新 %1%").arg(qRound(m_updater->installProgress() * 100)), {}, {},
-            m_updater->installProgress(), true});
+    if (m_updater) {
+        const QString stage = m_updater->installStage();
+        if (stage == u"downloading"_s) {
+            out.push_back({tr("正在下载更新 %1%").arg(qRound(m_updater->installProgress() * 100)), {}, {},
+                m_updater->installProgress(), true});
+        } else if (stage == u"verifying"_s) {
+            out.push_back({tr("正在校验更新包"), {}, {}, -1, false});
+        } else if (stage == u"plugins"_s) {
+            out.push_back({tr("正在下载顺带更新的插件"), {}, {}, -1, false});
+        } else if (stage == u"installing"_s) {
+            out.push_back({tr("正在安装更新"), {}, {}, -1, false});
+        }
     }
     if (m_index->saving())
         out.push_back({tr("正在保存索引"), {}, {}, -1, false});

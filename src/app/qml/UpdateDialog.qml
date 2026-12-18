@@ -173,9 +173,10 @@ Item {
                     }
                 }
 
-                Item { // three dots pulsing while checking
+                Item { // three dots pulsing while checking or waiting without a progress bar
                     id: busy
-                    visible: dialog.updater.checking
+                    objectName: "updateBusy"
+                    visible: dialog.updater.checking || (card.newer && card.stage !== "" && card.stage !== "downloading")
                     anchors.verticalCenter: parent.verticalCenter
                     width: 30
                     height: 8
@@ -227,6 +228,7 @@ Item {
             }
 
             Rectangle { // how much is downloaded
+                objectName: "updateProgress"
                 visible: card.newer && card.stage === "downloading"
                 width: parent.width
                 height: 4
@@ -383,9 +385,12 @@ Item {
                         role: "dialog"
                         highlighted: true
                         enabled: !card.newer || card.stage === ""
-                        glyph: card.newer && dialog.updater.scoop && !dialog.updater.scoopRuns ? ""
-                            : card.newer ? "" : "" // Download
-                        text: card.newer ? (dialog.updater.scoop
+                        glyph: card.newer && card.stage === "" && !(dialog.updater.scoop && !dialog.updater.scoopRuns) ? "" : "" // Download
+                        text: card.newer ? (card.stage === "downloading" ? qsTr("正在下载…")
+                                : card.stage === "verifying" ? qsTr("正在校验…")
+                                : card.stage === "plugins" ? qsTr("等待插件…")
+                                : card.stage === "installing" ? qsTr("正在安装…")
+                                : dialog.updater.scoop
                                 ? (dialog.updater.scoopRuns ? qsTr("用 Scoop 更新") : dialog.copied ? qsTr("已复制") : qsTr("复制命令"))
                                 : card.failed ? qsTr("重试")
                                 : dialog.updater.portable ? qsTr("下载并更新") : qsTr("下载并安装"))

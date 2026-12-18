@@ -1211,6 +1211,8 @@ int runSettings(const QStringList& args)
         return finish(window, checkGleaningAnnounce(window, editor, out));
     if (args.contains(u"--update-failed"_s)) // the update dialog after a failed install
         return finish(window, checkUpdateFailed(window, updater, out));
+    if (args.contains(u"--update-stages"_s)) // the update dialog across downloading/verifying/plugins/installing
+        return finish(window, checkUpdateStages(window, updater, out));
     if (args.contains(u"--update-notes"_s)) { // <release-notes.md>: the update dialog as it shows that version
         QFile notes(valueAfter(args, u"--update-notes"));
         if (!notes.open(QIODevice::ReadOnly))

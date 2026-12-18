@@ -14248,6 +14248,22 @@
         <source>下载并安装</source>
         <translation>Скачать и установить</translation>
     </message>
+    <message>
+        <source>正在下载…</source>
+        <translation>Скачивание…</translation>
+    </message>
+    <message>
+        <source>正在校验…</source>
+        <translation>Проверка…</translation>
+    </message>
+    <message>
+        <source>等待插件…</source>
+        <translation>Ожидание плагинов…</translation>
+    </message>
+    <message>
+        <source>正在安装…</source>
+        <translation>Установка…</translation>
+    </message>
 </context>
 <context>
     <name>UserAppsSection</name>
@@ -15831,6 +15847,18 @@
     <message>
         <source>正在下载更新 %1%</source>
         <translation>Скачивание обновления %1%</translation>
+    </message>
+    <message>
+        <source>正在校验更新包</source>
+        <translation>Проверка пакета обновления</translation>
+    </message>
+    <message>
+        <source>正在下载顺带更新的插件</source>
+        <translation>Скачивание обновлений плагинов</translation>
+    </message>
+    <message>
+        <source>正在安装更新</source>
+        <translation>Установка обновления</translation>
     </message>
     <message>
         <source>正在保存索引</source>

@@ -14220,6 +14220,22 @@ Double-click grip: expand/collapse search panel</translation>
         <source>下载并安装</source>
         <translation>Download and install</translation>
     </message>
+    <message>
+        <source>正在下载…</source>
+        <translation>Downloading…</translation>
+    </message>
+    <message>
+        <source>正在校验…</source>
+        <translation>Checking…</translation>
+    </message>
+    <message>
+        <source>等待插件…</source>
+        <translation>Waiting for plugins…</translation>
+    </message>
+    <message>
+        <source>正在安装…</source>
+        <translation>Installing…</translation>
+    </message>
 </context>
 <context>
     <name>UserAppsSection</name>
@@ -15791,6 +15807,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>正在下载更新 %1%</source>
         <translation>Downloading the update %1%</translation>
+    </message>
+    <message>
+        <source>正在校验更新包</source>
+        <translation>Checking the update package</translation>
+    </message>
+    <message>
+        <source>正在下载顺带更新的插件</source>
+        <translation>Downloading plugin updates</translation>
+    </message>
+    <message>
+        <source>正在安装更新</source>
+        <translation>Installing the update</translation>
     </message>
     <message>
         <source>正在保存索引</source>

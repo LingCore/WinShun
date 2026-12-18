@@ -133,6 +133,33 @@ bool deltaAllowed()
     return !qEnvironmentVariableIsSet("WINSHUN_UPDATE_NODELTA");
 }
 
+QString kindName(update::Kind kind)
+{
+    switch (kind) {
+    case update::Kind::AllUsers:
+        return u"all-users"_s;
+    case update::Kind::CurrentUser:
+        return u"current-user"_s;
+    case update::Kind::Portable:
+        return u"portable"_s;
+    case update::Kind::Scoop:
+        return u"scoop"_s;
+    case update::Kind::None:
+        return u"none"_s;
+    }
+    return {};
+}
+
+// Structured lifecycle event for the in-app update: lets a diagnostics bundle
+// distinguish a normal wait for plugin updates from a timeout or failure,
+// without any file paths or personal data.
+void recordInstall(const QString& version, const QString& event, QJsonObject extra = {})
+{
+    extra.insert(u"version"_s, version);
+    extra.insert(u"event"_s, event);
+    diagnostics::record(u"update-install"_s, std::move(extra));
+}
+
 } // namespace
 
 struct Updater::Job {
@@ -177,6 +204,10 @@ Updater::Updater(QObject* parent)
     connect(&m_pluginWait, &QTimer::timeout, this, [this] {
         if (m_stage != Stage::Plugins)
             return;
+        const auto waitMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - m_pluginWaitStarted).count();
+        recordInstall(m_job ? m_job->release.version : QString(), u"plugins-timeout"_s,
+            {{u"wait_ms"_s, static_cast<qint64>(waitMs)}});
         qInfo() << "Update: the plugins were not ready in time, the new version fetches the rest";
         switchOver();
     });
@@ -189,8 +220,13 @@ void Updater::setPluginsPending(std::function<bool()> pending)
 
 void Updater::pluginsReady()
 {
-    if (m_stage == Stage::Plugins)
-        switchOver();
+    if (m_stage != Stage::Plugins)
+        return;
+    const auto waitMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - m_pluginWaitStarted).count();
+    recordInstall(m_job ? m_job->release.version : QString(), u"plugins-ready"_s,
+        {{u"wait_ms"_s, static_cast<qint64>(waitMs)}});
+    switchOver();
 }
 
 void Updater::afterStart()
@@ -553,6 +589,28 @@ void Updater::showFailedForPreview(const QString& version, const QString& notes,
         fail(tr("下载的安装包没有通过检查（已删除），没有安装。请重试。"));
 }
 
+void Updater::showStageForPreview(const QString& version, const QString& notes, const QString& stage)
+{
+    showFoundForPreview(version, notes);
+    m_installProblem.clear();
+    m_progressTimer.stop();
+    m_pluginWait.stop();
+    if (stage == u"downloading"_s) {
+        m_stage = Stage::Downloading;
+        m_total = 10LL << 20;
+        m_received = 4404019; // ~4.2 MB
+    } else if (stage == u"verifying"_s) {
+        m_stage = Stage::Verifying;
+    } else if (stage == u"plugins"_s) {
+        m_stage = Stage::Plugins;
+    } else if (stage == u"installing"_s) {
+        m_stage = Stage::Installing;
+    } else {
+        m_stage = Stage::Idle;
+    }
+    emit installChanged();
+}
+
 void Updater::skip()
 {
     if (!m_release)
@@ -587,6 +645,8 @@ void Updater::setStage(Stage stage)
 
 void Updater::fail(const QString& problem)
 {
+    if (m_job)
+        recordInstall(m_job->release.version, u"failed"_s, {{u"stage"_s, installStage()}, {u"delta"_s, m_job->delta}});
     m_installProblem = problem;
     setStage(Stage::Idle);
 }
@@ -720,6 +780,7 @@ void Updater::cancelInstall()
 {
     if (!m_job || m_stage != Stage::Downloading)
         return;
+    recordInstall(m_job->release.version, u"cancelled"_s, {{u"delta"_s, m_job->delta}});
     m_job->cancel = true;
     m_installProblem.clear();
     setStage(Stage::Idle); // the worker ends by itself and cleans up after it
@@ -868,6 +929,8 @@ void Updater::verified(const std::shared_ptr<Job>& job, const Verdict& verdict)
     }
     // The plugins coming along, when still on their way: one restart for both.
     if (m_pluginsPending && m_pluginsPending()) {
+        m_pluginWaitStarted = std::chrono::steady_clock::now();
+        recordInstall(job->release.version, u"plugins-wait"_s, {{u"delta"_s, job->delta}});
         setStage(Stage::Plugins);
         m_pluginWait.start();
         return;
@@ -881,6 +944,7 @@ void Updater::switchOver()
     const std::shared_ptr<Job> job = m_job;
     if (!job || job->cancel)
         return;
+    recordInstall(job->release.version, u"installing"_s, {{u"kind"_s, kindName(job->kind)}, {u"delta"_s, job->delta}});
     setStage(Stage::Installing);
     if (job->kind == update::Kind::Portable)
         runPortableSwap(job);
@@ -960,6 +1024,7 @@ void Updater::setupEnded(unsigned long exitCode)
 {
     if (!m_job)
         return;
+    recordInstall(m_job->release.version, u"setup-ended"_s, {{u"exit_code"_s, static_cast<qint64>(exitCode)}});
     qWarning() << "Update: Setup ended with" << exitCode << "while this version still runs";
     setPending({});
     m_job->held.close();

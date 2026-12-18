@@ -2978,6 +2978,84 @@ bool checkUpdateFailed(QQuickWindow* window, Updater* updater, const QDir& outpu
     return check.passed;
 }
 
+bool checkUpdateStages(QQuickWindow* window, Updater* updater, const QDir& output)
+{
+    Checks check;
+    const auto wait = [window](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms)
+            turnEvents(5);
+        settle(window);
+    };
+    const QString notes = u"这一版改进了更新等待时的状态反馈，并补齐了插件列表的镜像回退。\n"
+                          u"- 等待插件更新时显示进行中状态\n"
+                          u"- 插件列表在原站不可达时回退镜像对"_s;
+    updater->showStageForPreview(u"9.9.0"_s, notes, u"plugins"_s);
+    QMetaObject::invokeMethod(window, "showUpdateDialog");
+    wait(400);
+    QQuickItem* root = window->contentItem();
+    auto* card = item(root, u"updateCard"_s);
+    auto* text = item(root, u"updateText"_s);
+    auto* busy = item(root, u"updateBusy"_s);
+    auto* progress = item(root, u"updateProgress"_s);
+    auto* skip = item(root, u"updateSkip"_s);
+    auto* later = item(root, u"updateLater"_s);
+    auto* primary = item(root, u"updatePrimary"_s);
+    check(card && text && busy && progress && skip && later && primary, u"the dialog's stage controls are there"_s);
+    if (!card || !text || !busy || !progress || !skip || !later || !primary)
+        return false;
+
+    const auto left = [card](QQuickItem* it) { return it->mapToItem(card, QPointF(0, 0)).x(); };
+    const auto right = [card](QQuickItem* it) { return it->mapToItem(card, QPointF(it->width(), 0)).x(); };
+    const auto top = [card](QQuickItem* it) { return it->mapToItem(card, QPointF(0, 0)).y(); };
+    const qreal margin = 24;
+    struct Case {
+        const char* stage;
+        const char* button;
+        bool expectBusy;
+        bool expectProgress;
+        bool expectLater;
+    };
+    const Case cases[] = {
+        {"downloading", "正在下载…", false, true, true},
+        {"verifying", "正在校验…", true, false, false},
+        {"plugins", "等待插件…", true, false, false},
+        {"installing", "正在安装…", true, false, false},
+    };
+    for (const Case& c : cases) {
+        const QString stage = QString::fromLatin1(c.stage);
+        updater->showStageForPreview(u"9.9.0"_s, notes, stage);
+        wait(200);
+        const QString expectedButton = QCoreApplication::translate("UpdateDialog", c.button);
+        check(!text->property("text").toString().isEmpty(), u"%1: subtitle is shown"_s.arg(stage));
+        check(busy->isVisible() == c.expectBusy, u"%1: busy indicator visibility (%2)"_s.arg(stage).arg(busy->isVisible()));
+        check(progress->isVisible() == c.expectProgress, u"%1: progress bar visibility (%2)"_s.arg(stage).arg(progress->isVisible()));
+        check(later->isVisible() == c.expectLater, u"%1: secondary button visibility (%2)"_s.arg(stage).arg(later->isVisible()));
+        check(!skip->isVisible(), u"%1: skip button is hidden"_s.arg(stage));
+        check(primary->isVisible() && !primary->isEnabled(), u"%1: primary button is shown and disabled"_s.arg(stage));
+        check(primary->property("glyph").toString().isEmpty(), u"%1: primary button hides download glyph"_s.arg(stage));
+        check(primary->property("text").toString() == expectedButton,
+            u"%1: primary button text (%2 vs %3)"_s.arg(stage, primary->property("text").toString(), expectedButton));
+        check(left(primary) >= margin - 0.5 && right(primary) <= card->width() - margin + 0.5,
+            u"%1: primary button stays inside card (%2..%3 of %4)"_s.arg(stage).arg(left(primary)).arg(right(primary)).arg(card->width()));
+        if (c.expectLater) {
+            check(left(later) >= margin - 0.5 && right(later) + 8 <= left(primary) + 0.5 && qAbs(top(later) - top(primary)) < 0.5,
+                u"%1: cancel and primary buttons stay apart on one row"_s.arg(stage));
+        }
+        if (c.expectBusy) {
+            check(right(text) <= left(busy) + 0.5 && right(busy) <= card->width() - margin + 0.5,
+                u"%1: header text clears busy indicator (%2 <= %3)"_s.arg(stage).arg(right(text)).arg(left(busy)));
+        }
+        check(window->grabWindow().save(output.filePath(u"update-stage-%1.png"_s.arg(stage))), u"capture %1"_s.arg(stage));
+    }
+    QFile report(output.filePath(u"update-stages.json"_s));
+    if (!report.open(QIODevice::WriteOnly))
+        return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
 // The row 程序自己的选文件窗口 and what stands behind it (GitHub #272), with
 // a WPF window in another process standing in for a program's own file
 // window (`fixture`: tests/fixtures/wpf-file-window.ps1): 识别窗口 counts

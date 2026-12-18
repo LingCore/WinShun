@@ -12,6 +12,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -153,6 +154,9 @@ public:
     // --preview-settings --update-failed: such a version whose install
     // failed, blocked here or not.
     void showFailedForPreview(const QString& version, const QString& notes, bool blocked);
+    // --preview-settings --update-stages: such a version at one of the
+    // install stages ("downloading", "verifying", "plugins", "installing").
+    void showStageForPreview(const QString& version, const QString& notes, const QString& stage);
 
 signals:
     void changed();
@@ -222,6 +226,7 @@ private:
     std::function<bool()> m_pluginsPending;
     std::function<bool()> m_noticeShowable;
     QTimer m_pluginWait; // kPluginWaitMs, in Stage::Plugins
+    std::chrono::steady_clock::time_point m_pluginWaitStarted {};
     int m_pluginsUpdated = 0;
     QTimer m_reportTimer; // the usage report's hourly look
     bool m_reporting = false; // a report on its way

@@ -4576,6 +4576,40 @@ private slots:
         QVERIFY(!got.trusted && got.list.body.isEmpty());
     }
 
+    // A mirror returned a mismatched pair and GitHub is unreachable: the
+    // coherent copy on CNB still verifies without a second wasted timeout on
+    // the origin's .sig.
+    void fetchSignedFallsBackToCnbPair()
+    {
+        namespace up = ws::plugin::updates;
+        const QString source(gallery::kIndexUrl);
+        const QByteArray good = "{\"schema\":1,\"plugins\":[]}\n";
+        const QByteArray other = "{\"schema\":1,\"plugins\":[],\"generated\":\"2026-01-01T00:00:00Z\"}\n";
+        const QByteArray sigFile = sigFileOf({{u"test-key"_s, kVectorSignature}});
+        const QList<signing::PublicKey> keys {{u"test-key"_s, QByteArray::fromHex(kVectorKey)}};
+
+        int originCalls = 0;
+        int cnbCalls = 0;
+        const gallery::Fetcher web = [&](const QString& url, qint64, const gallery::Progress&) {
+            const bool sig = url.endsWith(u".sig"_s);
+            if (url.startsWith(u"https://github.com/"_s)) {
+                ++originCalls;
+                return gallery::Fetched {0, {}, 12002}; // timeout
+            }
+            if (url.startsWith(u"https://cnb.cool/"_s)) {
+                ++cnbCalls;
+                return gallery::Fetched {200, sig ? sigFile : good, 0};
+            }
+            return gallery::Fetched {200, sig ? sigFile : other, 0}; // stale mirror cache
+        };
+        const up::SignedList got = up::fetchSigned(source, web, keys);
+        QVERIFY2(got.trusted, qPrintable(got.why));
+        QCOMPARE(got.key, u"test-key"_s);
+        QCOMPARE(got.list.body, good);
+        QCOMPARE(originCalls, 1); // list failed on origin: .sig not asked there too
+        QCOMPARE(cnbCalls, 2); // matched list + .sig from CNB
+    }
+
     void uninstallRemovesEverything()
     {
         Fixture f;

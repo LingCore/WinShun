@@ -277,19 +277,36 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
         return out;
     }
     // The pair may come from two moments (a mirror's cache, an upload in
-    // between): both once more, from the origin itself.
+    // between): both once more from a single source (the origin, then any
+    // coherent copy appended after it in listSources, such as CNB's).
     if (web) {
-        const gallery::Fetched list = web(source, gallery::kMaxIndexBytes + 1, {});
-        const gallery::Fetched signature = web(sigSource, signing::kMaxSignatureBytes + 1, {});
-        if (fetchedOk(list, gallery::kMaxIndexBytes) && isList(list.body) && fetchedOk(signature, signing::kMaxSignatureBytes)) {
+        const auto tryPair = [&](const QString& listUrl, const QString& sigUrl) {
+            const gallery::Fetched list = web(listUrl, gallery::kMaxIndexBytes + 1, {});
+            if (!fetchedOk(list, gallery::kMaxIndexBytes) || !isList(list.body))
+                return false;
+            const gallery::Fetched signature = web(sigUrl, signing::kMaxSignatureBytes + 1, {});
+            if (!fetchedOk(signature, signing::kMaxSignatureBytes))
+                return false;
             const signing::Verdict again = signing::verify(list.body, signature.body, keys);
             if (again.ok) {
                 out.list = list;
                 out.trusted = true;
                 out.key = again.key;
-                return out;
+                return true;
             }
             verdict = again;
+            return false;
+        };
+        if (tryPair(source, sigSource))
+            return out;
+        const QStringList listUrls = gallery::listSources(source);
+        const QStringList sigUrls = gallery::listSources(sigSource);
+        const qsizetype originAt = listUrls.indexOf(source);
+        if (originAt >= 0 && listUrls.size() == sigUrls.size()) {
+            for (qsizetype i = originAt + 1; i < listUrls.size(); ++i) {
+                if (tryPair(listUrls[i], sigUrls[i]))
+                    return out;
+            }
         }
     }
     out.why = verdict.why;
