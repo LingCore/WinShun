@@ -41,7 +41,8 @@ constexpr std::size_t kOrderTail = 1024;
 // 5: trigrams of any ASCII characters, spaces and punctuation too; 6: documents' texts;
 // 7: texts shared by documents, segment files v5 (contents ordered by bisection);
 // 8: documents too large for the size limit flagged (kLarge; a 7 is read, its empty documents dirty)
-constexpr std::uint32_t kStateVersion = 8;
+// 9: legacy doc/dot/wps/wpt/xls/xlt/et/ett documents re-read once (RTF/MHTML/Word-XML/Word-95 fixes)
+constexpr std::uint32_t kStateVersion = 9;
 constexpr std::uint32_t kReadableVersion = 7; // the oldest state restore() still reads
 // The text file is rewritten once texts no document has take more than
 // this, and more than the others.
@@ -61,6 +62,18 @@ constexpr std::uint8_t kLarge = 0x10;
 bool isDead(std::uint8_t state) noexcept
 {
     return (state & kBase) == kDead;
+}
+
+bool isLegacyDocExtension(std::string_view name, std::size_t extLength) noexcept
+{
+    if (extLength < 2 || extLength > 3 || extLength > name.size())
+        return false;
+    std::array<char, 3> ext {};
+    const std::size_t start = name.size() - extLength;
+    for (std::size_t i = 0; i < extLength; ++i)
+        ext[i] = static_cast<char>(text::fold(name[start + i]));
+    static constexpr std::array<std::string_view, 8> kLegacy {"doc", "dot", "et", "ett", "wps", "wpt", "xls", "xlt"};
+    return std::ranges::binary_search(kLegacy, std::string_view(ext.data(), extLength));
 }
 
 // Whether a search can go by the document instead of reading the file.
@@ -3323,7 +3336,7 @@ std::vector<char> ContentIndex::serialize(const std::vector<EntryId>& newIds, st
     return b.take();
 }
 
-bool ContentIndex::restore(std::span<const char> data, std::size_t entryCount)
+bool ContentIndex::restore(std::span<const char> data, std::size_t entryCount, const FileIndex* index)
 {
     std::unique_lock lock(m_mutex);
     m_flushed.wait(lock, [&] { return !m_flushing; }); // segment numbers start again from the state's
@@ -3376,6 +3389,17 @@ bool ContentIndex::restore(std::span<const char> data, std::size_t entryCount)
                 // yet: their files are opened again (not read: the size
                 // decides), as when the size limit goes up.
                 m_docState[d] |= kDirty;
+            } else if (version < 9 && !(state & kLarge) && index && m_docEntry[d] < index->slotCount()) {
+                // Legacy .doc/.xls/.wps/.et files saved as RTF, MHTML, Word 2003
+                // XML or Word 6/95 were previously indexed as raw text or empty:
+                // re-extract only those once on upgrade.
+                const EntryScan& e = index->scan(m_docEntry[d]);
+                if (!e.isDeleted() && !(e.flags & EntryFlag::Directory)) {
+                    std::size_t extLen = 0;
+                    const std::string_view nm = index->fileName(e, extLen);
+                    if (isLegacyDocExtension(nm, extLen))
+                        m_docState[d] |= kDirty;
+                }
             }
         }
         const auto pairs = r.get<std::uint32_t>();

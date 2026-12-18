@@ -1830,7 +1830,7 @@ void IndexService::run(std::stop_token stop, Pass pass)
             }
             // Drives that are gone (or hold another disk now) leave the snapshot.
             FileIndex& loaded = *contents->index;
-            m_content->restore(contents->attachment, loaded.slotCount());
+            m_content->restore(contents->attachment, loaded.slotCount(), &loaded);
             contents->attachment = decltype(contents->attachment)();
             if (!m_contentIndexer->enabled())
                 m_content->clear(); // turned off: its files go once the snapshot is saved without it

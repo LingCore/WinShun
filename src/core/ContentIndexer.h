@@ -276,6 +276,7 @@ public:
         QByteArray text; // a document's, packed (ContentIndex::packText)
         std::optional<doctext::DocText> document; // ... and as read, for a search to look through
         bool large = false; // Empty for having more bytes than the limit (a search counts those)
+        extractproto::Status extractStatus = extractproto::Status::Ok; // document only: why Empty (Broken/Unsupported/Encrypted/...)
         unsigned long error = 0; // why it could not be opened (Skipped; Empty for no access)
         // The file's size and last write time (FILETIME ticks) as opened; -1: not opened.
         std::int64_t bytes = -1;

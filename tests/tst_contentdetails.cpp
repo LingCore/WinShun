@@ -1,19 +1,31 @@
 #include "ContentDetails.h"
+#include "ContentIndex.h"
+#include "ContentIndexer.h"
 #include "ContentReport.h"
 #include "ContentScanner.h"
 #include "ContentTable.h"
+#include "DiagnosticLog.h"
+#include "DocExtractor.h"
 #include "ExcelDate.h"
 #include "Extract.h"
+#include "FileIndex.h"
 #include "FileText.h"
 #include "TableProtocol.h"
 #include "platform/ContentReportPrint.h"
 
-#include <QFile>
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QXmlStreamReader>
 #include <miniz.h>
+
+#include <cstring>
+#include <numeric>
+#include <thread>
 
 using namespace Qt::StringLiterals;
 using namespace ws;
@@ -381,6 +393,161 @@ private slots:
         int colItems = 0;
         QCOMPARE(model.formatColumnValues(1, &colItems), u"华东, 上海\n"_s);
         QCOMPARE(colItems, 1);
+    }
+
+    void contentIndexLegacyDocUpgrade()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        FileIndex files;
+        const EntryId root = files.add(kNoEntry, "C:", EntryFlag::Directory | EntryFlag::Root);
+        const EntryId liveDoc = files.add(root, "a.doc", 0);
+        const EntryId emptyDoc = files.add(root, "b.doc", 0);
+        const EntryId largeDoc = files.add(root, "c.doc", 0);
+        const EntryId liveXls = files.add(root, "d.xls", 0);
+        const EntryId liveDocx = files.add(root, "e.docx", 0);
+        const EntryId liveTxt = files.add(root, "f.txt", 0);
+        const EntryId emptyWps = files.add(root, "g.wps", 0);
+
+        ContentIndex index(dir.path());
+        const auto gramsOf = [](const QString& s) { return grams::ofPhrase(s); };
+        QVERIFY(index.add(liveDoc, gramsOf(u"合同"_s), false, 1, 0));
+        QVERIFY(index.add(emptyDoc, {}, true, 2, 0));
+        QVERIFY(index.add(largeDoc, {}, true, 3, 0, {}, true));
+        QVERIFY(index.add(liveXls, gramsOf(u"表格"_s), false, 4, 0));
+        QVERIFY(index.add(liveDocx, gramsOf(u"报告"_s), false, 5, 0));
+        QVERIFY(index.add(liveTxt, gramsOf(u"笔记"_s), false, 6, 0));
+        QVERIFY(index.add(emptyWps, {}, true, 7, 0));
+
+        std::vector<EntryId> ids(files.slotCount());
+        std::iota(ids.begin(), ids.end(), EntryId {0});
+        std::vector<std::uint64_t> segments;
+        std::vector<char> saved = index.serialize(ids, segments);
+        saved[0] = 8; // v8 snapshot saved before the legacy .doc/.xls extractor fixes
+
+        ContentIndex upgraded(dir.path());
+        QVERIFY(upgraded.restore(saved, files.slotCount(), &files));
+        QVERIFY(upgraded.takeChanged());
+        const auto needOf = [](const ContentIndex& ci, EntryId id) {
+            for (const auto& d : ci.documents()) {
+                if (d.entry == id)
+                    return d.need;
+            }
+            return ContentIndex::Need::None;
+        };
+        QCOMPARE(needOf(upgraded, liveDoc), ContentIndex::Need::Read);
+        QCOMPARE(needOf(upgraded, emptyDoc), ContentIndex::Need::Read);
+        QCOMPARE(needOf(upgraded, liveXls), ContentIndex::Need::Read);
+        QCOMPARE(needOf(upgraded, emptyWps), ContentIndex::Need::Read);
+        // Too-large legacy files and unaffected formats stay clean.
+        QCOMPARE(needOf(upgraded, largeDoc), ContentIndex::Need::None);
+        QCOMPARE(needOf(upgraded, liveDocx), ContentIndex::Need::None);
+        QCOMPARE(needOf(upgraded, liveTxt), ContentIndex::Need::None);
+
+        // Once re-saved as v9, restoring again does not dirty anything anew.
+        QVERIFY(upgraded.add(liveDoc, gramsOf(u"合同"_s), false, 1, 0));
+        QVERIFY(upgraded.add(emptyDoc, gramsOf(u"合同"_s), false, 2, 0));
+        QVERIFY(upgraded.add(liveXls, gramsOf(u"表格"_s), false, 4, 0));
+        QVERIFY(upgraded.add(emptyWps, gramsOf(u"文档"_s), false, 7, 0));
+        std::vector<std::uint64_t> segmentsV9;
+        const std::vector<char> savedV9 = upgraded.serialize(ids, segmentsV9);
+        ContentIndex again(dir.path());
+        QVERIFY(again.restore(savedV9, files.slotCount(), &files));
+        QVERIFY(!again.takeChanged());
+        QCOMPARE(needOf(again, liveDoc), ContentIndex::Need::None);
+        QCOMPARE(needOf(again, emptyDoc), ContentIndex::Need::None);
+        QCOMPARE(needOf(again, liveXls), ContentIndex::Need::None);
+        QCOMPARE(needOf(again, emptyWps), ContentIndex::Need::None);
+    }
+
+    void contentIndexerDocumentDiagnostics()
+    {
+        if (!QFile::exists(QString::fromStdWString(DocExtractor::programPath())))
+            QSKIP("WinShunExtract.exe is not built with this preset");
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        diagnostics::initialize(profile.path());
+        const auto disableLog = qScopeGuard([] { diagnostics::initialize({}); });
+
+        const QString rootPath = QDir::toNativeSeparators(tmp.path());
+        const std::string rootName = rootPath.toStdString();
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->add(kNoEntry, rootName, EntryFlag::Directory | EntryFlag::Root);
+        }
+        const auto make = [&](const QString& name, const QByteArray& bytes) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        // One readable RTF .doc, one unsupported binary .doc, one broken CFB .doc (truncated header).
+        const EntryId good = make(u"secret_good_name.doc"_s,
+            QByteArrayLiteral("{\\rtf1\\ansi\\ansicpg936\\pard \\'ba\\'cf\\'cd\\'ac\\par}"));
+        const EntryId unsupported = make(u"secret_unsup_name.doc"_s, QByteArray("\x01\x02\x00\x04 binary", 11));
+        const EntryId broken = make(u"secret_broken_name.doc"_s,
+            QByteArray("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8) + QByteArray(64, '\0'));
+        QVERIFY(good != kNoEntry && unsupported != kNoEntry && broken != kNoEntry);
+
+        {
+            DocExtractor extractor(1, DocExtractor::Priority::Normal);
+            const ContentIndexer::FileText b = ContentIndexer::readFile(
+                QDir::toNativeSeparators(tmp.filePath(u"secret_broken_name.doc"_s)).toStdWString(), 0, {}, &extractor);
+            QCOMPARE(b.outcome, ContentIndexer::Outcome::Empty);
+            QCOMPARE(b.extractStatus, extractproto::Status::Broken);
+            const ContentIndexer::FileText u = ContentIndexer::readFile(
+                QDir::toNativeSeparators(tmp.filePath(u"secret_unsup_name.doc"_s)).toStdWString(), 0, {}, &extractor);
+            QCOMPARE(u.outcome, ContentIndexer::Outcome::Empty);
+            QCOMPARE(u.extractStatus, extractproto::Status::Unsupported);
+        }
+
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [] { return true; };
+        ContentIndexer::Options options;
+        options.extensions = {};
+        options.documents = true;
+        using namespace std::chrono_literals;
+        ContentIndexer indexer(content, source, options, {0ms, 0ms, 1h, 0ms});
+        indexer.wake();
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+        QVERIFY(waitFor([&] {
+            return content->knows(good) && content->knows(unsupported) && content->knows(broken) && !indexer.reading();
+        }));
+        QVERIFY(ws::diagnostics::flush());
+        QJsonObject foundEvent;
+        bool leakedName = false;
+        for (const auto& file : diagnostics::current()->snapshot()) {
+            if (file.bytes.contains("secret_good_name") || file.bytes.contains("secret_unsup_name")
+                || file.bytes.contains("secret_broken_name"))
+                leakedName = true;
+            for (const QByteArray& line : file.bytes.split('\n')) {
+                if (line.trimmed().isEmpty())
+                    continue;
+                const QJsonObject obj = QJsonDocument::fromJson(line).object();
+                if (obj.value(u"event"_s).toString() == u"content-document-outcomes"_s)
+                    foundEvent = obj;
+            }
+        }
+        QVERIFY(!leakedName);
+        QVERIFY(!foundEvent.isEmpty());
+        const QJsonObject details = foundEvent.value(u"details"_s).toObject();
+        QCOMPARE(details.value(u"non_ok"_s).toInt(), 2);
+        const QJsonObject docStats = details.value(u"by_extension"_s).toObject().value(u"doc"_s).toObject();
+        QCOMPARE(docStats.value(u"ok"_s).toInt(), 1);
+        QCOMPARE(docStats.value(u"unsupported"_s).toInt(), 1);
+        QCOMPARE(docStats.value(u"broken"_s).toInt(), 1);
     }
 };
 QTEST_GUILESS_MAIN(ContentDetailsTest)

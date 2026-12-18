@@ -401,7 +401,8 @@ public:
     std::vector<char> serialize(const std::vector<EntryId>& newIds, std::vector<std::uint64_t>& segments) const;
     // State as serialize() wrote it, for a FileIndex of `entryCount` entries
     // numbered like the snapshot. False (and empty) when it does not fit.
-    bool restore(std::span<const char> data, std::size_t entryCount);
+    // When `index` is given, state upgrades can mark only affected extensions dirty.
+    bool restore(std::span<const char> data, std::size_t entryCount, const FileIndex* index = nullptr);
     // Once a snapshot that refers to `saved` is on disk: delete the segment
     // and text files nothing refers to any more.
     void saved(const std::vector<std::uint64_t>& saved);

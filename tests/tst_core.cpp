@@ -18816,6 +18816,7 @@ private slots:
                               "--P1--\r\n"));
         const ContentIndexer::FileText mhtmlIndexed = ContentIndexer::readFile(mhtmlDoc, 0, {}, &extractor);
         QCOMPARE(mhtmlIndexed.outcome, ContentIndexer::Outcome::Indexed);
+        QCOMPARE(mhtmlIndexed.extractStatus, extractproto::Status::Ok);
         QVERIFY(mhtmlIndexed.document && QString::fromStdString(mhtmlIndexed.document->text).contains(u"月度报表"_s));
         QVERIFY(hasAll(mhtmlIndexed.keys, u"月度报表"_s));
         extractor.closeIdle();

@@ -21,6 +21,7 @@
 #include <atomic>
 #include <deque>
 #include <limits>
+#include <map>
 #include <optional>
 #include <QJsonArray>
 
@@ -32,6 +33,83 @@ namespace ws {
 namespace {
 
 constexpr auto kRetryDelay = 1min; // after a pass was cut short
+// Per-extension document extraction outcome counts for a pass (privacy-safe:
+// extension and status counts only, never file names, paths or content).
+class DocumentOutcomes {
+public:
+    static constexpr std::size_t kStatuses = 6; // extractproto::Status: Ok..Failed
+
+    void record(std::wstring_view path, extractproto::Status status)
+    {
+        const std::size_t idx = static_cast<std::size_t>(status);
+        if (idx >= kStatuses)
+            return;
+        std::string ext = extensionOf(path);
+        if (ext.empty())
+            return;
+        std::lock_guard lock(m_mutex);
+        ++m_counts[std::move(ext)][idx];
+    }
+
+    void flush() const
+    {
+        std::map<std::string, std::array<std::uint64_t, kStatuses>> copy;
+        {
+            std::lock_guard lock(m_mutex);
+            copy = m_counts;
+        }
+        if (copy.empty())
+            return;
+        std::uint64_t nonOk = 0;
+        std::uint64_t warnCount = 0;
+        QJsonObject byExt;
+        constexpr std::array<const char*, kStatuses> kNames {
+            "ok", "no_text", "encrypted", "unsupported", "broken", "failed"};
+        for (const auto& [ext, counts] : copy) {
+            QJsonObject entry;
+            for (std::size_t i = 0; i < kStatuses; ++i) {
+                if (counts[i] > 0)
+                    entry[QString::fromLatin1(kNames[i])] = static_cast<qint64>(counts[i]);
+                if (i > 0)
+                    nonOk += counts[i];
+                if (i >= static_cast<std::size_t>(extractproto::Status::Unsupported))
+                    warnCount += counts[i];
+            }
+            byExt[QString::fromLatin1(ext)] = entry;
+        }
+        if (nonOk == 0)
+            return;
+        if (warnCount > 0) {
+            qWarning("WinShun: document extraction skipped %llu unreadable/unsupported file(s) across %d extension(s)",
+                static_cast<unsigned long long>(warnCount), static_cast<int>(byExt.size()));
+        }
+        diagnostics::record(u"content-document-outcomes"_s,
+            {{u"non_ok"_s, static_cast<qint64>(nonOk)}, {u"by_extension"_s, byExt}});
+    }
+
+private:
+    static std::string extensionOf(std::wstring_view path)
+    {
+        const std::size_t dot = path.find_last_of(L".\\/");
+        if (dot == std::wstring_view::npos || path[dot] != L'.')
+            return {};
+        const std::size_t n = path.size() - dot - 1;
+        if (n == 0 || n > 12)
+            return {};
+        std::string out;
+        out.reserve(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const wchar_t c = path[dot + 1 + i];
+            if (c >= 0x80)
+                return {};
+            out.push_back(static_cast<char>(c >= L'A' && c <= L'Z' ? c - L'A' + L'a' : c));
+        }
+        return out;
+    }
+
+    mutable std::mutex m_mutex;
+    std::map<std::string, std::array<std::uint64_t, kStatuses>> m_counts;
+};
 constexpr auto kLookAround = 250ms; // a pass looks at merges due, the power and the user this often
 constexpr std::size_t kMergeAfter = 1024; // files read (by passes or searches) before the segments become one
 constexpr int kHardDiskReads = 2; // files read from one hard disk at once: more would make its heads jump about
@@ -1369,6 +1447,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     std::atomic<bool> full {false};
     std::atomic<std::size_t> added {0};
     Copies copies;
+    DocumentOutcomes docOutcomes;
     std::mutex recentMutex;
     std::mutex gateMutex;
     std::condition_variable gate; // waiting threads may go on, or one has ended
@@ -1530,6 +1609,8 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
             activity.stage("add-to-content-index");
             if (text.outcome == Outcome::Skipped)
                 return true;
+            if (w.document && !text.large)
+                docOutcomes.record(path, text.extractStatus);
             if (!m_content->add(
                     w.entry, text.keys, text.outcome == Outcome::Empty, text.stamp, since, text.text, text.large))
                 return false;
@@ -2030,6 +2111,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     } // joins
     m_content->endReads();
     m_documents.closeIdle(); // their memory back now rather than later
+    docOutcomes.flush();
     if (full.load() || halt.load() || interrupted(stop)) {
         m_waitingForIdle = backForIdle;
         report(backForIdle ? u"content-waiting-for-idle"_s : u"content-interrupted"_s);
@@ -2204,6 +2286,7 @@ ContentIndexer::FileText ContentIndexer::extractDocument(HANDLE file, std::uint6
     DocExtractor::Result read = documents->extract(file, size, cancelled);
     if (read.retry)
         return out;
+    out.extractStatus = read.status;
     out.outcome = Outcome::Empty; // nothing to find: no text, a password, damaged, crashed the reader
     if (read.status != extractproto::Status::Ok)
         return out;
