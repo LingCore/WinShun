@@ -15,10 +15,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtEndian>
 
+#include <limits>
 #include <mutex>
 
 using namespace shunsync;
@@ -511,6 +513,196 @@ private slots:
         QVERIFY(!c.onlineWith(a.id()) && !c.onlineWith(b.id()));
         for (const MemberView& m : a.engine->snapshot().members)
             QVERIFY(m.deviceId != c.id());
+    }
+
+    // #786 #37: clip_files totalBytes saturates instead of wrapping past UINT64_MAX
+    // into auto-prefetch, and the 20-item eviction skips transfers in Pulling stage.
+    void incomingClipFilesOverflowAndPullingEviction()
+    {
+        Device a("A", "书房 PC", "windows", false, 20ull * 1024 * 1024, true);
+        std::string problem;
+        QVERIFY2(a.engine->start(&problem), problem.c_str());
+        const auto parsed = parseInvite(a.engine->invite());
+        QVERIFY(parsed.has_value());
+        const Bytes groupKey = parsed->groupKey;
+        const std::string groupId = groupIdOf(groupKey);
+        const std::string peerId = "aaaaaaaa-1111-4111-8111-111111111111";
+
+        WSADATA wsa {};
+        QCOMPARE(::WSAStartup(MAKEWORD(2, 2), &wsa), 0);
+        const SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        QVERIFY(s != INVALID_SOCKET);
+        const auto closeSock = qScopeGuard([&] {
+            ::closesocket(s);
+            ::WSACleanup();
+        });
+        const DWORD timeoutMs = 8000;
+        ::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof timeoutMs);
+        ::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof timeoutMs);
+        sockaddr_in to {};
+        to.sin_family = AF_INET;
+        to.sin_port = ::htons(a.engine->port());
+        to.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        QCOMPARE(::connect(s, reinterpret_cast<const sockaddr*>(&to), sizeof to), 0);
+
+        const auto sendRaw = [&](const Bytes& payload) -> bool {
+            Bytes framed;
+            putBe32(framed, static_cast<std::uint32_t>(payload.size()));
+            framed += payload;
+            std::size_t off = 0;
+            while (off < framed.size()) {
+                const int n = ::send(s, framed.data() + off, static_cast<int>(framed.size() - off), 0);
+                if (n <= 0)
+                    return false;
+                off += static_cast<std::size_t>(n);
+            }
+            return true;
+        };
+        const auto recvRaw = [&]() -> std::optional<Bytes> {
+            char hdr[4];
+            std::size_t got = 0;
+            while (got < 4) {
+                const int n = ::recv(s, hdr + got, static_cast<int>(4 - got), 0);
+                if (n <= 0)
+                    return std::nullopt;
+                got += static_cast<std::size_t>(n);
+            }
+            const std::uint32_t len = be32(std::string_view(hdr, 4));
+            Bytes body(len, '\0');
+            got = 0;
+            while (got < len) {
+                const int n = ::recv(s, body.data() + got, static_cast<int>(len - got), 0);
+                if (n <= 0)
+                    return std::nullopt;
+                got += static_cast<std::size_t>(n);
+            }
+            return body;
+        };
+
+        // Complete sync handshake.
+        const Bytes priv = randomBytes(32);
+        const Bytes pub = x25519Public(priv);
+        const Bytes nonce = randomBytes(kNonceBytes);
+        QJsonObject hello {
+            {QStringLiteral("type"), QStringLiteral("hello")},
+            {QStringLiteral("proto"), kProtocol},
+            {QStringLiteral("mode"), QStringLiteral("sync")},
+            {QStringLiteral("deviceId"), QString::fromStdString(peerId)},
+            {QStringLiteral("deviceName"), QStringLiteral("Peer")},
+            {QStringLiteral("platform"), QStringLiteral("macos")},
+            {QStringLiteral("groupId"), QString::fromStdString(groupId)},
+            {QStringLiteral("ephPub"), QString::fromStdString(base64(pub))},
+            {QStringLiteral("nonce"), QString::fromStdString(base64(nonce))},
+            {QStringLiteral("listenPort"), 1},
+        };
+        QVERIFY(sendRaw(QJsonDocument(hello).toJson(QJsonDocument::Compact).toStdString()));
+        const auto ackBytes = recvRaw();
+        QVERIFY(ackBytes.has_value());
+        const QJsonObject ack = QJsonDocument::fromJson(QByteArray::fromStdString(*ackBytes)).object();
+        QCOMPARE(ack.value(QStringLiteral("type")).toString(), QStringLiteral("hello_ack"));
+        QCOMPARE(ack.value(QStringLiteral("accepted")).toBool(false), true);
+        const auto serverPub = fromBase64(ack.value(QStringLiteral("ephPub")).toString().toStdString());
+        const auto serverNonce = fromBase64(ack.value(QStringLiteral("nonce")).toString().toStdString());
+        const std::string serverId = ack.value(QStringLiteral("deviceId")).toString().toStdString();
+        QVERIFY(serverPub && serverNonce);
+
+        const Bytes shared = x25519(priv, *serverPub);
+        const Bytes transcript = transcriptOf("sync", nonce, *serverNonce, pub, *serverPub, peerId, serverId);
+        const SyncKeys keys = syncKeys(shared, groupKey, transcript);
+        FrameSealer sealer(keys.c2s);
+        FrameOpener opener(keys.s2c);
+
+        const auto sendSealedJson = [&](const QJsonObject& obj) {
+            Bytes plain(1, static_cast<char>(FrameKind::Json));
+            plain += QJsonDocument(obj).toJson(QJsonDocument::Compact).toStdString();
+            return sendRaw(sealer.seal(plain));
+        };
+        QVERIFY(sendSealedJson({{QStringLiteral("type"), QStringLiteral("auth_finish")},
+            {QStringLiteral("proof"), QString::fromStdString(base64(keys.clientProof))}}));
+        const auto okSealed = recvRaw();
+        QVERIFY(okSealed.has_value());
+        const auto okPlain = opener.open(*okSealed);
+        QVERIFY(okPlain.has_value());
+        const QJsonObject okJson = QJsonDocument::fromJson(QByteArray::fromStdString(okPlain->substr(1))).object();
+        QCOMPARE(okJson.value(QStringLiteral("type")).toString(), QStringLiteral("auth_ok"));
+
+        // 1. Overflow check: 4 * 2^62 wraps to 0 mod 2^64 without saturation,
+        //    which would erroneously trigger auto-prefetch (<= 20 MB).
+        const QString overflowTid = QStringLiteral("11111111-1111-4111-8111-111111111111");
+        const double quarterWrap = static_cast<double>(1ULL << 62);
+        QJsonArray hugeEntries;
+        for (int i = 0; i < 4; ++i) {
+            hugeEntries.append(QJsonObject {
+                {QStringLiteral("index"), i},
+                {QStringLiteral("relativePath"), QStringLiteral("huge-%1.bin").arg(i)},
+                {QStringLiteral("isDirectory"), false},
+                {QStringLiteral("size"), quarterWrap},
+                {QStringLiteral("modifiedMs"), 1000},
+            });
+        }
+        QVERIFY(sendSealedJson({
+            {QStringLiteral("type"), QStringLiteral("clip_files")},
+            {QStringLiteral("eventId"), QStringLiteral("evt-overflow")},
+            {QStringLiteral("originDeviceId"), QString::fromStdString(peerId)},
+            {QStringLiteral("originDeviceName"), QStringLiteral("Peer")},
+            {QStringLiteral("transferId"), overflowTid},
+            {QStringLiteral("timestampMs"), 50000},
+            {QStringLiteral("entries"), hugeEntries},
+        }));
+
+        auto findFile = [&](const std::string& tid) -> std::optional<FilesView> {
+            for (const FilesView& fv : a.engine->snapshot().files) {
+                if (fv.transferId == tid)
+                    return fv;
+            }
+            return std::nullopt;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(findFile(overflowTid.toStdString()).has_value(), 5000);
+        const FilesView overflowView = *findFile(overflowTid.toStdString());
+        QCOMPARE(overflowView.totalBytes, std::numeric_limits<std::uint64_t>::max());
+        QVERIFY(overflowView.stage == FilesView::Stage::Offered);
+
+        // 2. Eviction check: start pulling the oldest transfer (ts=1000), then
+        //    send 21 newer non-auto-prefetched transfers (ts=2000..22000).
+        //    The Pulling transfer must survive eviction while ts=2000 is evicted.
+        const auto makeClipFiles = [&](const QString& tid, const QString& eid, qint64 ts) {
+            return QJsonObject {
+                {QStringLiteral("type"), QStringLiteral("clip_files")},
+                {QStringLiteral("eventId"), eid},
+                {QStringLiteral("originDeviceId"), QString::fromStdString(peerId)},
+                {QStringLiteral("originDeviceName"), QStringLiteral("Peer")},
+                {QStringLiteral("transferId"), tid},
+                {QStringLiteral("timestampMs"), ts},
+                {QStringLiteral("entries"), QJsonArray {QJsonObject {
+                    {QStringLiteral("index"), 0},
+                    {QStringLiteral("relativePath"), QStringLiteral("big.bin")},
+                    {QStringLiteral("isDirectory"), false},
+                    {QStringLiteral("size"), 50.0 * 1024 * 1024}, // > 20 MB prefetch
+                    {QStringLiteral("modifiedMs"), ts},
+                }}},
+            };
+        };
+        const QString pullingTid = QStringLiteral("22222222-2222-4222-8222-222222222222");
+        QVERIFY(sendSealedJson(makeClipFiles(pullingTid, QStringLiteral("evt-pulling"), 1000)));
+        QTRY_VERIFY_WITH_TIMEOUT(findFile(pullingTid.toStdString()).has_value(), 5000);
+        a.engine->pullFiles(pullingTid.toStdString(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(findFile(pullingTid.toStdString())
+            && findFile(pullingTid.toStdString())->stage == FilesView::Stage::Pulling, 5000);
+
+        QString oldestIdleTid;
+        QString lastTid;
+        for (int i = 1; i <= 21; ++i) {
+            const QString tid = QStringLiteral("33333333-3333-4333-8333-%1").arg(i, 12, 10, QLatin1Char('0'));
+            if (i == 1)
+                oldestIdleTid = tid;
+            lastTid = tid;
+            QVERIFY(sendSealedJson(makeClipFiles(tid, QStringLiteral("evt-evict-%1").arg(i), 1000 + i * 1000)));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(findFile(lastTid.toStdString()).has_value(), 5000);
+        const auto pullingAfter = findFile(pullingTid.toStdString());
+        QVERIFY(pullingAfter.has_value());
+        QVERIFY(pullingAfter->stage == FilesView::Stage::Pulling);
+        QVERIFY(!findFile(oldestIdleTid.toStdString()).has_value());
     }
 };
 

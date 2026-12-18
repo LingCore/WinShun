@@ -1551,6 +1551,32 @@ private slots:
         QVERIFY(QFileInfo(second).isFile());
         QVERIFY(QDir(folder + u"/kept"_s).exists());
         QCOMPARE(dropOldCopies(dir.filePath(u"never-made"_s), 0), 0);
+
+        // #786 #11: stageFileCopy isolates copied file from cache deletion (e.g. clothesline takeDown).
+        const QString cacheDir = dir.filePath(u"line-cache"_s);
+        QVERIFY(QDir().mkpath(cacheDir));
+        const QString cachePng = cacheDir + u"/card-1.png"_s;
+        QVERIFY(m_image.save(cachePng, "PNG"));
+        const QString staged = stageFileCopy(cachePng, folder);
+        QVERIFY(QFileInfo(staged).isFile());
+        QVERIFY(QFile::remove(cachePng));
+        QVERIFY(QFileInfo(staged).isFile());
+        QCOMPARE(QImageReader(staged).size(), m_image.size());
+    }
+
+    // #786 #15: ClipboardWatcher::readPlainText reads CF_UNICODETEXT off the GUI thread and preserves \r\n.
+    void watcherReadPlainTextPreservesCrLf()
+    {
+        const QString crlf = u"line1\r\nline2\r\nline3"_s;
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(crlf)}});
+        ClipboardWatcher watcher({}, {});
+        std::promise<std::optional<QString>> promise;
+        auto future = promise.get_future();
+        watcher.readPlainText([&](std::optional<QString> text) { promise.set_value(std::move(text)); });
+        QTRY_VERIFY_WITH_TIMEOUT(future.wait_for(0ms) == std::future_status::ready, 3000);
+        const auto got = future.get();
+        QVERIFY(got.has_value());
+        QCOMPARE(*got, crlf);
     }
 };
 

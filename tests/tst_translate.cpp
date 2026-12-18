@@ -2549,44 +2549,88 @@ bank,[bæŋk],"n. a financial institution\nn. land beside a river","n. 银行\n[
         QCOMPARE(QString::fromStdString(tr::emptyRow("hi", false).title), QString::fromUtf8("No translation came back"));
     }
 
-    void httpRejectsCrlfInAuthorizationAndBlocksAuthRedirect()
+    void httpRejectsCrlfInAuthorizationAndSafeRedirects()
     {
         const tr::Response crlf = tr::post("http://127.0.0.1:1/v1", "{}", "Bearer ok\r\nX-Evil: 1", 2000);
         QCOMPARE(crlf.error, DWORD(ERROR_INVALID_PARAMETER));
 
         QTcpServer trap;
         QVERIFY(trap.listen(QHostAddress::LocalHost));
-        bool trapHit = false;
+        QByteArray trapReq;
         QObject::connect(&trap, &QTcpServer::newConnection, &trap, [&] {
             while (QTcpSocket* s = trap.nextPendingConnection()) {
-                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trapHit] {
-                    trapHit = true;
-                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
-                    s->disconnectFromHost();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trapReq] {
+                    trapReq += s->readAll();
+                    if (trapReq.contains("\r\n\r\n")) {
+                        s->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nFILE");
+                        s->disconnectFromHost();
+                    }
                 });
                 QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
             }
         });
         QTcpServer redirector;
         QVERIFY(redirector.listen(QHostAddress::LocalHost));
+        QByteArray sameReq;
         QObject::connect(&redirector, &QTcpServer::newConnection, &redirector, [&] {
             while (QTcpSocket* s = redirector.nextPendingConnection()) {
-                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trap] {
-                    const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/steal";
-                    s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf, &trap, &sameReq] {
+                    *buf += s->readAll();
+                    if (!buf->contains("\r\n\r\n"))
+                        return;
+                    if (buf->startsWith("POST /v1-cross")) {
+                        const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/steal";
+                        s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    } else if (buf->startsWith("POST /v1-same")) {
+                        s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /v1-final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    } else if (buf->startsWith("POST /v1-final")) {
+                        sameReq = *buf;
+                        s->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    } else if (buf->startsWith("GET /model")) {
+                        const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/cdn";
+                        s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    }
                     s->disconnectFromHost();
                 });
                 QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
             }
         });
-        auto fut = std::async(std::launch::async, [&] {
-            return tr::post("http://LOCALHOST:" + std::to_string(redirector.serverPort()) + "/v1", "{}", "Bearer key", 5000);
+        // 1) Cross-origin POST 307: blocked, API key never sent to trap.
+        auto fut1 = std::async(std::launch::async, [&] {
+            return tr::post("http://LOCALHOST:" + std::to_string(redirector.serverPort()) + "/v1-cross", "{}", "Bearer key", 5000);
         });
-        QVERIFY(QTest::qWaitFor([&] { return fut.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 6000));
-        const tr::Response r = fut.get();
-        QCOMPARE(r.error, DWORD(0));
-        QCOMPARE(r.status, DWORD(302));
-        QVERIFY(!trapHit);
+        QVERIFY(QTest::qWaitFor([&] { return fut1.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 6000));
+        const tr::Response r1 = fut1.get();
+        QCOMPARE(r1.error, DWORD(0));
+        QCOMPARE(r1.status, DWORD(307));
+        QVERIFY(trapReq.isEmpty());
+
+        // 2) Same-origin POST 307: follows and keeps Authorization.
+        auto fut2 = std::async(std::launch::async, [&] {
+            return tr::post("http://LOCALHOST:" + std::to_string(redirector.serverPort()) + "/v1-same", "{}", "Bearer key", 5000);
+        });
+        QVERIFY(QTest::qWaitFor([&] { return fut2.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 6000));
+        const tr::Response r2 = fut2.get();
+        QCOMPARE(r2.error, DWORD(0));
+        QCOMPARE(r2.status, DWORD(200));
+        QVERIFY(sameReq.contains("Authorization: Bearer key"));
+
+        // 3) Cross-origin GET 302 (model download): follows cleanly.
+        std::string downloaded;
+        auto fut3 = std::async(std::launch::async, [&] {
+            return tr::get("http://127.0.0.1:" + std::to_string(redirector.serverPort()) + "/model", 5000, nullptr,
+                [&](std::string_view chunk) {
+                    downloaded.append(chunk);
+                    return true;
+                });
+        });
+        QVERIFY(QTest::qWaitFor([&] { return fut3.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 6000));
+        const tr::Response r3 = fut3.get();
+        QCOMPARE(r3.error, DWORD(0));
+        QCOMPARE(r3.status, DWORD(200));
+        QCOMPARE(downloaded, std::string("FILE"));
+        QVERIFY(!trapReq.contains("Authorization"));
     }
 };
 

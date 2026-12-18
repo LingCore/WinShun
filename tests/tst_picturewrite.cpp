@@ -1,4 +1,5 @@
 #include "Extract.h"
+#include "Hdr.h"
 #include "PictureFile.h"
 #include "PictureWrite.h"
 
@@ -343,15 +344,76 @@ private slots:
             }
         }
 
-        // 5) Read-only PDF target is never corrupted on failed overwrite.
+        // 5) Read-only PDF target is never corrupted on failed overwrite and reports permission reason (#786 #2).
         const std::wstring wPdf = QDir::toNativeSeparators(pdfPath).toStdWString();
         QVERIFY(::SetFileAttributesW(wPdf.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
         const auto restoreWritable = qScopeGuard([&] { ::SetFileAttributesW(wPdf.c_str(), FILE_ATTRIBUTE_NORMAL); });
-        QVERIFY(!writeImageFile(gray, pdfPath).isEmpty());
+        const QString pdfErr = writeImageFile(gray, pdfPath);
+        QVERIFY2(pdfErr.contains(u"只读或没有写入权限"_s), qPrintable(pdfErr));
         {
             QFile f(pdfPath);
             QVERIFY(f.open(QIODevice::ReadOnly));
             QCOMPARE(f.readAll(), bytes);
+        }
+    }
+
+    // #786 #2, #3, #4: PNG/JPEG write errors preserve real Win32 reason, HDR tone-mapping
+    // handles Inf/NaN without black spots or brightness crush, and failed writeJxr keeps old file.
+    void hdrInfNanAndAtomicJxrAndWriteErrors()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // #2: Read-only PNG and JPEG targets report permission error instead of generic failure.
+        QImage sample(8, 8, QImage::Format_RGB32);
+        sample.fill(QColor(40, 120, 200));
+        for (const QString& name : {u"ro.png"_s, u"ro.jpg"_s}) {
+            const QString p = dir.filePath(name);
+            QCOMPARE(writeImageFile(sample, p), QString());
+            const std::wstring wp = QDir::toNativeSeparators(p).toStdWString();
+            QVERIFY(::SetFileAttributesW(wp.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+            const auto restore = qScopeGuard([&] { ::SetFileAttributesW(wp.c_str(), FILE_ATTRIBUTE_NORMAL); });
+            const QString err = writeImageFile(sample, p);
+            QVERIFY2(err.contains(u"只读或没有写入权限"_s), qPrintable(err));
+        }
+
+        // #3: FP16 +Inf (0x7C00), -Inf (0xFC00), NaN (0x7E00), and normal 0.5 (0x3800).
+        constexpr std::uint16_t kPosInf = 0x7C00;
+        constexpr std::uint16_t kNegInf = 0xFC00;
+        constexpr std::uint16_t kNaN = 0x7E00;
+        constexpr std::uint16_t kHalf = 0x3800; // 0.5 linear
+        constexpr std::uint16_t kOne = 0x3C00;  // 1.0 alpha
+        const std::uint16_t row[4 * 4] {
+            kPosInf, kPosInf, kPosInf, kOne,
+            kNaN,    kNaN,    kNaN,    kOne,
+            kNegInf, kPosInf, kNaN,    kOne,
+            kHalf,   kHalf,   kHalf,   kOne,
+        };
+        const QImage sdr = mapScRgbToSdr(row, 4, 1, sizeof(row), 80.0);
+        QCOMPARE(sdr.size(), QSize(4, 1));
+        QCOMPARE(sdr.pixelColor(0, 0), QColor(255, 255, 255)); // +Inf -> white
+        QCOMPARE(sdr.pixelColor(1, 0), QColor(0, 0, 0));       // NaN -> black
+        QCOMPARE(sdr.pixelColor(2, 0), QColor(0, 255, 0));     // (-Inf, +Inf, NaN) -> saturated green
+        // Normal 0.5 linear at 80 nits -> sRGB ~188 (must not be crushed by +Inf pixel!).
+        QVERIFY2(qRed(sdr.pixel(3, 0)) >= 180 && qRed(sdr.pixel(3, 0)) <= 195,
+            qPrintable(QString::number(qRed(sdr.pixel(3, 0)))));
+
+        // #4: writeJxr failure (read-only target) leaves pre-existing .jxr intact.
+        const QString jxr = dir.filePath(u"existing.jxr"_s);
+        {
+            QFile f(jxr);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("PREVIOUS-HDR-DATA");
+        }
+        const std::wstring wJxr = QDir::toNativeSeparators(jxr).toStdWString();
+        QVERIFY(::SetFileAttributesW(wJxr.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+        const auto restoreJxr = qScopeGuard([&] { ::SetFileAttributesW(wJxr.c_str(), FILE_ATTRIBUTE_NORMAL); });
+        const HdrPixels hdr = HdrPixels::fromScRgb(row, 4, 1, sizeof(row), 80.0);
+        QVERIFY(!writeJxr(jxr, hdr));
+        {
+            QFile f(jxr);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("PREVIOUS-HDR-DATA"));
         }
     }
 };

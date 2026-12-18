@@ -856,7 +856,7 @@ private slots:
         QTRY_COMPARE(links.process.state(), QProcess::NotRunning);
     }
 
-    void githubApiRequiresHttpsOutsideLoopbackAndNoAuthRedirect()
+    void githubApiRequiresHttpsOutsideLoopbackAndSafeRedirect()
     {
         cb::Settings insecure;
         insecure.githubRepo = "me/backups";
@@ -869,41 +869,86 @@ private slots:
         QVERIFY(!out.ok());
         QVERIFY(out.error.find("https://") != std::string::npos);
 
-        // Redirect with Authorization must not be followed automatically.
-        QTcpServer trap;
-        QVERIFY(trap.listen(QHostAddress::LocalHost));
-        bool trapHit = false;
-        QObject::connect(&trap, &QTcpServer::newConnection, &trap, [&] {
-            while (QTcpSocket* s = trap.nextPendingConnection()) {
-                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trapHit] {
-                    trapHit = true;
-                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        // 1) Cross-origin GET 302 (e.g. AList -> CDN): follows redirect AND strips Authorization.
+        QTcpServer cdn;
+        QVERIFY(cdn.listen(QHostAddress::LocalHost));
+        QByteArray cdnRequest;
+        QObject::connect(&cdn, &QTcpServer::newConnection, &cdn, [&] {
+            while (QTcpSocket* s = cdn.nextPendingConnection()) {
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &cdnRequest] {
+                    cdnRequest += s->readAll();
+                    if (cdnRequest.contains("\r\n\r\n")) {
+                        s->write("HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nPAYLOAD");
+                        s->disconnectFromHost();
+                    }
+                });
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+        QTcpServer origin;
+        QVERIFY(origin.listen(QHostAddress::LocalHost));
+        QByteArray sameOriginFinalReq;
+        QObject::connect(&origin, &QTcpServer::newConnection, &origin, [&] {
+            while (QTcpSocket* s = origin.nextPendingConnection()) {
+                auto buf = std::make_shared<QByteArray>();
+                QObject::connect(s, &QTcpSocket::readyRead, s, [s, buf, &cdn, &sameOriginFinalReq] {
+                    *buf += s->readAll();
+                    if (!buf->contains("\r\n\r\n"))
+                        return;
+                    if (buf->startsWith("GET /download")) {
+                        const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(cdn.serverPort()) + "/blob";
+                        s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    } else if (buf->startsWith("PUT /cross")) {
+                        const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(cdn.serverPort()) + "/steal";
+                        s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    } else if (buf->startsWith("PUT /same-old")) {
+                        s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /same-new\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    } else if (buf->startsWith("PUT /same-new")) {
+                        sameOriginFinalReq = *buf;
+                        s->write("HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                    }
                     s->disconnectFromHost();
                 });
                 QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
             }
         });
-        QTcpServer redirector;
-        QVERIFY(redirector.listen(QHostAddress::LocalHost));
-        QObject::connect(&redirector, &QTcpServer::newConnection, &redirector, [&] {
-            while (QTcpSocket* s = redirector.nextPendingConnection()) {
-                QObject::connect(s, &QTcpSocket::readyRead, s, [s, &trap] {
-                    const QByteArray loc = "http://127.0.0.1:" + QByteArray::number(trap.serverPort()) + "/steal";
-                    s->write("HTTP/1.1 302 Found\r\nLocation: " + loc + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                    s->disconnectFromHost();
-                });
-                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-            }
-        });
-        cb::Request req;
-        req.method = "GET";
-        req.url = "http://127.0.0.1:" + std::to_string(redirector.serverPort()) + "/repos/me/backups";
-        req.headers["Authorization"] = "Bearer secret-token";
-        req.budgetMs = 5000;
-        const cb::Response r = away([&] { return cb::send(req); });
-        QCOMPARE(r.error, DWORD(0));
-        QCOMPARE(r.status, DWORD(302));
-        QVERIFY(!trapHit);
+
+        cb::Request getReq;
+        getReq.method = "GET";
+        getReq.url = "http://127.0.0.1:" + std::to_string(origin.serverPort()) + "/download";
+        getReq.headers["Authorization"] = "Bearer secret-token";
+        getReq.budgetMs = 5000;
+        const cb::Response got = away([&] { return cb::send(getReq); });
+        QCOMPARE(got.error, DWORD(0));
+        QCOMPARE(got.status, DWORD(200));
+        QCOMPARE(got.body, std::string("PAYLOAD"));
+        QVERIFY(!cdnRequest.contains("Authorization"));
+        QVERIFY(!cdnRequest.contains("secret-token"));
+
+        // 2) Cross-origin PUT 307: must NOT follow to another host.
+        cdnRequest.clear();
+        cb::Request putCross;
+        putCross.method = "PUT";
+        putCross.url = "http://127.0.0.1:" + std::to_string(origin.serverPort()) + "/cross";
+        putCross.headers["Authorization"] = "Bearer secret-token";
+        putCross.body = "data";
+        putCross.budgetMs = 5000;
+        const cb::Response crossRes = away([&] { return cb::send(putCross); });
+        QCOMPARE(crossRes.error, DWORD(0));
+        QCOMPARE(crossRes.status, DWORD(307));
+        QVERIFY(cdnRequest.isEmpty());
+
+        // 3) Same-origin PUT 307: follows and keeps Authorization.
+        cb::Request putSame;
+        putSame.method = "PUT";
+        putSame.url = "http://127.0.0.1:" + std::to_string(origin.serverPort()) + "/same-old";
+        putSame.headers["Authorization"] = "Bearer secret-token";
+        putSame.body = "data";
+        putSame.budgetMs = 5000;
+        const cb::Response sameRes = away([&] { return cb::send(putSame); });
+        QCOMPARE(sameRes.error, DWORD(0));
+        QCOMPARE(sameRes.status, DWORD(201));
+        QVERIFY(sameOriginFinalReq.contains("Authorization: Bearer secret-token"));
     }
 };
 

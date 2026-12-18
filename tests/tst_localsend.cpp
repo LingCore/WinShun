@@ -48,6 +48,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace localsend;
@@ -2487,6 +2488,78 @@ private slots:
         QCOMPARE(static_cast<int>(sent->kind), static_cast<int>(SendOutcome::Kind::TextSent));
         // And there it stays.
         QCOMPARE(m_receiver->listen(loopback, port, true), port);
+    }
+
+    // #786 #36: TlsChannel::receiveMore() caps buffered incomplete TLS bytes (256 KiB)
+    // so a malicious peer cannot cause unbounded memory growth during handshake.
+    void tlsHandshakeCapsIncompleteInput()
+    {
+        const SOCKET listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        QVERIFY(listener != INVALID_SOCKET);
+        sockaddr_in addr {};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        QCOMPARE(::bind(listener, reinterpret_cast<const sockaddr*>(&addr), sizeof addr), 0);
+        QCOMPARE(::listen(listener, 1), 0);
+        int addrLen = sizeof addr;
+        QCOMPARE(::getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &addrLen), 0);
+
+        const SOCKET client = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        QVERIFY(client != INVALID_SOCKET);
+        QCOMPARE(::connect(client, reinterpret_cast<const sockaddr*>(&addr), sizeof addr), 0);
+        const SOCKET server = ::accept(listener, nullptr, nullptr);
+        ::closesocket(listener);
+        QVERIFY(server != INVALID_SOCKET);
+
+        const DWORD timeoutMs = 4000;
+        ::setsockopt(server, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof timeoutMs);
+        ::setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof timeoutMs);
+
+        std::atomic_bool stop {false};
+        std::thread feeder([client, &stop] {
+            // Fragment a 327,680-byte ClientHello (> 256 KiB cap) across 16 KiB TLS records
+            // so Schannel returns SEC_E_INCOMPLETE_MESSAGE until the buffer cap stops it.
+            constexpr int kPayload = 16384;
+            std::string first(5 + kPayload, '\0');
+            first[0] = 0x16; // Handshake
+            first[1] = 0x03;
+            first[2] = 0x01;
+            first[3] = 0x40;
+            first[4] = 0x00;
+            first[5] = 0x01; // ClientHello
+            first[6] = 0x05; // 0x050000 = 327,680 bytes
+            first[7] = 0x00;
+            first[8] = 0x00;
+            if (::send(client, first.data(), static_cast<int>(first.size()), 0) <= 0)
+                return;
+            std::string cont(5 + kPayload, '\0');
+            cont[0] = 0x16;
+            cont[1] = 0x03;
+            cont[2] = 0x01;
+            cont[3] = 0x40;
+            cont[4] = 0x00;
+            for (int i = 0; i < 20 && !stop.load(); ++i) {
+                if (::send(client, cont.data(), static_cast<int>(cont.size()), 0) <= 0)
+                    break;
+            }
+            // Wait briefly so handshake failure is caused by the buffer cap, not EOF.
+            for (int i = 0; i < 40 && !stop.load(); ++i)
+                std::this_thread::sleep_for(50ms);
+        });
+
+        QElapsedTimer elapsed;
+        elapsed.start();
+        TlsChannel tls(server, *m_serverCredentials);
+        std::string error;
+        const bool ok = tls.handshake(&error);
+        stop.store(true);
+        ::closesocket(server);
+        ::closesocket(client);
+        feeder.join();
+
+        QVERIFY(!ok);
+        QVERIFY2(elapsed.elapsed() < 2500, std::to_string(elapsed.elapsed()).c_str());
     }
 };
 

@@ -1,7 +1,13 @@
 #include "NameSearch.h"
 #include "Query.h"
 #include "AppCatalog.h"
+#include "IndexService.h"
+#include "SearchEngine.h"
 
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <algorithm>
 
@@ -399,6 +405,52 @@ private slots:
         QCOMPARE(driveSuffix.terms.size(), std::size_t(2));
         QVERIFY(NameMatcher(driveSuffix).matchPath(u"D:\\sub\\readme.md"_s, false) >= 0);
         QVERIFY(NameMatcher(driveSuffix).matchPath(u"D:\\sub\\readme.md.bak"_s, false) < 0);
+    }
+
+    // #786 #26: empty-query recent list must not filter out folders whose names
+    // match file-only excludedTypes (e.g. "project.bak") or excludedFileNames ("~$*").
+    void recentFoldersBypassFileExclusions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folderBak = QDir::toNativeSeparators(dir.filePath(u"project.bak"_s));
+        const QString folderTilde = QDir::toNativeSeparators(dir.filePath(u"~$backup"_s));
+        const QString fileBak = QDir::toNativeSeparators(dir.filePath(u"notes.bak"_s));
+        const QString fileTilde = QDir::toNativeSeparators(dir.filePath(u"~$doc.docx"_s));
+        const QString fileKeep = QDir::toNativeSeparators(dir.filePath(u"keep.txt"_s));
+        QVERIFY(QDir().mkpath(folderBak));
+        QVERIFY(QDir().mkpath(folderTilde));
+        for (const QString& file : {fileBak, fileTilde, fileKeep}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        }
+
+        IndexService index(dir.filePath(u"index"_s), IndexService::Options {});
+        SearchEngine engine(&index);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        SearchEngine::Request req;
+        req.scope = Scope::All;
+        req.startList = StartList::Opened;
+        req.apps = false;
+        req.places = false;
+        req.favoritesOnStart = false;
+        req.recentItems = 10;
+        req.excludedTypes = {u"bak"_s};
+        req.excludedFileNames = {u"~$*"_s};
+        req.history = {folderBak, folderTilde, fileBak, fileTilde, fileKeep};
+        engine.submit(req);
+        QVERIFY(spy.wait(5000));
+
+        const auto results = spy.first().at(1).value<SearchResults>();
+        QStringList returned;
+        for (const SearchResult& r : results)
+            returned.push_back(QDir::toNativeSeparators(r.path));
+        QVERIFY2(returned.contains(folderBak, Qt::CaseInsensitive), qPrintable(returned.join(u", "_s)));
+        QVERIFY2(returned.contains(folderTilde, Qt::CaseInsensitive), qPrintable(returned.join(u", "_s)));
+        QVERIFY2(returned.contains(fileKeep, Qt::CaseInsensitive), qPrintable(returned.join(u", "_s)));
+        QVERIFY2(!returned.contains(fileBak, Qt::CaseInsensitive), qPrintable(returned.join(u", "_s)));
+        QVERIFY2(!returned.contains(fileTilde, Qt::CaseInsensitive), qPrintable(returned.join(u", "_s)));
     }
 };
 
