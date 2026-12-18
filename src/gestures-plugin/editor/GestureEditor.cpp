@@ -527,6 +527,7 @@ void GestureEditor::useSample()
     add("R", gestures::keysAction(L"Ctrl+Shift+Z"), {L"photoshop.exe"});
     add("DR", gestures::Action {}, {L"photoshop.exe"});
     add(gestures::kWheelUp.data(), gestures::keysAction(L"Ctrl+="), {L"photoshop.exe"});
+    add("ctrl:wheel:up", gestures::keysAction(L"Ctrl+="));
     add("D", gestures::builtinAction(gestures::Builtin::Refresh), {L"chrome.exe"});
     add("D+l", gestures::builtinAction(gestures::Builtin::ReopenTab));
     add("r:+l", gestures::builtinAction(gestures::Builtin::CloseTab));
@@ -821,10 +822,11 @@ void GestureEditor::setSlot(const QString& on, const QString& app, const QString
     const QVariant& name)
 {
     const gestures::Action action = makeAction(kind, value);
-    const bool wheel = gestures::triggerKind(on.toStdString()) == gestures::TriggerKind::Wheel;
+    const auto parsedWheel = gestures::parseWheelTrigger(on.toStdString());
+    const bool plainWheel = parsedWheel && parsedWheel->modifiers == 0;
     int row = slotRow(on, app);
-    // A corner or an edge with nothing to do is one that is not set.
-    if (action.kind == gestures::Action::Kind::Nothing && app.isEmpty() && !wheel) {
+    // A corner, an edge, or a modifier-wheel rule with nothing to do is not kept.
+    if (action.kind == gestures::Action::Kind::Nothing && app.isEmpty() && !plainWheel) {
         if (row >= 0)
             m_rules.removeAt(row);
         return;
@@ -860,6 +862,38 @@ void GestureEditor::clearSlot(const QString& on, const QString& app)
         m_rules.removeApp(row, wstr(app));
     else
         m_rules.removeAt(row);
+}
+
+QVariantList GestureEditor::modifierWheelSlots(const QString& app) const
+{
+    QVariantList out;
+    const std::wstring program = wstr(app);
+    for (const gestures::Rule& r : m_rules.rules()) {
+        if (r.where != gestures::Zone::Anywhere || r.selection)
+            continue;
+        if (!(program.empty() ? r.apps.empty() : hasApp(r, program)))
+            continue;
+        const auto w = gestures::parseWheelTrigger(r.on);
+        if (!w || w->modifiers == 0)
+            continue;
+        const QString keys = qstr(gestures::modifiersTitle(w->modifiers));
+        const QString dir = w->up ? Text::tr("向上滚") : Text::tr("向下滚");
+        const QString title = w->trigger == gestures::MouseButton::Any
+            ? QString(u"%1 + %2"_s).arg(keys, dir)
+            : QString(u"%1 + %2 + %3"_s).arg(keys, qstr(gestures::buttonTitle(w->trigger, m_chinese)), dir);
+        out.append(QVariantMap {
+            {u"trigger"_s, QString::fromStdString(r.on)},
+            {u"title"_s, title},
+        });
+    }
+    return out;
+}
+
+QString GestureEditor::wheelTrigger(bool ctrl, bool shift, bool alt, bool up) const
+{
+    const gestures::Modifiers mods = static_cast<gestures::Modifiers>(
+        (ctrl ? gestures::kModCtrl : 0) | (shift ? gestures::kModShift : 0) | (alt ? gestures::kModAlt : 0));
+    return QString::fromStdString(gestures::formatWheelTrigger(gestures::MouseButton::Any, up, mods));
 }
 
 QString GestureEditor::normalizeProgram(const QString& text) const

@@ -1332,28 +1332,54 @@ std::wstring gestureBadge(std::string_view on, bool chinese)
 std::optional<ParsedWheel> parseWheelTrigger(std::string_view on)
 {
     if (on == kWheelUp)
-        return ParsedWheel {MouseButton::Any, true};
+        return ParsedWheel {MouseButton::Any, true, 0};
     if (on == kWheelDown)
-        return ParsedWheel {MouseButton::Any, false};
+        return ParsedWheel {MouseButton::Any, false, 0};
+    Modifiers modifiers = 0;
+    MouseButton trigger = MouseButton::Any;
+    const auto parseTail = [&](std::string_view rest) -> std::optional<ParsedWheel> {
+        if (rest == kWheelUp)
+            return ParsedWheel {trigger, true, modifiers};
+        if (rest == kWheelDown)
+            return ParsedWheel {trigger, false, modifiers};
+        return std::nullopt;
+    };
     const std::size_t colon = on.find(':');
     if (colon == std::string_view::npos)
         return std::nullopt;
-    const auto btn = buttonByShortId(on.substr(0, colon));
-    if (!btn || !isTriggerButton(*btn))
-        return std::nullopt;
-    const std::string_view rest = on.substr(colon + 1);
-    if (rest == kWheelUp)
-        return ParsedWheel {*btn, true};
-    if (rest == kWheelDown)
-        return ParsedWheel {*btn, false};
+    const std::string_view head = on.substr(0, colon);
+    std::string_view rest = on.substr(colon + 1);
+    if (const auto btn = buttonByShortId(head)) {
+        if (!isTriggerButton(*btn))
+            return std::nullopt;
+        trigger = *btn;
+        return parseTail(rest);
+    }
+    if (const auto keys = parseModifiers(head)) {
+        modifiers = *keys;
+        if (auto direct = parseTail(rest))
+            return direct;
+        const std::size_t nextColon = rest.find(':');
+        if (nextColon == std::string_view::npos)
+            return std::nullopt;
+        const auto btn = buttonByShortId(rest.substr(0, nextColon));
+        if (!btn || !isTriggerButton(*btn))
+            return std::nullopt;
+        trigger = *btn;
+        return parseTail(rest.substr(nextColon + 1));
+    }
     return std::nullopt;
 }
 
-std::string formatWheelTrigger(MouseButton trigger, bool up)
+std::string formatWheelTrigger(MouseButton trigger, bool up, Modifiers modifiers)
 {
-    if (trigger != MouseButton::Any && !isTriggerButton(trigger))
+    if ((trigger != MouseButton::Any && !isTriggerButton(trigger)) || (modifiers & ~kAllModifiers))
         return {};
     std::string out;
+    if (modifiers != 0) {
+        out += modifiersId(modifiers);
+        out += ':';
+    }
     if (trigger != MouseButton::Any) {
         out += buttonShortId(trigger);
         out += ':';
@@ -1531,12 +1557,23 @@ std::wstring triggerTitle(std::string_view on, bool chinese)
         return edge + (e->up ? L" + wheel up" : L" + wheel down");
     }
     if (const auto w = parseWheelTrigger(on)) {
+        const std::wstring keys = modifiersTitle(w->modifiers);
         if (w->trigger == MouseButton::Any) {
+            if (!keys.empty()) {
+                if (w->up)
+                    return chinese ? L"按住 " + keys + L" 和手势键向上滚" : keys + L" + trigger + wheel up";
+                return chinese ? L"按住 " + keys + L" 和手势键向下滚" : keys + L" + trigger + wheel down";
+            }
             if (w->up)
                 return chinese ? L"按住手势键向上滚" : L"Hold trigger + wheel up";
             return chinese ? L"按住手势键向下滚" : L"Hold trigger + wheel down";
         }
         const std::wstring btn = buttonTitle(w->trigger, chinese);
+        if (!keys.empty()) {
+            if (w->up)
+                return chinese ? L"按住 " + keys + L" 和" + btn + L"向上滚" : keys + L" + " + btn + L" + wheel up";
+            return chinese ? L"按住 " + keys + L" 和" + btn + L"向下滚" : keys + L" + " + btn + L" + wheel down";
+        }
         if (w->up)
             return chinese ? L"按住" + btn + L"向上滚" : btn + L" + wheel up";
         return chinese ? L"按住" + btn + L"向下滚" : btn + L" + wheel down";
@@ -1559,8 +1596,11 @@ MouseButton Rule::triggerButton() const
 
 Modifiers Rule::modifiers() const
 {
-    const auto g = parseGestureTrigger(on);
-    return g ? g->modifiers : Modifiers {0};
+    if (const auto g = parseGestureTrigger(on))
+        return g->modifiers;
+    if (const auto w = parseWheelTrigger(on))
+        return w->modifiers;
+    return Modifiers {0};
 }
 
 std::wstring cleanName(std::wstring_view text)
@@ -1633,8 +1673,10 @@ const Rule* match(const std::vector<Rule>& rules, std::string_view on, const Con
                 continue;
         } else if (w) {
             const auto rw = parseWheelTrigger(r.on);
-            if (!rw || rw->up != w->up || context.modifiers != 0)
-                continue; // with keys held the wheel is the program's (Shift + wheel scrolls sideways)
+            if (!rw || rw->up != w->up)
+                continue;
+            if (rw->modifiers != (w->modifiers | context.modifiers))
+                continue; // exact modifier match: plain wheel rules still leave Ctrl/Shift+wheel to the app (#769)
             const MouseButton active = w->trigger != MouseButton::Any ? w->trigger : context.button;
             if (rw->trigger != MouseButton::Any && active != MouseButton::Any && rw->trigger != active)
                 continue;
@@ -1700,10 +1742,20 @@ bool modifiersMatter(const std::vector<Rule>& rules, Modifiers modifiers, MouseB
     return std::ranges::any_of(rules, [&](const Rule& r) {
         if (r.action.kind == Action::Kind::Nothing)
             return false;
-        const auto parsed = parseGestureTrigger(r.on);
-        if (!parsed || parsed->modifiers != modifiers)
+        Modifiers ruleMods = 0;
+        MouseButton ruleTrigger = MouseButton::Any;
+        if (const auto parsed = parseGestureTrigger(r.on)) {
+            ruleMods = parsed->modifiers;
+            ruleTrigger = parsed->trigger;
+        } else if (const auto wheel = parseWheelTrigger(r.on)) {
+            ruleMods = wheel->modifiers;
+            ruleTrigger = wheel->trigger;
+        } else {
             return false;
-        if (parsed->trigger != MouseButton::Any && button != MouseButton::Any && parsed->trigger != button)
+        }
+        if (ruleMods != modifiers)
+            return false;
+        if (ruleTrigger != MouseButton::Any && button != MouseButton::Any && ruleTrigger != button)
             return false;
         return r.apps.empty() || listed(r.apps, program);
     });
@@ -1788,6 +1840,10 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
             const auto g = parseGestureTrigger(r.on);
             r.on = formatGestureTrigger(g->trigger, g->stroke, g->chord, g->modifiers);
             r.where = zoneById(o["where"].toString()).value_or(Zone::Anywhere);
+        } else if (kind == TriggerKind::Wheel) {
+            // Written by hand: "Shift+Ctrl:wheel:up" is "ctrl+shift:wheel:up".
+            const auto w = parseWheelTrigger(r.on);
+            r.on = formatWheelTrigger(w->trigger, w->up, w->modifiers);
         }
         if (kind == TriggerKind::Gesture || kind == TriggerKind::Key)
             r.selection = o["selection"].toBool();

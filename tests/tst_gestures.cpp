@@ -1481,8 +1481,20 @@ private slots:
         QVERIFY(!parseGestureTrigger("shift:l:D").has_value());
         QVERIFY(!parseGestureTrigger("shift:r:m:D").has_value());
         QVERIFY(!parseGestureTrigger("shift:wheel:up").has_value());
-        QVERIFY(!parseWheelTrigger("shift:wheel:up").has_value());
-        QCOMPARE(triggerKind("shift:wheel:up"), TriggerKind::Unknown);
+        // Modifier + wheel triggers (GitHub #769): single and combined Ctrl/Shift/Alt.
+        QCOMPARE(parseWheelTrigger("shift:wheel:up"),
+            std::optional<ParsedWheel>(ParsedWheel {MouseButton::Any, true, kModShift}));
+        QCOMPARE(parseWheelTrigger("ctrl+shift:wheel:down"),
+            std::optional<ParsedWheel>(ParsedWheel {MouseButton::Any, false, kModCtrl | kModShift}));
+        QCOMPARE(parseWheelTrigger("Shift+Ctrl:r:wheel:up"),
+            std::optional<ParsedWheel>(ParsedWheel {MouseButton::Right, true, kModCtrl | kModShift}));
+        QVERIFY(!parseWheelTrigger("r:ctrl:wheel:up").has_value()); // modifiers come before button
+        QVERIFY(!parseWheelTrigger("win:wheel:up").has_value());
+        QCOMPARE(formatWheelTrigger(MouseButton::Any, true, kModCtrl | kModShift), std::string("ctrl+shift:wheel:up"));
+        QCOMPARE(formatWheelTrigger(MouseButton::Right, false, kModAlt), std::string("alt:r:wheel:down"));
+        QCOMPARE(triggerKind("shift:wheel:up"), TriggerKind::Wheel);
+        QCOMPARE(triggerTitle("ctrl+shift:wheel:up", true), std::wstring(L"按住 Ctrl+Shift 和手势键向上滚"));
+        QCOMPARE(triggerTitle("ctrl:r:wheel:down", false), std::wstring(L"Ctrl + Right button + wheel down"));
         QCOMPARE(triggerKind("ctrl+shift:r:DR"), TriggerKind::Gesture);
         QCOMPARE(formatGestureTrigger(MouseButton::Right, "DR", MouseButton::Any, Modifiers(kModShift | kModCtrl)), std::string("ctrl+shift:r:DR"));
         QCOMPARE(formatGestureTrigger(MouseButton::Any, "", MouseButton::Left, kModAlt), std::string("alt:+l"));
@@ -1501,11 +1513,13 @@ private slots:
             {"on":"shift:R","do":"nexttab"},
             {"on":"shift:R","selection":true,"do":"translate"},
             {"on":"win:R","do":"copy"},
-            {"on":"shift:wheel:up","do":"volumeup"}]})");
+            {"on":"Shift+Ctrl:wheel:up","do":"volumeup"}]})");
         QVERIFY(read.has_value());
-        QCOMPARE(read->size(), std::size_t(3));
+        QCOMPARE(read->size(), std::size_t(4));
         QCOMPARE((*read)[0].on, std::string("ctrl+shift:DR"));
         QCOMPARE((*read)[0].modifiers(), Modifiers(kModCtrl | kModShift));
+        QCOMPARE((*read)[3].on, std::string("ctrl+shift:wheel:up"));
+        QCOMPARE((*read)[3].modifiers(), Modifiers(kModCtrl | kModShift));
         QVERIFY(parseRules(rulesJson(*read)).value() == *read);
         Rule plainR;
         plainR.on = "R";
@@ -1531,15 +1545,22 @@ private slots:
         Context shiftWords = shift;
         shiftWords.selection = true;
         QCOMPARE(match(rules, "R", shiftWords)->action.builtin, Builtin::Translate);
-        // The wheel with keys held stays the program's (Shift + wheel scrolls sideways).
+        // Plain wheel rules stay untouched when unconfigured modifiers are held,
+        // while explicit modifier wheel rules match their exact modifier set (#769).
         QCOMPARE(match(rules, "wheel:up", plain)->action.builtin, Builtin::PrevTab);
         QVERIFY(match(rules, "wheel:up", shift) == nullptr);
+        QCOMPARE(match(rules, "wheel:up", ctrlShift)->action.builtin, Builtin::VolumeUp);
+        QVERIFY(match(rules, "wheel:down", ctrlShift) == nullptr);
 
-        // A press with keys held is taken only where a gesture with them does something.
+        // A press with keys held is taken only where a gesture or wheel rule with them does something.
         QVERIFY(modifiersMatter(rules, kModShift, MouseButton::Right, L"chrome.exe"));
         QVERIFY(modifiersMatter(rules, kModCtrl | kModShift, MouseButton::Middle, L"chrome.exe"));
         QVERIFY(!modifiersMatter(rules, kModCtrl, MouseButton::Right, L"explorer.exe")); // Ctrl + right drag copies files
         QVERIFY(!modifiersMatter(rules, kModAlt, MouseButton::Right, L"explorer.exe"));
+        Rule altWheel;
+        altWheel.on = "alt:wheel:up";
+        altWheel.action = builtinAction(Builtin::VolumeUp);
+        QVERIFY(modifiersMatter(std::vector<Rule> {altWheel}, kModAlt, MouseButton::Right, L"chrome.exe"));
         Rule photoshopAlt;
         photoshopAlt.on = "alt:x1:U";
         photoshopAlt.apps = {L"photoshop.exe"};

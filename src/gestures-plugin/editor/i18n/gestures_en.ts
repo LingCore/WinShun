@@ -503,6 +503,18 @@
         <source>滚轮向下滚一格做一次</source>
         <translation>Done once for each notch down</translation>
     </message>
+    <message>
+        <source>按住修饰键和手势键滚一格做一次</source>
+        <translation>Done once for each notch with the modifier and trigger button held</translation>
+    </message>
+    <message>
+        <source>修饰键组合</source>
+        <translation>With modifier</translation>
+    </message>
+    <message>
+        <source>添加</source>
+        <translation>Add</translation>
+    </message>
 </context>
 <context>
     <name>GesturePad</name>
@@ -584,6 +596,14 @@
     <message>
         <source>所有文件</source>
         <translation>All files</translation>
+    </message>
+    <message>
+        <source>向上滚</source>
+        <translation>Wheel up</translation>
+    </message>
+    <message>
+        <source>向下滚</source>
+        <translation>Wheel down</translation>
     </message>
     <message>
         <source>这个键不能用：同时按住 Ctrl、Alt 或 Win，或者用 F1–F24</source>

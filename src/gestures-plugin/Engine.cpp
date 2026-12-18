@@ -85,6 +85,7 @@ struct WheelPayload {
     POINT at {};
     HWND root = nullptr;
     MouseButton button = MouseButton::Right;
+    Modifiers modifiers = 0;
 };
 
 WPARAM packPoint(POINT p)
@@ -837,7 +838,7 @@ void Engine::endPress()
         ::KillTimer(nullptr, std::exchange(m_holdTimer, 0));
 }
 
-void Engine::applySessionResult(const SessionResult& res, POINT at)
+void Engine::applySessionResult(const SessionResult& res, POINT at, Modifiers wheelModifiers)
 {
     if (res.stopHoldTimer)
         endPress();
@@ -881,7 +882,7 @@ void Engine::applySessionResult(const SessionResult& res, POINT at)
         break;
     case SessionResult::Event::Wheel:
         for (int i = 0; i < res.wheelNotches; ++i) {
-            auto* payload = new WheelPayload {at, m_pressedRoot, res.button};
+            auto* payload = new WheelPayload {at, m_pressedRoot, res.button, wheelModifiers};
             if (!::PostMessageW(m_window, res.wheelUp ? kWheeledUp : kWheeledDown, 0, reinterpret_cast<LPARAM>(payload)))
                 delete payload;
         }
@@ -969,10 +970,17 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
         const int delta = static_cast<short>(HIWORD(info.mouseData));
         if (s->edgeWheel && m_session.state() == GestureSession::State::Idle && edgeWheeled(*s, info.pt, delta))
             return true;
+        // Read live held modifiers so both "Ctrl + trigger + wheel" and
+        // "trigger + then press Ctrl + wheel" match modifier wheel rules (#769).
+        const Modifiers mods = heldModifiers();
         const Context ctx {.zone = m_downZone, .selection = false, .program = m_program, .button = m_session.activeButton(),
-            .modifiers = m_modifiers};
+            .modifiers = mods};
         const SessionResult res = m_session.onWheel(delta, s->wheel, s->settings, ctx);
-        applySessionResult(res, info.pt);
+        if (res.swallow && mods != 0 && m_modifiers == 0) {
+            m_modifiers = mods;
+            ::PostMessageW(m_window, kMask, 0, 0);
+        }
+        applySessionResult(res, info.pt, mods);
         return res.swallow;
     }
 
@@ -1350,7 +1358,7 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
     case kWheeledDown: {
         std::unique_ptr<WheelPayload> payload(reinterpret_cast<WheelPayload*>(lParam));
         if (payload)
-            wheel(message == kWheeledUp, payload->at, payload->root, payload->button);
+            wheel(message == kWheeledUp, payload->at, payload->root, payload->button, payload->modifiers);
         return 0;
     }
     case kTrigger: {
@@ -2179,7 +2187,7 @@ void Engine::noWords(POINT at, bool readable)
 // (the top-level window it had then, m_pressedRoot), whatever the earlier
 // notches changed in it. The window under the pointer when it is still in
 // that one, else that one itself.
-void Engine::wheel(bool up, POINT at, HWND root, MouseButton button)
+void Engine::wheel(bool up, POINT at, HWND root, MouseButton button, Modifiers modifiers)
 {
     Target t;
     t.root = root && ::IsWindow(root) ? root : nullptr;
@@ -2188,6 +2196,7 @@ void Engine::wheel(bool up, POINT at, HWND root, MouseButton button)
     t.at = at;
     t.context.program = programOfWindow(t.root);
     t.context.button = button;
+    t.context.modifiers = modifiers;
     const std::shared_ptr<const Shared> s = shared();
     if (const Rule* rule = match(s->settings.rules, up ? gestures::kWheelUp : gestures::kWheelDown, t.context))
         perform(*rule, t);

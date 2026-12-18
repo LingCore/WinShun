@@ -305,6 +305,35 @@ private slots:
                 && tried.contains(u"hints"_s) && tried.contains(u"brightnessStep"_s),
             qPrintable(tried.join(u',')));
     }
+
+    void modifierWheelSlotsEditAndClear()
+    {
+        using ws::gestureseditor::GestureEditor;
+        GestureEditor editor;
+        editor.applyState({{u"rules"_s, QString()}, {u"buttons"_s, u"right"_s}, {u"exclude"_s, QString()}}, true);
+        QVERIFY(editor.modifierWheelSlots(QString()).isEmpty());
+
+        const QString trig = editor.wheelTrigger(true, true, false, true);
+        QCOMPARE(trig, u"ctrl+shift:wheel:up"_s);
+        editor.setSlot(trig, QString(), u"keys"_s, u"Ctrl+="_s);
+        const QVariantList global = editor.modifierWheelSlots(QString());
+        QCOMPARE(global.size(), 1);
+        QCOMPARE(global.first().toMap().value(u"trigger"_s).toString(), trig);
+        QCOMPARE(editor.slot(trig, QString()).value(u"kind"_s).toString(), u"keys"_s);
+
+        // Setting a global modifier wheel rule to "nothing" removes it instead of leaving an empty slot.
+        editor.setSlot(trig, QString(), u"nothing"_s, QString());
+        QVERIFY(editor.modifierWheelSlots(QString()).isEmpty());
+
+        // Per-app modifier wheel rules stay isolated from global rules and can be cleared.
+        const QString appTrig = editor.wheelTrigger(false, false, true, false);
+        QCOMPARE(appTrig, u"alt:wheel:down"_s);
+        editor.setSlot(appTrig, u"chrome.exe"_s, u"builtin"_s, u"VolumeDown"_s);
+        QVERIFY(editor.modifierWheelSlots(QString()).isEmpty());
+        QCOMPARE(editor.modifierWheelSlots(u"chrome.exe"_s).size(), 1);
+        editor.clearSlot(appTrig, u"chrome.exe"_s);
+        QVERIFY(editor.modifierWheelSlots(u"chrome.exe"_s).isEmpty());
+    }
 };
 
 QTEST_MAIN(GesturePadTest)

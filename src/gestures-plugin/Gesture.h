@@ -352,10 +352,11 @@ std::wstring gestureBadge(std::string_view on, bool chinese);
 struct ParsedWheel {
     MouseButton trigger = MouseButton::Any;
     bool up = true;
+    Modifiers modifiers = 0;
     bool operator==(const ParsedWheel&) const = default;
 };
 std::optional<ParsedWheel> parseWheelTrigger(std::string_view on);
-std::string formatWheelTrigger(MouseButton trigger, bool up);
+std::string formatWheelTrigger(MouseButton trigger, bool up, Modifiers modifiers = 0);
 
 // What sets a rule off ("on"): a gesture drawn or chorded ("DR", "cw", "m:U",
 // "D+l", "r:+l", "shift:DR"), the pointer pushed into a corner ("corner:tl" …) or rubbed

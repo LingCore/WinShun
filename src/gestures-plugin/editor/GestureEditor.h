@@ -123,6 +123,10 @@ public:
         const QVariant& name = QVariant());
     Q_INVOKABLE void setSlotName(const QString& on, const QString& app, const QString& name); // a slot that is set
     Q_INVOKABLE void clearSlot(const QString& on, const QString& app);
+    // Modifier wheel rules ("ctrl:wheel:up", "ctrl+shift:wheel:down", GitHub #769)
+    // for global (empty `app`) or a specific program: [{trigger, title}].
+    Q_INVOKABLE QVariantList modifierWheelSlots(const QString& app) const;
+    Q_INVOKABLE QString wheelTrigger(bool ctrl, bool shift, bool alt, bool up) const;
     Q_INVOKABLE QString addProgram(const QString& name); // its name as kept ("" when it is none)
     Q_INVOKABLE void removeProgram(const QString& app);
     Q_INVOKABLE QString normalizeProgram(const QString& text) const; // "C:\x\Foo.EXE" -> "foo.exe", "" when none

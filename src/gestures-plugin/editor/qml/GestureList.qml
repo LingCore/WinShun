@@ -332,5 +332,129 @@ Column {
             app: list.app
             dpr: list.dpr
         }
+        Repeater {
+            model: {
+                list.editor.revision
+                return list.editor.modifierWheelSlots(list.app)
+            }
+
+            delegate: SlotRow {
+                required property var modelData
+                editor: list.editor
+                picker: list.picker
+                trigger: modelData.trigger
+                title: modelData.title
+                caption: qsTr("按住修饰键和手势键滚一格做一次")
+                app: list.app
+                dpr: list.dpr
+            }
+        }
+        Item { // GitHub #769: add modifier + trigger + wheel rules (Ctrl, Shift, Alt combinations)
+            id: addModWheelRow
+
+            property bool modCtrl: false
+            property bool modShift: false
+            property bool modAlt: false
+            property bool wheelUp: true
+            readonly property bool hasMod: modCtrl || modShift || modAlt
+            readonly property real edge: Theme.edge(list.dpr)
+
+            width: parent.width
+            height: Theme.snapUp(modWheelFlow.implicitHeight + 24, list.dpr)
+
+            Hook {
+                x: addModWheelRow.edge
+                width: parent.width - 2 * addModWheelRow.edge
+                height: addModWheelRow.edge
+                part: Theme.separator
+                extra: ({ card: true })
+                orientation: Qt.Horizontal
+                dpr: list.dpr
+            }
+
+            Flow {
+                id: modWheelFlow
+                x: 18
+                y: 12
+                width: parent.width - 36
+                spacing: 8
+
+                Text {
+                    height: 30
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("修饰键组合")
+                    color: Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                }
+                FlatButton {
+                    objectName: "wheelModCtrl"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    highlighted: addModWheelRow.modCtrl
+                    text: "Ctrl"
+                    onClicked: addModWheelRow.modCtrl = !addModWheelRow.modCtrl
+                }
+                FlatButton {
+                    objectName: "wheelModShift"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    highlighted: addModWheelRow.modShift
+                    text: "Shift"
+                    onClicked: addModWheelRow.modShift = !addModWheelRow.modShift
+                }
+                FlatButton {
+                    objectName: "wheelModAlt"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    highlighted: addModWheelRow.modAlt
+                    text: "Alt"
+                    onClicked: addModWheelRow.modAlt = !addModWheelRow.modAlt
+                }
+                FlatButton {
+                    objectName: "wheelDirUp"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    glyphSize: 14
+                    glyph: "ph:arrow-line-up"
+                    highlighted: addModWheelRow.wheelUp
+                    text: qsTr("向上滚")
+                    onClicked: addModWheelRow.wheelUp = true
+                }
+                FlatButton {
+                    objectName: "wheelDirDown"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    glyphSize: 14
+                    glyph: "ph:arrow-line-down"
+                    highlighted: !addModWheelRow.wheelUp
+                    text: qsTr("向下滚")
+                    onClicked: addModWheelRow.wheelUp = false
+                }
+                FlatButton {
+                    id: addModWheelBtn
+                    objectName: "wheelModAdd"
+                    dpr: list.dpr
+                    implicitHeight: 30
+                    fontSize: Theme.fontCaption
+                    glyphSize: 14
+                    glyph: "ph:plus"
+                    text: qsTr("添加")
+                    enabled: addModWheelRow.hasMod
+                    onClicked: {
+                        const trigger = list.editor.wheelTrigger(
+                            addModWheelRow.modCtrl, addModWheelRow.modShift, addModWheelRow.modAlt, addModWheelRow.wheelUp)
+                        const existing = list.editor.slot(trigger, list.app)
+                        list.picker.ask(addModWheelBtn, existing,
+                            (kind, value, name) => list.editor.setSlot(trigger, list.app, kind, value, name),
+                            null, (name) => list.editor.setSlotName(trigger, list.app, name))
+                    }
+                }
+            }
+        }
     }
 }

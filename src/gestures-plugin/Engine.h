@@ -147,7 +147,7 @@ private:
     // The hook thread.
     void hookThread(std::promise<bool>* ready);
     bool onMouse(WPARAM message, const MSLLHOOKSTRUCT& info);
-    void applySessionResult(const SessionResult& res, POINT at);
+    void applySessionResult(const SessionResult& res, POINT at, Modifiers wheelModifiers = 0);
     void onHoldTimer();
     void onDwellTimer();
     void watchSelect(bool down, const MSLLHOOKSTRUCT& info);
@@ -206,7 +206,7 @@ private:
     void askFirst(Builtin builtin, const Target& target);
     void triggered(std::string_view on, POINT at);
     void markEdge(int edge, POINT at);
-    void wheel(bool up, POINT at, HWND root, MouseButton button);
+    void wheel(bool up, POINT at, HWND root, MouseButton button, Modifiers modifiers);
     void registerShortcuts();
     void shortcutLetGo();
     void shortcutPressed(const std::string& on);

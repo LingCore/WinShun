@@ -503,6 +503,18 @@
         <source>滚轮向下滚一格做一次</source>
         <translation>Одно действие на каждый шаг колеса вниз</translation>
     </message>
+    <message>
+        <source>按住修饰键和手势键滚一格做一次</source>
+        <translation>Одно действие на каждый шаг с модификатором и триггером</translation>
+    </message>
+    <message>
+        <source>修饰键组合</source>
+        <translation>С модификатором</translation>
+    </message>
+    <message>
+        <source>添加</source>
+        <translation>Добавить</translation>
+    </message>
 </context>
 <context>
     <name>GesturePad</name>
@@ -584,6 +596,14 @@
     <message>
         <source>所有文件</source>
         <translation>Все файлы</translation>
+    </message>
+    <message>
+        <source>向上滚</source>
+        <translation>Колесо вверх</translation>
+    </message>
+    <message>
+        <source>向下滚</source>
+        <translation>Колесо вниз</translation>
     </message>
     <message>
         <source>这个键不能用：同时按住 Ctrl、Alt 或 Win，或者用 F1–F24</source>
