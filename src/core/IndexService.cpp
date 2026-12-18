@@ -3506,11 +3506,22 @@ void IndexService::recover(std::unique_ptr<Followed>& f, std::stop_token stop)
     }
     if (!journal)
         ensureWatcher(); // walked and watched from now on
-    if (!syncWithDisk(stop, {volume}) || !journal)
+    if (!journal)
         return;
-    f = follow(volume);
-    if (f && !catchUp(*f, stop))
-        f.reset();
+    if (syncWithDisk(stop, {volume})) {
+        f = follow(volume);
+        if (f && !catchUp(*f, stop))
+            f.reset();
+    }
+    if (!f && !stop.stop_requested()) {
+        // Recovery could not re-attach the USN journal: fall back to ChangeWatcher
+        // so changes on this volume are not silently lost.
+        {
+            std::lock_guard lock(m_journalMutex);
+            m_journals[volume] = {};
+        }
+        ensureWatcher();
+    }
 }
 
 void IndexService::followJournals(

@@ -127,6 +127,7 @@ private:
     void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void updateFlags(const Item& item);
+    void propagateInheritedFlags(EntryId dir, const std::wstring& dirPath, std::uint8_t oldInherited, std::uint8_t newInherited);
     EntryId find(EntryId parent, std::string_view name);
     EntryId findItem(const Item& item);
     std::wstring childPath(EntryId parent, std::wstring_view name) const;

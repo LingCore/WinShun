@@ -548,6 +548,8 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
         ws::ParsedQuery gate;
         gate.conditions = ws::parseConditions(quickConditions());
         const ws::NameMatcher quick(gate);
+        const QStringList extensions = fileExtensions();
+        const bool filterByExt = !extensions.isEmpty() && !listsEveryFile(extensions);
         filtered.removeIf([&](const plugin::Item& item) {
             if (!gate.conditions.empty() && item.open.kind == plugin::Open::Kind::Path
                 && quick.matchPath(QDir::toNativeSeparators(item.open.target), false, item.modified,
@@ -571,10 +573,14 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
                     && !path.startsWith(folder.endsWith(u'\\') ? folder : folder + u'\\', Qt::CaseInsensitive))
                     return true;
             }
-            const QStringList extensions = fileExtensions();
-            const QString extension = QFileInfo(item.title).suffix().toLower();
-            return !extensions.isEmpty() && !listsEveryFile(extensions) && !extension.isEmpty()
-                && !extensions.contains(extension, Qt::CaseInsensitive);
+            if (filterByExt) {
+                if (item.open.kind != plugin::Open::Kind::Path)
+                    return true;
+                const QString extension = QFileInfo(item.open.target).suffix();
+                if (extension.isEmpty() || !extensions.contains(extension, Qt::CaseInsensitive))
+                    return true;
+            }
+            return false;
         });
     }
     m_merge->results(queryId, pluginId, commandId, filtered, partial, replace);

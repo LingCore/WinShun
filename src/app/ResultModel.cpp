@@ -213,8 +213,7 @@ elide::Ranges compiledFolderMatches(
             from = to + 1;
         }
     }
-    if (ranges.size() > 1)
-        std::sort(ranges.begin(), ranges.end());
+    mergeRanges(ranges);
     return ranges;
 }
 

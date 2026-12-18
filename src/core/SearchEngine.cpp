@@ -1861,8 +1861,9 @@ void SearchEngine::runNameSearch(const Job& job)
                     }
                     continue;
                 }
-                if (!ofType(path, false, types, hidden))
-                    continue; // asked of the disk only when it may be listed
+                // Ask disk unless neither a file nor a folder at this path could pass.
+                if (!ofType(path, false, types, hidden) && !ofType(path, true, types, hidden))
+                    continue;
                 round.emplace_back(path);
                 paths.push_back(path);
             }
@@ -1874,7 +1875,8 @@ void SearchEngine::runNameSearch(const Job& job)
                     continue;
                 }
                 const std::optional<RecentOnDisk::Item>& there = found[k++];
-                if (there && (!foldersOnly || there->isDir) && (types.empty() || !there->isDir))
+                if (there && (!foldersOnly || there->isDir)
+                    && ofType(std::get<QString>(item), there->isDir, types, hidden))
                     results.push_back(fromDisk(std::get<QString>(item), *there));
             }
         }

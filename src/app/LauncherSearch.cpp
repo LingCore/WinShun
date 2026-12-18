@@ -1327,9 +1327,12 @@ void Launcher::onContentResults(quint64 id, const SearchResults& results)
     for (const SearchResult& r : results) {
         bool provided = false;
         if (m_merge) {
+            const QString nativePath = QDir::toNativeSeparators(r.path);
             for (int i = 0; i < m_results.count() && !provided; ++i) {
                 const auto* existing = m_results.at(i);
-                provided = existing->isPlugin() && existing->plugin->openTarget.compare(r.path, Qt::CaseInsensitive) == 0
+                provided = existing->isPlugin()
+                    && existing->plugin->openKind == PluginRow::OpenKind::Path
+                    && pathtext::samePath(QDir::toNativeSeparators(existing->plugin->openTarget), nativePath)
                     && m_merge->contentRow(*existing);
             }
         }

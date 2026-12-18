@@ -8555,6 +8555,26 @@ private slots:
         QVERIFY(deeper != kNoEntry);
         QVERIFY(childOf(deeper, "deep.txt") != kNoEntry);
         QCOMPARE(index.folderByRecord(root, recordOfPath(tmp.filePath(u"docs/moved/deeper"_s))), deeper);
+
+        // #786 #24: toggling Hidden or moving a folder into/out of a LowPriority folder cascades to descendants.
+        const EntryId deepFile = childOf(deeper, "deep.txt");
+        const auto allFlag = [&](std::uint8_t flag) {
+            return (index.entry(moved).flags & flag) && (index.entry(deeper).flags & flag) && (index.entry(deepFile).flags & flag);
+        };
+        const auto noneFlag = [&](std::uint8_t flag) {
+            return !(index.entry(moved).flags & flag) && !(index.entry(deeper).flags & flag) && !(index.entry(deepFile).flags & flag);
+        };
+        QVERIFY(noneFlag(EntryFlag::Hidden));
+        applier.apply(std::vector {rec(500, 100, USN_REASON_BASIC_INFO_CHANGE | USN_REASON_CLOSE, kDir | FILE_ATTRIBUTE_HIDDEN, u"moved")}, {});
+        QVERIFY(allFlag(EntryFlag::Hidden));
+        applier.apply(std::vector {rec(500, 100, USN_REASON_BASIC_INFO_CHANGE | USN_REASON_CLOSE, kDir, u"moved")}, {});
+        QVERIFY(noneFlag(EntryFlag::Hidden));
+        const EntryId nm = index.add(docs, "node_modules", EntryFlag::Directory | EntryFlag::LowPriority);
+        index.setFolderRecord(root, 600, nm);
+        applier.apply(std::vector {rec(500, 100, USN_REASON_RENAME_OLD_NAME, kDir, u"moved"), rec(500, 600, USN_REASON_RENAME_NEW_NAME | USN_REASON_CLOSE, kDir, u"moved")}, {});
+        QVERIFY(allFlag(EntryFlag::LowPriority));
+        applier.apply(std::vector {rec(500, 600, USN_REASON_RENAME_OLD_NAME, kDir, u"moved"), rec(500, 100, USN_REASON_RENAME_NEW_NAME | USN_REASON_CLOSE, kDir, u"moved")}, {});
+        QVERIFY(noneFlag(EntryFlag::LowPriority));
     }
 
     void interning()

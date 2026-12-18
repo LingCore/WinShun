@@ -549,9 +549,10 @@ void Merge::apply(const Batch& batch)
             // (a mail: "details", GitHub #202); other such rows (setup hints) go.
             if (row.plugin->openKind != PluginRow::OpenKind::Path)
                 return !asksDetails(*row.plugin);
+            const QString nativeTarget = QDir::toNativeSeparators(row.plugin->openTarget);
             for (int i = 0; i < m_sink.count(); ++i) {
                 const SearchResult& other = m_sink.row(i);
-                if (!other.isPlugin() && other.path.compare(row.plugin->openTarget, Qt::CaseInsensitive) == 0)
+                if (!other.isPlugin() && QDir::toNativeSeparators(other.path).compare(nativeTarget, Qt::CaseInsensitive) == 0)
                     return true;
             }
             return false;

@@ -1304,9 +1304,10 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
         const QString folder = typed.folder.endsWith(u'\\') ? typed.folder : typed.folder + u'\\';
         const QString rest = typed.name.trimmed();
         // No name starts with a space: after "\ " the folder's path has ended,
-        // and several words there are words, as 内容 reads them ("D:\ 报告 2025").
+        // and syntax tokens or several words there are separate terms ("D:\ 报告 2025", "D:\ ^foo").
         if (!typed.name.isEmpty() && typed.name.front().isSpace()
-            && (rest.startsWith(u'!') || std::ranges::any_of(rest, [](QChar c) { return c.isSpace(); }))) {
+            && (rest.startsWith(u'!') || rest.startsWith(u'^') || rest.endsWith(u'$')
+                || std::ranges::any_of(rest, [](QChar c) { return c.isSpace(); }))) {
             tokens.push_back({folder, false});
             addWords(typed.name, pieces(typed.name));
         } else {
@@ -1315,24 +1316,26 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
     }
     const QDateTime now = QDateTime::currentDateTime();
     for (auto [token, quotedLiteral] : tokens) {
-        if (token.startsWith(u"size:", Qt::CaseInsensitive) && parseSizeToken(token, q.filter))
-            continue;
-        if (token.startsWith(u"dm:", Qt::CaseInsensitive) && parseDateToken(token, now, q.filter))
-            continue;
-        if (token.startsWith(u"ext:", Qt::CaseInsensitive)) {
-            const QStringList exts = token.mid(4).split(QRegularExpression(u"[,;|]"_s), Qt::SkipEmptyParts);
-            for (QString ext : exts) {
-                while (ext.startsWith(u'*') || ext.startsWith(u'.'))
-                    ext.remove(0, 1);
-                if (!ext.isEmpty())
-                    q.extensions.push_back(foldedUtf8(ext));
+        if (!quotedLiteral) {
+            if (token.startsWith(u"size:", Qt::CaseInsensitive) && parseSizeToken(token, q.filter))
+                continue;
+            if (token.startsWith(u"dm:", Qt::CaseInsensitive) && parseDateToken(token, now, q.filter))
+                continue;
+            if (token.startsWith(u"ext:", Qt::CaseInsensitive)) {
+                const QStringList exts = token.mid(4).split(QRegularExpression(u"[,;|]"_s), Qt::SkipEmptyParts);
+                for (QString ext : exts) {
+                    while (ext.startsWith(u'*') || ext.startsWith(u'.'))
+                        ext.remove(0, 1);
+                    if (!ext.isEmpty())
+                        q.extensions.push_back(foldedUtf8(ext));
+                }
+                continue;
             }
-            continue;
         }
 
         QueryTerm term;
         term.quoted = quotedLiteral;
-        if (token.size() > 1 && token.startsWith(u'!')) {
+        if (!quotedLiteral && token.size() > 1 && token.startsWith(u'!')) {
             term.negated = true;
             token.remove(0, 1);
         }
@@ -1384,7 +1387,7 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
             }
         }
 
-        if (std::any_of(token.cbegin(), token.cend(), isPathSeparator)) {
+        if (!quotedLiteral && std::any_of(token.cbegin(), token.cend(), isPathSeparator)) {
             QStringList parts = token.split(separatorRegex());
             const QString last = parts.takeLast();
             for (const QString& part : parts) {
@@ -1396,7 +1399,7 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPref
                 term.fuzzy = false;
         }
 
-        term.wildcard = !term.fuzzy && (token.contains(u'*') || token.contains(u'?'));
+        term.wildcard = !quotedLiteral && !term.fuzzy && (token.contains(u'*') || token.contains(u'?'));
         term.text = foldedUtf8(token);
         if (term.wildcard) {
             std::size_t run = 0; // where the literal run between wildcards began

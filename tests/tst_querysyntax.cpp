@@ -354,6 +354,52 @@ private slots:
         QCOMPARE(suffix.types, (QList<int>{0, 1}));
         QVERIFY(!splitFileTypeQuery(u":pic,unknown 测试"_s, types, u"folder").type);
     }
+
+    // #786 #22 & #23: quoted literals bypass filter/negation/wildcard/path syntax,
+    // and anchored tokens after "D:\ " split cleanly instead of joining to the folder.
+    void quotedLiteralsAndDriveSyntaxSplit()
+    {
+        const auto extLit = parseQuery(u"\"ext:pdf\""_s);
+        QVERIFY(extLit.extensions.empty());
+        QCOMPARE(extLit.terms.size(), std::size_t(1));
+        QCOMPARE(extLit.terms[0].text, std::string("ext:pdf"));
+
+        const auto negLit = parseQuery(u"\"!draft\""_s);
+        QCOMPARE(negLit.terms.size(), std::size_t(1));
+        QVERIFY(!negLit.terms[0].negated);
+        QCOMPARE(negLit.terms[0].text, std::string("!draft"));
+
+        const auto wildLit = parseQuery(u"\"a*b\""_s);
+        QCOMPARE(wildLit.terms.size(), std::size_t(1));
+        QVERIFY(!wildLit.terms[0].wildcard);
+        QCOMPARE(wildLit.terms[0].text, std::string("a*b"));
+
+        const auto sizeLit = parseQuery(u"\"size:>10mb\""_s);
+        QVERIFY(!sizeLit.filter.bySize());
+        QCOMPARE(sizeLit.terms.size(), std::size_t(1));
+        QCOMPARE(sizeLit.terms[0].text, std::string("size:>10mb"));
+
+        const auto dmLit = parseQuery(u"\"dm:today\""_s);
+        QVERIFY(!dmLit.filter.byTime());
+        QCOMPARE(dmLit.terms.size(), std::size_t(1));
+        QCOMPARE(dmLit.terms[0].text, std::string("dm:today"));
+
+        // Drive prefix followed by filter or anchor token.
+        const auto driveExt = parseQuery(u"D:\\ ext:pdf"_s);
+        QCOMPARE(driveExt.extensions, std::vector<std::string> {"pdf"});
+        QCOMPARE(driveExt.terms.size(), std::size_t(1));
+        QCOMPARE(driveExt.terms[0].ancestors, std::vector<std::string> {"d:"});
+
+        const auto drivePrefix = parseQuery(u"D:\\ ^foo"_s);
+        QCOMPARE(drivePrefix.terms.size(), std::size_t(2));
+        QVERIFY(NameMatcher(drivePrefix).matchPath(u"D:\\sub\\foobar.txt"_s, false) >= 0);
+        QVERIFY(NameMatcher(drivePrefix).matchPath(u"D:\\sub\\barfoo.txt"_s, false) < 0);
+
+        const auto driveSuffix = parseQuery(u"D:\\ .md$"_s);
+        QCOMPARE(driveSuffix.terms.size(), std::size_t(2));
+        QVERIFY(NameMatcher(driveSuffix).matchPath(u"D:\\sub\\readme.md"_s, false) >= 0);
+        QVERIFY(NameMatcher(driveSuffix).matchPath(u"D:\\sub\\readme.md.bak"_s, false) < 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(QuerySyntaxTest)

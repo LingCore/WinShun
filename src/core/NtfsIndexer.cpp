@@ -871,8 +871,13 @@ void UsnApplier::move(const Item& item, const OldName* old, std::vector<Crawler:
     const EntryId existing = find(parent, item.name);
     if (existing != kNoEntry && existing != id)
         m_index.remove(existing); // the move replaced it
-    if (m_index.move(id, parent, item.name))
-        m_index.setFlags(id, flagsFor(parent, item, path));
+    const std::uint8_t oldFlags = m_index.scan(id).flags;
+    if (m_index.move(id, parent, item.name)) {
+        const std::uint8_t newFlags = flagsFor(parent, item, path);
+        m_index.setFlags(id, newFlags);
+        if (item.folder && ((oldFlags ^ newFlags) & EntryFlag::Inherited))
+            propagateInheritedFlags(id, path, oldFlags & EntryFlag::Inherited, newFlags & EntryFlag::Inherited);
+    }
 }
 
 void UsnApplier::ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record)
@@ -933,9 +938,59 @@ void UsnApplier::updateFlags(const Item& item)
     if (id == kNoEntry || (m_index.scan(id).flags & EntryFlag::Root))
         return;
     const EntryScan& e = m_index.scan(id);
-    const auto inherited = static_cast<std::uint8_t>(m_index.scan(e.parent).flags & EntryFlag::Inherited);
-    m_index.setFlags(id, static_cast<std::uint8_t>(
-        flagsOf(item.attributes, item.folder) | inherited | (e.flags & EntryFlag::LowPriority)));
+    const std::uint8_t oldFlags = e.flags;
+    const std::wstring path = item.folder ? m_index.wpath(id) : std::wstring();
+    const std::uint8_t newFlags = item.folder
+        ? flagsFor(e.parent, item, path)
+        : static_cast<std::uint8_t>(flagsOf(item.attributes, false) | (m_index.scan(e.parent).flags & EntryFlag::Inherited));
+    m_index.setFlags(id, newFlags);
+    if (item.folder && ((oldFlags ^ newFlags) & EntryFlag::Inherited))
+        propagateInheritedFlags(id, path, oldFlags & EntryFlag::Inherited, newFlags & EntryFlag::Inherited);
+}
+
+void UsnApplier::propagateInheritedFlags(EntryId dir, const std::wstring& dirPath, std::uint8_t oldInherited, std::uint8_t newInherited)
+{
+    const auto initialAdd = static_cast<std::uint8_t>(newInherited & ~oldInherited);
+    const auto initialClear = static_cast<std::uint8_t>(oldInherited & ~newInherited);
+    if (initialAdd == 0 && initialClear == 0)
+        return;
+    struct Frame {
+        EntryId id;
+        std::wstring path;
+        std::uint8_t addMask;
+        std::uint8_t clearMask;
+    };
+    std::vector<Frame> stack;
+    stack.push_back({dir, dirPath, initialAdd, initialClear});
+    while (!stack.empty()) {
+        Frame cur = std::move(stack.back());
+        stack.pop_back();
+        for (EntryId c = m_index.entry(cur.id).firstChild(); c != kNoEntry; c = m_index.entry(c).nextSibling) {
+            const EntryScan& ce = m_index.scan(c);
+            std::uint8_t childAdd = cur.addMask;
+            std::uint8_t childClear = cur.clearMask;
+            std::wstring childFullPath;
+            if (ce.isDir() && (childClear & EntryFlag::LowPriority)) {
+                std::u16string name16;
+                wtf8::decodeAppend(name16, m_index.name(c));
+                const std::wstring_view wname = wtf8::wview(name16);
+                childFullPath = cur.path;
+                if (!childFullPath.empty() && childFullPath.back() != L'\\')
+                    childFullPath.push_back(L'\\');
+                childFullPath.append(wname);
+                if (m_crawler.dirPriorityFlags(childFullPath, wname) & EntryFlag::LowPriority)
+                    childClear = static_cast<std::uint8_t>(childClear & ~EntryFlag::LowPriority);
+            }
+            const auto updated = static_cast<std::uint8_t>((ce.flags & ~childClear) | childAdd);
+            if (updated != ce.flags)
+                m_index.setFlags(c, updated);
+            if (ce.isDir() && (childAdd != 0 || childClear != 0)) {
+                if (childFullPath.empty() && (childClear & EntryFlag::LowPriority))
+                    childFullPath = m_index.wpath(c);
+                stack.push_back({c, std::move(childFullPath), childAdd, childClear});
+            }
+        }
+    }
 }
 
 } // namespace ws
