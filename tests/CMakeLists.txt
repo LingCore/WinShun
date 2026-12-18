@@ -1252,6 +1252,7 @@ winshun_test_label(desktop:goesToAFile tst_dialogrules)
 winshun_test_label(desktop:describesAWindow tst_dialogrules)
 winshun_test_label(desktop:wpfWindow tst_dialogrules)
 winshun_test_label(desktop:revealInSaveDialog tst_filedialog)
+winshun_test_label(desktop:crossProcessWin32AndUiaControls tst_windowfind)
 winshun_test_label(alone:keys tst_numberhints)
 winshun_test_label(whole tst_shellmenu)
 
