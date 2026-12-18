@@ -1153,6 +1153,18 @@ private slots:
         QCOMPARE(rig.session.selectionRect(), QRect(100, 50, 500, 350));
         rig.drag({700, 600}, {799, 649});
         QCOMPARE(rig.session.selectionRect(), QRect(700, 600, 100, 50));
+        // Shift+click outside unions with the detected element under the cursor (#776).
+        CaptureSession::Windows w {{QRect(0, 0, 1000, 700)},
+            [](std::size_t) { return std::vector<QRect> {{100, 100, 400, 40}, {100, 144, 400, 40}, {100, 188, 400, 40}}; }};
+        rig.session.begin({&rig.screen}, std::move(w));
+        rig.click({150, 120});
+        rig.session.pointerMove(0, {150, 160}, Qt::ShiftModifier);
+        QVERIFY(rig.screen.hover() == QRect(100, 144, 400, 40) && rig.screen.hoverAdds());
+        auto shiftClick = [&](QPoint pt) { rig.session.pointerPress(0, pt, Qt::LeftButton, Qt::ShiftModifier); rig.session.pointerRelease(0, pt, Qt::LeftButton); };
+        shiftClick({150, 160});
+        QVERIFY(rig.session.selectionRect() == QRect(100, 100, 400, 84) && !rig.screen.hoverAdds());
+        shiftClick({150, 200});
+        QCOMPARE(rig.session.selectionRect(), QRect(100, 100, 400, 128));
     }
 
     // The second click of a double click beside the selection lands on the

@@ -50,6 +50,8 @@ class CaptureScreen : public QObject {
     // several monitors (GitHub #409) is given whole, in this monitor's own
     // pixels, beyond its edges: what lies elsewhere is cut by the window.
     Q_PROPERTY(QRect hover READ hover NOTIFY changed FINAL)
+    // True while `hover` previews an element to union with the selection (Shift+click, #776).
+    Q_PROPERTY(bool hoverAdds READ hoverAdds NOTIFY changed FINAL)
     // Visually smoothed hover outline and its committed size target (HoverMotion, #761).
     Q_PROPERTY(QRect shownHover READ shownHover NOTIFY hoverVisualChanged FINAL)
     Q_PROPERTY(QRect hoverLabelRect READ hoverLabelRect NOTIFY hoverVisualChanged FINAL)
@@ -98,6 +100,7 @@ public:
     qreal scaleX() const { return m_scaleX; }
     qreal scaleY() const { return m_scaleY; }
     QRect hover() const { return m_hover; }
+    bool hoverAdds() const { return m_hoverAdds; }
     QRect shownHover() const { return m_hoverMotion.current(); }
     QRect hoverLabelRect() const { return m_hoverMotion.committed(); }
     bool hoverAnimating() const { return m_hoverMotion.active(); }
@@ -149,7 +152,7 @@ signals:
 private:
     friend class CaptureSession;
     void setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
-        bool home = false, const QRect& annotationArea = {}, bool hoverImmediate = true);
+        bool home = false, const QRect& annotationArea = {}, bool hoverImmediate = true, bool hoverAdds = false);
     void setHoverSpeed(HoverSpeed speed);
     void setMagnifierShown(bool shown); // alone, between two setState()
     void setCursor(bool here, QPoint at, int shape, qreal brushSize = 0, QRgb brushColor = 0);
@@ -166,6 +169,7 @@ private:
     qreal m_scaleX = 1;
     qreal m_scaleY = 1;
     QRect m_hover;
+    bool m_hoverAdds = false;
     HoverMotion m_hoverMotion;
     QRect m_selection;
     bool m_home = false;
@@ -691,6 +695,9 @@ private:
     void retireAnnotation(); // the model ended, its styles kept
     void dropParked(); // a new selection: the annotations put down with Esc are gone
     void growTo(int screen, QPoint p); // a click beside the selection: out to that pixel
+    void growToElement(int screen, QPoint p); // Shift+click beside the selection: union with the element under it (#776)
+    bool shiftPickingAt(int screen, QPoint p, Qt::KeyboardModifiers modifiers) const;
+    bool shiftPicking() const;
     void showNotice(const QString& text);
     // keyHints follows keyHintRows, keyHintsShown the policy (its stage, its
     // timers); told only when either changed.
@@ -743,6 +750,7 @@ private:
     Phase m_phase = Phase::Hover;
     Pick m_selection;
     Pick m_previous; // kept while a press outside it may still be a click
+    bool m_pressShift = false; // Shift held on the press outside a selection (growToElement on click, #776)
     int m_pressScreen = -1;
     QPoint m_pressAt;
     Handle m_handle = Handle::None;

@@ -28,7 +28,8 @@ Window {
     readonly property bool hoverMotionOn: SystemTheme.animations && session.hoverAnimation !== "off"
     readonly property rect hover: hoverMotionOn ? screenModel.shownHover : screenModel.hover
     readonly property rect hoverLabel: hoverMotionOn ? screenModel.hoverLabelRect : screenModel.hover
-    readonly property bool hoverHere: hover.width > 0 && !selectedHere
+    readonly property bool hoverHere: hover.width > 0 && !selectedHere && !screenModel.hoverAdds
+    readonly property bool addHoverHere: hover.width > 0 && screenModel.hoverAdds
     readonly property rect shown: selectedHere ? selection : hover
     readonly property rect shownLabel: selectedHere ? selection : hoverLabel
     onHoverMotionOnChanged: if (!hoverMotionOn) screenModel.snapHoverAnimation()
@@ -49,7 +50,7 @@ Window {
     title: qsTr("截图")
 
     FrameAnimation { // drives the hover outline's smooth transition only while it is moving or holding (#761)
-        running: overlay.visible && overlay.hoverHere && overlay.hoverMotionOn && overlay.screenModel.hoverAnimating
+        running: overlay.visible && (overlay.hoverHere || overlay.addHoverHere) && overlay.hoverMotionOn && overlay.screenModel.hoverAnimating
         onTriggered: overlay.screenModel.stepHoverAnimation(frameTime)
     }
 
@@ -140,8 +141,8 @@ Window {
         }
     }
 
-    Item { // the window or control a click picks: an outline just inside it
-        visible: overlay.hoverHere
+    Item { // the window or control a click picks (or Shift+click unions with, #776)
+        visible: overlay.hoverHere || overlay.addHoverHere
         x: overlay.px(overlay.hover.x)
         y: overlay.py(overlay.hover.y)
         width: overlay.px(overlay.hover.width)
@@ -149,7 +150,7 @@ Window {
 
         Rectangle {
             anchors.fill: parent
-            color: "transparent"
+            color: overlay.addHoverHere ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : "transparent"
             border.width: overlay.px(overlay.line)
             border.color: Theme.accent
         }
