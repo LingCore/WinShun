@@ -248,9 +248,11 @@ SearchResults listTyped(const TypedPath& typed, bool foldersOnly, int max)
         const QString diskName = entry.fileName();
         row.path = prefix + diskName;
         row.isDir = entry.isDir();
-        const QString displayName
-            = row.isDir && resolveLocalDisplayNames ? displayNames.resolveFolderQ(row.path, diskName) : QString();
+        const shellname::FolderInfoQ info
+            = row.isDir && resolveLocalDisplayNames ? displayNames.resolveFolderInfoQ(row.path, diskName) : shellname::FolderInfoQ {};
+        const QString& displayName = info.displayName;
         row.name = displayName.isEmpty() ? diskName : displayName;
+        row.icon = info.iconSpec;
         row.modified = static_cast<std::uint32_t>(std::max<qint64>(0, entry.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
         if (!row.isDir)
             row.size = entry.size(); // for the sorts by size (#44)
@@ -292,9 +294,10 @@ SearchResults listTyped(const TypedPath& typed, bool foldersOnly, int max)
         row.path = typed.folder;
         const qsizetype slash = typed.folder.lastIndexOf(u'\\');
         const QString diskName = slash < 0 || slash == typed.folder.size() - 1 ? typed.folder : typed.folder.mid(slash + 1);
-        const QString displayName
-            = resolveLocalDisplayNames ? displayNames.resolveFolderQ(typed.folder, diskName) : QString();
-        row.name = displayName.isEmpty() ? diskName : displayName;
+        const shellname::FolderInfoQ info
+            = resolveLocalDisplayNames ? displayNames.resolveFolderInfoQ(typed.folder, diskName) : shellname::FolderInfoQ {};
+        row.name = info.displayName.isEmpty() ? diskName : info.displayName;
+        row.icon = info.iconSpec;
         row.isDir = true;
         row.modified = static_cast<std::uint32_t>(std::max<qint64>(0, folderInfo.lastModified(QTimeZone::UTC).toSecsSinceEpoch()));
         rows.append(std::move(row));

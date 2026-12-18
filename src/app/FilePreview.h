@@ -386,6 +386,7 @@ private:
     Item m_item; // the file asked for
     Item m_shown; // the one drawn: m_item's once it is read (reading)
     QString m_source; // source()
+    QString m_folderIcon; // desktop.ini folder icon spec (GitHub #780)
     bool m_reading = false;
     std::atomic<quint64> m_generation {0};
     QDeadlineTimer m_handlerNotBefore; // load(followed): when its handler may start (expired: at once)

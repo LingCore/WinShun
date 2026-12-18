@@ -569,6 +569,10 @@ SearchResult fromIndex(const FileIndex& index, EntryId id)
     r.name = wtf8::toQString(shown.empty() ? index.name(e) : shown);
     r.path = index.path(id);
     r.isDir = e.isDir();
+    if (r.isDir) {
+        if (const std::string_view icon = index.folderIcon(id); !icon.empty())
+            r.icon = wtf8::toQString(icon);
+    }
     if (const FileSize size = e.isDir() ? kUnknownSize : index.size(id); size != kUnknownSize)
         r.size = static_cast<std::int64_t>(unpackSize(size));
     r.emptyFolder = e.isDir() && emptyInIndex(index, id);
@@ -619,6 +623,10 @@ SearchResults fromHits(const FileIndex& index, const std::vector<NameHit>& hits,
             const std::string_view shown = e.isDir() ? index.displayName(id) : std::string_view {};
             row.name = shown.empty() ? diskName : wtf8::toQString(shown);
             row.isDir = e.isDir();
+            if (row.isDir) {
+                if (const std::string_view icon = index.folderIcon(id); !icon.empty())
+                    row.icon = wtf8::toQString(icon);
+            }
             if (const FileSize size = e.isDir() ? kUnknownSize : index.size(id); size != kUnknownSize)
                 row.size = static_cast<std::int64_t>(unpackSize(size));
             row.emptyFolder = e.isDir() && emptyInIndex(index, id);
@@ -649,8 +657,11 @@ SearchResult fromDisk(const QString& path, const RecentOnDisk::Item& item)
         r.name = r.path;
     r.isDir = item.isDir;
     if (r.isDir) {
-        if (const QString shown = shellname::folderDisplayName(r.path); !shown.isEmpty())
-            r.name = shown;
+        const shellname::FolderInfoQ info = shellname::folderInfo(r.path);
+        if (!info.displayName.isEmpty())
+            r.name = info.displayName;
+        if (!info.iconSpec.isEmpty())
+            r.icon = info.iconSpec;
     }
     r.recent = true;
     r.modified = item.modified;
@@ -1279,11 +1290,26 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
     }
     std::vector<bool> known;
     const auto found = onDisk.look(paths, &known);
+    const auto snap = index ? index->index() : nullptr;
     for (std::size_t k = 0; k < asked.size(); ++k) {
         SearchResult& r = *rows[asked[k]];
         if (found[k]) {
             r.isDir = found[k]->isDir;
             r.modified = found[k]->modified;
+            if (r.isDir && r.icon.isEmpty() && !r.path.startsWith(u"\\\\")) {
+                QString iconSpec;
+                if (snap) {
+                    const auto lock = snap->readLock();
+                    if (const EntryId id = snap->findPath(QDir::toNativeSeparators(r.path).toStdWString());
+                        id != kNoEntry && snap->scan(id).isDir() && !snap->scan(id).isDeleted()) {
+                        if (const std::string_view icon = snap->folderIcon(id); !icon.empty())
+                            iconSpec = wtf8::toQString(icon);
+                    }
+                }
+                if (iconSpec.isEmpty())
+                    iconSpec = shellname::folderIcon(r.path);
+                r.icon = std::move(iconSpec);
+            }
         } else if (known[k]) {
             r.missing = true;
         }
@@ -2833,6 +2859,8 @@ void SearchEngine::runDriveWalk(const Job& job)
         if (preferred && !isDir && preferred->hasName(wtf8::fromUtf16(wtf8::view(r.name))))
             score += PreferredTypes::kBonus; // as a name search ranks the types listed first
         r.isDir = isDir;
+        if (isDir)
+            r.icon = shellname::folderIcon(qpath);
         r.modified = modified;
         r.created = created;
         if (!isDir)

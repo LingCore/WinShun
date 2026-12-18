@@ -340,6 +340,19 @@ public:
     const DisplayName* findDisplayName(EntryId id) const noexcept;
     std::string_view displayName(EntryId id) const noexcept;
     std::string_view displayNameOrName(EntryId id) const noexcept;
+
+    // Sparse Windows Shell custom folder icons (desktop.ini IconResource /
+    // IconFile+IconIndex, GitHub #780): only for local folders with a valid
+    // custom icon spec ("<resolvedPath>,<index>"). Sorted by EntryId.
+    struct FolderIcon {
+        EntryId id = kNoEntry;
+        std::string spec; // WTF-8, canonical "<modulePath>,<index>"
+        friend bool operator==(const FolderIcon&, const FolderIcon&) = default;
+    };
+    bool hasFolderIcons() const noexcept { return !m_folderIcons.empty(); }
+    std::span<const FolderIcon> folderIcons() const noexcept { return m_folderIcons; }
+    const FolderIcon* findFolderIcon(EntryId id) const noexcept;
+    std::string_view folderIcon(EntryId id) const noexcept;
     // Bytes after the last '.' of a file's name; 0 for folders and names without one.
     std::size_t extLength(const EntryScan& e) const noexcept { return e.isDir() ? 0 : nameExtLength(e.nameOffset); }
     // A file's name and its extLength, from one read of the record (for passes over every file).
@@ -648,10 +661,12 @@ public:
     void forgetFolderRecord(EntryId root, std::uint32_t record) noexcept;
     const RecordTable* folderRecords(EntryId root) const noexcept;
 
-    // Replaces or updates the sparse folder display-name table (caller holds
-    // writeLock()). Returns true when the table changed.
+    // Replaces or updates the sparse folder display-name and icon tables
+    // (caller holds writeLock()). Returns true when the table changed.
     bool setDisplayNames(std::vector<DisplayName> entries);
     void setDisplayName(EntryId id, std::string_view name);
+    bool setFolderIcons(std::vector<FolderIcon> entries);
+    void setFolderIcon(EntryId id, std::string_view spec);
 
 private:
     unsigned char nameTraits(std::uint32_t offset) const noexcept
@@ -740,6 +755,7 @@ private:
     std::size_t m_internCount = 0;
     std::vector<std::pair<EntryId, RecordTable>> m_folderRecords; // by volume root
     std::vector<DisplayName> m_displayNames; // sorted by EntryId (GitHub #743)
+    std::vector<FolderIcon> m_folderIcons; // sorted by EntryId (GitHub #780)
     std::unordered_map<EntryId, ChildTable> m_childTables; // by folder; compact() drops them all
     // takeChanges(): written under the write lock, taken under a read lock.
     std::vector<EntryId> m_changes;

@@ -34,6 +34,9 @@ public:
     QImage image(const QString& id, const QSize& requestedSize);
 
     static QString iconUrl(const QString& path, bool isDir);
+    // A folder's custom icon from desktop.ini (`"<localPath>,<index>"`, GitHub #780),
+    // falling back to the generic folder icon when empty or unreadable.
+    static QString folderIconUrl(const QString& iconSpec);
     // A custom command's embedded picture, else its program (resolved only
     // on the image-loader thread); a command glyph if it cannot be found.
     static QString commandIconUrl(const QString& command, const QString& directory, const QString& icon, bool dark);

@@ -3087,6 +3087,7 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
                         const EntryId dir = f.index->folderByRecord(rootId, ntfs::recordOf(r.file));
                         if (dir != kNoEntry && !f.index->scan(dir).isDeleted()
                             && (f.index->findDisplayName(dir) != nullptr
+                                || f.index->findFolderIcon(dir) != nullptr
                                 || f.index->findChild(dir, "desktop.ini") != kNoEntry)) {
                             touchedDesktopIni = true;
                             break;
@@ -4185,8 +4186,8 @@ void IndexService::displayNamesLoop(std::stop_token stop)
         timer.start();
         const shellname::RefreshStats stats = shellname::refreshIndex(*index, stop);
         if (stats.changed) {
-            qInfo("WinShun: resolved %zu folder display name(s) from %zu desktop.ini in %lld ms", stats.resolved,
-                stats.candidates, static_cast<long long>(timer.elapsed()));
+            qInfo("WinShun: resolved %zu folder display name(s) and %zu custom icon(s) from %zu desktop.ini in %lld ms",
+                stats.resolved, stats.iconsResolved, stats.candidates, static_cast<long long>(timer.elapsed()));
         }
     }
 }

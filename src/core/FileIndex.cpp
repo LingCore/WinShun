@@ -712,6 +712,9 @@ std::size_t FileIndex::compact(bool always, const std::function<void(const Renum
     for (DisplayName& d : m_displayNames)
         d.id = renumber(d.id);
     std::erase_if(m_displayNames, [](const DisplayName& d) { return d.id == kNoEntry; });
+    for (FolderIcon& f : m_folderIcons)
+        f.id = renumber(f.id);
+    std::erase_if(m_folderIcons, [](const FolderIcon& f) { return f.id == kNoEntry; });
 
     m_count = live;
     m_scan.resize((live + kChunkSize - 1) >> kChunkBits); // frees the emptied chunks
@@ -1348,6 +1351,53 @@ void FileIndex::setDisplayName(EntryId id, std::string_view display)
         *it = std::move(updated);
     else
         m_displayNames.insert(it, std::move(updated));
+}
+
+const FileIndex::FolderIcon* FileIndex::findFolderIcon(EntryId id) const noexcept
+{
+    if (m_folderIcons.empty() || id == kNoEntry)
+        return nullptr;
+    const auto it = std::lower_bound(m_folderIcons.begin(), m_folderIcons.end(), id,
+        [](const FolderIcon& entry, EntryId key) { return entry.id < key; });
+    return it != m_folderIcons.end() && it->id == id ? &*it : nullptr;
+}
+
+std::string_view FileIndex::folderIcon(EntryId id) const noexcept
+{
+    if (const FolderIcon* entry = findFolderIcon(id))
+        return entry->spec;
+    return {};
+}
+
+bool FileIndex::setFolderIcons(std::vector<FolderIcon> entries)
+{
+    std::erase_if(entries, [](const FolderIcon& f) { return f.id == kNoEntry || f.spec.empty(); });
+    std::ranges::sort(entries, [](const FolderIcon& a, const FolderIcon& b) { return a.id < b.id; });
+    entries.erase(std::unique(entries.begin(), entries.end(),
+                      [](const FolderIcon& a, const FolderIcon& b) { return a.id == b.id; }),
+        entries.end());
+    if (entries == m_folderIcons)
+        return false;
+    m_folderIcons = std::move(entries);
+    return true;
+}
+
+void FileIndex::setFolderIcon(EntryId id, std::string_view spec)
+{
+    if (id == kNoEntry)
+        return;
+    const auto it = std::lower_bound(m_folderIcons.begin(), m_folderIcons.end(), id,
+        [](const FolderIcon& entry, EntryId key) { return entry.id < key; });
+    if (spec.empty()) {
+        if (it != m_folderIcons.end() && it->id == id)
+            m_folderIcons.erase(it);
+        return;
+    }
+    FolderIcon updated {id, std::string(spec)};
+    if (it != m_folderIcons.end() && it->id == id)
+        *it = std::move(updated);
+    else
+        m_folderIcons.insert(it, std::move(updated));
 }
 
 } // namespace ws

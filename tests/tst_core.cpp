@@ -16755,6 +16755,56 @@ private slots:
         QCOMPARE(matchesOf(*content, u"批量"_s).size(), first.size() + second.size());
     }
 
+    void contentIndexerMergeBackoffAndTidyPolicy()
+    {
+        using namespace std::chrono_literals;
+        const auto t0 = std::chrono::steady_clock::time_point {} + 1h;
+
+        // Exponential backoff prevents the 250 ms coordinator loop from turning
+        // a failing merge/compaction into a full-CPU write storm.
+        ContentIndexer::MergeBackoff backoff;
+        QVERIFY(backoff.ready(t0));
+        QCOMPARE(backoff.fail(t0), std::chrono::steady_clock::duration(30s));
+        QVERIFY(!backoff.ready(t0 + 29s));
+        QVERIFY(backoff.ready(t0 + 30s));
+        QCOMPARE(backoff.fail(t0 + 30s), std::chrono::steady_clock::duration(2min));
+        QVERIFY(!backoff.ready(t0 + 2min));
+        QVERIFY(backoff.ready(t0 + 2min + 30s));
+        QCOMPARE(backoff.fail(t0 + 3min), std::chrono::steady_clock::duration(10min));
+        QCOMPARE(backoff.fail(t0 + 13min), std::chrono::steady_clock::duration(30min));
+        QCOMPARE(backoff.fail(t0 + 43min), std::chrono::steady_clock::duration(30min)); // capped
+        backoff.reset();
+        QVERIFY(backoff.ready(t0));
+        QCOMPARE(backoff.failures(), 0);
+
+        // Steady-state small edits must not rewrite a huge single segment just
+        // to fold a tiny in-memory buffer.
+        ContentIndex::Stats steady;
+        steady.documents = 400'000;
+        steady.segments = 1;
+        steady.memoryPairs = 50'000;
+        QVERIFY(!ContentIndexer::shouldTidyMerge(steady, 1071, t0, std::nullopt));
+        QVERIFY(!ContentIndexer::shouldTidyMerge(steady, 5000, t0, std::nullopt));
+
+        // Even after a second segment flushes, incremental batches wait for a
+        // meaningful share of the index (1/16) and the 30-minute cooldown.
+        steady.segments = 2;
+        QVERIFY(!ContentIndexer::shouldTidyMerge(steady, 2000, t0, std::nullopt));
+        QVERIFY(ContentIndexer::shouldTidyMerge(steady, 25'000, t0, std::nullopt));
+        QVERIFY(!ContentIndexer::shouldTidyMerge(steady, 25'000, t0 + 10min, t0));
+        QVERIFY(ContentIndexer::shouldTidyMerge(steady, 25'000, t0 + 30min, t0));
+
+        // First builds and major checkouts (>= 1/4 of the index) still compact
+        // into one segment immediately, even with 1 segment + memory.
+        ContentIndex::Stats firstBuild;
+        firstBuild.documents = 2000;
+        firstBuild.segments = 1;
+        firstBuild.memoryPairs = 10'000;
+        QVERIFY(ContentIndexer::shouldTidyMerge(firstBuild, 2000, t0, std::nullopt));
+        steady.segments = 1;
+        QVERIFY(ContentIndexer::shouldTidyMerge(steady, 100'000, t0 + 5min, t0));
+    }
+
     void contentIndexerFollowsFiles()
     {
         // A volume whose root is a real folder, so the indexer reads real files.
@@ -23427,6 +23477,305 @@ private slots:
             QVERIFY(index.displayName(curProj).empty());
         }
         Q_UNUSED(projIniId);
+    }
+
+    // GitHub #780: desktop.ini IconResource / IconFile+IconIndex parsing.
+    void desktopIniIconParsing()
+    {
+        std::wstring mod;
+        int idx = -1;
+
+        // Standard IconResource with positive index (issue #780 example)
+        QVERIFY(shellname::parseIconSpec(L"C:\\Windows\\system32\\imageres.dll,187", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"C:\\Windows\\system32\\imageres.dll"_s);
+        QCOMPARE(idx, 187);
+
+        // Negative resource ID
+        QVERIFY(shellname::parseIconSpec(L"%SystemRoot%\\system32\\imageres.dll,-184", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"%SystemRoot%\\system32\\imageres.dll"_s);
+        QCOMPARE(idx, -184);
+
+        // Optional `@` prefix (matching LocalizedResourceName indirect syntax)
+        QVERIFY(shellname::parseIconSpec(L"@D:\\Dev\\ResTool\\bin\\Release\\Res.dll,-110", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\Dev\\ResTool\\bin\\Release\\Res.dll"_s);
+        QCOMPARE(idx, -110);
+
+        QVERIFY(shellname::parseIconSpec(L"@shell32.dll,-4", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"shell32.dll"_s);
+        QCOMPARE(idx, -4);
+
+        // Quoted path with comma + index, and quoted path with comma without index
+        QVERIFY(shellname::parseIconSpec(L"\"D:\\My, Folder\\Res.dll\", -110", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\My, Folder\\Res.dll"_s);
+        QCOMPARE(idx, -110);
+
+        QVERIFY(shellname::parseIconSpec(L"\"D:\\My, Folder\\app.ico\"", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\My, Folder\\app.ico"_s);
+        QCOMPARE(idx, 0);
+
+        // Unquoted path with comma (no trailing integer) and bare relative .ico
+        QVERIFY(shellname::parseIconSpec(L"D:\\My, Folder\\app.ico", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"D:\\My, Folder\\app.ico"_s);
+        QCOMPARE(idx, 0);
+
+        QVERIFY(shellname::parseIconSpec(L".\\folder.ico", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u".\\folder.ico"_s);
+        QCOMPARE(idx, 0);
+
+        // Reject malformed quoted tail or empty
+        QVERIFY(!shellname::parseIconSpec(L"", mod, idx));
+        QVERIFY(!shellname::parseIconSpec(L"\"D:\\a.dll\",abc", mod, idx));
+        QVERIFY(!shellname::parseIconSpec(L"\"D:\\a.dll\" extra", mod, idx));
+
+        // Full INI parsing: IconResource takes precedence over legacy IconFile/IconIndex
+        QVERIFY(shellname::parseIconResource(
+            "[Other]\r\nIconResource=C:\\wrong.ico,0\r\n"
+            "[.ShellClassInfo]\r\n"
+            "LocalizedResourceName=项目\r\n"
+            "IconResource=C:\\Windows\\system32\\imageres.dll,187\r\n"
+            "IconFile=C:\\legacy.ico\r\n"
+            "IconIndex=5\r\n",
+            mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"C:\\Windows\\system32\\imageres.dll"_s);
+        QCOMPARE(idx, 187);
+
+        // Legacy IconFile + IconIndex fallback
+        QVERIFY(shellname::parseIconResource(
+            "[.ShellClassInfo]\r\nIconFile=C:\\Windows\\system32\\shell32.dll\r\nIconIndex=-235\r\n", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u"C:\\Windows\\system32\\shell32.dll"_s);
+        QCOMPARE(idx, -235);
+
+        // Legacy IconFile without IconIndex defaults to 0
+        QVERIFY(shellname::parseIconResource("[.ShellClassInfo]\r\nIconFile=.\\my.ico\r\n", mod, idx));
+        QCOMPARE(QString::fromStdWString(mod), u".\\my.ico"_s);
+        QCOMPARE(idx, 0);
+
+        // Absent in [.ShellClassInfo]
+        QVERIFY(!shellname::parseIconResource("[.ShellClassInfo]\r\nLocalizedResourceName=只有名字\r\n", mod, idx));
+    }
+
+    // GitHub #780: desktop.ini IconResource / IconFile in FileIndex, compaction,
+    // pathtext::listTyped, and SearchEngine (including icon-only folders without LocalizedResourceName).
+    void desktopIniFolderIconsInIndexAndSearch()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString rootPath = QDir::toNativeSeparators(temp.path());
+        const QDir rootDir(rootPath);
+
+        const QString bothPath = rootPath + u"\\both_folder"_s;
+        const QString iconOnlyPath = rootPath + u"\\icon_only"_s;
+        const QString legacyPath = rootPath + u"\\legacy_folder"_s;
+        const QString uncPath = rootPath + u"\\unc_icon"_s;
+        const QString missingPath = rootPath + u"\\missing_icon"_s;
+        const QString noAttrPath = rootPath + u"\\no_attr_icon"_s;
+        for (const QString& p : {bothPath, iconOnlyPath, legacyPath, uncPath, missingPath, noAttrPath})
+            QVERIFY(rootDir.mkpath(p));
+        QVERIFY(rootDir.mkpath(legacyPath + u"\\sub"_s));
+
+        const auto clearAttrs = qScopeGuard([&] {
+            for (const QString& p : {bothPath, iconOnlyPath, legacyPath, uncPath, missingPath, noAttrPath})
+                ::SetFileAttributesW(p.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY);
+        });
+
+        const auto writeIniUtf16 = [](const QString& folder, const std::u16string& content) {
+            QFile f(folder + u"\\desktop.ini"_s);
+            if (!f.open(QIODevice::WriteOnly))
+                return false;
+            QByteArray bytes;
+            bytes.append('\xFF');
+            bytes.append('\xFE');
+            for (const char16_t c : content) {
+                bytes.append(static_cast<char>(c & 0xFF));
+                bytes.append(static_cast<char>((c >> 8) & 0xFF));
+            }
+            return f.write(bytes) == bytes.size();
+        };
+
+        // Dummy .ico files on disk so resolveIconValue validates their existence.
+        const QString customIco = iconOnlyPath + u"\\custom.ico"_s;
+        const QString legacyIco = legacyPath + u"\\sub\\legacy.ico"_s;
+        for (const QString& ico : {customIco, legacyIco}) {
+            QFile f(ico);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("ico");
+        }
+
+        const QString imageres = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s))
+            + u"\\system32\\imageres.dll"_s;
+        QVERIFY2(QFile::exists(imageres), qPrintable(imageres));
+
+        // 1. Both LocalizedResourceName and system DLL IconResource
+        QVERIFY(writeIniUtf16(bothPath,
+            u"[.ShellClassInfo]\r\nLocalizedResourceName=素材库\r\nIconResource=%SystemRoot%\\system32\\imageres.dll,187\r\n"));
+        QVERIFY(::SetFileAttributesW(bothPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // 2. Icon-only folder (no LocalizedResourceName), relative .ico
+        QVERIFY(writeIniUtf16(iconOnlyPath, u"[.ShellClassInfo]\r\nIconResource=.\\custom.ico,0\r\n"));
+        QVERIFY(::SetFileAttributesW(iconOnlyPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // 3. Legacy IconFile (relative subpath) + IconIndex
+        QVERIFY(writeIniUtf16(legacyPath, u"[.ShellClassInfo]\r\nIconFile=sub\\legacy.ico\r\nIconIndex=0\r\n"));
+        QVERIFY(::SetFileAttributesW(legacyPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_SYSTEM));
+
+        // 4. UNC IconResource: must be rejected (never hit remote shares)
+        QVERIFY(writeIniUtf16(uncPath, u"[.ShellClassInfo]\r\nIconResource=\\\\nas\\share\\a.ico,0\r\n"));
+        QVERIFY(::SetFileAttributesW(uncPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // 5. Missing IconResource target: rejected
+        QVERIFY(writeIniUtf16(missingPath, u"[.ShellClassInfo]\r\nIconResource=.\\does_not_exist.ico,0\r\n"));
+        QVERIFY(::SetFileAttributesW(missingPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        // 6. Folder without +R / +S: Explorer ignores desktop.ini
+        QVERIFY(writeIniUtf16(noAttrPath, u"[.ShellClassInfo]\r\nIconResource=%SystemRoot%\\system32\\imageres.dll,187\r\n"));
+
+        FileIndex index;
+        const QStringList parts = rootPath.split(u'\\', Qt::SkipEmptyParts);
+        QVERIFY(!parts.isEmpty());
+        EntryId cur = index.addRoot(parts.first().toStdString());
+        for (qsizetype i = 1; i < parts.size(); ++i)
+            cur = index.add(cur, wtf8::fromUtf16(wtf8::view(parts[i])), EntryFlag::Directory);
+        const EntryId tempRootId = cur;
+
+        const auto addDirWithIni = [&](const char* name) {
+            const EntryId id = index.add(tempRootId, name, EntryFlag::Directory);
+            index.add(id, "desktop.ini", EntryFlag::Hidden);
+            return id;
+        };
+        const EntryId deadId = index.add(tempRootId, "dead_entry.tmp", 0);
+        const EntryId bothId = addDirWithIni("both_folder");
+        const EntryId iconOnlyId = addDirWithIni("icon_only");
+        const EntryId legacyId = addDirWithIni("legacy_folder");
+        const EntryId uncId = addDirWithIni("unc_icon");
+        const EntryId missingId = addDirWithIni("missing_icon");
+        const EntryId noAttrId = addDirWithIni("no_attr_icon");
+
+        const shellname::RefreshStats first = shellname::refreshIndex(index);
+        QCOMPARE(first.candidates, std::size_t {6});
+        QCOMPARE(first.resolved, std::size_t {1});
+        QCOMPARE(first.iconsResolved, std::size_t {3});
+        QVERIFY(first.changed);
+
+        // Unchanged refresh does not bump writeCount().
+        const std::uint64_t writes = index.writeCount();
+        const shellname::RefreshStats second = shellname::refreshIndex(index);
+        QVERIFY(!second.changed);
+        QCOMPARE(index.writeCount(), writes);
+
+        const QString expectedImageresSpec = imageres + u",187"_s;
+        const QString expectedCustomSpec = customIco + u",0"_s;
+        const QString expectedLegacySpec = legacyIco + u",0"_s;
+        {
+            const auto lock = index.readLock();
+            QCOMPARE(wtf8::toQString(index.displayName(bothId)), u"素材库"_s);
+            QCOMPARE(wtf8::toQString(index.folderIcon(bothId)).compare(expectedImageresSpec, Qt::CaseInsensitive), 0);
+            QVERIFY(index.displayName(iconOnlyId).empty());
+            QCOMPARE(wtf8::toQString(index.folderIcon(iconOnlyId)).compare(expectedCustomSpec, Qt::CaseInsensitive), 0);
+            QCOMPARE(wtf8::toQString(index.folderIcon(legacyId)).compare(expectedLegacySpec, Qt::CaseInsensitive), 0);
+            QVERIFY(index.folderIcon(uncId).empty());
+            QVERIFY(index.folderIcon(missingId).empty());
+            QVERIFY(index.folderIcon(noAttrId).empty());
+        }
+
+        // Compaction preserves and remaps m_folderIcons.
+        {
+            auto lock = index.writeLock();
+            index.remove(deadId);
+            index.compact(true);
+        }
+        {
+            const auto lock = index.readLock();
+            const EntryId newBoth = index.findPath(bothPath.toStdWString());
+            const EntryId newIconOnly = index.findPath(iconOnlyPath.toStdWString());
+            QVERIFY(newBoth != kNoEntry && newIconOnly != kNoEntry);
+            QCOMPARE(wtf8::toQString(index.folderIcon(newBoth)).compare(expectedImageresSpec, Qt::CaseInsensitive), 0);
+            QCOMPARE(wtf8::toQString(index.folderIcon(newIconOnly)).compare(expectedCustomSpec, Qt::CaseInsensitive), 0);
+        }
+
+        // Live directory listing (pathtext::listTyped) populates row.icon while keeping real disk path.
+        const SearchResults listed = pathtext::listTyped({rootPath, u"icon_only"_s}, false, 50);
+        QCOMPARE(listed.size(), 1);
+        QCOMPARE(listed.front().path, iconOnlyPath);
+        QCOMPARE(listed.front().icon.compare(expectedCustomSpec, Qt::CaseInsensitive), 0);
+
+        const SearchResults selfListed = pathtext::listTyped({bothPath, {}}, false, 50);
+        QVERIFY(!selfListed.isEmpty());
+        QCOMPARE(selfListed.front().path, bothPath);
+        QCOMPARE(selfListed.front().name, u"素材库"_s);
+        QCOMPARE(selfListed.front().icon.compare(expectedImageresSpec, Qt::CaseInsensitive), 0);
+
+        // End-to-end IndexService + SearchEngine: global search returns custom folder icon spec.
+        {
+            QTemporaryDir store;
+            QVERIFY(store.isValid());
+            IndexService::Options svcOptions = walkedOptions(std::vector<std::wstring> {rootPath.toStdWString()});
+            svcOptions.selectedDrives = std::vector<std::wstring> {rootPath.left(2).toStdWString()};
+            IndexService service(store.path(), svcOptions);
+            service.start();
+            QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+            QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                const auto idx = service.index();
+                const auto lock = idx->readLock();
+                const EntryId id = idx->findPath(iconOnlyPath.toStdWString());
+                return id != kNoEntry && !idx->folderIcon(id).empty();
+            }()), 5'000);
+
+            SearchEngine engine(&service);
+            const auto runQuery = [&](const QString& text) -> SearchResults {
+                SearchResults got;
+                bool done = false;
+                quint64 want = 0;
+                const auto conn = QObject::connect(&engine, &SearchEngine::resultsReady, &engine,
+                    [&](quint64 id, const SearchResults& rows) {
+                        if (id == want) {
+                            got = rows;
+                            done = true;
+                        }
+                    });
+                SearchEngine::Request req;
+                req.scope = Scope::Files;
+                req.text = text;
+                want = engine.submit(std::move(req));
+                if (!QTest::qWaitFor([&] { return done; }, 5'000))
+                    got.clear();
+                QObject::disconnect(conn);
+                return got;
+            };
+
+            const SearchResults bothRows = runQuery(u"素材库"_s);
+            QCOMPARE(bothRows.size(), 1);
+            QCOMPARE(bothRows.front().path, bothPath);
+            QCOMPARE(bothRows.front().name, u"素材库"_s);
+            QCOMPARE(bothRows.front().icon.compare(expectedImageresSpec, Qt::CaseInsensitive), 0);
+
+            const SearchResults iconOnlyRows = runQuery(u"icon_only"_s);
+            QCOMPARE(iconOnlyRows.size(), 1);
+            QCOMPARE(iconOnlyRows.front().path, iconOnlyPath);
+            QCOMPARE(iconOnlyRows.front().icon.compare(expectedCustomSpec, Qt::CaseInsensitive), 0);
+
+            const SearchResults noAttrRows = runQuery(u"no_attr_icon"_s);
+            QCOMPARE(noAttrRows.size(), 1);
+            QVERIFY(noAttrRows.front().icon.isEmpty());
+
+            service.shutdown();
+        }
+
+        // Removing desktop.ini drops the custom folder icon on the next refresh.
+        QVERIFY(QFile::remove(iconOnlyPath + u"\\desktop.ini"_s));
+        {
+            auto lock = index.writeLock();
+            const EntryId iniId = index.findPath((iconOnlyPath + u"\\desktop.ini"_s).toStdWString());
+            if (iniId != kNoEntry)
+                index.remove(iniId);
+        }
+        const shellname::RefreshStats afterRemove = shellname::refreshIndex(index);
+        QVERIFY(afterRemove.changed);
+        {
+            const auto lock = index.readLock();
+            const EntryId curId = index.findPath(iconOnlyPath.toStdWString());
+            QVERIFY(curId != kNoEntry);
+            QVERIFY(index.folderIcon(curId).empty());
+        }
     }
 };
 

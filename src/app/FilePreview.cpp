@@ -13,6 +13,7 @@
 #include "PictureFile.h"
 #include "Query.h"
 #include "FileText.h"
+#include "ShellDisplayName.h"
 #include "platform/ComWorker.h"
 #include "platform/ExternalPreview.h"
 #include "platform/FileTypeName.h"
@@ -380,6 +381,7 @@ struct FilePreview::Loaded {
     Plain plain = Formatted;
     QString plainNote;
     QString source; // what was read (FilePreview::source)
+    QString folderIcon; // desktop.ini folder icon spec (GitHub #780)
     bool isDir = false;
 };
 
@@ -592,7 +594,10 @@ void FilePreview::setTextExtensions(QStringList extensions)
 
 QString FilePreview::iconUrl() const
 {
-    return m_shown.path.isEmpty() || m_shown.inPlace() ? QString() : FileIconProvider::iconUrl(m_source, m_shown.isDir);
+    if (m_shown.path.isEmpty() || m_shown.inPlace())
+        return {};
+    return m_shown.isDir && !m_folderIcon.isEmpty() ? FileIconProvider::folderIconUrl(m_folderIcon)
+                                                    : FileIconProvider::iconUrl(m_source, m_shown.isDir);
 }
 
 QString FilePreview::unreadable(unsigned long error, unsigned driveType, bool elevated, const QString& path)
@@ -910,6 +915,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_item = {};
         m_shown = {};
         m_source.clear();
+        m_folderIcon.clear();
         m_noHandlerFor.clear();
         m_failedHandler.reset();
         clearDiagnosticsNotice();
@@ -960,6 +966,7 @@ void FilePreview::close()
     m_item = {};
     m_shown = {};
     m_source.clear();
+    m_folderIcon.clear();
     m_noHandlerFor.clear();
     m_failedHandler.reset();
     clearDiagnosticsNotice();
@@ -1224,6 +1231,8 @@ void FilePreview::load(const Item& item, bool followed)
             };
             constexpr DWORD kNotHere = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
             const bool cloudOnly = (data.dwFileAttributes & kNotHere) != 0;
+            if (isDir && !cloudOnly && (data.dwFileAttributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)))
+                loaded->folderIcon = shellname::folderIcon(path);
             bool done = false;
             QString archiveWhy; // an archive that could not be listed: why, among its facts
             if (isDir) {
@@ -1495,6 +1504,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_shown = m_item;
     m_shown.isDir = loaded->isDir;
     m_source = loaded->source;
+    m_folderIcon = loaded->folderIcon;
     m_kind = loaded->kind;
     m_plain = loaded->plain;
     m_plainNote = loaded->plainNote;
@@ -1540,6 +1550,7 @@ void FilePreview::showReading()
 {
     m_shown = m_item;
     m_source = m_item.path;
+    m_folderIcon.clear();
     m_kind = Loading;
     m_markdownDoc = {};
     m_plain = Formatted;

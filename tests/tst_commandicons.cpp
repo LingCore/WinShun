@@ -1,5 +1,6 @@
 #include "Favorites.h"
 #include "FileIconProvider.h"
+#include "ShellDisplayName.h"
 #include "ShellPixels.h"
 #include "SiteIconImage.h"
 #include "ThumbnailHost.h"
@@ -502,6 +503,113 @@ Item {
         QCOMPARE(waiting.load(), 1); // nothing waited for it
         release = true;
         QTRY_COMPARE(waiting.load(), 0); // it ends on its own, with no one to tell
+    }
+
+    // GitHub #780: desktop.ini IconResource extraction (system DLL positive index &
+    // negative resource ID, custom .dll left unlocked for rebuild/delete, custom .ico,
+    // and clean fallback to the default folder icon on missing/invalid specs).
+    void desktopIniFolderIcons()
+    {
+        FileIconProvider provider;
+        const QImage defaultFolder = load(provider, FileIconProvider::iconUrl({}, true), 32);
+        QVERIFY(!defaultFolder.isNull());
+        QCOMPARE(FileIconProvider::folderIconUrl({}), u"image://fileicon/folder"_s);
+
+        const QString system32
+            = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s)) + u"\\System32\\"_s;
+        const QString imageres = system32 + u"imageres.dll"_s;
+        QVERIFY2(QFile::exists(imageres), qPrintable(imageres));
+
+        // 1. System DLL positive 0-based index (issue #780 example: imageres.dll,187)
+        const QImage byIndex = load(provider, FileIconProvider::folderIconUrl(imageres + u",187"_s), 32);
+        QCOMPARE(byIndex.size(), QSize(32, 32));
+        QVERIFY(byIndex != defaultFolder);
+
+        // 2. System DLL negative resource ID (Downloads folder icon: imageres.dll,-184) at 48 px (150% DPI)
+        const QImage byResId = load(provider, FileIconProvider::folderIconUrl(imageres + u",-184"_s), 48);
+        QCOMPARE(byResId.size(), QSize(48, 48));
+        QVERIFY(byResId != load(provider, FileIconProvider::iconUrl({}, true), 48));
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString tempRoot = QDir::toNativeSeparators(temp.path());
+
+        // 3. Custom PE DLL copy: icon extracted read-only and DLL stays completely unlocked.
+        const QString notepad = system32 + u"notepad.exe"_s;
+        QVERIFY(QFile::exists(notepad));
+        const QString customDll = tempRoot + u"\\custom_res.dll"_s;
+        QVERIFY(QFile::copy(notepad, customDll));
+        const QImage fromDll = load(provider, FileIconProvider::folderIconUrl(customDll + u",0"_s), 32);
+        QCOMPARE(fromDll.size(), QSize(32, 32));
+        QVERIFY(fromDll != defaultFolder);
+        // Opening with exclusive write access (dwShareMode = 0) proves no handle or mapping remains open.
+        const HANDLE exclusive = ::CreateFileW(customDll.toStdWString().c_str(), GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY2(exclusive != INVALID_HANDLE_VALUE, "custom DLL must not stay locked after icon extraction");
+        ::CloseHandle(exclusive);
+        QVERIFY(QFile::remove(customDll));
+
+        // 4. Custom .ico file referenced via folder's desktop.ini (end-to-end shellname -> FileIconProvider).
+        const QString folderPath = tempRoot + u"\\red_folder"_s;
+        QVERIFY(QDir().mkpath(folderPath));
+        const auto clearAttr = qScopeGuard(
+            [&] { ::SetFileAttributesW(folderPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY); });
+        const QString icoPath = folderPath + u"\\red.ico"_s;
+        {
+            QImage red(32, 32, QImage::Format_ARGB32);
+            red.fill(QColor(220, 30, 30));
+            QByteArray png;
+            QBuffer buf(&png);
+            QVERIFY(buf.open(QIODevice::WriteOnly) && red.save(&buf, "PNG"));
+            QByteArray ico;
+            const auto le16 = [&](quint16 v) {
+                ico.append(static_cast<char>(v & 0xFF));
+                ico.append(static_cast<char>((v >> 8) & 0xFF));
+            };
+            const auto le32 = [&](quint32 v) {
+                ico.append(static_cast<char>(v & 0xFF));
+                ico.append(static_cast<char>((v >> 8) & 0xFF));
+                ico.append(static_cast<char>((v >> 16) & 0xFF));
+                ico.append(static_cast<char>((v >> 24) & 0xFF));
+            };
+            // ICONDIR (6 bytes) + ICONDIRENTRY (16 bytes) + PNG payload
+            le16(0);
+            le16(1);
+            le16(1);
+            ico.append(static_cast<char>(32));
+            ico.append(static_cast<char>(32));
+            ico.append(static_cast<char>(0));
+            ico.append(static_cast<char>(0));
+            le16(1);
+            le16(32);
+            le32(static_cast<quint32>(png.size()));
+            le32(22);
+            ico.append(png);
+            QFile f(icoPath);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(ico) == ico.size());
+        }
+        {
+            QFile ini(folderPath + u"\\desktop.ini"_s);
+            QVERIFY(ini.open(QIODevice::WriteOnly));
+            ini.write("[.ShellClassInfo]\r\nIconResource=.\\red.ico,0\r\n");
+        }
+        QVERIFY(::SetFileAttributesW(folderPath.toStdWString().c_str(), FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+
+        const QString resolvedSpec = shellname::folderIcon(folderPath);
+        QCOMPARE(resolvedSpec.compare(icoPath + u",0"_s, Qt::CaseInsensitive), 0);
+        const QImage fromIco = load(provider, FileIconProvider::folderIconUrl(resolvedSpec), 32);
+        QCOMPARE(fromIco.size(), QSize(32, 32));
+        const QColor center = fromIco.pixelColor(16, 16);
+        QVERIFY2(center.red() > 180 && center.green() < 80 && center.blue() < 80, qPrintable(center.name()));
+        QVERIFY(QFile::remove(icoPath)); // unlocked immediately after extraction
+
+        // 5. Missing file, out-of-range DLL index, and UNC spec fall back to the default folder icon.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"^Icons: Windows has no picture for folder.*"_s));
+        QCOMPARE(load(provider, FileIconProvider::folderIconUrl(tempRoot + u"\\gone.ico,0"_s), 32), defaultFolder);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"^Icons: Windows has no picture for folder.*"_s));
+        QCOMPARE(load(provider, FileIconProvider::folderIconUrl(imageres + u",99999"_s), 32), defaultFolder);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"^Icons: Windows has no picture for folder.*"_s));
+        QCOMPARE(load(provider, FileIconProvider::folderIconUrl(u"\\\\nas\\share\\a.ico,0"_s), 32), defaultFolder);
     }
 };
 

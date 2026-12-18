@@ -574,7 +574,8 @@ int ResultModel::indexOf(const QString& path) const
 QString ResultModel::iconFor(const SearchResult& r)
 {
     if (!r.isWeb() && !r.isApp())
-        return FileIconProvider::iconUrl(r.path, r.isDir);
+        return r.isDir && !r.icon.isEmpty() ? FileIconProvider::folderIconUrl(r.icon)
+                                            : FileIconProvider::iconUrl(r.path, r.isDir);
     const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
     if (r.isWindow())
         return r.target.isEmpty() ? FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E8A7"_s, dark)

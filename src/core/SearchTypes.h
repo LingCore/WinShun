@@ -243,7 +243,7 @@ struct SearchResult {
     QString workingDirectory; // a custom command's working directory; otherwise empty
     bool silent = false; // a custom command: no console window (GitHub #112)
     bool runAsAdmin = false; // a custom command: as administrator
-    QString icon; // places: PlaceInfo::icon; web: home page; commands: embedded PNG data URL
+    QString icon; // places: PlaceInfo::icon; web: home page; commands: embedded PNG data URL; folders: desktop.ini icon spec (#780)
     QString origin; // places: PlaceInfo::origin, where it is, for its row to say; empty: what kind of place it is
 
     // Places only: the system switch the row stands for (PlaceInfo::switchId,

@@ -572,6 +572,44 @@ bool localIconPath(const QString& path)
     return true;
 }
 
+// A folder's custom icon from desktop.ini (GitHub #780): canonical
+// "<localPath>,<index>", where index >= 0 is a 0-based icon index and
+// index < 0 is a negative resource id (-184 -> MAKEINTRESOURCEW(184)).
+// Uses SHDefExtractIconW (maps PE modules strictly as data / image resource
+// and closes the file before returning, never executing DllMain or locking
+// user-built DLLs), and rejects remote or cloud placeholder files.
+QImage folderIcon(const QString& spec, int size)
+{
+    const qsizetype comma = spec.lastIndexOf(u',');
+    if (comma <= 0 || comma + 1 >= spec.size())
+        return {};
+    bool ok = false;
+    const int index = spec.mid(comma + 1).trimmed().toInt(&ok);
+    if (!ok)
+        return {};
+    const QString rawPath = spec.left(comma).trimmed();
+    if (rawPath.isEmpty() || !localIconPath(rawPath))
+        return {};
+    const std::wstring module = QDir::toNativeSeparators(rawPath).toStdWString();
+    constexpr DWORD kCloudPlaceholderAttrs
+        = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN;
+    const DWORD attrs = ::GetFileAttributesW(module.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & kCloudPlaceholderAttrs))
+        return {};
+    HICON handle = nullptr;
+    const HRESULT hr = ::SHDefExtractIconW(module.c_str(), index, 0, &handle, nullptr, static_cast<UINT>(size));
+    if (hr == S_OK && handle) {
+        QImage image = QImage::fromHICON(handle);
+        ::DestroyIcon(handle);
+        if (hasInk(image))
+            return fitTo(image, size);
+    } else if (handle) {
+        ::DestroyIcon(handle);
+    }
+    missedEmpty("folder icon");
+    return {};
+}
+
 // Resolve names the shell can launch without doing any work on the GUI
 // thread. Network locations keep the command glyph instead of holding up
 // every other icon when their server is asleep.
@@ -765,6 +803,11 @@ QString FileIconProvider::iconUrl(const QString& path, bool isDir)
     if (hasOwnIcon(suffix) && !path.startsWith(u"\\\\"))
         return u"image://fileicon/file/"_s + encode(path);
     return u"image://fileicon/ext/"_s + encode(suffix);
+}
+
+QString FileIconProvider::folderIconUrl(const QString& iconSpec)
+{
+    return iconSpec.isEmpty() ? u"image://fileicon/folder"_s : u"image://fileicon/folder/"_s + encode(iconSpec);
 }
 
 QString FileIconProvider::commandIconUrl(const QString& command, const QString& directory, const QString& icon, bool dark)
@@ -1056,6 +1099,12 @@ QImage FileIconProvider::make(const QString& id, int px)
         image = commandImage(id.mid(8).split(u'/'), px);
     } else if (id == u"folder") {
         image = shellIcon(L"folder", FILE_ATTRIBUTE_DIRECTORY, true, px);
+    } else if (id.startsWith(u"folder/")) {
+        image = folderIcon(decode(QStringView(id).mid(7)), px);
+        if (image.isNull()) {
+            typeShown = true;
+            image = shellIcon(L"folder", FILE_ATTRIBUTE_DIRECTORY, true, px);
+        }
     } else if (id.startsWith(u"ext/")) {
         const QString suffix = decode(QStringView(id).mid(4));
         image = shellIcon((u"file."_s + suffix).toStdWString(), FILE_ATTRIBUTE_NORMAL, true, px);

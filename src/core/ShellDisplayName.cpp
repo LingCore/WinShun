@@ -56,6 +56,49 @@ bool hasControlChars(std::wstring_view s) noexcept
     return false;
 }
 
+bool isAsciiAlpha(wchar_t ch) noexcept
+{
+    return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
+}
+
+bool parseSignedInt(std::wstring_view s, int& out) noexcept
+{
+    s = trimWide(s);
+    if (s.empty())
+        return false;
+    bool negative = false;
+    if (s.front() == L'-') {
+        negative = true;
+        s.remove_prefix(1);
+    } else if (s.front() == L'+') {
+        s.remove_prefix(1);
+    }
+    if (s.empty())
+        return false;
+    std::int64_t value = 0;
+    constexpr std::int64_t kMaxPos = std::numeric_limits<int>::max();
+    constexpr std::int64_t kMaxNeg = -static_cast<std::int64_t>(std::numeric_limits<int>::min());
+    const std::int64_t limit = negative ? kMaxNeg : kMaxPos;
+    for (const wchar_t ch : s) {
+        if (ch < L'0' || ch > L'9')
+            return false;
+        value = value * 10 + static_cast<std::int64_t>(ch - L'0');
+        if (value > limit)
+            return false;
+    }
+    out = negative ? static_cast<int>(-value) : static_cast<int>(value);
+    return true;
+}
+
+bool isLocalDrivePath(std::wstring_view path) noexcept
+{
+    if (path.size() < 3 || !isAsciiAlpha(path[0]) || path[1] != L':' || path[2] != L'\\')
+        return false;
+    const wchar_t root[] {path[0], L':', L'\\', L'\0'};
+    const UINT type = ::GetDriveTypeW(root);
+    return type != DRIVE_REMOTE && type != DRIVE_NO_ROOT_DIR;
+}
+
 std::wstring decodeIniBytes(std::string_view raw)
 {
     if (raw.empty())
@@ -161,11 +204,12 @@ std::string wideToUtf8(std::wstring_view wide)
 
 } // namespace
 
-std::wstring parseLocalizedResourceName(std::string_view rawBytes)
+DesktopIni parseDesktopIni(std::string_view rawBytes)
 {
+    DesktopIni result;
     const std::wstring text = decodeIniBytes(rawBytes);
     if (text.empty())
-        return {};
+        return result;
 
     bool inShellSection = false;
     std::size_t pos = 0;
@@ -191,11 +235,105 @@ std::wstring parseLocalizedResourceName(std::string_view rawBytes)
         if (eq == std::wstring_view::npos)
             continue;
         const std::wstring_view key = trimWide(line.substr(0, eq));
-        if (!equalsAsciiCI(key, L"LocalizedResourceName"))
+        const std::wstring_view value = trimWide(line.substr(eq + 1));
+        if (value.empty())
             continue;
-        return std::wstring(trimWide(line.substr(eq + 1)));
+        if (result.localizedResourceName.empty() && equalsAsciiCI(key, L"LocalizedResourceName"))
+            result.localizedResourceName.assign(value);
+        else if (result.iconResource.empty() && equalsAsciiCI(key, L"IconResource"))
+            result.iconResource.assign(value);
+        else if (result.iconFile.empty() && equalsAsciiCI(key, L"IconFile"))
+            result.iconFile.assign(value);
+        else if (result.iconIndex.empty() && equalsAsciiCI(key, L"IconIndex"))
+            result.iconIndex.assign(value);
     }
-    return {};
+    return result;
+}
+
+std::wstring parseLocalizedResourceName(std::string_view rawBytes)
+{
+    return parseDesktopIni(rawBytes).localizedResourceName;
+}
+
+bool parseIconSpec(std::wstring_view value, std::wstring& moduleOut, int& indexOut)
+{
+    value = trimWide(value);
+    if (value.empty() || hasControlChars(value))
+        return false;
+
+    // Strip optional indirect `@` prefix (e.g. `@D:\Dev\Res.dll,-110` or `@shell32.dll,-4`).
+    if (value.front() == L'@' && value.size() >= 2) {
+        const std::wstring_view rest = value.substr(1);
+        const bool indirectPrefix = rest.front() == L'"' || rest.front() == L'%'
+            || rest.starts_with(L".\\") || rest.starts_with(L"..\\")
+            || rest.starts_with(L"./") || rest.starts_with(L"../")
+            || (rest.size() >= 2 && isAsciiAlpha(rest[0]) && rest[1] == L':');
+        bool hasIndexSuffix = false;
+        if (const std::size_t comma = rest.rfind(L','); comma != std::wstring_view::npos) {
+            int dummy = 0;
+            hasIndexSuffix = parseSignedInt(rest.substr(comma + 1), dummy);
+        }
+        if (indirectPrefix || hasIndexSuffix)
+            value = trimWide(rest);
+    }
+    if (value.empty())
+        return false;
+
+    std::wstring_view mod;
+    int index = 0;
+    if (value.front() == L'"') {
+        const std::size_t close = value.find(L'"', 1);
+        if (close == std::wstring_view::npos)
+            return false;
+        mod = trimWide(value.substr(1, close - 1));
+        const std::wstring_view tail = trimWide(value.substr(close + 1));
+        if (!tail.empty()) {
+            if (tail.front() != L',')
+                return false;
+            const std::wstring_view idxText = trimWide(tail.substr(1));
+            if (!idxText.empty() && !parseSignedInt(idxText, index))
+                return false;
+        }
+    } else {
+        const std::size_t comma = value.rfind(L',');
+        int parsed = 0;
+        if (comma != std::wstring_view::npos && comma > 0 && parseSignedInt(value.substr(comma + 1), parsed)) {
+            mod = trimWide(value.substr(0, comma));
+            index = parsed;
+        } else {
+            mod = value;
+            index = 0;
+        }
+        if (mod.size() >= 2 && mod.front() == L'"' && mod.back() == L'"')
+            mod = trimWide(mod.substr(1, mod.size() - 2));
+    }
+
+    if (mod.empty() || hasControlChars(mod))
+        return false;
+    moduleOut.assign(mod);
+    indexOut = index;
+    return true;
+}
+
+bool parseIconResource(std::string_view rawBytes, std::wstring& moduleOut, int& indexOut)
+{
+    const DesktopIni ini = parseDesktopIni(rawBytes);
+    if (!ini.iconResource.empty() && parseIconSpec(ini.iconResource, moduleOut, indexOut))
+        return true;
+    if (!ini.iconFile.empty()) {
+        std::wstring_view file = trimWide(ini.iconFile);
+        if (file.size() >= 2 && file.front() == L'"' && file.back() == L'"')
+            file = trimWide(file.substr(1, file.size() - 2));
+        if (file.empty() || hasControlChars(file))
+            return false;
+        int index = 0;
+        if (!ini.iconIndex.empty() && !parseSignedInt(ini.iconIndex, index))
+            return false;
+        moduleOut.assign(file);
+        indexOut = index;
+        return true;
+    }
+    return false;
 }
 
 bool parseIndirectResource(std::wstring_view value, std::wstring& moduleOut, UINT& idOut)
@@ -268,8 +406,9 @@ std::wstring Resolver::resolveModulePath(std::wstring_view moduleSpec, std::wstr
     if (unc::isUnc(path))
         return {}; // never map a DLL over SMB/WebDAV
 
-    // Relative path (.\Res.dll or ..\Res.dll) relative to the folder holding desktop.ini.
-    if (path.starts_with(L".\\") || path.starts_with(L"..\\")) {
+    // Relative path (.\Res.dll, ..\Res.dll, or icons\app.ico) relative to the folder holding desktop.ini.
+    if (path.starts_with(L".\\") || path.starts_with(L"..\\")
+        || (!path.starts_with(L'\\') && path.find(L':') == std::wstring::npos && path.find(L'\\') != std::wstring::npos)) {
         if (folderPath.empty())
             return {};
         std::wstring combined(folderPath);
@@ -282,7 +421,7 @@ std::wstring Resolver::resolveModulePath(std::wstring_view moduleSpec, std::wstr
             return {};
         path.assign(full, n);
     } else if (path.find_first_of(L"\\:") == std::wstring::npos) {
-        // Bare DLL name: check the folder itself first, then System32 (shell32.dll).
+        // Bare file/DLL name: check the folder itself first, then System32 (shell32.dll, imageres.dll).
         if (!folderPath.empty()) {
             std::wstring local(folderPath);
             if (!local.ends_with(L'\\'))
@@ -290,7 +429,7 @@ std::wstring Resolver::resolveModulePath(std::wstring_view moduleSpec, std::wstr
             local += path;
             const DWORD attrs = ::GetFileAttributesW(local.c_str());
             if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & kCloudPlaceholderAttrs))
-                return local;
+                return isLocalDrivePath(local) ? local : std::wstring {};
         }
         wchar_t sys[MAX_PATH] {};
         const UINT n = ::GetSystemDirectoryW(sys, MAX_PATH);
@@ -299,7 +438,7 @@ std::wstring Resolver::resolveModulePath(std::wstring_view moduleSpec, std::wstr
         path = std::wstring(sys, n) + L'\\' + path;
     }
 
-    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\')
+    if (unc::isUnc(path) || !isLocalDrivePath(path))
         return {};
     return path;
 }
@@ -354,53 +493,101 @@ std::wstring Resolver::resolveValue(std::wstring_view rawValue, std::wstring_vie
     return std::wstring(resolved);
 }
 
-std::string Resolver::resolveFolder(std::wstring_view folderPath, std::string_view diskNameUtf8)
+std::string Resolver::resolveIconValue(std::wstring_view moduleSpec, int index, std::wstring_view folderPath) const
 {
-    if (folderPath.empty() || unc::isUnc(folderPath))
+    const std::wstring modulePath = resolveModulePath(moduleSpec, folderPath);
+    if (modulePath.empty())
         return {};
+    const DWORD attrs = ::GetFileAttributesW(modulePath.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & kCloudPlaceholderAttrs))
+        return {};
+    std::string spec = wideToUtf8(modulePath);
+    if (spec.empty())
+        return {};
+    spec.push_back(',');
+    spec += std::to_string(index);
+    return spec;
+}
+
+FolderInfo Resolver::resolveFolderInfo(std::wstring_view folderPath, std::string_view diskNameUtf8)
+{
+    FolderInfo info;
+    if (folderPath.empty() || unc::isUnc(folderPath))
+        return info;
     while (folderPath.size() > 3 && folderPath.ends_with(L'\\'))
         folderPath.remove_suffix(1);
     if (folderPath.size() <= 3) // drive roots ("C:\") have volume labels, not desktop.ini folder names
-        return {};
+        return info;
+    if (!isLocalDrivePath(folderPath))
+        return info;
 
     const std::wstring folder(folderPath);
     const DWORD attrs = ::GetFileAttributesW(folder.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & kCloudPlaceholderAttrs))
-        return {};
+        return info;
     // Windows Explorer only honors desktop.ini when the folder itself carries
     // Read-Only or System. Checking this first skips ordinary folders in 1 call.
     if (!(attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)))
-        return {};
+        return info;
 
     std::string raw;
     if (!readSmallLocalFile(folder + L"\\desktop.ini", raw))
-        return {};
+        return info;
 
-    const std::wstring rawValue = parseLocalizedResourceName(raw);
-    if (rawValue.empty())
-        return {};
-    const std::wstring resolved = resolveValue(rawValue, folder);
-    if (resolved.empty())
-        return {};
+    const DesktopIni ini = parseDesktopIni(raw);
+    if (!ini.localizedResourceName.empty()) {
+        const std::wstring resolved = resolveValue(ini.localizedResourceName, folder);
+        if (!resolved.empty()) {
+            const std::wstring diskWide = utf8ToWide(diskNameUtf8);
+            if (diskWide.empty() || !sameWideIgnoreCase(resolved, diskWide))
+                info.displayName = wideToUtf8(resolved);
+        }
+    }
 
-    const std::wstring diskWide = utf8ToWide(diskNameUtf8);
-    if (!diskWide.empty() && sameWideIgnoreCase(resolved, diskWide))
-        return {};
-
-    return wideToUtf8(resolved);
+    std::wstring iconModule;
+    int iconIndex = 0;
+    bool hasIcon = false;
+    if (!ini.iconResource.empty() && parseIconSpec(ini.iconResource, iconModule, iconIndex)) {
+        hasIcon = true;
+    } else if (!ini.iconFile.empty()) {
+        std::wstring_view file = trimWide(ini.iconFile);
+        if (file.size() >= 2 && file.front() == L'"' && file.back() == L'"')
+            file = trimWide(file.substr(1, file.size() - 2));
+        if (!file.empty() && !hasControlChars(file)
+            && (ini.iconIndex.empty() || parseSignedInt(ini.iconIndex, iconIndex))) {
+            iconModule.assign(file);
+            hasIcon = true;
+        }
+    }
+    if (hasIcon)
+        info.iconSpec = resolveIconValue(iconModule, iconIndex, folder);
+    return info;
 }
 
-QString Resolver::resolveFolderQ(const QString& folderPath, const QString& diskName)
+FolderInfoQ Resolver::resolveFolderInfoQ(const QString& folderPath, const QString& diskName)
 {
     if (folderPath.isEmpty())
         return {};
     const std::wstring widePath = QDir::toNativeSeparators(folderPath).toStdWString();
     const std::string diskUtf8 = wtf8::fromUtf16(wtf8::view(diskName));
-    const std::string resolved = resolveFolder(widePath, diskUtf8);
-    return resolved.empty() ? QString() : wtf8::toQString(resolved);
+    const FolderInfo info = resolveFolderInfo(widePath, diskUtf8);
+    return {
+        info.displayName.empty() ? QString() : wtf8::toQString(info.displayName),
+        info.iconSpec.empty() ? QString() : wtf8::toQString(info.iconSpec),
+    };
 }
 
-QString folderDisplayName(const QString& folderPath)
+std::string Resolver::resolveFolder(std::wstring_view folderPath, std::string_view diskNameUtf8)
+{
+    return resolveFolderInfo(folderPath, diskNameUtf8).displayName;
+}
+
+QString Resolver::resolveFolderQ(const QString& folderPath, const QString& diskName)
+{
+    return resolveFolderInfoQ(folderPath, diskName).displayName;
+}
+
+FolderInfoQ folderInfo(const QString& folderPath)
 {
     if (folderPath.isEmpty())
         return {};
@@ -408,7 +595,38 @@ QString folderDisplayName(const QString& folderPath)
     const qsizetype slash = native.lastIndexOf(u'\\');
     const QString diskName = slash >= 0 && slash + 1 < native.size() ? native.mid(slash + 1) : native;
     Resolver resolver;
-    return resolver.resolveFolderQ(native, diskName);
+    return resolver.resolveFolderInfoQ(native, diskName);
+}
+
+QString folderDisplayName(const QString& folderPath)
+{
+    return folderInfo(folderPath).displayName;
+}
+
+QString folderIcon(const QString& folderPath)
+{
+    if (folderPath.isEmpty())
+        return {};
+    const std::wstring widePath = QDir::toNativeSeparators(folderPath).toStdWString();
+    if (widePath.size() <= 3 || unc::isUnc(widePath) || !isLocalDrivePath(widePath))
+        return {};
+    std::wstring folder = widePath;
+    while (folder.size() > 3 && folder.ends_with(L'\\'))
+        folder.pop_back();
+    const DWORD attrs = ::GetFileAttributesW(folder.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & kCloudPlaceholderAttrs)
+        || !(attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)))
+        return {};
+    std::string raw;
+    if (!readSmallLocalFile(folder + L"\\desktop.ini", raw))
+        return {};
+    std::wstring moduleSpec;
+    int index = 0;
+    if (!parseIconResource(raw, moduleSpec, index))
+        return {};
+    Resolver resolver;
+    const std::string spec = resolver.resolveIconValue(moduleSpec, index, folder);
+    return spec.empty() ? QString() : wtf8::toQString(spec);
 }
 
 RefreshStats refreshIndex(FileIndex& index, std::stop_token stop)
@@ -487,22 +705,32 @@ RefreshStats refreshIndex(FileIndex& index, std::stop_token stop)
     if (stop.stop_requested())
         return {};
 
-    // Step 2: resolve desktop.ini and any resource strings completely outside
-    // any index lock, freeing every mapped resource DLL before returning.
-    struct Resolved {
+    // Step 2: resolve desktop.ini display names and custom icons completely
+    // outside any index lock, freeing every mapped resource DLL before returning.
+    struct ResolvedName {
         EntryId id = kNoEntry;
         std::wstring path;
         std::string name;
     };
-    std::vector<Resolved> resolved;
-    resolved.reserve(candidates.size());
+    struct ResolvedIcon {
+        EntryId id = kNoEntry;
+        std::wstring path;
+        std::string spec;
+    };
+    std::vector<ResolvedName> resolvedNames;
+    std::vector<ResolvedIcon> resolvedIcons;
+    resolvedNames.reserve(candidates.size());
+    resolvedIcons.reserve(candidates.size());
     {
         Resolver resolver;
         for (const Candidate& c : candidates) {
             if (stop.stop_requested())
                 return {};
-            if (std::string name = resolver.resolveFolder(c.path, c.diskName); !name.empty())
-                resolved.push_back({c.id, c.path, std::move(name)});
+            FolderInfo info = resolver.resolveFolderInfo(c.path, c.diskName);
+            if (!info.displayName.empty())
+                resolvedNames.push_back({c.id, c.path, std::move(info.displayName)});
+            if (!info.iconSpec.empty())
+                resolvedIcons.push_back({c.id, c.path, std::move(info.iconSpec)});
         }
     }
 
@@ -511,12 +739,12 @@ RefreshStats refreshIndex(FileIndex& index, std::stop_token stop)
 
     // Step 3: compare under readLock() first so unchanged passes never bump
     // writeCount() (which triggers the launcher's auto-refresh banner).
-    const auto buildTable = [&]() {
+    const auto buildNameTable = [&]() {
         std::vector<FileIndex::DisplayName> table;
-        table.reserve(resolved.size());
+        table.reserve(resolvedNames.size());
         const bool sameGen = index.generation() == generation;
         const std::size_t slotCount = index.slotCount();
-        for (const Resolved& r : resolved) {
+        for (const ResolvedName& r : resolvedNames) {
             const EntryId id = sameGen ? r.id : index.findPath(r.path);
             if (id == kNoEntry || id >= slotCount)
                 continue;
@@ -534,12 +762,47 @@ RefreshStats refreshIndex(FileIndex& index, std::stop_token stop)
         return table;
     };
 
+    const auto buildIconTable = [&]() {
+        std::vector<FileIndex::FolderIcon> table;
+        table.reserve(resolvedIcons.size());
+        const bool sameGen = index.generation() == generation;
+        const std::size_t slotCount = index.slotCount();
+        for (const ResolvedIcon& r : resolvedIcons) {
+            const EntryId id = sameGen ? r.id : index.findPath(r.path);
+            if (id == kNoEntry || id >= slotCount)
+                continue;
+            const EntryScan& e = index.scan(id);
+            if (!e.isDir() || e.isDeleted())
+                continue;
+            table.push_back({id, r.spec});
+        }
+        std::ranges::sort(table, [](const FileIndex::FolderIcon& a, const FileIndex::FolderIcon& b) {
+            return a.id < b.id;
+        });
+        table.erase(std::unique(table.begin(), table.end(),
+                        [](const FileIndex::FolderIcon& a, const FileIndex::FolderIcon& b) { return a.id == b.id; }),
+            table.end());
+        return table;
+    };
+
     {
         const auto lock = index.readLock();
-        const auto current = index.displayNames();
-        const auto next = buildTable();
-        if (current.size() == next.size() && std::equal(current.begin(), current.end(), next.begin()))
-            return {.candidates = candidates.size(), .resolved = resolved.size(), .changed = false};
+        const auto currentNames = index.displayNames();
+        const auto nextNames = buildNameTable();
+        const auto currentIcons = index.folderIcons();
+        const auto nextIcons = buildIconTable();
+        const bool namesSame
+            = currentNames.size() == nextNames.size() && std::equal(currentNames.begin(), currentNames.end(), nextNames.begin());
+        const bool iconsSame
+            = currentIcons.size() == nextIcons.size() && std::equal(currentIcons.begin(), currentIcons.end(), nextIcons.begin());
+        if (namesSame && iconsSame) {
+            return {
+                .candidates = candidates.size(),
+                .resolved = resolvedNames.size(),
+                .iconsResolved = resolvedIcons.size(),
+                .changed = false,
+            };
+        }
     }
 
     if (stop.stop_requested())
@@ -548,10 +811,17 @@ RefreshStats refreshIndex(FileIndex& index, std::stop_token stop)
     bool changed = false;
     {
         auto lock = index.writeLock();
-        changed = index.setDisplayNames(buildTable());
+        const bool namesChanged = index.setDisplayNames(buildNameTable());
+        const bool iconsChanged = index.setFolderIcons(buildIconTable());
+        changed = namesChanged || iconsChanged;
     }
 
-    return {.candidates = candidates.size(), .resolved = resolved.size(), .changed = changed};
+    return {
+        .candidates = candidates.size(),
+        .resolved = resolvedNames.size(),
+        .iconsResolved = resolvedIcons.size(),
+        .changed = changed,
+    };
 }
 
 } // namespace ws::shellname
