@@ -108,16 +108,30 @@ bool Cfb::load()
 
     // Which sectors hold the FAT: 109 in the header, the rest in a chain of DIFAT sectors.
     std::vector<std::uint32_t> fatAt;
-    for (std::uint32_t i = 0; i < 109 && fatAt.size() < fatSectors; ++i)
-        fatAt.push_back(u32(header + 0x4C + 4 * i));
+    for (std::uint32_t i = 0; i < 109 && fatAt.size() < fatSectors; ++i) {
+        const std::uint32_t s = u32(header + 0x4C + 4 * i);
+        if (s == kNoStream)
+            continue;
+        if (s == kEndOfChain)
+            break;
+        fatAt.push_back(s);
+    }
     std::string sector(static_cast<std::size_t>(sectorSize), '\0');
     const std::size_t perSector = static_cast<std::size_t>(sectorSize / 4);
     for (std::uint32_t k = 0; k < difatSectors && fatAt.size() < fatSectors; ++k) {
+        if (difat == kEndOfChain || difat == kNoStream)
+            break;
         if (difat >= fileSectors
             || !m_source.readExact((std::uint64_t {difat} + 1) << m_shift, sector.data(), sector.size()))
             return false;
-        for (std::size_t i = 0; i + 1 < perSector && fatAt.size() < fatSectors; ++i)
-            fatAt.push_back(u32(sector.data() + 4 * i));
+        for (std::size_t i = 0; i + 1 < perSector && fatAt.size() < fatSectors; ++i) {
+            const std::uint32_t s = u32(sector.data() + 4 * i);
+            if (s == kNoStream)
+                continue;
+            if (s == kEndOfChain)
+                break;
+            fatAt.push_back(s);
+        }
         difat = u32(sector.data() + 4 * (perSector - 1));
     }
     m_fat.reserve(fatAt.size() * perSector);
@@ -199,6 +213,8 @@ bool Cfb::read(std::u16string_view name, std::string& out, std::size_t limit)
     if (!e)
         return false;
     const std::uint64_t size = std::min<std::uint64_t>(e->size, limit);
+    if (size == 0)
+        return true;
     std::vector<std::uint32_t> sectors;
     if (e->size >= m_miniCutoff)
         return chain(m_fat, e->start, sectors) && readSectors(sectors, size, out);
@@ -215,7 +231,9 @@ bool Cfb::read(std::u16string_view name, std::string& out, std::size_t limit)
         const Entry& root = m_entries[0];
         if (!chain(m_fat, root.start, at) || !readSectors(at, root.size, m_mini))
             m_mini.clear();
-        m_miniFat.resize(std::min<std::size_t>(m_miniFat.size(), m_mini.size() >> m_miniShift));
+        const std::size_t miniStep = std::size_t {1} << m_miniShift;
+        const std::size_t miniSectors = (m_mini.size() + miniStep - 1) >> m_miniShift;
+        m_miniFat.resize(std::min<std::size_t>(m_miniFat.size(), miniSectors));
     }
     if (!chain(m_miniFat, e->start, sectors))
         return false;

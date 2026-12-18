@@ -190,10 +190,113 @@ Status extractPlain(std::string_view bytes, Writer& out, unsigned codePage)
     return Status::Ok;
 }
 
+namespace {
+
+bool isWordXml(std::u16string_view s)
+{
+    const std::size_t n = std::min<std::size_t>(s.size(), 4096);
+    std::string head;
+    head.reserve(n);
+    for (std::size_t i = 0; i < n; ++i)
+        head.push_back(s[i] < 0x80 ? lower(static_cast<char>(s[i])) : ' ');
+    return head.find("progid=\"word.document\"") != std::string::npos
+        || head.find("progid='word.document'") != std::string::npos
+        || head.find("<w:worddocument") != std::string::npos
+        || head.find("schemas.microsoft.com/office/word/2003/wordml") != std::string::npos
+        || head.find("schemas.openxmlformats.org/wordprocessingml") != std::string::npos;
+}
+
+void extractWordXml(std::u16string_view s, Writer& out)
+{
+    bool inText = false;
+    std::size_t i = 0;
+    while (i < s.size() && !out.full()) {
+        const char16_t c = s[i];
+        if (c == '&') {
+            if (inText) {
+                const std::size_t semi = s.find(u';', i);
+                if (semi != std::u16string_view::npos && semi - i <= 10) {
+                    if (const char32_t e = entity(s.substr(i + 1, semi - i - 1))) {
+                        out.put(e);
+                        i = semi + 1;
+                        continue;
+                    }
+                }
+                out.put(char32_t {'&'});
+            }
+            ++i;
+            continue;
+        }
+        if (c != '<') {
+            if (inText)
+                out.put(std::u16string_view(&s[i], 1));
+            ++i;
+            continue;
+        }
+        if (s.substr(i).starts_with(u"<!--")) {
+            const std::size_t end = s.find(u"-->", i + 4);
+            i = end == std::u16string_view::npos ? s.size() : end + 3;
+            continue;
+        }
+        if (s.substr(i).starts_with(u"<![CDATA[")) {
+            const std::size_t end = s.find(u"]]>", i + 9);
+            const std::size_t textEnd = end == std::u16string_view::npos ? s.size() : end;
+            if (inText)
+                out.put(s.substr(i + 9, textEnd - (i + 9)));
+            i = end == std::u16string_view::npos ? s.size() : end + 3;
+            continue;
+        }
+        std::size_t end = i + 1;
+        char16_t quote = 0;
+        while (end < s.size() && (quote || s[end] != '>')) {
+            if (quote && s[end] == quote)
+                quote = 0;
+            else if (!quote && (s[end] == '"' || s[end] == '\''))
+                quote = s[end];
+            ++end;
+        }
+        std::string fullName;
+        std::size_t k = i + 1;
+        const bool closing = k < end && s[k] == '/';
+        if (closing)
+            ++k;
+        for (; k < end && !isSpace(s[k]) && s[k] != '/' && fullName.size() < 32; ++k)
+            fullName.push_back(s[k] < 0x80 ? lower(static_cast<char>(s[k])) : '?');
+        const bool selfClosing = end < s.size() && end > i + 1 && s[end - 1] == '/';
+        i = end < s.size() ? end + 1 : s.size();
+
+        std::string_view local = fullName;
+        if (const std::size_t colon = local.find(':'); colon != std::string_view::npos)
+            local.remove_prefix(colon + 1);
+
+        if (local == "t") {
+            if (!selfClosing)
+                inText = !closing;
+        } else if (!closing && local == "tab") {
+            out.tab();
+        } else if (!closing && (local == "br" || local == "cr")) {
+            out.space();
+        } else if (!closing && local == "tc") {
+            out.tab();
+        } else if (local == "p" || local == "tr") {
+            if (closing)
+                inText = false;
+            out.newline();
+        }
+    }
+    out.newline();
+}
+
+} // namespace
+
 Status extractMarkup(std::string_view bytes, Writer& out, unsigned codePage)
 {
     const std::u16string text = decodeText(bytes, codePage, true);
     const std::u16string_view s(text);
+    if (isWordXml(s)) {
+        extractWordXml(s, out);
+        return Status::Ok;
+    }
     std::size_t i = 0;
     while (i < s.size() && !out.full()) {
         const char16_t c = s[i];
@@ -244,8 +347,8 @@ Status extractMarkup(std::string_view bytes, Writer& out, unsigned codePage)
             name.erase(0, colon + 1); // ss:Row
         const bool selfClosing = end < s.size() && end > i + 1 && s[end - 1] == '/';
         i = end < s.size() ? end + 1 : s.size();
-        if ((name == "script" || name == "style") && !closing && !selfClosing) {
-            const std::u16string close = name == "script" ? u"</script" : u"</style";
+        if ((name == "script" || name == "style" || name == "bindata" || name == "binarydata" || name == "oleobject")
+            && !closing && !selfClosing) {
             std::size_t at = i;
             for (;;) {
                 at = s.find(u"</", at);
@@ -253,11 +356,17 @@ Status extractMarkup(std::string_view bytes, Writer& out, unsigned codePage)
                     i = s.size();
                     break;
                 }
+                // Match closing tag with optional namespace prefix (e.g. </w:binData>).
+                std::size_t tagPos = at + 2;
                 std::string tail;
-                for (std::size_t m = at; m < s.size() && m < at + close.size(); ++m)
-                    tail.push_back(s[m] < 0x80 ? lower(static_cast<char>(s[m])) : '?');
-                if (std::equal(tail.begin(), tail.end(), close.begin(), close.end())) {
-                    const std::size_t gt = s.find(u'>', at);
+                while (tagPos < s.size() && !isSpace(s[tagPos]) && s[tagPos] != '>' && tail.size() < 32) {
+                    tail.push_back(s[tagPos] < 0x80 ? lower(static_cast<char>(s[tagPos])) : '?');
+                    ++tagPos;
+                }
+                if (const std::size_t colon = tail.find(':'); colon != std::string::npos)
+                    tail.erase(0, colon + 1);
+                if (tail == name) {
+                    const std::size_t gt = s.find(u'>', tagPos);
                     i = gt == std::u16string_view::npos ? s.size() : gt + 1;
                     break;
                 }
@@ -278,16 +387,34 @@ Status extractMarkup(std::string_view bytes, Writer& out, unsigned codePage)
 
 bool looksLikeMarkup(std::string_view head)
 {
-    std::size_t i = 0;
-    if (head.starts_with("\xEF\xBB\xBF"))
-        i = 3;
-    while (i < head.size() && (head[i] == ' ' || head[i] == '\t' || head[i] == '\r' || head[i] == '\n'))
-        ++i;
-    const std::string_view rest = head.substr(i);
+    std::string asciiBuf;
+    std::string_view rest = head;
+    const auto byteAt = [&](std::size_t idx) { return static_cast<unsigned char>(head[idx]); };
+    if (head.size() >= 4
+        && ((byteAt(0) == 0xFF && byteAt(1) == 0xFE) || (byteAt(0) == 0xFE && byteAt(1) == 0xFF))) {
+        const bool big = byteAt(0) == 0xFE;
+        asciiBuf.reserve(64);
+        for (std::size_t k = 2; k + 1 < head.size() && asciiBuf.size() < 64; k += 2) {
+            const char16_t u = static_cast<char16_t>(big ? (byteAt(k) << 8) | byteAt(k + 1) : (byteAt(k + 1) << 8) | byteAt(k));
+            if (asciiBuf.empty() && (u == ' ' || u == '\t' || u == '\r' || u == '\n'))
+                continue;
+            asciiBuf.push_back(u < 0x80 ? static_cast<char>(u) : '?');
+        }
+        rest = asciiBuf;
+    } else {
+        std::size_t i = 0;
+        if (rest.starts_with("\xEF\xBB\xBF"))
+            i = 3;
+        while (i < rest.size() && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\r' || rest[i] == '\n'))
+            ++i;
+        rest = rest.substr(i);
+    }
     return rest.starts_with('<')
         && (startsWithFolded(rest, "<html") || startsWithFolded(rest, "<!doctype") || startsWithFolded(rest, "<?xml")
-            || startsWithFolded(rest, "<table") || startsWithFolded(rest, "<meta") || startsWithFolded(rest, "<head")
-            || startsWithFolded(rest, "<body") || startsWithFolded(rest, "<!--") || startsWithFolded(rest, "<style"));
+            || startsWithFolded(rest, "<?mso-") || startsWithFolded(rest, "<w:worddocument")
+            || startsWithFolded(rest, "<xml") || startsWithFolded(rest, "<table") || startsWithFolded(rest, "<meta")
+            || startsWithFolded(rest, "<head") || startsWithFolded(rest, "<body") || startsWithFolded(rest, "<!--")
+            || startsWithFolded(rest, "<style") || startsWithFolded(rest, "<div") || startsWithFolded(rest, "<p"));
 }
 
 namespace {
@@ -543,8 +670,8 @@ Status extractMarkupTable(std::string_view bytes, unsigned codePage, const Optio
         const bool selfClosing = !tag.empty() && tag.back() == '/';
         i = end < s.size() ? end + 1 : s.size();
 
-        if ((name == "script" || name == "style") && !closing && !selfClosing) {
-            const std::u16string close = name == "script" ? u"</script" : u"</style";
+        if ((name == "script" || name == "style" || name == "bindata" || name == "binarydata" || name == "oleobject")
+            && !closing && !selfClosing) {
             std::size_t at = i;
             for (;;) {
                 at = s.find(u"</", at);
@@ -552,11 +679,17 @@ Status extractMarkupTable(std::string_view bytes, unsigned codePage, const Optio
                     i = s.size();
                     break;
                 }
+                // Match closing tag with optional namespace prefix (e.g. </w:binData>).
+                std::size_t tagPos = at + 2;
                 std::string tail;
-                for (std::size_t m = at; m < s.size() && m < at + close.size(); ++m)
-                    tail.push_back(s[m] < 0x80 ? lower(static_cast<char>(s[m])) : '?');
-                if (std::equal(tail.begin(), tail.end(), close.begin(), close.end())) {
-                    const std::size_t gt = s.find(u'>', at);
+                while (tagPos < s.size() && !isSpace(s[tagPos]) && s[tagPos] != '>' && tail.size() < 32) {
+                    tail.push_back(s[tagPos] < 0x80 ? lower(static_cast<char>(s[tagPos])) : '?');
+                    ++tagPos;
+                }
+                if (const std::size_t colon = tail.find(':'); colon != std::string::npos)
+                    tail.erase(0, colon + 1);
+                if (tail == name) {
+                    const std::size_t gt = s.find(u'>', tagPos);
                     i = gt == std::u16string_view::npos ? s.size() : gt + 1;
                     break;
                 }

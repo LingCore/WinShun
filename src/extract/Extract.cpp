@@ -66,17 +66,26 @@ Status extract(Source& source, const Options& options, doctext::DocText& out)
         else if (cfb.has(u"EncryptedPackage"))
             status = Status::Encrypted; // Office Open XML with a password
         else if (cfb.has(u"WordDocument"))
-            status = extractDoc(cfb, writer);
+            status = extractDoc(cfb, writer, codePage);
         else if (cfb.has(u"Workbook") || cfb.has(u"Book"))
             status = extractXls(cfb, writer, codePage);
         else if (cfb.has(u"PowerPoint Document"))
             status = extractPpt(cfb, writer);
     } else if (head.substr(0, 1024).find("%PDF-") != std::string_view::npos) {
         status = extractPdf(source, writer);
+    } else if (looksLikeRtf(head)) {
+        std::string bytes(static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxTextFile)), '\0');
+        bytes.resize(source.read(0, bytes.data(), bytes.size()));
+        status = extractRtf(bytes, writer, codePage);
     } else if (isText(head)) {
         std::string bytes(static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxTextFile)), '\0');
         bytes.resize(source.read(0, bytes.data(), bytes.size()));
-        status = looksLikeMarkup(head) ? extractMarkup(bytes, writer, codePage) : extractPlain(bytes, writer, codePage);
+        if (looksLikeMhtml(head))
+            status = extractMhtml(bytes, writer, codePage);
+        else if (looksLikeMarkup(head))
+            status = extractMarkup(bytes, writer, codePage);
+        else
+            status = extractPlain(bytes, writer, codePage);
     }
     writer.finish();
     // What was read before a part turned out broken still counts.
@@ -113,6 +122,11 @@ Status extractTable(Source& source, const Options& options, tableproto::Workbook
         if (cfb.has(u"Workbook") || cfb.has(u"Book"))
             return extractXlsTable(cfb, codePage, options, out);
         return Status::Unsupported;
+    }
+    if (isText(head) && looksLikeMhtml(head)) {
+        std::string bytes(static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxTextFile)), '\0');
+        bytes.resize(source.read(0, bytes.data(), bytes.size()));
+        return extractMhtmlTable(bytes, codePage, options, out);
     }
     if (isText(head) && looksLikeMarkup(head)) {
         std::string bytes(static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxTextFile)), '\0');

@@ -18245,6 +18245,173 @@ private slots:
         QCOMPARE(extractBytes(makeCfb({{u"WordDocument", word}, {u"1Table", clx}})).status, extract::Status::Encrypted);
     }
 
+    void extractDocVariants()
+    {
+        // Word 6.0 / 95 non-complex (wIdent 0xA5DC, Chinese GBK by lid 0x0804).
+        {
+            QByteArray word(0x400, '\0');
+            const auto put16 = [&](int at, quint16 v) { std::memcpy(word.data() + at, &v, 2); };
+            const auto put32 = [&](int at, quint32 v) { std::memcpy(word.data() + at, &v, 4); };
+            put16(0, 0xA5DC);
+            put16(2, 0x0068);
+            put16(6, 0x0804); // zh-CN -> CP936
+            const QByteArray body = encode(u"旧版合同\r第二段\r"_s, 936);
+            put32(0x18, 0x200);
+            put32(0x1C, 0x200u + static_cast<quint32>(body.size()));
+            std::memcpy(word.data() + 0x200, body.constData(), static_cast<std::size_t>(body.size()));
+            const Extracted out = extractBytes(makeCfb({{u"WordDocument", word}}));
+            QCOMPARE(out.status, extract::Status::Ok);
+            QCOMPARE(QString::fromUtf8(out.text.text), u"旧版合同\n第二段\n"_s);
+        }
+
+        // Word 6.0 / 95 complex (Clx inside WordDocument at 0x160/0x164).
+        {
+            QByteArray word(0x600, '\0');
+            const auto put16 = [&](int at, quint16 v) { std::memcpy(word.data() + at, &v, 2); };
+            const auto put32 = [&](int at, quint32 v) { std::memcpy(word.data() + at, &v, 4); };
+            put16(0, 0xA5DC);
+            put16(2, 0x0068);
+            put16(6, 0x0804);
+            put16(0x0A, 0x0004); // fComplex
+            const QByteArray body = encode(u"复杂旧版\r"_s, 936);
+            std::memcpy(word.data() + 0x200, body.constData(), static_cast<std::size_t>(body.size()));
+            const auto n = static_cast<quint32>(body.size());
+            const QByteArray plc = le32(0) + le32(n) + le16({0}) + le32(0x200) + le16({0});
+            const QByteArray clx = QByteArray(1, '\x02') + le32(static_cast<quint32>(plc.size())) + plc;
+            std::memcpy(word.data() + 0x300, clx.constData(), static_cast<std::size_t>(clx.size()));
+            put32(0x160, 0x300);
+            put32(0x164, static_cast<quint32>(clx.size()));
+            const Extracted out = extractBytes(makeCfb({{u"WordDocument", word}}));
+            QCOMPARE(out.status, extract::Status::Ok);
+            QCOMPARE(QString::fromUtf8(out.text.text), u"复杂旧版\n"_s);
+        }
+
+        // Word 97–2003: an unclosed 0x13 field in the main story must not swallow
+        // following stories (e.g. header/textbox), and missing 0Table falls back to 1Table.
+        {
+            QByteArray word(0x1000, '\0');
+            const auto put16 = [&](int at, quint16 v) { std::memcpy(word.data() + at, &v, 2); };
+            const auto put32 = [&](int at, quint32 v) { std::memcpy(word.data() + at, &v, 4); };
+            put16(0, 0xA5EC);
+            put16(2, 0xC1);
+            put16(0x0A, 0x0000); // claims 0Table, while only 1Table exists
+            put16(0x20, 14);
+            put16(0x3E, 22);
+            const std::u16string mainStory = u"正文\x13 BROKEN\r";
+            const std::u16string headerStory = u"页眉关键字\r";
+            put32(0x4C, static_cast<quint32>(mainStory.size())); // ccpText
+            put32(0x54, static_cast<quint32>(headerStory.size())); // ccpHdd
+            put16(0x98, 0x5D);
+            const std::u16string all = mainStory + headerStory;
+            std::memcpy(word.data() + 0x800, all.data(), all.size() * 2);
+            const auto n = static_cast<quint32>(all.size());
+            const QByteArray plc = le32(0) + le32(n) + le16({0}) + le32(0x800) + le16({0});
+            const QByteArray clx = QByteArray(1, '\x02') + le32(static_cast<quint32>(plc.size())) + plc;
+            put32(0x1A2, 0);
+            put32(0x1A6, static_cast<quint32>(clx.size()));
+            const Extracted out = extractBytes(makeCfb({{u"WordDocument", word}, {u"1Table", clx}}));
+            QCOMPARE(out.status, extract::Status::Ok);
+            QCOMPARE(QString::fromUtf8(out.text.text), u"正文\n页眉关键字\n"_s);
+        }
+    }
+
+    void extractRtfDoc()
+    {
+        // RTF saved as ".doc": GBK hex escapes (\'xx), Unicode escapes (\uN with
+        // positive and negative signed 16-bit code units and \ucN fallback count),
+        // non-body groups (\fonttbl, \colortbl, \*\generator, \pict), and \binN.
+        const QByteArray rtf = QByteArrayLiteral(
+            "{\\rtf1\\ansi\\ansicpg936\\deff0"
+            "{\\fonttbl{\\f0\\fcharset134 SimSun;}}"
+            "{\\colortbl;\\red0\\green0\\blue0;}"
+            "{\\*\\generator WordPad 10;}"
+            "{\\pict\\pngblip 89504e470d0a1a0a}"
+            "\\pard \\'ba\\'cf\\'cd\\'ac\\tab \\uc1\\u25991?\\u26723? \\uc2\\u-25972??\\u25910??\\par "
+            "A\\~B\\_C\\{D\\}\\\\\\bin4")
+            + QByteArray("\x00\x01\x02\x03", 4) + QByteArrayLiteral("End\\par}");
+        const Extracted out = extractBytes(rtf);
+        QCOMPARE(out.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(out.text.text), u"合同\t文档 验收\nA B-C{D}\\End\n"_s);
+
+        // RTF without \ansicpg, relying on \fcharset134 on the active font and \deff0.
+        const QByteArray byFont = QByteArrayLiteral(
+            "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fcharset134 SimSun;}}"
+            "\\'b2\\'c6\\'ce\\'f1{\\field{\\*\\fldinst HYPERLINK \"http://x\"}{\\fldrslt \\'b1\\'a8\\'b1\\'ed}}\\par}");
+        const Extracted outFont = extractBytes(byFont);
+        QCOMPARE(outFont.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(outFont.text.text), u"财务报表\n"_s);
+    }
+
+    void extractMhtmlDoc()
+    {
+        // MHTML saved as ".doc" with quoted-printable UTF-8 HTML and a skipped image part.
+        const QByteArray mhtml = QByteArrayLiteral(
+            "From: <Saved by Microsoft Word>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/related; boundary=\"----=_NextPart_01\"\r\n"
+            "\r\n"
+            "------=_NextPart_01\r\n"
+            "Content-Type: text/html; charset=\"utf-8\"\r\n"
+            "Content-Transfer-Encoding: quoted-printable\r\n"
+            "\r\n"
+            "<html><body><p>=E5=90=88=E5=90=8C re=\r\n"
+            "port</p></body></html>\r\n"
+            "------=_NextPart_01\r\n"
+            "Content-Type: image/png\r\n"
+            "Content-Transfer-Encoding: base64\r\n"
+            "\r\n"
+            "iVBORw0KGgoAAAANSUhEUg==\r\n"
+            "------=_NextPart_01--\r\n");
+        const Extracted out = extractBytes(mhtml);
+        QCOMPARE(out.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(out.text.text), u"合同 report\n"_s);
+
+        // MHTML with base64-encoded GBK HTML part.
+        const QByteArray gbkHtml = encode(u"<html><body><table><tr><td>报销</td><td>100</td></tr></table></body></html>"_s, 936);
+        const QByteArray mhtmlB64 = QByteArrayLiteral(
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/related; boundary=BOUND\r\n"
+            "\r\n"
+            "--BOUND\r\n"
+            "Content-Type: text/html; charset=gb2312\r\n"
+            "Content-Transfer-Encoding: base64\r\n"
+            "\r\n")
+            + gbkHtml.toBase64() + QByteArrayLiteral("\r\n--BOUND--\r\n");
+        const Extracted outB64 = extractBytes(mhtmlB64);
+        QCOMPARE(outB64.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(outB64.text.text), u"报销\t100\n"_s);
+    }
+
+    void extractWordXmlAndUtf16MarkupDoc()
+    {
+        // Word 2003 XML (WordprocessingML) saved as ".doc": skips binary images
+        // and field codes, and does not split CJK words across pretty-printed runs.
+        const QByteArray wordXml = QByteArrayLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<?mso-application progid=\"Word.Document\"?>\n"
+            "<w:wordDocument xmlns:w=\"http://schemas.microsoft.com/office/word/2003/wordml\">\n"
+            "  <w:body>\n"
+            "    <w:p>\n"
+            "      <w:pict><w:binData w:name=\"wordml://01.png\">QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=</w:binData></w:pict>\n"
+            "      <w:r><w:instrText>HYPERLINK \"http://example.com\"</w:instrText></w:r>\n"
+            "      <w:r>\n        <w:t>合</w:t>\n      </w:r>\n"
+            "      <w:r>\n        <w:t>同</w:t>\n      </w:r>\n"
+            "      <w:r><w:tab/><w:t>编号</w:t></w:r>\n"
+            "    </w:p>\n"
+            "    <w:p><w:r><w:t>第二行</w:t></w:r></w:p>\n"
+            "  </w:body>\n"
+            "</w:wordDocument>\n");
+        const Extracted outXml = extractBytes(wordXml);
+        QCOMPARE(outXml.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(outXml.text.text), u"合同\t编号\n第二行\n"_s);
+
+        // UTF-16LE HTML saved as ".doc": must be detected as markup, not raw plain text.
+        const QByteArray utf16Html = QByteArray("\xFF\xFE", 2) + utf16(u"<html><body><p>年度<b>报告</b></p></body></html>");
+        const Extracted outUtf16 = extractBytes(utf16Html);
+        QCOMPARE(outUtf16.status, extract::Status::Ok);
+        QCOMPARE(QString::fromUtf8(outUtf16.text.text), u"年度报告\n"_s);
+    }
+
     void extractXls()
     {
         const QByteArray bof = le16({0x0600, 0x0005}) + QByteArray(12, '\0');
@@ -18630,6 +18797,27 @@ private slots:
         QCOMPARE(book.outcome, ContentIndexer::Outcome::Indexed);
         QVERIFY(book.document && QString::fromStdString(book.document->text).contains(u"红岸基地的信号"_s));
         QVERIFY(hasAll(book.keys, u"红岸基地"_s));
+
+        // Legacy ".doc" files exported as RTF or MHTML go through WinShunExtract.exe too.
+        const std::wstring rtfDoc = write(u"采购合同.doc"_s,
+            QByteArrayLiteral("{\\rtf1\\ansi\\ansicpg936\\pard \\'b2\\'c9\\'b9\\'ba\\'ba\\'cf\\'cd\\'ac\\par}"));
+        const ContentIndexer::FileText rtfIndexed = ContentIndexer::readFile(rtfDoc, 0, {}, &extractor);
+        QCOMPARE(rtfIndexed.outcome, ContentIndexer::Outcome::Indexed);
+        QVERIFY(rtfIndexed.document && QString::fromStdString(rtfIndexed.document->text).contains(u"采购合同"_s));
+        QVERIFY(hasAll(rtfIndexed.keys, u"采购合同"_s));
+
+        const std::wstring mhtmlDoc = write(u"月度报表.doc"_s,
+            QByteArrayLiteral("MIME-Version: 1.0\r\n"
+                              "Content-Type: multipart/related; boundary=P1\r\n\r\n"
+                              "--P1\r\n"
+                              "Content-Type: text/html; charset=utf-8\r\n"
+                              "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+                              "<html><body><p>=E6=9C=88=E5=BA=A6=E6=8A=A5=E8=A1=A8</p></body></html>\r\n"
+                              "--P1--\r\n"));
+        const ContentIndexer::FileText mhtmlIndexed = ContentIndexer::readFile(mhtmlDoc, 0, {}, &extractor);
+        QCOMPARE(mhtmlIndexed.outcome, ContentIndexer::Outcome::Indexed);
+        QVERIFY(mhtmlIndexed.document && QString::fromStdString(mhtmlIndexed.document->text).contains(u"月度报表"_s));
+        QVERIFY(hasAll(mhtmlIndexed.keys, u"月度报表"_s));
         extractor.closeIdle();
     }
 
