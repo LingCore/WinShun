@@ -207,6 +207,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.99.9**
+
+- 🎨 **截图标注新增渐宽箭头、逐点实时 S 形曲线与拖动按住空格整体移动**（#783、#785，截图与录屏 1.1.94）：支持直线 / 折线 / 曲线 / 空心渐宽箭头、单击逐点实时平滑弯折曲线，以及框选、调选区与画标注时按住空格整体挪动。
+- 📁 **搜索结果与预览支持 `desktop.ini` 自定义文件夹图标**（#780，只读提取不锁 DLL）；📌 **剪贴板关键词搜索自动置顶最多 3 条匹配固定项**（#781）；📄 **内容搜索原生支持 `.rtf` 并补齐旧版 `.doc` 多格式提取**（含 RTF / MHTML / Word XML / Word 6/95，按意思找 1.3.6）。
+- 🔄 **应用内更新新增实时插件同步进度与“先安装 Win顺”按钮**；🛡️ **集中修复静态审计 39 项确定性问题**（#786，同步更新 8 个官方插件）并加入写放大防护与异常 CPU / 写入自保护。
+
+详见 [0.99.9 发布说明](docs/release-notes/v0.99.9.md)。
+
 **0.99.0**
 
 - 🖼️ **截图自定义文件名模板、Shift+点击合并相邻元素与单次切换光标**（#778、#776、#758，截图与录屏 1.1.93）：支持占位符与实时预览、选区外按住 `Shift` 点击连续并入兄弟节点、工具条或 `Ctrl+M` 临时显隐本次光标。
@@ -229,15 +237,7 @@ winget install LingCore.WinShun
 - 🔄 **修复崩溃停用插件更新后不自动恢复**：更新插件后自动清除旧版崩溃停用状态并重启新版本。
 - 📦 离线插件库补齐“窗内定位”分类，发布脚本新增构建依赖完整性守卫。
 
-详见 [0.98.1 发布说明](docs/release-notes/v0.98.1.md)。
-
-**0.98.0**
-
-- 📊 **表格文件结构化预览**（搜索面板内容详情支持工作表切换与命中单元格高亮）；🖥️ 支持设置**默认打开形态**（小搜索框 / 搜索面板 / 全屏面板）与打开时清空搜索。
-- 🎯 **新增“窗内定位”插件**（经典列表/树直接打拼音定位，`Win+Alt+F` 搜全窗控件）；📄 文本/Markdown 预览支持 `Ctrl+A` 全选与**复制全部**（#755），单列视图支持左右键切文件（#762）。
-- ⚡ **搜索、240 Hz 滚动与设置页全面提速**；✨ 截图悬停框平滑过渡与防闪烁（#761）；🔍 支持 `desktop.ini` 文件夹显示名（#743）、剪贴板“仅选中”（#753）、预览失败一键导出诊断（#764）。
-
-详见 [0.98.0 发布说明](docs/release-notes/v0.98.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.98.1 发布说明](docs/release-notes/v0.98.1.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -498,6 +498,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.99.9**
+
+- 🎨 **Tapered arrows, click-to-bend smooth spline curves & Space-to-reposition while dragging** (#783, #785; Screenshot and recording 1.1.94): tapered straight/polyline/curved/hollow arrows, click-by-click S/U-shaped smooth splines, and holding Space to move selections or in-progress annotations without resizing.
+- 📁 **Custom `desktop.ini` folder icons in search results & previews** (#780, read-only extraction); 📌 **promote up to 3 matching pinned items in clipboard keyword search** (#781); 📄 **native `.rtf` content search & broader legacy `.doc` extraction** (RTF / MHTML / Word XML / Word 6/95; Search by meaning 1.3.6).
+- 🔄 **Live plugin-sync progress & “Install WinShun now” button in the updater**; 🛡️ **fixed all 39 deterministic bugs from the v0.99.0 static audit** (#786, updating 8 official plugins) plus write-amplification and runaway CPU/IO self-protection.
+
+See the [0.99.9 release notes](docs/release-notes/v0.99.9.md).
+
 **0.99.0**
 
 - 🖼️ **Custom screenshot filename templates, `Shift`+click sibling element merging & per-capture cursor toggle** (#778, #776, #758; Screenshot and recording 1.1.93) with placeholder chips, live preview and `Ctrl+M` toggle.
@@ -520,15 +528,7 @@ See the [0.98.2 release notes](docs/release-notes/v0.98.2.md).
 - 🔄 **Updating a crash-disabled plugin now automatically clears its crash state and restarts it** without manual reload or restarting WinShun.
 - 📦 Added category metadata for “Find in window” in the offline plugin library and `.ninja_deps` integrity check in release builds.
 
-See the [0.98.1 release notes](docs/release-notes/v0.98.1.md).
-
-**0.98.0**
-
-- 📊 **Structured table preview** for spreadsheets and CSV in the Content pane; 🖥️ **default open mode** (Search box / Search panel / Fullscreen panel) and clear-on-open setting.
-- 🎯 **New “Find in window” plugin** (type pinyin in classic lists/trees or press `Win+Alt+F` to search any window's controls); 📄 **Ctrl+A select-all & Copy all** for text/Markdown previews (#755) and Left/Right file stepping in single-column views (#762).
-- ⚡ **AVX2 SIMD search, 240 Hz scroll fluency & lazy settings**; ✨ smooth capture hover transitions (#761); 🔍 `desktop.ini` folder display names (#743), clipboard “Select only” (#753), and one-click preview diagnostics export (#764).
-
-See the [0.98.0 release notes](docs/release-notes/v0.98.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.98.1 release notes](docs/release-notes/v0.98.1.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
