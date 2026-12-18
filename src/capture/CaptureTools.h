@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Hdr.h"
+
 #include <QImage>
 #include <QPoint>
 #include <QRect>
@@ -57,6 +59,22 @@ std::optional<RememberedSelection> lastSelectionOn(const QRect& remembered, cons
 // the way Windows blends it over a 32-bit surface. False when the cursor has
 // no picture to draw or lies wholly outside.
 bool drawCursor(QImage& image, QPoint hotspot, HCURSOR cursor);
+
+// Reversible cursor patch (~4-16 KB for typical 32-64 px cursors) captured once
+// when a screen is frozen so the user can show or hide the mouse cursor during
+// the capture without duplicating the full-screen frame (#758).
+struct CursorPatch {
+    QRect rect; // inside the shot's image.rect()
+    QImage withoutCursor; // clean pixels under the cursor (Format_RGB32)
+    QImage withCursor; // cursor drawn over those pixels (Format_RGB32)
+    HdrPixels hdrWithout; // only populated when the shot carries HDR pixels
+    HdrPixels hdrWith;
+
+    bool isNull() const noexcept { return rect.isEmpty() || withoutCursor.isNull() || withCursor.isNull(); }
+};
+
+CursorPatch captureCursorPatch(const QImage& image, const HdrPixels* hdr, QPoint hotspot, HCURSOR cursor);
+void applyCursorPatch(QImage& image, HdrPixels* hdr, const CursorPatch& patch, bool showCursor);
 
 // ---- UI Automation for controls that are not child windows ----------------------
 

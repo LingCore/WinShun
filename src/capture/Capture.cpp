@@ -400,6 +400,7 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
         if (m_callbacks.windowsOnlyChanged)
             m_callbacks.windowsOnlyChanged(on);
     });
+    connect(&m_session, &CaptureSession::cursorToggleRequested, this, &Capture::setCursorShown);
     m_countTimer.setSingleShot(true);
     m_countTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_countTimer, &QTimer::timeout, this, &Capture::tickCountdown);
@@ -974,8 +975,7 @@ void Capture::start(QuickPurpose purpose)
     m_fullScreenSent = false;
     m_fullScreenMs = -1;
     m_shots = grabber().grab(&m_grabReport, m_hdrFile);
-    if (m_includeCursor)
-        drawCursorInShots();
+    captureCursorPatches();
     m_grabMs = m_clock.elapsed();
     m_wgcShots = static_cast<int>(std::ranges::count_if(m_shots, [](const Grabber::Shot& shot) { return shot.wgc; }));
     m_hdrShots = static_cast<int>(std::ranges::count_if(m_shots, [](const Grabber::Shot& shot) { return shot.hdr; }));
@@ -1000,6 +1000,7 @@ void Capture::start(QuickPurpose purpose)
         buildOverlays(false);
         if (m_overlays.empty()) {
             m_shots.clear();
+            m_cursorPatches.clear();
             m_snapshot.clear();
             return;
         }
@@ -1021,6 +1022,7 @@ void Capture::start(QuickPurpose purpose)
     if (screens.empty()) {
         qWarning() << "Screen capture: no monitor matched the overlays; made again";
         m_shots.clear();
+        m_cursorPatches.clear();
         m_snapshot.clear();
         screensChanged();
         return;
@@ -1068,6 +1070,7 @@ void Capture::start(QuickPurpose purpose)
     m_liveWindows = windows;
     m_session.setQuickMode(quickMode(purpose));
     m_session.begin(byIndex, std::move(windows));
+    m_session.setCursorState(!m_cursorPatches.empty(), m_cursorInShot);
     m_beginMs = m_clock.elapsed();
     if (const Whole whole = std::exchange(m_whole, Whole::None); whole != Whole::None) {
         QRect target;
@@ -1991,6 +1994,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         }
     }
     m_shots.clear();
+    m_cursorPatches.clear();
+    m_cursorInShot = false;
     m_snapshot.clear();
     m_hideTimeout.start();
     if (std::ranges::none_of(m_overlays, [](const Overlay& o) { return o.closingFrames > 0; }))
@@ -2195,6 +2200,7 @@ void Capture::showHistoryShot(const HistoryShot& shot)
     CaptureSession::Windows seen; // the windows of then are not kept; what the picture shows still is
     seen.elements = m_liveWindows.elements;
     m_session.replaceShot(std::move(seen), selectionScreen, shot.selection, doc);
+    m_session.setCursorState(false, false);
     const QDateTime when = QDateTime::fromMSecsSinceEpoch(shot.id.toLongLong());
     m_session.notify(tr("之前的画面 %1/%2 · %3 · , 更早  . 更近")
                          .arg(m_historyAt + 1)
@@ -2221,6 +2227,7 @@ void Capture::restoreLive()
     m_historyShown.clear();
     const CaptureSession::Kept kept = std::exchange(m_liveKept, {});
     m_session.replaceShot(m_liveWindows, kept.screen, kept.rect, kept.doc);
+    m_session.setCursorState(!m_cursorPatches.empty(), m_cursorInShot);
 }
 
 void Capture::pinLast()
@@ -2412,23 +2419,50 @@ LongCapture& Capture::longCapture()
     return *m_long;
 }
 
-void Capture::drawCursorInShots()
+void Capture::captureCursorPatches()
 {
+    m_cursorPatches.clear();
+    m_cursorInShot = false;
     CURSORINFO info {sizeof info};
     if (!::GetCursorInfo(&info) || !(info.flags & CURSOR_SHOWING) || !info.hCursor)
         return;
     for (Grabber::Shot& shot : m_shots) {
-        if (shot.rect.contains(info.ptScreenPos.x, info.ptScreenPos.y)) {
-            const QImage before = shot.hdrPixels ? shot.image.copy() : QImage(); // the HDR pixels get it too
-            const bool drawn = drawCursor(shot.image, QPoint(info.ptScreenPos.x, info.ptScreenPos.y) - shot.rect.topLeft(), info.hCursor);
-            if (drawn && shot.hdrPixels)
-                paintSdrOver(*shot.hdrPixels, before, shot.image);
-            qInfo().noquote() << u"Screen capture: mouse cursor %1 (handle %2) at %3,%4"_s.arg(drawn ? u"drawn"_s : u"not drawn"_s)
-                                     .arg(reinterpret_cast<quintptr>(info.hCursor))
-                                     .arg(info.ptScreenPos.x)
-                                     .arg(info.ptScreenPos.y);
+        CursorPatch patch = captureCursorPatch(shot.image, shot.hdrPixels ? &*shot.hdrPixels : nullptr,
+            QPoint(info.ptScreenPos.x, info.ptScreenPos.y) - shot.rect.topLeft(), info.hCursor);
+        if (patch.isNull())
+            continue;
+        if (m_includeCursor)
+            applyCursorPatch(shot.image, shot.hdrPixels ? &*shot.hdrPixels : nullptr, patch, true);
+        m_cursorPatches.push_back(CursorEntry {shot.monitor, std::move(patch)});
+    }
+    m_cursorInShot = m_includeCursor && !m_cursorPatches.empty();
+    if (m_includeCursor) {
+        qInfo().noquote() << u"Screen capture: mouse cursor %1 (handle %2) at %3,%4"_s
+                                 .arg(m_cursorInShot ? u"drawn"_s : u"not drawn"_s)
+                                 .arg(reinterpret_cast<quintptr>(info.hCursor))
+                                 .arg(info.ptScreenPos.x)
+                                 .arg(info.ptScreenPos.y);
+    }
+}
+
+void Capture::setCursorShown(bool on)
+{
+    if (m_historyAt >= 0 || m_cursorPatches.empty() || m_cursorInShot == on)
+        return;
+    for (const CursorEntry& entry : m_cursorPatches) {
+        const auto shot = std::ranges::find(m_shots, entry.monitor, &Grabber::Shot::monitor);
+        if (shot == m_shots.end())
+            continue;
+        applyCursorPatch(shot->image, shot->hdrPixels ? &*shot->hdrPixels : nullptr, entry.patch, on);
+        for (const Overlay& overlay : m_overlays) {
+            if (overlay.monitor() == entry.monitor && overlay.model && overlay.model->hasImage()) {
+                overlay.model->setImage(shot->image);
+                m_session.pictureUpdated(overlay.model->index(), entry.patch.rect);
+            }
         }
     }
+    m_cursorInShot = on;
+    m_session.setCursorState(true, m_cursorInShot);
 }
 
 std::vector<QRect> Capture::elementsAt(const QRect& area, QPoint point)

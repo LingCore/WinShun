@@ -352,6 +352,26 @@
         <translation>Скругление углов</translation>
     </message>
     <message>
+        <source>光标</source>
+        <translation>Курсор</translation>
+    </message>
+    <message>
+        <source>光标：这次截图没有捕获到光标</source>
+        <translation>Курсор: на этом снимке курсор не захвачен</translation>
+    </message>
+    <message>
+        <source>光标：当前包含光标，再点一下隐藏（只管这次截图）</source>
+        <translation>Курсор: показан на снимке; нажмите, чтобы скрыть (только для этого снимка)</translation>
+    </message>
+    <message>
+        <source>光标：当前不含光标，点一下显示截屏时的光标（只管这次截图）</source>
+        <translation>Курсор: скрыт; нажмите, чтобы показать курсор на снимке (только для этого снимка)</translation>
+    </message>
+    <message>
+        <source>显示 / 隐藏画面里的鼠标光标（只管这次截图）</source>
+        <translation>Показать / скрыть курсор мыши на снимке (только для этого снимка)</translation>
+    </message>
+    <message>
         <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
         <translation>Радиус %1 пикс. Нажмите ещё раз, чтобы увеличить, или правой кнопкой, чтобы убрать скругление</translation>
     </message>
@@ -2133,6 +2153,10 @@
         <translation>Скругление углов</translation>
     </message>
     <message>
+        <source>光标</source>
+        <translation>Курсор</translation>
+    </message>
+    <message>
         <source>撤销</source>
         <translation>Отмена</translation>
     </message>
@@ -3425,6 +3449,10 @@
     <message>
         <source>挂到晾衣绳</source>
         <translation>Повесить на штану для белья</translation>
+    </message>
+    <message>
+        <source>显示光标</source>
+        <translation>Показать курсор</translation>
     </message>
     <message>
         <source>关闭贴图</source>

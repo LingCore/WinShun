@@ -56,9 +56,9 @@ QRect CaptureScreen::workArea() const
 void CaptureScreen::setImage(const QImage& image)
 {
     m_image = image;
+    m_loupeImageKey = 0;
     if (image.isNull()) {
         m_loupe = {};
-        m_loupeImageKey = 0;
         m_color.clear();
         m_colorText.clear();
     }
@@ -1743,6 +1743,11 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     }
     const bool wasd = key == Qt::Key_W || key == Qt::Key_A || key == Qt::Key_S || key == Qt::Key_D;
     if (quickPicking()) {
+        if (m_quickMode != QuickMode::Ocr && m_annot.keys().matches(KeyAction::Cursor, key, modifiers)) {
+            if (!busy)
+                toggleCursor();
+            return true;
+        }
         // 识别屏幕文字 (#198) / 截图并贴图 (#450) / 截图并复制 (#612): the pointer
         // (WASD, the arrows), Enter for what is under it, Shift+C as Enter (OCR only),
         // C for the colour the magnifier shows, Esc. Nothing else: R would leave a
@@ -1851,6 +1856,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         case KeyAction::Long: act(static_cast<int>(Action::Long)); break;
         case KeyAction::Record: act(static_cast<int>(Action::Record)); break;
         case KeyAction::Hang: finish(Action::Hang); break;
+        case KeyAction::Cursor: toggleCursor(); break;
         default: break;
         }
         return true;
@@ -2329,6 +2335,39 @@ void CaptureSession::setCornerRadius(int pixels)
 void CaptureSession::stepCornerRadius()
 {
     setCornerRadius(nextCornerRadius(m_cornerRadius));
+}
+
+void CaptureSession::setCursorState(bool available, bool shown)
+{
+    const bool effShown = available && shown;
+    if (std::exchange(m_cursorAvailable, available) != available)
+        emit cursorAvailableChanged();
+    if (std::exchange(m_cursorShown, effShown) != effShown)
+        emit cursorShownChanged();
+}
+
+void CaptureSession::toggleCursor()
+{
+    if (!m_cursorAvailable)
+        return;
+    emit cursorToggleRequested(!m_cursorShown);
+}
+
+void CaptureSession::pictureUpdated(int screenIndex, const QRect& changed)
+{
+    m_desktop.m_image = {};
+    if (m_annot.active()) {
+        if (m_selection.screen == screenIndex) {
+            m_annot.replaceBase(pictureOf(screenIndex), changed);
+        } else if (m_selection.screen == kDesktop) {
+            QRect desktopChanged;
+            if (CaptureScreen* s = screenAt(screenIndex); s && !changed.isEmpty())
+                desktopChanged = changed.translated(s->origin() - m_desktop.origin());
+            m_annot.replaceBase(pictureOf(kDesktop), desktopChanged);
+        }
+    }
+    if (m_cursorScreen == screenIndex)
+        updateCursor(m_cursorScreen, m_cursorAt);
 }
 
 void CaptureSession::setSizePresets(std::vector<SizePreset> presets)

@@ -381,7 +381,8 @@ private:
     LongCapture& longCapture(); // made the first time
     void tickCountdown();
     void fireCountdown();
-    void drawCursorInShots(); // [Capture] IncludeCursor
+    void captureCursorPatches(); // reversible ~4-16 KB patch per intersecting monitor (#758)
+    void setCursorShown(bool on);
     void askUia(std::size_t window, QPoint point); // the hover is in top-level window `window`
     void uiaAnswered(const UiaProbe::Answer& answer);
     // CaptureSession::Windows::elements, from the picture shown on the monitor there.
@@ -428,6 +429,12 @@ private:
     CaptureSession m_session;
     std::vector<Overlay> m_overlays;
     std::vector<Grabber::Shot> m_shots;
+    struct CursorEntry {
+        HMONITOR monitor = nullptr;
+        CursorPatch patch;
+    };
+    std::vector<CursorEntry> m_cursorPatches;
+    bool m_cursorInShot = false; // current capture's state; starts from m_includeCursor
     WindowSnapshot m_snapshot;
     State m_state = State::Idle;
     QElapsedTimer m_clock; // since the hotkey

@@ -39,6 +39,9 @@ private slots:
         // 挂到晾衣绳: one key in the capture and on a pin, beside the pin's F3.
         QCOMPARE(k.key(KeyAction::Hang), combo({}, Qt::Key_F4));
         QCOMPARE(k.triggered(KeyContext::Capture, Qt::Key_F4, {}), KeyAction::Hang);
+        QCOMPARE(k.key(KeyAction::Cursor), combo(Qt::ControlModifier, Qt::Key_M));
+        QCOMPARE(k.triggered(KeyContext::Capture, Qt::Key_M, Qt::ControlModifier), KeyAction::Cursor);
+        QVERIFY(!k.captureTakesLetter(Qt::Key_M)); // default uses Ctrl+M, leaving plain M for the marker tool
         QCOMPARE(k.key(KeyAction::PinHang), combo({}, Qt::Key_F4));
         QCOMPARE(k.triggered(KeyContext::PinWindow, Qt::Key_F4, {}), KeyAction::PinHang);
         QVERIFY(!k.triggered(KeyContext::PinWindow, Qt::Key_F4, Qt::AltModifier).has_value()); // closing the window stays Windows'

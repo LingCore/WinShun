@@ -272,6 +272,10 @@ class CaptureSession : public QObject {
     // the picture (0: square); for this capture only, like the ratio. The
     // toolbar's 圆角 button steps it (nextCornerRadius), the overlay shows it.
     Q_PROPERTY(int cornerRadius READ cornerRadius NOTIFY cornerRadiusChanged FINAL)
+    // Mouse cursor drawn into this capture's frozen picture (#758): per-capture toggle
+    // initialized from [Capture] IncludeCursor without modifying the global setting.
+    Q_PROPERTY(bool cursorShown READ cursorShown NOTIFY cursorShownChanged FINAL)
+    Q_PROPERTY(bool cursorAvailable READ cursorAvailable NOTIFY cursorAvailableChanged FINAL)
     // The sizes and shapes to pick from, in order: {label, ratio, width, height}.
     Q_PROPERTY(QVariantList sizePresets READ sizePresetList NOTIFY sizePresetsChanged FINAL)
     Q_PROPERTY(bool sizePresetsFull READ sizePresetsFull NOTIFY sizePresetsChanged FINAL)
@@ -463,6 +467,12 @@ public:
     // 0 to kMaxCornerRadius (RoundedCorners.h); the toolbar button goes to the next step.
     Q_INVOKABLE void setCornerRadius(int pixels);
     Q_INVOKABLE void stepCornerRadius();
+    bool cursorShown() const { return m_cursorShown; }
+    bool cursorAvailable() const { return m_cursorAvailable; }
+    void setCursorState(bool available, bool shown);
+    Q_INVOKABLE void toggleCursor();
+    // Called after a screen's frozen image was patched in place (e.g. cursor toggle).
+    void pictureUpdated(int screenIndex, const QRect& changed);
     // The selection made `width` x `height` (its top left stays where the
     // monitor has room); with none, one of that size about the pointer. Held
     // to the shape when locked: the side along `lead` (a Qt::Orientation, the
@@ -596,6 +606,9 @@ signals:
     void sizeEditingChanged();
     void ratioChanged();
     void cornerRadiusChanged();
+    void cursorShownChanged();
+    void cursorAvailableChanged();
+    void cursorToggleRequested(bool show);
     void sizePresetsChanged();
     void sizePresetsEdited(); // by the user, in the panel: [Capture] SizePresets
     void windowsOnlyChanged(bool on); // Tab, or the setting: [Capture] WindowsOnly
@@ -714,6 +727,8 @@ private:
     bool m_sizeEditing = false;
     QSize m_ratio; // the shape held; empty: none
     int m_cornerRadius = 0; // pixels of the picture; for this capture only
+    bool m_cursorShown = false;
+    bool m_cursorAvailable = false;
     std::vector<SizePreset> m_sizePresets;
     MouseAct m_actDoubleLeft = MouseAct::Copy;
     MouseAct m_actRight = MouseAct::Back;

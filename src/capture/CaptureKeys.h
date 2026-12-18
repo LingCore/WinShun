@@ -24,6 +24,7 @@ enum class KeyAction {
     Long, // 长截图, from a selection (#455)
     Record, // 录屏, from a selection
     Hang, // 挂到晾衣绳, in the capture and the editing window
+    Cursor, // 显示光标, toggle the mouse cursor in this capture (#758)
     PinClose, // from here on: inside the pin window
     PinCopy,
     PinSave,
@@ -65,6 +66,8 @@ inline constexpr std::array kActions {
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "录屏")},
     ActionInfo {KeyAction::Hang, "Hang", KeyContext::Capture, QKeyCombination(Qt::Key_F4),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "挂到晾衣绳")},
+    ActionInfo {KeyAction::Cursor, "Cursor", KeyContext::Capture, QKeyCombination(Qt::ControlModifier, Qt::Key_M),
+        QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "显示光标")},
     ActionInfo {KeyAction::PinClose, "PinClose", KeyContext::PinWindow, QKeyCombination(Qt::Key_Escape),
         QT_TRANSLATE_NOOP("ws::capture::CaptureKeys", "关闭贴图")},
     ActionInfo {KeyAction::PinCopy, "PinCopy", KeyContext::PinWindow, QKeyCombination(Qt::ControlModifier, Qt::Key_C),

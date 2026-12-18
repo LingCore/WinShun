@@ -594,6 +594,16 @@ void AnnotationModel::end()
     sync();
 }
 
+void AnnotationModel::replaceBase(const QImage& base, const QRect& area)
+{
+    if (m_base.isNull() || base.size() != m_base.size())
+        return;
+    m_base = base;
+    m_compositor->clear();
+    const QRect dirty = area.isEmpty() ? QRect() : (area.adjusted(-64, -64, 64, 64) & m_base.rect());
+    emit changed(dirty.isEmpty() ? QRectF() : QRectF(dirty));
+}
+
 void AnnotationModel::reset()
 {
     d->command.reset();

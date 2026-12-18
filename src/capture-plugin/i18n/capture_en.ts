@@ -352,6 +352,26 @@
         <translation>Rounded corners</translation>
     </message>
     <message>
+        <source>光标</source>
+        <translation>Cursor</translation>
+    </message>
+    <message>
+        <source>光标：这次截图没有捕获到光标</source>
+        <translation>Cursor: no mouse cursor was captured in this shot</translation>
+    </message>
+    <message>
+        <source>光标：当前包含光标，再点一下隐藏（只管这次截图）</source>
+        <translation>Cursor: shown in this shot; click to hide (for this capture only)</translation>
+    </message>
+    <message>
+        <source>光标：当前不含光标，点一下显示截屏时的光标（只管这次截图）</source>
+        <translation>Cursor: hidden in this shot; click to show the captured cursor (for this capture only)</translation>
+    </message>
+    <message>
+        <source>显示 / 隐藏画面里的鼠标光标（只管这次截图）</source>
+        <translation>Show / hide the mouse cursor in this capture (for this capture only)</translation>
+    </message>
+    <message>
         <source>圆角 %1 像素：再点一下换下一档，右键改回直角</source>
         <translation>Corners rounded by %1 px: click again for the next step, right-click for square corners</translation>
     </message>
@@ -2133,6 +2153,10 @@
         <translation>Rounded corners</translation>
     </message>
     <message>
+        <source>光标</source>
+        <translation>Cursor</translation>
+    </message>
+    <message>
         <source>撤销</source>
         <translation>Undo</translation>
     </message>
@@ -3425,6 +3449,10 @@ The unfinished recording is kept at: %1</translation>
     <message>
         <source>挂到晾衣绳</source>
         <translation>Hang on clothesline</translation>
+    </message>
+    <message>
+        <source>显示光标</source>
+        <translation>Show cursor</translation>
     </message>
     <message>
         <source>关闭贴图</source>

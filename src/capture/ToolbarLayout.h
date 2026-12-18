@@ -36,7 +36,8 @@ inline constexpr std::array kButtons {
     Button {QLatin1StringView("ocr"), 1}, Button {QLatin1StringView("table"), 1, QLatin1StringView("ocr")},
     Button {QLatin1StringView("formula"), 1}, Button {QLatin1StringView("translate"), 1},
     Button {QLatin1StringView("qr"), 1}, Button {QLatin1StringView("long"), 1}, Button {QLatin1StringView("record"), 1},
-    Button {QLatin1StringView("delay"), 1}, Button {QLatin1StringView("help"), 1},
+    Button {QLatin1StringView("delay"), 1}, Button {QLatin1StringView("cursor"), 1, QLatin1StringView("delay")},
+    Button {QLatin1StringView("help"), 1},
 };
 
 using Rows = std::array<QStringList, kRows>;

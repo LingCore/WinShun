@@ -109,6 +109,7 @@ class AnnotationModel : public QObject {
     Q_PROPERTY(QString longKeyText READ longKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString recordKeyText READ recordKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString hangKeyText READ hangKeyText NOTIFY keysChanged FINAL)
+    Q_PROPERTY(QString cursorKeyText READ cursorKeyText NOTIFY keysChanged FINAL)
     // A save folder was chosen: Save and its key go straight into it, and the
     // menu offers 另存为… instead of 保存到旧路径 (#194).
     Q_PROPERTY(bool saveDirect READ saveDirect NOTIFY keysChanged FINAL)
@@ -131,6 +132,9 @@ public:
     // monitor's frozen picture with the annotations as they were left
     // (`doc`, on the whole picture), an empty undo stack.
     void begin(const QImage& base, const annot::Document& doc, const annot::StyleMemory& styles);
+    // Replace the underlying frozen picture in place (same dimensions) and
+    // redraw tiles overlapping `area` (e.g. toggling the captured cursor, #758).
+    void replaceBase(const QImage& base, const QRect& area);
     // The annotations as they stand, a text or path under way included, on
     // the whole picture (the history keeps them so); document() leaves those out.
     annot::Document committedDocument() const { return committed(); }
@@ -336,6 +340,7 @@ public:
     QString longKeyText() const { return m_keys.text(KeyAction::Long); }
     QString hangKeyText() const { return m_keys.text(KeyAction::Hang); }
     QString recordKeyText() const { return m_keys.text(KeyAction::Record); }
+    QString cursorKeyText() const { return m_keys.text(KeyAction::Cursor); }
     void setSaveDirect(bool on)
     {
         if (on == m_saveDirect)

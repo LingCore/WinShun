@@ -4387,6 +4387,87 @@ private slots:
         QVERIFY(s.key(Qt::Key_Equal, Qt::ControlModifier));
         QCOMPARE(s.recalledSelection(), -1);
     }
+
+    void cursorPatchReversibleOnSdrAndHdr()
+    {
+        HCURSOR arrow = ::LoadCursorW(nullptr, IDC_ARROW);
+        QVERIFY(arrow != nullptr);
+
+        QImage sdr(320, 240, QImage::Format_RGB32);
+        sdr.fill(qRgb(42, 110, 180));
+        const QImage cleanSdr = sdr.copy();
+
+        HdrPixels hdr;
+        hdr.width = sdr.width();
+        hdr.height = sdr.height();
+        hdr.sdrWhiteNits = 200.0;
+        hdr.rgba.resize(static_cast<std::size_t>(hdr.width) * hdr.height * 4, 0x3C00);
+        const std::size_t brightIdx = (static_cast<std::size_t>(62) * hdr.width + 82) * 4;
+        hdr.rgba[brightIdx] = hdr.rgba[brightIdx + 1] = hdr.rgba[brightIdx + 2] = 0x4000; // super-white 2.0
+        const std::vector<std::uint16_t> cleanHdr = hdr.rgba;
+
+        const QPoint hotspot(80, 60);
+        const CursorPatch patch = captureCursorPatch(sdr, &hdr, hotspot, arrow);
+        QVERIFY(!patch.isNull() && patch.withoutCursor.sizeInBytes() < 64 * 1024);
+        QVERIFY(!patch.hdrWithout.isNull() && !patch.hdrWith.isNull());
+
+        QImage refSdr = cleanSdr.copy();
+        QVERIFY(drawCursor(refSdr, hotspot, arrow));
+        HdrPixels refHdr = hdr;
+        paintSdrOver(refHdr, cleanSdr, refSdr);
+
+        applyCursorPatch(sdr, &hdr, patch, true);
+        QCOMPARE(sdr, refSdr);
+        QCOMPARE(hdr.rgba, refHdr.rgba);
+        QVERIFY(sdr != cleanSdr);
+
+        applyCursorPatch(sdr, &hdr, patch, false);
+        QCOMPARE(sdr, cleanSdr);
+        QCOMPARE(hdr.rgba, cleanHdr);
+
+        applyCursorPatch(sdr, &hdr, patch, true);
+        QCOMPARE(sdr, refSdr);
+        QCOMPARE(hdr.rgba, refHdr.rgba);
+
+        QImage edge = cleanSdr.copy();
+        const CursorPatch edgePatch = captureCursorPatch(edge, nullptr, QPoint(318, 238), arrow);
+        QVERIFY(!edgePatch.isNull() && edge.rect().contains(edgePatch.rect));
+        applyCursorPatch(edge, nullptr, edgePatch, true);
+        applyCursorPatch(edge, nullptr, edgePatch, false);
+        QCOMPARE(edge, cleanSdr);
+    }
+
+    void cursorToggleKeyAndSession()
+    {
+        Rig rig;
+        rig.begin();
+        CaptureSession& s = rig.session;
+        QSignalSpy toggleSpy(&s, &CaptureSession::cursorToggleRequested);
+
+        s.setCursorState(false, false);
+        QVERIFY(!s.cursorAvailable() && !s.cursorShown());
+        QVERIFY(s.key(Qt::Key_M, Qt::ControlModifier));
+        QCOMPARE(toggleSpy.count(), 0);
+
+        s.setCursorState(true, false);
+        QVERIFY(s.key(Qt::Key_M, Qt::ControlModifier));
+        QCOMPARE(toggleSpy.count(), 1);
+        QCOMPARE(toggleSpy.takeFirst().first().toBool(), true);
+
+        rig.drag({50, 50}, {200, 180});
+        QVERIFY(s.annotation()->active());
+
+        s.setCursorState(true, true);
+        QImage updated = rig.screen.image().copy();
+        updated.setPixel(80, 80, qRgb(255, 0, 128));
+        rig.screen.setImage(updated);
+        s.pictureUpdated(0, QRect(75, 75, 16, 16));
+        QCOMPARE(s.annotation()->base().pixel(80, 80), qRgb(255, 0, 128));
+
+        QVERIFY(s.key(Qt::Key_M, Qt::ControlModifier));
+        QCOMPARE(toggleSpy.count(), 1);
+        QCOMPARE(toggleSpy.takeFirst().first().toBool(), false);
+    }
 };
 
 int main(int argc, char** argv)

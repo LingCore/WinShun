@@ -545,6 +545,11 @@ Column {
                         capture: true
                         title: qsTranslate("ws::capture::CaptureKeys", "挂到晾衣绳")
                     }
+                    KeyRow { // GitHub #758: toggle captured mouse cursor per capture
+                        keyId: "Cursor"
+                        capture: true
+                        title: qsTranslate("ws::capture::CaptureKeys", "显示光标")
+                    }
                 }
 
                 SettingsSection { // the keys of a pin window

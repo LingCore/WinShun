@@ -914,7 +914,7 @@ private slots:
                              u"eraser"_s, u"undo"_s, u"redo"_s, u"round"_s, u"pin"_s, u"hang"_s, u"save"_s, u"cancel"_s,
                              u"copy"_s}));
         QCOMPARE(own[1], (QStringList {u"line"_s, u"marker"_s, u"spotlight"_s, u"ocr"_s, u"table"_s, u"formula"_s,
-                             u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"help"_s}));
+                             u"translate"_s, u"qr"_s, u"long"_s, u"record"_s, u"delay"_s, u"cursor"_s, u"help"_s}));
         QCOMPARE(toolbar::rowsFrom({}), own);
         QCOMPARE(CaptureOptions::normalizedToolbarOrder({}), QString());
         QCOMPARE(CaptureOptions::normalizedToolbarOrder(toolbar::joined(own)), QString()); // its own order: nothing to keep
@@ -954,6 +954,12 @@ private slots:
         before[0].removeAll(u"mosaic"_s);
         before[1].prepend(u"mosaic"_s);
         QCOMPARE(toolbar::rowsFrom(toolbar::joined(before))[1].first(2), (QStringList {u"mosaic"_s, u"eraser"_s}));
+        // One saved before the cursor toggle (#758): it comes after 延时, in the row that one is in.
+        toolbar::Rows beforeCursor = own;
+        beforeCursor[1].removeAll(u"cursor"_s);
+        beforeCursor[1].removeAll(u"delay"_s);
+        beforeCursor[0].prepend(u"delay"_s);
+        QCOMPARE(toolbar::rowsFrom(toolbar::joined(beforeCursor))[0].first(2), (QStringList {u"delay"_s, u"cursor"_s}));
         // Where the user put it since is where it stays.
         toolbar::Rows apart = own;
         apart[1].removeAll(u"table"_s);

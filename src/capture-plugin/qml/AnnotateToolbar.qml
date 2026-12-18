@@ -43,7 +43,7 @@ Item {
         let last = after
         for (const id of ids) {
             if (id.length === 0 || !shows(id) || (id === "pin" && !pinnable) || (id === "hang" && !hangable)
-                    || (id === "round" && session === null)) // a capture's, not the editing window's
+                    || ((id === "round" || id === "cursor") && session === null)) // a capture's, not the editing window's
                 continue
             const group = buttons.group(id)
             if (last >= 0 && group !== last)
@@ -314,7 +314,7 @@ Item {
 
     readonly property var parts: ({
         eraser: eraserPart, undo: undoPart, redo: redoPart, ocr: ocrPart, table: tablePart, formula: formulaPart, translate: translatePart,
-        qr: qrPart, long: longPart, record: recordPart, delay: delayPart, round: roundPart, pin: pinPart, hang: hangPart,
+        qr: qrPart, long: longPart, record: recordPart, delay: delayPart, cursor: cursorPart, round: roundPart, pin: pinPart, hang: hangPart,
         save: savePart,
         help: helpPart, cancel: cancelPart, copy: copyPart
     })
@@ -434,6 +434,23 @@ Item {
             tipText: qsTr("延时：关掉这次截图，倒计时后重新截（秒数在设置里选）")
             tipKeys: "Ctrl+Shift+D"
             onClicked: bar.act(CaptureSession.Delay)
+        }
+    }
+    Component { // GitHub #758: toggle the mouse pointer in this capture's frozen picture
+        id: cursorPart
+        ActionButton {
+            readonly property bool shown: bar.session !== null && bar.session.cursorShown
+            readonly property bool available: bar.session !== null && bar.session.cursorAvailable
+            objectName: "captureToolbarCursor"
+            glyph: bar.buttons.glyphs.cursor
+            name: qsTr("光标")
+            enabled: available
+            checked: available && shown
+            tipText: !available ? qsTr("光标：这次截图没有捕获到光标")
+                                : shown ? qsTr("光标：当前包含光标，再点一下隐藏（只管这次截图）")
+                                        : qsTr("光标：当前不含光标，点一下显示截屏时的光标（只管这次截图）")
+            tipKeys: bar.annot ? bar.annot.cursorKeyText : ""
+            onClicked: bar.session.toggleCursor()
         }
     }
     Component { // the corners of what this capture copies, saves or pins (CaptureSession.cornerRadius)

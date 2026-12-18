@@ -140,13 +140,15 @@ std::optional<RememberedSelection> lastSelectionOn(const QRect& remembered, cons
 
 // ---- the mouse cursor -------------------------------------------------------------------
 
-bool drawCursor(QImage& image, QPoint hotspot, HCURSOR cursor)
+namespace {
+
+std::optional<QRect> cursorArea(QPoint hotspot, HCURSOR cursor)
 {
-    if (image.isNull() || !cursor)
-        return false;
+    if (!cursor)
+        return std::nullopt;
     ICONINFO info {};
     if (!::GetIconInfo(cursor, &info))
-        return false;
+        return std::nullopt;
     BITMAP bitmap {};
     const HBITMAP shape = info.hbmColor ? info.hbmColor : info.hbmMask;
     const bool got = shape && ::GetObjectW(shape, sizeof bitmap, &bitmap) != 0;
@@ -156,12 +158,28 @@ bool drawCursor(QImage& image, QPoint hotspot, HCURSOR cursor)
     if (info.hbmMask)
         ::DeleteObject(info.hbmMask);
     if (!got)
-        return false;
+        return std::nullopt;
     const int w = bitmap.bmWidth;
     const int h = info.hbmColor ? bitmap.bmHeight : bitmap.bmHeight / 2; // a monochrome cursor: AND mask over XOR mask
-    const QRect area(hotspot - grip, QSize(w, h));
+    if (w <= 0 || h <= 0)
+        return std::nullopt;
+    return QRect(hotspot - grip, QSize(w, h));
+}
+
+} // namespace
+
+bool drawCursor(QImage& image, QPoint hotspot, HCURSOR cursor)
+{
+    if (image.isNull() || !cursor)
+        return false;
+    const std::optional<QRect> maybeArea = cursorArea(hotspot, cursor);
+    if (!maybeArea)
+        return false;
+    const QRect area = *maybeArea;
     const QRect inside = area.intersected(image.rect());
-    if (w <= 0 || h <= 0 || inside.isEmpty())
+    const int w = area.width();
+    const int h = area.height();
+    if (inside.isEmpty())
         return false;
     if (image.format() != QImage::Format_RGB32 && image.format() != QImage::Format_ARGB32_Premultiplied)
         image = image.convertToFormat(QImage::Format_RGB32);
@@ -203,6 +221,68 @@ bool drawCursor(QImage& image, QPoint hotspot, HCURSOR cursor)
     ::DeleteDC(dc);
     ::DeleteObject(dib);
     return drawn != FALSE;
+}
+
+CursorPatch captureCursorPatch(const QImage& image, const HdrPixels* hdr, QPoint hotspot, HCURSOR cursor)
+{
+    if (image.isNull() || !cursor)
+        return {};
+    const std::optional<QRect> area = cursorArea(hotspot, cursor);
+    if (!area)
+        return {};
+    const QRect inside = area->intersected(image.rect());
+    if (inside.isEmpty())
+        return {};
+    QImage clean = image.copy(inside);
+    if (clean.format() != QImage::Format_RGB32)
+        clean = clean.convertToFormat(QImage::Format_RGB32);
+    QImage with = clean.copy();
+    if (!drawCursor(with, hotspot - inside.topLeft(), cursor))
+        return {};
+    CursorPatch patch;
+    patch.rect = inside;
+    patch.withoutCursor = std::move(clean);
+    patch.withCursor = std::move(with);
+    if (hdr && !hdr->isNull() && hdr->width == image.width() && hdr->height == image.height()) {
+        patch.hdrWithout = hdr->copy(inside);
+        if (!patch.hdrWithout.isNull()) {
+            patch.hdrWith = patch.hdrWithout;
+            paintSdrOver(patch.hdrWith, patch.withoutCursor, patch.withCursor);
+        }
+    }
+    return patch;
+}
+
+void applyCursorPatch(QImage& image, HdrPixels* hdr, const CursorPatch& patch, bool showCursor)
+{
+    if (patch.isNull() || image.isNull() || !image.rect().contains(patch.rect))
+        return;
+    const QImage& src = showCursor ? patch.withCursor : patch.withoutCursor;
+    if (src.size() != patch.rect.size())
+        return;
+    if (image.format() != QImage::Format_RGB32 && image.format() != QImage::Format_ARGB32_Premultiplied)
+        image = image.convertToFormat(QImage::Format_RGB32);
+    const QRect r = patch.rect;
+    for (int row = 0; row < r.height(); ++row) {
+        const auto* in = reinterpret_cast<const QRgb*>(src.constScanLine(row));
+        auto* out = reinterpret_cast<QRgb*>(image.scanLine(r.top() + row)) + r.left();
+        for (int col = 0; col < r.width(); ++col)
+            out[col] = in[col] | 0xFF000000u;
+    }
+    if (hdr && !hdr->isNull() && hdr->width == image.width() && hdr->height == image.height()) {
+        const HdrPixels& hdrSrc = showCursor ? patch.hdrWith : patch.hdrWithout;
+        if (!hdrSrc.isNull() && hdrSrc.width == r.width() && hdrSrc.height == r.height()) {
+            const std::size_t rowValues = static_cast<std::size_t>(r.width()) * 4;
+            for (int row = 0; row < r.height(); ++row) {
+                const std::uint16_t* in = hdrSrc.rgba.data() + static_cast<std::size_t>(row) * rowValues;
+                std::uint16_t* out = hdr->rgba.data()
+                    + (static_cast<std::size_t>(r.top() + row) * static_cast<std::size_t>(hdr->width)
+                        + static_cast<std::size_t>(r.left()))
+                        * 4;
+                std::copy_n(in, rowValues, out);
+            }
+        }
+    }
 }
 
 // ---- UI Automation ------------------------------------------------------------------------
