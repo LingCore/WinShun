@@ -1,5 +1,6 @@
 #include "CaptureSettings.h"
 
+#include "FileNameTemplate.h"
 #include "HoverMotion.h"
 #include "RecordingFolder.h"
 #include "ToolbarLayout.h"
@@ -239,6 +240,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.pinGroups = groups.serializeGroups();
     o.activePinGroup = groups.activeStateToken();
     o.saveFolder = readOrDefault(s, u"Capture/SaveFolder"_s, d.saveFolder).trimmed();
+    o.saveNameFormat = readOrDefault(s, u"Capture/SaveNameFormat"_s, d.saveNameFormat).trimmed().left(160);
     o.recordingFolder = readOrDefault(s, u"Capture/RecordingFolder"_s, d.recordingFolder).trimmed();
     o.recordingSystemAudio = readOrDefault(s, u"Capture/RecordingSystemAudio"_s, d.recordingSystemAudio);
     o.recordingMicrophone = readOrDefault(s, u"Capture/RecordingMicrophone"_s, d.recordingMicrophone);
@@ -364,6 +366,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/PinGroups"_s, pinGroups);
     s.setValue(u"Capture/ActivePinGroup"_s, activePinGroup);
     s.setValue(u"Capture/SaveFolder"_s, saveFolder);
+    s.setValue(u"Capture/SaveNameFormat"_s, saveNameFormat);
     s.setValue(u"Capture/RecordingFolder"_s, recordingFolder);
     s.setValue(u"Capture/RecordingSystemAudio"_s, recordingSystemAudio);
     s.setValue(u"Capture/RecordingMicrophone"_s, recordingMicrophone);
@@ -701,6 +704,11 @@ QString CaptureSettings::suggestedPinGroupName() const
 }
 
 QString CaptureSettings::captureRecordingDefaultFolder() const { return capture::defaultRecordingFolder(); }
+
+QString CaptureSettings::previewSaveName(const QString& format) const
+{
+    return capture::formatScreenshotStem(format, {QDateTime::currentDateTime(), QSize(1920, 1080), u"Chrome"_s}) + u".png"_s;
+}
 
 QString CaptureSettings::pickFolder(const QString& title, const QString& start)
 {

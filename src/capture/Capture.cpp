@@ -952,6 +952,13 @@ void Capture::start(QuickPurpose purpose)
     // Read before anything of ours shows: the Start menu, search or a shell
     // flyout in front stays in the picture (wanted), and is closed after.
     const HWND foreground = ::GetForegroundWindow();
+    m_sourceApp.clear();
+    if (foreground) {
+        const QString stem = QFileInfo(foreground::programOf(foreground)).completeBaseName();
+        if (!stem.isEmpty() && stem.compare(u"WinShun"_s, Qt::CaseInsensitive) != 0
+            && stem.compare(u"WinShunCapture"_s, Qt::CaseInsensitive) != 0)
+            m_sourceApp = stem;
+    }
     const bool flyout = win::isShellFlyout(foreground);
     // Task View (Win+Tab), Alt+Tab, Snap Assist: in the picture as well. The
     // overlays come up under them and take the front once Esc closed them.
@@ -1827,7 +1834,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
             }
         }
         const SaveFormat format = action == CaptureSession::Action::SavePdf ? SaveFormat::Pdf : SaveFormat::Png;
-        savePath = chooseScreenshotSavePath(selected->window, format);
+        const QString nameFormat = m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString();
+        savePath = chooseScreenshotSavePath(selected->window, format, {}, nameFormat, rect.size(), m_sourceApp);
         for (HWND hwnd : disabled)
             if (::IsWindow(hwnd))
                 ::EnableWindow(hwnd, TRUE);
@@ -2587,10 +2595,11 @@ void Capture::cancelCountdown()
 void Capture::save(const QImage& image, const QString& path, std::shared_ptr<const HdrPixels> hdr)
 {
     saveImage(m_saver, this, image, path, m_callbacks.saved, m_callbacks.saveFolder ? m_callbacks.saveFolder() : QString(),
-        std::move(hdr));
+        std::move(hdr), m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString(), m_sourceApp);
 }
 
-QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat, const QString& suggestedBaseName)
+QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defaultFormat, const QString& suggestedBaseName,
+    const QString& nameFormat, QSize imageSize, const QString& sourceApp)
 {
     const std::vector<shell::SaveFileFilter> filters {
         {Capture::tr("PNG 图片"), u"*.png"_s, u"png"_s},
@@ -2602,21 +2611,23 @@ QString choosePictureSavePath(HWND owner, const QString& title, SaveFormat defau
     const int index = static_cast<int>(defaultFormat);
     const int clamped = std::clamp(index, 0, static_cast<int>(filters.size()) - 1);
     const QString base = suggestedBaseName.isEmpty()
-        ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {})).completeBaseName()
+        ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {}, nameFormat, imageSize, sourceApp)).completeBaseName()
         : suggestedBaseName;
     const QString fileName = base + u'.' + filters[static_cast<std::size_t>(clamped)].extension;
     return shell::pickSaveFile(owner, title, fileName, filters, clamped);
 }
 
-QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName)
+QString chooseScreenshotSavePath(QQuickWindow* owner, SaveFormat defaultFormat, const QString& suggestedBaseName,
+    const QString& nameFormat, QSize imageSize, const QString& sourceApp)
 {
     const QString title = defaultFormat == SaveFormat::Pdf ? Capture::tr("保存为 PDF") : Capture::tr("保存截图");
-    return choosePictureSavePath(owner ? reinterpret_cast<HWND>(owner->winId()) : nullptr, title, defaultFormat, suggestedBaseName);
+    return choosePictureSavePath(owner ? reinterpret_cast<HWND>(owner->winId()) : nullptr, title, defaultFormat,
+        suggestedBaseName, nameFormat, imageSize, sourceApp);
 }
 
 void saveImage(std::jthread& thread, QObject* context, const QImage& image, const QString& path,
     std::function<void(const QString& path, const QString& error)> done, const QString& preferredFolder,
-    std::shared_ptr<const HdrPixels> hdr)
+    std::shared_ptr<const HdrPixels> hdr, const QString& nameFormat, const QString& sourceApp)
 {
     if (thread.joinable())
         thread.join(); // the last one, done by now
@@ -2627,7 +2638,8 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
         return QDir::toNativeSeparators(info.dir().filePath(info.completeBaseName() + u".jxr"_s));
     };
     // Encoding a whole screen takes a moment: not on the GUI thread.
-    thread = std::jthread([context, done = std::move(done), image, folder, chosen = path, hdr = std::move(hdr), hdrPath] {
+    thread = std::jthread([context, done = std::move(done), image, folder, chosen = path, hdr = std::move(hdr),
+                              nameFormat, sourceApp, hdrPath] {
         QString path = chosen;
         QString error;
         try {
@@ -2638,9 +2650,11 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
             } else {
                 const QDir dir(folder);
                 // A name neither file has yet.
-                path = QDir::toNativeSeparators(dir.filePath(screenshotFileName(QDateTime::currentDateTime(), [&](const QString& name) {
-                    return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
-                })));
+                path = QDir::toNativeSeparators(dir.filePath(screenshotFileName(QDateTime::currentDateTime(),
+                    [&](const QString& name) {
+                        return QFileInfo::exists(dir.filePath(name)) || (hdr && QFileInfo::exists(hdrPath(dir.filePath(name))));
+                    },
+                    nameFormat, image.size(), sourceApp)));
                 error = writeImageFile(image, path);
             }
             if (hdr && error.isEmpty() && !isPdfExtension(path) && !writeJxr(hdrPath(path), *hdr))

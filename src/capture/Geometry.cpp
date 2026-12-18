@@ -1,4 +1,5 @@
 #include "Geometry.h"
+#include "FileNameTemplate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -547,13 +548,10 @@ std::vector<QRect> hitChain(const std::vector<QRect>& windows, const std::functi
     return chain;
 }
 
-QString screenshotFileName(const QDateTime& when, const std::function<bool(const QString&)>& taken)
+QString screenshotFileName(const QDateTime& when, const std::function<bool(const QString&)>& taken,
+    const QString& nameFormat, QSize imageSize, const QString& sourceApp)
 {
-    const QString stem = u"WinShun_"_s + when.toString(u"yyyyMMdd_HHmmss"_s);
-    QString name = stem + u".png"_s;
-    for (int n = 1; taken && taken(name) && n < 10000; ++n)
-        name = stem + u'_' + QString::number(n) + u".png"_s;
-    return name;
+    return uniqueScreenshotFileName(nameFormat, {when, imageSize, sourceApp}, taken);
 }
 
 QString colorHex(QRgb color)

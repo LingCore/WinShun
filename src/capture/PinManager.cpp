@@ -869,8 +869,9 @@ void PinManager::showMenu(PinWindow* pin, POINT at)
             else if (suffix == u"tif" || suffix == u"tiff")
                 filterIndex = 4;
         }
+        const QString nameFormat = m_callbacks.saveNameFormat ? m_callbacks.saveNameFormat() : QString();
         const QString baseName = source.isEmpty()
-            ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {})).completeBaseName()
+            ? QFileInfo(screenshotFileName(QDateTime::currentDateTime(), {}, nameFormat, pin->image().size())).completeBaseName()
             : QFileInfo(source).completeBaseName();
         const QString name = baseName + u'.' + filters[static_cast<std::size_t>(filterIndex)].extension;
         const QString title = pdf ? tr("保存为 PDF") : tr("另存为");

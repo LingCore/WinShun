@@ -763,6 +763,7 @@ void CaptureApp::apply()
         };
         callbacks.copyColor = [this](const QString& hex) { copyText(hex); };
         callbacks.saveFolder = [this] { return m_settings.options().saveFolder; };
+        callbacks.saveNameFormat = [this] { return m_settings.options().saveNameFormat; };
         callbacks.saved = [this](const QString& path, const QString& error) {
             notifySaved(path, error, false, error.isEmpty() && shutter());
         };
@@ -2239,8 +2240,9 @@ capture::PinManager& CaptureApp::pins()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder);
+                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
         };
+        callbacks.saveNameFormat = [this] { return m_settings.options().saveNameFormat; };
         callbacks.saveSource = [this](capture::PinWindow* pin, const QImage& image, const QString& path) {
             saveToSource(pin, image, path);
         };
@@ -2410,7 +2412,8 @@ void CaptureApp::applyLine()
         };
         callbacks.ocr = [this](const QImage& image, double dpr, const QRect& where) { ocrPressed(image, dpr, where); };
         callbacks.saveAs = [this](const QImage& image) {
-            const QString path = capture::chooseScreenshotSavePath(nullptr);
+            const QString path = capture::chooseScreenshotSavePath(
+                nullptr, capture::SaveFormat::Png, {}, m_settings.options().saveNameFormat, image.size());
             if (path.isEmpty())
                 return;
             capture::saveImage(m_pinSaver, this, image, path,
@@ -2419,10 +2422,11 @@ void CaptureApp::applyLine()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder);
+                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
         };
         callbacks.savePdf = [this](const QImage& image) {
-            const QString path = capture::chooseScreenshotSavePath(nullptr, capture::SaveFormat::Pdf);
+            const QString path = capture::chooseScreenshotSavePath(
+                nullptr, capture::SaveFormat::Pdf, {}, m_settings.options().saveNameFormat, image.size());
             if (path.isEmpty())
                 return;
             capture::saveImage(m_pinSaver, this, image, path,
@@ -2431,7 +2435,7 @@ void CaptureApp::applyLine()
                     if (m_idleTrim)
                         m_idleTrim->poke();
                 },
-                m_settings.options().saveFolder);
+                m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
         };
         callbacks.popupMenu = [this](HWND owner, const std::vector<shell::MenuItem>& items, POINT at) {
             ensureTheme();
@@ -2527,12 +2531,14 @@ capture::CaptureEditor* CaptureApp::editor()
                 if (m_idleTrim)
                     m_idleTrim->poke();
             },
-            m_settings.options().saveFolder);
+            m_settings.options().saveFolder, {}, m_settings.options().saveNameFormat);
     };
     hooks.saveSource = [this](const QImage& image, const QString& path) { saveToSource(nullptr, image, path); };
-    hooks.chooseSavePath = [](QQuickWindow* owner) { return capture::chooseScreenshotSavePath(owner); };
-    hooks.chooseSavePdfPath = [](QQuickWindow* owner, const QString& base) {
-        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Pdf, base);
+    hooks.chooseSavePath = [this](QQuickWindow* owner) {
+        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Png, {}, m_settings.options().saveNameFormat);
+    };
+    hooks.chooseSavePdfPath = [this](QQuickWindow* owner, const QString& base) {
+        return capture::chooseScreenshotSavePath(owner, capture::SaveFormat::Pdf, base, m_settings.options().saveNameFormat);
     };
     hooks.pin = [this](const QImage& image, const QByteArray& project, QPoint origin) {
         capture::PinWindow* pin = pins().pin(image, origin, true, project);

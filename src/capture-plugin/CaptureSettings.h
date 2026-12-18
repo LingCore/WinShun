@@ -111,6 +111,8 @@ struct CaptureOptions {
     QString pinGroups;
     QString activePinGroup;
     QString saveFolder;
+    // Custom screenshot filename stem template (#778); empty uses WinShun_{yyyyMMdd}_{HHmmss}.
+    QString saveNameFormat;
     QString recordingFolder;
     bool recordingSystemAudio = false;
     bool recordingMicrophone = false;
@@ -217,6 +219,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QVariantList capturePinGroups READ capturePinGroups NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinGroupsShowAll READ capturePinGroupsShowAll NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveFolder READ captureSaveFolder WRITE setCaptureSaveFolder NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureSaveNameFormat READ captureSaveNameFormat WRITE setCaptureSaveNameFormat NOTIFY changed FINAL)
     // The recordings' folder (the recording panel's 保存到 as well); empty is the default one.
     Q_PROPERTY(QString captureRecordingFolder READ captureRecordingFolder WRITE setCaptureRecordingFolder NOTIFY changed FINAL)
     Q_PROPERTY(QString captureRecordingDefaultFolder READ captureRecordingDefaultFolder CONSTANT FINAL)
@@ -376,6 +379,9 @@ public:
     Q_INVOKABLE QString suggestedPinGroupName() const;
     QString captureSaveFolder() const { return m_options.saveFolder; }
     void setCaptureSaveFolder(const QString& v) { change(m_options.saveFolder, v.trimmed()); }
+    QString captureSaveNameFormat() const { return m_options.saveNameFormat; }
+    void setCaptureSaveNameFormat(const QString& v) { change(m_options.saveNameFormat, v.trimmed().left(160)); }
+    Q_INVOKABLE QString previewSaveName(const QString& format) const;
     QString captureRecordingFolder() const { return m_options.recordingFolder; }
     void setCaptureRecordingFolder(const QString& v) { change(m_options.recordingFolder, v.trimmed()); }
     QString captureRecordingDefaultFolder() const;

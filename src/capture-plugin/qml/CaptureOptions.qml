@@ -766,6 +766,110 @@ Column {
                             }
                         }
                     }
+                    SettingRow { // GitHub #778: custom screenshot filename template with live preview and token chips
+                        id: saveNameRow
+                        objectName: "captureSaveNameRow"
+                        title: qsTr("截图文件命名格式")
+                        description: qsTr("自动保存和“另存为”默认使用这个名字，留空恢复默认。点下方标签可插入占位符")
+                        keywords: [qsTr("文件名"), qsTr("命名"), qsTr("模板"), qsTr("正则"), "WinShun_{yyyyMMdd}_{HHmmss}"]
+
+                        InputBox {
+                            id: saveNameInput
+                            objectName: "captureSaveNameFormat"
+                            dpr: card.dpr
+                            implicitWidth: 272
+                            maximumLength: 160
+                            placeholder: "WinShun_{yyyyMMdd}_{HHmmss}"
+                            text: card.editor.captureSaveNameFormat
+                            function commit() {
+                                card.editor.captureSaveNameFormat = text
+                                text = Qt.binding(() => card.editor.captureSaveNameFormat)
+                            }
+                            onAccepted: commit()
+                            onEditingFinished: commit()
+                        }
+                        FlatButton {
+                            objectName: "captureSaveNameReset"
+                            dpr: card.dpr
+                            text: qsTr("恢复默认")
+                            enabled: card.editor.captureSaveNameFormat.length > 0 || saveNameInput.text.length > 0
+                            onClicked: {
+                                card.editor.captureSaveNameFormat = ""
+                                saveNameInput.text = Qt.binding(() => card.editor.captureSaveNameFormat)
+                            }
+                        }
+
+                        body: [
+                            Text {
+                                objectName: "captureSaveNamePreview"
+                                width: parent ? parent.width : 0
+                                text: qsTr("预览：%1").arg(card.editor.previewSaveName(saveNameInput.text))
+                                color: Theme.subtext
+                                font.pixelSize: Theme.fontCaption
+                                elide: Text.ElideMiddle
+                            },
+                            Flow {
+                                width: parent ? parent.width : 0
+                                spacing: 6
+
+                                Repeater {
+                                    model: [
+                                        {token: "{yyyy}-{MM}-{dd}", label: qsTr("日期")},
+                                        {token: "{yyyyMMdd}", label: qsTr("紧凑日期")},
+                                        {token: "{HH}{mm}{ss}", label: qsTr("时间")},
+                                        {token: "{w}x{h}", label: qsTr("尺寸")},
+                                        {token: "{app}", label: qsTr("当前程序")}
+                                    ]
+
+                                    Rectangle {
+                                        id: tokenChip
+                                        required property var modelData
+                                        height: 26
+                                        width: tokenRow.implicitWidth + 14
+                                        radius: Theme.controlRadius
+                                        color: tokenArea.containsMouse ? Theme.hover : Theme.card
+                                        border.width: Theme.edge(card.dpr)
+                                        border.color: Theme.cardBorder
+
+                                        MouseArea {
+                                            id: tokenArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                const cur = saveNameInput.text
+                                                const sep = cur.length === 0 ? "WinShun_"
+                                                    : (cur.endsWith("_") || cur.endsWith("-") || cur.endsWith(" ")) ? cur
+                                                    : (cur + "_")
+                                                card.editor.captureSaveNameFormat = sep + tokenChip.modelData.token
+                                                saveNameInput.text = Qt.binding(() => card.editor.captureSaveNameFormat)
+                                            }
+                                        }
+
+                                        Row {
+                                            id: tokenRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: tokenChip.modelData.token
+                                                color: Theme.text
+                                                font.pixelSize: Theme.fontCaption
+                                                font.weight: Font.Medium
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: tokenChip.modelData.label
+                                                color: Theme.subtext
+                                                font.pixelSize: Theme.fontCaption
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                    }
                     SettingRow { // the recording panel's 保存到, findable here as well
                         objectName: "captureRecordingFolderRow"
                         title: qsTr("录屏保存文件夹")

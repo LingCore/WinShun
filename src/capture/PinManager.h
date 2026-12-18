@@ -79,6 +79,7 @@ public:
         std::function<void()> groupsChanged;
         std::function<void(const QString& text)> groupNotice;
         std::function<void(PinWindow* moveTarget)> requestNewGroup;
+        std::function<QString()> saveNameFormat;
     };
 
     explicit PinManager(Callbacks callbacks, QObject* parent = nullptr);

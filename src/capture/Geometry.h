@@ -143,9 +143,10 @@ QPoint placeMagnifier(QPoint cursor, QSize box, const QRect& screen, int offset)
 std::vector<QRect> hitChain(const std::vector<QRect>& windows, const std::function<std::vector<QRect>(std::size_t)>& children,
     QPoint p, const QRect& screen);
 
-// "WinShun_20261019_143005.png", or with _1, _2 … while `taken` says the
-// name is in use.
-QString screenshotFileName(const QDateTime& when, const std::function<bool(const QString&)>& taken);
+// "WinShun_20261019_143005.png" (or expanded from `nameFormat`, #778), or with
+// _1, _2 … while `taken` says the name is in use.
+QString screenshotFileName(const QDateTime& when, const std::function<bool(const QString&)>& taken,
+    const QString& nameFormat = {}, QSize imageSize = {}, const QString& sourceApp = {});
 // "#1E90FF"
 QString colorHex(QRgb color);
 
