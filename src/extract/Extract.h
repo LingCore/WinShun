@@ -20,10 +20,10 @@ struct Options {
 // The text of a document. What it is comes from its first bytes, not its
 // name: a .wps may be an OOXML or a Word 97 file, a .xls an HTML table.
 // Reads Office Open XML (docx, xlsx, pptx and their macro and template
-// kinds), Word 97–2003, Excel 97–2003 (and 5.0/95), PowerPoint 97–2003,
-// PDF, EPUB, and HTML or plain text under a document's name. Runs untrusted
-// parsers on untrusted input: the app calls it only in WinShunExtract.exe,
-// a sandboxed process (DocExtractor).
+// kinds), Word 97–2003 (and 6.0/95), Excel 97–2003 (and 5.0/95), PowerPoint
+// 97–2003, RTF, MHTML, PDF, EPUB, and HTML/XML or plain text under a document's
+// name. Runs untrusted parsers on untrusted input: the app calls it only in
+// WinShunExtract.exe, a sandboxed process (DocExtractor).
 Status extract(Source& source, const Options& options, doctext::DocText& out);
 
 // Structured spreadsheet cells (preserving real column indices and formatting

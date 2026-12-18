@@ -9398,8 +9398,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Off</translation>
     </message>
     <message>
-        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;电子书;docx;xlsx</source>
-        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;epub;ebook;e-book;docx;xlsx</translation>
+        <source>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;电子书;docx;xlsx</source>
+        <translation>Word;Excel;PowerPoint;PPT;PDF;WPS;RTF;epub;ebook;e-book;docx;xlsx</translation>
     </message>
     <message>
         <source>扩展名;后缀;文件类型;txt;md;extension</source>
@@ -10794,8 +10794,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Size limit for documents</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub 文件</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS and EPUB files</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub 文件</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF and EPUB files</translation>
     </message>
     <message>
         <source>列表里没有这类文件</source>
@@ -10856,8 +10856,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Windows, Program Files, AppData and the like; so many files make searches slower</translation>
     </message>
     <message>
-        <source>Word、Excel、PowerPoint、PDF、WPS 和 epub，图片里的文字除外</source>
-        <translation>Word, Excel, PowerPoint, PDF, WPS and EPUB; text in pictures is not read</translation>
+        <source>Word、Excel、PowerPoint、PDF、WPS、RTF 和 epub，图片里的文字除外</source>
+        <translation>Word, Excel, PowerPoint, PDF, WPS, RTF and EPUB; text in pictures is not read</translation>
     </message>
     <message>
         <source>“固定”和分组里的不算，一直保留</source>
